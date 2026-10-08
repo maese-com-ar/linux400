@@ -34,6 +34,7 @@ fn required<'a>(fields: &'a BTreeMap<String, String>, name: &str) -> io::Result<
 pub(super) struct Manager {
     store: Mutex<Store>,
     waits: Mutex<waits::Store>,
+    spool: super::spool::Manager,
     authority_operations: super::authority::Operations,
 }
 impl Manager {
@@ -44,6 +45,7 @@ impl Manager {
             store: Mutex::new(store),
             waits: Mutex::new(waits),
             authority_operations: super::authority::Operations::new(root),
+            spool: super::spool::Manager::new(root),
         }))
     }
     pub(super) fn handles(command: &str) -> bool {
@@ -51,6 +53,7 @@ impl Manager {
             command,
             "SNDPGMMSG" | "DSPMSG" | "SNDRPY" | "L400WAITMSG" | "L400DSPWAIT"
         ) || super::authority::Operations::handles(command)
+            || super::spool::Manager::handles(command)
     }
     fn store(&self) -> io::Result<std::sync::MutexGuard<'_, Store>> {
         self.store
@@ -232,6 +235,9 @@ impl Manager {
         catalog: &RwLock<()>,
         kernel: Option<&KernelGuard>,
     ) -> io::Result<Response> {
+        if super::spool::Manager::handles(command) {
+            return self.spool.execute(session, command, raw, catalog, kernel);
+        }
         if command == "L400DSPWAIT" {
             return self.query_wait(session, raw, catalog, kernel);
         }
@@ -432,7 +438,7 @@ impl Manager {
                             && lease.is_none()
                             && let Some(control) = &session.control
                         {
-                            let binding = control.wait_binding(session)?;
+                            let binding = control.current_binding(session)?;
                             let queue = path
                                 .strip_prefix(&session.context.root)
                                 .map_err(invalid)?

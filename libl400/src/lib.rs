@@ -26,6 +26,7 @@ pub mod ptf;
 pub mod runtime;
 pub mod scheduler;
 pub mod service;
+pub mod spool;
 pub mod status;
 pub mod storage;
 pub mod usrprf;

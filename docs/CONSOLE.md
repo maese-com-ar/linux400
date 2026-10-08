@@ -42,3 +42,16 @@ DSPMSG MSGQ(biblioteca/cola), con MSGKEY opcional, abre la vista autenticada de 
 Lectura y respuesta conservan autoridades independientes del servicio: poder listar no permite responder. Revocación, sustitución de cola/origen, respuesta concurrente o error vacían la vista y detienen la tanda. Un resultado de escritura incierto no se presenta como enviado, no reconecta ni reenvía. Una nueva sesión autenticada puede inspeccionar la decisión persistida después del reinicio; el origen mostrado sigue siendo histórico y no se adopta ni relanza el job. Esta pantalla cubre el subconjunto de inquiries de [D05B](architecture/D05B-inquiries.md); RCVMSG general, tipos restantes y estado de espera en WRKJOB siguen pendientes.
 
 La metadata de comandos incluye `L400DSPGRANT OBJ(...)` y `L400AUTPLAN OBJ(...) OP(PREPARE|DISPLAY) PLAN(...)` con ayuda/F4 genérica. Son comandos administrativos autenticados: inspección de grants y propuestas inmutables, sin activación ni editor dedicado de permisos. Exigen *ALL de MSGQ y *USE de biblioteca; DISPLAY conserva el autor original. No existe fallback local cuando falla el runtime. El servicio de jobs añade SESSION_ID opcional con asociación durable del worker, visible sólo con identidad y acceso de cola/subsistema vigentes. La UI no lo usa como credencial ni deriva espera de PENDING. WRKJOB añade pestaña Wait (F11/F12) que consulta L400DSPWAIT por número, revalida sesión y sólo muestra estado/cola/key, sin texto ni reply. F5 actualiza y cualquier error purga metadata; F3/Esc cierran la vista sin cancelar la espera. El registro batch distingue WAITING activo, finalización e INTERRUPTED tras reinicio; no relanza/reenvía aplicaciones.
+
+## Spool autenticado — subconjunto F05
+
+Los comandos del servicio y la ayuda F4 genérica usan el contrato de
+[D05C](architecture/D05C-authenticated-spool.md): `L400SPOOL` admite texto inline;
+`WRKSPLF` filtra por OUTQ/SPLF y `DSPSPLF` usa número durable. Hold/release/cancel
+revalidan autoridades actuales; DLTSPLF requiere CONFIRM(*YES). WRKOUTQ/DSPOUTQ
+y controles de cola exigen OUTQ explícita. No hay activación de writers remota.
+
+La pantalla dedicada de spool conserva el backend local existente y no acredita
+esta integración. Wrappers FFI con runtime configurado preservan el error del
+servicio sin leer rutas locales como fallback. Rutas reales, retención operacional
+y UI autenticada de spool/writers permanecen pendientes.

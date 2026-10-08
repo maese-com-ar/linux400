@@ -14,6 +14,7 @@ use std::time::Duration;
 
 pub mod authority;
 mod messages;
+mod spool;
 #[derive(Clone)]
 struct Managers {
     batch: Arc<batch::Manager>,
@@ -1049,7 +1050,7 @@ fn execute_request(
                 session: Some(session.info()),
                 ..Response::status(
                     "CPF9898",
-                    "Message result exceeds transport limit; select one MSGKEY",
+                    "Command result exceeds transport limit; narrow the query",
                 )
             };
         }

@@ -50,7 +50,7 @@ impl Control {
             launched: AtomicBool::new(false),
         })
     }
-    pub(super) fn wait_binding(
+    pub(super) fn current_binding(
         &self,
         session: &Session,
     ) -> io::Result<crate::scheduler::SessionBinding> {

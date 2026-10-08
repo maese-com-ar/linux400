@@ -314,6 +314,19 @@ pub extern "C" fn l400_wrksyssts() {
     println!("================================================");
 }
 
+// Bound runtime owns spool operations too, including errors; never read or
+// mutate local paths/metadata after a configured transport failure.
+fn forward_spool_command(command: &str, spec: &str) -> bool {
+    if !crate::ffi::l400_runtime_configured() {
+        return false;
+    }
+    let source = format!("{command} {spec}");
+    unsafe {
+        crate::ffi::l400_command_buffer(source.as_ptr(), source.len() as u32);
+    }
+    true
+}
+
 // A configured runtime is authoritative: never reinterpret a durable JOB as a
 // local PID, including after protocol/transport failures.
 fn forward_job_command(command: &str, spec: &str) -> bool {
@@ -717,6 +730,9 @@ pub extern "C" fn l400_dsplog() {
 /// WRKSPLF — Lista spool files si existe un directorio de spool configurado.
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrksplf() {
+    if forward_spool_command("WRKSPLF", "") {
+        return;
+    }
     println!("=== WRKSPLF - Spool Files ===");
     let root = crate::object::resolve_l400_root();
     let candidates = [
@@ -785,6 +801,9 @@ pub extern "C" fn l400_wrksplf() {
 /// WRKOUTQ — Lista output queues catalogadas como *OUTQ y el spool base.
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrkoutq() {
+    if forward_spool_command("WRKOUTQ", "") {
+        return;
+    }
     println!("=== WRKOUTQ - Output Queues ===");
     let root = crate::object::resolve_l400_root();
     println!(
@@ -938,6 +957,9 @@ fn ensure_spool_metadata(path: &Path) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_crtoutq(spec: *const c_char) {
+    if forward_spool_command("CRTOUTQ", &c_str_to_string(spec)) {
+        return;
+    }
     let spec = c_str_to_string(spec);
     let Some(fields) = parse_command_fields(&spec) else {
         return;
@@ -1034,6 +1056,9 @@ pub extern "C" fn l400_crtoutq(spec: *const c_char) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dltoutq(spec: *const c_char) {
+    if forward_spool_command("DLTOUTQ", &c_str_to_string(spec)) {
+        return;
+    }
     let spec = c_str_to_string(spec);
     let Some(fields) = parse_command_fields(&spec) else {
         return;
@@ -1139,6 +1164,9 @@ fn spool_file_status(path: &Path) -> Option<String> {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dspsplf(spec: *const c_char) {
+    if forward_spool_command("DSPSPLF", &c_str_to_string(spec)) {
+        return;
+    }
     let Some(fields) = parse_command_fields(&c_str_to_string(spec)) else {
         return;
     };
@@ -1182,6 +1210,9 @@ pub extern "C" fn l400_dspsplf(spec: *const c_char) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dltsplf(spec: *const c_char) {
+    if forward_spool_command("DLTSPLF", &c_str_to_string(spec)) {
+        return;
+    }
     let Some(fields) = parse_command_fields(&c_str_to_string(spec)) else {
         return;
     };
@@ -1207,6 +1238,9 @@ pub extern "C" fn l400_dltsplf(spec: *const c_char) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_chgsplfa(spec: *const c_char) {
+    if forward_spool_command("CHGSPLFA", &c_str_to_string(spec)) {
+        return;
+    }
     let Some(fields) = parse_command_fields(&c_str_to_string(spec)) else {
         return;
     };
@@ -2715,6 +2749,9 @@ pub extern "C" fn l400_rlsjobq(spec: *const c_char) {
 /// DSPOUTQ - Display Output Queue
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dspoutq(spec: *const c_char) {
+    if forward_spool_command("DSPOUTQ", &c_str_to_string(spec)) {
+        return;
+    }
     let spec_str = c_str_to_string(spec);
     let Some(fields) = parse_command_fields(&spec_str) else {
         return;
@@ -2797,6 +2834,9 @@ pub extern "C" fn l400_dspoutq(spec: *const c_char) {
 /// HLDQUTQ - Hold Output Queue
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_hldoutq(spec: *const c_char) {
+    if forward_spool_command("HLDOUTQ", &c_str_to_string(spec)) {
+        return;
+    }
     let spec_str = c_str_to_string(spec);
     let Some(fields) = parse_command_fields(&spec_str) else {
         return;
@@ -2891,6 +2931,9 @@ pub extern "C" fn l400_hldoutq(spec: *const c_char) {
 /// RLSOUTQ - Release Output Queue
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_rlsoutq(spec: *const c_char) {
+    if forward_spool_command("RLSOUTQ", &c_str_to_string(spec)) {
+        return;
+    }
     let spec_str = c_str_to_string(spec);
     let Some(fields) = parse_command_fields(&spec_str) else {
         return;
@@ -2993,6 +3036,9 @@ pub extern "C" fn l400_rlsoutq(spec: *const c_char) {
 /// HLDSPOOL - Hold Spool File
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_hldspool(spec: *const c_char) {
+    if forward_spool_command("HLDSPOOL", &c_str_to_string(spec)) {
+        return;
+    }
     let spec_str = c_str_to_string(spec);
     let Some(fields) = parse_command_fields(&spec_str) else {
         return;
@@ -3055,6 +3101,9 @@ pub extern "C" fn l400_hldspool(spec: *const c_char) {
 /// RLSSPOOL - Release Spool File
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_rlsspool(spec: *const c_char) {
+    if forward_spool_command("RLSSPOOL", &c_str_to_string(spec)) {
+        return;
+    }
     let spec_str = c_str_to_string(spec);
     let Some(fields) = parse_command_fields(&spec_str) else {
         return;

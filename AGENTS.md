@@ -21,6 +21,16 @@ Linux/400 is an OS/400-style object model on Linux backed by ZFS xattrs, an eBPF
 
 ## Build Commands
 
+Use the latest stable Rust toolchain and stable releases of project crates,
+packages and build dependencies. Verify versions against official release
+metadata/registries during development; update compatible manifest pins and
+lockfiles in coherent blocks, then validate important features together.
+Do not interpret latest as preview/nightly. Record incompatible stable updates
+with the affected component, reason, evidence and adaptation plan in
+`docs/plan/resume.md`; an exception is not a completed upgrade or accepted gate.
+Keep specialized eBPF toolchain requirements separate from userspace validation.
+Do not update unrelated host tools or operational configuration.
+
 Use targeted Cargo commands from the repository root. Plain `cargo build` pulls in `l400-ebpf` and may fail without the BPF toolchain.
 
 ```bash

@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 15;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 16;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -29,12 +29,13 @@ impl CommandMetadata {
             | "WRKMBRPDM" | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM"
             | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCBLPGM"
             | "CALL" | "SNDPGMMSG" | "DSPMSG" | "SNDRPY" | "L400WAITMSG" | "L400DSPGRANT"
-            | "L400AUTPLAN" | "L400DSPWAIT" => "L2",
+            | "L400AUTPLAN" | "L400DSPWAIT" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF"
+            | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
-            | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "WRKSPLF" | "WRKOUTQ" | "CRTOUTQ"
-            | "DSPSPLF" | "SBMJOB" | "CRTCLPGM" | "CRTLIB" | "WRKLIB" | "DSPLIB" | "ADDLIBLE"
-            | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL" | "CHGCURLIB" | "WRKOBJ" | "DSPOBJD"
-            | "CHGOBJD" | "DLTOBJ" | "CPYOBJ" | "RNMOBJ" | "CHKOBJINT" => "L3",
+            | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "CRTOUTQ" | "SBMJOB" | "CRTCLPGM"
+            | "CRTLIB" | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
+            | "CHGCURLIB" | "WRKOBJ" | "DSPOBJD" | "CHGOBJD" | "DLTOBJ" | "CPYOBJ" | "RNMOBJ"
+            | "CHKOBJINT" => "L3",
             _ => "L0",
         }
     }
@@ -884,7 +885,7 @@ const FILE_CREATE_PARAMS: &[CommandParameter] = &[
         name: "STATUS",
         type_: "CHAR",
         required: false,
-        values: "*READY,*HELD,*SAVED",
+        values: "service: *READY,*HELD; *SAVED local only",
         default: "*READY",
     },
     CommandParameter {
@@ -1304,6 +1305,59 @@ const USER_PROFILE_PARAMS: &[CommandParameter] = &[
         default: "*LIST",
     },
 ];
+const SERVICE_OUTQ_PARAMS: &[CommandParameter] = &[CommandParameter {
+    name: "OUTQ",
+    type_: "NAME",
+    required: true,
+    values: "LIB/OUTQ; current authority required",
+    default: "",
+}];
+const SERVICE_SPLF_LIST_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "OUTQ",
+        type_: "NAME",
+        required: false,
+        values: "LIB/OUTQ",
+        default: "",
+    },
+    CommandParameter {
+        name: "SPLF",
+        type_: "DEC",
+        required: false,
+        values: "positive durable spool number",
+        default: "",
+    },
+];
+const SERVICE_SPOOL_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "OUTQ",
+        type_: "NAME",
+        required: true,
+        values: "LIB/OUTQ with current *CHANGE",
+        default: "",
+    },
+    CommandParameter {
+        name: "KEY",
+        type_: "CHAR",
+        required: true,
+        values: "idempotence key, 1..128 graphic ASCII bytes",
+        default: "",
+    },
+    CommandParameter {
+        name: "NAME",
+        type_: "NAME",
+        required: false,
+        values: "spool label",
+        default: "QPRINT",
+    },
+    CommandParameter {
+        name: "TEXT",
+        type_: "CHAR",
+        required: true,
+        values: "1..65536 UTF-8 bytes; no source path or destination",
+        default: "",
+    },
+];
 const OUTQ_CREATE_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "OUTQ",
@@ -1355,14 +1409,14 @@ const SPLF_PARAMS: &[CommandParameter] = &[
         name: "SPLF",
         type_: "NAME",
         required: true,
-        values: "spool file id",
+        values: "configured service: positive durable number; legacy local: file id",
         default: "",
     },
     CommandParameter {
         name: "FILE",
         type_: "NAME",
         required: false,
-        values: "spool file name",
+        values: "legacy local only; configured service rejects FILE",
         default: "",
     },
 ];
@@ -1371,14 +1425,14 @@ const SPLF_DELETE_PARAMS: &[CommandParameter] = &[
         name: "SPLF",
         type_: "NAME",
         required: true,
-        values: "spool file id",
+        values: "configured service: positive durable number; legacy local: file id",
         default: "",
     },
     CommandParameter {
         name: "FILE",
         type_: "NAME",
         required: false,
-        values: "spool file name",
+        values: "legacy local only; configured service rejects FILE",
         default: "",
     },
     CommandParameter {
@@ -1394,28 +1448,28 @@ const SPLF_CHANGE_PARAMS: &[CommandParameter] = &[
         name: "SPLF",
         type_: "NAME",
         required: true,
-        values: "spool file id",
+        values: "configured service: positive durable number; legacy local: file id",
         default: "",
     },
     CommandParameter {
         name: "FILE",
         type_: "NAME",
         required: false,
-        values: "spool file name",
+        values: "legacy local only; configured service rejects FILE",
         default: "",
     },
     CommandParameter {
         name: "STATUS",
         type_: "CHAR",
         required: false,
-        values: "*READY,*HELD,*SAVED",
+        values: "service: *READY,*HELD; *SAVED local only",
         default: "*READY",
     },
     CommandParameter {
         name: "STATE",
         type_: "CHAR",
         required: false,
-        values: "*READY,*HELD,*SAVED",
+        values: "service: *READY,*HELD; *SAVED local only",
         default: "*READY",
     },
 ];
@@ -1862,16 +1916,52 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         parameters: USER_PROFILE_PARAMS,
     },
     CommandMetadata {
-        name: "WRKSPLF",
-        text: "Work with spool files",
+        name: "L400SPOOL",
+        text: "Admit authenticated inline spool; no print/export",
+        authority: "*CHANGE",
+        parameters: SERVICE_SPOOL_PARAMS,
+    },
+    CommandMetadata {
+        name: "DSPOUTQ",
+        text: "Authenticated spool/queue subset; no writer activation",
         authority: "*USE",
-        parameters: NO_PARAMS,
+        parameters: SERVICE_OUTQ_PARAMS,
+    },
+    CommandMetadata {
+        name: "HLDOUTQ",
+        text: "Authenticated spool/queue subset; no writer activation",
+        authority: "*ALL",
+        parameters: SERVICE_OUTQ_PARAMS,
+    },
+    CommandMetadata {
+        name: "RLSOUTQ",
+        text: "Authenticated spool/queue subset; no writer activation",
+        authority: "*ALL",
+        parameters: SERVICE_OUTQ_PARAMS,
+    },
+    CommandMetadata {
+        name: "HLDSPOOL",
+        text: "Authenticated spool/queue subset; no writer activation",
+        authority: "*CHANGE",
+        parameters: SPLF_PARAMS,
+    },
+    CommandMetadata {
+        name: "RLSSPOOL",
+        text: "Authenticated spool/queue subset; no writer activation",
+        authority: "*CHANGE",
+        parameters: SPLF_PARAMS,
+    },
+    CommandMetadata {
+        name: "WRKSPLF",
+        text: "List authorized durable spool; local backend remains separate",
+        authority: "*USE",
+        parameters: SERVICE_SPLF_LIST_PARAMS,
     },
     CommandMetadata {
         name: "WRKOUTQ",
-        text: "Work with output queues",
+        text: "Inspect one authorized output queue service policy",
         authority: "*USE",
-        parameters: NO_PARAMS,
+        parameters: SERVICE_OUTQ_PARAMS,
     },
     CommandMetadata {
         name: "CRTOUTQ",
