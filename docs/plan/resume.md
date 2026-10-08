@@ -2,6 +2,22 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Continuación cloud — envío batch desde TUI, 2026-10-08
+
+Partida publicada: `41037e5bc2166292dec03c60810d33a29a4b83f9`, PR 16 OPEN/draft. SBMJOB TUI usa ahora la sesión autenticada compartida, sin proceso CLI externo ni USER proporcionado por el formulario. El usuario está fuera del ciclo de foco; CMD vacío exige entrada explícita de CALL PGM(...), JOB y JOBQ son obligatorios. Sólo la respuesta CPF0000 acredita admisión durable. Tras éxito vuelve a la pantalla anterior y conserva el número en el mensaje de sesión. CPF de rechazo mantiene el formulario; error de transporte deja la sesión terminal y no reconecta/reenvía ni ejecuta ruta local. Se corrigió también la salida CLI local no cero que antes se presentaba como job enviado.
+
+Seis unit tests nuevos verifican conexión compartida, omisión de USER incluso ante valor de formulario falsificado, foco/ayuda, campos obligatorios/cancelación, rechazo CPF, transporte terminal y salida CLI fallida. La sonda TUI real envía jobs por UID 1001 y 0 en el contenedor descartable: verifica identidad, número durable, independencia de sesión, cola retenida, desconexión, reinicio y resultado/log del ejecutor. El secreto fixture y programas siguen aislados; sólo las copias temporales de binarios reciben modo ejecutable.
+
+Cierre agrupado: 400 tests Rust, formato, Clippy userspace/all-targets, build congelado y scanner aprobados; 461 checks nativos (compilación 24, compiler/TUI/batch identity 30, runtime identity nueve, DDS 67, PostgreSQL/clientes/autoridades/catálogo/COBOL/registros/DDS/CALL/crashes 331). Evidencia y SHA de artefactos: `output/validation/cloud-submit-tui-20261008/`. Se reutilizan los componentes sin cambios de fuente. No se midió cobertura instrumentada nueva ni se aceptan gates operacionales/full.
+
+Consultas/control TUI y FFI siguen pendientes de migración al número durable; el envío vuelve al menú y no lo confunde con PID del registry histórico. Se conservan límites batch de D05 (CALL, deadline 30 s, recuperación conservadora sin retry), servicios F05 restantes y F06–F13 completos. El cierre conservará nuevo commit, bundle completo y evidencia en `/workspace/linux400-cloud-submit-tui-20261008.bundle`, `/workspace/linux400-cloud-submit-tui-evidence-20261008.tar.gz` y `/workspace/linux400-cloud-submit-tui-SHA256SUMS`, verificará push normal/HEAD del PR y acompañará su CI. Bundles anteriores intactos; Library sin transferencia confirmada.
+
+## Publicación cloud verificada — 2026-10-08
+
+El titular agregó acpaysa como colaborador. La API oficial del mismo executor confirmó `permissions.push: true`; checkout limpio en `41037e5bc2166292dec03c60810d33a29a4b83f9`, remoto todavía en `64ebd917` y ascendencia verificada. El push normal publicó cinco commits sin force ni cambios de credenciales/configuración. PR 16 está OPEN/draft, misma rama y mismo HEAD, e incluye `02dab39`, `f6d4530`, `6bb43c1`, `7e9cfbf`, `41037e5`. Los 403 previos quedan como evidencia histórica, superados por este acceso concedido.
+
+CI de ese HEAD: `https://github.com/andrescastiglia/linux400/actions/runs/37786349057`, completado con success en Tests + smoke y Build ISO; no acredita aceptación instalada/full. Los bundles completos anteriores se conservan y sus checksums fueron revalidados. Library sigue sin transferencia confirmada, pero los commits están respaldados en GitHub. No se atribuye recuperación instalada ni certificación full/operacional. Continuar F05 por bloques verificados, preservando el plan maestro.
+
 ## Continuación cloud linux400 — vistas autenticadas, 2026-10-08
 
 Partida: `7e9cfbf1ecce3ea74a7ab6e9d9e9912f29467ab8`. Bloque adicional de consultas F05: WRKUSRJOB filtra por UID autenticado por defecto y acepta USER(*CURRENT|*ALL); *ALL conserva el filtro de autoridad y no otorga acceso. Otros valores USER fallan explícitamente. WRKACTJOB muestra sólo Starting/Running/RunningHeld/Ending; WRKJOB conserva consulta individual y WRKUSRJOB mantiene historial. No se migra TUI/FFI/registry histórico ni se cierra el alcance F05.

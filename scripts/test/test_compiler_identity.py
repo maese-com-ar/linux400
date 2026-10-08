@@ -64,6 +64,7 @@ def main():
             "groupadd -g 1001 compileuser; useradd -u 1001 -g 1001 compileuser")
         for binary in ["l400-runtime", "l400-session", "l400-bootstrap"]:
             run("docker", "cp", str(binaries / binary), f"{name}:/opt/l400/{binary}")
+        run("docker", "cp", str(binaries / "examples/runtime_client_probe"), f"{name}:/opt/l400/runtime_client_probe")
         with tempfile.TemporaryDirectory(prefix="l400-call-id-") as build:
             program = Path(build) / "identity"
             run("cc", "-Wall", "-Wextra", "-Werror", "-x", "c", "-o", str(program), "-", input='''
@@ -106,7 +107,7 @@ printf 'worker-uid=%s worker-gid=%s\n' "$(id -u)" "$(id -g)"
             run("docker", "exec", "-i", name, "sh", "-c", f"cat > {path}", input=value)
         run("docker", "exec", name, "sh", "-c",
             "chown -R 0:0 /opt/l400; "
-            "chmod 755 /opt/l400/compiler /opt/l400/identity /opt/l400/l400-runtime /opt/l400/l400-session /opt/l400/l400-bootstrap; "
+            "chmod 755 /opt/l400/compiler /opt/l400/identity /opt/l400/l400-runtime /opt/l400/l400-session /opt/l400/l400-bootstrap /opt/l400/runtime_client_probe; "
             "chmod 600 /opt/l400/toolchain.json")
         run("docker", "exec", name, "/opt/l400/l400-bootstrap", "--root", "/data", "--quiet")
         daemon = subprocess.Popen(["docker", "exec", "-e", "PGPASSWORD=service-secret", name,
@@ -145,8 +146,10 @@ printf 'worker-uid=%s worker-gid=%s\n' "$(id -u)" "$(id -g)"
             # Pending batch uses a permanent program and independent session.
             command(client, f"CRTPGM PGM(QGPL/BATCH{uid}) SRCFILE(QTEMP/SRC) SRCMBR(MAIN)")
             operator("HLDJOBQ JOBQ(QBATCH)")
-            submitted = command(client, f"SBMJOB CMD(CALL PGM(QGPL/BATCH{uid})) JOB(BATCH{uid})")
-            number = int(submitted["message"].split()[1])
+            submitted = json.loads(run("docker", "exec", "--user", f"{uid}:{gid}", name,
+                "/opt/l400/runtime_client_probe", "/run/probe/runtime.sock", "--batch-submit", f"QGPL/BATCH{uid}").stdout)
+            number = submitted["number"]
+            check(f"UID {uid} real TUI submits batch with authenticated identity", submitted["uid"] == uid and submitted["profile"] == info["profile"] and submitted["runtime_job_id"] != info["job_id"])
             def batch_row():
                 result = operator(f"WRKJOB JOB({number})")
                 table = result["tables"][0]

@@ -4,7 +4,7 @@ use os400_tui::SessionContext;
 use os400_tui::screens::{
     Screen, ScreenId, cmd_line::CommandLine, dsp_pfm::DspPfm, object_authority::ObjectAuthority,
     object_browser::ObjectBrowser, object_detail::ObjectDetail, str_seu::StrSeu, str_sql::StrSql,
-    wrk_lib::WrkLib, wrk_mbr_pdm::WrkMbrPdm,
+    submit_job::SubmitJob, wrk_lib::WrkLib, wrk_mbr_pdm::WrkMbrPdm,
 };
 use ratatui::{Terminal, backend::TestBackend};
 
@@ -31,7 +31,26 @@ fn rendered(screen: &mut dyn Screen) -> String {
 fn main() {
     let socket = std::env::args().nth(1).expect("runtime socket");
     let session = SessionContext::with_runtime(std::process::id() as u64, socket.into());
-    session.execute_runtime("SESSION", &[]).unwrap();
+    let authenticated = session.execute_runtime("SESSION", &[]).unwrap();
+    if std::env::args().nth(2).as_deref() == Some("--batch-submit") {
+        let program = std::env::args().nth(3).expect("permanent program");
+        let mut screen = SubmitJob::new(session.clone());
+        for ch in format!("CALL PGM({program})").chars() {
+            key(&mut screen, KeyCode::Char(ch));
+        }
+        let result = screen.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(result.next, Some(ScreenId::Back));
+        let state = session.snapshot();
+        let message = state.last_message.as_deref().unwrap();
+        assert!(message.starts_with("CPF0000 Job "), "{message}");
+        let number: u64 = message.split_whitespace().nth(2).unwrap().parse().unwrap();
+        println!(
+            "{}",
+            serde_json::json!({"number":number,"uid":authenticated.session.unwrap().uid,
+            "profile":state.user_profile,"runtime_job_id":state.runtime_job_id})
+        );
+        return;
+    }
     let job = session.snapshot().runtime_job_id.unwrap();
     assert!(session.sign_on("IMPOSTOR").is_err());
     session.sign_on(&l400::identity::current_profile()).unwrap();
