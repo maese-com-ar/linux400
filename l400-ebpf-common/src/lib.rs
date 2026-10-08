@@ -5,7 +5,7 @@ pub mod policy;
 // Shared types between kernel and user space
 
 /// Kernel policy contract; attachment does not certify the installed platform.
-pub const L400_POLICY_VERSION: &str = "v2.3";
+pub const L400_POLICY_VERSION: &str = "v2.4";
 pub const POLICY_CONFIG_WORDS: usize = 10;
 pub const POLICY_KNOWN_GAPS: &str = "namespace-registry-lifecycle-unqualified,namespace-unreadable-native-restricted,retained-handles-unprotected,service-integration-unqualified";
 

@@ -2,6 +2,16 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Continuación cloud — frontera de política JOBD/CLS, 2026-10-08
+
+JOBD/CLS publicado en `0440be00c0400ef492ba48a4f2eaaa1cebb8393d`, PR 17 draft, [CI 37858694513](https://github.com/andrescastiglia/linux400/actions/runs/37858694513) success exacta tests/smoke + ISO. Bundle/evidencia/checksums de ese bloque y recuperación independiente/fsck/15 hashes verificados; checkout cloud limpio al iniciar el siguiente bloque.
+
+Los nuevos tipos requieren distinguir el contrato de allowlist: L400_POLICY_VERSION pasa a **v2.4**. Servicio y loader compilados comparten versión; guard rechaza status v2.3 aunque identidad/catálogo/UID/estado coincidan. Test adicional comprueba ese rechazo y los dos tipos al final sin desplazar índices. Es prueba userspace de contrato, no attachment/kernel, proveniencia del binario ni aceptación full. La verificación histórica VM v2.3 se conserva y no se transfiere a v2.4. No se opera/instala loader real ni modifica configuración, credenciales o permisos.
+
+**554 tests Rust** (un test nuevo), formato/Clippy userspace-all-targets/build frozen/scanner pasaron. Validación y SHA/CI exactas en `output/validation/cloud-job-policy-boundary-20261008/summary.json`. Pruebas del workspace incluyen ejecución nativa unitaria de límites; regresión de 812 checks de rutas JOBD/CLS/dev pertenece a `0440be0` y se reutiliza como evidencia de ese bloque, sin renombrarla como ejecución de este HEAD. Rutas dev/nativas no cambiaron en este ajuste de handshake exclusivo del guard; no se repiten sondas de producción/kernel. Auditoría oficial de Rust/direct crates del bloque inmediatamente previo se reutiliza con manifests/locks/pin idénticos y excepciones documentadas.
+
+Bundle previsto `/workspace/linux400-cloud-job-policy-boundary-20261008.bundle` con evidencia tar/checksums; recuperar mediante clone de rama WIP, bundle verify/fsck/SHA/hashes. Pendientes JOBQ/SBSD lifecycle/asociaciones por identidad, recursos agregados/cgroups/routing y resto F05–F13 siguen íntegros. No merge 17, tag/release/deploy, migraciones reales ni gates/full/ISO final aceptados.
+
 ## Continuación cloud — JOBD y clases acotadas, 2026-10-08
 
 Partida exacta `9506edbbcfe1e740353cf9e52d00c32846117212`, PR 17 draft publicado y [CI 37856274097](https://github.com/andrescastiglia/linux400/actions/runs/37856274097) success tests/smoke + ISO. Checkout cloud único en `wip/cloud-f05-writers-2026-10-08`, limpio al empezar, sin trabajo concurrente ajeno ni otro equipo. Publicación ordinaria y CI autorizadas; no merge 17 ni tag/release/deploy.

@@ -2,6 +2,13 @@
 
 Estado: política v2.3 de apertura, ejecución, atributos reservados y nombres de objetos verificada en una VM. El perfil completo de la distribución permanece pendiente.
 
+La extensión de allowlist *JOBD/*CLS tiene contrato **v2.4**, con tipos añadidos al
+final y contadores anteriores estables. El guard del servicio exige v2.4 y rechaza
+un loader declarado v2.3 aunque el resto del status coincida. Pruebas userspace
+verifican parser/handshake; la verificación histórica de VM v2.3 no se transfiere
+a v2.4. Attachment/proveniencia del binario y calificación full de esta extensión
+siguen pendientes; no se instala ni cambia configuración de un loader real aquí.
+
 ## Reglas
 
 Los hooks `file_open` y `bprm_creds_from_file` conservan una denegación previa de la cadena LSM. Las aperturas y ejecuciones de archivos sin etiqueta Linux/400 siguen sujetas a las reglas nativas de Linux. Una etiqueta desconocida, metadata requerida ausente o autoridad mal formada provoca denegación.

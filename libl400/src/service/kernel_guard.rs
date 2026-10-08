@@ -67,6 +67,33 @@ impl KernelGuard {
 mod tests {
     use super::*;
     #[test]
+    fn previous_policy_cannot_certify_job_definition_object_types() {
+        let guard = KernelGuard {
+            status: "/unused".into(),
+            device: 123,
+            inode: 456,
+            uid: 789,
+            instance: "instance".into(),
+        };
+        let mut status = LoaderStatus::new("full", true, "active");
+        status.loader_instance = Some("instance".into());
+        status.service_uid = Some(789);
+        status.catalog_device = Some(123);
+        status.catalog_inode = Some(456);
+        status.policy_version = Some("v2.3".into());
+        assert!(guard.validate(&status).is_err());
+        status.policy_version = Some(l400_ebpf_common::L400_POLICY_VERSION.into());
+        assert!(guard.validate(&status).is_ok());
+        assert_eq!(
+            l400_ebpf_common::policy::object_type(b"*JOBD"),
+            Some(l400_ebpf_common::VALID_OBJ_TYPES.len() - 2)
+        );
+        assert_eq!(
+            l400_ebpf_common::policy::object_type(b"*CLS"),
+            Some(l400_ebpf_common::VALID_OBJ_TYPES.len() - 1)
+        );
+    }
+    #[test]
     fn requires_same_live_loader_catalog_uid_and_policy() {
         let guard = KernelGuard {
             status: "/unused".into(),
