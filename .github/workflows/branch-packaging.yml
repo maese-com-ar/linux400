@@ -16,7 +16,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
 
       - name: Detect version
         id: version
@@ -30,7 +30,7 @@ jobs:
           echo "value=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Cache cargo registry and build
-        uses: actions/cache@v4
+        uses: actions/cache@v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -123,7 +123,7 @@ jobs:
           echo "value=$TARGET" >> "$GITHUB_OUTPUT"
 
       - name: Upload ISO package artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: ${{ steps.iso_name.outputs.name }}
           path: ${{ steps.iso_path.outputs.value }}
@@ -131,7 +131,7 @@ jobs:
 
       - name: Create release on main
         if: ${{ github.ref_name == 'main' }}
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3.0.3
         with:
           tag_name: release/${{ steps.version.outputs.value }}
           name: release/${{ steps.version.outputs.value }}

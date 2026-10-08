@@ -60,13 +60,13 @@ const EACCES: i32 = -13;
 
 #[inline(always)]
 fn inc_stat(key: u32) {
-    if let Some(value) = STATS.get_ptr_mut(&key) {
+    if let Some(value) = STATS.get_ptr_mut(key) {
         // Approximate diagnostic counters; never used for authorization.
         unsafe {
             *value = (*value).wrapping_add(1);
         }
     } else {
-        let _ = STATS.insert(&key, &1, 1);
+        let _ = STATS.insert(key, 1, 1);
     }
 }
 #[inline(always)]
@@ -377,34 +377,30 @@ fn enforce(file: *mut c_void, execute: bool, previous: i32) -> i32 {
     }
     let key = bpf_get_current_pid_tgid();
     // BPF_NOEXIST prevents a reentrant invocation from sharing mutable scratch.
-    if SCRATCH.insert(&key, &ZERO, 1).is_err() {
+    if SCRATCH.insert(key, &ZERO, 1).is_err() {
         return EACCES;
     }
-    let result = match SCRATCH.get_ptr_mut(&key) {
+    let result = match SCRATCH.get_ptr_mut(key) {
         Some(ptr) => check(file, execute, unsafe { &mut *ptr })
             .err()
             .unwrap_or(0),
         None => EACCES,
     };
-    let _ = SCRATCH.remove(&key);
+    let _ = SCRATCH.remove(key);
     result
 }
 #[lsm(hook = "file_open", sleepable)]
 pub fn file_open(ctx: LsmContext) -> i32 {
     enforce(
-        unsafe { ctx.arg::<*const c_void>(0) as *mut c_void },
+        ctx.arg::<*const c_void>(0) as *mut c_void,
         false,
-        unsafe { ctx.arg(1) },
+        ctx.arg(1),
     )
 }
 #[lsm(hook = "bprm_creds_from_file", sleepable)]
 pub fn bprm_creds_from_file(ctx: LsmContext) -> i32 {
     // Return the decision in this hook; no lossy intermediate guard map.
-    enforce(
-        unsafe { ctx.arg::<*const c_void>(1) as *mut c_void },
-        true,
-        unsafe { ctx.arg(2) },
-    )
+    enforce(ctx.arg::<*const c_void>(1) as *mut c_void, true, ctx.arg(2))
 }
 /// Protect the identity of existing tagged objects, including replacement targets.
 /// Unreadable native dentries remain a qualification gap.
@@ -437,7 +433,7 @@ fn namespace_entry(dentry: *mut c_void, scratch: &mut Scratch) -> Result<(), i32
     if unsafe { l400_dentry_key(dentry, key.as_mut_ptr(), 1) } != 0 {
         return Err(EACCES);
     }
-    if CATALOG.get_ptr(&key).is_some() {
+    if CATALOG.get_ptr(key).is_some() {
         Err(EACCES)
     } else {
         Ok(())
@@ -458,10 +454,10 @@ fn namespace_change(first: *mut c_void, second: *mut c_void, previous: i32) -> i
         return 0;
     }
     let key = bpf_get_current_pid_tgid();
-    if SCRATCH.insert(&key, &ZERO, 1).is_err() {
+    if SCRATCH.insert(key, &ZERO, 1).is_err() {
         return EACCES;
     }
-    let result = match SCRATCH.get_ptr_mut(&key) {
+    let result = match SCRATCH.get_ptr_mut(key) {
         Some(ptr) => {
             let scratch = unsafe { &mut *ptr };
             let result = namespace_entry(first, scratch);
@@ -473,7 +469,7 @@ fn namespace_change(first: *mut c_void, second: *mut c_void, previous: i32) -> i
         }
         None => EACCES,
     };
-    let _ = SCRATCH.remove(&key);
+    let _ = SCRATCH.remove(key);
     if result != 0 {
         inc_stat(STAT_NAMESPACE_DENIED);
     }
@@ -482,66 +478,66 @@ fn namespace_change(first: *mut c_void, second: *mut c_void, previous: i32) -> i
 #[lsm(hook = "inode_unlink", sleepable)]
 pub fn inode_unlink(ctx: LsmContext) -> i32 {
     namespace_change(
-        unsafe { ctx.arg::<*const c_void>(1) as *mut c_void },
+        ctx.arg::<*const c_void>(1) as *mut c_void,
         core::ptr::null_mut(),
-        unsafe { ctx.arg(2) },
+        ctx.arg(2),
     )
 }
 #[lsm(hook = "inode_rmdir", sleepable)]
 pub fn inode_rmdir(ctx: LsmContext) -> i32 {
     namespace_change(
-        unsafe { ctx.arg::<*const c_void>(1) as *mut c_void },
+        ctx.arg::<*const c_void>(1) as *mut c_void,
         core::ptr::null_mut(),
-        unsafe { ctx.arg(2) },
+        ctx.arg(2),
     )
 }
 #[lsm(hook = "inode_rename", sleepable)]
 pub fn inode_rename(ctx: LsmContext) -> i32 {
     namespace_change(
-        unsafe { ctx.arg::<*const c_void>(1) as *mut c_void },
-        unsafe { ctx.arg::<*const c_void>(3) as *mut c_void },
-        unsafe { ctx.arg(4) },
+        ctx.arg::<*const c_void>(1) as *mut c_void,
+        ctx.arg::<*const c_void>(3) as *mut c_void,
+        ctx.arg(4),
     )
 }
 // inode_link and inode_mkdir are not sleepable on the supported kernel.
 #[lsm(hook = "path_link", sleepable)]
 pub fn path_link(ctx: LsmContext) -> i32 {
     namespace_change(
-        unsafe { ctx.arg::<*const c_void>(0) as *mut c_void },
-        unsafe { ctx.arg::<*const c_void>(2) as *mut c_void },
-        unsafe { ctx.arg(3) },
+        ctx.arg::<*const c_void>(0) as *mut c_void,
+        ctx.arg::<*const c_void>(2) as *mut c_void,
+        ctx.arg(3),
     )
 }
 #[lsm(hook = "path_mkdir", sleepable)]
 pub fn path_mkdir(ctx: LsmContext) -> i32 {
     namespace_change(
-        unsafe { ctx.arg::<*const c_void>(1) as *mut c_void },
+        ctx.arg::<*const c_void>(1) as *mut c_void,
         core::ptr::null_mut(),
-        unsafe { ctx.arg(3) },
+        ctx.arg(3),
     )
 }
 #[lsm(hook = "inode_create", sleepable)]
 pub fn inode_create(ctx: LsmContext) -> i32 {
     namespace_change(
-        unsafe { ctx.arg::<*const c_void>(1) as *mut c_void },
+        ctx.arg::<*const c_void>(1) as *mut c_void,
         core::ptr::null_mut(),
-        unsafe { ctx.arg(3) },
+        ctx.arg(3),
     )
 }
 #[lsm(hook = "inode_symlink", sleepable)]
 pub fn inode_symlink(ctx: LsmContext) -> i32 {
     namespace_change(
-        unsafe { ctx.arg::<*const c_void>(1) as *mut c_void },
+        ctx.arg::<*const c_void>(1) as *mut c_void,
         core::ptr::null_mut(),
-        unsafe { ctx.arg(3) },
+        ctx.arg(3),
     )
 }
 #[lsm(hook = "inode_mknod", sleepable)]
 pub fn inode_mknod(ctx: LsmContext) -> i32 {
     namespace_change(
-        unsafe { ctx.arg::<*const c_void>(1) as *mut c_void },
+        ctx.arg::<*const c_void>(1) as *mut c_void,
         core::ptr::null_mut(),
-        unsafe { ctx.arg(4) },
+        ctx.arg(4),
     )
 }
 /// All Linux/400 attributes are service-owned, including on untagged files.
@@ -572,8 +568,8 @@ fn metadata_change(name: *const u8, previous: i32) -> i32 {
 }
 #[lsm(hook = "inode_setxattr")]
 pub fn inode_setxattr(ctx: LsmContext) -> i32 {
-    let name = unsafe { ctx.arg::<*const u8>(2) };
-    let result = metadata_change(name, unsafe { ctx.arg(6) });
+    let name = ctx.arg::<*const u8>(2);
+    let result = metadata_change(name, ctx.arg(6));
     if result != 0 {
         return result;
     }
@@ -590,7 +586,7 @@ pub fn inode_setxattr(ctx: LsmContext) -> i32 {
             0,
         )
     } != 0
-        || CATALOG.insert(&key, &1, 0).is_err()
+        || CATALOG.insert(key, 1, 0).is_err()
     {
         return EACCES;
     }
@@ -598,11 +594,11 @@ pub fn inode_setxattr(ctx: LsmContext) -> i32 {
 }
 #[lsm(hook = "inode_removexattr")]
 pub fn inode_removexattr(ctx: LsmContext) -> i32 {
-    metadata_change(unsafe { ctx.arg(2) }, unsafe { ctx.arg(3) })
+    metadata_change(ctx.arg(2), ctx.arg(3))
 }
 #[lsm(hook = "inode_post_removexattr")]
 pub fn inode_post_removexattr(ctx: LsmContext) -> i32 {
-    let name = unsafe { ctx.arg::<*const u8>(1) };
+    let name = ctx.arg::<*const u8>(1);
     if unsafe { bpf_probe_read_kernel(name.cast::<[u8; 18]>()) } == Ok(*b"user.l400.objtype\0") {
         let mut key = [0_u64; 2];
         if unsafe {
@@ -613,7 +609,7 @@ pub fn inode_post_removexattr(ctx: LsmContext) -> i32 {
             )
         } == 0
         {
-            let _ = CATALOG.remove(&key);
+            let _ = CATALOG.remove(key);
         }
     }
     0

@@ -10,6 +10,9 @@ La distribución está en desarrollo. El [plan de implementación](docs/plan/imp
 
 Se requiere Linux con xattrs, Rust estable y toolchain C. PostgreSQL y GnuCOBOL son necesarios para los flujos de datos y COBOL. Las pruebas de integración utilizan contenedores Docker.
 
+Usar últimas versiones estables verificadas; pins, auditoría y excepciones de
+compatibilidad figuran en [Dependencias](docs/DEPENDENCIES.md).
+
 ```sh
 cargo build --workspace --exclude l400-ebpf --lib --bins --examples
 cargo fmt --all --check
