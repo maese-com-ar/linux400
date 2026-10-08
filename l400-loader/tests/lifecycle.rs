@@ -1,0 +1,81 @@
+use std::{
+    fs,
+    process::{Child, Command, Stdio},
+    time::{Duration, Instant},
+};
+
+fn loader(root: &std::path::Path) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_l400-loader"));
+    cmd.env("L400_RUN_DIR", root)
+        .env("L400_BPF_PATH", root.join("missing-bpf"));
+    cmd
+}
+struct Guard(Child);
+impl Drop for Guard {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+#[test]
+fn duplicate_process_preserves_status_and_sigterm_stops_owner() {
+    let root = tempfile::tempdir().unwrap();
+    let mut child = Guard(
+        loader(root.path())
+            .args(["--mode", "dev"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let status = root.path().join("loader-status");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let original = loop {
+        if let Ok(text) = fs::read_to_string(&status)
+            && text.contains("phase=fallback\n")
+        {
+            break text;
+        }
+        assert!(Instant::now() < deadline, "loader did not reach fallback");
+        assert!(child.0.try_wait().unwrap().is_none(), "loader exited early");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let second = loader(root.path())
+        .args(["--mode", "dev", "--once"])
+        .output()
+        .unwrap();
+    assert!(!second.status.success());
+    assert_eq!(fs::read_to_string(&status).unwrap(), original);
+    assert_eq!(unsafe { libc::kill(child.0.id() as i32, libc::SIGTERM) }, 0);
+    assert!(child.0.wait().unwrap().success());
+    let read = loader(root.path()).arg("--status").output().unwrap();
+    assert!(read.status.success());
+    let stdout = String::from_utf8(read.stdout).unwrap();
+    assert!(stdout.contains("phase=stopped\n") && stdout.contains("protection_active=0\n"));
+}
+#[test]
+fn status_is_read_only_and_rejects_unwitnessed_active_report() {
+    let root = tempfile::tempdir().unwrap();
+    assert!(
+        !loader(root.path())
+            .arg("--status")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+    let stale =
+        "mode=full\nphase=active\nprotection_active=1\neffective_mode=full\nknown_gaps=none\n";
+    let path = root.path().join("loader-status");
+    fs::write(&path, stale).unwrap();
+    let result = loader(root.path()).arg("--status").output().unwrap();
+    assert!(result.status.success());
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(
+        text.contains("phase=lost\n")
+            && text.contains("protection_active=0\n")
+            && text.contains("effective_mode=degraded\n")
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), stale);
+}

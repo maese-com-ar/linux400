@@ -44,12 +44,18 @@ const COMMAND_BINARIES: &[&str] = &[
     "DSPPOLICY",
     "DSPAUD",
     "CRTLIB",
+    "WRKLIB",
+    "DSPLIB",
     "DLTLIB",
     "ADDLIBLE",
+    "RMVLIBLE",
+    "CHGLIBL",
+    "DSPLIBL",
     "CHGCURLIB",
     "RNMOBJ",
     "CRTPGM",
     "CRTCLPGM",
+    "CRTCBLPGM",
     "CALL",
     "GO",
     "SIGNOFF",
@@ -63,6 +69,16 @@ const COMMAND_BINARIES: &[&str] = &[
     "CRTPF",
     "CRTLF",
     "DSPPFM",
+    "DSPFFD",
+    "DSPFD",
+    "DSPDBR",
+    "CRTSRCPF",
+    "CPYSRCF",
+    "CHGPFM",
+    "RMVM",
+    "OVRDBF",
+    "DLTOVR",
+    "DSPOVR",
     "CLRPFM",
     "ADDPFM",
     "WRTPFM",
@@ -78,7 +94,35 @@ fn main() -> ExitCode {
         Err(code) => return code,
     };
 
-    dispatch(&invocation.command, &invocation.args)
+    if invocation.command != "STRSQL"
+        && let Err(error) = l400::cl::validate_arguments(&invocation.args)
+    {
+        eprintln!("{error}");
+        return ExitCode::from(2);
+    }
+    if let Some(mut session) = l400::service::RuntimeSession::configured() {
+        return match session.command(&invocation.command, &invocation.args) {
+            Ok(response) => {
+                println!("{} {}", response.code, response.message);
+                if response.succeeded() {
+                    ExitCode::SUCCESS
+                } else {
+                    ExitCode::from(1)
+                }
+            }
+            Err(error) => {
+                eprintln!("CPF9898 {error}");
+                ExitCode::from(1)
+            }
+        };
+    }
+    l400::ffi::clear_last_cpf();
+    let exit = dispatch(&invocation.command, &invocation.args);
+    if exit == ExitCode::SUCCESS && l400::ffi::l400_last_cpf_code() != 0 {
+        ExitCode::from(1)
+    } else {
+        exit
+    }
 }
 
 struct Invocation {
@@ -119,6 +163,16 @@ impl Invocation {
 
 fn dispatch(command: &str, args: &[String]) -> ExitCode {
     match command {
+        "CRTSRCPF" | "CPYSRCF" | "CHGPFM" | "RMVM" | "CRTCBLPGM" => {
+            eprintln!("CPF9898 This command requires L400_RUNTIME_SOCKET");
+            ExitCode::from(1)
+        }
+        "DSPFD" | "DSPDBR" | "DSPFFD" | "OVRDBF" | "DLTOVR" | "DSPOVR" => {
+            eprintln!(
+                "CPF9898 This command requires L400_RUNTIME_SOCKET and the PostgreSQL profile"
+            );
+            ExitCode::from(1)
+        }
         "WRKSYSSTS" => {
             ffi_commands::l400_wrksyssts();
             ExitCode::SUCCESS
@@ -276,13 +330,14 @@ fn dispatch(command: &str, args: &[String]) -> ExitCode {
             ffi_commands::l400_dspaudit();
             ExitCode::SUCCESS
         }
-        "CRTLIB" => dispatch_unary_required(
+        "CRTLIB" => dispatch_spec(
             command,
             args,
-            &["LIB", "NAME"],
-            "CRTLIB LIB(QGPL)",
+            &["LIB", "NAME", "TEXT", "CRTAUT"],
             ffi_commands::l400_crtlib,
         ),
+        "WRKLIB" => dispatch_spec(command, args, &["LIB"], ffi_commands::l400_wrklib),
+        "DSPLIB" => dispatch_spec(command, args, &["LIB"], ffi_commands::l400_dsplib),
         "DLTLIB" => dispatch_unary_required(
             command,
             args,
@@ -297,6 +352,23 @@ fn dispatch(command: &str, args: &[String]) -> ExitCode {
             "ADDLIBLE LIB(QGPL)",
             ffi_commands::l400_addlible,
         ),
+        "RMVLIBLE" => dispatch_unary_required(
+            command,
+            args,
+            &["LIB"],
+            "RMVLIBLE LIB(QGPL)",
+            ffi_commands::l400_rmvlible,
+        ),
+        "CHGLIBL" => dispatch_spec(
+            command,
+            args,
+            &["LIB", "POSITION"],
+            ffi_commands::l400_chglibl,
+        ),
+        "DSPLIBL" => {
+            ffi_commands::l400_dsplibl();
+            ExitCode::SUCCESS
+        }
         "CHGCURLIB" => dispatch_unary_required(
             command,
             args,
@@ -772,7 +844,10 @@ fn command_spec(args: &[String], keys: &[&str]) -> String {
     for key in keys {
         if let Some(value) = extract_named_arg(args, &[*key]) {
             let normalized_key = if *key == "FILTER" { "OBJ" } else { key };
-            parts.push(format!("{}={}", normalized_key.to_uppercase(), value));
+            parts.push(l400::cl::encode_field(
+                normalized_key,
+                &l400::cl::decode_value(&value),
+            ));
         }
     }
 
@@ -783,7 +858,10 @@ fn command_spec(args: &[String], keys: &[&str]) -> String {
             .iter()
             .any(|part| part.starts_with(&format!("{normalized_key}=")))
         {
-            parts.push(format!("{normalized_key}={first_positional}"));
+            parts.push(l400::cl::encode_field(
+                &normalized_key,
+                &l400::cl::decode_value(first_positional),
+            ));
         }
     }
 
@@ -799,22 +877,8 @@ fn normalize_spec_key(key: &str) -> String {
 }
 
 fn parse_named_arg(token: &str, key: &str) -> Option<String> {
-    if token.len() > key.len() + 2
-        && token[..key.len()].eq_ignore_ascii_case(key)
-        && token[key.len()..].starts_with('(')
-        && token.ends_with(')')
-    {
-        return Some(token[key.len() + 1..token.len() - 1].trim().to_string());
-    }
-
-    if token.len() > key.len() + 1
-        && token[..key.len()].eq_ignore_ascii_case(key)
-        && token[key.len()..].starts_with('=')
-    {
-        return Some(token[key.len() + 1..].trim().to_string());
-    }
-
-    None
+    let (candidate, value) = l400::cl::named_argument(token).ok()??;
+    candidate.eq_ignore_ascii_case(key).then_some(value)
 }
 
 fn positional_args(args: &[String], keys: &[&str]) -> Vec<String> {
@@ -902,7 +966,7 @@ mod tests {
 
         assert_eq!(
             command_spec(&args, &["OBJ", "OBJTYPE", "LIB"]),
-            "OBJ=QSYS/WRK* OBJTYPE=*CMD LIB=QSYS"
+            "OBJ='QSYS/WRK*' OBJTYPE='*CMD' LIB='QSYS'"
         );
     }
 
@@ -912,7 +976,7 @@ mod tests {
 
         assert_eq!(
             command_spec(&args, &["OBJ", "CONFIRM"]),
-            "CONFIRM=*YES OBJ=QGPL/DEMO"
+            "CONFIRM='*YES' OBJ='QGPL/DEMO'"
         );
     }
 
@@ -920,14 +984,14 @@ mod tests {
     fn command_spec_maps_positional_to_first_command_key() {
         let args = vec!["QPGMR".to_string()];
 
-        assert_eq!(command_spec(&args, &["USRPRF", "ACTION"]), "USRPRF=QPGMR");
+        assert_eq!(command_spec(&args, &["USRPRF", "ACTION"]), "USRPRF='QPGMR'");
     }
 
     #[test]
     fn command_spec_does_not_overwrite_named_first_key() {
         let args = vec!["USRPRF(QPGMR)".to_string(), "EXTRA".to_string()];
 
-        assert_eq!(command_spec(&args, &["USRPRF", "ACTION"]), "USRPRF=QPGMR");
+        assert_eq!(command_spec(&args, &["USRPRF", "ACTION"]), "USRPRF='QPGMR'");
     }
 
     #[test]

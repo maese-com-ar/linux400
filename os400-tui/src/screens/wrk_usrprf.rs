@@ -1,3 +1,4 @@
+use crate::screens::classic;
 use crossterm::event::{KeyCode, KeyEvent};
 use l400::{
     copy_object, create_object_with_metadata, describe_object, list_objects, read_string_attr,
@@ -6,7 +7,6 @@ use l400::{
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
-    widgets::{Block, Borders, Paragraph},
 };
 use std::path::PathBuf;
 
@@ -226,11 +226,11 @@ impl Screen for WrkUsrPrf {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
-                Constraint::Length(4), // Header
+                Constraint::Length(7), // Header
                 Constraint::Min(0),    // Table
                 Constraint::Length(1), // Ruler line
-                Constraint::Length(3), // Status
-                Constraint::Length(3), // Help
+                Constraint::Length(1), // Status
+                Constraint::Length(2), // Help
             ])
             .split(crate::screens::screen_area(frame));
 
@@ -265,6 +265,9 @@ impl Screen for WrkUsrPrf {
             };
         }
 
+        let Some(key) = self.table.confirm_option(key) else {
+            return ScreenResult::none();
+        };
         match key.code {
             KeyCode::F(3) | KeyCode::F(12) | KeyCode::Esc => ScreenResult::back(),
             KeyCode::F(5) => {
@@ -310,21 +313,37 @@ impl Screen for WrkUsrPrf {
 
 impl WrkUsrPrf {
     fn render_header(&self, frame: &mut Frame, area: Rect) {
-        let edit = match self.edit_mode {
-            Some(EditMode::Create) => format!("Create profile: {}", self.edit_buffer),
-            Some(EditMode::Copy) => format!("Copy to profile: {}", self.edit_buffer),
-            Some(EditMode::Rename) => format!("Rename to profile: {}", self.edit_buffer),
-            None => "Options: 2=Create 3=Copy 4=Disable 5=Display 7=Rename".to_string(),
-        };
-        frame.render_widget(
-            Paragraph::new(edit).style(STYLE_NORMAL).block(
-                Block::default()
-                    .title(" WRKUSRPRF ")
-                    .style(STYLE_HEADER)
-                    .borders(Borders::ALL)
-                    .border_style(STYLE_BORDER),
-            ),
+        classic::title(frame, area, "", "Work with User Profiles");
+        if let Some(mode) = &self.edit_mode {
+            let label = match mode {
+                EditMode::Create => "Create profile",
+                EditMode::Copy => "Copy to profile",
+                EditMode::Rename => "New profile name",
+            };
+            classic::line(
+                frame,
+                area,
+                2,
+                1,
+                format!("{label}: {}", self.edit_buffer),
+                STYLE_NORMAL,
+            );
+        }
+        classic::line(
+            frame,
             area,
+            4,
+            1,
+            "Type options, press Enter.",
+            STYLE_NORMAL,
+        );
+        classic::line(
+            frame,
+            area,
+            5,
+            1,
+            "2=Create  3=Copy  4=Disable  5=Display  7=Rename",
+            STYLE_NORMAL,
         );
     }
 

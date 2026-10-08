@@ -15,19 +15,36 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 2;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 11;
 
 impl CommandMetadata {
-    pub fn status(&self) -> &'static str {
+    pub fn linux400_level(&self) -> &'static str {
         match self.name {
-            // Experimental: implementación parcial, interfaz puede cambiar
-            "CRTCMD" | "STRSQL" => "experimental",
-            // Stubs: implementación mínima o placeholder
-            "GO" | "SIGNOFF" | "STRPDM" | "STRSEU" | "PWRDWNSYS" => "stub",
-            // Admin-only: operaciones destructivas que requieren autoridad *ALL
-            "DLTLIB" | "DLTOBJ" | "DLTMBR" | "DLTOUTQ" | "DLTSPLF" => "admin-only",
-            // Stable: implementación funcional para V1
-            _ => "stable",
+            "GO" | "SIGNOFF" | "STRPDM" | "STRSEU" | "PWRDWNSYS" | "WRKUSRPRF" | "DSPPOLICY"
+            | "DSPAUD" => "L1",
+            "CRTPF" | "CRTLF" | "DSPPFM" | "CLRPFM" | "ADDPFM" | "WRTPFM" | "CRTDTAQ"
+            | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" | "DSPOBJAUT" | "GRTOBJAUT" | "RVKOBJAUT"
+            | "CHKOBJAUT" | "CRTCMD" | "STRSQL" | "DLTLIB" | "DLTOUTQ" | "DLTSPLF" | "CHGSPLFA"
+            | "DSPFFD" | "CRTSRCPF" | "WRKMBRPDM" | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM"
+            | "CPYSRCF" | "CHGPFM" | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR"
+            | "CRTPGM" | "CRTCBLPGM" | "CALL" => "L2",
+            "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
+            | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "WRKSPLF" | "WRKOUTQ" | "CRTOUTQ"
+            | "DSPSPLF" | "SBMJOB" | "CRTCLPGM" | "CRTLIB" | "WRKLIB" | "DSPLIB" | "ADDLIBLE"
+            | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL" | "CHGCURLIB" | "WRKOBJ" | "DSPOBJD"
+            | "CHGOBJD" | "DLTOBJ" | "CPYOBJ" | "RNMOBJ" | "CHKOBJINT" => "L3",
+            _ => "L0",
+        }
+    }
+
+    pub fn status(&self) -> &'static str {
+        match self.linux400_level() {
+            "L5" => "release-gated",
+            "L4" => "ibmi-shaped",
+            "L3" => "operational",
+            "L2" => "partial",
+            "L1" => "stub-visible",
+            _ => "planned",
         }
     }
 
@@ -54,6 +71,116 @@ impl CommandMetadata {
             .collect()
     }
 }
+
+const OVRDBF_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "FILE",
+        type_: "NAME",
+        required: true,
+        values: "program file name",
+        default: "",
+    },
+    CommandParameter {
+        name: "TOFILE",
+        type_: "QUAL",
+        required: false,
+        values: "*FILE,library/file",
+        default: "*FILE",
+    },
+    CommandParameter {
+        name: "MBR",
+        type_: "NAME",
+        required: false,
+        values: "*FIRST,member name",
+        default: "",
+    },
+    CommandParameter {
+        name: "OVRSCOPE",
+        type_: "CHAR",
+        required: true,
+        values: "*JOB,*CALLLVL",
+        default: "",
+    },
+    CommandParameter {
+        name: "POSITION",
+        type_: "CHAR",
+        required: false,
+        values: "*NONE,*START,*END",
+        default: "*NONE",
+    },
+];
+const DLTOVR_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "FILE",
+        type_: "CHAR",
+        required: true,
+        values: "*ALL,file names",
+        default: "",
+    },
+    CommandParameter {
+        name: "LVL",
+        type_: "CHAR",
+        required: true,
+        values: "*JOB,*",
+        default: "",
+    },
+];
+const DSPOVR_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "FILE",
+        type_: "NAME",
+        required: false,
+        values: "*ALL,file name",
+        default: "*ALL",
+    },
+    CommandParameter {
+        values: "*JOB,*,active call level",
+        ..DLTOVR_PARAMS[1]
+    },
+    CommandParameter {
+        name: "MRGOVR",
+        type_: "CHAR",
+        required: false,
+        values: "*YES,*NO",
+        default: "*NO",
+    },
+];
+
+const DSPFD_PARAMS: &[CommandParameter] = &[
+    FILE_PARAMS[0],
+    CommandParameter {
+        name: "TYPE",
+        type_: "CHAR",
+        required: false,
+        values: "*ALL,*ATR,*ACCPTH,*RCDFMT,*MBRLIST,*MBR",
+        default: "*ALL",
+    },
+    CommandParameter {
+        name: "OUTPUT",
+        type_: "CHAR",
+        required: false,
+        values: "*",
+        default: "*",
+    },
+];
+const DSPDBR_PARAMS: &[CommandParameter] = &[
+    FILE_PARAMS[0],
+    CommandParameter {
+        name: "MBR",
+        type_: "NAME",
+        required: false,
+        values: "*NONE,member name",
+        default: "*NONE",
+    },
+    CommandParameter {
+        name: "RCDFMT",
+        type_: "NAME",
+        required: false,
+        values: "*NONE",
+        default: "*NONE",
+    },
+    DSPFD_PARAMS[2],
+];
 
 const NO_PARAMS: &[CommandParameter] = &[];
 const JOB_FILTER_PARAMS: &[CommandParameter] = &[
@@ -265,6 +392,13 @@ const COPY_OBJ_PARAMS: &[CommandParameter] = &[
         values: "*PGM,*FILE,*DTAQ,*CMD,*LIB,*OUTQ,*ALL",
         default: "*ALL",
     },
+    CommandParameter {
+        name: "DATA",
+        type_: "CHAR",
+        required: false,
+        values: "*YES,*NO",
+        default: "*YES",
+    },
 ];
 const CHANGE_OBJ_PARAMS: &[CommandParameter] = &[
     CommandParameter {
@@ -381,7 +515,7 @@ const GRANT_AUTH_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "USER",
         type_: "NAME",
-        required: true,
+        required: false,
         values: "user profile",
         default: "",
     },
@@ -391,6 +525,13 @@ const GRANT_AUTH_PARAMS: &[CommandParameter] = &[
         required: true,
         values: "*USE,*CHANGE,*ALL,*EXCLUDE",
         default: "*USE",
+    },
+    CommandParameter {
+        name: "GROUP",
+        type_: "NAME",
+        required: false,
+        values: "NSS group; exclusive with USER",
+        default: "",
     },
 ];
 const REVOKE_AUTH_PARAMS: &[CommandParameter] = &[
@@ -418,9 +559,23 @@ const REVOKE_AUTH_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "USER",
         type_: "NAME",
-        required: true,
+        required: false,
         values: "user profile",
         default: "",
+    },
+    CommandParameter {
+        name: "GROUP",
+        type_: "NAME",
+        required: false,
+        values: "group name or *GID:number; exclusive with USER",
+        default: "",
+    },
+    CommandParameter {
+        name: "AUT",
+        type_: "CHAR",
+        required: false,
+        values: "*ALL",
+        default: "*ALL",
     },
 ];
 const CHECK_AUTH_PARAMS: &[CommandParameter] = &[
@@ -467,6 +622,29 @@ const LIB_PARAMS: &[CommandParameter] = &[CommandParameter {
     values: "library name",
     default: "",
 }];
+const LIB_FILTER_PARAMS: &[CommandParameter] = &[CommandParameter {
+    name: "LIB",
+    type_: "NAME",
+    required: false,
+    values: "library name, *ALL, *ALLUSR",
+    default: "*ALL",
+}];
+const LIBLIST_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "LIB",
+        type_: "NAME",
+        required: false,
+        values: "library name",
+        default: "",
+    },
+    CommandParameter {
+        name: "POSITION",
+        type_: "CHAR",
+        required: false,
+        values: "*FIRST,*LAST",
+        default: "*FIRST",
+    },
+];
 const RENAME_OBJ_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "OBJ",
@@ -490,6 +668,16 @@ const PGM_PARAMS: &[CommandParameter] = &[CommandParameter {
     values: "LIB/PGM",
     default: "",
 }];
+const CALL_PARAMS: &[CommandParameter] = &[
+    PGM_PARAMS[0],
+    CommandParameter {
+        name: "PARM",
+        type_: "CHAR",
+        required: false,
+        values: "UTF-8 character argument list",
+        default: "",
+    },
+];
 const CLPGM_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "PGM",
@@ -501,16 +689,44 @@ const CLPGM_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "SRCFILE",
         type_: "NAME",
-        required: false,
+        required: true,
         values: "LIB/FILE",
-        default: "QGPL/QCLSRC",
+        default: "",
     },
     CommandParameter {
         name: "SRCMBR",
         type_: "NAME",
-        required: false,
+        required: true,
         values: "member name",
-        default: "MAIN.CLP",
+        default: "",
+    },
+    CommandParameter {
+        name: "REPLACE",
+        type_: "CHAR",
+        required: false,
+        values: "*NO,*YES",
+        default: "*NO",
+    },
+    CommandParameter {
+        name: "TEXT",
+        type_: "CHAR",
+        required: false,
+        values: "program description",
+        default: "",
+    },
+];
+const CBLPGM_PARAMS: &[CommandParameter] = &[
+    CLPGM_PARAMS[0],
+    CLPGM_PARAMS[1],
+    CLPGM_PARAMS[2],
+    CLPGM_PARAMS[3],
+    CLPGM_PARAMS[4],
+    CommandParameter {
+        name: "SRCFMT",
+        type_: "CHAR",
+        required: false,
+        values: "*FREE,*FIXED",
+        default: "*FREE",
     },
 ];
 const MENU_PARAMS: &[CommandParameter] = &[CommandParameter {
@@ -557,6 +773,52 @@ const FILE_PARAMS: &[CommandParameter] = &[
         required: false,
         values: "member name",
         default: "PF_MEMBER",
+    },
+];
+const SOURCE_FILE_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "FILE",
+        type_: "NAME",
+        required: true,
+        values: "LIB/FILE",
+        default: "",
+    },
+    CommandParameter {
+        name: "TEXT",
+        type_: "CHAR",
+        required: false,
+        values: "description",
+        default: "",
+    },
+];
+const SOURCE_MEMBER_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "FILE",
+        type_: "NAME",
+        required: true,
+        values: "LIB/FILE",
+        default: "",
+    },
+    CommandParameter {
+        name: "MBR",
+        type_: "NAME",
+        required: true,
+        values: "member",
+        default: "",
+    },
+    CommandParameter {
+        name: "SRCTYPE",
+        type_: "CHAR",
+        required: false,
+        values: "source type for SRC files",
+        default: "",
+    },
+    CommandParameter {
+        name: "TEXT",
+        type_: "CHAR",
+        required: false,
+        values: "description for SRC files",
+        default: "",
     },
 ];
 const FILE_CREATE_PARAMS: &[CommandParameter] = &[
@@ -623,6 +885,27 @@ const FILE_CREATE_PARAMS: &[CommandParameter] = &[
         values: "*READY,*HELD,*SAVED",
         default: "*READY",
     },
+    CommandParameter {
+        name: "DDS",
+        type_: "CHAR",
+        required: false,
+        values: "DDS source; runtime PostgreSQL profile",
+        default: "",
+    },
+    CommandParameter {
+        name: "SRCFILE",
+        type_: "NAME",
+        required: false,
+        values: "source file; requires SRCMBR",
+        default: "",
+    },
+    CommandParameter {
+        name: "SRCMBR",
+        type_: "NAME",
+        required: false,
+        values: "DDS member",
+        default: "",
+    },
 ];
 const LF_CREATE_PARAMS: &[CommandParameter] = &[
     CommandParameter {
@@ -665,6 +948,20 @@ const LF_CREATE_PARAMS: &[CommandParameter] = &[
         type_: "CHAR",
         required: false,
         values: "description",
+        default: "",
+    },
+    CommandParameter {
+        name: "DDS",
+        type_: "CHAR",
+        required: false,
+        values: "DDS source with PFILE; runtime PostgreSQL profile",
+        default: "",
+    },
+    CommandParameter {
+        name: "SRCMBR",
+        type_: "NAME",
+        required: false,
+        values: "DDS member of SRCFILE",
         default: "",
     },
 ];
@@ -757,6 +1054,13 @@ const MEMBER_DELETE_PARAMS: &[CommandParameter] = &[
         values: "*YES,*NO",
         default: "*NO",
     },
+    CommandParameter {
+        name: "REVISION",
+        type_: "CHAR",
+        required: false,
+        values: "selected member revision",
+        default: "",
+    },
 ];
 const MEMBER_COPY_PARAMS: &[CommandParameter] = &[
     CommandParameter {
@@ -780,6 +1084,20 @@ const MEMBER_COPY_PARAMS: &[CommandParameter] = &[
         values: "target member",
         default: "",
     },
+    CommandParameter {
+        name: "TOFILE",
+        type_: "CHAR",
+        required: false,
+        values: "destination source file",
+        default: "",
+    },
+    CommandParameter {
+        name: "REVISION",
+        type_: "CHAR",
+        required: false,
+        values: "source member revision",
+        default: "",
+    },
 ];
 const MEMBER_CHANGE_PARAMS: &[CommandParameter] = &[
     CommandParameter {
@@ -801,6 +1119,85 @@ const MEMBER_CHANGE_PARAMS: &[CommandParameter] = &[
         type_: "CHAR",
         required: false,
         values: "member text",
+        default: "",
+    },
+    CommandParameter {
+        name: "SRCTYPE",
+        type_: "CHAR",
+        required: false,
+        values: "source type, *SAME, *NONE",
+        default: "",
+    },
+    CommandParameter {
+        name: "REVISION",
+        type_: "CHAR",
+        required: false,
+        values: "selected member revision",
+        default: "",
+    },
+];
+const SOURCE_COPY_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "FROMFILE",
+        type_: "NAME",
+        required: true,
+        values: "LIB/FILE",
+        default: "",
+    },
+    CommandParameter {
+        name: "TOFILE",
+        type_: "NAME",
+        required: true,
+        values: "LIB/FILE",
+        default: "",
+    },
+    CommandParameter {
+        name: "FROMMBR",
+        type_: "NAME",
+        required: true,
+        values: "source member",
+        default: "",
+    },
+    CommandParameter {
+        name: "TOMBR",
+        type_: "NAME",
+        required: false,
+        values: "target member",
+        default: "*FROMMBR",
+    },
+    CommandParameter {
+        name: "MBROPT",
+        type_: "CHAR",
+        required: false,
+        values: "*REPLACE,*ADD",
+        default: "*REPLACE",
+    },
+    CommandParameter {
+        name: "TEXT",
+        type_: "CHAR",
+        required: false,
+        values: "*SAME,*FROMMBR",
+        default: "*SAME",
+    },
+    CommandParameter {
+        name: "SRCTYPE",
+        type_: "CHAR",
+        required: false,
+        values: "*SAME,*FROMMBR",
+        default: "*SAME",
+    },
+    CommandParameter {
+        name: "REVISION",
+        type_: "CHAR",
+        required: false,
+        values: "source revision",
+        default: "",
+    },
+    CommandParameter {
+        name: "TOREVISION",
+        type_: "CHAR",
+        required: false,
+        values: "target revision or *NEW",
         default: "",
     },
 ];
@@ -885,7 +1282,7 @@ const WRKCMD_PARAMS: &[CommandParameter] = &[
         name: "STATUS",
         type_: "CHAR",
         required: false,
-        values: "stable,experimental,admin-only",
+        values: "*ALL,L0,L1,L2,L3,L4,L5,planned,stub-visible,partial,operational,ibmi-shaped,release-gated",
         default: "*ALL",
     },
 ];
@@ -1276,6 +1673,18 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         parameters: LIB_PARAMS,
     },
     CommandMetadata {
+        name: "WRKLIB",
+        text: "Work with libraries",
+        authority: "*USE",
+        parameters: LIB_FILTER_PARAMS,
+    },
+    CommandMetadata {
+        name: "DSPLIB",
+        text: "Display library",
+        authority: "*USE",
+        parameters: LIB_FILTER_PARAMS,
+    },
+    CommandMetadata {
         name: "DLTLIB",
         text: "Delete library",
         authority: "*ALL",
@@ -1286,6 +1695,24 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         text: "Add library list entry",
         authority: "*USE",
         parameters: LIB_PARAMS,
+    },
+    CommandMetadata {
+        name: "RMVLIBLE",
+        text: "Remove library list entry",
+        authority: "*USE",
+        parameters: LIB_PARAMS,
+    },
+    CommandMetadata {
+        name: "CHGLIBL",
+        text: "Change library list",
+        authority: "*USE",
+        parameters: LIBLIST_PARAMS,
+    },
+    CommandMetadata {
+        name: "DSPLIBL",
+        text: "Display library list",
+        authority: "*USE",
+        parameters: NO_PARAMS,
     },
     CommandMetadata {
         name: "CHGCURLIB",
@@ -1319,9 +1746,9 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "CRTPGM",
-        text: "Create program",
+        text: "Create C program from source (Linux/400)",
         authority: "*CHANGE",
-        parameters: PGM_PARAMS,
+        parameters: CLPGM_PARAMS,
     },
     CommandMetadata {
         name: "CRTCLPGM",
@@ -1330,10 +1757,16 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         parameters: CLPGM_PARAMS,
     },
     CommandMetadata {
+        name: "CRTCBLPGM",
+        text: "Create COBOL program",
+        authority: "*CHANGE",
+        parameters: CBLPGM_PARAMS,
+    },
+    CommandMetadata {
         name: "CALL",
         text: "Call program",
         authority: "*USE",
-        parameters: PGM_PARAMS,
+        parameters: CALL_PARAMS,
     },
     CommandMetadata {
         name: "GO",
@@ -1372,10 +1805,68 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         parameters: FILE_PARAMS,
     },
     CommandMetadata {
+        name: "OVRDBF",
+        text: "Override with database file",
+        authority: "*USE",
+        parameters: OVRDBF_PARAMS,
+    },
+    CommandMetadata {
+        name: "DLTOVR",
+        text: "Delete file overrides",
+        authority: "*USE",
+        parameters: DLTOVR_PARAMS,
+    },
+    CommandMetadata {
+        name: "DSPOVR",
+        text: "Display file overrides",
+        authority: "*USE",
+        parameters: DSPOVR_PARAMS,
+    },
+    CommandMetadata {
+        name: "DSPFD",
+        text: "Display file description",
+        authority: "*USE",
+        parameters: DSPFD_PARAMS,
+    },
+    CommandMetadata {
+        name: "DSPDBR",
+        text: "Display database relations",
+        authority: "*USE",
+        parameters: DSPDBR_PARAMS,
+    },
+    CommandMetadata {
+        name: "DSPFFD",
+        text: "Display file field description",
+        authority: "*USE",
+        parameters: &[FILE_PARAMS[0]],
+    },
+    CommandMetadata {
         name: "WRKMBRPDM",
         text: "Work with members using PDM",
         authority: "*USE",
         parameters: FILE_PARAMS,
+    },
+    CommandMetadata {
+        name: "RMVM",
+        text: "Remove source member",
+        authority: "*ALL",
+        parameters: &[
+            MEMBER_DELETE_PARAMS[0],
+            MEMBER_DELETE_PARAMS[1],
+            MEMBER_DELETE_PARAMS[3],
+        ],
+    },
+    CommandMetadata {
+        name: "CHGPFM",
+        text: "Change source member",
+        authority: "*CHANGE",
+        parameters: MEMBER_CHANGE_PARAMS,
+    },
+    CommandMetadata {
+        name: "CPYSRCF",
+        text: "Copy source file member",
+        authority: "*CHANGE",
+        parameters: SOURCE_COPY_PARAMS,
     },
     CommandMetadata {
         name: "DLTMBR",
@@ -1394,6 +1885,12 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         text: "Change member description",
         authority: "*CHANGE",
         parameters: MEMBER_CHANGE_PARAMS,
+    },
+    CommandMetadata {
+        name: "CRTSRCPF",
+        text: "Create source physical file",
+        authority: "*CHANGE",
+        parameters: SOURCE_FILE_PARAMS,
     },
     CommandMetadata {
         name: "CRTPF",
@@ -1417,7 +1914,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         name: "ADDPFM",
         text: "Add physical file member",
         authority: "*CHANGE",
-        parameters: FILE_PARAMS,
+        parameters: SOURCE_MEMBER_PARAMS,
     },
     CommandMetadata {
         name: "WRTPFM",
@@ -1521,12 +2018,18 @@ mod tests {
         "DSPPOLICY",
         "DSPAUD",
         "CRTLIB",
+        "WRKLIB",
+        "DSPLIB",
         "DLTLIB",
         "ADDLIBLE",
+        "RMVLIBLE",
+        "CHGLIBL",
+        "DSPLIBL",
         "CHGCURLIB",
         "RNMOBJ",
         "CRTPGM",
         "CRTCLPGM",
+        "CRTCBLPGM",
         "CALL",
         "GO",
         "SIGNOFF",
@@ -1568,6 +2071,21 @@ mod tests {
                 "duplicate command metadata for {}",
                 metadata.name
             );
+        }
+    }
+
+    #[test]
+    fn stable_status_is_not_used_for_sub_operational_commands() {
+        for metadata in COMMAND_METADATA {
+            assert_ne!(
+                metadata.status(),
+                "stable",
+                "COMMAND_METADATA must use Linux/400 maturity status for {}",
+                metadata.name
+            );
+            if metadata.status() == "operational" {
+                assert_eq!(metadata.linux400_level(), "L3");
+            }
         }
     }
 }

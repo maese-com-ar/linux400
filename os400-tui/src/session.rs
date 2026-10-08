@@ -1,4 +1,4 @@
-use l400::l400_run_dir;
+use l400::{RuntimeSessionState, session_state_path, write_session_state};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -9,16 +9,27 @@ pub struct SessionState {
     pub library_list: Vec<String>,
     pub last_message: Option<String>,
     pub job_id: u64,
+    pub runtime_job_id: Option<String>,
 }
 
 #[derive(Debug, Clone)]
 pub struct SessionContext {
     inner: Arc<Mutex<SessionState>>,
     state_path: PathBuf,
+    history: Arc<Mutex<Vec<String>>>,
+    runtime: Option<Arc<Mutex<l400::service::RuntimeSession>>>,
 }
 
 impl SessionContext {
     pub fn new(job_id: u64) -> Self {
+        Self::create(job_id, l400::service::RuntimeSession::configured())
+    }
+
+    pub fn with_runtime(job_id: u64, socket: PathBuf) -> Self {
+        Self::create(job_id, Some(l400::service::RuntimeSession::new(socket)))
+    }
+
+    fn create(job_id: u64, runtime: Option<l400::service::RuntimeSession>) -> Self {
         let state = SessionState {
             user_profile: "QSECOFR".to_string(),
             current_library: "QGPL".to_string(),
@@ -29,13 +40,14 @@ impl SessionContext {
             ],
             last_message: None,
             job_id,
+            runtime_job_id: None,
         };
-        let state_path = l400_run_dir()
-            .join("sessions")
-            .join(format!("{job_id}.session"));
+        let state_path = session_state_path(&job_id.to_string());
         let context = Self {
             inner: Arc::new(Mutex::new(state)),
             state_path,
+            history: Arc::new(Mutex::new(Vec::new())),
+            runtime: runtime.map(|runtime| Arc::new(Mutex::new(runtime))),
         };
         #[cfg(not(test))]
         {
@@ -45,11 +57,43 @@ impl SessionContext {
         context
     }
 
+    pub fn remember_command(&self, command: &str) {
+        let command = command.trim();
+        if command.is_empty() {
+            return;
+        }
+        let mut history = self.history.lock().expect("history lock poisoned");
+        history.retain(|entry| entry != command);
+        history.insert(0, command.to_string());
+        history.truncate(100);
+    }
+
+    pub fn retrieve_command(&self, index: usize) -> Option<String> {
+        self.history
+            .lock()
+            .expect("history lock poisoned")
+            .get(index)
+            .cloned()
+    }
+
     pub fn snapshot(&self) -> SessionState {
         self.inner.lock().expect("session lock poisoned").clone()
     }
 
-    pub fn sign_on(&self, user_profile: &str) {
+    pub fn sign_on(&self, user_profile: &str) -> Result<(), String> {
+        if self.uses_runtime() {
+            let response = self.execute_runtime("SESSION", &[])?;
+            let profile = response
+                .session
+                .ok_or("Runtime omitted session identity")?
+                .profile;
+            if !profile.eq_ignore_ascii_case(user_profile) {
+                return Err(format!(
+                    "Authenticated operating-system profile is {profile}; start the terminal under the requested account"
+                ));
+            }
+            return Ok(());
+        }
         {
             let mut state = self.inner.lock().expect("session lock poisoned");
             state.user_profile = user_profile.trim().to_uppercase();
@@ -63,9 +107,87 @@ impl SessionContext {
         }
         self.apply_env();
         let _ = self.save();
+        Ok(())
+    }
+
+    pub fn uses_runtime(&self) -> bool {
+        self.runtime.is_some()
+    }
+
+    pub fn execute_runtime(
+        &self,
+        command: &str,
+        arguments: &[String],
+    ) -> Result<l400::service::Response, String> {
+        let runtime = self
+            .runtime
+            .as_ref()
+            .ok_or("Runtime service is not configured")?;
+        let response = runtime
+            .lock()
+            .map_err(|_| "Runtime connection unavailable")?
+            .structured(command, arguments)
+            .map_err(|e| e.to_string())?;
+        {
+            let mut state = self
+                .inner
+                .lock()
+                .map_err(|_| "Session context unavailable")?;
+            if let Some(info) = &response.session {
+                state.user_profile = info.profile.clone();
+                state.current_library = info.current_library.clone();
+                state.library_list = info.library_list.clone();
+                state.runtime_job_id = Some(info.job_id.clone());
+            }
+            state.last_message = Some(format!("{} {}", response.code, response.message));
+        }
+        if response.succeeded() {
+            Ok(response)
+        } else {
+            Err(format!("{} {}", response.code, response.message))
+        }
+    }
+
+    pub fn catalog_objects(
+        &self,
+        command: &str,
+        arguments: &[String],
+    ) -> Result<Vec<std::collections::BTreeMap<String, String>>, String> {
+        let response = self.execute_runtime(command, arguments)?;
+        let table = response
+            .tables
+            .first()
+            .ok_or("Runtime omitted catalog result")?;
+        table
+            .rows
+            .iter()
+            .map(|row| {
+                if row.len() != table.columns.len() {
+                    return Err("Invalid catalog row".into());
+                }
+                Ok(table
+                    .columns
+                    .iter()
+                    .cloned()
+                    .zip(row.iter().map(|cell| cell.clone().unwrap_or_default()))
+                    .collect())
+            })
+            .collect()
     }
 
     pub fn sign_off(&self) {
+        self.history.lock().expect("history lock poisoned").clear();
+        if let Some(runtime) = &self.runtime {
+            if let Ok(mut runtime) = runtime.lock() {
+                let socket = runtime.socket().to_path_buf();
+                runtime.close();
+                *runtime = l400::service::RuntimeSession::new(socket);
+            }
+            let mut state = self.inner.lock().expect("session lock poisoned");
+            state.runtime_job_id = None;
+            state.last_message = Some("Signed off".into());
+            return;
+        }
         {
             let mut state = self.inner.lock().expect("session lock poisoned");
             state.user_profile = "QSECOFR".to_string();
@@ -82,10 +204,24 @@ impl SessionContext {
             std::env::remove_var("L400_USER");
             std::env::remove_var("L400_CURLIB");
             std::env::remove_var("L400_LIBLIST");
+            std::env::remove_var("L400_JOB_ID");
         }
     }
 
     pub fn set_current_library(&self, library: &str) {
+        if let Err(error) = self.change_current_library(library) {
+            self.set_last_message(error);
+        }
+    }
+
+    pub fn change_current_library(&self, library: &str) -> Result<(), String> {
+        if self.uses_runtime() {
+            self.execute_runtime(
+                "CHGCURLIB",
+                &[format!("LIB({})", l400::cl::quote_value(library))],
+            )?;
+            return Ok(());
+        }
         let library = library.trim().to_uppercase();
         {
             let mut state = self.inner.lock().expect("session lock poisoned");
@@ -101,9 +237,19 @@ impl SessionContext {
         }
         self.apply_env();
         let _ = self.save();
+        Ok(())
     }
 
     pub fn add_library(&self, library: &str) {
+        if self.uses_runtime() {
+            if let Err(error) = self.execute_runtime(
+                "ADDLIBLE",
+                &[format!("LIB({})", l400::cl::quote_value(library))],
+            ) {
+                self.set_last_message(error);
+            }
+            return;
+        }
         let library = library.trim().to_uppercase();
         {
             let mut state = self.inner.lock().expect("session lock poisoned");
@@ -131,32 +277,81 @@ impl SessionContext {
     }
 
     pub fn apply_env(&self) {
+        if self.uses_runtime() {
+            return;
+        }
         let state = self.snapshot();
         unsafe {
             std::env::set_var("L400_USER", &state.user_profile);
             std::env::set_var("L400_CURLIB", &state.current_library);
             std::env::set_var("L400_LIBLIST", state.library_list.join(":"));
+            std::env::set_var("L400_JOB_ID", state.job_id.to_string());
         }
     }
 
     pub fn save(&self) -> std::io::Result<()> {
-        if let Some(parent) = self.state_path.parent() {
-            std::fs::create_dir_all(parent)?;
+        if self.uses_runtime() {
+            return Ok(());
         }
         let state = self.snapshot();
-        let payload = format!(
-            "job_id={}\nuser_profile={}\ncurrent_library={}\nlibrary_list={}\nlast_message={}\n",
-            state.job_id,
-            state.user_profile,
-            state.current_library,
-            state.library_list.join(":"),
-            state.last_message.unwrap_or_default().replace('\n', " ")
-        );
-        std::fs::write(&self.state_path, payload)
+        write_session_state(&RuntimeSessionState {
+            job_id: state.job_id.to_string(),
+            user_profile: state.user_profile,
+            current_library: state.current_library,
+            library_list: state.library_list,
+            last_message: state.last_message,
+        })
+        .map_err(std::io::Error::other)
     }
 
     pub fn state_path(&self) -> &PathBuf {
         &self.state_path
+    }
+}
+
+#[derive(Debug)]
+pub struct SourceDocument {
+    pub content: String,
+    pub revision: String,
+    pub source_type: String,
+}
+impl SessionContext {
+    pub fn source_document(
+        &self,
+        file: &str,
+        member: &str,
+        update: Option<(&str, &str)>,
+    ) -> Result<SourceDocument, String> {
+        let mut arguments = vec![
+            format!("FILE({})", l400::cl::quote_value(file)),
+            format!("MBR({})", l400::cl::quote_value(member)),
+            format!("OP({})", if update.is_some() { "WRITE" } else { "READ" }),
+        ];
+        if let Some((content, revision)) = update {
+            arguments.push(format!("CONTENT({})", l400::cl::quote_value(content)));
+            arguments.push(format!("REVISION({})", l400::cl::quote_value(revision)));
+        }
+        let response = self.execute_runtime("L400SRC", &arguments)?;
+        let table = response
+            .tables
+            .first()
+            .ok_or("Runtime omitted source document")?;
+        let row = table.rows.first().ok_or("Runtime omitted source row")?;
+        let get = |name: &str| -> Result<String, String> {
+            let index = table
+                .columns
+                .iter()
+                .position(|s| s == name)
+                .ok_or("Runtime omitted source column")?;
+            row.get(index)
+                .and_then(|s| s.clone())
+                .ok_or("Runtime omitted source value".into())
+        };
+        Ok(SourceDocument {
+            content: get("CONTENT")?,
+            revision: get("REVISION")?,
+            source_type: get("SRCTYPE")?,
+        })
     }
 }
 
@@ -199,7 +394,7 @@ mod tests {
         let _guard = EnvGuard::set("L400_RUN_DIR", temp.path().to_str().unwrap());
 
         let session = SessionContext::new(42);
-        session.sign_on("qpgmr");
+        session.sign_on("qpgmr").unwrap();
         session.set_current_library("testlib");
         session.add_library("mylib");
 

@@ -1,119 +1,62 @@
-# scripts
+# Construcción y pruebas
 
-## Objetivo
+Los scripts de `build/` producen los componentes y medios de instalación. `runtime/` contiene instalación, sesión, migración y soporte. `test/` conserva las verificaciones de componentes e integración.
 
-`scripts` contiene automatizacion de build, instalacion, runtime y pruebas. Su objetivo es convertir los crates de Linux/400 en un sistema arrancable/instalable, validar demos V1, ejecutar gates de release y dar herramientas de soporte como migracion, upgrade check y reportes.
+## Construcción de usuario
 
-Las subcarpetas principales son:
-
-- `build/`: construccion de userspace, rootfs, initramfs, kernel, ISO y release candidates.
-- `runtime/`: instalador, sesion, autologin, migracion, upgrade check y soporte.
-- `test/`: smoke tests, release gates, backup/restore, metadata upgrade y QEMU install.
-
-## Nivel de avance
-
-Estado: **medio**.
-
-Ya hay scripts para ISO live/install, instalacion a disco, QEMU smoke, backup/restore por `rsync -aX`, migracion de metadata, support report y gates de release.
-
-Para plena funcionalidad faltan:
-
-- flujo formal de PTFs con paquete, precheck, apply, rollback y auditoria;
-- comandos/pantallas de backup y restore integrados al operador, no solo recetas shell;
-- hardening de instalacion para mas discos, errores y upgrades;
-- cobertura automatizada de instalacion persistente en mas perfiles;
-- documentacion operacional para diagnostico y recuperacion.
-
-## Gate de release
-
-Gate minimo:
-
-```bash
-./scripts/test/test_release_rc.sh
+```sh
+cargo build --workspace --exclude l400-ebpf --lib --bins --examples
 ```
 
-Ese gate ejecuta tests de `l400`, `clc` y `os400-tui`, build de userspace, build eBPF opcional y smoke tests de objetos, toolchain, workloads, loader, backup/restore, migracion y support profile.
+Los scripts funcionales comparten los artefactos de `target/debug`. Para utilizarlos sin nuevas construcciones, establecer `L400_TEST_PREBUILT=1`. La revisión fuente debe corresponder a los binarios utilizados.
 
-Para validar instalacion y persistencia:
+`build/build_userspace.sh` construye y empaqueta todos los componentes en una invocación Cargo. El target predeterminado es `x86_64-unknown-linux-musl`. `ARTIFACT_PROFILE` admite `dev`, `degraded` y `full`; el último exige el bytecode eBPF.
 
-```bash
-RUN_E2E_INSTALL=1 ./scripts/test/test_release_rc.sh
+## Validación técnica
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --exclude l400-ebpf --all-targets -- -D warnings
+cargo test --workspace --exclude l400-ebpf --no-fail-fast -- --test-threads=1
+python3 scripts/test/test_runtime_toolchain.py
+L400_TEST_PREBUILT=1 RUN_BUILD_USERSPACE=0 ./scripts/test/test_release_rc.sh
 ```
 
-El build formal de RC:
+La integración requiere Docker, toolchain C, GnuCOBOL y artefactos preconstruidos. `--toolchain-bin-dir` permite utilizar una biblioteca nativa distinta de los binarios instrumentados; `--cobol-toolchain-root` selecciona una instalación local de GnuCOBOL. Los informes y logs se guardan en `output/validation/`.
 
-```bash
-./scripts/build/build_release_rc.sh
+Para medir cobertura, ejecutar las pruebas Rust mediante `cargo llvm-cov --no-report` con los mismos paquetes y compilar los ejemplos TUI bajo el entorno de `cargo llvm-cov show-env`. Después:
+
+```sh
+python3 scripts/test/test_runtime_toolchain.py \
+  --bin-dir target/llvm-cov-target/debug \
+  --toolchain-bin-dir target/debug \
+  --profile-dir target/llvm-cov-target
+cargo llvm-cov report --json --summary-only \
+  --output-path output/validation/coverage.json
 ```
 
-deja evidencia en `output/rc-evidence/<VERSION>/`: logs, entorno de reproduccion, support profile, artefactos y hashes.
+La suite ejecuta compilación y CALL reales de CL/C/COBOL, PostgreSQL, autoridades entre UID, DDS y cursores. Las pruebas históricas de restauración por copia de archivos conservan su alcance; no certifican SAV/RST ni recuperación transaccional de PostgreSQL.
 
-## Perfiles de plataforma
+## Distribución
 
-| Modo | Requisitos | Garantia operativa |
-| --- | --- | --- |
-| `dev` | Linux comun, Rust y xattrs; sin ZFS/BPF/cgroups obligatorios. | Desarrollo local, tests de runtime, compiladores, comandos y TUI. |
-| `degraded` | `/l400` persistente con xattrs y entorno parcial. | Operacion basica con auditoria runtime; el sistema debe mostrar degradacion. |
-| `full` | BPF LSM, BTF, cgroups v2, loader `full`, `/l400` persistente con xattrs y preferentemente ZFS `xattr=sa`. | Enforcement kernel y plataforma recomendada para instalacion estable. |
-
-`l400-support-report --write` es la fuente operativa para clasificar el modo efectivo.
-
-## Backup, restore y migracion
-
-`/l400` contiene el estado del sistema. Toda copia debe preservar xattrs.
-
-Backup con filesystem comun:
-
-```bash
-rsync -aX /l400/ /backup/l400/
+```sh
+RUN_E2E_INSTALL=1 ./scripts/build/build_release_rc.sh
 ```
 
-Restore:
+El pipeline produce userspace, rootfs, initramfs e ISO, y exige el smoke de instalación QEMU para un candidato de release. La evidencia se conserva en `output/rc-evidence/<VERSION>/`. `RUN_RC_GATE=0` genera un artefacto interno sin calificación de release.
 
-```bash
-rsync -aX --delete /backup/l400/ /l400/
-l400-bootstrap --quiet
-l400-support-report --write
-```
+La construcción requiere kernel, herramientas de imagen y permisos adecuados. El perfil `full` requiere BPF LSM, BTF, cgroups v2 y xattrs persistentes; ZFS con `xattr=sa` es preferible. Un skip de host no acredita una prueba obligatoria.
 
-Backup con `tar`:
+## Mantenimiento y recuperación
 
-```bash
-tar --xattrs --xattrs-include='user.*' -cpf l400-backup.tar /l400
-```
+Antes de copiar datos, detener la actividad y establecer un procedimiento de consistencia para cada backend. La copia de `/l400` debe preservar xattrs; los datos PostgreSQL requieren además respaldo y recuperación de la base. No se debe restaurar el catálogo mientras el servicio permanece activo.
 
-Restore con `tar`:
+`l400-migrate`, `l400-upgrade-check` y `l400-support-report` proporcionan controles de metadata y plataforma. El downgrade de metadata no está soportado. La recuperación mediante backup y el mantenimiento firmado siguen sujetos a los contratos y pruebas del plan.
 
-```bash
-rm -rf /l400
-mkdir -p /l400
-tar --xattrs --xattrs-include='user.*' -xpf l400-backup.tar -C /
-l400-bootstrap --quiet
-l400-support-report --write
-```
+El instalador exige selección de destino y confirmación explícita antes de modificar discos. El medio incluye acceso de rescate mediante `l400.rescue=1`; la administración guiada de recuperación permanece pendiente.
 
-ZFS recomendado para sistemas instalados:
+## Capturas y cobertura de consola
 
-```bash
-zfs snapshot pool/linux400@pre-upgrade
-zfs send pool/linux400@pre-upgrade > linux400-pre-upgrade.zfs
-zfs rollback pool/linux400@pre-upgrade
-```
+`os400-tui/examples/classic_capture.rs` genera capturas completas y atributos de celda. `scripts/test/render_tui_capture.py` las convierte a PNG; requiere Pillow y una fuente monoespaciada.
 
-Despues de actualizar binarios o instalacion:
-
-```bash
-l400-bootstrap --quiet
-l400-support-report --write
-l400-upgrade-check
-WRKOBJ LIB(QSYS)
-WRKOBJ LIB(QGPL)
-```
-
-`l400-bootstrap` debe ser idempotente: puede crear objetos base faltantes, pero no debe borrar bibliotecas ni miembros de usuario. Downgrade de metadata no esta soportado; si `.metadata-version` es mayor que la version objetivo, `l400-migrate` debe fallar y el operador debe restaurar un backup/snapshot anterior.
-
-## Instalacion y rescue
-
-El camino normal es arrancar la ISO live/install y usar el instalador textual, que enumera discos, exige confirmacion `INSTALL`, crea particion EFI/root, copia el sistema e instala arranque UEFI.
-
-La ISO incluye modo rescue con `l400.rescue=1`. Rescue abre shell de soporte para montar/restaurar `/l400`, ejecutar `l400-upgrade-check`, copiar backups y recuperar un sistema que no completa el arranque normal. No ejecuta downgrade automatico de metadata.
+Para medir una revisión de la consola, ejecutar las pruebas y la integración con perfiles nuevos. `scripts/test/report_tui_coverage.py` toma el log de pruebas, los ejemplos compilados y el directorio de perfiles. Selecciona los ejecutables de esa revisión; evita mezclar binarios históricos del directorio de Cargo.

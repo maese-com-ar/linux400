@@ -1,10 +1,9 @@
+use crate::screens::classic;
 use crossterm::event::{KeyCode, KeyEvent};
 use l400::{create_object_with_metadata, delete_object, list_objects, resolve_l400_root};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
-    text::{Line, Text},
-    widgets::{Block, Borders, Paragraph},
 };
 
 use crate::screens::{Screen, ScreenId, ScreenResult};
@@ -16,6 +15,7 @@ use crate::widgets::subfile_table::SubfileTable;
 
 #[derive(Clone, Debug)]
 pub struct ObjectInfo {
+    pub id: Option<String>,
     pub library: String,
     pub name: String,
     pub type_: String,
@@ -32,6 +32,7 @@ enum EditMode {
     TypeFilter,
     Library,
     Rename,
+    Copy,
     CreateName,
     CreateType { name: String },
 }
@@ -98,6 +99,7 @@ impl ObjectBrowser {
                 .map(|object| {
                     let metadata = std::fs::metadata(&object.path).ok();
                     ObjectInfo {
+                        id: None,
                         library: object.library.unwrap_or_else(|| library.to_string()),
                         name: object.name,
                         type_: object.objtype,
@@ -123,6 +125,49 @@ impl ObjectBrowser {
     }
 
     fn refresh(&mut self) {
+        if self.session.uses_runtime() {
+            match self.session.catalog_objects(
+                "WRKOBJ",
+                &[format!(
+                    "OBJ({})",
+                    l400::cl::quote_value(&format!("{}/*ALL", self.current_library))
+                )],
+            ) {
+                Ok(rows) => {
+                    self.objects = rows
+                        .into_iter()
+                        .map(|row| {
+                            let value = |key: &str| row.get(key).cloned().unwrap_or_default();
+                            ObjectInfo {
+                                id: row.get("ID").filter(|id| !id.is_empty()).cloned(),
+                                library: value("LIBRARY"),
+                                name: value("NAME"),
+                                type_: value("TYPE"),
+                                attribute: value("ATTRIBUTE"),
+                                text: value("TEXT"),
+                                owner: value("OWNER"),
+                                public_auth: value("PUBLIC"),
+                                size: value("SIZE"),
+                                changed: value("CHANGED"),
+                            }
+                        })
+                        .collect();
+                    self.using_runtime_data = true;
+                    self.status_message = if self.objects.is_empty() {
+                        Some("No objects found.".into())
+                    } else {
+                        None
+                    };
+                }
+                Err(error) => {
+                    self.objects.clear();
+                    self.using_runtime_data = false;
+                    self.status_message = Some(error);
+                }
+            }
+            self.apply_filter();
+            return;
+        }
         let (objects, using_runtime_data) = Self::load_objects(&self.current_library);
         self.objects = objects;
         self.using_runtime_data = using_runtime_data;
@@ -181,6 +226,14 @@ impl ObjectBrowser {
             .map(|object| format!("{}/{}", object.library, object.name))
     }
 
+    fn runtime_object_arguments(&self, spec: &str) -> Vec<String> {
+        let mut arguments = vec![format!("OBJ({})", l400::cl::quote_value(spec))];
+        if let Some(id) = self.selected_object().and_then(|object| object.id.as_ref()) {
+            arguments.push(format!("OBJID({id})"));
+        }
+        arguments
+    }
+
     fn begin_edit(&mut self, mode: EditMode, initial: impl Into<String>) {
         self.edit_mode = Some(mode);
         self.edit_buffer = initial.into();
@@ -219,6 +272,18 @@ impl ObjectBrowser {
                     self.refresh();
                 }
             }
+            EditMode::Copy => {
+                let Some(spec) = self.selected_object_spec() else {
+                    self.status_message = Some("No object selected.".into());
+                    return ScreenResult::none();
+                };
+                let mut arguments = self.runtime_object_arguments(&spec);
+                arguments.push(format!("TOOBJ({})", l400::cl::quote_value(&value)));
+                match self.session.execute_runtime("CPYOBJ", &arguments) {
+                    Ok(_) => self.refresh(),
+                    Err(error) => self.status_message = Some(error),
+                }
+            }
             EditMode::Rename => {
                 let Some(spec) = self.selected_object_spec() else {
                     self.status_message = Some("No object selected.".to_string());
@@ -247,6 +312,29 @@ impl ObjectBrowser {
                 } else {
                     value
                 };
+                if self.session.uses_runtime() {
+                    let (command, keyword) = match objtype.as_str() {
+                        "*FILE" => ("CRTPF", "FILE"),
+                        "*DTAQ" => ("CRTDTAQ", "DTAQ"),
+                        _ => {
+                            self.status_message =
+                                Some("Use the object-specific creation command.".into());
+                            return ScreenResult::none();
+                        }
+                    };
+                    let result = self.session.execute_runtime(
+                        command,
+                        &[format!(
+                            "{keyword}({})",
+                            l400::cl::quote_value(&format!("{}/{name}", self.current_library))
+                        )],
+                    );
+                    match result {
+                        Ok(_) => self.refresh(),
+                        Err(error) => self.status_message = Some(error),
+                    }
+                    return ScreenResult::none();
+                }
                 let lib_path = resolve_l400_root().join(&self.current_library);
                 let attr = match objtype.as_str() {
                     "*FILE" => Some("PF"),
@@ -290,6 +378,15 @@ impl ObjectBrowser {
             self.status_message = Some("No object selected.".to_string());
             return;
         };
+        if self.session.uses_runtime() {
+            let mut arguments = self.runtime_object_arguments(&spec);
+            arguments.push("CONFIRM(*YES)".into());
+            match self.session.execute_runtime("DLTOBJ", &arguments) {
+                Ok(_) => self.refresh(),
+                Err(error) => self.status_message = Some(error),
+            }
+            return;
+        }
         let Some((library, object)) = spec.split_once('/') else {
             self.status_message = Some("DLTOBJ cancelled: invalid object spec.".to_string());
             return;
@@ -306,6 +403,15 @@ impl ObjectBrowser {
     }
 
     fn confirm_rename(&mut self, spec: String, new_name: String) {
+        if self.session.uses_runtime() {
+            let mut arguments = self.runtime_object_arguments(&spec);
+            arguments.push(format!("NEWNAME({})", l400::cl::quote_value(&new_name)));
+            match self.session.execute_runtime("RNMOBJ", &arguments) {
+                Ok(_) => self.refresh(),
+                Err(error) => self.status_message = Some(error),
+            }
+            return;
+        }
         let Some((library, object)) = spec.split_once('/') else {
             self.status_message = Some("RNMOBJ cancelled: invalid object spec.".to_string());
             return;
@@ -331,11 +437,11 @@ impl Screen for ObjectBrowser {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
-                Constraint::Length(5), // Header
+                Constraint::Length(7), // Header
                 Constraint::Min(0),    // Table
                 Constraint::Length(1), // Ruler line
-                Constraint::Length(3), // Status
-                Constraint::Length(3), // Help
+                Constraint::Length(1), // Status
+                Constraint::Length(2), // Help
             ])
             .split(crate::screens::screen_area(frame));
 
@@ -394,9 +500,16 @@ impl Screen for ObjectBrowser {
             };
         }
 
+        let Some(key) = self.table.confirm_option(key) else {
+            return ScreenResult::none();
+        };
         match key.code {
             KeyCode::F(3) | KeyCode::F(12) => ScreenResult::back(),
             KeyCode::F(4) => ScreenResult::goto(ScreenId::CommandLine),
+            KeyCode::F(6) => {
+                self.begin_edit(EditMode::CreateName, "");
+                ScreenResult::none()
+            }
             KeyCode::F(5) => {
                 self.refresh();
                 ScreenResult::none()
@@ -427,16 +540,6 @@ impl Screen for ObjectBrowser {
             }
             KeyCode::PageDown => {
                 self.table.page_down();
-                ScreenResult::none()
-            }
-            KeyCode::Char('1') => {
-                self.option_buffer = "1".to_string();
-                self.status_message = Some("Option 12 pending.".to_string());
-                ScreenResult::none()
-            }
-            KeyCode::Char('2') if self.option_buffer == "1" => {
-                self.option_buffer.clear();
-                self.begin_edit(EditMode::CreateName, "");
                 ScreenResult::none()
             }
             KeyCode::Char('5') => self
@@ -477,6 +580,15 @@ impl Screen for ObjectBrowser {
                         Some("Option 2 requires a *FILE PF/source file.".to_string());
                     ScreenResult::none()
                 }),
+            KeyCode::Char('6') => {
+                self.option_buffer.clear();
+                if self.session.uses_runtime() {
+                    self.begin_edit(EditMode::Copy, format!("{}/", self.current_library));
+                } else {
+                    self.status_message = Some("Copy requires the runtime service.".into());
+                }
+                ScreenResult::none()
+            }
             KeyCode::Char('7') => {
                 self.option_buffer.clear();
                 let initial = self
@@ -506,40 +618,33 @@ impl Screen for ObjectBrowser {
 
 impl ObjectBrowser {
     fn render_header(&self, frame: &mut Frame, area: Rect) {
-        let title = Line::from(vec![
-            format!(" Work with Objects  Library: {} ", self.current_library).into(),
-        ]);
-        let block = Block::default()
-            .title(title)
-            .style(STYLE_HEADER)
-            .borders(Borders::ALL)
-            .border_style(STYLE_BORDER);
-        frame.render_widget(block, area);
-
-        let source_label = if self.using_runtime_data {
-            "Runtime catalog"
-        } else {
-            "No catalog"
-        };
-        let edit = match &self.edit_mode {
-            Some(EditMode::NameFilter) => format!("Name filter: {}", self.edit_buffer),
-            Some(EditMode::TypeFilter) => format!("Type filter: {}", self.edit_buffer),
-            Some(EditMode::Library) => format!("Library: {}", self.edit_buffer),
-            Some(EditMode::Rename) => format!("New name: {}", self.edit_buffer),
-            Some(EditMode::CreateName) => format!("New object: {}", self.edit_buffer),
-            Some(EditMode::CreateType { name }) => format!("Type for {name}: {}", self.edit_buffer),
+        classic::title(frame, area, "", "Work with Objects");
+        let text = match &self.edit_mode {
+            Some(_) => format!("Entry . . . . . . . . : {}", self.edit_buffer),
             None => format!(
-                "Source: {source_label}   Filter: name={} type={}",
+                "Library . . . . . . . : {}   Object: {}   Type: {}",
+                self.current_library,
                 display_filter(&self.name_filter),
                 display_filter(&self.type_filter)
             ),
         };
-        let text = Text::from(vec![
-            Line::from("Options: 1=Create 2=Members 3=Records 4=Delete 5=Display 7=Rename 8=DTAQ"),
-            Line::from(edit),
-        ]);
-        let inner = Rect::new(area.x + 1, area.y + 1, area.width.saturating_sub(2), 3);
-        frame.render_widget(Paragraph::new(text).style(STYLE_NORMAL), inner);
+        classic::line(frame, area, 2, 1, text, STYLE_NORMAL);
+        classic::line(
+            frame,
+            area,
+            4,
+            1,
+            "Type options, press Enter.",
+            STYLE_NORMAL,
+        );
+        classic::line(
+            frame,
+            area,
+            5,
+            1,
+            "2=Members  3=Records  4=Delete  5=Display  6=Copy  7=Rename  8=DTAQ",
+            STYLE_NORMAL,
+        );
     }
 
     fn render_help(&self, frame: &mut Frame, area: Rect) {
@@ -599,6 +704,7 @@ mod tests {
         let mut browser = ObjectBrowser::for_library("QGPL".to_string(), SessionContext::new(930));
         browser.objects = vec![
             ObjectInfo {
+                id: None,
                 library: "QGPL".to_string(),
                 name: "CUSTOMERS".to_string(),
                 type_: "*FILE".to_string(),
@@ -610,6 +716,7 @@ mod tests {
                 changed: "-".to_string(),
             },
             ObjectInfo {
+                id: None,
                 library: "QGPL".to_string(),
                 name: "HELLO".to_string(),
                 type_: "*PGM".to_string(),
@@ -631,6 +738,9 @@ mod tests {
     #[test]
     fn option_twelve_starts_create_prompt() {
         let mut browser = ObjectBrowser::for_library("QGPL".to_string(), SessionContext::new(931));
+        browser
+            .table
+            .set_rows(vec![vec![String::new(), "QGPL".into()]]);
         assert_eq!(
             browser.handle_key(KeyEvent::from(KeyCode::Char('1'))).next,
             None
@@ -639,6 +749,8 @@ mod tests {
             browser.handle_key(KeyEvent::from(KeyCode::Char('2'))).next,
             None
         );
+        assert!(browser.edit_mode.is_none());
+        browser.handle_key(KeyEvent::from(KeyCode::Enter));
         assert!(matches!(browser.edit_mode, Some(EditMode::CreateName)));
     }
 }

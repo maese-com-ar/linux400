@@ -339,10 +339,50 @@ pub fn bootstrap_l400_root(root: &Path) -> Result<BootstrapReport, BootstrapErro
     ensure_outq(&qusrsys, "QPRINT", "Default output queue", &mut report)?;
     ensure_object(
         &qsys,
+        "QSYSOPR",
+        "*MSGQ",
+        "MSGQ",
+        "System operator message queue",
+        &mut report,
+    )?;
+    ensure_object(
+        &qsys,
+        "QINTER",
+        "*SBSD",
+        "SBSD",
+        "Interactive subsystem description",
+        &mut report,
+    )?;
+    ensure_object(
+        &qsys,
+        "QBATCHSBS",
+        "*SBSD",
+        "SBSD",
+        "Batch subsystem description",
+        &mut report,
+    )?;
+    ensure_object(
+        &qsys,
         "QBATCH",
         "*JOBQ",
         "JOBQ",
         "Batch job queue",
+        &mut report,
+    )?;
+    ensure_object(
+        &qsys,
+        "QPGMRAUT",
+        "*AUTL",
+        "AUTL",
+        "Programmer authorization list",
+        &mut report,
+    )?;
+    ensure_object(
+        &qusrsys,
+        "QSAVF",
+        "*SAVF",
+        "SAVF",
+        "Default save file placeholder",
         &mut report,
     )?;
 

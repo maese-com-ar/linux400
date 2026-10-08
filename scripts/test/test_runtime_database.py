@@ -1,0 +1,529 @@
+#!/usr/bin/env python3
+"""Exercise actual Linux/400 sessions against disposable PostgreSQL over Unix sockets."""
+import argparse
+import json
+import os
+import shlex
+from pathlib import Path
+import socket
+import struct
+import subprocess
+import tempfile
+import time
+import uuid
+
+IMAGE = "postgres@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873"
+
+
+def run(*args, **kwargs):
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=60, check=True, **kwargs)
+    except subprocess.CalledProcessError as error:
+        print(error.stdout, error.stderr, flush=True)
+        raise
+
+
+def wait_until(predicate, label, seconds=30):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        time.sleep(0.05)
+    raise TimeoutError(label)
+
+
+class Session:
+    def __init__(self, path):
+        self.socket = socket.socket(socket.AF_UNIX)
+        self.socket.settimeout(40)
+        self.socket.connect(str(path))
+        self.info = self.call("SESSION")["session"]
+
+    def close(self):
+        self.socket.close()
+
+    def receive(self, count):
+        data = b""
+        while len(data) < count:
+            chunk = self.socket.recv(count - len(data))
+            if not chunk:
+                raise EOFError("Runtime disconnected")
+            data += chunk
+        return data
+
+    def call(self, command, *arguments, succeeds=True, structured=False):
+        data = json.dumps({"version": 1, "command": command, "arguments": arguments, "structured": structured}).encode()
+        self.socket.sendall(struct.pack("!I", len(data)) + data)
+        response = json.loads(self.receive(struct.unpack("!I", self.receive(4))[0]))
+        if (response["code"] == "CPF0000") != succeeds:
+            raise AssertionError(f"{command} {arguments}: {response}")
+        return response
+
+    def sql(self, source, succeeds=True):
+        return self.call("STRSQL", source, succeeds=succeeds)["message"]
+
+    def write(self, file, values, *arguments, succeeds=True):
+        literal = json.dumps(values).replace("'", "''")
+        return self.call("WRTPFM", f"FILE({file})", f"VALUES('{literal}')", *arguments, succeeds=succeeds)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bin-dir", type=Path, default=Path("target/debug"))
+    parser.add_argument("--evidence", type=Path)
+    parser.add_argument("--clients", action="store_true", help="Exercise compiled C/CL and real TUI screen clients")
+    parser.add_argument("--cobol", action="store_true", help="Exercise real GnuCOBOL/C programs; requires cobc and cob400c")
+    parser.add_argument("--records", action="store_true", help="Exercise job-local record cursors and locking")
+    parser.add_argument("--dds", action="store_true", help="Compile real DDS definitions and verify catalog migration")
+    parser.add_argument("--call", action="store_true", help="Compile and invoke native programs in the calling job")
+    parser.add_argument("--toolchain-bin-dir", type=Path, help="Native toolchain artifacts when service/TUI binaries are instrumented")
+    parser.add_argument("--authorities", action="store_true", help="Exercise data authorities through different kernel UIDs")
+    parser.add_argument("--catalog", action="store_true", help="Exercise object catalog and lifecycle commands")
+    args = parser.parse_args()
+    if args.evidence:
+        args.evidence.unlink(missing_ok=True)
+    binaries = args.bin_dir.resolve()
+    toolchain = (args.toolchain_bin_dir or args.bin_dir).resolve()
+    for binary in ("l400-runtime", "l400cmd", "l400-bootstrap"):
+        if not (binaries / binary).is_file():
+            raise RuntimeError(f"Build {binary} before running the test")
+    container = "linux400-runtime-db-" + uuid.uuid4().hex
+    evidence = {"scope": "D02/D04 service integration; not full G06 acceptance", "checks": []}
+    created = False
+    child = None
+    sessions = []
+
+    def check(label, actual, expected=True):
+        if actual != expected:
+            raise AssertionError(f"{label}: expected {expected!r}, got {actual!r}")
+        evidence["checks"].append(label)
+        print("PASS", label, flush=True)
+
+    with tempfile.TemporaryDirectory(prefix="l400-pg-") as temporary:
+        directory = Path(temporary)
+        root = directory / "root"
+        root.mkdir(mode=0o700)
+        socket_dir = directory / "pg"
+        socket_dir.mkdir(mode=0o777)
+        socket_dir.chmod(0o777)  # enclosing directory is private to the test UID
+        runtime_socket = directory / "runtime.sock"
+        config = directory / "database.conf"
+        password = uuid.uuid4().hex
+        config.write_text(f"host={socket_dir} user=postgres dbname=linux400 password={password}")
+        config.chmod(0o600)
+        runtime_log = directory / "runtime.log"
+        toolchain_arguments = []
+        if args.call:
+            compiler_config = directory / "toolchain.json"
+            cobol_wrapper = directory / "cobol-wrapper"
+            compiler_env = {key: os.environ[key] for key in ["COBC", "COB_CONFIG_DIR", "COB_COPY_DIR", "COB_CFLAGS", "COB_LIBS", "LD_LIBRARY_PATH"] if key in os.environ}
+            if compiler_env.get("LD_LIBRARY_PATH"):
+                compiler_env["COB_LIBS"] = compiler_env.get("COB_LIBS", "-lcob") + " -Wl,-rpath," + compiler_env["LD_LIBRARY_PATH"]
+            cobol_wrapper.write_text("#!/bin/sh\n" + "\n".join(f"export {key}={shlex.quote(value)}" for key, value in compiler_env.items()) + f"\nexec {shlex.quote(str(toolchain / 'cob400c'))} \"$@\"\n")
+            cobol_wrapper.chmod(0o700)
+            compiler_config.write_text(json.dumps({"library_directory": str(toolchain), "c": str(toolchain / "c400c"), "cl": str(toolchain / "clc"), "cobol": str(cobol_wrapper)}))
+            compiler_config.chmod(0o600)
+            toolchain_arguments = ["--toolchain-config", str(compiler_config)]
+
+        def admin(sql):
+            return run("docker", "exec", "-e", f"PGPASSWORD={password}", container,
+                       "psql", "-h", "/probe", "-U", "postgres", "-d", "linux400", "-XqAt",
+                       "-v", "ON_ERROR_STOP=1", "-c", sql).stdout.strip()
+
+        def ready():
+            result = subprocess.run(["docker", "exec", container, "sh", "-c",
+                                     'test "$(cat /proc/1/comm)" = postgres && pg_isready -h /probe -U postgres'],
+                                    capture_output=True, timeout=10)
+            return result.returncode == 0
+
+        def start():
+            nonlocal child
+            with runtime_log.open("a") as log:
+                child = subprocess.Popen([str(binaries / "l400-runtime"), "--root", str(root),
+                                          "--socket", str(runtime_socket), "--database-config", str(config), *toolchain_arguments],
+                                         stdout=log, stderr=log)
+            def listening():
+                if child.poll() is not None:
+                    raise RuntimeError(runtime_log.read_text())
+                return runtime_socket.exists() and "runtime ready" in runtime_log.read_text()
+            wait_until(listening, "runtime startup")
+
+        def connect():
+            session = Session(runtime_socket)
+            sessions.append(session)
+            return session
+
+        try:
+            run("docker", "create", "--name", container, "--network", "none",
+                "--label", "linux400.purpose=runtime-database-test", "--mount",
+                f"type=bind,source={socket_dir},target=/probe",
+                "-e", f"POSTGRES_PASSWORD={password}", "-e", "POSTGRES_DB=linux400", 
+                "-e", "POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256",
+                IMAGE, "postgres", "-c", "unix_socket_directories=/var/run/postgresql,/probe", "-c", "listen_addresses=")
+            created = True
+            run("docker", "start", container)
+            wait_until(ready, "PostgreSQL startup")
+            # Verify actual authentication rules instead of trusting initdb environment.
+            run("docker", "exec", container, "sh", "-c",
+                "printf '%s\\n' 'local all all scram-sha-256' > \"$PGDATA/pg_hba.conf\"")
+            admin("SELECT pg_reload_conf()")
+            check("private database socket uses password authentication",
+                  admin("SELECT count(*) FROM pg_hba_file_rules WHERE auth_method <> 'scram-sha-256'"), "0")
+            evidence["version"] = admin("SELECT version()")
+            evidence["image"] = run("docker", "inspect", "--format", "{{.Image}}", container).stdout.strip()
+            env = {**os.environ, "L400_ROOT": str(root), "L400_RUN_DIR": str(directory / "run")}
+            run(str(binaries / "l400-bootstrap"), "--root", str(root), "--quiet", env=env)
+            if args.authorities:
+                # Install the unchanged version-1 catalog and a real PF before
+                # the new runtime opens it. The migration must preserve records.
+                admin((Path(__file__).resolve().parents[2] / "libl400/src/postgres/catalog.sql").read_text())
+                admin("INSERT INTO l400_catalog.objects(scope,library,name,attribute,owner_uid,sql_schema,fields_json,keys_json) "
+                      f"VALUES('','QGPL','MIGRATED','PF',{os.getuid()},'qgpl',"
+                      "'[ {\"name\":\"KEY\",\"kind\":{\"Char\":80},\"nullable\":false}, {\"name\":\"DATA\",\"kind\":{\"Char\":1024},\"nullable\":false} ]','[]'); "
+                      "INSERT INTO l400_catalog.members(object_id,name,next_rrn) VALUES(1,'PF_MEMBER',2); "
+                      "CREATE SCHEMA qgpl; CREATE TABLE l400_data.pf_1(_member text NOT NULL,_rrn bigint NOT NULL,key varchar(80),data varchar(1024)); "
+                      "INSERT INTO l400_data.pf_1 VALUES('PF_MEMBER',1,'OLD','preserved'); "
+                      "CREATE VIEW qgpl.migrated WITH(security_invoker=true) AS SELECT _rrn AS rrn,key,data FROM l400_data.pf_1 WHERE _member='PF_MEMBER'")
+            start()
+            first, second = connect(), connect()
+            if args.authorities:
+                check("version-1 migration preserves typed file data", "preserved" in first.call("DSPPFM", "FILE(QGPL/MIGRATED)")["message"] and "preserved" in first.sql("SELECT * FROM qgpl.migrated"))
+            if args.catalog and args.authorities:
+                # Reconstruct the exact v2 metadata shape to exercise the direct
+                # v2 -> v6 path, retaining data and a persisted private grant.
+                first.close()
+                second.close()
+                child.terminate()
+                child.wait(timeout=40)
+                admin("DROP TABLE l400_catalog.object_audit; ALTER TABLE l400_catalog.objects DROP COLUMN text,DROP COLUMN created_at,DROP COLUMN changed_at,DROP COLUMN dds_source,DROP COLUMN descending_json; ALTER TABLE l400_catalog.journal ADD CONSTRAINT journal_object_id_fkey FOREIGN KEY(object_id) REFERENCES l400_catalog.objects(id) ON DELETE CASCADE; UPDATE l400_catalog.version SET version=2; INSERT INTO l400_catalog.authorities VALUES(1,'USER',65534,'NOBODY',1)")
+                runtime_log.write_text("")
+                start()
+                first, second = connect(), connect()
+                first.call("CHKOBJAUT","OBJ(QGPL/MIGRATED)","OBJTYPE(*FILE)","USER(NOBODY)","AUT(*USE)")
+                check("version-2 migration preserves data and private authority", "preserved" in first.sql("SELECT * FROM qgpl.migrated") and admin("SELECT version FROM l400_catalog.version")=="6")
+                if args.dds:
+                    first.close()
+                    second.close()
+                    child.terminate()
+                    child.wait(timeout=40)
+                    admin("ALTER TABLE l400_catalog.objects DROP COLUMN dds_source,DROP COLUMN descending_json; UPDATE l400_catalog.version SET version=3")
+                    runtime_log.write_text("")
+                    start()
+                    first, second = connect(), connect()
+                    check("version-3 migration preserves data and private grants",
+                          "preserved" in first.sql("SELECT * FROM qgpl.migrated") and
+                          admin("SELECT version FROM l400_catalog.version")=="6" and
+                          admin("SELECT count(*) FROM l400_catalog.authorities WHERE object_id=1 AND subject_id=65534")=="1")
+            if args.dds and args.catalog and args.authorities:
+                first.call("CRTPF", "FILE(QGPL/MIGRKEY)", "FIELDS(ID:INT)", "KEY(ID)")
+                first.sql("INSERT INTO qgpl.migrkey(id) VALUES (2),(1)")
+                first.close()
+                second.close()
+                child.terminate()
+                child.wait(timeout=40)
+                admin("ALTER TABLE l400_catalog.objects DROP COLUMN descending_json; UPDATE l400_catalog.version SET version=4")
+                runtime_log.write_text("")
+                start()
+                first, second = connect(), connect()
+                rows=first.call("DSPPFM", "FILE(QGPL/MIGRKEY)", structured=True)["tables"][0]["rows"]
+                check("version-4 migration preserves ascending order, data and grants",
+                      [r[1] for r in rows]==["1","2"] and
+                      admin("SELECT version FROM l400_catalog.version")=="6" and
+                      admin("SELECT count(*) FROM l400_catalog.authorities WHERE object_id=1 AND subject_id=65534")=="1")
+            if args.dds and args.catalog and args.authorities:
+                first.close()
+                second.close()
+                child.terminate()
+                child.wait(timeout=40)
+                admin("UPDATE l400_catalog.version SET version=5")
+                runtime_log.write_text("")
+                start()
+                first, second = connect(), connect()
+                check("version-5 migration preserves pre-temporal data and grants",
+                      "preserved" in first.sql("SELECT * FROM qgpl.migrated") and
+                      admin("SELECT version FROM l400_catalog.version")=="6" and
+                      admin("SELECT count(*) FROM l400_catalog.authorities WHERE object_id=1 AND subject_id=65534")=="1")
+            if args.authorities:
+                from runtime_authority_probe import exercise
+                exercise(first, runtime_socket, binaries, admin, check)
+            if args.catalog:
+                from runtime_catalog_probe import exercise as exercise_catalog
+                exercise_catalog(first, second, admin, check)
+                from runtime_copy_probe import exercise as exercise_copy
+                exercise_copy(first, second, admin, check)
+                from runtime_integrity_probe import exercise as exercise_integrity
+                exercise_integrity(first, second, admin, check)
+                from runtime_description_probe import exercise as exercise_descriptions
+                exercise_descriptions(first, second, admin, check)
+            structured = first.call("STRSQL", "SELECT E'a\\tb\\nc' AS value, NULL::text AS absent", structured=True)
+            check("structured results preserve separators and null", structured["tables"][0]["rows"], [["a\tb\nc", None]])
+            if args.clients:
+                repository = Path(__file__).resolve().parents[2]
+                fixture = Path(__file__).parent / "fixtures"
+                client_env = {**env, "L400_RUNTIME_SOCKET": str(runtime_socket), "L400_LIB_PATH": str(toolchain)}
+                cl_program = directory / "cl-client"
+                run(str(toolchain / "clc"), "--input", str(fixture / "runtime_client.clp"), "--output", str(cl_program), env=client_env)
+                value = "O'Brien LIB(QSYS) á"
+                result = run(str(cl_program), value, env=client_env)
+                check("compiled CL handles CPF and shares SQL/record transaction", "Expected transaction error handled" in result.stdout and value in first.sql("SELECT data FROM qgpl.clresult"))
+                c_program = directory / "c-client"
+                run("cc", "-I", str(repository / "libl400/include"), str(fixture / "runtime_client.c"),
+                    str(toolchain / "libl400.a"), "-ldl", "-lpthread", "-lm", "-o", str(c_program))
+                run(str(c_program), env=client_env)
+                check("C API keeps one job and quotes keyword values", "C data with ' quotes and ) delimiters" in first.sql("SELECT data FROM qgpl.clresult"))
+                probe = run(str(binaries / "examples/runtime_client_probe"), str(runtime_socket), env=client_env)
+                check("TUI screens use one real job and transaction", "PASS TUI" in probe.stdout)
+                check("PDM and SEU create, save and compile DDS with conflict detection", "PASS TUI PDM and SEU" in probe.stdout)
+                check("PDM member lifecycle rejects stale selections and supports cancellation", "PASS TUI PDM copy, change, remove" in probe.stdout)
+                bad_source = directory / "unhandled.clp"
+                bad_source.write_text("PGM\nUNIMPLEMENTED\nSNDPGMMSG MSG('must not run')\nENDPGM\n")
+                bad_program = directory / "unhandled"
+                run(str(toolchain / "clc"), "--input", str(bad_source), "--output", str(bad_program), env=client_env)
+                result = subprocess.run([str(bad_program)], env=client_env, capture_output=True, text=True, timeout=10)
+                check("unhandled CPF stops compiled CL with failure", result.returncode != 0 and "must not run" not in result.stdout)
+
+            if args.cobol:
+                from runtime_cobol_probe import exercise as exercise_cobol
+                client_env = {**env, "L400_RUNTIME_SOCKET": str(runtime_socket), "L400_LIB_PATH": str(toolchain)}
+                exercise_cobol(first, directory, toolchain, client_env, run, check, admin, wait_until)
+
+            if args.records:
+                from runtime_record_probe import exercise as exercise_records
+                exercise_records(first, second, connect, admin, check)
+                from runtime_override_probe import exercise as exercise_overrides
+                exercise_overrides(first, second, connect, check)
+            if args.dds:
+                from runtime_dds_probe import exercise as exercise_dds
+                exercise_dds(first, directory, runtime_socket, binaries, env, run, admin, check)
+            if args.call:
+                from runtime_call_probe import exercise as exercise_call
+                exercise_call(first, second, check)
+
+            first.call("CRTPF", "FILE(QGPL/ACCOUNTS)", "FIELDS(ID:CHAR:12,TEAM:CHAR:8,BAL:DEC:31:2)", "KEY(ID)", "UNIQUE(*YES)")
+            first.call("CRTPF", "FILE(QGPL/ENTRIES)")
+            first.write("QGPL/ACCOUNTS", {"ID": "A", "TEAM": "SHARED", "BAL": "99999999999999999999999999999.99"})
+            first.write("QGPL/ACCOUNTS", {"ID": "B", "TEAM": "SHARED", "BAL": "0.01"})
+            check("record-to-SQL exact decimal", "100000000000000000000000000000.00" in first.sql("SELECT sum(bal) FROM qgpl.accounts"))
+            first.sql("UPDATE qgpl.accounts SET bal=10.10 WHERE id='A'")
+            check("SQL-to-record visibility", "10.10" in first.call("DSPPFM", "FILE(QGPL/ACCOUNTS)")["message"])
+            first.call("CHGCURLIB", "LIB(QSYS)")
+            check("record lookup uses the job library list", "10.10" in first.call("DSPPFM", "FILE(ACCOUNTS)")["message"])
+            first.call("CHGLIBL", "LIBL(QSYS)")
+            first.call("DSPPFM", "FILE(ACCOUNTS)", succeeds=False)
+            first.call("CHGLIBL", "LIBL(QTEMP QGPL QSYS)")
+            first.call("CHGCURLIB", "LIB(QGPL)")
+            first.call("CRTLF", "FILE(QGPL/BYTEAM)", "SRCFILE(QGPL/ACCOUNTS)", "KEY(TEAM)")
+            check("logical-file duplicate keys", first.call("DSPPFM", "FILE(QGPL/BYTEAM)")["message"].count("SHARED"), 2)
+            first.call("ADDPFM", "FILE(QGPL/ACCOUNTS)", "MBR(SECOND)")
+            first.write("QGPL/ACCOUNTS", {"ID": "A", "TEAM": "OTHER", "BAL": "33.33"}, "MBR(SECOND)")
+            check("member isolation", "33.33" not in first.sql("SELECT bal FROM qgpl.accounts"))
+            first.call("STRCMTCTL")
+            first.call("CLRPFM", "FILE(QGPL/ACCOUNTS)", "MBR(SECOND)")
+            check("clear member affects only selected member", "33.33" not in first.call("DSPPFM", "FILE(QGPL/ACCOUNTS)", "MBR(SECOND)")["message"] and "10.10" in first.sql("SELECT bal FROM qgpl.accounts"))
+            first.call("ROLLBACK")
+            check("clear member participates in rollback", "33.33" in first.call("DSPPFM", "FILE(QGPL/ACCOUNTS)", "MBR(SECOND)")["message"])
+            first.call("STRCMTCTL")
+            first.call("DSPPFM", "FILE(QGPL/ACCOUNTS)", "LOCK(*UPDATE)")
+            check("read-for-update blocks another writer", "55P03" in second.write("QGPL/ACCOUNTS", {"BAL": "1.00"}, "RRN(1)", succeeds=False)["message"])
+            first.call("ROLLBACK")
+            first.call("DSPPFM", "FILE(QGPL/ACCOUNTS)", "MBR(MISSING)", succeeds=False)
+            first.write("QGPL/ACCOUNTS", {"TEAM": "LONGER THAN EIGHT"}, "RRN(1)", succeeds=False)
+            first.write("QGPL/ACCOUNTS", {"BAL": "NaN"}, "RRN(1)", succeeds=False)
+            first.sql("UPDATE qgpl.accounts SET bal='NaN'", succeeds=False)
+            first.write("QGPL/ACCOUNTS", {"ID": "A", "TEAM": "SHARED", "BAL": "1.00"}, succeeds=False)
+            check("invalid values do not truncate", "SHARED" in first.call("DSPPFM", "FILE(QGPL/ACCOUNTS)")["message"])
+
+            first.call("CRTPF", "FILE(QGPL/DUPLICATES)", "KEY(KEY)")
+            first.write("QGPL/DUPLICATES", {"KEY": "A", "DATA": "one"})
+            first.write("QGPL/DUPLICATES", {"KEY": "A", "DATA": "two"})
+            check("keyed PF permits duplicates unless UNIQUE requested", "2 row(s)" in first.sql("SELECT * FROM qgpl.duplicates"))
+            journal = admin("SELECT count(*) FROM l400_catalog.journal")
+            first.call("STRCMTCTL")
+            first.write("QGPL/ACCOUNTS", {"BAL": "88.88"}, "RRN(1)")
+            first.sql("INSERT INTO qgpl.entries(key,data) VALUES('PENDING','rollback')")
+            check("other job cannot see pending update", "88.88" not in second.sql("SELECT bal FROM qgpl.accounts"))
+            first.call("ROLLBACK")
+            check("native and SQL multi-file rollback", "PENDING" not in first.sql("SELECT * FROM qgpl.entries") and "88.88" not in first.sql("SELECT bal FROM qgpl.accounts"))
+            check("journal rolls back with both files", admin("SELECT count(*) FROM l400_catalog.journal"), journal)
+            first.call("STRCMTCTL")
+            first.write("QGPL/ACCOUNTS", {"BAL": "77.77"}, "RRN(1)")
+            first.sql("INSERT INTO qgpl.entries(key,data) VALUES('COMMITTED','persist')")
+            error = second.write("QGPL/ACCOUNTS", {"BAL": "66.66"}, "RRN(1)", succeeds=False)
+            check("concurrent native update respects lock", "55P03" in error["message"])
+            first.call("COMMIT")
+            check("commit visible to another job", "77.77" in second.sql("SELECT bal FROM qgpl.accounts"))
+            first.call("STRCMTCTL")
+            first.sql("SELECT 1/0", succeeds=False)
+            first.call("COMMIT", succeeds=False)
+            first.sql("ROLLBACK")
+            check("SQL rollback recovers aborted transaction", "42" in first.sql("SELECT 42"))
+
+            first.call("CRTPF", "FILE(QTEMP/PRIVATE)")
+            first.write("QTEMP/PRIVATE", {"KEY": "A", "DATA": "private"})
+            private_schema = "l400_temp_" + first.info["job_id"]
+            second.call("DSPPFM", "FILE(QTEMP/PRIVATE)", succeeds=False)
+            second.sql(f"SELECT * FROM {private_schema}.private", succeeds=False)
+            check("QTEMP isolated even between jobs of the same UID", True)
+            for statement in ("SET ROLE postgres", "UPDATE l400_catalog.members SET next_rrn=1",
+                              "COPY (SELECT 1) TO PROGRAM 'true'", "CREATE TABLE qgpl.unmanaged(id int)",
+                              "TRUNCATE qgpl.accounts"):
+                first.sql(statement, succeeds=False)
+            check("SQL role cannot bypass administration", True)
+            temporary_lf = connect()
+            index_count = admin("SELECT count(*) FROM pg_indexes WHERE schemaname='l400_data'")
+            temporary_lf.call("CRTLF", "FILE(QTEMP/INDEX)", "SRCFILE(QGPL/ACCOUNTS)", "KEY(TEAM)")
+            temporary_lf.close()
+            wait_until(lambda: admin("SELECT count(*) FROM pg_indexes WHERE schemaname='l400_data'") == index_count,
+                       "temporary access-path cleanup")
+            check("QTEMP cleanup removes its index on a permanent PF", True)
+            first.sql("INSERT INTO qgpl.duplicates(key,data) SELECT 'B',i::text FROM generate_series(1,1001) i")
+            native_limit = connect()
+            error = native_limit.call("DSPPFM", "FILE(QGPL/DUPLICATES)", succeeds=False)
+            check("record result count bounded", "result limit" in error["message"])
+            native_limit.close()
+            limited = connect()
+            check("streamed result count bounded", "result limit" in limited.sql("SELECT generate_series(1,1001)", succeeds=False))
+            limited.sql("SELECT 1", succeeds=False)
+            limited.close()
+            large = connect()
+            check("SQL result bytes bounded", "result limit" in large.sql("SELECT repeat('x',600000)", succeeds=False))
+            large.close()
+            timed = connect()
+            started = time.monotonic()
+            error = timed.sql("SET statement_timeout=0; SELECT pg_sleep(60)", succeeds=False)
+            check("runtime deadline survives SQL timeout override", "timed out" in error and time.monotonic() - started < 38)
+            timed.close()
+
+            first.call("STRCMTCTL")
+            first.write("QGPL/ACCOUNTS", {"BAL": "55.55"}, "RRN(1)")
+            disconnected = connect()
+            disconnected.call("STRCMTCTL")
+            disconnected.sql("INSERT INTO qgpl.entries(key,data) VALUES('DISCONNECT','discard')")
+            disconnected.close()
+            wait_until(lambda: admin("SELECT count(*) FROM pg_roles WHERE rolname LIKE '%" + disconnected.info["job_id"] + "'") == "0", "job cleanup")
+            check("disconnect rolls back SQL and drops job role", "DISCONNECT" not in second.sql("SELECT * FROM qgpl.entries"))
+            # Prove cancellation while PostgreSQL is actually executing both
+            # requests, including a transaction whose timeout was disabled.
+            cancelling = [connect(), connect()]
+            # Prepare every catalog object before launching requests that hold
+            # the shared catalog operation lock until PostgreSQL completes.
+            for index, session in enumerate(cancelling):
+                session.call("CRTPF", f"FILE(QGPL/CANCEL{index})")
+            for index, session in enumerate(cancelling):
+                # Separate transactional RRN allocators let both jobs reach
+                # pg_sleep concurrently without contending on the same member.
+                session.call("STRCMTCTL")
+                session.sql(f"INSERT INTO qgpl.cancel{index}(key,data) VALUES('CANCEL_{index}','discard')")
+                request = json.dumps({"version": 1, "command": "STRSQL", "arguments": ["SET statement_timeout=0; SELECT pg_sleep(60)"]}).encode()
+                session.socket.sendall(struct.pack("!I", len(request)) + request)
+            ids = " OR ".join("usename LIKE '%" + session.info["job_id"] + "'" for session in cancelling)
+            wait_until(lambda: admin("SELECT count(*) FROM pg_stat_activity WHERE (" + ids + ") AND wait_event='PgSleep'") == "2", "active cancellation probes")
+            started = time.monotonic()
+            child.terminate()
+            child.wait(timeout=8)
+            check("shutdown cancels concurrent SQL with disabled timeouts", child.returncode == 0 and time.monotonic() - started < 8)
+            wait_until(lambda: admin("SELECT count(*) FROM pg_stat_activity WHERE " + ids) == "0", "cancelled backends close")
+            check("cancelled database connections are closed", True)
+            for session in sessions:
+                session.close()
+            runtime_log.write_text("")
+            start()
+            crash_job = connect()
+            if args.dds:
+                check("DDS field metadata and data survive runtime restart",
+                      crash_job.call("DSPFFD", "FILE(QGPL/DDSDATA)", structured=True)["tables"][0]["rows"][1][8]=="Importe á" and
+                      "9007199254740992.03" in crash_job.sql("SELECT amount FROM qgpl.ddsdata"))
+            if args.dds:
+                check("temporal fields and constraints survive restart",
+                      crash_job.call("DSPPFM", "FILE(QGPL/TEMPORAL)", structured=True)["tables"][0]["rows"][0][1:]==["2024-02-29","23:59:59","2024-02-29 23:59:59.000001"])
+                crash_job.call("CHKOBJINT", "OBJ(QGPL/TEMPORAL)")
+                check("descending access path and metadata survive restart",
+                      [r[0] for r in crash_job.call("DSPPFM", "FILE(QGPL/DESCDATA)", structured=True)["tables"][0]["rows"]]==["5","1","2","3","7","4","6"] and
+                      crash_job.call("DSPFFD", "FILE(QGPL/DESCDATA)", structured=True)["tables"][0]["rows"][1][-1]=="DESC")
+                crash_job.call("CHKOBJINT", "OBJ(QGPL/DESCDATA)")
+            if args.dds:
+                source=crash_job.call("L400SRC", "OP(READ)", "FILE(QGPL/QDDSSRC)", "MBR(BALANCE)", structured=True)
+                check("source members and their compiled LF survive runtime restart",
+                      "ALWNULL" in source["tables"][0]["rows"][0][0] and "42.75" in crash_job.sql("SELECT amount FROM qgpl.srclf"))
+            check("shutdown cancellation rolls back pending inserts",
+                  all("0 row(s)" in crash_job.sql(f"SELECT * FROM qgpl.cancel{index}") for index in range(2)))
+            if args.catalog:
+                table=crash_job.call("DSPOBJD","OBJ(QGPL/CATALOG)",structured=True)["tables"][0]
+                check("file description and dependency metadata survive restart",
+                      crash_job.call("DSPFD", "FILE(QGPL/FDRENAMED)", "TYPE(*MBR)", structured=True)["tables"][0]["rows"][1][2:]==["2","3"] and
+                      crash_job.call("DSPDBR", "FILE(QGPL/FDRENAMED)", structured=True)["tables"][0]["rows"]==[["QGPL","FDRENAMED","","QGPL","FDNEWLF","","*DATA"]])
+                check("catalog description survives runtime restart",dict(zip(table["columns"],table["rows"][0]))["TEXT"],"Catalog restart evidence")
+                check("copied data and LF remain usable after restart", "3 row(s)" in crash_job.sql("SELECT * FROM qgpl.copyfull") and "2.00" in crash_job.sql("SELECT * FROM qgpl.copylf2"))
+            if args.authorities:
+                crash_job.call("CHKOBJAUT", "OBJ(QGPL/SHARED)", "OBJTYPE(*FILE)", "USER(NOBODY)", "AUT(*USE)")
+                crash_job.call("CHKOBJAUT", "OBJ(QGPL/SHARED)", "OBJTYPE(*FILE)", "USER(NOBODY)", "AUT(*CHANGE)", succeeds=False)
+                check("catalog authorities survive runtime restart", admin("SELECT version FROM l400_catalog.version"), "6")
+                exercise(crash_job, runtime_socket, binaries, admin, check, restarted=True)
+            check("orderly shutdown rolls back an active job", "77.77" in crash_job.sql("SELECT bal FROM qgpl.accounts"))
+            crash_job.call("CRTPF", "FILE(QTEMP/CRASH)")
+            crash_job.call("STRCMTCTL")
+            crash_job.write("QGPL/ACCOUNTS", {"BAL": "55.55"}, "RRN(1)")
+            child.kill()
+            child.wait(timeout=10)
+            for session in sessions:
+                session.close()
+            runtime_log.write_text("")
+            start()
+            recovered = connect()
+            check("runtime crash preserves commit and rolls back active job", "77.77" in recovered.sql("SELECT bal FROM qgpl.accounts") and "55.55" not in recovered.sql("SELECT bal FROM qgpl.accounts"))
+            check("restart removes stale QTEMP", admin("SELECT count(*) FROM l400_catalog.objects WHERE scope <> ''"), "0")
+            check("committed second file survives", "COMMITTED" in recovered.sql("SELECT * FROM qgpl.entries"))
+            recovered.call("STRCMTCTL")
+            recovered.write("QGPL/ACCOUNTS", {"BAL": "44.44"}, "RRN(1)")
+            run("docker", "kill", "--signal", "KILL", container)
+            child.kill()
+            child.wait(timeout=10)
+            recovered.close()
+            run("docker", "start", container)
+            wait_until(ready, "database crash recovery")
+            runtime_log.write_text("")
+            start()
+            durable = connect()
+            check("database crash recovers the committed record", "77.77" in durable.sql("SELECT bal FROM qgpl.accounts"))
+            check("database crash recovers the committed SQL write", "COMMITTED" in durable.sql("SELECT * FROM qgpl.entries"))
+            check("uncommitted record absent from recovered journal", admin("SELECT count(*) FROM l400_catalog.journal WHERE after_image->>'bal'='44.44'"), "0")
+            if args.authorities:
+                child.terminate()
+                child.wait(timeout=40)
+                for session in sessions:
+                    session.close()
+                admin("UPDATE l400_catalog.version SET version=999")
+                failed = subprocess.run([str(binaries / "l400-runtime"), "--root", str(root), "--socket", str(runtime_socket), "--database-config", str(config)], capture_output=True, text=True, timeout=15)
+                check("unknown catalog version rejected without migration", failed.returncode != 0 and "Unsupported catalog version" in failed.stderr and admin("SELECT version FROM l400_catalog.version") == "999")
+                admin("UPDATE l400_catalog.version SET version=6")
+                runtime_log.write_text("")
+                start()
+                restored = connect()
+                check("authority catalog reopens after rejected version", "preserved" in restored.sql("SELECT * FROM qgpl.migrated"))
+            evidence["result"] = "passed"
+        finally:
+            for session in sessions:
+                session.close()
+            if child is not None and child.poll() is None:
+                child.terminate()
+                try:
+                    child.wait(timeout=40)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait(timeout=5)
+            if created:
+                if evidence.get("result") != "passed":
+                    logs = run("docker", "logs", container)
+                    print(logs.stdout, logs.stderr)
+                # Stop the server while the mount exists; remove only our container/volume.
+                run("docker", "rm", "-f", "-v", container)
+            if runtime_log.exists() and evidence.get("result") != "passed":
+                print(runtime_log.read_text())
+        if args.evidence:
+            args.evidence.parent.mkdir(parents=True, exist_ok=True)
+            args.evidence.write_text(json.dumps(evidence, indent=2) + "\n")
+    print(json.dumps(evidence, indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,7 +1,7 @@
 use ratatui::{
     Frame,
     layout::Rect,
-    widgets::{Block, Borders, Paragraph, Widget},
+    widgets::{Paragraph, Widget},
 };
 use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
@@ -45,15 +45,11 @@ impl HelpBar {
     }
 
     pub fn render(self, frame: &mut Frame, area: Rect) {
-        let block = Block::default()
-            .style(STYLE_HELP)
-            .borders(Borders::ALL)
-            .border_style(STYLE_BORDER);
-        let inner = block.inner(area);
-        frame.render_widget(block, area);
         frame.render_widget(
-            Paragraph::new(ellipsize(self.line_string(), inner.width as usize)).style(STYLE_HELP),
-            inner,
+            Paragraph::new(self.line_string())
+                .style(STYLE_HELP)
+                .wrap(ratatui::widgets::Wrap { trim: true }),
+            area,
         );
     }
 
@@ -63,7 +59,8 @@ impl HelpBar {
             text.push_str(&format!("{}={}   ", action.key, action.label));
         }
 
-        if let Some(command) = self.command.as_deref()
+        if self.actions.is_empty()
+            && let Some(command) = self.command.as_deref()
             && let Some(metadata) = l400::command_metadata(command)
         {
             text.push_str(&format!("{}: {}", metadata.name, metadata.text));
@@ -80,22 +77,26 @@ impl Default for HelpBar {
 }
 
 impl Widget for HelpBar {
-    fn render(self, _area: Rect, _buf: &mut ratatui::buffer::Buffer) {
-        // Screen-level rendering uses HelpBar::render so it can draw a bordered area.
+    fn render(self, area: Rect, buf: &mut ratatui::buffer::Buffer) {
+        Paragraph::new(self.line_string())
+            .style(STYLE_HELP)
+            .wrap(ratatui::widgets::Wrap { trim: true })
+            .render(area, buf);
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CpfMessage {
-    pub id: &'static str,
+    pub id: String,
     pub text: String,
     pub error: bool,
 }
 
 impl CpfMessage {
-    pub fn info(id: &'static str, text: impl Into<String>) -> Self {
+    pub fn info(id: impl Into<String>, text: impl Into<String>) -> Self {
         let text = text.into();
-        log_cpf_once(id, &text);
+        let id = id.into();
+        log_cpf_once(&id, &text);
         Self {
             id,
             text,
@@ -103,9 +104,10 @@ impl CpfMessage {
         }
     }
 
-    pub fn error(id: &'static str, text: impl Into<String>) -> Self {
+    pub fn error(id: impl Into<String>, text: impl Into<String>) -> Self {
         let text = text.into();
-        log_cpf_once(id, &text);
+        let id = id.into();
+        log_cpf_once(&id, &text);
         Self {
             id,
             text,
@@ -113,12 +115,26 @@ impl CpfMessage {
         }
     }
 
+    pub fn from_status(message: String) -> Self {
+        if let Some((code, text)) = message.split_once(' ')
+            && code.len() == 7
+            && code.starts_with("CPF")
+            && code[3..].bytes().all(|b| b.is_ascii_digit())
+        {
+            return if code == "CPF0000" {
+                Self::info(code, text)
+            } else {
+                Self::error(code, text)
+            };
+        }
+        if message.to_ascii_lowercase().contains("error") {
+            Self::error("CPF9898", message)
+        } else {
+            Self::info("CPF0000", message)
+        }
+    }
+
     pub fn render(&self, frame: &mut Frame, area: Rect) {
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .border_style(STYLE_BORDER);
-        let inner = block.inner(area);
-        frame.render_widget(block, area);
         let style = if self.error {
             STYLE_ERROR
         } else {
@@ -127,11 +143,10 @@ impl CpfMessage {
         frame.render_widget(
             Paragraph::new(ellipsize(
                 format!("{} {}", self.id, sanitize_runtime_message(&self.text)),
-                inner.width as usize,
+                area.width as usize,
             ))
-            .style(style)
-            .wrap(ratatui::widgets::Wrap { trim: true }),
-            inner,
+            .style(style),
+            area,
         );
     }
 }
@@ -150,6 +165,15 @@ fn log_cpf_once(id: &str, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runtime_status_preserves_failure_code_and_severity() {
+        let failed = CpfMessage::from_status("CPF3202 Catalog is in use".into());
+        assert_eq!(failed.id, "CPF3202");
+        assert!(failed.error);
+        assert_eq!(failed.text, "Catalog is in use");
+        assert!(!CpfMessage::from_status("CPF0000 Source saved".into()).error);
+    }
 
     #[test]
     fn help_bar_line_has_predictable_order() {

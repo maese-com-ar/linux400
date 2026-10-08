@@ -2,6 +2,8 @@
 set -euo pipefail
 
 L400_SRC_DIR="${L400_SRC_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
+source "${L400_SRC_DIR}/scripts/test/common.sh"
+cd "${L400_SRC_DIR}"
 RUN_E2E_INSTALL="${RUN_E2E_INSTALL:-0}"
 RUN_BUILD_USERSPACE="${RUN_BUILD_USERSPACE:-1}"
 L400_RELEASE_GATE="${L400_RELEASE_GATE:-all}"
@@ -42,10 +44,11 @@ write_evidence_summary() {
 trap write_evidence_summary EXIT
 
 run_dev_fast() {
+    echo "=== Command matrix / silent-stub gate ==="
+    bash "${L400_SRC_DIR}/scripts/test/test_no_v1_silent_stubs.sh"
+
     echo "=== Cargo test gate ==="
-    cargo test -p l400 -- --test-threads=1
-    cargo test -p clc
-    cargo test -p os400-tui
+    cargo test --workspace --exclude l400-ebpf --no-fail-fast -- --test-threads=1
 }
 
 run_userspace() {
@@ -56,7 +59,11 @@ run_userspace() {
         echo "Skipping userspace build (RUN_BUILD_USERSPACE=${RUN_BUILD_USERSPACE})"
     fi
 
+    l400_prepare_test_artifacts
+    echo "=== DDS compiler contract ==="
+    python3 "${L400_SRC_DIR}/scripts/test/test_dds_compiler.py" --compiler "${L400_TEST_BIN_DIR}/l400-dds"
     echo "=== Runtime smoke scripts ==="
+    "${L400_SRC_DIR}/scripts/test/test_phase1_object_core.sh"
     "${L400_SRC_DIR}/scripts/test/test_objects_v1_demo.sh"
     "${L400_SRC_DIR}/scripts/test/test_toolchain_v1_demo.sh"
     "${L400_SRC_DIR}/scripts/test/test_workload_demo.sh"
@@ -71,6 +78,7 @@ run_kernel_optional() {
 }
 
 run_upgrade_restore() {
+    l400_prepare_test_artifacts
     echo "=== Backup/restore and upgrade gate ==="
     bash "${L400_SRC_DIR}/scripts/test/test_l400_backup_restore.sh"
     bash "${L400_SRC_DIR}/scripts/test/test_l400_upgrade_metadata.sh"

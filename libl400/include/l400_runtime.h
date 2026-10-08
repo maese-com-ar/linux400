@@ -1,0 +1,41 @@
+#ifndef L400_RUNTIME_H
+#define L400_RUNTIME_H
+#include <stddef.h>
+#include <stdbool.h>
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+/* A process owns one persistent job connection. No automatic reconnection or
+ * replay occurs after transport failure. Configure L400_RUNTIME_SOCKET before
+ * the first call. Return value is the numeric CPF code (zero on success). */
+unsigned int l400_command_keywords(const char *command, size_t count,
+                                  const char *const *keywords,
+                                  const char *const *values);
+/* Length-delimited UTF-8 command, including optional trailing space padding.
+ * Stores structured results without printing; shares the keyword API's job.
+ * The result belongs to the calling thread until its next command. */
+uint32_t l400_command_buffer(const unsigned char *source, uint32_t length);
+/* Zero-based table/row/column indices. Values remain text (exact decimals).
+ * Return: 0=value, 1=SQL NULL, 2=absent, 3=buffer too small, 4=invalid buffer.
+ * On success: UTF-8 bytes then spaces, no NUL. length excludes padding.
+ * On status 3: length gives required bytes; the buffer is unchanged.
+ * NULL/absent leave the buffer unchanged and set length=0.
+ * A zero capacity permits a NULL buffer. Output regions must not overlap.
+ * These functions preserve the command CPF code and never reexecute it. */
+uint32_t l400_result_field(uint32_t table, uint32_t row, uint32_t column,
+                           unsigned char *buffer, uint32_t capacity,
+                           uint32_t *length);
+uint32_t l400_result_message(unsigned char *buffer, uint32_t capacity,
+                             uint32_t *length);
+bool l400_runtime_configured(void);
+/* CALL character arguments are passed as UTF-8 argv values, not by-reference
+ * IBM parameter storage. Preserves the caller job when invoked by the service. */
+uint32_t l400_call_program(const char *program, uint32_t count,
+                          const char *const *arguments);
+unsigned int l400_last_cpf_code(void);
+void l400_clear_status(void);
+#ifdef __cplusplus
+}
+#endif
+#endif

@@ -1,12 +1,9 @@
+use crate::screens::classic;
 use crossterm::event::{KeyCode, KeyEvent};
-use l400::{
-    WorkloadJob, WorkloadType, end_job, get_workload_params, hold_job, is_cgroup_v2_available,
-    kill_job, list_jobs, release_job, subsystem_descriptions,
-};
+use l400::{WorkloadJob, end_job, hold_job, kill_job, list_jobs, release_job};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
-    text::Line,
     widgets::{Block, Borders, Paragraph},
 };
 use std::time::{Duration, Instant};
@@ -273,10 +270,10 @@ impl Screen for WorkManagement {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
-                Constraint::Length(4), // Header
+                Constraint::Length(7), // Header
                 Constraint::Min(0),    // Jobs table
                 Constraint::Length(1), // Ruler line
-                Constraint::Length(3), // Help
+                Constraint::Length(2), // Help
             ])
             .split(crate::screens::screen_area(frame));
 
@@ -302,6 +299,9 @@ impl Screen for WorkManagement {
             };
         }
 
+        let Some(key) = self.table.confirm_option(key) else {
+            return ScreenResult::none();
+        };
         match key.code {
             KeyCode::F(3) | KeyCode::F(12) => ScreenResult::back(),
             KeyCode::F(4) => ScreenResult::goto(ScreenId::CommandLine),
@@ -383,42 +383,36 @@ impl Screen for WorkManagement {
 
 impl WorkManagement {
     fn render_header(&self, frame: &mut Frame, area: Rect) {
-        let block = Block::default()
-            .title(" Work Management ")
-            .style(STYLE_HEADER)
-            .borders(Borders::ALL)
-            .border_style(STYLE_BORDER);
-        frame.render_widget(block, area);
-
-        let source = if is_cgroup_v2_available() {
-            "Runtime workloads"
-        } else {
-            "Runtime workloads (degraded)"
-        };
-        let active = self
-            .jobs
-            .iter()
-            .filter(|job| job.status == "ACTIVE")
-            .count();
-        let lines = vec![
-            Line::from(format!(
-                "{source}. Active/Total: {}/{} Auto-refresh:{}",
-                active,
-                self.jobs.len(),
-                if self.auto_refresh { "ON" } else { "OFF" }
-            )),
-            Line::from(format!(
-                "Filters SBS({}) USER({}) STATUS({})   {}   {}",
+        classic::title(frame, area, "", "Work with Active Jobs");
+        classic::line(
+            frame,
+            area,
+            2,
+            1,
+            format!(
+                "Subsystem: {}   User: {}   Status: {}",
                 self.subsystem_filter.as_deref().unwrap_or("*ALL"),
                 self.user_filter.as_deref().unwrap_or("*ALL"),
-                self.status_filter.as_deref().unwrap_or("*ALL"),
-                subsystem_summary(),
-                cgroup_summary()
-            )),
-        ];
-        let text = ratatui::text::Text::from(lines);
-        let inner = Rect::new(area.x + 1, area.y + 1, area.width.saturating_sub(2), 2);
-        frame.render_widget(Paragraph::new(text).style(STYLE_NORMAL), inner);
+                self.status_filter.as_deref().unwrap_or("*ALL")
+            ),
+            STYLE_NORMAL,
+        );
+        classic::line(
+            frame,
+            area,
+            4,
+            1,
+            "Type options, press Enter.",
+            STYLE_NORMAL,
+        );
+        classic::line(
+            frame,
+            area,
+            5,
+            1,
+            "3=Hold  4=End  5=Display details  6=Release  8=Work with job",
+            STYLE_NORMAL,
+        );
     }
 
     fn render_jobs(&mut self, frame: &mut Frame, area: Rect) {
@@ -457,24 +451,6 @@ impl WorkManagement {
     }
 }
 
-fn subsystem_summary() -> String {
-    subsystem_descriptions()
-        .into_iter()
-        .map(|(name, text)| format!("{name}={text}"))
-        .collect::<Vec<_>>()
-        .join("  ")
-}
-
-fn cgroup_summary() -> String {
-    let qinter = get_workload_params(WorkloadType::Interactive)
-        .map(|params| format!("QINTER cpu={} mem={}", params.cpu_weight, params.memory_max))
-        .unwrap_or_else(|_| "QINTER degraded".to_string());
-    let qbatch = get_workload_params(WorkloadType::Batch)
-        .map(|params| format!("QBATCH cpu={} mem={}", params.cpu_weight, params.memory_max))
-        .unwrap_or_else(|_| "QBATCH degraded".to_string());
-    format!("{qinter}  {qbatch}")
-}
-
 impl Default for WorkManagement {
     fn default() -> Self {
         Self::new()
@@ -488,15 +464,14 @@ mod tests {
     use crossterm::event::{KeyCode, KeyEvent};
 
     #[test]
-    fn job_options_without_selection_show_operator_message() {
+    fn empty_subfile_has_no_action_and_direct_end_reports_missing_job() {
         let mut screen = WorkManagement::new();
         screen.jobs.clear();
         screen.apply_filters();
-
         screen.handle_key(KeyEvent::from(KeyCode::Char('3')));
-        assert_eq!(screen.detail.as_deref(), Some("No job selected."));
-
-        screen.handle_key(KeyEvent::from(KeyCode::Char('6')));
+        screen.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert!(screen.detail.is_none());
+        screen.handle_key(KeyEvent::from(KeyCode::F(10)));
         assert_eq!(screen.detail.as_deref(), Some("No job selected."));
     }
 

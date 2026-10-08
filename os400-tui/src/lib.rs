@@ -1,6 +1,7 @@
 pub mod app;
 pub mod auth;
 pub mod cl_parser;
+pub mod keyboard;
 pub mod screens;
 pub mod session;
 pub mod style;

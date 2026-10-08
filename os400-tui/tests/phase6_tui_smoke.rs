@@ -142,7 +142,7 @@ fn phase6_screens_render_at_80_and_132_columns() {
     let _lock = env_lock();
     let (_root, _root_guard, _spool_guard) = bootstrap_root();
     let session = SessionContext::new(400);
-    session.sign_on("QPGMR");
+    session.sign_on("QPGMR").unwrap();
 
     let mut screens: Vec<Box<dyn Screen>> = vec![
         Box::new(SignOnScreen::new()),
@@ -188,7 +188,7 @@ fn phase10_main_menu_80x24_matches_golden_signal() {
     let _lock = env_lock();
     let (_root, _root_guard, _spool_guard) = bootstrap_root();
     let session = SessionContext::new(403);
-    session.sign_on("QPGMR");
+    session.sign_on("QPGMR").unwrap();
     let mut menu = MainMenu::with_session(session);
     let rendered = render_to_string(&mut menu, 80, 24);
     let golden = include_str!("golden/main_menu_80x24.txt").trim();
@@ -201,26 +201,22 @@ fn phase6_automated_tui_flow_reaches_required_workflows() {
     let _lock = env_lock();
     let (_root, _root_guard, _spool_guard) = bootstrap_root();
     let session = SessionContext::new(401);
-    session.sign_on("QPGMR");
+    session.sign_on("QPGMR").unwrap();
 
     let mut menu = MainMenu::with_session(session.clone());
-    assert_eq!(
-        menu.handle_key(key(KeyCode::Char('6'))).next,
-        Some(ScreenId::CommandLine)
-    );
-    assert_eq!(
-        menu.handle_key(key(KeyCode::Char('7'))).next,
-        Some(ScreenId::PdmBrowser)
-    );
-    assert_eq!(
-        menu.handle_key(key(KeyCode::Char('4'))).next,
-        Some(ScreenId::WorkManagement)
-    );
-    assert_eq!(menu.handle_key(key(KeyCode::Char('1'))).next, None);
-    assert_eq!(
-        menu.handle_key(key(KeyCode::Char('1'))).next,
-        Some(ScreenId::SpoolOutq)
-    );
+    for (command, screen) in [
+        ("CMD", ScreenId::CommandLine),
+        ("STRPDM", ScreenId::PdmBrowser),
+        ("WRKACTJOB", ScreenId::WorkManagement),
+        ("WRKSPLF", ScreenId::SpoolOutq),
+    ] {
+        type_text(&mut menu, command);
+        assert_eq!(menu.handle_key(key(KeyCode::Enter)).next, Some(screen));
+    }
+    type_text(&mut menu, "4");
+    let result = menu.handle_key(key(KeyCode::Enter));
+    assert_eq!(result.next, Some(ScreenId::CommandMenu));
+    assert_eq!(result.data.as_deref(), Some("FILES"));
 
     let mut cmd = CommandLine::with_session(session.clone());
     type_text(&mut cmd, "WRKOBJ");
@@ -273,8 +269,9 @@ fn phase6_automated_tui_flow_reaches_required_workflows() {
     assert_eq!(members.handle_key(key(KeyCode::F(6))).next, None);
     type_text(&mut members, "PHASE6");
     assert_eq!(members.handle_key(key(KeyCode::Enter)).next, None);
+    assert_eq!(members.handle_key(key(KeyCode::Char('2'))).next, None);
     assert_eq!(
-        members.handle_key(key(KeyCode::Char('2'))).next,
+        members.handle_key(key(KeyCode::Enter)).next,
         Some(ScreenId::StrSeu)
     );
 
@@ -312,7 +309,7 @@ fn phase6_create_compile_call_submit_and_spool_flow_is_automated() {
     let (root, _root_guard, _spool_guard) = bootstrap_root();
     let _path_guard = install_l400cmd_stub(root.path());
     let session = SessionContext::new(402);
-    session.sign_on("QPGMR");
+    session.sign_on("QPGMR").unwrap();
 
     let mut members = WrkMbrPdm::new("QGPL".to_string(), "QCLSRC".to_string());
     members.handle_key(key(KeyCode::F(6)));
@@ -366,7 +363,7 @@ fn phase10_admin_security_flows_are_automated() {
     let _lock = env_lock();
     let (root, _root_guard, _spool_guard) = bootstrap_root();
     let session = SessionContext::new(404);
-    session.sign_on("QPGMR");
+    session.sign_on("QPGMR").unwrap();
 
     let mut libs = WrkLib::new(session.clone());
     libs.handle_key(key(KeyCode::F(6)));
@@ -378,6 +375,7 @@ fn phase10_admin_security_flows_are_automated() {
 
     let mut profiles = WrkUsrPrf::new();
     profiles.handle_key(key(KeyCode::Char('2')));
+    profiles.handle_key(key(KeyCode::Enter));
     type_text(&mut profiles, "TSTUSR");
     profiles.handle_key(key(KeyCode::Enter));
     assert!(root.path().join("QSYS").join("TSTUSR").exists());
@@ -392,6 +390,7 @@ fn phase10_admin_security_flows_are_automated() {
     .expect("object");
     let mut auth = ObjectAuthority::new(Some("DSPOBJAUT OBJ(QGPL/AUTH10)"), session);
     auth.handle_key(key(KeyCode::Char('1')));
+    auth.handle_key(key(KeyCode::Enter));
     type_text(&mut auth, "TSTUSR *USE");
     auth.handle_key(key(KeyCode::Enter));
     assert!(

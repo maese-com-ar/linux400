@@ -1,0 +1,30 @@
+# Consola Linux/400
+
+La consola utiliza una presentación de pantalla verde inspirada en AS/400. Admite formatos de 80×24 y 132×27; el formato disponible se selecciona según el tamaño de la terminal.
+
+El acceso solicita usuario, contraseña, programa inicial, menú y biblioteca actual. La contraseña no se muestra. La autenticación utiliza la cuenta del sistema; las autoridades y el contexto del job pertenecen al servicio de runtime.
+
+| Tecla | Función |
+| --- | --- |
+| Enter | Confirmar una selección o ejecutar un comando. |
+| Tab / Shift+Tab | Avanzar o retroceder entre campos. |
+| F1 | Consultar ayuda. |
+| F3 | Salir de la función. |
+| F4 | Solicitar parámetros del comando. |
+| F5 | Actualizar una lista. |
+| F9 | Recuperar comandos de la sesión. |
+| F12 | Cancelar o regresar. |
+| Page Up / Page Down | Cambiar de página. |
+| Shift+F1…Shift+F12 | Enviar F13…F24. |
+
+Las funciones disponibles se indican en cada pantalla. El regreso conserva el estado de la pantalla anterior. Las opciones de bibliotecas, objetos, perfiles, autoridades y trabajos se confirman con Enter. El estado inferior identifica el perfil efectivo `dev`, `degraded` o `full` y presenta los mensajes del sistema.
+
+PDM permite elegir biblioteca, archivo fuente y miembro. Sus opciones 2/3/4/5/7/14/16 se envían con Enter y se procesan en orden de fila; al regresar del editor o del visor se continúa con la siguiente. F12 en una operación de miembros cancela los pasos pendientes. La opción 5 presenta fuente de sólo lectura. La selección se conserva por nombre al actualizar.
+
+SEU guarda antes de compilar y al salir con F3. F5 y F12 solicitan confirmación si existen cambios: Enter los descarta y F12 conserva la edición. Un guardado fallido mantiene abierto el editor. F13 permite ir a una línea, F16 buscar y Ctrl+Z recuperar el buffer de edición desde el último guardado o recarga.
+
+Spool admite opciones múltiples de consulta, hold/release, conservación y eliminación confirmada. La lista utiliza los atributos persistidos y el mismo directorio prioritario que WRKSPLF. El visor permite paginar, desplazarse horizontalmente y recargar con F5; F12 continúa las opciones pendientes. La ayuda de F1 y las teclas inferiores corresponden a la operación activa.
+
+El menú principal conserva la organización habitual de tareas. Las funciones específicas de Linux/400 se identifican por su nombre. Permanecen pendientes la integración de spool con el servicio autenticado y los writers, la generalización de opciones múltiples a las demás listas, pantallas definidas por programas y el resto de administración del plan.
+
+Referencia de presentación y operación: [entorno de usuario IBM i](https://www.ibm.com/docs/en/i/7.5.0?topic=strategy-setting-up-your-user-environment) y [pantallas con opciones y teclas](https://www.ibm.com/docs/en/i/7.6.0?topic=programs-removing-program-objects-from-debug-session).

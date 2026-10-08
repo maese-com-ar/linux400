@@ -1,0 +1,1061 @@
+//! Versioned local execution service. The socket peer supplies identity; the
+//! wire format supplies only commands. This is the D02 integration prototype.
+
+use serde::{Deserialize, Serialize};
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
+
+mod call;
+pub(crate) mod catalog;
+mod compile;
+mod filesystem;
+pub(crate) mod integrity;
+mod kernel_guard;
+mod root_lock;
+pub(crate) mod source;
+use kernel_guard::KernelGuard;
+mod session_client;
+pub use root_lock::lock_catalog_root;
+pub use session_client::{CommandOutput, ResultTable, RuntimeSession};
+
+pub const PROTOCOL_VERSION: u32 = 1;
+pub const MAX_FRAME: usize = 1024 * 1024;
+const MAX_CLIENTS: usize = 128;
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Request {
+    pub version: u32,
+    pub command: String,
+    pub arguments: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub structured: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionInfo {
+    pub job_id: String,
+    pub profile: String,
+    pub uid: u32,
+    pub current_library: String,
+    pub library_list: Vec<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Response {
+    pub version: u32,
+    pub code: String,
+    pub message: String,
+    pub session: Option<SessionInfo>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tables: Vec<ResultTable>,
+}
+
+impl Response {
+    fn status(code: &str, message: impl ToString) -> Self {
+        Self {
+            version: PROTOCOL_VERSION,
+            code: code.into(),
+            message: message.to_string(),
+            session: None,
+            tables: Vec::new(),
+        }
+    }
+
+    pub fn succeeded(&self) -> bool {
+        self.code == "CPF0000"
+    }
+}
+
+fn invalid(message: impl ToString) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message.to_string())
+}
+
+pub fn read_frame<T: serde::de::DeserializeOwned>(reader: &mut impl Read) -> io::Result<T> {
+    let mut size = [0u8; 4];
+    reader.read_exact(&mut size)?;
+    let size = u32::from_be_bytes(size) as usize;
+    if size == 0 || size > MAX_FRAME {
+        return Err(invalid("Frame size out of range"));
+    }
+    let mut bytes = vec![0; size];
+    reader.read_exact(&mut bytes)?;
+    serde_json::from_slice(&bytes).map_err(invalid)
+}
+
+pub fn write_frame<T: Serialize>(writer: &mut impl Write, value: &T) -> io::Result<()> {
+    let bytes = serde_json::to_vec(value).map_err(invalid)?;
+    if bytes.len() > MAX_FRAME {
+        return Err(invalid("Response too large"));
+    }
+    writer.write_all(&(bytes.len() as u32).to_be_bytes())?;
+    writer.write_all(&bytes)?;
+    writer.flush()
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct PeerCredentials {
+    pub pid: i32,
+    pub uid: u32,
+    pub gid: u32,
+}
+
+pub fn peer_credentials(stream: &UnixStream) -> io::Result<PeerCredentials> {
+    let mut credentials: libc::ucred = unsafe { std::mem::zeroed() };
+    let mut size = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    let result = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&mut credentials as *mut libc::ucred).cast(),
+            &mut size,
+        )
+    };
+    if result != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if size as usize != std::mem::size_of::<libc::ucred>() || credentials.pid <= 0 {
+        return Err(invalid("Invalid peer credentials"));
+    }
+    Ok(PeerCredentials {
+        pid: credentials.pid,
+        uid: credentials.uid,
+        gid: credentials.gid,
+    })
+}
+
+#[derive(Debug)]
+pub struct Client {
+    stream: UnixStream,
+}
+
+impl Client {
+    fn inherited(fd: i32) -> io::Result<Self> {
+        if fd < 3 {
+            return Err(invalid("Invalid inherited job descriptor"));
+        }
+        let mut domain: libc::c_int = 0;
+        let mut size = std::mem::size_of_val(&domain) as libc::socklen_t;
+        if unsafe {
+            libc::getsockopt(
+                fd,
+                libc::SOL_SOCKET,
+                libc::SO_DOMAIN,
+                (&mut domain as *mut libc::c_int).cast(),
+                &mut size,
+            )
+        } != 0
+            || domain != libc::AF_UNIX
+        {
+            return Err(invalid("Inherited job channel must be a Unix socket"));
+        }
+        if unsafe {
+            libc::getsockopt(
+                fd,
+                libc::SOL_SOCKET,
+                libc::SO_TYPE,
+                (&mut domain as *mut libc::c_int).cast(),
+                &mut size,
+            )
+        } != 0
+            || domain != libc::SOCK_STREAM
+        {
+            return Err(invalid("Inherited job channel requires a stream socket"));
+        }
+        // Duplication retains the capability, never invents a job identity.
+        // Prevent incidental propagation through subsequent exec calls.
+        if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let copy = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 3) };
+        if copy < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let stream = unsafe { UnixStream::from_raw_fd(copy) };
+        peer_credentials(&stream)?;
+        stream.set_read_timeout(Some(Duration::from_secs(40)))?;
+        stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+        Ok(Self { stream })
+    }
+
+    pub fn connect(socket: &Path) -> io::Result<Self> {
+        let metadata = fs::symlink_metadata(socket)?;
+        let stream = UnixStream::connect(socket)?;
+        if peer_credentials(&stream)?.uid != metadata.uid() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Socket owner and server identity differ",
+            ));
+        }
+        stream.set_read_timeout(Some(Duration::from_secs(40)))?;
+        stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+        Ok(Self { stream })
+    }
+
+    pub fn command(&mut self, command: &str, arguments: &[String]) -> io::Result<Response> {
+        self.command_with_format(command, arguments, false)
+    }
+
+    pub fn command_with_format(
+        &mut self,
+        command: &str,
+        arguments: &[String],
+        structured: bool,
+    ) -> io::Result<Response> {
+        write_frame(
+            &mut self.stream,
+            &Request {
+                version: PROTOCOL_VERSION,
+                command: command.into(),
+                arguments: arguments.to_vec(),
+                structured,
+            },
+        )?;
+        let response: Response = read_frame(&mut self.stream)?;
+        if response.version != PROTOCOL_VERSION {
+            return Err(invalid("Unsupported response version"));
+        }
+        Ok(response)
+    }
+}
+
+fn private_directory(path: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) => {
+            if !metadata.is_dir()
+                || metadata.uid() != unsafe { libc::geteuid() }
+                || metadata.mode() & 0o077 != 0
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    format!("Private service directory required: {}", path.display()),
+                ));
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            fs::DirBuilder::new().mode(0o700).create(path)?;
+        }
+        Err(error) => return Err(error),
+    }
+    Ok(())
+}
+
+pub struct Service {
+    listener: UnixListener,
+    root: PathBuf,
+    socket: PathBuf,
+    socket_inode: u64,
+    _lock: File,
+    kernel_guard: Option<KernelGuard>,
+    database: Option<Arc<crate::postgres::Database>>,
+    toolchain: Option<Arc<compile::Toolchain>>,
+}
+
+impl Service {
+    /// Data root is private to the daemon. Socket directory is prepared by the
+    /// launcher; its owner must be the daemon, and clients cannot write it.
+    pub fn bind(root: &Path, socket: &Path) -> io::Result<Self> {
+        private_directory(root)?;
+        let root = fs::canonicalize(root)?;
+        let parent = socket
+            .parent()
+            .ok_or_else(|| invalid("Socket requires a directory"))?;
+        let metadata = fs::symlink_metadata(parent)?;
+        if !metadata.is_dir()
+            || metadata.uid() != unsafe { libc::geteuid() }
+            || metadata.mode() & 0o022 != 0
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Unsafe socket directory",
+            ));
+        }
+        let lock = lock_catalog_root(&root)?;
+        if let Ok(metadata) = fs::symlink_metadata(socket) {
+            use std::os::unix::fs::FileTypeExt;
+            if !metadata.file_type().is_socket() || metadata.uid() != unsafe { libc::geteuid() } {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "Socket path occupied",
+                ));
+            }
+            match UnixStream::connect(socket) {
+                Ok(_) => return Err(io::Error::new(io::ErrorKind::AddrInUse, "Socket is active")),
+                Err(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
+                    fs::remove_file(socket)?
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        filesystem::recover(&root)?;
+        private_directory(&root.join(".jobs"))?;
+        // The root lock proves no previous service can still own these sessions.
+        // Only generated job directory names are eligible for crash cleanup.
+        for entry in fs::read_dir(root.join(".jobs"))? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.len() == 32 && name.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                if !entry.file_type()?.is_dir() {
+                    return Err(invalid("Unexpected entry in private job storage"));
+                }
+                fs::remove_dir_all(entry.path())?;
+            }
+        }
+        let listener = UnixListener::bind(socket)?;
+        fs::set_permissions(socket, fs::Permissions::from_mode(0o660))?;
+        let socket_inode = fs::symlink_metadata(socket)?.ino();
+        Ok(Self {
+            listener,
+            root,
+            socket: socket.into(),
+            socket_inode,
+            _lock: lock,
+            kernel_guard: None,
+            database: None,
+            toolchain: None,
+        })
+    }
+
+    pub fn bind_with_kernel_policy(root: &Path, socket: &Path, status: &Path) -> io::Result<Self> {
+        let guard = KernelGuard::bind(root, status)?;
+        let mut service = Self::bind(root, socket)?;
+        guard.check()?;
+        service.kernel_guard = Some(guard);
+        Ok(service)
+    }
+
+    pub fn with_database(mut self, config: &Path) -> io::Result<Self> {
+        self.database =
+            Some(crate::postgres::Database::from_config_file(config).map_err(io::Error::other)?);
+        Ok(self)
+    }
+
+    pub fn with_toolchain(mut self, config: &Path) -> io::Result<Self> {
+        self.toolchain = Some(Arc::new(compile::Toolchain::load(config)?));
+        Ok(self)
+    }
+
+    pub fn run(&self, stop: &AtomicBool) -> io::Result<()> {
+        self.listener.set_nonblocking(true)?;
+        let active = Arc::new(AtomicUsize::new(0));
+        let catalog_lock = Arc::new(std::sync::RwLock::new(()));
+        let mut workers = Vec::new();
+        let cancellation = Arc::new(AtomicBool::new(false));
+        let mut protection_error = None;
+        let mut next_check = std::time::Instant::now();
+        while !stop.load(Ordering::Relaxed) && !cancellation.load(Ordering::Acquire) {
+            if std::time::Instant::now() >= next_check {
+                if let Some(guard) = &self.kernel_guard
+                    && let Err(error) = guard.check()
+                {
+                    protection_error = Some(error);
+                    break;
+                }
+                next_check = std::time::Instant::now() + Duration::from_millis(100);
+            }
+            match self.listener.accept() {
+                Ok((mut stream, _)) => {
+                    if let Err(error) = stream
+                        .set_read_timeout(Some(Duration::from_secs(300)))
+                        .and_then(|_| stream.set_write_timeout(Some(Duration::from_secs(5))))
+                    {
+                        protection_error = Some(error);
+                        break;
+                    }
+                    if active.load(Ordering::Relaxed) >= MAX_CLIENTS {
+                        let _ = write_frame(
+                            &mut stream,
+                            &Response::status("CPF9898", "Session limit reached"),
+                        );
+                        continue;
+                    }
+                    let root = self.root.clone();
+                    let database = self.database.clone();
+                    let toolchain = self.toolchain.clone();
+                    let catalog_lock = catalog_lock.clone();
+                    let active = active.clone();
+                    let shutdown = match stream.try_clone() {
+                        Ok(stream) => stream,
+                        Err(error) => {
+                            protection_error = Some(error);
+                            break;
+                        }
+                    };
+                    active.fetch_add(1, Ordering::Relaxed);
+                    let kernel_guard = self.kernel_guard.clone();
+                    let worker_cancellation = cancellation.clone();
+                    let worker = std::thread::spawn(move || {
+                        crate::cancellation::scope(worker_cancellation, || {
+                            let _ = stream.try_clone().and_then(|monitor| {
+                                crate::cancellation::peer(monitor, || {
+                                    serve_connection(
+                                        stream,
+                                        &root,
+                                        database,
+                                        catalog_lock,
+                                        kernel_guard,
+                                        toolchain,
+                                    )
+                                })
+                            });
+                        });
+                        active.fetch_sub(1, Ordering::Relaxed);
+                    });
+                    workers.push((worker, shutdown));
+                    workers.retain(|(worker, _)| !worker.is_finished());
+                }
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(10))
+                }
+                Err(error) => {
+                    protection_error = Some(error);
+                    break;
+                }
+            }
+        }
+        if cancellation.load(Ordering::Acquire)
+            && !stop.load(Ordering::Relaxed)
+            && protection_error.is_none()
+        {
+            protection_error = Some(io::Error::other(
+                "Kernel protection lost in a runtime session",
+            ));
+        }
+        cancellation.store(true, Ordering::Release);
+        for (_, stream) in &workers {
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+        }
+        for (worker, _) in workers {
+            let _ = worker.join();
+        }
+        match protection_error {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+}
+
+impl Drop for Service {
+    fn drop(&mut self) {
+        if fs::symlink_metadata(&self.socket)
+            .is_ok_and(|metadata| metadata.ino() == self.socket_inode)
+        {
+            let _ = fs::remove_file(&self.socket);
+        }
+    }
+}
+
+struct Session {
+    job_id: String,
+    context: crate::context::ExecutionContext,
+    directory: PathBuf,
+    database: Option<crate::postgres::Job>,
+    toolchain: Option<Arc<compile::Toolchain>>,
+    peer: PeerCredentials,
+    call_depth: usize,
+    images: call::Images,
+}
+
+impl Session {
+    fn create(
+        root: &Path,
+        peer: PeerCredentials,
+        database: Option<Arc<crate::postgres::Database>>,
+    ) -> io::Result<Self> {
+        let identity = crate::identity::account_identity(peer.uid, peer.gid)?;
+        let mut random = [0u8; 16];
+        File::open("/dev/urandom")?.read_exact(&mut random)?;
+        let job_id = random
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        let directory = root.join(".jobs").join(&job_id);
+        fs::DirBuilder::new().mode(0o700).create(&directory)?;
+        let context = crate::context::ExecutionContext {
+            identity,
+            root: root.into(),
+            qtemp: directory.join("QTEMP"),
+            current_library: "QGPL".into(),
+            library_list: vec!["QTEMP".into(), "QGPL".into(), "QSYS".into()],
+        };
+        let mut session = Self {
+            job_id,
+            context,
+            directory,
+            database: None,
+            toolchain: None,
+            peer,
+            call_depth: 0,
+            images: call::Images::default(),
+        };
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&session.context.qtemp)?;
+        crate::context::with_context(&session.context, || {
+            crate::object::catalog_object(
+                &session.context.qtemp,
+                "*LIB",
+                Some("LIB"),
+                Some("Job temporary library"),
+            )
+        })
+        .map_err(io::Error::other)?;
+        if let Some(database) = database {
+            session.database = Some(
+                database
+                    .open_job(peer.uid, &session.job_id)
+                    .map_err(io::Error::other)?,
+            );
+        }
+        Ok(session)
+    }
+
+    fn info(&self) -> SessionInfo {
+        SessionInfo {
+            job_id: self.job_id.clone(),
+            profile: self.context.identity.profile.clone(),
+            uid: self.context.identity.uid,
+            current_library: self.context.current_library.clone(),
+            library_list: self.context.library_list.clone(),
+        }
+    }
+
+    fn library_command(&mut self, command: &str, raw: &str) -> Response {
+        let result = (|| -> io::Result<()> {
+            let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
+            let allowed: &[&str] = match command {
+                "CHGCURLIB" => &["LIB", "CURLIB"],
+                "ADDLIBLE" => &["LIB", "POSITION"],
+                "CHGLIBL" => &["LIBL"],
+                _ => &["LIB"],
+            };
+            if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
+                return Err(invalid("Unsupported library parameter"));
+            }
+            let value = fields
+                .get(if command == "CHGLIBL" { "LIBL" } else { "LIB" })
+                .or_else(|| fields.get("CURLIB"))
+                .ok_or_else(|| invalid("Library parameter required"))?;
+            if fields.contains_key("LIB") && fields.contains_key("CURLIB") {
+                return Err(invalid("Duplicate current-library parameter"));
+            }
+            let libraries = if command == "CHGLIBL" {
+                value
+                    .split_whitespace()
+                    .map(str::to_ascii_uppercase)
+                    .collect::<Vec<_>>()
+            } else {
+                vec![value.to_ascii_uppercase()]
+            };
+            if libraries.is_empty()
+                || libraries.len() > 250
+                || libraries
+                    .iter()
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .len()
+                    != libraries.len()
+            {
+                return Err(invalid("Invalid or duplicate library list"));
+            }
+            for library in &libraries {
+                crate::context::with_context(&self.context, || -> io::Result<()> {
+                    let path = crate::object::resolve_library_path(&self.context.root, library)
+                        .map_err(io::Error::other)?;
+                    if crate::object::describe_object(&path)
+                        .map_err(io::Error::other)?
+                        .objtype
+                        != "*LIB"
+                        || !crate::auth::check_authority_for_identity(
+                            &path,
+                            &self.context.identity,
+                            crate::auth::L400Authority::Use,
+                        )
+                        .map_err(io::Error::other)?
+                    {
+                        return Err(io::Error::new(
+                            io::ErrorKind::PermissionDenied,
+                            "Library unavailable",
+                        ));
+                    }
+                    Ok(())
+                })?;
+            }
+            let library = &libraries[0];
+            match command {
+                "CHGCURLIB" => self.context.current_library = library.clone(),
+                "CHGLIBL" => self.context.library_list = libraries,
+                "RMVLIBLE" => {
+                    let position = self
+                        .context
+                        .library_list
+                        .iter()
+                        .position(|item| item == library)
+                        .ok_or_else(|| invalid("Library is not in the list"))?;
+                    self.context.library_list.remove(position);
+                }
+                "ADDLIBLE" => {
+                    if self.context.library_list.contains(library) {
+                        return Err(invalid("Library is already in the list"));
+                    }
+                    match fields
+                        .get("POSITION")
+                        .map(String::as_str)
+                        .unwrap_or("*FIRST")
+                    {
+                        "*FIRST" => self.context.library_list.insert(0, library.clone()),
+                        "*LAST" => self.context.library_list.push(library.clone()),
+                        _ => return Err(invalid("POSITION requires *FIRST or *LAST")),
+                    }
+                }
+                _ => unreachable!(),
+            }
+            Ok(())
+        })();
+        match result {
+            Ok(()) => Response::status("CPF0000", "Library context changed"),
+            Err(error) => Response::status("CPF0001", error),
+        }
+    }
+
+    fn execute(&mut self, request: Request) -> Response {
+        if request.version != PROTOCOL_VERSION {
+            return Response::status("CPF9898", "Unsupported protocol version");
+        }
+        let mut command = request.command.trim().to_uppercase();
+        if command != "STRSQL"
+            && let Err(error) = crate::cl::validate_arguments(&request.arguments)
+        {
+            return Response::status("CPF0006", error);
+        }
+        let mut raw = request.arguments.join(" ");
+        if matches!(command.as_str(), "CRTPGM" | "CRTCLPGM" | "CRTCBLPGM") {
+            let result = crate::context::with_context(&self.context, || {
+                self.toolchain
+                    .as_ref()
+                    .ok_or_else(|| io::Error::other("Service toolchain is not configured"))?
+                    .execute(self.database.as_ref(), self.peer, &command, &raw)
+            });
+            return Response {
+                session: Some(self.info()),
+                ..match result {
+                    Ok(message) => Response::status("CPF0000", message),
+                    Err(error) => Response::status("CPF0001", error),
+                }
+            };
+        }
+        if command == "RUNSQL" {
+            match crate::cl::parse_fields(&raw) {
+                Ok(fields) if fields.len() == 1 && fields.contains_key("SQL") => {
+                    raw = fields["SQL"].clone();
+                    command = "STRSQL".into();
+                }
+                _ => return Response::status("CPF0006", "RUNSQL requires SQL(statement)"),
+            }
+        }
+        if matches!(
+            command.as_str(),
+            "CRTSRCPF"
+                | "WRKMBRPDM"
+                | "L400SRC"
+                | "CPYMBR"
+                | "CPYSRCF"
+                | "CHGMBRD"
+                | "CHGPFM"
+                | "DLTMBR"
+                | "RMVM"
+        ) || (command == "ADDPFM"
+            && crate::context::with_context(&self.context, || source::manages(&raw)))
+        {
+            let result = crate::context::with_context(&self.context, || {
+                source::execute(self.database.as_mut(), &command, &raw)
+            });
+            let mut response = match result {
+                Ok(output) => Response {
+                    tables: if request.structured {
+                        output.tables
+                    } else {
+                        vec![]
+                    },
+                    ..Response::status("CPF0000", output.message)
+                },
+                Err(error) => Response::status("CPF0001", error.detail()),
+            };
+            response.session = Some(self.info());
+            return response;
+        }
+        if matches!(
+            command.as_str(),
+            "WRKOBJ"
+                | "DSPOBJD"
+                | "WRKLIB"
+                | "CRTLIB"
+                | "CHGOBJD"
+                | "RNMOBJ"
+                | "DLTOBJ"
+                | "CPYOBJ"
+                | "CHKOBJINT"
+        ) {
+            let result = crate::context::with_context(&self.context, || {
+                if command == "CHKOBJINT" {
+                    integrity::execute(self.database.as_mut(), &raw)
+                } else {
+                    catalog::execute(self.database.as_mut(), &command, &raw)
+                }
+            });
+            let mut response = match result {
+                Ok(output) => {
+                    let mut response = Response::status("CPF0000", &output.message);
+                    if request.structured {
+                        response.tables = output.tables;
+                    }
+                    response
+                }
+                Err(error) => Response::status("CPF0001", error.detail()),
+            };
+            response.session = Some(self.info());
+            return response;
+        }
+        if let Some(database) = self.database.as_mut()
+            && (!matches!(
+                command.as_str(),
+                "GRTOBJAUT" | "RVKOBJAUT" | "DSPOBJAUT" | "CHKOBJAUT"
+            ) || crate::postgres::commands::manages_authority(database, &raw))
+            && matches!(
+                command.as_str(),
+                "STRSQL"
+                    | "CRTPF"
+                    | "CRTLF"
+                    | "DSPPFM"
+                    | "DSPFFD"
+                    | "DSPFD"
+                    | "DSPDBR"
+                    | "WRTPFM"
+                    | "ADDPFM"
+                    | "CLRPFM"
+                    | "GRTOBJAUT"
+                    | "RVKOBJAUT"
+                    | "DSPOBJAUT"
+                    | "CHKOBJAUT"
+                    | "STRCMTCTL"
+                    | "L400RCD"
+                    | "OVRDBF"
+                    | "DLTOVR"
+                    | "DSPOVR"
+                    | "COMMIT"
+                    | "ROLLBACK"
+            )
+        {
+            let result = crate::context::with_context(&self.context, || {
+                crate::postgres::commands::execute(
+                    database,
+                    &command,
+                    &raw,
+                    &self.context.current_library,
+                )
+            });
+            let response = match result {
+                Ok(output) => {
+                    let mut response = Response::status("CPF0000", &output.message);
+                    if request.structured && !output.tables.is_empty() {
+                        response.message = "Query completed".into();
+                        response.tables = output.tables;
+                    }
+                    response
+                }
+                Err(error) => Response::status("CPF0001", error.detail()),
+            };
+            return Response {
+                session: Some(self.info()),
+                ..response
+            };
+        }
+        if command == "CRTDTAQ"
+            && let Some(job) = self.database.as_ref()
+        {
+            let checked = crate::context::with_context(&self.context, || -> Result<(), String> {
+                let fields = crate::cl::parse_fields(&raw).map_err(|e| e.to_string())?;
+                let spec = fields.get("DTAQ").ok_or("DTAQ is required")?;
+                let path = crate::object::resolve_object_path(
+                    &self.context.root,
+                    spec,
+                    fields.get("LIB").map(String::as_str),
+                )
+                .map_err(|e| e.to_string())?;
+                let library = path
+                    .parent()
+                    .and_then(Path::file_name)
+                    .and_then(|n| n.to_str())
+                    .ok_or("Missing library")?;
+                let name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .ok_or("Missing object name")?;
+                if job.contains_file(library, name).map_err(|e| e.detail())? {
+                    return Err("Name occupied by a database file".into());
+                }
+                Ok(())
+            });
+            if let Err(error) = checked {
+                return Response::status("CPF0001", error);
+            }
+        }
+        let response = match command.as_str() {
+            "GRTOBJAUT" | "RVKOBJAUT" | "DSPOBJAUT" | "CHKOBJAUT" => {
+                match crate::context::with_context(&self.context, || {
+                    catalog::filesystem_authority(&command, &raw)
+                }) {
+                    Ok(output) => Response {
+                        tables: if request.structured {
+                            output.tables
+                        } else {
+                            Vec::new()
+                        },
+                        ..Response::status("CPF0000", output.message)
+                    },
+                    Err(error) => Response::status("CPF0001", error.detail()),
+                }
+            }
+            "SESSION" | "DSPLIBL" if request.arguments.is_empty() => {
+                Response::status("CPF0000", "Session context")
+            }
+            "CHGCURLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" => {
+                self.library_command(&command, &raw)
+            }
+            "STRSQL" => {
+                match crate::context::with_context(&self.context, || {
+                    crate::db::run_sql_statement(&raw, None)
+                }) {
+                    Ok(crate::db::SqlStatementResult::Message(message)) => {
+                        Response::status("CPF0000", message)
+                    }
+                    Ok(crate::db::SqlStatementResult::Query(query)) => {
+                        let mut lines = vec![query.columns.join("\t")];
+                        lines.extend(query.rows.iter().map(|row| row.join("\t")));
+                        if request.structured {
+                            Response {
+                                tables: vec![ResultTable {
+                                    columns: query.columns,
+                                    rows: query
+                                        .rows
+                                        .into_iter()
+                                        .map(|row| row.into_iter().map(Some).collect())
+                                        .collect(),
+                                }],
+                                ..Response::status("CPF0000", "Query completed")
+                            }
+                        } else {
+                            Response::status("CPF0000", lines.join("\n"))
+                        }
+                    }
+                    Err(error) => Response::status("CPF0001", error),
+                }
+            }
+            "CRTPF" | "CRTLF" | "DSPPFM" | "WRTPFM" | "ADDPFM" | "CLRPFM" | "CRTDTAQ"
+            | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" => {
+                match crate::context::with_context(&self.context, || {
+                    crate::data_commands::execute(&command, &raw)
+                }) {
+                    Ok(message) => Response::status("CPF0000", message),
+                    Err(error) => Response::status(error.code, error.detail),
+                }
+            }
+            _ => Response::status(
+                "CPF9898",
+                "Command not yet available through the runtime service",
+            ),
+        };
+        Response {
+            session: Some(self.info()),
+            ..response
+        }
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        drop(self.database.take());
+        // Only this job can resolve its QTEMP; no worker retains a handle after
+        // an invocation finishes. Release the cache before removing its files.
+        if !filesystem::pending(&self.context.root).unwrap_or(true)
+            && crate::storage::close_sled_under(&self.directory).is_ok()
+        {
+            let _ = fs::remove_dir_all(&self.directory);
+        }
+    }
+}
+
+fn serve_connection(
+    mut stream: UnixStream,
+    root: &Path,
+    database: Option<Arc<crate::postgres::Database>>,
+    catalog_lock: Arc<std::sync::RwLock<()>>,
+    kernel_guard: Option<KernelGuard>,
+    toolchain: Option<Arc<compile::Toolchain>>,
+) -> io::Result<()> {
+    if let Some(guard) = &kernel_guard {
+        guard.check()?;
+    }
+    let mut session = match Session::create(root, peer_credentials(&stream)?, database) {
+        Ok(session) => session,
+        Err(error) => {
+            let _ = write_frame(&mut stream, &Response::status("CPF9898", &error));
+            return Err(error);
+        }
+    };
+    session.toolchain = toolchain;
+    loop {
+        let request = match read_frame::<Request>(&mut stream) {
+            Ok(request) => request,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset
+                ) =>
+            {
+                return Ok(());
+            }
+            Err(error) => {
+                let _ = write_frame(&mut stream, &Response::status("CPF0006", &error));
+                return Err(error);
+            }
+        };
+        if let Some(guard) = &kernel_guard
+            && let Err(error) = guard.check()
+        {
+            let _ = write_frame(&mut stream, &Response::status("CPF9898", &error));
+            return Err(error);
+        }
+        if crate::cancellation::requested() {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "Service is stopping",
+            ));
+        }
+        let response = execute_request(&mut session, request, &catalog_lock, kernel_guard.as_ref());
+        write_frame(&mut stream, &response)?;
+    }
+}
+
+fn execute_request(
+    session: &mut Session,
+    request: Request,
+    catalog_lock: &std::sync::RwLock<()>,
+    kernel_guard: Option<&KernelGuard>,
+) -> Response {
+    if request.version != PROTOCOL_VERSION {
+        return Response::status("CPF9898", "Unsupported protocol version");
+    }
+    if crate::cancellation::requested() {
+        return Response::status("CPF9898", "Execution cancelled");
+    }
+    if request.command.trim().eq_ignore_ascii_case("CALL") {
+        let result = call::execute(session, &request.arguments, catalog_lock, kernel_guard);
+        return Response {
+            session: Some(session.info()),
+            ..match result {
+                Ok(message) => Response::status("CPF0000", message),
+                Err(error) => Response::status("CPF0001", error),
+            }
+        };
+    }
+    let root = session.context.root.clone();
+    let command = request.command.trim().to_ascii_uppercase();
+    let exclusive = matches!(
+        command.as_str(),
+        "CRTLIB"
+            | "CRTPGM"
+            | "CRTCLPGM"
+            | "CRTCBLPGM"
+            | "CRTSRCPF"
+            | "ADDPFM"
+            | "L400SRC"
+            | "CPYMBR"
+            | "CPYSRCF"
+            | "CHGMBRD"
+            | "CHGPFM"
+            | "DLTMBR"
+            | "RMVM"
+            | "CRTPF"
+            | "CRTLF"
+            | "CRTDTAQ"
+            | "CHGOBJD"
+            | "RNMOBJ"
+            | "DLTOBJ"
+            | "CPYOBJ"
+            | "GRTOBJAUT"
+            | "RVKOBJAUT"
+    );
+    let execute = |session: &mut Session, request: Request| {
+        if crate::cancellation::requested() {
+            return Response::status("CPF9898", "Service is stopping");
+        }
+        if let Some(guard) = &kernel_guard
+            && let Err(error) = guard.check()
+        {
+            return Response::status("CPF9898", error);
+        }
+        if filesystem::pending(&root).unwrap_or(true) {
+            return Response::status("CPF9898", "Catalog recovery required; restart the service");
+        }
+        session.execute(request)
+    };
+    let mut response = if exclusive {
+        match catalog_lock.try_write() {
+            Ok(_guard) => execute(session, request),
+            Err(_) => Response::status(
+                "CPF3202",
+                "Catalog is in use; retry after active object operations finish",
+            ),
+        }
+    } else if session.database.is_some() && matches!(command.as_str(), "STRSQL" | "RUNSQL") {
+        // PostgreSQL owns SQL locks and can cancel jobs during revocation.
+        let recovery_required = match catalog_lock.try_read() {
+            Ok(_guard) => filesystem::pending(&root).unwrap_or(true),
+            Err(std::sync::TryLockError::WouldBlock) => false,
+            Err(_) => true,
+        };
+        if recovery_required {
+            Response::status("CPF9898", "Catalog recovery required; restart the service")
+        } else if let Some(guard) = &kernel_guard
+            && let Err(error) = guard.check()
+        {
+            Response::status("CPF9898", error)
+        } else {
+            session.execute(request)
+        }
+    } else {
+        loop {
+            if crate::cancellation::requested() {
+                break Response::status("CPF9898", "Execution cancelled while waiting for catalog");
+            }
+            match catalog_lock.try_read() {
+                Ok(_guard) => break execute(session, request),
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    std::thread::sleep(Duration::from_millis(2))
+                }
+                Err(_) => break Response::status("CPF9898", "Catalog lock unavailable"),
+            }
+        }
+    };
+    if serde_json::to_vec(&response).map_or(true, |bytes| bytes.len() > MAX_FRAME) {
+        response = Response {
+            session: Some(session.info()),
+            ..Response::status(
+                "CPF9898",
+                "Result exceeds transport limit; check committed effects before retrying",
+            )
+        };
+    }
+    response
+}

@@ -1,0 +1,940 @@
+//! Durable namespace and xattr changes. Only the daemon accesses this journal.
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::path::{Component, Path, PathBuf};
+
+const PENDING: &str = ".catalog-pending";
+const AUDIT: &str = ".catalog-audit";
+const STAGE: &str = ".catalog-stage";
+pub(crate) const ID_ATTR: &str = crate::object::L400_ID_ATTR;
+fn invalid(message: impl std::fmt::Display) -> io::Error {
+    io::Error::other(message.to_string())
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+struct Identity {
+    device: u64,
+    inode: u64,
+}
+impl Identity {
+    fn read(path: &Path) -> io::Result<Self> {
+        let metadata = fs::symlink_metadata(path)?;
+        if metadata.file_type().is_symlink() {
+            return Err(invalid("Symbolic links are not catalog objects"));
+        }
+        Ok(Self {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+        })
+    }
+    fn check(&self, path: &Path) -> io::Result<()> {
+        if &Self::read(path)? != self {
+            return Err(invalid("Object identity changed during catalog recovery"));
+        }
+        Ok(())
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "action", deny_unknown_fields)]
+enum Action {
+    Attributes {
+        path: PathBuf,
+        identity: Identity,
+        values: BTreeMap<String, Option<Vec<u8>>>,
+        before: BTreeMap<String, Option<Vec<u8>>>,
+    },
+    Move {
+        from: PathBuf,
+        to: PathBuf,
+        identity: Identity,
+    },
+    Remove {
+        path: PathBuf,
+        identity: Identity,
+    },
+}
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Operation {
+    version: u32,
+    id: String,
+    actor_uid: u32,
+    profile: String,
+    job: String,
+    command: String,
+    recorded_at: u64,
+    next: usize,
+    actions: Vec<Action>,
+}
+fn sync_directory(path: &Path) -> io::Result<()> {
+    File::open(path)?.sync_all()
+}
+fn random_id() -> io::Result<String> {
+    let mut bytes = [0u8; 16];
+    File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+fn relative(root: &Path, path: &Path) -> io::Result<PathBuf> {
+    path.strip_prefix(root)
+        .map(Path::to_path_buf)
+        .map_err(|_| invalid("Object outside service root"))
+}
+fn resolve(root: &Path, path: &Path) -> io::Result<PathBuf> {
+    if path.as_os_str().is_empty()
+        || path
+            .components()
+            .any(|c| !matches!(c, Component::Normal(_)))
+    {
+        return Err(invalid("Invalid catalog journal path"));
+    }
+    let mut result = root.to_path_buf();
+    for component in path.components() {
+        result.push(component);
+        match fs::symlink_metadata(&result) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err(invalid("Symbolic link in catalog journal path"));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(result)
+}
+fn apply(root: &Path, action: &Action) -> io::Result<()> {
+    match action {
+        Action::Attributes {
+            path,
+            identity,
+            values,
+            ..
+        } => {
+            let path = resolve(root, path)?;
+            identity.check(&path)?;
+            for (name, value) in values {
+                if !name.starts_with("user.l400.") {
+                    return Err(invalid("Invalid catalog attribute"));
+                }
+                match value {
+                    Some(value) => xattr::set(&path, name, value)?,
+                    None => {
+                        if xattr::get(&path, name)?.is_some() {
+                            xattr::remove(&path, name)?;
+                        }
+                    }
+                }
+            }
+            File::open(path)?.sync_all()
+        }
+        Action::Move { from, to, identity } => {
+            let from = resolve(root, from)?;
+            let to = resolve(root, to)?;
+            if from.exists() {
+                identity.check(&from)?;
+                if to.exists() {
+                    return Err(invalid("Catalog destination already exists"));
+                }
+                fs::rename(&from, &to)?;
+            } else {
+                identity.check(&to)?;
+            }
+            sync_directory(
+                to.parent()
+                    .ok_or_else(|| invalid("Missing destination parent"))?,
+            )?;
+            sync_directory(
+                from.parent()
+                    .ok_or_else(|| invalid("Missing source parent"))?,
+            )
+        }
+        Action::Remove { path, identity } => {
+            let path = resolve(root, path)?;
+            if path.exists() {
+                identity.check(&path)?;
+                if path.is_dir() {
+                    fs::remove_dir_all(&path)?;
+                } else {
+                    fs::remove_file(&path)?;
+                }
+            }
+            sync_directory(
+                path.parent()
+                    .ok_or_else(|| invalid("Missing deletion parent"))?,
+            )
+        }
+    }
+}
+fn resume(root: &Path, operation: &mut Operation) -> io::Result<()> {
+    if operation.version != 1
+        || operation.next > operation.actions.len()
+        || operation.id.len() != 32
+        || !operation.id.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err(invalid("Unsupported or damaged catalog operation"));
+    }
+    let pending = root.join(PENDING).join(format!("{}.json", operation.id));
+    while operation.next < operation.actions.len() {
+        apply(root, &operation.actions[operation.next])?;
+        operation.next += 1;
+        crate::persistence::atomic_write(&pending, &serde_json::to_vec(operation)?, 0o600)?;
+    }
+    let audit = root.join(AUDIT).join(format!("{}.json", operation.id));
+    if audit.exists() {
+        return Err(invalid("Duplicate catalog audit identity"));
+    }
+    fs::rename(&pending, &audit)?;
+    sync_directory(&root.join(AUDIT))?;
+    sync_directory(&root.join(PENDING))
+}
+fn commit(root: &Path, command: &str, actions: Vec<Action>) -> io::Result<()> {
+    if pending(root)? {
+        return Err(invalid("Catalog recovery required; restart the service"));
+    }
+    let context = crate::context::current()
+        .ok_or_else(|| invalid("Catalog change requires authenticated session"))?;
+    let mut operation = Operation {
+        version: 1,
+        id: random_id()?,
+        actor_uid: context.identity.uid,
+        profile: context.identity.profile,
+        job: context
+            .qtemp
+            .parent()
+            .and_then(Path::file_name)
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        command: command.into(),
+        recorded_at: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(invalid)?
+            .as_secs(),
+        next: 0,
+        actions,
+    };
+    let payload = serde_json::to_vec(&operation)?;
+    if payload.len() > 1_000_000 {
+        return Err(invalid("Catalog change exceeds journal limit"));
+    }
+    crate::persistence::atomic_write(
+        &root.join(PENDING).join(format!("{}.json", operation.id)),
+        &payload,
+        0o600,
+    )?;
+    resume(root, &mut operation)
+}
+pub(crate) fn pending(root: &Path) -> io::Result<bool> {
+    Ok(fs::read_dir(root.join(PENDING))?.next().is_some())
+}
+pub(crate) fn recover(root: &Path) -> io::Result<()> {
+    for directory in [PENDING, AUDIT, STAGE] {
+        super::private_directory(&root.join(directory))?;
+    }
+    for entry in fs::read_dir(root.join(PENDING))? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with(".l400-") && name.ends_with(".tmp") {
+            fs::remove_file(entry.path())?;
+            continue;
+        }
+        if !entry.file_type()?.is_file() {
+            return Err(invalid("Unexpected catalog recovery entry"));
+        }
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(entry.path())?;
+        if file.metadata()?.len() > 1_048_576 {
+            return Err(invalid("Catalog recovery record too large"));
+        }
+        let mut operation: Operation = serde_json::from_reader(file)?;
+        if name != format!("{}.json", operation.id) {
+            return Err(invalid("Catalog journal identity mismatch"));
+        }
+        resume(root, &mut operation)?;
+    }
+    // A staged object without a published intent was never committed.
+    for entry in fs::read_dir(root.join(STAGE))? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.len() != 32
+            || !name.bytes().all(|b| b.is_ascii_hexdigit())
+            || !entry.file_type()?.is_dir()
+        {
+            return Err(invalid("Unexpected catalog staging entry"));
+        }
+        fs::remove_dir_all(entry.path())?;
+    }
+    sync_directory(&root.join(STAGE))
+}
+pub(crate) fn object_id(path: &Path) -> io::Result<String> {
+    if let Some(bytes) = xattr::get(path, ID_ATTR)? {
+        return String::from_utf8(bytes).map_err(|_| invalid("Invalid object ID"));
+    }
+    let identity = Identity::read(path)?;
+    Ok(format!("FS:{}:{}", identity.device, identity.inode))
+}
+pub(crate) fn attributes(
+    root: &Path,
+    path: &Path,
+    command: &str,
+    mut values: BTreeMap<String, Option<Vec<u8>>>,
+) -> io::Result<()> {
+    let identity = Identity::read(path)?;
+    if xattr::get(path, ID_ATTR)?.is_none() {
+        values.insert(ID_ATTR.into(), Some(object_id(path)?.into_bytes()));
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(invalid)?
+        .as_secs()
+        .to_string();
+    values.insert(
+        crate::object::L400_CHANGED_ATTR.into(),
+        Some(now.into_bytes()),
+    );
+    commit(
+        root,
+        command,
+        vec![Action::Attributes {
+            path: relative(root, path)?,
+            identity,
+            before: values
+                .keys()
+                .map(|key| Ok((key.clone(), xattr::get(path, key)?)))
+                .collect::<io::Result<_>>()?,
+            values,
+        }],
+    )
+}
+pub(crate) fn create_library(root: &Path, name: &str, text: &str) -> io::Result<()> {
+    let target = root.join(name);
+    if target.exists() {
+        return Err(invalid("Library already exists"));
+    }
+    let stage = root.join(STAGE).join(random_id()?);
+    fs::create_dir(&stage)?;
+    let object = stage.join(name);
+    fs::create_dir(&object)?;
+    crate::object::catalog_object(&object, "*LIB", Some("LIB"), Some(text)).map_err(invalid)?;
+    xattr::set(&object, ID_ATTR, random_id()?.as_bytes())?;
+    File::open(&object)?.sync_all()?;
+    sync_directory(&stage)?;
+    sync_directory(&root.join(STAGE))?;
+    let identity = Identity::read(&object)?;
+    commit(
+        root,
+        "CRTLIB",
+        vec![Action::Move {
+            from: relative(root, &object)?,
+            to: relative(root, &target)?,
+            identity,
+        }],
+    )?;
+    fs::remove_dir(stage)?;
+    sync_directory(&root.join(STAGE))
+}
+pub(crate) fn move_or_delete(
+    root: &Path,
+    path: &Path,
+    destination: Option<&Path>,
+) -> io::Result<()> {
+    let identity = Identity::read(path)?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| invalid("Missing object parent"))?;
+    if identity.device != fs::metadata(parent)?.dev() {
+        return Err(invalid(
+            "Mounted objects require storage-specific administration",
+        ));
+    }
+    crate::storage::close_sled_under(path).map_err(invalid)?;
+    let mut actions = Vec::new();
+    // Preserve identity across rename even for objects predating the ID xattr.
+    if xattr::get(path, ID_ATTR)?.is_none() {
+        actions.push(Action::Attributes {
+            path: relative(root, path)?,
+            identity: identity.clone(),
+            values: [(ID_ATTR.into(), Some(object_id(path)?.into_bytes()))].into(),
+            before: [(ID_ATTR.into(), None)].into(),
+        });
+    }
+    let target = match destination {
+        Some(path) => path.to_path_buf(),
+        None => parent.join(format!(".l400-trash-{}", random_id()?)),
+    };
+    if target.exists() {
+        return Err(invalid("Object destination already exists"));
+    }
+    actions.push(Action::Move {
+        from: relative(root, path)?,
+        to: relative(root, &target)?,
+        identity: identity.clone(),
+    });
+    if destination.is_some() {
+        let name = crate::object::L400_CHANGED_ATTR;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(invalid)?
+            .as_secs()
+            .to_string();
+        actions.push(Action::Attributes {
+            path: relative(root, &target)?,
+            identity: identity.clone(),
+            values: [(name.into(), Some(now.into_bytes()))].into(),
+            before: [(name.into(), xattr::get(path, name)?)].into(),
+        });
+    }
+    if destination.is_none() {
+        actions.push(Action::Remove {
+            path: relative(root, &target)?,
+            identity,
+        });
+    }
+    commit(
+        root,
+        if destination.is_some() {
+            "RNMOBJ"
+        } else {
+            "DLTOBJ"
+        },
+        actions,
+    )
+}
+
+pub(crate) fn copy_program(root: &Path, source: &Path, destination: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let object = crate::object::describe_object(source).map_err(invalid)?;
+    let metadata = fs::symlink_metadata(source)?;
+    if !metadata.is_file() || !matches!(object.objtype.as_str(), "*PGM" | "*SRVPGM" | "*CMD") {
+        return Err(invalid("Copy requires a regular program or command object"));
+    }
+    if destination.exists() {
+        return Err(invalid("Copy destination already exists"));
+    }
+    let manifest = xattr::get(source, crate::storage::L400_TOOLCHAIN_MANIFEST_ATTR)?;
+    if manifest.is_some() {
+        crate::storage::verify_toolchain_manifest(source).map_err(invalid)?;
+    }
+    let stage = root.join(STAGE).join(random_id()?);
+    fs::create_dir(&stage)?;
+    let target = stage.join(
+        destination
+            .file_name()
+            .ok_or_else(|| invalid("Missing destination name"))?,
+    );
+    let result = (|| {
+        fs::copy(source, &target)?;
+        fs::set_permissions(
+            &target,
+            fs::Permissions::from_mode(metadata.permissions().mode() & 0o777),
+        )?;
+        crate::object::catalog_object(
+            &target,
+            &object.objtype,
+            object.attribute.as_deref(),
+            object.text.as_deref(),
+        )
+        .map_err(invalid)?;
+        // A copy is a new authority boundary; source private grants are not inherited.
+        crate::auth::set_object_authorities(
+            &target,
+            &[("*PUBLIC".into(), crate::auth::L400Authority::Exclude)].into(),
+        )
+        .map_err(invalid)?;
+        for key in [
+            crate::storage::L400_TOOLCHAIN_MANIFEST_ATTR,
+            "user.l400.toolchain",
+            "user.l400.toolchain_version",
+        ] {
+            if let Some(value) = xattr::get(source, key)? {
+                xattr::set(&target, key, &value)?;
+            }
+        }
+        if manifest.is_some() {
+            crate::storage::verify_toolchain_manifest(&target).map_err(invalid)?;
+        }
+        File::open(&target)?.sync_all()?;
+        sync_directory(&stage)?;
+        sync_directory(&root.join(STAGE))?;
+        commit(
+            root,
+            "CPYOBJ",
+            vec![Action::Move {
+                from: relative(root, &target)?,
+                to: relative(root, destination)?,
+                identity: Identity::read(&target)?,
+            }],
+        )
+    })();
+    if !pending(root)? && stage.exists() {
+        fs::remove_dir_all(&stage)?;
+        sync_directory(&root.join(STAGE))?;
+    }
+    result
+}
+
+pub(super) struct ProgramMetadata<'a> {
+    pub attribute: &'a str,
+    pub text: &'a str,
+    pub compiler: &'a str,
+    pub source: &'a str,
+    pub command: &'a str,
+}
+
+/// Import bytes, never worker xattrs. A replacement preserves the existing
+/// ownership and grants; its old generation survives until publication commits.
+pub(super) fn publish_program(
+    root: &Path,
+    destination: &Path,
+    bytes: &[u8],
+    replacing: bool,
+    metadata: &ProgramMetadata<'_>,
+) -> io::Result<()> {
+    use std::{io::Write, os::unix::fs::PermissionsExt};
+    let stage = root.join(STAGE).join(random_id()?);
+    fs::create_dir(&stage)?;
+    let target = stage.join("new");
+    let result = (|| {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&target)?;
+        file.write_all(bytes)?;
+        crate::object::catalog_object(
+            &target,
+            "*PGM",
+            Some(metadata.attribute),
+            Some(metadata.text),
+        )
+        .map_err(invalid)?;
+        crate::auth::set_object_authorities(
+            &target,
+            &[("*PUBLIC".into(), crate::auth::L400Authority::Exclude)].into(),
+        )
+        .map_err(invalid)?;
+        if replacing {
+            for key in [
+                crate::object::L400_OWNER_ATTR,
+                crate::object::L400_OWNER_UID_ATTR,
+                crate::auth::L400_AUTH_ATTR,
+                crate::auth::L400_AUTH_VERSION_ATTR,
+                crate::auth::L400_AUTH_MANIFEST_ATTR,
+                crate::auth::L400_GROUP_AUTH_ATTR,
+                ID_ATTR,
+            ] {
+                match xattr::get(destination, key)? {
+                    Some(value) => xattr::set(&target, key, &value)?,
+                    None if xattr::get(&target, key)?.is_some() => xattr::remove(&target, key)?,
+                    None => {}
+                }
+            }
+        }
+        crate::storage::write_toolchain_manifest(
+            &target,
+            metadata.compiler,
+            env!("CARGO_PKG_VERSION"),
+            Some(metadata.source),
+        )
+        .map_err(invalid)?;
+        file.set_permissions(fs::Permissions::from_mode(0o700))?;
+        file.sync_all()?;
+        sync_directory(&stage)?;
+        sync_directory(&root.join(STAGE))?;
+        let mut actions = Vec::new();
+        if replacing {
+            actions.push(Action::Move {
+                from: relative(root, destination)?,
+                to: relative(root, &stage.join("old"))?,
+                identity: Identity::read(destination)?,
+            });
+        }
+        actions.push(Action::Move {
+            from: relative(root, &target)?,
+            to: relative(root, destination)?,
+            identity: Identity::read(&target)?,
+        });
+        if replacing {
+            actions.push(Action::Remove {
+                path: relative(root, &stage.join("old"))?,
+                identity: Identity::read(destination)?,
+            });
+        }
+        commit(root, metadata.command, actions)
+    })();
+    if !pending(root)? {
+        fs::remove_dir_all(stage)?;
+        sync_directory(&root.join(STAGE))?;
+    }
+    result
+}
+
+/// Publish an SRC directory through the same recoverable namespace journal.
+pub(crate) fn create_source_file(root: &Path, destination: &Path, text: &str) -> io::Result<()> {
+    if fs::symlink_metadata(destination).is_ok() {
+        return Err(invalid("Source file already exists"));
+    }
+    let stage = root.join(STAGE).join(random_id()?);
+    fs::create_dir(&stage)?;
+    let target = stage.join("source");
+    fs::create_dir(&target)?;
+    crate::object::catalog_object(&target, "*FILE", Some("SRC"), Some(text)).map_err(invalid)?;
+    crate::auth::set_object_authorities(
+        &target,
+        &[("*PUBLIC".into(), crate::auth::L400Authority::Exclude)].into(),
+    )
+    .map_err(invalid)?;
+    File::open(&target)?.sync_all()?;
+    sync_directory(&stage)?;
+    sync_directory(&root.join(STAGE))?;
+    commit(
+        root,
+        "CRTSRCPF",
+        vec![Action::Move {
+            from: relative(root, &target)?,
+            to: relative(root, destination)?,
+            identity: Identity::read(&target)?,
+        }],
+    )?;
+    fs::remove_dir(stage)?;
+    sync_directory(&root.join(STAGE))
+}
+
+/// Caller holds the exclusive catalog lock and has checked the expected revision.
+pub(crate) fn write_source_member(
+    root: &Path,
+    destination: &Path,
+    content: &str,
+    source_type: &str,
+    text: &str,
+    replacing: bool,
+    command: &str,
+) -> io::Result<()> {
+    use std::io::Write;
+    if !replacing && fs::symlink_metadata(destination).is_ok() {
+        return Err(invalid("Member already exists"));
+    }
+    let stage = root.join(STAGE).join(random_id()?);
+    fs::create_dir(&stage)?;
+    let target = stage.join("new");
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&target)?;
+    file.write_all(content.as_bytes())?;
+    xattr::set(&target, "user.l400.srctype", source_type.as_bytes())?;
+    xattr::set(&target, "user.l400.text", text.as_bytes())?;
+    file.sync_all()?;
+    sync_directory(&stage)?;
+    sync_directory(&root.join(STAGE))?;
+    let mut actions = Vec::new();
+    if replacing {
+        actions.push(Action::Move {
+            from: relative(root, destination)?,
+            to: relative(root, &stage.join("old"))?,
+            identity: Identity::read(destination)?,
+        });
+    }
+    actions.push(Action::Move {
+        from: relative(root, &target)?,
+        to: relative(root, destination)?,
+        identity: Identity::read(&target)?,
+    });
+    // Keep the old generation until publication is durably checkpointed.
+    if replacing {
+        actions.push(Action::Remove {
+            path: relative(root, &stage.join("old"))?,
+            identity: Identity::read(destination)?,
+        });
+    }
+    let result = commit(root, command, actions);
+    if !pending(root)? {
+        fs::remove_dir_all(stage)?;
+        sync_directory(&root.join(STAGE))?;
+    }
+    result
+}
+
+/// Journal the removal before making the member unreachable.
+pub(crate) fn remove_source_member(root: &Path, path: &Path, command: &str) -> io::Result<()> {
+    let stage = root.join(STAGE).join(random_id()?);
+    fs::create_dir(&stage)?;
+    sync_directory(&root.join(STAGE))?;
+    let old = stage.join("old");
+    let identity = Identity::read(path)?;
+    let result = commit(
+        root,
+        command,
+        vec![
+            Action::Move {
+                from: relative(root, path)?,
+                to: relative(root, &old)?,
+                identity: identity.clone(),
+            },
+            Action::Remove {
+                path: relative(root, &old)?,
+                identity,
+            },
+        ],
+    );
+    if !pending(root)? {
+        fs::remove_dir_all(stage)?;
+        sync_directory(&root.join(STAGE))?;
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn journal(root: &Path, actions: Vec<Action>) -> Operation {
+        let operation = Operation {
+            version: 1,
+            id: "0123456789abcdef0123456789abcdef".into(),
+            actor_uid: 1234,
+            profile: "TEST".into(),
+            job: "job".into(),
+            command: "TEST".into(),
+            recorded_at: 1,
+            next: 0,
+            actions,
+        };
+        crate::persistence::atomic_write(
+            &root.join(PENDING).join(format!("{}.json", operation.id)),
+            &serde_json::to_vec(&operation).unwrap(),
+            0o600,
+        )
+        .unwrap();
+        operation
+    }
+    #[test]
+    fn restart_finishes_partially_written_attributes() {
+        let root = tempfile::tempdir().unwrap();
+        recover(root.path()).unwrap();
+        let path = root.path().join("OBJECT");
+        fs::write(&path, b"unchanged payload").unwrap();
+        let values = [
+            ("user.l400.auth".into(), Some(b"*PUBLIC:*EXCLUDE".to_vec())),
+            (
+                "user.l400.auth.manifest".into(),
+                Some(b"complete manifest".to_vec()),
+            ),
+        ]
+        .into();
+        journal(
+            root.path(),
+            vec![Action::Attributes {
+                path: "OBJECT".into(),
+                identity: Identity::read(&path).unwrap(),
+                values,
+                before: BTreeMap::new(),
+            }],
+        );
+        xattr::set(&path, "user.l400.auth", b"*PUBLIC:*EXCLUDE").unwrap();
+        recover(root.path()).unwrap();
+        assert_eq!(
+            xattr::get(&path, "user.l400.auth.manifest")
+                .unwrap()
+                .unwrap(),
+            b"complete manifest"
+        );
+        assert!(!pending(root.path()).unwrap());
+        assert_eq!(fs::read(path).unwrap(), b"unchanged payload");
+        assert_eq!(fs::read_dir(root.path().join(AUDIT)).unwrap().count(), 1);
+        recover(root.path()).unwrap();
+        assert_eq!(fs::read_dir(root.path().join(AUDIT)).unwrap().count(), 1);
+    }
+    #[test]
+    fn restart_recognizes_rename_before_checkpoint() {
+        let root = tempfile::tempdir().unwrap();
+        recover(root.path()).unwrap();
+        let from = root.path().join("BEFORE");
+        fs::write(&from, b"data").unwrap();
+        let action = Action::Move {
+            from: "BEFORE".into(),
+            to: "AFTER".into(),
+            identity: Identity::read(&from).unwrap(),
+        };
+        journal(root.path(), vec![action.clone()]);
+        apply(root.path(), &action).unwrap();
+        recover(root.path()).unwrap();
+        assert!(!from.exists());
+        assert_eq!(fs::read(root.path().join("AFTER")).unwrap(), b"data");
+    }
+    #[test]
+    fn restart_finishes_deletion_after_namespace_removal() {
+        let root = tempfile::tempdir().unwrap();
+        recover(root.path()).unwrap();
+        let trash = root.path().join(".l400-trash-test");
+        fs::create_dir(&trash).unwrap();
+        fs::write(trash.join("REMAINING"), b"data").unwrap();
+        journal(
+            root.path(),
+            vec![Action::Remove {
+                path: ".l400-trash-test".into(),
+                identity: Identity::read(&trash).unwrap(),
+            }],
+        );
+        recover(root.path()).unwrap();
+        assert!(!trash.exists());
+    }
+    #[test]
+    fn recovery_refuses_destination_collision_and_changed_identity() {
+        let root = tempfile::tempdir().unwrap();
+        recover(root.path()).unwrap();
+        fs::write(root.path().join("BEFORE"), b"original").unwrap();
+        fs::write(root.path().join("AFTER"), b"other").unwrap();
+        journal(
+            root.path(),
+            vec![Action::Move {
+                from: "BEFORE".into(),
+                to: "AFTER".into(),
+                identity: Identity::read(&root.path().join("BEFORE")).unwrap(),
+            }],
+        );
+        assert!(recover(root.path()).is_err());
+        assert_eq!(fs::read(root.path().join("AFTER")).unwrap(), b"other");
+        assert!(pending(root.path()).unwrap());
+        fs::rename(root.path().join("BEFORE"), root.path().join("ORIGINAL")).unwrap();
+        fs::write(root.path().join("BEFORE"), b"replacement").unwrap();
+        fs::remove_file(root.path().join("AFTER")).unwrap();
+        assert!(recover(root.path()).is_err());
+        assert_eq!(
+            fs::read(root.path().join("BEFORE")).unwrap(),
+            b"replacement"
+        );
+    }
+    #[test]
+    fn recovery_rejects_symlinks_and_cleans_unpublished_staging() {
+        let root = tempfile::tempdir().unwrap();
+        recover(root.path()).unwrap();
+        let stage = root
+            .path()
+            .join(STAGE)
+            .join("0123456789abcdef0123456789abcdef");
+        fs::create_dir(&stage).unwrap();
+        fs::write(stage.join("partial"), b"data").unwrap();
+        recover(root.path()).unwrap();
+        assert!(!stage.exists());
+        let outside = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.path().join("LINK")).unwrap();
+        assert!(resolve(root.path(), Path::new("LINK/FILE")).is_err());
+        assert!(resolve(root.path(), Path::new("../FILE")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod source_recovery_tests {
+    use super::*;
+    #[test]
+    fn interrupted_member_removal_finishes_without_touching_other_members() {
+        for completed in 0usize..=2 {
+            let root = tempfile::tempdir().unwrap();
+            recover(root.path()).unwrap();
+            let id = "0123456789abcdef0123456789abcdef";
+            let stage = root.path().join(STAGE).join(id);
+            fs::create_dir(&stage).unwrap();
+            let member = root.path().join("ONE");
+            let kept = root.path().join("KEEP");
+            let old = stage.join("old");
+            fs::write(&member, "removed").unwrap();
+            fs::write(&kept, "retained").unwrap();
+            let identity = Identity::read(&member).unwrap();
+            let actions = vec![
+                Action::Move {
+                    from: "ONE".into(),
+                    to: relative(root.path(), &old).unwrap(),
+                    identity: identity.clone(),
+                },
+                Action::Remove {
+                    path: relative(root.path(), &old).unwrap(),
+                    identity,
+                },
+            ];
+            for action in &actions[..completed] {
+                apply(root.path(), action).unwrap();
+            }
+            let operation = Operation {
+                version: 1,
+                id: id.into(),
+                actor_uid: 0,
+                profile: "TEST".into(),
+                job: "test".into(),
+                command: "RMVM".into(),
+                recorded_at: 1,
+                next: completed.saturating_sub(1),
+                actions,
+            };
+            fs::write(
+                root.path().join(PENDING).join(format!("{id}.json")),
+                serde_json::to_vec(&operation).unwrap(),
+            )
+            .unwrap();
+            recover(root.path()).unwrap();
+            recover(root.path()).unwrap();
+            assert!(!member.exists());
+            assert_eq!(fs::read_to_string(&kept).unwrap(), "retained");
+            assert!(!pending(root.path()).unwrap());
+        }
+    }
+    #[test]
+    fn interrupted_source_replacement_rolls_forward_at_every_boundary() {
+        for completed in 0usize..=3 {
+            let root = tempfile::tempdir().unwrap();
+            recover(root.path()).unwrap();
+            let name = "0123456789abcdef0123456789abcdef";
+            let stage = root.path().join(STAGE).join(name);
+            fs::create_dir(&stage).unwrap();
+            let member = root.path().join("MEMBER");
+            let fresh = stage.join("new");
+            let old = stage.join("old");
+            fs::write(&member, "old source").unwrap();
+            fs::write(&fresh, "new source á\n").unwrap();
+            let old_id = Identity::read(&member).unwrap();
+            let actions = vec![
+                Action::Move {
+                    from: relative(root.path(), &member).unwrap(),
+                    to: relative(root.path(), &old).unwrap(),
+                    identity: old_id.clone(),
+                },
+                Action::Move {
+                    from: relative(root.path(), &fresh).unwrap(),
+                    to: relative(root.path(), &member).unwrap(),
+                    identity: Identity::read(&fresh).unwrap(),
+                },
+                Action::Remove {
+                    path: relative(root.path(), &old).unwrap(),
+                    identity: old_id,
+                },
+            ];
+            for action in &actions[..completed] {
+                apply(root.path(), action).unwrap();
+            }
+            let operation = Operation {
+                version: 1,
+                id: name.into(),
+                actor_uid: 0,
+                profile: "TEST".into(),
+                job: "test".into(),
+                command: "L400SRC".into(),
+                recorded_at: 1,
+                next: completed.saturating_sub(1),
+                actions,
+            };
+            fs::write(
+                root.path().join(PENDING).join(format!("{name}.json")),
+                serde_json::to_vec(&operation).unwrap(),
+            )
+            .unwrap();
+            recover(root.path()).unwrap();
+            recover(root.path()).unwrap();
+            assert_eq!(fs::read_to_string(&member).unwrap(), "new source á\n");
+            assert!(!pending(root.path()).unwrap());
+            assert_eq!(fs::read_dir(root.path().join(STAGE)).unwrap().count(), 0);
+            assert_eq!(fs::read_dir(root.path().join(AUDIT)).unwrap().count(), 1);
+        }
+    }
+}

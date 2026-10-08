@@ -15,7 +15,7 @@ const RUNTIME_POLICY_VERSION: &str = "auth-v2";
 const EXPECTED_EBPF_POLICY_VERSION: &str = "v1.0";
 const OBJ_TYPES: &[&str] = &[
     "*PGM", "*FILE", "*USRPRF", "*LIB", "*DTAQ", "*CMD", "*SRVPGM", "*OUTQ", "*JOBQ", "*SPLF",
-    "*AUTL",
+    "*AUTL", "*SAVF", "*MSGQ", "*SBSD",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

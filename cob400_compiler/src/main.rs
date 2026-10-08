@@ -1,0 +1,108 @@
+//! GnuCOBOL frontend integration. Compilation runs as the caller, never root.
+use clap::{Parser, ValueEnum};
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum Format {
+    Free,
+    Fixed,
+}
+
+#[derive(Debug, Parser)]
+#[command(version, about = "Compile COBOL with the Linux/400 runtime")]
+struct Args {
+    #[arg(short, long)]
+    input: PathBuf,
+    /// New output path; existing objects are never overwritten.
+    #[arg(short, long)]
+    output: PathBuf,
+    #[arg(long, value_enum, default_value = "free")]
+    source_format: Format,
+    /// Additional COBOL sources or native object files to link.
+    #[arg(long)]
+    link: Vec<PathBuf>,
+    /// Copybook search directories.
+    #[arg(short = 'I', long)]
+    include: Vec<PathBuf>,
+}
+
+fn runtime_library() -> Result<PathBuf, String> {
+    let directories = match std::env::var_os("L400_LIB_PATH") {
+        Some(path) => vec![PathBuf::from(path)],
+        None => [
+            "/lib/l400",
+            "/opt/l400/lib",
+            "target/release",
+            "target/debug",
+        ]
+        .into_iter()
+        .map(PathBuf::from)
+        .collect(),
+    };
+    directories
+        .into_iter()
+        .map(|p| p.join("libl400.a"))
+        .find(|p| p.is_file())
+        .ok_or_else(|| "libl400.a not found; set L400_LIB_PATH".to_string())?
+        .canonicalize()
+        .map_err(|e| e.to_string())
+}
+
+fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
+    // Compile and catalog in a private directory on the destination filesystem.
+    // Publication by hard link is atomic and cannot replace an existing object.
+    if args.output.symlink_metadata().is_ok() {
+        return Err("Output already exists".into());
+    }
+    let input = args.input.canonicalize()?;
+    let parent = args
+        .output
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let temporary = tempfile::Builder::new()
+        .prefix(".cob400c-")
+        .tempdir_in(parent)?;
+    let executable = temporary.path().join("program");
+    let mut command = std::process::Command::new(std::env::var_os("COBC").unwrap_or("cobc".into()));
+    command
+        .arg("-x")
+        .arg("-Wall")
+        .arg(match args.source_format {
+            Format::Free => "-free",
+            Format::Fixed => "-fixed",
+        })
+        .arg(&input)
+        .arg("-o")
+        .arg(&executable);
+    for include in args.include {
+        command.arg("-I").arg(include.canonicalize()?);
+    }
+    for input in args.link {
+        command.arg(input.canonicalize()?);
+    }
+    command
+        .arg(runtime_library()?)
+        .args(["-ldl", "-lpthread", "-lm"]);
+    if !command.status()?.success() {
+        return Err("COBOL compilation failed; output was not published".into());
+    }
+    l400::catalog_object(&executable, "*PGM", Some("ELF"), Some("COBOL program"))?;
+    l400::write_toolchain_manifest(
+        &executable,
+        "cob400c",
+        env!("CARGO_PKG_VERSION"),
+        input.to_str(),
+    )?;
+    std::fs::File::open(&executable)?.sync_all()?;
+    std::fs::hard_link(&executable, &args.output)?;
+    std::fs::File::open(parent)?.sync_all()?;
+    Ok(())
+}
+
+fn main() {
+    if let Err(error) = compile(Args::parse()) {
+        eprintln!("cob400c: {error}");
+        std::process::exit(1);
+    }
+}

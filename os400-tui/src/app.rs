@@ -1,9 +1,6 @@
 use anyhow::Result;
 use crossterm::event::KeyEvent;
-use ratatui::{
-    Terminal,
-    layout::{Constraint, Direction, Layout},
-};
+use ratatui::{Frame, Terminal, layout::Rect};
 
 use crate::screens::admin_views::AdminCommandView;
 use crate::screens::cmd_line::CommandLine;
@@ -39,8 +36,8 @@ use crate::widgets::status_bar::StatusBar;
 const MAX_NAV_STACK: usize = 16;
 
 /// A navigation entry in the screen stack.
-#[derive(Clone, Debug)]
 struct NavEntry {
+    screen: Box<dyn Screen>,
     screen_id: ScreenId,
     data: Option<String>,
 }
@@ -50,6 +47,7 @@ pub struct App {
     current_screen_id: ScreenId,
     current_screen_data: Option<String>,
     should_exit: bool,
+    help_visible: bool,
     /// Navigation stack for back-navigation (LIFO).
     /// Each entry records the screen we came from and the data it was created with.
     nav_stack: Vec<NavEntry>,
@@ -77,6 +75,7 @@ impl App {
             current_screen_id: screen_id,
             current_screen_data: None,
             should_exit: false,
+            help_visible: false,
             nav_stack: Vec::new(),
             session: SessionContext::new(std::process::id() as u64),
         }
@@ -92,19 +91,57 @@ impl App {
                 break;
             }
 
-            terminal.draw(|frame| {
-                let chunks = Layout::default()
-                    .direction(Direction::Vertical)
-                    .constraints([Constraint::Min(0), Constraint::Length(1)])
-                    .split(frame.area());
-                with_screen_area_override(chunks[0], || self.current_screen.render(frame));
-                StatusBar::new(self.session.clone()).render(frame, chunks[1]);
-            })?;
+            terminal.draw(|frame| self.render(frame))?;
 
             self.handle_events()?;
         }
 
         Ok(())
+    }
+
+    /// Render the fixed 5250 display inside the terminal viewport.
+    pub fn render(&mut self, frame: &mut Frame) {
+        use crate::screens::classic;
+        use crate::style::*;
+        let viewport = frame.area();
+        frame.render_widget(
+            ratatui::widgets::Block::default().style(STYLE_NORMAL),
+            viewport,
+        );
+        if viewport.width < 80 || viewport.height < 24 {
+            classic::line(
+                frame,
+                viewport,
+                0,
+                0,
+                "Display requires at least 80 columns and 24 rows.",
+                STYLE_NORMAL,
+            );
+            return;
+        }
+        let (width, height) = if viewport.width >= 132 && viewport.height >= 27 {
+            (132, 27)
+        } else {
+            (80, 24)
+        };
+        let area = Rect::new(
+            viewport.x + (viewport.width - width) / 2,
+            viewport.y + (viewport.height - height) / 2,
+            width,
+            height,
+        );
+        let content = Rect::new(area.x, area.y, area.width, area.height - 1);
+        with_screen_area_override(content, || self.current_screen.render(frame));
+        StatusBar::new(self.session.clone())
+            .render(frame, Rect::new(area.x, area.bottom() - 1, area.width, 1));
+        if self.help_visible {
+            classic::title(frame, content, "", "Help");
+            let mut lines = self.current_screen.contextual_help();
+            lines.push("F12=Return".into());
+            for (index, text) in lines.iter().enumerate() {
+                classic::line(frame, content, 4 + index as u16, 2, text, STYLE_NORMAL);
+            }
+        }
     }
 
     fn handle_events(&mut self) -> Result<()> {
@@ -123,14 +160,35 @@ impl App {
                 }
                 Event::FocusGained => {}
                 Event::FocusLost => {}
-                Event::Paste(_) => {}
+                Event::Paste(value) => {
+                    for c in value.chars().filter(|c| !c.is_control()) {
+                        self.handle_key(KeyEvent::from(crossterm::event::KeyCode::Char(c)));
+                    }
+                }
             }
         }
 
         Ok(())
     }
 
-    fn handle_key(&mut self, key: KeyEvent) {
+    pub fn handle_key(&mut self, key: KeyEvent) {
+        use crossterm::event::KeyCode;
+        let Some(key) = crate::keyboard::translate(key) else {
+            return;
+        };
+        if self.help_visible {
+            if matches!(
+                key.code,
+                KeyCode::F(3) | KeyCode::F(12) | KeyCode::Esc | KeyCode::Enter
+            ) {
+                self.help_visible = false;
+            }
+            return;
+        }
+        if key.code == KeyCode::F(1) {
+            self.help_visible = true;
+            return;
+        }
         let result = self.current_screen.handle_key(key);
 
         match result.next {
@@ -138,7 +196,24 @@ impl App {
                 self.navigate_back();
             }
             Some(next) => {
-                self.switch_screen(next, result.data);
+                if self
+                    .nav_stack
+                    .last()
+                    .is_some_and(|entry| entry.screen_id == next && entry.data == result.data)
+                    || matches!(key.code, KeyCode::F(12) | KeyCode::Esc)
+                        && !self.nav_stack.is_empty()
+                        && matches!(
+                            next,
+                            ScreenId::MainMenu
+                                | ScreenId::PdmBrowser
+                                | ScreenId::CommandMenu
+                                | ScreenId::WrkMbrPdm
+                        )
+                {
+                    self.navigate_back();
+                } else {
+                    self.switch_screen(next, result.data);
+                }
             }
             None => {}
         }
@@ -148,8 +223,12 @@ impl App {
     fn navigate_back(&mut self) {
         if let Some(entry) = self.nav_stack.pop() {
             self.current_screen_id = entry.screen_id;
-            self.current_screen_data = entry.data.clone();
-            self.current_screen = self.create_screen(entry.screen_id, entry.data, None);
+            self.current_screen_data = entry.data;
+            self.current_screen = entry.screen;
+            let result = self.current_screen.activate();
+            if let Some(next) = result.next {
+                self.switch_screen(next, result.data);
+            }
         }
         // If stack is empty, stay on current screen.
     }
@@ -162,28 +241,68 @@ impl App {
             self.nav_stack.clear();
         }
 
-        if next == ScreenId::MainMenu
-            && let Some(user) = data.clone()
-        {
-            self.session.sign_on(&user);
-            self.nav_stack.clear(); // fresh start after sign-on
+        let mut target = next;
+        let mut target_data = data.clone();
+        let signing_on = next == ScreenId::MainMenu && origin == ScreenId::SignOn && data.is_some();
+        if signing_on {
+            let value = data.as_deref().unwrap_or_default();
+            let options = serde_json::from_str::<serde_json::Value>(value).ok();
+            let user = options
+                .as_ref()
+                .and_then(|o| o["user"].as_str())
+                .unwrap_or(value);
+            if let Err(error) = self.session.sign_on(user) {
+                self.current_screen = Box::new(SignOnScreen::with_message(error));
+                self.current_screen_id = ScreenId::SignOn;
+                return;
+            }
+            self.nav_stack.clear();
+            if let Some(options) = options {
+                if let Some(library) = options["library"].as_str()
+                    && let Err(error) = self.session.change_current_library(library)
+                {
+                    self.current_screen = Box::new(SignOnScreen::with_message(error));
+                    self.current_screen_id = ScreenId::SignOn;
+                    return;
+                }
+                if let Some(menu) = options["menu"].as_str().filter(|m| *m != "MAIN") {
+                    target = ScreenId::CommandMenu;
+                    target_data = Some(menu.into());
+                } else {
+                    target_data = None;
+                }
+                if let Some(program) = options["program"]
+                    .as_str()
+                    .filter(|p| !p.is_empty() && *p != "*NONE")
+                {
+                    self.current_screen =
+                        self.create_screen(target, target_data.clone(), Some(origin));
+                    self.current_screen_id = target;
+                    self.current_screen_data = target_data;
+                    self.switch_screen(ScreenId::CommandLine, Some(format!("CALL PGM({program})")));
+                    return;
+                }
+            }
         }
-
-        // Push current screen onto the nav stack (unless navigating to SignOn or Exit).
-        if next != ScreenId::SignOn && next != ScreenId::Exit {
+        let new_screen = self.create_screen(target, target_data.clone(), Some(origin));
+        let previous_screen = std::mem::replace(&mut self.current_screen, new_screen);
+        if next != ScreenId::SignOn && next != ScreenId::Exit && !signing_on {
             self.nav_stack.push(NavEntry {
+                screen: previous_screen,
                 screen_id: origin,
                 data: self.current_screen_data.clone(),
             });
-            // Enforce stack limit.
             if self.nav_stack.len() > MAX_NAV_STACK {
                 self.nav_stack.remove(0);
             }
         }
+        self.current_screen_id = target;
+        self.current_screen_data = target_data;
 
-        self.current_screen_id = next;
-        self.current_screen_data = data.clone();
-        self.current_screen = self.create_screen(next, data, Some(origin));
+        let initial = self.current_screen.activate();
+        if let Some(next) = initial.next {
+            self.switch_screen(next, initial.data);
+        }
 
         if next == ScreenId::Exit {
             self.should_exit = true;
@@ -252,13 +371,22 @@ impl App {
             ScreenId::DspLog => Box::new(DspLog::new()),
             ScreenId::DspPolicy => Box::new(DspPolicy::new()),
             ScreenId::DspPfm => Box::new(DspPfm::new(data.as_deref(), self.session.clone())),
-            ScreenId::CommandLine => Box::new(CommandLine::with_session(self.session.clone())),
+            ScreenId::CommandLine => Box::new(CommandLine::with_command(
+                self.session.clone(),
+                data.as_deref(),
+                false,
+            )),
+            ScreenId::CommandPrompt => Box::new(CommandLine::with_command(
+                self.session.clone(),
+                data.as_deref(),
+                true,
+            )),
             ScreenId::PdmBrowser => Box::new(PdmBrowser::with_session(self.session.clone())),
             ScreenId::WrkMbrPdm => {
                 let (library, file) = parse_library_file_spec(data.as_deref(), &self.session);
-                Box::new(WrkMbrPdm::new(library, file))
+                Box::new(WrkMbrPdm::with_session(library, file, self.session.clone()))
             }
-            ScreenId::StrSeu => {
+            ScreenId::StrSeu | ScreenId::DisplaySource => {
                 let (library, file, member) = parse_member_spec(data.as_deref(), &self.session);
                 let origin = origin.unwrap_or(ScreenId::MainMenu);
                 let return_data = if origin == ScreenId::WrkMbrPdm {
@@ -266,13 +394,17 @@ impl App {
                 } else {
                     None
                 };
-                Box::new(StrSeu::from_member_spec(
-                    &library,
-                    &file,
-                    &member,
-                    origin,
-                    return_data,
-                ))
+                Box::new(
+                    StrSeu::from_member_spec_with_session(
+                        &library,
+                        &file,
+                        &member,
+                        origin,
+                        return_data,
+                        self.session.clone(),
+                    )
+                    .with_read_only(screen_id == ScreenId::DisplaySource),
+                )
             }
             ScreenId::StrSql => {
                 let context = data
@@ -393,6 +525,41 @@ fn parse_member_spec(spec: Option<&str>, session: &SessionContext) -> (String, S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn back_navigation_restores_the_existing_screen() {
+        struct Editor {
+            value: String,
+        }
+        impl Screen for Editor {
+            fn render(&mut self, frame: &mut Frame) {
+                frame.render_widget(
+                    ratatui::widgets::Paragraph::new(self.value.clone()),
+                    frame.area(),
+                );
+            }
+            fn handle_key(&mut self, key: KeyEvent) -> crate::screens::ScreenResult {
+                if let crossterm::event::KeyCode::Char(c) = key.code {
+                    self.value.push(c);
+                }
+                crate::screens::ScreenResult::none()
+            }
+        }
+        let mut app = App::new();
+        app.current_screen = Box::new(Editor {
+            value: "Edited:".into(),
+        });
+        app.current_screen_id = ScreenId::CommandLine;
+        app.handle_key(KeyEvent::from(crossterm::event::KeyCode::Char('A')));
+        app.switch_screen(ScreenId::CommandMenu, Some("CMDOBJ".into()));
+        app.navigate_back();
+        app.handle_key(KeyEvent::from(crossterm::event::KeyCode::Char('B')));
+        let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+        terminal
+            .draw(|frame| app.current_screen.render(frame))
+            .unwrap();
+        assert_eq!(terminal.backend().buffer()[(8, 0)].symbol(), "B");
+    }
 
     #[test]
     fn navigation_stack_pops_through_five_levels() {

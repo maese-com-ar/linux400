@@ -1,10 +1,9 @@
+use crate::screens::classic;
 use crossterm::event::{KeyCode, KeyEvent};
 use l400::{create_library, delete_object, list_libraries, resolve_l400_root};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
-    text::{Line, Text},
-    widgets::{Block, Borders, Paragraph},
 };
 
 use crate::screens::{Screen, ScreenId, ScreenResult};
@@ -54,6 +53,23 @@ impl WrkLib {
     }
 
     fn refresh(&mut self) {
+        if self.session.uses_runtime() {
+            match self.session.catalog_objects("WRKLIB", &[]) {
+                Ok(rows) => {
+                    self.libraries = rows
+                        .into_iter()
+                        .filter_map(|mut row| row.remove("NAME"))
+                        .collect();
+                    self.status_message = None;
+                }
+                Err(error) => {
+                    self.libraries.clear();
+                    self.status_message = Some(error);
+                }
+            }
+            self.apply_filter();
+            return;
+        }
         match list_libraries(&resolve_l400_root()) {
             Ok(libraries) => {
                 self.libraries = libraries;
@@ -111,6 +127,19 @@ impl WrkLib {
                     Some(format!("Library filter: {}", display_filter(&self.filter)));
             }
             EditMode::Create => {
+                if self.session.uses_runtime() {
+                    match self.session.execute_runtime(
+                        "CRTLIB",
+                        &[
+                            format!("LIB({})", l400::cl::quote_value(&value)),
+                            "TEXT('Created from library work screen')".into(),
+                        ],
+                    ) {
+                        Ok(_) => self.refresh(),
+                        Err(error) => self.status_message = Some(error),
+                    }
+                    return ScreenResult::none();
+                }
                 if value.is_empty() {
                     self.status_message = Some("Library name is required.".to_string());
                 } else {
@@ -154,6 +183,11 @@ impl WrkLib {
     }
 
     fn confirm_delete(&mut self) {
+        if self.session.uses_runtime() {
+            self.status_message =
+                Some("Library mutation is not yet available through the service.".into());
+            return;
+        }
         let Some(library) = self.selected_library().map(str::to_string) else {
             self.status_message = Some("No library selected.".to_string());
             return;
@@ -170,6 +204,11 @@ impl WrkLib {
     }
 
     fn confirm_rename(&mut self, current: String, new_name: String) {
+        if self.session.uses_runtime() {
+            self.status_message =
+                Some("Library mutation is not yet available through the service.".into());
+            return;
+        }
         let root = resolve_l400_root();
         match std::fs::rename(root.join(&current), root.join(&new_name)) {
             Ok(_) => {
@@ -188,10 +227,10 @@ impl Screen for WrkLib {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
-                Constraint::Length(5),
+                Constraint::Length(7),
                 Constraint::Min(0),
-                Constraint::Length(3),
-                Constraint::Length(3),
+                Constraint::Length(1),
+                Constraint::Length(2),
             ])
             .split(crate::screens::screen_area(frame));
 
@@ -249,6 +288,9 @@ impl Screen for WrkLib {
             };
         }
 
+        let Some(key) = self.table.confirm_option(key) else {
+            return ScreenResult::none();
+        };
         match key.code {
             KeyCode::F(3) | KeyCode::F(12) => ScreenResult::back(),
             KeyCode::F(4) => ScreenResult::goto(ScreenId::CommandLine),
@@ -257,16 +299,6 @@ impl Screen for WrkLib {
                 ScreenResult::none()
             }
             KeyCode::F(6) => {
-                self.begin_edit(EditMode::Create, "");
-                ScreenResult::none()
-            }
-            KeyCode::Char('1') => {
-                self.option_buffer = "1".to_string();
-                self.status_message = Some("Option 12 pending.".to_string());
-                ScreenResult::none()
-            }
-            KeyCode::Char('2') if self.option_buffer == "1" => {
-                self.option_buffer.clear();
                 self.begin_edit(EditMode::Create, "");
                 ScreenResult::none()
             }
@@ -328,24 +360,30 @@ impl Screen for WrkLib {
 
 impl WrkLib {
     fn render_header(&self, frame: &mut Frame, area: Rect) {
-        let block = Block::default()
-            .title(" Work with Libraries ")
-            .style(STYLE_HEADER)
-            .borders(Borders::ALL)
-            .border_style(STYLE_BORDER);
-        frame.render_widget(block, area);
-        let mode = match &self.edit_mode {
-            Some(EditMode::Filter) => format!("Filter: {}", self.edit_buffer),
-            Some(EditMode::Create) => format!("New library: {}", self.edit_buffer),
-            Some(EditMode::Rename) => format!("New name: {}", self.edit_buffer),
-            None => format!(
-                "Options: 2=Change current 3=Contents 4=Delete 5=Display 7=Rename 12=Create   Filter={}",
-                display_filter(&self.filter)
-            ),
+        classic::title(frame, area, "", "Work with Libraries");
+        let text = match self.edit_mode {
+            Some(EditMode::Filter) => format!("Library . . . . . . . : {}", self.edit_buffer),
+            Some(EditMode::Create) => format!("New library . . . . . : {}", self.edit_buffer),
+            Some(EditMode::Rename) => format!("New name  . . . . . . : {}", self.edit_buffer),
+            None => format!("Library . . . . . . . : {}", display_filter(&self.filter)),
         };
-        let text = Text::from(vec![Line::from(mode)]);
-        let inner = Rect::new(area.x + 1, area.y + 1, area.width.saturating_sub(2), 2);
-        frame.render_widget(Paragraph::new(text).style(STYLE_NORMAL), inner);
+        classic::line(frame, area, 2, 1, text, STYLE_NORMAL);
+        classic::line(
+            frame,
+            area,
+            4,
+            1,
+            "Type options, press Enter.",
+            STYLE_NORMAL,
+        );
+        classic::line(
+            frame,
+            area,
+            5,
+            1,
+            "2=Change current  3=Contents  4=Delete  5=Display  7=Rename",
+            STYLE_NORMAL,
+        );
     }
 
     fn render_status(&self, frame: &mut Frame, area: Rect) {
@@ -402,6 +440,9 @@ mod tests {
     #[test]
     fn option_twelve_starts_create_prompt() {
         let mut screen = WrkLib::new(SessionContext::new(941));
+        screen
+            .table
+            .set_rows(vec![vec![String::new(), "QGPL".into()]]);
         assert_eq!(
             screen.handle_key(KeyEvent::from(KeyCode::Char('1'))).next,
             None
@@ -410,6 +451,8 @@ mod tests {
             screen.handle_key(KeyEvent::from(KeyCode::Char('2'))).next,
             None
         );
+        assert!(screen.edit_mode.is_none());
+        screen.handle_key(KeyEvent::from(KeyCode::Enter));
         assert!(matches!(screen.edit_mode, Some(EditMode::Create)));
     }
 }

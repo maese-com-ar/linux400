@@ -26,6 +26,8 @@ pub const L400_SPOOL_STATUS_ATTR: &str = "user.l400.spool.status";
 pub const L400_SPOOL_SIZE_ATTR: &str = "user.l400.spool.size";
 pub const L400_SPOOL_PAGES_ATTR: &str = "user.l400.spool.pages";
 pub const L400_SPOOL_CREATED_ATTR: &str = "user.l400.spool.created";
+pub const L400_SPOOL_RETAINED_ATTR: &str = "user.l400.spool.retained";
+pub const L400_SPOOL_FORMTYPE_ATTR: &str = "user.l400.spool.formtype";
 pub const L400_TOOLCHAIN_MANIFEST_ATTR: &str = "user.l400.toolchain.manifest";
 pub const L400_TOOLCHAIN_MANIFEST_VERSION: u32 = 1;
 pub const L400_JOBQ_STATUS_ATTR: &str = "user.l400.jobq.status";
@@ -196,7 +198,7 @@ pub fn verify_toolchain_manifest(path: &Path) -> Result<(), String> {
         return Err("unsupported toolchain manifest version".to_string());
     }
     let toolchain = fields.get("toolchain").map(String::as_str).unwrap_or("");
-    if !matches!(toolchain, "clc" | "c400c") {
+    if !matches!(toolchain, "clc" | "c400c" | "cob400c") {
         return Err(format!("unsupported toolchain '{toolchain}'"));
     }
     let expected = fields
@@ -206,6 +208,18 @@ pub fn verify_toolchain_manifest(path: &Path) -> Result<(), String> {
     if expected != &actual {
         return Err("toolchain manifest checksum mismatch".to_string());
     }
+    Ok(())
+}
+
+pub(crate) fn close_sled_under(root: &Path) -> Result<(), sled::Error> {
+    let cache = SLED_DB_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut cache = cache
+        .lock()
+        .map_err(|_| sled::Error::Unsupported("Database cache poisoned".into()))?;
+    for (_, db) in cache.iter().filter(|(path, _)| path.starts_with(root)) {
+        db.flush()?;
+    }
+    cache.retain(|path, _| !path.starts_with(root));
     Ok(())
 }
 
@@ -238,11 +252,13 @@ mod tests {
         let program = dir.path().join("HELLO");
         std::fs::write(&program, b"#!/bin/sh\nexit 0\n").expect("write program");
 
-        write_toolchain_manifest(&program, "clc", "0.2.0", Some("HELLO.CLP"))
-            .expect("write manifest");
-        verify_toolchain_manifest(&program).expect("verify manifest");
-
-        std::fs::write(&program, b"#!/bin/sh\nexit 1\n").expect("tamper");
-        assert!(verify_toolchain_manifest(&program).is_err());
+        for toolchain in ["clc", "c400c", "cob400c"] {
+            std::fs::write(&program, b"original").unwrap();
+            write_toolchain_manifest(&program, toolchain, "0.2.0", Some("HELLO"))
+                .expect("write manifest");
+            verify_toolchain_manifest(&program).expect("verify manifest");
+            std::fs::write(&program, b"modified").expect("tamper");
+            assert!(verify_toolchain_manifest(&program).is_err());
+        }
     }
 }

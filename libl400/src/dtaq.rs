@@ -24,8 +24,14 @@ pub enum DtaqError {
     Object(#[from] ObjectError),
     #[error("Already Exists")]
     AlreadyExists,
+    #[error("Invalid wait time")]
+    InvalidWait,
+    #[error("Authority insufficient: {0}")]
+    Authority(String),
     #[error("Timeout")]
     Timeout,
+    #[error("Queue wait cancelled: service is stopping")]
+    Cancelled,
     #[error("Queue Empty")]
     Empty,
     #[error("Storage Error: {0}")]
@@ -40,7 +46,23 @@ enum DataQueueStorage {
 pub struct DataQueue {
     pub name: String,
     pub backend: StorageBackend,
+    path: std::path::PathBuf,
     storage: DataQueueStorage,
+}
+
+fn require_queue_authority(
+    path: &Path,
+    authority: crate::auth::L400Authority,
+) -> Result<(), DtaqError> {
+    match crate::auth::check_authority_for_identity(
+        path,
+        &crate::auth::L400Identity::from_env(),
+        authority,
+    ) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(DtaqError::Authority(path.display().to_string())),
+        Err(error) => Err(DtaqError::Authority(error.to_string())),
+    }
 }
 
 fn open_sled_dtaq(path: &Path) -> Result<DataQueueStorage, DtaqError> {
@@ -61,6 +83,8 @@ fn decode_queue_key(raw: &[u8]) -> Result<u64, DtaqError> {
 }
 
 pub fn crtdtaq(lib_path: &Path, name: &str) -> Result<DataQueue, DtaqError> {
+    crate::object::validate_object_name(name)?;
+    require_queue_authority(lib_path, crate::auth::L400Authority::Change)?;
     if get_objtype(lib_path)? != "*LIB" {
         return Err(DtaqError::InvalidType(
             "target library must be a *LIB".to_string(),
@@ -91,6 +115,7 @@ pub fn crtdtaq(lib_path: &Path, name: &str) -> Result<DataQueue, DtaqError> {
     )?;
 
     Ok(DataQueue {
+        path: target,
         name: name.to_string(),
         backend,
         storage,
@@ -99,6 +124,10 @@ pub fn crtdtaq(lib_path: &Path, name: &str) -> Result<DataQueue, DtaqError> {
 
 impl DataQueue {
     pub fn open(path: &Path) -> Result<Self, DtaqError> {
+        if get_objtype(path)? != "*DTAQ" {
+            return Err(DtaqError::InvalidType("expected *DTAQ".into()));
+        }
+        require_queue_authority(path, crate::auth::L400Authority::Use)?;
         let backend = read_storage_backend(path)?.unwrap_or(default_storage_backend());
         let storage = match backend {
             StorageBackend::Sled => open_sled_dtaq(path)?,
@@ -106,6 +135,7 @@ impl DataQueue {
         };
 
         Ok(DataQueue {
+            path: path.to_path_buf(),
             name: path
                 .file_name()
                 .unwrap_or_default()
@@ -117,6 +147,7 @@ impl DataQueue {
     }
 
     pub fn snddtaq(&self, buffer: &[u8]) -> Result<(), DtaqError> {
+        require_queue_authority(&self.path, crate::auth::L400Authority::Change)?;
         match &self.storage {
             DataQueueStorage::Sled { db, tree } => {
                 let id = db.generate_id()?;
@@ -135,6 +166,10 @@ impl DataQueue {
     }
 
     pub fn rcvdtaq(&self, wait_time: i32) -> Result<Vec<u8>, DtaqError> {
+        require_queue_authority(&self.path, crate::auth::L400Authority::Change)?;
+        if wait_time < 0 {
+            return Err(DtaqError::InvalidWait);
+        }
         if wait_time == 0 {
             return self.try_pop_min();
         }
@@ -154,9 +189,15 @@ impl DataQueue {
     }
 
     fn try_pop_min(&self) -> Result<Vec<u8>, DtaqError> {
+        if crate::cancellation::requested() {
+            return Err(DtaqError::Cancelled);
+        }
         match &self.storage {
-            DataQueueStorage::Sled { tree, .. } => match tree.pop_min()? {
-                Some((_k, v)) => Ok(v.to_vec()),
+            DataQueueStorage::Sled { db, tree } => match tree.pop_min()? {
+                Some((_k, v)) => {
+                    db.flush()?;
+                    Ok(v.to_vec())
+                }
                 None => Err(DtaqError::Empty),
             },
             DataQueueStorage::BerkeleyDb { db } => match db.pop_first()? {
@@ -167,6 +208,7 @@ impl DataQueue {
     }
 
     pub fn read_all(&self) -> Result<Vec<(u64, Vec<u8>)>, DtaqError> {
+        require_queue_authority(&self.path, crate::auth::L400Authority::Use)?;
         match &self.storage {
             DataQueueStorage::Sled { tree, .. } => {
                 let mut result = Vec::new();
@@ -214,6 +256,20 @@ mod tests {
     }
 
     #[test]
+    fn cancelled_receive_leaves_queued_data_untouched() {
+        let root = tempfile::tempdir().unwrap();
+        let library = create_library(root.path(), "QGPL").unwrap();
+        let queue = crtdtaq(&library, "CANCEL").unwrap();
+        queue.snddtaq(b"preserved").unwrap();
+        let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        crate::cancellation::scope(flag, || {
+            assert!(matches!(queue.rcvdtaq(30), Err(DtaqError::Cancelled)));
+            assert!(matches!(queue.rcvdtaq(0), Err(DtaqError::Cancelled)));
+        });
+        assert_eq!(queue.rcvdtaq(0).unwrap(), b"preserved");
+    }
+
+    #[test]
     fn crtdtaq_writes_data_format_version() {
         let root = tempfile::tempdir().expect("No se pudo crear directorio temporal");
         let lib = create_library(root.path(), "QUSRSYS").expect("create_library falló");
@@ -224,5 +280,25 @@ mod tests {
         )
         .expect("version attr");
         assert_eq!(version, Some(crate::storage::L400_DATA_FORMAT_VERSION));
+    }
+    #[test]
+    fn invalid_wait_and_revoked_authority_do_not_consume_messages() {
+        let root = tempfile::tempdir().unwrap();
+        let library = create_library(root.path(), "QGPL").unwrap();
+        let queue = crtdtaq(&library, "REQUESTS").unwrap();
+        queue.snddtaq(b"pending").unwrap();
+        assert!(matches!(queue.rcvdtaq(-1), Err(DtaqError::InvalidWait)));
+        assert_eq!(queue.read_all().unwrap().len(), 1);
+        crate::auth::grant_object_authority(
+            &queue.path,
+            &crate::identity::current_profile(),
+            crate::auth::L400Authority::Use,
+        )
+        .unwrap();
+        // Ownership is implicit *ALL; exercise revocation as a non-owner.
+        xattr::set(&queue.path, crate::object::L400_OWNER_ATTR, b"OTHEROWNER").unwrap();
+        assert!(queue.rcvdtaq(0).is_err());
+        assert!(queue.snddtaq(b"denied").is_err());
+        assert_eq!(queue.read_all().unwrap()[0].1, b"pending");
     }
 }

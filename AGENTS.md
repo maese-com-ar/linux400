@@ -2,10 +2,11 @@
 
 ## Project
 
-Linux/400 is an OS/400-style object model on Linux backed by ZFS xattrs, an eBPF LSM, and a `sled`-based runtime for `*FILE` and `*DTAQ` flows. Refer to:
+Linux/400 is an OS/400-style object model on Linux backed by ZFS xattrs, an eBPF LSM, and an authenticated local runtime. Direct `*FILE`/`*DTAQ` APIs use sled; the configured PostgreSQL service shares SQL and record transactions. Refer to:
 - `docs/KERNEL.md` for the project vision and target experience
 - `docs/PROJECT.md` for current implementation status
 - `docs/plan/implementation_plan.md` for the roadmap and gap analysis
+- `docs/plan/resume.md` for the latest verified checkpoint and continuation
 
 ## Workspace
 
@@ -13,8 +14,9 @@ Linux/400 is an OS/400-style object model on Linux backed by ZFS xattrs, an eBPF
 - `l400-ebpf-common/` - Shared `no_std` contract between user space and the eBPF program
 - `l400-ebpf/` - Aya-based LSM program
 - `l400-loader/` - Privileged loader for the eBPF program and policy status
-- `cl_compiler/clc/` - CL compiler with Pest parser and optional LLVM backend
+- `cl_compiler/clc/` - CL compiler with the shared invocation grammar and optional LLVM backend
 - `c400_compiler/` - C frontend that builds native `*PGM` objects
+- `cob400_compiler/` - GnuCOBOL frontend that builds native `*PGM` objects
 - `os400-tui/` - OS/400-style green-screen TUI
 
 ## Build Commands
@@ -83,11 +85,11 @@ sudo ./test_e2e_zfs.sh
 
 ## High-Level Architecture
 
-- `libl400/` owns object creation/deletion/copying, ZFS xattr helpers, PF/LF emulation over `sled`, and data queues.
+- `libl400/` owns the authenticated service, object operations, authorities, PF/LF over sled or configured PostgreSQL, and data queues.
 - `l400-ebpf-common/` centralizes policy/version constants and the valid Linux/400 object types.
 - `l400-ebpf/` enforces object-type policy in the kernel.
 - `l400-loader/` attaches the eBPF hooks and persists loader status for support/reporting flows.
-- `clc` and `c400c` both produce native Linux binaries and catalog them as `*PGM`.
+- `clc`, `c400c` and `cob400c` produce native Linux binaries cataloged as `*PGM`; service CALL preserves the calling job and transaction.
 - `os400-tui/` provides the green-screen interface for workload and system views.
 
 ## Key Conventions

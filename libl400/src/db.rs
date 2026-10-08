@@ -45,6 +45,31 @@ pub enum DbError {
     CpfInvalidRecordFormat(String),
     #[error("Not Found")]
     NotFound,
+    #[error("Authority insufficient: {0}")]
+    Authority(String),
+}
+
+fn require_data_authority(
+    path: &Path,
+    required: crate::auth::L400Authority,
+) -> Result<(), DbError> {
+    match crate::auth::check_authority_for_identity(
+        path,
+        &crate::auth::L400Identity::from_env(),
+        required,
+    ) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(DbError::Authority(path.display().to_string())),
+        Err(error) => Err(DbError::Authority(error.to_string())),
+    }
+}
+
+fn require_physical_file(path: &Path) -> Result<(), DbError> {
+    let object = crate::object::describe_object(path)?;
+    if object.objtype != "*FILE" || object.attribute.as_deref() != Some("PF") {
+        return Err(DbError::InvalidType("expected *FILE PF".into()));
+    }
+    require_data_authority(path, crate::auth::L400Authority::Use)
 }
 
 enum PhysicalFileStorage {
@@ -92,6 +117,18 @@ impl PfSchema {
     }
 }
 
+fn valid_decimal_text(value: &[u8]) -> bool {
+    let value = match value.first() {
+        Some(b'+' | b'-') => &value[1..],
+        _ => value,
+    };
+    value.iter().any(u8::is_ascii_digit)
+        && value.iter().filter(|&&byte| byte == b'.').count() <= 1
+        && value
+            .iter()
+            .all(|byte| byte.is_ascii_digit() || *byte == b'.')
+}
+
 fn open_sled_pf(path: &Path) -> Result<PhysicalFileStorage, DbError> {
     let db = open_sled_db(path)?;
     let tree = db.open_tree(DEFAULT_PF_MEMBER)?;
@@ -119,6 +156,13 @@ fn open_bdb_pf(path: &Path, create: bool) -> Result<PhysicalFileStorage, DbError
 }
 
 pub fn create_pf(lib_path: &Path, name: &str, record_len: usize) -> Result<PhysicalFile, DbError> {
+    crate::object::validate_object_name(name)?;
+    require_data_authority(lib_path, crate::auth::L400Authority::Change)?;
+    if record_len == 0 || record_len > 1_048_576 {
+        return Err(DbError::CpfInvalidRecordFormat(
+            "record length out of range".into(),
+        ));
+    }
     if get_objtype(lib_path)? != "*LIB" {
         return Err(DbError::InvalidType("*LIB".to_string()));
     }
@@ -234,7 +278,10 @@ pub fn list_pf_members(path: &Path) -> Result<Vec<String>, DbError> {
 }
 
 pub fn add_pf_member(path: &Path, member: &str) -> Result<(), DbError> {
+    require_physical_file(path)?;
+    require_data_authority(path, crate::auth::L400Authority::Change)?;
     let member = member.trim().to_uppercase();
+    crate::object::validate_object_name(&member)?;
     if member.is_empty() {
         return Err(DbError::InvalidQuery("member name is empty".to_string()));
     }
@@ -264,6 +311,7 @@ impl PhysicalFile {
             ));
         }
 
+        require_physical_file(path)?;
         let backend = read_storage_backend(path)?.unwrap_or(default_storage_backend());
         let storage = match backend {
             StorageBackend::Sled => open_sled_pf(path)?,
@@ -284,6 +332,13 @@ impl PhysicalFile {
     }
 
     pub fn open_member(path: &Path, member: &str) -> Result<Self, DbError> {
+        crate::object::validate_object_name(member)?;
+        if !list_pf_members(path)?
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case(member))
+        {
+            return Err(DbError::NotFound);
+        }
         if !path.exists() {
             return Err(DbError::CpfFileNotFound(
                 path.file_name()
@@ -293,6 +348,7 @@ impl PhysicalFile {
             ));
         }
 
+        require_physical_file(path)?;
         let backend = read_storage_backend(path)?.unwrap_or(default_storage_backend());
         let storage = match backend {
             StorageBackend::Sled => open_sled_pf_member(path, member)?,
@@ -315,6 +371,7 @@ impl PhysicalFile {
     }
 
     pub fn write_rcd(&self, key: &[u8], buffer: &[u8]) -> Result<(), DbError> {
+        require_data_authority(&self.path, crate::auth::L400Authority::Change)?;
         self.validate_write(key, buffer)?;
         let old = match self.chain_rcd(key) {
             Ok(old) => Some(old),
@@ -348,28 +405,24 @@ impl PhysicalFile {
                 "buffer length exceeds record length".to_string(),
             ));
         }
-        let schema =
-            read_pf_schema(&self.path).unwrap_or_else(|_| PfSchema::minimal(self.record_len));
+        let schema = read_pf_schema(&self.path)?;
         for field in schema.fields {
-            if field.name == "DATA"
-                && field.type_ == "NUM"
-                && !buffer
-                    .iter()
-                    .all(|byte| byte.is_ascii_digit() || *byte == b'.')
-            {
-                return Err(DbError::CpfInvalidRecordFormat(
-                    "DATA field must be numeric".to_string(),
-                ));
+            let value = match field.name.as_str() {
+                "KEY" => key,
+                "DATA" => buffer,
+                _ => continue,
+            };
+            if field.length > 0 && value.len() > field.length as usize {
+                return Err(DbError::CpfInvalidRecordFormat(format!(
+                    "{} exceeds field length",
+                    field.name
+                )));
             }
-            if field.name == "KEY"
-                && field.type_ == "NUM"
-                && !key
-                    .iter()
-                    .all(|byte| byte.is_ascii_digit() || *byte == b'.')
-            {
-                return Err(DbError::CpfInvalidRecordFormat(
-                    "KEY field must be numeric".to_string(),
-                ));
+            if field.type_ == "NUM" && !valid_decimal_text(value) {
+                return Err(DbError::CpfInvalidRecordFormat(format!(
+                    "{} must be numeric",
+                    field.name
+                )));
             }
         }
         Ok(())
@@ -388,6 +441,7 @@ impl PhysicalFile {
     }
 
     pub fn chain_rcd(&self, key: &[u8]) -> Result<Vec<u8>, DbError> {
+        require_data_authority(&self.path, crate::auth::L400Authority::Use)?;
         let file_name = self
             .path
             .file_name()
@@ -407,6 +461,7 @@ impl PhysicalFile {
     }
 
     pub fn read_all(&self) -> Result<RecordSet, DbError> {
+        require_data_authority(&self.path, crate::auth::L400Authority::Use)?;
         match &self.storage {
             PhysicalFileStorage::Sled { tree, .. } => {
                 let mut result = Vec::new();
@@ -421,6 +476,7 @@ impl PhysicalFile {
     }
 
     pub fn delete_rcd(&self, key: &[u8]) -> Result<(), DbError> {
+        require_data_authority(&self.path, crate::auth::L400Authority::Change)?;
         let old = match self.chain_rcd(key) {
             Ok(data) => Some(data),
             Err(DbError::CpfNoRecords(_)) => None,
@@ -451,6 +507,7 @@ impl PhysicalFile {
     }
 
     pub fn clear(&self) -> Result<(), DbError> {
+        require_data_authority(&self.path, crate::auth::L400Authority::Change)?;
         let keys = self
             .read_all()?
             .into_iter()
@@ -581,6 +638,9 @@ pub fn create_lf_filtered(
     select_value: Option<&str>,
     omit_value: Option<&str>,
 ) -> Result<LogicalFile, DbError> {
+    crate::object::validate_object_name(name)?;
+    require_data_authority(lib_path, crate::auth::L400Authority::Change)?;
+    require_physical_file(&over_pf.path)?;
     if get_objtype(lib_path)? != "*LIB" {
         return Err(DbError::InvalidType(
             "target library must be a *LIB".to_string(),
@@ -767,13 +827,13 @@ fn normalize_sql_statement(statement: &str) -> &str {
 }
 
 fn find_keyword(statement: &str, keyword: &str) -> Option<usize> {
-    let upper = statement.to_uppercase();
-    let keyword = keyword.to_uppercase();
+    let upper = statement.as_bytes().to_ascii_uppercase();
+    let keyword = keyword.as_bytes().to_ascii_uppercase();
     let bytes = statement.as_bytes();
     let mut in_single = false;
     let mut in_double = false;
     let mut depth = 0usize;
-    let max = upper.len().saturating_sub(keyword.len());
+    let max = upper.len().checked_sub(keyword.len())?;
     for index in 0..=max {
         let byte = bytes[index];
         match byte {
@@ -842,16 +902,16 @@ fn parse_table_ref(token: &str) -> Result<TableRef, DbError> {
     }
     let (library, file) = if let Some((library, file)) = token.split_once('/') {
         (
-            Some(library.trim().to_uppercase()),
-            file.trim().to_uppercase(),
+            Some(library.trim().to_ascii_uppercase()),
+            file.trim().to_ascii_uppercase(),
         )
     } else if let Some((library, file)) = token.split_once('.') {
         (
-            Some(library.trim().to_uppercase()),
-            file.trim().to_uppercase(),
+            Some(library.trim().to_ascii_uppercase()),
+            file.trim().to_ascii_uppercase(),
         )
     } else {
-        (None, token.to_uppercase())
+        (None, token.to_ascii_uppercase())
     };
     if file.is_empty() {
         return Err(DbError::InvalidQuery("table name is required".to_string()));
@@ -863,12 +923,13 @@ fn resolve_library(library: Option<String>, default_library: Option<&str>) -> St
     library.unwrap_or_else(|| {
         default_library
             .filter(|value| !value.trim().is_empty())
-            .map(|value| value.trim().to_uppercase())
+            .map(|value| value.trim().to_ascii_uppercase())
+            .or_else(|| crate::context::current().map(|context| context.current_library))
             .or_else(|| {
                 std::env::var("L400_CURLIB")
                     .ok()
                     .filter(|value| !value.trim().is_empty())
-                    .map(|value| value.trim().to_uppercase())
+                    .map(|value| value.trim().to_ascii_uppercase())
             })
             .unwrap_or_else(|| "QGPL".to_string())
     })
@@ -877,12 +938,13 @@ fn resolve_library(library: Option<String>, default_library: Option<&str>) -> St
 fn resolve_table_path(
     table: &TableRef,
     default_library: Option<&str>,
-) -> (String, std::path::PathBuf) {
+) -> Result<(String, std::path::PathBuf), DbError> {
     let library = resolve_library(table.library.clone(), default_library);
-    let path = crate::object::resolve_l400_root()
-        .join(&library)
+    crate::object::validate_object_name(&library)?;
+    crate::object::validate_object_name(&table.file)?;
+    let path = crate::object::resolve_library_path(&crate::object::resolve_l400_root(), &library)?
         .join(&table.file);
-    (library, path)
+    Ok((library, path))
 }
 
 fn parse_where_filter(where_part: &str) -> Result<QueryFilter, DbError> {
@@ -890,7 +952,7 @@ fn parse_where_filter(where_part: &str) -> Result<QueryFilter, DbError> {
         DbError::InvalidQuery("WHERE only supports <column> = <value>".to_string())
     })?;
     Ok(QueryFilter {
-        column: column.trim().to_uppercase(),
+        column: column.trim().to_ascii_uppercase(),
         value: strip_sql_value(value),
     })
 }
@@ -901,7 +963,7 @@ fn parse_select_query(statement: &str) -> Result<SelectQuery, DbError> {
         return Err(DbError::InvalidQuery("statement is empty".to_string()));
     }
 
-    let upper = statement.to_uppercase();
+    let upper = statement.to_ascii_uppercase();
     if !upper.starts_with("SELECT ") {
         return Err(DbError::InvalidQuery(
             "only SELECT statements are supported".to_string(),
@@ -955,7 +1017,7 @@ fn parse_select_query(statement: &str) -> Result<SelectQuery, DbError> {
                 .filter_map(|(other_pos, _)| (*other_pos > *pos).then_some(*other_pos))
                 .min()
                 .unwrap_or(remainder.len());
-            remainder[start..end].trim().to_uppercase()
+            remainder[start..end].trim().to_ascii_uppercase()
         })
         .filter(|value| !value.is_empty());
     let limit = clause_positions
@@ -986,7 +1048,7 @@ fn parse_select_query(statement: &str) -> Result<SelectQuery, DbError> {
 
     let columns = select_part
         .split(',')
-        .map(|column| column.trim().to_uppercase())
+        .map(|column| column.trim().to_ascii_uppercase())
         .filter(|column| !column.is_empty())
         .collect::<Vec<_>>();
     if columns.is_empty() {
@@ -1028,12 +1090,14 @@ pub fn run_select_query(
     statement: &str,
     default_library: Option<&str>,
 ) -> Result<QueryResult, DbError> {
+    crate::cl::tokenize(statement).map_err(|error| DbError::InvalidQuery(error.to_string()))?;
     let query = parse_select_query(statement)?;
     let table = TableRef {
         library: query.library.clone(),
         file: query.file.clone(),
     };
-    let (_library, path) = resolve_table_path(&table, default_library);
+    let (_library, path) = resolve_table_path(&table, default_library)?;
+    require_data_authority(&path, crate::auth::L400Authority::Use)?;
     let object = crate::object::describe_object(&path)?;
     let (all_columns, all_rows) = if object.attribute.as_deref() == Some("LF") {
         let file = LogicalFile::open(&path)?;
@@ -1145,7 +1209,7 @@ fn parse_insert_statement(statement: &str) -> Result<InsertStatement, DbError> {
             Some(
                 split_csv(&target[open_pos + 1..close_pos])
                     .into_iter()
-                    .map(|column| column.to_uppercase())
+                    .map(|column| column.to_ascii_uppercase())
                     .collect::<Vec<_>>(),
             ),
         )
@@ -1175,7 +1239,7 @@ fn parse_assignments(part: &str) -> Result<Vec<(String, String)>, DbError> {
             let (column, value) = assignment.split_once('=').ok_or_else(|| {
                 DbError::InvalidQuery("assignment must use <column> = <value>".to_string())
             })?;
-            Ok((column.trim().to_uppercase(), strip_sql_value(value)))
+            Ok((column.trim().to_ascii_uppercase(), strip_sql_value(value)))
         })
         .collect()
 }
@@ -1184,7 +1248,7 @@ fn load_pf_for_sql(
     table: &TableRef,
     default_library: Option<&str>,
 ) -> Result<PhysicalFile, DbError> {
-    let (_library, path) = resolve_table_path(table, default_library);
+    let (_library, path) = resolve_table_path(table, default_library)?;
     let object = crate::object::describe_object(&path)?;
     if object.attribute.as_deref() == Some("LF") {
         return Err(DbError::InvalidQuery(
@@ -1363,13 +1427,16 @@ fn run_create_table_statement(
         .into_iter()
         .filter_map(|column| {
             let mut parts = column.split_whitespace();
-            let name = parts.next()?.trim().to_uppercase();
-            let type_part = parts.next().unwrap_or("CHAR").trim().to_uppercase();
+            let name = parts.next()?.trim().to_ascii_uppercase();
+            let type_part = parts.next().unwrap_or("CHAR").trim().to_ascii_uppercase();
             let (type_, length) = if let Some(open) = type_part.find('(') {
                 let close = type_part.find(')').unwrap_or(type_part.len());
                 (
                     type_part[..open].to_string(),
-                    type_part[open + 1..close].parse::<u32>().unwrap_or(0),
+                    type_part
+                        .get(open + 1..close)
+                        .and_then(|length| length.parse::<u32>().ok())
+                        .unwrap_or(0),
                 )
             } else {
                 let length = match type_part.as_str() {
@@ -1391,9 +1458,15 @@ fn run_create_table_statement(
             "CREATE TABLE requires at least one column".to_string(),
         ));
     }
-    let record_len = fields.iter().map(|field| field.length).sum::<u32>().max(1);
+    let record_len = fields
+        .iter()
+        .try_fold(0u32, |sum, field| sum.checked_add(field.length))
+        .ok_or_else(|| DbError::InvalidQuery("Record length overflow".into()))?
+        .max(1);
     let library = resolve_library(table.library.clone(), default_library);
-    let lib_path = crate::object::resolve_l400_root().join(&library);
+    crate::object::validate_object_name(&library)?;
+    let lib_path =
+        crate::object::resolve_library_path(&crate::object::resolve_l400_root(), &library)?;
     let pf = create_pf(&lib_path, &table.file, record_len as usize)?;
     let key_fields = fields
         .iter()
@@ -1435,8 +1508,10 @@ fn run_create_index_statement(
         index_ref.library.clone().or(source_ref.library.clone()),
         default_library,
     );
-    let lib_path = crate::object::resolve_l400_root().join(&library);
-    let (_src_library, source_path) = resolve_table_path(&source_ref, Some(&library));
+    crate::object::validate_object_name(&library)?;
+    let lib_path =
+        crate::object::resolve_library_path(&crate::object::resolve_l400_root(), &library)?;
+    let (_src_library, source_path) = resolve_table_path(&source_ref, Some(&library))?;
     let pf = PhysicalFile::open(&source_path)?;
     create_lf(&lib_path, &index_ref.file, &pf)?;
     Ok(SqlStatementResult::Message(format!(
@@ -1449,8 +1524,9 @@ pub fn run_sql_statement(
     statement: &str,
     default_library: Option<&str>,
 ) -> Result<SqlStatementResult, DbError> {
+    crate::cl::tokenize(statement).map_err(|error| DbError::InvalidQuery(error.to_string()))?;
     let statement = normalize_sql_statement(statement);
-    let upper = statement.to_uppercase();
+    let upper = statement.to_ascii_uppercase();
     if upper.starts_with("SELECT ") {
         return run_select_query(statement, default_library).map(SqlStatementResult::Query);
     }
@@ -1871,5 +1947,61 @@ mod tests {
             result.rows,
             vec![vec!["C001".to_string(), "Carla".to_string()]]
         );
+    }
+    #[test]
+    fn record_validation_and_authority_remain_effective_after_open() {
+        let root = tmp_lib();
+        let library = l400_library(&root, "QGPL");
+        let pf = create_pf(&library, "AMOUNTS", 32).unwrap();
+        write_pf_schema(
+            &pf.path,
+            &PfSchema {
+                record_len: 32,
+                fields: vec![PfField {
+                    name: "DATA".into(),
+                    type_: "NUM".into(),
+                    length: 8,
+                    text: None,
+                }],
+                key_fields: vec!["KEY".into()],
+            },
+        )
+        .unwrap();
+        for invalid in [".", "..", "1.2.3", "+", "123456789", "one"] {
+            assert!(
+                pf.write_rcd(b"INVALID", invalid.as_bytes()).is_err(),
+                "{invalid}"
+            );
+            assert!(pf.chain_rcd(b"INVALID").is_err());
+        }
+        pf.write_rcd(b"VALID", b"-10.25").unwrap();
+        crate::auth::grant_object_authority(
+            &pf.path,
+            &crate::identity::current_profile(),
+            crate::auth::L400Authority::Exclude,
+        )
+        .unwrap();
+        // Ownership is implicit *ALL; exercise revocation as a non-owner.
+        xattr::set(&pf.path, crate::object::L400_OWNER_ATTR, b"OTHEROWNER").unwrap();
+        assert!(pf.write_rcd(b"VALID", b"99").is_err());
+        assert!(pf.read_all().is_err());
+        assert!(pf.clear().is_err());
+    }
+    #[test]
+    fn sql_keyword_offsets_are_safe_for_unicode_and_short_inputs() {
+        assert_eq!(find_keyword("", " WHERE "), None);
+        assert_eq!(find_keyword("ı", " WHERE "), None);
+        let statement = "DATA='ı🙂' WHERE KEY='A'";
+        let offset = find_keyword(statement, " WHERE ").unwrap();
+        assert_eq!(&statement[offset..], " WHERE KEY='A'");
+        for malformed in [
+            "CREATE TABLE T ) (",
+            "INSERT INTO T ) ( VALUES ('x')",
+            "SELECT KEY FROM ı",
+            "UPDATE ı",
+            "UPDATE T SET DATA='ı",
+        ] {
+            assert!(run_sql_statement(malformed, None).is_err(), "{malformed}");
+        }
     }
 }
