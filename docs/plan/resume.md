@@ -2,6 +2,30 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Cierre cloud linux400 — integración y preservación, 2026-10-08
+
+Bloques locales previos: `02dab39` (tandas/ayuda TUI) y `f6d4530` (núcleo durable F05). Se completó además la adaptación de fixtures multiusuario al umask restrictivo: runtime/clientes usan copias temporales readonly ejecutables; la prueba del compilador ajusta sólo copias dentro de su contenedor descartable. Los artefactos fuente siguen en modo 0700. No se modificaron usuarios, credenciales, red ni permisos persistentes.
+
+El primer intento PostgreSQL en sandbox no distinguía UID 1 de 65534: `/proc/self/uid_map` sólo tenía `1000 0 1`. La revisión automática permitió ejecutar la misma prueba descartable fuera de ese namespace. No se cambió el mapa ni se sustituyeron identidades. Esa ejecución encontró la sonda TUI histórica que esperaba revoke con un solo Enter; se adaptó al nuevo modal comprobando que el grant se mantiene antes de confirmar y preservando las aserciones originales sobre el resultado. Se agregó prueba integrada de dos revocaciones, cancelación conjunta y objeto PF reemplazado durante la confirmación.
+
+| Evidencia final | Resultado |
+| --- | --- |
+| Formato y Clippy userspace; build congelado | Aprobados en bloque F05; Clippy TUI y build de la sonda repetidos tras modificarla. |
+| Suite Rust userspace | 382 aprobadas, incluidas 33 unit tests nuevos (14 TUI y 19 scheduler). |
+| Compilación real CL/C/COBOL | 24 comprobaciones aprobadas. |
+| Identidad del compilador / sesión entre UID | 15 / 9 comprobaciones aprobadas en contenedores aislados. |
+| DDS compiler | 67 comprobaciones aprobadas. |
+| PostgreSQL, clientes, autoridades, catálogo, COBOL, registros, DDS, CALL y crashes | 331 comprobaciones aprobadas fuera del namespace limitado. Incluye la tanda de autoridades TUI real. |
+| Scanner de stubs | Aprobado. |
+
+Total de integración nativa: 446 comprobaciones, consolidadas desde los componentes exitosos. El orquestador inicial falló y no se presenta como un único run exitoso; sus logs y los dos intentos PostgreSQL fallidos se conservan. Informes finales en `output/validation/cloud-integration-20261008/consolidated-summary.json`, reportes JSON por componente y logs. El manifest `native-artifacts.json` identifica los binarios preconstruidos usados por SHA-256, tamaño y modo. No se volvió a compilar código sin cambios salvo variantes de dependencias resueltas por Cargo al construir la sonda.
+
+Reproducción: activar `env.sh`, retirar las cinco variables runtime/root/run/spool como se describe abajo y usar los comandos del checkpoint. La integración completa usa `python3 scripts/test/test_runtime_toolchain.py --bin-dir target/debug --cobol-toolchain-root /workspace/.linux400-env/sysroot --evidence-dir output/validation/<directorio-nuevo>`; requiere un contexto cloud donde el servicio vea los UID Docker distintos. En el sandbox de un solo UID, sólo los cuatro primeros componentes pueden acreditarse allí y el componente `test_runtime_database.py --clients --authorities --catalog --cobol --records --dds --call` debe ejecutarse fuera de ese namespace mediante ejecución aprobada. No recrear cuentas ni cambiar permisos del host para hacerlo.
+
+Publicación remota nueva no ejecutada. Rama WIP preservada en commits locales. Bundle completo previsto en `/workspace/linux400-cloud-continuation-20261008.bundle`; verificar con `git bundle verify` y recuperar en otro checkout cloud con `git clone -b wip/local-recovery-2026-10-08 /workspace/linux400-cloud-continuation-20261008.bundle /workspace/linux400-recovered`. Evidencia separada en `/workspace/linux400-cloud-evidence-20261008.tar.gz`. El cierre del turno verificará bundle, SHA y árbol limpio; el padre gestiona cualquier autorización de publicación.
+
+Siguiente trabajo: integrar el dueño único del scheduler y executor autenticado siguiendo D05; los restantes servicios F05 y F06–F13 se conservan completos. La consola queda ampliada en las tres listas solicitadas, con el ciclo autenticado de perfiles y otras listas aún pendientes. Las pruebas PG/UID acreditan los recorridos citados del runtime; no convierten el núcleo de scheduler en servicio operacional. No se aceptaron D05/G02/G05 ni ningún gate, no se midió cobertura nueva y no se certificaron kernel/ZFS/full, backup consistente, instalación, ISO ni aceptación humana.
+
 ## Continuación cloud linux400 — base F05, 2026-10-08
 
 Después del bloque de consola `02dab39`, se implementó `libl400::scheduler` y el contrato parcial [D05](../architecture/D05-durable-scheduler.md). Snapshot versionado y privado con exclusión de dueño, números de job monótonos, contexto persistido, prioridad/FIFO, hold/cancel pendientes y cupos por cola/subsistema. `Starting` se confirma antes del lanzamiento y consume cupo. Reinicio conserva pendientes/resultados y registra intentos inciertos como `Interrupted`; bloquea nuevos despachos hasta reconciliación explícita sin retry. Identidad de proceso: PID + boot ID + start ticks. Errores de persistencia de resultado incierto bloquean la instancia hasta reapertura.

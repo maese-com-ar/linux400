@@ -22,7 +22,7 @@ python3 scripts/test/test_runtime_toolchain.py
 L400_TEST_PREBUILT=1 RUN_BUILD_USERSPACE=0 ./scripts/test/test_release_rc.sh
 ```
 
-La integración requiere Docker, toolchain C, GnuCOBOL y artefactos preconstruidos. `--toolchain-bin-dir` permite utilizar una biblioteca nativa distinta de los binarios instrumentados; `--cobol-toolchain-root` selecciona una instalación local de GnuCOBOL. Los informes y logs se guardan en `output/validation/`.
+La integración requiere Docker, toolchain C, GnuCOBOL y artefactos preconstruidos. Las pruebas entre UID usan copias ejecutables descartables: no cambian los permisos del output de Cargo aunque el umask sea 077. La integración de autoridades PostgreSQL necesita que el proceso del servicio pueda distinguir por SO_PEERCRED los UID de los clientes Docker. Un sandbox que sólo mapea un UID no permite acreditar ese escenario; ejecutar esa prueba en el laboratorio cloud autorizado fuera de ese namespace, sin modificar sus mapas ni relajar autoridades. `--toolchain-bin-dir` permite utilizar una biblioteca nativa distinta de los binarios instrumentados; `--cobol-toolchain-root` selecciona una instalación local de GnuCOBOL. Los informes y logs se guardan en `output/validation/`.
 
 Para medir cobertura, ejecutar las pruebas Rust mediante `cargo llvm-cov --no-report` con los mismos paquetes y compilar los ejemplos TUI bajo el entorno de `cargo llvm-cov show-env`. Después:
 

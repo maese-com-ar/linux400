@@ -105,7 +105,9 @@ printf 'worker-uid=%s worker-gid=%s\n' "$(id -u)" "$(id -g)"
         for path, value in [("/opt/l400/compiler", fixture), ("/opt/l400/toolchain.json", config)]:
             run("docker", "exec", "-i", name, "sh", "-c", f"cat > {path}", input=value)
         run("docker", "exec", name, "sh", "-c",
-            "chown -R 0:0 /opt/l400; chmod 755 /opt/l400/compiler; chmod 600 /opt/l400/toolchain.json")
+            "chown -R 0:0 /opt/l400; "
+            "chmod 755 /opt/l400/compiler /opt/l400/identity /opt/l400/l400-runtime /opt/l400/l400-session; "
+            "chmod 600 /opt/l400/toolchain.json")
         daemon = subprocess.Popen(["docker", "exec", "-e", "PGPASSWORD=service-secret", name,
             "sh", "-c", "echo $$ > /run/probe/runtime.pid; exec /opt/l400/l400-runtime --root /data --socket /run/probe/runtime.sock --toolchain-config /opt/l400/toolchain.json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         processes.append(daemon)

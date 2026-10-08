@@ -137,6 +137,9 @@ fn main() {
     }
     key(&mut library_auth, KeyCode::Char('4'));
     key(&mut library_auth, KeyCode::Enter);
+    assert!(rendered(&mut library_auth).contains("Revoke authority"));
+    assert!(rendered(&mut library_auth).contains("NOGROUP"));
+    key(&mut library_auth, KeyCode::Enter);
     assert!(!rendered(&mut library_auth).contains("NOGROUP"));
     assert!(rendered(&mut library_auth).contains("NOBODY"));
     session
@@ -151,6 +154,9 @@ fn main() {
     key(&mut authority, KeyCode::Down);
     key(&mut authority, KeyCode::Char('4'));
     key(&mut authority, KeyCode::Enter);
+    assert!(rendered(&mut authority).contains("Revoke authority"));
+    assert!(rendered(&mut authority).contains("NOBODY"));
+    key(&mut authority, KeyCode::Enter);
     assert!(!rendered(&mut authority).contains("NOBODY"));
     key(&mut authority, KeyCode::Char('1'));
     key(&mut authority, KeyCode::Enter);
@@ -159,7 +165,141 @@ fn main() {
     key(&mut authority, KeyCode::Down);
     key(&mut authority, KeyCode::Char('4'));
     key(&mut authority, KeyCode::Enter);
+    assert!(rendered(&mut authority).contains("Revoke authority"));
+    assert!(rendered(&mut authority).contains("NOGROUP"));
+    key(&mut authority, KeyCode::Enter);
     assert!(!rendered(&mut authority).contains("NOGROUP"));
+    // Exercise the entire batch against PostgreSQL and the authenticated service.
+    session
+        .execute_runtime("CRTPF", &["FILE(QGPL/AUTHBATCH)".into()])
+        .unwrap();
+    for subject in ["USER(NOBODY)", "GROUP(NOGROUP)"] {
+        session
+            .execute_runtime(
+                "GRTOBJAUT",
+                &[
+                    "OBJ(QGPL/AUTHBATCH)".into(),
+                    "OBJTYPE(*FILE)".into(),
+                    subject.into(),
+                    "AUT(*USE)".into(),
+                ],
+            )
+            .unwrap();
+    }
+    let auth_rows = || {
+        session
+            .catalog_objects(
+                "DSPOBJAUT",
+                &["OBJ(QGPL/AUTHBATCH)".into(), "OBJTYPE(*FILE)".into()],
+            )
+            .unwrap()
+    };
+    let mut batch = ObjectAuthority::new(Some("DSPOBJAUT OBJ(QGPL/AUTHBATCH)"), session.clone());
+    let mark_both = |batch: &mut ObjectAuthority| {
+        for subject in ["NOBODY", "NOGROUP"] {
+            let index = auth_rows()
+                .iter()
+                .position(|row| row.get("PROFILE").is_some_and(|value| value == subject))
+                .unwrap();
+            for _ in 0..256 {
+                key(batch, KeyCode::Up);
+            }
+            for _ in 0..index {
+                key(batch, KeyCode::Down);
+            }
+            key(batch, KeyCode::Char('4'));
+        }
+    };
+    mark_both(&mut batch);
+    key(&mut batch, KeyCode::Enter);
+    assert!(batch.contextual_help()[0].contains("revokes"));
+    key(&mut batch, KeyCode::F(12));
+    assert!(
+        auth_rows()
+            .iter()
+            .any(|row| row.get("PROFILE").is_some_and(|value| value == "NOBODY"))
+    );
+    assert!(
+        auth_rows()
+            .iter()
+            .any(|row| row.get("PROFILE").is_some_and(|value| value == "NOGROUP"))
+    );
+    mark_both(&mut batch);
+    key(&mut batch, KeyCode::Enter);
+    key(&mut batch, KeyCode::Enter);
+    let rows = auth_rows();
+    assert_eq!(
+        rows.iter()
+            .filter(|row| row
+                .get("PROFILE")
+                .is_some_and(|value| value == "NOBODY" || value == "NOGROUP"))
+            .count(),
+        1
+    );
+    key(&mut batch, KeyCode::Enter);
+    assert!(!auth_rows().iter().any(|row| {
+        row.get("PROFILE")
+            .is_some_and(|value| value == "NOBODY" || value == "NOGROUP")
+    }));
+    // A replaced PF with the same name must not receive the old confirmation.
+    session
+        .execute_runtime(
+            "GRTOBJAUT",
+            &[
+                "OBJ(QGPL/AUTHBATCH)".into(),
+                "OBJTYPE(*FILE)".into(),
+                "USER(NOBODY)".into(),
+                "AUT(*USE)".into(),
+            ],
+        )
+        .unwrap();
+    key(&mut batch, KeyCode::F(5));
+    let index = auth_rows()
+        .iter()
+        .position(|row| row.get("PROFILE").is_some_and(|value| value == "NOBODY"))
+        .unwrap();
+    for _ in 0..256 {
+        key(&mut batch, KeyCode::Up);
+    }
+    for _ in 0..index {
+        key(&mut batch, KeyCode::Down);
+    }
+    key(&mut batch, KeyCode::Char('4'));
+    key(&mut batch, KeyCode::Enter);
+    session
+        .execute_runtime(
+            "DLTOBJ",
+            &[
+                "OBJ(QGPL/AUTHBATCH)".into(),
+                "OBJTYPE(*FILE)".into(),
+                "CONFIRM(*YES)".into(),
+            ],
+        )
+        .unwrap();
+    session
+        .execute_runtime("CRTPF", &["FILE(QGPL/AUTHBATCH)".into()])
+        .unwrap();
+    session
+        .execute_runtime(
+            "GRTOBJAUT",
+            &[
+                "OBJ(QGPL/AUTHBATCH)".into(),
+                "OBJTYPE(*FILE)".into(),
+                "USER(NOBODY)".into(),
+                "AUT(*USE)".into(),
+            ],
+        )
+        .unwrap();
+    key(&mut batch, KeyCode::Enter);
+    assert!(rendered(&mut batch).contains("changed"));
+    assert!(
+        auth_rows()
+            .iter()
+            .any(|row| row.get("PROFILE").is_some_and(|value| value == "NOBODY"))
+    );
+    println!(
+        "PASS TUI authority batches confirm each subject, cancel together and reject replaced PostgreSQL objects"
+    );
     key(&mut browser, KeyCode::Char('4'));
     key(&mut browser, KeyCode::Enter);
     key(&mut browser, KeyCode::Enter);

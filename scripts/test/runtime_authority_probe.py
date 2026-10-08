@@ -3,6 +3,7 @@ import json
 import select
 import subprocess
 import uuid
+from runtime_binary_fixture import stage_executables
 
 IMAGE = "ubuntu@sha256:3595d7fc4286a33fad0fd853a4063e654287a9c3787437d7937c94ca3f7a804e"
 
@@ -12,6 +13,7 @@ def exercise(owner, socket, binaries, admin, check, restarted=False):
     created = False
     clients = []
     mode = socket.stat().st_mode & 0o777
+    fixture_owner, staged = stage_executables([binaries / "l400-session"])
 
     def run(*args):
         return subprocess.run(args, text=True, capture_output=True, check=True, timeout=30)
@@ -60,7 +62,7 @@ def exercise(owner, socket, binaries, admin, check, restarted=False):
         run("docker", "create", "--name", name, "--network", "none", "--pid", "host",
             "--label", "linux400.purpose=runtime-authority-test",
             "--mount", f"type=bind,source={socket},target=/runtime.sock,readonly",
-            "--mount", f"type=bind,source={binaries / 'l400-session'},target=/opt/l400-session,readonly",
+            "--mount", f"type=bind,source={staged['l400-session']},target=/opt/l400-session,readonly",
             IMAGE, "sleep", "600")
         created = True
         run("docker", "start", name)
@@ -291,3 +293,4 @@ def exercise(owner, socket, binaries, admin, check, restarted=False):
         if created:
             run("docker", "rm", "-f", name)
         socket.chmod(mode)
+        fixture_owner.cleanup()

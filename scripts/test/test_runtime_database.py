@@ -273,6 +273,7 @@ def main():
                 check("C API keeps one job and quotes keyword values", "C data with ' quotes and ) delimiters" in first.sql("SELECT data FROM qgpl.clresult"))
                 probe = run(str(binaries / "examples/runtime_client_probe"), str(runtime_socket), env=client_env)
                 check("TUI screens use one real job and transaction", "PASS TUI" in probe.stdout)
+                check("TUI authority batches confirm, cancel and reject replaced PostgreSQL objects", "PASS TUI authority batches" in probe.stdout)
                 check("PDM and SEU create, save and compile DDS with conflict detection", "PASS TUI PDM and SEU" in probe.stdout)
                 check("PDM member lifecycle rejects stale selections and supports cancellation", "PASS TUI PDM copy, change, remove" in probe.stdout)
                 bad_source = directory / "unhandled.clp"

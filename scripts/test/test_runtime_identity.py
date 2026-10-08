@@ -11,6 +11,7 @@ import select
 import subprocess
 import time
 import uuid
+from runtime_binary_fixture import stage_executables
 
 IMAGE = "ubuntu@sha256:3595d7fc4286a33fad0fd853a4063e654287a9c3787437d7937c94ca3f7a804e"
 
@@ -27,11 +28,12 @@ def main():
     args = parser.parse_args()
     name = "linux400-identity-probe-" + uuid.uuid4().hex
     binaries = ["l400-runtime", "l400-session", "l400cmd"]
+    fixture_owner, staged = stage_executables(args.bin_dir / binary for binary in binaries)
     create = ["docker", "create", "--name", name, "--network", "none",
               "--label", "linux400.purpose=identity-probe",
               "--tmpfs", "/data:rw,mode=0700", "--tmpfs", "/run/probe:rw,mode=0755"]
     for binary in binaries:
-        path = (args.bin_dir / binary).resolve(strict=True)
+        path = staged[binary]
         create += ["--mount", f"type=bind,source={path},target=/opt/{binary},readonly"]
     create += ["--entrypoint", "/opt/l400-runtime", args.image,
                "--root", "/data", "--socket", "/run/probe/runtime.sock"]
@@ -126,6 +128,7 @@ def main():
             client.communicate(timeout=10)
         if created:
             run("docker", "rm", "-f", "-v", name)
+        fixture_owner.cleanup()
         if args.evidence:
             args.evidence.parent.mkdir(parents=True, exist_ok=True)
             args.evidence.write_text(json.dumps(evidence, indent=2) + "\n")
