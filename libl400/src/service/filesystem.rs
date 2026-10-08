@@ -605,18 +605,32 @@ pub(crate) fn create_source_file(root: &Path, destination: &Path, text: &str) ->
 /// Publish a private synthetic OUTQ as one recoverable namespace operation.
 /// The caller holds the catalog write lock.
 pub(crate) fn create_output_queue(root: &Path, destination: &Path, text: &str) -> io::Result<()> {
+    create_catalog_payload(root, destination, "*OUTQ", "OUTQ", text, b"", "CRTOUTQ")
+}
+
+pub(crate) fn create_catalog_payload(
+    root: &Path,
+    destination: &Path,
+    kind: &str,
+    attribute: &str,
+    text: &str,
+    payload: &[u8],
+    command: &str,
+) -> io::Result<()> {
     if fs::symlink_metadata(destination).is_ok() {
         return Err(invalid("Output queue already exists"));
     }
     let stage = root.join(STAGE).join(random_id()?);
     fs::create_dir(&stage)?;
     let target = stage.join("outq");
-    let file = fs::OpenOptions::new()
+    let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
         .open(&target)?;
-    crate::object::catalog_object(&target, "*OUTQ", Some("OUTQ"), Some(text)).map_err(invalid)?;
+    use std::io::Write;
+    file.write_all(payload)?;
+    crate::object::catalog_object(&target, kind, Some(attribute), Some(text)).map_err(invalid)?;
     crate::auth::set_object_authorities(
         &target,
         &[("*PUBLIC".into(), crate::auth::L400Authority::Exclude)].into(),
@@ -627,7 +641,7 @@ pub(crate) fn create_output_queue(root: &Path, destination: &Path, text: &str) -
     sync_directory(&root.join(STAGE))?;
     commit(
         root,
-        "CRTOUTQ",
+        command,
         vec![Action::Move {
             from: relative(root, &target)?,
             to: relative(root, destination)?,

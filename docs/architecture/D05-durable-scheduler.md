@@ -73,3 +73,52 @@ El vínculo se confirma sólo sobre un claim Starting durable, bajo read lock de
 Las tablas WRKJOB/WRKUSRJOB/WRKACTJOB añaden SESSION_ID opcional conservando las columnas existentes. Para exponerla deben cumplirse visibilidad original del job, identidad NSS aún igual y *USE actual de biblioteca/JOBQ/subsistema; una revocación devuelve NULL, sin borrar/revocar retroactivamente el vínculo almacenado. NULL significa ausente o no visible; no prueba que nunca se ejecutó. El token histórico no es credencial ni canal para actuar como ese job, consultar su espera privada o leer/responder MSGQ. El servicio de mensajes conserva sus propios derechos. Jobs completados/interrumpidos conservan historia, sin relanzamiento.
 
 Ocho unit tests nuevos prueban persistencia/recovery, aislamiento de contextos/sesiones, corrupción, bindings de catálogo, permisos/aliases, fallo incierto, worker real y rechazo de contexto/catálogo ocupado; assertions existentes de revocación y aislamiento se amplían. La sonda `--job-sessions` ejecuta batch CL real con UID 1001: FROM_JOB del mensaje coincide con SESSION_ID, otro UID con permiso MSGQ no obtiene job ajeno, revocación válida de JOBQ oculta correlación sin rebinding, reply completa el batch y un daemon nuevo conserva su asociación. Sondas repetidas no se cuentan como checks adicionales. La correlación por sí sola no demuestra espera actual ni concede autoridad de mensajes. El registro de espera efectiva y la consulta/pestaña Wait de WRKJOB se documentan en [D05B](D05B-inquiries.md); conservan recuperación conservadora y permisos separados. Evidencia exacta en [resume](../plan/resume.md).
+
+## JOBD y clases acotadas Linux/400 (WIP)
+
+`L400CRTCLS CLS(LIB/OBJ) CPUSEC(1..20) MEMMB(64..2048) TIMEOUT(1..30)` publica
+un *CLS privado e inmutable mediante staging/fsync/journal, owner del peer y public
+*EXCLUDE. Los defaults 20 CPU-segundos, 2048 MiB de espacio virtual y 30 segundos
+elapsed conservan la política máxima del runner; sólo se admiten límites menores.
+`L400DSPCLS` exige *USE actual de biblioteca/objeto y valida payload v1, identidad,
+archivo regular privado service-owned sin symlink/hardlink y hasta 32 KiB.
+No USER/owner, rutas, bibliotecas implícitas, reemplazo ni editor de payload.
+
+`L400CRTJOBD JOBD(LIB/OBJ) CLS(LIB/CLS) JOBQ(QBATCH) JOBPTY(1..99)
+CURLIB(LIB) INLLIBL(LIB1 LIB2)` publica *JOBD con la misma disciplina. Conserva
+referencia de clase por nombre/ID/SHA, cola por contrato QSYS existente, prioridad
+y bibliotecas persistentes accesibles únicas; rechaza QTEMP. `L400DSPJOBD` valida
+sus referencias vigentes. Creación exige *CHANGE de biblioteca destino y *USE de
+cada dependencia. No copia/adopta UID/GID/grupos/perfil de ninguna definición.
+
+SBMJOB JOBD(LIB/OBJ) captura defaults y política en la misma decisión durable del
+job; JOBQ/JOBPTY explícitos prevalecen. El submitter siempre es el peer autenticado;
+la resolución/admisión de PGM usa las bibliotecas efectivas. QTEMP inicial se
+recrea para el worker, sin capturar el directorio del submitter. Esquema scheduler
+v3 añade policy opcional; v1/v2 válidos sin policy se conservan y convierten a v3.
+Policy en schema legado, valores fuera de rango, referencias/versión desconocidas
+se rechazan. Migración sólo verificada en fixtures; ningún catálogo real operado.
+Registry PID histórico y esquema separado sessions.json no se migran.
+
+Tras claim Starting y antes de binding/CALL se revalidan NSS, autoridad, IDs y SHA
+de JOBD/CLS y el contexto inicial; cada CALL posterior vuelve a validar política.
+Revocación/sustitución/corrupción antes de lanzar produce LaunchError/Failed, sin
+adopción/retry; recuperación de intentos iniciados sigue Interrupted y bloqueo de
+nuevo despacho. Defaults históricos siguen capturados, no se refrescan de un objeto
+recreado. Cambiar sólo descripción textual no cambia el payload/política.
+
+El hijo recibe RLIMIT_CPU y RLIMIT_AS antes de ejecutar; el deadline de CALL incluye
+sus llamadas anidadas y tiempo retenido. Son límites por proceso nativo y deadline
+de CALL, no contabilidad CPU agregada del árbol ni memoria residente/temporal de
+job. CPU excedida termina según Linux; no implementa IBM hold de clase. La
+biblioteca/contexto del job sigue mutable mediante comandos autorizados después
+de inicializarse. No eleva límites del daemon ni modifica permisos del host.
+
+Los parámetros son extensiones explícitas L400: IBM define CPUTIME en milisegundos
+con semántica distinta y configura clases mediante entradas de subsistema;
+[CRTCLS IBM](https://www.ibm.com/docs/en/i/7.4.0?topic=c-create-class),
+[CRTJOBD IBM](https://www.ibm.com/docs/en/i/7.4.0?topic=c-create-job-description).
+Routing entries, RUNPTY/timeslice, límites agregados/cgroups, TMPSTG, clases por
+subsistema, jobs largos, edición/deletion coordinada y reconciliación operacional
+siguen pendientes del alcance maestro. El allowlist compartido añade *JOBD/*CLS al
+final, conservando índices existentes; no califica LSM/full desde tests dev.

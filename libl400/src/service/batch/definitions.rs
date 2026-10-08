@@ -1,0 +1,434 @@
+//! Linux/400 bounded class extensions; immutable definitions, never identity overrides.
+use super::super::*;
+use crate::{
+    auth::{self, L400Authority},
+    object,
+    scheduler::{DefinitionRef, ExecutionPolicy},
+};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Class {
+    version: u32,
+    cpu_seconds: u64,
+    memory_mb: u64,
+    elapsed_seconds: u64,
+}
+impl Class {
+    fn validate(&self) -> io::Result<()> {
+        if self.version != 1
+            || !(1..=20).contains(&self.cpu_seconds)
+            || !(64..=2048).contains(&self.memory_mb)
+            || !(1..=30).contains(&self.elapsed_seconds)
+        {
+            return Err(invalid("Unsupported class version or runner limits"));
+        }
+        Ok(())
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct JobDefinition {
+    version: u32,
+    pub queue: String,
+    pub priority: u8,
+    current_library: String,
+    library_list: Vec<String>,
+    class: DefinitionRef,
+}
+fn path(
+    session: &Session,
+    spec: &str,
+    kind: &str,
+    authority: L400Authority,
+) -> io::Result<PathBuf> {
+    let (lib, name) = spec
+        .split_once('/')
+        .ok_or_else(|| invalid("Explicit LIB/OBJECT required"))?;
+    object::validate_object_name(lib).map_err(invalid)?;
+    object::validate_object_name(name).map_err(invalid)?;
+    if lib == "QTEMP" {
+        return Err(invalid("Definition cannot reference QTEMP"));
+    }
+    let library = session.context.root.join(lib);
+    if !fs::symlink_metadata(&library)?.is_dir()
+        || object::describe_object(&library).map_err(invalid)?.objtype != "*LIB"
+        || !auth::check_authority_for_identity(
+            &library,
+            &session.context.identity,
+            L400Authority::Use,
+        )
+        .map_err(invalid)?
+    {
+        return Err(invalid("Definition library authority denied"));
+    }
+    let path = library.join(name);
+    if kind.is_empty() {
+        if !auth::check_authority_for_identity(
+            &library,
+            &session.context.identity,
+            L400Authority::Change,
+        )
+        .map_err(invalid)?
+        {
+            return Err(invalid("Library *CHANGE required"));
+        }
+        return Ok(path);
+    }
+    if object::describe_object(&path).map_err(invalid)?.objtype != kind
+        || !auth::check_authority_for_identity(&path, &session.context.identity, authority)
+            .map_err(invalid)?
+    {
+        return Err(invalid("Definition authority/type denied"));
+    }
+    Ok(path)
+}
+fn read<T: DeserializeOwned>(
+    session: &Session,
+    spec: &str,
+    kind: &str,
+) -> io::Result<(T, DefinitionRef)> {
+    let p = path(session, spec, kind, L400Authority::Use)?;
+    let f = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(&p)?;
+    let m = f.metadata()?;
+    if !m.is_file()
+        || m.nlink() != 1
+        || m.uid() != unsafe { libc::geteuid() }
+        || m.mode() & 0o077 != 0
+        || m.len() > 32768
+    {
+        return Err(invalid("Unsafe definition payload"));
+    }
+    let mut b = Vec::new();
+    use std::io::Read;
+    f.take(32769).read_to_end(&mut b)?;
+    if b.len() > 32768 {
+        return Err(invalid("Definition grew beyond payload limit"));
+    }
+    let value = serde_json::from_slice(&b).map_err(invalid)?;
+    let r = DefinitionRef {
+        spec: spec.into(),
+        id: super::super::filesystem::object_id(&p)?,
+        digest: crate::spool::digest(&b),
+    };
+    Ok((value, r))
+}
+fn libraries(session: &Session, d: &JobDefinition) -> io::Result<()> {
+    if d.version != 1
+        || !(1..=99).contains(&d.priority)
+        || d.library_list.is_empty()
+        || d.library_list.len() > 249
+        || d.library_list
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            != d.library_list.len()
+    {
+        return Err(invalid("Invalid job description"));
+    }
+    for lib in std::iter::once(&d.current_library).chain(d.library_list.iter()) {
+        object::validate_object_name(lib).map_err(invalid)?;
+        if lib == "QTEMP" {
+            return Err(invalid("Initial libraries must be persistent"));
+        }
+        let p = session.context.root.join(lib);
+        if !fs::symlink_metadata(&p)?.is_dir()
+            || object::describe_object(&p).map_err(invalid)?.objtype != "*LIB"
+            || !auth::check_authority_for_identity(
+                &p,
+                &session.context.identity,
+                L400Authority::Use,
+            )
+            .map_err(invalid)?
+        {
+            return Err(invalid("Initial library authority denied"));
+        }
+    }
+    super::Manager::authority(session, &d.queue, "*JOBQ", L400Authority::Use)
+}
+pub(super) fn admission(
+    session: &Session,
+    spec: Option<&str>,
+) -> io::Result<(
+    crate::context::ExecutionContext,
+    Option<(JobDefinition, ExecutionPolicy)>,
+)> {
+    let mut ctx = session.context.clone();
+    let Some(spec) = spec else {
+        return Ok((ctx, None));
+    };
+    let (d, jobd) = read::<JobDefinition>(session, spec, "*JOBD")?;
+    libraries(session, &d)?;
+    let (c, class) = read::<Class>(session, &d.class.spec, "*CLS")?;
+    c.validate()?;
+    if class != d.class {
+        return Err(invalid("Job description class identity/content changed"));
+    }
+    let p = ExecutionPolicy {
+        jobd,
+        class,
+        cpu_seconds: c.cpu_seconds,
+        memory_mb: c.memory_mb,
+        elapsed_seconds: c.elapsed_seconds,
+    };
+    p.validate()?;
+    ctx.current_library = d.current_library.clone();
+    ctx.library_list = std::iter::once("QTEMP".into())
+        .chain(d.library_list.clone())
+        .collect();
+    Ok((ctx, Some((d, p))))
+}
+pub(in crate::service) fn verify(session: &Session) -> io::Result<()> {
+    if let Some(policy) = &session.batch_policy {
+        if crate::identity::account_identity(session.peer.uid, session.peer.gid)?
+            != session.context.identity
+        {
+            return Err(invalid("Class peer identity changed"));
+        }
+        policy.validate()?;
+        let (_, d) = admission(session, Some(&policy.jobd.spec))?;
+        if d.is_none_or(|(_, p)| p != *policy) {
+            return Err(invalid(
+                "Admitted definition changed; no replacement adoption",
+            ));
+        }
+    }
+    Ok(())
+}
+pub(in crate::service) fn handles(c: &str) -> bool {
+    matches!(
+        c,
+        "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD"
+    )
+}
+pub(in crate::service) fn command(session: &Session, request: &Request) -> io::Result<Response> {
+    let id = crate::identity::account_identity(session.peer.uid, session.peer.gid)?;
+    if id != session.context.identity {
+        return Err(invalid("Definition peer identity changed"));
+    }
+    crate::cl::validate_arguments(&request.arguments).map_err(invalid)?;
+    if request
+        .arguments
+        .iter()
+        .any(|t| crate::cl::named_argument(t).ok().flatten().is_none())
+    {
+        return Err(invalid("Definition requires keyword parameters"));
+    }
+    let f = crate::cl::parse_fields(&request.arguments.join(" ")).map_err(invalid)?;
+    let cmd = request.command.trim().to_ascii_uppercase();
+    let cls = cmd.ends_with("CLS");
+    let create = cmd.starts_with("L400CRT");
+    let key = if cls { "CLS" } else { "JOBD" };
+    let allowed: &[&str] = match cmd.as_str() {
+        "L400CRTCLS" => &["CLS", "CPUSEC", "MEMMB", "TIMEOUT"],
+        "L400CRTJOBD" => &["JOBD", "CLS", "JOBQ", "JOBPTY", "CURLIB", "INLLIBL"],
+        _ => &[key],
+    };
+    if f.keys().any(|k| !allowed.contains(&k.as_str())) {
+        return Err(invalid(
+            "Unsupported definition parameter; no USER/owner override",
+        ));
+    }
+    let required = |k: &str| {
+        f.get(k)
+            .filter(|v| !v.is_empty())
+            .ok_or_else(|| invalid(format!("{k} required")))
+    };
+    let spec = required(key)?;
+    let bytes = if cls {
+        let c = if create {
+            Class {
+                version: 1,
+                cpu_seconds: f
+                    .get("CPUSEC")
+                    .map_or(Ok(20), |s| s.parse().map_err(invalid))?,
+                memory_mb: f
+                    .get("MEMMB")
+                    .map_or(Ok(2048), |s| s.parse().map_err(invalid))?,
+                elapsed_seconds: f
+                    .get("TIMEOUT")
+                    .map_or(Ok(30), |s| s.parse().map_err(invalid))?,
+            }
+        } else {
+            read::<Class>(session, spec, "*CLS")?.0
+        };
+        c.validate()?;
+        serde_json::to_vec(&c)?
+    } else {
+        let d = if create {
+            let (c, class) = read::<Class>(session, required("CLS")?, "*CLS")?;
+            c.validate()?;
+            JobDefinition {
+                version: 1,
+                queue: f.get("JOBQ").cloned().unwrap_or("QBATCH".into()),
+                priority: f
+                    .get("JOBPTY")
+                    .map_or(Ok(50), |s| s.parse().map_err(invalid))?,
+                current_library: required("CURLIB")?.clone(),
+                library_list: required("INLLIBL")?
+                    .split_whitespace()
+                    .map(String::from)
+                    .collect(),
+                class,
+            }
+        } else {
+            read::<JobDefinition>(session, spec, "*JOBD")?.0
+        };
+        libraries(session, &d)?;
+        let (c, class) = read::<Class>(session, &d.class.spec, "*CLS")?;
+        c.validate()?;
+        if class != d.class {
+            return Err(invalid("Referenced class changed"));
+        }
+        serde_json::to_vec(&d)?
+    };
+    if create {
+        let p = path(session, spec, "", L400Authority::Change)?;
+        match fs::symlink_metadata(&p) {
+            Ok(_) => return Err(invalid("Definition already exists; no replacement")),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        crate::context::with_context(&session.context, || {
+            super::super::filesystem::create_catalog_payload(
+                &session.context.root,
+                &p,
+                if cls { "*CLS" } else { "*JOBD" },
+                key,
+                "Immutable batch definition",
+                &bytes,
+                &cmd,
+            )
+        })?;
+        return Ok(Response::status(
+            "CPF0000",
+            "Definition created durably; no jobs started",
+        ));
+    }
+    Ok(Response::status(
+        "CPF0000",
+        String::from_utf8(bytes).map_err(invalid)?,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn execute(s: &Session, c: &str, args: &str) -> io::Result<Response> {
+        command(
+            s,
+            &Request {
+                version: PROTOCOL_VERSION,
+                command: c.into(),
+                arguments: crate::cl::tokenize(args).unwrap(),
+                structured: true,
+            },
+        )
+    }
+    fn setup(s: &Session) {
+        execute(
+            s,
+            "L400CRTCLS",
+            "CLS(QGPL/BOUND) CPUSEC(1) MEMMB(64) TIMEOUT(1)",
+        )
+        .unwrap();
+        execute(
+            s,
+            "L400CRTJOBD",
+            "JOBD(QGPL/DESC) CLS(QGPL/BOUND) JOBPTY(7) CURLIB(QSYS) INLLIBL(QSYS QGPL)",
+        )
+        .unwrap();
+    }
+    #[test]
+    fn immutable_definitions_apply_defaults_and_pin_identity_content() {
+        let (_r, m, s) = super::super::tests::fixture();
+        setup(&s);
+        let (ctx, d) = admission(&s, Some("QGPL/DESC")).unwrap();
+        let (d, p) = d.unwrap();
+        assert_eq!(d.priority, 7);
+        assert_eq!(ctx.current_library, "QSYS");
+        assert_eq!(ctx.library_list, ["QTEMP", "QSYS", "QGPL"]);
+        assert_eq!(ctx.identity, s.context.identity);
+        assert_eq!(p.cpu_seconds, 1);
+        assert!(execute(&s, "L400CRTCLS", "CLS(QGPL/BOUND)").is_err());
+        let mut policy_session = Session::create(&m.root, s.peer, None).unwrap();
+        policy_session.batch_policy = Some(p);
+        verify(&policy_session).unwrap();
+        xattr::set(
+            m.root.join("QGPL/BOUND"),
+            crate::object::L400_ID_ATTR,
+            b"replacement",
+        )
+        .unwrap();
+        assert!(verify(&policy_session).is_err());
+        assert!(admission(&s, Some("QGPL/DESC")).is_err());
+    }
+    #[test]
+    fn invalid_limits_aliases_identity_overrides_and_revocation_do_not_create_or_admit() {
+        let (r, _m, s) = super::super::tests::fixture();
+        for args in [
+            "CLS(QGPL/BAD) CPUSEC(0)",
+            "CLS(QGPL/BAD) MEMMB(2049)",
+            "CLS(QGPL/BAD) TIMEOUT(31)",
+            "CLS(QTEMP/BAD)",
+            "CLS(QGPL/BAD) USER(ROOT)",
+            "CLS(QGPL/BAD) FOO",
+        ] {
+            assert!(execute(&s, "L400CRTCLS", args).is_err());
+            assert!(!r.path().join("QGPL/BAD").exists());
+        }
+        setup(&s);
+        assert!(
+            execute(
+                &s,
+                "L400CRTJOBD",
+                "JOBD(QGPL/BAD) CLS(QGPL/BOUND) CURLIB(QGPL) INLLIBL(QTEMP QGPL)"
+            )
+            .is_err()
+        );
+        let other = Session::create(
+            r.path(),
+            PeerCredentials {
+                pid: std::process::id() as i32,
+                uid: 65534,
+                gid: 65534,
+            },
+            None,
+        )
+        .unwrap();
+        for name in ["QGPL", "QSYS/QBATCH", "QGPL/BOUND", "QGPL/DESC"] {
+            auth::set_object_authorities(
+                &r.path().join(name),
+                &[("*PUBLIC".into(), L400Authority::Use)].into(),
+            )
+            .unwrap();
+        }
+        admission(&other, Some("QGPL/DESC")).unwrap();
+        auth::set_object_authorities(
+            &r.path().join("QGPL/BOUND"),
+            &[("*PUBLIC".into(), L400Authority::Exclude)].into(),
+        )
+        .unwrap();
+        assert!(admission(&other, Some("QGPL/DESC")).is_err());
+    }
+    #[test]
+    fn payload_substitution_and_symlinks_fail_closed() {
+        let (r, _m, s) = super::super::tests::fixture();
+        setup(&s);
+        let (_, d) = admission(&s, Some("QGPL/DESC")).unwrap();
+        let mut snapshot = Session::create(r.path(), s.peer, None).unwrap();
+        snapshot.batch_policy = Some(d.unwrap().1);
+        let path = r.path().join("QGPL/BOUND");
+        let mut value: Class = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        value.cpu_seconds = 2;
+        fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+        assert!(verify(&snapshot).is_err());
+        fs::rename(&path, r.path().join("ORIGINAL")).unwrap();
+        std::os::unix::fs::symlink(r.path().join("ORIGINAL"), &path).unwrap();
+        assert!(admission(&s, Some("QGPL/DESC")).is_err());
+    }
+}

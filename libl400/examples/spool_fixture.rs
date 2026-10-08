@@ -66,6 +66,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .map_err(io::Error::other)?,
         "grant-producer" => rights(L400Authority::All).map_err(io::Error::other)?,
+        "batch-program" => {
+            let program = root.join("QSYS/DEFPROBE");
+            fs::copy("/opt/class_limits_probe", &program)?;
+            object::catalog_object(&program, "*PGM", Some("ELF"), None)
+                .map_err(io::Error::other)?;
+            l400::storage::write_toolchain_manifest(
+                &program,
+                "c400c",
+                env!("CARGO_PKG_VERSION"),
+                None,
+            )
+            .map_err(io::Error::other)?;
+            for path in [
+                &program,
+                &root.join("QSYS/QBATCH"),
+                &root.join("QSYS/QBATCHSBS"),
+            ] {
+                auth::set_object_authorities(
+                    path,
+                    &[
+                        ("COMPILEUSER".into(), L400Authority::All),
+                        ("*PUBLIC".into(), L400Authority::Use),
+                    ]
+                    .into(),
+                )
+                .map_err(io::Error::other)?;
+            }
+        }
+        "replace-class" => xattr::set(
+            root.join("QSYS/BOUNDCLS"),
+            object::L400_ID_ATTR,
+            b"replaced-class",
+        )?,
         "replace" => xattr::set(&queue, object::L400_ID_ATTR, b"replaced-synthetic-outq")?,
         "effect-service" => {
             // Offline recovery fixture, not authentication evidence. Writer

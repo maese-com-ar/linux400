@@ -21,12 +21,15 @@ def main():
     parser.add_argument("--writers", action="store_true")
     parser.add_argument("--operator-ui", action="store_true")
     parser.add_argument("--continuous", action="store_true")
+    parser.add_argument("--job-definitions", action="store_true")
     args = parser.parse_args()
     binaries = [args.bin_dir / p for p in ["l400-runtime", "l400-session", "l400-bootstrap", "examples/spool_fixture"]]
     if args.operator_ui:
         binaries.append(args.bin_dir / "examples/spool_operator_probe")
     if args.continuous:
         binaries.append(args.bin_dir / "examples/writer_operator_probe")
+    if args.job_definitions:
+        binaries.append(args.bin_dir / "examples/class_limits_probe")
     owner, staged = stage_executables(binaries)
     name = "linux400-spool-" + uuid.uuid4().hex[:12]
     evidence = {"scope": "Real peer authentication; synthetic OUTQ and destination; session-owned synthetic loop when requested; no real print/export, independent production daemon, retention, PRTF or full gate", "checks": []}
@@ -331,6 +334,41 @@ int main(int argc,char**argv){
         # Explicit synthetic lifecycle on actual peer, with reviewed queue IDs.
         command(producer, "CRTOUTQ OUTQ(QSYS/LIFEQ)", False)
         fixture("grant-library")
+        if args.job_definitions:
+            fixture("batch-program")
+            command(producer,"L400CRTCLS CLS(QSYS/BADCLS) CPUSEC(21)",False)
+            command(producer,"L400CRTCLS CLS(QSYS/BOUNDCLS) CPUSEC(1) MEMMB(64) TIMEOUT(1)")
+            foreign_class,_=client(65534)
+            command(foreign_class,"L400DSPCLS CLS(QSYS/BOUNDCLS)",False)
+            command(producer,"L400CRTJOBD JOBD(QSYS/BOUNDDESC) CLS(QSYS/BOUNDCLS) JOBPTY(7) CURLIB(QSYS) INLLIBL(QSYS QGPL)")
+            command(producer,"L400CRTJOBD JOBD(QSYS/BAD) CLS(QSYS/BOUNDCLS) USER(ROOT) CURLIB(QSYS) INLLIBL(QSYS)",False)
+            command(producer,"HLDJOBQ JOBQ(QBATCH)")
+            n=int(command(producer,"SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) JOBD(QSYS/BOUNDDESC)")["message"].split()[1])
+            verify("JOBD does not change authenticated submitting UID",row(command(producer,f"WRKJOB JOB({n})"))["UID"]=="1001")
+            stop();start();producer,_=client(1001)
+            verify("queued JOBD survives daemon recovery without automatic dispatch",row(command(producer,f"WRKJOB JOB({n})"))["STATE"]=="Queued")
+            fixture("replace-class")
+            command(producer,"RLSJOBQ JOBQ(QBATCH)")
+            deadline=time.monotonic()+10
+            while True:
+                producer.stdin.write(f"WRKJOB JOB({n})\n");producer.stdin.flush();current=row(response(producer))
+                if current["STATE"]=="Failed":break
+                if time.monotonic()>deadline:raise TimeoutError("replaced class was not rejected")
+                time.sleep(.05)
+            verify("replacement class denies dispatch before process launch",current["PID"] is None)
+            command(producer,"L400CRTCLS CLS(QSYS/GOODCLS) CPUSEC(1) MEMMB(64) TIMEOUT(1)")
+            command(producer,"L400CRTJOBD JOBD(QSYS/GOODDESC) CLS(QSYS/GOODCLS) CURLIB(QSYS) INLLIBL(QSYS QGPL)")
+            for param,expected in [("","Completed"),(" PARM('sleep')","Failed")]:
+                n=int(command(producer,f"SBMJOB CMD(CALL PGM(QSYS/DEFPROBE){param}) JOBD(QSYS/GOODDESC)")["message"].split()[1]);deadline=time.monotonic()+10
+                while True:
+                    producer.stdin.write(f"WRKJOB JOB({n})\n");producer.stdin.flush();current=row(response(producer))
+                    if current["STATE"]==expected:break
+                    if time.monotonic()>deadline:raise TimeoutError("bounded class job did not settle")
+                    time.sleep(.05)
+                verify("class elapsed deadline terminates actual worker" if param else "bounded class native worker completed",current["STATE"]==expected)
+                if not param:
+                    log=command(producer,f"DSPJOBLOG JOB({n})")["message"]
+                    verify("native child observes actual CPU and address-space limits","CPU=1 AS=67108864" in log)
         command(producer, "CRTOUTQ OUTQ(QSYS/LIFEQ) TEXT('synthetic queue')")
         qid=row(command(producer,"DSPOUTQ OUTQ(QSYS/LIFEQ)"))["QUEUE_ID"]
         foreign,_=client(65534)

@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 19;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 20;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -30,9 +30,10 @@ impl CommandMetadata {
             | "CHGPFM" | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM"
             | "CRTCBLPGM" | "CALL" | "SNDPGMMSG" | "DSPMSG" | "SNDRPY" | "L400WAITMSG"
             | "L400DSPGRANT" | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR" | "L400STARTWTR"
-            | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPWAIT"
-            | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ"
-            | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" => "L2",
+            | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR"
+            | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPWAIT" | "L400SPOOL"
+            | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ"
+            | "HLDSPOOL" | "RLSSPOOL" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -1589,8 +1590,103 @@ const SUBMIT_JOB_PARAMS: &[CommandParameter] = &[
         values: "1-99 (smaller runs first)",
         default: "50",
     },
+    CommandParameter {
+        name: "JOBD",
+        type_: "QUAL",
+        required: false,
+        values: "immutable LIB/JOBD; authenticated identity remains caller",
+        default: "",
+    },
 ];
 
+const CLASS_REFERENCE_PARAMS: &[CommandParameter] = &[CommandParameter {
+    name: "CLS",
+    type_: "QUAL",
+    required: true,
+    values: "explicit LIB/CLS",
+    default: "",
+}];
+const CLASS_CREATE_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "CLS",
+        type_: "QUAL",
+        required: true,
+        values: "explicit LIB/CLS",
+        default: "",
+    },
+    CommandParameter {
+        name: "CPUSEC",
+        type_: "INT",
+        required: false,
+        values: "Linux RLIMIT_CPU seconds 1..20; termination, not IBM hold",
+        default: "20",
+    },
+    CommandParameter {
+        name: "MEMMB",
+        type_: "INT",
+        required: false,
+        values: "Linux virtual-address-space MiB 64..2048",
+        default: "2048",
+    },
+    CommandParameter {
+        name: "TIMEOUT",
+        type_: "INT",
+        required: false,
+        values: "elapsed CALL deadline seconds 1..30",
+        default: "30",
+    },
+];
+const JOBD_REFERENCE_PARAMS: &[CommandParameter] = &[CommandParameter {
+    name: "JOBD",
+    type_: "QUAL",
+    required: true,
+    values: "explicit LIB/JOBD",
+    default: "",
+}];
+const JOBD_CREATE_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "JOBD",
+        type_: "QUAL",
+        required: true,
+        values: "explicit LIB/JOBD",
+        default: "",
+    },
+    CommandParameter {
+        name: "CLS",
+        type_: "QUAL",
+        required: true,
+        values: "immutable class reference",
+        default: "",
+    },
+    CommandParameter {
+        name: "JOBQ",
+        type_: "NAME",
+        required: false,
+        values: "authorized effective queue",
+        default: "QBATCH",
+    },
+    CommandParameter {
+        name: "JOBPTY",
+        type_: "INT",
+        required: false,
+        values: "dispatch priority 1..99",
+        default: "50",
+    },
+    CommandParameter {
+        name: "CURLIB",
+        type_: "NAME",
+        required: true,
+        values: "authorized persistent current library",
+        default: "",
+    },
+    CommandParameter {
+        name: "INLLIBL",
+        type_: "CHAR",
+        required: true,
+        values: "unique authorized persistent libraries; no QTEMP",
+        default: "",
+    },
+];
 const DATA_AREA_CREATE_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "DTAARA",
@@ -2111,6 +2207,30 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         text: "Power down system",
         authority: "*ALL",
         parameters: POWER_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400CRTCLS",
+        text: "Create bounded Linux execution class",
+        authority: "*CHANGE",
+        parameters: CLASS_CREATE_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400DSPCLS",
+        text: "Display authorized immutable execution class",
+        authority: "*USE",
+        parameters: CLASS_REFERENCE_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400CRTJOBD",
+        text: "Create immutable authenticated batch defaults",
+        authority: "*CHANGE",
+        parameters: JOBD_CREATE_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400DSPJOBD",
+        text: "Display authorized immutable job description",
+        authority: "*USE",
+        parameters: JOBD_REFERENCE_PARAMS,
     },
     CommandMetadata {
         name: "SBMJOB",

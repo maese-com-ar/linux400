@@ -58,3 +58,9 @@ con journal, identidad exacta y autoridad actual. Registro durable de cola, spoo
 o writer impide borrar; DLTOBJ/RNMOBJ no eluden ese lifecycle. WRKWTR F6 revisa
 OUTQ/ID y configura writer Stopped, sin efecto ni owner suministrado. La operación
 real, destinos/retención y job descriptions/classes siguen pendientes.
+
+JOBD/CLS WIP: definiciones privadas journaled e inmutables, defaults por SBMJOB
+JOBD explícita y política capturada en scheduler v3. Dispatch/CALL revalidan
+NSS/autoridad/ID/SHA; procesos hijos observan CPU/AS acotados y deadline efectivo.
+No identidad desde definición ni adopción tras sustitución. Recursos agregados,
+cgroups/routing/classes por subsistema y políticas completas permanecen abiertos.

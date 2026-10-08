@@ -1,4 +1,5 @@
 //! Authenticated admission and executor ownership for the durable scheduler.
+pub(super) mod definitions;
 use super::{
     KernelGuard, PROTOCOL_VERSION, PeerCredentials, Request, Response, ResultTable, Session,
     compile, execute_request,
@@ -326,7 +327,7 @@ impl Manager {
         let command = request.command.trim().to_ascii_uppercase();
         let fields = crate::cl::parse_fields(&request.arguments.join(" ")).map_err(invalid)?;
         let allowed: &[&str] = match command.as_str() {
-            "SBMJOB" => &["CMD", "JOB", "JOBQ", "JOBPTY"],
+            "SBMJOB" => &["CMD", "JOB", "JOBQ", "JOBPTY", "JOBD"],
             "WRKJOBQ" | "HLDJOBQ" | "RLSJOBQ" => &["JOBQ"],
             "CHGJOBQ" => &["JOBQ", "MAXACT"],
             "STRSBS" | "ENDSBS" => &["SBS"],
@@ -350,9 +351,16 @@ impl Manager {
         }
         let mut store = locked(&self.store)?;
         if command == "SBMJOB" {
+            let (effective, definition) =
+                definitions::admission(session, fields.get("JOBD").map(String::as_str))?;
             let queue_name = fields
                 .get("JOBQ")
-                .map_or("QBATCH", String::as_str)
+                .map_or(
+                    definition
+                        .as_ref()
+                        .map_or("QBATCH", |(d, _)| d.queue.as_str()),
+                    String::as_str,
+                )
                 .to_ascii_uppercase();
             let queue = queue_name.as_str();
             Self::authority(session, queue, "*JOBQ", crate::auth::L400Authority::Use)?;
@@ -376,7 +384,7 @@ impl Manager {
                 ));
             }
             let (program, library, _) = super::call::parameters(&tokens[1..])?;
-            let path = crate::context::with_context(&session.context, || {
+            let path = crate::context::with_context(&effective, || {
                 crate::object::resolve_object_path(&self.root, &program, library.as_deref())
             })
             .map_err(invalid)?;
@@ -384,7 +392,7 @@ impl Manager {
                 return Err(invalid("Pending batch cannot reference submitting QTEMP"));
             }
             // Resolve now, and check again at dispatch. No untrusted executable path.
-            crate::context::with_context(&session.context, || {
+            crate::context::with_context(&effective, || {
                 super::call::admit(&self.root, &program, library.as_deref())
             })?;
             let identity = &session.context.identity;
@@ -393,18 +401,20 @@ impl Manager {
                 gid: session.peer.gid,
                 supplementary_gids: identity.group_ids.clone(),
                 profile: identity.profile.clone(),
-                current_library: session.context.current_library.clone(),
-                library_list: session.context.library_list.clone(),
+                current_library: effective.current_library.clone(),
+                library_list: effective.library_list.clone(),
             };
-            let priority = fields
-                .get("JOBPTY")
-                .map_or(Ok(50), |text| text.parse::<u8>().map_err(invalid))?;
-            let number = store.submit(
+            let priority = fields.get("JOBPTY").map_or(
+                Ok(definition.as_ref().map_or(50, |(d, _)| d.priority)),
+                |text| text.parse::<u8>().map_err(invalid),
+            )?;
+            let number = store.submit_with_policy(
                 fields.get("JOB").map_or("QBATCH", String::as_str),
                 queue,
                 text,
                 context,
                 priority,
+                definition.map(|(_, policy)| policy),
             )?;
             return Ok(Response::status(
                 "CPF0000",
@@ -776,6 +786,15 @@ impl Manager {
             "*SBSD",
             crate::auth::L400Authority::Use,
         )?;
+        if let Some(policy) = &job.policy {
+            let (initial, _) = definitions::admission(session, Some(&policy.jobd.spec))?;
+            if initial.current_library != job.context.current_library
+                || initial.library_list != job.context.library_list
+            {
+                return Err(invalid("Admitted JOBD initial context inconsistent"));
+            }
+        }
+        definitions::verify(session)?;
         // Persist before any CALL effect, under the same authority/catalog read.
         // Recovery never regenerates/rebinds this association from PID/name.
         locked(&self.store)?.bind_session(
@@ -836,6 +855,7 @@ impl Manager {
                 }
                 session.context.current_library = job.context.current_library.clone();
                 session.context.library_list = job.context.library_list.clone();
+                session.batch_policy = job.policy.clone();
                 session.toolchain = toolchain;
                 session.batch = Some(owner.clone());
                 session.messages = messages;
@@ -899,7 +919,7 @@ impl Manager {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
-    fn fixture() -> (tempfile::TempDir, Arc<Manager>, Session) {
+    pub(super) fn fixture() -> (tempfile::TempDir, Arc<Manager>, Session) {
         let root = tempfile::tempdir().unwrap();
         crate::bootstrap_l400_root(root.path()).unwrap();
         super::super::private_directory(&root.path().join(".jobs")).unwrap();
@@ -987,6 +1007,106 @@ mod tests {
             .unwrap();
     }
 
+    #[test]
+    fn job_description_survives_recovery_and_class_limits_are_effective() {
+        let (root, m, s) = fixture();
+        let definition = |c: &str, args: &str| {
+            definitions::command(
+                &s,
+                &Request {
+                    version: PROTOCOL_VERSION,
+                    command: c.into(),
+                    arguments: crate::cl::tokenize(args).unwrap(),
+                    structured: true,
+                },
+            )
+            .unwrap()
+        };
+        definition(
+            "L400CRTCLS",
+            "CLS(QGPL/BOUND) CPUSEC(1) MEMMB(64) TIMEOUT(1)",
+        );
+        definition(
+            "L400CRTJOBD",
+            "JOBD(QGPL/DESC) CLS(QGPL/BOUND) JOBPTY(7) CURLIB(QGPL) INLLIBL(QGPL QSYS)",
+        );
+        let r = request(&m, &s, "SBMJOB", "CMD(CALL PGM(QGPL/TRUE)) JOBD(QGPL/DESC)").unwrap();
+        let number: u64 = r
+            .message
+            .split_whitespace()
+            .nth(1)
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert_eq!(
+            m.store.lock().unwrap().snapshot().unwrap().jobs[&number].priority,
+            7
+        );
+        drop(s);
+        drop(m);
+        let m = Manager::open(root.path()).unwrap();
+        let s = Session::create(
+            root.path(),
+            PeerCredentials {
+                pid: std::process::id() as i32,
+                uid: unsafe { libc::geteuid() },
+                gid: unsafe { libc::getegid() },
+            },
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            m.store.lock().unwrap().snapshot().unwrap().jobs[&number]
+                .policy
+                .as_ref()
+                .unwrap()
+                .cpu_seconds,
+            1
+        );
+        tick(&m, Arc::new(AtomicBool::new(false)));
+        wait(&m, number, JobState::Completed);
+        m.join();
+        let p = root.path().join("QGPL/LIMITS");
+        fs::copy("/usr/bin/prlimit", &p).unwrap();
+        crate::catalog_object(&p, "*PGM", Some("C"), None).unwrap();
+        crate::storage::write_toolchain_manifest(&p, "c400c", env!("CARGO_PKG_VERSION"), None)
+            .unwrap();
+        let r=request(&m,&s,"SBMJOB","CMD(CALL PGM(QGPL/LIMITS) PARM('--cpu' '--as' '--noheadings' '--output' 'RESOURCE,SOFT,HARD')) JOBD(QGPL/DESC)").unwrap();
+        let n: u64 = r
+            .message
+            .split_whitespace()
+            .nth(1)
+            .unwrap()
+            .parse()
+            .unwrap();
+        tick(&m, Arc::new(AtomicBool::new(false)));
+        wait(&m, n, JobState::Completed);
+        m.join();
+        let log = fs::read_to_string(root.path().join(format!(".scheduler/logs/{n}.log"))).unwrap();
+        assert!(log.contains("67108864"), "{log}");
+        assert!(
+            log.lines()
+                .any(|l| l.split_whitespace().collect::<Vec<_>>() == ["CPU", "1", "1"]),
+            "{log}"
+        );
+        let r = request(
+            &m,
+            &s,
+            "SBMJOB",
+            "CMD(CALL PGM(QGPL/SLEEP) PARM('2')) JOBD(QGPL/DESC)",
+        )
+        .unwrap();
+        let n: u64 = r
+            .message
+            .split_whitespace()
+            .nth(1)
+            .unwrap()
+            .parse()
+            .unwrap();
+        tick(&m, Arc::new(AtomicBool::new(false)));
+        wait(&m, n, JobState::Failed);
+        m.join();
+    }
     #[test]
     fn authenticated_submission_rejects_identity_parameters_and_unsupported_executor() {
         let (_root, manager, session) = fixture();

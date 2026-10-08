@@ -256,6 +256,7 @@ pub(super) fn execute(
         if super::filesystem::pending(&session.context.root)? {
             return Err(invalid("Catalog recovery required; restart the service"));
         }
+        super::batch::definitions::verify(session)?;
         let context = session.context.clone();
         crate::context::with_context(&context, || {
             image(
@@ -271,7 +272,11 @@ pub(super) fn execute(
     if let Some(job) = session.database.as_mut() {
         job.enter_call();
     }
-    let result = crate::cancellation::deadline(Duration::from_secs(30), || {
+    let elapsed = session
+        .batch_policy
+        .as_ref()
+        .map_or(30, |p| p.elapsed_seconds);
+    let result = crate::cancellation::deadline(Duration::from_secs(elapsed), || {
         run(session, executable, &program, &values, lock, guard)
     });
     if let Some(job) = session.database.as_mut() {
@@ -338,6 +343,11 @@ fn run(
         .stdout(output.try_clone()?)
         .stderr(output)
         .process_group(0);
+    let cpu_limit = session.batch_policy.as_ref().map_or(20, |p| p.cpu_seconds);
+    let memory_limit = session
+        .batch_policy
+        .as_ref()
+        .map_or(2 * 1024 * 1024 * 1024, |p| p.memory_mb * 1024 * 1024);
     let parent_pid = std::process::id();
     // Only syscalls after fork. The caller's job capability is the sole inherited
     // non-stdio descriptor; database sockets and catalog files never reach the program.
@@ -356,8 +366,8 @@ fn run(
             }
             for (resource, maximum) in [
                 (libc::RLIMIT_CORE, 0),
-                (libc::RLIMIT_CPU, 20),
-                (libc::RLIMIT_AS, 2 * 1024 * 1024 * 1024),
+                (libc::RLIMIT_CPU, cpu_limit),
+                (libc::RLIMIT_AS, memory_limit),
                 (libc::RLIMIT_FSIZE, 8 * 1024 * 1024),
                 (libc::RLIMIT_NOFILE, 128),
             ] {

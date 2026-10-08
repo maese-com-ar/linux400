@@ -510,6 +510,7 @@ struct Session {
     batch: Option<Arc<batch::Manager>>,
     messages: Option<Arc<messages::Manager>>,
     control: Option<Arc<batch::Control>>,
+    batch_policy: Option<crate::scheduler::ExecutionPolicy>,
     writer_channel: Option<UnixStream>,
     writer_shutdown: Option<Arc<AtomicBool>>,
     writer_catalog: Option<Arc<std::sync::RwLock<()>>>,
@@ -536,6 +537,7 @@ impl Session {
             batch: self.batch.clone(),
             messages: None,
             control: self.control.clone(),
+            batch_policy: self.batch_policy.clone(),
             writer_channel: Some(channel),
             writer_shutdown: self.writer_shutdown.clone(),
             writer_catalog: self.writer_catalog.clone(),
@@ -604,6 +606,7 @@ impl Session {
             batch: None,
             messages: None,
             control: None,
+            batch_policy: None,
             writer_channel: None,
             writer_shutdown: None,
             writer_catalog: None,
@@ -1132,6 +1135,27 @@ fn execute_request(
             };
         }
         return response;
+    }
+    if batch::definitions::handles(&request.command.trim().to_ascii_uppercase()) {
+        let result = (|| {
+            let _locked = catalog_lock
+                .try_write()
+                .map_err(|_| invalid("Catalog busy; retry definition command"))?;
+            if let Some(guard) = kernel_guard {
+                guard.check()?;
+            }
+            if filesystem::pending(&session.context.root)? || crate::cancellation::requested() {
+                return Err(invalid("Catalog recovery/cancellation required"));
+            }
+            batch::definitions::command(session, &request)
+        })();
+        return Response {
+            session: Some(session.info()),
+            ..match result {
+                Ok(r) => r,
+                Err(e) => Response::status("CPF9898", e.to_string()),
+            }
+        };
     }
     if batch::Manager::handles(&request.command.trim().to_ascii_uppercase()) {
         let result = (|| {

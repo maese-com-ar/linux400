@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 mod sessions;
 pub use sessions::{SessionBinding, SessionId};
 
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 const MAX_STATE_BYTES: u64 = 16 * 1024 * 1024;
 
 fn invalid(message: impl ToString) -> io::Error {
@@ -202,6 +202,56 @@ pub enum JobResult {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct DefinitionRef {
+    pub spec: String,
+    pub id: String,
+    pub digest: String,
+}
+impl DefinitionRef {
+    fn validate(&self) -> io::Result<()> {
+        let (library, object) = self
+            .spec
+            .split_once('/')
+            .ok_or_else(|| invalid("Qualified definition required"))?;
+        name(library)?;
+        name(object)?;
+        if library == "QTEMP"
+            || self.id.is_empty()
+            || self.id.len() > 128
+            || !self.id.bytes().all(|b| b.is_ascii_graphic())
+            || self.digest.len() != 64
+            || !self.digest.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(invalid("Invalid definition identity/digest"));
+        }
+        Ok(())
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExecutionPolicy {
+    pub jobd: DefinitionRef,
+    pub class: DefinitionRef,
+    pub cpu_seconds: u64,
+    pub memory_mb: u64,
+    pub elapsed_seconds: u64,
+}
+impl ExecutionPolicy {
+    pub fn validate(&self) -> io::Result<()> {
+        self.jobd.validate()?;
+        self.class.validate()?;
+        if !(1..=20).contains(&self.cpu_seconds)
+            || !(64..=2048).contains(&self.memory_mb)
+            || !(1..=30).contains(&self.elapsed_seconds)
+        {
+            return Err(invalid("Class exceeds bounded runner policy"));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ScheduledJob {
     pub number: u64,
     pub name: String,
@@ -210,6 +260,8 @@ pub struct ScheduledJob {
     pub command: String,
     /// Smaller numbers run first. Equal priorities preserve submission order.
     pub priority: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy: Option<ExecutionPolicy>,
     pub state: JobState,
     pub process: Option<ProcessIdentity>,
     pub result: Option<JobResult>,
@@ -257,6 +309,9 @@ impl Snapshot {
         for (number, job) in &self.jobs {
             name(&job.name)?;
             job.context.validate()?;
+            if let Some(policy) = &job.policy {
+                policy.validate()?;
+            }
             if *number == 0
                 || *number != job.number
                 || *number >= self.next_number
@@ -363,7 +418,10 @@ impl Scheduler {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Snapshot::default(),
             Err(error) => return Err(error),
         };
-        let migrated = state.version == 1;
+        let migrated = matches!(state.version, 1 | 2);
+        if migrated && state.jobs.values().any(|job| job.policy.is_some()) {
+            return Err(invalid("Legacy schema cannot contain class policy"));
+        }
         if migrated {
             state.version = VERSION;
         }
@@ -486,6 +544,17 @@ impl Scheduler {
         context: JobContext,
         priority: u8,
     ) -> io::Result<u64> {
+        self.submit_with_policy(job_name, queue, command, context, priority, None)
+    }
+    pub fn submit_with_policy(
+        &mut self,
+        job_name: &str,
+        queue: &str,
+        command: &str,
+        context: JobContext,
+        priority: u8,
+        policy: Option<ExecutionPolicy>,
+    ) -> io::Result<u64> {
         self.change(|state| {
             let number = state.next_number;
             state.next_number = number
@@ -500,6 +569,7 @@ impl Scheduler {
                     command: command.into(),
                     context,
                     priority,
+                    policy,
                     state: JobState::Queued,
                     process: None,
                     result: None,
@@ -767,6 +837,83 @@ mod tests {
         ProcessIdentity::read(std::process::id()).unwrap()
     }
 
+    #[test]
+    fn class_policy_is_durable_validated_and_legacy_schema_cannot_claim_it() {
+        let (root, mut scheduler) = fixture(1);
+        let dir = root.path().join("scheduler");
+        let r = DefinitionRef {
+            spec: "QGPL/DESC".into(),
+            id: "id".into(),
+            digest: "a".repeat(64),
+        };
+        let policy = ExecutionPolicy {
+            jobd: r.clone(),
+            class: DefinitionRef {
+                spec: "QGPL/CLASS".into(),
+                ..r
+            },
+            cpu_seconds: 1,
+            memory_mb: 64,
+            elapsed_seconds: 1,
+        };
+        let before = scheduler.snapshot().unwrap().next_number;
+        let mut invalid = policy.clone();
+        invalid.cpu_seconds = 21;
+        assert!(
+            scheduler
+                .submit_with_policy(
+                    "TEST",
+                    "QBATCH",
+                    "CALL PGM(QGPL/P)",
+                    context(),
+                    50,
+                    Some(invalid)
+                )
+                .is_err()
+        );
+        assert_eq!(scheduler.snapshot().unwrap().next_number, before);
+        let n = scheduler
+            .submit_with_policy(
+                "TEST",
+                "QBATCH",
+                "CALL PGM(QGPL/P)",
+                context(),
+                50,
+                Some(policy.clone()),
+            )
+            .unwrap();
+        scheduler.claim_next().unwrap();
+        drop(scheduler);
+        let scheduler = Scheduler::open(&dir).unwrap();
+        assert_eq!(
+            scheduler.snapshot().unwrap().jobs[&n].policy.as_ref(),
+            Some(&policy)
+        );
+        assert_eq!(
+            scheduler.snapshot().unwrap().jobs[&n].state,
+            JobState::Interrupted
+        );
+        let mut old = scheduler.snapshot().unwrap().clone();
+        drop(scheduler);
+        old.version = 2;
+        crate::persistence::atomic_write(
+            &dir.join("state.json"),
+            &serde_json::to_vec(&old).unwrap(),
+            0o600,
+        )
+        .unwrap();
+        assert!(Scheduler::open(&dir).is_err());
+        old.jobs.get_mut(&n).unwrap().policy = None;
+        crate::persistence::atomic_write(
+            &dir.join("state.json"),
+            &serde_json::to_vec(&old).unwrap(),
+            0o600,
+        )
+        .unwrap();
+        let scheduler = Scheduler::open(&dir).unwrap();
+        assert_eq!(scheduler.snapshot().unwrap().version, VERSION);
+        assert_eq!(scheduler.snapshot().unwrap().jobs[&n].number, n);
+    }
     #[test]
     fn held_queue_accepts_pending_jobs_without_dispatching_and_survives_restart() {
         let (root, mut scheduler) = fixture(2);

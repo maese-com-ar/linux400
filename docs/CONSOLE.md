@@ -77,3 +77,9 @@ consultar y el servicio comprueba OBJID exacto. F12 cancela revisión. No inicia
 output. CRTOUTQ/DLTOUTQ están disponibles por línea de comandos/F4 v19 sólo en
 fixture sintético privado; delete exige OBJID y CONFIRM(*YES), sin registro durable
 spool/writer/historial. DLTOBJ/RNMOBJ rechazan OUTQ; ningún purge implícito.
+
+JOBD/CLS disponen de ayuda F4 metadata v20 y comandos de servicio
+L400CRTCLS/L400DSPCLS/L400CRTJOBD/L400DSPJOBD. Son definiciones privadas inmutables;
+SBMJOB JOBD(LIB/OBJ) captura sus defaults y límites acotados sin sustituir identidad.
+CPUSEC/MEMMB/TIMEOUT son extensiones Linux/400, distintas de CRTCLS de IBM.
+No hay pantalla dedicada, editor de clases ni routing operacional en este bloque.
