@@ -83,6 +83,61 @@ pub unsafe extern "C" fn l400_result_field(
     })
 }
 
+/// Copy a result field as a NUL-terminated UTF-8 C string, without space padding.
+/// Status codes match `l400_result_field`; length excludes the terminator.
+/// Insufficient capacity includes the required terminator and never truncates.
+///
+/// # Safety
+/// `length` must be writable/aligned, `buffer` must hold `capacity` bytes.
+/// Nonzero capacity requires a nonnull buffer; output regions must not overlap.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn l400_result_cstring(
+    table: u32,
+    row: u32,
+    column: u32,
+    buffer: *mut u8,
+    capacity: u32,
+    length: *mut u32,
+) -> u32 {
+    if length.is_null() || (capacity != 0 && buffer.is_null()) {
+        return 4;
+    }
+    unsafe {
+        length.write(0);
+    }
+    RESULT.with(|last| {
+        let last = last.borrow();
+        let Some(value) = last
+            .as_ref()
+            .and_then(|r| r.tables.get(table as usize))
+            .and_then(|t| t.rows.get(row as usize))
+            .and_then(|r| r.get(column as usize))
+        else {
+            return 2;
+        };
+        let Some(value) = value.as_ref() else {
+            return 1;
+        };
+        if value.as_bytes().contains(&0) {
+            return 4;
+        }
+        let Ok(required) = u32::try_from(value.len()) else {
+            return 4;
+        };
+        unsafe {
+            length.write(required);
+        }
+        if required >= capacity {
+            return 3;
+        }
+        unsafe {
+            std::ptr::copy_nonoverlapping(value.as_ptr(), buffer, value.len());
+            buffer.add(value.len()).write(0);
+        }
+        0
+    })
+}
+
 /// Copy the last command message with the same buffer rules as result fields.
 ///
 /// # Safety
@@ -212,5 +267,126 @@ mod tests {
         }
         assert_eq!(crate::ffi::l400_last_cpf_code(), 2204);
         crate::ffi::clear_last_cpf();
+    }
+    #[test]
+    fn cstring_returns_complete_utf8_and_nul_without_padding_or_cpf_change() {
+        store(Response {
+            version: 1,
+            code: "CPF0000".into(),
+            message: String::new(),
+            session: None,
+            tables: vec![crate::service::ResultTable {
+                columns: vec!["REPLY".into()],
+                rows: vec![vec![Some("D'Angelo ✓".into())]],
+            }],
+        });
+        let mut buffer = [b'?'; 32];
+        let mut length = 0;
+        crate::ffi::set_last_cpf("CPF3202");
+        assert_eq!(
+            unsafe { l400_result_cstring(0, 0, 0, buffer.as_mut_ptr(), 32, &mut length) },
+            0
+        );
+        assert_eq!(&buffer[..length as usize], "D'Angelo ✓".as_bytes());
+        assert_eq!(buffer[length as usize], 0);
+        assert_eq!(buffer[length as usize + 1], b'?');
+        assert_eq!(crate::ffi::l400_last_cpf_code(), 3202);
+    }
+    #[test]
+    fn cstring_capacity_counts_terminator_and_never_returns_partial_bytes() {
+        store(Response {
+            version: 1,
+            code: "CPF0000".into(),
+            message: String::new(),
+            session: None,
+            tables: vec![crate::service::ResultTable {
+                columns: vec!["REPLY".into()],
+                rows: vec![vec![Some("✓".into())]],
+            }],
+        });
+        let mut buffer = [b'?'; 4];
+        let mut length = 0;
+        assert_eq!(
+            unsafe { l400_result_cstring(0, 0, 0, buffer.as_mut_ptr(), 3, &mut length) },
+            3
+        );
+        assert_eq!(length, 3);
+        assert_eq!(buffer, [b'?'; 4]);
+        assert_eq!(
+            unsafe { l400_result_cstring(0, 0, 0, buffer.as_mut_ptr(), 4, &mut length) },
+            0
+        );
+        assert_eq!(&buffer, "✓\0".as_bytes());
+        assert_eq!(
+            unsafe { l400_result_cstring(0, 0, 0, std::ptr::null_mut(), 0, &mut length) },
+            3
+        );
+        assert_eq!(length, 3);
+    }
+    #[test]
+    fn cstring_null_absent_and_invalid_buffers_remain_distinct() {
+        store(Response {
+            version: 1,
+            code: "CPF0000".into(),
+            message: String::new(),
+            session: None,
+            tables: vec![crate::service::ResultTable {
+                columns: vec!["REPLY".into()],
+                rows: vec![vec![None]],
+            }],
+        });
+        let mut buffer = [b'?'; 4];
+        let mut length = 9;
+        assert_eq!(
+            unsafe { l400_result_cstring(0, 0, 0, buffer.as_mut_ptr(), 4, &mut length) },
+            1
+        );
+        assert_eq!(length, 0);
+        assert_eq!(
+            unsafe { l400_result_cstring(0, 1, 0, buffer.as_mut_ptr(), 4, &mut length) },
+            2
+        );
+        assert_eq!(
+            unsafe { l400_result_cstring(0, 0, 0, std::ptr::null_mut(), 4, &mut length) },
+            4
+        );
+        assert_eq!(
+            unsafe { l400_result_cstring(0, 0, 0, buffer.as_mut_ptr(), 4, std::ptr::null_mut()) },
+            4
+        );
+        assert_eq!(buffer, [b'?'; 4]);
+    }
+
+    #[test]
+    fn cstring_empty_requires_a_terminator_and_embedded_nul_is_rejected() {
+        store(Response {
+            version: 1,
+            code: "CPF0000".into(),
+            message: String::new(),
+            session: None,
+            tables: vec![crate::service::ResultTable {
+                columns: vec!["EMPTY".into(), "BINARY".into()],
+                rows: vec![vec![Some(String::new()), Some("a\0b".into())]],
+            }],
+        });
+        let mut buffer = [b'?'; 8];
+        let mut length = 9;
+        assert_eq!(
+            unsafe { l400_result_cstring(0, 0, 0, std::ptr::null_mut(), 0, &mut length) },
+            3
+        );
+        assert_eq!(length, 0);
+        assert_eq!(
+            unsafe { l400_result_cstring(0, 0, 0, buffer.as_mut_ptr(), 1, &mut length) },
+            0
+        );
+        assert_eq!(buffer[0], 0);
+        buffer.fill(b'?');
+        assert_eq!(
+            unsafe { l400_result_cstring(0, 0, 1, buffer.as_mut_ptr(), 8, &mut length) },
+            4
+        );
+        assert_eq!(length, 0);
+        assert_eq!(buffer, [b'?'; 8]);
     }
 }

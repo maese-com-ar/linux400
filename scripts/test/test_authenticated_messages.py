@@ -9,6 +9,7 @@ from pathlib import Path
 import select
 import subprocess
 import time
+import tempfile
 import uuid
 from runtime_binary_fixture import stage_executables
 
@@ -19,11 +20,54 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin-dir", type=Path, default=Path("target/debug"))
     parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--program-probes", action="store_true")
     args = parser.parse_args()
+    program_owner = tempfile.TemporaryDirectory(prefix="linux400-program-probes-")
+    program_dir = Path(program_owner.name)
     names = ["l400-runtime", "l400-session", "l400-bootstrap", "examples/message_fixture"]
-    fixture_owner, staged = stage_executables(args.bin_dir / name for name in names)
+    paths = [args.bin_dir / binary for binary in names]
+    if args.program_probes:
+        cl_source = program_dir / "inquiry.clp"
+        cl_source.write_text("""PGM
+DCL VAR(&NUMBER) TYPE(*CHAR)
+DCL VAR(&REPLY) TYPE(*CHAR)
+DCL VAR(&STATE) TYPE(*CHAR)
+SNDPGMMSG MSG('CL native inquiry') MSGTYPE(*INQ) TOMSGQ(QSYS/FIXMSG) KEY(program-cl) KEYVAR(&NUMBER)
+L400WAITMSG MSGQ(QSYS/FIXMSG) MSGKEY(&NUMBER) WAIT(10) RPY(&REPLY) STATE(&STATE)
+SNDPGMMSG MSG(&STATE)
+SNDPGMMSG MSG(&REPLY)
+ENDPGM
+""")
+        import os
+        environment = dict(os.environ, L400_LIB_PATH=str(args.bin_dir.resolve()))
+        subprocess.run([str(args.bin_dir / "clc"), "--input", str(cl_source), "--output", str(program_dir / "native_cl")], env=environment, check=True, capture_output=True, text=True)
+        large_source = program_dir / "large.clp"
+        large_source.write_text(cl_source.read_text().replace("program-cl", "program-cl-large").replace("CL native inquiry", "CL native inquiry large"))
+        subprocess.run([str(args.bin_dir / "clc"), "--input", str(large_source), "--output", str(program_dir / "native_cl_large")], env=environment, check=True, capture_output=True, text=True)
+        c_source = program_dir / "inquiry.c"
+        c_source.write_text(r'''#include "l400_runtime.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+int main(void) {
+ const char *send="SNDPGMMSG TOMSGQ(QSYS/FIXMSG) MSGTYPE(*INQ) KEY(program-c) MSG('C native inquiry')";
+ unsigned char number[64], state[64], reply[2049]; uint32_t length;
+ if(l400_command_buffer((const unsigned char*)send,strlen(send))) return 1;
+ if(l400_result_cstring(0,0,0,number,sizeof number,&length)) return 2;
+ unsetenv("L400_RUNTIME_SOCKET"); unsetenv("L400_RUNTIME_FD");
+ char wait[256]; snprintf(wait,sizeof wait,"L400WAITMSG MSGQ(QSYS/FIXMSG) MSGKEY(%s) WAIT(10)",number);
+ if(l400_command_buffer((const unsigned char*)wait,strlen(wait))) return 3;
+ if(l400_result_cstring(0,0,1,state,sizeof state,&length) || strcmp((char*)state,"ANSWERED")) return 4;
+ if(l400_result_cstring(0,0,2,reply,sizeof reply,&length)) return 5;
+ puts((char*)state); puts((char*)reply); return 0;
+}
+''')
+        subprocess.run(["cc", str(c_source), "-I", "libl400/include", str(args.bin_dir.resolve() / "libl400.a"), "-lm", "-ldl", "-lpthread", "-o", str(program_dir / "native_c")], check=True, capture_output=True, text=True)
+        names.extend(["native_cl", "native_c", "native_cl_large"])
+        paths.extend([program_dir / "native_cl", program_dir / "native_c", program_dir / "native_cl_large"])
+    fixture_owner, staged = stage_executables(paths)
     name = "linux400-message-probe-" + uuid.uuid4().hex
-    evidence = {"scope": "Authenticated inquiry subset; synthetic offline ACL fixtures; no real activation, full kernel, CL wait/MSGF or gate acceptance", "checks": []}
+    evidence = {"scope": "Authenticated inquiry subset; synthetic offline ACL fixtures; no real activation, full kernel, general RCVMSG/MSGF or gate acceptance", "checks": []}
     created = False
     daemon = None
     clients = []
@@ -140,6 +184,40 @@ def main():
         command(operator, reply)
         command(operator, reply.replace("Proceed native job", "Conflict"), False)
         command(sender, "DSPMSG MSGQ(QSYS/FIXMSG)", False)
+        if args.program_probes:
+            for binary, body in [("native_cl", "CL native inquiry"), ("native_c", "C native inquiry"), ("native_cl_large", "CL native inquiry large")]:
+                application = subprocess.Popen(["docker", "exec", "--user", "1001:1001", "-e", "L400_RUNTIME_SOCKET=/run/probe/runtime.sock", "-e", "L400_USER=ROOT", name, "/opt/" + binary], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                clients.append(application)
+                deadline = time.monotonic() + 8
+                found = None
+                while time.monotonic() < deadline:
+                    operator.stdin.write("DSPMSG MSGQ(QSYS/FIXMSG)\n")
+                    operator.stdin.flush()
+                    listing = response(operator)
+                    if listing["code"] != "CPF0000":
+                        raise RuntimeError(listing)
+                    table = listing["tables"][0]
+                    for values in table["rows"]:
+                        candidate = dict(zip(table["columns"], values))
+                        if candidate["TEXT"] == body:
+                            found = candidate
+                            break
+                    if found:
+                        break
+                    time.sleep(0.03)
+                verify(binary + " admission binds real sender UID", found is not None and found["FROM_UID"] == "1001" and found["FROM_PROFILE"] == "COMPILEUSER")
+                reply_text = "X" * 1100 if binary == "native_cl_large" else "Reply UTF8 ✓"
+                command(operator, f"SNDRPY MSGQ(QSYS/FIXMSG) MSGKEY({found['NUMBER']}) KEY(reply-{binary}) RPY('{reply_text}')")
+                stdout, stderr = application.communicate(timeout=15)
+                clients.remove(application)
+                if binary == "native_cl_large":
+                    verify("CL oversized reply fails without partial output", application.returncode != 0 and "X" * 50 not in stdout)
+                else:
+                    verify(binary + " resumes with ANSWERED and exact UTF8 reply", application.returncode == 0 and "ANSWERED" in stdout and "Reply UTF8 ✓" in stdout)
+            missing = run("docker", "exec", "--user", "1001:1001", name, "/opt/native_cl", check=False)
+            verify("CL inquiry without authenticated transport fails without local body", missing.returncode != 0 and "CL native inquiry" not in missing.stdout)
+            denied_app = run("docker", "exec", "--user", "1:1", "-e", "L400_RUNTIME_SOCKET=/run/probe/runtime.sock", name, "/opt/native_cl", check=False)
+            verify("CL inquiry from excluded UID fails without local body", denied_app.returncode != 0 and "CL native inquiry" not in denied_app.stdout)
         close(sender)
         close(operator)
         stop()
@@ -195,6 +273,7 @@ def main():
         if daemon is not None:
             daemon.communicate(timeout=10)
         fixture_owner.cleanup()
+        program_owner.cleanup()
         args.evidence.parent.mkdir(parents=True, exist_ok=True)
         args.evidence.write_text(json.dumps(evidence, indent=2) + "\n")
 

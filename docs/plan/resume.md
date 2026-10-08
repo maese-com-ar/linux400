@@ -2,6 +2,20 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Continuación cloud — integración CL/C autenticada, 2026-10-08
+
+Partida en `0c0e5ab778cb31cdc134e2d8432fda4afa8ddd37`, publicado en PR 16 draft; CI [37815984348](https://github.com/andrescastiglia/linux400/actions/runs/37815984348) success. Plan durable conservado en bundle, clone/fsck/hashes verificados y evidencia archivada. Autorización vigente para push normal de bloques verificados; exclusivamente cloud linux400.
+
+Backend C de CL enlaza SNDPGMMSG(*INQ) explícito con KEYVAR y L400WAITMSG con RPY/STATE: variables limpias, número/reply/estado desde respuesta autenticada, sin fallback local ni truncación. DSPMSG/SNDRPY también van al runtime. Outputs no se envían al servicio; alias entre outputs o con entradas/parametrización inválida rechazada. ABI C `l400_result_cstring` distingue valores, NULL, ausencia, capacidad y buffer inválido, preserva CPF y exige terminador/NUL representable. Se conserva ABI de campos fijos. [D05B](../architecture/D05B-inquiries.md).
+
+Cierre: **466 tests Rust**, seis nuevos, formato/Clippy userspace all-targets/build congelado/scanner aprobados. Sonda extendida: **47 checks nativos autenticados**, incluidos programas CL y C con UIDs reales, reply UTF-8, estado ANSWERED, sesión C vinculada pese a cambios de entorno, rechazo CL sin runtime/UID excluido y respuesta de 1100 bytes rechazada sin exponer payload parcial. La nueva variante silenciosa de keywords evita imprimir resultados antes de validar copia. Regresión final completa: **539 checks nativos** (484 runtime/toolchain/PostgreSQL, ocho núcleo/CL, 47 transporte/programas). Publicación/CI y recuperación se registran en `output/validation/cloud-cl-c-inquiries-20261008/summary.json` al cerrar. Primer intento de regresión conservado: ruta temporal GnuCOBOL inexistente; se utiliza `/workspace/.linux400-env/sysroot`, ya instalado. Fallo adicional conservado: la ABI imprimía el reply antes de validar capacidad CL; se corrigió con variante silenciosa, manteniendo ABI existente. Assertion inicial que buscaba una letra del nombre FIXMSG corregida para identificar payload repetido. Sin tests deshabilitados ni reinstalación/cambios de credenciales o permisos del host.
+
+Límites: KEYVAR decimal Linux400 no equivale al formato binario IBM i; variables CL actuales 1024 bytes, respuesta mayor falla con CPF0006 (C dispone del límite completo del servicio). LEN general, RCVMSG, MSGF/retención/consumo, LLVM y UI/jobs siguen abiertos. No se certifica cobertura nueva instrumentada, full/kernel, instalación, gates ni ISO final. Sólo fixtures sintéticos QSYS/FIXMSG; ninguna migración real ni modificación de QSYSOPR.
+
+Preservación al cierre: bundle `/workspace/linux400-cloud-cl-c-inquiries-20261008.bundle`, evidencia `/workspace/linux400-cloud-cl-c-inquiries-evidence-20261008.tar.gz` y SHA256SUMS; recuperación soportada con `git bundle verify <bundle>` y `git clone -b wip/local-recovery-2026-10-08 <bundle> <checkout-cloud-nuevo>`, fsck/hashes y clone independiente remoto. GitHub es copia externa comprobada; archivos locales no equivalen a transferencia externa.
+
+Siguiente bloque independiente: gestión operacional de grants/planes y vista de espera/operador; luego spool autenticado/writers y contratos restantes de F05–F13. Plan maestro íntegro; activación real requiere autorización separada, sin merge/tag/release/deploy.
+
 ## Continuación cloud — planes durables explícitos, 2026-10-08
 
 Partida limpia verificada en `bc1d2f14d5a265d88d76f8071c5a13ae53b2802d`, remoto/PR draft coincidentes y CI 37812529522 success. Se conserva autorización de push normal de bloques verificados y todo el alcance maestro. Sólo se usó cloud linux400; no se modificaron credenciales, red, seguridad o permisos persistentes del entorno.

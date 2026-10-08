@@ -91,6 +91,31 @@ pub unsafe extern "C" fn l400_command_keywords(
     keywords: *const *const c_char,
     values: *const *const c_char,
 ) -> u32 {
+    unsafe { command_keywords(command, count, keywords, values, true) }
+}
+
+/// Execute keyword parameters and retain results without printing command output.
+/// Uses the same authenticated persistent session as `l400_command_keywords`.
+///
+/// # Safety
+/// All strings and arrays follow the pointer requirements of `l400_command_keywords`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn l400_command_keywords_silent(
+    command: *const c_char,
+    count: usize,
+    keywords: *const *const c_char,
+    values: *const *const c_char,
+) -> u32 {
+    unsafe { command_keywords(command, count, keywords, values, false) }
+}
+
+unsafe fn command_keywords(
+    command: *const c_char,
+    count: usize,
+    keywords: *const *const c_char,
+    values: *const *const c_char,
+    print: bool,
+) -> u32 {
     clear_last_cpf();
     let result = (|| -> Result<crate::service::Response, String> {
         if command.is_null()
@@ -129,12 +154,16 @@ pub unsafe extern "C" fn l400_command_keywords(
     match result {
         Ok(response) => {
             set_last_cpf(&response.code);
-            println!("{} {}", response.code, response.message);
+            if print {
+                println!("{} {}", response.code, response.message);
+            }
             crate::ffi_result::store(response);
         }
         Err(error) => {
             set_last_cpf("CPF9898");
-            eprintln!("CPF9898 {error}");
+            if print {
+                eprintln!("CPF9898 {error}");
+            }
             crate::ffi_result::store_error(error);
         }
     }

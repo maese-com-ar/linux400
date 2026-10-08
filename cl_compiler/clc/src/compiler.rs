@@ -193,6 +193,77 @@ fn runtime_command_call(command: &crate::ast::Command) -> String {
     }
 }
 
+fn inquiry_call(command: &crate::ast::Command) -> String {
+    let (allowed, required, outputs): (&[&str], &[&str], &[(&str, u32)]) =
+        match command.name.as_str() {
+            "SNDPGMMSG" => (
+                &["MSG", "MSGTYPE", "TOMSGQ", "KEY", "KEYVAR"],
+                &["MSG", "MSGTYPE", "TOMSGQ", "KEY"],
+                &[("KEYVAR", 0)],
+            ),
+            "L400WAITMSG" => (
+                &["MSGQ", "MSGKEY", "WAIT", "RPY", "STATE"],
+                &["MSGQ", "MSGKEY", "RPY", "STATE"],
+                &[("RPY", 2), ("STATE", 1)],
+            ),
+            _ => return runtime_command_call(command),
+        };
+    let mut seen = BTreeSet::new();
+    let mut variables = BTreeSet::new();
+    let inputs: BTreeSet<_> = command
+        .parameters
+        .iter()
+        .filter_map(|parameter| match parameter {
+            Parameter::Named(key, Value::Variable(var))
+                if !outputs.iter().any(|(name, _)| *name == key) =>
+            {
+                Some(sanitize_c_identifier(var))
+            }
+            _ => None,
+        })
+        .collect();
+    let valid = command.parameters.iter().all(|parameter| {
+        let Parameter::Named(key, value) = parameter else {
+            return false;
+        };
+        if !seen.insert(key.as_str()) || !allowed.contains(&key.as_str()) {
+            return false;
+        }
+        if outputs.iter().any(|(name, _)| *name == key) {
+            matches!(value, Value::Variable(var) if variables.insert(sanitize_c_identifier(var)))
+        } else {
+            true
+        }
+    }) && required.iter().all(|name| seen.contains(name))
+        && variables.is_disjoint(&inputs);
+    if !valid {
+        return "l400_set_status_cpf(\"CPF0006\"); l400_sndpgmmsg(\"This inquiry form is not implemented: required keywords and distinct output variables must be supplied\");".into();
+    }
+    let mut forwarded = command.clone();
+    forwarded.parameters.retain(
+        |p| !matches!(p,Parameter::Named(key,_) if outputs.iter().any(|(name,_)|*name==key)),
+    );
+    let mut code = String::from("{ ");
+    for (name, _) in outputs {
+        if let Some(Value::Variable(var)) = named_param(command, name) {
+            code.push_str(&format!("var_{}[0]=0; ", sanitize_c_identifier(var)));
+        }
+    }
+    code.push_str(&runtime_command_call(&forwarded).replacen(
+        "l400_command_keywords(",
+        "l400_command_keywords_silent(",
+        1,
+    ));
+    for (name, column) in outputs {
+        if let Some(Value::Variable(var)) = named_param(command, name) {
+            let var = sanitize_c_identifier(var);
+            code.push_str(&format!(" if(l400_last_cpf_code()==0) {{ unsigned int length=0; if(l400_result_cstring(0,0,{column},(unsigned char*)var_{var},sizeof(var_{var}),&length)!=0) {{ var_{var}[0]=0; l400_set_status_cpf(\"CPF0006\"); }} }}"));
+        }
+    }
+    code.push_str(" }");
+    code
+}
+
 fn generate_command_call(command: &crate::ast::Command) -> String {
     match command.name.as_str() {
         "PGM" | "ENDPGM" => String::new(),
@@ -225,6 +296,10 @@ fn generate_command_call(command: &crate::ast::Command) -> String {
         }
 
         "SNDPGMMSG" => {
+            if matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind.eq_ignore_ascii_case("*INQ"))
+            {
+                return inquiry_call(command);
+            }
             if let [Parameter::Positional(message)] = command.parameters.as_slice() {
                 return format!("l400_sndpgmmsg({});", value_to_c_expr(message));
             }
@@ -424,6 +499,9 @@ fn condition_to_c(
 }
 
 fn generate_execution(command: &crate::ast::Command) -> String {
+    if matches!(command.name.as_str(), "L400WAITMSG" | "SNDRPY" | "DSPMSG") {
+        return inquiry_call(command);
+    }
     let direct = generate_command_call(command);
     if matches!(
         command.name.as_str(),
@@ -620,6 +698,8 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
          extern void l400_clear_status(void);\n\
          extern void l400_set_status_cpf(const char*);\n\
          extern _Bool l400_runtime_configured(void);\n\
+         extern unsigned int l400_result_cstring(unsigned int,unsigned int,unsigned int,unsigned char*,unsigned int,unsigned int*);\n\
+         extern unsigned int l400_command_keywords_silent(const char*, size_t, const char* const*, const char* const*);\n\
          extern unsigned int l400_command_keywords(const char*, size_t, const char* const*, const char* const*);\n\
          extern void l400_wrksyssts(void);\n\
          extern void l400_wrkactjob(void);\n\
@@ -672,6 +752,9 @@ impl Compiler {
         // 3. Generar código objeto
         #[cfg(feature = "llvm-backend")]
         {
+            if ast.commands.iter().any(|command|matches!(command.name.as_str(),"L400WAITMSG"|"SNDRPY"|"DSPMSG") || (command.name=="SNDPGMMSG" && matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind.eq_ignore_ascii_case("*INQ")))) {
+                return Err("Authenticated inquiries require the C backend; LLVM lowering is not implemented".into());
+            }
             use crate::codegen::CodeGenerator;
             use inkwell::context::Context;
             let context = Context::create();
@@ -1095,5 +1178,49 @@ mod tests {
         let code = generate_c_backend("demo.clp", &program);
         assert!(code.contains("strcmp(var_STATUS, \"A\") > 0"));
         assert!(!code.contains("atof(var_STATUS)"));
+    }
+    #[test]
+    fn compiled_inquiry_routes_dynamic_values_and_retrieves_key_without_forwarding_output() {
+        let command = Command {
+            name: "SNDPGMMSG".into(),
+            parameters: vec![
+                Parameter::Named("MSGTYPE".into(), Value::Keyword("*INQ".into())),
+                Parameter::Named("MSG".into(), Value::Variable("TEXT".into())),
+                Parameter::Named("TOMSGQ".into(), Value::Variable("QUEUE".into())),
+                Parameter::Named("KEY".into(), Value::Variable("TOKEN".into())),
+                Parameter::Named("KEYVAR".into(), Value::Variable("NUMBER".into())),
+            ],
+        };
+        let code = generate_execution(&command);
+        assert!(code.contains("l400_command_keywords_silent"));
+        assert!(code.contains("var_TEXT"));
+        assert!(!code.contains("\"KEYVAR\""));
+        assert!(code.contains("l400_result_cstring(0,0,0"));
+        assert!(code.contains("var_NUMBER[0]=0"));
+        assert!(!code.contains("l400_runtime_configured"));
+    }
+    #[test]
+    fn compiled_wait_retrieves_reply_state_and_rejects_aliased_outputs() {
+        let mut command = Command {
+            name: "L400WAITMSG".into(),
+            parameters: vec![
+                Parameter::Named("MSGQ".into(), Value::StringLiteral("QSYS/FIXMSG".into())),
+                Parameter::Named("MSGKEY".into(), Value::Variable("NUMBER".into())),
+                Parameter::Named("RPY".into(), Value::Variable("REPLY".into())),
+                Parameter::Named("STATE".into(), Value::Variable("STATE".into())),
+            ],
+        };
+        let code = generate_execution(&command);
+        assert!(code.contains("l400_result_cstring(0,0,2"));
+        assert!(code.contains("l400_result_cstring(0,0,1"));
+        assert!(!code.contains("\"RPY\""));
+        assert!(!code.contains("l400_runtime_configured"));
+        command.parameters[3] = Parameter::Named("STATE".into(), Value::Variable("REPLY".into()));
+        assert!(generate_execution(&command).contains("CPF0006"));
+        assert!(!generate_execution(&command).contains("l400_command_keywords"));
+        command.parameters[3] = Parameter::Named("STATE".into(), Value::Variable("STATE".into()));
+        command.parameters[2] = Parameter::Named("RPY".into(), Value::Variable("NUMBER".into()));
+        assert!(generate_execution(&command).contains("CPF0006"));
+        assert!(!generate_execution(&command).contains("l400_command_keywords"));
     }
 }

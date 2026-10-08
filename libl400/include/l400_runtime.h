@@ -12,6 +12,10 @@ extern "C" {
 unsigned int l400_command_keywords(const char *command, size_t count,
                                   const char *const *keywords,
                                   const char *const *values);
+/* Same keyword/session contract, without printing result or diagnostics. */
+unsigned int l400_command_keywords_silent(const char *command, size_t count,
+                                  const char *const *keywords,
+                                  const char *const *values);
 /* Length-delimited UTF-8 command, including optional trailing space padding.
  * Stores structured results without printing; shares the keyword API's job.
  * The result belongs to the calling thread until its next command. */
@@ -28,6 +32,11 @@ uint32_t l400_result_field(uint32_t table, uint32_t row, uint32_t column,
                            uint32_t *length);
 uint32_t l400_result_message(unsigned char *buffer, uint32_t capacity,
                              uint32_t *length);
+/* C-string variant: NUL terminator, no padding. Same statuses and CPF preservation;
+ * length excludes NUL, so allocate length+1. No partial values on small buffers. */
+uint32_t l400_result_cstring(uint32_t table, uint32_t row, uint32_t column,
+                            unsigned char *buffer, uint32_t capacity,
+                            uint32_t *length);
 bool l400_runtime_configured(void);
 /* With a configured runtime these wrappers use durable JOB(number), never PID.
  * Results use the same persistent connection, CPF and structured result ABI.
