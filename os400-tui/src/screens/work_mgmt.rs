@@ -6,6 +6,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     widgets::{Block, Borders, Paragraph},
 };
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use crate::screens::{Screen, ScreenId, ScreenResult};
@@ -23,6 +24,7 @@ pub struct JobInfo {
     pub pid: u64,
     pub command: String,
     pub log_path: String,
+    pub submitted_at: Option<String>,
 }
 
 pub struct WorkManagement {
@@ -36,6 +38,10 @@ pub struct WorkManagement {
     last_refresh: Instant,
     detail: Option<String>,
     pending_action: Option<PendingJobAction>,
+    queued: VecDeque<(JobInfo, String)>,
+    active: Option<JobInfo>,
+    child_open: bool,
+    detail_open: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +67,10 @@ impl WorkManagement {
             last_refresh: Instant::now(),
             detail: None,
             pending_action: None,
+            queued: VecDeque::new(),
+            active: None,
+            child_open: false,
+            detail_open: false,
         };
         screen.refresh();
         screen
@@ -68,6 +78,7 @@ impl WorkManagement {
 
     fn map_job(job: WorkloadJob) -> JobInfo {
         JobInfo {
+            submitted_at: job.submitted_at,
             name: job.name,
             user: job.user,
             type_: match job.workload {
@@ -92,8 +103,14 @@ impl WorkManagement {
     }
 
     fn refresh(&mut self) {
+        let selected = self.selected_job().cloned();
         self.jobs = Self::load_jobs();
         self.apply_filters();
+        if let Some(target) = selected.as_ref()
+            && let Some(index) = self.target_index(target)
+        {
+            self.table.select(index);
+        }
         self.last_refresh = Instant::now();
     }
 
@@ -185,6 +202,9 @@ impl WorkManagement {
     }
 
     fn hold_selected_job(&mut self) {
+        if !self.validate_active() {
+            return;
+        }
         let Some(job) = self.selected_job() else {
             self.detail = Some("No job selected.".to_string());
             return;
@@ -195,10 +215,20 @@ impl WorkManagement {
             Ok(_) => Some(format!("Job {name} PID={pid} held.")),
             Err(error) => Some(format!("Error holding job {name}: {error}")),
         };
+        if self
+            .detail
+            .as_deref()
+            .is_some_and(|text| text.starts_with("Error"))
+        {
+            self.queued.clear();
+        }
         self.refresh();
     }
 
     fn release_selected_job(&mut self) {
+        if !self.validate_active() {
+            return;
+        }
         let Some(job) = self.selected_job() else {
             self.detail = Some("No job selected.".to_string());
             return;
@@ -209,6 +239,13 @@ impl WorkManagement {
             Ok(_) => Some(format!("Job {name} PID={pid} released.")),
             Err(error) => Some(format!("Error releasing job {name}: {error}")),
         };
+        if self
+            .detail
+            .as_deref()
+            .is_some_and(|text| text.starts_with("Error"))
+        {
+            self.queued.clear();
+        }
         self.refresh();
     }
 
@@ -218,7 +255,9 @@ impl WorkManagement {
             return;
         };
         if job.status != "ACTIVE" {
-            self.detail = Some(format!("Job {} is not ACTIVE.", job.name));
+            let message = format!("Job {} is not ACTIVE.", job.name);
+            self.queued.clear();
+            self.detail = Some(message);
             return;
         }
         let pid = job.pid;
@@ -237,6 +276,10 @@ impl WorkManagement {
     }
 
     fn confirm_end_job(&mut self) {
+        if !self.validate_active() {
+            self.pending_action = None;
+            return;
+        }
         let Some(action) = self.pending_action.take() else {
             return;
         };
@@ -257,13 +300,113 @@ impl WorkManagement {
             Ok(_) => Some(format!("Job {name} PID={pid} ended.")),
             Err(error) => Some(format!("Error ending job {name}: {error}")),
         };
+        if self
+            .detail
+            .as_deref()
+            .is_some_and(|text| text.starts_with("Error"))
+        {
+            self.queued.clear();
+        }
         self.refresh();
+    }
+    fn same_target(left: &JobInfo, right: &JobInfo) -> bool {
+        left.pid == right.pid
+            && left.name == right.name
+            && left.user == right.user
+            && left.submitted_at == right.submitted_at
+            && left.command == right.command
+    }
+
+    fn target_index(&self, target: &JobInfo) -> Option<usize> {
+        self.filtered_indices
+            .iter()
+            .position(|index| Self::same_target(&self.jobs[*index], target))
+    }
+
+    fn validate_active(&mut self) -> bool {
+        let Some(target) = self.active.clone() else {
+            return true;
+        };
+        self.refresh();
+        if let Some(index) = self.target_index(&target) {
+            self.table.select(index);
+            true
+        } else {
+            self.queued.clear();
+            self.detail = Some(format!(
+                "Error: job {} changed or disappeared; remaining options cancelled.",
+                target.name
+            ));
+            false
+        }
+    }
+
+    fn process_options(&mut self) -> ScreenResult {
+        while let Some((target, option)) = self.queued.pop_front() {
+            self.active = Some(target.clone());
+            let Some(index) = self.target_index(&target) else {
+                self.queued.clear();
+                self.detail =
+                    Some("Error: selected job disappeared; remaining options cancelled.".into());
+                return ScreenResult::none();
+            };
+            self.table.select(index);
+            match option.as_str() {
+                "3" => self.hold_selected_job(),
+                "4" => self.request_end_selected_job(false),
+                "5" => {
+                    self.show_detail();
+                    self.detail_open = true;
+                }
+                "6" => self.release_selected_job(),
+                "8" => {
+                    self.child_open = true;
+                    return ScreenResult::with_data(ScreenId::WrkJob, target.pid.to_string());
+                }
+                _ => {
+                    self.queued.clear();
+                    self.detail = Some(format!(
+                        "Invalid option {option}; remaining options cancelled."
+                    ));
+                }
+            }
+            if self.pending_action.is_some() || self.detail_open {
+                return ScreenResult::none();
+            }
+        }
+        self.active = None;
+        ScreenResult::none()
     }
 }
 
 impl Screen for WorkManagement {
+    fn activate(&mut self) -> ScreenResult {
+        if self.child_open {
+            self.child_open = false;
+            self.refresh();
+            return self.process_options();
+        }
+        ScreenResult::none()
+    }
+
+    fn contextual_help(&self) -> Vec<String> {
+        vec![if self.pending_action.is_some() {
+            "Enter ends the captured job. F12/Esc cancels this operation and the remaining options."
+        } else if self.detail_open {
+            "F12/Esc closes job details and continues the remaining options."
+        } else {
+            "Enter submits all Opt rows in order: 3=Hold 4=End 5=Display 6=Release 8=Work with job. Each end requires confirmation."
+        }.into()]
+    }
+
     fn render(&mut self, frame: &mut Frame) {
-        if self.auto_refresh && self.last_refresh.elapsed() >= Duration::from_secs(5) {
+        if self.auto_refresh
+            && self.pending_action.is_none()
+            && !self.detail_open
+            && self.queued.is_empty()
+            && !self.table.has_options()
+            && self.last_refresh.elapsed() >= Duration::from_secs(5)
+        {
             self.refresh();
         }
 
@@ -284,14 +427,24 @@ impl Screen for WorkManagement {
     }
 
     fn handle_key(&mut self, key: KeyEvent) -> ScreenResult {
+        if self.detail_open {
+            if matches!(key.code, KeyCode::F(12) | KeyCode::Esc) {
+                self.detail_open = false;
+                self.detail = None;
+                return self.process_options();
+            }
+            return ScreenResult::none();
+        }
         if self.pending_action.is_some() {
             return match key.code {
                 KeyCode::Enter => {
                     self.confirm_end_job();
-                    ScreenResult::none()
+                    self.process_options()
                 }
                 KeyCode::F(12) | KeyCode::Esc => {
                     self.pending_action = None;
+                    self.queued.clear();
+                    self.active = None;
                     self.detail = Some("End job cancelled.".to_string());
                     ScreenResult::none()
                 }
@@ -299,9 +452,24 @@ impl Screen for WorkManagement {
             };
         }
 
-        let Some(key) = self.table.confirm_option(key) else {
+        if self.table.edit_option(key) {
             return ScreenResult::none();
-        };
+        }
+        if key.code == KeyCode::Enter {
+            self.queued = self
+                .table
+                .take_options()
+                .into_iter()
+                .filter_map(|(index, option)| {
+                    self.filtered_indices
+                        .get(index)
+                        .and_then(|index| self.jobs.get(*index))
+                        .cloned()
+                        .map(|job| (job, option))
+                })
+                .collect();
+            return self.process_options();
+        }
         match key.code {
             KeyCode::F(3) | KeyCode::F(12) => ScreenResult::back(),
             KeyCode::F(4) => ScreenResult::goto(ScreenId::CommandLine),
@@ -349,31 +517,14 @@ impl Screen for WorkManagement {
                 ));
                 ScreenResult::none()
             }
-            KeyCode::Char('8') => self
-                .selected_job()
-                .map(|job| ScreenResult::with_data(ScreenId::WrkJob, job.pid.to_string()))
-                .unwrap_or_else(|| {
-                    self.detail = Some("No job selected.".to_string());
-                    ScreenResult::none()
-                }),
-            KeyCode::Enter | KeyCode::F(11) | KeyCode::Char('5') => {
+            KeyCode::F(11) => {
                 self.show_detail();
+                self.detail_open = true;
                 ScreenResult::none()
             }
             KeyCode::F(10) => {
+                self.active = self.selected_job().cloned();
                 self.request_end_selected_job(true);
-                ScreenResult::none()
-            }
-            KeyCode::Char('3') => {
-                self.hold_selected_job();
-                ScreenResult::none()
-            }
-            KeyCode::Char('4') => {
-                self.request_end_selected_job(false);
-                ScreenResult::none()
-            }
-            KeyCode::Char('6') => {
-                self.release_selected_job();
                 ScreenResult::none()
             }
             _ => ScreenResult::none(),
@@ -436,9 +587,20 @@ impl WorkManagement {
     }
 
     fn render_help(&self, frame: &mut Frame, area: Rect) {
-        HelpBar::new()
-            .command("WRKACTJOB")
-            .actions(vec![
+        let actions = if self.pending_action.is_some() {
+            vec![
+                HelpAction::new("F1", "Help"),
+                HelpAction::new("Enter", "Confirm"),
+                HelpAction::new("F12", "Cancel batch"),
+            ]
+        } else if self.detail_open {
+            vec![
+                HelpAction::new("F1", "Help"),
+                HelpAction::new("F12", "Continue"),
+            ]
+        } else {
+            vec![
+                HelpAction::new("F1", "Help"),
                 HelpAction::new("F3", "Back"),
                 HelpAction::new("F5", "Refresh"),
                 HelpAction::new("F6/F7/F8", "Filters"),
@@ -446,7 +608,11 @@ impl WorkManagement {
                 HelpAction::new("3/4/5/6/8", "Options"),
                 HelpAction::new("F10", "End immed"),
                 HelpAction::new("F12", "Cancel"),
-            ])
+            ]
+        };
+        HelpBar::new()
+            .command("WRKACTJOB")
+            .actions(actions)
             .render(frame, area);
     }
 }
@@ -481,5 +647,118 @@ mod tests {
         assert!(screen.auto_refresh);
         screen.handle_key(KeyEvent::from(KeyCode::F(21)));
         assert!(!screen.auto_refresh);
+    }
+    fn fixture() -> WorkManagement {
+        let mut screen = WorkManagement::new();
+        screen.auto_refresh = false;
+        screen.jobs = ["AA", "BB"]
+            .into_iter()
+            .enumerate()
+            .map(|(index, name)| super::JobInfo {
+                name: name.into(),
+                user: "TEST".into(),
+                type_: "BATCH".into(),
+                status: "ACTIVE".into(),
+                subsystem: "QBATCH".into(),
+                pid: 90000000 + index as u64,
+                command: "TEST".into(),
+                log_path: "-".into(),
+                submitted_at: Some("fixture".into()),
+            })
+            .collect();
+        screen.apply_filters();
+        screen
+    }
+
+    fn option(screen: &mut WorkManagement, index: usize, option: char) {
+        screen.table.select(index);
+        screen.handle_key(KeyEvent::from(KeyCode::Char(option)));
+    }
+
+    #[test]
+    fn details_continue_in_row_order_before_end_confirmation() {
+        let mut screen = fixture();
+        option(&mut screen, 0, '5');
+        option(&mut screen, 1, '4');
+        screen.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert!(screen.detail.as_deref().unwrap().contains("AA"));
+        for (width, height) in [(80, 24), (132, 27)] {
+            let mut terminal =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+            terminal.draw(|frame| screen.render(frame)).unwrap();
+            let text: String = terminal
+                .backend()
+                .buffer()
+                .content
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect();
+            assert!(text.contains("Continue"));
+        }
+        screen.handle_key(KeyEvent::from(KeyCode::F(12)));
+        assert!(screen.pending_action.is_some());
+        assert!(screen.detail.as_deref().unwrap().contains("BB"));
+        assert!(screen.contextual_help()[0].contains("ends"));
+        screen.handle_key(KeyEvent::from(KeyCode::Esc));
+        assert!(screen.queued.is_empty());
+    }
+
+    #[test]
+    fn vanished_job_during_end_confirmation_cancels_next_option() {
+        let mut screen = fixture();
+        option(&mut screen, 0, '4');
+        option(&mut screen, 1, '5');
+        screen.handle_key(KeyEvent::from(KeyCode::Enter));
+        // Fictitious PIDs never exist in the registry; validation must fail before signalling.
+        screen.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert!(
+            screen
+                .detail
+                .as_deref()
+                .unwrap()
+                .contains("changed or disappeared")
+        );
+        assert!(screen.queued.is_empty());
+        assert!(!screen.detail_open);
+    }
+
+    #[test]
+    fn invalid_option_stops_batch_and_same_pid_replacement_is_distinct() {
+        let mut screen = fixture();
+        option(&mut screen, 0, '9');
+        option(&mut screen, 1, '4');
+        screen.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert!(screen.pending_action.is_none());
+        assert!(screen.queued.is_empty());
+        let original = screen.jobs[0].clone();
+        screen.jobs[0].submitted_at = Some("replacement".into());
+        assert!(screen.target_index(&original).is_none());
+    }
+
+    #[test]
+    fn child_job_display_resumes_batch_on_activation() {
+        let mut screen = fixture();
+        option(&mut screen, 0, '8');
+        option(&mut screen, 1, '5');
+        let result = screen.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(result.next, Some(crate::screens::ScreenId::WrkJob));
+        assert_eq!(result.data.as_deref(), Some("90000000"));
+        assert_eq!(screen.queued.len(), 1);
+        screen.activate();
+        assert!(!screen.child_open);
+        assert!(screen.queued.is_empty());
+        assert!(screen.detail.as_deref().unwrap().contains("disappeared"));
+    }
+    #[test]
+    fn automatic_refresh_preserves_unsubmitted_options() {
+        let mut screen = fixture();
+        screen.auto_refresh = true;
+        screen.last_refresh = std::time::Instant::now() - std::time::Duration::from_secs(10);
+        option(&mut screen, 1, '4');
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| screen.render(frame)).unwrap();
+        assert_eq!(screen.table.take_options(), vec![(1, "4".into())]);
+        assert_eq!(screen.jobs.len(), 2);
     }
 }

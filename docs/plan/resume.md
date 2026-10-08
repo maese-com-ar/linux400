@@ -2,6 +2,16 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Continuación cloud linux400 — consola, 2026-10-08
+
+Checkout limpio verificado en `64ebd917fa0c9b46b78a5af0751c3e4dc38691c8`, rama `wip/local-recovery-2026-10-08`; `git ls-remote` confirmó el mismo SHA remoto. PR 16 draft WIP es la partida publicada proporcionada por Andrés. La nota histórica de push rechazado abajo quedó superada por esa publicación; no se probó escritura ni se hizo push en esta continuación. No había builds/tests/runtime concurrentes. Docker responde, sin imágenes. Sólo se usó `/workspace/linux400` en este entorno cloud. `.agents` no contiene skills, únicamente workflows de compilación.
+
+Bloque de consola: WRKACTJOB, WRKUSRPRF y DSPOBJAUT capturan las opciones y destinos en orden de fila. Confirmaciones individuales de fin, disable y revoke; cancelación/error/destino cambiado detiene la tanda. Los detalles continúan al cerrar y WRKJOB al volver. Refresh conserva identidad; auto-refresh no borra Opt aún no enviados ni cambia una confirmación. Ayuda y teclas corresponden al modal. El detalle de perfil ahora se presenta en el cuerpo. Rename local rechaza nombres inválidos y destinos existentes.
+
+Validación: formato del workspace y Clippy de todos los targets TUI aprobados; 147 unit tests TUI y 27 tests de integración aprobados, incluidos 14 nuevos. Evidencia en `output/validation/cloud-console-20261008/{summary.json,tests.log,clippy.log}`. Nuevas pruebas de autoridades y perfiles usan objetos locales reales; jobs usan fixtures para navegación y comprueban que un registro ausente impida señalizar. Renderizado de modales/detalles en 80×24 y 132×27. No se acreditan tandas PostgreSQL, separación entre UID, control de procesos vivos, cobertura instrumentada ni perfil full. La validación previa de catálogos/compiladores permanece histórica y no se vuelve a atribuir a esta revisión.
+
+Siguiente bloque: F05, empezando por contrato D05 y persistencia/recuperación del scheduler; conservar F06–F13 y todos los gates abiertos. El backend anterior de jobs todavía no tiene identidad de proceso robusta ni scheduler efectivo. Perfiles todavía utilizan operaciones locales y el ciclo autenticado/special authorities sigue pendiente. La validación previa de las demás partes no se ha repetido sin cambios de fuente.
+
 ## Checkpoint de Codex Cloud — 2026-10-08
 
 Se retomó `wip/local-recovery-2026-10-08` en el commit recuperado `335b45a8a75e7dda9f999884fce8245c8f56945d`, conservando el checkout previo y un bundle de sus referencias. La continuación utiliza el checkout real; el lockfile recuperado permite builds congelados y ya no necesita la copia auxiliar preparada para main.

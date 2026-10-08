@@ -158,6 +158,10 @@ impl SubfileTable {
         }
     }
 
+    pub fn has_options(&self) -> bool {
+        self.options.iter().any(|option| !option.is_empty())
+    }
+
     /// Snapshot every entered option in display order before refreshing any rows.
     pub fn take_options(&mut self) -> Vec<(usize, String)> {
         self.options
