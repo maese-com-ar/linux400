@@ -390,26 +390,31 @@ mod tests {
 
     #[test]
     fn session_updates_env_and_persists_state() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let _guard = EnvGuard::set("L400_RUN_DIR", temp.path().to_str().unwrap());
+        crate::test_support::isolated_environment_test(
+            concat!(module_path!(), "::session_updates_env_and_persists_state"),
+            || {
+                let temp = tempfile::tempdir().expect("tempdir");
+                let _guard = EnvGuard::set("L400_RUN_DIR", temp.path().to_str().unwrap());
 
-        let session = SessionContext::new(42);
-        session.sign_on("qpgmr").unwrap();
-        session.set_current_library("testlib");
-        session.add_library("mylib");
+                let session = SessionContext::new(42);
+                session.sign_on("qpgmr").unwrap();
+                session.set_current_library("testlib");
+                session.add_library("mylib");
 
-        assert_eq!(std::env::var("L400_USER").as_deref(), Ok("QPGMR"));
-        assert_eq!(std::env::var("L400_CURLIB").as_deref(), Ok("TESTLIB"));
-        assert!(
-            std::env::var("L400_LIBLIST")
-                .expect("liblist")
-                .contains("MYLIB")
+                assert_eq!(std::env::var("L400_USER").as_deref(), Ok("QPGMR"));
+                assert_eq!(std::env::var("L400_CURLIB").as_deref(), Ok("TESTLIB"));
+                assert!(
+                    std::env::var("L400_LIBLIST")
+                        .expect("liblist")
+                        .contains("MYLIB")
+                );
+                assert!(session.state_path().exists());
+
+                session.sign_off();
+                assert!(!session.state_path().exists());
+                assert_eq!(std::env::var("L400_USER").ok(), None);
+                assert_eq!(session.snapshot().current_library, "QGPL");
+            },
         );
-        assert!(session.state_path().exists());
-
-        session.sign_off();
-        assert!(!session.state_path().exists());
-        assert_eq!(std::env::var("L400_USER").ok(), None);
-        assert_eq!(session.snapshot().current_library, "QGPL");
     }
 }

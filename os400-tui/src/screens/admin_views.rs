@@ -1126,17 +1126,27 @@ mod tests {
 
     #[test]
     fn list_spool_files_uses_configured_spool_dir() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let _spool = EnvGuard::set("L400_SPOOL_DIR", root.path().to_str().expect("utf8"));
-        let mut file = std::fs::File::create(root.path().join("demo.splf")).expect("create splf");
-        writeln!(file, "spool_version=1 job=JOB1 user=QPGMR status=READY").expect("write splf");
+        crate::test_support::isolated_environment_test(
+            concat!(
+                module_path!(),
+                "::list_spool_files_uses_configured_spool_dir"
+            ),
+            || {
+                let root = tempfile::tempdir().expect("tempdir");
+                let _spool = EnvGuard::set("L400_SPOOL_DIR", root.path().to_str().expect("utf8"));
+                let mut file =
+                    std::fs::File::create(root.path().join("demo.splf")).expect("create splf");
+                writeln!(file, "spool_version=1 job=JOB1 user=QPGMR status=READY")
+                    .expect("write splf");
 
-        let files = list_spool_files();
-        assert_eq!(files.len(), 1);
-        assert_eq!(files[0].file_name, "demo.splf");
-        assert_eq!(files[0].job, "JOB1");
-        assert_eq!(files[0].user, "QPGMR");
-        assert_eq!(files[0].status, "READY");
+                let files = list_spool_files();
+                assert_eq!(files.len(), 1);
+                assert_eq!(files[0].file_name, "demo.splf");
+                assert_eq!(files[0].job, "JOB1");
+                assert_eq!(files[0].user, "QPGMR");
+                assert_eq!(files[0].status, "READY");
+            },
+        );
     }
 
     #[test]
@@ -1199,96 +1209,124 @@ mod tests {
 
     #[test]
     fn spool_attributes_override_content_and_configured_directory_is_not_duplicated() {
-        let root = tempfile::tempdir().unwrap();
-        let spool = root.path().join("QUSRSYS/QSPL");
-        std::fs::create_dir_all(&spool).unwrap();
-        let _root = EnvGuard::set("L400_ROOT", root.path().to_str().unwrap());
-        let _spool = EnvGuard::set("L400_SPOOL_DIR", spool.to_str().unwrap());
-        let path = spool.join("QPRINT_1");
-        std::fs::write(&path, "status=READY job=OLD user=OLD\n").unwrap();
-        for (key, value) in [
-            (l400::L400_SPOOL_STATUS_ATTR, "*HELD"),
-            (l400::L400_SPOOL_JOB_ATTR, "BATCH"),
-            (l400::L400_SPOOL_OWNER_ATTR, "QPGMR"),
-            (l400::L400_SPOOL_CREATED_ATTR, "12345"),
-        ] {
-            l400::storage::write_string_attr(&path, key, value).unwrap();
-        }
-        let files = list_spool_files();
-        assert_eq!(files.len(), 1);
-        assert_eq!(
-            (
-                &*files[0].status,
-                &*files[0].job,
-                &*files[0].user,
-                &*files[0].date
+        crate::test_support::isolated_environment_test(
+            concat!(
+                module_path!(),
+                "::spool_attributes_override_content_and_configured_directory_is_not_duplicated"
             ),
-            ("HELD", "BATCH", "QPGMR", "12345")
+            || {
+                let root = tempfile::tempdir().unwrap();
+                let spool = root.path().join("QUSRSYS/QSPL");
+                std::fs::create_dir_all(&spool).unwrap();
+                let _root = EnvGuard::set("L400_ROOT", root.path().to_str().unwrap());
+                let _spool = EnvGuard::set("L400_SPOOL_DIR", spool.to_str().unwrap());
+                let path = spool.join("QPRINT_1");
+                std::fs::write(&path, "status=READY job=OLD user=OLD\n").unwrap();
+                for (key, value) in [
+                    (l400::L400_SPOOL_STATUS_ATTR, "*HELD"),
+                    (l400::L400_SPOOL_JOB_ATTR, "BATCH"),
+                    (l400::L400_SPOOL_OWNER_ATTR, "QPGMR"),
+                    (l400::L400_SPOOL_CREATED_ATTR, "12345"),
+                ] {
+                    l400::storage::write_string_attr(&path, key, value).unwrap();
+                }
+                let files = list_spool_files();
+                assert_eq!(files.len(), 1);
+                assert_eq!(
+                    (
+                        &*files[0].status,
+                        &*files[0].job,
+                        &*files[0].user,
+                        &*files[0].date
+                    ),
+                    ("HELD", "BATCH", "QPGMR", "12345")
+                );
+            },
         );
     }
 
     #[test]
     fn spool_multiple_displays_continue_in_order_and_cancel_stops_deletion() {
-        use crate::screens::Screen;
-        use crossterm::event::{KeyCode, KeyEvent};
-        let root = tempfile::tempdir().unwrap();
-        let _spool = EnvGuard::set("L400_SPOOL_DIR", root.path().to_str().unwrap());
-        std::fs::write(root.path().join("FIRST"), "First report\n").unwrap();
-        std::fs::write(root.path().join("SECOND"), "Second report\n").unwrap();
-        let mut view =
-            super::AdminCommandView::spool_outq(None, crate::session::SessionContext::new(3));
-        for code in [
-            KeyCode::Char('5'),
-            KeyCode::Down,
-            KeyCode::Char('5'),
-            KeyCode::Enter,
-        ] {
-            view.handle_key(KeyEvent::from(code));
-        }
-        assert!(view.lines.iter().any(|line| line == "First report"));
-        view.handle_key(KeyEvent::from(KeyCode::F(6)));
-        assert!(view.spool_viewer);
-        assert!(view.spool_status_filter.is_none());
-        view.handle_key(KeyEvent::from(KeyCode::F(12)));
-        assert!(view.lines.iter().any(|line| line == "Second report"));
-        view.handle_key(KeyEvent::from(KeyCode::F(12)));
-        assert!(!view.spool_viewer);
-        for code in [
-            KeyCode::Up,
-            KeyCode::Char('4'),
-            KeyCode::Down,
-            KeyCode::Char('5'),
-            KeyCode::Enter,
-        ] {
-            view.handle_key(KeyEvent::from(code));
-        }
-        assert!(view.pending_action.is_some());
-        view.handle_key(KeyEvent::from(KeyCode::F(12)));
-        assert!(view.pending_action.is_none());
-        assert!(view.spool_options.is_empty());
-        assert!(root.path().join("FIRST").is_file());
-        assert!(!view.spool_viewer);
+        crate::test_support::isolated_environment_test(
+            concat!(
+                module_path!(),
+                "::spool_multiple_displays_continue_in_order_and_cancel_stops_deletion"
+            ),
+            || {
+                use crate::screens::Screen;
+                use crossterm::event::{KeyCode, KeyEvent};
+                let root = tempfile::tempdir().unwrap();
+                let _spool = EnvGuard::set("L400_SPOOL_DIR", root.path().to_str().unwrap());
+                std::fs::write(root.path().join("FIRST"), "First report\n").unwrap();
+                std::fs::write(root.path().join("SECOND"), "Second report\n").unwrap();
+                let mut view = super::AdminCommandView::spool_outq(
+                    None,
+                    crate::session::SessionContext::new(3),
+                );
+                for code in [
+                    KeyCode::Char('5'),
+                    KeyCode::Down,
+                    KeyCode::Char('5'),
+                    KeyCode::Enter,
+                ] {
+                    view.handle_key(KeyEvent::from(code));
+                }
+                assert!(view.lines.iter().any(|line| line == "First report"));
+                view.handle_key(KeyEvent::from(KeyCode::F(6)));
+                assert!(view.spool_viewer);
+                assert!(view.spool_status_filter.is_none());
+                view.handle_key(KeyEvent::from(KeyCode::F(12)));
+                assert!(view.lines.iter().any(|line| line == "Second report"));
+                view.handle_key(KeyEvent::from(KeyCode::F(12)));
+                assert!(!view.spool_viewer);
+                for code in [
+                    KeyCode::Up,
+                    KeyCode::Char('4'),
+                    KeyCode::Down,
+                    KeyCode::Char('5'),
+                    KeyCode::Enter,
+                ] {
+                    view.handle_key(KeyEvent::from(code));
+                }
+                assert!(view.pending_action.is_some());
+                view.handle_key(KeyEvent::from(KeyCode::F(12)));
+                assert!(view.pending_action.is_none());
+                assert!(view.spool_options.is_empty());
+                assert!(root.path().join("FIRST").is_file());
+                assert!(!view.spool_viewer);
+            },
+        );
     }
 
     #[test]
     fn spool_refresh_preserves_selection_by_path_and_viewer_reload_stays_in_viewer() {
-        use crate::screens::Screen;
-        use crossterm::event::{KeyCode, KeyEvent};
-        let root = tempfile::tempdir().unwrap();
-        let _spool = EnvGuard::set("L400_SPOOL_DIR", root.path().to_str().unwrap());
-        std::fs::write(root.path().join("B"), "Before\n").unwrap();
-        std::fs::write(root.path().join("C"), "Selected\n").unwrap();
-        let mut view =
-            super::AdminCommandView::spool_outq(None, crate::session::SessionContext::new(4));
-        view.handle_key(KeyEvent::from(KeyCode::Down));
-        std::fs::write(root.path().join("A"), "Added\n").unwrap();
-        view.handle_key(KeyEvent::from(KeyCode::F(5)));
-        assert_eq!(view.selected_spool().unwrap().file_name, "C");
-        view.handle_key(KeyEvent::from(KeyCode::Char('5')));
-        view.handle_key(KeyEvent::from(KeyCode::Enter));
-        std::fs::write(root.path().join("C"), "Changed\n").unwrap();
-        view.handle_key(KeyEvent::from(KeyCode::F(5)));
-        assert!(view.spool_viewer);
-        assert!(view.lines.iter().any(|line| line == "Changed"));
+        crate::test_support::isolated_environment_test(
+            concat!(
+                module_path!(),
+                "::spool_refresh_preserves_selection_by_path_and_viewer_reload_stays_in_viewer"
+            ),
+            || {
+                use crate::screens::Screen;
+                use crossterm::event::{KeyCode, KeyEvent};
+                let root = tempfile::tempdir().unwrap();
+                let _spool = EnvGuard::set("L400_SPOOL_DIR", root.path().to_str().unwrap());
+                std::fs::write(root.path().join("B"), "Before\n").unwrap();
+                std::fs::write(root.path().join("C"), "Selected\n").unwrap();
+                let mut view = super::AdminCommandView::spool_outq(
+                    None,
+                    crate::session::SessionContext::new(4),
+                );
+                view.handle_key(KeyEvent::from(KeyCode::Down));
+                std::fs::write(root.path().join("A"), "Added\n").unwrap();
+                view.handle_key(KeyEvent::from(KeyCode::F(5)));
+                assert_eq!(view.selected_spool().unwrap().file_name, "C");
+                view.handle_key(KeyEvent::from(KeyCode::Char('5')));
+                view.handle_key(KeyEvent::from(KeyCode::Enter));
+                std::fs::write(root.path().join("C"), "Changed\n").unwrap();
+                view.handle_key(KeyEvent::from(KeyCode::F(5)));
+                assert!(view.spool_viewer);
+                assert!(view.lines.iter().any(|line| line == "Changed"));
+            },
+        );
     }
 }

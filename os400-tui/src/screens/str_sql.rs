@@ -675,32 +675,40 @@ mod tests {
 
     #[test]
     fn show_tables_lists_real_file_objects_and_spools_results() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let _root_guard = EnvGuard::set("L400_ROOT", temp.path());
-        let spool = temp.path().join("spool");
-        let _spool_guard = EnvGuard::set("L400_SPOOL_DIR", &spool);
-        l400::bootstrap_l400_root(temp.path()).expect("bootstrap");
-        let qgpl = temp.path().join("QGPL");
-        let _ = l400::create_object_with_metadata(
-            &qgpl,
-            "CUSTOMERS",
-            "*FILE",
-            Some("PF"),
-            Some("Customer table"),
-        )
-        .expect("create pf");
+        crate::test_support::isolated_environment_test(
+            concat!(
+                module_path!(),
+                "::show_tables_lists_real_file_objects_and_spools_results"
+            ),
+            || {
+                let temp = tempfile::tempdir().expect("tempdir");
+                let _root_guard = EnvGuard::set("L400_ROOT", temp.path());
+                let spool = temp.path().join("spool");
+                let _spool_guard = EnvGuard::set("L400_SPOOL_DIR", &spool);
+                l400::bootstrap_l400_root(temp.path()).expect("bootstrap");
+                let qgpl = temp.path().join("QGPL");
+                let _ = l400::create_object_with_metadata(
+                    &qgpl,
+                    "CUSTOMERS",
+                    "*FILE",
+                    Some("PF"),
+                    Some("Customer table"),
+                )
+                .expect("create pf");
 
-        let mut sql = StrSql::new();
-        sql.input = "SHOW TABLES".to_string();
-        sql.cursor = sql.input.len();
-        sql.execute();
+                let mut sql = StrSql::new();
+                sql.input = "SHOW TABLES".to_string();
+                sql.cursor = sql.input.len();
+                sql.execute();
 
-        assert!(sql.results.iter().any(|row| row[1] == "CUSTOMERS"));
-        sql.export_spool();
-        assert!(
-            spool
-                .join(format!("STRSQL_{}.spl", std::process::id()))
-                .exists()
+                assert!(sql.results.iter().any(|row| row[1] == "CUSTOMERS"));
+                sql.export_spool();
+                assert!(
+                    spool
+                        .join(format!("STRSQL_{}.spl", std::process::id()))
+                        .exists()
+                );
+            },
         );
     }
 

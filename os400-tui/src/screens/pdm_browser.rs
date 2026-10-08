@@ -347,48 +347,57 @@ mod tests {
 
     #[test]
     fn every_source_file_is_selectable_and_back_restores_the_library() {
-        let root = tempfile::tempdir().unwrap();
-        let _guard = RootGuard(std::env::var_os("L400_ROOT"));
-        unsafe {
-            std::env::set_var("L400_ROOT", root.path());
-        }
-        let library = root.path().join("DEVLIB");
-        std::fs::create_dir(&library).unwrap();
-        l400::object::catalog_object(&library, "*LIB", None, None).unwrap();
-        for (name, attribute) in [("ACSRC", "SRC"), ("BCSRC", "SRC"), ("FAKESRC", "PF")] {
-            let path = library.join(name);
-            std::fs::create_dir(&path).unwrap();
-            l400::object::catalog_object(&path, "*FILE", Some(attribute), Some(name)).unwrap();
-        }
-        let mut browser = PdmBrowser::new();
-        assert_eq!(
-            browser.handle_key(KeyEvent::from(KeyCode::Enter)).next,
-            None
+        crate::test_support::isolated_environment_test(
+            concat!(
+                module_path!(),
+                "::every_source_file_is_selectable_and_back_restores_the_library"
+            ),
+            || {
+                let root = tempfile::tempdir().unwrap();
+                let _guard = RootGuard(std::env::var_os("L400_ROOT"));
+                unsafe {
+                    std::env::set_var("L400_ROOT", root.path());
+                }
+                let library = root.path().join("DEVLIB");
+                std::fs::create_dir(&library).unwrap();
+                l400::object::catalog_object(&library, "*LIB", None, None).unwrap();
+                for (name, attribute) in [("ACSRC", "SRC"), ("BCSRC", "SRC"), ("FAKESRC", "PF")] {
+                    let path = library.join(name);
+                    std::fs::create_dir(&path).unwrap();
+                    l400::object::catalog_object(&path, "*FILE", Some(attribute), Some(name))
+                        .unwrap();
+                }
+                let mut browser = PdmBrowser::new();
+                assert_eq!(
+                    browser.handle_key(KeyEvent::from(KeyCode::Enter)).next,
+                    None
+                );
+                assert_eq!(browser.source_files.len(), 2);
+                assert!(browser.source_files.iter().all(|file| file.0 != "FAKESRC"));
+                browser.handle_key(KeyEvent::from(KeyCode::Down));
+                assert_eq!(
+                    browser
+                        .handle_key(KeyEvent::from(KeyCode::Enter))
+                        .data
+                        .as_deref(),
+                    Some("DEVLIB/BCSRC")
+                );
+                browser.handle_key(KeyEvent::from(KeyCode::F(5)));
+                assert_eq!(
+                    browser
+                        .handle_key(KeyEvent::from(KeyCode::Enter))
+                        .data
+                        .as_deref(),
+                    Some("DEVLIB/BCSRC")
+                );
+                assert_eq!(
+                    browser.handle_key(KeyEvent::from(KeyCode::F(12))).next,
+                    None
+                );
+                assert!(browser.source_library.is_none());
+                assert_eq!(browser.selected_library(), Some("DEVLIB"));
+            },
         );
-        assert_eq!(browser.source_files.len(), 2);
-        assert!(browser.source_files.iter().all(|file| file.0 != "FAKESRC"));
-        browser.handle_key(KeyEvent::from(KeyCode::Down));
-        assert_eq!(
-            browser
-                .handle_key(KeyEvent::from(KeyCode::Enter))
-                .data
-                .as_deref(),
-            Some("DEVLIB/BCSRC")
-        );
-        browser.handle_key(KeyEvent::from(KeyCode::F(5)));
-        assert_eq!(
-            browser
-                .handle_key(KeyEvent::from(KeyCode::Enter))
-                .data
-                .as_deref(),
-            Some("DEVLIB/BCSRC")
-        );
-        assert_eq!(
-            browser.handle_key(KeyEvent::from(KeyCode::F(12))).next,
-            None
-        );
-        assert!(browser.source_library.is_none());
-        assert_eq!(browser.selected_library(), Some("DEVLIB"));
     }
 
     #[test]

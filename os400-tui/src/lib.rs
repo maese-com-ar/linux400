@@ -11,3 +11,6 @@ pub use app::{App, AppResult};
 pub use cl_parser::{extract_command_arg, tokenize_cl_command};
 pub use session::{SessionContext, SessionState};
 pub use style::*;
+
+#[cfg(test)]
+mod test_support;
