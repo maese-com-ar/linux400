@@ -4,12 +4,22 @@ Estado: núcleo de decisiones implementado; endpoint autenticado, espera/respues
 
 ## Decisión pendiente antes de exponer comandos
 
-D03/F05 no fijan una autoridad separada para enviar un inquiry y responderlo. Usar CHANGE para ambas permitiría que el emisor responda mensajes ajenos. Se requiere elegir explícitamente uno de los contratos propuestos:
+La pregunta anterior reducida a CHANGE/ALL versus USE/CHANGE no representa adecuadamente IBM i. La revisión primaria cambia la recomendación: separar agregar mensajes de leerlos/responderlos mediante autoridades granulares, preservando los contratos vigentes de Linux/400 y sin modificar QSYSOPR hasta aprobar el diseño.
 
-- Enviar con CHANGE de cola y responder con ALL: conserva el criterio de envío usado por DTAQ y reserva respuesta al operador con autoridad administrativa.
-- Enviar con USE y responder con CHANGE: permite enviar a colas legibles y reserva la respuesta al operador autorizado a modificar.
+IBM documenta envío agregado a QSYSOPR mediante *OBJOPR + *ADD; respuesta mediante *USE + *ADD; eliminación mediante *USE + *DLT. Su guía de seguridad propone público con *OBJOPR + *ADD y *CHANGE para operadores. Fuente primaria: [IBM Support, Restricting Users to the QSYSOPR Message Queue](https://www.ibm.com/support/pages/restricting-users-qsysopr-message-queue), modificada 2019-12-18. La página accesible se verificó; tres páginas IBM Docs devolvieron 403, sin cambios de credenciales ni intentos de eludirlo. La documentación define autoridad, no acredita comportamiento Linux/400.
 
-No se eligió silenciosamente ninguno ni se cambiaron autoridades de QSYSOPR. La pregunta está presentada al usuario/padre. Lectura, filtros por emisor, revocación durante espera, cancelación/desconexión y límites de espera requieren contrato del endpoint y pruebas nativas antes de atribuir soporte a la aplicación. El deadline CALL de 30 s permanece vigente.
+Linux/400 usa una jerarquía EXCLUDE/USE/CHANGE/ALL: USE habilita lectura/ejecución, CHANGE modifica datos y ALL administra. D03 fija esos contratos para PF/LF; auth.rs y la proyección/kernel policy conservan cuatro niveles. No hay representación de agregar sin leer. DTAQ clasifica envío/recepción como Change; trasladar esa decisión a MSGQ no reproduce por sí solo la semántica IBM.
+
+| Propuesta previa | Consecuencia en Linux/400 | Desviación frente a IBM |
+| --- | --- | --- |
+| Enviar CHANGE / responder ALL | Emisor obtiene lectura/modificación; operador necesita administración. | No permite emisor append-only y exige demasiado para responder. |
+| Enviar USE / responder CHANGE | Lector puede enviar; operador puede responder sin ALL. | Usa permiso de lectura para conceder envío y no representa público append-only. |
+
+**Recomendación de diseño pendiente de aprobación:** extender la representación de autoridades para distinguir object operation, add, read y delete, con reglas específicas por operación MSGQ. Mantener las autoridades agregadas existentes y sus contratos para otros tipos; diseñar migración/versiones de manifests, grupos, precedencia, proyección y eBPF antes de atribuir compatibilidad. Un permiso append-only no puede proyectarse silenciosamente como USE o CHANGE: concedería lectura o modificación adicionales. La calificación del acceso Linux directo/full queda abierta.
+
+Decisión concreta para el usuario/padre: aprobar esta extensión granular orientada a AS/400, o aceptar expresamente una aproximación temporal incompatible. Se recomienda la extensión; no escoger un par de etiquetas gruesas como si fuese equivalencia IBM. La pregunta anterior queda superada por esta revisión, no contestada por defecto. No se eligió política, implementó endpoint ni cambió autoridad pública/operadores de QSYSOPR.
+
+Lectura, filtros por emisor, revocación durante espera, cancelación/desconexión y límites de espera siguen requiriendo contrato y pruebas nativas antes de atribuir soporte de aplicación. El deadline CALL de 30 s permanece vigente.
 
 ## Núcleo independiente implementado
 

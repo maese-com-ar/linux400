@@ -2,6 +2,12 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Revisión primaria de autoridad MSGQ — 2026-10-08
+
+La pregunta previa CHANGE/ALL versus USE/CHANGE queda superada por el contraste IBM, sin seleccionar ninguna opción ni modificar QSYSOPR. IBM distingue agregar sin leer de responder; Linux/400 sólo representa cuatro niveles agregados. La recomendación es aprobar una extensión granular de autoridades orientada a AS/400, preservando contratos vigentes y diseñando migración/proyección/eBPF; una aproximación temporal requiere aceptación explícita de su incompatibilidad. Fundamento primario y consecuencias: [D05B](../architecture/D05B-inquiries.md). Páginas IBM Docs devolvieron 403; se usó documentación IBM Support accesible, sin elusión ni cambios de credenciales/red/seguridad.
+
+No cambia código, permisos ni endpoints. Artefactos y evidencia de cb03121 permanecen válidos; no hay recompilación ni nuevos tests por esta corrección documental. El bloqueo real del endpoint es la representación/aprobación del contrato de autoridad, no GitHub ni herramientas cloud. No bloquea en general otros componentes F05 (p. ej. data areas o scheduler); esta revisión no declara que estén completos ni implementa un bloque adicional. Alcance maestro y gates permanecen abiertos.
+
 ## Continuación cloud — núcleo de inquiries y autoridad pendiente, 2026-10-08
 
 Partida verificada: checkout limpio y remoto en `81f3c9c0d3e20f688fd05b5f5b2042e4b3563fcf`, PR 16 draft. No se usó otro equipo ni se descartaron cambios ajenos. Se mantiene autorización de push normal de bloques verificados y alcance maestro completo.
