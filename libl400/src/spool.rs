@@ -536,6 +536,34 @@ impl Store {
             Ok(())
         })
     }
+    /// Register the stable queue and writer in one durable decision.
+    pub fn configure_writer_for_queue(
+        &mut self,
+        label: &str,
+        queue: QueueRef,
+        owner: Actor,
+        destination: Destination,
+    ) -> io::Result<()> {
+        name(label)?;
+        queue.validate()?;
+        owner.validate()?;
+        destination.validate()?;
+        self.change(|s| {
+            if s.writers.iter().any(|w| w.name == label) {
+                return Err(invalid("Immutable writer already exists"));
+            }
+            ensure_queue(s, &queue)?;
+            s.writers.push(Writer {
+                name: label.into(),
+                queue: queue.object_id,
+                owner,
+                destination,
+                state: WriterState::Stopped,
+                claim: None,
+            });
+            Ok(())
+        })
+    }
     pub fn start_writer(&mut self, label: &str) -> io::Result<()> {
         self.change(|s| {
             let w = get_writer(s, label)?;
@@ -602,13 +630,48 @@ impl Store {
         })
     }
     pub fn complete(&mut self, label: &str, receipt: Receipt) -> io::Result<()> {
-        self.settle(label, Some(receipt), false)
+        self.settle(label, Some(receipt), false, false)
+    }
+    /// Bounded dispatch: acknowledgement and stopped state commit together.
+    pub fn complete_and_stop(&mut self, label: &str, receipt: Receipt) -> io::Result<()> {
+        self.settle(label, Some(receipt), false, true)
+    }
+    pub fn stop_idle_writer(&mut self, label: &str) -> io::Result<()> {
+        self.change(|s| {
+            let w = get_writer(s, label)?;
+            if w.state != WriterState::Running || w.claim.is_some() {
+                return Err(invalid("Writer is not idle/running"));
+            }
+            w.state = WriterState::Stopped;
+            Ok(())
+        })
+    }
+    /// Conservatively retain an uncertain attempt; never release it for replay.
+    pub fn interrupt_writer(&mut self, label: &str) -> io::Result<()> {
+        self.change(|s| {
+            let w = get_writer(s, label)?;
+            if w.state != WriterState::Running {
+                return Err(invalid("Only running writer may be interrupted"));
+            }
+            w.state = WriterState::Interrupted;
+            let claim = w.claim.clone();
+            if let Some(c) = claim {
+                get_file(s, c.spool)?.state = State::Interrupted;
+            }
+            Ok(())
+        })
     }
     /// Trusted operator decision only; no reprint, automatic retry or destination IO.
     pub fn reconcile(&mut self, label: &str, receipt: Option<Receipt>) -> io::Result<()> {
-        self.settle(label, receipt, true)
+        self.settle(label, receipt, true, true)
     }
-    fn settle(&mut self, label: &str, receipt: Option<Receipt>, recovery: bool) -> io::Result<()> {
+    fn settle(
+        &mut self,
+        label: &str,
+        receipt: Option<Receipt>,
+        recovery: bool,
+        stop: bool,
+    ) -> io::Result<()> {
         self.change(|s| {
             let w = get_writer(s, label)?;
             if w.state
@@ -646,7 +709,7 @@ impl Store {
             }
             let w = get_writer(s, label)?;
             w.claim = None;
-            if recovery {
+            if recovery || stop {
                 w.state = WriterState::Stopped;
             }
             Ok(())

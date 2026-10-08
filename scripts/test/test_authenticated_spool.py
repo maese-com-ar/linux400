@@ -17,8 +17,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin-dir", type=Path, default=Path("target/debug"))
     parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--writers", action="store_true")
+    parser.add_argument("--operator-ui", action="store_true")
     args = parser.parse_args()
     binaries = [args.bin_dir / p for p in ["l400-runtime", "l400-session", "l400-bootstrap", "examples/spool_fixture"]]
+    if args.operator_ui:
+        binaries.append(args.bin_dir / "examples/spool_operator_probe")
     owner, staged = stage_executables(binaries)
     name = "linux400-spool-" + uuid.uuid4().hex[:12]
     evidence = {"scope": "Real peer authentication; synthetic OUTQ and destination; no real print/export, writer daemon, retention, PRTF or full gate", "checks": []}
@@ -96,6 +100,33 @@ int main(int argc,char**argv){
     def fixture(mode):
         return run("docker", "exec", name, "/opt/spool_fixture", mode, "/data")
 
+    def ui(mode, number, text, uid=1001):
+        output=run("docker","exec","--user",f"{uid}:{uid}","-e","L400_USER=ROOT",name,"/opt/spool_operator_probe","/run/probe/runtime.sock",mode,str(number),text)
+        result=json.loads(output)
+        verify("native authenticated spool UI "+mode,result["result"]=="passed")
+        for capture in result["captures"]:
+            directory=args.evidence.parent/"display";directory.mkdir(parents=True,exist_ok=True)
+            (directory/f"spool-{mode}-{capture['width']}x{capture['height']}.json").write_text(json.dumps(capture)+"\n")
+
+    def revoked_ui(number,text):
+        p=subprocess.Popen(["docker","exec","-i","--user","1001:1001",name,"/opt/spool_operator_probe","/run/probe/runtime.sock","revoked",str(number),text],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+        clients.append(p)
+        if not select.select([p.stdout],[],[],15)[0] or p.stdout.readline().strip()!="READY":
+            raise RuntimeError("Spool UI revocation probe did not become ready")
+        fixture("revoke")
+        out,err=p.communicate("continue\n",timeout=15);clients.remove(p)
+        verify("native spool UI purges content and metadata after actual revocation",p.returncode==0 and json.loads(out)["result"]=="passed")
+        fixture("restore")
+
+    def cancel_race_ui(number,text,producer):
+        p=subprocess.Popen(["docker","exec","-i","--user","1001:1001",name,"/opt/spool_operator_probe","/run/probe/runtime.sock","cancel-review",str(number),text],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+        clients.append(p)
+        if not select.select([p.stdout],[],[],15)[0] or p.stdout.readline().strip()!="READY":
+            raise RuntimeError("Spool cancel review did not become ready")
+        command(producer,"L400RUNWTR WTR(AUTHWTR)")
+        out,err=p.communicate("continue\n",timeout=15);clients.remove(p)
+        verify("native cancel confirmation refuses file delivered during review",p.returncode==0 and json.loads(out)["result"]=="passed")
+
     def start():
         nonlocal daemon
         daemon = subprocess.Popen(["docker", "exec", name, "sh", "-c", "echo $$ > /run/probe/runtime.pid; exec /opt/l400-runtime --root /data --socket /run/probe/runtime.sock"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -127,7 +158,7 @@ int main(int argc,char**argv){
         run(*create, IMAGE, "sleep", "600")
         created = True
         run("docker", "start", name)
-        run("docker", "exec", name, "sh", "-c", "groupadd -g 1001 compileuser; useradd -u 1001 -g 1001 compileuser; printf linux400-test-only > /data/.synthetic-spool-fixture")
+        run("docker", "exec", name, "sh", "-c", "groupadd -g 1001 compileuser; useradd -u 1001 -g 1001 compileuser; umask 077; printf linux400-test-only > /data/.synthetic-spool-fixture")
         run("docker", "exec", name, "/opt/l400-bootstrap", "--root", "/data", "--quiet")
         fixture("seed")
         start()
@@ -145,6 +176,10 @@ int main(int argc,char**argv){
         verify("other UID list has no private metadata", command(other, "WRKSPLF")["tables"][0]["rows"] == [])
         command(other, f"DSPSPLF SPLF({number})", False)
         verify("owner exact UTF8 content", row(command(producer, f"DSPSPLF SPLF({number})"))["CONTENT"] == "private synthetic á report")
+        if args.operator_ui:
+            ui("display",number,"private synthetic á report")
+            ui("denied",number,"private synthetic á report",65534)
+            revoked_ui(number,"private synthetic á report")
         verify("operator ALL may inspect another owner's output", row(command(operator, f"DSPSPLF SPLF({number})"))["CONTENT"] == "private synthetic á report")
         for bad in ["SPLF('/tmp/local-spool')", f"SPLF({number}) USER(ROOT)", f"SPLF({number}) DEST('/tmp/export')", "SPLF(*LAST)"]:
             command(producer, "DSPSPLF " + bad, False)
@@ -173,6 +208,51 @@ int main(int argc,char**argv){
         verify("cancelled retry cannot resurrect payload", row(command(producer, source))["STATE"] == "Cancelled")
         command(producer, f"DSPSPLF SPLF({number})", False)
         new = row(command(producer, source.replace("report-one", "second")))
+        if args.writers:
+            operator,_=client(0)
+            command(producer,"L400CRTWTR OUTQ(QSYS/FIXOUTQ) WTR(AUTHWTR) DEST(FIXSINK)",False)
+            fixture("grant-producer")
+            w=row(command(producer,"L400CRTWTR OUTQ(QSYS/FIXOUTQ) WTR(AUTHWTR) DEST(FIXSINK)"))
+            verify("writer owner and configuration session come from real peer",w["UID"]=="1001" and w["USER"]=="COMPILEUSER" and w["SESSION_ID"]==new_session)
+            command(operator,"L400RUNWTR WTR(AUTHWTR)",False)
+            command(producer,"L400RUNWTR WTR(AUTHWTR) USER(ROOT)",False)
+            command(operator,"HLDOUTQ OUTQ(QSYS/FIXOUTQ)")
+            verify("held OUTQ leaves authenticated dispatch stopped",row(command(producer,"L400RUNWTR WTR(AUTHWTR)"))["STATE"]=="Stopped")
+            command(operator,"RLSOUTQ OUTQ(QSYS/FIXOUTQ)")
+            fixture("restore")
+            command(producer,"L400RUNWTR WTR(AUTHWTR)",False)
+            fixture("grant-producer")
+            command(producer,"L400RUNWTR WTR(AUTHWTR)")
+            verify("bounded writer commits delivered spool and stopped state",row(command(producer,f"DSPSPLF SPLF({new['NUMBER']})"))["STATE"]=="Delivered" and row(command(producer,"L400DSPWTR WTR(AUTHWTR)"))["STATE"]=="Stopped")
+            before=run("docker","exec",name,"sha256sum","/data/.spool/synthetic-output/2.json")
+            effect=json.loads(run("docker","exec",name,"cat","/data/.spool/synthetic-output/2.json"))
+            verify("synthetic effect records actual dispatch identity and exact payload",effect["actor"]["uid"]==1001 and effect["actor"]["session"]==new_session and effect["content"]=="private synthetic á report")
+            command(producer,"L400RUNWTR WTR(AUTHWTR)")
+            verify("idle dispatch cannot overwrite or repeat delivered output",run("docker","exec",name,"sha256sum","/data/.spool/synthetic-output/2.json")==before)
+            command(producer,"L400RECONWTR WTR(AUTHWTR) ACTION(DELIVERED) CONFIRM(*YES)",False)
+            recovery=row(command(producer,source.replace("report-one","writer-recovery")))
+            stop()
+            effect=fixture("effect-service").split()
+            verify("offline lost-ack fixture retains authenticated writer identity",effect[0]=="effect-service" and effect[1]==recovery["NUMBER"])
+            path=f"/data/.spool/synthetic-output/{effect[2]}.json"
+            before=run("docker","exec",name,"sha256sum",path)
+            start()
+            producer,_=client(1001)
+            operator,_=client(0)
+            verify("fresh daemon marks lost-ack writer interrupted",row(command(producer,"L400DSPWTR WTR(AUTHWTR)"))["STATE"]=="Interrupted")
+            command(producer,"L400RUNWTR WTR(AUTHWTR)",False)
+            command(operator,"L400RECONWTR WTR(AUTHWTR) ACTION(DELIVERED) CONFIRM(*YES)",False)
+            command(producer,"L400RECONWTR WTR(AUTHWTR) ACTION(DELIVERED)",False)
+            fixture("restore")
+            command(producer,"L400RECONWTR WTR(AUTHWTR) ACTION(DELIVERED) CONFIRM(*YES)",False)
+            fixture("grant-producer")
+            command(producer,"L400RECONWTR WTR(AUTHWTR) ACTION(DELIVERED) CONFIRM(*YES)")
+            verify("authorized reconciliation settles exact existing effect without rewriting",row(command(producer,f"DSPSPLF SPLF({recovery['NUMBER']})"))["STATE"]=="Delivered" and run("docker","exec",name,"sha256sum",path)==before)
+            if args.operator_ui:
+                race=row(command(producer,source.replace("report-one","cancel-race")))
+                cancel_race_ui(race["NUMBER"],"private synthetic á report",producer)
+                verify("stale UI cancellation preserves delivered result",row(command(producer,f"DSPSPLF SPLF({race['NUMBER']})"))["STATE"]=="Delivered")
+            fixture("restore")
         fixture("replace")
         command(producer, f"DSPSPLF SPLF({new['NUMBER']})", False)
         verify("replacement OUTQ does not inherit existing files", command(producer, "WRKSPLF")["tables"][0]["rows"] == [])

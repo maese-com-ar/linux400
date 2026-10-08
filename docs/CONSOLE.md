@@ -49,9 +49,15 @@ Los comandos del servicio y la ayuda F4 genérica usan el contrato de
 [D05C](architecture/D05C-authenticated-spool.md): `L400SPOOL` admite texto inline;
 `WRKSPLF` filtra por OUTQ/SPLF y `DSPSPLF` usa número durable. Hold/release/cancel
 revalidan autoridades actuales; DLTSPLF requiere CONFIRM(*YES). WRKOUTQ/DSPOUTQ
-y controles de cola exigen OUTQ explícita. No hay activación de writers remota.
+y controles de cola exigen OUTQ explícita. L400CRTWTR/L400RUNWTR/L400DSPWTR/L400RECONWTR exponen writer acotado sólo
+en fixture privado sintético, con ownership/*ALL y reconciliación confirmada.
+No activan destinos reales.
 
-La pantalla dedicada de spool conserva el backend local existente y no acredita
-esta integración. Wrappers FFI con runtime configurado preservan el error del
+La pantalla dedicada con runtime utiliza SpoolView autenticada: opciones múltiples
+2=Hold, 3=Release, 4=Cancel, 5=Display por número durable y origen capturado.
+Cancelación confirma cada archivo y rechaza cambios de estado durante revisión;
+visor valida digest/bytes. F5, regreso a pantalla idle y cada operación revalidan;
+error/revocación purga datos y tanda. F6 filtra OUTQ. Sesiones sin runtime
+conservan backend local. Wrappers FFI con runtime configurado preservan el error del
 servicio sin leer rutas locales como fallback. Rutas reales, retención operacional
-y UI autenticada de spool/writers permanecen pendientes.
+y UI dedicada de writers/worker continuo permanecen pendientes.

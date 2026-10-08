@@ -443,10 +443,19 @@ impl App {
                 data.as_deref(),
                 self.session.clone(),
             )),
-            ScreenId::SpoolOutq => Box::new(AdminCommandView::spool_outq(
-                data.as_deref(),
-                self.session.clone(),
-            )),
+            ScreenId::SpoolOutq => {
+                if self.session.uses_runtime() {
+                    Box::new(crate::screens::spool::SpoolView::new(
+                        data.as_deref(),
+                        self.session.clone(),
+                    ))
+                } else {
+                    Box::new(AdminCommandView::spool_outq(
+                        data.as_deref(),
+                        self.session.clone(),
+                    ))
+                }
+            }
             ScreenId::SystemPanel => Box::new(SystemPanel::new(
                 data.unwrap_or_else(|| "WRKSYSSTS".to_string()),
                 self.session.clone(),

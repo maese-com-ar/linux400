@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 16;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 17;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -29,8 +29,9 @@ impl CommandMetadata {
             | "WRKMBRPDM" | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM"
             | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCBLPGM"
             | "CALL" | "SNDPGMMSG" | "DSPMSG" | "SNDRPY" | "L400WAITMSG" | "L400DSPGRANT"
-            | "L400AUTPLAN" | "L400DSPWAIT" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF"
-            | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" => "L2",
+            | "L400CRTWTR" | "L400RUNWTR" | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN"
+            | "L400DSPWAIT" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ"
+            | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "CRTOUTQ" | "SBMJOB" | "CRTCLPGM"
             | "CRTLIB" | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -1305,6 +1306,75 @@ const USER_PROFILE_PARAMS: &[CommandParameter] = &[
         default: "*LIST",
     },
 ];
+const WRITER_CREATE_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "OUTQ",
+        type_: "NAME",
+        required: true,
+        values: "LIB/OUTQ with current *ALL; explicit synthetic fixture only",
+        default: "",
+    },
+    CommandParameter {
+        name: "WTR",
+        type_: "NAME",
+        required: true,
+        values: "immutable writer name",
+        default: "",
+    },
+    CommandParameter {
+        name: "DEST",
+        type_: "NAME",
+        required: true,
+        values: "opaque synthetic destination label; no path/network",
+        default: "",
+    },
+];
+const WRITER_PARAMS: &[CommandParameter] = &[CommandParameter {
+    name: "WTR",
+    type_: "NAME",
+    required: true,
+    values: "writer name; owner plus current OUTQ *ALL for control",
+    default: "",
+}];
+const WRITER_QUERY_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "WTR",
+        type_: "NAME",
+        required: false,
+        values: "writer name",
+        default: "",
+    },
+    CommandParameter {
+        name: "OUTQ",
+        type_: "NAME",
+        required: false,
+        values: "LIB/OUTQ with current *ALL",
+        default: "",
+    },
+];
+const WRITER_RECON_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "WTR",
+        type_: "NAME",
+        required: true,
+        values: "interrupted synthetic writer",
+        default: "",
+    },
+    CommandParameter {
+        name: "ACTION",
+        type_: "CHAR",
+        required: true,
+        values: "DELIVERED requires exact private effect receipt; CANCEL does not undo output",
+        default: "",
+    },
+    CommandParameter {
+        name: "CONFIRM",
+        type_: "CHAR",
+        required: true,
+        values: "*YES",
+        default: "*NO",
+    },
+];
 const SERVICE_OUTQ_PARAMS: &[CommandParameter] = &[CommandParameter {
     name: "OUTQ",
     type_: "NAME",
@@ -1914,6 +1984,30 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         text: "Work with user profiles",
         authority: "*USE",
         parameters: USER_PROFILE_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400CRTWTR",
+        text: "Configure writer in explicit synthetic fixture",
+        authority: "*ALL",
+        parameters: WRITER_CREATE_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400RUNWTR",
+        text: "Perform one synthetic dispatch with revalidation before effect",
+        authority: "*ALL",
+        parameters: WRITER_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400DSPWTR",
+        text: "Inspect authorized durable writer metadata",
+        authority: "*ALL",
+        parameters: WRITER_QUERY_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400RECONWTR",
+        text: "Reconcile interrupted synthetic effect explicitly; no replay",
+        authority: "*ALL",
+        parameters: WRITER_RECON_PARAMS,
     },
     CommandMetadata {
         name: "L400SPOOL",

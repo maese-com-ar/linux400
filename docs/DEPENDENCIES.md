@@ -78,3 +78,8 @@ Evidencia: `official-audit.json`, `actions-stable.json`, manifests de actions,
 `workflow-check.json`, logs Cargo/LLVM/apt y `summary.json` en el directorio de
 validación. Errores quedan registrados; no se ocultan mediante rollback de
 tests, exclusiones nuevas, overrides o éxito ficticio.
+
+CI del SHA `c23aa1459dbce0794c117c67810919d41e9807df` terminó success
+en [37840748528](https://github.com/andrescastiglia/linux400/actions/runs/37840748528),
+Tests + smoke y Build ISO, con los refs actualizados. No acepta full/kernel,
+instalación ni ISO final.

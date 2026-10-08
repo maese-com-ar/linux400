@@ -56,7 +56,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         "revoke" => rights(L400Authority::Exclude).map_err(io::Error::other)?,
         "restore" => rights(L400Authority::Change).map_err(io::Error::other)?,
+        "grant-producer" => rights(L400Authority::All).map_err(io::Error::other)?,
         "replace" => xattr::set(&queue, object::L400_ID_ATTR, b"replaced-synthetic-outq")?,
+        "effect-service" => {
+            // Offline recovery fixture, not authentication evidence. Writer
+            // ownership was established by a real peer in the native harness.
+            let mut store = Store::open(&root.join(".spool"))?;
+            let actor = store
+                .writers()?
+                .iter()
+                .find(|w| w.name == "AUTHWTR")
+                .ok_or("Missing authenticated fixture writer")?
+                .owner
+                .clone();
+            store.start_writer("AUTHWTR")?;
+            let (claim, file) = store
+                .claim("AUTHWTR")?
+                .ok_or("No ready recovery fixture spool")?;
+            let directory = root.join(".spool/synthetic-output");
+            if !fs::symlink_metadata(&directory)?.is_dir() {
+                return Err("Existing private synthetic output directory required".into());
+            }
+            let bytes = serde_json::to_vec(
+                &serde_json::json!({"version":1,"receipt":{"writer":"AUTHWTR","claim":claim},"actor":actor,"content":file.content}),
+            )?;
+            let mut output = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(directory.join(format!("{}.json", claim.number)))?;
+            output.write_all(&bytes)?;
+            output.sync_all()?;
+            fs::File::open(&directory)?.sync_all()?;
+            println!("effect-service {} {}", file.number, claim.number);
+            // Deliberately leave the durable claim without acknowledgement.
+        }
         "effect" => {
             let mut store = Store::open(&root.join(".spool"))?;
             let owner = Actor {

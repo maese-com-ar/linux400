@@ -1,5 +1,6 @@
 //! Authenticated spool subset. Writers are trusted-core/synthetic only; no
 //! remote activation, real destination, automatic output or retention.
+mod writers;
 use super::{KernelGuard, Response, ResultTable, Session};
 use crate::{
     auth::{self, L400Authority, L400Identity},
@@ -35,7 +36,11 @@ impl Manager {
     pub(super) fn handles(c: &str) -> bool {
         matches!(
             c,
-            "L400SPOOL"
+            "L400CRTWTR"
+                | "L400RUNWTR"
+                | "L400DSPWTR"
+                | "L400RECONWTR"
+                | "L400SPOOL"
                 | "WRKSPLF"
                 | "DSPSPLF"
                 | "HLDSPOOL"
@@ -151,6 +156,12 @@ impl Manager {
         catalog: &RwLock<()>,
         guard: Option<&KernelGuard>,
     ) -> io::Result<Response> {
+        if matches!(
+            command,
+            "L400CRTWTR" | "L400RUNWTR" | "L400DSPWTR" | "L400RECONWTR"
+        ) {
+            return self.writer_command(session, command, raw, catalog, guard);
+        }
         if session.context.root != self.root {
             return Err(denied());
         }
@@ -442,7 +453,7 @@ fn queue_table(q: &QueueRef, held: bool, count: usize) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn fixture() -> (tempfile::TempDir, Manager, Session, Session, PathBuf) {
+    pub(super) fn fixture() -> (tempfile::TempDir, Manager, Session, Session, PathBuf) {
         let root = tempfile::tempdir().unwrap();
         std::fs::create_dir(root.path().join("QSYS")).unwrap();
         std::fs::create_dir(root.path().join(".jobs")).unwrap();
@@ -487,7 +498,7 @@ mod tests {
         let manager = Manager::new(root.path());
         (root, manager, owner, other, queue)
     }
-    fn rights(queue: &Path, owner: &Session, right: L400Authority) {
+    pub(super) fn rights(queue: &Path, owner: &Session, right: L400Authority) {
         auth::set_object_authorities(
             queue,
             &[
@@ -498,10 +509,10 @@ mod tests {
         )
         .unwrap();
     }
-    fn run(m: &Manager, s: &Session, c: &str, args: &str) -> io::Result<Response> {
+    pub(super) fn run(m: &Manager, s: &Session, c: &str, args: &str) -> io::Result<Response> {
         m.execute(s, c, args, &RwLock::new(()), None)
     }
-    fn admit(m: &Manager, s: &Session) -> Response {
+    pub(super) fn admit(m: &Manager, s: &Session) -> Response {
         run(
             m,
             s,
