@@ -303,7 +303,8 @@ impl Manager {
             "CHGJOBQ" => &["JOBQ", "MAXACT"],
             "STRSBS" | "ENDSBS" => &["SBS"],
             "CHGSBSD" => &["SBS", "MAXACT"],
-            "WRKACTJOB" | "WRKUSRJOB" => &[],
+            "WRKACTJOB" => &[],
+            "WRKUSRJOB" => &["USER"],
             "ENDJOB" => &["JOB", "OPTION"],
             "RCVJOB" => &["JOB", "CONFIRM"],
             _ => &["JOB"],
@@ -314,6 +315,10 @@ impl Manager {
         let option = fields.get("OPTION").map_or("*CNTRLD", String::as_str);
         if command == "ENDJOB" && !["*CNTRLD", "*IMMED"].contains(&option) {
             return Err(invalid("Invalid ENDJOB OPTION"));
+        }
+        let user = fields.get("USER").map_or("*CURRENT", String::as_str);
+        if command == "WRKUSRJOB" && !["*CURRENT", "*ALL"].contains(&user) {
+            return Err(invalid("WRKUSRJOB currently supports USER(*CURRENT|*ALL)"));
         }
         let mut store = locked(&self.store)?;
         if command == "SBMJOB" {
@@ -470,7 +475,21 @@ impl Manager {
                 .snapshot()?
                 .jobs
                 .values()
-                .filter(|job| number.is_none_or(|number| number == job.number) && admin(job))
+                .filter(|job| {
+                    number.is_none_or(|number| number == job.number)
+                        && admin(job)
+                        && (command != "WRKUSRJOB"
+                            || user == "*ALL"
+                            || job.context.uid == session.context.identity.uid)
+                        && (command != "WRKACTJOB"
+                            || matches!(
+                                job.state,
+                                JobState::Starting
+                                    | JobState::Running
+                                    | JobState::RunningHeld
+                                    | JobState::Ending
+                            ))
+                })
                 .collect();
             if number.is_some() && jobs.is_empty() {
                 return Err(invalid("Job unavailable or unauthorized"));
@@ -871,6 +890,47 @@ mod tests {
                 .jobs
                 .is_empty()
         );
+    }
+    #[test]
+    fn authenticated_job_lists_distinguish_current_user_active_and_history() {
+        let (_root, manager, session) = fixture();
+        let own = submit(&manager, &session, "TRUE");
+        let other = {
+            let mut store = manager.store.lock().unwrap();
+            let mut context = store.snapshot().unwrap().jobs[&own].context.clone();
+            context.uid = if context.uid == 65534 { 65533 } else { 65534 };
+            context.gid = context.uid;
+            context.profile = "OTHER".into();
+            store
+                .submit("OTHER", "QBATCH", "CALL PGM(QGPL/TRUE)", context, 50)
+                .unwrap()
+        };
+        let rows = |command, args| {
+            request(&manager, &session, command, args)
+                .unwrap()
+                .tables
+                .remove(0)
+                .rows
+        };
+        assert_eq!(rows("WRKUSRJOB", "").len(), 1);
+        assert_eq!(rows("WRKUSRJOB", "")[0][0], Some(own.to_string()));
+        assert_eq!(rows("WRKUSRJOB", "USER(*ALL)").len(), 2);
+        assert!(rows("WRKACTJOB", "").is_empty());
+        {
+            let mut store = manager.store.lock().unwrap();
+            assert_eq!(store.claim_next().unwrap().unwrap().number, own);
+        }
+        assert_eq!(rows("WRKACTJOB", "")[0][0], Some(own.to_string()));
+        manager
+            .store
+            .lock()
+            .unwrap()
+            .finish(own, JobResult::LaunchError("controlled".into()))
+            .unwrap();
+        assert!(rows("WRKACTJOB", "").is_empty());
+        assert_eq!(rows("WRKUSRJOB", "")[0][0], Some(own.to_string()));
+        assert_eq!(rows("WRKJOB", &format!("JOB({other})")).len(), 1);
+        assert!(request(&manager, &session, "WRKUSRJOB", "USER(OTHER)").is_err());
     }
     #[test]
     fn worker_panic_stops_dispatch_instead_of_silently_dropping_failure() {

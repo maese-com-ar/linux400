@@ -2,6 +2,18 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Continuación cloud linux400 — vistas autenticadas, 2026-10-08
+
+Partida: `7e9cfbf1ecce3ea74a7ab6e9d9e9912f29467ab8`. Bloque adicional de consultas F05: WRKUSRJOB filtra por UID autenticado por defecto y acepta USER(*CURRENT|*ALL); *ALL conserva el filtro de autoridad y no otorga acceso. Otros valores USER fallan explícitamente. WRKACTJOB muestra sólo Starting/Running/RunningHeld/Ending; WRKJOB conserva consulta individual y WRKUSRJOB mantiene historial. No se migra TUI/FFI/registry histórico ni se cierra el alcance F05.
+
+Se agregó un unit test de usuario/estado/historial y cuatro checks nativos sobre UID reales. Cierre agrupado: 394 pruebas Rust, formato, Clippy userspace/all-targets, build congelado y scanner aprobados; integración 459 checks (24 compilación, 28 compiler/batch identity, nueve runtime identity, 67 DDS, 331 PostgreSQL). Evidencia y manifest de binarios en `output/validation/cloud-job-views-20261008/`. No se deshabilitan pruebas ni se acepta ningún gate operacional/full.
+
+Preservación Library solicitada: se leyó la skill oficial y se descargaron sus tres helpers actuales completos a un directorio privado. Dos ejecuciones del flujo oficial fallaron antes de preparar uploads: `hosted apps tools/list request failed: network`, tanto en sandbox como en contexto aprobado. No se modificaron credenciales/red/permisos ni se cambió de ruta. No hay IDs Library ni recuperación remota verificada. Los archivos locales anteriores permanecen intactos; no se presume transferencia o restauración automática en otra tarea.
+
+Nuevo bundle completo: `/workspace/linux400-cloud-job-views-20261008.bundle`; evidencia adicional `/workspace/linux400-cloud-job-views-evidence-20261008.tar.gz`; SHA-256 en `/workspace/linux400-cloud-job-views-SHA256SUMS`. Recuperar con `git clone -b wip/local-recovery-2026-10-08 /workspace/linux400-cloud-job-views-20261008.bundle /workspace/linux400-job-views-recovered`, previa transferencia explícita y `git bundle verify`. El cierre verifica historia completa, HEAD y árbol limpio. El push 403 por acpaysa no se reintentó.
+
+Siguen abiertos el contrato batch operacional completo, consultas/pantallas autenticadas restantes, mensajes inquiry/respuesta, data areas, spool/writers y F06–F13. Continuar según D05 y dependencias del plan; todo permanece WIP.
+
 ## Continuación cloud linux400 — ejecutor batch autenticado, 2026-10-08
 
 Partida de este bloque: `6bb43c1` sobre los commits locales `02dab39` y `f6d4530`; se conservó el alcance maestro completo. El daemon ahora es dueño del scheduler persistente y despacha CALL nativo mediante sesión autenticada independiente con QTEMP propio, biblioteca/lista restauradas y revalidación de identidad y autoridades de programa/cola/subsistema. El envío no admite USER proporcionado por el cliente ni referencias al QTEMP del submitter. Sólo CMD(CALL PGM(...)) está conectado en esta primera ruta; otros ejecutores se rechazan explícitamente.

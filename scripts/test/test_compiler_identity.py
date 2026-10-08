@@ -152,6 +152,12 @@ printf 'worker-uid=%s worker-gid=%s\n' "$(id -u)" "$(id -g)"
                 table = result["tables"][0]
                 return dict(zip(table["columns"], table["rows"][0]))
             check(f"UID {uid} held queue preserves authenticated pending batch", batch_row()["STATUS"] == "JOBQ" and int(batch_row()["UID"]) == uid)
+            own_table = command(client, "WRKUSRJOB")["tables"][0]
+            own_rows = [dict(zip(own_table["columns"], row)) for row in own_table["rows"]]
+            check(f"UID {uid} current-user list excludes other owners", bool(own_rows) and all(int(row["UID"]) == uid for row in own_rows))
+            all_table = command(client, "WRKUSRJOB USER(*ALL)")["tables"][0]
+            all_rows = [dict(zip(all_table["columns"], row)) for row in all_table["rows"]]
+            check(f"UID {uid} all-user list preserves authority visibility", len(all_rows) >= 2 if uid == 0 else all(int(row["UID"]) == uid for row in all_rows))
             run("docker", "exec", name, "test", "-f", path)
             client.stdin.close()
             client.wait(timeout=10)
