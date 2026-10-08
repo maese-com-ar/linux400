@@ -2,6 +2,14 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Checkpoint documental JOBD/CLS y política v2.4, 2026-10-08
+
+Implementación `0440be00c0400ef492ba48a4f2eaaa1cebb8393d`: **553 tests Rust y 812 checks nativos** finales; [CI 37858694513](https://github.com/andrescastiglia/linux400/actions/runs/37858694513) success exacta Tests + smoke y Build ISO. Ajuste de frontera `7f01e14a91e6ab2cee74050d884ee328625ea508`: **554 tests Rust**, formato/Clippy userspace-all-targets/build frozen/scanner y [CI 37859498331](https://github.com/andrescastiglia/linux400/actions/runs/37859498331) success exacta. Guard v2.4 rechaza loader declarado v2.3, sin calificación de attachment/proveniencia/full. Ambos bloques publicados en PR 17 OPEN/draft, con bundles/evidencia/checksums y recuperaciones independientes cloud verificadas; versiones oficiales/excepciones y manifiestos intactos documentados abajo.
+
+Este commit sólo corrige README eBPF a contrato v2.4 y guarda CI terminal en checkpoint. Árbol de fuentes/scripts/manifests/locks idéntico a `7f01e14`; reutiliza sus binarios y checks de contrato, y conserva la atribución nativa al SHA `0440be0`, sin afirmar repetición o aceptación full. CI exacta del HEAD documental y comprobación de igualdad quedan en `output/validation/cloud-job-checkpoint-20261008/summary.json`; bundle `/workspace/linux400-cloud-job-checkpoint-20261008.bundle`, evidencia tar/checksums asociados. Clonar rama WIP desde bundle en checkout cloud nuevo y verificar SHA/fsck/hashes. Copias anteriores preservadas.
+
+Siguiente bloque independiente: lifecycle autenticado JOBQ/SBSD, asociaciones por identidad y refs/control/recovery/concurrencia. Clases acotadas no completan recursos agregados/cgroups, routing, prioridad de ejecución/tiempos, jobs largos/periódicos, MSGF/RCVMSG/data areas, spool/writers operacionales ni F05–F13. Sin cambios de host/credenciales/permisos, catálogo real, merge 17, tag/release/deploy, instalaciones/migraciones reales o gates/full/ISO final aceptados.
+
 ## Continuación cloud — frontera de política JOBD/CLS, 2026-10-08
 
 JOBD/CLS publicado en `0440be00c0400ef492ba48a4f2eaaa1cebb8393d`, PR 17 draft, [CI 37858694513](https://github.com/andrescastiglia/linux400/actions/runs/37858694513) success exacta tests/smoke + ISO. Bundle/evidencia/checksums de ese bloque y recuperación independiente/fsck/15 hashes verificados; checkout cloud limpio al iniciar el siguiente bloque.
