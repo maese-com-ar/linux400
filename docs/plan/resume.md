@@ -2,6 +2,10 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Integración PR 16 autorizada — sólo merge, 2026-10-08
+
+Andrés autorizó específicamente integrar PR 16 a main tras CI exacta, sin tag/release. Writer/UI publicado en `e1eaf401ce4b59362df3c11802bde7b1b028b2a2`, CI [37846303196](https://github.com/andrescastiglia/linux400/actions/runs/37846303196) success. Revisión de workflows encontró que branch-packaging creaba release/tag al push main: con autorización explícita se elimina solamente ese paso. Builds y artifacts ordinarios de CI se conservan, sin modificar permisos, controles o historia/releases existentes. Otros workflows no publican por el merge. Cambio de workflow/CI/merge/main exactos se registran en evidencia `output/validation/cloud-merge16-20261008/`; convertir draft a listo sólo para este merge, sin force/admin/bypass. Protección detallada dio 403 no eludido; metadata accesible main protected false y reglas vacías. Plan y límites dev/full siguen abiertos. Después de integrar, continuar en nueva rama/PR draft desde main actualizado; esta autorización no cubre merge de futuros PR.
+
 ## Continuación cloud — writer autenticado acotado y UI spool, 2026-10-08
 
 Partida publicada `c23aa1459dbce0794c117c67810919d41e9807df` (incluye spool `13bcc3056bbe34f2a8076d19286f862fa37a7e07`), PR 16 OPEN/draft coincidente y CI [37840748528](https://github.com/andrescastiglia/linux400/actions/runs/37840748528) **success**. La reserva al padre aplicada en entrega previa era obsoleta: corregida abajo y en notas históricas; publicación normal de bloques verificados y CI exacta son parte de esta tarea autorizada, sin aprobación por bloque. El watch recibió 503 de annotations, no fallo de tests; consulta posterior confirmó terminal success. No credenciales/red/permisos cambiados ni otro equipo.

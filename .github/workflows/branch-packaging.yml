@@ -128,12 +128,3 @@ jobs:
           name: ${{ steps.iso_name.outputs.name }}
           path: ${{ steps.iso_path.outputs.value }}
           retention-days: 30
-
-      - name: Create release on main
-        if: ${{ github.ref_name == 'main' }}
-        uses: softprops/action-gh-release@v3.0.3
-        with:
-          tag_name: release/${{ steps.version.outputs.value }}
-          name: release/${{ steps.version.outputs.value }}
-          generate_release_notes: true
-          files: ${{ steps.iso_path.outputs.value }}
