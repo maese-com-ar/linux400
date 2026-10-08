@@ -1,0 +1,138 @@
+# Linux/400 command matrix
+
+Fuente: `libl400/src/cmd.rs`, `libl400/src/bin/l400cmd.rs`, `libl400/src/ffi_commands.rs`, TUI y scripts de test al 2026-06-04.
+
+Niveles: L0 `planned`, L1 `stub-visible`, L2 `partial`, L3 `operational`, L4 `ibmi-shaped`, L5 `release-gated`.
+
+Regla de fase 0: ningun comando V1 puede devolver `CPF0000` desde placeholder. Los gaps quedan como L1/L2 y deben fallar con `CPF9898`, `CPF0001` u otro CPF claro.
+
+Referencias IBM i 7.6 usadas por las etiquetas de `ibm_source`:
+
+- Objects and libraries: https://www.ibm.com/docs/en/i/7.6.0?topic=language-objects-libraries
+- Library lists: https://www.ibm.com/docs/en/i/7.6.0?topic=libraries-library-lists
+- IBM i commands / interacting with the system: https://www.ibm.com/docs/en/i/7.6.0?topic=i-interacting-system
+- Command catalog: https://www.ibm.com/docs/en/i/7.6.0?topic=product-i-commands
+- Object security: https://www.ibm.com/docs/en/i/7.6.0?topic=libraries-security-considerations-objects
+- Work management: https://www.ibm.com/docs/en/i/7.6.0?topic=setup-i-work-management
+- Printer output: https://www.ibm.com/docs/en/i/7.6.0?topic=operations-working-printer-output
+- Data queues: https://www.ibm.com/docs/en/i/7.6.0?topic=procedures-using-data-queues
+- Database files: https://www.ibm.com/docs/en/i/7.6.0?topic=concepts-database-files
+
+| Command | ibm_source | linux400_level | implemented_path | tui_path | test_gate | owner |
+| --- | --- | --- | --- | --- | --- | --- |
+| WRKSYSSTS | Interacting with the system | L3 operational | `l400cmd` -> `l400_wrksyssts` | System panel/status | `cargo test -p l400`, `test_release_rc.sh` | work-management |
+| WRKACTJOB | Work management | L3 operational | `l400cmd` -> `l400_wrkactjob_spec` | Jobs | `cargo test -p l400`, `cargo test -p os400-tui` | work-management |
+| WRKJOB | Work management | L3 operational | `l400cmd` -> `l400_wrkjob` | Job detail | `cargo test -p l400` | work-management |
+| WRKJOBQ | Work management | L3 operational | `l400cmd` -> `l400_wrkjobq` | Jobs | `cargo test -p l400` | work-management |
+| HLDJOB | Work management | L3 operational | `l400cmd` -> `l400_hldjob` | Jobs | `cargo test -p l400` | work-management |
+| RLSJOB | Work management | L3 operational | `l400cmd` -> `l400_rlsjob` | Jobs | `cargo test -p l400` | work-management |
+| ENDJOB | Work management | L3 operational | `l400cmd` -> `l400_endjob` | Jobs | `cargo test -p l400` | work-management |
+| WRKSYSVAL | Interacting with the system | L3 operational | `l400cmd` -> `l400_wrksysval` | System values | `cargo test -p os400-tui` | runtime |
+| DSPLOG | Job message queues / logs | L3 operational | `l400cmd` -> `l400_dsplog` | Logs | `cargo test -p os400-tui` | runtime |
+| DSPCMD | IBM i commands | L3 operational | `l400cmd` -> `l400_dspcmd` | Command prompt/System panel | `cargo test -p l400` | command-surface |
+| WRKCMD | IBM i commands | L3 operational | `l400cmd` -> `l400_wrkcmd_spec` | Command prompt/System panel | `cargo test -p l400`, `test_no_v1_silent_stubs.sh` | command-surface |
+| CRTCMD | IBM i commands | L2 partial | `l400cmd` -> `l400_crtcmd` | Command prompt | `cargo test -p l400` | command-surface |
+| WRKUSRPRF | User profiles | L1 stub-visible | `l400cmd` -> `l400_wrkusrprf` emits `CPF9898` in this FFI path | Users screen has separate basic flows | `test_no_v1_silent_stubs.sh` | security |
+| WRKSPLF | Printer output | L3 operational | `l400cmd` -> `l400_wrksplf`; normalizes spool files as `*SPLF` with metadata/auth manifest | Spool | `cargo test -p os400-tui`, `test_phase1_object_core.sh` | spool |
+| WRKOUTQ | Printer output | L3 operational | `l400cmd` -> `l400_wrkoutq` | Spool/outq | `cargo test -p os400-tui` | spool |
+| CRTOUTQ | Printer output | L3 operational | `l400cmd` -> `l400_crtoutq` | Spool/outq | `cargo test -p l400` | spool |
+| DLTOUTQ | Printer output | L2 partial | `l400cmd` -> `l400_dltoutq` | Spool/outq | `cargo test -p l400` | spool |
+| DSPSPLF | Printer output | L3 operational | `l400cmd` -> `l400_dspsplf`; displays formal `*SPLF` metadata | Spool | `cargo test -p os400-tui`, `test_phase1_object_core.sh` | spool |
+| CHGSPLFA | Printer output | L2 partial | `l400cmd` -> `l400_chgsplfa`; updates `*SPLF` status metadata | Spool | `cargo test -p os400-tui` | spool |
+| DLTSPLF | Printer output | L2 partial | `l400cmd` -> `l400_dltsplf` | Spool | `cargo test -p os400-tui` | spool |
+| PWRDWNSYS | Interacting with the system | L1 stub-visible | `l400cmd` -> `l400_pwrdwnsys` guarded/dry-run path, FFI fallback emits `CPF9898` | Power down screen | `test_no_v1_silent_stubs.sh` | runtime |
+| SBMJOB | Work management | L3 operational | `l400cmd` -> `sbmjob` | Submit job | `test_workload_demo.sh` | work-management |
+| WRKOBJ | Objects and libraries | L3 operational | `l400cmd` -> `l400_wrkobj` over `object.rs` and library-list resolver | Object browser | `test_phase1_object_core.sh` | object-runtime |
+| DLTOBJ | Objects and libraries | L3 operational | `l400cmd` -> `l400_dltobj` with authority and confirm | Object browser delete | `test_phase1_object_core.sh` | object-runtime |
+| CPYOBJ | Objects and libraries | L3 operational | `l400cmd` -> `l400_cpyobj` over `object.rs` | Object browser copy action | `test_phase1_object_core.sh` | object-runtime |
+| DSPOBJD | Objects and libraries | L3 operational | `l400cmd` -> `l400_dspobjd` with metadata display | Object detail | `test_phase1_object_core.sh` | object-runtime |
+| CHGOBJD | Objects and libraries | L3 operational | `l400cmd` -> `l400_chgobjd` updates text/attribute | Object browser/detail action | `test_phase1_object_core.sh` | object-runtime |
+| DSPOBJAUT | Security considerations for objects | L2 partial | Displays object authorities with a runtime authority check | Object authority screen has separate read flow | `libl400/tests/command_contract.rs`; integration qualification pending | security |
+| GRTOBJAUT | Security considerations for objects | L2 partial | Grants explicit/public authority and maintains the manifest and UID projection | Object authority gap | `libl400/tests/command_contract.rs`; integration qualification pending | security |
+| RVKOBJAUT | Security considerations for objects | L2 partial | Revokes an explicit/public grant with an administrative authority check | Object authority gap | `libl400/tests/command_contract.rs`; integration qualification pending | security |
+| CHKOBJAUT | Security considerations for objects | L2 partial | Checks a named profile against the existing authority evaluator | Object authority gap | `libl400/tests/command_contract.rs`; integration qualification pending | security |
+| CHKOBJINT | Objects and libraries | L3 operational | `l400cmd` -> `l400_chkobjint` validates type/auth manifest/core metadata, `REPAIR(*YES)` recatalogs | Object detail gap | `test_phase1_object_core.sh` | object-runtime |
+| DSPPOLICY | Special authorities | L1 stub-visible | `l400cmd` -> `l400_dsppolicy` emits `CPF9898` | Policy screen has separate degraded/full report | `test_no_v1_silent_stubs.sh` | security |
+| DSPAUD | Security/audit | L1 stub-visible | `l400cmd` -> `l400_dspaudit` emits `CPF9898` | Audit/log screen partial | `test_no_v1_silent_stubs.sh` | security |
+| CRTLIB | Objects and libraries | L3 operational | `l400cmd` -> `l400_crtlib` creates `*LIB` with owner, public auth, `CRTAUT` metadata | Library screen create | `test_phase1_object_core.sh` | object-runtime |
+| WRKLIB | Objects and libraries | L3 operational | `l400cmd` -> `l400_wrklib` | Library screen | `test_phase1_object_core.sh` | object-runtime |
+| DSPLIB | Objects and libraries | L3 operational | `l400cmd` -> `l400_dsplib` | Library detail | `test_phase1_object_core.sh` | object-runtime |
+| DLTLIB | Objects and libraries | L2 partial | `l400cmd` -> `l400_dltlib` with authority | Library screen gap | `cargo test -p l400` | object-runtime |
+| ADDLIBLE | Library lists | L3 operational | `l400cmd` -> `l400_addlible`, runtime session/job store plus env contract | Session library list UI | `test_phase1_object_core.sh` | library-list |
+| RMVLIBLE | Library lists | L3 operational | `l400cmd` -> `l400_rmvlible`, runtime session/job store plus env contract | Session library list UI | `test_phase1_object_core.sh` | library-list |
+| CHGLIBL | Library lists | L3 operational | `l400cmd` -> `l400_chglibl`, runtime session/job store plus env contract | Session library list UI | `test_phase1_object_core.sh` | library-list |
+| DSPLIBL | Library lists | L3 operational | `l400cmd` -> `l400_dsplibl` | Session library list UI | `test_phase1_object_core.sh` | library-list |
+| CHGCURLIB | Library lists | L3 operational | `l400cmd` -> `l400_chgcurlib`, runtime session/job store plus env contract | Session current library UI | `test_phase1_object_core.sh` | library-list |
+| RNMOBJ | Objects and libraries | L3 operational | `l400cmd` -> `l400_rnmobj` with authority | Object browser rename | `test_phase1_object_core.sh` | object-runtime |
+| CRTPGM | Program objects | L2 partial | Configured service compiles C source members; direct legacy path emits `CPF9898`. This is a Linux/400 extension, not module binding. | Module binding pending | `test_service_compilation.py` | toolchain |
+| CRTCLPGM | CL commands/toolchain | L3 operational | Configured service compiles CL members; legacy direct compiler remains available | PDM/SEU save, compile and replace | `test_service_compilation.py`, `test_toolchain_v1_demo.sh` | toolchain |
+| CRTCBLPGM | COBOL toolchain | L2 partial | Configured service invokes `cob400c` for free/fixed source members | Copybook members, listings and embedded SQL pending | `test_service_compilation.py`, `test_compiler_identity.py` | toolchain |
+| CALL | Program objects | L2 partial | Service executes a sealed native image; nested CL/C/COBOL calls share the calling job, cursors and transaction | Character parameters; by-reference parameters and activation groups pending | `test_runtime_database.py --call`, `test_compiler_identity.py` | toolchain |
+| GO | Interacting with the system | L1 stub-visible | `GO MAIN` can launch TUI; fallback emits `CPF9898` | Main menu | `cargo test -p os400-tui` | tui |
+| SIGNOFF | Interacting with the system | L1 stub-visible | terminal shell close best-effort; fallback emits `CPF9898` | Signoff | `cargo test -p os400-tui` | tui |
+| STRPDM | PDM | L1 stub-visible | `l400cmd` -> `l400_strpdm` emits `CPF9898` | PDM screen exists | `cargo test -p os400-tui` | tui |
+| STRSEU | SEU | L1 stub-visible | `l400cmd` -> `l400_strseu` emits `CPF9898` | SEU screen exists | `cargo test -p os400-tui` | tui |
+| STRSQL | Database files | L2 partial | `l400cmd` -> SQL runner | SQL screen | `test_admin_data_demo.sh` target, currently blocked by PF command exposure | database |
+| WRKMBRPDM | Database files/PDM | L1 stub-visible | `l400cmd` -> `l400_wrkmbrpdm` emits `CPF9898` | PDM member screen exists | `test_no_v1_silent_stubs.sh` | database |
+| DLTMBR | Database files | L1 stub-visible | `l400cmd` -> `l400_dltmbr` emits `CPF9898` | PDM gap | `test_no_v1_silent_stubs.sh` | database |
+| CPYMBR | Database files | L1 stub-visible | `l400cmd` -> `l400_cpymbr` emits `CPF9898` | PDM gap | `test_no_v1_silent_stubs.sh` | database |
+| CHGMBRD | Database files | L1 stub-visible | `l400cmd` -> `l400_chgmbrd` emits `CPF9898` | PDM gap | `test_no_v1_silent_stubs.sh` | database |
+| CRTPF | Database files | L2 partial | Creates a PF through `data_commands`; KEY/DATA schema, CHAR/NUM, validated lengths | PF viewer depends on existing objects | `libl400/tests/command_contract.rs`; integration qualification pending | database |
+| CRTLF | Database files | L2 partial | Creates an LF over an existing PF; arbitrary key definitions remain unsupported | PF/LF views depend on existing objects | `libl400/tests/command_contract.rs`; integration qualification pending | database |
+| DSPPFM | Database files | L2 partial | Reads an existing PF member with authority checks; missing members fail | PF viewer exists | `libl400/tests/command_contract.rs`; integration qualification pending | database |
+| CLRPFM | Database files | L2 partial | Clears an existing PF member with Change authority and CONFIRM(*YES) | PF gap | `libl400/tests/command_contract.rs`; integration qualification pending | database |
+| ADDPFM | Database files | L2 partial | Adds a named member to the current PF backend | PF gap | `libl400/tests/command_contract.rs`; integration qualification pending | database |
+| WRTPFM | Database files | L2 partial | Writes KEY/DATA to an existing PF member with validation and Change authority | PF gap | `libl400/tests/command_contract.rs`; integration qualification pending | database |
+| CRTDTAQ | Data queues | L2 partial | Creates a queue in an authorized library through the current backend | DTAQ viewer depends on existing objects | `libl400/tests/command_contract.rs`; integration qualification pending | data-queue |
+| SNDDTAQ | Data queues | L2 partial | Persists a message with Change authority | DTAQ gap | `libl400/tests/command_contract.rs`; integration qualification pending | data-queue |
+| RCVDTAQ | Data queues | L2 partial | Receives and flushes removal with WAIT(0); shared-service waiting remains unavailable | DTAQ gap | `libl400/tests/command_contract.rs`; integration qualification pending | data-queue |
+| DSPDTAQ | Data queues | L2 partial | Displays queue contents without consuming messages, with Use authority | DTAQ viewer exists | `libl400/tests/command_contract.rs`; integration qualification pending | data-queue |
+
+## Known phase-0 gaps
+
+- `libl400` has real PF/LF/DTAQ/auth modules, but several `l400cmd` FFI paths outside the object/library core are still L1. That is intentionally represented as "module backend exists" rather than "operational command".
+- Library-list commands persist through `L400_RUN_DIR/sessions/<job-or-session>.session`; TUI sets `L400_JOB_ID`, and non-interactive commands can use `L400_SESSION_ID` or the default session.
+- `CALL` is no longer a silent placeholder: it attempts native execution and reports CPF failure on authority, missing executable, or non-zero exit.
+- `WRKCMD STATUS(*ALL)` shows both `LEVEL` and `STATUS`; filters accept either maturity status or level code.
+
+## Servicio de datos PostgreSQL
+
+Revisión: 2026-10-03. Esta ruta se activa mediante `l400-runtime --database-config` y se consume con una sesión persistente. Con `L400_RUNTIME_SOCKET`, la línea de comandos, SQL y DSPPFM de la TUI comparten una sesión. `l400cmd` remite cada invocación al servicio; C y el backend C de CL mantienen una conexión por proceso. Las rutas directas restantes conservan el alcance de la tabla anterior. Todas las capacidades permanecen en L2 hasta completar autoridades, catálogo común y adopción por TUI/compiladores.
+
+| Comando | Función disponible | Evidencia |
+| --- | --- | --- |
+| CRTPF | Campos CHAR/INT/DEC/DATE/TIME/TIMESTAMP, claves duplicadas o únicas y primer miembro; DDS inline o desde SRCFILE/SRCMBR, con campos anulables y claves de dirección mixta. | `test_runtime_database.py --dds` |
+| CRTLF | Índice del PF y vista SQL; claves compuestas y duplicadas; DDS con PFILE y direcciones de clave independientes. | `test_runtime_database.py --dds` |
+| DSPFFD | Formato, campos, tipos, nulabilidad, claves, direcciones y textos DDS, con autoridad de uso. | `test_runtime_database.py --dds --authorities` |
+| CRTSRCPF, WRKMBRPDM | Creación de archivos SRC y listado de miembros autorizado; ADDPFM agrega miembros con tipo y texto. | `runtime_service.rs`, `test_runtime_database.py --clients --dds --authorities` |
+| CPYSRCF, CHGPFM, RMVM | Copia, cambio de tipo/texto y eliminación de un miembro SRC exacto; revisiones y acciones desde PDM. CPYMBR/CHGMBRD/DLTMBR se conservan como extensiones. | `runtime_service.rs`, `test_runtime_database.py --clients --authorities` |
+| ADDPFM | Miembro independiente con RRN propio; requiere `*ALL`. | `test_runtime_database.py` |
+| DSPFD, DSPDBR | Atributos PF/LF, claves, formatos, miembros, recuentos de la transacción y dependencias autorizadas; salida interactiva. | `test_runtime_database.py --catalog --authorities` |
+| OVRDBF, DLTOVR, DSPOVR | Overrides de archivo/miembro por job y nivel de CALL, consulta fusionada y eliminación; aplicados a aperturas de cursores. | `test_runtime_database.py --records --authorities --cobol --call` |
+| WRTPFM | Inserción o actualización por RRN, con conversión tipada. | `test_runtime_database.py` |
+| DSPPFM | Lectura de PF/LF por miembro; opción de bloqueo para actualización. | `test_runtime_database.py` |
+| CLRPFM | Eliminación transaccional de los registros de un miembro; requiere `*ALL`. | `test_runtime_database.py` |
+| STRSQL, RUNSQL | SQL PostgreSQL sobre los mismos datos y transacción del job. | `test_runtime_database.py` |
+| CRTLIB | Publicación recuperable de biblioteca xattr, con propietario autenticado y autoridad sobre QSYS. | `runtime_service.rs`, `test_runtime_database.py --authorities` |
+| Autoridades y metadata xattr | GRTOBJAUT/RVKOBJAUT/DSPOBJAUT/CHKOBJAUT con usuarios, grupos tipados y público; CHGOBJD mediante el servicio; rename/delete para tipos autocontenidos definidos en D10. | `runtime_service.rs`, `test_runtime_database.py --authorities` |
+| WRKLIB, WRKOBJ, DSPOBJD | Catálogo común de consulta, filtros, bibliotecas y QTEMP por job; usado por las pantallas TUI. | `test_runtime_database.py --catalog` |
+| CHKOBJINT | Revisión lógica PF/LF y xattr con autoridad, identidad y errores explícitos. Sin reparación; opción 9 en detalle. Alcance y límites en D01. | `runtime_service.rs`, `test_runtime_database.py --clients --authorities --catalog` |
+| CPYOBJ | Copia transaccional PF/LF y publicación recuperable de programas/comandos xattr; destino privado e identidad nueva. Opción 6 en objetos. | `runtime_service.rs`, `test_runtime_database.py --clients --authorities --catalog` |
+| CHGOBJD, RNMOBJ, DLTOBJ | Texto y ciclo de vida PF/LF transaccionales, con autoridades, dependencias, identidad y auditoría. | `test_runtime_database.py --catalog` |
+| GRTOBJAUT, RVKOBJAUT | Autoridades de usuario/grupo/público; revocación efectiva en jobs abiertos. RVKOBJAUT admite `AUT(*ALL)` y `GROUP(*GID:número)` para retirar la identidad almacenada. | `test_runtime_database.py --authorities` |
+| DSPOBJAUT, CHKOBJAUT | Consulta estructurada y verificación de autoridad de un perfil. | `test_runtime_database.py --authorities` |
+| STRCMTCTL, COMMIT, ROLLBACK | Inicio, confirmación y reversión de la transacción común. | `test_runtime_database.py` |
+
+La interfaz interna `L400RCD` ofrece cursores por job, lectura en ambas direcciones, límites por clave/RRN y actualización con bloqueo. Se utiliza desde la API de lenguajes y no se presenta como comando operativo IBM. Su contrato y restricciones figuran en [Acceso por registro](architecture/D04-record-cursors.md).
+
+Las respuestas estructuradas conservan campos nulos y caracteres de separación. La edición de registros de la TUI usa temporalmente la representación JSON de `VALUES`; los formularios de campos y la metadata de prompts requieren completar D06/D08.
+
+Los parámetros admitidos y las diferencias se documentan en [D04](architecture/D04-data-engine.md). La prueba integrada no sustituye la aceptación de los comandos conforme a su contrato completo.
+
+## Ruta batch autenticada — 2026-10-08 (L2 partial)
+
+La tabla histórica anterior describe rutas directas y no acredita el nuevo scheduler. En servicio, SBMJOB acepta únicamente CMD(CALL PGM(...)), JOB, JOBQ y JOBPTY. HLDJOB/RLSJOB/ENDJOB, WRKJOB y DSPJOBLOG usan número durable, no PID. WRKACTJOB presenta intentos activos autorizados. WRKUSRJOB conserva historial del UID autenticado por defecto; USER(*ALL) amplía únicamente a jobs ya autorizados. HLDJOBQ/RLSJOBQ/CHGJOBQ(MAXACT) y STRSBS/ENDSBS/CHGSBSD(MAXACT) gobiernan despacho persistente; ENDSBS conserva trabajos existentes. RCVJOB CONFIRM(*YES) reconoce interrupciones sin retry tras revisión. Parámetros fuera de este alcance fallan explícitamente. Detalles, límites y dependencias pendientes: [D05](architecture/D05-durable-scheduler.md). Las vistas y controles TUI comparten sesión y número durable. Los wrappers FFI WRKACTJOB/WRKJOB/HLDJOB/RLSJOB/ENDJOB configurados remiten al servicio y almacenan CPF/resultados estructurados; ENDJOB exige CONFIRM(*YES) antes del envío. Una conexión ya vinculada sigue siendo autenticada aunque se quite la variable de configuración; fallo terminal nunca habilita fallback local. No hay aceptación G05 ni migración del registry histórico.
+
+## Data areas autenticadas — subconjunto F05
+
+CRTDTAARA, CHGDTAARA, DSPDTAARA y RTVDTAARA usan namespace/autoridades y journal del servicio. TYPE(*CHAR), LEN 1–2000, bytes ASCII imprimibles y rangos POS/LEN con padding, sin truncamiento. Respuesta estructurada conserva espacios; RTVDTAARA no asigna variables CL. Metadata schema 12, estado L2 parcial; ruta directa local y ABI tipada no se infieren. Contrato y límites: [D05A](architecture/D05A-data-areas.md). No acepta G05 ni full.

@@ -6,6 +6,7 @@ members = [
     "l400-ebpf-common",
     "l400-loader",
     "c400_compiler",
+    "cob400_compiler",
     "cl_compiler/clc",
     "libl400",
     "os400-tui",
@@ -18,3 +19,7 @@ panic = "abort"
 
 [profile.release]
 panic = "abort"
+
+# BTF is required for kernel function relocation and verifier diagnostics.
+[profile.release.package.l400-ebpf]
+debug = 2

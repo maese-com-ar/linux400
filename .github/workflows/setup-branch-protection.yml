@@ -13,7 +13,7 @@ jobs:
 
     steps:
       - name: Protect main (no direct push, no deletion)
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9.0.0
         with:
           script: |
             await github.rest.repos.updateBranchProtection({
@@ -38,7 +38,7 @@ jobs:
             core.info('✅ main: protegido');
 
       - name: Protect testing (no direct push, no deletion)
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9.0.0
         with:
           script: |
             await github.rest.repos.updateBranchProtection({
@@ -63,7 +63,7 @@ jobs:
             core.info('✅ testing: protegido');
 
       - name: Protect develop (push directo OK, no deletion, no force-push)
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9.0.0
         with:
           script: |
             await github.rest.repos.updateBranchProtection({

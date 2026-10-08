@@ -1,359 +1,516 @@
-# Plan de implementacion hacia Linux/400 Version 1
+# Linux/400: plan maestro de implementación waterfall
 
-Fecha base: 2026-05-02
-Objetivo: cerrar una Version 1 operable, instalable, mantenible y recuperable, con experiencia basica de administracion tipo AS/400.
+Fecha de revisión: 2026-10-02. Estado: propuesta de línea base; los gates de este plan aún no están certificados.
 
-Este plan reemplaza planes previos centrados solo en UI. La prioridad de V1 es que el sistema pueda usarse como entorno operacional basico: instalar, actualizar, aplicar PTFs, respaldar, restaurar, administrar usuarios, jobs, job queues, spool, bibliotecas, objetos y datos desde Linux/400.
+## 1. Objetivo y criterio de producto terminado
 
-## Principios de V1
+Construir una distribución Linux cuyo modo habitual de trabajar sea reconocible para un operador, administrador y programador de AS/400: ingreso al sistema, menús, comandos, bibliotecas, programas, archivos, base de datos, trabajos, mensajes, spool y mantenimiento integrados. La shell queda para desarrollo interno y rescate excepcional. La pantalla verde es una parte de esa experiencia; también deben coincidir sus reglas de operación y sus resultados.
 
-- La TUI es la interfaz normal de operador; la shell queda para soporte/rescue.
-- Todo flujo critico debe tener comando, pantalla y prueba.
-- Cada accion destructiva requiere confirmacion y auditoria.
-- Cada feature debe degradar con mensaje Linux/400 claro si falta soporte del host.
-- El estado persistente de `/l400` y sus xattrs es parte central del producto.
-- Los gates de release deben probar instalacion, upgrade, backup/restore y operacion basica.
+No se requiere ejecutar binarios IBM ni importar aplicaciones sin adaptación. Sí se requiere que una persona familiarizada con AS/400 pueda realizar el trabajo cotidiano con conceptos, nombres, navegación y secuencias conocidas, sin aprender administración Linux para completar los procedimientos soportados.
+
+El producto se considerará logrado cuando pueda instalarse en una máquina vacía y operar una aplicación de negocio multiusuario completa: desarrollarla en CL/RPG/COBOL/C y SQL dentro del ambiente, usar pantallas y reportes definidos por la aplicación, ejecutar cierres batch, administrar permisos, diagnosticar fallos, respaldar, recuperar, actualizar y reiniciar conservando la consistencia de los datos.
+
+### Relación con la documentación anterior
+
+Este documento reemplaza la secuencia de implementación anterior. Conserva su trabajo aprovechable y sus controles de calidad, pero amplía la meta: la antigua V1 de operación básica CL/C es un antecedente y posible hito interno, no la definición de producto terminado. RPG, desarrollo integrado, datos transaccionales y aplicaciones interactivas dejan de ser un backlog indefinido.
 
-## Alcance de V1
+[La visión](../KERNEL.md), [el estado del proyecto](../PROJECT.md) y [la matriz de comandos](../COMMAND_MATRIX.md) siguen siendo insumos. Sus divisiones V1/V2 y sus cierres históricos deben conciliarse en F00/F01 con este alcance. No se considera implementada una capacidad por figurar en cualquiera de esos documentos. Esta revisión del plan no certifica pruebas ni modifica el código existente.
 
-V1 debe incluir:
+## 2. Alcance de la distribución objetivo
 
-- instalacion live/install e instalada con persistencia;
-- actualizacion y PTFs con precheck, apply, rollback y auditoria;
-- backup/restore completo y verificable;
-- administracion de usuarios y autoridades;
-- administracion de bibliotecas, objetos y datos;
-- work management basico: QINTER, QBATCH, job queues y logs;
-- spool basico: output queues, spool files, estados y retencion;
-- comandos y pantallas para operacion diaria;
-- CL y C como lenguajes soportados de V1;
-- PF/LF/DTAQ y SQL minimo operativo;
-- soporte/rescue y reportes diagnosticos.
+### 2.1 Requisitos funcionales obligatorios
+
+Los identificadores siguientes son estables. F01 descompone cada familia en requisitos atómicos, parámetros soportados, errores y pruebas. Ninguna familia puede trasladarse a una versión futura para declarar cumplido este objetivo.
+
+| ID | Capacidad y mínimo exigido | Construcción principal | Aceptación |
+| --- | --- | --- | --- |
+| R01 | Consola local y remota, sign-on/sign-off, menús del sistema y de aplicaciones, línea de comandos, F4, ayuda contextual, opciones por fila, mensajes y navegación consistente. | F04, F07, F08 | A01, A03, A11 |
+| R02 | Objetos tipados, bibliotecas, nombres calificados, búsqueda por `*LIBL`/`*CURLIB`, `QTEMP` privado por job, descripciones, miembros y dependencias. | F04 | A02, A03 |
+| R03 | Perfiles, grupos, ownership, autoridades sobre objetos y datos, `*PUBLIC`, listas de autorización, autoridades especiales y auditoría. | F04 | A02, A08 |
+| R04 | Comandos CL con un contrato único para consola, TUI y programas; parámetros, defaults, validación, mensajes diagnósticos/de escape y ayuda. | F04, F07 | A03, A06 |
+| R05 | Jobs interactivos y batch, subsistemas, job queues, job descriptions/classes, planificación, prioridad, límites, hold/release/end y job logs persistentes. | F05 | A05, A06 |
+| R06 | Mensajes de programa y operador, `QSYSOPR`, historial, mensajes que requieren respuesta, data areas y DTAQ persistentes con espera. | F05 | A05, A06 |
+| R07 | Base de datos integrada: PF/LF, miembros, DDS, acceso por registro y SQL sobre los mismos datos, tipos exactos, bloqueos, transacciones, journaling y recuperación. | F06 | A04, A09 |
+| R08 | Fuentes catalogadas, PDM/SEU o equivalentes con la misma forma de uso, compilación, listados, referencias, depuración y programas/servicios catalogados. | F07 | A03 |
+| R09 | CL, RPG, COBOL, C y SQL en subconjuntos útiles y explícitos, llamadas entre lenguajes y acceso uniforme a datos, mensajes y jobs. | F07 | A03, A04 |
+| R10 | Archivos de pantalla y de impresora: formularios, subfiles, teclas, validaciones y reportes definidos por programas; no sólo pantallas administrativas fijas. | F07 | A04, A07 |
+| R11 | Output queues, spool, writers, retención, consulta, hold/release, impresión/exportación y autorización por trabajo/salida. | F05, F07 | A05, A07 |
+| R12 | Operación diaria desde menús/comandos: valores del sistema, almacenamiento, red, servicios, sesiones, recursos, logs y apagado ordenado. | F08 | A01, A05, A11 |
+| R13 | Guardar/restaurar objetos, bibliotecas y sistema, copia consistente con actividad controlada, validación, restauración selectiva y recuperación en otra máquina. | F09, F10 | A09 |
+| R14 | Mantenimiento firmado, PTFs, dependencias, precheck, aplicación, inventario, migraciones, reversión o recuperación documentada y rescate. | F09, F10 | A10 |
+| R15 | Distribución instalable, IPL, persistencia, actualización, soporte, documentación y perfiles `dev`, `degraded`, `full` observables. | F10, F13 | A01, A10, A11 |
 
-Fuera de V1:
+### 2.2 Contrato mínimo de lenguajes y aplicaciones
 
-- RPG;
-- SQL avanzado como lenguaje de desarrollo completo;
-- compatibilidad binaria IBM i;
-- emulacion completa de 5250;
-- service programs productivos completos si no son necesarios para V1.
+Se preserva el modelo de programación, sin prometer compatibilidad general de fuentes IBM. La lista exacta de sentencias, operaciones, APIs y palabras clave se congela en F01; los elementos no soportados deben diagnosticarse con ubicación y explicación.
 
-## Fase 1: estabilizar base operacional
+| Lenguaje o definición | Mínimo del producto objetivo |
+| --- | --- |
+| CL | Variables y parámetros tipados, expresiones, condiciones, bucles, procedimientos soportados, `CALL`, ejecución de comandos, `MONMSG`, mensajes, envío batch y acceso a archivos/data areas/DTAQ. |
+| RPG | RPG IV en formato libre y un subconjunto fijo documentado; decimales, estructuras, indicadores necesarios, procedimientos, llamadas, `CHAIN`, `SETLL`, `READ`, `READE`, escritura/actualización/borrado, pantallas, reportes y SQL embebido. |
+| COBOL | Data Division, registros y decimales exactos, control de flujo, `CALL`, acceso secuencial/indexado, integración con pantallas/reportes y SQL embebido. Evaluar reutilización de un compilador existente antes de escribir otro. |
+| C | Toolchain nativo integrado mediante `c400c`, headers y ABI estables del runtime, autoridad de ejecución, acceso a objetos/datos y diagnóstico desde el entorno. |
+| SQL | DDL/DML, campos tipados, claves/constraints, joins, filtros, orden, agregación, parámetros, cursores y transacciones; uso interactivo y embebido. |
+| DDS | PF/LF con campos, claves compuestas/duplicadas, selección y formatos; DSPF con campos, indicadores, teclas y subfiles; PRTF con formatos, paginación y totales. |
+| Modelo de programas | `*PGM`, módulos, `*SRVPGM`, directorios de enlace y firmas; contexto de llamada y ciclo de vida de recursos semejante a activation groups, con las simplificaciones publicadas. |
 
-Estado: completada.
+Un ejemplo trivial que imprime texto no valida un lenguaje. Cada uno debe participar en la aplicación de aceptación y producir errores, mensajes, datos y salida observables desde Linux/400.
 
-Objetivo: asegurar que lo ya implementado sea confiable como base de V1.
+### 2.3 Límites y diferencias admitidas
 
-Tareas:
+- Linux conserva su kernel, procesos, memoria virtual, drivers y sistema de archivos. No se implementan TIMI, almacenamiento de nivel único ni compatibilidad binaria IBM i.
+- No se exige compatibilidad general EBCDIC, protocolos SNA, todo RPG histórico ni todos los comandos/APIs IBM. Encoding, ordenamiento, fechas y conversión de datos tendrán contratos explícitos.
+- La referencia operacional es AS/400/IBM i de pantalla verde; IBM i 7.6 documenta la semántica elegida. Las diferencias históricas relevantes se registran por requisito.
+- Se exige comportamiento de terminal familiar; un servidor TN5250 compatible con clientes IBM no es condición de cierre. Consola y acceso remoto seguro deben cubrir los mismos procedimientos y teclas.
+- Alta disponibilidad entre nodos, particionamiento equivalente a LPAR, cinta/ópticos y periféricos IBM específicos quedan como ampliaciones posteriores. No se posterga la recuperación de un nodo.
+- No se requiere DAX/PMEM/CXL, un fork permanente del kernel ni una cuenta de nube. Backup local y operación sin Internet son obligatorios.
+- Rutas Linux, ejecutables nativos y motores de terceros pueden sostener el sistema. Deben quedar integrados detrás de los contratos de objetos, jobs, autoridad y comandos.
+- Las extensiones Linux/400 se identifican como tales. En particular, el repositorio usa tipos propios `*SAVF` y `*SPLF`; no se presupone que todo tipo o comando propio sea una representación literal del catálogo IBM.
 
-- [x] Revisar comandos actuales y clasificarlos como estable, experimental o stub.
-- [x] Hacer que `DSPCMD`/`WRKCMD` muestren estado, autoridad, parametros y ejemplos de cada comando.
-- [x] Garantizar que todos los comandos sensibles emitan status CPF o equivalente.
-- [x] Unificar validacion de autoridad para create/change/delete/call/spool/jobs.
-- [x] Asegurar que `l400-bootstrap` cree objetos base, `*OUTQ`, `*JOBQ`, perfiles y metadata versionada.
-- [x] Expandir `CHKOBJINT` para `*OUTQ`, `*JOBQ`, `*USRPRF`, PF/LF/DTAQ y `*PGM`.
-- [x] Agregar tests de regresion por comando critico en `libl400`.
+## 3. Punto de partida y tratamiento de lo existente
 
-Criterio de cierre:
+Inspección documental y de código al 2026-10-02, sobre el árbol de trabajo, incluyendo modificaciones locales previas. No es una certificación de ejecución. La evaluación distingue conservar, adaptar y someter a prueba antes de elegir una arquitectura.
 
-- `cargo test -p l400`, `cargo test -p clc` y `cargo test -p os400-tui` pasan.
-- Los comandos V1 tienen metadata visible.
-- No hay stubs silenciosos en flujos V1.
+| Área / evidencia en el repositorio | Base aprovechable | Brecha que condiciona el plan | Tratamiento |
+| --- | --- | --- | --- |
+| `libl400/src/object.rs`, `bootstrap.rs`, `storage.rs`, `runtime.rs` | Objetos/xattrs, metadata, bibliotecas, resolución y estado de sesión. | Identidad física por ruta/nombre; `QTEMP` aparece en bootstrap común. Faltan pruebas de aislamiento por job, colisiones por tipo y durabilidad conjunta. | Conservar APIs útiles; rediseñar identidad, contexto y persistencia donde lo exija F02. |
+| `l400-ebpf-common/src/lib.rs` | Tipos compartidos, incluidos `*SAVF`, `*MSGQ`, `*SBSD`, `*AUTL` y `*SPLF`. | Reconocer el tipo no implementa su ciclo de vida. Los prefijos de cuatro bytes no deben confundir tipos nuevos. | Mantener contrato `no_std`; versionar y probar todos los consumidores. |
+| `auth.rs`, `usrprf.rs`, `audit.rs`, eBPF/loader | Autoridades básicas, manifiesto, perfiles y hooks. | Identidad de sesión, UID y entorno deben converger en una frontera confiable; la cobertura kernel es parcial. | Conservar componentes; completar autenticación, autoridad uniforme y protección de metadata. |
+| `db.rs`, `dtaq.rs`, `bdb_native.rs` | PF/LF/miembros/DTAQ y SQL inicial; `sled` por defecto, Berkeley DB opt-in. | `write_rcd` actualiza PF e índices por pasos; `insert_idx`/`setll` no acreditan duplicados/cursores completos; SQL se centra en KEY/DATA. | No congelar el motor por inercia. Probar transacciones, SQL, multiproceso y recuperación en F02. |
+| `cgroup.rs`, `bin/sbmjob.rs` | Registros de jobs, ejecución batch y cgroups. | Cambiar metadata de estado no demuestra suspensión, scheduling durable ni recuperación tras caída del scheduler. | Reutilizar adaptadores; completar gestor de trabajos con estados verificables. |
+| `cmd.rs`, `ffi_commands.rs`, `bin/l400cmd.rs` | Catálogo, dispatcher y rutas funcionales de objetos. | Persisten rutas no implementadas en autoridad, PF/LF/DTAQ y desarrollo; TUI y FFI no siempre usan el mismo servicio. | Unificar contratos y eliminar divergencias; conservar el rechazo visible de stubs. |
+| `cl_compiler/clc`, `c400_compiler` | CL con AST/backends y C nativo catalogado. | Sin frontend RPG/COBOL integrado ni ABI completa entre lenguajes; cobertura CL parcial. | Ampliar después de fijar runtime, datos y ABI; decidir qué compiladores reutilizar. |
+| `os400-tui/src/screens` | Sign-on, menús, F4, objetos, jobs, PDM/SEU, SQL y vistas administrativas. | Pantallas existentes no garantizan backend integrado; falta runtime de pantallas de aplicaciones DSPF. | Conservar navegación/componentes y conectarlos al servicio común. |
+| `backup.rs`, `ptf.rs`, crates PTF, scripts de runtime/build | Prototipos de backup/PTF, rootfs Alpine, ISO, instalación, migración y soporte. | Contratos de consistencia, destinos, integridad, firma, reversión e instalación requieren calificación. | Reutilizar tras pruebas; resolver base de distribución y empaquetado en F02. |
+| `scripts/test`, tests de TUI | Demos y gates útiles para regresión. | `test_l400_backup_restore.sh` prueba `rsync -aX`; algunos smoke TUI sustituyen `l400cmd`; `test_full_profile.sh` incluye comprobaciones estáticas. | Conservar como pruebas de su alcance; añadir aceptación real sin sustitutos. |
 
-## Fase 2: instalacion y primer arranque
+Las fases 0 y 1 del plan anterior registraban avances de matriz, stubs visibles, objetos, tipos y library list. Se trasladan como evidencia candidata para F00/F04, no se borran ni se dan por inexistentes. Sus checks no certifican automáticamente los nuevos requisitos.
 
-Estado: completada.
+También se deben conciliar afirmaciones desactualizadas entre [BACKUP_RESTORE.md](../BACKUP_RESTORE.md), [PTF_FORMAT.md](../PTF_FORMAT.md), PROJECT y código: un comando descrito no equivale a un comando ejecutable.
 
-Objetivo: que la instalacion sea repetible, diagnosticable y validada por gate.
+## 4. Método waterfall y gobierno del alcance
 
-Tareas:
+### 4.1 Secuencia y gates
 
-- [x] Endurecer `install-linux400` para errores de disco, particion, EFI, rootfs y persistencia.
-- [x] Agregar pantalla TUI de instalacion/resumen cuando el boot sea `install`.
-- [x] Registrar en `/l400` version instalada, build id, metadata version y perfil de plataforma.
-- [x] Validar que el primer arranque cree o repare objetos base sin borrar datos del operador.
-- [x] Mejorar modo rescue con opciones: montar `/l400`, support report, upgrade check, restore y shell.
-- [x] Hacer que `test_e2e_install_qemu.sh` verifique persistencia de objetos, usuarios, spool y jobs.
+Requisitos y diseño se cierran antes de la construcción productiva. F02 admite prototipos acotados para reducir riesgos; no habilita desarrollar funcionalidades con contratos sin decidir. F04–F10 son paquetes de construcción ordenados. Dentro de una fase se puede trabajar en paralelo sobre interfaces congeladas.
 
-Criterio de cierre:
+| Fase | Resultado exigido | Entrada | Gate de salida / responsable principal |
+| --- | --- | --- | --- |
+| F00 | Inventario y diagnóstico reproducibles. | Árbol actual. | G00: diagnóstico aceptado / líder técnico y QA. |
+| F01 | Requisitos, alcance y experiencia de referencia. | G00. | G01: requisitos fijados / responsable de producto y referente AS/400. |
+| F02 | Arquitectura elegida y riesgos estructurales resueltos. | G01. | G02: arquitectura viable / arquitectura, datos, seguridad y plataforma. |
+| F03 | Diseño detallado, contratos y plan de pruebas. | G02. | G03: construcción autorizada por diseño / líder técnico y QA. |
+| F04 | Núcleo de objetos, seguridad y comandos. | G03. | G04: base operacional / runtime y seguridad. |
+| F05 | Jobs, mensajes, DTAQ y spool. | G04. | G05: operación concurrente / runtime y operación. |
+| F06 | Base de datos transaccional e integrada. | G05. | G06: datos confiables / responsable de datos y QA. |
+| F07 | Lenguajes, herramientas y aplicaciones interactivas. | G06. | G07: desarrollo completo / toolchain y experiencia. |
+| F08 | Consola y administración cotidiana completas. | G07. | G08: procedimientos sin shell / experiencia y operación. |
+| F09 | Respaldo, recuperación lógica y mantenimiento. | G08. | G09: estado recuperable / plataforma, datos y seguridad. |
+| F10 | Distribución, instalación, IPL y rescate. | G09. | G10: sistema instalable / plataforma. |
+| F11 | Integración y calificación del sistema. | G10. | G11: candidato técnicamente apto / QA independiente. |
+| F12 | Aceptación de usuarios y fidelidad operacional. | G11. | G12: objetivo de producto aceptado / producto y usuarios de referencia. |
+| F13 | Publicación y transferencia a operación. | G12. | G13: release soportable / release y operación. |
 
-- `RUN_E2E_INSTALL=1 ./scripts/test/test_release_rc.sh` instala, reinicia y valida persistencia.
-- El operador puede reconocer modo live/install/installed desde TUI o support report.
+La dependencia es `G00 → G01 → … → G13`. Cada gate requiere todos los anteriores vigentes. Una corrección que cambie un contrato reabre el primer gate afectado y sus verificaciones dependientes; no se transforma silenciosamente el waterfall en acumulación de features.
 
-Commit: 4e5df62 - feat(phase2): Implement Phase 2 - Installation and first boot
+### 4.2 Evidencia, responsables y control de cambios
 
-## Fase 3: actualizacion y PTFs
+- Cada fase tiene un responsable nominal, revisor técnico y verificador. Los roles pueden compartir personas en un equipo pequeño; el riesgo de autoaceptación debe quedar registrado. La aceptación F12 necesita usuarios externos al desarrollo del flujo.
+- Registro mínimo de gate: versión/commit y diff del árbol probado, perfil/hardware, requisitos cubiertos, pruebas y resultados, artefactos, defectos abiertos, decisión, fecha y responsables.
+- Estados de fase: pendiente, en ejecución, en verificación, aceptada o reabierta. El estado inicial de todas las fases nuevas es pendiente; no se hereda un porcentaje de avance.
+- No cierra un gate con pérdida de datos, escalada de autoridad, inconsistencia transaccional, recuperación fallida o incumplimiento de un requisito obligatorio. Defectos menores sólo con impacto, responsable y fecha de resolución; no pueden ocultar una capacidad ausente.
+- Un cambio de alcance registra motivo, requisitos afectados, impacto en datos/ABI/comandos, costo, plazo y gates que deben repetirse. Quitar una familia R01–R15 cambia el objetivo y requiere una decisión explícita de producto.
+- F03 construye la WBS estimada por paquete, con esfuerzo optimista/probable/pesimista, capacidad real del equipo y reserva por riesgos. No se fijan fechas confiables antes de resolver motor de datos, compiladores y distribución.
+- No usar cantidad de archivos, pantallas o comandos como porcentaje de producto. Medir requisitos aceptados y escenarios completos.
 
-Estado: en progreso (80%).
+### 4.3 Madurez de funciones y entregas internas
 
-Objetivo: introducir mantenimiento versionado estilo PTF con opcion *SERVICE (sin tapes).
+Se conservan L0 `planned`, L1 `stub-visible`, L2 `partial`, L3 `operational`, L4 `ibmi-shaped` y L5 `release-gated` de la matriz actual. L4 significa conformidad con el contrato Linux/400 de referencia elegido, no compatibilidad IBM certificada. L5 debe enlazar evidencia ejecutada; aparecer en un script no basta.
 
-Tareas:
+Un comando `stable` debe alcanzar L3. Toda ruta y parámetro del alcance final debe alcanzar L5; un error honesto de «no implementado» mejora L1, pero no satisface un requisito obligatorio. Los parámetros fuera del subconjunto publicado se rechazan antes de modificar estado.
 
-- [x] Definir formato de paquete PTF: manifiesto, version origen/destino, archivos, scripts, checksum y rollback.
-- [x] Crear comando `DSPPTF` para listar PTFs aplicados y pendientes.
-- [x] Crear comando `APYPTF` con `OPTION(*CHECK|*APPLY|*ROLLBACK)` y `CONFIRM`.
-- [x] Integrar `l400-upgrade-check` como precheck obligatorio de `APYPTF`.
-- [x] Expandir `l400-migrate` para migraciones idempotentes por version.
-- [x] Auditar apply/rollback con usuario, fecha, build id y resultado.
-- [x] Agregar pantalla TUI de mantenimiento/PTF (WRKPTF).
-- [x] Agregar tests de PTF con paquete falso, apply, rollback y downgrade rechazado.
-- [ ] Desarrollar servidor PTF (l400-ptf-server) para proveer PTFs via HTTP (SERVICE option) - pendiente: servir paquetes completos.
-- [ ] Crear modo de compilacion para generar PTFs (l400-ptf-create) - pendiente: registrar destinos de archivos en manifiesto.
-- [ ] Implementar instalacion real de archivos en APYPTF.
-- [x] Documentar sistema PTF (docs/PTF_FORMAT.md).
+Pueden emitirse imágenes internas después de G05, G07 o G10 para inspección. Se etiquetan como incompletas; sólo G13 constituye el producto objetivo. Las antiguas etiquetas V1/V1.1/V2 no permiten rebajar los gates.
 
-Criterio de cierre:
+## 5. Decisiones arquitectónicas obligatorias antes de construir
 
-- Un PTF puede aplicarse y revertirse en entorno de prueba.
-- El sistema bloquea downgrades de metadata sin restore.
-- `DSPPTF` y support report muestran historial de mantenimiento.
-- Servidor PTF disponible via HTTP para opcion *SERVICE (sin soporte de tapes).
-- Herramienta de compilacion genera paquetes PTF validos con destinos de archivos.
-- Servidor PTF disponible via HTTP para opcion *SERVICE (sin soporte de tapes).
-- Herramienta de compilacion genera paquetes PTF validos.
+F02 cierra cada decisión en un ADR con alternativas, prueba, selección, consecuencias y migración. Esta tabla define preguntas y restricciones, no da por aprobada la tecnología actual.
 
-Commits:
-- 82c1e71 - feat(phase3): Implement Phase 3 - PTFs y Actualización (SERVICE option)
-- defdddd - docs(phase3): Mark Phase 3 as 90% completed
-- (pendiente) feat(phase3): Complete TUI screen and finalize Phase 3
+| ADR | Decisión y prueba obligatoria |
+| --- | --- |
+| D01: catálogo y almacenamiento | Identidad `(biblioteca, nombre, tipo)`, atributos/subtipos, nombres y colisiones; `QTEMP` por job; relación catálogo/xattrs/datos; operaciones atómicas de crear, renombrar, copiar y borrar. Definir qué fuente resuelve cada conflicto y cómo se recupera. |
+| D02: frontera de ejecución | Servicio dueño del estado y clientes TUI/CL/FFI; IPC autenticado, identidad no falsificable por `L400_USER`, herencia de contexto, concurrencia multiproceso y comportamiento ante caída del servicio. Evitar abrir bases incompatibles desde cada proceso. |
+| D03: seguridad efectiva | Correspondencia perfil/UID/grupos, evaluación de autoridad, credenciales, mínimo privilegio y protección de xattrs/contenido frente a acceso Linux directo. `user.l400.objtype` identifica el tipo, pero una etiqueta modificable no es por sí sola un límite de seguridad. |
+| D04: motor de datos | Comparar mantener/extender backend actual con integrar un motor transaccional existente. Prototipo: dos jobs actualizan dos PF y sus LF, leen por SQL y registro, sufren caída y recuperan sin divergencia. Medir costo de miembros, RRN, decimales, claves duplicadas, locks, journal y migración. Elegir un motor antes de G02. |
+| D05: modelo de jobs | Scheduler, persistencia, estados, límites, mapping a procesos/cgroups, cierre ordenado, recuperación de trabajos pendientes y política para trabajos interrumpidos. No reejecutar automáticamente efectos externos sin contrato de idempotencia. |
+| D06: comandos y mensajes | Gramática común de invocaciones y esquema `*CMD`; semántica de CL sobre esos comandos; resultado estructurado, mensajes y pila de llamadas. TUI, FFI y compilador no mantienen implementaciones divergentes. |
+| D07: lenguajes y ABI | Reutilizar/adaptar o construir frontends RPG/COBOL; contratos de tipos, decimales, parámetros, errores, binding, servicios y contexto de ejecución. Prototipo CL→RPG/COBOL→runtime con datos y mensaje de error. |
+| D08: terminal y archivos externos | Consola local/remota, modelo DSPF/PRTF, subfiles, teclas/ayuda y automatización de terminal; nombres y opciones Linux/400 frente a IBM. Prototipo de formulario y subfile conducidos por un programa. |
+| D09: distribución y mantenimiento | Evaluar base Alpine existente, libc/toolchains, init, arquitectura inicial, kernel, eBPF, ZFS y formatos de paquetes. Prototipo mínimo de instalación/arranque/persistencia/recuperación. Inventario de licencias y redistribución de componentes. |
+| D10: durabilidad y recuperación | Límites transaccionales entre metadata, DB, jobs y spool; backup consistente, journal, checkpoints, versiones de datos/ABI, migraciones y política de downgrade. No confundir WAL del motor, journal visible y auditoría de seguridad. |
 
-## Fase 4: backup, restore e integridad
+El código de prototipo sólo entra al producto después de pasar los criterios del diseño. Si una prueba esencial falla, se cambia la solución y se repite G02 antes de multiplicar funcionalidades sobre ella.
 
-Estado: completado (100%).
+## 6. Fases de ejecución
 
-Objetivo: convertir las recetas actuales de backup/restore en operacion Linux/400.
-Focus: **only *SAVF option** (no tapes or optical support).
-Uses `mega.io` as backend device.
+Las entradas y responsables de cada fase son los de la tabla anterior. Las pruebas de salida se agregan a la regresión permanente.
 
-Tareas:
+### F00 — Auditoría del punto de partida
 
-- [x] Crear comandos `SAVLIB`, `SAVOBJ`, `SAVSYS` o equivalentes V1. (**only *SAVF**)
-- [x] Crear comandos `RSTLIB`, `RSTOBJ`, `RSTSYS` o equivalentes V1. (**only *SAVF**)
-- [x] Preservar xattrs, ownership Linux/400, auth manifest, PF/LF/DTAQ y spool cuando aplique.
-- [x] Soportar backend de backup por `rsync -aX`, `tar --xattrs` y, si existe ZFS, snapshot/send.
-- [x] Ejecutar `CHKOBJINT` despues de restore.
-- [x] Agregar pantalla TUI de backup/restore con progreso y resultado.
-- [x] Documentar procedimiento de restore desde rescue.
-- [x] Ampliar `test_l400_backup_restore.sh` con usuarios, autoridades, outq, spool y job logs.
-- [x] Agregar soporte para `mega.io` device (no tapes/optical).
-- [x] Preparar instalador para incluir `mega.io` y pedir usr/pwd.
-- [x] Documentar configuracion de `mega.io` en instalador.
+**Propósito:** establecer qué sirve y qué debe adaptarse o sustituirse.
 
-Criterio de cierre:
+**Trabajo:**
 
-- Backup completo de `/l400` restaura objetos, datos, xattrs y autorizaciones (**via *SAVF**).
-- Restore selectivo de biblioteca/objeto funciona en tests (**via *SAVF**).
-- La TUI muestra exito/falla y proximo paso operativo.
-- Instalador configura `mega.io` con credenciales y montaje automatico.
+- Inventariar rutas reales desde comando, TUI, FFI y compilador hasta almacenamiento; incluir binarios/symlinks y operaciones privilegiadas.
+- Reconciliar las fases 0/1 anteriores, PROJECT y COMMAND_MATRIX con el árbol actual, preservando las modificaciones locales y su procedencia.
+- Ejecutar gates de desarrollo disponibles en entornos aislados. Registrar los bloqueos de host y los fallos preexistentes por separado.
+- Clasificar tests como unitarios, integración real, simulados, estáticos o manuales; identificar cuáles verifican efectos y persistencia, no sólo texto/exit code.
+- Catalogar formatos persistidos, APIs públicas, datos existentes y requisitos de migración; inventariar dependencias y licencias.
 
-Commits:
-- (pendiente) feat(phase4): Implement Phase 4 - Backup/Restore (*SAVF option, mega.io)
+**Entregables:** inventario técnico, matriz de madurez revisada, mapa de datos/interfaces, resultados iniciales y lista de reutilización/adaptación/reemplazo con evidencia.
 
-Documentacion: `docs/BACKUP_RESTORE.md`
+**G00:** cada familia R01–R15 tiene evidencia o ausencia explícita; ningún cierre previo depende únicamente de documentación, mocks o presencia de tipos. Los riesgos estructurales tienen dueño.
 
-## Fase 5: usuarios, perfiles y autoridades
+### F01 — Requisitos y especificación de experiencia
 
-Estado: completada (100%).
+**Propósito:** transformar «que apenas se note que no es un AS/400» en comportamientos comprobables.
 
-Objetivo: cerrar administracion de usuarios V1.
+**Trabajo:**
 
-Tareas completadas:
+- Definir tareas y permisos de operador, administrador de seguridad, programador, usuario de aplicación y soporte.
+- Especificar menús, pantallas, teclas, ayudas, mensajes, secuencias de recuperación y vocabulario; distinguir uso tradicional y extensiones Linux/400.
+- Descomponer R01–R15, cerrar subconjuntos de lenguajes/DDS/SQL/comandos y casos explícitamente no soportados.
+- Especificar la aplicación de aceptación de ventas/inventario de la sección 8 antes de desarrollar sus capacidades.
+- Acordar hardware, carga, tiempos, persistencia, seguridad, objetivos de recuperación y fidelidad de las secciones 7/8.
+- Reconciliar KERNEL, PROJECT, README y documentación operativa con la meta completa; conservar las notas históricas como tales.
 
-- [x] Completar comandos dedicados `CRTUSRPRF`, `CHGUSRPRF`, `DLTUSRPRF`, `DSPUSRPRF`.
-- [x] Definir atributos V1 de perfil: status, UID, texto, home/current library, grupos o perfiles suplementarios.
-- [x] Integrar cambio/validacion de password si el perfil se enlaza a PAM/Linux (via chpasswd/passwd).
-- [x] Hacer que `WRKUSRPRF` use esos comandos en vez de acciones parciales.
-- [x] Expandir auditoria `USRPRF_CHANGE`, grants, revokes y logins.
-- [x] Agregar tests de crear, deshabilitar, reactivar, borrar y denegar login/uso.
-- [x] Aplicar autorizacion runtime a todos los comandos administrativos (CRTUSRPRF, CHGUSRPRF, DLTUSRPRF, DSPUSRPRF).
+**Entregables:** especificación de requisitos, catálogo de tareas, mapa de pantallas, catálogo de comandos/semántica, matriz de diferencias, escenarios de aceptación y umbrales congelados.
 
-Criterio de cierre:
+**G01:** cada requisito tiene prioridad obligatoria/opcional, fuente, comportamiento observable, error esperado, fase y prueba. Las capacidades esenciales no figuran como «V2 por definir». Producto y referente AS/400 aceptan el alcance.
 
-- [x] Un administrador puede gestionar perfiles desde TUI.
-- [x] Autoridades sobre objetos se conservan en backup/restore.
-- [x] Denegados aparecen en auditoria y tienen mensaje operativo claro.
+### F02 — Arquitectura y pruebas de viabilidad
 
-Commit: 8dfdcfa - feat(phase5): Implement Phase 5 - User profiles and authorities (V1)
+**Propósito:** resolver las decisiones caras antes de implementar el producto.
 
-## Fase 6: work management y job queues
+**Trabajo:**
 
-Estado: completada (100%).
+- Cerrar D01–D10 mediante prototipos acotados y comparación de alternativas.
+- Definir límites de confianza, procesos privilegiados, autenticación de sesión, ownership del almacenamiento y recuperación de cada servicio.
+- Probar el motor con concurrencia y caída, interoperabilidad de lenguajes, formulario/subfile y arranque de una imagen mínima.
+- Elegir el modelo físico y el plan de migración de los objetos y datos actuales; mantener los contratos `PF_MEMBER`, `LF_IDX_<name>` y `DTAQ` o migrarlos explícitamente.
+- Definir perfiles soportados y la matriz de kernel/toolchain/filesystem; eBPF y ZFS se prueban en laboratorio preparado, no se infieren por versión de kernel.
 
-Objetivo: hacer que jobs y colas sean una herramienta operacional, no solo una demo.
+**Entregables:** ADRs, arquitectura de servicios/datos, modelo de amenazas, prototipos reproducibles, informe de viabilidad y registro de riesgos actualizado.
 
-Tareas completadas:
+**G02:** todas las decisiones D01–D10 están cerradas; los prototipos prueban los riesgos esenciales con resultados. No quedan elecciones de motor, identidad, ABI o base de distribución abiertas para la construcción.
 
-- [x] Formalizar `*JOBQ` como tipo valido en contrato comun (en l400-ebpf-common/src/lib.rs y object.rs).
-- [x] Crear/normalizar comandos `CRTJOBQ`, `DLTJOBQ`, `HLDJOBQ`, `RLSJOBQ`, `WRKJOBQ`.
-- [x] Persistir metadata de job queue y relacion con subsistema (storage.rs: L400_JOBQ_*_ATTR).
-- [x] Mejorar `SBMJOB` con usuario, jobq, prioridad, log y salida spool (soporta QBATCH y QINTER).
-- [x] Completar pantallas de job detail, job log y job queue (work_mgmt.rs, wrk_job.rs).
-- [x] Manejar terminacion controlada vs inmediata con auditoria (cgroup.rs, audit.rs).
-- [x] Agregar tests de hold/release/end, jobs fallidos y salida spool (cgroup.rs tests).
+### F03 — Diseño detallado y preparación de verificación
 
-Nuevas funciones agregadas:
+**Propósito:** dar a implementación y QA contratos suficientes para trabajar sin inventar semántica sobre la marcha.
 
-- `l400_crtjobq()` - Crear cola de trabajos con atributos (status, subsystem, max_active, priority).
-- `l400_dltjobq()` - Eliminar cola de trabajos (verifica que no tenga jobs activos).
-- `l400_hldjobq()` - Retener cola de trabajos (pone cola en *HLD y suspende jobs).
-- `l400_rlsjobq()` - Liberar cola de trabajos (pone cola en *ACTIVE y reactiva jobs).
-- `list_jobs_at()` ya existia en cgroup.rs para listar jobs en una cola especifica.
+**Trabajo:**
 
-Criterio de cierre:
+- Especificar schemas/versiones, IPC/FFI, tipos, layout de registros, reglas de autoridad y códigos de mensaje.
+- Definir máquinas de estado de sesión, job, subsistema, spool, backup y PTF, incluyendo cancelación, timeout, caída y reinicio.
+- Diseñar parser/metadata de comandos, reglas de resolución, fuentes/miembros, pantallas, SQL/registro y compilación/binding.
+- Diseñar migración, backup consistente, recovery y actualización con sus puntos de interrupción.
+- Preparar fixtures, corpus de lenguajes/DDS, datos esperados, harness de terminal y plan de inyección de fallos.
+- Estimar y asignar paquetes de F04–F13, dependencias, capacidad y reservas; acordar ambientes de CI y laboratorio `full`.
 
-- [x] Jobs batch pueden enviarse, retenerse, liberarse, terminarse y auditarse.
-- [x] Los logs sobreviven lo necesario y son visibles por comando/TUI.
-- [x] Modo sin cgroups degrada de forma explicita.
-- [x] `cargo test -p l400` pasan (62 tests).
-- [x] SBMJOB soporta multiples colas de trabajos (QBATCH, QINTER, personalizadas).
+**Entregables:** diseño detallado, contratos versionados, WBS y calendario basado en capacidad, plan de pruebas y trazabilidad completa.
 
-Commit: pendiente de commit final.
+**G03:** cada requisito tiene diseño, responsable y prueba prevista; ninguna interfaz esencial queda ambigua. QA puede especificar resultados sin consultar la implementación futura.
 
-## Fase 7: spool y output queues
+### F04 — Objetos, perfiles, autoridad y núcleo de comandos
 
-Estado: completada (100%).
+**Trabajo:**
 
-Objetivo: cubrir la administracion basica de spool AS/400-style.
+- Implementar primero el contexto mínimo de job/sesión y la infraestructura de persistencia transaccional elegida en D01/D04/D10. F05 añade scheduling; F06 construye la semántica PF/LF/SQL sobre esta base.
+- Implementar el catálogo y bootstrap idempotente; bibliotecas del sistema/usuario, identidad por tipo, metadata, dependencias y operaciones de objetos.
+- Resolver `LIB/OBJ`, `*LIBL`, `*CURLIB`, `*ALL`, `*ALLUSR` y contexto heredado; implementar `QTEMP` aislado, su vida útil y limpieza al terminar el job.
+- Completar autenticación, credenciales, bloqueo/cambio de contraseña, grupos, perfiles iniciales, menú/programa inicial y cierre de sesión.
+- Completar `CRT/CHG/DLT/DSP/WRKUSRPRF`, ownership, `GRTOBJAUT`, `RVKOBJAUT`, `DSPOBJAUT`, `CHKOBJAUT` y `*AUTL`; especificar `*ALLOBJ`, `*SECADM`, `*JOBCTL`, `*SPLCTL`, `*SAVSYS`, `*SERVICE`, `*AUDIT` y `*IOSYSCFG` con sus límites, sin tratarlas como sinónimos de root.
+- Implementar el evaluador único de autoridad; acceso por biblioteca, objeto y operación, precedencia de grants/denegaciones y autoridad adoptada sólo bajo contrato explícito y verificable.
+- Unificar invocación de comandos, metadata `*CMD`, validación, mensajes estructurados y auditoría. F4 y ayuda usan el mismo catálogo.
+- Proteger almacenamiento y xattrs; implementar el contrato eBPF/loader aprobado y pruebas de accesos directos, rename/unlink, modificación de metadata y ejecución. No ejecutar la sesión ordinaria como root.
+- Integrar `CRTLIB`, `WRKLIB`, `WRKOBJ`, `DSPOBJD`, `CHGOBJD`, `CPYOBJ`, `RNMOBJ`, `DLTOBJ`, `CHKOBJINT` y library list con TUI y programas.
 
-Tareas completadas:
+**Entregables:** servicios de identidad/objetos/autoridad/comandos, catálogo de mensajes base, APIs y pruebas de contratos.
 
-- [x] Completar atributos de `*OUTQ`: status, retencion, routing, autoridad y texto.
-- [x] Generar spool files desde `SBMJOB`, comandos y reportes (con metadata: owner, job, outq, status, created).
-- [x] Definir formato metadata de spool file: owner, job, outq, status, fecha, tamano, paginas/logicas (storage.rs: L400_SPOOL_*_ATTR).
-- [x] Implementar retencion/limpieza basica (cleanup_spool_files() en sbmjob.rs).
-- [x] Agregar comandos/pantallas para hold, release, save/delete/display spool files:
-  - `HLDSPOOL`, `RLSSPOOL`, `DLTSPLF`, `WRKSPLF` (agregados a ffi_commands.rs)
-  - `HLDQUTQ`, `RLSOUTQ`, `DSPOUTQ` (agregados a ffi_commands.rs)
-- [x] Implementar writer/export minimo a archivo o stdout controlado (ya implementado en sbmjob.rs).
-- [x] Agregar tests de outq, spool states, delete confirmado y restore (tests en cgroup.rs).
+**G04:** dos sesiones y dos jobs no comparten `QTEMP`; identidad manipulada por entorno no eleva permisos; todas las entradas de una operación producen la misma decisión. Creación/copia/borrado interrumpidos dejan estado recuperable y auditado. Cada tipo añadido actualiza runtime, contrato compartido, bootstrap, inventario y requisitos de save/restore.
 
-Nuevas funciones agregadas:
+### F05 — Trabajos, mensajes, colas y salida
 
-- `storage.rs`: `L400_SPOOL_OWNER_ATTR`, `L400_SPOOL_JOB_ATTR`, `L400_SPOOL_OUTQ_ATTR`, `L400_SPOOL_STATUS_ATTR`, `L400_SPOOL_SIZE_ATTR`, `L400_SPOOL_PAGES_ATTR`, `L400_SPOOL_CREATED_ATTR`.
-- `sbmjob.rs`: `spool_dir()`, `cleanup_spool_files()`, spool metadata escritura en xattrs.
-- `ffi_commands.rs`: `l400_hldspool()`, `l400_rlsspool()`, `l400_dltsplf()`, `l400_wrksplf()`, `l400_hldoutq()`, `l400_rlsoutq()`, `l400_dspoutq()`.
-- `auth.rs`: Phase 7 command mappings (CRTOUTQ, HLDOUTQ, etc.).
+**Trabajo:**
 
-Criterio de cierre:
+- Implementar scheduler persistente, jobs interactivos/batch y descripciones `*JOBD`, `*CLS`, `*SBSD`, `*JOBQ`; asociación de colas, prioridades, límites y cgroups según perfil.
+- Completar `SBMJOB`, `WRKACTJOB`, `WRKJOB`, `WRKUSRJOB`, `WRKJOBQ`, hold/release/end; control de subsistemas y planificación periódica con zona horaria y política de ejecuciones omitidas.
+- Preservar número/usuario/nombre de job, contexto, library list y recursos; distinguir proceso vivo, estado persistido y resultado final.
+- Implementar `*MSGF`/`*MSGQ`, `QSYSOPR`, historial, job logs, mensajes informativos/diagnósticos/de escape/inquiry y respuesta del operador.
+- Completar data areas y DTAQ: crear/cambiar/mostrar, FIFO y claves en el subconjunto aprobado, espera/cancelación, límites y semántica ante caída de emisor/receptor. Documentar si la recepción consume el mensaje; no prometer entrega exactamente una vez sin protocolo.
+- Completar `*OUTQ`, spool y writers; estados, ownership, routing, retención, hold/release, consulta y exportación/impresión. Capturar stdout no sustituye el contrato de reportes PRTF de F07.
 
-- [x] Un operador puede ver y administrar salida batch desde TUI (WRKSPLF, DSPOUTQ, WRKOUTQ).
-- [x] Spool participa en backup/restore cuando se elija incluirlo (metadata en xattrs).
-- [x] Estados y autorizaciones son consistentes (via auth.rs integration).
-- [x] `cargo test -p l400` pasan (62 tests).
-- [x] SBMJOB genera spool files con metadata completa (owner, job, outq, status, size, created).
+**Entregables:** gestor de trabajos, servicios de mensajes/DTAQ/data areas/spool, comandos y vistas operativas.
 
-Commit: pendiente de commit final.
+**G05:** una cola retenida no inicia jobs; sus límites se respetan con envíos concurrentes; hold/end producen el efecto diseñado sobre procesos. Reiniciar scheduler no pierde jobs pendientes ni duplica ejecuciones en curso. Job logs y spool sobreviven al fin del proceso. Un mensaje que requiere respuesta detiene y reanuda el flujo correcto.
 
-## Fase 8: datos y toolchain de V1
+### F06 — Base de datos integrada y transaccional
 
-Estado: COMPLETADO (100%).
+**Trabajo:**
 
-Tareas:
+- Completar sobre la persistencia de F04 la capa de datos del motor elegido, con catálogo común a PF/LF, DDS y SQL; miembros, formatos, campos, tipos, nulos, fechas y decimales exactos.
+- Completar acceso por registro: RRN, secuencia de llegada, claves simples/compuestas/duplicadas, límites de búsqueda, cursores, lectura y actualización con locks y timeouts.
+- Implementar PF/LF y access paths según el alcance DDS: selección/proyección, mantenimiento de índices, rebuild y diagnóstico. Una LF no puede quedar desfasada de su PF tras un commit.
+- Completar comandos de archivos/miembros, `DSPFD`, `DSPFFD`, `DSPDBR`, reorganización y overrides (`OVRDBF`/`DLTOVR`) con ámbito de job/llamada definido.
+- Implementar SQL interactivo y API para SQL embebido: DDL/DML, joins, constraints, parámetros, cursores y diagnósticos formales. Las autoridades son las mismas que para acceso por registro.
+- Implementar commitment control (`STRCMTCTL`, `COMMIT`, `ROLLBACK` y cierre), aislamiento, locks, conflictos/deadlocks y rollback por caída del job.
+- Implementar `*JRN`/`*JRNRCV` y administración del journal: vínculo a archivos, rotación, retención, replay y puntos de recuperación. El journal de datos no reemplaza la auditoría de seguridad.
+- Añadir migración desde formatos actuales y consultas/informes de integridad; no crear una copia SQL independiente de los PF.
 
-- [x] Integrar compilacion desde PDM/SEU con comandos `CRTCLPGM`, `CRTPGM` y mensajes de error.
-- [x] Ampliar tests CL para programas administrativos V1 (14 tests passing).
-- [x] Mejorar salida de compilacion y job log (CPF errors in compiler).
-- [x] Fortalecer PF/LF/DTAQ con errores CPF, integridad y concurrencia basica (CpfFileNotFound, CpfNoRecords, CpfInvalidRecordFormat added to DbError, all 76 tests pass).
-- [x] Hacer que `STRSQL` pueda usarse sobre PF V1 con resultados navegables y errores claros (STRSQL screen complete with CPF error display, navigable results table, SHOW TABLES, DESCRIBE TABLE).
-- [x] Mantener RPG y SQL avanzado documentados como V2, sin bloquear V1.
+**Entregables:** base de datos y APIs productivas, DDS de datos, SQL, journal/commitment control, migrador y herramientas de diagnóstico.
 
-Criterio de cierre:
+**G06:** operaciones SQL y nativas ven los mismos registros confirmados; una transacción modifica varios PF/LF o ninguno; duplicados y decimales conservan resultados exactos. Pruebas concurrentes y de caída verifican aislamiento, recuperación y ausencia de índices huérfanos. La migración compara registros, claves, metadata y autoridades.
 
-- Un usuario puede crear fuente, compilar CL/C, ejecutar y revisar logs sin shell.
-- PF/LF/DTAQ soportan los flujos administrativos y demos V1.
-- STRSQL usable con navegacion y errores CPF claros.
+### F07 — Lenguajes, desarrollo y runtime de aplicaciones
 
-Nota: RPG y SQL avanzado se documentan como V2 (fuera del alcance V1).
+**Trabajo:**
 
-## Fase 9: seguridad kernel y perfiles de plataforma
+- Completar source physical files, miembros, tipo/fecha/texto, copy/delete/change y controles de edición; integrar PDM/SEU con búsqueda, comandos de línea, edición por columnas para formatos fijos, opciones de compilación y navegación a errores.
+- Completar CL y C conforme al contrato, e incorporar RPG y COBOL mediante los frontends elegidos en F02. No mantener un parser de comandos distinto dentro de cada lenguaje.
+- Implementar ABI, convenciones de tipos/parámetros, stack de llamadas, mensajes, módulos, service programs, binding y contexto de activación; registrar dependencias/versiones de cada programa.
+- Integrar SQL embebido/precompilación y acceso nativo a registros, DTAQ, data areas, mensajes y reportes.
+- Implementar DDS DSPF y PRTF, comandos de creación, formatos, campos protegidos/editables, teclas, indicadores, subfiles, errores de validación y paginación. Las pantallas las conduce el programa, no una pantalla Rust creada para cada demo.
+- Integrar compilación desde miembros, listados en spool, referencias cruzadas, diagnóstico con línea/columna, depuración con breakpoints/paso/variables y autoridad correspondiente.
+- Construir la aplicación de aceptación: transacciones de negocio, menú/pantallas, reportes, jobs CL y módulos RPG/COBOL/C, con fuentes y datos de prueba incluidos.
 
-Estado: COMPLETADO (100%).
+**Entregables:** toolchains instalables, runtime de pantallas/reportes, entorno de desarrollo, catálogo de diferencias de lenguajes y aplicación demostradora completa.
 
-Objetivo: que `dev`, `degraded` y `full` sean comprensibles y testeables.
+**G07:** un programador crea, compila, depura y ejecuta la aplicación desde fuentes catalogadas sin shell. Hay llamadas entre lenguajes, SQL y acceso nativo sobre el mismo PF, errores capturados por CL, subfiles y reporte PRTF en spool. Un error de compilación conserva el programa anterior utilizable y produce diagnóstico navegable.
 
-Tareas:
+### F08 — Experiencia de operación y administración integral
 
-- [x] Alinear `l400-ebpf-common` con tipos V1 definitivos (policy v1.0, added *SPLF, *AUTL).
-- [x] Expandir enforcement eBPF donde aporte proteccion real sin romper modo dev.
-- [x] Mejorar reportes de loader: BTF, kernel, cgroups, xattrs, artefacto eBPF y modo efectivo.
-- [x] Mostrar modo efectivo en TUI y support report (SupportReport screen added).
-- [x] Crear pruebas e2e documentadas para perfil `full` (test_full_profile.sh).
-- [x] Definir politica de upgrade/PTF para artefacto eBPF (ptf_upgrade_ebpf.sh).
+**Trabajo:**
 
-Criterio de cierre:
+- Cerrar menús por rol y menús de aplicaciones (`GO`/objetos de menú según diseño); línea de comandos y F4/ayuda disponibles donde corresponda.
+- Unificar F1 ayuda, F3 salida, F4 prompt, F5 refresco, F9 recuperación de comandos y F12 retorno/cancelación según contrato de pantalla. Mostrar las teclas válidas y resolver variantes de terminal sin perder funcionalidad.
+- Completar listas con filtros, posicionamiento, paginado, selección múltiple, opciones por fila, detalles y confirmaciones de acciones destructivas.
+- Integrar sistema, usuarios, autoridades, jobs/subsistemas, mensajes, datos, fuentes, spool, política y auditoría; sin datos demo silenciosos ni invocaciones que requieran conocer rutas Unix.
+- Administrar almacenamiento/cuotas/capacidad, fecha/zona horaria, red/DNS, acceso remoto, servicios y valores del sistema desde comandos/pantallas. Aplicar cambios con autoridad, validación y recuperación de errores.
+- Completar `WRKSYSSTS`, `WRKSYSVAL`/cambios soportados, logs, soporte, arranque/parada de servicios y apagado ordenado.
+- Documentar ayuda breve por campo y segundo nivel de mensajes con causa/recuperación; ocultar detalles internos del motor salvo en vistas de soporte.
 
-- El operador sabe si el sistema esta protegido, degradado o en desarrollo.
-- Los comandos sensibles no dependen exclusivamente de eBPF; runtime sigue validando.
+**Entregables:** consola operativa completa, ayuda integrada, procedimientos de administración y pruebas de terminal local/remota.
 
-Detalles de implementacion:
+**G08:** todos los procedimientos de F01 asignados a F04–F08 se completan mediante el entorno; backup/PTF e instalación/rescate se aceptan en G09/G10, y el conjunto en G11/G12. Cancelación y errores no dejan cambios parciales. La misma tarea local/remota conserva contexto, autoridad y mensajes. Las sesiones pequeñas o desconectadas se manejan conforme al contrato.
 
-- `l400-ebpf-common/src/lib.rs`: Updated L400_POLICY_VERSION to "v1.0", added *SPLF and *AUTL to VALID_OBJ_TYPES.
-- `libl400/src/runtime.rs`: Added btf_available, kernel_version, cgroups_v2, xattrs_supported fields to LoaderStatus.
-- `l400-loader/src/main.rs`: Enhanced persist_status() to collect and report platform info.
-- `os400-tui/src/screens/support_report.rs`: New screen showing effective mode, BTF, kernel, cgroups, xattrs.
-- `scripts/test/test_full_profile.sh`: e2e test for 'full' profile (9 verification tests).
-- `scripts/ptf_upgrade_ebpf.sh`: PTF upgrade/rollback policy for eBPF artifact.
+### F09 — Backup, restore, migraciones y PTFs
 
-## Fase 10: release candidate V1
+**Trabajo:**
 
-Estado: pendiente.
+- Completar save files y `SAVOBJ`, `SAVLIB`, `SAVSYS`, `RSTOBJ`, `RSTLIB` y recuperación del sistema bajo nombres/semántica Linux/400 documentados.
+- Versionar formato: inventario, relaciones, contenido, miembros, xattrs, autoridades, propietarios, checksums, journal/checkpoint y opciones de spool/colas. Definir qué estado es transitorio y cómo se reconcilia al restaurar.
+- Garantizar consistencia de catálogo, DB y servicios mediante checkpoint/quiesce coordinado o snapshot consistente; un snapshot de filesystem aislado no acredita consistencia de aplicación.
+- Implementar restore selectivo y de sistema, preflight, staging, detección de corrupción, conflictos/destinos, remapeo controlado de identidad y validación posterior. No sustituir datos válidos con una restauración inválida.
+- Completar PTF create/server/runtime y `LODPTF`, `APYPTF`, `RMVPTF`, `DSPPTF`: firma/verificación, destinos permitidos, versiones, dependencias, espacio y mantenimiento inmediato/diferido al IPL.
+- Implementar recuperación de aplicación interrumpida, reversión de archivos/metadata/kernel-eBPF y política de migraciones de datos. Una migración irreversible exige backup restaurable y explicación previa; no prometer rollback de binarios sobre datos incompatibles.
+- Integrar respaldo local y transferencia remota opcional, menús, auditoría, soporte y procedimientos. Cloud y mega.io no son dependencias obligatorias.
 
-Objetivo: convertir el sistema en un release candidate instalable y verificable.
+**Entregables:** comandos/pantallas de backup y mantenimiento, formatos publicados, migraciones y pruebas de recuperación lógica sobre instalación de laboratorio.
 
-Tareas:
+**G09:** una copia tomada bajo carga restaura un estado consistente; se detecta corrupción; restore selectivo conserva objetos ajenos. PTF inválido se rechaza antes de modificar el sistema, y cortes en cada etapa dejan estado anterior o nuevo recuperable. Se verifica inventario real después de apply/remove/reboot.
 
-- [ ] Actualizar `docs/KERNEL.md`, `docs/PROJECT.md`, README principal y README de componentes.
-- [ ] Crear checklist de operacion V1: instalar, crear usuario, crear biblioteca, compilar, enviar job, revisar spool, backup, PTF, restore.
-- [ ] Ejecutar gate rapido local.
-- [ ] Ejecutar gate de release.
-- [ ] Ejecutar QEMU install cuando el host lo permita.
-- [ ] Generar support report y artefactos de release.
-- [ ] Documentar limitaciones conocidas y caminos de rescue.
+### F10 — Distribución, instalación, IPL y rescate
 
-Criterio de cierre:
+**Trabajo:**
 
-- Un operador puede completar el checklist V1 sin shell.
-- Los gates reproducibles pasan.
-- Las limitaciones restantes no afectan instalacion, mantenimiento ni recuperacion basica.
+- Producir paquetes/rootfs/imagen con componentes y versiones fijadas; separar estado persistente, configuración y archivos reemplazables.
+- Completar instalador con selección validada de discos, almacenamiento, red, perfiles y credencial inicial; advertir y confirmar operaciones destructivas. No dejar contraseñas comunes ni autologin administrativo en instalación productiva.
+- Implementar primer IPL idempotente y posteriores: montar estado, comprobar formato/integridad, migrar, recuperar journal/jobs/PTFs, iniciar subsistemas y habilitar sign-on en orden.
+- Instalar en VM y hardware de referencia; comprobar arranque soportado, acceso local/remoto, reinicio, apagado y persistencia funcional.
+- Completar rescue desde medio independiente: diagnosticar, montar, recuperar backup, revertir mantenimiento y restablecer arranque mediante menús; shell disponible sólo como recurso excepcional.
+- Integrar reporte de soporte, inventario, estado efectivo de seguridad, últimos backup/PTF, dependencias y errores de plataforma.
 
-## Gates permanentes
+**Entregables:** imágenes instalables, entorno de rescate, instalación/upgrade reproducibles y manuales operativos.
 
-Gate rapido local:
+**G10:** se instala en disco vacío sin checkout ni herramientas de desarrollo externas; un IPL repetido no borra datos ni duplica bootstrap. Un sistema se reconstruye en otro disco/máquina desde medios y backup. QEMU valida estado de la aplicación, usuarios, autoridades y datos, no sólo presencia del login.
+
+### F11 — Integración y calificación técnica
+
+**Trabajo:**
+
+- Ejecutar la matriz completa en perfiles/entornos soportados, con binarios reales y datos persistentes. Integrar no significa empezar aquí a conectar componentes: cada paquete anterior ya debe probar sus dependencias.
+- Probar concurrencia, rendimiento, soak, disco lleno, falta de inodos/espacio, pérdida de sesión, caída de procesos, reinicio forzado, corrupción y fallos durante backup/PTF/migración.
+- Verificar todos los caminos de autoridad y acceso Linux directo; paridad runtime/kernel sólo para reglas expresables por ambos, con pruebas del límite aprobado en D03.
+- Ejecutar instalación, upgrade desde cada versión soportada, migración de datos existentes y restauración en máquina limpia.
+- Verificar trazabilidad R→diseño→implementación→test→evidencia, documentación y diferencias conocidas.
+
+**Entregables:** informe de calificación, resultados por perfil, cobertura de requisitos, defectos y candidato inmutable para F12.
+
+**G11:** se cumplen los umbrales de F01; no hay defectos críticos/altos ni capacidad obligatoria pendiente. Un skip de host no pasa una prueba requerida. `full` sólo se certifica con enforcement real probado.
+
+### F12 — Aceptación operacional y de familiaridad
+
+**Trabajo:**
+
+- Ejecutar A01–A11 sobre el mismo candidato, por operador, administrador y programador que no hayan implementado esos recorridos.
+- Medir autonomía, reconocimiento de conceptos/teclas, pasos inesperados, errores y consultas de ayuda; recoger diferencias que obligan a pensar como administrador Linux.
+- Probar una jornada normal y una jornada con fallos: job bloqueado, permiso denegado, error de aplicación, pérdida de datos recuperable y mantenimiento fallido.
+- Corregir defectos y repetir las pruebas afectadas; un cambio de contrato vuelve al gate de diseño correspondiente.
+
+**Entregables:** actas de aceptación por rol, métricas de fidelidad, manual de diferencias y aceptación explícita del objetivo.
+
+**G12:** todos los recorridos críticos se completan sin shell; se alcanza la autonomía acordada; los usuarios de referencia reconocen el modo de trabajo y no encuentran huecos funcionales obligatorios. La apariencia visual sola no permite aprobar.
+
+### F13 — Release y operación sostenida
+
+**Trabajo:**
+
+- Promover exactamente los artefactos aceptados en G12, con sus hashes y procedencia. Si se recompila y cambian bytes o dependencias, repetir la calificación y aceptación afectadas antes de publicar; compartir commit no demuestra equivalencia.
+- Publicar imágenes/paquetes con firma, checksums, inventario de componentes/licencias, notas, requisitos y matriz de perfiles certificados.
+- Entregar manuales por rol, instalación, respaldo/restore, PTF, soporte y rescate; incluir fuentes de la aplicación de aceptación.
+- Definir responsables y procedimientos de soporte, actualizaciones de seguridad, rotación de claves, retención de backups/journals/logs y ensayo periódico de restauración.
+- Incorporar todos los gates a la política de siguientes releases y acordar ventana de soporte/migración entre versiones.
+
+**Entregables:** distribución soportable, evidencia de aceptación, documentación y transferencia a operación.
+
+**G13:** un operador distinto del equipo constructor instala, ejecuta los procedimientos y recupera el sistema usando sólo la entrega publicada. Se declara logrado el objetivo con sus subconjuntos y diferencias documentados; las ampliaciones futuras no sustituyen obligaciones pendientes.
+
+## 7. Calidad, perfiles y verificación
+
+### 7.1 Requisitos no funcionales
+
+Estos son objetivos iniciales de planificación, no resultados medidos. F01 debe ratificarlos o reemplazarlos con valores concretos antes de G01; después sólo cambian mediante control de cambios.
+
+| ID | Objetivo inicial verificable |
+| --- | --- |
+| N01: integridad | Ninguna transacción confirmada se pierde tras caída de proceso/reinicio en el perfil de durabilidad certificado; ninguna transacción incompleta aparece parcialmente. Probar también errores de sincronización y almacenamiento conforme a sus garantías. |
+| N02: seguridad | Cero operaciones no autorizadas en la matriz de amenazas aprobada; credenciales y secretos ausentes de logs/reportes; revocación efectiva y auditable. Root del host es parte de la base de confianza, no un adversario neutralizado por una etiqueta xattr. |
+| N03: carga | Referencia inicial: VM x86_64, 4 vCPU, 8 GiB RAM, SSD; 20 sesiones, 10 jobs batch activos, 1 millón de registros distribuidos y 1.000 spool files. Medir con dataset, almacenamiento y versión registrados. |
+| N04: respuesta | En N03, eco/navegación local p95 ≤100 ms y listado/consulta indexada de referencia p95 ≤1 s; procesos largos informan estado y permiten cancelación según contrato. Informar latencia remota por separado. |
+| N05: estabilidad | 24 horas de carga mixta sin pérdida/corrupción, jobs duplicados, bloqueos permanentes ni crecimiento sostenido no explicado de recursos; presupuestos de memoria/disco fijados en F01. |
+| N06: recuperación | Caída de servicio: RPO 0 para commits confirmados del alcance N01. Desastre: medir la antigüedad del último commit recuperable; objetivo inicial RPO ≤15 min mediante backup y journal disponibles fuera del medio fallado. RTO ≤60 min para dataset de aceptación de 10 GiB sobre hardware de referencia. Verificar pérdida del medio y recuperación, no sólo replay local. |
+| N07: familiaridad | Al menos tres usuarios de referencia cubren operación, seguridad y programación, con experiencia AS/400/IBM i relevante para cada rol; una persona puede cubrir varios roles. ≥90% de tareas sin asistencia del desarrollador y 100% de recorridos críticos sin shell, frente a guiones/teclas fijados en F01. Ayuda integrada permitida; registrar tiempo y pasos. |
+| N08: mantenibilidad | Cada requisito obligatorio enlaza pruebas reproducibles, documentación y responsable; build/paquetes fijan dependencias y procedencia. Una release nueva mantiene migración/restore de versiones declaradas compatibles. |
+
+### 7.2 Perfiles y límites
+
+| Perfil | Qué debe verificarse |
+| --- | --- |
+| `dev` | Toda lógica de negocio probada sin root/BPF/ZFS; aislamiento de datos de pruebas; capacidades ausentes explícitas. No acredita seguridad del sistema instalado. |
+| `degraded` | Sistema instalado con runtime de autoridad, protección por servicios/permisos y funciones soportadas; falta de refuerzo kernel claramente visible y delimitada. No convierte pérdida de datos ni controles de autorización omitidos en excepciones aceptables. |
+| `full` | Kernel y artefacto eBPF validados, hooks activos, BTF/cgroups y filesystem conforme al contrato, `/l400` persistente; pruebas negativas reales y recuperación de loader/política. ZFS con `xattr=sa` es la base preferida actual, su matriz se cierra en F02. |
+
+La pérdida de una capacidad nunca conserva un indicador falso `full`. Si el contrato de seguridad instalado exige esa capacidad, se bloquean las operaciones afectadas o se entra a rescate; la transición a `degraded` sigue una política explícita y auditada. El objetivo final requiere evidencia de los tres perfiles; el laboratorio `full` debe reservarse en F03.
+
+### 7.3 Gates existentes que se conservan
+
+Ejecutar desde la raíz y con los requisitos de cada entorno. Estos comandos son infraestructura existente; esta edición documental no los ejecutó ni afirma que actualmente pasen.
+
+Gate rápido:
 
 ```bash
 cargo fmt --all --check
-cargo test -p l400
+cargo test -p l400 -- --test-threads=1
 cargo test -p clc
 cargo test -p os400-tui
-```
-
-Gate de calidad:
-
-```bash
 cargo clippy -p l400 --all-targets -- -D warnings
-cargo clippy -p os400-tui --all-targets -- -D warnings
-./scripts/test/test_release_rc.sh
+./scripts/test/test_no_v1_silent_stubs.sh
 ```
 
-Gate de release V1:
+Regresión y release de laboratorio:
 
 ```bash
+cargo clippy -p os400-tui --all-targets -- -D warnings
+./scripts/test/test_phase1_object_core.sh
 ./scripts/test/test_objects_v1_demo.sh
 ./scripts/test/test_toolchain_v1_demo.sh
 ./scripts/test/test_workload_demo.sh
+./scripts/test/test_admin_data_demo.sh
 ./scripts/test/test_loader_modes.sh
 ./scripts/test/test_l400_backup_restore.sh
 ./scripts/test/test_l400_upgrade_metadata.sh
+./scripts/test/test_console_login_flow.sh
 ./scripts/test/test_release_rc.sh
 RUN_E2E_INSTALL=1 ./scripts/test/test_release_rc.sh
 ```
 
-Pruebas que deben agregarse antes de cerrar V1:
+El gate futuro debe incorporar paquetes y suites de compiladores nuevos, contrato compartido, loader y mantenimiento según F03. No usar `cargo build` genérico como sustituto: el workspace incluye el target eBPF. Los tests privilegiados/instalación se ejecutan sólo en laboratorio descartable preparado.
 
-- PTF apply/rollback;
-- backup/restore con usuarios, autoridades, outq y spool;
-- TUI de mantenimiento;
-- job queue hold/release/end con salida spool;
-- instalacion QEMU con persistencia de usuarios, objetos y spool;
-- perfil `full` documentado con eBPF activo.
+Las suites de aceptación por requisitos, concurrencia/crash, DSPF/PRTF, lenguajes y recuperación completa son entregables por construir. No se presentan nombres de scripts futuros como si ya existieran. Un scanner de stubs complementa, pero no reemplaza, las pruebas de comportamiento.
+
+## 8. Aplicación y recorridos de aceptación
+
+La aplicación de referencia es una gestión pequeña de clientes, artículos, pedidos, existencias y movimientos. Incluye búsqueda mediante LF/subfile, alta/modificación de pedidos, validación de existencias, decimales monetarios, transacción entre cabecera/detalle/stock, reporte y cierre batch. Debe instalarse desde fuentes y datos reproducibles.
+
+El reparto mínimo prueba integración: CL controla compilación/ejecución/cierre y mensajes; RPG implementa interacción y registros; COBOL un proceso batch de negocio; C un servicio llamado por los otros lenguajes; SQL consultas y operaciones embebidas. Los resultados esperados se fijan antes de implementar. No se exige que fuentes IBM ajenas compilen sin cambios.
+
+| ID | Recorrido y resultado observable |
+| --- | --- |
+| A01 | Instalar en disco vacío, configurar red/fecha, crear credencial, completar IPL y entrar local/remotamente. Todos los servicios requeridos y el perfil efectivo son visibles; no se necesita checkout ni shell. |
+| A02 | Crear perfiles/grupos y biblioteca de aplicación; resolver objetos homónimos por tipo/biblioteca, alterar library list y comprobar `QTEMP` aislado. Otorgar/revocar autoridad y verificar decisiones/auditoría en dos sesiones. |
+| A03 | Crear fuente/miembros, editar CL/RPG/COBOL/C/DDS/SQL, compilar, navegar un error, corregir, depurar y ejecutar. Listados en spool y programas catalogados; probar llamada entre lenguajes y binding incorrecto. |
+| A04 | Dos usuarios operan pedidos simultáneos por DSPF/subfiles; SQL y acceso nativo comparten datos. Verificar decimales, claves duplicadas, locks y rollback al fallar entre cabecera, detalle y stock. |
+| A05 | Enviar cierre batch, retener/liberar cola y job, limitar concurrencia, cambiar prioridad, terminar un job y revisar su resultado. Reiniciar scheduler y comprobar pendientes, logs, spool y ausencia de repetición silenciosa de efectos. |
+| A06 | Provocar un error de aplicación capturado con `MONMSG`, mensaje de escape no capturado y consulta a operador; responder desde `QSYSOPR`. Enviar/recibir DTAQ con espera y timeout; verificar data area y contextos de job. |
+| A07 | Generar reporte PRTF paginado con totales; retener/liberar, cambiar output queue, visualizar, imprimir/exportar, aplicar retención y denegar acceso de otro usuario sin autoridad. |
+| A08 | Intentar acceso por comando, programa, SQL, TUI y acceso Linux directo sin autorización; manipular identidad/metadata dentro del modelo de amenaza. Verificar denegación y auditoría, incluso tras revocación y cambio de perfil. |
+| A09 | Guardar bajo carga consistente, borrar un objeto de prueba, restaurarlo selectivamente y comparar. Corromper una copia y comprobar rechazo. Recuperar en máquina limpia y validar journal, datos, autoridades y recursos dependientes. |
+| A10 | Cargar/aplicar PTF válido, rechazar firma/requisito inválido, interrumpir apply, recuperar o revertir y reiniciar. Migrar una versión anterior, probar la política de vuelta atrás y verificar inventario/servicios/datos. |
+| A11 | Operar una jornada usando estado del sistema, mensajes, valores, almacenamiento, servicios, soporte y apagado. Repetir recorridos críticos en perfiles certificados; fallos de capacidad se muestran con causa y acción de recuperación. |
+
+F11 verifica automáticamente donde sea posible y F12 repite desde la experiencia humana. Se conservan sesiones/logs y comparaciones de datos, no sólo capturas de pantalla. Los porcentajes de autonomía no excusan el fracaso de ningún recorrido crítico.
+
+## 9. Riesgos y acciones tempranas
+
+| Riesgo | Consecuencia | Acción y gate límite | Responsable |
+| --- | --- | --- | --- |
+| Conservar un motor que no sostiene transacciones/SQL/miembros | Reescritura tardía y pérdida de consistencia. | Prototipo D04 y elección/migración antes de G02. | Datos. |
+| Confundir xattrs, variables de entorno o marca de compilador con autoridad confiable | Escalada o bypass por rutas nativas. | D02/D03, identidad autenticada, protección de metadata y pruebas negativas G04/G11. | Seguridad/runtime. |
+| Construir RPG/COBOL y DSPF sin medir viabilidad | Mayor cuello de botella de esfuerzo y fidelidad. | Corpus de aceptación y prototipos D07/D08 antes de G02; recursos especializados en F03. | Toolchain. |
+| Multiplicar comandos sobre contratos inconsistentes | UI familiar con comportamiento distinto entre entradas. | Esquema único y contratos G03; pruebas cruzadas permanentes. | Runtime/experiencia. |
+| Jobs reiniciados duplican efectos o backup combina estados incompatibles | Datos de negocio incorrectos al recuperar. | D05/D10, puntos de consistencia y fallos inyectados G05/G09. | Runtime/datos. |
+| Incompatibilidades de libc, kernel, eBPF, ZFS o empaquetado | No se obtiene una distribución instalable. | Instalación mínima D09 antes de G02; laboratorio reservado G03. | Plataforma. |
+| Aceptar mocks y skips como evidencia del producto | Release aparente sin flujos reales. | Inventario de pruebas F00; suites reales G11 y aceptación independiente G12. | QA. |
+| Alcance mayor que la capacidad del equipo | Plan sin ejecución sostenible. | Estimación por paquetes G03; hitos internos explícitos y control formal de cambios. | Producto/líder técnico. |
+
+## 10. Trazabilidad y documentos de trabajo
+
+Los siguientes documentos son entregables previstos, no archivos cuya existencia se afirme en esta revisión. Pueden agruparse para evitar burocracia, pero deben conservar IDs y evidencia:
+
+| Artefacto previsto | Fase responsable | Contenido mínimo |
+| --- | --- | --- |
+| `docs/plan/baseline.md` | F00 | Inventario, evidencia actual, diferencias docs/código, reutilización y pruebas pendientes. |
+| `docs/plan/requirements.md` | F01 | Requisitos atómicos, subconjuntos, NFR, tareas por rol y diferencias respecto de referencia. |
+| `docs/architecture/` | F02/F03 | ADR D01–D10, contratos, esquemas, versiones, máquinas de estado y amenazas. |
+| `docs/plan/verification_matrix.md` | F03–F13 | Requisito → referencia → decisión → implementación → prueba → perfil → resultado → evidencia → gate. |
+| `docs/plan/work_packages.md` | F03 | Paquetes, responsables, dependencias, estimación, recursos y calendario. |
+| `docs/plan/gates/` | Cada fase | Actas de revisión, defectos, versión evaluada y decisión de avance/reapertura. |
+| `docs/COMMAND_MATRIX.md` | F00–F13 | Comando/parámetro/ruta, madurez real, autoridad, ayuda, referencia, delta, pruebas y perfil. |
+
+El próximo paso ejecutable es F00. Su resultado permite cerrar requisitos y decisiones con evidencia, sin descartar automáticamente lo construido ni perpetuar decisiones que no sirven al objetivo.
+
+## 11. Referencias de semántica
+
+La documentación IBM sirve para definir comportamiento observable. Las decisiones de implementación son propias de Linux/400. Cada requisito deberá citar la página específica, versión consultada, resumen propio, semántica adoptada, diferencias y pruebas; no basta enlazar el portal general ni copiar documentación extensa.
+
+Referencias consultadas para esta revisión; la trazabilidad detallada se completa en F01/F03. Algunas páginas de IBM sólo fueron accesibles mediante su contenido indexado oficial; los contratos de cada feature deben contrastarse con la documentación completa al fijar sus requisitos.
+
+| Dominio | Fuente oficial | Uso en el plan |
+| --- | --- | --- |
+| Bibliotecas y contexto | [Library lists — IBM i 7.6](https://www.ibm.com/docs/en/i/7.6.0?topic=libraries-library-lists) | R02; resolución y contexto de trabajo. |
+| Comandos | [IBM i commands — 7.6](https://www.ibm.com/docs/en/i/7.6.0?topic=concepts-i-commands) | R01/R04; sintaxis, prompting y ayuda. |
+| Seguridad | [Special authorities — IBM i 7.6](https://www.ibm.com/docs/en/i/7.6.0?topic=authority-special-authorities) | R03; separar capacidades de administración y acceso a objetos. |
+| Mensajes | [Messages — IBM i 7.6](https://www.ibm.com/docs/en/i/7.6.0?topic=concepts-messages) | R06; mensajería integrada y operador. |
+| Work management | [Work management — IBM i 7.6](https://www.ibm.com/docs/en/i/7.6.0?topic=management-work) | R05; entrada, ejecución y terminación de trabajos. |
+| Archivos | [File types — IBM i 7.6](https://www.ibm.com/docs/en/i/7.6.0?topic=management-file-types) | R07/R10; archivos de datos, pantalla, impresora y save. |
+| Catálogo de datos | [SYSFILES — IBM i 7.6](https://www.ibm.com/docs/en/i/7.6.0?topic=services-sysfiles-view) | R07; relación entre PF/LF y objetos SQL. |
+| Transacciones | [Commitment control — IBM i 7.6](https://www.ibm.com/docs/en/i/7.6.0?topic=integrity-commitment-control) | R07; commit/rollback, ámbitos y journaling. |
+| Pantallas | [DDS for display files — IBM i 7.6](https://www.ibm.com/docs/en/i/7.6.0?topic=dds-display-files) | R10; descripción externa de aplicaciones. |
+| Programas y servicios | [ILE Concepts — IBM i 7.6, PDF](https://www.ibm.com/docs/en/ssw_ibm_i_76/pdf/sc415606.pdf) | R08/R09; módulos, binding y contexto de ejecución. |
+| RPG | [ILE RPG Programmer’s Guide — IBM i 7.6, PDF](https://www.ibm.com/docs/en/ssw_ibm_i_76/pdf/sc092507.pdf) | R09; subconjunto de lenguaje, archivos, compilación y depuración. |
+| COBOL | [ILE COBOL Programmer’s Guide — IBM i 7.6](https://www.ibm.com/docs/en/i/7.6.0?topic=cobol-ile-programmers-guide) | R09; lenguaje, I/O, llamadas y excepciones. |
+| Spool | [Work with Spooled Files — IBM i 7.6](https://www.ibm.com/docs/en/i/7.6.0?topic=w-work-spooled-files) | R11; contrato operativo independiente del backend. |
+| Save files y tipos | [QUSCRTUI, extended attributes — IBM i 7.6](https://www.ibm.com/docs/en/i/7.6.0?topic=q-create-user-index-quscrtui) | D01; distingue tipo `*FILE` de atributos como SAVF/DSPF/PF/LF. |
+| Diferencia de spool | [QSPL Physical File Damage — IBM Support](https://www.ibm.com/support/pages/node/644699) | D01; no confundir `*SPLF` propio con la representación interna IBM. |
+| Respaldo operacional | [GO SAVE menu options — IBM i 7.6](https://www.ibm.com/docs/en/i/7.6?topic=command-go-save-menu-options) | R13; alcance y condiciones de los procedimientos de guardado. |
+| Instalación y actualización | [Installing, upgrading, or deleting IBM i and related software — 7.6, PDF](https://www.ibm.com/docs/en/ssw_ibm_i_76/pdf/sc415120.pdf) | R14/R15; ciclo de mantenimiento e instalación integrada. |
+| Correcciones/PTFs | [Recommended fixes — IBM Support](https://www.ibm.com/support/pages/ibm-i-support-recommended-fixes) | R14; inventario y organización del mantenimiento, no paquetes binarios para Linux/400. |

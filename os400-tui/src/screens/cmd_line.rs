@@ -1,14 +1,14 @@
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     Frame,
-    layout::{Constraint, Direction, Layout, Rect},
-    text::{Line, Span, Text},
-    widgets::{Block, Borders, Paragraph},
+    layout::Rect,
+    text::{Line, Text},
+    widgets::Paragraph,
 };
 use std::process::Command;
 
 use crate::cl_parser::{extract_command_arg, tokenize_cl_command};
-use crate::screens::{Screen, ScreenId, ScreenResult};
+use crate::screens::{Screen, ScreenId, ScreenResult, classic};
 use crate::session::SessionContext;
 use crate::style::*;
 use crate::widgets::help_bar::{HelpAction, HelpBar};
@@ -22,7 +22,6 @@ struct PromptField {
 
 pub struct CommandLine {
     command: String,
-    history: Vec<String>,
     history_index: usize,
     cursor_position: usize,
     output: Vec<String>,
@@ -33,6 +32,8 @@ pub struct CommandLine {
     prompt_index: usize,
     prompt_cursor: usize,
     prompt_error: Option<String>,
+    initial_command: bool,
+    standalone_prompt: bool,
 }
 
 impl CommandLine {
@@ -43,11 +44,6 @@ impl CommandLine {
     pub fn with_session(session: SessionContext) -> Self {
         Self {
             command: String::new(),
-            history: vec![
-                "WRKACTJOB".to_string(),
-                "WRKOBJ".to_string(),
-                "DSPDTAQ QUSRSYS QEZJOBLOG".to_string(),
-            ],
             history_index: 0,
             cursor_position: 0,
             output: Vec::new(),
@@ -58,7 +54,24 @@ impl CommandLine {
             prompt_index: 0,
             prompt_cursor: 0,
             prompt_error: None,
+            initial_command: false,
+            standalone_prompt: false,
         }
+    }
+
+    pub fn with_command(session: SessionContext, command: Option<&str>, prompt: bool) -> Self {
+        let mut screen = Self::with_session(session);
+        if let Some(command) = command {
+            screen.command = command.into();
+            screen.cursor_position = command.len();
+            if prompt {
+                screen.start_prompt();
+                screen.standalone_prompt = true;
+            } else {
+                screen.initial_command = true;
+            }
+        }
+        screen
     }
 
     fn execute_command(&mut self) -> ScreenResult {
@@ -67,10 +80,15 @@ impl CommandLine {
             return ScreenResult::none();
         }
 
+        if let Err(error) = crate::cl_parser::checked_command(&cmd) {
+            self.output = vec![error.to_string()];
+            self.show_output = true;
+            self.session.set_last_message(error.to_string());
+            return ScreenResult::none();
+        }
+
+        self.session.remember_command(&cmd);
         if let Some(route) = self.route_interactive_command(&cmd) {
-            if !self.history.iter().any(|h| h == &cmd) {
-                self.history.insert(0, cmd.clone());
-            }
             self.command.clear();
             self.cursor_position = 0;
             self.history_index = 0;
@@ -81,10 +99,33 @@ impl CommandLine {
         self.output.push(format!("CMD: {}", cmd));
         self.output.push("".to_string());
 
-        if self.handle_session_command(&cmd) {
-            if !self.history.iter().any(|h| h == &cmd) {
-                self.history.insert(0, cmd.clone());
+        if self.session.uses_runtime() {
+            let tokens = tokenize_cl_command(&cmd);
+            match self.session.execute_runtime(&tokens[0], &tokens[1..]) {
+                Ok(response) => {
+                    self.output
+                        .push(format!("{} {}", response.code, response.message));
+                    for table in response.tables {
+                        self.output
+                            .extend(table.display().lines().map(str::to_string));
+                    }
+                    if matches!(tokens[0].to_uppercase().as_str(), "DSPLIBL" | "SESSION") {
+                        let state = self.session.snapshot();
+                        self.output
+                            .push(format!("Current library: {}", state.current_library));
+                        self.output.extend(state.library_list);
+                    }
+                }
+                Err(error) => self.output.push(error),
             }
+            self.show_output = true;
+            self.command.clear();
+            self.cursor_position = 0;
+            self.history_index = 0;
+            return ScreenResult::none();
+        }
+
+        if self.handle_session_command(&cmd) {
             self.show_output = true;
             self.command.clear();
             self.cursor_position = 0;
@@ -163,10 +204,6 @@ impl CommandLine {
             }
         }
 
-        if !self.history.iter().any(|h| h == &cmd) {
-            self.history.insert(0, cmd.clone());
-        }
-
         self.show_output = true;
         self.command.clear();
         self.cursor_position = 0;
@@ -180,111 +217,31 @@ impl CommandLine {
             .first()
             .map(|value| value.to_uppercase())
             .unwrap_or_else(|| "WRKOBJ".to_string());
-        let fields = if let Some(metadata) = l400::command_metadata(&action) {
-            metadata
-                .parameters
-                .iter()
-                .map(|parameter| PromptField {
-                    name: parameter.name,
-                    value: parameter.default.to_string(),
-                    required: parameter.required,
-                })
-                .collect::<Vec<_>>()
-        } else {
-            Vec::new()
+        let Some(metadata) = l400::command_metadata(&action) else {
+            self.output = vec![format!(
+                "CPF0001 Command {action} has no prompt definition."
+            )];
+            self.show_output = true;
+            return;
         };
-        let fields = if !fields.is_empty() {
-            fields
-        } else {
-            match action.as_str() {
-                "WRKOBJ" | "WRKLIB" => vec![
-                    PromptField {
-                        name: "OBJ",
-                        value: "QGPL/*ALL".to_string(),
-                        required: true,
-                    },
-                    PromptField {
-                        name: "OBJTYPE",
-                        value: "*ALL".to_string(),
-                        required: false,
-                    },
-                ],
-                "DLTOBJ" => vec![
-                    PromptField {
-                        name: "OBJ",
-                        value: "QGPL/OBJECT".to_string(),
-                        required: true,
-                    },
-                    PromptField {
-                        name: "OBJTYPE",
-                        value: "*ALL".to_string(),
-                        required: false,
-                    },
-                    PromptField {
-                        name: "CONFIRM",
-                        value: "*YES".to_string(),
-                        required: true,
-                    },
-                ],
-                "DSPPFM" | "CLRPFM" | "ADDPFM" | "WRTPFM" => vec![
-                    PromptField {
-                        name: "FILE",
-                        value: "QGPL/CUSTOMERS".to_string(),
-                        required: true,
-                    },
-                    PromptField {
-                        name: "MBR",
-                        value: "*FIRST".to_string(),
-                        required: false,
-                    },
-                ],
-                "DSPDTAQ" | "SNDDTAQ" | "RCVDTAQ" | "CRTDTAQ" => vec![PromptField {
-                    name: "DTAQ",
-                    value: "QUSRSYS/QEZJOBLOG".to_string(),
-                    required: true,
-                }],
-                "STRSEU" | "WRKMBRPDM" => vec![
-                    PromptField {
-                        name: "FILE",
-                        value: "QGPL/QCLSRC".to_string(),
-                        required: true,
-                    },
-                    PromptField {
-                        name: "MBR",
-                        value: "HELLO.CLP".to_string(),
-                        required: action == "STRSEU",
-                    },
-                ],
-                "CRTCLPGM" => vec![
-                    PromptField {
-                        name: "PGM",
-                        value: "QGPL/HELLO".to_string(),
-                        required: true,
-                    },
-                    PromptField {
-                        name: "SRCFILE",
-                        value: "QGPL/QCLSRC".to_string(),
-                        required: true,
-                    },
-                    PromptField {
-                        name: "SRCMBR",
-                        value: "HELLO.CLP".to_string(),
-                        required: true,
-                    },
-                ],
-                "CALL" => vec![PromptField {
-                    name: "PGM",
-                    value: "QGPL/HELLO".to_string(),
-                    required: true,
-                }],
-                _ => vec![PromptField {
-                    name: "OBJ",
-                    value: "QGPL/*ALL".to_string(),
-                    required: true,
-                }],
+        let fields = metadata
+            .parameters
+            .iter()
+            .map(|parameter| PromptField {
+                name: parameter.name,
+                value: parameter.default.into(),
+                required: parameter.required,
+            })
+            .collect::<Vec<_>>();
+        let tokens = self.command_tokens();
+        let mut fields = fields;
+        for field in &mut fields {
+            if let Some(value) =
+                extract_command_arg(tokens.get(1..).unwrap_or_default(), field.name)
+            {
+                field.value = value;
             }
-        };
-
+        }
         self.prompt_command = Some(action);
         self.prompt_fields = fields;
         self.prompt_index = 0;
@@ -316,7 +273,7 @@ impl CommandLine {
                 && let Some(param) = meta.parameters.iter().find(|p| p.name == field.name)
                 && !field.value.trim().is_empty()
                 && !param.values.is_empty()
-                && param.values.contains('*')
+                && (param.values.contains('|') || param.values.contains(','))
             {
                 let value = field.value.trim();
                 let valid_values: Vec<&str> =
@@ -330,7 +287,10 @@ impl CommandLine {
                     } else {
                         vec![param.values.trim()]
                     };
-                if !valid_values.contains(&value) && !value.starts_with('*') {
+                if !valid_values
+                    .iter()
+                    .any(|candidate| candidate.eq_ignore_ascii_case(value))
+                {
                     self.prompt_error = Some(format!(
                         "CPF0002: Valor inválido para {}. Valores válidos: {}",
                         field.name, param.values
@@ -347,7 +307,7 @@ impl CommandLine {
             .map(|field| format!("{}({})", field.name, field.value.trim()))
             .collect::<Vec<_>>()
             .join(" ");
-        self.command = format!("{command} {params}");
+        self.command = format!("{command} {params}").trim().to_string();
         self.cursor_position = self.command.len();
         self.prompt_command = None;
         self.prompt_fields.clear();
@@ -361,7 +321,11 @@ impl CommandLine {
                 self.prompt_command = None;
                 self.prompt_fields.clear();
                 self.prompt_error = None;
+                if self.standalone_prompt {
+                    return ScreenResult::back();
+                }
             }
+            KeyCode::F(3) => return ScreenResult::back(),
             KeyCode::Tab | KeyCode::Down if !self.prompt_fields.is_empty() => {
                 self.prompt_index = (self.prompt_index + 1) % self.prompt_fields.len();
                 self.prompt_cursor = self.prompt_fields[self.prompt_index].value.len();
@@ -381,7 +345,10 @@ impl CommandLine {
                 if let Some(field) = self.prompt_fields.get_mut(self.prompt_index)
                     && self.prompt_cursor > 0
                 {
-                    self.prompt_cursor -= 1;
+                    self.prompt_cursor = field.value[..self.prompt_cursor]
+                        .char_indices()
+                        .next_back()
+                        .map_or(0, |(index, _)| index);
                     field.value.remove(self.prompt_cursor);
                 }
             }
@@ -393,18 +360,36 @@ impl CommandLine {
                 }
             }
             KeyCode::Left => {
-                self.prompt_cursor = self.prompt_cursor.saturating_sub(1);
+                if let Some(field) = self.prompt_fields.get(self.prompt_index) {
+                    self.prompt_cursor = field.value[..self.prompt_cursor]
+                        .char_indices()
+                        .next_back()
+                        .map_or(0, |(index, _)| index);
+                }
             }
             KeyCode::Right => {
                 if let Some(field) = self.prompt_fields.get(self.prompt_index) {
-                    self.prompt_cursor =
-                        self.prompt_cursor.saturating_add(1).min(field.value.len());
+                    self.prompt_cursor += field.value[self.prompt_cursor..]
+                        .chars()
+                        .next()
+                        .map_or(0, char::len_utf8);
                 }
             }
-            KeyCode::Char(c) => {
+            KeyCode::Home => self.prompt_cursor = 0,
+            KeyCode::End => {
+                self.prompt_cursor = self
+                    .prompt_fields
+                    .get(self.prompt_index)
+                    .map_or(0, |field| field.value.len())
+            }
+            KeyCode::Char(c)
+                if !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+            {
                 if let Some(field) = self.prompt_fields.get_mut(self.prompt_index) {
                     field.value.insert(self.prompt_cursor, c);
-                    self.prompt_cursor += 1;
+                    self.prompt_cursor += c.len_utf8();
                 }
             }
             _ => {}
@@ -424,7 +409,7 @@ impl CommandLine {
                     .unwrap_or_default();
                 match target.as_str() {
                     "MAIN" => Some(ScreenResult::goto(ScreenId::MainMenu)),
-                    "CMDOBJ" | "CMDSQL" | "CMDSYS" => {
+                    target if crate::screens::main_menu::MainMenu::valid_menu(target) => {
                         Some(ScreenResult::with_data(ScreenId::CommandMenu, target))
                     }
                     _ => {
@@ -435,7 +420,7 @@ impl CommandLine {
             }
             "SIGNOFF" => Some(ScreenResult::goto(ScreenId::SignOn)),
             "STRPDM" => Some(ScreenResult::goto(ScreenId::PdmBrowser)),
-            "STRSQL" => Some(ScreenResult::goto(ScreenId::StrSql)),
+            "STRSQL" if tokens.len() == 1 => Some(ScreenResult::goto(ScreenId::StrSql)),
             "SBMJOB" if tokens.len() == 1 => Some(ScreenResult::goto(ScreenId::SubmitJob)),
             "PWRDWNSYS" => {
                 let option = extract_command_arg(&tokens[1..], "OPTION")
@@ -451,6 +436,7 @@ impl CommandLine {
             "WRKLIB" => Some(ScreenResult::goto(ScreenId::WrkLib)),
             "WRKOBJ" => Some(ScreenResult::goto(ScreenId::ObjectBrowser)),
             "WRKUSRPRF" => Some(ScreenResult::goto(ScreenId::UserProfiles)),
+            "DSPMSG" => Some(ScreenResult::with_data(ScreenId::MessageQueue, command)),
             "DSPLOG" => Some(ScreenResult::goto(ScreenId::DspLog)),
             "DSPPOLICY" => Some(ScreenResult::goto(ScreenId::DspPolicy)),
             "DSPAUD" => Some(ScreenResult::with_data(ScreenId::PolicyAudit, command)),
@@ -570,40 +556,95 @@ impl CommandLine {
 }
 
 impl Screen for CommandLine {
+    fn contextual_help(&self) -> Vec<String> {
+        let name = self
+            .prompt_command
+            .as_deref()
+            .unwrap_or_else(|| self.command.split_whitespace().next().unwrap_or(""));
+        let mut help = Vec::new();
+        if let Some(metadata) = l400::command_metadata(name) {
+            help.push(format!("{} - {}", metadata.name, metadata.text));
+            if self.prompt_command.is_some()
+                && let Some(field) = self.prompt_fields.get(self.prompt_index)
+                && let Some(parameter) = metadata.parameters.iter().find(|p| p.name == field.name)
+            {
+                help.push(format!(
+                    "{} ({}){}",
+                    parameter.name,
+                    parameter.type_,
+                    if parameter.required {
+                        " - Required"
+                    } else {
+                        ""
+                    }
+                ));
+                help.push(format!("Values: {}", parameter.values));
+                help.push(format!("Default: {}", parameter.default));
+            }
+            help.extend(
+                metadata
+                    .examples()
+                    .iter()
+                    .map(|example| format!("Example: {example}")),
+            );
+        }
+        help.extend(
+            [
+                "Enter executes the command. F4 opens parameter prompting.",
+                "F9=Retrieve previous command. F12=Cancel / return.",
+                "In prompting, Tab / Shift+Tab selects the parameter to edit.",
+            ]
+            .into_iter()
+            .map(str::to_string),
+        );
+        help
+    }
+
+    fn activate(&mut self) -> ScreenResult {
+        if self.initial_command {
+            self.initial_command = false;
+            self.execute_command()
+        } else {
+            ScreenResult::none()
+        }
+    }
     fn render(&mut self, frame: &mut Frame) {
         if self.prompt_command.is_some() {
             self.render_prompt(frame);
             return;
         }
-        let chunks = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(1),
-                Constraint::Min(0),
-                Constraint::Length(3),
-            ])
-            .split(crate::screens::screen_area(frame));
-
-        self.render_command_line(frame, chunks[0]);
-        if self.show_output {
-            self.render_output(frame, chunks[1]);
-        }
-        self.render_help(frame, chunks[2]);
+        let area = crate::screens::screen_area(frame);
+        classic::title(frame, area, "", "Command Entry");
+        self.render_output(
+            frame,
+            Rect::new(
+                area.x + 1,
+                area.y + 4,
+                area.width.saturating_sub(2),
+                area.height.saturating_sub(9),
+            ),
+        );
+        classic::line(
+            frame,
+            area,
+            area.height.saturating_sub(5),
+            1,
+            "Type command, press Enter.",
+            STYLE_NORMAL,
+        );
+        self.render_command_line(
+            frame,
+            classic::field_area(area, area.height.saturating_sub(4), 1),
+        );
+        self.render_help(
+            frame,
+            classic::field_area(area, area.height.saturating_sub(2), 1),
+        );
     }
 
     fn handle_key(&mut self, key: KeyEvent) -> ScreenResult {
         if self.prompt_command.is_some() {
             return self.handle_prompt_key(key);
-        }
-        if self.show_output {
-            match key.code {
-                KeyCode::F(3) => return ScreenResult::goto(ScreenId::MainMenu),
-                KeyCode::Enter | KeyCode::Esc => {
-                    self.show_output = false;
-                    return ScreenResult::none();
-                }
-                _ => return ScreenResult::none(),
-            }
         }
 
         match key.code {
@@ -612,12 +653,16 @@ impl Screen for CommandLine {
                 self.start_prompt();
                 ScreenResult::none()
             }
-            KeyCode::F(12) => ScreenResult::goto(ScreenId::MainMenu),
+            KeyCode::F(12) | KeyCode::Esc => ScreenResult::back(),
             KeyCode::Enter => self.execute_command(),
             KeyCode::Backspace => {
                 if self.cursor_position > 0 {
-                    self.cursor_position -= 1;
-                    self.command.remove(self.cursor_position);
+                    let previous = self.command[..self.cursor_position]
+                        .char_indices()
+                        .next_back()
+                        .map_or(0, |(index, _)| index);
+                    self.command.drain(previous..self.cursor_position);
+                    self.cursor_position = previous;
                 }
                 ScreenResult::none()
             }
@@ -629,13 +674,19 @@ impl Screen for CommandLine {
             }
             KeyCode::Left => {
                 if self.cursor_position > 0 {
-                    self.cursor_position -= 1;
+                    self.cursor_position = self.command[..self.cursor_position]
+                        .char_indices()
+                        .next_back()
+                        .map_or(0, |(index, _)| index);
                 }
                 ScreenResult::none()
             }
             KeyCode::Right => {
                 if self.cursor_position < self.command.len() {
-                    self.cursor_position += 1;
+                    self.cursor_position += self.command[self.cursor_position..]
+                        .chars()
+                        .next()
+                        .map_or(0, char::len_utf8);
                 }
                 ScreenResult::none()
             }
@@ -647,29 +698,37 @@ impl Screen for CommandLine {
                 self.cursor_position = self.command.len();
                 ScreenResult::none()
             }
-            KeyCode::Up => {
-                if self.history_index < self.history.len().saturating_sub(1) {
+            KeyCode::F(9) | KeyCode::Up => {
+                if let Some(command) =
+                    self.session
+                        .retrieve_command(self.history_index)
+                        .or_else(|| {
+                            self.history_index = 0;
+                            self.session.retrieve_command(0)
+                        })
+                {
                     self.history_index += 1;
-                    self.command = self.history[self.history_index].clone();
-                    self.cursor_position = self.command.len();
+                    self.cursor_position = command.len();
+                    self.command = command;
                 }
                 ScreenResult::none()
             }
             KeyCode::Down => {
-                if self.history_index > 0 {
-                    self.history_index -= 1;
-                    self.command = self.history[self.history_index].clone();
-                    self.cursor_position = self.command.len();
-                } else {
-                    self.history_index = 0;
-                    self.command.clear();
-                    self.cursor_position = 0;
-                }
+                self.history_index = self.history_index.saturating_sub(1);
+                self.command = self
+                    .session
+                    .retrieve_command(self.history_index.saturating_sub(1))
+                    .unwrap_or_default();
+                self.cursor_position = self.command.len();
                 ScreenResult::none()
             }
-            KeyCode::Char(c) => {
+            KeyCode::Char(c)
+                if !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+            {
                 self.command.insert(self.cursor_position, c);
-                self.cursor_position += 1;
+                self.cursor_position += c.len_utf8();
                 ScreenResult::none()
             }
             _ => ScreenResult::none(),
@@ -698,154 +757,112 @@ fn normalize_file_spec(spec: &str, session: &SessionContext) -> String {
 
 impl CommandLine {
     fn render_prompt(&self, frame: &mut Frame) {
-        let chunks = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(3),
-                Constraint::Min(0),
-                Constraint::Length(3),
-            ])
-            .split(crate::screens::screen_area(frame));
-
-        let command = self.prompt_command.as_deref().unwrap_or("WRKOBJ");
+        let area = crate::screens::screen_area(frame);
+        let command = self.prompt_command.as_deref().unwrap_or_default();
         let metadata = l400::command_metadata(command);
-
-        let block = Block::default()
-            .title(format!(" Prompt {} ", command))
-            .style(STYLE_HEADER)
-            .borders(Borders::ALL)
-            .border_style(STYLE_BORDER);
-        let inner = block.inner(chunks[0]);
-        frame.render_widget(block, chunks[0]);
-        frame.render_widget(
-            Paragraph::new(
-                self.prompt_error
-                    .clone()
-                    .unwrap_or_else(|| "Tab/Shift-Tab cambia de campo. Enter ejecuta.".to_string()),
-            )
-            .style(STYLE_NORMAL),
-            inner,
+        let title = metadata.map_or(command, |meta| meta.text);
+        classic::title(frame, area, "", &format!("{title} ({command})"));
+        classic::line(
+            frame,
+            area,
+            3,
+            1,
+            "Type choices, press Enter.",
+            STYLE_NORMAL,
         );
-
-        let mut lines = self
+        let page_size = usize::from(area.height.saturating_sub(8)).max(1);
+        let first = self.prompt_index / page_size * page_size;
+        for (index, field) in self
             .prompt_fields
             .iter()
             .enumerate()
-            .map(|(index, field)| {
-                let marker = if index == self.prompt_index { ">" } else { " " };
-                let param_info =
-                    metadata.and_then(|meta| meta.parameters.iter().find(|p| p.name == field.name));
-
-                let mut parts = vec![
-                    Span::styled(marker, STYLE_NORMAL),
-                    Span::styled(format!("{:<10} ", field.name), STYLE_NORMAL),
-                    Span::styled(
-                        &field.value,
-                        if index == self.prompt_index {
-                            STYLE_INPUT_ACTIVE
-                        } else {
-                            STYLE_INPUT_PROTECTED
-                        },
-                    ),
-                ];
-
-                if let Some(param) = param_info {
-                    if !param.type_.is_empty() {
-                        parts.push(Span::styled(format!("  Type: {}", param.type_), STYLE_DIM));
-                    }
-                    if !param.values.is_empty() {
-                        parts.push(Span::styled(
-                            format!("  Values: {}", param.values),
-                            STYLE_DIM,
-                        ));
-                    }
-                }
-
-                if field.required {
-                    parts.push(Span::styled("  *REQ", STYLE_WARNING));
-                }
-
-                Line::from(parts)
-            })
-            .collect::<Vec<_>>();
-
-        if let Some(meta) = metadata
-            && !meta.text.is_empty()
+            .skip(first)
+            .take(page_size)
         {
-            lines.push(Line::from(Span::styled(
-                format!("Description: {}", meta.text),
-                STYLE_DIM,
-            )));
+            let row = 5 + (index - first) as u16;
+            let label = format!("{:<24} . . . . . :", field.name);
+            classic::line(frame, area, row, 1, label, STYLE_NORMAL);
+            let style = if index == self.prompt_index {
+                STYLE_INPUT_ACTIVE
+            } else {
+                STYLE_INPUT_PROTECTED
+            };
+            let field_width = usize::from(area.width.saturating_sub(39)).min(36);
+            let cursor_chars = field.value[..if index == self.prompt_index {
+                self.prompt_cursor
+            } else {
+                field.value.len()
+            }]
+                .chars()
+                .count();
+            let offset = cursor_chars.saturating_sub(field_width.saturating_sub(1));
+            let display = field
+                .value
+                .chars()
+                .skip(offset)
+                .take(field_width)
+                .collect::<String>();
+            classic::line(
+                frame,
+                area,
+                row,
+                38,
+                format!("{display:<field_width$}"),
+                style,
+            );
+            if index == self.prompt_index && area.width > 38 {
+                frame.set_cursor_position((
+                    area.x + 38 + (cursor_chars - offset) as u16,
+                    area.y + row,
+                ));
+            }
         }
-
-        let field_block = Block::default()
-            .borders(Borders::ALL)
-            .border_style(STYLE_BORDER);
-        let field_inner = field_block.inner(chunks[1]);
-        frame.render_widget(field_block, chunks[1]);
-        frame.render_widget(
-            Paragraph::new(Text::from(lines)).style(STYLE_NORMAL),
-            field_inner,
+        classic::line(
+            frame,
+            area,
+            area.height.saturating_sub(3),
+            area.width.saturating_sub(8),
+            if first + page_size >= self.prompt_fields.len() {
+                "Bottom"
+            } else {
+                "More..."
+            },
+            STYLE_NORMAL,
         );
-
+        if let Some(error) = &self.prompt_error {
+            classic::line(
+                frame,
+                area,
+                area.height.saturating_sub(4),
+                1,
+                error,
+                STYLE_ERROR,
+            );
+        }
         HelpBar::new()
-            .command(command)
             .actions(vec![
-                HelpAction::new("Enter", "Run"),
-                HelpAction::new("Tab", "Next"),
-                HelpAction::new("Shift-Tab", "Prev"),
+                HelpAction::new("F3", "Exit"),
                 HelpAction::new("F12", "Cancel"),
             ])
-            .render(frame, chunks[2]);
-
-        let cursor_y = field_inner.y + self.prompt_index as u16;
-        let cursor_x = field_inner.x + 13 + self.prompt_cursor as u16;
-        if cursor_y < field_inner.y + field_inner.height
-            && cursor_x < field_inner.x + field_inner.width
-        {
-            frame.set_cursor_position((cursor_x, cursor_y));
-        }
+            .render(
+                frame,
+                classic::field_area(area, area.height.saturating_sub(2), 1),
+            );
     }
-
     fn render_command_line(&self, frame: &mut Frame, area: Rect) {
-        let display = format!("> {}", self.command);
-
-        let block = Block::default()
-            .style(STYLE_HEADER)
-            .borders(Borders::ALL)
-            .border_style(STYLE_BORDER);
-
-        frame.render_widget(block, area);
-
-        let text = Paragraph::new(display.as_str()).style(STYLE_NORMAL);
-        let inner = Rect::new(area.x + 1, area.y, area.width - 2, 1);
-        frame.render_widget(text, inner);
-
-        let cursor_x = self.cursor_position + 2;
-        if cursor_x < area.width as usize - 1 {
-            frame.set_cursor_position((area.x + cursor_x as u16, area.y));
-        }
+        let mut input = crate::widgets::command_input::CommandInput::new();
+        input.value = self.command.clone();
+        input.cursor = self.cursor_position;
+        input.active = true;
+        input.render(frame, area);
     }
-
     fn render_output(&self, frame: &mut Frame, area: Rect) {
         let text: Text = self
             .output
             .iter()
             .map(|line| Line::from(line.clone()))
             .collect();
-
-        let block = Block::default()
-            .title(" Command Output ")
-            .borders(Borders::ALL)
-            .border_style(STYLE_BORDER);
-
-        frame.render_widget(block, area);
-
-        let inner = Rect::new(area.x + 1, area.y + 1, area.width - 2, area.height - 2);
-        let paragraph = Paragraph::new(text)
-            .style(STYLE_NORMAL)
-            .wrap(ratatui::widgets::Wrap { trim: false });
-        frame.render_widget(paragraph, inner);
+        frame.render_widget(Paragraph::new(text).style(STYLE_NORMAL), area);
     }
 
     fn render_help(&self, frame: &mut Frame, area: Rect) {
@@ -861,7 +878,7 @@ impl CommandLine {
                 HelpAction::new("F4", "Prompt"),
                 HelpAction::new("F12", "Cancel"),
                 HelpAction::new("Enter", "Execute"),
-                HelpAction::new("Up/Down", "History"),
+                HelpAction::new("F9", "Retrieve"),
             ])
             .render(frame, area);
     }
@@ -876,6 +893,20 @@ impl Default for CommandLine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn malformed_command_cannot_route_or_change_session() {
+        let mut cmd = CommandLine::new();
+        let before = cmd.session.snapshot();
+        cmd.command = "CHGCURLIB LIB(OTHER))".into();
+        let result = cmd.execute_command();
+        assert!(result.next.is_none());
+        assert_eq!(
+            cmd.session.snapshot().current_library,
+            before.current_library
+        );
+        assert!(cmd.output.iter().any(|line| line.contains("CPF0006")));
+    }
 
     #[test]
     fn signoff_returns_to_signon_screen() {

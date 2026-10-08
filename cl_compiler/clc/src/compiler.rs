@@ -1,3 +1,4 @@
+use crate::ast::{Parameter, Value};
 use crate::parser::parse_file;
 use std::collections::BTreeSet;
 use std::fs;
@@ -110,17 +111,34 @@ fn generate_assignment(variable: &str, value: &crate::ast::Value) -> String {
     )
 }
 
+fn value_to_cl_source(value: &crate::ast::Value) -> String {
+    match value {
+        crate::ast::Value::StringLiteral(value) => l400::cl::quote_value(value),
+        crate::ast::Value::Variable(value) => format!("&{value}"),
+        crate::ast::Value::List(values) => values
+            .iter()
+            .map(value_to_cl_source)
+            .collect::<Vec<_>>()
+            .join(" "),
+        _ => value_to_string(value),
+    }
+}
+
 fn command_parameter_to_spec(parameter: &crate::ast::Parameter) -> String {
     match parameter {
-        crate::ast::Parameter::Positional(value) => value_to_string(value),
-        crate::ast::Parameter::Named(key, value) => format!("{}({})", key, value_to_string(value)),
+        crate::ast::Parameter::Positional(value) => value_to_cl_source(value),
+        crate::ast::Parameter::Named(key, value) => {
+            format!("{}({})", key, value_to_cl_source(value))
+        }
     }
 }
 
 fn command_parameter_to_equals_spec(parameter: &crate::ast::Parameter) -> String {
     match parameter {
         crate::ast::Parameter::Positional(value) => value_to_string(value),
-        crate::ast::Parameter::Named(key, value) => format!("{}={}", key, value_to_string(value)),
+        crate::ast::Parameter::Named(key, value) => {
+            l400::cl::encode_field(key, &value_to_string(value))
+        }
     }
 }
 
@@ -145,6 +163,105 @@ fn command_to_shell_spec(command: &crate::ast::Command) -> String {
         .map(|parameter| shell_quote_arg(&parameter))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+fn runtime_command_call(command: &crate::ast::Command) -> String {
+    let mut keys = Vec::new();
+    let mut values = Vec::new();
+    for parameter in &command.parameters {
+        match parameter {
+            crate::ast::Parameter::Named(key, value) => {
+                keys.push(escape_c_string(key));
+                values.push(value_to_c_expr(value));
+            }
+            crate::ast::Parameter::Positional(_) => return "l400_set_status_cpf(\"CPF0006\"); l400_sndpgmmsg(\"Keyword parameters required by runtime service\");".into(),
+        }
+    }
+    if keys.is_empty() {
+        format!(
+            "l400_command_keywords({}, 0, NULL, NULL);",
+            escape_c_string(&command.name)
+        )
+    } else {
+        format!(
+            "l400_command_keywords({}, {}, (const char*[]){{{}}}, (const char*[]){{{}}});",
+            escape_c_string(&command.name),
+            keys.len(),
+            keys.join(","),
+            values.join(",")
+        )
+    }
+}
+
+fn inquiry_call(command: &crate::ast::Command) -> String {
+    let (allowed, required, outputs): (&[&str], &[&str], &[(&str, u32)]) =
+        match command.name.as_str() {
+            "SNDPGMMSG" => (
+                &["MSG", "MSGTYPE", "TOMSGQ", "KEY", "KEYVAR"],
+                &["MSG", "MSGTYPE", "TOMSGQ", "KEY"],
+                &[("KEYVAR", 0)],
+            ),
+            "L400WAITMSG" => (
+                &["MSGQ", "MSGKEY", "WAIT", "RPY", "STATE"],
+                &["MSGQ", "MSGKEY", "RPY", "STATE"],
+                &[("RPY", 2), ("STATE", 1)],
+            ),
+            _ => return runtime_command_call(command),
+        };
+    let mut seen = BTreeSet::new();
+    let mut variables = BTreeSet::new();
+    let inputs: BTreeSet<_> = command
+        .parameters
+        .iter()
+        .filter_map(|parameter| match parameter {
+            Parameter::Named(key, Value::Variable(var))
+                if !outputs.iter().any(|(name, _)| *name == key) =>
+            {
+                Some(sanitize_c_identifier(var))
+            }
+            _ => None,
+        })
+        .collect();
+    let valid = command.parameters.iter().all(|parameter| {
+        let Parameter::Named(key, value) = parameter else {
+            return false;
+        };
+        if !seen.insert(key.as_str()) || !allowed.contains(&key.as_str()) {
+            return false;
+        }
+        if outputs.iter().any(|(name, _)| *name == key) {
+            matches!(value, Value::Variable(var) if variables.insert(sanitize_c_identifier(var)))
+        } else {
+            true
+        }
+    }) && required.iter().all(|name| seen.contains(name))
+        && variables.is_disjoint(&inputs);
+    if !valid {
+        return "l400_set_status_cpf(\"CPF0006\"); l400_sndpgmmsg(\"This inquiry form is not implemented: required keywords and distinct output variables must be supplied\");".into();
+    }
+    let mut forwarded = command.clone();
+    forwarded.parameters.retain(
+        |p| !matches!(p,Parameter::Named(key,_) if outputs.iter().any(|(name,_)|*name==key)),
+    );
+    let mut code = String::from("{ ");
+    for (name, _) in outputs {
+        if let Some(Value::Variable(var)) = named_param(command, name) {
+            code.push_str(&format!("var_{}[0]=0; ", sanitize_c_identifier(var)));
+        }
+    }
+    code.push_str(&runtime_command_call(&forwarded).replacen(
+        "l400_command_keywords(",
+        "l400_command_keywords_silent(",
+        1,
+    ));
+    for (name, column) in outputs {
+        if let Some(Value::Variable(var)) = named_param(command, name) {
+            let var = sanitize_c_identifier(var);
+            code.push_str(&format!(" if(l400_last_cpf_code()==0) {{ unsigned int length=0; if(l400_result_cstring(0,0,{column},(unsigned char*)var_{var},sizeof(var_{var}),&length)!=0) {{ var_{var}[0]=0; l400_set_status_cpf(\"CPF0006\"); }} }}"));
+        }
+    }
+    code.push_str(" }");
+    code
 }
 
 fn generate_command_call(command: &crate::ast::Command) -> String {
@@ -179,6 +296,25 @@ fn generate_command_call(command: &crate::ast::Command) -> String {
         }
 
         "SNDPGMMSG" => {
+            if matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind.eq_ignore_ascii_case("*INQ"))
+            {
+                return inquiry_call(command);
+            }
+            if let [Parameter::Positional(message)] = command.parameters.as_slice() {
+                return format!("l400_sndpgmmsg({});", value_to_c_expr(message));
+            }
+            let mut seen = std::collections::BTreeSet::new();
+            let supported = command.parameters.iter().all(|parameter| {
+                let Parameter::Named(key, value) = parameter else { return false; };
+                seen.insert(key.as_str()) && match key.as_str() {
+                    "MSG" => true,
+                    "MSGTYPE" => matches!(value, Value::Keyword(kind) | Value::StringLiteral(kind) if kind.eq_ignore_ascii_case("*INFO")),
+                    _ => false,
+                }
+            }) && seen.contains("MSG");
+            if !supported {
+                return "l400_set_status_cpf(\"CPF0006\"); l400_sndpgmmsg(\"SNDPGMMSG supports MSG and literal MSGTYPE(*INFO); inquiry/escape routing is not implemented\");".into();
+            }
             let msg = first_value(command, "MSG", "SNDPGMMSG sin mensaje");
             format!("l400_sndpgmmsg({});", value_to_c_expr(&msg))
         }
@@ -264,7 +400,23 @@ fn generate_command_call(command: &crate::ast::Command) -> String {
         }
         "CALL" => {
             let pgm = first_value(command, "PGM", "");
-            format!("l400_call({});", value_to_c_expr(&pgm))
+            let arguments = match named_param(command, "PARM") {
+                Some(crate::ast::Value::List(values)) => {
+                    values.iter().map(value_to_c_expr).collect::<Vec<_>>()
+                }
+                Some(value) => vec![value_to_c_expr(value)],
+                None => vec![],
+            };
+            format!(
+                "l400_call_program({}, {}, {});",
+                value_to_c_expr(&pgm),
+                arguments.len(),
+                if arguments.is_empty() {
+                    "NULL".into()
+                } else {
+                    format!("(const char*[]){{{}}}", arguments.join(","))
+                }
+            )
         }
 
         // --- Navegación / sesión ---
@@ -300,7 +452,7 @@ fn generate_command_call(command: &crate::ast::Command) -> String {
         }
 
         other => format!(
-            "l400_sndpgmmsg({});",
+            "l400_set_status_cpf(\"CPF9898\"); l400_sndpgmmsg({});",
             escape_c_string(&format!("[clc] Comando CL no soportado en v2: {other}"))
         ),
     }
@@ -346,6 +498,25 @@ fn condition_to_c(
     }
 }
 
+fn generate_execution(command: &crate::ast::Command) -> String {
+    if matches!(command.name.as_str(), "L400WAITMSG" | "SNDRPY" | "DSPMSG") {
+        return inquiry_call(command);
+    }
+    let direct = generate_command_call(command);
+    if matches!(
+        command.name.as_str(),
+        "PGM" | "ENDPGM" | "DCL" | "CHGVAR" | "SNDPGMMSG" | "CALL"
+    ) {
+        direct
+    } else {
+        format!(
+            "if (l400_runtime_configured()) {{ {} }} else {{ {} }}",
+            runtime_command_call(command),
+            direct
+        )
+    }
+}
+
 fn generate_statement(
     statement: &crate::ast::Statement,
     indent: usize,
@@ -355,8 +526,9 @@ fn generate_statement(
     let pad = "    ".repeat(indent);
     match statement {
         crate::ast::Statement::Command(command) => {
-            let line = generate_command_call(command);
+            let line = generate_execution(command);
             if !line.is_empty() {
+                out.push(format!("{pad}if (l400_last_cpf_code() != 0) return 1;"));
                 out.push(format!("{pad}l400_clear_status();"));
                 out.push(format!("{pad}{line}"));
             }
@@ -385,19 +557,16 @@ fn generate_statement(
         }
         crate::ast::Statement::MonMsg { msgid, exec } => {
             let code = msgid_to_numeric(msgid);
-            if let Some(exec) = exec {
-                let line = generate_command_call(exec);
-                if !line.is_empty() {
-                    if code == 0 {
-                        out.push(format!("{pad}if (l400_last_cpf_code() != 0) {{"));
-                    } else {
-                        out.push(format!("{pad}if (l400_last_cpf_code() == {code}) {{"));
-                    }
-                    out.push(format!("{pad}    l400_clear_status();"));
-                    out.push(format!("{pad}    {line}"));
-                    out.push(format!("{pad}}}"));
-                }
+            if code == 0 {
+                out.push(format!("{pad}if (l400_last_cpf_code() != 0) {{"));
+            } else {
+                out.push(format!("{pad}if (l400_last_cpf_code() == {code}) {{"));
             }
+            out.push(format!("{pad}    l400_clear_status();"));
+            if let Some(exec) = exec {
+                out.push(format!("{pad}    {}", generate_execution(exec)));
+            }
+            out.push(format!("{pad}}}"));
         }
         crate::ast::Statement::While {
             condition,
@@ -527,6 +696,11 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
          extern void l400_sndpgmmsg(const char*);\n\
          extern unsigned int l400_last_cpf_code(void);\n\
          extern void l400_clear_status(void);\n\
+         extern void l400_set_status_cpf(const char*);\n\
+         extern _Bool l400_runtime_configured(void);\n\
+         extern unsigned int l400_result_cstring(unsigned int,unsigned int,unsigned int,unsigned char*,unsigned int,unsigned int*);\n\
+         extern unsigned int l400_command_keywords_silent(const char*, size_t, const char* const*, const char* const*);\n\
+         extern unsigned int l400_command_keywords(const char*, size_t, const char* const*, const char* const*);\n\
          extern void l400_wrksyssts(void);\n\
          extern void l400_wrkactjob(void);\n\
          extern void l400_wrksysval(void);\n\
@@ -546,7 +720,7 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
          extern void l400_rnmobj(const char*, const char*);\n\
          extern void l400_crtpgm(const char*);\n\
          extern void l400_crtclpgm(const char*, const char*, const char*);\n\
-         extern void l400_call(const char*);\n\
+         extern unsigned int l400_call_program(const char*, unsigned int, const char* const*);\n\
          extern void l400_go(const char*);\n\
          extern void l400_signoff(void);\n\
          extern void l400_strpdm(void);\n\
@@ -554,7 +728,7 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
          extern void l400_strsql(void);\n\
          extern void l400_wrkmbrpdm(const char*);\n\
          \n\
-         int main(int argc, char** argv) {{\n{}\n    {}\n    return 0;\n}}\n",
+         int main(int argc, char** argv) {{\n{}\n    {}\n    return l400_last_cpf_code() == 0 ? 0 : 1;\n}}\n",
         declarations,
         body.join("\n    ")
     )
@@ -578,6 +752,9 @@ impl Compiler {
         // 3. Generar código objeto
         #[cfg(feature = "llvm-backend")]
         {
+            if ast.commands.iter().any(|command|matches!(command.name.as_str(),"L400WAITMSG"|"SNDRPY"|"DSPMSG") || (command.name=="SNDPGMMSG" && matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind.eq_ignore_ascii_case("*INQ")))) {
+                return Err("Authenticated inquiries require the C backend; LLVM lowering is not implemented".into());
+            }
             use crate::codegen::CodeGenerator;
             use inkwell::context::Context;
             let context = Context::create();
@@ -640,6 +817,45 @@ mod tests {
         }
     }
 
+    #[test]
+    fn sndpgmmsg_rejects_inquiry_escape_and_parameters_instead_of_ignoring_them() {
+        let message = Parameter::Named("MSG".into(), Value::StringLiteral("Continue?".into()));
+        for extra in [
+            Parameter::Named("MSGTYPE".into(), Value::Keyword("*INQ".into())),
+            Parameter::Named("MSGTYPE".into(), Value::Keyword("*ESCAPE".into())),
+            Parameter::Named("MSGTYPE".into(), Value::Variable("KIND".into())),
+            Parameter::Named("TOMSGQ".into(), Value::StringLiteral("QSYS/QSYSOPR".into())),
+            message.clone(),
+            Parameter::Positional(Value::StringLiteral("extra".into())),
+        ] {
+            let code = generate_command_call(&Command {
+                name: "SNDPGMMSG".into(),
+                parameters: vec![message.clone(), extra],
+            });
+            assert!(code.contains("CPF0006"));
+            assert!(!code.contains("l400_sndpgmmsg(\"Continue?\")"));
+        }
+    }
+    #[test]
+    fn sndpgmmsg_plain_and_literal_info_preserve_output() {
+        let message = Parameter::Named("MSG".into(), Value::StringLiteral("Information".into()));
+        for parameters in [
+            vec![message.clone()],
+            vec![Parameter::Positional(Value::StringLiteral(
+                "Information".into(),
+            ))],
+            vec![
+                message,
+                Parameter::Named("MSGTYPE".into(), Value::Keyword("*INFO".into())),
+            ],
+        ] {
+            let code = generate_command_call(&Command {
+                name: "SNDPGMMSG".into(),
+                parameters,
+            });
+            assert_eq!(code, "l400_sndpgmmsg(\"Information\");");
+        }
+    }
     #[test]
     fn generate_c_backend_emits_sndpgmmsg_output() {
         let program = program_from_commands(vec![
@@ -834,7 +1050,7 @@ mod tests {
         let code = generate_c_backend("demo.clp", &program);
         assert!(code.contains("char var_TARGET"));
         assert!(code.contains("strcmp(var_TARGET, \"DEMO\") == 0"));
-        assert!(code.contains("l400_call(\"QGPL/HELLO\");"));
+        assert!(code.contains("l400_call_program(\"QGPL/HELLO\", 0, NULL);"));
         assert!(code.contains("l400_crtclpgm(\"QGPL/HELLO\", \"QGPL/QCLSRC\", \"HELLO.CLP\");"));
     }
 
@@ -891,7 +1107,7 @@ mod tests {
         assert!(code.contains("snprintf(var_COUNT"));
         assert!(code.contains("while (atof(var_COUNT) < atof(\"3\"))"));
         assert!(code.contains("l400_wrksplf();"));
-        assert!(code.contains("l400_dspsplf(\"FILE=LAST\");"));
+        assert!(code.contains("l400_dspsplf(\"FILE='LAST'\");"));
         assert!(code.contains("system(\"l400cmd SBMJOB 'CMD(WRKSYSSTS)'\");"));
     }
 
@@ -910,7 +1126,22 @@ mod tests {
         };
 
         let code = generate_c_backend("demo.clp", &program);
-        assert!(code.contains("system(\"l400cmd SBMJOB 'CMD(CALL PGM(HELLO))'\");"));
+        assert!(code.contains("system(\"l400cmd SBMJOB"));
+        let Statement::Command(command) = &program.statements[0] else {
+            unreachable!()
+        };
+        let output = std::process::Command::new("sh")
+            .args([
+                "-c",
+                &format!("printf '%s\\n' {}", command_to_shell_spec(command)),
+            ])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            "CMD('CALL PGM(HELLO)')\n"
+        );
     }
 
     #[test]
@@ -947,5 +1178,49 @@ mod tests {
         let code = generate_c_backend("demo.clp", &program);
         assert!(code.contains("strcmp(var_STATUS, \"A\") > 0"));
         assert!(!code.contains("atof(var_STATUS)"));
+    }
+    #[test]
+    fn compiled_inquiry_routes_dynamic_values_and_retrieves_key_without_forwarding_output() {
+        let command = Command {
+            name: "SNDPGMMSG".into(),
+            parameters: vec![
+                Parameter::Named("MSGTYPE".into(), Value::Keyword("*INQ".into())),
+                Parameter::Named("MSG".into(), Value::Variable("TEXT".into())),
+                Parameter::Named("TOMSGQ".into(), Value::Variable("QUEUE".into())),
+                Parameter::Named("KEY".into(), Value::Variable("TOKEN".into())),
+                Parameter::Named("KEYVAR".into(), Value::Variable("NUMBER".into())),
+            ],
+        };
+        let code = generate_execution(&command);
+        assert!(code.contains("l400_command_keywords_silent"));
+        assert!(code.contains("var_TEXT"));
+        assert!(!code.contains("\"KEYVAR\""));
+        assert!(code.contains("l400_result_cstring(0,0,0"));
+        assert!(code.contains("var_NUMBER[0]=0"));
+        assert!(!code.contains("l400_runtime_configured"));
+    }
+    #[test]
+    fn compiled_wait_retrieves_reply_state_and_rejects_aliased_outputs() {
+        let mut command = Command {
+            name: "L400WAITMSG".into(),
+            parameters: vec![
+                Parameter::Named("MSGQ".into(), Value::StringLiteral("QSYS/FIXMSG".into())),
+                Parameter::Named("MSGKEY".into(), Value::Variable("NUMBER".into())),
+                Parameter::Named("RPY".into(), Value::Variable("REPLY".into())),
+                Parameter::Named("STATE".into(), Value::Variable("STATE".into())),
+            ],
+        };
+        let code = generate_execution(&command);
+        assert!(code.contains("l400_result_cstring(0,0,2"));
+        assert!(code.contains("l400_result_cstring(0,0,1"));
+        assert!(!code.contains("\"RPY\""));
+        assert!(!code.contains("l400_runtime_configured"));
+        command.parameters[3] = Parameter::Named("STATE".into(), Value::Variable("REPLY".into()));
+        assert!(generate_execution(&command).contains("CPF0006"));
+        assert!(!generate_execution(&command).contains("l400_command_keywords"));
+        command.parameters[3] = Parameter::Named("STATE".into(), Value::Variable("STATE".into()));
+        command.parameters[2] = Parameter::Named("RPY".into(), Value::Variable("NUMBER".into()));
+        assert!(generate_execution(&command).contains("CPF0006"));
+        assert!(!generate_execution(&command).contains("l400_command_keywords"));
     }
 }

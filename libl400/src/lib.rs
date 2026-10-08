@@ -1,18 +1,32 @@
 pub mod audit;
 pub mod auth;
+pub mod auth_granular;
 pub mod backup;
 mod bdb_native;
 pub mod bootstrap;
+mod cancellation;
 pub mod cgroup;
+pub mod cl;
 pub mod cmd;
+mod context;
+pub mod data_commands;
 pub mod db;
+pub mod dds;
 pub mod dtaq;
 pub mod ffi;
 pub mod ffi_commands;
+mod ffi_result;
+pub mod identity;
 pub mod lam;
+pub mod messaging;
 pub mod object;
+pub mod persistence;
+pub mod postgres;
 pub mod ptf;
 pub mod runtime;
+pub mod scheduler;
+pub mod service;
+pub mod spool;
 pub mod status;
 pub mod storage;
 pub mod usrprf;
@@ -46,12 +60,15 @@ pub use lam::{
 pub use object::{
     L400Object, ObjectError, SourceMemberInfo, catalog_object, copy_object, create_library,
     create_object, create_object_with_metadata, create_source_member, delete_object,
-    describe_object, ensure_library, list_libraries, list_members, list_objects, lookup_object,
-    member_path, open_object_direct, resolve_l400_root,
+    describe_object, ensure_library, library_list_from_env, list_libraries, list_members,
+    list_objects, lookup_object, member_path, open_object_direct, resolve_l400_root,
+    resolve_library_names, resolve_object_path,
 };
 pub use runtime::{
-    LoaderStatus, RuntimeStatusError, l400_run_dir, loader_status_path, read_loader_status,
-    runtime_version, write_loader_status,
+    LoaderStatus, RuntimeSessionState, RuntimeStatusError, current_session_id,
+    default_session_state, l400_run_dir, loader_status_path, read_loader_status,
+    read_session_state, runtime_version, session_state_path, write_loader_status,
+    write_session_state,
 };
 pub use status::{
     CPF_CATALOG, CommandStatus, CommandStatusOccurrence, command_status, command_status_occurrence,
@@ -61,11 +78,13 @@ pub use storage::{
     L400_BASE_PF_ATTR, L400_DATA_FORMAT_VERSION, L400_DATA_FORMAT_VERSION_ATTR,
     L400_FIELD_SCHEMA_ATTR, L400_KEY_FIELDS_ATTR, L400_OUTQ_DEFAULT_STATUS_ATTR,
     L400_OUTQ_RETENTION_DAYS_ATTR, L400_OUTQ_ROUTING_ATTR, L400_PF_MEMBERS_ATTR,
-    L400_RECORD_LEN_ATTR, L400_STORAGE_BACKEND_ATTR, L400_TOOLCHAIN_MANIFEST_ATTR,
-    L400_TOOLCHAIN_MANIFEST_VERSION, StorageBackend, StorageError, build_toolchain_manifest,
-    default_storage_backend, file_checksum, read_storage_backend, read_string_attr, read_u32_attr,
-    verify_toolchain_manifest, write_storage_backend, write_string_attr, write_toolchain_manifest,
-    write_u32_attr,
+    L400_RECORD_LEN_ATTR, L400_SPOOL_CREATED_ATTR, L400_SPOOL_FORMTYPE_ATTR, L400_SPOOL_JOB_ATTR,
+    L400_SPOOL_OUTQ_ATTR, L400_SPOOL_OWNER_ATTR, L400_SPOOL_PAGES_ATTR, L400_SPOOL_RETAINED_ATTR,
+    L400_SPOOL_SIZE_ATTR, L400_SPOOL_STATUS_ATTR, L400_STORAGE_BACKEND_ATTR,
+    L400_TOOLCHAIN_MANIFEST_ATTR, L400_TOOLCHAIN_MANIFEST_VERSION, StorageBackend, StorageError,
+    build_toolchain_manifest, default_storage_backend, file_checksum, read_storage_backend,
+    read_string_attr, read_u32_attr, verify_toolchain_manifest, write_storage_backend,
+    write_string_attr, write_toolchain_manifest, write_u32_attr,
 };
 pub use util::AlignedBuffer;
 pub use zfs::{

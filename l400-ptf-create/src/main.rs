@@ -179,9 +179,13 @@ fn main() {
                 use sha2::{Digest, Sha256};
                 let mut hasher = Sha256::new();
                 hasher.update(&content);
-                let result = hasher.finalize();
+                let result = hasher
+                    .finalize()
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect::<String>();
                 checksum_content.push_str(&format!(
-                    "{:x}  {}\n",
+                    "{}  {}\n",
                     result,
                     entry.path().file_name().unwrap().to_str().unwrap()
                 ));

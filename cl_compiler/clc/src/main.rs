@@ -73,6 +73,7 @@ fn main() {
         .arg(format!("-L{}", lib_path))
         .arg(format!("-Wl,-rpath,{}", lib_path))
         .arg("-ll400")
+        .args(["-lm", "-ldl", "-lpthread"])
         // .arg("-ldb") // Integración futura con BDB real
         .status();
 
@@ -113,6 +114,7 @@ fn main() {
         }
         _ => {
             eprintln!("✘ Falla de linking final!");
+            std::process::exit(1);
         }
     }
 }

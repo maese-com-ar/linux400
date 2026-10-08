@@ -1,9 +1,13 @@
 #![no_std]
 
+pub mod policy;
+
 // Shared types between kernel and user space
 
-/// V1 definitive policy version - updated for Phase 9 completion
-pub const L400_POLICY_VERSION: &str = "v1.0";
+/// Kernel policy contract; attachment does not certify the installed platform.
+pub const L400_POLICY_VERSION: &str = "v2.3";
+pub const POLICY_CONFIG_WORDS: usize = 10;
+pub const POLICY_KNOWN_GAPS: &str = "namespace-registry-lifecycle-unqualified,namespace-unreadable-native-restricted,retained-handles-unprotected,service-integration-unqualified";
 
 pub const STAT_OPEN_ALLOWED: u32 = 0;
 pub const STAT_DENIED_INVALID_TAG: u32 = 1;
@@ -21,6 +25,8 @@ pub const STAT_OPEN_DENIED_EXCLUDE: u32 = 12;
 pub const STAT_OPEN_ALLOWED_OWNER: u32 = 13;
 pub const STAT_OPEN_ALLOWED_USER_AUTH: u32 = 14;
 pub const STAT_OBJTYPE_BASE: u32 = 16;
+pub const STAT_METADATA_DENIED: u32 = 40;
+pub const STAT_NAMESPACE_DENIED: u32 = 41;
 
 #[derive(Copy, Clone)]
 pub struct L400ObjType {
@@ -73,5 +79,21 @@ pub const VALID_OBJ_TYPES: &[L400ObjType] = &[
     L400ObjType {
         prefix: *b"*AUT",
         name: "*AUTL",
+    },
+    L400ObjType {
+        prefix: *b"*SAV",
+        name: "*SAVF",
+    },
+    L400ObjType {
+        prefix: *b"*MSG",
+        name: "*MSGQ",
+    },
+    L400ObjType {
+        prefix: *b"*SBS",
+        name: "*SBSD",
+    },
+    L400ObjType {
+        prefix: *b"*DTA",
+        name: "*DTAARA",
     },
 ];

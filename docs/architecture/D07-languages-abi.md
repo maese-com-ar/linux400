@@ -1,0 +1,47 @@
+# D07 — Lenguajes y enlace con el runtime
+
+Estado: integración inicial de COBOL mediante GnuCOBOL. D07 y G02 permanecen abiertos.
+
+## Compilación COBOL
+
+`cob400c` utiliza GnuCOBOL para generar un ejecutable nativo enlazado con `libl400.a`. Admite fuentes libres y fijas, copybooks y fuentes u objetos adicionales. Ejecuta el compilador con la identidad del usuario. Publica el resultado como `*PGM`, atributo `ELF`, con manifiesto de toolchain y checksum. El manifiesto identifica al constructor; no constituye una firma de confianza.
+
+El resultado se construye en un directorio privado del filesystem de destino. Sólo se publica después de compilar y catalogar. Un error de compilación no deja un programa parcial; una ruta existente no se reemplaza.
+
+```sh
+cob400c --input cierre.cob --output CIERRE \
+  --include /usr/include --link servicio.o
+```
+
+Requisitos: GnuCOBOL, compilador y enlazador C, biblioteca `libcob` compatible y runtime Linux/400. `COBC` permite seleccionar el compilador y `L400_LIB_PATH` la ubicación de `libl400.a`. `--source-format fixed` selecciona formato fijo; el predeterminado es libre. El empaquetado de estas dependencias para la distribución se completa en D09.
+
+## Interfaz de comandos y resultados
+
+La declaración C está en `libl400/include/l400_runtime.h`; el copybook de campos está en `libl400/include/l400-runtime.cpy`.
+
+- `l400_command_buffer` recibe una orden CL en UTF-8 con longitud explícita. Acepta espacios finales, utiliza la gramática compartida y devuelve el código CPF numérico. No imprime el resultado.
+- `l400_command_keywords` conserva la interfaz C por parámetros. Ambas funciones comparten una conexión persistente por proceso.
+- `l400_result_field` obtiene un campo por índices de tabla, fila y columna, desde cero. Los decimales se entregan como texto exacto. NULL se distingue de una cadena vacía.
+- `l400_result_message` obtiene el diagnóstico del comando. La lectura de resultados no cambia el CPF ni repite la operación.
+
+Longitudes, índices y estados de esta interfaz son enteros nativos sin signo de 32 bits. COBOL utiliza `CALL STATIC`, `BY VALUE SIZE 4` para esos valores y `BY REFERENCE` para buffers y longitudes de salida. Los buffers contienen UTF-8 con relleno de espacios, sin terminador NUL. Las longitudes se expresan en bytes. La calificación actual corresponde a Linux x86_64.
+
+Los lectores devuelven 0 para un valor, 1 para NULL, 2 para un resultado inexistente, 3 para capacidad insuficiente y 4 para un buffer inválido. Con estado 3 informan la capacidad requerida sin modificar el buffer. NULL y resultado inexistente dejan el buffer intacto e informan longitud cero. Cada hilo conserva su último resultado hasta ejecutar otro comando.
+
+Los programas iniciados fuera del servicio abren una conexión propia. Los ejecutados mediante CALL reciben un canal heredado hacia el job del llamador. Las llamadas entre ejecutables CL/C/COBOL conservan QTEMP, cursores y transacción. Un fallo de transporte termina el contexto; no se reconecta ni se reenvía una escritura automáticamente. El contrato se describe en [Llamadas a programas](D07-program-calls.md).
+
+## Datos y límites
+
+Las operaciones integradas utilizan los PF/LF y SQL del servicio, con sus autoridades y control de transacciones. Los archivos secuenciales o indexados propios de GnuCOBOL no representan PF/LF Linux/400. El acceso mediante comandos no sustituye todavía el contrato COBOL de `SELECT`, `FD`, `READ`, `WRITE` ni SQL embebido.
+
+La interfaz de [cursores de registros](D04-record-cursors.md) permite lectura secuencial, posicionamiento por clave y modificación con bloqueo desde la misma API de buffers. El programa COBOL de prueba utiliza CHAIN para leer un registro escrito por C en su QTEMP. El mapeo automático de las sentencias de archivo del lenguaje permanece pendiente.
+
+Permanecen pendientes los adaptadores de registros y FILE STATUS, SQL embebido, DSPF/PRTF, parámetros por referencia, módulos y programas de servicio, depuración y listados de desarrollo. La compilación desde PDM/SEU utiliza el servicio. RPG requiere su frontend y corpus de aceptación. No se considera cerrado R09 por compilar un programa COBOL.
+
+Las definiciones iniciales PF/LF y su consulta de campos se describen en [DDS](D07-dds.md); la edición y compilación desde miembros, en [Fuentes](D07-source-members.md). No generan todavía declaraciones de archivo de los lenguajes.
+
+## Verificación
+
+`test_runtime_database.py --cobol` compila y ejecuta COBOL y C reales contra el servicio PostgreSQL. Comprueba un importe superior al rango entero exacto de un double, lectura de resultados, NULL, buffer insuficiente, commit, rollback por error, limpieza al terminar, formatos de fuente y fallos de compilación. Se ejecuta junto con `--clients --authorities --catalog` para conservar la regresión existente.
+
+La elección de GnuCOBOL reutiliza su compilador y su interfaz de llamadas C documentada en el [manual oficial](https://gnucobol.sourceforge.io/doc/gnucobol.html). La integración de objetos, sesiones y autoridades corresponde a Linux/400.

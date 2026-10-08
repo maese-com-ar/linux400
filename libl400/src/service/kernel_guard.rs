@@ -1,0 +1,100 @@
+use crate::runtime::{LoaderStatus, read_trusted_loader_status};
+use std::{
+    fs, io,
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone)]
+pub(super) struct KernelGuard {
+    status: PathBuf,
+    device: u64,
+    inode: u64,
+    uid: u32,
+    instance: String,
+}
+
+impl KernelGuard {
+    pub fn bind(root: &Path, status: &Path) -> io::Result<Self> {
+        let metadata = fs::symlink_metadata(root)?;
+        if !metadata.is_dir() || metadata.is_symlink() {
+            return Err(io::Error::other(
+                "Kernel protection requires an existing catalog",
+            ));
+        }
+        let current = read_trusted_loader_status(status).map_err(io::Error::other)?;
+        let guard = Self {
+            status: status.into(),
+            device: metadata.dev(),
+            inode: metadata.ino(),
+            uid: unsafe { libc::geteuid() },
+            instance: current.loader_instance.clone().unwrap_or_default(),
+        };
+        guard.validate(&current)?;
+        Ok(guard)
+    }
+
+    fn validate(&self, current: &LoaderStatus) -> io::Result<()> {
+        if !current.protection_active
+            || current.phase != "active"
+            || self.instance.is_empty()
+            || current.loader_instance.as_deref() != Some(&self.instance)
+            || current.service_uid != Some(self.uid)
+            || current.catalog_device != Some(self.device)
+            || current.catalog_inode != Some(self.inode)
+            || current.policy_version.as_deref() != Some(l400_ebpf_common::L400_POLICY_VERSION)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Kernel protection unavailable or bound to another runtime/catalog",
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn check(&self) -> io::Result<()> {
+        let result = read_trusted_loader_status(&self.status)
+            .map_err(io::Error::other)
+            .and_then(|status| self.validate(&status));
+        if result.is_err() {
+            crate::cancellation::cancel_current();
+        }
+        result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn requires_same_live_loader_catalog_uid_and_policy() {
+        let guard = KernelGuard {
+            status: "/unused".into(),
+            device: 123,
+            inode: 456,
+            uid: 789,
+            instance: "instance".into(),
+        };
+        let mut status = LoaderStatus::new("full", true, "active");
+        status.loader_instance = Some("instance".into());
+        status.service_uid = Some(789);
+        status.catalog_device = Some(123);
+        status.catalog_inode = Some(456);
+        status.policy_version = Some(l400_ebpf_common::L400_POLICY_VERSION.into());
+        assert!(guard.validate(&status).is_ok());
+        for variant in 0..8 {
+            let mut bad = status.clone();
+            match variant {
+                0 => bad.protection_active = false,
+                1 => bad.phase = "lost".into(),
+                2 => bad.loader_instance = Some("replacement".into()),
+                3 => bad.service_uid = Some(0),
+                4 => bad.catalog_device = Some(0),
+                5 => bad.catalog_inode = Some(0),
+                6 => bad.policy_version = None,
+                _ => bad.loader_instance = None,
+            }
+            assert!(guard.validate(&bad).is_err(), "variant {variant}");
+        }
+    }
+}

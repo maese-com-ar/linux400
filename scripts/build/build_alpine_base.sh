@@ -48,12 +48,18 @@ COMMAND_BINARIES=(
     DSPPOLICY
     DSPAUD
     CRTLIB
+    WRKLIB
+    DSPLIB
     DLTLIB
     ADDLIBLE
+    RMVLIBLE
+    CHGLIBL
+    DSPLIBL
     CHGCURLIB
     RNMOBJ
     CRTPGM
     CRTCLPGM
+    CRTCBLPGM
     CALL
     GO
     SIGNOFF
@@ -67,6 +73,16 @@ COMMAND_BINARIES=(
     CRTPF
     CRTLF
     DSPPFM
+    DSPFFD
+    DSPFD
+    DSPDBR
+    CRTSRCPF
+    CPYSRCF
+    CHGPFM
+    RMVM
+    OVRDBF
+    DLTOVR
+    DSPOVR
     CLRPFM
     ADDPFM
     WRTPFM
@@ -261,6 +277,7 @@ install_userspace() {
         "${ROOTFS_DIR}/opt/l400/scripts" \
         "${ROOTFS_DIR}/lib/l400" \
         "${ROOTFS_DIR}/usr/local/bin" \
+        "${ROOTFS_DIR}/usr/include" \
         "${ROOTFS_DIR}/usr/local/sbin" \
         "${ROOTFS_DIR}/etc/profile.d" \
         "${ROOTFS_DIR}/etc" \
@@ -270,8 +287,14 @@ install_userspace() {
     cp "${USERSPACE_DIR}/bin/os400-tui" "${ROOTFS_DIR}/opt/l400/bin/"
     cp "${USERSPACE_DIR}/bin/l400-loader" "${ROOTFS_DIR}/opt/l400/bin/"
     cp "${USERSPACE_DIR}/bin/c400c" "${ROOTFS_DIR}/opt/l400/bin/"
+    cp "${USERSPACE_DIR}/bin/cob400c" "${ROOTFS_DIR}/opt/l400/bin/"
+    cp "${USERSPACE_DIR}/bin/l400-dds" "${ROOTFS_DIR}/opt/l400/bin/"
     cp "${USERSPACE_DIR}/bin/clc" "${ROOTFS_DIR}/opt/l400/bin/"
     cp "${USERSPACE_DIR}/bin/l400cmd" "${ROOTFS_DIR}/opt/l400/bin/"
+    cp "${USERSPACE_DIR}/bin/l400-runtime" "${ROOTFS_DIR}/opt/l400/bin/"
+    cp "${USERSPACE_DIR}/bin/l400-session" "${ROOTFS_DIR}/opt/l400/bin/"
+    cp "${USERSPACE_DIR}/include/l400_runtime.h" "${ROOTFS_DIR}/usr/include/"
+    cp "${USERSPACE_DIR}/include/l400-runtime.cpy" "${ROOTFS_DIR}/usr/include/"
     cp "${USERSPACE_DIR}/bin/sbmjob" "${ROOTFS_DIR}/opt/l400/bin/"
     cp "${USERSPACE_DIR}/bin/l400-bootstrap" "${ROOTFS_DIR}/opt/l400/bin/"
     cp "${USERSPACE_DIR}/lib/libl400.a" "${ROOTFS_DIR}/lib/l400/"
@@ -305,6 +328,8 @@ install_userspace() {
     ln -sf /opt/l400/bin/os400-tui "${ROOTFS_DIR}/usr/local/bin/os400-tui"
     ln -sf /opt/l400/bin/l400-loader "${ROOTFS_DIR}/usr/local/bin/l400-loader"
     ln -sf /opt/l400/bin/c400c "${ROOTFS_DIR}/usr/local/bin/c400c"
+    ln -sf /opt/l400/bin/cob400c "${ROOTFS_DIR}/usr/local/bin/cob400c"
+    ln -sf /opt/l400/bin/l400-dds "${ROOTFS_DIR}/usr/local/bin/l400-dds"
     ln -sf /opt/l400/bin/clc "${ROOTFS_DIR}/usr/local/bin/clc"
     ln -sf /opt/l400/bin/l400cmd "${ROOTFS_DIR}/usr/local/bin/l400cmd"
     ln -sf /opt/l400/bin/sbmjob "${ROOTFS_DIR}/usr/local/bin/sbmjob"

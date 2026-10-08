@@ -1,0 +1,75 @@
+# D05 — Decisiones durables del scheduler
+
+Estado: persistencia y ejecutor batch autenticado implementados parcialmente. F05 y G05 permanecen abiertos. Este documento no acepta D05/G02 ni certifica un scheduler operacional.
+
+## Frontera y adopción
+
+`libl400::scheduler` es el núcleo de decisiones para un único dueño de almacenamiento. El daemon abre un único store en `.scheduler` y serializa handlers y despachos con el mismo mutex. Cada envío obtiene UID/GID/perfil/grupos del peer autenticado; no se admite USER desde el protocolo. El ejecutor crea sesión/QTEMP independientes, restaura biblioteca actual y library list y revalida identidad y autoridades al despachar. La cola y el subsistema requieren *USE; su administración requiere *ALL.
+
+La primera ruta de servicio acepta `SBMJOB CMD(CALL PGM(...)) JOB(...) JOBQ(QBATCH) JOBPTY(1..99)`. Verifica el programa durante admisión y nuevamente al ejecutarlo. QTEMP del submitter no es una referencia durable y se rechaza. Otros CMD o parámetros se rechazan explícitamente. Un programa CL nativo puede invocar los comandos que ya soporta el runtime mediante el canal privado de capacidades. La desconexión del submitter no cancela el job batch.
+
+El runner conserva la política de CALL existente: imagen sellada, grupos OS limpiados cuando el daemon tiene privilegios, `no_new_privs`, límites y canal privado de runtime. Para el perfil lógico UID 0 el programa nativo ejecuta como nobody; el broker conserva la identidad autorizada. El deadline actual es 30 segundos, incluido tiempo retenido: este bloque no establece una política operacional de jobs largos ni cgroups/job descriptions/classes.
+
+La ruta de directorio se proporciona explícitamente; no se toma de variables del usuario. Se exige un directorio privado del UID del servicio y un lock exclusivo durante toda la instancia. El archivo JSON versionado se reemplaza usando `persistence::atomic_write`, con sincronización de archivo y directorio. Se rechazan archivos públicos, symlinks, hardlinks, versiones desconocidas, estados incoherentes y snapshots mayores de 16 MiB. La pérdida de exclusión o una escritura de resultado incierto impide continuar; se debe cerrar, reabrir y recuperar. No se cambia el modo ni dueño de directorios existentes.
+
+El esquema es nuevo y separado del registry PID histórico: no se lo migra ni se lo sobrescribe. En esta primera base se conserva un snapshot completo por cambio. El límite explícito impide crecimiento ilimitado; retención, migraciones futuras, escala y backup consistente se deben diseñar antes de adopción operacional.
+
+## Identidad, orden y cupos
+
+Cada job recibe un número persistente monótono que nunca depende de su PID. Conserva nombre, cola, comando, contexto (UID/GID, grupos, perfil, biblioteca actual y library list), prioridad, estado y resultado. No hay reintentos ni resubmission implícitos. El número se asigna únicamente después de validar y persistir el cambio.
+
+Cada cola referencia un subsistema existente, tiene hold y límite positivo; cada subsistema tiene estado de despacho y límite positivo. Las colas retenidas admiten envíos pendientes pero no despachan. Menor prioridad numérica se selecciona antes (1–99); empate por número de job. Los jobs retenidos no participan. Los cupos se comparten entre las colas del mismo subsistema. Bajar un límite no termina trabajos; bloquea nuevos despachos hasta disponer de cupo. No se puede mover una cola con jobs reclamados a otro subsistema.
+
+`claim_next` persiste `Starting` antes de entregar el job al ejecutor; ese estado ya consume cupo de cola y subsistema. La API mutable y el lock exclusivo serializan los reclamos. Para usarla desde múltiples handlers del servicio hace falta un único mutex dueño; no se deben abrir stores por sesión.
+
+## Transiciones y ejecución incierta
+
+| Transición | Condición |
+| --- | --- |
+| Envío → Queued | Cola/contexto/prioridad válidos y escritura confirmada. |
+| Queued ↔ Held | Sólo trabajos pendientes. |
+| Queued/Held → Cancelled | Cancelación pendiente, sin PID. |
+| Queued → Starting | Cola y subsistema habilitados; cupos reservados durables. |
+| Starting → Running | El ejecutor comunica identidad completa del proceso. |
+| Starting → Failed | Error de lanzamiento confirmado. |
+| Running ↔ RunningHeld | Señal al grupo propiedad del ejecutor; STOP observado antes de persistir hold. |
+| Running/RunningHeld → Ending | Intención durable antes de TERM/KILL. |
+| Running/RunningHeld → Completed/Failed | Resultado real del ejecutor: exit o signal. |
+| Ending → Ended | Resultado real observado; no basta enviar una señal. |
+| Starting/Running/RunningHeld/Ending → Interrupted | Reapertura tras pérdida del dueño del scheduler. |
+
+La identidad de proceso incluye PID, boot ID y start ticks de `/proc/PID/stat`; el nombre `comm` puede contener espacios y paréntesis. Comparar sólo PID no permite adoptar ni señalizar un proceso. El núcleo permite comprobar identidad vigente, pero no interpreta un PID ausente como éxito.
+
+Al reabrir se persisten los intentos inciertos como `Interrupted`, conservando la identidad cuando se conoce. **Se bloquea todo nuevo despacho mientras haya intentos pendientes de reconciliación**: un proceso huérfano podría seguir consumiendo recursos, o un lanzamiento no registrado podría haber producido efectos. No se relanza, no se mata por PID ni se reconstruye una ejecución a partir de su ausencia.
+
+`acknowledge_interrupted` se expone mediante `RCVJOB JOB(numero) CONFIRM(*YES)` y requiere *ALL sobre la cola y revisión explícita del operador. Conserva el estado interrumpido y marca sólo su reconocimiento, sin repetir el trabajo. Rechaza el reconocimiento cuando la identidad conocida continúa presente. Si `Starting` no registró proceso, el operador debe reconciliar logs/efectos y posibles procesos desconocidos antes de invocar esta API; esta responsabilidad no puede reemplazarse por una llamada automática. Error de persistencia también detiene todo uso del store: `atomic_write` puede fallar después del rename y la memoria anterior ya no sería confiable.
+
+El servicio implementa HLDJOB/RLSJOB/ENDJOB por número durable. El dueño conserva los Child y bloquea reaping mientras controla sus grupos, verifica identidad completa y nunca señaliza un PID ya liberado. Antes de reaping elimina descendientes del grupo con el líder todavía reservado. STOP se observa en /proc; CONT confirma aceptación de la señal. Un control fallido intenta restaurar el estado previo; si no puede, marca Interrupted y bloquea despacho. Un worker panic detiene el servicio para recuperación conservadora.
+
+HLDJOBQ/RLSJOBQ/CHGJOBQ cambian decisiones durables de cola; STRSBS/ENDSBS/CHGSBSD cambian despacho y cupos. ENDSBS impide nuevos jobs y conserva los existentes; no implementa todas las políticas IBM de fin de subsistema. QBATCH/QBATCHSBS se crean en el store si faltan, asociados a objetos reales de bootstrap. WRKACTJOB muestra intentos Starting/Running/RunningHeld/Ending autorizados. WRKUSRJOB conserva resultados y por defecto filtra el UID autenticado; USER(*ALL) amplía sólo a los jobs autorizados, sin otorgar autoridad. Otros valores USER fallan explícitamente; WRKJOB y DSPJOBLOG consultan un número, con visibilidad de propietario o *ALL en cola. Los logs privados contienen la respuesta observada del CALL y tienen límite de lectura explícito. Esto no completa el job log operacional.
+
+El esquema v2 migra snapshots v1 validados, conserva números y pendientes y recupera estados inciertos antes de despachar. El registry PID histórico y los comandos directos sin configuración conservan su ruta separada. TUI configurada consulta WRKUSRJOB USER(*ALL), WRKJOB y DSPJOBLOG y controla HLDJOB/RLSJOB/ENDJOB mediante la sesión compartida. FFI configurada remite los wrappers de jobs al servicio; la vinculación permanece durante la vida del proceso, incluidos errores terminales. No se deben confundir sus registros/cgroups con esta ruta de servicio. La lista de grupos anidados no es durable: después de crash la reconciliación debe revisar también descendientes/efectos y procesos no registrados. Nunca se reintenta automáticamente.
+
+## Evidencia y trabajo siguiente
+
+Las pruebas cubren hold/release pendiente, cola retenida tras reinicio, prioridad/FIFO, cupos compartidos y reclamos concurrentes, límites reducidos, exclusión de instancia, secuencia durable, contexto, errores de escritura, datos corruptos y protección de archivos. Se usan procesos Linux reales para obtener identidad y resultado; una ejecución que escribió un efecto antes de perder su checkpoint no vuelve a seleccionarse. Estas sondas invocan el executor explícitamente desde el test; no prueban un daemon de producción ni identidad multiusuario.
+
+Siguiente implementación: ampliar admisión y comandos de colas/subsistemas/job descriptions/classes; políticas de recursos y ejecución larga; completar rutas CL/FFI y vistas restantes; journal/logs/spool por número de job; reconciliación operacional. Permanecen pendientes scheduling periódico, zonas horarias, omisiones, mensajes inquiry y respuesta, data areas, spool autenticado, writers y los recorridos A05–A07. No se certifican PostgreSQL, corte de energía, kernel/ZFS, perfil full ni distribución instalada desde estas pruebas dev.
+
+Las pruebas nuevas del ejecutor usan procesos reales para resultados, hold/release/end, QTEMP, logs, permisos y recuperación. La integración descartable de identidad verifica UID 1001/0, límite de privilegios, desconexión del submitter y reinicio con cola retenida antes de ejecución. Los resultados exactos y la revisión validada se registran en `docs/plan/resume.md`; no se acepta ningún gate operacional.
+
+## Contrato de vistas autenticadas
+
+La tabla conserva las primeras ocho columnas y añade SUBSYSTEM, COMMAND y STATE (enum durable). STATUS es presentación: Held y RunningHeld muestran HELD pero requieren controles diferentes. JobView valida esquema, números únicos positivos, UID, estado/PID y coherencia antes de exponer filas. Un CPF, tabla incompleta o identidad incorrecta falla explícitamente, sin convertirlo en lista vacía exitosa. El número siempre se conserva como u64 y nunca se interpreta como PID.
+
+La consola revalida identidad antes de controles y confirma ENDJOB; el acuse es intención aceptada, no prueba de salida del proceso. WRKJOB consulta log por servicio y borra metadata/log previos ante error. Rendering usa la respuesta ya obtenida, sin RPC por frame. La pestaña spool autenticada indica que falta implementación y no recorre rutas locales.
+
+## Correlación durable con sesión ejecutora (WIP)
+
+Antes del CALL, el worker persiste una asociación inmutable número de job → SessionId, cola y contexto íntegro autenticado. SessionId tipa el token aleatorio existente de 128 bits, representado por 32 dígitos hexadecimales minúsculos; no cambia el protocolo ni lo denomina UUID RFC. `.scheduler/sessions.json` tiene esquema propio v1, ownership del servicio, modo 0600 y binding dev/inode del directorio privado. Se comparte la lease del scheduler; no se modifica el esquema v2 de state.json. Ausencia de registro permanece desconocida y no reconstruye vínculos históricos. Parser rechaza duplicados de números/sesiones, contexto/cola inconsistente, versiones/campos desconocidos, aliases, permisos inseguros y traslado a otro catálogo.
+
+El vínculo se confirma sólo sobre un claim Starting durable, bajo read lock de catálogo y revalidación NSS/peer, contexto, *USE de biblioteca, JOBQ y subsistema, guard kernel y ausencia de journal/cancelación. Un retry idéntico no escribe; cambiar sesión o reutilizarla para otro job falla. Escritura incierta bloquea consultas, controles y despacho del store completo hasta cerrar/reabrir; la reapertura valida vínculos antes de clasificar intentos como Interrupted. Una caída entre claim y asociación deja un intento desconocido/interrumpido; entre asociación y CALL conserva el vínculo pero no prueba ejecución. Ninguna ventana provoca retry/adopción de proceso o respuesta. El test de fallo después de reemplazo durable no acredita power-loss.
+
+Las tablas WRKJOB/WRKUSRJOB/WRKACTJOB añaden SESSION_ID opcional conservando las columnas existentes. Para exponerla deben cumplirse visibilidad original del job, identidad NSS aún igual y *USE actual de biblioteca/JOBQ/subsistema; una revocación devuelve NULL, sin borrar/revocar retroactivamente el vínculo almacenado. NULL significa ausente o no visible; no prueba que nunca se ejecutó. El token histórico no es credencial ni canal para actuar como ese job, consultar su espera privada o leer/responder MSGQ. El servicio de mensajes conserva sus propios derechos. Jobs completados/interrumpidos conservan historia, sin relanzamiento.
+
+Ocho unit tests nuevos prueban persistencia/recovery, aislamiento de contextos/sesiones, corrupción, bindings de catálogo, permisos/aliases, fallo incierto, worker real y rechazo de contexto/catálogo ocupado; assertions existentes de revocación y aislamiento se amplían. La sonda `--job-sessions` ejecuta batch CL real con UID 1001: FROM_JOB del mensaje coincide con SESSION_ID, otro UID con permiso MSGQ no obtiene job ajeno, revocación válida de JOBQ oculta correlación sin rebinding, reply completa el batch y un daemon nuevo conserva su asociación. Sondas repetidas no se cuentan como checks adicionales. La correlación por sí sola no demuestra espera actual ni concede autoridad de mensajes. El registro de espera efectiva y la consulta/pestaña Wait de WRKJOB se documentan en [D05B](D05B-inquiries.md); conservan recuperación conservadora y permisos separados. Evidencia exacta en [resume](../plan/resume.md).

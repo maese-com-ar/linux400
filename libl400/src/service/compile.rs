@@ -1,0 +1,536 @@
+//! Source member compilation. Compiler output crosses an untrusted-file boundary;
+//! only the daemon assigns object metadata and publishes into the catalog.
+use super::PeerCredentials;
+use crate::{auth::L400Authority, object};
+use serde::Deserialize;
+use std::{
+    fs::{self, File},
+    io::{self, Read, Write},
+    os::{
+        fd::{AsRawFd, FromRawFd},
+        unix::{
+            fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+            process::CommandExt,
+        },
+    },
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
+
+const MAX_PROGRAM: u64 = 128 * 1024 * 1024;
+const MAX_DIAGNOSTICS: u64 = 128 * 1024;
+fn invalid(error: impl std::fmt::Display) -> io::Error {
+    io::Error::other(error.to_string())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Toolchain {
+    library_directory: PathBuf,
+    c: Option<PathBuf>,
+    cl: Option<PathBuf>,
+    cobol: Option<PathBuf>,
+}
+
+/// Privileged deployments accept only root-controlled paths. Development
+/// deployments run only their own UID and may use ordinary Cargo artifacts.
+fn trusted(path: &Path, directory: bool) -> io::Result<PathBuf> {
+    let canonical = path.canonicalize()?;
+    let uid = unsafe { libc::geteuid() };
+    let metadata = fs::metadata(&canonical)?;
+    if metadata.is_dir() != directory || (!directory && !metadata.is_file()) {
+        return Err(invalid("Invalid toolchain file type"));
+    }
+    for component in canonical.ancestors() {
+        let metadata = fs::metadata(component)?;
+        if uid == 0 && (metadata.uid() != 0 || metadata.mode() & 0o022 != 0) {
+            return Err(invalid(
+                "Privileged toolchain paths must be root-owned and not group/world writable",
+            ));
+        }
+    }
+    Ok(canonical)
+}
+
+impl Toolchain {
+    pub(super) fn load(path: &Path) -> io::Result<Self> {
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)?;
+        let metadata = file.metadata()?;
+        if !metadata.is_file()
+            || metadata.uid() != unsafe { libc::geteuid() }
+            || metadata.mode() & 0o022 != 0
+            || metadata.len() > 65536
+        {
+            return Err(invalid(
+                "Toolchain configuration must be an administrator-owned regular file of at most 65536 bytes",
+            ));
+        }
+        trusted(path, false)?;
+        let config: Self = serde_json::from_reader(file.take(65537)).map_err(invalid)?;
+        let canonical = Self {
+            library_directory: trusted(&config.library_directory, true)?,
+            c: config.c.map(|p| trusted(&p, false)).transpose()?,
+            cl: config.cl.map(|p| trusted(&p, false)).transpose()?,
+            cobol: config.cobol.map(|p| trusted(&p, false)).transpose()?,
+        };
+        trusted(&canonical.library_directory.join("libl400.a"), false)?;
+        if canonical
+            .library_directory
+            .join("libl400.so")
+            .symlink_metadata()
+            .is_ok()
+        {
+            trusted(&canonical.library_directory.join("libl400.so"), false)?;
+        }
+        Ok(canonical)
+    }
+
+    pub(super) fn execute(
+        &self,
+        job: Option<&crate::postgres::Job>,
+        peer: PeerCredentials,
+        command: &str,
+        raw: &str,
+    ) -> io::Result<String> {
+        let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
+        let allowed = ["PGM", "SRCFILE", "SRCMBR", "REPLACE", "TEXT", "SRCFMT"];
+        if fields.keys().any(|k| !allowed.contains(&k.as_str())) {
+            return Err(invalid("Unsupported compilation parameter"));
+        }
+        let required = |key| {
+            fields
+                .get(key)
+                .filter(|v| !v.is_empty())
+                .ok_or_else(|| invalid(format!("{key} is required")))
+        };
+        let root = object::resolve_l400_root();
+        let target = object::resolve_object_path(&root, required("PGM")?, Some("*CURLIB"))
+            .map_err(invalid)?;
+        let library = target
+            .parent()
+            .and_then(Path::file_name)
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| invalid("Missing library"))?;
+        super::catalog::library_authority(library, L400Authority::Change).map_err(invalid)?;
+        if fs::symlink_metadata(target.parent().unwrap())?
+            .file_type()
+            .is_symlink()
+        {
+            return Err(invalid("Library cannot be a symbolic link"));
+        }
+        if let Some(job) = job
+            && job
+                .contains_file(library, target.file_name().unwrap().to_str().unwrap())
+                .map_err(invalid)?
+        {
+            return Err(invalid("Name occupied by a database file"));
+        }
+        let replace = match fields
+            .get("REPLACE")
+            .map(String::as_str)
+            .unwrap_or("*NO")
+            .to_ascii_uppercase()
+            .as_str()
+        {
+            "*NO" => false,
+            "*YES" => true,
+            _ => return Err(invalid("REPLACE requires *YES or *NO")),
+        };
+        let replacing = match fs::symlink_metadata(&target) {
+            Ok(metadata) => {
+                if !replace {
+                    return Err(invalid("Program exists; specify REPLACE(*YES)"));
+                }
+                if !metadata.is_file()
+                    || metadata.nlink() != 1
+                    || object::describe_object(&target).map_err(invalid)?.objtype != "*PGM"
+                {
+                    return Err(invalid("Replacement requires a regular single-link *PGM"));
+                }
+                if !crate::auth::check_authority_for_identity(
+                    &target,
+                    &crate::auth::L400Identity::from_env(),
+                    L400Authority::All,
+                )
+                .map_err(invalid)?
+                {
+                    return Err(invalid("Authority insufficient to replace program"));
+                }
+                true
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+            Err(error) => return Err(error),
+        };
+        let text = fields.get("TEXT").map(String::as_str).unwrap_or("");
+        if text.len() > 256 || text.contains('\0') {
+            return Err(invalid("Invalid program text"));
+        }
+        let (tool, extension, attribute, compiler) = match command {
+            "CRTPGM" => (&self.c, "c", "C", "c400c"),
+            "CRTCLPGM" => (&self.cl, "clp", "CL", "clc"),
+            "CRTCBLPGM" => (&self.cobol, "cob", "CBL", "cob400c"),
+            _ => return Err(invalid("Unsupported compiler command")),
+        };
+        let tool = tool
+            .as_ref()
+            .ok_or_else(|| invalid("Requested compiler is not configured"))?;
+        trusted(tool, false)?;
+        let format = fields
+            .get("SRCFMT")
+            .map(String::as_str)
+            .unwrap_or("*FREE")
+            .to_ascii_uppercase();
+        if (fields.contains_key("SRCFMT") && command != "CRTCBLPGM")
+            || !matches!(format.as_str(), "*FREE" | "*FIXED")
+        {
+            return Err(invalid("SRCFMT(*FREE|*FIXED) applies only to COBOL"));
+        }
+        let source_file = required("SRCFILE")?;
+        let member = required("SRCMBR")?;
+        let source = super::source::read(source_file, member).map_err(invalid)?;
+        let (program, diagnostics) = self.run(
+            tool,
+            extension,
+            &source,
+            &format,
+            peer,
+            Duration::from_secs(30),
+        )?;
+        if crate::cancellation::requested() {
+            return Err(invalid("Compilation cancelled"));
+        }
+        super::filesystem::publish_program(
+            &root,
+            &target,
+            &program,
+            replacing,
+            &super::filesystem::ProgramMetadata {
+                attribute,
+                text,
+                compiler,
+                source: &format!("{source_file}({member})"),
+                command,
+            },
+        )?;
+        Ok(format!(
+            "Program created: {}\n{}",
+            required("PGM")?,
+            diagnostics
+        ))
+    }
+
+    fn run(
+        &self,
+        tool: &Path,
+        extension: &str,
+        source: &str,
+        format: &str,
+        peer: PeerCredentials,
+        timeout: Duration,
+    ) -> io::Result<(Vec<u8>, String)> {
+        let daemon_uid = unsafe { libc::geteuid() };
+        if daemon_uid != 0 && peer.uid != daemon_uid {
+            return Err(invalid(
+                "Unprivileged service cannot compile for another UID",
+            ));
+        }
+        let (uid, gid) = if peer.uid == 0 {
+            crate::identity::named_account("nobody")?
+                .filter(|(uid, _)| *uid != 0)
+                .ok_or_else(|| {
+                    invalid(
+                        "An unprivileged nobody account is required for administrative compilation",
+                    )
+                })?
+        } else {
+            (peer.uid, peer.gid)
+        };
+        // The outer directory is never writable by a compiler. Retain an open
+        // inner directory descriptor so replacing its pathname cannot redirect collection.
+        let outer = tempfile::Builder::new()
+            .prefix("l400-compile-")
+            .tempdir_in("/tmp")?;
+        fs::set_permissions(outer.path(), fs::Permissions::from_mode(0o711))?;
+        let work = outer.path().join("work");
+        fs::create_dir(&work)?;
+        fs::set_permissions(&work, fs::Permissions::from_mode(0o700))?;
+        let directory = File::open(&work)?;
+        let input_name = format!("source.{extension}");
+        let mut input = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(work.join(&input_name))?;
+        input.write_all(source.as_bytes())?;
+        if daemon_uid == 0 {
+            for fd in [input.as_raw_fd(), directory.as_raw_fd()] {
+                if unsafe { libc::fchown(fd, uid, gid) } != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+            }
+        }
+        drop(input);
+        let log_path = outer.path().join("diagnostics");
+        let log = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&log_path)?;
+        let mut process = Command::new(tool);
+        process
+            .current_dir(&work)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("LANG", "C.UTF-8")
+            .env("HOME", &work)
+            .env("TMPDIR", &work)
+            .env("L400_LIB_PATH", &self.library_directory)
+            .args(["--input", &input_name, "--output", "program"])
+            .stdin(Stdio::null())
+            .stdout(log.try_clone()?)
+            .stderr(log)
+            .process_group(0);
+        if extension == "cob" {
+            process.args([
+                "--source-format",
+                if format == "*FIXED" { "fixed" } else { "free" },
+            ]);
+        }
+        // Only async-signal-safe syscalls in the forked child; never change the
+        // credentials, environment, or limits of a service thread.
+        unsafe {
+            process.pre_exec(move || {
+                if libc::syscall(
+                    libc::SYS_close_range,
+                    3u32,
+                    u32::MAX,
+                    libc::CLOSE_RANGE_CLOEXEC,
+                ) != 0
+                    || libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
+                for (resource, maximum) in [
+                    (libc::RLIMIT_CORE, 0),
+                    (libc::RLIMIT_CPU, 20),
+                    (libc::RLIMIT_AS, 2 * 1024 * 1024 * 1024),
+                    (libc::RLIMIT_FSIZE, MAX_PROGRAM),
+                    (libc::RLIMIT_NOFILE, 128),
+                ] {
+                    let limit = libc::rlimit {
+                        rlim_cur: maximum,
+                        rlim_max: maximum,
+                    };
+                    if libc::setrlimit(resource, &limit) != 0 {
+                        return Err(io::Error::last_os_error());
+                    }
+                }
+                if daemon_uid == 0
+                    && (libc::setgroups(0, std::ptr::null()) != 0
+                        || libc::setresgid(gid, gid, gid) != 0
+                        || libc::setresuid(uid, uid, uid) != 0)
+                {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let mut child = process.spawn()?;
+        let started = Instant::now();
+        let outcome = loop {
+            if crate::cancellation::requested() || started.elapsed() >= timeout {
+                break Err(invalid("Compilation cancelled or exceeded its time limit"));
+            }
+            match child.try_wait() {
+                Ok(Some(status)) => break Ok(status),
+                Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+                Err(error) => break Err(error),
+            }
+        };
+        // Kill remaining linker/compiler descendants on success, error and cancellation.
+        unsafe {
+            libc::kill(-(child.id() as i32), libc::SIGKILL);
+        }
+        let _ = child.wait();
+        let status = outcome?;
+        let mut bytes = Vec::new();
+        File::open(log_path)?
+            .take(MAX_DIAGNOSTICS + 1)
+            .read_to_end(&mut bytes)?;
+        let truncated = bytes.len() > MAX_DIAGNOSTICS as usize;
+        bytes.truncate(MAX_DIAGNOSTICS as usize);
+        let mut diagnostics: String = String::from_utf8_lossy(&bytes)
+            .chars()
+            .map(|c| {
+                if c.is_control() && !matches!(c, '\n' | '\t') {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .collect();
+        if truncated {
+            diagnostics.push_str("\n[Diagnostics truncated]");
+        }
+        if !status.success() {
+            return Err(invalid(format!(
+                "Compilation failed ({status}):\n{diagnostics}"
+            )));
+        }
+        // Do not follow symlinks, block on FIFOs or import compiler-supplied xattrs.
+        let fd = unsafe {
+            libc::openat(
+                directory.as_raw_fd(),
+                c"program".as_ptr(),
+                libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK,
+            )
+        };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let output = unsafe { File::from_raw_fd(fd) };
+        let metadata = output.metadata()?;
+        if !metadata.is_file() || metadata.nlink() != 1 || metadata.len() > MAX_PROGRAM {
+            return Err(invalid(
+                "Compiler output must be a bounded regular single-link file",
+            ));
+        }
+        let mut program = Vec::new();
+        output.take(MAX_PROGRAM + 1).read_to_end(&mut program)?;
+        if program.len() > MAX_PROGRAM as usize
+            || program.len() < 64
+            || &program[..4] != b"\x7fELF"
+            || !matches!(program[4], 1 | 2)
+            || program[5] != 1
+            || program[6] != 1
+            || !matches!(u16::from_le_bytes([program[16], program[17]]), 2 | 3)
+        {
+            return Err(invalid("Compiler did not produce a supported ELF program"));
+        }
+        Ok((program, diagnostics))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture(script: &str) -> (tempfile::TempDir, PathBuf, Toolchain, PeerCredentials) {
+        let directory = tempfile::tempdir().unwrap();
+        fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        let tool = directory.path().join("compiler");
+        fs::write(&tool, format!("#!/bin/sh\nset -eu\n{script}\n")).unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+        let config = Toolchain {
+            library_directory: directory.path().into(),
+            c: Some(tool.clone()),
+            cl: None,
+            cobol: None,
+        };
+        let peer = PeerCredentials {
+            uid: unsafe { libc::geteuid() },
+            gid: unsafe { libc::getegid() },
+            pid: std::process::id() as i32,
+        };
+        (directory, tool, config, peer)
+    }
+
+    #[test]
+    fn worker_limits_environment_and_closes_inherited_descriptors() {
+        let (_directory, tool, config, peer) = fixture(
+            "test -z \"${L400_RUNTIME_SOCKET-}${LD_PRELOAD-}${PGPASSWORD-}\"\n\
+             test \"$(id -u)\" != 0\n\
+             test \"$(awk '/NoNewPrivs:/ {print $2}' /proc/self/status)\" = 1\n\
+             test \"$(ulimit -c)\" = 0\n\
+             test ! -e /proc/self/fd/100\n\
+             test \"$(cat source.c)\" = contents\n\
+             cp /bin/true program\nprintf '\x1b[31mdiagnostic\n'",
+        );
+        let file = File::open("/dev/null").unwrap();
+        let fd = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_DUPFD, 100) };
+        assert_eq!(fd, 100);
+        let _inherited = unsafe { File::from_raw_fd(fd) };
+        let (program, diagnostics) = config
+            .run(
+                &tool,
+                "c",
+                "contents",
+                "*FREE",
+                peer,
+                Duration::from_secs(5),
+            )
+            .unwrap();
+        assert!(program.starts_with(b"\x7fELF"));
+        assert!(!diagnostics.contains('\u{1b}'));
+        assert!(diagnostics.contains("diagnostic"));
+    }
+
+    #[test]
+    fn rejects_failed_missing_linked_and_non_elf_results() {
+        for script in [
+            "echo syntax-error >&2; exit 2",
+            "true",
+            "ln -s /bin/true program",
+            "mkfifo program",
+            "printf invalid > program",
+            "cp /bin/true program; ln program alias",
+        ] {
+            let (_directory, tool, config, peer) = fixture(script);
+            assert!(
+                config
+                    .run(&tool, "c", "", "*FREE", peer, Duration::from_secs(5))
+                    .is_err(),
+                "{script}"
+            );
+        }
+    }
+
+    #[test]
+    fn cancels_process_group_and_bounds_diagnostics() {
+        let (_directory, tool, config, peer) = fixture("sleep 20 & wait");
+        let start = Instant::now();
+        assert!(
+            config
+                .run(&tool, "c", "", "*FREE", peer, Duration::from_millis(100))
+                .unwrap_err()
+                .to_string()
+                .contains("time limit")
+        );
+        assert!(start.elapsed() < Duration::from_secs(3));
+        crate::cancellation::scope(
+            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            || {
+                assert!(
+                    config
+                        .run(&tool, "c", "", "*FREE", peer, Duration::from_secs(5))
+                        .is_err()
+                );
+            },
+        );
+        let (_directory, tool, config, peer) =
+            fixture("head -c 200000 /dev/zero; cp /bin/true program");
+        let (_, diagnostics) = config
+            .run(&tool, "c", "", "*FREE", peer, Duration::from_secs(5))
+            .unwrap();
+        assert!(diagnostics.ends_with("[Diagnostics truncated]"));
+        assert!(diagnostics.len() < 132000);
+    }
+
+    #[test]
+    fn config_rejects_writable_symlink_and_unknown_fields() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("config.json");
+        fs::write(&path, "{}").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o666)).unwrap();
+        assert!(Toolchain::load(&path).is_err());
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        std::os::unix::fs::symlink(&path, temp.path().join("link")).unwrap();
+        assert!(Toolchain::load(&temp.path().join("link")).is_err());
+        fs::write(&path, r#"{"library_directory":"/", "unexpected":true}"#).unwrap();
+        assert!(Toolchain::load(&path).is_err());
+    }
+}

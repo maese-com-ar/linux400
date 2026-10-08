@@ -1,9 +1,4 @@
 use crate::ast::*;
-use pest_derive::Parser;
-
-#[derive(Parser)]
-#[grammar = "grammar.pest"]
-pub struct CLParser;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParseError {
@@ -97,7 +92,18 @@ impl Frame {
 }
 
 pub fn parse_file(source: &str) -> Result<Program, ParseError> {
-    let source = strip_block_comments(source);
+    let source = l400::cl::strip_comments(source).map_err(|error| {
+        let prefix = &source[..error.offset];
+        let line = prefix.bytes().filter(|ch| *ch == b'\n').count() + 1;
+        let column = prefix
+            .rsplit('\n')
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .count()
+            + 1;
+        ParseError::new(error.message).with_location(line, column)
+    })?;
     let mut frames = vec![Frame::Root(Vec::new())];
     let mut commands = Vec::new();
     let mut parameters = Vec::new();
@@ -273,112 +279,46 @@ pub fn parse_file(source: &str) -> Result<Program, ParseError> {
 }
 
 fn parse_command_line(line: &str) -> Result<Command, ParseError> {
-    let (name, rest) =
-        split_first_token(line).ok_or_else(|| ParseError::new("expected CL command name"))?;
-    let mut parameters = Vec::new();
-    let mut rest = rest.trim();
-    while !rest.is_empty() {
-        let (token, remaining) = take_parameter(rest)?;
-        parameters.push(parse_parameter(&token)?);
-        rest = remaining.trim_start();
-    }
+    let tokens = l400::cl::tokenize(line).map_err(|error| ParseError::new(error.message))?;
+    let (name, args) = tokens
+        .split_first()
+        .ok_or_else(|| ParseError::new("expected CL command name"))?;
+    l400::cl::validate_arguments(args).map_err(|error| ParseError::new(error.message))?;
     Ok(Command {
         name: name.to_uppercase(),
-        parameters,
+        parameters: args
+            .iter()
+            .map(|token| parse_parameter(token))
+            .collect::<Result<_, _>>()?,
     })
 }
 
-fn split_first_token(input: &str) -> Option<(&str, &str)> {
-    let input = input.trim_start();
-    let end = input.find(char::is_whitespace).unwrap_or(input.len());
-    Some((&input[..end], &input[end..]))
-}
-
-fn take_parameter(input: &str) -> Result<(String, &str), ParseError> {
-    let mut in_single = false;
-    let mut in_double = false;
-    let mut depth = 0usize;
-    for (index, ch) in input.char_indices() {
-        match ch {
-            '\'' if !in_double => in_single = !in_single,
-            '"' if !in_single => in_double = !in_double,
-            '(' if !in_single && !in_double => depth += 1,
-            ')' if !in_single && !in_double => depth = depth.saturating_sub(1),
-            ch if ch.is_whitespace() && !in_single && !in_double && depth == 0 => {
-                return Ok((input[..index].to_string(), &input[index..]));
-            }
-            _ => {}
-        }
-    }
-    if depth != 0 || in_single || in_double {
-        return Err(ParseError::new("unterminated CL parameter"));
-    }
-    Ok((input.to_string(), ""))
-}
-
 fn parse_parameter(token: &str) -> Result<Parameter, ParseError> {
-    if let Some(open) = token.find('(')
-        && token.ends_with(')')
+    if let Some((key, raw)) =
+        l400::cl::named_argument(token).map_err(|error| ParseError::new(error.message))?
     {
-        let key = token[..open].trim().to_uppercase();
-        let raw_values = &token[open + 1..token.len() - 1];
-        let values = split_values(raw_values)
-            .into_iter()
-            .map(|value| parse_value_token(&value))
+        let values = l400::cl::tokenize(&raw)
+            .map_err(|error| ParseError::new(error.message))?
+            .iter()
+            .map(|value| parse_value_token(value))
             .collect::<Vec<_>>();
         let value = if values.len() == 1 {
             values.into_iter().next().unwrap()
         } else {
             Value::List(values)
         };
-        return Ok(Parameter::Named(key, value));
+        Ok(Parameter::Named(key, value))
+    } else {
+        Ok(Parameter::Positional(parse_value_token(token)))
     }
-    Ok(Parameter::Positional(parse_value_token(token)))
-}
-
-fn split_values(input: &str) -> Vec<String> {
-    let mut values = Vec::new();
-    let mut current = String::new();
-    let mut in_single = false;
-    let mut in_double = false;
-    let mut depth = 0usize;
-    for ch in input.chars() {
-        match ch {
-            '\'' if !in_double => {
-                in_single = !in_single;
-                current.push(ch);
-            }
-            '"' if !in_single => {
-                in_double = !in_double;
-                current.push(ch);
-            }
-            '(' if !in_single && !in_double => {
-                depth += 1;
-                current.push(ch);
-            }
-            ')' if !in_single && !in_double => {
-                depth = depth.saturating_sub(1);
-                current.push(ch);
-            }
-            ch if ch.is_whitespace() && !in_single && !in_double && depth == 0 => {
-                if !current.trim().is_empty() {
-                    values.push(current.trim().to_string());
-                    current.clear();
-                }
-            }
-            _ => current.push(ch),
-        }
-    }
-    if !current.trim().is_empty() {
-        values.push(current.trim().to_string());
-    }
-    values
 }
 
 fn parse_value_token(token: &str) -> Value {
     let token = token.trim();
     if token.starts_with('\'') && token.ends_with('\'') && token.len() >= 2 {
-        Value::StringLiteral(token[1..token.len() - 1].to_string())
+        Value::StringLiteral(l400::cl::decode_value(token))
+    } else if token.contains('(') {
+        Value::Identifier(token.to_string())
     } else if token.starts_with('&') {
         Value::Variable(token.trim_start_matches('&').to_uppercase())
     } else if token.starts_with('*') {
@@ -460,40 +400,30 @@ fn command_from_value(value: &Value) -> Result<Option<Command>, ParseError> {
     }
 }
 
-fn strip_block_comments(source: &str) -> String {
-    let mut result = String::with_capacity(source.len());
-    let chars: Vec<char> = source.chars().collect();
-    let mut index = 0;
-    let mut in_comment = false;
-
-    while index < chars.len() {
-        let current = chars[index];
-        let next = chars.get(index + 1).copied();
-
-        if !in_comment && current == '/' && next == Some('*') {
-            in_comment = true;
-            index += 2;
-            continue;
-        }
-
-        if in_comment && current == '*' && next == Some('/') {
-            in_comment = false;
-            index += 2;
-            continue;
-        }
-
-        if !in_comment {
-            result.push(current);
-        }
-        index += 1;
-    }
-
-    result
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comments_and_nested_commands_preserve_literal_case() {
+        let program = parse_file(
+            "PGM\nIF COND(&A *EQ 'x') THEN(SNDPGMMSG MSG('O''Brien /* keep */'))\nENDPGM",
+        )
+        .unwrap();
+        let nested = program
+            .commands
+            .iter()
+            .find(|command| command.name == "SNDPGMMSG")
+            .unwrap();
+        assert_eq!(
+            named_param(nested, "MSG"),
+            Some(&Value::StringLiteral("O'Brien /* keep */".into()))
+        );
+        let error = parse_file("PGM\n/* multiple\nlines */\nCALL PGM(X))").unwrap_err();
+        assert_eq!(error.line(), Some(4));
+        assert!(parse_file("CALL PGM(X) PGM(Y)").is_err());
+        assert!(parse_file("PGM\n/* unfinished").is_err());
+    }
 
     #[test]
     fn parse_file_ignores_block_comments() {

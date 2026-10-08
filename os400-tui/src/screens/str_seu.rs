@@ -2,18 +2,25 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use l400::resolve_l400_root;
 use ratatui::{
     Frame,
-    layout::{Constraint, Direction, Layout, Rect},
+    layout::Rect,
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph},
+    widgets::Paragraph,
 };
 use std::path::PathBuf;
 use std::process::Command;
 
-use crate::screens::{Screen, ScreenId, ScreenResult};
+use crate::screens::{Screen, ScreenId, ScreenResult, classic};
 use crate::style::*;
 use crate::widgets::help_bar::{CpfMessage, HelpAction, HelpBar};
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 pub struct StrSeu {
+    read_only: bool,
+    visible_rows: usize,
+    horizontal_scroll: usize,
+    runtime: Option<crate::session::SessionContext>,
+    revision: Option<String>,
+    source_type: Option<String>,
     path: PathBuf,
     title: String,
     lines: Vec<String>,
@@ -27,8 +34,15 @@ pub struct StrSeu {
     goto_mode: bool,
     prompt_buffer: String,
     find_term: String,
+    pending_discard: Option<DiscardAction>,
     return_to: ScreenId,
     return_data: Option<String>,
+}
+
+#[derive(Clone, Copy)]
+enum DiscardAction {
+    Reload,
+    Exit,
 }
 
 impl StrSeu {
@@ -41,7 +55,7 @@ impl StrSeu {
         let mut lines = if path.exists() {
             std::fs::read_to_string(&path)
                 .unwrap_or_default()
-                .lines()
+                .split('\n')
                 .map(|line| line.to_string())
                 .collect::<Vec<_>>()
         } else {
@@ -52,6 +66,12 @@ impl StrSeu {
         }
 
         Self {
+            read_only: false,
+            visible_rows: 10,
+            horizontal_scroll: 0,
+            runtime: None,
+            revision: None,
+            source_type: None,
             path,
             title,
             lines,
@@ -65,6 +85,7 @@ impl StrSeu {
             goto_mode: false,
             prompt_buffer: String::new(),
             find_term: String::new(),
+            pending_discard: None,
             return_to,
             return_data,
         }
@@ -82,6 +103,48 @@ impl StrSeu {
         Self::new(path, title, return_to, return_data)
     }
 
+    pub fn from_member_spec_with_session(
+        library: &str,
+        file: &str,
+        member: &str,
+        return_to: ScreenId,
+        return_data: Option<String>,
+        session: crate::session::SessionContext,
+    ) -> Self {
+        if !session.uses_runtime() {
+            return Self::from_member_spec(library, file, member, return_to, return_data);
+        }
+        let mut editor = Self::new(
+            PathBuf::new(),
+            format!("{library}/{file}/{member}"),
+            return_to,
+            return_data,
+        );
+        editor.runtime = Some(session);
+        editor.reload();
+        editor
+    }
+
+    pub fn with_read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        self
+    }
+
+    fn previous_column(&self) -> usize {
+        self.lines[self.cursor_row][..self.cursor_col]
+            .char_indices()
+            .next_back()
+            .map_or(0, |(index, _)| index)
+    }
+
+    fn next_column(&self) -> usize {
+        self.cursor_col
+            + self.lines[self.cursor_row][self.cursor_col..]
+                .chars()
+                .next()
+                .map_or(0, char::len_utf8)
+    }
+
     fn back_result(&self) -> ScreenResult {
         ScreenResult {
             next: Some(self.return_to),
@@ -89,23 +152,69 @@ impl StrSeu {
         }
     }
 
-    fn save(&mut self) {
+    fn save(&mut self) -> bool {
         let content = self.lines.join("\n");
-        match std::fs::write(&self.path, content) {
-            Ok(_) => {
+        let result = if let Some(session) = &self.runtime {
+            (|| {
+                let (library, file, member) = self.member_parts().ok_or("Invalid source member")?;
+                let revision = self
+                    .revision
+                    .as_deref()
+                    .ok_or("Load the source before saving")?;
+                let document = session.source_document(
+                    &format!("{library}/{file}"),
+                    member,
+                    Some((&content, revision)),
+                )?;
+                Ok(Some(document.revision))
+            })()
+        } else {
+            std::fs::write(&self.path, content)
+                .map(|_| None)
+                .map_err(|e| e.to_string())
+        };
+        match result {
+            Ok(revision) => {
+                self.revision = revision;
                 self.modified = false;
-                self.status_msg = Some("Member saved.".to_string());
+                self.undo_snapshot = None;
+                self.status_msg = Some("Member saved.".into());
+                true
             }
             Err(error) => {
-                self.status_msg = Some(format!("Error saving member: {}", error));
+                self.status_msg = Some(format!("Error saving member: {error}"));
+                false
             }
         }
     }
 
     fn reload(&mut self) {
+        if let Some(session) = &self.runtime {
+            let result = (|| {
+                let (library, file, member) = self.member_parts().ok_or("Invalid source member")?;
+                session.source_document(&format!("{library}/{file}"), member, None)
+            })();
+            match result {
+                Ok(document) => {
+                    self.lines = document.content.split('\n').map(str::to_string).collect();
+                    self.revision = Some(document.revision);
+                    self.source_type = Some(document.source_type);
+                    self.cursor_row = 0;
+                    self.cursor_col = 0;
+                    self.scroll_offset = 0;
+                    self.modified = false;
+                    self.undo_snapshot = None;
+                    self.status_msg = Some("Member reloaded.".into());
+                }
+                Err(error) => {
+                    self.status_msg = Some(error);
+                }
+            }
+            return;
+        }
         match std::fs::read_to_string(&self.path) {
             Ok(content) => {
-                self.lines = content.lines().map(|line| line.to_string()).collect();
+                self.lines = content.split('\n').map(str::to_string).collect();
                 if self.lines.is_empty() {
                     self.lines.push(String::new());
                 }
@@ -113,6 +222,7 @@ impl StrSeu {
                 self.cursor_col = 0;
                 self.scroll_offset = 0;
                 self.modified = false;
+                self.undo_snapshot = None;
                 self.status_msg = Some("Member reloaded.".to_string());
             }
             Err(error) => {
@@ -137,6 +247,9 @@ impl StrSeu {
     }
 
     fn member_type(&self) -> String {
+        if let Some(source_type) = &self.source_type {
+            return source_type.clone();
+        }
         self.member_parts()
             .and_then(|(_, _, member)| member.rsplit_once('.').map(|(_, ext)| ext.to_uppercase()))
             .unwrap_or_else(|| "CLP".to_string())
@@ -144,21 +257,20 @@ impl StrSeu {
 
     fn compile_command(&self) -> Option<String> {
         let (library, file, member) = self.member_parts()?;
-        let pgm = self.program_spec()?;
-        if self.member_type() == "C" {
-            Some(format!(
-                "CRTPGM PGM({pgm}) SRCFILE({library}/{file}) SRCMBR({member})"
-            ))
-        } else {
-            Some(format!(
-                "CRTCLPGM PGM({pgm}) SRCFILE({library}/{file}) SRCMBR({member})"
-            ))
-        }
+        super::source_compile::command(library, file, member, &self.member_type())
     }
 
     fn run_toolchain_command(&mut self, command: String) {
-        if self.modified {
-            self.save();
+        if self.modified && !self.save() {
+            return;
+        }
+        if let Some(session) = &self.runtime {
+            let tokens = crate::cl_parser::tokenize_cl_command(&command);
+            self.status_msg = Some(match session.execute_runtime(&tokens[0], &tokens[1..]) {
+                Ok(response) => format!("{} {}", response.code, response.message),
+                Err(error) => error,
+            });
+            return;
         }
         match Command::new("l400cmd")
             .args(crate::cl_parser::tokenize_cl_command(&command))
@@ -212,15 +324,16 @@ impl StrSeu {
         }
         self.find_term = needle.clone();
         let start_row = self.cursor_row;
-        for offset in 0..self.lines.len() {
+        for offset in 0..=self.lines.len() {
             let row = (start_row + offset) % self.lines.len();
-            let start_col = if row == start_row {
-                self.cursor_col.saturating_add(1)
+            let start_col = if offset == 0 { self.next_column() } else { 0 };
+            let end_col = if offset == self.lines.len() {
+                self.next_column()
             } else {
-                0
+                self.lines[row].len()
             };
             if let Some(col) = self.lines[row]
-                .get(start_col..)
+                .get(start_col..end_col)
                 .and_then(|line| line.find(&needle))
                 .map(|col| col + start_col)
             {
@@ -254,6 +367,9 @@ impl StrSeu {
             .map(|line| line.len())
             .unwrap_or_default();
         self.cursor_col = self.cursor_col.min(line_len);
+        while !self.lines[self.cursor_row].is_char_boundary(self.cursor_col) {
+            self.cursor_col -= 1;
+        }
     }
 
     fn adjust_scroll(&mut self, visible_rows: usize) {
@@ -282,25 +398,146 @@ impl Default for StrSeu {
 }
 
 impl Screen for StrSeu {
-    fn render(&mut self, frame: &mut Frame) {
-        let chunks = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(3),
-                Constraint::Min(0),
-                Constraint::Length(2),
-                Constraint::Length(3),
-            ])
-            .split(crate::screens::screen_area(frame));
+    fn contextual_help(&self) -> Vec<String> {
+        let mut help = vec![
+            format!(
+                "STRSEU - {}",
+                if self.read_only {
+                    "Display source (read only)"
+                } else {
+                    "Edit source"
+                }
+            ),
+            "Arrows move the cursor; Page Up/Down scrolls the source.".into(),
+            "F13 goes to a line; F16 finds text and wraps to the beginning.".into(),
+        ];
+        if !self.read_only {
+            help.extend(
+                [
+                    "Enter splits a line; Backspace/Delete joins or removes text.",
+                    "F3 saves and returns. A failed save keeps the editor open.",
+                    "F14 saves and compiles; Ctrl+Z restores the edit snapshot.",
+                    "F5 reloads; F12 returns without saving, after confirming changes.",
+                    "On the discard prompt, Enter confirms and F12 keeps editing.",
+                ]
+                .into_iter()
+                .map(str::to_string),
+            );
+        } else {
+            help.push("F3 or F12 returns; source changes and compilation are disabled.".into());
+        }
+        help
+    }
 
-        self.render_header(frame, chunks[0]);
-        self.adjust_scroll(chunks[1].height.saturating_sub(2) as usize);
-        self.render_editor(frame, chunks[1]);
-        self.render_status(frame, chunks[2]);
-        self.render_help(frame, chunks[3]);
+    fn render(&mut self, frame: &mut Frame) {
+        let area = crate::screens::screen_area(frame);
+        classic::title(
+            frame,
+            area,
+            "STRSEU",
+            if self.read_only {
+                "Display Source"
+            } else {
+                "Edit Source"
+            },
+        );
+        classic::line(frame, area, 2, 2, &self.title, STYLE_NORMAL);
+        classic::line(
+            frame,
+            area,
+            3,
+            2,
+            format!(
+                "Line {:04}.00   Column {:03}   {}",
+                self.cursor_row + 1,
+                self.lines[self.cursor_row][..self.cursor_col].width() + 1,
+                if self.modified { "Modified" } else { "" }
+            ),
+            STYLE_NORMAL,
+        );
+        if self.find_mode || self.goto_mode {
+            let mut visible = String::new();
+            let mut width = 0;
+            let limit = usize::from(area.width.saturating_sub(16));
+            for character in self.prompt_buffer.chars().rev() {
+                let character_width = character.width().unwrap_or(0);
+                if width + character_width > limit {
+                    break;
+                }
+                visible.insert(0, character);
+                width += character_width;
+            }
+            classic::line(
+                frame,
+                area,
+                4,
+                2,
+                format!(
+                    "{}> {}",
+                    if self.find_mode { "Find" } else { "Go to line" },
+                    visible
+                ),
+                STYLE_INPUT_ACTIVE,
+            );
+            frame.set_cursor_position((
+                area.x + 2 + if self.find_mode { 6 } else { 12 } + width as u16,
+                area.y + 4,
+            ));
+        }
+        let editor = Rect::new(
+            area.x + 1,
+            area.y + 6,
+            area.width.saturating_sub(2),
+            area.height.saturating_sub(11),
+        );
+        self.visible_rows = usize::from(editor.height).max(1);
+        self.adjust_scroll(self.visible_rows);
+        let width = usize::from(editor.width.saturating_sub(8)).max(1);
+        let column = self.lines[self.cursor_row][..self.cursor_col].width();
+        if column < self.horizontal_scroll {
+            self.horizontal_scroll = column;
+        } else if column >= self.horizontal_scroll + width {
+            self.horizontal_scroll = column + 1 - width;
+        }
+        self.render_editor(frame, editor);
+        self.render_status(
+            frame,
+            Rect::new(
+                area.x + 2,
+                area.bottom().saturating_sub(4),
+                area.width.saturating_sub(4),
+                2,
+            ),
+        );
+        self.render_help(
+            frame,
+            Rect::new(
+                area.x + 2,
+                area.bottom().saturating_sub(2),
+                area.width.saturating_sub(4),
+                2,
+            ),
+        );
     }
 
     fn handle_key(&mut self, key: KeyEvent) -> ScreenResult {
+        if let Some(action) = self.pending_discard {
+            match key.code {
+                KeyCode::Enter => {
+                    self.pending_discard = None;
+                    match action {
+                        DiscardAction::Reload => self.reload(),
+                        DiscardAction::Exit => return self.back_result(),
+                    }
+                }
+                KeyCode::F(12) | KeyCode::Esc => {
+                    self.pending_discard = None;
+                    self.status_msg = Some("Continue editing.".into());
+                }
+                _ => {}
+            }
+            return ScreenResult::none();
+        }
         self.status_msg = None;
 
         if self.find_mode || self.goto_mode {
@@ -326,7 +563,10 @@ impl Screen for StrSeu {
                     self.prompt_buffer.pop();
                     ScreenResult::none()
                 }
-                KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                KeyCode::Char(c)
+                    if !key.modifiers.contains(KeyModifiers::CONTROL)
+                        && self.prompt_buffer.len() < 512 =>
+                {
                     self.prompt_buffer.push(c);
                     ScreenResult::none()
                 }
@@ -334,15 +574,35 @@ impl Screen for StrSeu {
             };
         }
 
+        if self.read_only
+            && matches!(
+                key.code,
+                KeyCode::Enter
+                    | KeyCode::Backspace
+                    | KeyCode::Delete
+                    | KeyCode::Char(_)
+                    | KeyCode::F(14)
+                    | KeyCode::F(17)
+            )
+        {
+            self.status_msg = Some("Source is read only.".into());
+            return ScreenResult::none();
+        }
         match key.code {
             KeyCode::F(3) => {
-                if self.modified {
-                    self.save();
+                if self.modified && !self.save() {
+                    return ScreenResult::none();
                 }
                 self.back_result()
             }
             KeyCode::F(5) => {
-                self.reload();
+                if self.modified {
+                    self.pending_discard = Some(DiscardAction::Reload);
+                    self.status_msg =
+                        Some("Discard changes and reload? Enter=Confirm F12=Keep editing".into());
+                } else {
+                    self.reload();
+                }
                 ScreenResult::none()
             }
             KeyCode::F(14) => {
@@ -361,7 +621,16 @@ impl Screen for StrSeu {
                 }
                 ScreenResult::none()
             }
-            KeyCode::F(12) | KeyCode::Esc => self.back_result(),
+            KeyCode::F(12) | KeyCode::Esc => {
+                if self.modified {
+                    self.pending_discard = Some(DiscardAction::Exit);
+                    self.status_msg =
+                        Some("Discard changes and return? Enter=Confirm F12=Keep editing".into());
+                    ScreenResult::none()
+                } else {
+                    self.back_result()
+                }
+            }
             KeyCode::F(13) => {
                 self.goto_mode = true;
                 self.prompt_buffer.clear();
@@ -390,7 +659,7 @@ impl Screen for StrSeu {
             }
             KeyCode::Left => {
                 if self.cursor_col > 0 {
-                    self.cursor_col -= 1;
+                    self.cursor_col = self.previous_column();
                 } else if self.cursor_row > 0 {
                     self.cursor_row -= 1;
                     self.cursor_col = self.lines[self.cursor_row].len();
@@ -400,11 +669,20 @@ impl Screen for StrSeu {
             KeyCode::Right => {
                 let line_len = self.lines[self.cursor_row].len();
                 if self.cursor_col < line_len {
-                    self.cursor_col += 1;
+                    self.cursor_col = self.next_column();
                 } else if self.cursor_row + 1 < self.lines.len() {
                     self.cursor_row += 1;
                     self.cursor_col = 0;
                 }
+                ScreenResult::none()
+            }
+            KeyCode::PageUp | KeyCode::PageDown => {
+                self.cursor_row = if key.code == KeyCode::PageUp {
+                    self.cursor_row.saturating_sub(self.visible_rows)
+                } else {
+                    (self.cursor_row + self.visible_rows).min(self.lines.len() - 1)
+                };
+                self.ensure_cursor_in_bounds();
                 ScreenResult::none()
             }
             KeyCode::Home => {
@@ -426,7 +704,7 @@ impl Screen for StrSeu {
             KeyCode::Backspace => {
                 self.begin_edit();
                 if self.cursor_col > 0 {
-                    self.cursor_col -= 1;
+                    self.cursor_col = self.previous_column();
                     self.lines[self.cursor_row].remove(self.cursor_col);
                 } else if self.cursor_row > 0 {
                     let current = self.lines.remove(self.cursor_row);
@@ -454,7 +732,7 @@ impl Screen for StrSeu {
                     c
                 };
                 self.lines[self.cursor_row].insert(self.cursor_col, ch);
-                self.cursor_col += 1;
+                self.cursor_col += ch.len_utf8();
                 ScreenResult::none()
             }
             KeyCode::Char('z') | KeyCode::Char('Z')
@@ -469,90 +747,96 @@ impl Screen for StrSeu {
 }
 
 impl StrSeu {
-    fn render_header(&self, frame: &mut Frame, area: Rect) {
-        let marker = if self.modified { "*" } else { "" };
-        let block = Block::default()
-            .title(format!(" STRSEU - {} {} ", self.title, marker))
-            .style(STYLE_HEADER)
-            .borders(Borders::ALL)
-            .border_style(STYLE_BORDER);
-        frame.render_widget(block, area);
-
-        let prompt = if self.find_mode {
-            format!("   Find: {}", self.prompt_buffer)
-        } else if self.goto_mode {
-            format!("   Go to line: {}", self.prompt_buffer)
-        } else {
-            String::new()
-        };
-        let text = Line::from(format!(
-            "  Line {:04}.00   Column {:02}   F3=Save   F5=Reload   F12=Cancel{}",
-            self.cursor_row + 1,
-            self.cursor_col + 1,
-            prompt
-        ));
-        let inner = Rect::new(area.x + 1, area.y + 1, area.width - 2, 1);
-        frame.render_widget(Paragraph::new(text).style(STYLE_NORMAL), inner);
-    }
-
     fn render_editor(&self, frame: &mut Frame, area: Rect) {
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .border_style(STYLE_BORDER);
-        let inner = block.inner(area);
-        frame.render_widget(block, area);
-
-        let visible_rows = inner.height as usize;
-        let lines = (self.scroll_offset..self.scroll_offset + visible_rows)
-            .map(|row| {
-                let number = Span::styled(
-                    format!("{:04}.00 ", row + 1),
-                    ratatui::style::Style::default().fg(ratatui::style::Color::DarkGray),
-                );
-                let content = self.lines.get(row).cloned().unwrap_or_default();
-                let mut spans = vec![number];
-                if !self.find_term.is_empty() {
-                    if let Some(pos) = content.find(&self.find_term) {
-                        spans.push(Span::raw(content[..pos].to_string()));
-                        spans.push(Span::styled(self.find_term.clone(), STYLE_SELECTION));
-                        spans.push(Span::raw(content[pos + self.find_term.len()..].to_string()));
-                    } else {
-                        spans.push(Span::raw(content));
-                    }
-                } else {
-                    spans.push(Span::raw(content));
-                }
-                Line::from(spans)
+        let lines = self
+            .lines
+            .iter()
+            .enumerate()
+            .skip(self.scroll_offset)
+            .take(area.height as usize)
+            .map(|(row, content)| {
+                let mut column = 0;
+                let visible = content
+                    .chars()
+                    .filter(|c| {
+                        let start = column;
+                        column += c.width().unwrap_or(0);
+                        start >= self.horizontal_scroll
+                            && column
+                                <= self.horizontal_scroll
+                                    + usize::from(area.width.saturating_sub(8))
+                    })
+                    .collect::<String>();
+                Line::from(vec![
+                    Span::styled(format!("{:04}.00 ", row + 1), STYLE_NORMAL),
+                    Span::styled(
+                        visible,
+                        if self.read_only {
+                            STYLE_NORMAL
+                        } else {
+                            STYLE_INPUT_ACTIVE
+                        },
+                    ),
+                ])
             })
             .collect::<Vec<_>>();
-
-        frame.render_widget(Paragraph::new(lines).style(STYLE_NORMAL), inner);
-
-        let cursor_x = inner.x + 8 + self.cursor_col as u16;
-        let cursor_y = inner.y + self.cursor_row.saturating_sub(self.scroll_offset) as u16;
-        if cursor_x < inner.x + inner.width && cursor_y < inner.y + inner.height {
-            frame.set_cursor_position((cursor_x, cursor_y));
+        frame.render_widget(Paragraph::new(lines).style(STYLE_NORMAL), area);
+        if !self.find_mode && !self.goto_mode {
+            let cursor_x = area.x
+                + 8
+                + (self.lines[self.cursor_row][..self.cursor_col]
+                    .width()
+                    .saturating_sub(self.horizontal_scroll)) as u16;
+            let cursor_y = area.y + self.cursor_row.saturating_sub(self.scroll_offset) as u16;
+            if cursor_x < area.right() && cursor_y < area.bottom() {
+                frame.set_cursor_position((cursor_x, cursor_y));
+            }
         }
     }
 
     fn render_status(&self, frame: &mut Frame, area: Rect) {
         let message = self.status_msg.clone().unwrap_or_default();
-        let cpf = if message.to_ascii_lowercase().contains("error") {
-            CpfMessage::error("CPF9898", message)
-        } else {
-            CpfMessage::info("CPF0000", message)
-        };
+        let cpf = CpfMessage::from_status(message);
         cpf.render(frame, area);
     }
 
     fn render_help(&self, frame: &mut Frame, area: Rect) {
+        if self.pending_discard.is_some() {
+            HelpBar::new()
+                .actions(vec![
+                    HelpAction::new("Enter", "Discard changes"),
+                    HelpAction::new("F12", "Keep editing"),
+                ])
+                .render(frame, area);
+            return;
+        }
+        if self.find_mode || self.goto_mode {
+            HelpBar::new()
+                .actions(vec![
+                    HelpAction::new("Enter", "Confirm"),
+                    HelpAction::new("F12", "Cancel"),
+                ])
+                .render(frame, area);
+            return;
+        }
+        if self.read_only {
+            HelpBar::new()
+                .actions(vec![
+                    HelpAction::new("F3", "Exit"),
+                    HelpAction::new("F13", "Line"),
+                    HelpAction::new("F16", "Find"),
+                    HelpAction::new("F12", "Cancel"),
+                ])
+                .render(frame, area);
+            return;
+        }
         HelpBar::new()
             .command("STRSEU")
             .actions(vec![
                 HelpAction::new("F3", "Save"),
                 HelpAction::new("F5", "Reload"),
                 HelpAction::new("F13", "Line"),
-                HelpAction::new("F14", "CRTCLPGM"),
+                HelpAction::new("F14", "Compile"),
                 HelpAction::new("F16", "Find"),
                 HelpAction::new("Ctrl-Z", "Undo"),
                 HelpAction::new("F12", "Cancel"),
@@ -659,5 +943,137 @@ mod tests {
         seu.handle_key(KeyEvent::from(KeyCode::Char('t')));
 
         assert_eq!(seu.lines[0], "int");
+    }
+    #[test]
+    fn unicode_cursor_edit_and_vertical_movement_keep_utf8_boundaries() {
+        let mut seu =
+            StrSeu::from_member_spec("QGPL", "QSRC", "TEST.TXT", ScreenId::WrkMbrPdm, None);
+        for c in "ñ界x".chars() {
+            seu.handle_key(KeyEvent::from(KeyCode::Char(c)));
+        }
+        assert_eq!(seu.cursor_col, "ñ界x".len());
+        seu.handle_key(KeyEvent::from(KeyCode::Left));
+        seu.handle_key(KeyEvent::from(KeyCode::Backspace));
+        assert_eq!(seu.lines[0], "ñx");
+        seu.handle_key(KeyEvent::from(KeyCode::Home));
+        seu.handle_key(KeyEvent::from(KeyCode::Delete));
+        assert_eq!(seu.lines[0], "x");
+        seu.lines = vec!["xx".into(), "界".into()];
+        seu.cursor_col = 2;
+        seu.handle_key(KeyEvent::from(KeyCode::Down));
+        assert_eq!(seu.cursor_col, 0);
+        seu.handle_key(KeyEvent::from(KeyCode::Right));
+        assert_eq!(seu.cursor_col, 3);
+        seu.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(seu.lines, vec!["xx", "界", ""]);
+    }
+
+    #[test]
+    fn find_wraps_to_prefix_on_the_current_line() {
+        let mut seu = StrSeu {
+            lines: vec!["PGM END".into()],
+            cursor_col: 4,
+            prompt_buffer: "PGM".into(),
+            ..StrSeu::default()
+        };
+        seu.find_next();
+        assert_eq!(seu.cursor_col, 0);
+    }
+
+    #[test]
+    fn display_mode_blocks_editing_and_compiling() {
+        let mut seu = StrSeu::default().with_read_only(true);
+        let before = seu.lines.clone();
+        for code in [
+            KeyCode::Char('x'),
+            KeyCode::Enter,
+            KeyCode::Delete,
+            KeyCode::Backspace,
+            KeyCode::F(14),
+            KeyCode::F(17),
+        ] {
+            seu.handle_key(KeyEvent::from(code));
+        }
+        assert_eq!(seu.lines, before);
+        assert!(!seu.modified);
+        assert!(seu.status_msg.as_deref().unwrap().contains("read only"));
+    }
+
+    #[test]
+    fn paging_and_horizontal_scroll_keep_the_cursor_visible() {
+        let mut seu = StrSeu {
+            lines: vec!["x".repeat(150); 40],
+            ..StrSeu::default()
+        };
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| seu.render(frame)).unwrap();
+        seu.handle_key(KeyEvent::from(KeyCode::PageDown));
+        assert_eq!(seu.cursor_row, seu.visible_rows);
+        seu.handle_key(KeyEvent::from(KeyCode::End));
+        terminal.draw(|frame| seu.render(frame)).unwrap();
+        let ratatui::layout::Position { x, y } =
+            ratatui::backend::Backend::get_cursor_position(terminal.backend_mut()).unwrap();
+        assert!(x < 80 && y < 20);
+        assert!(seu.horizontal_scroll > 0);
+        assert_eq!(terminal.backend().buffer()[(1, 6)].symbol(), "0");
+    }
+
+    #[test]
+    fn reload_and_exit_require_confirmation_and_cancel_preserves_edits() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("SOURCE.C");
+        std::fs::write(&path, "original\n").unwrap();
+        let mut editor = StrSeu::new(
+            path.clone(),
+            "QGPL/QSRC/SOURCE.C".into(),
+            ScreenId::WrkMbrPdm,
+            None,
+        );
+        editor.handle_key(KeyEvent::from(KeyCode::Char('x')));
+        editor.handle_key(KeyEvent::from(KeyCode::F(5)));
+        assert_eq!(editor.lines[0], "xoriginal");
+        assert!(editor.pending_discard.is_some());
+        editor.handle_key(KeyEvent::from(KeyCode::F(12)));
+        assert!(editor.modified);
+        assert!(editor.pending_discard.is_none());
+        editor.handle_key(KeyEvent::from(KeyCode::F(5)));
+        editor.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(editor.lines, vec!["original", ""]);
+        assert!(!editor.modified);
+        editor.handle_key(KeyEvent::from(KeyCode::Char('y')));
+        assert_eq!(editor.handle_key(KeyEvent::from(KeyCode::F(12))).next, None);
+        editor.handle_key(KeyEvent::from(KeyCode::Esc));
+        assert_eq!(editor.lines[0], "yoriginal");
+        assert_eq!(editor.handle_key(KeyEvent::from(KeyCode::F(12))).next, None);
+        assert_eq!(
+            editor.handle_key(KeyEvent::from(KeyCode::Enter)).next,
+            Some(ScreenId::WrkMbrPdm)
+        );
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "original\n");
+    }
+
+    #[test]
+    fn saving_and_reloading_reset_undo_and_preserve_final_newline() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("SOURCE.C");
+        std::fs::write(&path, "original\n").unwrap();
+        let mut editor = StrSeu::new(
+            path.clone(),
+            "QGPL/QSRC/SOURCE.C".into(),
+            ScreenId::WrkMbrPdm,
+            None,
+        );
+        editor.handle_key(KeyEvent::from(KeyCode::Char('x')));
+        assert!(editor.save());
+        editor.undo();
+        assert_eq!(editor.lines, vec!["xoriginal", ""]);
+        assert!(!editor.modified);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "xoriginal\n");
+        editor.handle_key(KeyEvent::from(KeyCode::Char('y')));
+        editor.reload();
+        editor.undo();
+        assert_eq!(editor.lines, vec!["xoriginal", ""]);
+        assert!(!editor.modified);
     }
 }

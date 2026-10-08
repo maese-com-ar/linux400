@@ -21,6 +21,7 @@ struct DataRow {
     rrn: usize,
     key: String,
     cells: Vec<String>,
+    values: Option<std::collections::BTreeMap<String, Option<String>>>,
 }
 
 pub struct DspPfm {
@@ -39,6 +40,7 @@ pub struct DspPfm {
     edit_buffer: String,
     status: String,
     lf_detail: Option<String>,
+    session: SessionContext,
 }
 
 impl DspPfm {
@@ -67,6 +69,7 @@ impl DspPfm {
             edit_buffer: String::new(),
             status: String::new(),
             lf_detail: None,
+            session,
         };
         screen.refresh();
         screen
@@ -76,6 +79,53 @@ impl DspPfm {
         self.headers.clear();
         self.rows.clear();
         self.lf_detail = None;
+        if self.session.uses_runtime() {
+            let args = vec![
+                format!("FILE({})", l400::cl::quote_value(&self.spec)),
+                format!("MBR({})", l400::cl::quote_value(&self.member)),
+            ];
+            match self.session.execute_runtime("DSPPFM", &args) {
+                Ok(mut response) => {
+                    if let Some(table) = response.tables.pop() {
+                        self.headers = table.columns;
+                        self.rows = table
+                            .rows
+                            .into_iter()
+                            .map(|cells| {
+                                let rrn = cells
+                                    .first()
+                                    .and_then(Option::as_deref)
+                                    .and_then(|v| v.parse().ok())
+                                    .unwrap_or(0);
+                                let values = self
+                                    .headers
+                                    .iter()
+                                    .cloned()
+                                    .zip(cells.iter().cloned())
+                                    .filter(|(name, _)| name != "RRN")
+                                    .collect();
+                                DataRow {
+                                    rrn,
+                                    key: String::new(),
+                                    cells: cells
+                                        .into_iter()
+                                        .map(|v| v.unwrap_or_else(|| "<NULL>".into()))
+                                        .collect(),
+                                    values: Some(values),
+                                }
+                            })
+                            .collect();
+                        self.status =
+                            format!("{} records in MBR({}).", self.rows.len(), self.member);
+                    } else {
+                        self.status = response.message;
+                    }
+                }
+                Err(error) => self.status = error,
+            }
+            self.apply_filter();
+            return;
+        }
         match describe_object(&self.path) {
             Ok(object) if object.attribute.as_deref() == Some("LF") => self.load_lf(),
             Ok(_) => self.load_pf(),
@@ -93,6 +143,7 @@ impl DspPfm {
                     .into_iter()
                     .enumerate()
                     .map(|(idx, (key, data))| DataRow {
+                        values: None,
                         rrn: idx + 1,
                         key: String::from_utf8_lossy(&key).to_string(),
                         cells: pf_cells(idx + 1, &schema, &key, &data),
@@ -124,6 +175,7 @@ impl DspPfm {
                     .into_iter()
                     .enumerate()
                     .map(|(idx, (secondary, primary))| DataRow {
+                        values: None,
                         rrn: idx + 1,
                         key: String::from_utf8_lossy(&secondary).to_string(),
                         cells: vec![
@@ -172,6 +224,10 @@ impl DspPfm {
             .and_then(|index| self.visible.get(index))
         {
             self.editing = true;
+            if let Some(values) = &row.values {
+                self.edit_buffer = serde_json::to_string(values).unwrap_or_default();
+                return;
+            }
             self.edit_buffer = format!(
                 "{} {}",
                 row.key,
@@ -181,6 +237,27 @@ impl DspPfm {
     }
 
     fn finish_edit(&mut self) {
+        if self.session.uses_runtime() {
+            self.editing = false;
+            let values = std::mem::take(&mut self.edit_buffer);
+            if let Some(row) = self
+                .state
+                .selected()
+                .and_then(|index| self.visible.get(index))
+            {
+                let args = vec![
+                    format!("FILE({})", l400::cl::quote_value(&self.spec)),
+                    format!("MBR({})", l400::cl::quote_value(&self.member)),
+                    format!("RRN({})", row.rrn),
+                    format!("VALUES({})", l400::cl::quote_value(&values)),
+                ];
+                match self.session.execute_runtime("WRTPFM", &args) {
+                    Ok(_) => self.refresh(),
+                    Err(error) => self.status = error,
+                }
+            }
+            return;
+        }
         let mut parts = self.edit_buffer.splitn(2, ' ');
         let key = parts.next().unwrap_or_default().trim().to_string();
         let data = parts.next().unwrap_or_default().trim().to_string();

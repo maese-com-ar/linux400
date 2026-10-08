@@ -1,0 +1,85 @@
+# Versiones estables y excepciones verificadas
+
+Revisión: 2026-10-08. Aplicar la regla de [AGENTS.md](../AGENTS.md): comprobar
+fuentes oficiales, actualizar declaraciones/lockfiles compatibles en bloques,
+adaptar código y probar funcionalidades importantes al cerrar. Latest no
+significa preview/nightly. No actualizar herramientas ajenas al proyecto.
+
+`rust-toolchain.toml` y Dockerfile usan **Rust 1.99.0**, stable oficial del
+2026-10-01: [manifiesto Rust](https://static.rust-lang.org/dist/channel-rust-stable.toml).
+El pin reproducible debe avanzar cuando se verifique una nueva stable; no
+congelarlo por omitir auditorías. Cargo.lock raíz es el contrato principal;
+cl_compiler/Cargo.lock conserva el workspace histórico separado y también se
+regenera. Ambos carecen de paquetes prerelease después de esta actualización.
+
+Ejecutar desde la raíz:
+
+```sh
+python3 scripts/dev/audit_dependency_versions.py --output output/dependency-audit.json
+cargo update --workspace
+cargo update
+```
+
+El auditor consulta el manifiesto oficial Rust y `max_stable_version` de
+[crates.io](https://crates.io), muestra declaraciones/resoluciones de ambos
+lockfiles y falla ante faltantes/errores no documentados. No instala ni cambia
+red/credenciales. Actualmente 28 crates directos: 27 declarados en su última
+stable; llvm-sys tiene la excepción siguiente. Cargo resuelve las últimas
+transitivas compatibles, sin forzar majors ajenos contra contratos upstream.
+No afirmar que todo paquete transitivo está en el último major global.
+
+| Componente | Excepción / límite | Plan |
+| --- | --- | --- |
+| llvm-sys | Latest stable **231.0.0** corresponde a LLVM 23; Inkwell latest stable **0.10.0** sólo anuncia features hasta LLVM 22. Se usa **221.1.0** con `llvm22-1`, eliminando la mezcla previa LLVM 20/22. | Adoptar LLVM 23/llvm-sys 231 cuando Inkwell publique soporte compatible y verificar lowering/ABI; no declarar actualización completa mientras tanto. |
+| LLVM del backend opcional | Última release oficial LLVM **23.1.3**; sysroot privado usa paquete Debian firmado **22.1.8**, compatible con Inkwell. | Misma dependencia de soporte LLVM 23; Docker userspace normal no certifica el backend opcional ni su lowering incompleto. |
+| generic-array | Cargo rechaza **0.14.9** porque crypto-common **0.1.7** exige exactamente **0.14.7** en la rama transitiva termwiz → sha2 0.10 → digest 0.10. | Esperar/adaptar actualización upstream compatible; no deshabilitar funcionalidades ni forzar override sin verificar toda la cadena. |
+| eBPF target | Rust stable 1.99 rechaza `-Z build-std=core`; no están instalados bpf-linker ni core precompilado del target. Host check/Clippy con Aya 0.2.1 comprueban API, no bytecode/verifier/LSM. | Preparar/calificar toolchain BPF específico antes de full. Nightly requerido por el build actual es una excepción explícita, no selección automática de latest ni nueva instalación autorizada por inferencia. |
+| Alpine / kernel / GnuCOBOL / PostgreSQL upstream | Consultas oficiales devolvieron 403; no se eludieron ni se cambiaron pins por suposición. | Habilitar lectura autorizada de las fuentes oficiales y contrastar últimos estables antes de actualizar pins de distribución/kernel/datos. No certificar latest global ni ISO final con este bloqueo. |
+
+LLVM 23 se contrastó con la [release oficial](https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.3).
+Las features Inkwell y el motivo de rechazo generic-array constan en evidencia
+de registry/resolver, no en una suposición de compatibilidad. El repositorio
+Debian ya configurado se refrescó con metadata firmada sin agregar repositorios;
+GnuCOBOL instalado **3.2.0**, paquete candidato **3.2-3** coincide con ese canal.
+Esto no resuelve la comprobación de última versión upstream que recibió 403.
+PostgreSQL **18.6** usado en fixtures sigue siendo una versión de prueba
+identificada, no afirmación de última upstream o migración operacional.
+
+Los paquetes LLVM se descargaron/extrajeron sin root en
+`/workspace/.linux400-env/llvm22`; hashes y logs están en
+`output/validation/cloud-stable-dependencies-20261008/`. No se instaló nada en
+el host ni se cambiaron sus permisos. Para el backend opcional en este cloud:
+
+```sh
+source /workspace/.linux400-env/env.sh
+unset L400_RUNTIME_SOCKET L400_RUNTIME_FD L400_ROOT L400_RUN_DIR L400_SPOOL_DIR
+export PATH=/workspace/.linux400-env/llvm22/usr/lib/llvm-22/bin:$PATH
+export LLVM_SYS_221_PREFIX=/workspace/.linux400-env/llvm22/usr/lib/llvm-22
+export LD_LIBRARY_PATH=/workspace/.linux400-env/llvm22/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH
+export LIBRARY_PATH=/workspace/.linux400-env/llvm22/usr/lib/x86_64-linux-gnu
+cargo test -p clc --features llvm-backend --locked --frozen
+```
+
+Enlace y 19 tests pasan. Los tests existentes de generación C no acreditan
+lowering LLVM completo: ese backend conserva prototipos/alcance pendiente.
+Restaurar build de features default antes de ejecutar sondas del producto C.
+Aya eBPF 0.2.1 se adapta a `ctx.arg` seguro y APIs genéricas de mapas; no elimina
+los unsafe necesarios de acceso a memoria/helper ni certifica políticas kernel.
+
+GitHub Actions del proyecto usan releases estables verificadas: checkout
+**v7.0.1**, cache **v6.1.0**, upload-artifact **v7.0.2**, github-script **v9.0.0**,
+action-gh-release **v3.0.3**. Se contrastaron manifests oficiales y inputs del
+repositorio; Node 24, refs sólo, resto de workflows byte-equivalente. No se
+ejecutó branch protection, release ni publicación de assets. OpenCode es
+herramienta externa de asistencia y conserva su configuración. La ejecución de
+estos nuevos refs en CI debe verificarse al publicar el commit exacto autorizado.
+
+Evidencia: `official-audit.json`, `actions-stable.json`, manifests de actions,
+`workflow-check.json`, logs Cargo/LLVM/apt y `summary.json` en el directorio de
+validación. Errores quedan registrados; no se ocultan mediante rollback de
+tests, exclusiones nuevas, overrides o éxito ficticio.
+
+CI del SHA `c23aa1459dbce0794c117c67810919d41e9807df` terminó success
+en [37840748528](https://github.com/andrescastiglia/linux400/actions/runs/37840748528),
+Tests + smoke y Build ISO, con los refs actualizados. No acepta full/kernel,
+instalación ni ISO final.

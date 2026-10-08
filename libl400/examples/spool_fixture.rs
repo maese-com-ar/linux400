@@ -1,0 +1,166 @@
+//! Offline synthetic fixtures only; never opens a real output destination.
+use l400::{
+    auth::{self, L400Authority},
+    object,
+    spool::{Actor, Destination, Receipt, State, Store},
+};
+use std::{
+    fs,
+    io::{self, Write},
+    os::unix::fs::OpenOptionsExt,
+    path::Path,
+};
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<_> = std::env::args().collect();
+    if args.len() != 3 {
+        return Err(
+            "Usage: spool_fixture <seed|revoke|restore|replace|effect|reconcile> <synthetic-root>"
+                .into(),
+        );
+    }
+    let root = Path::new(&args[2]);
+    let marker = root.join(".synthetic-spool-fixture");
+    if !fs::symlink_metadata(&marker)?.is_file() || fs::read(&marker)? != b"linux400-test-only" {
+        return Err("Explicit synthetic marker required".into());
+    }
+    let queue = root.join("QSYS/FIXOUTQ");
+    let rights = |producer| {
+        auth::set_object_authorities(
+            &queue,
+            &[
+                ("ROOT".into(), L400Authority::All),
+                ("COMPILEUSER".into(), producer),
+                ("NOBODY".into(), L400Authority::Use),
+                ("*PUBLIC".into(), L400Authority::Exclude),
+            ]
+            .into(),
+        )
+    };
+    match args[1].as_str() {
+        "seed" => {
+            fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&queue)?;
+            xattr::set(&queue, "user.l400.objtype", b"*OUTQ")?;
+            xattr::set(&queue, object::L400_ID_ATTR, b"synthetic-spool-outq")?;
+            xattr::set(&queue, object::L400_OWNER_ATTR, b"ROOT")?;
+            xattr::set(&queue, object::L400_OWNER_UID_ATTR, b"0")?;
+            auth::set_object_authorities(
+                &root.join("QSYS"),
+                &[("*PUBLIC".into(), L400Authority::Use)].into(),
+            )
+            .map_err(io::Error::other)?;
+            rights(L400Authority::Change).map_err(io::Error::other)?;
+        }
+        "revoke" => rights(L400Authority::Exclude).map_err(io::Error::other)?,
+        "restore" => rights(L400Authority::Change).map_err(io::Error::other)?,
+        "grant-producer" => rights(L400Authority::All).map_err(io::Error::other)?,
+        "replace" => xattr::set(&queue, object::L400_ID_ATTR, b"replaced-synthetic-outq")?,
+        "effect-service" => {
+            // Offline recovery fixture, not authentication evidence. Writer
+            // ownership was established by a real peer in the native harness.
+            let mut store = Store::open(&root.join(".spool"))?;
+            let actor = store
+                .writers()?
+                .iter()
+                .find(|w| w.name == "AUTHWTR")
+                .ok_or("Missing authenticated fixture writer")?
+                .owner
+                .clone();
+            store.start_writer("AUTHWTR")?;
+            let (claim, file) = store
+                .claim("AUTHWTR")?
+                .ok_or("No ready recovery fixture spool")?;
+            let directory = root.join(".spool/synthetic-output");
+            if !fs::symlink_metadata(&directory)?.is_dir() {
+                return Err("Existing private synthetic output directory required".into());
+            }
+            let bytes = serde_json::to_vec(
+                &serde_json::json!({"version":1,"receipt":{"writer":"AUTHWTR","claim":claim},"actor":actor,"content":file.content}),
+            )?;
+            let mut output = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(directory.join(format!("{}.json", claim.number)))?;
+            output.write_all(&bytes)?;
+            output.sync_all()?;
+            fs::File::open(&directory)?.sync_all()?;
+            println!("effect-service {} {}", file.number, claim.number);
+            // Deliberately leave the durable claim without acknowledgement.
+        }
+        "effect" => {
+            let mut store = Store::open(&root.join(".spool"))?;
+            let owner = Actor {
+                uid: 0,
+                profile: "ROOT".into(),
+                session: l400::scheduler::SessionId::try_from(
+                    "11111111111111111111111111111111".to_string(),
+                )?,
+                job: None,
+            };
+            store.configure_writer(
+                "FIXWRITER",
+                "synthetic-spool-outq",
+                owner,
+                Destination::Synthetic {
+                    name: "FIXSINK".into(),
+                },
+            )?;
+            store.start_writer("FIXWRITER")?;
+            let (claim, spool) = store
+                .claim("FIXWRITER")?
+                .ok_or("No ready synthetic spool")?;
+            // Durable claim precedes this create-new fixture effect. No ack:
+            // the next owner must retain the uncertain attempt without replay.
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(root.join("synthetic-output"))?;
+            file.write_all(spool.content.as_bytes())?;
+            file.sync_all()?;
+            fs::File::open(root)?.sync_all()?;
+            let receipt = Receipt {
+                writer: "FIXWRITER".into(),
+                claim,
+            };
+            l400::persistence::atomic_write(
+                &root.join("synthetic-receipt.json"),
+                &serde_json::to_vec(&receipt)?,
+                0o600,
+            )?;
+            println!("effect {}", spool.number);
+        }
+        "reconcile" => {
+            let mut store = Store::open(&root.join(".spool"))?;
+            let receipt: Receipt =
+                serde_json::from_slice(&fs::read(root.join("synthetic-receipt.json"))?)?;
+            let bytes = fs::read(root.join("synthetic-output"))?;
+            if store.file(receipt.claim.spool)?.state != State::Interrupted
+                || l400::spool::digest(&bytes) != receipt.claim.digest
+            {
+                return Err("Fixture effect/claim mismatch".into());
+            }
+            if store.claim("FIXWRITER").is_ok() {
+                return Err("Uncertain writer incorrectly resumed".into());
+            }
+            let mut wrong = receipt.clone();
+            wrong.claim.number += 1;
+            if store.reconcile("FIXWRITER", Some(wrong)).is_ok() {
+                return Err("Incorrect receipt accepted".into());
+            }
+            store.reconcile("FIXWRITER", Some(receipt.clone()))?;
+            if fs::read(root.join("synthetic-output"))? != bytes
+                || store.file(receipt.claim.spool)?.state != State::Delivered
+            {
+                return Err("Reconciliation rewrote effect".into());
+            }
+            println!("reconciled {}", receipt.claim.spool);
+        }
+        _ => return Err("Unsupported synthetic fixture mode".into()),
+    }
+    Ok(())
+}

@@ -1,0 +1,968 @@
+//! Authenticated inquiry transport. Waits release catalog/store locks and revalidate.
+use super::{KernelGuard, Response, ResultTable, Session};
+use crate::{
+    auth::L400Authority,
+    auth_granular::Operation,
+    messaging::{Actor, Inquiry, Store},
+    object,
+};
+use std::{
+    collections::BTreeMap,
+    io,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, RwLock},
+    time::{Duration, Instant},
+};
+mod waits;
+
+fn invalid(message: impl ToString) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message.to_string())
+}
+fn denied() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "Message unavailable or unauthorized",
+    )
+}
+fn required<'a>(fields: &'a BTreeMap<String, String>, name: &str) -> io::Result<&'a str> {
+    fields
+        .get(name)
+        .map(String::as_str)
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| invalid(format!("{name} is required")))
+}
+pub(super) struct Manager {
+    store: Mutex<Store>,
+    waits: Mutex<waits::Store>,
+    spool: super::spool::Manager,
+    authority_operations: super::authority::Operations,
+}
+impl Manager {
+    pub(super) fn open(root: &Path) -> io::Result<Arc<Self>> {
+        let store = Store::open(&root.join(".messages"))?;
+        let waits = waits::Store::open(&root.join(".messages"))?;
+        Ok(Arc::new(Self {
+            store: Mutex::new(store),
+            waits: Mutex::new(waits),
+            authority_operations: super::authority::Operations::new(root),
+            spool: super::spool::Manager::new(root),
+        }))
+    }
+    pub(super) fn handles(command: &str) -> bool {
+        matches!(
+            command,
+            "SNDPGMMSG" | "DSPMSG" | "SNDRPY" | "L400WAITMSG" | "L400DSPWAIT"
+        ) || super::authority::Operations::handles(command)
+            || super::spool::Manager::handles(command)
+    }
+    fn store(&self) -> io::Result<std::sync::MutexGuard<'_, Store>> {
+        self.store
+            .lock()
+            .map_err(|_| invalid("Message manager unavailable; restart for recovery"))
+    }
+    fn authorize(
+        session: &Session,
+        spec: &str,
+        operation: Operation,
+        expected: Option<&str>,
+    ) -> io::Result<(PathBuf, String, Actor)> {
+        // NSS membership and profile are refreshed, including retries and every wait poll.
+        let identity = crate::identity::account_identity(session.peer.uid, session.peer.gid)?;
+        if identity.uid != session.context.identity.uid
+            || identity.profile != session.context.identity.profile
+        {
+            return Err(denied());
+        }
+        let mut context = session.context.clone();
+        context.identity = identity.clone();
+        crate::context::with_context(&context, || {
+            let path = object::resolve_object_path(&context.root, spec, None).map_err(invalid)?;
+            let library = path.parent().ok_or_else(denied)?;
+            let meta = std::fs::symlink_metadata(&path)?;
+            use std::os::unix::fs::MetadataExt;
+            if !meta.is_file()
+                || meta.nlink() != 1
+                || object::describe_object(&path).map_err(invalid)?.objtype != "*MSGQ"
+                || !crate::auth::check_authority_for_identity(
+                    library,
+                    &identity,
+                    L400Authority::Use,
+                )
+                .map_err(invalid)?
+                || !super::authority::permits(&path, &identity, operation).map_err(invalid)?
+            {
+                return Err(denied());
+            }
+            // A generated dev/inode fallback is not a durable queue identity.
+            let id =
+                String::from_utf8(xattr::get(&path, object::L400_ID_ATTR)?.ok_or_else(denied)?)
+                    .map_err(invalid)?;
+            if expected.is_some_and(|v| v != id) {
+                return Err(denied());
+            }
+            Ok((
+                path,
+                id,
+                Actor {
+                    uid: identity.uid,
+                    profile: identity.profile,
+                    job: session.job_id.clone(),
+                },
+            ))
+        })
+    }
+    fn own_reply(message: &Inquiry, actor: &Actor, queue_id: &str) -> io::Result<Option<String>> {
+        if message.queue_id != queue_id
+            || message.sender.uid != actor.uid
+            || message.sender.profile != actor.profile
+        {
+            return Err(denied());
+        }
+        Ok(message.reply.as_ref().map(|reply| reply.text.clone()))
+    }
+    fn waits(&self) -> io::Result<std::sync::MutexGuard<'_, waits::Store>> {
+        self.waits
+            .lock()
+            .map_err(|_| invalid("Wait manager unavailable"))
+    }
+    fn query_wait(
+        &self,
+        session: &Session,
+        raw: &str,
+        catalog: &RwLock<()>,
+        kernel: Option<&KernelGuard>,
+    ) -> io::Result<Response> {
+        let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
+        if fields.len() != 1
+            || !fields.contains_key("JOB")
+            || crate::cl::tokenize(raw).map_err(invalid)?.len() != 1
+        {
+            return Err(invalid("Only JOB(number) is supported"));
+        }
+        let number = required(&fields, "JOB")?.parse::<u64>().map_err(invalid)?;
+        if number == 0 {
+            return Err(invalid("Positive job number required"));
+        }
+        let _read = catalog
+            .try_read()
+            .map_err(|_| invalid("Catalog busy; retry wait query"))?;
+        if let Some(k) = kernel {
+            k.check()?;
+        }
+        if crate::cancellation::requested() || super::filesystem::pending(&session.context.root)? {
+            return Err(invalid("Wait query cancelled or catalog recovery required"));
+        }
+        let (job, binding) = session
+            .batch
+            .as_ref()
+            .ok_or_else(denied)?
+            .wait_target(session, number)?;
+        let Some(binding) = binding else {
+            return Ok(wait_table(number, None, None, None, "NO_WAIT", false));
+        };
+        let attempt = self.waits()?.latest(number, &binding.session)?;
+        let Some((a, live)) = attempt else {
+            return Ok(wait_table(
+                number,
+                Some(binding.session.as_str()),
+                None,
+                None,
+                "NO_WAIT",
+                false,
+            ));
+        };
+        if a.uid != binding.context.uid || a.profile != binding.context.profile {
+            return Err(denied());
+        }
+        let own = session.peer.uid == a.uid && session.context.identity.profile == a.profile;
+        Self::authorize(
+            session,
+            &a.queue,
+            if own {
+                Operation::SendMessage
+            } else {
+                Operation::Read
+            },
+            Some(&a.queue_id),
+        )?;
+        let store = self.store()?;
+        let message = store.get(a.message)?.ok_or_else(denied)?;
+        if message.queue_id != a.queue_id
+            || message.sender.uid != a.uid
+            || message.sender.profile != a.profile
+        {
+            return Err(denied());
+        }
+        if a.state == waits::State::Answered && message.reply.is_none() {
+            return Err(invalid(
+                "Terminal wait record has no durable inquiry answer",
+            ));
+        }
+        let active = live
+            && a.state == waits::State::Waiting
+            && message.reply.is_none()
+            && matches!(
+                job.state,
+                crate::scheduler::JobState::Running | crate::scheduler::JobState::RunningHeld
+            );
+        let state = if a.state == waits::State::Waiting && message.reply.is_some() {
+            "ANSWER_AVAILABLE"
+        } else if active {
+            "WAITING"
+        } else {
+            match a.state {
+                waits::State::Waiting => "INTERRUPTED",
+                waits::State::Answered => "ANSWERED",
+                waits::State::Timeout => "TIMEOUT",
+                waits::State::Aborted => "ABORTED",
+                waits::State::Interrupted => "INTERRUPTED",
+            }
+        };
+        Ok(wait_table(
+            number,
+            Some(a.session.as_str()),
+            Some(&a.queue),
+            Some(a.message),
+            state,
+            active,
+        ))
+    }
+    pub(super) fn execute(
+        &self,
+        session: &Session,
+        command: &str,
+        raw: &str,
+        catalog: &RwLock<()>,
+        kernel: Option<&KernelGuard>,
+    ) -> io::Result<Response> {
+        if super::spool::Manager::handles(command) {
+            return self.spool.execute(session, command, raw, catalog, kernel);
+        }
+        if command == "L400DSPWAIT" {
+            return self.query_wait(session, raw, catalog, kernel);
+        }
+        let mut lease = None;
+        let result = self.execute_message(session, command, raw, catalog, kernel, &mut lease);
+        if let Some(mut lease) = lease {
+            let state = match result
+                .as_ref()
+                .ok()
+                .and_then(|r| r.tables.first())
+                .and_then(|t| t.rows.first())
+                .and_then(|r| r.get(1))
+                .and_then(|s| s.as_deref())
+            {
+                Some("ANSWERED") => waits::State::Answered,
+                Some("TIMEOUT") => waits::State::Timeout,
+                _ => waits::State::Aborted,
+            };
+            lease.finish(state)?;
+        }
+        result
+    }
+    fn execute_message<'a>(
+        &'a self,
+        session: &Session,
+        command: &str,
+        raw: &str,
+        catalog: &RwLock<()>,
+        kernel: Option<&KernelGuard>,
+        lease: &mut Option<WaitLease<'a>>,
+    ) -> io::Result<Response> {
+        if super::authority::Operations::handles(command) {
+            return self
+                .authority_operations
+                .execute(session, command, raw, catalog, kernel);
+        }
+        let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
+        let allowed: &[&str] = match command {
+            "SNDPGMMSG" => &["MSG", "MSGTYPE", "TOMSGQ", "KEY"],
+            "DSPMSG" => &["MSGQ", "MSGKEY"],
+            "SNDRPY" => &["MSGQ", "MSGKEY", "RPY", "KEY"],
+            "L400WAITMSG" => &["MSGQ", "MSGKEY", "WAIT"],
+            _ => return Err(invalid("Unsupported message command")),
+        };
+        if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
+            return Err(invalid("Unsupported message parameter"));
+        }
+        let spec = required(
+            &fields,
+            if command == "SNDPGMMSG" {
+                "TOMSGQ"
+            } else {
+                "MSGQ"
+            },
+        )?;
+        let number = fields
+            .get("MSGKEY")
+            .map(|v| v.parse::<u64>().map_err(invalid))
+            .transpose()?;
+        if number == Some(0) {
+            return Err(invalid("MSGKEY must be a positive durable inquiry number"));
+        }
+        if matches!(command, "L400WAITMSG" | "SNDRPY") && number.is_none() {
+            return Err(invalid("MSGKEY is required"));
+        }
+        if command == "SNDPGMMSG" && required(&fields, "MSGTYPE")? != "*INQ" {
+            return Err(invalid(
+                "Only MSGTYPE(*INQ) is implemented by the authenticated message service",
+            ));
+        }
+        let wait = fields
+            .get("WAIT")
+            .map(|v| v.parse::<u64>().map_err(invalid))
+            .transpose()?
+            .unwrap_or(0);
+        if wait > 30 {
+            return Err(invalid("WAIT must be 0..30 seconds"));
+        }
+        let end = Instant::now() + Duration::from_secs(wait);
+        let operation = match command {
+            "SNDPGMMSG" | "L400WAITMSG" => Operation::SendMessage,
+            "SNDRPY" => Operation::ReplyMessage,
+            _ => Operation::Read,
+        };
+        let mut expected_id = None;
+        loop {
+            if crate::cancellation::requested() {
+                return Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
+                    "Message wait cancelled; inquiry remains durable",
+                ));
+            }
+            let result = {
+                let _catalog = match catalog.try_read() {
+                    Ok(guard) => guard,
+                    Err(std::sync::TryLockError::WouldBlock)
+                        if command == "L400WAITMSG" && Instant::now() < end =>
+                    {
+                        std::thread::sleep(Duration::from_millis(2));
+                        continue;
+                    }
+                    Err(_) => return Err(invalid("Catalog is in use; retry message command")),
+                };
+                if let Some(guard) = kernel {
+                    guard.check()?;
+                }
+                if super::filesystem::pending(&session.context.root)? {
+                    return Err(invalid("Catalog recovery required"));
+                }
+                let (path, queue_id, actor) =
+                    Self::authorize(session, spec, operation, expected_id.as_deref())?;
+                expected_id = Some(queue_id.clone());
+                let mut store = self.store()?;
+                match command {
+                    "SNDPGMMSG" => {
+                        let inquiry = store.send(
+                            &queue_id,
+                            actor,
+                            required(&fields, "KEY")?,
+                            required(&fields, "MSG")?,
+                        )?;
+                        return Ok(table(
+                            &["NUMBER", "STATE"],
+                            vec![vec![
+                                inquiry.number.to_string(),
+                                if inquiry.reply.is_some() {
+                                    "ANSWERED"
+                                } else {
+                                    "PENDING"
+                                }
+                                .into(),
+                            ]],
+                        ));
+                    }
+                    "SNDRPY" => {
+                        let message = store.get(number.unwrap())?.ok_or_else(denied)?;
+                        if message.queue_id != queue_id {
+                            return Err(denied());
+                        }
+                        let inquiry = store.answer(
+                            number.unwrap(),
+                            actor,
+                            required(&fields, "KEY")?,
+                            required(&fields, "RPY")?,
+                        )?;
+                        return Ok(table(
+                            &["NUMBER", "STATE"],
+                            vec![vec![inquiry.number.to_string(), "ANSWERED".into()]],
+                        ));
+                    }
+                    "DSPMSG" => {
+                        let rows: Vec<Vec<String>> = store
+                            .queue(&queue_id)?
+                            .into_iter()
+                            .filter(|m| number.is_none_or(|n| m.number == n))
+                            .map(|m| {
+                                vec![
+                                    m.number.to_string(),
+                                    if m.reply.is_some() {
+                                        "ANSWERED"
+                                    } else {
+                                        "PENDING"
+                                    }
+                                    .into(),
+                                    m.sender.uid.to_string(),
+                                    m.sender.profile.clone(),
+                                    m.sender.job.clone(),
+                                    m.text.clone(),
+                                    m.reply.as_ref().map(|r| r.text.clone()).unwrap_or_default(),
+                                ]
+                            })
+                            .collect();
+                        if number.is_some() && rows.is_empty() {
+                            return Err(denied());
+                        }
+                        return Ok(table(
+                            &[
+                                "NUMBER",
+                                "STATE",
+                                "FROM_UID",
+                                "FROM_PROFILE",
+                                "FROM_JOB",
+                                "TEXT",
+                                "REPLY",
+                            ],
+                            rows,
+                        ));
+                    }
+                    "L400WAITMSG" => {
+                        let result = Self::own_reply(
+                            store.get(number.unwrap())?.ok_or_else(denied)?,
+                            &actor,
+                            &queue_id,
+                        )?;
+                        if result.is_none()
+                            && wait > 0
+                            && Instant::now() < end
+                            && lease.is_none()
+                            && let Some(control) = &session.control
+                        {
+                            let binding = control.current_binding(session)?;
+                            let queue = path
+                                .strip_prefix(&session.context.root)
+                                .map_err(invalid)?
+                                .to_str()
+                                .ok_or_else(denied)?
+                                .to_string();
+                            let id = self.waits()?.begin(waits::Attempt {
+                                id: 0,
+                                job: binding.number,
+                                session: binding.session,
+                                uid: actor.uid,
+                                profile: actor.profile.clone(),
+                                queue,
+                                queue_id: queue_id.clone(),
+                                message: number.unwrap(),
+                                state: waits::State::Waiting,
+                            })?;
+                            *lease = Some(WaitLease {
+                                manager: self,
+                                id,
+                                finished: false,
+                            });
+                        }
+                        result
+                    }
+                    _ => unreachable!(),
+                }
+            }; // Release both locks before waiting or returning to the application.
+            if let Some(reply) = result {
+                return Ok(table(
+                    &["NUMBER", "STATE", "REPLY"],
+                    vec![vec![number.unwrap().to_string(), "ANSWERED".into(), reply]],
+                ));
+            }
+            if Instant::now() >= end {
+                return Ok(table(
+                    &["NUMBER", "STATE", "REPLY"],
+                    vec![vec![
+                        number.unwrap().to_string(),
+                        if wait == 0 { "PENDING" } else { "TIMEOUT" }.into(),
+                        String::new(),
+                    ]],
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+struct WaitLease<'a> {
+    manager: &'a Manager,
+    id: u64,
+    finished: bool,
+}
+impl WaitLease<'_> {
+    fn finish(&mut self, state: waits::State) -> io::Result<()> {
+        self.finished = true;
+        self.manager.waits()?.finish(self.id, state)
+    }
+}
+impl Drop for WaitLease<'_> {
+    fn drop(&mut self) {
+        if !self.finished
+            && let Ok(mut waits) = self.manager.waits()
+        {
+            let _ = waits.finish(self.id, waits::State::Aborted);
+        }
+    }
+}
+pub(super) fn wait_table(
+    job: u64,
+    session: Option<&str>,
+    queue: Option<&str>,
+    message: Option<u64>,
+    state: &str,
+    active: bool,
+) -> Response {
+    Response {
+        tables: vec![ResultTable {
+            columns: ["JOB", "SESSION_ID", "MSGQ", "MSGKEY", "STATE", "ACTIVE"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+            rows: vec![vec![
+                Some(job.to_string()),
+                session.map(String::from),
+                queue.map(String::from),
+                message.map(|n| n.to_string()),
+                Some(state.into()),
+                Some(if active { "YES" } else { "NO" }.into()),
+            ]],
+        }],
+        ..Response::status(
+            "CPF0000",
+            "Revalidated wait observation; no inquiry payload or application action",
+        )
+    }
+}
+
+fn table(columns: &[&str], rows: Vec<Vec<String>>) -> Response {
+    let table = ResultTable {
+        columns: columns.iter().map(|v| v.to_string()).collect(),
+        rows: rows
+            .into_iter()
+            .map(|r| r.into_iter().map(Some).collect())
+            .collect(),
+    };
+    Response {
+        session: None,
+        tables: vec![table.clone()],
+        ..Response::status("CPF0000", table.display())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::auth_granular::Grant;
+    fn fixture() -> (
+        tempfile::TempDir,
+        PathBuf,
+        Arc<Manager>,
+        Session,
+        Session,
+        Arc<RwLock<()>>,
+    ) {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("QSYS")).unwrap();
+        std::fs::create_dir(root.path().join(".jobs")).unwrap();
+        super::super::filesystem::recover(root.path()).unwrap();
+        let peer = super::super::PeerCredentials {
+            pid: std::process::id() as i32,
+            uid: unsafe { libc::geteuid() },
+            gid: unsafe { libc::getegid() },
+        };
+        let sender = Session::create(root.path(), peer, None).unwrap();
+        let operator_uid = if peer.uid == 65534 { 0 } else { 65534 };
+        let (operator_uid, operator_gid) =
+            crate::identity::named_account(if operator_uid == 0 { "ROOT" } else { "NOBODY" })
+                .unwrap()
+                .unwrap();
+        let operator = Session::create(
+            root.path(),
+            super::super::PeerCredentials {
+                uid: operator_uid,
+                gid: operator_gid,
+                ..peer
+            },
+            None,
+        )
+        .unwrap();
+        let library = root.path().join("QSYS");
+        crate::context::with_context(&sender.context, || {
+            object::catalog_object(
+                &library,
+                "*LIB",
+                Some("LIB"),
+                Some("Synthetic inquiry fixture"),
+            )
+            .unwrap();
+            crate::auth::set_object_authorities(
+                &library,
+                &[("*PUBLIC".into(), L400Authority::Use)].into(),
+            )
+            .unwrap();
+        });
+        let path = library.join("FIXTURE");
+        std::fs::write(&path, []).unwrap();
+        xattr::set(&path, "user.l400.objtype", b"*MSGQ").unwrap();
+        let (owner_uid, _) = crate::identity::named_account("DAEMON").unwrap().unwrap();
+        assert_ne!(owner_uid, peer.uid);
+        assert_ne!(owner_uid, operator_uid);
+        xattr::set(&path, object::L400_OWNER_ATTR, b"DAEMON").unwrap();
+        xattr::set(
+            &path,
+            object::L400_OWNER_UID_ATTR,
+            owner_uid.to_string().as_bytes(),
+        )
+        .unwrap();
+        xattr::set(&path, object::L400_ID_ATTR, b"synthetic-inquiry-queue").unwrap();
+        crate::auth::set_object_authorities(
+            &path,
+            &[
+                (sender.context.identity.profile.clone(), L400Authority::All),
+                ("*PUBLIC".into(), L400Authority::Exclude),
+            ]
+            .into(),
+        )
+        .unwrap();
+        let catalog = Arc::new(RwLock::new(()));
+        let plan =
+            super::super::authority::Migration::prepare(&path, &sender.context.identity).unwrap();
+        crate::context::with_context(&sender.context, || {
+            plan.apply(root.path(), &sender.context.identity, &catalog)
+                .unwrap();
+            super::super::authority::fixture_grant(
+                root.path(),
+                &path,
+                peer.uid,
+                &sender.context.identity.profile,
+                Grant::message_sender(),
+            )
+            .unwrap();
+            super::super::authority::fixture_grant(
+                root.path(),
+                &path,
+                operator_uid,
+                &operator.context.identity.profile,
+                Grant::legacy(L400Authority::Change),
+            )
+            .unwrap();
+        });
+        let manager = Manager::open(root.path()).unwrap();
+        (root, path, manager, sender, operator, catalog)
+    }
+    fn send(manager: &Manager, sender: &Session, catalog: &RwLock<()>) -> u64 {
+        let result = manager
+            .execute(
+                sender,
+                "SNDPGMMSG",
+                "TOMSGQ(QSYS/FIXTURE) MSGTYPE(*INQ) KEY(request-one) MSG('Continue?')",
+                catalog,
+                None,
+            )
+            .unwrap();
+        assert_eq!(result.tables[0].columns, vec!["NUMBER", "STATE"]);
+        result.tables[0].rows[0][0]
+            .as_ref()
+            .unwrap()
+            .parse()
+            .unwrap()
+    }
+    #[test]
+    fn append_only_sender_cannot_read_reply_or_receive_another_senders_decision() {
+        let (_root, _path, manager, sender, operator, catalog) = fixture();
+        let number = send(&manager, &sender, &catalog);
+        assert!(
+            manager
+                .execute(&sender, "DSPMSG", "MSGQ(QSYS/FIXTURE)", &catalog, None)
+                .is_err()
+        );
+        assert!(
+            manager
+                .execute(
+                    &sender,
+                    "SNDRPY",
+                    &format!("MSGQ(QSYS/FIXTURE) MSGKEY({number}) KEY(reply) RPY('Yes')"),
+                    &catalog,
+                    None
+                )
+                .is_err()
+        );
+        let pending = manager
+            .execute(
+                &sender,
+                "L400WAITMSG",
+                &format!("MSGQ(QSYS/FIXTURE) MSGKEY({number}) WAIT(0)"),
+                &catalog,
+                None,
+            )
+            .unwrap();
+        assert_eq!(pending.tables[0].rows[0][1].as_deref(), Some("PENDING"));
+        assert!(
+            manager
+                .execute(
+                    &operator,
+                    "L400WAITMSG",
+                    &format!("MSGQ(QSYS/FIXTURE) MSGKEY({number})"),
+                    &catalog,
+                    None
+                )
+                .is_err()
+        );
+        let seen = manager
+            .execute(&operator, "DSPMSG", "MSGQ(QSYS/FIXTURE)", &catalog, None)
+            .unwrap();
+        assert_eq!(seen.tables[0].rows[0][5].as_deref(), Some("Continue?"));
+    }
+    #[test]
+    fn operator_reply_retry_and_sender_retry_revalidate_current_authority() {
+        let (root, path, manager, sender, operator, catalog) = fixture();
+        let number = send(&manager, &sender, &catalog);
+        let reply = format!("MSGQ(QSYS/FIXTURE) MSGKEY({number}) KEY(reply-one) RPY('Proceed')");
+        manager
+            .execute(&operator, "SNDRPY", &reply, &catalog, None)
+            .unwrap();
+        manager
+            .execute(&operator, "SNDRPY", &reply, &catalog, None)
+            .unwrap();
+        assert!(
+            manager
+                .execute(
+                    &operator,
+                    "SNDRPY",
+                    &reply.replace("Proceed", "Changed"),
+                    &catalog,
+                    None
+                )
+                .is_err()
+        );
+        let received = manager
+            .execute(
+                &sender,
+                "L400WAITMSG",
+                &format!("MSGQ(QSYS/FIXTURE) MSGKEY({number})"),
+                &catalog,
+                None,
+            )
+            .unwrap();
+        assert_eq!(received.tables[0].rows[0][2].as_deref(), Some("Proceed"));
+        let retry = send(&manager, &sender, &catalog);
+        assert_eq!(retry, number);
+        crate::context::with_context(&sender.context, || {
+            let _write = catalog.write().unwrap();
+            super::super::authority::fixture_grant(
+                root.path(),
+                &path,
+                operator.peer.uid,
+                &operator.context.identity.profile,
+                Grant::legacy(L400Authority::Exclude),
+            )
+            .unwrap();
+            super::super::authority::fixture_grant(
+                root.path(),
+                &path,
+                sender.peer.uid,
+                &sender.context.identity.profile,
+                Grant::legacy(L400Authority::Exclude),
+            )
+            .unwrap();
+        });
+        assert!(
+            manager
+                .execute(&operator, "SNDRPY", &reply, &catalog, None)
+                .is_err()
+        );
+        assert!(
+            manager
+                .execute(
+                    &sender,
+                    "SNDPGMMSG",
+                    "TOMSGQ(QSYS/FIXTURE) MSGTYPE(*INQ) KEY(request-one) MSG('Continue?')",
+                    &catalog,
+                    None
+                )
+                .is_err()
+        );
+        assert!(
+            manager
+                .execute(
+                    &sender,
+                    "L400WAITMSG",
+                    &format!("MSGQ(QSYS/FIXTURE) MSGKEY({number})"),
+                    &catalog,
+                    None
+                )
+                .is_err()
+        );
+        assert_eq!(
+            manager
+                .store()
+                .unwrap()
+                .queue("synthetic-inquiry-queue")
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+    #[test]
+    fn waiting_releases_both_locks_for_operator_and_preserves_inquiry_on_timeout() {
+        let (_root, _path, manager, sender, operator, catalog) = fixture();
+        let number = send(&manager, &sender, &catalog);
+        std::thread::scope(|scope| {
+            let waiting_manager = manager.clone();
+            let waiting_catalog = catalog.clone();
+            let waiting_root = sender.context.root.clone();
+            let peer = sender.peer;
+            let waiter = scope.spawn(move || {
+                let waiting_session = Session::create(&waiting_root, peer, None)?;
+                waiting_manager.execute(
+                    &waiting_session,
+                    "L400WAITMSG",
+                    &format!("MSGQ(QSYS/FIXTURE) MSGKEY({number}) WAIT(2)"),
+                    &waiting_catalog,
+                    None,
+                )
+            });
+            std::thread::sleep(Duration::from_millis(60));
+            // A catalog write and store lock can both complete while the waiter is active.
+            let write = catalog.write().unwrap();
+            let store = manager.store().unwrap();
+            assert!(!waiter.is_finished());
+            drop(store);
+            drop(write);
+            manager
+                .execute(
+                    &operator,
+                    "SNDRPY",
+                    &format!("MSGQ(QSYS/FIXTURE) MSGKEY({number}) KEY(reply) RPY('Yes')"),
+                    &catalog,
+                    None,
+                )
+                .unwrap();
+            let response = waiter.join().unwrap().unwrap();
+            assert_eq!(response.tables[0].rows[0][2].as_deref(), Some("Yes"));
+        });
+        let second = manager
+            .execute(
+                &sender,
+                "SNDPGMMSG",
+                "TOMSGQ(QSYS/FIXTURE) MSGTYPE(*INQ) KEY(request-two) MSG('Again?')",
+                &catalog,
+                None,
+            )
+            .unwrap();
+        let second = second.tables[0].rows[0][0].as_ref().unwrap();
+        let timeout = manager
+            .execute(
+                &sender,
+                "L400WAITMSG",
+                &format!("MSGQ(QSYS/FIXTURE) MSGKEY({second}) WAIT(1)"),
+                &catalog,
+                None,
+            )
+            .unwrap();
+        assert_eq!(timeout.tables[0].rows[0][1].as_deref(), Some("TIMEOUT"));
+        assert_eq!(
+            manager
+                .store()
+                .unwrap()
+                .queue("synthetic-inquiry-queue")
+                .unwrap()
+                .len(),
+            2
+        );
+    }
+    #[test]
+    fn revocation_during_wait_fails_without_deleting_the_pending_inquiry() {
+        let (root, path, manager, sender, _operator, catalog) = fixture();
+        let number = send(&manager, &sender, &catalog);
+        std::thread::scope(|scope| {
+            let waiting_manager = manager.clone();
+            let waiting_catalog = catalog.clone();
+            let waiting_root = sender.context.root.clone();
+            let peer = sender.peer;
+            let waiter = scope.spawn(move || {
+                let waiting_session = Session::create(&waiting_root, peer, None)?;
+                waiting_manager.execute(
+                    &waiting_session,
+                    "L400WAITMSG",
+                    &format!("MSGQ(QSYS/FIXTURE) MSGKEY({number}) WAIT(2)"),
+                    &waiting_catalog,
+                    None,
+                )
+            });
+            std::thread::sleep(Duration::from_millis(60));
+            crate::context::with_context(&sender.context, || {
+                let _write = catalog.write().unwrap();
+                super::super::authority::fixture_grant(
+                    root.path(),
+                    &path,
+                    sender.peer.uid,
+                    &sender.context.identity.profile,
+                    Grant::legacy(L400Authority::Exclude),
+                )
+                .unwrap();
+            });
+            assert!(waiter.join().unwrap().is_err());
+        });
+        assert!(
+            manager
+                .store()
+                .unwrap()
+                .get(number)
+                .unwrap()
+                .unwrap()
+                .reply
+                .is_none()
+        );
+    }
+    #[test]
+    fn malformed_parameters_and_cancellation_never_admit_messages() {
+        let (_root, _path, manager, sender, _operator, catalog) = fixture();
+        for raw in [
+            "TOMSGQ(QSYS/FIXTURE) MSGTYPE(*INFO) KEY(a) MSG('No')",
+            "TOMSGQ(QSYS/FIXTURE) MSGTYPE(*INQ) KEY(a) MSG('No') USER(ROOT)",
+            "TOMSGQ(QSYS/FIXTURE) MSGTYPE(*INQ) KEY(a) KEY(b) MSG('No')",
+        ] {
+            assert!(
+                manager
+                    .execute(&sender, "SNDPGMMSG", raw, &catalog, None)
+                    .is_err()
+            );
+        }
+        for raw in [
+            "MSGQ(QSYS/FIXTURE) MSGKEY(0)",
+            "MSGQ(QSYS/FIXTURE) MSGKEY(1) WAIT(31)",
+            "MSGQ(QSYS/FIXTURE) MSGKEY(1) WAIT(-1)",
+        ] {
+            assert!(
+                manager
+                    .execute(&sender, "L400WAITMSG", raw, &catalog, None)
+                    .is_err()
+            );
+        }
+        crate::cancellation::scope(Arc::new(std::sync::atomic::AtomicBool::new(true)), || {
+            assert!(
+                manager
+                    .execute(
+                        &sender,
+                        "SNDPGMMSG",
+                        "TOMSGQ(QSYS/FIXTURE) MSGTYPE(*INQ) KEY(a) MSG('No')",
+                        &catalog,
+                        None
+                    )
+                    .is_err()
+            )
+        });
+        assert!(
+            manager
+                .store()
+                .unwrap()
+                .queue("synthetic-inquiry-queue")
+                .unwrap()
+                .is_empty()
+        );
+    }
+}

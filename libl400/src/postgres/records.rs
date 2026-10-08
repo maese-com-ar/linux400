@@ -1,0 +1,515 @@
+//! Job-local record cursors. The restricted job connection performs all I/O.
+use super::*;
+
+#[derive(Clone)]
+enum Position {
+    Start,
+    Bound(Vec<Option<String>>, bool),
+    Relative(i64, bool),
+    At(Vec<Option<String>>, i64),
+    End,
+    Exhausted,
+}
+
+#[derive(Clone)]
+pub(super) struct Cursor {
+    file: FileDefinition,
+    member: String,
+    update: bool,
+    position: Position,
+    current: Option<CurrentRecord>,
+}
+
+#[derive(Clone)]
+struct CurrentRecord {
+    rrn: i64,
+    transaction: String,
+    xmin: String,
+    ctid: String,
+}
+
+fn required<'a>(fields: &'a BTreeMap<String, String>, key: &str) -> Result<&'a str> {
+    fields
+        .get(key)
+        .map(String::as_str)
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| invalid(format!("{key} is required")))
+}
+
+fn output(status: &str, data: Option<ResultTable>) -> CommandOutput {
+    let mut tables = vec![ResultTable {
+        columns: vec!["STATUS".into()],
+        rows: vec![vec![Some(status.into())]],
+    }];
+    tables.extend(data);
+    CommandOutput {
+        message: format!("Record status {status}"),
+        tables,
+    }
+}
+
+fn key_fields(file: &FileDefinition) -> Result<Vec<&Field>> {
+    file.keys
+        .iter()
+        .map(|key| {
+            file.fields
+                .iter()
+                .find(|field| &field.name == key)
+                .ok_or_else(|| invalid("Key refers to an absent field"))
+        })
+        .collect()
+}
+
+fn keys(fields: &BTreeMap<String, String>, file: &FileDefinition) -> Result<Vec<Option<String>>> {
+    let keys: Vec<Option<String>> = serde_json::from_str(required(fields, "KEYS")?)?;
+    if keys.len() > file.keys.len() {
+        return Err(invalid("Key exceeds file key field count"));
+    }
+    Ok(keys)
+}
+
+// Relative numbers are member-local positive signed 64-bit identifiers.
+fn relative(fields: &BTreeMap<String, String>) -> Result<Option<i64>> {
+    let Some(raw) = fields.get("RRN") else {
+        return Ok(None);
+    };
+    if fields.contains_key("KEYS") {
+        return Err(invalid("Specify either KEYS or RRN"));
+    }
+    let rrn = raw.parse::<i64>().map_err(|_| invalid("Invalid RRN"))?;
+    if rrn <= 0 {
+        return Err(invalid("RRN must be positive"));
+    }
+    Ok(Some(rrn))
+}
+
+// A lexicographic bound with per-field direction. Equality treats NULL as
+// equal to NULL; RRN breaks ties between duplicate composite keys.
+fn comparison(
+    columns: &[String],
+    values: &[String],
+    inclusive: bool,
+    directions: &[bool],
+) -> String {
+    let mut alternatives = Vec::new();
+    let mut equal = Vec::new();
+    for ((column, value), descending) in columns.iter().zip(values).zip(directions) {
+        let greater = if *descending {
+            format!("({column}<{value} OR ({column} IS NOT NULL AND {value} IS NULL))")
+        } else {
+            format!("({column}>{value} OR ({column} IS NULL AND {value} IS NOT NULL))")
+        };
+        let mut clause = equal.clone();
+        clause.push(greater);
+        alternatives.push(format!("({})", clause.join(" AND ")));
+        equal.push(format!("{column} IS NOT DISTINCT FROM {value}"));
+    }
+    if inclusive {
+        alternatives.push(format!("({})", equal.join(" AND ")));
+    }
+    if alternatives.is_empty() {
+        "FALSE".into()
+    } else {
+        format!("({})", alternatives.join(" OR "))
+    }
+}
+
+impl Job {
+    fn cursor_transaction(&mut self) -> Result<String> {
+        if self.transaction_state()?.is_none() {
+            return Err(invalid("Update cursor requires commitment control"));
+        }
+        Ok(self
+            .client()
+            .query_one("SELECT pg_current_xact_id()::text", &[])?
+            .get(0))
+    }
+
+    fn validate_keys(&mut self, file: &FileDefinition, keys: &[Option<String>]) -> Result<()> {
+        if keys.is_empty() {
+            return Ok(());
+        }
+        for (field, value) in key_fields(file)?.into_iter().zip(keys) {
+            field.kind.validate_text(value)?;
+        }
+        let expressions = key_fields(file)?
+            .into_iter()
+            .zip(keys)
+            .enumerate()
+            .map(|(i, (field, _))| Ok(format!("${}::text::{}", i + 1, field.kind.sql()?)))
+            .collect::<Result<Vec<_>>>()?;
+        let params: Vec<&(dyn ToSql + Sync)> = keys.iter().map(|v| v as _).collect();
+        self.client()
+            .query_one(&format!("SELECT {}", expressions.join(",")), &params)?;
+        Ok(())
+    }
+
+    fn cursor_read(
+        &mut self,
+        cursor: &mut Cursor,
+        equal: Option<&[Option<String>]>,
+        search: bool,
+        reverse: bool,
+        rrn: Option<i64>,
+    ) -> Result<Option<ResultTable>> {
+        cursor.current = None;
+        let transaction = if cursor.update {
+            Some(self.cursor_transaction()?)
+        } else {
+            None
+        };
+        if matches!(cursor.position, Position::Exhausted)
+            || matches!(cursor.position, Position::Start) && reverse
+            || matches!(cursor.position, Position::End) && !reverse
+        {
+            cursor.position = Position::Exhausted;
+            return Ok(None);
+        }
+        let fields = key_fields(&cursor.file)?;
+        let mut columns: Vec<String> = fields
+            .iter()
+            .map(|f| format!("r.{}", identifier(&f.name.to_ascii_lowercase())))
+            .collect();
+        let mut types = fields
+            .iter()
+            .map(|f| f.kind.sql())
+            .collect::<Result<Vec<_>>>()?;
+        let mut directions: Vec<bool> = cursor
+            .file
+            .keys
+            .iter()
+            .map(|key| cursor.file.descending.contains(key) ^ reverse)
+            .collect();
+        let mut parameters = vec![Some(cursor.member.clone())];
+        let mut predicates = vec!["_member=$1".to_string()];
+        let bound = match &cursor.position {
+            Position::Bound(values, greater) => Some((values.clone(), *greater == reverse)),
+            Position::Relative(rrn, greater) => {
+                columns = vec!["_rrn".into()];
+                types = vec!["bigint".into()];
+                directions = vec![reverse];
+                Some((vec![Some(rrn.to_string())], *greater == reverse))
+            }
+            Position::At(values, rrn) => {
+                columns.push("_rrn".into());
+                types.push("bigint".into());
+                directions.push(reverse);
+                let mut values = values.clone();
+                values.push(Some(rrn.to_string()));
+                Some((values, false))
+            }
+            _ => None,
+        };
+        if let Some((bound, inclusive)) = bound {
+            let placeholders = bound
+                .iter()
+                .enumerate()
+                .map(|(i, value)| {
+                    parameters.push(value.clone());
+                    format!("${}::text::{}", parameters.len(), types[i])
+                })
+                .collect::<Vec<_>>();
+            if !bound.is_empty() {
+                predicates.push(comparison(
+                    &columns[..bound.len()],
+                    &placeholders,
+                    inclusive,
+                    &directions,
+                ));
+            }
+        }
+        if let Some(rrn) = rrn {
+            parameters.push(Some(rrn.to_string()));
+            predicates.push(format!("_rrn=${}::text::bigint", parameters.len()));
+        }
+        let mut equal_predicates = Vec::new();
+        if let Some(equal) = equal {
+            for (i, value) in equal.iter().enumerate() {
+                parameters.push(value.clone());
+                equal_predicates.push(format!(
+                    "{} IS NOT DISTINCT FROM ${}::text::{}",
+                    columns[i],
+                    parameters.len(),
+                    types[i]
+                ));
+            }
+        }
+        let direction = if reverse {
+            "DESC NULLS FIRST"
+        } else {
+            "ASC NULLS LAST"
+        };
+        let mut order = key_order(&cursor.file.keys, &cursor.file.descending, "r.", reverse);
+        order.push(format!("_rrn {direction}"));
+        let projection = cursor
+            .file
+            .fields
+            .iter()
+            .map(|f| {
+                f.kind
+                    .projection(&format!("r.{}", identifier(&f.name.to_ascii_lowercase())))
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        // READE tests the next sequential record; it must not skip a different
+        // key to find a later match. Select its RRN before applying equality so
+        // a mismatching candidate is not locked by the outer FOR UPDATE.
+        if equal.is_some() && !search {
+            let next = format!(
+                "SELECT _rrn FROM {} AS r WHERE {} ORDER BY {} LIMIT 1",
+                table(cursor.file.physical_id()),
+                predicates.join(" AND "),
+                order.join(",")
+            );
+            predicates = vec!["_member=$1".into(), format!("_rrn=({next})")];
+        }
+        predicates.extend(equal_predicates);
+        let query = format!(
+            "SELECT _rrn,{projection},xmin::text,ctid::text FROM {} AS r WHERE {} ORDER BY {} LIMIT 1 {}",
+            table(cursor.file.physical_id()),
+            predicates.join(" AND "),
+            order.join(","),
+            if cursor.update { "FOR UPDATE" } else { "" }
+        );
+        let params: Vec<&(dyn ToSql + Sync)> = parameters.iter().map(|v| v as _).collect();
+        // query() applies the common byte limit before returning a single row.
+        let mut rows = self.client().query(&query, &params)?;
+        let Some(row) = rows.pop() else {
+            cursor.position = Position::Exhausted;
+            return Ok(None);
+        };
+        let rrn: i64 = row.get(0);
+        let values: Vec<Option<String>> = (0..cursor.file.fields.len())
+            .map(|i| row.get(i + 1))
+            .collect();
+        let keys = fields
+            .iter()
+            .map(|key| {
+                let index = cursor
+                    .file
+                    .fields
+                    .iter()
+                    .position(|f| f.name == key.name)
+                    .expect("validated key field");
+                values[index].clone()
+            })
+            .collect();
+        cursor.position = Position::At(keys, rrn);
+        cursor.current = transaction.map(|transaction| CurrentRecord {
+            rrn,
+            transaction,
+            xmin: row.get(cursor.file.fields.len() + 1),
+            ctid: row.get(cursor.file.fields.len() + 2),
+        });
+        let mut columns = vec!["RRN".into()];
+        columns.extend(cursor.file.fields.iter().map(|f| f.name.clone()));
+        let mut record = vec![Some(rrn.to_string())];
+        record.extend(values);
+        Ok(Some(ResultTable {
+            columns,
+            rows: vec![record],
+        }))
+    }
+
+    fn cursor_current(&mut self, cursor: &Cursor) -> Result<i64> {
+        if !cursor.update {
+            return Err(invalid("Cursor is input only"));
+        }
+        let current = cursor
+            .current
+            .as_ref()
+            .ok_or_else(|| invalid("Read a locked record before update or delete"))?;
+        if self.cursor_transaction()? != current.transaction {
+            return Err(invalid(
+                "Record lock belongs to an ended transaction; read again",
+            ));
+        }
+        // ROLLBACK TO SAVEPOINT can release a row lock without ending the
+        // transaction. Reacquire it and verify the tuple version before writing.
+        let row = self
+            .client()
+            .query_opt(
+                &format!(
+                    "SELECT xmin::text,ctid::text FROM {} WHERE _member=$1 AND _rrn=$2 FOR UPDATE",
+                    table(cursor.file.physical_id())
+                ),
+                &[&cursor.member, &current.rrn],
+            )?
+            .ok_or_else(|| invalid("Record removed since read; read again"))?;
+        if row.get::<_, String>(0) != current.xmin || row.get::<_, String>(1) != current.ctid {
+            return Err(invalid("Record changed since read; read again"));
+        }
+        Ok(current.rrn)
+    }
+}
+
+pub(super) fn execute(job: &mut Job, raw: &str) -> Result<CommandOutput> {
+    let fields = crate::cl::parse_fields(raw).map_err(|e| invalid(e.to_string()))?;
+    let operation = required(&fields, "OP")?.to_ascii_uppercase();
+    let allowed: &[&str] = match operation.as_str() {
+        "OPEN" => &["OP", "ID", "FILE", "LIB", "MBR", "MODE"],
+        "CLOSE" | "READ" | "READP" | "DELETE" => &["OP", "ID"],
+        "SETLL" | "SETGT" | "CHAIN" => &["OP", "ID", "KEYS", "RRN"],
+        "READE" | "READPE" => &["OP", "ID", "KEYS"],
+        "WRITE" | "UPDATE" => &["OP", "ID", "VALUES"],
+        _ => return Err(invalid("Unknown record operation")),
+    };
+    if fields.keys().any(|k| !allowed.contains(&k.as_str())) {
+        return Err(invalid("Unknown record parameter"));
+    }
+    let id = name(required(&fields, "ID")?)?;
+    if operation == "OPEN" {
+        if job.cursors.contains_key(&id) {
+            return Err(invalid("Cursor already open"));
+        }
+        if job.cursors.len() >= 64 {
+            return Err(invalid("Open cursor limit reached"));
+        }
+        let (fields, end) = job.overridden_open(&fields)?;
+        let (library, file) = commands::target(&fields, "FILE", "LIB", job, false)?;
+        let file = job.lookup(&library, &file)?;
+        let member = match fields.get("MBR").map(String::as_str).unwrap_or("*FIRST") {
+            "*FIRST" => FIRST_MEMBER.to_string(),
+            value => name(value)?,
+        };
+        job.check_member(&file, &member)?;
+        key_fields(&file)?;
+        let update = match fields.get("MODE").map(String::as_str).unwrap_or("*INPUT") {
+            "*INPUT" => false,
+            "*UPDATE" => true,
+            _ => return Err(invalid("MODE requires *INPUT or *UPDATE")),
+        };
+        if update {
+            job.check_authority(&file, 2)?;
+        }
+        job.cursors.insert(
+            id,
+            Cursor {
+                file,
+                member,
+                update,
+                position: if end { Position::End } else { Position::Start },
+                current: None,
+            },
+        );
+        return Ok(output("00", None));
+    }
+    let mut cursor = job
+        .cursors
+        .remove(&id)
+        .ok_or_else(|| invalid("Cursor is not open in this job"))?;
+    if operation == "CLOSE" {
+        return Ok(output("00", None));
+    }
+    let result = (|| {
+        job.check_member(&cursor.file, &cursor.member)?;
+        if cursor.update {
+            job.check_authority(&cursor.file, 2)?;
+        }
+        match operation.as_str() {
+            "SETLL" | "SETGT" => {
+                let greater = operation == "SETGT";
+                cursor.position = if let Some(rrn) = relative(&fields)? {
+                    if !cursor.file.keys.is_empty() || cursor.file.base_id.is_some() {
+                        return Err(invalid("RRN positioning requires an arrival-sequence PF"));
+                    }
+                    Position::Relative(rrn, greater)
+                } else {
+                    match required(&fields, "KEYS")? {
+                        "*START" => Position::Start,
+                        "*END" => Position::End,
+                        _ => {
+                            let keys = keys(&fields, &cursor.file)?;
+                            job.validate_keys(&cursor.file, &keys)?;
+                            if keys.is_empty() {
+                                Position::Start
+                            } else {
+                                Position::Bound(keys, greater)
+                            }
+                        }
+                    }
+                };
+                cursor.current = None;
+                Ok(output("00", None))
+            }
+            "READ" | "READP" | "CHAIN" | "READE" | "READPE" => {
+                let rrn = relative(&fields)?;
+                if rrn.is_some() && cursor.file.base_id.is_some() {
+                    return Err(invalid("CHAIN by RRN requires a PF"));
+                }
+                let keys = if matches!(operation.as_str(), "READ" | "READP") || rrn.is_some() {
+                    None
+                } else {
+                    let keys = keys(&fields, &cursor.file)?;
+                    if keys.is_empty() {
+                        return Err(invalid("Keyed read requires at least one key field"));
+                    }
+                    job.validate_keys(&cursor.file, &keys)?;
+                    Some(keys)
+                };
+                if operation == "CHAIN" {
+                    cursor.position = Position::Start;
+                }
+                let data = job.cursor_read(
+                    &mut cursor,
+                    keys.as_deref(),
+                    operation == "CHAIN",
+                    matches!(operation.as_str(), "READP" | "READPE"),
+                    rrn,
+                )?;
+                Ok(output(
+                    if data.is_some() {
+                        "00"
+                    } else if operation == "CHAIN" {
+                        "23"
+                    } else {
+                        "10"
+                    },
+                    data,
+                ))
+            }
+            "WRITE" | "UPDATE" => {
+                if !cursor.update {
+                    return Err(invalid("Cursor is input only"));
+                }
+                let values: Values = serde_json::from_str(required(&fields, "VALUES")?)?;
+                let mut normalized = Values::new();
+                for (key, value) in values {
+                    if normalized.insert(name(&key)?, value).is_some() {
+                        return Err(invalid("Duplicate record field"));
+                    }
+                }
+                let rrn = if operation == "UPDATE" {
+                    Some(job.cursor_current(&cursor)?)
+                } else {
+                    None
+                };
+                job.write_record(&cursor.file, &cursor.member, &normalized, rrn)?;
+                cursor.current = None;
+                Ok(output("00", None))
+            }
+            "DELETE" => {
+                let rrn = job.cursor_current(&cursor)?;
+                if cursor.file.base_id.is_some() {
+                    return Err(invalid("Delete requires a PF"));
+                }
+                let count = job.client().execute(
+                    &format!(
+                        "DELETE FROM {} WHERE _member=$1 AND _rrn=$2",
+                        table(cursor.file.id)
+                    ),
+                    &[&cursor.member, &rrn],
+                )?;
+                cursor.current = None;
+                Ok(output(if count == 1 { "00" } else { "23" }, None))
+            }
+            _ => unreachable!(),
+        }
+    })();
+    // Errors never grant permission to update a previously selected record.
+    if result.is_err() {
+        cursor.current = None;
+    }
+    job.cursors.insert(id, cursor);
+    result
+}

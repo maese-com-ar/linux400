@@ -1,16 +1,18 @@
 #!/bin/bash
 set -euo pipefail
 
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+l400_prepare_test_artifacts
+
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 TMP_ROOT="$(mktemp -d)"
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
 cd "$ROOT_DIR"
 
-cargo run -p l400 --example objects_v1_demo -- "$TMP_ROOT" >/dev/null
-cargo build -p l400 --lib >/dev/null
+"${L400_TEST_BIN_DIR}/examples/objects_v1_demo" "$TMP_ROOT" >/dev/null
 
-C400_BUILD="$(cargo run -p c400c -- --input tests/hola_mundo.c --output "$TMP_ROOT/QSYS/HELLOC")"
+C400_BUILD="$("${L400_TEST_BIN_DIR}/c400c" --input tests/hola_mundo.c --output "$TMP_ROOT/QSYS/HELLOC")"
 printf '%s\n' "$C400_BUILD"
 grep -q "Tipificación ZFS completada" <<<"$C400_BUILD"
 
@@ -18,7 +20,7 @@ C400_RUN="$("$TMP_ROOT/QSYS/HELLOC")"
 printf '%s\n' "$C400_RUN"
 grep -q "Hola Mundo desde Linux/400 (C/400)" <<<"$C400_RUN"
 
-CLC_BUILD="$(cargo run -p clc -- --input tests/prueba.clp --output "$TMP_ROOT/QSYS/HELLOCL")"
+CLC_BUILD="$("${L400_TEST_BIN_DIR}/clc" --input tests/prueba.clp --output "$TMP_ROOT/QSYS/HELLOCL")"
 printf '%s\n' "$CLC_BUILD"
 grep -q "Objeto nativo L400 creado" <<<"$CLC_BUILD"
 

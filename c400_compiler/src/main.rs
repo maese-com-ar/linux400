@@ -75,6 +75,7 @@ fn main() {
         .arg(format!("-L{}", lib_path))
         .arg(format!("-Wl,-rpath,{}", lib_path))
         .arg("-ll400")
+        .args(["-lm", "-ldl", "-lpthread"])
         .status();
 
     match compile_status {

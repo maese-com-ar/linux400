@@ -194,12 +194,20 @@ mod tests {
 
     #[test]
     fn enter_executes_dry_run_after_confirmation() {
-        let _guard = EnvGuard::set("L400_PWRDWNSYS_DRY_RUN", "1");
-        let mut screen = PowerDownSystem::new(SessionContext::new(921));
+        crate::test_support::isolated_environment_test(
+            concat!(
+                module_path!(),
+                "::enter_executes_dry_run_after_confirmation"
+            ),
+            || {
+                let _guard = EnvGuard::set("L400_PWRDWNSYS_DRY_RUN", "1");
+                let mut screen = PowerDownSystem::new(SessionContext::new(921));
 
-        let result = screen.handle_key(KeyEvent::from(KeyCode::Enter));
+                let result = screen.handle_key(KeyEvent::from(KeyCode::Enter));
 
-        assert_eq!(result.next, None);
-        assert!(screen.message.contains("dry-run completed"));
+                assert_eq!(result.next, None);
+                assert!(screen.message.contains("dry-run completed"));
+            },
+        );
     }
 }

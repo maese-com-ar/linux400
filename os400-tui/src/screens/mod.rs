@@ -1,11 +1,15 @@
 pub mod admin_views;
+pub mod classic;
 pub mod cmd_line;
 pub mod dsp_log;
 pub mod dsp_pfm;
 pub mod dsp_policy;
 pub mod dtaq_viewer;
 pub mod install_summary;
+#[cfg(test)]
+mod job_test_support;
 pub mod main_menu;
+pub mod message_queue;
 pub mod object_authority;
 pub mod object_browser;
 pub mod object_detail;
@@ -13,6 +17,7 @@ pub mod pdm_browser;
 pub mod power_down;
 pub mod ptf_maintenance;
 pub mod sign_on;
+pub mod spool;
 pub mod str_seu;
 pub mod str_sql;
 pub mod submit_job;
@@ -26,7 +31,10 @@ pub mod wrk_sysval;
 pub mod wrk_usrprf;
 
 use crossterm::event::KeyEvent;
-use ratatui::{Frame, layout::Rect};
+use ratatui::{
+    Frame,
+    layout::{Constraint, Direction, Layout, Rect},
+};
 use std::cell::Cell;
 
 thread_local! {
@@ -55,13 +63,16 @@ pub enum ScreenId {
     WrkLib,
     ObjectBrowser,
     DataQueueViewer,
+    MessageQueue,
     DspLog,
     DspPolicy,
     DspPfm,
     CommandLine,
+    CommandPrompt,
     PdmBrowser,
     WrkMbrPdm,
     StrSeu,
+    DisplaySource,
     StrSql,
     SubmitJob,
     ObjectDetail,
@@ -124,6 +135,44 @@ impl ScreenResult {
 }
 
 pub trait Screen {
+    fn contextual_help(&self) -> Vec<String> {
+        [
+            "Enter confirms the selection or executes the command.",
+            "Tab / Shift+Tab moves between input fields.",
+            "Use the function keys listed on the current display.",
+            "Shift+F1 through Shift+F12 sends F13 through F24.",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect()
+    }
+
+    fn activate(&mut self) -> ScreenResult {
+        ScreenResult::none()
+    }
     fn render(&mut self, frame: &mut Frame);
     fn handle_key(&mut self, key: KeyEvent) -> ScreenResult;
 }
+
+/// Helper to center a widget within a given area.
+pub fn centered_rect(width: u16, height: u16, area: Rect) -> Rect {
+    let horizontal = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Length((area.width.saturating_sub(width)) / 2),
+            Constraint::Length(width.min(area.width)),
+            Constraint::Length((area.width.saturating_sub(width)) / 2),
+        ])
+        .split(area);
+    let vertical = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length((area.height.saturating_sub(height)) / 2),
+            Constraint::Length(height.min(area.height)),
+            Constraint::Length((area.height.saturating_sub(height)) / 2),
+        ])
+        .split(horizontal[1]);
+    vertical[1]
+}
+
+mod source_compile;

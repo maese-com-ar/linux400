@@ -1,62 +1,25 @@
-# l400-ebpf
+# Política eBPF de Linux/400
 
-## Objetivo
+Aplica el contrato v2.3 mediante trece hooks LSM para apertura, ejecución, atributos reservados y cambios de nombre, eliminación o enlaces de objetos etiquetados y altas en bibliotecas.
 
-`l400-ebpf` contiene el programa eBPF LSM basado en Aya. Su objetivo es reforzar en kernel la frontera de objetos Linux/400, especialmente la ejecucion de `*PGM` y la validacion de tipos y metadata que no deben depender solo de convenciones de userspace.
+La política reconoce tipos completos, UID efectivo, grupos primarios y suplementarios, propietario y `*PUBLIC`. Distingue lectura y escritura. Sólo los objetos `*PGM` con atributo `C`, `CL` o `ELF` pueden ejecutarse. Las exclusiones privadas prevalecen sobre concesiones de grupo y públicas. Los atributos `user.l400.*` sólo pueden ser modificados por la cuenta de servicio configurada, incluso en archivos sin catalogar.
 
-El programa comparte contrato con `l400-ebpf-common` y es cargado por `l400-loader` en modo `full`, `degraded` o `dev`.
+## Construcción
 
-## Nivel de avance
+Desde la raíz, con Rust nightly, `rust-src`, `bpf-linker` y Clang 21 con target BPF disponibles (`L400_BPF_CLANG` permite seleccionar el compilador):
 
-Estado: **medio**.
+```bash
+cargo +nightly build -Z build-std=core -p l400-ebpf --target bpfel-unknown-none --release
+```
 
-Ya existen hooks LSM para rutas de apertura/ejecucion, validacion de tipos, formato `*PGM`, politica basica de autoridad y contadores/estado compartidos. El loader puede degradar cuando el host no permite enforcement completo.
+La configuración del repositorio conserva BTF y la ABI de las funciones externas del kernel. No sustituir sus opciones de enlace por una compilación sin BTF.
 
-Para plena funcionalidad faltan:
+## Verificación
 
-- ampliar enforcement por perfil/grupo en mas operaciones de archivo;
-- cubrir mas caminos de acceso a objetos, no solo ejecucion;
-- auditoria kernel/userspace mas completa y correlacionable;
-- pruebas e2e en perfil `full` con kernel, BTF, cgroups y xattrs reales;
-- endurecer el contrato ante metadata corrupta, ausente o manipulada fuera del runtime.
+```bash
+L400_KERNEL_IMAGE=/ruta/al/vmlinuz ./test_e2e_bpf.sh
+```
 
-## Politica de objetos
+La prueba requiere QEMU/KVM, BusyBox estático, compilador C con enlace estático y binarios de loader y runtime previamente construidos. Se ejecuta en una VM descartable; no modifica los LSM del host.
 
-La politica kernel protege la frontera de objetos tipados. Los archivos sin `user.l400.objtype` siguen el camino nativo de Linux para no romper `/bin`, `/usr/bin`, instalacion ni herramientas base. La politica se vuelve estricta cuando un archivo declara pertenecer a Linux/400 mediante xattr.
-
-Hooks LSM activos cuando el loader logra adjuntar el programa:
-
-| Hook | Funcion |
-| --- | --- |
-| `file_open` | Valida que una etiqueta Linux/400 sea conocida. |
-| `bprm_creds_from_file` | Toma la decision primaria de ejecucion. |
-| `bprm_check_security` | Confirma y consume la decision de ejecucion por PID. |
-
-Matriz base:
-
-| Tipo | `file_open` | `exec` |
-| --- | --- | --- |
-| sin `user.l400.objtype` | permitido | permitido como binario Linux nativo |
-| etiqueta desconocida | denegado | denegado |
-| `*PGM` | permitido | permitido solo si pasa reglas de ejecucion |
-| `*LIB`, `*FILE`, `*DTAQ`, `*USRPRF`, `*CMD`, `*SRVPGM`, `*OUTQ`, `*JOBQ` | permitido | denegado |
-
-Un `*PGM` puede ejecutarse si:
-
-1. `user.l400.objtype` identifica `*PGM`.
-2. `user.l400.objattr` indica salida valida de toolchain (`C` o `CL` en V1).
-3. Si `user.l400.auth` contiene `*PUBLIC:*EXCLUDE`, el UID actual es owner (`user.l400.owner_uid`) o tiene entrada `UID:<uid>:*USE`/`UID:<uid>:*ALL`.
-
-`objattr=C|CL` es una marca minima de toolchain, no una firma criptografica. Una fase posterior debe reemplazarla o complementarla con manifest/firma verificable.
-
-## Contadores
-
-El mapa `L400_STATS` expone contadores para aperturas, ejecuciones nativas, ejecuciones `*PGM`, tipos desconocidos, formato invalido, `*PUBLIC:*EXCLUDE`, owner permitido y autoridad explicita por UID. `l400-loader` los imprime cuando corre con enforcement activo.
-
-## Brechas
-
-- aplicar permisos por usuario/owner/grupo tambien en mas caminos de `file_open`;
-- correlacionar auditoria kernel con auditoria runtime;
-- endurecer firma/manifest de toolchain;
-- definir reglas de carga de `*SRVPGM`;
-- mantener tests e2e para tipo incorrecto, formato invalido, owner UID y `*PUBLIC:*EXCLUDE`.
+El [contrato de la política](../docs/architecture/kernel-policy.md) describe reglas, evidencia y pendientes. Las pruebas de apertura y ejecución no certifican el perfil completo de la distribución.

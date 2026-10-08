@@ -50,10 +50,25 @@ impl StrSql {
                 let (library, file) = parse_context(&context);
                 (
                     Some(library.clone()),
-                    format!("SELECT * FROM {library}/{file}"),
+                    if session.uses_runtime() {
+                        if library == "QTEMP" {
+                            format!("SELECT * FROM {file}")
+                        } else {
+                            format!("SELECT * FROM {library}.{file}")
+                        }
+                    } else {
+                        format!("SELECT * FROM {library}/{file}")
+                    },
                 )
             }
-            None => (Some(session.snapshot().current_library), String::new()),
+            None => (
+                if session.uses_runtime() {
+                    None
+                } else {
+                    Some(session.snapshot().current_library)
+                },
+                String::new(),
+            ),
         };
 
         let cursor = input.len();
@@ -98,6 +113,45 @@ impl StrSql {
         self.table_state.select(None);
         self.column_offset = 0;
 
+        if self.session.uses_runtime() {
+            let statement = if statement.eq_ignore_ascii_case("SHOW TABLES") {
+                "SELECT CASE WHEN table_schema LIKE 'l400_temp_%' THEN 'QTEMP' ELSE upper(table_schema) END AS library, upper(table_name) AS file FROM information_schema.views WHERE table_schema NOT IN ('pg_catalog','information_schema','l400_catalog','l400_data') ORDER BY 1,2".to_string()
+            } else {
+                statement
+            };
+            match self.session.execute_runtime("STRSQL", &[statement]) {
+                Ok(mut response) => {
+                    let result_count = response.tables.len();
+                    if let Some(table) = response.tables.pop() {
+                        self.columns = table.columns;
+                        self.results = table
+                            .rows
+                            .into_iter()
+                            .map(|row| {
+                                row.into_iter()
+                                    .map(|value| value.unwrap_or_else(|| "<NULL>".into()))
+                                    .collect()
+                            })
+                            .collect();
+                        if !self.results.is_empty() {
+                            self.table_state.select(Some(0));
+                        }
+                    }
+                    self.status_message = Some(format!(
+                        "CPF0000: {} rows; {} result set(s).",
+                        self.results.len(),
+                        result_count
+                    ));
+                }
+                Err(error) => {
+                    self.error = Some(error.clone());
+                    self.status_message = Some(error);
+                }
+            }
+            self.input.clear();
+            self.cursor = 0;
+            return;
+        }
         self.session.apply_env();
         let snapshot = self.session.snapshot();
         let default_library = self
@@ -201,6 +255,9 @@ impl StrSql {
     }
 
     fn autocomplete_table(&mut self) {
+        if self.session.uses_runtime() {
+            return;
+        }
         let prefix = self.input[..self.cursor]
             .split_whitespace()
             .last()
@@ -251,6 +308,11 @@ impl StrSql {
     }
 
     fn export_spool(&mut self) {
+        if self.session.uses_runtime() {
+            self.status_message =
+                Some("CPF9898: SQL spool output is not yet available through the runtime.".into());
+            return;
+        }
         let spool_dir = std::env::var_os("L400_SPOOL_DIR")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| resolve_l400_root().join("QUSRSYS").join("QSPL"));
@@ -339,8 +401,12 @@ impl Screen for StrSql {
             }
             KeyCode::Backspace => {
                 if self.cursor > 0 {
-                    self.cursor -= 1;
-                    self.input.remove(self.cursor);
+                    let previous = self.input[..self.cursor]
+                        .char_indices()
+                        .next_back()
+                        .map_or(0, |(index, _)| index);
+                    self.input.drain(previous..self.cursor);
+                    self.cursor = previous;
                 }
                 ScreenResult::none()
             }
@@ -352,13 +418,19 @@ impl Screen for StrSql {
             }
             KeyCode::Left => {
                 if self.cursor > 0 {
-                    self.cursor -= 1;
+                    self.cursor = self.input[..self.cursor]
+                        .char_indices()
+                        .next_back()
+                        .map_or(0, |(index, _)| index);
                 }
                 ScreenResult::none()
             }
             KeyCode::Right => {
                 if self.cursor < self.input.len() {
-                    self.cursor += 1;
+                    self.cursor += self.input[self.cursor..]
+                        .chars()
+                        .next()
+                        .map_or(0, char::len_utf8);
                 }
                 ScreenResult::none()
             }
@@ -400,7 +472,7 @@ impl Screen for StrSql {
             }
             KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
                 self.input.insert(self.cursor, c);
-                self.cursor += 1;
+                self.cursor += c.len_utf8();
                 ScreenResult::none()
             }
             _ => ScreenResult::none(),
@@ -425,7 +497,11 @@ impl StrSql {
         let hint = self
             .status_message
             .as_deref()
-            .unwrap_or("Supported: SELECT [*|KEY|DATA] FROM [LIB/]FILE [WHERE KEY='X']");
+            .unwrap_or(if self.session.uses_runtime() {
+                "SQL runs in the current job; COMMIT or ROLLBACK ends its transaction."
+            } else {
+                "Supported: SELECT [*|KEY|DATA] FROM [LIB/]FILE [WHERE KEY='X']"
+            });
         let inner = Rect::new(area.x + 1, area.y + 1, area.width - 2, 1);
         frame.render_widget(
             Paragraph::new(format!("  {hint}")).style(STYLE_NORMAL),
@@ -599,32 +675,40 @@ mod tests {
 
     #[test]
     fn show_tables_lists_real_file_objects_and_spools_results() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let _root_guard = EnvGuard::set("L400_ROOT", temp.path());
-        let spool = temp.path().join("spool");
-        let _spool_guard = EnvGuard::set("L400_SPOOL_DIR", &spool);
-        l400::bootstrap_l400_root(temp.path()).expect("bootstrap");
-        let qgpl = temp.path().join("QGPL");
-        let _ = l400::create_object_with_metadata(
-            &qgpl,
-            "CUSTOMERS",
-            "*FILE",
-            Some("PF"),
-            Some("Customer table"),
-        )
-        .expect("create pf");
+        crate::test_support::isolated_environment_test(
+            concat!(
+                module_path!(),
+                "::show_tables_lists_real_file_objects_and_spools_results"
+            ),
+            || {
+                let temp = tempfile::tempdir().expect("tempdir");
+                let _root_guard = EnvGuard::set("L400_ROOT", temp.path());
+                let spool = temp.path().join("spool");
+                let _spool_guard = EnvGuard::set("L400_SPOOL_DIR", &spool);
+                l400::bootstrap_l400_root(temp.path()).expect("bootstrap");
+                let qgpl = temp.path().join("QGPL");
+                let _ = l400::create_object_with_metadata(
+                    &qgpl,
+                    "CUSTOMERS",
+                    "*FILE",
+                    Some("PF"),
+                    Some("Customer table"),
+                )
+                .expect("create pf");
 
-        let mut sql = StrSql::new();
-        sql.input = "SHOW TABLES".to_string();
-        sql.cursor = sql.input.len();
-        sql.execute();
+                let mut sql = StrSql::new();
+                sql.input = "SHOW TABLES".to_string();
+                sql.cursor = sql.input.len();
+                sql.execute();
 
-        assert!(sql.results.iter().any(|row| row[1] == "CUSTOMERS"));
-        sql.export_spool();
-        assert!(
-            spool
-                .join(format!("STRSQL_{}.spl", std::process::id()))
-                .exists()
+                assert!(sql.results.iter().any(|row| row[1] == "CUSTOMERS"));
+                sql.export_spool();
+                assert!(
+                    spool
+                        .join(format!("STRSQL_{}.spl", std::process::id()))
+                        .exists()
+                );
+            },
         );
     }
 

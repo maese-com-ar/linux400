@@ -1,0 +1,63 @@
+# Consola Linux/400
+
+La consola utiliza una presentación de pantalla verde inspirada en AS/400. Admite formatos de 80×24 y 132×27; el formato disponible se selecciona según el tamaño de la terminal.
+
+El acceso solicita usuario, contraseña, programa inicial, menú y biblioteca actual. La contraseña no se muestra. La autenticación utiliza la cuenta del sistema; las autoridades y el contexto del job pertenecen al servicio de runtime.
+
+| Tecla | Función |
+| --- | --- |
+| Enter | Confirmar una selección o ejecutar un comando. |
+| Tab / Shift+Tab | Avanzar o retroceder entre campos. |
+| F1 | Consultar ayuda. |
+| F3 | Salir de la función. |
+| F4 | Solicitar parámetros del comando. |
+| F5 | Actualizar una lista. |
+| F9 | Recuperar comandos de la sesión. |
+| F12 | Cancelar o regresar. |
+| Page Up / Page Down | Cambiar de página. |
+| Shift+F1…Shift+F12 | Enviar F13…F24. |
+
+Las funciones disponibles se indican en cada pantalla. El regreso conserva el estado de la pantalla anterior. Las opciones de bibliotecas, objetos, perfiles, autoridades y trabajos se confirman con Enter. El estado inferior identifica el perfil efectivo `dev`, `degraded` o `full` y presenta los mensajes del sistema.
+
+WRKLIB y WRKOBJ admiten opciones múltiples. Enter envía todas las filas con Opt y las procesa en orden de pantalla; al volver de un detalle, contenido, miembros, registros o DTAQ continúa la tanda. Cada eliminación y rename conserva su confirmación individual. F12/Esc en una entrada o confirmación cancela las opciones restantes; un error, un destino desaparecido o un cambio de identidad también detiene la tanda. Las selecciones capturan la identidad persistente cuando está disponible; F5 conserva el destino seleccionado en lugar de reutilizar su antiguo índice. F1 y las teclas inferiores describen la entrada o confirmación activa. Se conservan las limitaciones existentes de cada backend; esta navegación no habilita nuevas operaciones de biblioteca en el servicio.
+
+WRKACTJOB, WRKUSRPRF y DSPOBJAUT envían todas las opciones en orden de fila. Los detalles de perfiles y trabajos se cierran con F12/Esc para continuar; WRKJOB vuelve con F3/Esc. Cada fin de job, deshabilitación de perfil y revocación exige confirmación. Cancelar una entrada o confirmación, un error o un destino cambiado detiene las restantes. F5 conserva el destino; la actualización automática de jobs espera mientras hay Opt sin enviar o una operación modal. F1 y el pie de pantalla explican el estado activo. Los perfiles conservan su backend local y las autoridades su ruta local o autenticada existente; esta mejora no completa el ciclo de perfiles ni el gestor F05.
+
+PDM permite elegir biblioteca, archivo fuente y miembro. Sus opciones 2/3/4/5/7/14/16 se envían con Enter y se procesan en orden de fila; al regresar del editor o del visor se continúa con la siguiente. F12 en una operación de miembros cancela los pasos pendientes. La opción 5 presenta fuente de sólo lectura. La selección se conserva por nombre al actualizar.
+
+SEU guarda antes de compilar y al salir con F3. F5 y F12 solicitan confirmación si existen cambios: Enter los descarta y F12 conserva la edición. Un guardado fallido mantiene abierto el editor. F13 permite ir a una línea, F16 buscar y Ctrl+Z recuperar el buffer de edición desde el último guardado o recarga.
+
+Spool admite opciones múltiples de consulta, hold/release, conservación y eliminación confirmada. La lista utiliza los atributos persistidos y el mismo directorio prioritario que WRKSPLF. El visor permite paginar, desplazarse horizontalmente y recargar con F5; F12 continúa las opciones pendientes. La ayuda de F1 y las teclas inferiores corresponden a la operación activa.
+
+El menú principal conserva la organización habitual de tareas. Las funciones específicas de Linux/400 se identifican por su nombre. Permanecen pendientes la integración de spool con el servicio autenticado y los writers, la generalización de opciones múltiples a las demás listas pendientes, pantallas definidas por programas y el resto de administración del plan.
+
+Referencia de presentación y operación: [entorno de usuario IBM i](https://www.ibm.com/docs/en/i/7.5.0?topic=strategy-setting-up-your-user-environment) y [pantallas con opciones y teclas](https://www.ibm.com/docs/en/i/7.6.0?topic=programs-removing-program-objects-from-debug-session).
+
+SBMJOB utiliza la conexión compartida cuando la consola tiene sesión autenticada. CMD admite actualmente CALL PGM(...); JOB y JOBQ son obligatorios y la identidad USER se presenta sin edición. El envío omite USER en el protocolo y conserva el contexto de la sesión. Tras admisión durable vuelve a la pantalla anterior y deja el número de job en el mensaje del servicio. Un CPF de rechazo mantiene el formulario; una pérdida de transporte no reconecta ni reenvía automáticamente y no cambia a la ruta local. En modo local, una salida CLI no cero también se informa como error. La pantalla de trabajos usa WRKUSRJOB USER(*ALL) para presentar pendientes, intentos e historial autorizados por el servicio; muestra Number y JobQ. Opciones 3/6/4/8 operan por número durable con la misma sesión: hold/release, confirmación de end y WRKJOB. La identidad capturada se revalida antes de cada control; un cambio de propietario o error cancela las opciones restantes. WRKJOB consulta metadata y DSPJOBLOG autenticados y conserva una caché sólo hasta la siguiente consulta; spool y call stack indican su límite pendiente. Errores CPF/transporte no habilitan consulta ni control local. La ruta local explícita conserva PID y no migra su registry.
+
+Los comandos de data areas autenticadas ofrecen prompting del subconjunto D05A: CRTDTAARA TYPE(*CHAR) LEN(1..2000), CHGDTAARA VALUE y rangos POS/LEN, DSPDTAARA/RTVDTAARA. El contenido es ASCII imprimible fijo, preserva espacios y rechaza truncamiento/tipos restantes. Se ejecutan por sesión del servicio; no existe pantalla dedicada ni asignación CLVAR certificada. Ver [D05A](architecture/D05A-data-areas.md).
+
+DSPMSG MSGQ(biblioteca/cola), con MSGKEY opcional, abre la vista autenticada de inquiries; GENERAL ofrece entrada a la cola sin destino implícito. La consola conserva la misma sesión y no consulta archivos locales cuando falta o falla el runtime. Opt 5 muestra texto, origen histórico y respuesta; Opt 6 prepara una respuesta UTF-8 de 1..2048 bytes y requiere confirmación. Las opciones múltiples se procesan por orden de fila, con número y origen revalidados antes del detalle y de confirmar. F12 en detalle continúa la tanda; Esc la cancela. F12 en entrada o confirmación cancela toda la tanda sin enviar. Page Up/Down permite revisar textos largos; F5 consulta permisos actuales y conserva la selección por número.
+
+Lectura y respuesta conservan autoridades independientes del servicio: poder listar no permite responder. Revocación, sustitución de cola/origen, respuesta concurrente o error vacían la vista y detienen la tanda. Un resultado de escritura incierto no se presenta como enviado, no reconecta ni reenvía. Una nueva sesión autenticada puede inspeccionar la decisión persistida después del reinicio; el origen mostrado sigue siendo histórico y no se adopta ni relanza el job. Esta pantalla cubre el subconjunto de inquiries de [D05B](architecture/D05B-inquiries.md); RCVMSG general, tipos restantes y estado de espera en WRKJOB siguen pendientes.
+
+La metadata de comandos incluye `L400DSPGRANT OBJ(...)` y `L400AUTPLAN OBJ(...) OP(PREPARE|DISPLAY) PLAN(...)` con ayuda/F4 genérica. Son comandos administrativos autenticados: inspección de grants y propuestas inmutables, sin activación ni editor dedicado de permisos. Exigen *ALL de MSGQ y *USE de biblioteca; DISPLAY conserva el autor original. No existe fallback local cuando falla el runtime. El servicio de jobs añade SESSION_ID opcional con asociación durable del worker, visible sólo con identidad y acceso de cola/subsistema vigentes. La UI no lo usa como credencial ni deriva espera de PENDING. WRKJOB añade pestaña Wait (F11/F12) que consulta L400DSPWAIT por número, revalida sesión y sólo muestra estado/cola/key, sin texto ni reply. F5 actualiza y cualquier error purga metadata; F3/Esc cierran la vista sin cancelar la espera. El registro batch distingue WAITING activo, finalización e INTERRUPTED tras reinicio; no relanza/reenvía aplicaciones.
+
+## Spool autenticado — subconjunto F05
+
+Los comandos del servicio y la ayuda F4 genérica usan el contrato de
+[D05C](architecture/D05C-authenticated-spool.md): `L400SPOOL` admite texto inline;
+`WRKSPLF` filtra por OUTQ/SPLF y `DSPSPLF` usa número durable. Hold/release/cancel
+revalidan autoridades actuales; DLTSPLF requiere CONFIRM(*YES). WRKOUTQ/DSPOUTQ
+y controles de cola exigen OUTQ explícita. L400CRTWTR/L400RUNWTR/L400DSPWTR/L400RECONWTR exponen writer acotado sólo
+en fixture privado sintético, con ownership/*ALL y reconciliación confirmada.
+No activan destinos reales.
+
+La pantalla dedicada con runtime utiliza SpoolView autenticada: opciones múltiples
+2=Hold, 3=Release, 4=Cancel, 5=Display por número durable y origen capturado.
+Cancelación confirma cada archivo y rechaza cambios de estado durante revisión;
+visor valida digest/bytes. F5, regreso a pantalla idle y cada operación revalidan;
+error/revocación purga datos y tanda. F6 filtra OUTQ. Sesiones sin runtime
+conservan backend local. Wrappers FFI con runtime configurado preservan el error del
+servicio sin leer rutas locales como fallback. Rutas reales, retención operacional
+y UI dedicada de writers/worker continuo permanecen pendientes.

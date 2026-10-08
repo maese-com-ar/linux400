@@ -1,289 +1,47 @@
-# Linux/400: estado actual del proyecto
+# Linux/400 — Estado del producto
 
-Este documento describe que features estan implementadas hoy y que falta para alcanzar la vision de `docs/KERNEL.md`. El plan de trabajo para Version 1 esta en `docs/plan/implementation_plan.md`.
+Revisión: 2026-10-08. Linux/400 dispone de una base de ejecución y desarrollo integrada. La distribución completa permanece en construcción conforme al [plan de implementación](plan/implementation_plan.md).
 
-## Resumen actual
+## Capacidades disponibles
 
-Linux/400 ya tiene una base funcional para una personalidad OS/400-style sobre Linux:
-
-- runtime de objetos sobre filesystem y xattrs;
-- tipos compartidos entre userspace y eBPF;
-- PF/LF/DTAQ con backend `sled`;
-- loader eBPF con modos `full`, `degraded` y `dev`;
-- TUI de pantalla verde con sign-on, menu, comando, objetos, jobs, usuarios, spool, PDM, SEU, SQL y DTAQ;
-- compilador CL y compilador C/400 que catalogan `*PGM`;
-- comandos operativos via `l400cmd` y symlinks;
-- scripts de userspace, initramfs, ISO, instalacion, upgrade check, migracion y smoke tests.
-
-La foto general es: **runtime y demos V1 avanzados, operacion instalada y mantenimiento todavia incompletos**.
-
-## Features implementadas
-
-### Runtime de objetos
-
-Implementado:
-
-- `L400_ROOT` configurable (`/l400` por defecto);
-- catalogacion por xattrs;
-- objetos `*LIB`, `*PGM`, `*FILE`, `*DTAQ`, `*USRPRF`, `*CMD`, `*OUTQ`;
-- reconocimiento de `*SRVPGM`;
-- soporte best-effort de ZFS;
-- bootstrap de bibliotecas y objetos base;
-- integridad de objetos con `CHKOBJINT`;
-- copy, rename, delete, change/display object description y authorities.
-
-Metadatos principales actuales:
-
-```text
-user.l400.objtype
-user.l400.objattr
-user.l400.text
-user.l400.owner
-user.l400.owner_uid
-user.l400.auth
-user.l400.auth.manifest
-user.l400.storage_backend
-user.l400.record_len
-user.l400.base_pf
-user.l400.data.version
-```
-
-Falta:
-
-- contrato completo de `*SRVPGM`;
-- versionado/migracion mas robusta de metadata por objeto;
-- comandos de restore selectivo por biblioteca/objeto;
-- validacion de integridad mas profunda para todos los tipos;
-- enforcement uniforme para operaciones sensibles fuera de los comandos felices.
-
-### PF, LF, DTAQ y SQL
-
-Implementado:
-
-- `CRTPF`, `CRTLF`, `DSPPFM`, `CLRPFM`, `ADDPFM`, `WRTPFM`;
-- PF con record length, schema basico, miembros y RRN/arrival sequence;
-- LF como indice secundario mantenido por escrituras/borrados del PF;
-- `CRTDTAQ`, `SNDDTAQ`, `RCVDTAQ`, `DSPDTAQ`;
-- DTAQ persistente FIFO con mensajes de longitud variable;
-- `STRSQL` con `SELECT`, `INSERT`, `UPDATE`, `DELETE` y `CREATE TABLE` minimo;
-- tests y demos de PF/LF/DTAQ y backup/restore.
-
-Falta:
-
-- SQL mas completo, optimizacion y errores diagnosticos formales;
-- constraints, conversiones y tipos de datos mas ricos;
-- comandos de administracion de miembros mas cercanos a IBM i;
-- herramientas de inspeccion/reparacion de indices LF;
-- cobertura productiva de concurrencia y recuperacion ante fallos.
-
-### Comandos
-
-Implementado en `l400cmd` y symlinks:
-
-```text
-WRKSYSSTS WRKACTJOB WRKJOB WRKJOBQ HLDJOB RLSJOB ENDJOB WRKSYSVAL DSPLOG
-DSPCMD WRKCMD CRTCMD WRKUSRPRF WRKSPLF WRKOUTQ CRTOUTQ DLTOUTQ
-DSPSPLF CHGSPLFA DLTSPLF PWRDWNSYS
-WRKOBJ CRTLIB DLTLIB ADDLIBLE CHGCURLIB RNMOBJ DLTOBJ CPYOBJ
-DSPOBJD CHGOBJD DSPOBJAUT CHKOBJAUT GRTOBJAUT RVKOBJAUT
-CHKOBJINT DSPPOLICY DSPAUD
-CRTPGM CRTCLPGM CALL SBMJOB
-STRPDM STRSEU STRSQL WRKMBRPDM DLTMBR CPYMBR CHGMBRD GO SIGNOFF
-CRTPF CRTLF DSPPFM CLRPFM ADDPFM WRTPFM
-CRTDTAQ SNDDTAQ RCVDTAQ DSPDTAQ
-```
-
-Falta:
-
-- separar claramente comandos estables, experimentales y stubs;
-- ampliar `CRTUSRPRF`, `CHGUSRPRF`, `DLTUSRPRF`, `DSPUSRPRF` como comandos dedicados;
-- comandos formales de backup/restore y PTF;
-- comandos completos de subsistemas, job queues y writers;
-- catalogo CPF consistente para errores y ayudas.
-
-### TUI
-
-Implementado:
-
-- sign-on estilo OS/400 con sesion Linux/400;
-- bloqueo de perfil `ROOT`;
-- current library, library list, last message y job id;
-- menu principal y command line persistente;
-- `F4` prompt por campos para comandos catalogados;
-- opciones numericas y confirmaciones visuales;
-- object browser, detalles de objetos, PF/DTAQ viewers;
-- `WRKACTJOB`, detalle y terminacion de jobs;
-- pantallas de usuarios, spool/outq, logs y politica;
-- `STRPDM`, `WRKMBRPDM`, `STRSEU`, `STRSQL`;
-- tests smoke `cargo test -p os400-tui`.
-
-Falta:
-
-- pantallas de instalacion/mantenimiento/PTF/backup/restore;
-- pantallas completas de job queues, subsistemas y spool writers;
-- ayuda por campo y mensajes CPF mas exhaustivos;
-- pruebas interactivas mas profundas para permisos, navegacion y degradacion;
-- eliminar o marcar explicitamente cualquier fallback demo.
-
-### Toolchain CL/C
-
-Implementado:
-
-- `clc` con parser Pest, AST, backend C por defecto y backend LLVM opcional;
-- variables, parametros, `IF/ELSE`, `DO/ENDDO`, `MONMSG` y `CALL`;
-- integracion con estado CPF formal del runtime;
-- compilacion y catalogacion final como `*PGM`;
-- `c400c` para compilar C nativo, enlazar `libl400` y catalogar `*PGM`;
-- marcas simples de toolchain en xattrs.
-
-Falta:
-
-- mayor cobertura de CL;
-- diagnosticos/listados de compilacion mas cercanos a IBM i;
-- firma fuerte o attestacion criptografica del toolchain;
-- integracion de compilacion como flujo primario desde PDM/SEU;
-- RPG y SQL como lenguajes de desarrollo de Version 2.
-
-### Work management
-
-Implementado:
-
-- subsistemas base `QINTER` y `QBATCH`;
-- jobs en `L400_RUN_DIR/jobs`;
-- estados `JOBQ`, `HELD`, `ACTIVE`, `ENDING`, `ENDED`, `COMPLETED`, `FAILED`, `KILLED`;
-- `SBMJOB`, `WRKACTJOB`, `WRKJOB`, `WRKJOBQ`, `HLDJOB`, `RLSJOB`, `ENDJOB`;
-- salida/log por job batch;
-- cgroups v2 best-effort y modo degradado si no estan disponibles.
-
-Falta:
-
-- modelar `*JOBQ` como objeto operativo completo;
-- subsistemas configurables mas alla de base;
-- scheduling, prioridad, clases y control de recursos mas fino;
-- job logs con formato y retencion mas completos;
-- writers y enlace formal entre jobs, spool y output queues.
-
-### Usuarios, seguridad y auditoria
-
-Implementado:
-
-- objetos `*USRPRF`;
-- `WRKUSRPRF` con listado/creacion/desactivacion basica;
-- matriz runtime para `READ`, `CHANGE`, `EXECUTE`, `ADMIN`;
-- autorizaciones `*USE`, `*CHANGE`, `*ALL`, `*EXCLUDE`;
-- owner implicito con autoridad elevada;
-- `GRTOBJAUT`, `RVKOBJAUT`, `DSPOBJAUT`, `CHKOBJAUT`;
-- `CALL` verifica autoridad antes de ejecutar;
-- auditoria en `QSYS/QHST` y, si existe, `QUSRSYS/QEZJOBLOG`;
-- `DSPPOLICY` y `DSPAUD`;
-- eBPF valida tipo, formato `*PGM`, `*PUBLIC:*EXCLUDE`, owner UID y entradas `UID:<uid>`.
-
-Falta:
-
-- ciclo completo de perfiles: crear, cambiar, deshabilitar, borrar, password, grupos y politicas;
-- autorizacion aplicada de forma mas uniforme en todos los comandos;
-- auditoria mas estructurada y consultable por rango, usuario, objeto y evento;
-- paridad mas amplia entre runtime auth y eBPF;
-- pantallas administrativas completas para perfiles y auditoria.
-
-### Spool y output queues
-
-Implementado:
-
-- tipo `*OUTQ`;
-- `CRTOUTQ`, `DLTOUTQ`, `WRKOUTQ`;
-- `WRKSPLF`, `DSPSPLF`, `CHGSPLFA`, `DLTSPLF`;
-- directorio base de spool `QUSRSYS/QSPL` o `L400_SPOOL_DIR`;
-- estados basicos de spool files.
-
-Falta:
-
-- writers, impresoras/exportadores y routing real;
-- retencion automatica y limpieza programada;
-- ownership/autorizacion por spool file;
-- relacion mas formal entre job output y spool file;
-- pantallas y comandos mas completos de administracion de cola de salida.
-
-### eBPF, loader y politica kernel
-
-Implementado:
-
-- crate comun `no_std` con tipos validos y version de politica;
-- hooks LSM para `file_open`, `bprm_creds_from_file` y `bprm_check_security`;
-- loader con modos `full`, `degraded` y `dev`;
-- persistencia de estado para TUI/reportes;
-- tests de loader y build eBPF opcional.
-
-Falta:
-
-- cobertura mayor de operaciones de archivo por perfil/grupo;
-- auditoria kernel/userspace mas correlacionada;
-- e2e regular en perfil `full`;
-- upgrade/PTF con rollback del artefacto eBPF;
-- documentacion operativa de fallos BTF/kernel/permisos.
-
-### Instalacion, release, backup y upgrade
-
-Implementado:
-
-- build userspace;
-- build de rootfs Alpine, initramfs e ISO;
-- instalador textual y `install-linux400`;
-- autologin segun modo live/install/installed;
-- support report;
-- `l400-upgrade-check`;
-- `l400-migrate` de metadata;
-- backup/restore validado por `rsync -aX`;
-- gate `test_release_rc.sh`;
-- QEMU install smoke con `RUN_E2E_INSTALL=1`.
-
-Falta:
-
-- flujo de PTFs real: paquete, precheck, apply, rollback, auditoria;
-- comandos/TUI para backup/restore y mantenimiento;
-- restore selectivo y verificacion posterior guiada;
-- instalacion endurecida para mas escenarios de disco/EFI/error;
-- pruebas regulares de upgrade desde versiones anteriores;
-- modo rescue mas documentado y operativo desde menu.
-
-## Componentes
-
-| Componente | Estado resumido |
+| Área | Alcance implementado |
 | --- | --- |
-| `libl400` | Runtime principal; avanzado para demos V1, faltan operaciones productivas completas. |
-| `l400-ebpf-common` | Contrato compartido estable para alcance actual. |
-| `l400-ebpf` | Enforcement kernel parcial; necesita ampliar cobertura y e2e full. |
-| `l400-loader` | Modos y estado implementados; falta operacion instalada/monitoreada. |
-| `os400-tui` | Experiencia interactiva amplia; faltan pantallas de mantenimiento y administracion profunda. |
-| `clc` | CL funcional parcial; falta cobertura completa y diagnosticos. |
-| `c400c` | C nativo catalogado como `*PGM`; falta contrato runtime mas completo. |
-| `scripts` | Build/install/test base; falta flujo formal PTF/backup/restore operacional. |
+| Objetos | Bibliotecas, tipos xattr, identidad persistente, descripción, autoridades, copia, rename y eliminación recuperable. Catálogo común de consulta para objetos y PF/LF. |
+| Sesiones | Identidad obtenida del sistema operativo, contexto por job, QTEMP privado, biblioteca actual y lista de bibliotecas. Clientes persistentes de consola, C y CL. |
+| Seguridad | Autoridades de propietario, usuario, grupo y público; revocación activa. Política eBPF sobre apertura, ejecución, metadata y operaciones de catálogo, con supervisión del loader. |
+| Datos | Backend directo sled y servicio PostgreSQL opcional. PF/LF, miembros, claves compuestas y duplicadas, decimales exactos, fechas, cursores, bloqueos, SQL y transacciones sobre los mismos datos. |
+| Desarrollo | Miembros fuente, PDM/SEU, DDS inicial de PF/LF y compilación CL/C/COBOL mediante el servicio. Publicación de programas que conserva la versión anterior ante errores. |
+| Llamadas | CALL entre ejecutables CL, C y COBOL con contexto, cursores y transacción del llamador. Overrides por job y nivel de llamada, con fusión y limpieza al retornar. |
+| Batch | Servicio con scheduler durable y admisión autenticada de CALL; prioridad/cupos de cola y subsistema, hold/release/end observados, resultado y log privado por número de job, recuperación conservadora sin retry. SBMJOB, vistas y controles TUI utilizan la sesión autenticada compartida y número durable. Wrappers FFI configurados remiten controles/consulta al servicio; registry y ruta directa local permanecen separados. |
+| Spool | Servicio autenticado inline con OUTQ/ownership/ID revalidados, snapshot privado durable, hold/release/cancel y consulta. Writer autenticado acotado sólo en fixture explícito: owner/*ALL revalidados después del claim y antes del efecto privado, receipt exacto y reconciliación Interrupted sin replay. UI configurada consulta/controla spool por servicio y purga caché; sin daemon continuo/destinos reales ni retención operacional. Ver D05C. |
+| Data areas | Servicio autenticado `*DTAARA` con `*CHAR` fijo 1–2000 bytes ASCII: crear/cambiar rango/mostrar/recuperar, autoridades y journal común. Tipos restantes, CLVAR/ABI tipada y operación integrada pendientes; ver D05A. |
+| Consola | Pantallas 80×24/132×27, acceso, menús, F4/F9 y navegación con estado. PDM permite elegir archivo fuente y enviar opciones múltiples; SEU protege cambios sin guardar. Spool local presenta atributos persistidos, opciones múltiples y visor con recarga. Bibliotecas, objetos, trabajos, perfiles y autoridades procesan tandas con destinos capturados y ayuda de la operación activa; jobs, deshabilitaciones y revocaciones tienen confirmación individual. |
+| Plataforma | Herramientas de userspace, rootfs, initramfs, ISO, instalación, soporte y migración. Los artefactos finales requieren calificación. |
 
-## Validacion actual
+Los contratos y límites se publican en [arquitectura](architecture/) y en la [matriz de comandos](COMMAND_MATRIX.md). Las rutas directas y las del servicio tienen alcance diferente; la existencia de un comando no acredita todas sus opciones.
 
-Gate rapido local:
+## Requisitos abiertos
 
-```bash
+- Completar scheduler operacional: comandos/admisión, job descriptions/classes, recursos, jobs largos, planificación periódica y reconciliación de workers. Mensajes con respuesta, data areas, spool autenticado y writers.
+- Identidad general por biblioteca/nombre/tipo, ciclo completo de perfiles y autoridades especiales.
+- DDS completo, administración de journal, migración productiva y recuperación instalada.
+- RPG, adaptación de archivos COBOL, SQL embebido, parámetros por referencia, módulos, service programs y depuración.
+- DSPF y PRTF definidos por aplicaciones, subfiles y aplicación de aceptación multiusuario.
+- Administración integral desde consola; backup y restore consistentes, mantenimiento firmado y reversión.
+- Instalación, IPL, rescate, aceptación operacional y calificación de la ISO final.
+
+Estos requisitos mantienen abiertos los gates del plan. Las pruebas técnicas parciales no sustituyen la aceptación operacional.
+
+## Validación
+
+```sh
 cargo fmt --all --check
-cargo test -p l400
-cargo test -p clc
-cargo test -p os400-tui
+cargo clippy --workspace --exclude l400-ebpf --all-targets -- -D warnings
+cargo test --workspace --exclude l400-ebpf --no-fail-fast -- --test-threads=1
 ```
 
-Smoke/release:
+La integración real del servicio se ejecuta con `scripts/test/test_runtime_toolchain.py` sobre artefactos preconstruidos. Incluye compiladores nativos, separación entre UID, datos PostgreSQL, DDS y CALL anidado. Véase [construcción y pruebas](../scripts/README.md).
 
-```bash
-./scripts/test/test_objects_v1_demo.sh
-./scripts/test/test_toolchain_v1_demo.sh
-./scripts/test/test_workload_demo.sh
-./scripts/test/test_loader_modes.sh
-./scripts/test/test_release_rc.sh
-RUN_E2E_INSTALL=1 ./scripts/test/test_release_rc.sh
-```
+Los resultados reproducibles se conservan en `output/validation/`; el [registro de implementación](plan/baseline.md) identifica alcance y evidencia. La cobertura medida es de líneas y debe interpretarse junto con las pruebas funcionales. La calificación de instalación y perfil `full` requiere pruebas propias sobre la distribución.
 
-Limitaciones de validacion:
-
-- el e2e QEMU depende del host;
-- el perfil `full` requiere kernel/BTF/cgroups/xattrs adecuados;
-- no hay suite interactiva equivalente a una 5250 completa;
-- algunos flujos administrativos existen como scripts o comandos, pero no como experiencia TUI cerrada.
+Mensajes F05: subconjunto durable de inquiries/respuesta única, transporte autenticado y autoridades granulares opt-in, espera propia, integración CL/C y consola DSPMSG de operador. Revalida permisos, origen y queue ID, separa lectura de respuesta y recupera decisiones persistidas sin adoptar ni relanzar procesos. Planes de migración durables explícitos no se activan al arrancar. L400DSPGRANT inspecciona grants y L400AUTPLAN prepara/consulta propuestas inmutables mediante identidad y autoridad revalidadas; no permite activar ni editar derechos. El worker persiste correlación tipada número de job/sesión antes del CALL; se recupera como historia sin adopción y su consulta revalida acceso. No hay migración real/QSYSOPR ni aceptación operacional completa; La espera efectiva batch se registra y recupera conservadoramente; L400DSPWAIT y la pestaña Wait de WRKJOB revalidan contexto y derechos sin exponer payload. RCVMSG/MSGF, tipos/retención, espera interactiva operacional y reconciliación de workers continúan pendientes. Contratos y evidencia: [D05B](architecture/D05B-inquiries.md) y [checkpoint](plan/resume.md).

@@ -1,0 +1,694 @@
+//! Authenticated spool UI: captured durable targets, fresh reads, no local fallback.
+use super::{Screen, ScreenResult, classic};
+use crate::{
+    session::SessionContext,
+    style::*,
+    widgets::{ConfirmDialog, InputField, SubfileTable},
+};
+use crossterm::event::{KeyCode, KeyEvent};
+use l400::service::Response;
+use ratatui::{
+    Frame,
+    layout::{Constraint, Direction, Layout},
+    widgets::{Paragraph, Wrap},
+};
+use std::collections::{BTreeSet, VecDeque};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Row {
+    number: u64,
+    name: String,
+    uid: u32,
+    user: String,
+    job: Option<u64>,
+    session: String,
+    queue: String,
+    queue_id: String,
+    state: String,
+    bytes: usize,
+    digest: String,
+}
+impl Row {
+    fn origin(&self, other: &Self) -> bool {
+        self.number == other.number
+            && self.name == other.name
+            && self.uid == other.uid
+            && self.user == other.user
+            && self.job == other.job
+            && self.session == other.session
+            && self.queue == other.queue
+            && self.queue_id == other.queue_id
+            && self.digest == other.digest
+    }
+    fn decode(response: &Response) -> Result<Vec<Self>, String> {
+        let columns = [
+            "NUMBER",
+            "NAME",
+            "UID",
+            "USER",
+            "JOB",
+            "SESSION_ID",
+            "OUTQ",
+            "QUEUE_ID",
+            "STATE",
+            "BYTES",
+            "SHA256",
+        ];
+        if !response.succeeded() || response.tables.len() != 1 {
+            return Err("Invalid spool response".into());
+        }
+        let table = &response.tables[0];
+        if table.columns.len() != columns.len()
+            || table.rows.len() > 64
+            || columns
+                .iter()
+                .any(|n| table.columns.iter().filter(|c| c.as_str() == *n).count() != 1)
+        {
+            return Err("Invalid spool columns/capacity".into());
+        }
+        let mut numbers = BTreeSet::new();
+        table
+            .rows
+            .iter()
+            .map(|row| {
+                if row.len() != columns.len() {
+                    return Err("Invalid spool row".into());
+                }
+                let get = |n: &str| {
+                    row[table.columns.iter().position(|c| c == n).unwrap()]
+                        .clone()
+                        .ok_or_else(|| "Missing spool value".to_string())
+                };
+                let job = row[table.columns.iter().position(|c| c == "JOB").unwrap()]
+                    .as_ref()
+                    .map(|v| v.parse::<u64>().map_err(|e| e.to_string()))
+                    .transpose()?;
+                let r = Self {
+                    number: get("NUMBER")?.parse::<u64>().map_err(|e| e.to_string())?,
+                    name: get("NAME")?,
+                    uid: get("UID")?.parse::<u32>().map_err(|e| e.to_string())?,
+                    user: get("USER")?,
+                    job,
+                    session: get("SESSION_ID")?,
+                    queue: get("OUTQ")?,
+                    queue_id: get("QUEUE_ID")?,
+                    state: get("STATE")?,
+                    bytes: get("BYTES")?.parse::<usize>().map_err(|e| e.to_string())?,
+                    digest: get("SHA256")?,
+                };
+                if r.number == 0
+                    || !numbers.insert(r.number)
+                    || r.job == Some(0)
+                    || r.bytes > 65536
+                    || l400::scheduler::SessionId::try_from(r.session.clone()).is_err()
+                    || r.digest.len() != 64
+                    || !r
+                        .digest
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                    || r.queue_id.is_empty()
+                    || r.queue_id.len() > 128
+                    || !r.queue_id.bytes().all(|b| b.is_ascii_graphic())
+                    || !matches!(
+                        r.state.as_str(),
+                        "Ready" | "Held" | "Writing" | "Delivered" | "Interrupted"
+                    )
+                {
+                    return Err("Invalid spool identity/state/bounds".into());
+                }
+                l400::object::validate_object_name(&r.name).map_err(|e| e.to_string())?;
+                l400::object::validate_object_name(&r.user).map_err(|e| e.to_string())?;
+                let components = r.queue.split('/').collect::<Vec<_>>();
+                if components.len() != 2
+                    || components
+                        .iter()
+                        .any(|n| l400::object::validate_object_name(n).is_err())
+                {
+                    return Err("Invalid spool queue".into());
+                }
+                Ok(r)
+            })
+            .collect()
+    }
+}
+#[derive(Clone)]
+enum Modal {
+    Detail(Row, String),
+    Confirm(Row, ConfirmDialog),
+}
+pub struct SpoolView {
+    session: SessionContext,
+    queue: Option<String>,
+    filter: Option<u64>,
+    input: InputField,
+    choosing: bool,
+    rows: Vec<Row>,
+    table: SubfileTable,
+    pending: VecDeque<(Row, String)>,
+    modal: Option<Modal>,
+    scroll: u16,
+    status: String,
+}
+impl SpoolView {
+    pub fn new(data: Option<&str>, session: SessionContext) -> Self {
+        let mut s = Self {
+            session,
+            queue: None,
+            filter: None,
+            input: InputField::new("OUTQ (empty=all authorized)", 255).uppercase(),
+            choosing: false,
+            rows: vec![],
+            table: SubfileTable::new(
+                vec!["Opt", "Number", "Name", "User", "OUTQ", "State"],
+                vec![4, 8, 12, 12, 20, 12],
+            ),
+            pending: VecDeque::new(),
+            modal: None,
+            scroll: 0,
+            status: String::new(),
+        };
+        let result = (|| {
+            if let Some(data) = data {
+                let (command, args) = data.split_once(' ').unwrap_or((data, ""));
+                if !matches!(command, "WRKSPLF" | "WRKOUTQ" | "DSPOUTQ") {
+                    return Err("Unsupported spool view command".to_string());
+                }
+                let fields = l400::cl::parse_fields(args).map_err(|e| e.to_string())?;
+                if fields
+                    .keys()
+                    .any(|k| !matches!(k.as_str(), "OUTQ" | "SPLF"))
+                {
+                    return Err("Unsupported spool view parameter".into());
+                }
+                s.queue = fields.get("OUTQ").cloned();
+                s.filter = fields
+                    .get("SPLF")
+                    .map(|n| n.parse::<u64>().map_err(|e| e.to_string()))
+                    .transpose()?;
+                if s.filter == Some(0) {
+                    return Err("Positive durable SPLF required".into());
+                }
+                s.choosing = command != "WRKSPLF" && s.queue.is_none();
+            }
+            Ok(())
+        })();
+        match result {
+            Ok(()) if !s.choosing => s.refresh(),
+            Ok(()) => s.status = "Specify OUTQ; service authority applies.".into(),
+            Err(e) => s.fail(e),
+        }
+        s
+    }
+    fn args(&self) -> Vec<String> {
+        let mut args = vec![];
+        if let Some(q) = &self.queue {
+            args.push(format!("OUTQ({})", l400::cl::quote_value(q)));
+        }
+        if let Some(n) = self.filter {
+            args.push(format!("SPLF({n})"));
+        }
+        args
+    }
+    fn fail(&mut self, error: String) {
+        self.rows.clear();
+        self.table.set_rows(vec![]);
+        self.pending.clear();
+        self.modal = None;
+        self.status = error;
+        self.scroll = 0;
+    }
+    fn update_table(&mut self) {
+        self.table.set_rows(
+            self.rows
+                .iter()
+                .map(|r| {
+                    vec![
+                        String::new(),
+                        r.number.to_string(),
+                        r.name.clone(),
+                        r.user.clone(),
+                        r.queue.clone(),
+                        r.state.clone(),
+                    ]
+                })
+                .collect(),
+        );
+    }
+    fn refresh(&mut self) {
+        self.pending.clear();
+        self.modal = None;
+        match self
+            .session
+            .execute_runtime("WRKSPLF", &self.args())
+            .and_then(|r| Row::decode(&r))
+        {
+            Ok(rows) => {
+                self.rows = rows;
+                self.update_table();
+                self.status = format!(
+                    "{} authorized files; F5 revalidates. No local fallback.",
+                    self.rows.len()
+                );
+            }
+            Err(e) => self.fail(e),
+        }
+    }
+    fn current(&self, row: &Row, mutation: bool) -> Result<Row, String> {
+        let response = self
+            .session
+            .execute_runtime("WRKSPLF", &[format!("SPLF({})", row.number)])?;
+        let rows = Row::decode(&response)?;
+        if rows.len() != 1 || !row.origin(&rows[0]) || mutation && row != &rows[0] {
+            return Err("Spool changed/unavailable; refresh and review again".into());
+        }
+        Ok(rows[0].clone())
+    }
+    fn display(&mut self, row: &Row) -> Result<(), String> {
+        let row = self.current(row, false)?;
+        let response = self
+            .session
+            .execute_runtime("DSPSPLF", &[format!("SPLF({})", row.number)])?;
+        if response.tables.len() != 1 {
+            return Err("Invalid spool content result".into());
+        }
+        let t = &response.tables[0];
+        if t.columns != ["NUMBER", "CONTENT", "SHA256", "STATE"]
+            || t.rows.len() != 1
+            || t.rows[0].len() != 4
+        {
+            return Err("Invalid spool content columns".into());
+        }
+        let cells = &t.rows[0];
+        let content = cells[1].clone().ok_or("Missing spool content")?;
+        if cells[0].as_deref() != Some(row.number.to_string().as_str())
+            || cells[2].as_deref() != Some(row.digest.as_str())
+            || content.len() != row.bytes
+            || l400::spool::digest(content.as_bytes()) != row.digest
+            || !matches!(
+                cells[3].as_deref(),
+                Some("Ready" | "Held" | "Writing" | "Delivered" | "Interrupted")
+            )
+        {
+            return Err("Spool content identity/digest/bounds differ".into());
+        }
+        self.modal = Some(Modal::Detail(row, content));
+        self.scroll = 0;
+        Ok(())
+    }
+    fn mutate(&mut self, row: &Row, command: &str) -> Result<(), String> {
+        self.current(row, true)?;
+        let mut args = vec![format!("SPLF({})", row.number)];
+        if command == "DLTSPLF" {
+            args.push("CONFIRM(*YES)".into());
+        }
+        self.session.execute_runtime(command, &args)?;
+        Ok(())
+    }
+    fn advance(&mut self) {
+        while let Some((row, option)) = self.pending.pop_front() {
+            let result=match option.as_str(){"2"=>self.mutate(&row,"HLDSPOOL"),"3"=>self.mutate(&row,"RLSSPOOL"),"5"=>self.display(&row),"4"=>self.current(&row,true).map(|current|{self.modal=Some(Modal::Confirm(current,ConfirmDialog::new("Cancel spooled file",format!("OUTQ {} SPLF {} {}\nCancel and clear payload? External output cannot be undone.",row.queue,row.number,row.state))));}),_=>Err(format!("Unknown spool option {option}; remaining batch cancelled"))};
+            if let Err(e) = result {
+                self.fail(e);
+                return;
+            }
+            if self.modal.is_some() {
+                return;
+            }
+        }
+        self.refresh();
+    }
+    pub fn cached_count(&self) -> usize {
+        self.rows.len()
+    }
+    pub fn visible_content(&self) -> Option<&str> {
+        match &self.modal {
+            Some(Modal::Detail(_, text)) => Some(text),
+            _ => None,
+        }
+    }
+}
+impl Screen for SpoolView {
+    fn activate(&mut self) -> ScreenResult {
+        if !self.choosing && self.modal.is_none() && !self.table.has_options() {
+            self.refresh();
+        }
+        ScreenResult::none()
+    }
+    fn contextual_help(&self) -> Vec<String> {
+        vec![match &self.modal{Some(Modal::Confirm(..))=>"Enter confirms this captured file after another authority/state check; F12 cancels batch.",Some(Modal::Detail(..))=>"F5 revalidates content; F12 continues options, Esc cancels batch.",None=>"2=Hold 3=Release 4=Cancel 5=Display. Enter processes multiple options by durable number."}.into(),"Current OUTQ authority and owner apply on every operation. Transport/revocation errors purge cached metadata and content; no local paths or automatic replay.".into()]
+    }
+    fn handle_key(&mut self, key: KeyEvent) -> ScreenResult {
+        if self.choosing {
+            match key.code {
+                KeyCode::Esc | KeyCode::F(3) | KeyCode::F(12) => {
+                    self.choosing = false;
+                    self.refresh();
+                }
+                KeyCode::Enter => {
+                    self.queue = (!self.input.value.trim().is_empty())
+                        .then(|| self.input.value.trim().into());
+                    self.filter = None;
+                    self.choosing = false;
+                    self.refresh();
+                }
+                KeyCode::Char(c) => self.input.insert_char(c),
+                KeyCode::Backspace => self.input.delete_back(),
+                _ => {}
+            }
+            return ScreenResult::none();
+        }
+        if let Some(modal) = self.modal.clone() {
+            match modal {
+                Modal::Confirm(row, mut dialog) => {
+                    dialog.handle_key(key);
+                    match dialog.result() {
+                        Some(true) => match self.mutate(&row, "DLTSPLF") {
+                            Ok(()) => {
+                                self.modal = None;
+                                self.advance();
+                            }
+                            Err(e) => self.fail(e),
+                        },
+                        Some(false) => {
+                            self.pending.clear();
+                            self.refresh();
+                        }
+                        None => self.modal = Some(Modal::Confirm(row, dialog)),
+                    }
+                }
+                Modal::Detail(row, _) => match key.code {
+                    KeyCode::F(5) => {
+                        if let Err(e) = self.display(&row) {
+                            self.fail(e)
+                        }
+                    }
+                    KeyCode::F(12) => {
+                        self.modal = None;
+                        self.advance();
+                    }
+                    KeyCode::Esc | KeyCode::F(3) => {
+                        self.pending.clear();
+                        self.refresh();
+                    }
+                    KeyCode::PageDown => self.scroll = self.scroll.saturating_add(10),
+                    KeyCode::PageUp => self.scroll = self.scroll.saturating_sub(10),
+                    _ => {}
+                },
+            }
+            return ScreenResult::none();
+        }
+        if self.table.edit_option(key) {
+            return ScreenResult::none();
+        }
+        match key.code {
+            KeyCode::Enter => {
+                self.pending = self
+                    .table
+                    .take_options()
+                    .into_iter()
+                    .filter_map(|(i, o)| self.rows.get(i).cloned().map(|r| (r, o)))
+                    .collect();
+                self.advance();
+            }
+            KeyCode::F(5) => self.refresh(),
+            KeyCode::F(6) => {
+                self.input.value = self.queue.clone().unwrap_or_default();
+                self.input.cursor = self.input.value.len();
+                self.choosing = true;
+            }
+            KeyCode::Esc | KeyCode::F(3) | KeyCode::F(12) => return ScreenResult::back(),
+            KeyCode::Up => self.table.select_prev(),
+            KeyCode::Down => self.table.select_next(),
+            KeyCode::PageUp => self.table.page_up(),
+            KeyCode::PageDown => self.table.page_down(),
+            _ => {}
+        }
+        ScreenResult::none()
+    }
+    fn render(&mut self, frame: &mut Frame) {
+        let area = super::screen_area(frame);
+        let parts = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(5),
+                Constraint::Min(1),
+                Constraint::Length(2),
+                Constraint::Length(2),
+            ])
+            .split(area);
+        classic::title(frame, parts[0], "WRKSPLF", "Authenticated Spool");
+        classic::line(
+            frame,
+            parts[0],
+            2,
+            1,
+            format!(
+                "OUTQ: {}",
+                self.queue.as_deref().unwrap_or("authorized files")
+            ),
+            STYLE_NORMAL,
+        );
+        classic::line(
+            frame,
+            parts[0],
+            3,
+            1,
+            "2=Hold 3=Release 4=Cancel 5=Display",
+            STYLE_NORMAL,
+        );
+        if self.choosing {
+            self.input.active = true;
+            self.input.render(frame, parts[1]);
+        } else if let Some(modal) = &self.modal {
+            match modal {
+                Modal::Detail(row, text) => frame.render_widget(
+                    Paragraph::new(format!(
+                        "SPLF {} {} UID {} {}\nSession {} Job {}\nOUTQ {} {}\n\n{}",
+                        row.number,
+                        row.name,
+                        row.uid,
+                        row.user,
+                        row.session,
+                        row.job.map_or_else(|| "-".into(), |job| job.to_string()),
+                        row.queue,
+                        row.state,
+                        text
+                    ))
+                    .style(STYLE_NORMAL)
+                    .wrap(Wrap { trim: false })
+                    .scroll((self.scroll, 0)),
+                    parts[1],
+                ),
+                Modal::Confirm(_, dialog) => dialog.render(frame, area),
+            }
+        } else {
+            self.table.render(frame, parts[1]);
+        }
+        frame.render_widget(
+            Paragraph::new(self.status.clone())
+                .style(STYLE_NORMAL)
+                .wrap(Wrap { trim: false }),
+            parts[2],
+        );
+        classic::line(
+            frame,
+            parts[3],
+            0,
+            1,
+            if self.modal.is_some() {
+                "F1=Help F5=Reload F12=Continue/cancel Esc=Cancel batch"
+            } else {
+                "F1=Help F3=Back F5=Refresh F6=OUTQ filter"
+            },
+            STYLE_NORMAL,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::job_test_support::{server, status};
+    use super::*;
+    use crossterm::event::KeyModifiers;
+    fn rows(numbers: &[u64]) -> Response {
+        Response {
+            tables: vec![l400::service::ResultTable {
+                columns: [
+                    "NUMBER",
+                    "NAME",
+                    "UID",
+                    "USER",
+                    "JOB",
+                    "SESSION_ID",
+                    "OUTQ",
+                    "QUEUE_ID",
+                    "STATE",
+                    "BYTES",
+                    "SHA256",
+                ]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+                rows: numbers
+                    .iter()
+                    .map(|n| {
+                        vec![
+                            Some(n.to_string()),
+                            Some("REPORT".into()),
+                            Some("1001".into()),
+                            Some("COMPILEUSER".into()),
+                            None,
+                            Some("11111111111111111111111111111111".into()),
+                            Some("QSYS/FIXOUTQ".into()),
+                            Some("fixed-queue-id".into()),
+                            Some("Ready".into()),
+                            Some("14".into()),
+                            Some(l400::spool::digest(b"private report")),
+                        ]
+                    })
+                    .collect(),
+            }],
+            ..status("CPF0000", "spool")
+        }
+    }
+    fn content(n: u64) -> Response {
+        Response {
+            tables: vec![l400::service::ResultTable {
+                columns: ["NUMBER", "CONTENT", "SHA256", "STATE"]
+                    .into_iter()
+                    .map(String::from)
+                    .collect(),
+                rows: vec![vec![
+                    Some(n.to_string()),
+                    Some("private report".into()),
+                    Some(l400::spool::digest(b"private report")),
+                    Some("Ready".into()),
+                ]],
+            }],
+            ..status("CPF0000", "content")
+        }
+    }
+    fn key(s: &mut SpoolView, k: KeyCode) {
+        s.handle_key(KeyEvent::new(k, KeyModifiers::NONE));
+    }
+    fn rendered(s: &mut SpoolView, w: u16, h: u16) -> String {
+        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+        t.draw(|f| s.render(f)).unwrap();
+        t.backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect()
+    }
+    #[test]
+    fn strict_spool_decoder_rejects_identity_aliases_and_bounds() {
+        assert_eq!(Row::decode(&rows(&[1])).unwrap().len(), 1);
+        assert!(Row::decode(&rows(&[1, 1])).is_err());
+        for (index, value) in [
+            (0, "0"),
+            (5, "forged-session"),
+            (7, ""),
+            (8, "Cancelled"),
+            (9, "65537"),
+            (10, "fake-hash"),
+        ] {
+            let mut r = rows(&[1]);
+            r.tables[0].rows[0][index] = Some(value.into());
+            assert!(Row::decode(&r).is_err());
+        }
+        let mut r = rows(&[1]);
+        r.tables[0].columns[1] = "NUMBER".into();
+        assert!(Row::decode(&r).is_err());
+    }
+    #[test]
+    fn returning_to_idle_screen_revalidates_and_purges_revoked_rows() {
+        let (_root, session, worker) = server(vec![rows(&[1]), status("CPF0001", "revoked")]);
+        let mut s = SpoolView::new(None, session);
+        assert_eq!(s.cached_count(), 1);
+        s.activate();
+        assert_eq!(s.cached_count(), 0);
+        assert_eq!(worker.join().unwrap().len(), 2);
+    }
+    #[test]
+    fn multirow_display_captures_numbers_and_fresh_queries_in_order() {
+        let (_root, session, worker) = server(vec![
+            rows(&[1, 2]),
+            rows(&[1]),
+            content(1),
+            rows(&[2]),
+            content(2),
+            rows(&[1, 2]),
+        ]);
+        let mut s = SpoolView::new(None, session);
+        key(&mut s, KeyCode::Char('5'));
+        key(&mut s, KeyCode::Down);
+        key(&mut s, KeyCode::Char('5'));
+        key(&mut s, KeyCode::Enter);
+        assert_eq!(s.visible_content(), Some("private report"));
+        assert_eq!(s.pending.len(), 1);
+        for (w, h) in [(80, 24), (132, 27)] {
+            assert!(rendered(&mut s, w, h).contains("private report"));
+        }
+        key(&mut s, KeyCode::F(12));
+        assert_eq!(s.pending.len(), 0);
+        key(&mut s, KeyCode::F(12));
+        let requests = worker.join().unwrap();
+        assert_eq!(requests.len(), 6);
+        assert_eq!(requests[2].command, "DSPSPLF");
+        assert_eq!(requests[2].arguments, ["SPLF(1)"]);
+        assert_eq!(requests[4].arguments, ["SPLF(2)"]);
+    }
+    #[test]
+    fn revocation_purges_detail_pending_batch_and_rows_without_local_fallback() {
+        let (_root, session, worker) = server(vec![
+            rows(&[1, 2]),
+            rows(&[1]),
+            content(1),
+            status("CPF0001", "revoked"),
+        ]);
+        let mut s = SpoolView::new(None, session);
+        key(&mut s, KeyCode::Char('5'));
+        key(&mut s, KeyCode::Down);
+        key(&mut s, KeyCode::Char('5'));
+        key(&mut s, KeyCode::Enter);
+        assert!(s.visible_content().is_some());
+        key(&mut s, KeyCode::F(5));
+        assert_eq!(s.cached_count(), 0);
+        assert!(s.visible_content().is_none());
+        assert!(s.pending.is_empty());
+        assert!(!rendered(&mut s, 80, 24).contains("private report"));
+        assert_eq!(worker.join().unwrap().len(), 4);
+    }
+    #[test]
+    fn cancel_confirmation_revalidates_state_and_never_deletes_changed_file() {
+        let mut changed = rows(&[1]);
+        changed.tables[0].rows[0][8] = Some("Delivered".into());
+        let (_root, session, worker) = server(vec![rows(&[1]), rows(&[1]), changed]);
+        let mut s = SpoolView::new(None, session);
+        key(&mut s, KeyCode::Char('4'));
+        key(&mut s, KeyCode::Enter);
+        assert!(matches!(s.modal, Some(Modal::Confirm(..))));
+        key(&mut s, KeyCode::Enter);
+        assert_eq!(s.cached_count(), 0);
+        assert!(
+            worker
+                .join()
+                .unwrap()
+                .iter()
+                .all(|r| r.command != "DLTSPLF")
+        );
+    }
+    #[test]
+    fn checksum_mismatch_never_enters_visible_content_cache() {
+        let mut wrong = content(1);
+        wrong.tables[0].rows[0][1] = Some("foreign output".into());
+        let (_root, session, worker) = server(vec![rows(&[1]), rows(&[1]), wrong]);
+        let mut s = SpoolView::new(None, session);
+        key(&mut s, KeyCode::Char('5'));
+        key(&mut s, KeyCode::Enter);
+        assert_eq!(s.cached_count(), 0);
+        assert!(s.visible_content().is_none());
+        worker.join().unwrap();
+    }
+}

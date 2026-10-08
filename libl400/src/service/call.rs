@@ -1,0 +1,617 @@
+//! Native program invocation with a private channel into the calling job.
+use super::{KernelGuard, MAX_FRAME, Request, Session, execute_request, write_frame};
+use crate::{auth::L400Authority, object};
+use std::{
+    fs::{self, File},
+    io::{self, Read, Write},
+    os::{
+        fd::{AsRawFd, FromRawFd},
+        unix::{
+            fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+            net::UnixStream,
+            process::CommandExt,
+        },
+    },
+    path::Path,
+    process::{Child, Command, Stdio},
+    sync::{Arc, RwLock, Weak},
+    time::Duration,
+};
+
+const MAX_PROGRAM: u64 = 128 * 1024 * 1024;
+const MAX_OUTPUT: u64 = 128 * 1024;
+#[derive(PartialEq)]
+struct ImageKey {
+    device: u64,
+    inode: u64,
+    changed: i64,
+    changed_ns: i64,
+    size: u64,
+}
+
+/// Reuse only images still held by the active call stack. Catalog generations
+/// are replaced by rename, never edited in place; authorities are checked anew.
+#[derive(Default)]
+pub(super) struct Images(Vec<(ImageKey, Weak<File>)>);
+fn invalid(error: impl std::fmt::Display) -> io::Error {
+    io::Error::other(error.to_string())
+}
+
+pub(super) fn parameters(
+    arguments: &[String],
+) -> io::Result<(String, Option<String>, Vec<String>)> {
+    crate::cl::validate_arguments(arguments).map_err(invalid)?;
+    let raw = arguments.join(" ");
+    let fields = crate::cl::parse_fields(&raw).map_err(invalid)?;
+    if fields
+        .keys()
+        .any(|key| !["PGM", "LIB", "PARM"].contains(&key.as_str()))
+    {
+        return Err(invalid("Unsupported CALL parameter"));
+    }
+    let program = fields
+        .get("PGM")
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| invalid("PGM is required"))?
+        .clone();
+    let mut values = Vec::new();
+    if fields.contains_key("PARM") {
+        let tokens = crate::cl::tokenize(&raw).map_err(invalid)?;
+        let list = tokens.iter().find_map(|token| {
+            token
+                .split_once('(')
+                .filter(|(key, _)| key.eq_ignore_ascii_case("PARM"))
+                .map(|(_, value)| value)
+        });
+        let list = list
+            .and_then(|value| value.strip_suffix(')'))
+            .ok_or_else(|| invalid("CALL requires PARM(value ...)"))?;
+        values = crate::cl::tokenize(list)
+            .map_err(invalid)?
+            .iter()
+            .map(|v| crate::cl::decode_value(v))
+            .collect();
+        if values.len() > 64
+            || values.iter().any(|value| value.len() > 4096)
+            || values.iter().map(String::len).sum::<usize>() > 65536
+        {
+            return Err(invalid(
+                "CALL supports up to 64 character arguments, 4096 bytes each and 65536 bytes total",
+            ));
+        }
+    }
+    Ok((program, fields.get("LIB").cloned(), values))
+}
+
+fn image(
+    cache: &mut Images,
+    root: &Path,
+    program: &str,
+    library: Option<&str>,
+) -> io::Result<Arc<File>> {
+    let path = object::resolve_object_path(root, program, library).map_err(invalid)?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| invalid("Missing program library"))?;
+    if fs::symlink_metadata(parent)?.file_type().is_symlink() {
+        return Err(invalid("Program library cannot be a symbolic link"));
+    }
+    let library = parent
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| invalid("Invalid program library"))?;
+    super::catalog::library_authority(library, L400Authority::Use).map_err(invalid)?;
+    let input = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(&path)?;
+    let meta = input.metadata()?;
+    if !meta.is_file()
+        || meta.nlink() != 1
+        || meta.len() > MAX_PROGRAM
+        || object::describe_object(&path).map_err(invalid)?.objtype != "*PGM"
+    {
+        return Err(invalid("CALL requires a regular single-link native *PGM"));
+    }
+    if !crate::auth::check_authority_for_identity(
+        &path,
+        &crate::auth::L400Identity::from_env(),
+        L400Authority::Use,
+    )
+    .map_err(invalid)?
+    {
+        return Err(invalid("Authority insufficient to call program"));
+    }
+    let key = ImageKey {
+        device: meta.dev(),
+        inode: meta.ino(),
+        changed: meta.ctime(),
+        changed_ns: meta.ctime_nsec(),
+        size: meta.len(),
+    };
+    cache.0.retain(|(_, image)| image.strong_count() != 0);
+    if let Some(image) = cache
+        .0
+        .iter()
+        .find_map(|(existing, image)| (*existing == key).then(|| image.upgrade()).flatten())
+    {
+        return Ok(image);
+    }
+    crate::storage::verify_toolchain_manifest(&path).map_err(invalid)?;
+    let mut bytes = Vec::new();
+    input.take(MAX_PROGRAM + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_PROGRAM as usize || bytes.len() < 64 || &bytes[..4] != b"\x7fELF" {
+        return Err(invalid("CALL requires a native ELF program"));
+    }
+    let fd = unsafe {
+        libc::memfd_create(
+            c"l400-program".as_ptr(),
+            libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING | libc::MFD_EXEC,
+        )
+    };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut image = unsafe { File::from_raw_fd(fd) };
+    image.write_all(&bytes)?;
+    image.set_permissions(fs::Permissions::from_mode(0o555))?;
+    if unsafe {
+        libc::fcntl(
+            fd,
+            libc::F_ADD_SEALS,
+            libc::F_SEAL_WRITE | libc::F_SEAL_GROW | libc::F_SEAL_SHRINK | libc::F_SEAL_SEAL,
+        )
+    } < 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    let image = Arc::new(image);
+    cache.0.push((key, Arc::downgrade(&image)));
+    Ok(image)
+}
+
+pub(super) fn admit(root: &Path, program: &str, library: Option<&str>) -> io::Result<()> {
+    image(&mut Images::default(), root, program, library).map(|_| ())
+}
+
+struct Process(Child, Option<Arc<super::batch::Control>>, bool);
+impl Process {
+    fn poll(&mut self) -> io::Result<Option<std::process::ExitStatus>> {
+        let Some(control) = &self.1 else {
+            return self.0.try_wait();
+        };
+        let mut processes = control
+            .state
+            .lock()
+            .map_err(|_| invalid("Batch control lock poisoned"))?;
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        if unsafe {
+            libc::waitid(
+                libc::P_PID,
+                self.0.id(),
+                &mut info,
+                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+            )
+        } != 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        if unsafe { info.si_pid() } == 0 {
+            return Ok(None);
+        }
+        // Kill remaining descendants while the unreaped leader still owns its
+        // PID/group. Never signal a group after reaping and releasing that PID.
+        unsafe {
+            libc::kill(-(self.0.id() as i32), libc::SIGKILL);
+        }
+        let status = self.0.wait()?;
+        self.2 = false;
+        super::batch::Control::exited(&mut processes, self.0.id(), status);
+        Ok(Some(status))
+    }
+}
+impl Drop for Process {
+    fn drop(&mut self) {
+        if let Some(control) = &self.1 {
+            if self.2 {
+                // Even failed registration owns this unreaped Child. Recover a
+                // poisoned bookkeeping lock solely for mandatory child cleanup.
+                let mut processes = control
+                    .state
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                unsafe {
+                    libc::kill(-(self.0.id() as i32), libc::SIGKILL);
+                }
+                if let Ok(status) = self.0.wait() {
+                    super::batch::Control::exited(&mut processes, self.0.id(), status);
+                }
+            }
+        } else {
+            unsafe {
+                libc::kill(-(self.0.id() as i32), libc::SIGKILL);
+            }
+            let _ = self.0.wait();
+        }
+    }
+}
+
+pub(super) fn execute(
+    session: &mut Session,
+    arguments: &[String],
+    lock: &RwLock<()>,
+    guard: Option<&KernelGuard>,
+) -> io::Result<String> {
+    if session.call_depth >= 16 {
+        return Err(invalid("Maximum CALL nesting depth is 16"));
+    }
+    let (program, library, values) = parameters(arguments)?;
+    let executable = {
+        let _locked = lock
+            .try_read()
+            .map_err(|_| invalid("Catalog is in use; retry CALL"))?;
+        if let Some(guard) = guard {
+            guard.check()?;
+        }
+        if super::filesystem::pending(&session.context.root)? {
+            return Err(invalid("Catalog recovery required; restart the service"));
+        }
+        let context = session.context.clone();
+        crate::context::with_context(&context, || {
+            image(
+                &mut session.images,
+                &context.root,
+                &program,
+                library.as_deref(),
+            )
+        })
+        .map_err(|error| invalid(format!("Program admission failed: {error}")))?
+    };
+    session.call_depth += 1;
+    if let Some(job) = session.database.as_mut() {
+        job.enter_call();
+    }
+    let result = crate::cancellation::deadline(Duration::from_secs(30), || {
+        run(session, executable, &program, &values, lock, guard)
+    });
+    if let Some(job) = session.database.as_mut() {
+        job.leave_call();
+    }
+    session.call_depth -= 1;
+    result.map(|output| format!("Program completed: {program}\n{output}"))
+}
+
+fn run(
+    session: &mut Session,
+    executable: Arc<File>,
+    program: &str,
+    values: &[String],
+    lock: &RwLock<()>,
+    guard: Option<&KernelGuard>,
+) -> io::Result<String> {
+    let daemon_uid = unsafe { libc::geteuid() };
+    let peer = session.peer;
+    if daemon_uid != 0 && peer.uid != daemon_uid {
+        return Err(invalid(
+            "Unprivileged service cannot execute for another UID",
+        ));
+    }
+    let (uid, gid) = if peer.uid == 0 {
+        crate::identity::named_account("nobody")?
+            .filter(|(uid, _)| *uid != 0)
+            .ok_or_else(|| invalid("Administrative CALL requires an unprivileged nobody account"))?
+    } else {
+        (peer.uid, peer.gid)
+    };
+    let outer = tempfile::Builder::new()
+        .prefix("l400-call-")
+        .tempdir_in("/tmp")?;
+    fs::set_permissions(outer.path(), fs::Permissions::from_mode(0o711))?;
+    let work = outer.path().join("work");
+    fs::create_dir(&work)?;
+    fs::set_permissions(&work, fs::Permissions::from_mode(0o700))?;
+    if daemon_uid == 0 && unsafe { libc::fchown(File::open(&work)?.as_raw_fd(), uid, gid) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let output_path = outer.path().join("output");
+    let output = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&output_path)?;
+    let (mut broker, endpoint) = UnixStream::pair()?;
+    broker.set_nonblocking(true)?;
+    broker.set_write_timeout(Some(Duration::from_millis(250)))?;
+    let fd = endpoint.as_raw_fd();
+    let mut command = Command::new(format!("/proc/self/fd/{}", executable.as_raw_fd()));
+    command
+        .arg0(program)
+        .args(values)
+        .current_dir(&work)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("LANG", "C.UTF-8")
+        .env("HOME", &work)
+        .env("TMPDIR", &work)
+        .env("L400_RUNTIME_FD", fd.to_string())
+        .stdin(Stdio::null())
+        .stdout(output.try_clone()?)
+        .stderr(output)
+        .process_group(0);
+    let parent_pid = std::process::id();
+    // Only syscalls after fork. The caller's job capability is the sole inherited
+    // non-stdio descriptor; database sockets and catalog files never reach the program.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::syscall(
+                libc::SYS_close_range,
+                3u32,
+                u32::MAX,
+                libc::CLOSE_RANGE_CLOEXEC,
+            ) != 0
+                || libc::fcntl(fd, libc::F_SETFD, 0) < 0
+                || libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            for (resource, maximum) in [
+                (libc::RLIMIT_CORE, 0),
+                (libc::RLIMIT_CPU, 20),
+                (libc::RLIMIT_AS, 2 * 1024 * 1024 * 1024),
+                (libc::RLIMIT_FSIZE, 8 * 1024 * 1024),
+                (libc::RLIMIT_NOFILE, 128),
+            ] {
+                let limit = libc::rlimit {
+                    rlim_cur: maximum,
+                    rlim_max: maximum,
+                };
+                if libc::setrlimit(resource, &limit) != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+            }
+            if daemon_uid == 0
+                && (libc::setgroups(0, std::ptr::null()) != 0
+                    || libc::setresgid(gid, gid, gid) != 0
+                    || libc::setresuid(uid, uid, uid) != 0)
+            {
+                return Err(io::Error::last_os_error());
+            }
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if libc::getppid() as u32 != parent_pid {
+                return Err(io::Error::from_raw_os_error(libc::EPIPE));
+            }
+            Ok(())
+        });
+    }
+    let mut process = Process(
+        command
+            .spawn()
+            .map_err(|error| invalid(format!("Native spawn failed: {error}")))?,
+        session.control.clone(),
+        true,
+    );
+    if let Some(control) = &process.1
+        && let Err(error) = control.spawned(process.0.id())
+    {
+        // Drop stops and reaps under the control lock, including an unregistered
+        // child. Do not release its PID before owned-group cleanup is complete.
+        return Err(error);
+    }
+    drop(endpoint);
+    // Retain the sealed image through return so recursive calls share its pages.
+    let mut buffer = Vec::new();
+    let mut requests = 0;
+    let mut connected = true;
+    let status = loop {
+        if crate::cancellation::requested() {
+            return Err(invalid(
+                "CALL cancelled or exceeded its time limit; check committed effects",
+            ));
+        }
+        if let Some(guard) = guard {
+            guard.check()?;
+        }
+        if connected {
+            let mut chunk = [0u8; 65536];
+            let capacity = chunk.len().min(MAX_FRAME + 4 - buffer.len());
+            match broker.read(&mut chunk[..capacity]) {
+                Ok(0) => {
+                    connected = false;
+                    if !buffer.is_empty() {
+                        return Err(invalid("Program closed an incomplete runtime request"));
+                    }
+                }
+                Ok(count) => buffer.extend_from_slice(&chunk[..count]),
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                Err(error) => return Err(error),
+            }
+        }
+        if buffer.len() >= 4 {
+            let size = u32::from_be_bytes(buffer[..4].try_into().unwrap()) as usize;
+            if size == 0 || size > MAX_FRAME {
+                return Err(invalid("Program request exceeds transport limit"));
+            }
+            if buffer.len() >= size + 4 {
+                let request: Request =
+                    serde_json::from_slice(&buffer[4..size + 4]).map_err(invalid)?;
+                buffer.drain(..size + 4);
+                requests += 1;
+                if requests > 10000 {
+                    return Err(invalid("CALL exceeded 10000 runtime requests"));
+                }
+                let response = execute_request(session, request, lock, guard);
+                broker.set_nonblocking(false)?;
+                write_frame(&mut broker, &response)?;
+                broker.set_nonblocking(true)?;
+            }
+        }
+        if let Some(status) = process.poll()? {
+            break status;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    drop(process);
+    let mut bytes = Vec::new();
+    File::open(output_path)?
+        .take(MAX_OUTPUT + 1)
+        .read_to_end(&mut bytes)?;
+    let truncated = bytes.len() > MAX_OUTPUT as usize;
+    bytes.truncate(MAX_OUTPUT as usize);
+    let mut output: String = String::from_utf8_lossy(&bytes)
+        .chars()
+        .map(|c| {
+            if c.is_control() && !matches!(c, '\n' | '\t') {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    if truncated {
+        output.push_str("\n[Program output truncated]");
+    }
+    if !status.success() {
+        return Err(invalid(format!("Program ended with {status}:\n{output}")));
+    }
+    Ok(output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn failed_batch_registration_still_kills_and_reaps_owned_child() {
+        use crate::scheduler::{JobContext, JobQueue, Scheduler, Subsystem};
+        use std::sync::Mutex;
+        let root = tempfile::tempdir().unwrap();
+        let mut store = Scheduler::open(&root.path().join("scheduler")).unwrap();
+        store
+            .configure_subsystem(
+                "BATCH",
+                Subsystem {
+                    active: true,
+                    max_active: 1,
+                },
+            )
+            .unwrap();
+        store
+            .configure_queue(
+                "BATCH",
+                JobQueue {
+                    subsystem: "BATCH".into(),
+                    held: false,
+                    max_active: 1,
+                },
+            )
+            .unwrap();
+        let number = store
+            .submit(
+                "TEST",
+                "BATCH",
+                "CALL PGM(QGPL/TEST)",
+                JobContext {
+                    uid: unsafe { libc::geteuid() },
+                    gid: unsafe { libc::getegid() },
+                    supplementary_gids: vec![],
+                    profile: "TEST".into(),
+                    current_library: "QGPL".into(),
+                    library_list: vec!["QGPL".into()],
+                },
+                50,
+            )
+            .unwrap();
+        store.cancel_pending(number).unwrap();
+        let control = super::super::batch::Control::new(Arc::new(Mutex::new(store)), number);
+        let child = Command::new("/bin/sleep")
+            .arg("30")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let process = Process(child, Some(control.clone()), true);
+        assert!(control.spawned(pid).is_err());
+        drop(process);
+        assert!(control.state.lock().unwrap().groups.is_empty());
+        assert_eq!(
+            unsafe { libc::waitpid(pid as i32, std::ptr::null_mut(), libc::WNOHANG) },
+            -1
+        );
+        assert_eq!(
+            io::Error::last_os_error().raw_os_error(),
+            Some(libc::ECHILD)
+        );
+        assert!(!crate::scheduler::ProcessIdentity::read(pid).is_ok());
+    }
+    #[test]
+    fn execution_image_is_sealed_and_rejects_changed_or_linked_objects() {
+        use std::io::{Seek, SeekFrom};
+        let root = tempfile::tempdir().unwrap();
+        let library = root.path().join("QGPL");
+        fs::create_dir(&library).unwrap();
+        let context = crate::context::ExecutionContext {
+            identity: crate::auth::L400Identity::from_env(),
+            root: root.path().into(),
+            qtemp: root.path().join("QTEMP"),
+            current_library: "QGPL".into(),
+            library_list: vec!["QGPL".into()],
+        };
+        crate::context::with_context(&context, || {
+            let mut cache = Images::default();
+            object::catalog_object(&library, "*LIB", Some("LIB"), None).unwrap();
+            let path = library.join("PROGRAM");
+            fs::copy("/bin/true", &path).unwrap();
+            object::catalog_object(&path, "*PGM", Some("C"), None).unwrap();
+            crate::storage::write_toolchain_manifest(
+                &path,
+                "c400c",
+                env!("CARGO_PKG_VERSION"),
+                None,
+            )
+            .unwrap();
+            let expected = fs::read(&path).unwrap();
+            let original = image(&mut cache, root.path(), "QGPL/PROGRAM", None).unwrap();
+            let cached = image(&mut cache, root.path(), "QGPL/PROGRAM", None).unwrap();
+            assert!(Arc::ptr_eq(&original, &cached));
+            let mut sealed = original.try_clone().unwrap();
+            assert!(sealed.write_all(b"changed").is_err());
+            let mut changed = expected.clone();
+            *changed.last_mut().unwrap() ^= 1;
+            fs::write(&path, &changed).unwrap();
+            assert!(image(&mut cache, root.path(), "QGPL/PROGRAM", None).is_err());
+            sealed.seek(SeekFrom::Start(0)).unwrap();
+            let mut bytes = Vec::new();
+            sealed.read_to_end(&mut bytes).unwrap();
+            assert_eq!(bytes, expected);
+            fs::write(&path, &expected).unwrap();
+            fs::hard_link(&path, library.join("LINK")).unwrap();
+            assert!(image(&mut cache, root.path(), "QGPL/PROGRAM", None).is_err());
+            fs::remove_file(library.join("LINK")).unwrap();
+            fs::rename(&path, library.join("OTHER")).unwrap();
+            std::os::unix::fs::symlink("OTHER", &path).unwrap();
+            assert!(image(&mut cache, root.path(), "QGPL/PROGRAM", None).is_err());
+        });
+    }
+    #[test]
+    fn parameters_preserve_character_boundaries() {
+        for (source, expected) in [
+            ("PGM(QGPL/P) PARM('two words')", vec!["two words"]),
+            (
+                "PGM(P) PARM('two words' '' 'O''Brien' 0123)",
+                vec!["two words", "", "O'Brien", "0123"],
+            ),
+            ("PGM(P)", vec![]),
+        ] {
+            assert_eq!(
+                parameters(&crate::cl::tokenize(source).unwrap()).unwrap().2,
+                expected
+            );
+        }
+        for source in ["PGM(P) BAD(X)", "PARM(X)", "PGM(P) PGM(Q)", "PGM(P) PARM=x"] {
+            assert!(parameters(&crate::cl::tokenize(source).unwrap()).is_err());
+        }
+        assert!(parameters(&["PGM(P)".into(), format!("PARM('{}')", "x".repeat(4097))]).is_err());
+        assert!(parameters(&["PGM(P)".into(), format!("PARM({})", "x ".repeat(65))]).is_err());
+    }
+}
