@@ -2,6 +2,14 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Publicación y recuperación verificadas — data areas, 2026-10-08
+
+El bloque F05 está publicado mediante push normal en `655c07848195c199edca0f090ef1dd453850dbb3`; PR 16 OPEN/draft y remoto confirmaron ese SHA sin force ni cambios de identidad/configuración. CI `https://github.com/andrescastiglia/linux400/actions/runs/37798062758` terminó con success en Tests + smoke y Build ISO. No implica aceptación full/instalada. Checkpoint anterior publicado `89d3c6a` conserva su CI success `37794654465`.
+
+La copia independiente desde GitHub `/workspace/linux400-remote-recovery-check-20261008` recuperó `655c078` y verificó fsck y hashes de data_area.rs, filesystem.rs, catalog.rs y resume.md. El bundle fuente `/workspace/linux400-cloud-data-areas-20261008.bundle` incluye historia completa y pasó clone/fsck/hashes en `/workspace/linux400-data-areas-bundle-recovery-check-20261008`. La evidencia y CI están en `output/validation/cloud-data-areas-complete-check-20261008/`; los intentos fallidos previos se preservan. Al cerrar se entrega también bundle completo del checkpoint documental `/workspace/linux400-cloud-data-areas-checkpoint-20261008.bundle`, archivo de evidencia y SHA256SUMS. La actualización documental no cambia fuentes ni requiere reconstrucción local de los artefactos ya verificados; su nueva publicación/CI se registra en la evidencia.
+
+Continuación: servicios de mensajes inquiry/respuesta con espera/cancelación y persistencia por job/cola según D05/A06; spool/writers, ampliación de data areas, scheduler/classes/job descriptions y F06–F13 mantienen alcance completo. No hay bloqueo técnico ni decisión de producto pendiente para continuar un bloque independiente; G05 y los demás gates siguen abiertos. Library sigue sin transferencia confirmada; GitHub y recuperación independiente son la copia externa comprobada del código.
+
 ## Continuación cloud — data areas autenticadas, 2026-10-08
 
 Partida verificada: HEAD/remoto `89d3c6a382199924906a9553ed535a17c8e05236`, misma rama y PR 16 OPEN/draft. Publicación/CI de ese bloque confirmados más abajo. No había cambios ajenos concurrentes; todo el desarrollo y pruebas permanecen exclusivamente en cloud linux400. La autorización vigente cubre push normal de bloques verificados, sin merge/tag/release/deploy.
