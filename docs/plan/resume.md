@@ -2,6 +2,36 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Organización permanente de ramas, 2026-10-08
+
+Regla de Andrés incorporada en AGENTS.md y [BRANCHES](../BRANCHES.md): develop,
+testing, main permanentes y como máximo una rama remota adicional con PR activo.
+Verificación real: las tres existían; sus SHA permanecen respectivamente
+9d4bc15345dc9cb973305532b9b30f129db8af7a,
+ac330e029b297bd69efc23c33f6cfe6bd9bd7a2f y
+07226f9723f18c8327e992be8f1ae3f6d02a1912. Única adicional:
+wip/cloud-f05-writers-2026-10-08, PR 17 OPEN/draft/base main. No promoción,
+sincronización, retarget o merge inferidos.
+
+Retirada ordinaria exclusivamente de wip/local-recovery-2026-10-08: tip
+8d6f19aba5d9be19f94f6e07edd276c061a7e49f íntegro en main, cero commits únicos,
+PR 16 MERGED. Bundle completo previo, clone independiente/fsck y todos los tips
+verificados; heads locales existentes conservados. Primer intento de bundle con
+tracking refs inexistentes falló sin borrar nada; corregido mediante --all y
+verificación de presencia de cada SHA. Respaldo previo independiente:
+/workspace/linux400-cloud-branch-structure-before-20261008.bundle. Evidencia,
+mapa antes/después, recuperación y CI exacta del cierre en
+output/validation/cloud-branch-structure-20261008/. No force, cambios de permisos,
+credenciales, tag/release/deploy ni protección. Workflows históricos de snapshots
+permanentes documentados para revisión antes de cualquier promoción.
+
+Este bloque sólo cambia instrucciones/documentación: fuentes idénticas a
+ab9a7368c4a777a33e4ea8e5214252c81374d454, reutilizando pruebas 554 Rust de
+7f01e14 y 812 nativas de 0440be0 con atribución original. Cierre documental
+ab9a7368 tuvo CI 37860138074 success exacta. Próximo bloque sigue lifecycle
+JOBQ/SBSD y asociaciones por identidad; alcance F05–F13, full y gates pendientes
+se conservan íntegros. Continuar en la misma rama/PR, sin duplicación remota.
+
 ## Checkpoint documental JOBD/CLS y política v2.4, 2026-10-08
 
 Implementación `0440be00c0400ef492ba48a4f2eaaa1cebb8393d`: **553 tests Rust y 812 checks nativos** finales; [CI 37858694513](https://github.com/andrescastiglia/linux400/actions/runs/37858694513) success exacta Tests + smoke y Build ISO. Ajuste de frontera `7f01e14a91e6ab2cee74050d884ee328625ea508`: **554 tests Rust**, formato/Clippy userspace-all-targets/build frozen/scanner y [CI 37859498331](https://github.com/andrescastiglia/linux400/actions/runs/37859498331) success exacta. Guard v2.4 rechaza loader declarado v2.3, sin calificación de attachment/proveniencia/full. Ambos bloques publicados en PR 17 OPEN/draft, con bundles/evidencia/checksums y recuperaciones independientes cloud verificadas; versiones oficiales/excepciones y manifiestos intactos documentados abajo.

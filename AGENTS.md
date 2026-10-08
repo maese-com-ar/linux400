@@ -19,6 +19,30 @@ Linux/400 is an OS/400-style object model on Linux backed by ZFS xattrs, an eBPF
 - `cob400_compiler/` - GnuCOBOL frontend that builds native `*PGM` objects
 - `os400-tui/` - OS/400-style green-screen TUI
 
+## Remote branch organization
+
+The permanent remote branches are `develop`, `testing`, and `main`. Keep all
+three. At most one additional remote branch may exist, associated with the
+single active PR. Reuse the active WIP branch rather than creating parallel
+remote work, backup, or recovery branches. See [docs/BRANCHES.md](docs/BRANCHES.md).
+
+Before changing remote refs, inspect their actual tips, open PRs, worktrees,
+concurrent changes, upstream configuration, and workflows at the relevant SHA.
+This organization does not authorize promotion, synchronization of permanent
+branch tips, PR retargeting/merging, force pushes, tags, releases, deployments,
+or permission changes. Never dispatch branch-protection setup automatically.
+
+Retire an obsolete remote ref only after proving that every commit is preserved,
+that no open PR uses it, and that a complete local bundle can be independently
+recovered. Record the original SHA and recovery procedure. Ask for specific
+approval if deletion would cause irreversible loss. Preserve local archival
+refs/bundles; they are not additional remote development branches. Do not bypass
+403 responses or alter credentials/security to publish.
+
+Current authorized workflow: ordinary verified pushes to the existing PR 17
+WIP branch, followed by terminal CI for the exact pushed SHA. Keep it draft;
+this authorization does not include merging or promoting it.
+
 ## Build Commands
 
 Use the latest stable Rust toolchain and stable releases of project crates,
