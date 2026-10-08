@@ -216,6 +216,11 @@ pub(crate) fn get_group_authorities(path: &Path) -> Result<GroupAuthorities, Aut
 
 /// Lee las autorizaciones de un objeto (formato "USER:PERM,PUBLIC:PERM")
 pub fn get_object_authorities(path: &Path) -> Result<HashMap<String, L400Authority>, AuthError> {
+    if crate::service::authority::active(path)? {
+        return Err(AuthError::InvalidManifest(
+            "Granular authorities require the typed evaluator; legacy mutation is denied".into(),
+        ));
+    }
     let mut auths = HashMap::new();
     if let Some(raw) = xattr::get(path, L400_AUTH_ATTR)? {
         let text = std::str::from_utf8(&raw)
@@ -284,6 +289,11 @@ pub(crate) fn authority_attributes_with_groups(
     auths: &HashMap<String, L400Authority>,
     groups: &GroupAuthorities,
 ) -> Result<std::collections::BTreeMap<String, Vec<u8>>, AuthError> {
+    if crate::service::authority::active(path)? {
+        return Err(AuthError::InvalidManifest(
+            "Cannot overwrite active granular authorities with legacy grants".into(),
+        ));
+    }
     for profile in auths.keys() {
         validate_profile(profile)?;
     }
@@ -360,7 +370,10 @@ fn build_auth_manifest(
     ))
 }
 
-fn uid_for_profile(object_path: &Path, profile: &str) -> Result<Option<String>, AuthError> {
+pub(crate) fn uid_for_profile(
+    object_path: &Path,
+    profile: &str,
+) -> Result<Option<String>, AuthError> {
     let profile = profile.trim().to_uppercase();
     if profile.is_empty() || profile.starts_with('*') || profile.starts_with("UID:") {
         return Ok(None);
@@ -426,6 +439,9 @@ pub fn check_authority_for_identity(
 ) -> Result<bool, AuthError> {
     if identity.profile.is_empty() {
         return Ok(false);
+    }
+    if crate::service::authority::active(path)? {
+        return crate::service::authority::legacy(path, identity, required);
     }
     check_authority_with_groups(path, &identity.profile, &identity.group_ids, required)
 }
@@ -554,7 +570,7 @@ pub fn authority_matrix_rows() -> Vec<(&'static str, L400Operation, L400Authorit
     ]
 }
 
-fn auth_level(auth: L400Authority) -> u8 {
+pub(crate) fn auth_level(auth: L400Authority) -> u8 {
     match auth {
         L400Authority::Exclude => 0,
         L400Authority::Use => 1,

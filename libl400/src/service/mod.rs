@@ -12,6 +12,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
+pub mod authority;
+mod messages;
+#[derive(Clone)]
+struct Managers {
+    batch: Arc<batch::Manager>,
+    messages: Arc<messages::Manager>,
+}
 mod batch;
 mod data_area;
 mod job_view;
@@ -262,6 +269,7 @@ pub struct Service {
     _lock: File,
     kernel_guard: Option<KernelGuard>,
     batch: Arc<batch::Manager>,
+    messages: Arc<messages::Manager>,
     database: Option<Arc<crate::postgres::Database>>,
     toolchain: Option<Arc<compile::Toolchain>>,
 }
@@ -318,6 +326,7 @@ impl Service {
             }
         }
         let batch = batch::Manager::open(&root)?;
+        let messages = messages::Manager::open(&root)?;
         let listener = UnixListener::bind(socket)?;
         fs::set_permissions(socket, fs::Permissions::from_mode(0o660))?;
         let socket_inode = fs::symlink_metadata(socket)?.ino();
@@ -329,6 +338,7 @@ impl Service {
             _lock: lock,
             kernel_guard: None,
             batch,
+            messages,
             database: None,
             toolchain: None,
         })
@@ -377,6 +387,7 @@ impl Service {
                 catalog_lock.clone(),
                 self.kernel_guard.clone(),
                 cancellation.clone(),
+                Some(self.messages.clone()),
             ) {
                 protection_error = Some(error);
                 break;
@@ -400,7 +411,10 @@ impl Service {
                     let root = self.root.clone();
                     let database = self.database.clone();
                     let toolchain = self.toolchain.clone();
-                    let batch = self.batch.clone();
+                    let managers = Managers {
+                        batch: self.batch.clone(),
+                        messages: self.messages.clone(),
+                    };
                     let catalog_lock = catalog_lock.clone();
                     let active = active.clone();
                     let shutdown = match stream.try_clone() {
@@ -424,7 +438,7 @@ impl Service {
                                         catalog_lock,
                                         kernel_guard,
                                         toolchain,
-                                        batch,
+                                        managers,
                                     )
                                 })
                             });
@@ -486,6 +500,7 @@ struct Session {
     call_depth: usize,
     images: call::Images,
     batch: Option<Arc<batch::Manager>>,
+    messages: Option<Arc<messages::Manager>>,
     control: Option<Arc<batch::Control>>,
 }
 
@@ -521,6 +536,7 @@ impl Session {
             call_depth: 0,
             images: call::Images::default(),
             batch: None,
+            messages: None,
             control: None,
         };
         fs::DirBuilder::new()
@@ -946,7 +962,7 @@ fn serve_connection(
     catalog_lock: Arc<std::sync::RwLock<()>>,
     kernel_guard: Option<KernelGuard>,
     toolchain: Option<Arc<compile::Toolchain>>,
-    batch: Arc<batch::Manager>,
+    managers: Managers,
 ) -> io::Result<()> {
     if let Some(guard) = &kernel_guard {
         guard.check()?;
@@ -959,7 +975,8 @@ fn serve_connection(
         }
     };
     session.toolchain = toolchain;
-    session.batch = Some(batch);
+    session.batch = Some(managers.batch);
+    session.messages = Some(managers.messages);
     loop {
         let request = match read_frame::<Request>(&mut stream) {
             Ok(request) => request,
@@ -1004,6 +1021,37 @@ fn execute_request(
     }
     if crate::cancellation::requested() {
         return Response::status("CPF9898", "Execution cancelled");
+    }
+    let command = request.command.trim().to_ascii_uppercase();
+    if messages::Manager::handles(&command) {
+        let result = session
+            .messages
+            .as_ref()
+            .ok_or_else(|| io::Error::other("Message manager unavailable"))
+            .and_then(|manager| {
+                manager.execute(
+                    session,
+                    &command,
+                    &request.arguments.join(" "),
+                    catalog_lock,
+                    kernel_guard,
+                )
+            });
+        let mut response = match result {
+            Ok(response) => response,
+            Err(error) => Response::status("CPF0001", error),
+        };
+        response.session = Some(session.info());
+        if serde_json::to_vec(&response).map_or(true, |bytes| bytes.len() > MAX_FRAME) {
+            return Response {
+                session: Some(session.info()),
+                ..Response::status(
+                    "CPF9898",
+                    "Message result exceeds transport limit; select one MSGKEY",
+                )
+            };
+        }
+        return response;
     }
     if batch::Manager::handles(&request.command.trim().to_ascii_uppercase()) {
         let result = (|| {

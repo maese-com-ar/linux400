@@ -1,0 +1,98 @@
+//! Offline synthetic ACL fixture only. Refuses to replace an existing queue.
+use l400::{
+    auth::{L400_AUTH_ATTR, L400_AUTH_MANIFEST_ATTR, L400_AUTH_VERSION_ATTR, L400Authority},
+    auth_granular::Grant,
+    object,
+};
+use sha2::{Digest, Sha256};
+use std::{fs, io, path::Path};
+fn install(path: &Path, document: serde_json::Value) -> io::Result<()> {
+    let bytes = serde_json::to_vec(&document)?;
+    let mut flat = vec![];
+    for entry in document["users"].as_array().unwrap() {
+        let grant: Grant = serde_json::from_value(entry["grant"].clone())?;
+        let level = grant.projection();
+        flat.push(format!("{}:{level}", entry["profile"].as_str().unwrap()));
+        flat.push(format!("UID:{}:{level}", entry["uid"].as_u64().unwrap()));
+    }
+    flat.push("*PUBLIC:*EXCLUDE".into());
+    let flat = flat.join(",");
+    let hash: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    xattr::set(path, "user.l400.auth.granular", &bytes)?;
+    xattr::set(path, L400_AUTH_ATTR, flat.as_bytes())?;
+    xattr::set(path, L400_AUTH_VERSION_ATTR, b"4")?;
+    xattr::set(
+        path,
+        L400_AUTH_MANIFEST_ATTR,
+        format!("version=4;granular={hash};flat={flat}").as_bytes(),
+    )
+}
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<_> = std::env::args().collect();
+    if args.len() != 3 {
+        return Err(
+            "Usage: message_fixture <seed|revoke-sender|revoke-operator> <synthetic-root>".into(),
+        );
+    }
+    let root = Path::new(&args[2]);
+    let marker = root.join(".synthetic-message-fixture");
+    if fs::symlink_metadata(&marker)?.file_type().is_symlink()
+        || fs::read(&marker)? != b"linux400-test-only"
+    {
+        return Err("Explicit synthetic fixture marker required".into());
+    }
+    if args[1] == "fingerprint-qsysopr" {
+        let path = root.join("QSYS/QSYSOPR");
+        let mut keys = xattr::list(&path)?.collect::<Vec<_>>();
+        keys.sort();
+        let mut hash = Sha256::new();
+        for key in keys {
+            use std::os::unix::ffi::OsStrExt;
+            let name = key.as_bytes();
+            hash.update((name.len() as u64).to_be_bytes());
+            hash.update(name);
+            let bytes = xattr::get(&path, &key)?.unwrap_or_default();
+            hash.update((bytes.len() as u64).to_be_bytes());
+            hash.update(bytes);
+        }
+        let digest: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        println!("{digest}");
+        return Ok(());
+    }
+    let path = root.join("QSYS/FIXMSG");
+    if args[1] == "seed" {
+        // This probe creates only its own synthetic named object, never QSYSOPR.
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        object::catalog_object(
+            &path,
+            "*MSGQ",
+            Some("MSGQ"),
+            Some("Synthetic message authority fixture"),
+        )?;
+        xattr::set(&path, object::L400_OWNER_ATTR, b"ROOT")?;
+        xattr::set(&path, object::L400_OWNER_UID_ATTR, b"0")?;
+        xattr::set(&path, object::L400_ID_ATTR, b"synthetic-native-msgq")?;
+        let doc = serde_json::json!({"version":1,"object_id":"synthetic-native-msgq","owner":"ROOT","owner_uid":0,"users":[{"uid":1001,"profile":"COMPILEUSER","grant":Grant::message_sender()},{"uid":65534,"profile":"NOBODY","grant":Grant::legacy(L400Authority::Change)}],"groups":[],"public":Grant::legacy(L400Authority::Exclude)});
+        install(&path, doc)?;
+    } else {
+        let bytes = xattr::get(&path, "user.l400.auth.granular")?.ok_or("Missing fixture")?;
+        let mut doc: serde_json::Value = serde_json::from_slice(&bytes)?;
+        if doc["object_id"] != "synthetic-native-msgq" || doc["owner"] != "ROOT" {
+            return Err("Refusing non-fixture object".into());
+        }
+        let index = match args[1].as_str() {
+            "revoke-sender" => 0,
+            "revoke-operator" => 1,
+            _ => return Err("Unsupported fixture operation".into()),
+        };
+        doc["users"][index]["grant"] = serde_json::to_value(Grant::legacy(L400Authority::Exclude))?;
+        install(&path, doc)?;
+    }
+    Ok(())
+}

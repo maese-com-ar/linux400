@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 12;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 13;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -28,7 +28,7 @@ impl CommandMetadata {
             | "STRSQL" | "DLTLIB" | "DLTOUTQ" | "DLTSPLF" | "CHGSPLFA" | "DSPFFD" | "CRTSRCPF"
             | "WRKMBRPDM" | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM"
             | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCBLPGM"
-            | "CALL" => "L2",
+            | "CALL" | "SNDPGMMSG" | "DSPMSG" | "SNDRPY" | "L400WAITMSG" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "WRKSPLF" | "WRKOUTQ" | "CRTOUTQ"
             | "DSPSPLF" | "SBMJOB" | "CRTCLPGM" | "CRTLIB" | "WRKLIB" | "DSPLIB" | "ADDLIBLE"
@@ -1556,7 +1556,131 @@ const DATA_AREA_CHANGE_PARAMS: &[CommandParameter] = &[
     },
 ];
 
+const INQUIRY_SEND_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "TOMSGQ",
+        type_: "QUAL",
+        required: true,
+        values: "library/queue",
+        default: "",
+    },
+    CommandParameter {
+        name: "MSGTYPE",
+        type_: "CHAR",
+        required: true,
+        values: "*INQ",
+        default: "*INQ",
+    },
+    CommandParameter {
+        name: "MSG",
+        type_: "CHAR",
+        required: true,
+        values: "1..4096 UTF-8 bytes",
+        default: "",
+    },
+    CommandParameter {
+        name: "KEY",
+        type_: "CHAR",
+        required: true,
+        values: "1..128 ASCII idempotency key",
+        default: "",
+    },
+];
+const INQUIRY_DISPLAY_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "MSGQ",
+        type_: "QUAL",
+        required: true,
+        values: "library/queue",
+        default: "",
+    },
+    CommandParameter {
+        name: "MSGKEY",
+        type_: "DEC",
+        required: false,
+        values: "optional durable inquiry number",
+        default: "",
+    },
+];
+const INQUIRY_REPLY_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "MSGQ",
+        type_: "QUAL",
+        required: true,
+        values: "library/queue",
+        default: "",
+    },
+    CommandParameter {
+        name: "MSGKEY",
+        type_: "DEC",
+        required: true,
+        values: "durable inquiry number",
+        default: "",
+    },
+    CommandParameter {
+        name: "RPY",
+        type_: "CHAR",
+        required: true,
+        values: "1..2048 UTF-8 bytes",
+        default: "",
+    },
+    CommandParameter {
+        name: "KEY",
+        type_: "CHAR",
+        required: true,
+        values: "1..128 ASCII idempotency key",
+        default: "",
+    },
+];
+const INQUIRY_WAIT_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "MSGQ",
+        type_: "QUAL",
+        required: true,
+        values: "library/queue",
+        default: "",
+    },
+    CommandParameter {
+        name: "MSGKEY",
+        type_: "DEC",
+        required: true,
+        values: "durable inquiry number",
+        default: "",
+    },
+    CommandParameter {
+        name: "WAIT",
+        type_: "DEC",
+        required: false,
+        values: "0..30 seconds",
+        default: "0",
+    },
+];
+
 pub const COMMAND_METADATA: &[CommandMetadata] = &[
+    CommandMetadata {
+        name: "SNDPGMMSG",
+        text: "Send authenticated inquiry (service subset; CL INFO remains separate)",
+        authority: "*OBJOPR+*ADD",
+        parameters: INQUIRY_SEND_PARAMS,
+    },
+    CommandMetadata {
+        name: "DSPMSG",
+        text: "Display authorized inquiry queue",
+        authority: "*OBJOPR+*READ",
+        parameters: INQUIRY_DISPLAY_PARAMS,
+    },
+    CommandMetadata {
+        name: "SNDRPY",
+        text: "Reply to authenticated inquiry",
+        authority: "*USE+*ADD",
+        parameters: INQUIRY_REPLY_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400WAITMSG",
+        text: "Wait for own durable inquiry result without queue read",
+        authority: "*OBJOPR+*ADD + sender identity",
+        parameters: INQUIRY_WAIT_PARAMS,
+    },
     CommandMetadata {
         name: "CRTDTAARA",
         text: "Create authenticated character data area",

@@ -632,6 +632,7 @@ impl Manager {
         catalog: Arc<RwLock<()>>,
         guard: Option<KernelGuard>,
         stop: Arc<AtomicBool>,
+        messages: Option<Arc<super::messages::Manager>>,
     ) -> io::Result<()> {
         let mut workers = locked(&self.workers)?;
         let mut index = 0;
@@ -677,6 +678,7 @@ impl Manager {
                 session.context.library_list = job.context.library_list.clone();
                 session.toolchain = toolchain;
                 session.batch = Some(owner.clone());
+                session.messages = messages;
                 session.control = Some(control.clone());
                 Self::authority(
                     &session,
@@ -835,7 +837,7 @@ mod tests {
     }
     fn tick(manager: &Arc<Manager>, stop: Arc<AtomicBool>) {
         manager
-            .tick(None, None, Arc::new(RwLock::new(())), None, stop)
+            .tick(None, None, Arc::new(RwLock::new(())), None, stop, None)
             .unwrap();
     }
 
@@ -960,6 +962,7 @@ mod tests {
             Arc::new(RwLock::new(())),
             None,
             Arc::new(AtomicBool::new(false)),
+            None,
         );
         assert!(result.unwrap_err().to_string().contains("panicked"));
         assert_eq!(state(&manager, number), JobState::Queued);
