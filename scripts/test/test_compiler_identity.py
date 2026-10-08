@@ -62,7 +62,7 @@ def main():
             "mkdir /run/probe/workers; chmod 777 /run/probe/workers; "
             "printf secret > /data/secret; touch /opt/l400/lib/libl400.a; "
             "groupadd -g 1001 compileuser; useradd -u 1001 -g 1001 compileuser")
-        for binary in ["l400-runtime", "l400-session"]:
+        for binary in ["l400-runtime", "l400-session", "l400-bootstrap"]:
             run("docker", "cp", str(binaries / binary), f"{name}:/opt/l400/{binary}")
         with tempfile.TemporaryDirectory(prefix="l400-call-id-") as build:
             program = Path(build) / "identity"
@@ -106,8 +106,9 @@ printf 'worker-uid=%s worker-gid=%s\n' "$(id -u)" "$(id -g)"
             run("docker", "exec", "-i", name, "sh", "-c", f"cat > {path}", input=value)
         run("docker", "exec", name, "sh", "-c",
             "chown -R 0:0 /opt/l400; "
-            "chmod 755 /opt/l400/compiler /opt/l400/identity /opt/l400/l400-runtime /opt/l400/l400-session; "
+            "chmod 755 /opt/l400/compiler /opt/l400/identity /opt/l400/l400-runtime /opt/l400/l400-session /opt/l400/l400-bootstrap; "
             "chmod 600 /opt/l400/toolchain.json")
+        run("docker", "exec", name, "/opt/l400/l400-bootstrap", "--root", "/data", "--quiet")
         daemon = subprocess.Popen(["docker", "exec", "-e", "PGPASSWORD=service-secret", name,
             "sh", "-c", "echo $$ > /run/probe/runtime.pid; exec /opt/l400/l400-runtime --root /data --socket /run/probe/runtime.sock --toolchain-config /opt/l400/toolchain.json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         processes.append(daemon)
@@ -116,6 +117,14 @@ printf 'worker-uid=%s worker-gid=%s\n' "$(id -u)" "$(id -g)"
         if "runtime ready" not in daemon.stdout.readline():
             raise RuntimeError(daemon.stderr.read())
         run("docker", "exec", name, "chmod", "666", "/run/probe/runtime.sock")
+        def operator(source):
+            output = run("docker", "exec", name, "/opt/l400/l400-session", "--socket", "/run/probe/runtime.sock", "--json", "--command", source)
+            result = json.loads(output.stdout)
+            if result["code"] != "CPF0000":
+                raise AssertionError(result)
+            return result
+
+        operator("GRTOBJAUT OBJ(QSYS/QGPL) OBJTYPE(*LIB) USER(COMPILEUSER) AUT(*CHANGE)")
         for uid, gid, expected in [(1001, 1001, 1001), (0, 0, 65534)]:
             client = subprocess.Popen(["docker", "exec", "-i", "--user", f"{uid}:{gid}", name,
                 "/opt/l400/l400-session", "--socket", "/run/probe/runtime.sock", "--json"],
@@ -133,9 +142,42 @@ printf 'worker-uid=%s worker-gid=%s\n' "$(id -u)" "$(id -g)"
             check(f"UID {uid} session identity unchanged by compiler", command(client, "SESSION")["session"]["uid"] == uid)
             called = command(client, "CALL PGM(QTEMP/PROGRAM)")
             check(f"UID {uid} native CALL runs without administrative credentials", f"uid={expected}" in called["message"])
+            # Pending batch uses a permanent program and independent session.
+            command(client, f"CRTPGM PGM(QGPL/BATCH{uid}) SRCFILE(QTEMP/SRC) SRCMBR(MAIN)")
+            operator("HLDJOBQ JOBQ(QBATCH)")
+            submitted = command(client, f"SBMJOB CMD(CALL PGM(QGPL/BATCH{uid})) JOB(BATCH{uid})")
+            number = int(submitted["message"].split()[1])
+            def batch_row():
+                result = operator(f"WRKJOB JOB({number})")
+                table = result["tables"][0]
+                return dict(zip(table["columns"], table["rows"][0]))
+            check(f"UID {uid} held queue preserves authenticated pending batch", batch_row()["STATUS"] == "JOBQ" and int(batch_row()["UID"]) == uid)
             run("docker", "exec", name, "test", "-f", path)
             client.stdin.close()
             client.wait(timeout=10)
+            check(f"UID {uid} pending batch survives submitter disconnect", batch_row()["STATUS"] == "JOBQ")
+            if uid == 1001:
+                run("docker", "exec", name, "sh", "-c", 'kill -TERM "$(cat /run/probe/runtime.pid)"')
+                daemon.wait(timeout=10)
+                if daemon.returncode != 0:
+                    raise AssertionError("Runtime shutdown before pending recovery")
+                daemon = subprocess.Popen(["docker", "exec", "-e", "PGPASSWORD=service-secret", name,
+                    "sh", "-c", "echo $$ > /run/probe/runtime.pid; exec /opt/l400/l400-runtime --root /data --socket /run/probe/runtime.sock --toolchain-config /opt/l400/toolchain.json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                processes.append(daemon)
+                if not select.select([daemon.stdout], [], [], 10)[0] or "runtime ready" not in daemon.stdout.readline():
+                    raise TimeoutError("Runtime restart with pending batch")
+                run("docker", "exec", name, "chmod", "666", "/run/probe/runtime.sock")
+                check("held pending batch survives daemon restart without execution", batch_row()["STATUS"] == "JOBQ")
+            operator("RLSJOBQ JOBQ(QBATCH)")
+            deadline = time.monotonic() + 15
+            while batch_row()["STATUS"] not in ["COMPLETED", "FAILED", "INTERRUPTED"]:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("Batch completion")
+                time.sleep(0.02)
+            check(f"UID {uid} batch has an observed successful result", batch_row()["STATUS"] == "COMPLETED" and batch_row()["RESULT"] == "Exit(0)")
+            log = operator(f"DSPJOBLOG JOB({number})")["message"]
+            check(f"UID {uid} batch executor preserves privilege boundary", f"uid={expected}" in log and "CPF0000" in log)
+
         check("runtime remains alive after both compiler identities", daemon.poll() is None)
         for reason in ["disconnect", "shutdown"]:
             run("docker", "exec", name, "rm", "-f", "/run/probe/workers/pids")

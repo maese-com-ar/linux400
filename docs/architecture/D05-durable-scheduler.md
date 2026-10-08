@@ -1,14 +1,18 @@
 # D05 — Decisiones durables del scheduler
 
-Estado: base de persistencia implementada y contrato parcial. F05 y G05 permanecen abiertos. Este documento no acepta D05/G02 ni certifica un scheduler operacional.
+Estado: persistencia y ejecutor batch autenticado implementados parcialmente. F05 y G05 permanecen abiertos. Este documento no acepta D05/G02 ni certifica un scheduler operacional.
 
 ## Frontera y adopción
 
-`libl400::scheduler` es el núcleo de decisiones para un único dueño de almacenamiento. Todavía no se conecta con `SBMJOB`, el daemon ni la TUI. No ejecuta comandos ni señaliza procesos, y no acepta credenciales desde el protocolo. El integrador debe obtener identidad del peer autenticado, comprobar autoridad sobre cola/subsistema, conservar contexto, crear QTEMP propio y usar un ejecutor que respete UID/GID y perfil de plataforma. Esos pasos son requisitos pendientes, no capacidades implícitas del módulo.
+`libl400::scheduler` es el núcleo de decisiones para un único dueño de almacenamiento. El daemon abre un único store en `.scheduler` y serializa handlers y despachos con el mismo mutex. Cada envío obtiene UID/GID/perfil/grupos del peer autenticado; no se admite USER desde el protocolo. El ejecutor crea sesión/QTEMP independientes, restaura biblioteca actual y library list y revalida identidad y autoridades al despachar. La cola y el subsistema requieren *USE; su administración requiere *ALL.
+
+La primera ruta de servicio acepta `SBMJOB CMD(CALL PGM(...)) JOB(...) JOBQ(QBATCH) JOBPTY(1..99)`. Verifica el programa durante admisión y nuevamente al ejecutarlo. QTEMP del submitter no es una referencia durable y se rechaza. Otros CMD o parámetros se rechazan explícitamente. Un programa CL nativo puede invocar los comandos que ya soporta el runtime mediante el canal privado de capacidades. La desconexión del submitter no cancela el job batch.
+
+El runner conserva la política de CALL existente: imagen sellada, grupos OS limpiados cuando el daemon tiene privilegios, `no_new_privs`, límites y canal privado de runtime. Para el perfil lógico UID 0 el programa nativo ejecuta como nobody; el broker conserva la identidad autorizada. El deadline actual es 30 segundos, incluido tiempo retenido: este bloque no establece una política operacional de jobs largos ni cgroups/job descriptions/classes.
 
 La ruta de directorio se proporciona explícitamente; no se toma de variables del usuario. Se exige un directorio privado del UID del servicio y un lock exclusivo durante toda la instancia. El archivo JSON versionado se reemplaza usando `persistence::atomic_write`, con sincronización de archivo y directorio. Se rechazan archivos públicos, symlinks, hardlinks, versiones desconocidas, estados incoherentes y snapshots mayores de 16 MiB. La pérdida de exclusión o una escritura de resultado incierto impide continuar; se debe cerrar, reabrir y recuperar. No se cambia el modo ni dueño de directorios existentes.
 
-El esquema es nuevo y separado del registry PID histórico: no se lo migra ni se lo sobrescribe. En esta primera base se conserva un snapshot completo por cambio. El límite explícito impide crecimiento ilimitado; retención, migración, escala y backup consistente se deben diseñar antes de adopción operacional.
+El esquema es nuevo y separado del registry PID histórico: no se lo migra ni se lo sobrescribe. En esta primera base se conserva un snapshot completo por cambio. El límite explícito impide crecimiento ilimitado; retención, migraciones futuras, escala y backup consistente se deben diseñar antes de adopción operacional.
 
 ## Identidad, orden y cupos
 
@@ -28,19 +32,28 @@ Cada cola referencia un subsistema existente, tiene hold y límite positivo; cad
 | Queued → Starting | Cola y subsistema habilitados; cupos reservados durables. |
 | Starting → Running | El ejecutor comunica identidad completa del proceso. |
 | Starting → Failed | Error de lanzamiento confirmado. |
-| Running → Completed/Failed | Resultado real del ejecutor: exit o signal. |
-| Starting/Running → Interrupted | Reapertura tras pérdida del dueño del scheduler. |
+| Running ↔ RunningHeld | Señal al grupo propiedad del ejecutor; STOP observado antes de persistir hold. |
+| Running/RunningHeld → Ending | Intención durable antes de TERM/KILL. |
+| Running/RunningHeld → Completed/Failed | Resultado real del ejecutor: exit o signal. |
+| Ending → Ended | Resultado real observado; no basta enviar una señal. |
+| Starting/Running/RunningHeld/Ending → Interrupted | Reapertura tras pérdida del dueño del scheduler. |
 
 La identidad de proceso incluye PID, boot ID y start ticks de `/proc/PID/stat`; el nombre `comm` puede contener espacios y paréntesis. Comparar sólo PID no permite adoptar ni señalizar un proceso. El núcleo permite comprobar identidad vigente, pero no interpreta un PID ausente como éxito.
 
 Al reabrir se persisten los intentos inciertos como `Interrupted`, conservando la identidad cuando se conoce. **Se bloquea todo nuevo despacho mientras haya intentos pendientes de reconciliación**: un proceso huérfano podría seguir consumiendo recursos, o un lanzamiento no registrado podría haber producido efectos. No se relanza, no se mata por PID ni se reconstruye una ejecución a partir de su ausencia.
 
-`acknowledge_interrupted` requiere revisión explícita por un operador autorizado en la integración futura. Conserva el estado interrumpido y marca sólo su reconocimiento, sin repetir el trabajo. Rechaza el reconocimiento cuando la identidad conocida continúa presente. Si `Starting` no registró proceso, el operador debe reconciliar logs/efectos y posibles procesos desconocidos antes de invocar esta API; esta responsabilidad no puede reemplazarse por una llamada automática. Error de persistencia también detiene todo uso del store: `atomic_write` puede fallar después del rename y la memoria anterior ya no sería confiable.
+`acknowledge_interrupted` se expone mediante `RCVJOB JOB(numero) CONFIRM(*YES)` y requiere *ALL sobre la cola y revisión explícita del operador. Conserva el estado interrumpido y marca sólo su reconocimiento, sin repetir el trabajo. Rechaza el reconocimiento cuando la identidad conocida continúa presente. Si `Starting` no registró proceso, el operador debe reconciliar logs/efectos y posibles procesos desconocidos antes de invocar esta API; esta responsabilidad no puede reemplazarse por una llamada automática. Error de persistencia también detiene todo uso del store: `atomic_write` puede fallar después del rename y la memoria anterior ya no sería confiable.
 
-El núcleo rechaza hold/release/end de trabajos reclamados. Un cambio de registro no acredita suspensión/terminación. La confirmación de control de procesos, resultado y recuperación de workers requiere el ejecutor pendiente.
+El servicio implementa HLDJOB/RLSJOB/ENDJOB por número durable. El dueño conserva los Child y bloquea reaping mientras controla sus grupos, verifica identidad completa y nunca señaliza un PID ya liberado. Antes de reaping elimina descendientes del grupo con el líder todavía reservado. STOP se observa en /proc; CONT confirma aceptación de la señal. Un control fallido intenta restaurar el estado previo; si no puede, marca Interrupted y bloquea despacho. Un worker panic detiene el servicio para recuperación conservadora.
+
+HLDJOBQ/RLSJOBQ/CHGJOBQ cambian decisiones durables de cola; STRSBS/ENDSBS/CHGSBSD cambian despacho y cupos. ENDSBS impide nuevos jobs y conserva los existentes; no implementa todas las políticas IBM de fin de subsistema. QBATCH/QBATCHSBS se crean en el store si faltan, asociados a objetos reales de bootstrap. WRKACTJOB/WRKUSRJOB muestran jobs durables autorizados, incluidos resultados; WRKJOB y DSPJOBLOG consultan un número, con visibilidad de propietario o *ALL en cola. Los logs privados contienen la respuesta observada del CALL y tienen límite de lectura explícito. Esto no completa el job log operacional.
+
+El esquema v2 migra snapshots v1 validados, conserva números y pendientes y recupera estados inciertos antes de despachar. El registry PID histórico, comandos directos/FFI y pantallas TUI de jobs no se migran en este bloque. No se deben confundir sus registros/cgroups con esta ruta de servicio. La lista de grupos anidados no es durable: después de crash la reconciliación debe revisar también descendientes/efectos y procesos no registrados. Nunca se reintenta automáticamente.
 
 ## Evidencia y trabajo siguiente
 
 Las pruebas cubren hold/release pendiente, cola retenida tras reinicio, prioridad/FIFO, cupos compartidos y reclamos concurrentes, límites reducidos, exclusión de instancia, secuencia durable, contexto, errores de escritura, datos corruptos y protección de archivos. Se usan procesos Linux reales para obtener identidad y resultado; una ejecución que escribió un efecto antes de perder su checkpoint no vuelve a seleccionarse. Estas sondas invocan el executor explícitamente desde el test; no prueban un daemon de producción ni identidad multiusuario.
 
-Siguiente implementación: dueño de store en el servicio; integración autenticada de colas/subsistemas/job descriptions/classes; executor bajo identidad/contexto correctos; observación y control efectivo de workers; migración de vistas/CL/FFI; journal/logs/spool por número de job; reconciliación operacional. Permanecen pendientes scheduling periódico, zonas horarias, omisiones, mensajes inquiry y respuesta, data areas, spool autenticado, writers y los recorridos A05–A07. No se certifican PostgreSQL, corte de energía, kernel/ZFS, perfil full ni distribución instalada desde estas pruebas dev.
+Siguiente implementación: ampliar admisión y comandos de colas/subsistemas/job descriptions/classes; políticas de recursos y ejecución larga; migración de vistas/CL/FFI; journal/logs/spool por número de job; reconciliación operacional. Permanecen pendientes scheduling periódico, zonas horarias, omisiones, mensajes inquiry y respuesta, data areas, spool autenticado, writers y los recorridos A05–A07. No se certifican PostgreSQL, corte de energía, kernel/ZFS, perfil full ni distribución instalada desde estas pruebas dev.
+
+Las pruebas nuevas del ejecutor usan procesos reales para resultados, hold/release/end, QTEMP, logs, permisos y recuperación. La integración descartable de identidad verifica UID 1001/0, límite de privilegios, desconexión del submitter y reinicio con cola retenida antes de ejecución. Los resultados exactos y la revisión validada se registran en `docs/plan/resume.md`; no se acepta ningún gate operacional.

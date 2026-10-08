@@ -60,3 +60,5 @@ El instalador exige selección de destino y confirmación explícita antes de mo
 `os400-tui/examples/classic_capture.rs` genera capturas completas y atributos de celda. `scripts/test/render_tui_capture.py` las convierte a PNG; requiere Pillow y una fuente monoespaciada.
 
 Para medir una revisión de la consola, ejecutar las pruebas y la integración con perfiles nuevos. `scripts/test/report_tui_coverage.py` toma el log de pruebas, los ejemplos compilados y el directorio de perfiles. Selecciona los ejecutables de esa revisión; evita mezclar binarios históricos del directorio de Cargo.
+
+La sonda `test_compiler_identity.py` incluye batch autenticado sobre los mismos artefactos: programa permanente, cola retenida, UID real, desconexión de submitter, reinicio del daemon y log del ejecutor sin credenciales administrativas. Usa exclusivamente un contenedor descartable con fixtures controlados; no certifica el perfil full ni reemplaza la aceptación F05.

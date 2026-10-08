@@ -1455,6 +1455,13 @@ const SUBMIT_JOB_PARAMS: &[CommandParameter] = &[
         values: "job queue",
         default: "QBATCH",
     },
+    CommandParameter {
+        name: "JOBPTY",
+        type_: "INT",
+        required: false,
+        values: "1-99 (smaller runs first)",
+        default: "50",
+    },
 ];
 
 pub const COMMAND_METADATA: &[CommandMetadata] = &[

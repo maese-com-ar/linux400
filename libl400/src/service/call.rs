@@ -37,7 +37,9 @@ fn invalid(error: impl std::fmt::Display) -> io::Error {
     io::Error::other(error.to_string())
 }
 
-fn parameters(arguments: &[String]) -> io::Result<(String, Option<String>, Vec<String>)> {
+pub(super) fn parameters(
+    arguments: &[String],
+) -> io::Result<(String, Option<String>, Vec<String>)> {
     crate::cl::validate_arguments(arguments).map_err(invalid)?;
     let raw = arguments.join(" ");
     let fields = crate::cl::parse_fields(&raw).map_err(invalid)?;
@@ -168,13 +170,69 @@ fn image(
     Ok(image)
 }
 
-struct Process(Child);
-impl Drop for Process {
-    fn drop(&mut self) {
+pub(super) fn admit(root: &Path, program: &str, library: Option<&str>) -> io::Result<()> {
+    image(&mut Images::default(), root, program, library).map(|_| ())
+}
+
+struct Process(Child, Option<Arc<super::batch::Control>>, bool);
+impl Process {
+    fn poll(&mut self) -> io::Result<Option<std::process::ExitStatus>> {
+        let Some(control) = &self.1 else {
+            return self.0.try_wait();
+        };
+        let mut processes = control
+            .state
+            .lock()
+            .map_err(|_| invalid("Batch control lock poisoned"))?;
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        if unsafe {
+            libc::waitid(
+                libc::P_PID,
+                self.0.id(),
+                &mut info,
+                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+            )
+        } != 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        if unsafe { info.si_pid() } == 0 {
+            return Ok(None);
+        }
+        // Kill remaining descendants while the unreaped leader still owns its
+        // PID/group. Never signal a group after reaping and releasing that PID.
         unsafe {
             libc::kill(-(self.0.id() as i32), libc::SIGKILL);
         }
-        let _ = self.0.wait();
+        let status = self.0.wait()?;
+        self.2 = false;
+        super::batch::Control::exited(&mut processes, self.0.id(), status);
+        Ok(Some(status))
+    }
+}
+impl Drop for Process {
+    fn drop(&mut self) {
+        if let Some(control) = &self.1 {
+            if self.2 {
+                // Even failed registration owns this unreaped Child. Recover a
+                // poisoned bookkeeping lock solely for mandatory child cleanup.
+                let mut processes = control
+                    .state
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                unsafe {
+                    libc::kill(-(self.0.id() as i32), libc::SIGKILL);
+                }
+                if let Ok(status) = self.0.wait() {
+                    super::batch::Control::exited(&mut processes, self.0.id(), status);
+                }
+            }
+        } else {
+            unsafe {
+                libc::kill(-(self.0.id() as i32), libc::SIGKILL);
+            }
+            let _ = self.0.wait();
+        }
     }
 }
 
@@ -206,7 +264,8 @@ pub(super) fn execute(
                 &program,
                 library.as_deref(),
             )
-        })?
+        })
+        .map_err(|error| invalid(format!("Program admission failed: {error}")))?
     };
     session.call_depth += 1;
     if let Some(job) = session.database.as_mut() {
@@ -326,7 +385,20 @@ fn run(
             Ok(())
         });
     }
-    let mut process = Process(command.spawn()?);
+    let mut process = Process(
+        command
+            .spawn()
+            .map_err(|error| invalid(format!("Native spawn failed: {error}")))?,
+        session.control.clone(),
+        true,
+    );
+    if let Some(control) = &process.1
+        && let Err(error) = control.spawned(process.0.id())
+    {
+        // Drop stops and reaps under the control lock, including an unregistered
+        // child. Do not release its PID before owned-group cleanup is complete.
+        return Err(error);
+    }
     drop(endpoint);
     // Retain the sealed image through return so recursive calls share its pages.
     let mut buffer = Vec::new();
@@ -375,7 +447,7 @@ fn run(
                 broker.set_nonblocking(true)?;
             }
         }
-        if let Some(status) = process.0.try_wait()? {
+        if let Some(status) = process.poll()? {
             break status;
         }
         std::thread::sleep(Duration::from_millis(2));
@@ -409,6 +481,69 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn failed_batch_registration_still_kills_and_reaps_owned_child() {
+        use crate::scheduler::{JobContext, JobQueue, Scheduler, Subsystem};
+        use std::sync::Mutex;
+        let root = tempfile::tempdir().unwrap();
+        let mut store = Scheduler::open(&root.path().join("scheduler")).unwrap();
+        store
+            .configure_subsystem(
+                "BATCH",
+                Subsystem {
+                    active: true,
+                    max_active: 1,
+                },
+            )
+            .unwrap();
+        store
+            .configure_queue(
+                "BATCH",
+                JobQueue {
+                    subsystem: "BATCH".into(),
+                    held: false,
+                    max_active: 1,
+                },
+            )
+            .unwrap();
+        let number = store
+            .submit(
+                "TEST",
+                "BATCH",
+                "CALL PGM(QGPL/TEST)",
+                JobContext {
+                    uid: unsafe { libc::geteuid() },
+                    gid: unsafe { libc::getegid() },
+                    supplementary_gids: vec![],
+                    profile: "TEST".into(),
+                    current_library: "QGPL".into(),
+                    library_list: vec!["QGPL".into()],
+                },
+                50,
+            )
+            .unwrap();
+        store.cancel_pending(number).unwrap();
+        let control = super::super::batch::Control::new(Arc::new(Mutex::new(store)), number);
+        let child = Command::new("/bin/sleep")
+            .arg("30")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let process = Process(child, Some(control.clone()), true);
+        assert!(control.spawned(pid).is_err());
+        drop(process);
+        assert!(control.state.lock().unwrap().groups.is_empty());
+        assert_eq!(
+            unsafe { libc::waitpid(pid as i32, std::ptr::null_mut(), libc::WNOHANG) },
+            -1
+        );
+        assert_eq!(
+            io::Error::last_os_error().raw_os_error(),
+            Some(libc::ECHILD)
+        );
+        assert!(!crate::scheduler::ProcessIdentity::read(pid).is_ok());
+    }
     #[test]
     fn execution_image_is_sealed_and_rejects_changed_or_linked_objects() {
         use std::io::{Seek, SeekFrom};

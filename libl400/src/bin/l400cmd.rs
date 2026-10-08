@@ -525,6 +525,10 @@ fn validate_named_args(command: &str, args: &[String], keys: &[&str]) -> Option<
 }
 
 fn dispatch_sbmjob(args: &[String]) -> ExitCode {
+    if extract_named_arg(args, &["JOBPTY"]).is_some() {
+        eprintln!("CPF9898 JOBPTY requires the authenticated scheduler service");
+        return ExitCode::from(1);
+    }
     let cmd = extract_named_arg(args, &["CMD"]).or_else(|| {
         positional_args(args, &["CMD", "JOB", "JOBQ"])
             .first()

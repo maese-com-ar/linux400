@@ -12,6 +12,7 @@ Revisión: 2026-10-08. Linux/400 dispone de una base de ejecución y desarrollo 
 | Datos | Backend directo sled y servicio PostgreSQL opcional. PF/LF, miembros, claves compuestas y duplicadas, decimales exactos, fechas, cursores, bloqueos, SQL y transacciones sobre los mismos datos. |
 | Desarrollo | Miembros fuente, PDM/SEU, DDS inicial de PF/LF y compilación CL/C/COBOL mediante el servicio. Publicación de programas que conserva la versión anterior ante errores. |
 | Llamadas | CALL entre ejecutables CL, C y COBOL con contexto, cursores y transacción del llamador. Overrides por job y nivel de llamada, con fusión y limpieza al retornar. |
+| Batch | Servicio con scheduler durable y admisión autenticada de CALL; prioridad/cupos de cola y subsistema, hold/release/end observados, resultado y log privado por número de job, recuperación conservadora sin retry. Ruta directa/FFI/TUI de jobs aún no migrada. |
 | Consola | Pantallas 80×24/132×27, acceso, menús, F4/F9 y navegación con estado. PDM permite elegir archivo fuente y enviar opciones múltiples; SEU protege cambios sin guardar. Spool local presenta atributos persistidos, opciones múltiples y visor con recarga. Bibliotecas, objetos, trabajos, perfiles y autoridades procesan tandas con destinos capturados y ayuda de la operación activa; jobs, deshabilitaciones y revocaciones tienen confirmación individual. |
 | Plataforma | Herramientas de userspace, rootfs, initramfs, ISO, instalación, soporte y migración. Los artefactos finales requieren calificación. |
 
@@ -19,7 +20,7 @@ Los contratos y límites se publican en [arquitectura](architecture/) y en la [m
 
 ## Requisitos abiertos
 
-- Scheduler persistente, subsistemas y colas efectivos, mensajes con respuesta, data areas y writers.
+- Completar scheduler operacional: comandos/admisión, job descriptions/classes, recursos, jobs largos, planificación periódica y reconciliación de workers. Mensajes con respuesta, data areas, spool autenticado y writers.
 - Identidad general por biblioteca/nombre/tipo, ciclo completo de perfiles y autoridades especiales.
 - DDS completo, administración de journal, migración productiva y recuperación instalada.
 - RPG, adaptación de archivos COBOL, SQL embebido, parámetros por referencia, módulos, service programs y depuración.

@@ -128,3 +128,7 @@ La interfaz interna `L400RCD` ofrece cursores por job, lectura en ambas direccio
 Las respuestas estructuradas conservan campos nulos y caracteres de separación. La edición de registros de la TUI usa temporalmente la representación JSON de `VALUES`; los formularios de campos y la metadata de prompts requieren completar D06/D08.
 
 Los parámetros admitidos y las diferencias se documentan en [D04](architecture/D04-data-engine.md). La prueba integrada no sustituye la aceptación de los comandos conforme a su contrato completo.
+
+## Ruta batch autenticada — 2026-10-08 (L2 partial)
+
+La tabla histórica anterior describe rutas directas y no acredita el nuevo scheduler. En servicio, SBMJOB acepta únicamente CMD(CALL PGM(...)), JOB, JOBQ y JOBPTY. HLDJOB/RLSJOB/ENDJOB, WRKJOB y DSPJOBLOG usan número durable, no PID. WRKACTJOB/WRKUSRJOB presentan los jobs autorizados, incluidos terminados. HLDJOBQ/RLSJOBQ/CHGJOBQ(MAXACT) y STRSBS/ENDSBS/CHGSBSD(MAXACT) gobiernan despacho persistente; ENDSBS conserva trabajos existentes. RCVJOB CONFIRM(*YES) reconoce interrupciones sin retry tras revisión. Parámetros fuera de este alcance fallan explícitamente. Detalles, límites y dependencias pendientes: [D05](architecture/D05-durable-scheduler.md). No hay aceptación G05 ni migración de FFI/TUI/registry histórico.

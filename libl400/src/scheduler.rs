@@ -12,7 +12,7 @@ use std::io::{self, Read};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 const MAX_STATE_BYTES: u64 = 16 * 1024 * 1024;
 
 fn invalid(message: impl ToString) -> io::Error {
@@ -79,6 +79,9 @@ pub enum JobState {
     Held,
     Starting,
     Running,
+    RunningHeld,
+    Ending,
+    Ended,
     Completed,
     Failed,
     Cancelled,
@@ -87,7 +90,27 @@ pub enum JobState {
 
 impl JobState {
     fn consumes_slot(self) -> bool {
-        matches!(self, Self::Starting | Self::Running)
+        matches!(
+            self,
+            Self::Starting | Self::Running | Self::RunningHeld | Self::Ending
+        )
+    }
+}
+
+impl std::fmt::Display for JobState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Queued => "JOBQ",
+            Self::Held | Self::RunningHeld => "HELD",
+            Self::Starting => "STARTING",
+            Self::Running => "ACTIVE",
+            Self::Ending => "ENDING",
+            Self::Ended => "ENDED",
+            Self::Completed => "COMPLETED",
+            Self::Failed => "FAILED",
+            Self::Cancelled => "CANCELLED",
+            Self::Interrupted => "INTERRUPTED",
+        })
     }
 }
 
@@ -249,7 +272,16 @@ impl Snapshot {
                 JobState::Queued | JobState::Held | JobState::Starting => {
                     job.process.is_none() && job.result.is_none()
                 }
-                JobState::Running => job.process.is_some() && job.result.is_none(),
+                JobState::Running | JobState::RunningHeld | JobState::Ending => {
+                    job.process.is_some() && job.result.is_none()
+                }
+                JobState::Ended => {
+                    job.process.is_some()
+                        && matches!(
+                            job.result,
+                            Some(JobResult::Exit(_) | JobResult::Signal(1..))
+                        )
+                }
                 JobState::Completed => {
                     job.process.is_some() && job.result == Some(JobResult::Exit(0))
                 }
@@ -305,7 +337,7 @@ impl Scheduler {
         }
         let lock = crate::service::lock_catalog_root(directory)?;
         let path = directory.join("state.json");
-        let state = match OpenOptions::new()
+        let mut state = match OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(&path)
@@ -327,6 +359,10 @@ impl Scheduler {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Snapshot::default(),
             Err(error) => return Err(error),
         };
+        let migrated = state.version == 1;
+        if migrated {
+            state.version = VERSION;
+        }
         state.validate()?;
         let mut scheduler = Self {
             directory: directory.into(),
@@ -334,11 +370,12 @@ impl Scheduler {
             state,
             poisoned: false,
         };
-        if scheduler
-            .state
-            .jobs
-            .values()
-            .any(|job| job.state.consumes_slot())
+        if migrated
+            || scheduler
+                .state
+                .jobs
+                .values()
+                .any(|job| job.state.consumes_slot())
         {
             scheduler.change(|state| {
                 for job in state
@@ -546,6 +583,53 @@ impl Scheduler {
         })
     }
 
+    pub(crate) fn acknowledge_hold(&mut self, number: u64, held: bool) -> io::Result<()> {
+        self.change(|state| {
+            let job = state
+                .jobs
+                .get_mut(&number)
+                .ok_or_else(|| invalid("Unknown job"))?;
+            if !matches!(job.state, JobState::Running | JobState::RunningHeld) {
+                return Err(invalid("Job is not running"));
+            }
+            job.state = if held {
+                JobState::RunningHeld
+            } else {
+                JobState::Running
+            };
+            Ok(())
+        })
+    }
+
+    pub(crate) fn mark_ending(&mut self, number: u64) -> io::Result<()> {
+        self.change(|state| {
+            let job = state
+                .jobs
+                .get_mut(&number)
+                .ok_or_else(|| invalid("Unknown job"))?;
+            if !matches!(job.state, JobState::Running | JobState::RunningHeld) {
+                return Err(invalid("Job is not running"));
+            }
+            job.state = JobState::Ending;
+            Ok(())
+        })
+    }
+
+    pub(crate) fn interrupt(&mut self, number: u64) -> io::Result<()> {
+        self.change(|state| {
+            let job = state
+                .jobs
+                .get_mut(&number)
+                .ok_or_else(|| invalid("Unknown job"))?;
+            if !job.state.consumes_slot() {
+                return Err(invalid("Job has no uncertain attempt"));
+            }
+            job.state = JobState::Interrupted;
+            job.result = Some(JobResult::Interrupted);
+            Ok(())
+        })
+    }
+
     /// Record a verified executor result. This does not infer success from a
     /// missing PID or overwrite a terminal result after recovery.
     pub fn finish(&mut self, number: u64, result: JobResult) -> io::Result<()> {
@@ -556,8 +640,14 @@ impl Scheduler {
                 .ok_or_else(|| invalid("Unknown job"))?;
             job.state = match (&result, job.state) {
                 (JobResult::LaunchError(_), JobState::Starting) => JobState::Failed,
-                (JobResult::Exit(0), JobState::Running) => JobState::Completed,
-                (JobResult::Exit(_) | JobResult::Signal(_), JobState::Running) => JobState::Failed,
+                (JobResult::Exit(_) | JobResult::Signal(_), JobState::Ending) => JobState::Ended,
+                (JobResult::Exit(0), JobState::Running | JobState::RunningHeld) => {
+                    JobState::Completed
+                }
+                (
+                    JobResult::Exit(_) | JobResult::Signal(_),
+                    JobState::Running | JobState::RunningHeld,
+                ) => JobState::Failed,
                 _ => return Err(invalid("Invalid completion transition")),
             };
             job.result = Some(result);
@@ -1124,7 +1214,7 @@ mod tests {
             assert!(Scheduler::open(&root.path().join("scheduler")).is_err());
             assert_eq!(fs::read(&path).unwrap(), bytes);
         }
-        state.version = 2;
+        state.version = VERSION + 1;
         fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
         assert!(Scheduler::open(&root.path().join("scheduler")).is_err());
         fs::write(&path, valid).unwrap();
@@ -1206,6 +1296,28 @@ mod tests {
         assert_eq!(
             scheduler.snapshot().unwrap().jobs[&number].result,
             Some(JobResult::Interrupted)
+        );
+    }
+    #[test]
+    fn version_one_migration_preserves_pending_jobs_and_writes_current_version() {
+        let (root, mut scheduler) = fixture(1);
+        let number = submit(&mut scheduler, 50);
+        let mut legacy = scheduler.snapshot().unwrap().clone();
+        legacy.version = 1;
+        drop(scheduler);
+        let path = root.path().join("scheduler/state.json");
+        fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let scheduler = Scheduler::open(&root.path().join("scheduler")).unwrap();
+        assert_eq!(scheduler.snapshot().unwrap().version, VERSION);
+        assert_eq!(
+            scheduler.snapshot().unwrap().jobs[&number].state,
+            JobState::Queued
+        );
+        assert_eq!(
+            serde_json::from_slice::<Snapshot>(&fs::read(path).unwrap())
+                .unwrap()
+                .version,
+            VERSION
         );
     }
 }

@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
+mod batch;
 mod call;
 pub(crate) mod catalog;
 mod compile;
@@ -257,6 +258,7 @@ pub struct Service {
     socket_inode: u64,
     _lock: File,
     kernel_guard: Option<KernelGuard>,
+    batch: Arc<batch::Manager>,
     database: Option<Arc<crate::postgres::Database>>,
     toolchain: Option<Arc<compile::Toolchain>>,
 }
@@ -312,6 +314,7 @@ impl Service {
                 fs::remove_dir_all(entry.path())?;
             }
         }
+        let batch = batch::Manager::open(&root)?;
         let listener = UnixListener::bind(socket)?;
         fs::set_permissions(socket, fs::Permissions::from_mode(0o660))?;
         let socket_inode = fs::symlink_metadata(socket)?.ino();
@@ -322,6 +325,7 @@ impl Service {
             socket_inode,
             _lock: lock,
             kernel_guard: None,
+            batch,
             database: None,
             toolchain: None,
         })
@@ -364,6 +368,16 @@ impl Service {
                 }
                 next_check = std::time::Instant::now() + Duration::from_millis(100);
             }
+            if let Err(error) = self.batch.tick(
+                self.database.clone(),
+                self.toolchain.clone(),
+                catalog_lock.clone(),
+                self.kernel_guard.clone(),
+                cancellation.clone(),
+            ) {
+                protection_error = Some(error);
+                break;
+            }
             match self.listener.accept() {
                 Ok((mut stream, _)) => {
                     if let Err(error) = stream
@@ -383,6 +397,7 @@ impl Service {
                     let root = self.root.clone();
                     let database = self.database.clone();
                     let toolchain = self.toolchain.clone();
+                    let batch = self.batch.clone();
                     let catalog_lock = catalog_lock.clone();
                     let active = active.clone();
                     let shutdown = match stream.try_clone() {
@@ -406,6 +421,7 @@ impl Service {
                                         catalog_lock,
                                         kernel_guard,
                                         toolchain,
+                                        batch,
                                     )
                                 })
                             });
@@ -439,6 +455,7 @@ impl Service {
         for (worker, _) in workers {
             let _ = worker.join();
         }
+        self.batch.join();
         match protection_error {
             Some(error) => Err(error),
             None => Ok(()),
@@ -465,6 +482,8 @@ struct Session {
     peer: PeerCredentials,
     call_depth: usize,
     images: call::Images,
+    batch: Option<Arc<batch::Manager>>,
+    control: Option<Arc<batch::Control>>,
 }
 
 impl Session {
@@ -498,6 +517,8 @@ impl Session {
             peer,
             call_depth: 0,
             images: call::Images::default(),
+            batch: None,
+            control: None,
         };
         fs::DirBuilder::new()
             .mode(0o700)
@@ -902,6 +923,7 @@ fn serve_connection(
     catalog_lock: Arc<std::sync::RwLock<()>>,
     kernel_guard: Option<KernelGuard>,
     toolchain: Option<Arc<compile::Toolchain>>,
+    batch: Arc<batch::Manager>,
 ) -> io::Result<()> {
     if let Some(guard) = &kernel_guard {
         guard.check()?;
@@ -914,6 +936,7 @@ fn serve_connection(
         }
     };
     session.toolchain = toolchain;
+    session.batch = Some(batch);
     loop {
         let request = match read_frame::<Request>(&mut stream) {
             Ok(request) => request,
@@ -958,6 +981,41 @@ fn execute_request(
     }
     if crate::cancellation::requested() {
         return Response::status("CPF9898", "Execution cancelled");
+    }
+    if batch::Manager::handles(&request.command.trim().to_ascii_uppercase()) {
+        let result = (|| {
+            let _locked = catalog_lock
+                .try_read()
+                .map_err(|_| io::Error::other("Catalog is in use; retry batch command"))?;
+            if let Some(guard) = kernel_guard {
+                guard.check()?;
+            }
+            if filesystem::pending(&session.context.root)? {
+                return Err(io::Error::other(
+                    "Catalog recovery required; restart service",
+                ));
+            }
+            session
+                .batch
+                .as_ref()
+                .ok_or_else(|| io::Error::other("Scheduler is not configured"))
+                .and_then(|owner| owner.command(session, &request))
+        })();
+        let response = Response {
+            session: Some(session.info()),
+            ..match result {
+                Ok(response) => response,
+                Err(error) => Response::status("CPF0001", error),
+            }
+        };
+        return if serde_json::to_vec(&response).map_or(true, |bytes| bytes.len() > MAX_FRAME) {
+            Response::status(
+                "CPF9898",
+                "Scheduler result exceeds transport limit; select one JOB",
+            )
+        } else {
+            response
+        };
     }
     if request.command.trim().eq_ignore_ascii_case("CALL") {
         let result = call::execute(session, &request.arguments, catalog_lock, kernel_guard);

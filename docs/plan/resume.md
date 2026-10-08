@@ -2,6 +2,32 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Continuación cloud linux400 — ejecutor batch autenticado, 2026-10-08
+
+Partida de este bloque: `6bb43c1` sobre los commits locales `02dab39` y `f6d4530`; se conservó el alcance maestro completo. El daemon ahora es dueño del scheduler persistente y despacha CALL nativo mediante sesión autenticada independiente con QTEMP propio, biblioteca/lista restauradas y revalidación de identidad y autoridades de programa/cola/subsistema. El envío no admite USER proporcionado por el cliente ni referencias al QTEMP del submitter. Sólo CMD(CALL PGM(...)) está conectado en esta primera ruta; otros ejecutores se rechazan explícitamente.
+
+Colas y subsistemas gobiernan prioridad/FIFO y cupos reales. HLD/RLSJOBQ, CHGJOBQ(MAXACT), STR/ENDSBS y CHGSBSD(MAXACT) persisten decisiones; ENDSBS detiene nuevos despachos, no termina jobs existentes. HLD/RLSJOB y ENDJOB controlan grupos propiedad del ejecutor con identidad PID/boot/start, conservando el Child sin reap hasta terminar señales/limpieza. STOP se observa antes de marcar hold; fin sólo pasa a ENDED cuando se observa exit/signal. Fallos intentan restaurar control; incertidumbre bloquea despacho. Un panic del worker detiene el dueño para recuperación. Se corrigió además la limpieza de registro fallido para no señalizar un PID después de reap.
+
+WRKJOB/DSPJOBLOG consultan número durable y restringen visibilidad/control por propietario o *ALL de cola. WRKACTJOB/WRKUSRJOB ofrecen la lista de jobs durables autorizados, incluidos terminados. Esquema v2 migra v1, conserva pendientes/resultados y registra intentos inciertos como Interrupted. RCVJOB exige *ALL y CONFIRM(*YES), no hace retry ni certifica ausencia de efectos. Logs privados persistidos; límite explícito de respuesta. La desconexión del submitter no cancela batch.
+
+Las pruebas se desarrollaron con el código: nueve tests de manager/executor, uno de migración v1 y uno de limpieza tras registro fallido. Acreditan procesos Linux reales, resultados/logs/QTEMP, hold/release/end, permisos, cola retenida tras reapertura, revalidación de autoridad, interrupción y worker panic. La sonda Docker verifica UID 1001 y 0, política root lógico → OS nobody, privilegios del programa, envío retenido, desconexión de submitter y reinicio real del daemon antes del despacho. No se cambiaron permisos de artefactos fuente ni configuración permanente.
+
+Evidencia: `output/validation/cloud-batch-release-check-20261008/` conserva formato, Clippy userspace/all-targets, suite Rust, build congelado, scanner, integración nativa y manifest SHA-256 de artefactos. Cierre Rust: 393 tests aprobados (11 nuevos en este bloque); integración CL/C/COBOL 24, compiler/batch identity 24, runtime identity 9, DDS 67 y PostgreSQL con clientes/autoridades/catálogo/COBOL/registros/DDS/CALL/crashes 331: total 455. No se midió cobertura instrumentada nueva. Los logs preliminares y fallos de fixture se conservan en la evidencia adicional; no se deshabilitaron pruebas. PostgreSQL se ejecuta en contexto aprobado fuera del namespace que confunde UID Docker, sin modificar el mapa ni crear cuentas host.
+
+Límites: permanece el deadline CALL de 30 segundos (incluido hold); faltan política de jobs largos, cgroups/classes/job descriptions, admisión/comandos completos, planificación periódica/timezones y reconciliación operacional de descendientes no registrados. Registry PID directo, FFI y pantallas de jobs TUI no se migran ni se certifican por este bloque. Mensajes inquiry/respuesta, data areas, spool autenticado/writers y F06–F13 siguen pendientes conforme al plan. No se acepta D05/G02/G05, perfil full, ISO ni ningún gate operacional desde estos tests dev.
+
+Publicación: el padre autorizó push normal de commits verificados a la misma rama draft WIP. El único intento actual fue rechazado por GitHub con HTTP 403: `Permission to andrescastiglia/linux400.git denied to acpaysa`. No se reintentó, no se modificaron credenciales/red/seguridad ni se buscó eludirlo. Lectura posterior confirmó remoto todavía en `64ebd917fa0c9b46b78a5af0751c3e4dc38691c8`. El ajuste necesario es que la conexión GitHub utilizada por este entorno tenga identidad autorizada con escritura en ese repositorio; debe gestionarlo el usuario/padre. No hubo merge, tag, release, deploy ni publicación de paquetes.
+
+Preservación: commits locales coherentes y bundle completo `/workspace/linux400-cloud-batch-20261008.bundle`; evidencia `/workspace/linux400-cloud-batch-evidence-20261008.tar.gz`. El cierre verifica bundle y SHA-256 y reporta HEAD exacto. Recuperación soportada en otro checkout cloud:
+
+```sh
+git bundle verify /workspace/linux400-cloud-batch-20261008.bundle
+git clone -b wip/local-recovery-2026-10-08 \
+  /workspace/linux400-cloud-batch-20261008.bundle /workspace/linux400-batch-recovered
+```
+
+Se conservan también el bundle y evidencia anteriores (`linux400-cloud-continuation-20261008.bundle`, `linux400-cloud-evidence-20261008.tar.gz`). No se afirma que un bundle local se restaure automáticamente en una tarea nueva: el padre debe transferir/verificar estos artefactos. Siguiente bloque: ampliar el contrato batch y vistas autenticadas según D05; continuar servicios F05 independientes (mensajes con respuesta, data areas, spool/writers) respetando dependencias y alcance F06–F13.
+
 ## Cierre cloud linux400 — integración y preservación, 2026-10-08
 
 Bloques locales previos: `02dab39` (tandas/ayuda TUI) y `f6d4530` (núcleo durable F05). Se completó además la adaptación de fixtures multiusuario al umask restrictivo: runtime/clientes usan copias temporales readonly ejecutables; la prueba del compilador ajusta sólo copias dentro de su contenedor descartable. Los artefactos fuente siguen en modo 0700. No se modificaron usuarios, credenciales, red ni permisos persistentes.

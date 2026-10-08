@@ -1,0 +1,1076 @@
+//! Authenticated admission and executor ownership for the durable scheduler.
+use super::{
+    KernelGuard, PROTOCOL_VERSION, PeerCredentials, Request, Response, ResultTable, Session,
+    compile, execute_request,
+};
+use crate::scheduler::{
+    JobContext, JobQueue, JobResult, JobState, ProcessIdentity, Scheduler, Subsystem,
+};
+use std::os::unix::process::ExitStatusExt;
+use std::{
+    collections::BTreeMap,
+    fs, io,
+    path::Path,
+    process::ExitStatus,
+    sync::{
+        Arc, Mutex, RwLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::JoinHandle,
+};
+
+fn invalid(message: impl ToString) -> io::Error {
+    io::Error::other(message.to_string())
+}
+fn locked<T>(mutex: &Mutex<T>) -> io::Result<std::sync::MutexGuard<'_, T>> {
+    mutex
+        .lock()
+        .map_err(|_| invalid("Batch owner lock poisoned"))
+}
+
+pub(super) struct Control {
+    pub(super) state: Mutex<Processes>,
+    store: Arc<Mutex<Scheduler>>,
+    number: u64,
+    launched: AtomicBool,
+}
+#[derive(Default)]
+pub(super) struct Processes {
+    pub(super) groups: BTreeMap<u32, ProcessIdentity>,
+    primary: Option<u32>,
+    outcome: Option<JobResult>,
+    held: bool,
+}
+impl Control {
+    pub(super) fn new(store: Arc<Mutex<Scheduler>>, number: u64) -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::new(Processes::default()),
+            store,
+            number,
+            launched: AtomicBool::new(false),
+        })
+    }
+    pub(super) fn spawned(&self, pid: u32) -> io::Result<()> {
+        self.launched.store(true, Ordering::Release);
+        let identity = ProcessIdentity::read(pid)?;
+        let mut processes = locked(&self.state)?;
+        if locked(&self.store)?.snapshot()?.jobs[&self.number].state == JobState::Ending {
+            return Err(invalid("Batch is ending"));
+        }
+        if processes.primary.is_none() {
+            locked(&self.store)?.mark_started(self.number, identity.clone())?;
+            processes.primary = Some(pid);
+        }
+        processes.groups.insert(pid, identity);
+        if processes.held {
+            signal(pid, libc::SIGSTOP)?;
+        }
+        Ok(())
+    }
+    pub(super) fn exited(processes: &mut Processes, pid: u32, status: ExitStatus) {
+        processes.groups.remove(&pid);
+        if processes.primary == Some(pid) {
+            processes.outcome = Some(match status.code() {
+                Some(code) => JobResult::Exit(code),
+                None => JobResult::Signal(status.signal().unwrap_or(libc::SIGKILL)),
+            });
+        }
+    }
+    fn set_hold(&self, held: bool) -> io::Result<()> {
+        let mut processes = locked(&self.state)?;
+        if processes.groups.is_empty() {
+            return Err(invalid("Worker is completing; refresh job"));
+        }
+        if !matches!(
+            locked(&self.store)?.snapshot()?.jobs[&self.number].state,
+            JobState::Running | JobState::RunningHeld
+        ) {
+            return Err(invalid("Job is not running"));
+        }
+        for identity in processes.groups.values() {
+            if !identity.is_current()? {
+                return Err(invalid("Worker identity changed"));
+            }
+        }
+        let previous = processes.held;
+        let change = (|| -> io::Result<()> {
+            for identity in processes.groups.values() {
+                signal(
+                    identity.pid,
+                    if held { libc::SIGSTOP } else { libc::SIGCONT },
+                )?;
+            }
+            if held {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+                loop {
+                    let stopped = processes.groups.keys().all(|pid| {
+                        fs::read_to_string(format!("/proc/{pid}/status")).is_ok_and(|text| {
+                            text.lines().any(|line| {
+                                line.starts_with("State:")
+                                    && (line.contains("T (") || line.contains("t ("))
+                            })
+                        })
+                    });
+                    if stopped {
+                        break;
+                    }
+                    if std::time::Instant::now() >= deadline {
+                        return Err(invalid("Process suspension was not acknowledged"));
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                }
+            }
+            locked(&self.store)?.acknowledge_hold(self.number, held)?;
+            Ok(())
+        })();
+        if let Err(error) = change {
+            // Child owners cannot reap while this lock is held. Restore the prior
+            // process state; if that is uncertain, block dispatch for reconciliation.
+            let restored = processes
+                .groups
+                .keys()
+                .map(|pid| {
+                    signal(
+                        *pid,
+                        if previous {
+                            libc::SIGSTOP
+                        } else {
+                            libc::SIGCONT
+                        },
+                    )
+                    .is_ok()
+                })
+                .fold(true, |restored, current| restored & current);
+            if !restored {
+                locked(&self.store)?.interrupt(self.number)?;
+            }
+            return Err(error);
+        }
+        processes.held = held;
+        Ok(())
+    }
+    fn end(&self, immediate: bool) -> io::Result<()> {
+        let mut processes = locked(&self.state)?;
+        if processes.groups.is_empty() {
+            return Err(invalid("Worker is completing; refresh job"));
+        }
+        for identity in processes.groups.values() {
+            if !identity.is_current()? {
+                return Err(invalid("Worker identity changed"));
+            }
+        }
+        // Persist intent first. A failed signal leaves ENDING, never a false Ended.
+        locked(&self.store)?.mark_ending(self.number)?;
+        for identity in processes.groups.values() {
+            signal(identity.pid, libc::SIGCONT)?;
+            signal(
+                identity.pid,
+                if immediate {
+                    libc::SIGKILL
+                } else {
+                    libc::SIGTERM
+                },
+            )?;
+        }
+        processes.held = false;
+        Ok(())
+    }
+}
+fn signal(pid: u32, signal: i32) -> io::Result<()> {
+    if pid == 0 || pid > i32::MAX as u32 {
+        return Err(invalid("Invalid worker process group"));
+    }
+    // Caller holds Control.state. The owning Child cannot reap/release this PID
+    // until that lock is released, preventing PID/group reuse during control.
+    if unsafe { libc::kill(-(pid as i32), signal) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+pub(super) struct Manager {
+    store: Arc<Mutex<Scheduler>>,
+    controls: Mutex<BTreeMap<u64, Arc<Control>>>,
+    workers: Mutex<Vec<JoinHandle<()>>>,
+    root: std::path::PathBuf,
+}
+impl Manager {
+    pub(super) fn open(root: &Path) -> io::Result<Arc<Self>> {
+        let mut store = Scheduler::open(&root.join(".scheduler"))?;
+        if !store.snapshot()?.subsystems.contains_key("QBATCHSBS") {
+            store.configure_subsystem(
+                "QBATCHSBS",
+                Subsystem {
+                    active: true,
+                    max_active: 1,
+                },
+            )?;
+        }
+        if !store.snapshot()?.queues.contains_key("QBATCH") {
+            let queue_path = root.join("QSYS/QBATCH");
+            let held = if queue_path.exists() {
+                crate::read_string_attr(&queue_path, crate::storage::L400_JOBQ_STATUS_ATTR)
+                    .map_err(invalid)?
+                    .as_deref()
+                    == Some("*HLD")
+            } else {
+                false
+            };
+            let max_active = if queue_path.exists() {
+                crate::read_string_attr(&queue_path, crate::storage::L400_JOBQ_MAX_ACTIVE_ATTR)
+                    .map_err(invalid)?
+                    .map(|text| text.parse::<u32>().map_err(invalid))
+                    .transpose()?
+                    .unwrap_or(1)
+            } else {
+                1
+            };
+            store.configure_queue(
+                "QBATCH",
+                JobQueue {
+                    subsystem: "QBATCHSBS".into(),
+                    held,
+                    max_active,
+                },
+            )?;
+        }
+        super::private_directory(&root.join(".scheduler/logs"))?;
+        Ok(Arc::new(Self {
+            store: Arc::new(Mutex::new(store)),
+            controls: Mutex::new(BTreeMap::new()),
+            workers: Mutex::new(Vec::new()),
+            root: root.into(),
+        }))
+    }
+    fn authority(
+        session: &Session,
+        name: &str,
+        kind: &str,
+        authority: crate::auth::L400Authority,
+    ) -> io::Result<()> {
+        crate::object::validate_object_name(name).map_err(invalid)?;
+        crate::context::with_context(&session.context, || {
+            super::catalog::library_authority("QSYS", crate::auth::L400Authority::Use)
+        })
+        .map_err(invalid)?;
+        let path = session.context.root.join("QSYS").join(name);
+        if crate::object::describe_object(&path)
+            .map_err(invalid)?
+            .objtype
+            != kind
+            || !crate::auth::check_authority_for_identity(
+                &path,
+                &session.context.identity,
+                authority,
+            )
+            .map_err(invalid)?
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Batch authority insufficient",
+            ));
+        }
+        Ok(())
+    }
+    pub(super) fn handles(command: &str) -> bool {
+        matches!(
+            command,
+            "SBMJOB"
+                | "WRKACTJOB"
+                | "WRKUSRJOB"
+                | "WRKJOB"
+                | "WRKJOBQ"
+                | "HLDJOBQ"
+                | "RLSJOBQ"
+                | "CHGJOBQ"
+                | "STRSBS"
+                | "ENDSBS"
+                | "CHGSBSD"
+                | "HLDJOB"
+                | "RLSJOB"
+                | "ENDJOB"
+                | "RCVJOB"
+                | "DSPJOBLOG"
+        )
+    }
+    pub(super) fn command(&self, session: &Session, request: &Request) -> io::Result<Response> {
+        crate::cl::validate_arguments(&request.arguments).map_err(invalid)?;
+        let command = request.command.trim().to_ascii_uppercase();
+        let fields = crate::cl::parse_fields(&request.arguments.join(" ")).map_err(invalid)?;
+        let allowed: &[&str] = match command.as_str() {
+            "SBMJOB" => &["CMD", "JOB", "JOBQ", "JOBPTY"],
+            "WRKJOBQ" | "HLDJOBQ" | "RLSJOBQ" => &["JOBQ"],
+            "CHGJOBQ" => &["JOBQ", "MAXACT"],
+            "STRSBS" | "ENDSBS" => &["SBS"],
+            "CHGSBSD" => &["SBS", "MAXACT"],
+            "WRKACTJOB" | "WRKUSRJOB" => &[],
+            "ENDJOB" => &["JOB", "OPTION"],
+            "RCVJOB" => &["JOB", "CONFIRM"],
+            _ => &["JOB"],
+        };
+        if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
+            return Err(invalid("Unsupported scheduler parameter"));
+        }
+        let option = fields.get("OPTION").map_or("*CNTRLD", String::as_str);
+        if command == "ENDJOB" && !["*CNTRLD", "*IMMED"].contains(&option) {
+            return Err(invalid("Invalid ENDJOB OPTION"));
+        }
+        let mut store = locked(&self.store)?;
+        if command == "SBMJOB" {
+            let queue_name = fields
+                .get("JOBQ")
+                .map_or("QBATCH", String::as_str)
+                .to_ascii_uppercase();
+            let queue = queue_name.as_str();
+            Self::authority(session, queue, "*JOBQ", crate::auth::L400Authority::Use)?;
+            let subsystem = &store
+                .snapshot()?
+                .queues
+                .get(queue)
+                .ok_or_else(|| invalid("Queue not associated with scheduler"))?
+                .subsystem;
+            Self::authority(session, subsystem, "*SBSD", crate::auth::L400Authority::Use)?;
+            let text = fields
+                .get("CMD")
+                .ok_or_else(|| invalid("CMD is required"))?;
+            let tokens = crate::cl::tokenize(text).map_err(invalid)?;
+            if tokens
+                .first()
+                .is_none_or(|word| !word.eq_ignore_ascii_case("CALL"))
+            {
+                return Err(invalid(
+                    "This scheduler executor currently requires CMD(CALL PGM(...)); other command executors remain pending",
+                ));
+            }
+            let (program, library, _) = super::call::parameters(&tokens[1..])?;
+            let path = crate::context::with_context(&session.context, || {
+                crate::object::resolve_object_path(&self.root, &program, library.as_deref())
+            })
+            .map_err(invalid)?;
+            if path.starts_with(&session.context.qtemp) {
+                return Err(invalid("Pending batch cannot reference submitting QTEMP"));
+            }
+            // Resolve now, and check again at dispatch. No untrusted executable path.
+            crate::context::with_context(&session.context, || {
+                super::call::admit(&self.root, &program, library.as_deref())
+            })?;
+            let identity = &session.context.identity;
+            let context = JobContext {
+                uid: identity.uid,
+                gid: session.peer.gid,
+                supplementary_gids: identity.group_ids.clone(),
+                profile: identity.profile.clone(),
+                current_library: session.context.current_library.clone(),
+                library_list: session.context.library_list.clone(),
+            };
+            let priority = fields
+                .get("JOBPTY")
+                .map_or(Ok(50), |text| text.parse::<u8>().map_err(invalid))?;
+            let number = store.submit(
+                fields.get("JOB").map_or("QBATCH", String::as_str),
+                queue,
+                text,
+                context,
+                priority,
+            )?;
+            return Ok(Response::status(
+                "CPF0000",
+                format!("Job {number} submitted durably"),
+            ));
+        }
+        if matches!(
+            command.as_str(),
+            "WRKJOBQ" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ"
+        ) {
+            let queue_name = fields
+                .get("JOBQ")
+                .map_or("QBATCH", String::as_str)
+                .to_ascii_uppercase();
+            let queue = queue_name.as_str();
+            Self::authority(
+                session,
+                queue,
+                "*JOBQ",
+                if command == "WRKJOBQ" {
+                    crate::auth::L400Authority::Use
+                } else {
+                    crate::auth::L400Authority::All
+                },
+            )?;
+            let mut settings = store
+                .snapshot()?
+                .queues
+                .get(queue)
+                .cloned()
+                .ok_or_else(|| invalid("Queue not associated with scheduler"))?;
+            if command != "WRKJOBQ" {
+                if command == "CHGJOBQ" {
+                    settings.max_active = fields
+                        .get("MAXACT")
+                        .ok_or_else(|| invalid("MAXACT is required"))?
+                        .parse()
+                        .map_err(invalid)?;
+                } else {
+                    settings.held = command == "HLDJOBQ";
+                }
+                store.configure_queue(queue, settings.clone())?;
+            }
+            return Ok(Response::status(
+                "CPF0000",
+                format!(
+                    "{queue} subsystem={} held={} max_active={}",
+                    settings.subsystem, settings.held, settings.max_active
+                ),
+            ));
+        }
+        if matches!(command.as_str(), "STRSBS" | "ENDSBS" | "CHGSBSD") {
+            let subsystem_name = fields
+                .get("SBS")
+                .ok_or_else(|| invalid("SBS is required"))?
+                .to_ascii_uppercase();
+            let subsystem = subsystem_name.as_str();
+            Self::authority(session, subsystem, "*SBSD", crate::auth::L400Authority::All)?;
+            let mut settings = store
+                .snapshot()?
+                .subsystems
+                .get(subsystem)
+                .cloned()
+                .ok_or_else(|| invalid("Subsystem not configured"))?;
+            if command == "CHGSBSD" {
+                settings.max_active = fields
+                    .get("MAXACT")
+                    .ok_or_else(|| invalid("MAXACT is required"))?
+                    .parse()
+                    .map_err(invalid)?;
+            } else {
+                settings.active = command == "STRSBS";
+            }
+            store.configure_subsystem(subsystem, settings)?;
+            return Ok(Response::status(
+                "CPF0000",
+                "Subsystem dispatch updated; existing jobs retain their lifecycle",
+            ));
+        }
+        let admin = |job: &crate::scheduler::ScheduledJob| {
+            session.context.identity.uid == job.context.uid
+                || Self::authority(
+                    session,
+                    &job.queue,
+                    "*JOBQ",
+                    crate::auth::L400Authority::All,
+                )
+                .is_ok()
+        };
+        if matches!(command.as_str(), "WRKACTJOB" | "WRKUSRJOB" | "WRKJOB") {
+            let number = fields
+                .get("JOB")
+                .map(|text| text.parse::<u64>().map_err(invalid))
+                .transpose()?;
+            let jobs: Vec<_> = store
+                .snapshot()?
+                .jobs
+                .values()
+                .filter(|job| number.is_none_or(|number| number == job.number) && admin(job))
+                .collect();
+            if number.is_some() && jobs.is_empty() {
+                return Err(invalid("Job unavailable or unauthorized"));
+            }
+            return Ok(Response {
+                tables: vec![ResultTable {
+                    columns: [
+                        "NUMBER", "NAME", "USER", "UID", "STATUS", "JOBQ", "PID", "RESULT",
+                    ]
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect(),
+                    rows: jobs
+                        .iter()
+                        .map(|job| {
+                            vec![
+                                Some(job.number.to_string()),
+                                Some(job.name.clone()),
+                                Some(job.context.profile.clone()),
+                                Some(job.context.uid.to_string()),
+                                Some(job.state.to_string()),
+                                Some(job.queue.clone()),
+                                job.process.as_ref().map(|p| p.pid.to_string()),
+                                job.result.as_ref().map(|r| format!("{r:?}")),
+                            ]
+                        })
+                        .collect(),
+                }],
+                ..Response::status(
+                    "CPF0000",
+                    format!(
+                        "{} durable jobs\n{}",
+                        jobs.len(),
+                        jobs.iter()
+                            .map(|job| format!(
+                                "{} {} {} {:?} {} {:?}",
+                                job.number,
+                                job.name,
+                                job.context.profile,
+                                job.state,
+                                job.queue,
+                                job.result
+                            ))
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    ),
+                )
+            });
+        }
+        let number = fields
+            .get("JOB")
+            .ok_or_else(|| invalid("Persistent JOB number is required; PID is not a job identity"))?
+            .parse::<u64>()
+            .map_err(invalid)?;
+        let job = store
+            .snapshot()?
+            .jobs
+            .get(&number)
+            .cloned()
+            .ok_or_else(|| invalid("Unknown job"))?;
+        if !admin(&job) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Job authority insufficient",
+            ));
+        }
+        if command == "DSPJOBLOG" {
+            use std::io::Read;
+            use std::os::unix::fs::OpenOptionsExt;
+            let file = fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(self.root.join(format!(".scheduler/logs/{number}.log")))?;
+            if !file.metadata()?.is_file() {
+                return Err(invalid("Invalid job log"));
+            }
+            let mut bytes = Vec::new();
+            file.take(256 * 1024 + 1).read_to_end(&mut bytes)?;
+            if bytes.len() > 256 * 1024 {
+                return Err(invalid("Job log exceeds response limit"));
+            }
+            return Ok(Response::status("CPF0000", String::from_utf8_lossy(&bytes)));
+        }
+        if command == "RCVJOB" {
+            Self::authority(
+                session,
+                &job.queue,
+                "*JOBQ",
+                crate::auth::L400Authority::All,
+            )?;
+            if fields.get("CONFIRM").map(String::as_str) != Some("*YES") {
+                return Err(invalid(
+                    "Reconciliation requires CONFIRM(*YES); inspect effects before acknowledging",
+                ));
+            }
+            store.acknowledge_interrupted(number)?;
+        } else if matches!(job.state, JobState::Queued | JobState::Held) {
+            match command.as_str() {
+                "HLDJOB" => store.hold_pending(number, true)?,
+                "RLSJOB" => store.hold_pending(number, false)?,
+                "ENDJOB" => store.cancel_pending(number)?,
+                _ => return Err(invalid("Unsupported pending control")),
+            }
+        } else {
+            drop(store);
+            let control = locked(&self.controls)?
+                .get(&number)
+                .cloned()
+                .ok_or_else(|| invalid("No owned executor; inspect recovery state"))?;
+            match command.as_str() {
+                "HLDJOB" => control.set_hold(true)?,
+                "RLSJOB" => control.set_hold(false)?,
+                "ENDJOB" => control.end(option == "*IMMED")?,
+                _ => return Err(invalid("Unsupported executor control")),
+            }
+        }
+        Ok(Response::status(
+            "CPF0000",
+            "Job control acknowledged; query WRKJOB for observed final result",
+        ))
+    }
+
+    pub(super) fn tick(
+        self: &Arc<Self>,
+        database: Option<Arc<crate::postgres::Database>>,
+        toolchain: Option<Arc<compile::Toolchain>>,
+        catalog: Arc<RwLock<()>>,
+        guard: Option<KernelGuard>,
+        stop: Arc<AtomicBool>,
+    ) -> io::Result<()> {
+        let mut workers = locked(&self.workers)?;
+        let mut index = 0;
+        while index < workers.len() {
+            if workers[index].is_finished() {
+                if workers.swap_remove(index).join().is_err() {
+                    // Stop the owner; reopening classifies in-flight work as
+                    // Interrupted instead of silently losing a worker panic.
+                    return Err(invalid("Batch worker panicked; restart and reconcile jobs"));
+                }
+            } else {
+                index += 1;
+            }
+        }
+        drop(workers);
+        let job = match locked(&self.store)?.claim_next() {
+            Ok(job) => job,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => None,
+            Err(error) => return Err(error),
+        };
+        let Some(job) = job else {
+            return Ok(());
+        };
+        let control = Control::new(self.store.clone(), job.number);
+        locked(&self.controls)?.insert(job.number, control.clone());
+        let owner = self.clone();
+        let worker = std::thread::spawn(move || {
+            let result = crate::cancellation::scope(stop.clone(), || -> io::Result<Response> {
+                let peer = PeerCredentials {
+                    pid: std::process::id() as i32,
+                    uid: job.context.uid,
+                    gid: job.context.gid,
+                };
+                let mut session = Session::create(&owner.root, peer, database)?;
+                if session.context.identity.profile != job.context.profile
+                    || session.context.identity.group_ids != job.context.supplementary_gids
+                {
+                    return Err(invalid(
+                        "Submitted account identity changed before dispatch",
+                    ));
+                }
+                session.context.current_library = job.context.current_library.clone();
+                session.context.library_list = job.context.library_list.clone();
+                session.toolchain = toolchain;
+                session.batch = Some(owner.clone());
+                session.control = Some(control.clone());
+                Self::authority(
+                    &session,
+                    &job.queue,
+                    "*JOBQ",
+                    crate::auth::L400Authority::Use,
+                )?;
+                let subsystem = locked(&owner.store)?.snapshot()?.queues[&job.queue]
+                    .subsystem
+                    .clone();
+                Self::authority(
+                    &session,
+                    &subsystem,
+                    "*SBSD",
+                    crate::auth::L400Authority::Use,
+                )?;
+                let tokens = crate::cl::tokenize(&job.command).map_err(invalid)?;
+                Ok(execute_request(
+                    &mut session,
+                    Request {
+                        version: PROTOCOL_VERSION,
+                        command: tokens[0].clone(),
+                        arguments: tokens[1..].to_vec(),
+                        structured: false,
+                    },
+                    &catalog,
+                    guard.as_ref(),
+                ))
+            });
+            let message = match &result {
+                Ok(response) => format!("{} {}", response.code, response.message),
+                Err(error) => error.to_string(),
+            };
+            let log = crate::persistence::atomic_write(
+                &owner
+                    .root
+                    .join(format!(".scheduler/logs/{}.log", job.number)),
+                message.as_bytes(),
+                0o600,
+            );
+            let outcome = locked(&control.state).map(|processes| processes.outcome.clone());
+            let _ = locked(&owner.store).and_then(|mut store| {
+                let current = store.snapshot()?.jobs[&job.number].state;
+                if log.is_err() || stop.load(Ordering::Acquire) {
+                    store.interrupt(job.number)
+                } else if let Some(outcome) = outcome? {
+                    store.finish(job.number, outcome)
+                } else if current == JobState::Starting && !control.launched.load(Ordering::Acquire)
+                {
+                    store.finish(job.number, JobResult::LaunchError(message))
+                } else {
+                    store.interrupt(job.number)
+                }
+            });
+            if let Ok(mut controls) = owner.controls.lock() {
+                controls.remove(&job.number);
+            }
+        });
+        locked(&self.workers)?.push(worker);
+        Ok(())
+    }
+    pub(super) fn join(&self) {
+        if let Ok(mut workers) = self.workers.lock() {
+            for worker in workers.drain(..) {
+                let _ = worker.join();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+    fn fixture() -> (tempfile::TempDir, Arc<Manager>, Session) {
+        let root = tempfile::tempdir().unwrap();
+        crate::bootstrap_l400_root(root.path()).unwrap();
+        super::super::private_directory(&root.path().join(".jobs")).unwrap();
+        for (name, binary) in [
+            ("SLEEP", "/bin/sleep"),
+            ("TRUE", "/bin/true"),
+            ("FALSE", "/bin/false"),
+        ] {
+            let path = root.path().join("QGPL").join(name);
+            fs::copy(binary, &path).unwrap();
+            crate::catalog_object(&path, "*PGM", Some("C"), None).unwrap();
+            crate::storage::write_toolchain_manifest(
+                &path,
+                "c400c",
+                env!("CARGO_PKG_VERSION"),
+                None,
+            )
+            .unwrap();
+        }
+        super::super::filesystem::recover(root.path()).unwrap();
+        let manager = Manager::open(root.path()).unwrap();
+        let session = Session::create(
+            root.path(),
+            PeerCredentials {
+                pid: std::process::id() as i32,
+                uid: unsafe { libc::geteuid() },
+                gid: unsafe { libc::getegid() },
+            },
+            None,
+        )
+        .unwrap();
+        (root, manager, session)
+    }
+    fn request(
+        manager: &Manager,
+        session: &Session,
+        command: &str,
+        arguments: &str,
+    ) -> io::Result<Response> {
+        manager.command(
+            session,
+            &Request {
+                version: PROTOCOL_VERSION,
+                command: command.into(),
+                arguments: crate::cl::tokenize(arguments).unwrap(),
+                structured: true,
+            },
+        )
+    }
+    fn submit(manager: &Manager, session: &Session, program: &str) -> u64 {
+        let response = request(
+            manager,
+            session,
+            "SBMJOB",
+            &format!("CMD(CALL PGM(QGPL/{program})) JOB(TEST)"),
+        )
+        .unwrap();
+        response
+            .message
+            .split_whitespace()
+            .nth(1)
+            .unwrap()
+            .parse()
+            .unwrap()
+    }
+    fn state(manager: &Manager, number: u64) -> JobState {
+        manager.store.lock().unwrap().snapshot().unwrap().jobs[&number].state
+    }
+    fn wait(manager: &Manager, number: u64, expected: JobState) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while state(manager, number) != expected {
+            assert!(
+                Instant::now() < deadline,
+                "expected {expected:?}, got {:?}; job={:?}; log={:?}",
+                state(manager, number),
+                manager.store.lock().unwrap().snapshot().unwrap().jobs[&number],
+                fs::read_to_string(manager.root.join(format!(".scheduler/logs/{number}.log")))
+            );
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+    fn tick(manager: &Arc<Manager>, stop: Arc<AtomicBool>) {
+        manager
+            .tick(None, None, Arc::new(RwLock::new(())), None, stop)
+            .unwrap();
+    }
+
+    #[test]
+    fn authenticated_submission_rejects_identity_parameters_and_unsupported_executor() {
+        let (_root, manager, session) = fixture();
+        for input in [
+            "CMD(WRKSYSSTS)",
+            "CMD(CALL PGM(QGPL/TRUE)) USER(ROOT)",
+            "CMD(CALL PGM(QGPL/TRUE)) JOBPTY(0)",
+            "CMD(CALL PGM(QGPL/TRUE)) JOBQ(MISSING)",
+        ] {
+            assert!(request(&manager, &session, "SBMJOB", input).is_err());
+        }
+        assert!(
+            manager
+                .store
+                .lock()
+                .unwrap()
+                .snapshot()
+                .unwrap()
+                .jobs
+                .is_empty()
+        );
+        let number = submit(&manager, &session, "TRUE");
+        let store = manager.store.lock().unwrap();
+        let job = &store.snapshot().unwrap().jobs[&number];
+        assert_eq!(job.context.uid, session.peer.uid);
+        assert_eq!(job.context.profile, session.context.identity.profile);
+        assert_eq!(job.context.library_list, session.context.library_list);
+    }
+    #[test]
+    fn denied_queue_and_submitting_qtemp_are_not_admitted() {
+        let (root, manager, session) = fixture();
+        let path = session.context.qtemp.join("TRUE");
+        fs::copy("/bin/true", &path).unwrap();
+        crate::catalog_object(&path, "*PGM", Some("C"), None).unwrap();
+        crate::storage::write_toolchain_manifest(&path, "fixture", env!("CARGO_PKG_VERSION"), None)
+            .unwrap();
+        assert!(request(&manager, &session, "SBMJOB", "CMD(CALL PGM(QTEMP/TRUE))").is_err());
+        let peer = Session::create(
+            root.path(),
+            PeerCredentials {
+                pid: std::process::id() as i32,
+                uid: 65534,
+                gid: 65534,
+            },
+            None,
+        )
+        .unwrap();
+        crate::auth::grant_object_authority(
+            &root.path().join("QSYS/QBATCH"),
+            "NOBODY",
+            crate::auth::L400Authority::Exclude,
+        )
+        .unwrap();
+        assert!(request(&manager, &peer, "SBMJOB", "CMD(CALL PGM(QGPL/TRUE))").is_err());
+        assert!(
+            manager
+                .store
+                .lock()
+                .unwrap()
+                .snapshot()
+                .unwrap()
+                .jobs
+                .is_empty()
+        );
+    }
+    #[test]
+    fn worker_panic_stops_dispatch_instead_of_silently_dropping_failure() {
+        let (_root, manager, session) = fixture();
+        let number = submit(&manager, &session, "TRUE");
+        let worker = std::thread::spawn(|| panic!("controlled worker failure"));
+        while !worker.is_finished() {
+            std::thread::yield_now();
+        }
+        manager.workers.lock().unwrap().push(worker);
+        let result = manager.tick(
+            None,
+            None,
+            Arc::new(RwLock::new(())),
+            None,
+            Arc::new(AtomicBool::new(false)),
+        );
+        assert!(result.unwrap_err().to_string().contains("panicked"));
+        assert_eq!(state(&manager, number), JobState::Queued);
+    }
+    #[test]
+    fn held_queue_keeps_jobs_persistent_and_subsystem_stop_prevents_execution() {
+        let (root, manager, session) = fixture();
+        request(&manager, &session, "HLDJOBQ", "").unwrap();
+        let number = submit(&manager, &session, "TRUE");
+        assert!(
+            request(
+                &manager,
+                &session,
+                "ENDJOB",
+                &format!("JOB({number}) OPTION(*INVALID)")
+            )
+            .is_err()
+        );
+        tick(&manager, Arc::new(AtomicBool::new(false)));
+        assert_eq!(state(&manager, number), JobState::Queued);
+        drop(manager);
+        let manager = Manager::open(root.path()).unwrap();
+        assert_eq!(state(&manager, number), JobState::Queued);
+        request(&manager, &session, "RLSJOBQ", "").unwrap();
+        request(&manager, &session, "ENDSBS", "SBS(QBATCHSBS)").unwrap();
+        tick(&manager, Arc::new(AtomicBool::new(false)));
+        assert_eq!(state(&manager, number), JobState::Queued);
+        request(&manager, &session, "STRSBS", "SBS(QBATCHSBS)").unwrap();
+        tick(&manager, Arc::new(AtomicBool::new(false)));
+        wait(&manager, number, JobState::Completed);
+        manager.join();
+    }
+    #[test]
+    fn real_executor_preserves_result_log_and_cleans_independent_qtemp() {
+        let (root, manager, session) = fixture();
+        let number = submit(&manager, &session, "TRUE");
+        tick(&manager, Arc::new(AtomicBool::new(false)));
+        wait(&manager, number, JobState::Completed);
+        manager.join();
+        assert_eq!(fs::read_dir(root.path().join(".jobs")).unwrap().count(), 1);
+        assert!(
+            fs::read_to_string(root.path().join(format!(".scheduler/logs/{number}.log")))
+                .unwrap()
+                .contains("CPF0000")
+        );
+        drop(manager);
+        let manager = Manager::open(root.path()).unwrap();
+        assert_eq!(state(&manager, number), JobState::Completed);
+        let number = submit(&manager, &session, "FALSE");
+        tick(&manager, Arc::new(AtomicBool::new(false)));
+        wait(&manager, number, JobState::Failed);
+        manager.join();
+        assert_eq!(
+            manager.store.lock().unwrap().snapshot().unwrap().jobs[&number].result,
+            Some(JobResult::Exit(1))
+        );
+    }
+    #[test]
+    fn native_hold_release_and_immediate_end_have_observed_effects() {
+        let (_root, manager, session) = fixture();
+        let response = request(
+            &manager,
+            &session,
+            "SBMJOB",
+            "CMD(CALL PGM(QGPL/SLEEP) PARM('5'))",
+        )
+        .unwrap();
+        let number: u64 = response
+            .message
+            .split_whitespace()
+            .nth(1)
+            .unwrap()
+            .parse()
+            .unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        tick(&manager, stop.clone());
+        wait(&manager, number, JobState::Running);
+        request(&manager, &session, "HLDJOB", &format!("JOB({number})")).unwrap();
+        assert_eq!(state(&manager, number), JobState::RunningHeld);
+        std::thread::sleep(Duration::from_millis(20));
+        assert_eq!(state(&manager, number), JobState::RunningHeld);
+        request(&manager, &session, "RLSJOB", &format!("JOB({number})")).unwrap();
+        assert_eq!(state(&manager, number), JobState::Running);
+        request(
+            &manager,
+            &session,
+            "ENDJOB",
+            &format!("JOB({number}) OPTION(*IMMED)"),
+        )
+        .unwrap();
+        wait(&manager, number, JobState::Ended);
+        manager.join();
+        assert_eq!(
+            manager.store.lock().unwrap().snapshot().unwrap().jobs[&number].result,
+            Some(JobResult::Signal(libc::SIGKILL))
+        );
+    }
+    #[test]
+    fn shutdown_interrupts_owned_worker_without_resubmission() {
+        let (root, manager, session) = fixture();
+        let response = request(
+            &manager,
+            &session,
+            "SBMJOB",
+            "CMD(CALL PGM(QGPL/SLEEP) PARM('5'))",
+        )
+        .unwrap();
+        let number: u64 = response
+            .message
+            .split_whitespace()
+            .nth(1)
+            .unwrap()
+            .parse()
+            .unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        tick(&manager, stop.clone());
+        wait(&manager, number, JobState::Running);
+        stop.store(true, Ordering::Release);
+        manager.join();
+        assert_eq!(state(&manager, number), JobState::Interrupted);
+        drop(manager);
+        let manager = Manager::open(root.path()).unwrap();
+        assert_eq!(state(&manager, number), JobState::Interrupted);
+        assert!(manager.store.lock().unwrap().claim_next().is_err());
+        assert!(request(&manager, &session, "RCVJOB", &format!("JOB({number})")).is_err());
+        request(
+            &manager,
+            &session,
+            "RCVJOB",
+            &format!("JOB({number}) CONFIRM(*YES)"),
+        )
+        .unwrap();
+        assert!(
+            manager
+                .store
+                .lock()
+                .unwrap()
+                .claim_next()
+                .unwrap()
+                .is_none()
+        );
+    }
+    #[test]
+    fn queue_authority_is_checked_again_after_durable_admission() {
+        let (root, manager, session) = fixture();
+        let number = submit(&manager, &session, "TRUE");
+        // Removing the queue after admission must prevent launch, without requeue.
+        crate::delete_object(&root.path().join("QSYS/QBATCH")).unwrap();
+        tick(&manager, Arc::new(AtomicBool::new(false)));
+        wait(&manager, number, JobState::Failed);
+        manager.join();
+        assert!(
+            manager.store.lock().unwrap().snapshot().unwrap().jobs[&number]
+                .process
+                .is_none()
+        );
+    }
+    #[test]
+    fn another_uid_cannot_inspect_control_or_read_an_owned_job_log() {
+        let (root, manager, session) = fixture();
+        let number = submit(&manager, &session, "TRUE");
+        let peer = Session::create(
+            root.path(),
+            PeerCredentials {
+                pid: std::process::id() as i32,
+                uid: 65534,
+                gid: 65534,
+            },
+            None,
+        )
+        .unwrap();
+        for command in ["WRKJOB", "HLDJOB", "ENDJOB", "DSPJOBLOG"] {
+            assert!(request(&manager, &peer, command, &format!("JOB({number})")).is_err());
+        }
+        assert_eq!(state(&manager, number), JobState::Queued);
+        tick(&manager, Arc::new(AtomicBool::new(false)));
+        wait(&manager, number, JobState::Completed);
+        manager.join();
+        assert!(request(&manager, &peer, "DSPJOBLOG", &format!("JOB({number})")).is_err());
+        assert!(
+            request(&manager, &session, "DSPJOBLOG", &format!("JOB({number})"))
+                .unwrap()
+                .message
+                .contains("CPF0000")
+        );
+    }
+}
