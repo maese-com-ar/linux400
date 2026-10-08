@@ -371,6 +371,10 @@ impl App {
                     .map(DataQueueViewer::from_spec)
                     .unwrap_or_default(),
             ),
+            ScreenId::MessageQueue => Box::new(crate::screens::message_queue::MessageQueue::new(
+                data.as_deref(),
+                self.session.clone(),
+            )),
             ScreenId::DspLog => Box::new(DspLog::new()),
             ScreenId::DspPolicy => Box::new(DspPolicy::new()),
             ScreenId::DspPfm => Box::new(DspPfm::new(data.as_deref(), self.session.clone())),

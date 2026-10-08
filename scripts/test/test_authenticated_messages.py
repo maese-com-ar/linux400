@@ -21,10 +21,13 @@ def main():
     parser.add_argument("--bin-dir", type=Path, default=Path("target/debug"))
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--program-probes", action="store_true")
+    parser.add_argument("--operator-ui", action="store_true")
     args = parser.parse_args()
     program_owner = tempfile.TemporaryDirectory(prefix="linux400-program-probes-")
     program_dir = Path(program_owner.name)
     names = ["l400-runtime", "l400-session", "l400-bootstrap", "examples/message_fixture"]
+    if args.operator_ui:
+        names.append("examples/message_operator_probe")
     paths = [args.bin_dir / binary for binary in names]
     if args.program_probes:
         cl_source = program_dir / "inquiry.clp"
@@ -125,6 +128,31 @@ int main(void) {
     def fixture(mode):
         return run("docker", "exec", name, "/opt/message_fixture", mode, "/data").stdout.strip()
 
+    def ui(mode, number, text, uid=65534):
+        output = run("docker", "exec", "--user", f"{uid}:{uid}", "-e", "L400_USER=ROOT", name,
+            "/opt/message_operator_probe", "/run/probe/runtime.sock", mode, str(number), text)
+        result = json.loads(output.stdout.strip())
+        verify("native operator UI " + mode, result["result"] == "passed")
+        for capture in result.get("captures", []):
+            directory = args.evidence.parent / "display"
+            directory.mkdir(parents=True, exist_ok=True)
+            path = directory / f"operator-{number}-{uuid.uuid4().hex[:8]}-{capture['width']}x{capture['height']}.json"
+            path.write_text(json.dumps(capture) + "\n")
+
+    def paused_ui(mode, number, text):
+        process = subprocess.Popen(["docker", "exec", "-i", "--user", "65534:65534", "-e", "L400_USER=ROOT", name,
+            "/opt/message_operator_probe", "/run/probe/runtime.sock", mode, str(number), text],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
+        clients.append(process)
+        if not select.select([process.stdout], [], [], 12)[0] or process.stdout.readline().strip() != "READY":
+            raise RuntimeError("Operator UI did not reach confirmation")
+        return process
+
+    def finish_ui(process):
+        stdout, stderr = process.communicate("confirm\n", timeout=15)
+        clients.remove(process)
+        verify("native operator UI revalidation prevents stale reply", process.returncode == 0 and json.loads(stdout.strip())["result"] == "passed")
+
     def start():
         nonlocal daemon
         daemon = subprocess.Popen(["docker", "exec", name, "sh", "-c",
@@ -218,6 +246,29 @@ int main(void) {
             verify("CL inquiry without authenticated transport fails without local body", missing.returncode != 0 and "CL native inquiry" not in missing.stdout)
             denied_app = run("docker", "exec", "--user", "1:1", "-e", "L400_RUNTIME_SOCKET=/run/probe/runtime.sock", name, "/opt/native_cl", check=False)
             verify("CL inquiry from excluded UID fails without local body", denied_app.returncode != 0 and "CL native inquiry" not in denied_app.stdout)
+        if args.operator_ui:
+            ui("denied-read", number, "", uid=1001)
+            ui_number = row(command(sender, source.replace("native-one", "native-ui")))["NUMBER"]
+            ui("cancel", ui_number, "Cancelled UI reply")
+            verify("UI cancellation preserves pending inquiry", row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({ui_number})"))["STATE"] == "PENDING")
+            fixture("read-only-operator")
+            ui("reply-denied", ui_number, "Denied UI reply")
+            verify("read-only UI cannot persist reply", row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({ui_number})"))["STATE"] == "PENDING")
+            fixture("restore-operator")
+            ui_reply = "UI decision UTF8 ✓"
+            sender.stdin.write(f"L400WAITMSG MSGQ(QSYS/FIXMSG) MSGKEY({ui_number}) WAIT(10)\n")
+            sender.stdin.flush()
+            ui("reply", ui_number, ui_reply)
+            resumed = response(sender)
+            verify("operator UI reply resumes authenticated sender wait", resumed["code"] == "CPF0000" and row(resumed)["STATE"] == "ANSWERED" and row(resumed)["REPLY"] == ui_reply)
+            ui("inspect", ui_number, ui_reply)
+            verify("UI reply persisted exactly", row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({ui_number})"))["REPLY"] == ui_reply)
+            replaced_number = row(command(sender, source.replace("native-one", "native-ui-replaced")))["NUMBER"]
+            paused = paused_ui("replaced", replaced_number, "Never delivered after replacement")
+            fixture("replace-queue-id")
+            finish_ui(paused)
+            fixture("restore-queue-id")
+            verify("queue identity replacement preserves unanswered inquiry", row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({replaced_number})"))["STATE"] == "PENDING")
         close(sender)
         close(operator)
         stop()
@@ -231,6 +282,8 @@ int main(void) {
         verify("restart returns persisted reply without consuming it", recovered["REPLY"] == "Proceed native job")
         history = row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({number})"))
         verify("restart retains original source job instead of adopting it", history["FROM_JOB"] == sender_session["job_id"])
+        if args.operator_ui:
+            ui("inspect", ui_number, ui_reply)
         second = row(command(sender, source.replace("native-one", "native-two")))["NUMBER"]
         timed_out = row(command(sender, f"L400WAITMSG MSGQ(QSYS/FIXMSG) MSGKEY({second}) WAIT(1)"))
         verify("timeout is explicit and leaves inquiry pending", timed_out["STATE"] == "TIMEOUT" and not timed_out["REPLY"])
@@ -242,7 +295,10 @@ int main(void) {
         verify("revocation during wait denies delivery", denied["code"] != "CPF0000" and "tables" not in denied)
         command(sender, source, False)
         command(sender, f"L400WAITMSG MSGQ(QSYS/FIXMSG) MSGKEY({number})", False)
+        paused = paused_ui("revoked", second, "Never delivered after revocation") if args.operator_ui else None
         fixture("revoke-operator")
+        if paused is not None:
+            finish_ui(paused)
         command(operator, reply, False)
         command(operator, "DSPMSG MSGQ(QSYS/FIXMSG)", False)
         root, _ = client(0)

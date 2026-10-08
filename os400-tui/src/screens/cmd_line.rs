@@ -436,6 +436,7 @@ impl CommandLine {
             "WRKLIB" => Some(ScreenResult::goto(ScreenId::WrkLib)),
             "WRKOBJ" => Some(ScreenResult::goto(ScreenId::ObjectBrowser)),
             "WRKUSRPRF" => Some(ScreenResult::goto(ScreenId::UserProfiles)),
+            "DSPMSG" => Some(ScreenResult::with_data(ScreenId::MessageQueue, command)),
             "DSPLOG" => Some(ScreenResult::goto(ScreenId::DspLog)),
             "DSPPOLICY" => Some(ScreenResult::goto(ScreenId::DspPolicy)),
             "DSPAUD" => Some(ScreenResult::with_data(ScreenId::PolicyAudit, command)),

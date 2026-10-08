@@ -101,6 +101,7 @@ impl MainMenu {
                 ("2", "Display system status", "WRKSYSSTS"),
                 ("3", "Submit a batch job", "SBMJOB"),
                 ("4", "Work with spooled files", "WRKSPLF"),
+                ("5", "Message queue inquiries", "DSPMSG"),
                 ("90", "Power down system", "PWRDWNSYS"),
             ],
             "FILES" | "CMDOBJ" => vec![
@@ -192,6 +193,7 @@ impl MainMenu {
             }
             "WRKUSRPRF" => ScreenResult::goto(ScreenId::UserProfiles),
             "WRKSPLF" | "WRKOUTQ" => ScreenResult::with_data(ScreenId::SpoolOutq, command),
+            "DSPMSG" => ScreenResult::goto(ScreenId::MessageQueue),
             "DSPLOG" => ScreenResult::goto(ScreenId::DspLog),
             "DSPPOLICY" => ScreenResult::goto(ScreenId::DspPolicy),
             "DSPAUD" => ScreenResult::goto(ScreenId::PolicyAudit),

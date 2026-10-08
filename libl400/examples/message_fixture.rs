@@ -83,15 +83,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         let bytes = xattr::get(&path, "user.l400.auth.granular")?.ok_or("Missing fixture")?;
         let mut doc: serde_json::Value = serde_json::from_slice(&bytes)?;
-        if doc["object_id"] != "synthetic-native-msgq" || doc["owner"] != "ROOT" {
+        if (doc["object_id"] != "synthetic-native-msgq"
+            && !(args[1] == "restore-queue-id"
+                && doc["object_id"] == "synthetic-native-msgq-replaced"))
+            || doc["owner"] != "ROOT"
+        {
             return Err("Refusing non-fixture object".into());
+        }
+        if matches!(args[1].as_str(), "replace-queue-id" | "restore-queue-id") {
+            let id = if args[1] == "replace-queue-id" {
+                "synthetic-native-msgq-replaced"
+            } else {
+                "synthetic-native-msgq"
+            };
+            doc["object_id"] = id.into();
+            xattr::set(&path, object::L400_ID_ATTR, id.as_bytes())?;
+            install(&path, doc)?;
+            return Ok(());
         }
         let index = match args[1].as_str() {
             "revoke-sender" => 0,
-            "revoke-operator" => 1,
+            "revoke-operator" | "read-only-operator" | "restore-operator" => 1,
             _ => return Err("Unsupported fixture operation".into()),
         };
-        doc["users"][index]["grant"] = serde_json::to_value(Grant::legacy(L400Authority::Exclude))?;
+        let level = match args[1].as_str() {
+            "read-only-operator" => L400Authority::Use,
+            "restore-operator" => L400Authority::Change,
+            _ => L400Authority::Exclude,
+        };
+        doc["users"][index]["grant"] = serde_json::to_value(Grant::legacy(level))?;
         install(&path, doc)?;
     }
     Ok(())

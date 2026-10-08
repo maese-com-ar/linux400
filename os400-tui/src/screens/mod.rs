@@ -9,6 +9,7 @@ pub mod install_summary;
 #[cfg(test)]
 mod job_test_support;
 pub mod main_menu;
+pub mod message_queue;
 pub mod object_authority;
 pub mod object_browser;
 pub mod object_detail;
@@ -61,6 +62,7 @@ pub enum ScreenId {
     WrkLib,
     ObjectBrowser,
     DataQueueViewer,
+    MessageQueue,
     DspLog,
     DspPolicy,
     DspPfm,
