@@ -1,0 +1,1211 @@
+//! Durable scheduling decisions for a trusted, single-owner runtime.
+//!
+//! This module neither authenticates callers nor launches/signals processes.
+//! The service must supply authenticated context and an identity-preserving
+//! executor before exposing these operations as commands. A durable Starting
+//! claim precedes launch; uncertain attempts are never automatically retried.
+
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+
+const VERSION: u32 = 1;
+const MAX_STATE_BYTES: u64 = 16 * 1024 * 1024;
+
+fn invalid(message: impl ToString) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message.to_string())
+}
+
+fn name(value: &str) -> io::Result<()> {
+    crate::object::validate_object_name(value).map_err(invalid)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JobContext {
+    pub uid: u32,
+    pub gid: u32,
+    pub supplementary_gids: Vec<u32>,
+    pub profile: String,
+    pub current_library: String,
+    pub library_list: Vec<String>,
+}
+
+impl JobContext {
+    fn validate(&self) -> io::Result<()> {
+        name(&self.profile)?;
+        name(&self.current_library)?;
+        if self.library_list.is_empty()
+            || self.library_list.len() > 250
+            || self.library_list.iter().collect::<BTreeSet<_>>().len() != self.library_list.len()
+            || self.supplementary_gids.len() > 65536
+            || self
+                .supplementary_gids
+                .iter()
+                .collect::<BTreeSet<_>>()
+                .len()
+                != self.supplementary_gids.len()
+        {
+            return Err(invalid("Invalid job context"));
+        }
+        for library in &self.library_list {
+            name(library)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JobQueue {
+    pub subsystem: String,
+    pub held: bool,
+    pub max_active: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Subsystem {
+    pub active: bool,
+    pub max_active: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum JobState {
+    Queued,
+    Held,
+    Starting,
+    Running,
+    Completed,
+    Failed,
+    Cancelled,
+    Interrupted,
+}
+
+impl JobState {
+    fn consumes_slot(self) -> bool {
+        matches!(self, Self::Starting | Self::Running)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProcessIdentity {
+    pub pid: u32,
+    pub boot_id: String,
+    pub start_ticks: u64,
+}
+
+impl ProcessIdentity {
+    /// Read Linux process identity without signalling or trusting a persisted PID.
+    pub fn read(pid: u32) -> io::Result<Self> {
+        if pid == 0 {
+            return Err(invalid("PID must be positive"));
+        }
+        let stat = fs::read_to_string(format!("/proc/{pid}/stat"))?;
+        let boot_id = fs::read_to_string("/proc/sys/kernel/random/boot_id")?
+            .trim()
+            .to_string();
+        Self::from_stat(pid, boot_id, &stat)
+    }
+
+    fn from_stat(pid: u32, boot_id: String, stat: &str) -> io::Result<Self> {
+        // comm may contain spaces and parentheses; the final ')' ends field 2.
+        let close = stat
+            .rfind(')')
+            .ok_or_else(|| invalid("Invalid process stat"))?;
+        let recorded_pid: u32 = stat
+            .split_once(' ')
+            .ok_or_else(|| invalid("Invalid process stat"))?
+            .0
+            .parse()
+            .map_err(invalid)?;
+        let start_ticks = stat[close + 1..]
+            .split_whitespace()
+            .nth(19)
+            .ok_or_else(|| invalid("Missing process start time"))?
+            .parse()
+            .map_err(invalid)?;
+        let identity = Self {
+            pid,
+            boot_id,
+            start_ticks,
+        };
+        identity.validate()?;
+        if recorded_pid != pid {
+            return Err(invalid("Process identity differs from requested PID"));
+        }
+        Ok(identity)
+    }
+
+    fn validate(&self) -> io::Result<()> {
+        if self.pid == 0
+            || self.boot_id.is_empty()
+            || self.boot_id.len() > 128
+            || !self
+                .boot_id
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        {
+            return Err(invalid("Invalid process identity"));
+        }
+        Ok(())
+    }
+
+    pub fn is_current(&self) -> io::Result<bool> {
+        match Self::read(self.pid) {
+            Ok(current) => Ok(&current == self),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum JobResult {
+    Exit(i32),
+    Signal(i32),
+    LaunchError(String),
+    Cancelled,
+    Interrupted,
+    InterruptedAcknowledged,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScheduledJob {
+    pub number: u64,
+    pub name: String,
+    pub queue: String,
+    pub context: JobContext,
+    pub command: String,
+    /// Smaller numbers run first. Equal priorities preserve submission order.
+    pub priority: u8,
+    pub state: JobState,
+    pub process: Option<ProcessIdentity>,
+    pub result: Option<JobResult>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Snapshot {
+    pub version: u32,
+    pub next_number: u64,
+    pub subsystems: BTreeMap<String, Subsystem>,
+    pub queues: BTreeMap<String, JobQueue>,
+    pub jobs: BTreeMap<u64, ScheduledJob>,
+}
+
+impl Default for Snapshot {
+    fn default() -> Self {
+        Self {
+            version: VERSION,
+            next_number: 1,
+            subsystems: BTreeMap::new(),
+            queues: BTreeMap::new(),
+            jobs: BTreeMap::new(),
+        }
+    }
+}
+
+impl Snapshot {
+    fn validate(&self) -> io::Result<()> {
+        if self.version != VERSION || self.next_number == 0 {
+            return Err(invalid("Unsupported scheduler state version or sequence"));
+        }
+        for (key, subsystem) in &self.subsystems {
+            name(key)?;
+            if subsystem.max_active == 0 {
+                return Err(invalid("Subsystem limit must be positive"));
+            }
+        }
+        for (key, queue) in &self.queues {
+            name(key)?;
+            if queue.max_active == 0 || !self.subsystems.contains_key(&queue.subsystem) {
+                return Err(invalid("Invalid queue association or limit"));
+            }
+        }
+        for (number, job) in &self.jobs {
+            name(&job.name)?;
+            job.context.validate()?;
+            if *number == 0
+                || *number != job.number
+                || *number >= self.next_number
+                || !self.queues.contains_key(&job.queue)
+                || !(1..=99).contains(&job.priority)
+                || job.command.trim().is_empty()
+                || job.command.len() > 65536
+                || job.command.contains('\0')
+            {
+                return Err(invalid("Invalid scheduled job"));
+            }
+            if let Some(process) = &job.process {
+                process.validate()?;
+            }
+            let valid_state = match job.state {
+                JobState::Queued | JobState::Held | JobState::Starting => {
+                    job.process.is_none() && job.result.is_none()
+                }
+                JobState::Running => job.process.is_some() && job.result.is_none(),
+                JobState::Completed => {
+                    job.process.is_some() && job.result == Some(JobResult::Exit(0))
+                }
+                JobState::Failed => {
+                    matches!(&job.result, Some(JobResult::Exit(code)) if *code != 0)
+                        && job.process.is_some()
+                        || matches!(&job.result, Some(JobResult::Signal(signal)) if *signal > 0)
+                            && job.process.is_some()
+                        || matches!(&job.result, Some(JobResult::LaunchError(message)) if !message.is_empty())
+                            && job.process.is_none()
+                }
+                JobState::Cancelled => {
+                    job.process.is_none() && job.result == Some(JobResult::Cancelled)
+                }
+                JobState::Interrupted => matches!(
+                    job.result,
+                    Some(JobResult::Interrupted | JobResult::InterruptedAcknowledged)
+                ),
+            };
+            if !valid_state {
+                return Err(invalid("Inconsistent scheduler transition/result"));
+            }
+        }
+        Ok(())
+    }
+}
+
+pub struct Scheduler {
+    directory: PathBuf,
+    _lock: File,
+    state: Snapshot,
+    poisoned: bool,
+}
+
+impl Scheduler {
+    /// Own a private service directory exclusively. Recovery persists uncertain
+    /// attempts as Interrupted before returning. No processes are killed/retried.
+    pub fn open(directory: &Path) -> io::Result<Self> {
+        match fs::DirBuilder::new().mode(0o700).create(directory) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+        let metadata = fs::symlink_metadata(directory)?;
+        if !metadata.is_dir()
+            || metadata.uid() != unsafe { libc::geteuid() }
+            || metadata.mode() & 0o077 != 0
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Scheduler directory must be private and owned by the service",
+            ));
+        }
+        let lock = crate::service::lock_catalog_root(directory)?;
+        let path = directory.join("state.json");
+        let state = match OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(&path)
+        {
+            Ok(mut file) => {
+                let metadata = file.metadata()?;
+                if !metadata.is_file()
+                    || metadata.nlink() != 1
+                    || metadata.uid() != unsafe { libc::geteuid() }
+                    || metadata.mode() & 0o077 != 0
+                    || metadata.len() > MAX_STATE_BYTES
+                {
+                    return Err(invalid("Unsafe or oversized scheduler state file"));
+                }
+                let mut bytes = Vec::new();
+                file.read_to_end(&mut bytes)?;
+                serde_json::from_slice::<Snapshot>(&bytes).map_err(invalid)?
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Snapshot::default(),
+            Err(error) => return Err(error),
+        };
+        state.validate()?;
+        let mut scheduler = Self {
+            directory: directory.into(),
+            _lock: lock,
+            state,
+            poisoned: false,
+        };
+        if scheduler
+            .state
+            .jobs
+            .values()
+            .any(|job| job.state.consumes_slot())
+        {
+            scheduler.change(|state| {
+                for job in state
+                    .jobs
+                    .values_mut()
+                    .filter(|job| job.state.consumes_slot())
+                {
+                    job.state = JobState::Interrupted;
+                    job.result = Some(JobResult::Interrupted);
+                }
+                Ok(())
+            })?;
+        }
+        Ok(scheduler)
+    }
+
+    fn healthy(&self) -> io::Result<()> {
+        if self.poisoned {
+            Err(io::Error::other(
+                "Scheduler persistence uncertain; reopen and recover before continuing",
+            ))
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn snapshot(&self) -> io::Result<&Snapshot> {
+        self.healthy()?;
+        Ok(&self.state)
+    }
+
+    fn change<T>(
+        &mut self,
+        operation: impl FnOnce(&mut Snapshot) -> io::Result<T>,
+    ) -> io::Result<T> {
+        self.healthy()?;
+        let mut next = self.state.clone();
+        let result = operation(&mut next)?;
+        next.validate()?;
+        let bytes = serde_json::to_vec(&next).map_err(invalid)?;
+        if bytes.len() as u64 > MAX_STATE_BYTES {
+            return Err(invalid("Scheduler state capacity exceeded"));
+        }
+        if let Err(error) =
+            crate::persistence::atomic_write(&self.directory.join("state.json"), &bytes, 0o600)
+        {
+            // atomic_write can fail after rename. Never continue with stale memory.
+            self.poisoned = true;
+            return Err(error);
+        }
+        self.state = next;
+        Ok(result)
+    }
+
+    pub fn configure_subsystem(&mut self, subsystem: &str, settings: Subsystem) -> io::Result<()> {
+        name(subsystem)?;
+        self.change(|state| {
+            state.subsystems.insert(subsystem.into(), settings);
+            Ok(())
+        })
+    }
+
+    pub fn configure_queue(&mut self, queue: &str, settings: JobQueue) -> io::Result<()> {
+        name(queue)?;
+        self.change(|state| {
+            if let Some(previous) = state.queues.get(queue)
+                && previous.subsystem != settings.subsystem
+                && state
+                    .jobs
+                    .values()
+                    .any(|job| job.queue == queue && job.state.consumes_slot())
+            {
+                return Err(invalid("Cannot move a queue with claimed jobs"));
+            }
+            state.queues.insert(queue.into(), settings);
+            Ok(())
+        })
+    }
+
+    pub fn submit(
+        &mut self,
+        job_name: &str,
+        queue: &str,
+        command: &str,
+        context: JobContext,
+        priority: u8,
+    ) -> io::Result<u64> {
+        self.change(|state| {
+            let number = state.next_number;
+            state.next_number = number
+                .checked_add(1)
+                .ok_or_else(|| invalid("Job sequence exhausted"))?;
+            state.jobs.insert(
+                number,
+                ScheduledJob {
+                    number,
+                    name: job_name.into(),
+                    queue: queue.into(),
+                    command: command.into(),
+                    context,
+                    priority,
+                    state: JobState::Queued,
+                    process: None,
+                    result: None,
+                },
+            );
+            Ok(number)
+        })
+    }
+
+    /// Reserve a concurrency slot durably BEFORE invoking an executor.
+    /// Starting counts against both queue and subsystem limits.
+    pub fn claim_next(&mut self) -> io::Result<Option<ScheduledJob>> {
+        self.healthy()?;
+        if self
+            .state
+            .jobs
+            .values()
+            .any(|job| job.result == Some(JobResult::Interrupted))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "Uncertain attempts require operator reconciliation before dispatch",
+            ));
+        }
+        let eligible = self
+            .state
+            .jobs
+            .values()
+            .filter(|job| {
+                if job.state != JobState::Queued {
+                    return false;
+                }
+                let queue = &self.state.queues[&job.queue];
+                let subsystem = &self.state.subsystems[&queue.subsystem];
+                !queue.held
+                    && subsystem.active
+                    && self
+                        .state
+                        .jobs
+                        .values()
+                        .filter(|other| other.state.consumes_slot() && other.queue == job.queue)
+                        .count()
+                        < queue.max_active as usize
+                    && self
+                        .state
+                        .jobs
+                        .values()
+                        .filter(|other| {
+                            other.state.consumes_slot()
+                                && self.state.queues[&other.queue].subsystem == queue.subsystem
+                        })
+                        .count()
+                        < subsystem.max_active as usize
+            })
+            .min_by_key(|job| (job.priority, job.number))
+            .map(|job| job.number);
+        let Some(number) = eligible else {
+            return Ok(None);
+        };
+        self.change(|state| {
+            let job = state.jobs.get_mut(&number).expect("validated job");
+            job.state = JobState::Starting;
+            Ok(Some(job.clone()))
+        })
+    }
+
+    /// A trusted operator attests that an uncertain attempt has been reconciled.
+    /// This never retries it. Known current processes must be handled by the
+    /// executor first; unknown launch windows require explicit operator review.
+    pub fn acknowledge_interrupted(&mut self, number: u64) -> io::Result<()> {
+        self.change(|state| {
+            let job = state
+                .jobs
+                .get_mut(&number)
+                .ok_or_else(|| invalid("Unknown job"))?;
+            if job.state != JobState::Interrupted || job.result != Some(JobResult::Interrupted) {
+                return Err(invalid("Job is not awaiting recovery reconciliation"));
+            }
+            if let Some(identity) = &job.process
+                && identity.is_current()?
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::WouldBlock,
+                    "Interrupted process identity is still present",
+                ));
+            }
+            job.result = Some(JobResult::InterruptedAcknowledged);
+            Ok(())
+        })
+    }
+
+    pub fn mark_started(&mut self, number: u64, process: ProcessIdentity) -> io::Result<()> {
+        self.change(|state| {
+            let job = state
+                .jobs
+                .get_mut(&number)
+                .ok_or_else(|| invalid("Unknown job"))?;
+            if job.state != JobState::Starting {
+                return Err(invalid("Job is not Starting"));
+            }
+            job.state = JobState::Running;
+            job.process = Some(process);
+            Ok(())
+        })
+    }
+
+    /// Record a verified executor result. This does not infer success from a
+    /// missing PID or overwrite a terminal result after recovery.
+    pub fn finish(&mut self, number: u64, result: JobResult) -> io::Result<()> {
+        self.change(|state| {
+            let job = state
+                .jobs
+                .get_mut(&number)
+                .ok_or_else(|| invalid("Unknown job"))?;
+            job.state = match (&result, job.state) {
+                (JobResult::LaunchError(_), JobState::Starting) => JobState::Failed,
+                (JobResult::Exit(0), JobState::Running) => JobState::Completed,
+                (JobResult::Exit(_) | JobResult::Signal(_), JobState::Running) => JobState::Failed,
+                _ => return Err(invalid("Invalid completion transition")),
+            };
+            job.result = Some(result);
+            Ok(())
+        })
+    }
+
+    /// Only pending jobs are controlled here. A process hold needs an executor
+    /// acknowledgment; changing its record alone would misrepresent suspension.
+    pub fn hold_pending(&mut self, number: u64, held: bool) -> io::Result<()> {
+        self.change(|state| {
+            let job = state
+                .jobs
+                .get_mut(&number)
+                .ok_or_else(|| invalid("Unknown job"))?;
+            if !matches!(job.state, JobState::Queued | JobState::Held) {
+                return Err(invalid("Only pending jobs can be held/released here"));
+            }
+            job.state = if held {
+                JobState::Held
+            } else {
+                JobState::Queued
+            };
+            Ok(())
+        })
+    }
+
+    pub fn cancel_pending(&mut self, number: u64) -> io::Result<()> {
+        self.change(|state| {
+            let job = state
+                .jobs
+                .get_mut(&number)
+                .ok_or_else(|| invalid("Unknown job"))?;
+            if !matches!(job.state, JobState::Queued | JobState::Held) {
+                return Err(invalid("Only pending jobs can be cancelled here"));
+            }
+            job.state = JobState::Cancelled;
+            job.result = Some(JobResult::Cancelled);
+            Ok(())
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+    use std::sync::{Arc, Mutex};
+
+    fn context() -> JobContext {
+        JobContext {
+            uid: unsafe { libc::geteuid() },
+            gid: unsafe { libc::getegid() },
+            supplementary_gids: vec![17, 19],
+            profile: "TEST".into(),
+            current_library: "QGPL".into(),
+            library_list: vec!["QTEMP".into(), "QGPL".into(), "QSYS".into()],
+        }
+    }
+
+    fn fixture(limit: u32) -> (tempfile::TempDir, Scheduler) {
+        let root = tempfile::tempdir().unwrap();
+        let mut scheduler = Scheduler::open(&root.path().join("scheduler")).unwrap();
+        scheduler
+            .configure_subsystem(
+                "QBATCH",
+                Subsystem {
+                    active: true,
+                    max_active: limit,
+                },
+            )
+            .unwrap();
+        scheduler
+            .configure_queue(
+                "QBATCH",
+                JobQueue {
+                    subsystem: "QBATCH".into(),
+                    held: false,
+                    max_active: limit,
+                },
+            )
+            .unwrap();
+        (root, scheduler)
+    }
+
+    fn submit(scheduler: &mut Scheduler, priority: u8) -> u64 {
+        scheduler
+            .submit("TESTJOB", "QBATCH", "WRKSYSSTS", context(), priority)
+            .unwrap()
+    }
+
+    fn process() -> ProcessIdentity {
+        ProcessIdentity::read(std::process::id()).unwrap()
+    }
+
+    #[test]
+    fn held_queue_accepts_pending_jobs_without_dispatching_and_survives_restart() {
+        let (root, mut scheduler) = fixture(2);
+        scheduler
+            .configure_queue(
+                "QBATCH",
+                JobQueue {
+                    subsystem: "QBATCH".into(),
+                    held: true,
+                    max_active: 2,
+                },
+            )
+            .unwrap();
+        let number = submit(&mut scheduler, 50);
+        assert!(scheduler.claim_next().unwrap().is_none());
+        drop(scheduler);
+        let mut scheduler = Scheduler::open(&root.path().join("scheduler")).unwrap();
+        assert_eq!(
+            scheduler.snapshot().unwrap().jobs[&number].context,
+            context()
+        );
+        assert!(scheduler.claim_next().unwrap().is_none());
+        scheduler
+            .configure_queue(
+                "QBATCH",
+                JobQueue {
+                    subsystem: "QBATCH".into(),
+                    held: false,
+                    max_active: 2,
+                },
+            )
+            .unwrap();
+        assert_eq!(scheduler.claim_next().unwrap().unwrap().number, number);
+    }
+
+    #[test]
+    fn priority_and_fifo_order_exclude_held_jobs() {
+        let (_root, mut scheduler) = fixture(4);
+        let slow = submit(&mut scheduler, 70);
+        let first = submit(&mut scheduler, 10);
+        let held = submit(&mut scheduler, 1);
+        let second = submit(&mut scheduler, 10);
+        scheduler.hold_pending(held, true).unwrap();
+        assert_eq!(scheduler.claim_next().unwrap().unwrap().number, first);
+        assert_eq!(scheduler.claim_next().unwrap().unwrap().number, second);
+        scheduler.hold_pending(held, false).unwrap();
+        assert_eq!(scheduler.claim_next().unwrap().unwrap().number, held);
+        assert_eq!(scheduler.claim_next().unwrap().unwrap().number, slow);
+        assert!(scheduler.claim_next().unwrap().is_none());
+    }
+
+    #[test]
+    fn concurrent_claims_reserve_slots_before_process_launch() {
+        let (_root, mut scheduler) = fixture(2);
+        for _ in 0..20 {
+            submit(&mut scheduler, 50);
+        }
+        let shared = Arc::new(Mutex::new(scheduler));
+        let results = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..20)
+                .map(|_| {
+                    let shared = shared.clone();
+                    scope.spawn(move || {
+                        shared
+                            .lock()
+                            .unwrap()
+                            .claim_next()
+                            .unwrap()
+                            .map(|job| job.number)
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .filter_map(|handle| handle.join().unwrap())
+                .collect::<BTreeSet<_>>()
+        });
+        assert_eq!(results.len(), 2);
+        let scheduler = shared.lock().unwrap();
+        assert_eq!(
+            scheduler
+                .snapshot()
+                .unwrap()
+                .jobs
+                .values()
+                .filter(|job| job.state == JobState::Starting)
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn subsystem_limit_is_shared_by_multiple_queues() {
+        let (_root, mut scheduler) = fixture(1);
+        scheduler
+            .configure_queue(
+                "SECOND",
+                JobQueue {
+                    subsystem: "QBATCH".into(),
+                    held: false,
+                    max_active: 4,
+                },
+            )
+            .unwrap();
+        let first = submit(&mut scheduler, 50);
+        let second = scheduler
+            .submit("OTHER", "SECOND", "WRKSYSSTS", context(), 50)
+            .unwrap();
+        assert_eq!(scheduler.claim_next().unwrap().unwrap().number, first);
+        assert!(scheduler.claim_next().unwrap().is_none());
+        scheduler
+            .finish(first, JobResult::LaunchError("No executable".into()))
+            .unwrap();
+        assert_eq!(scheduler.claim_next().unwrap().unwrap().number, second);
+    }
+
+    #[test]
+    fn queue_limit_does_not_block_an_independent_queue() {
+        let (_root, mut scheduler) = fixture(3);
+        scheduler
+            .configure_queue(
+                "QBATCH",
+                JobQueue {
+                    subsystem: "QBATCH".into(),
+                    held: false,
+                    max_active: 1,
+                },
+            )
+            .unwrap();
+        scheduler
+            .configure_queue(
+                "SECOND",
+                JobQueue {
+                    subsystem: "QBATCH".into(),
+                    held: false,
+                    max_active: 2,
+                },
+            )
+            .unwrap();
+        let first = submit(&mut scheduler, 50);
+        submit(&mut scheduler, 50);
+        let other = scheduler
+            .submit("OTHER", "SECOND", "WRKSYSSTS", context(), 50)
+            .unwrap();
+        assert_eq!(scheduler.claim_next().unwrap().unwrap().number, first);
+        assert_eq!(scheduler.claim_next().unwrap().unwrap().number, other);
+        assert!(scheduler.claim_next().unwrap().is_none());
+    }
+
+    #[test]
+    fn stopped_subsystem_and_reduced_limit_prevent_new_claims() {
+        let (_root, mut scheduler) = fixture(2);
+        for _ in 0..3 {
+            submit(&mut scheduler, 50);
+        }
+        scheduler
+            .configure_subsystem(
+                "QBATCH",
+                Subsystem {
+                    active: false,
+                    max_active: 2,
+                },
+            )
+            .unwrap();
+        assert!(scheduler.claim_next().unwrap().is_none());
+        scheduler
+            .configure_subsystem(
+                "QBATCH",
+                Subsystem {
+                    active: true,
+                    max_active: 2,
+                },
+            )
+            .unwrap();
+        let first = scheduler.claim_next().unwrap().unwrap().number;
+        scheduler
+            .configure_subsystem(
+                "QBATCH",
+                Subsystem {
+                    active: true,
+                    max_active: 1,
+                },
+            )
+            .unwrap();
+        assert!(scheduler.claim_next().unwrap().is_none());
+        scheduler
+            .finish(first, JobResult::LaunchError("failed".into()))
+            .unwrap();
+        assert!(scheduler.claim_next().unwrap().is_some());
+    }
+
+    #[test]
+    fn restart_interrupts_uncertain_attempts_but_preserves_pending_and_results() {
+        let (root, mut scheduler) = fixture(4);
+        let launching = submit(&mut scheduler, 10);
+        let running = submit(&mut scheduler, 20);
+        let completed = submit(&mut scheduler, 30);
+        let pending = submit(&mut scheduler, 40);
+        for _ in 0..3 {
+            scheduler.claim_next().unwrap().unwrap();
+        }
+        let mut gone = process();
+        gone.pid = 90000000;
+        scheduler.mark_started(running, gone).unwrap();
+        scheduler.mark_started(completed, process()).unwrap();
+        scheduler.finish(completed, JobResult::Exit(0)).unwrap();
+        drop(scheduler);
+        let mut scheduler = Scheduler::open(&root.path().join("scheduler")).unwrap();
+        for number in [launching, running] {
+            assert_eq!(
+                scheduler.snapshot().unwrap().jobs[&number].state,
+                JobState::Interrupted
+            );
+            assert_eq!(
+                scheduler.snapshot().unwrap().jobs[&number].result,
+                Some(JobResult::Interrupted)
+            );
+        }
+        assert_eq!(
+            scheduler.snapshot().unwrap().jobs[&completed].state,
+            JobState::Completed
+        );
+        assert_eq!(
+            scheduler.claim_next().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        scheduler.acknowledge_interrupted(launching).unwrap();
+        assert!(scheduler.claim_next().is_err());
+        scheduler.acknowledge_interrupted(running).unwrap();
+        assert_eq!(scheduler.claim_next().unwrap().unwrap().number, pending);
+        assert!(scheduler.claim_next().unwrap().is_none());
+        assert!(scheduler.finish(running, JobResult::Exit(0)).is_err());
+        drop(scheduler);
+        let scheduler = Scheduler::open(&root.path().join("scheduler")).unwrap();
+        assert_eq!(
+            scheduler.snapshot().unwrap().jobs[&pending].state,
+            JobState::Interrupted
+        );
+    }
+
+    #[test]
+    fn real_process_effect_is_not_repeated_after_uncertain_launch() {
+        let (root, mut scheduler) = fixture(1);
+        let number = submit(&mut scheduler, 50);
+        scheduler.claim_next().unwrap().unwrap();
+        let marker = root.path().join("effects");
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "printf 'effect\\n' >> \"$1\"", "scheduler-test"])
+            .arg(&marker)
+            .spawn()
+            .unwrap();
+        assert!(child.wait().unwrap().success());
+        // Crash window: effect happened before the executor recorded completion.
+        drop(scheduler);
+        let mut scheduler = Scheduler::open(&root.path().join("scheduler")).unwrap();
+        assert_eq!(
+            scheduler.snapshot().unwrap().jobs[&number].state,
+            JobState::Interrupted
+        );
+        assert_eq!(
+            scheduler.claim_next().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        scheduler.acknowledge_interrupted(number).unwrap();
+        assert!(scheduler.claim_next().unwrap().is_none());
+        assert_eq!(fs::read_to_string(marker).unwrap(), "effect\n");
+    }
+
+    #[test]
+    fn real_process_identity_and_exit_result_are_persisted() {
+        let (root, mut scheduler) = fixture(1);
+        let number = submit(&mut scheduler, 50);
+        scheduler.claim_next().unwrap().unwrap();
+        let mut child = Command::new("/bin/cat")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let identity = ProcessIdentity::read(child.id()).unwrap();
+        assert!(identity.is_current().unwrap());
+        scheduler.mark_started(number, identity.clone()).unwrap();
+        drop(child.stdin.take());
+        let exit = child.wait().unwrap();
+        assert!(!identity.is_current().unwrap());
+        scheduler
+            .finish(number, JobResult::Exit(exit.code().unwrap()))
+            .unwrap();
+        drop(scheduler);
+        let scheduler = Scheduler::open(&root.path().join("scheduler")).unwrap();
+        let job = &scheduler.snapshot().unwrap().jobs[&number];
+        assert_eq!(job.state, JobState::Completed);
+        assert_eq!(job.process, Some(identity));
+    }
+
+    #[test]
+    fn invalid_transitions_cannot_fake_hold_cancel_or_completion() {
+        let (_root, mut scheduler) = fixture(1);
+        let number = submit(&mut scheduler, 50);
+        assert!(scheduler.finish(number, JobResult::Exit(0)).is_err());
+        assert!(scheduler.mark_started(number, process()).is_err());
+        scheduler.claim_next().unwrap();
+        assert!(scheduler.hold_pending(number, true).is_err());
+        assert!(scheduler.cancel_pending(number).is_err());
+        scheduler.mark_started(number, process()).unwrap();
+        assert!(scheduler.mark_started(number, process()).is_err());
+        assert!(scheduler.finish(number, JobResult::Signal(0)).is_err());
+        assert_eq!(
+            scheduler.snapshot().unwrap().jobs[&number].state,
+            JobState::Running
+        );
+        scheduler.finish(number, JobResult::Exit(23)).unwrap();
+        assert_eq!(
+            scheduler.snapshot().unwrap().jobs[&number].state,
+            JobState::Failed
+        );
+        assert!(scheduler.finish(number, JobResult::Exit(0)).is_err());
+    }
+
+    #[test]
+    fn pending_cancel_is_terminal_and_numbers_are_not_reused() {
+        let (root, mut scheduler) = fixture(1);
+        let number = submit(&mut scheduler, 50);
+        scheduler.hold_pending(number, true).unwrap();
+        scheduler.cancel_pending(number).unwrap();
+        assert!(scheduler.claim_next().unwrap().is_none());
+        drop(scheduler);
+        let mut scheduler = Scheduler::open(&root.path().join("scheduler")).unwrap();
+        assert!(submit(&mut scheduler, 50) > number);
+        assert_eq!(
+            scheduler.snapshot().unwrap().jobs[&number].result,
+            Some(JobResult::Cancelled)
+        );
+    }
+
+    #[test]
+    fn rejected_inputs_do_not_consume_numbers_or_change_configuration() {
+        let (_root, mut scheduler) = fixture(1);
+        let before = scheduler.snapshot().unwrap().clone();
+        for (queue, command, priority) in [
+            ("MISSING", "WRKSYSSTS", 50),
+            ("QBATCH", "", 50),
+            ("QBATCH", "WRKSYSSTS", 0),
+            ("QBATCH", "A\0B", 50),
+        ] {
+            assert!(
+                scheduler
+                    .submit("TEST", queue, command, context(), priority)
+                    .is_err()
+            );
+        }
+        let mut bad = context();
+        bad.library_list.push("QGPL".into());
+        assert!(
+            scheduler
+                .submit("TEST", "QBATCH", "WRKSYSSTS", bad, 50)
+                .is_err()
+        );
+        assert!(
+            scheduler
+                .configure_subsystem(
+                    "QBATCH",
+                    Subsystem {
+                        active: true,
+                        max_active: 0
+                    }
+                )
+                .is_err()
+        );
+        assert!(
+            scheduler
+                .configure_queue(
+                    "QBATCH",
+                    JobQueue {
+                        subsystem: "MISSING".into(),
+                        held: false,
+                        max_active: 1
+                    }
+                )
+                .is_err()
+        );
+        assert_eq!(scheduler.snapshot().unwrap(), &before);
+    }
+
+    #[test]
+    fn active_queue_cannot_move_between_subsystems() {
+        let (_root, mut scheduler) = fixture(1);
+        scheduler
+            .configure_subsystem(
+                "OTHER",
+                Subsystem {
+                    active: true,
+                    max_active: 1,
+                },
+            )
+            .unwrap();
+        let number = submit(&mut scheduler, 50);
+        scheduler.claim_next().unwrap();
+        let settings = JobQueue {
+            subsystem: "OTHER".into(),
+            held: false,
+            max_active: 1,
+        };
+        assert!(
+            scheduler
+                .configure_queue("QBATCH", settings.clone())
+                .is_err()
+        );
+        scheduler
+            .finish(number, JobResult::LaunchError("failed".into()))
+            .unwrap();
+        scheduler.configure_queue("QBATCH", settings).unwrap();
+    }
+
+    #[test]
+    fn ownership_lock_excludes_second_scheduler_and_releases_on_drop() {
+        let (root, scheduler) = fixture(1);
+        let directory = root.path().join("scheduler");
+        assert_eq!(
+            Scheduler::open(&directory).err().unwrap().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        drop(scheduler);
+        assert!(Scheduler::open(&directory).is_ok());
+        assert_eq!(
+            fs::metadata(directory.join("state.json")).unwrap().mode() & 0o777,
+            0o600
+        );
+    }
+
+    #[test]
+    fn write_failure_poisoning_requires_reopen_without_claiming_work() {
+        let (root, mut scheduler) = fixture(1);
+        submit(&mut scheduler, 50);
+        let state = root.path().join("scheduler/state.json");
+        let saved = root.path().join("saved.json");
+        fs::rename(&state, &saved).unwrap();
+        fs::create_dir(&state).unwrap();
+        assert!(scheduler.claim_next().is_err());
+        assert!(scheduler.snapshot().is_err());
+        assert!(scheduler.claim_next().is_err());
+        assert!(
+            scheduler
+                .configure_subsystem(
+                    "QBATCH",
+                    Subsystem {
+                        active: false,
+                        max_active: 1
+                    }
+                )
+                .is_err()
+        );
+        drop(scheduler);
+        fs::remove_dir(&state).unwrap();
+        fs::rename(saved, &state).unwrap();
+        let mut scheduler = Scheduler::open(&root.path().join("scheduler")).unwrap();
+        assert!(scheduler.claim_next().unwrap().is_some());
+    }
+
+    #[test]
+    fn corruption_unknown_version_and_inconsistent_results_fail_closed() {
+        let (root, scheduler) = fixture(1);
+        let mut state = scheduler.snapshot().unwrap().clone();
+        drop(scheduler);
+        let path = root.path().join("scheduler/state.json");
+        let valid = fs::read(&path).unwrap();
+        for bytes in [b"{broken".to_vec(), b"{\"version\":999}".to_vec()] {
+            fs::write(&path, &bytes).unwrap();
+            assert!(Scheduler::open(&root.path().join("scheduler")).is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+        state.version = 2;
+        fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
+        assert!(Scheduler::open(&root.path().join("scheduler")).is_err());
+        fs::write(&path, valid).unwrap();
+        let mut scheduler = Scheduler::open(&root.path().join("scheduler")).unwrap();
+        let number = submit(&mut scheduler, 50);
+        let mut state = scheduler.snapshot().unwrap().clone();
+        drop(scheduler);
+        state.jobs.get_mut(&number).unwrap().state = JobState::Completed;
+        fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
+        assert!(Scheduler::open(&root.path().join("scheduler")).is_err());
+    }
+
+    #[test]
+    fn symlinks_hardlinks_and_public_state_are_rejected() {
+        let (root, scheduler) = fixture(1);
+        drop(scheduler);
+        let directory = root.path().join("scheduler");
+        let path = directory.join("state.json");
+        let saved = root.path().join("saved.json");
+        fs::rename(&path, &saved).unwrap();
+        std::os::unix::fs::symlink(&saved, &path).unwrap();
+        assert!(Scheduler::open(&directory).is_err());
+        fs::remove_file(&path).unwrap();
+        fs::hard_link(&saved, &path).unwrap();
+        assert!(Scheduler::open(&directory).is_err());
+        fs::remove_file(&path).unwrap();
+        fs::rename(saved, &path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(Scheduler::open(&directory).is_err());
+        let linked = root.path().join("linked");
+        std::os::unix::fs::symlink(&directory, &linked).unwrap();
+        assert!(Scheduler::open(&linked).is_err());
+    }
+
+    #[test]
+    fn process_identity_parser_handles_parentheses_and_rejects_reused_pid() {
+        let suffix = (0..20)
+            .map(|index| if index == 19 { "456" } else { "0" })
+            .collect::<Vec<_>>()
+            .join(" ");
+        let identity = ProcessIdentity::from_stat(
+            123,
+            "boot-id".into(),
+            &format!("123 (a tricky ) name) {suffix}"),
+        )
+        .unwrap();
+        assert_eq!(identity.start_ticks, 456);
+        assert!(
+            ProcessIdentity::from_stat(124, "boot-id".into(), &format!("123 (name) {suffix}"))
+                .is_err()
+        );
+        let mut current = process();
+        assert!(current.is_current().unwrap());
+        current.start_ticks += 1;
+        assert!(!current.is_current().unwrap());
+        current = process();
+        current.boot_id.push('x');
+        assert!(!current.is_current().unwrap());
+    }
+    #[test]
+    fn interrupted_live_identity_blocks_operator_acknowledgment_and_dispatch() {
+        let (root, mut scheduler) = fixture(1);
+        let number = submit(&mut scheduler, 50);
+        scheduler.claim_next().unwrap();
+        scheduler.mark_started(number, process()).unwrap();
+        drop(scheduler);
+        let mut scheduler = Scheduler::open(&root.path().join("scheduler")).unwrap();
+        assert_eq!(
+            scheduler
+                .acknowledge_interrupted(number)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::WouldBlock
+        );
+        assert_eq!(
+            scheduler.claim_next().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        assert_eq!(
+            scheduler.snapshot().unwrap().jobs[&number].result,
+            Some(JobResult::Interrupted)
+        );
+    }
+}

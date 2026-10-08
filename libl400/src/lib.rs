@@ -22,6 +22,7 @@ pub mod persistence;
 pub mod postgres;
 pub mod ptf;
 pub mod runtime;
+pub mod scheduler;
 pub mod service;
 pub mod status;
 pub mod storage;

@@ -2,6 +2,16 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Continuación cloud linux400 — base F05, 2026-10-08
+
+Después del bloque de consola `02dab39`, se implementó `libl400::scheduler` y el contrato parcial [D05](../architecture/D05-durable-scheduler.md). Snapshot versionado y privado con exclusión de dueño, números de job monótonos, contexto persistido, prioridad/FIFO, hold/cancel pendientes y cupos por cola/subsistema. `Starting` se confirma antes del lanzamiento y consume cupo. Reinicio conserva pendientes/resultados y registra intentos inciertos como `Interrupted`; bloquea nuevos despachos hasta reconciliación explícita sin retry. Identidad de proceso: PID + boot ID + start ticks. Errores de persistencia de resultado incierto bloquean la instancia hasta reapertura.
+
+Cierre userspace: 382 pruebas aprobadas, incluidas 19 nuevas del núcleo F05 y 14 nuevas TUI; formato, Clippy de todos los targets userspace, build congelado y scanner de stubs aprobados. Evidencia en `output/validation/cloud-f05-20261008/{scheduler-summary.json,workspace-tests.log,clippy.log,build.log,stubs.log}`. Se conserva también el primer log con una expectativa de recuperación anterior al bloqueo/reconciliación; se corrigió la aserción y pasó la suite completa, sin deshabilitar pruebas.
+
+Docker pudo descargar la imagen PostgreSQL fijada y la imagen Ubuntu de identidad. La integración CL/C/COBOL local aprobó 24 verificaciones. El primer recorrido multiusuario falló porque el fixture compilado/copias de binarios conservó modo 0700 bajo el umask restrictivo cloud; el UID del worker no podía leer el ejecutable fixture. No se cambian permisos de artefactos fuente ni se relaja runtime/autoridades; el siguiente bloque corrige únicamente copias descartables del fixture y repite la integración.
+
+El núcleo scheduler todavía NO está conectado con `SBMJOB`, daemon, CLI/FFI ni TUI. No lanza ni señaliza procesos; hold/end de jobs reclamados se rechaza explícitamente. Pendientes: dueño del store en servicio y executor con identidad autenticada, contexto/QTEMP, controles efectivos de procesos, comandos/colas/subsistemas/job descriptions/classes y reconciliación de workers. También siguen abiertos planificación periódica/timezones/omisiones, inquiry y respuestas, data areas, spool autenticado y writers, F06–F13 e ISO. No se aceptan D05/G02/G05 ni ningún gate desde estas pruebas dev.
+
 ## Continuación cloud linux400 — consola, 2026-10-08
 
 Checkout limpio verificado en `64ebd917fa0c9b46b78a5af0751c3e4dc38691c8`, rama `wip/local-recovery-2026-10-08`; `git ls-remote` confirmó el mismo SHA remoto. PR 16 draft WIP es la partida publicada proporcionada por Andrés. La nota histórica de push rechazado abajo quedó superada por esa publicación; no se probó escritura ni se hizo push en esta continuación. No había builds/tests/runtime concurrentes. Docker responde, sin imágenes. Sólo se usó `/workspace/linux400` en este entorno cloud. `.agents` no contiene skills, únicamente workflows de compilación.
