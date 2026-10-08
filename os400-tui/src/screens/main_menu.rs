@@ -102,6 +102,7 @@ impl MainMenu {
                 ("3", "Submit a batch job", "SBMJOB"),
                 ("4", "Work with spooled files", "WRKSPLF"),
                 ("5", "Message queue inquiries", "DSPMSG"),
+                ("6", "Work with synthetic writers", "WRKWTR"),
                 ("90", "Power down system", "PWRDWNSYS"),
             ],
             "FILES" | "CMDOBJ" => vec![
@@ -192,6 +193,7 @@ impl MainMenu {
                 ScreenResult::with_data(ScreenId::SystemPanel, command)
             }
             "WRKUSRPRF" => ScreenResult::goto(ScreenId::UserProfiles),
+            "WRKWTR" | "L400DSPWTR" => ScreenResult::with_data(ScreenId::Writers, command),
             "WRKSPLF" | "WRKOUTQ" => ScreenResult::with_data(ScreenId::SpoolOutq, command),
             "DSPMSG" => ScreenResult::goto(ScreenId::MessageQueue),
             "DSPLOG" => ScreenResult::goto(ScreenId::DspLog),

@@ -60,4 +60,13 @@ visor valida digest/bytes. F5, regreso a pantalla idle y cada operación revalid
 error/revocación purga datos y tanda. F6 filtra OUTQ. Sesiones sin runtime
 conservan backend local. Wrappers FFI con runtime configurado preservan el error del
 servicio sin leer rutas locales como fallback. Rutas reales, retención operacional
-y UI dedicada de writers/worker continuo permanecen pendientes.
+y administración/transferencia de writers permanecen pendientes.
+
+WRKWTR/L400DSPWTR abren la vista autenticada de writers (GO GENERAL opción 6).
+Opciones múltiples: 1 start continuo ligado a conexión, 2 stop solicitado,
+3 un dispatch, 5 metadata, 6 reconcile Delivered con proof y 7 cancel claim.
+Los dos últimos requieren Interrupted y confirmación con segunda consulta. F5
+refresca y purga ante revocación/error; F12 continúa desde detalle o cancela desde
+confirmación. Sin RPC por frame/backend local. SESSION_ID es histórico;
+WORKER_SESSION/LOOP observan supervisor vivo. Cerrar sesión/daemon detiene el loop;
+reopen nunca adopta/relanza. Destinos exclusivamente sintéticos.

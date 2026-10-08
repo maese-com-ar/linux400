@@ -1,5 +1,6 @@
 //! Authenticated spool subset. Writers are trusted-core/synthetic only; no
 //! remote activation, real destination, automatic output or retention.
+mod continuous;
 mod writers;
 use super::{KernelGuard, Response, ResultTable, Session};
 use crate::{
@@ -22,22 +23,28 @@ fn denied() -> io::Error {
         "Spool/output queue unavailable or unauthorized",
     )
 }
+#[derive(Clone)]
 pub(super) struct Manager {
     root: PathBuf,
-    store: Mutex<Option<spool::Store>>,
+    store: std::sync::Arc<Mutex<Option<spool::Store>>>,
+    workers: std::sync::Arc<Mutex<std::collections::BTreeMap<String, continuous::Worker>>>,
 }
 impl Manager {
     pub(super) fn new(root: &Path) -> Self {
         Self {
             root: root.into(),
-            store: Mutex::new(None),
+            store: std::sync::Arc::new(Mutex::new(None)),
+            workers: std::sync::Arc::new(Mutex::new(std::collections::BTreeMap::new())),
         }
     }
     pub(super) fn handles(c: &str) -> bool {
         matches!(
             c,
-            "L400CRTWTR"
+            "WRKWTR"
+                | "L400CRTWTR"
                 | "L400RUNWTR"
+                | "L400STARTWTR"
+                | "L400ENDWTR"
                 | "L400DSPWTR"
                 | "L400RECONWTR"
                 | "L400SPOOL"
@@ -156,9 +163,19 @@ impl Manager {
         catalog: &RwLock<()>,
         guard: Option<&KernelGuard>,
     ) -> io::Result<Response> {
+        let command = if command == "WRKWTR" {
+            "L400DSPWTR"
+        } else {
+            command
+        };
         if matches!(
             command,
-            "L400CRTWTR" | "L400RUNWTR" | "L400DSPWTR" | "L400RECONWTR"
+            "L400CRTWTR"
+                | "L400RUNWTR"
+                | "L400STARTWTR"
+                | "L400ENDWTR"
+                | "L400DSPWTR"
+                | "L400RECONWTR"
         ) {
             return self.writer_command(session, command, raw, catalog, guard);
         }
@@ -258,7 +275,7 @@ impl Manager {
         };
         let mut storage = self
             .store
-            .try_lock()
+            .lock()
             .map_err(|_| invalid("Spool storage busy/unavailable; no automatic reopen"))?;
         if storage.is_none() {
             let dir = self.root.join(".spool");

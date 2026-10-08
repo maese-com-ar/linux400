@@ -7,6 +7,7 @@ from pathlib import Path
 import select
 import subprocess
 import tempfile
+import time
 import uuid
 from runtime_binary_fixture import stage_executables
 
@@ -19,13 +20,16 @@ def main():
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--writers", action="store_true")
     parser.add_argument("--operator-ui", action="store_true")
+    parser.add_argument("--continuous", action="store_true")
     args = parser.parse_args()
     binaries = [args.bin_dir / p for p in ["l400-runtime", "l400-session", "l400-bootstrap", "examples/spool_fixture"]]
     if args.operator_ui:
         binaries.append(args.bin_dir / "examples/spool_operator_probe")
+    if args.continuous:
+        binaries.append(args.bin_dir / "examples/writer_operator_probe")
     owner, staged = stage_executables(binaries)
     name = "linux400-spool-" + uuid.uuid4().hex[:12]
-    evidence = {"scope": "Real peer authentication; synthetic OUTQ and destination; no real print/export, writer daemon, retention, PRTF or full gate", "checks": []}
+    evidence = {"scope": "Real peer authentication; synthetic OUTQ and destination; session-owned synthetic loop when requested; no real print/export, independent production daemon, retention, PRTF or full gate", "checks": []}
     created, daemon, clients = False, None, []
 
     def run(*argv):
@@ -92,6 +96,34 @@ int main(int argc,char**argv){
             raise AssertionError(f"{source}: {result}")
         verify(source.split()[0] + (" accepted" if success else " denied"), (result["code"] == "CPF0000") == success)
         return result
+
+    def poll_writer(p, writer, predicate):
+        deadline=time.monotonic()+10
+        while time.monotonic()<deadline:
+            p.stdin.write(f"L400DSPWTR WTR({writer})\n");p.stdin.flush()
+            r=response(p)
+            if r["code"]!="CPF0000": raise AssertionError(r)
+            current=row(r)
+            if predicate(current): return current
+            time.sleep(0.05)
+        raise TimeoutError("continuous writer did not settle")
+
+    def poll_file(p, number):
+        deadline=time.monotonic()+10
+        while time.monotonic()<deadline:
+            p.stdin.write(f"WRKSPLF SPLF({number})\n");p.stdin.flush()
+            r=response(p)
+            if r["code"]!="CPF0000": raise AssertionError(r)
+            if row(r)["STATE"]=="Delivered": return
+            time.sleep(0.05)
+        raise TimeoutError("continuous output did not settle")
+
+    def writer_ui(writer,uid=1001):
+        result=json.loads(run("docker","exec","--user",f"{uid}:{uid}",name,"/opt/writer_operator_probe","/run/probe/runtime.sock","denied" if uid==65534 else "display",writer))
+        verify("native writer UI authorized detail" if uid==1001 else "native writer UI denies foreign peer",result["result"]=="passed")
+        for capture in result["captures"]:
+            directory=args.evidence.parent/"display";directory.mkdir(parents=True,exist_ok=True)
+            (directory/f"writer-{uid}-{capture['width']}x{capture['height']}.json").write_text(json.dumps(capture)+"\n")
 
     def row(result):
         table = result["tables"][0]
@@ -252,6 +284,49 @@ int main(int argc,char**argv){
                 race=row(command(producer,source.replace("report-one","cancel-race")))
                 cancel_race_ui(race["NUMBER"],"private synthetic á report",producer)
                 verify("stale UI cancellation preserves delivered result",row(command(producer,f"DSPSPLF SPLF({race['NUMBER']})"))["STATE"]=="Delivered")
+            if args.continuous:
+                command(producer,"L400CRTWTR OUTQ(QSYS/FIXOUTQ) WTR(LOOP) DEST(LOOPSINK)")
+                started=row(command(producer,"L400STARTWTR WTR(LOOP)"))
+                verify("continuous worker is bound to actual initiating session",started["WORKER_SESSION"]==started["SESSION_ID"] and started["LOOP"]=="ACTIVE")
+                command(producer,"L400STARTWTR WTR(LOOP)")
+                command(operator,"L400ENDWTR WTR(LOOP)",False)
+                command(producer,"L400STARTWTR WTR(LOOP) USER(ROOT)",False)
+                delivered=[]
+                for key in ["continuous-one","continuous-two"]:
+                    f=row(command(producer,source.replace("report-one",key)));poll_file(producer,f["NUMBER"]);delivered.append(f["NUMBER"])
+                verify("continuous writer delivers later admissions without relaunch",len(delivered)==2)
+                before=run("docker","exec",name,"sh","-c","sha256sum /data/.spool/synthetic-output/*.json")
+                command(producer,"L400STARTWTR WTR(LOOP)")
+                verify("repeat start produces no duplicate effect",run("docker","exec",name,"sh","-c","sha256sum /data/.spool/synthetic-output/*.json")==before)
+                writer_ui("LOOP");writer_ui("LOOP",65534)
+                stopper,_=client(1001);command(stopper,"L400ENDWTR WTR(LOOP)");poll_writer(stopper,"LOOP",lambda w:w["STATE"]=="Stopped")
+                verify("controlled stop settles writer without altering outputs",run("docker","exec",name,"sh","-c","sha256sum /data/.spool/synthetic-output/*.json")==before)
+                command(producer,"L400STARTWTR WTR(LOOP)")
+                fixture("restore")
+                time.sleep(0.3)
+                later=row(command(producer,source.replace("report-one","after-revocation")))
+                fixture("grant-producer")
+                interrupted=row(command(producer,"L400DSPWTR WTR(LOOP)"))
+                verify("idle current-authority revocation interrupts before later effect",interrupted["STATE"]=="Interrupted" and row(command(producer,f"WRKSPLF SPLF({later['NUMBER']})"))["STATE"]=="Ready" and run("docker","exec",name,"sh","-c","sha256sum /data/.spool/synthetic-output/*.json")==before)
+                command(producer,"L400STARTWTR WTR(LOOP)",False)
+                command(producer,"L400RECONWTR WTR(LOOP) ACTION(CANCEL) CONFIRM(*YES)")
+                command(operator,"HLDOUTQ OUTQ(QSYS/FIXOUTQ)")
+                command(producer,"L400STARTWTR WTR(LOOP)")
+                producer.stdin.close();producer.stdin=None;producer.communicate(timeout=15);clients.remove(producer)
+                poll_writer(stopper,"LOOP",lambda w:w["STATE"]=="Stopped")
+                verify("initiating connection close stops worker without output",run("docker","exec",name,"sh","-c","sha256sum /data/.spool/synthetic-output/*.json")==before)
+                producer,_=client(1001);command(producer,"L400STARTWTR WTR(LOOP)")
+                run("docker","exec",name,"sh","-c","kill -KILL $(cat /run/probe/runtime.pid)")
+                daemon.communicate(timeout=15);verify("discardable daemon killed with live writer",daemon.returncode!=0);daemon=None;close_clients();start()
+                producer,_=client(1001);operator,_=client(0)
+                recovered=row(command(producer,"L400DSPWTR WTR(LOOP)"))
+                verify("restart marks continuous writer Interrupted without adoption or replay",recovered["STATE"]=="Interrupted" and recovered["WORKER_SESSION"] is None and run("docker","exec",name,"sh","-c","sha256sum /data/.spool/synthetic-output/*.json")==before)
+                command(producer,"L400STARTWTR WTR(LOOP)",False)
+                command(producer,"L400RECONWTR WTR(LOOP) ACTION(CANCEL) CONFIRM(*YES)")
+                command(producer,"L400STARTWTR WTR(LOOP)")
+                stop();start();producer,_=client(1001)
+                verify("controlled daemon shutdown joins idle continuous workers",row(command(producer,"L400DSPWTR WTR(LOOP)"))["STATE"]=="Stopped")
+                command(producer,"RLSOUTQ OUTQ(QSYS/FIXOUTQ)")
             fixture("restore")
         fixture("replace")
         command(producer, f"DSPSPLF SPLF({new['NUMBER']})", False)

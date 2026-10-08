@@ -442,6 +442,7 @@ impl CommandLine {
             "DSPAUD" => Some(ScreenResult::with_data(ScreenId::PolicyAudit, command)),
             "DSPCMD" | "WRKCMD" => Some(ScreenResult::with_data(ScreenId::SystemPanel, command)),
             "DSPPFM" => Some(ScreenResult::with_data(ScreenId::DspPfm, command)),
+            "WRKWTR" | "L400DSPWTR" => Some(ScreenResult::with_data(ScreenId::Writers, command)),
             "WRKSPLF" | "WRKOUTQ" => Some(ScreenResult::with_data(ScreenId::SpoolOutq, command)),
             "WRKSYSVAL" => Some(ScreenResult::goto(ScreenId::WrkSysVal)),
             "WRKSYSSTS" => Some(ScreenResult::with_data(ScreenId::SystemPanel, command)),

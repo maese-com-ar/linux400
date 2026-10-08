@@ -19,6 +19,7 @@ mod spool;
 struct Managers {
     batch: Arc<batch::Manager>,
     messages: Arc<messages::Manager>,
+    shutdown: Arc<AtomicBool>,
 }
 mod batch;
 mod data_area;
@@ -417,6 +418,7 @@ impl Service {
                     let managers = Managers {
                         batch: self.batch.clone(),
                         messages: self.messages.clone(),
+                        shutdown: cancellation.clone(),
                     };
                     let catalog_lock = catalog_lock.clone();
                     let active = active.clone();
@@ -476,9 +478,12 @@ impl Service {
             let _ = worker.join();
         }
         self.batch.join();
+        // Session Drop joins its writers before QTEMP cleanup. Check durable
+        // settlement only after those joins, including handles drained there.
+        let spool_shutdown = self.messages.stop_spool();
         match protection_error {
             Some(error) => Err(error),
-            None => Ok(()),
+            None => spool_shutdown,
         }
     }
 }
@@ -505,9 +510,67 @@ struct Session {
     batch: Option<Arc<batch::Manager>>,
     messages: Option<Arc<messages::Manager>>,
     control: Option<Arc<batch::Control>>,
+    writer_channel: Option<UnixStream>,
+    writer_shutdown: Option<Arc<AtomicBool>>,
+    writer_catalog: Option<Arc<std::sync::RwLock<()>>>,
+    writer_stop: Option<Arc<AtomicBool>>,
+    owns_directory: bool,
 }
 
 impl Session {
+    fn writer_snapshot(&self, stop: Arc<AtomicBool>) -> io::Result<Self> {
+        let channel = self
+            .writer_channel
+            .as_ref()
+            .ok_or_else(|| invalid("Live service connection required for continuous writer"))?
+            .try_clone()?;
+        Ok(Self {
+            job_id: self.job_id.clone(),
+            context: self.context.clone(),
+            directory: self.directory.clone(),
+            database: None,
+            toolchain: None,
+            peer: self.peer,
+            call_depth: self.call_depth,
+            images: call::Images::default(),
+            batch: self.batch.clone(),
+            messages: None,
+            control: self.control.clone(),
+            writer_channel: Some(channel),
+            writer_shutdown: self.writer_shutdown.clone(),
+            writer_catalog: self.writer_catalog.clone(),
+            writer_stop: Some(stop),
+            owns_directory: false,
+        })
+    }
+    fn writer_live(&self) -> io::Result<()> {
+        if self
+            .writer_stop
+            .as_ref()
+            .is_some_and(|s| s.load(Ordering::Acquire))
+            || self
+                .writer_shutdown
+                .as_ref()
+                .is_some_and(|s| s.load(Ordering::Acquire))
+        {
+            return Err(invalid("Continuous writer stopping"));
+        }
+        if let Some(channel) = &self.writer_channel {
+            let mut fd = libc::pollfd {
+                fd: channel.as_raw_fd(),
+                events: libc::POLLRDHUP,
+                revents: 0,
+            };
+            if unsafe { libc::poll(&mut fd, 1, 0) } < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if fd.revents & (libc::POLLRDHUP | libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0
+            {
+                return Err(invalid("Continuous writer initiating connection closed"));
+            }
+        }
+        Ok(())
+    }
     fn create(
         root: &Path,
         peer: PeerCredentials,
@@ -541,6 +604,11 @@ impl Session {
             batch: None,
             messages: None,
             control: None,
+            writer_channel: None,
+            writer_shutdown: None,
+            writer_catalog: None,
+            writer_stop: None,
+            owns_directory: true,
         };
         fs::DirBuilder::new()
             .mode(0o700)
@@ -947,6 +1015,12 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
+        if !self.owns_directory {
+            return;
+        }
+        if let Some(manager) = &self.messages {
+            manager.stop_spool_session(&self.job_id);
+        }
         drop(self.database.take());
         // Only this job can resolve its QTEMP; no worker retains a handle after
         // an invocation finishes. Release the cache before removing its files.
@@ -980,6 +1054,9 @@ fn serve_connection(
     session.toolchain = toolchain;
     session.batch = Some(managers.batch);
     session.messages = Some(managers.messages);
+    session.writer_channel = Some(stream.try_clone()?);
+    session.writer_catalog = Some(catalog_lock.clone());
+    session.writer_shutdown = Some(managers.shutdown);
     loop {
         let request = match read_frame::<Request>(&mut stream) {
             Ok(request) => request,

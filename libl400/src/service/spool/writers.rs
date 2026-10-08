@@ -65,6 +65,7 @@ impl Manager {
         w: &Writer,
         guard: Option<&KernelGuard>,
     ) -> io::Result<Actor> {
+        session.writer_live()?;
         self.synthetic_fixture()?;
         if let Some(g) = guard {
             g.check()?;
@@ -169,6 +170,17 @@ impl Manager {
         guard: Option<&KernelGuard>,
         after_claim: impl FnOnce(),
     ) -> io::Result<()> {
+        self.dispatch_policy(session, store, label, guard, true, after_claim)
+    }
+    pub(super) fn dispatch_policy(
+        &self,
+        session: &Session,
+        store: &mut spool::Store,
+        label: &str,
+        guard: Option<&KernelGuard>,
+        single: bool,
+        after_claim: impl FnOnce(),
+    ) -> io::Result<()> {
         let w = store
             .writers()?
             .iter()
@@ -176,16 +188,24 @@ impl Manager {
             .cloned()
             .ok_or_else(denied)?;
         self.before_writer_effect(session, store, &w, guard)?;
-        store.start_writer(label)?;
+        if single {
+            store.start_writer(label)?;
+        }
         let claimed = match store.claim(label) {
             Ok(c) => c,
             Err(e) => {
-                store.stop_idle_writer(label)?;
+                if single {
+                    store.stop_idle_writer(label)?;
+                }
                 return Err(e);
             }
         };
         let Some((claim, file)) = claimed else {
-            return store.stop_idle_writer(label);
+            return if single {
+                store.stop_idle_writer(label)
+            } else {
+                Ok(())
+            };
         };
         after_claim();
         let result = (|| {
@@ -196,7 +216,11 @@ impl Manager {
                 claim,
             };
             self.write_output(receipt.clone(), actor, file.content)?;
-            store.complete_and_stop(label, receipt)
+            if single {
+                store.complete_and_stop(label, receipt)
+            } else {
+                store.complete(label, receipt)
+            }
         })();
         if let Err(error) = result {
             return match store.interrupt_writer(label) {
@@ -272,7 +296,7 @@ impl Manager {
             .transpose()?;
         let mut storage = self
             .store
-            .try_lock()
+            .lock()
             .map_err(|_| invalid("Spool storage unavailable; no automatic reopen"))?;
         if storage.is_none() {
             match fs::symlink_metadata(self.root.join(".spool")) {
@@ -302,6 +326,26 @@ impl Manager {
             )?;
         } else if command == "L400RUNWTR" {
             self.dispatch_with(session, store, required("WTR")?, guard, || {})?;
+        } else if command == "L400STARTWTR" {
+            let label = required("WTR")?;
+            let w = store
+                .writers()?
+                .iter()
+                .find(|w| w.name == *label)
+                .cloned()
+                .ok_or_else(denied)?;
+            self.before_writer_effect(session, store, &w, guard)?;
+            self.start_worker(session, store, label, guard)?;
+        } else if command == "L400ENDWTR" {
+            let label = required("WTR")?;
+            let w = store
+                .writers()?
+                .iter()
+                .find(|w| w.name == *label)
+                .cloned()
+                .ok_or_else(denied)?;
+            self.before_writer_effect(session, store, &w, guard)?;
+            self.end_worker(label)?;
         } else if command == "L400RECONWTR" {
             let label = required("WTR")?;
             let w = store
@@ -333,7 +377,24 @@ impl Manager {
                 continue;
             }
             if self.writer_authority(session, store, w, false).is_ok() {
-                rows.push(writer_row(store, w)?);
+                let mut row = writer_row(store, w)?;
+                let workers = self
+                    .workers
+                    .lock()
+                    .map_err(|_| invalid("Writer supervisor unavailable"))?;
+                let worker = workers.get(&w.name);
+                row.push(worker.map(|w| w.session.clone()));
+                row.push(worker.map(|w| {
+                    if w.handle.is_finished() {
+                        "FINISHED"
+                    } else if w.stop.load(std::sync::atomic::Ordering::Acquire) {
+                        "STOPPING"
+                    } else {
+                        "ACTIVE"
+                    }
+                    .into()
+                }));
+                rows.push(row);
             }
         }
         if rows.len() > 64 {
@@ -375,6 +436,8 @@ fn writer_table(rows: Vec<Vec<Option<String>>>) -> Response {
                 "STATE",
                 "SPLF",
                 "CLAIM",
+                "WORKER_SESSION",
+                "LOOP",
             ]
             .into_iter()
             .map(String::from)

@@ -34,7 +34,7 @@ fn required<'a>(fields: &'a BTreeMap<String, String>, name: &str) -> io::Result<
 pub(super) struct Manager {
     store: Mutex<Store>,
     waits: Mutex<waits::Store>,
-    spool: super::spool::Manager,
+    spool: Arc<super::spool::Manager>,
     authority_operations: super::authority::Operations,
 }
 impl Manager {
@@ -45,8 +45,14 @@ impl Manager {
             store: Mutex::new(store),
             waits: Mutex::new(waits),
             authority_operations: super::authority::Operations::new(root),
-            spool: super::spool::Manager::new(root),
+            spool: Arc::new(super::spool::Manager::new(root)),
         }))
+    }
+    pub(super) fn stop_spool(&self) -> io::Result<()> {
+        self.spool.stop_workers(None)
+    }
+    pub(super) fn stop_spool_session(&self, session: &str) {
+        let _ = self.spool.stop_workers(Some(session));
     }
     pub(super) fn handles(command: &str) -> bool {
         matches!(

@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 17;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 18;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -29,9 +29,10 @@ impl CommandMetadata {
             | "WRKMBRPDM" | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM"
             | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCBLPGM"
             | "CALL" | "SNDPGMMSG" | "DSPMSG" | "SNDRPY" | "L400WAITMSG" | "L400DSPGRANT"
-            | "L400CRTWTR" | "L400RUNWTR" | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN"
-            | "L400DSPWAIT" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ"
-            | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" => "L2",
+            | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR" | "L400STARTWTR" | "L400ENDWTR"
+            | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPWAIT" | "L400SPOOL"
+            | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ"
+            | "HLDSPOOL" | "RLSSPOOL" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "CRTOUTQ" | "SBMJOB" | "CRTCLPGM"
             | "CRTLIB" | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -1996,6 +1997,24 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         text: "Perform one synthetic dispatch with revalidation before effect",
         authority: "*ALL",
         parameters: WRITER_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400STARTWTR",
+        text: "Start session-owned continuous synthetic writer; no restart adoption",
+        authority: "*ALL",
+        parameters: WRITER_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400ENDWTR",
+        text: "Request controlled stop of authenticated synthetic worker",
+        authority: "*ALL",
+        parameters: WRITER_PARAMS,
+    },
+    CommandMetadata {
+        name: "WRKWTR",
+        text: "Work with authenticated synthetic writers",
+        authority: "*ALL",
+        parameters: WRITER_QUERY_PARAMS,
     },
     CommandMetadata {
         name: "L400DSPWTR",

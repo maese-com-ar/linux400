@@ -114,6 +114,41 @@ reconcilia con permisos actuales y sin reescribir. No es power-loss. UI nativa
 80×24/132×27 verifica lectura, rechazo de UID ajeno, purga por revocación y
 rechazo de cancelación cuando otro dispatch entrega durante la confirmación.
 
-Worker continuo, administración/transferencia de ownership de writers, vista
-dedicada de writers, routing/retención/drivers reales y calificación R11 siguen
+Administración/transferencia de ownership de writers, routing/retención/drivers
+reales y calificación R11 siguen
 abiertos. No se reduce F05/F07 ni se aceptan G05/A05–A07/full/kernel/ISO final.
+
+## Supervisor continuo sintético y WRKWTR
+
+L400STARTWTR requiere propietario UID/perfil, OUTQ *ALL vigente, marker y conexión
+viva del servicio. Persiste Running antes del worker; snapshot privado conserva
+peer/contexto/session/binding, sin adquirir credenciales ni ownership de QTEMP.
+Repetir start en la misma sesión viva es idempotente; otra debe detener primero.
+Máximo 64 workers. Cada ciclo revalida NSS, catálogo/ID de OUTQ, biblioteca,
+autoridad, guard y binding; antes del efecto, después del claim durable, vuelve a
+comprobar todo y stop/shutdown/poll del canal iniciador. Complete conserva Running.
+Idle/cola held no escriben snapshot; libera locks y espera 100 ms entre ciclos.
+El mutex de spool serializa solicitudes durante el efecto privado acotado;
+poison nunca reabre automáticamente. No destino real/retención/replay.
+
+L400ENDWTR solicita stop con dueño/autoridad actuales. Desconexión/half-close y
+shutdown también detienen: fuera de claim Stopped; si llegó después de claim,
+Interrupted exige reconciliación sin replay. Revocación/error/guard interrumpen.
+Daemon señala stop, cierra canales y une conexiones; cada sesión une sus propios
+workers antes de QTEMP. Luego el supervisor une remanentes y comprueba estado
+durable, después de los joins de sesión. Reopen Running histórico→Interrupted, sin adopción/relanzamiento.
+L400DSPWTR/WRKWTR añaden WORKER_SESSION/LOOP (ACTIVE/STOPPING/FINISHED), observación
+viva diferente del SESSION_ID histórico de configuración; nunca una capacidad.
+
+WRKWTR usa runtime compartido sin fallback. Opciones múltiples 1 start, 2 stop,
+3 dispatch único, 5 detalle, 6 Delivered con proof y 7 cancel claim. Captura origen,
+cola/destino/claim y vuelve a consultar antes de cada control y de confirmar
+reconcile. Cambio/error purga metadata/tanda; F5/retorno idle revalidan; render
+sin RPC. Ayuda contextual en detalle/confirmación. No transfiere ownership.
+
+La conexión mantiene el límite de inactividad de lectura de 300 segundos de D02:
+expirar una sesión idle detiene sus workers. El loop no es un daemon independiente
+ni añade keepalive oculto. Errores al persistir settlement se propagan al join de
+shutdown, sin reportar cierre durable exitoso ni reabrir el core; consultas del
+store poisoned fallan. Una caída SIGKILL de fixture prueba reinicio conservador,
+no power-loss/verificación de disco ni gates operacionales.

@@ -443,6 +443,10 @@ impl App {
                 data.as_deref(),
                 self.session.clone(),
             )),
+            ScreenId::Writers => Box::new(crate::screens::writers::WriterView::new(
+                data.as_deref(),
+                self.session.clone(),
+            )),
             ScreenId::SpoolOutq => {
                 if self.session.uses_runtime() {
                     Box::new(crate::screens::spool::SpoolView::new(
