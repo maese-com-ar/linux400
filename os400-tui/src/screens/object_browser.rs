@@ -5,6 +5,7 @@ use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
 };
+use std::collections::VecDeque;
 
 use crate::screens::{Screen, ScreenId, ScreenResult};
 use crate::session::SessionContext;
@@ -46,7 +47,8 @@ pub struct ObjectBrowser {
     type_filter: String,
     edit_mode: Option<EditMode>,
     edit_buffer: String,
-    option_buffer: String,
+    queued_options: VecDeque<(Option<ObjectInfo>, String)>,
+    active_target: Option<ObjectInfo>,
     using_runtime_data: bool,
     session: SessionContext,
     status_message: Option<String>,
@@ -80,7 +82,8 @@ impl ObjectBrowser {
             type_filter: String::new(),
             edit_mode: None,
             edit_buffer: String::new(),
-            option_buffer: String::new(),
+            queued_options: VecDeque::new(),
+            active_target: None,
             using_runtime_data: false,
             session,
             status_message: None,
@@ -99,7 +102,9 @@ impl ObjectBrowser {
                 .map(|object| {
                     let metadata = std::fs::metadata(&object.path).ok();
                     ObjectInfo {
-                        id: None,
+                        id: l400::read_string_attr(&object.path, l400::object::L400_ID_ATTR)
+                            .ok()
+                            .flatten(),
                         library: object.library.unwrap_or_else(|| library.to_string()),
                         name: object.name,
                         type_: object.objtype,
@@ -125,6 +130,7 @@ impl ObjectBrowser {
     }
 
     fn refresh(&mut self) {
+        let selected = self.selected_object().cloned();
         if self.session.uses_runtime() {
             match self.session.catalog_objects(
                 "WRKOBJ",
@@ -160,18 +166,29 @@ impl ObjectBrowser {
                     };
                 }
                 Err(error) => {
+                    self.queued_options.clear();
                     self.objects.clear();
                     self.using_runtime_data = false;
                     self.status_message = Some(error);
                 }
             }
             self.apply_filter();
+            if let Some(target) = selected.as_ref()
+                && let Some(index) = self.target_index(target)
+            {
+                self.table.select(index);
+            }
             return;
         }
         let (objects, using_runtime_data) = Self::load_objects(&self.current_library);
         self.objects = objects;
         self.using_runtime_data = using_runtime_data;
         self.apply_filter();
+        if let Some(target) = selected.as_ref()
+            && let Some(index) = self.target_index(target)
+        {
+            self.table.select(index);
+        }
         if self.objects.is_empty() {
             self.status_message =
                 Some("Runtime catalog not available for this library.".to_string());
@@ -265,6 +282,7 @@ impl ObjectBrowser {
             }
             EditMode::Library => {
                 if value.is_empty() {
+                    self.queued_options.clear();
                     self.status_message = Some("Library is required.".to_string());
                 } else {
                     self.current_library = value;
@@ -273,7 +291,11 @@ impl ObjectBrowser {
                 }
             }
             EditMode::Copy => {
+                if !self.validate_active_target() {
+                    return ScreenResult::none();
+                }
                 let Some(spec) = self.selected_object_spec() else {
+                    self.queued_options.clear();
                     self.status_message = Some("No object selected.".into());
                     return ScreenResult::none();
                 };
@@ -281,15 +303,20 @@ impl ObjectBrowser {
                 arguments.push(format!("TOOBJ({})", l400::cl::quote_value(&value)));
                 match self.session.execute_runtime("CPYOBJ", &arguments) {
                     Ok(_) => self.refresh(),
-                    Err(error) => self.status_message = Some(error),
+                    Err(error) => {
+                        self.queued_options.clear();
+                        self.status_message = Some(error);
+                    }
                 }
             }
             EditMode::Rename => {
                 let Some(spec) = self.selected_object_spec() else {
+                    self.queued_options.clear();
                     self.status_message = Some("No object selected.".to_string());
                     return ScreenResult::none();
                 };
                 if value.is_empty() {
+                    self.queued_options.clear();
                     self.status_message = Some("New object name is required.".to_string());
                 } else {
                     self.pending_rename = Some((
@@ -301,6 +328,7 @@ impl ObjectBrowser {
             }
             EditMode::CreateName => {
                 if value.is_empty() {
+                    self.queued_options.clear();
                     self.status_message = Some("Object name is required.".to_string());
                 } else {
                     self.begin_edit(EditMode::CreateType { name: value }, "*FILE");
@@ -317,6 +345,7 @@ impl ObjectBrowser {
                         "*FILE" => ("CRTPF", "FILE"),
                         "*DTAQ" => ("CRTDTAQ", "DTAQ"),
                         _ => {
+                            self.queued_options.clear();
                             self.status_message =
                                 Some("Use the object-specific creation command.".into());
                             return ScreenResult::none();
@@ -331,7 +360,10 @@ impl ObjectBrowser {
                     );
                     match result {
                         Ok(_) => self.refresh(),
-                        Err(error) => self.status_message = Some(error),
+                        Err(error) => {
+                            self.queued_options.clear();
+                            self.status_message = Some(error);
+                        }
                     }
                     return ScreenResult::none();
                 }
@@ -355,6 +387,7 @@ impl ObjectBrowser {
                         self.refresh();
                     }
                     Err(error) => {
+                        self.queued_options.clear();
                         self.status_message = Some(format!("Error creating {name}: {error}"));
                     }
                 }
@@ -366,6 +399,7 @@ impl ObjectBrowser {
 
     fn request_delete_selected(&mut self) {
         let Some(spec) = self.selected_object_spec() else {
+            self.queued_options.clear();
             self.status_message = Some("No object selected.".to_string());
             return;
         };
@@ -374,7 +408,11 @@ impl ObjectBrowser {
     }
 
     fn confirm_delete(&mut self) {
+        if !self.validate_active_target() {
+            return;
+        }
         let Some(spec) = self.selected_object_spec() else {
+            self.queued_options.clear();
             self.status_message = Some("No object selected.".to_string());
             return;
         };
@@ -383,11 +421,15 @@ impl ObjectBrowser {
             arguments.push("CONFIRM(*YES)".into());
             match self.session.execute_runtime("DLTOBJ", &arguments) {
                 Ok(_) => self.refresh(),
-                Err(error) => self.status_message = Some(error),
+                Err(error) => {
+                    self.queued_options.clear();
+                    self.status_message = Some(error);
+                }
             }
             return;
         }
         let Some((library, object)) = spec.split_once('/') else {
+            self.queued_options.clear();
             self.status_message = Some("DLTOBJ cancelled: invalid object spec.".to_string());
             return;
         };
@@ -397,22 +439,30 @@ impl ObjectBrowser {
                 self.refresh();
             }
             Err(error) => {
+                self.queued_options.clear();
                 self.status_message = Some(format!("Error deleting {spec}: {error}"));
             }
         }
     }
 
     fn confirm_rename(&mut self, spec: String, new_name: String) {
+        if !self.validate_active_target() {
+            return;
+        }
         if self.session.uses_runtime() {
             let mut arguments = self.runtime_object_arguments(&spec);
             arguments.push(format!("NEWNAME({})", l400::cl::quote_value(&new_name)));
             match self.session.execute_runtime("RNMOBJ", &arguments) {
                 Ok(_) => self.refresh(),
-                Err(error) => self.status_message = Some(error),
+                Err(error) => {
+                    self.queued_options.clear();
+                    self.status_message = Some(error);
+                }
             }
             return;
         }
         let Some((library, object)) = spec.split_once('/') else {
+            self.queued_options.clear();
             self.status_message = Some("RNMOBJ cancelled: invalid object spec.".to_string());
             return;
         };
@@ -426,13 +476,238 @@ impl ObjectBrowser {
                 self.refresh();
             }
             Err(error) => {
+                self.queued_options.clear();
                 self.status_message = Some(format!("Error renaming {spec}: {error}"));
             }
         }
     }
 }
 
+impl ObjectBrowser {
+    fn submit_options(&mut self) -> ScreenResult {
+        let options = self.table.take_options();
+        if let Some((index, option)) = options.iter().find(|(_, option)| {
+            !matches!(
+                option.as_str(),
+                "2" | "3" | "4" | "5" | "6" | "7" | "8" | "12"
+            )
+        }) {
+            self.table.select(*index);
+            self.queued_options.clear();
+            self.status_message = Some(format!("Error: option {option} is not supported."));
+            return ScreenResult::none();
+        }
+        for (index, option) in options {
+            let target = (|| {
+                self.objects
+                    .get(*self.filtered_indices.get(index)?)
+                    .cloned()
+            })();
+            if target.is_none() && option != "12" {
+                self.queued_options.clear();
+                self.status_message = Some("Error: selection is no longer available.".into());
+                return ScreenResult::none();
+            }
+            self.queued_options.push_back((target, option));
+        }
+        self.process_options()
+    }
+
+    fn target_index(&self, target: &ObjectInfo) -> Option<usize> {
+        self.filtered_indices.iter().position(|index| {
+            let current = &self.objects[*index];
+            current.library == target.library
+                && current.name == target.name
+                && current.type_ == target.type_
+                && current.id == target.id
+        })
+    }
+
+    fn process_options(&mut self) -> ScreenResult {
+        while let Some((target, option)) = self.queued_options.pop_front() {
+            self.active_target = target.clone();
+            if option == "12" {
+                self.begin_edit(EditMode::CreateName, "");
+                return ScreenResult::none();
+            }
+            let Some(target) = target else { continue };
+            let Some(index) = self.target_index(&target) else {
+                self.queued_options.clear();
+                self.status_message = Some(format!(
+                    "Error: {}/{} is no longer available; remaining options cancelled.",
+                    target.library, target.name
+                ));
+                return ScreenResult::none();
+            };
+            self.table.select(index);
+            let result = self.run_option(&option);
+            if result.next.is_some()
+                || self.edit_mode.is_some()
+                || self.pending_delete.is_some()
+                || self.pending_rename.is_some()
+            {
+                return result;
+            }
+        }
+        self.active_target = None;
+        ScreenResult::none()
+    }
+
+    fn validate_active_target(&mut self) -> bool {
+        let Some(target) = self.active_target.clone() else {
+            return true;
+        };
+        self.refresh();
+        if let Some(index) = self.target_index(&target) {
+            self.table.select(index);
+            true
+        } else {
+            self.queued_options.clear();
+            self.status_message = Some(format!(
+                "Error: {}/{} changed or disappeared; remaining options cancelled.",
+                target.library, target.name
+            ));
+            false
+        }
+    }
+
+    fn run_option(&mut self, option: &str) -> ScreenResult {
+        match option {
+            "5" => self
+                .selected_object_spec()
+                .map(|spec| {
+                    ScreenResult::with_data(ScreenId::ObjectDetail, format!("DSPOBJD OBJ({spec})"))
+                })
+                .unwrap_or_else(ScreenResult::none),
+            "3" => self
+                .selected_object()
+                .filter(|object| object.type_ == "*FILE" && object.attribute == "PF")
+                .map(|object| {
+                    ScreenResult::with_data(
+                        ScreenId::DspPfm,
+                        format!("DSPPFM FILE({}/{})", object.library, object.name),
+                    )
+                })
+                .unwrap_or_else(|| {
+                    self.queued_options.clear();
+                    self.status_message = Some("Option 3 requires a *FILE PF.".to_string());
+                    ScreenResult::none()
+                }),
+            "4" => {
+                self.request_delete_selected();
+                ScreenResult::none()
+            }
+            "2" => self
+                .selected_object()
+                .filter(|object| object.type_ == "*FILE" && object.attribute == "PF")
+                .map(|object| {
+                    ScreenResult::with_data(
+                        ScreenId::WrkMbrPdm,
+                        format!("{}/{}", object.library, object.name),
+                    )
+                })
+                .unwrap_or_else(|| {
+                    self.queued_options.clear();
+                    self.status_message =
+                        Some("Option 2 requires a *FILE PF/source file.".to_string());
+                    ScreenResult::none()
+                }),
+            "6" => {
+                if self.session.uses_runtime() {
+                    self.begin_edit(EditMode::Copy, format!("{}/", self.current_library));
+                } else {
+                    self.queued_options.clear();
+                    self.status_message = Some("Copy requires the runtime service.".into());
+                }
+                ScreenResult::none()
+            }
+            "7" => {
+                let initial = self
+                    .selected_object()
+                    .map(|object| object.name.clone())
+                    .unwrap_or_default();
+                self.begin_edit(EditMode::Rename, initial);
+                ScreenResult::none()
+            }
+            "8" => self
+                .selected_object()
+                .filter(|object| object.type_ == "*DTAQ")
+                .map(|object| {
+                    ScreenResult::with_data(
+                        ScreenId::DataQueueViewer,
+                        format!("{}/{}", object.library, object.name),
+                    )
+                })
+                .unwrap_or_else(|| {
+                    self.queued_options.clear();
+                    self.status_message = Some("Option 8 requires a *DTAQ.".to_string());
+                    ScreenResult::none()
+                }),
+            _ => ScreenResult::none(),
+        }
+    }
+}
+
 impl Screen for ObjectBrowser {
+    fn contextual_help(&self) -> Vec<String> {
+        if self.pending_delete.is_some() {
+            return vec![
+                format!(
+                    "Confirm object deletion: {}",
+                    self.selected_object_spec().unwrap_or_default()
+                ),
+                "Enter removes this target before continuing the remaining rows.".into(),
+                "F12 or Esc keeps this target and cancels all remaining submitted options.".into(),
+            ];
+        }
+        if let Some((current, new_name, _)) = &self.pending_rename {
+            return vec![
+                format!("Confirm object rename: {current} to {new_name}"),
+                "Enter confirms the rename before continuing the remaining rows.".into(),
+                "F12 or Esc keeps the original name and cancels all remaining submitted options."
+                    .into(),
+            ];
+        }
+        if let Some(mode) = &self.edit_mode {
+            let instruction = match mode {
+                EditMode::NameFilter => "Enter an object name filter; blank shows all objects.",
+                EditMode::TypeFilter => "Enter an object type filter; blank shows all types.",
+                EditMode::Library => "Enter the library whose objects should be listed.",
+                EditMode::Rename => "Enter the new object name, then confirm the rename.",
+                EditMode::Copy => {
+                    "Enter LIB/OBJECT for the copy destination. The service preserves the source."
+                }
+                EditMode::CreateName => "Enter the new object name.",
+                EditMode::CreateType { .. } => {
+                    "Enter the object type; creation through the service supports *FILE and *DTAQ."
+                }
+            };
+            return vec![
+                "WRKOBJ entry".into(),
+                instruction.into(),
+                "Enter accepts the entry. F12 or Esc cancels remaining submitted options.".into(),
+            ];
+        }
+        [
+            "WRKOBJ - Work with objects",
+            "Enter options in Opt fields, then press Enter to submit all rows.",
+            "2=Members  3=Records  4=Delete  5=Display  6=Copy  7=Rename  8=DTAQ",
+            "Options run in row order and resume when a child display returns.",
+            "Each deletion/rename requires confirmation; cancellation stops the batch.",
+            "Missing or replaced targets stop remaining options; they are never retargeted.",
+            "F5 refreshes the list and preserves the selected target when still available.",
+            "F4 opens prompting; F6 creates; F17/F18 filter name/type; Tab changes library.",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect()
+    }
+
+    fn activate(&mut self) -> ScreenResult {
+        self.refresh();
+        self.process_options()
+    }
+
     fn render(&mut self, frame: &mut Frame) {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
@@ -464,26 +739,51 @@ impl Screen for ObjectBrowser {
             dialog.handle_key(key);
             match dialog.result() {
                 Some(true) => self.confirm_delete(),
-                Some(false) => self.status_message = Some("DLTOBJ cancelled.".to_string()),
+                Some(false) => {
+                    self.queued_options.clear();
+                    self.status_message =
+                        Some("DLTOBJ cancelled; remaining options cancelled.".into());
+                }
                 None => self.pending_delete = Some(dialog),
             }
-            return ScreenResult::none();
+            return if self.pending_delete.is_none() {
+                self.process_options()
+            } else {
+                ScreenResult::none()
+            };
         }
 
         if let Some((spec, new_name, mut dialog)) = self.pending_rename.take() {
             dialog.handle_key(key);
             match dialog.result() {
                 Some(true) => self.confirm_rename(spec, new_name),
-                Some(false) => self.status_message = Some("RNMOBJ cancelled.".to_string()),
+                Some(false) => {
+                    self.queued_options.clear();
+                    self.status_message =
+                        Some("RNMOBJ cancelled; remaining options cancelled.".into());
+                }
                 None => self.pending_rename = Some((spec, new_name, dialog)),
             }
-            return ScreenResult::none();
+            return if self.pending_rename.is_none() {
+                self.process_options()
+            } else {
+                ScreenResult::none()
+            };
         }
 
         if self.edit_mode.is_some() {
             return match key.code {
-                KeyCode::Enter => self.finish_edit(),
+                KeyCode::Enter => {
+                    let result = self.finish_edit();
+                    if self.edit_mode.is_none() && self.pending_rename.is_none() {
+                        self.process_options()
+                    } else {
+                        result
+                    }
+                }
                 KeyCode::F(12) | KeyCode::Esc => {
+                    self.queued_options.clear();
+                    self.active_target = None;
                     self.edit_mode = None;
                     self.edit_buffer.clear();
                     ScreenResult::none()
@@ -500,11 +800,15 @@ impl Screen for ObjectBrowser {
             };
         }
 
-        let Some(key) = self.table.confirm_option(key) else {
+        if self.table.edit_option(key) {
             return ScreenResult::none();
-        };
+        }
         match key.code {
-            KeyCode::F(3) | KeyCode::F(12) => ScreenResult::back(),
+            KeyCode::Enter => self.submit_options(),
+            KeyCode::F(3) | KeyCode::F(12) | KeyCode::Esc => {
+                self.queued_options.clear();
+                ScreenResult::back()
+            }
             KeyCode::F(4) => ScreenResult::goto(ScreenId::CommandLine),
             KeyCode::F(6) => {
                 self.begin_edit(EditMode::CreateName, "");
@@ -542,75 +846,6 @@ impl Screen for ObjectBrowser {
                 self.table.page_down();
                 ScreenResult::none()
             }
-            KeyCode::Char('5') => self
-                .selected_object_spec()
-                .map(|spec| {
-                    ScreenResult::with_data(ScreenId::ObjectDetail, format!("DSPOBJD OBJ({spec})"))
-                })
-                .unwrap_or_else(ScreenResult::none),
-            KeyCode::Char('3') => self
-                .selected_object()
-                .filter(|object| object.type_ == "*FILE" && object.attribute == "PF")
-                .map(|object| {
-                    ScreenResult::with_data(
-                        ScreenId::DspPfm,
-                        format!("DSPPFM FILE({}/{})", object.library, object.name),
-                    )
-                })
-                .unwrap_or_else(|| {
-                    self.status_message = Some("Option 3 requires a *FILE PF.".to_string());
-                    ScreenResult::none()
-                }),
-            KeyCode::Char('4') => {
-                self.option_buffer.clear();
-                self.request_delete_selected();
-                ScreenResult::none()
-            }
-            KeyCode::Char('2') => self
-                .selected_object()
-                .filter(|object| object.type_ == "*FILE" && object.attribute == "PF")
-                .map(|object| {
-                    ScreenResult::with_data(
-                        ScreenId::WrkMbrPdm,
-                        format!("{}/{}", object.library, object.name),
-                    )
-                })
-                .unwrap_or_else(|| {
-                    self.status_message =
-                        Some("Option 2 requires a *FILE PF/source file.".to_string());
-                    ScreenResult::none()
-                }),
-            KeyCode::Char('6') => {
-                self.option_buffer.clear();
-                if self.session.uses_runtime() {
-                    self.begin_edit(EditMode::Copy, format!("{}/", self.current_library));
-                } else {
-                    self.status_message = Some("Copy requires the runtime service.".into());
-                }
-                ScreenResult::none()
-            }
-            KeyCode::Char('7') => {
-                self.option_buffer.clear();
-                let initial = self
-                    .selected_object()
-                    .map(|object| object.name.clone())
-                    .unwrap_or_default();
-                self.begin_edit(EditMode::Rename, initial);
-                ScreenResult::none()
-            }
-            KeyCode::Char('8') => self
-                .selected_object()
-                .filter(|object| object.type_ == "*DTAQ")
-                .map(|object| {
-                    ScreenResult::with_data(
-                        ScreenId::DataQueueViewer,
-                        format!("{}/{}", object.library, object.name),
-                    )
-                })
-                .unwrap_or_else(|| {
-                    self.status_message = Some("Option 8 requires a *DTAQ.".to_string());
-                    ScreenResult::none()
-                }),
             _ => ScreenResult::none(),
         }
     }
@@ -648,12 +883,28 @@ impl ObjectBrowser {
     }
 
     fn render_help(&self, frame: &mut Frame, area: Rect) {
+        if self.edit_mode.is_some()
+            || self.pending_delete.is_some()
+            || self.pending_rename.is_some()
+        {
+            HelpBar::new()
+                .actions(vec![
+                    HelpAction::new("F1", "Help"),
+                    HelpAction::new("Enter", "Confirm"),
+                    HelpAction::new("F12", "Cancel batch"),
+                    HelpAction::new("Esc", "Cancel"),
+                ])
+                .render(frame, area);
+            return;
+        }
         HelpBar::new()
             .command("WRKOBJ")
             .actions(vec![
+                HelpAction::new("F1", "Help"),
                 HelpAction::new("F3", "Back"),
                 HelpAction::new("F4", "Prompt"),
                 HelpAction::new("F5", "Refresh"),
+                HelpAction::new("F6", "Create"),
                 HelpAction::new("F17", "Name"),
                 HelpAction::new("F18", "Type"),
                 HelpAction::new("Tab", "Library"),

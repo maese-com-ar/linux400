@@ -5,6 +5,7 @@ use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
 };
+use std::collections::VecDeque;
 
 use crate::screens::{Screen, ScreenId, ScreenResult};
 use crate::session::SessionContext;
@@ -19,6 +20,12 @@ enum EditMode {
     Rename,
 }
 
+#[derive(Clone)]
+struct LibrarySelection {
+    name: String,
+    id: Option<String>,
+}
+
 pub struct WrkLib {
     libraries: Vec<String>,
     filtered_indices: Vec<usize>,
@@ -26,7 +33,8 @@ pub struct WrkLib {
     filter: String,
     edit_mode: Option<EditMode>,
     edit_buffer: String,
-    option_buffer: String,
+    queued_options: VecDeque<(Option<LibrarySelection>, String)>,
+    active_target: Option<LibrarySelection>,
     session: SessionContext,
     status_message: Option<String>,
     pending_delete: Option<ConfirmDialog>,
@@ -42,7 +50,8 @@ impl WrkLib {
             filter: String::new(),
             edit_mode: None,
             edit_buffer: String::new(),
-            option_buffer: String::new(),
+            queued_options: VecDeque::new(),
+            active_target: None,
             session,
             status_message: None,
             pending_delete: None,
@@ -53,6 +62,9 @@ impl WrkLib {
     }
 
     fn refresh(&mut self) {
+        let selected = self
+            .selected_library()
+            .map(|name| self.library_selection(name));
         if self.session.uses_runtime() {
             match self.session.catalog_objects("WRKLIB", &[]) {
                 Ok(rows) => {
@@ -63,11 +75,17 @@ impl WrkLib {
                     self.status_message = None;
                 }
                 Err(error) => {
+                    self.queued_options.clear();
                     self.libraries.clear();
                     self.status_message = Some(error);
                 }
             }
             self.apply_filter();
+            if let Some(target) = selected.as_ref()
+                && let Some(index) = self.target_index(target)
+            {
+                self.table.select(index);
+            }
             return;
         }
         match list_libraries(&resolve_l400_root()) {
@@ -76,11 +94,17 @@ impl WrkLib {
                 self.status_message = None;
             }
             Err(error) => {
+                self.queued_options.clear();
                 self.libraries.clear();
                 self.status_message = Some(format!("Error listing libraries: {error}"));
             }
         }
         self.apply_filter();
+        if let Some(target) = selected.as_ref()
+            && let Some(index) = self.target_index(target)
+        {
+            self.table.select(index);
+        }
     }
 
     fn apply_filter(&mut self) {
@@ -136,11 +160,15 @@ impl WrkLib {
                         ],
                     ) {
                         Ok(_) => self.refresh(),
-                        Err(error) => self.status_message = Some(error),
+                        Err(error) => {
+                            self.queued_options.clear();
+                            self.status_message = Some(error);
+                        }
                     }
                     return ScreenResult::none();
                 }
                 if value.is_empty() {
+                    self.queued_options.clear();
                     self.status_message = Some("Library name is required.".to_string());
                 } else {
                     match create_library(&resolve_l400_root(), &value) {
@@ -149,6 +177,7 @@ impl WrkLib {
                             self.refresh();
                         }
                         Err(error) => {
+                            self.queued_options.clear();
                             self.status_message = Some(format!("Error creating {value}: {error}"));
                         }
                     }
@@ -156,10 +185,12 @@ impl WrkLib {
             }
             EditMode::Rename => {
                 let Some(current) = self.selected_library().map(str::to_string) else {
+                    self.queued_options.clear();
                     self.status_message = Some("No library selected.".to_string());
                     return ScreenResult::none();
                 };
                 if value.is_empty() {
+                    self.queued_options.clear();
                     self.status_message = Some("New library name is required.".to_string());
                 } else {
                     self.pending_rename = Some((
@@ -175,6 +206,7 @@ impl WrkLib {
 
     fn request_delete_selected(&mut self) {
         let Some(library) = self.selected_library().map(str::to_string) else {
+            self.queued_options.clear();
             self.status_message = Some("No library selected.".to_string());
             return;
         };
@@ -183,12 +215,17 @@ impl WrkLib {
     }
 
     fn confirm_delete(&mut self) {
+        if !self.validate_active_target() {
+            return;
+        }
         if self.session.uses_runtime() {
+            self.queued_options.clear();
             self.status_message =
                 Some("Library mutation is not yet available through the service.".into());
             return;
         }
         let Some(library) = self.selected_library().map(str::to_string) else {
+            self.queued_options.clear();
             self.status_message = Some("No library selected.".to_string());
             return;
         };
@@ -198,13 +235,18 @@ impl WrkLib {
                 self.refresh();
             }
             Err(error) => {
+                self.queued_options.clear();
                 self.status_message = Some(format!("Error deleting {library}: {error}"));
             }
         }
     }
 
     fn confirm_rename(&mut self, current: String, new_name: String) {
+        if !self.validate_active_target() {
+            return;
+        }
         if self.session.uses_runtime() {
+            self.queued_options.clear();
             self.status_message =
                 Some("Library mutation is not yet available through the service.".into());
             return;
@@ -216,13 +258,193 @@ impl WrkLib {
                 self.refresh();
             }
             Err(error) => {
+                self.queued_options.clear();
                 self.status_message = Some(format!("Error renaming {current}: {error}"));
             }
         }
     }
 }
 
+impl WrkLib {
+    fn submit_options(&mut self) -> ScreenResult {
+        let options = self.table.take_options();
+        if let Some((index, option)) = options
+            .iter()
+            .find(|(_, option)| !matches!(option.as_str(), "2" | "3" | "4" | "5" | "7" | "12"))
+        {
+            self.table.select(*index);
+            self.queued_options.clear();
+            self.status_message = Some(format!("Error: option {option} is not supported."));
+            return ScreenResult::none();
+        }
+        for (index, option) in options {
+            let target = (|| {
+                self.libraries
+                    .get(*self.filtered_indices.get(index)?)
+                    .map(|name| self.library_selection(name))
+            })();
+            if target.is_none() && option != "12" {
+                self.queued_options.clear();
+                self.status_message = Some("Error: selection is no longer available.".into());
+                return ScreenResult::none();
+            }
+            self.queued_options.push_back((target, option));
+        }
+        self.process_options()
+    }
+
+    fn library_selection(&self, name: &str) -> LibrarySelection {
+        LibrarySelection {
+            name: name.into(),
+            id: l400::read_string_attr(&resolve_l400_root().join(name), l400::object::L400_ID_ATTR)
+                .ok()
+                .flatten(),
+        }
+    }
+
+    fn target_index(&self, target: &LibrarySelection) -> Option<usize> {
+        self.filtered_indices.iter().position(|index| {
+            let current = self.library_selection(&self.libraries[*index]);
+            current.name == target.name && current.id == target.id
+        })
+    }
+
+    fn process_options(&mut self) -> ScreenResult {
+        while let Some((target, option)) = self.queued_options.pop_front() {
+            self.active_target = target.clone();
+            if option == "12" {
+                self.begin_edit(EditMode::Create, "");
+                return ScreenResult::none();
+            }
+            let Some(target) = target else { continue };
+            let Some(index) = self.target_index(&target) else {
+                self.queued_options.clear();
+                self.status_message = Some(format!(
+                    "Error: {} is no longer available; remaining options cancelled.",
+                    target.name
+                ));
+                return ScreenResult::none();
+            };
+            self.table.select(index);
+            let result = self.run_option(&option);
+            if result.next.is_some()
+                || self.edit_mode.is_some()
+                || self.pending_delete.is_some()
+                || self.pending_rename.is_some()
+            {
+                return result;
+            }
+        }
+        self.active_target = None;
+        ScreenResult::none()
+    }
+
+    fn validate_active_target(&mut self) -> bool {
+        let Some(target) = self.active_target.clone() else {
+            return true;
+        };
+        self.refresh();
+        if let Some(index) = self.target_index(&target) {
+            self.table.select(index);
+            true
+        } else {
+            self.queued_options.clear();
+            self.status_message = Some(format!(
+                "Error: {} changed or disappeared; remaining options cancelled.",
+                target.name
+            ));
+            false
+        }
+    }
+
+    fn run_option(&mut self, option: &str) -> ScreenResult {
+        match option {
+            "3" => self
+                .selected_library()
+                .map(|library| ScreenResult::with_data(ScreenId::ObjectBrowser, library))
+                .unwrap_or_else(ScreenResult::none),
+            "4" => {
+                self.request_delete_selected();
+                ScreenResult::none()
+            }
+            "5" => self
+                .selected_library()
+                .map(|library| {
+                    ScreenResult::with_data(
+                        ScreenId::ObjectDetail,
+                        format!("DSPOBJD OBJ({library})"),
+                    )
+                })
+                .unwrap_or_else(ScreenResult::none),
+            "7" => {
+                let initial = self.selected_library().unwrap_or_default().to_string();
+                self.begin_edit(EditMode::Rename, initial);
+                ScreenResult::none()
+            }
+            "2" => {
+                if let Some(library) = self.selected_library() {
+                    self.session.set_current_library(library);
+                    self.status_message = Some(format!("Current library changed to {library}."));
+                }
+                ScreenResult::none()
+            }
+            _ => ScreenResult::none(),
+        }
+    }
+}
+
 impl Screen for WrkLib {
+    fn contextual_help(&self) -> Vec<String> {
+        if self.pending_delete.is_some() {
+            return vec![
+                format!(
+                    "Confirm library deletion: {}",
+                    self.selected_library().unwrap_or_default()
+                ),
+                "Enter removes this target before continuing the remaining rows.".into(),
+                "F12 or Esc keeps this target and cancels all remaining submitted options.".into(),
+            ];
+        }
+        if let Some((current, new_name, _)) = &self.pending_rename {
+            return vec![
+                format!("Confirm library rename: {current} to {new_name}"),
+                "Enter confirms the rename before continuing the remaining rows.".into(),
+                "F12 or Esc keeps the original name and cancels all remaining submitted options."
+                    .into(),
+            ];
+        }
+        if let Some(mode) = &self.edit_mode {
+            let instruction = match mode {
+                EditMode::Filter => "Enter a library name filter; blank shows all libraries.",
+                EditMode::Create => "Enter the name of the new library.",
+                EditMode::Rename => "Enter the new name, then confirm the rename.",
+            };
+            return vec![
+                "WRKLIB entry".into(),
+                instruction.into(),
+                "Enter accepts the entry. F12 or Esc cancels remaining submitted options.".into(),
+            ];
+        }
+        [
+            "WRKLIB - Work with libraries",
+            "Enter options in Opt fields, then press Enter to submit all rows.",
+            "2=Change current  3=Contents  4=Delete  5=Display  7=Rename",
+            "Options run in row order and resume when a child display returns.",
+            "Each deletion/rename requires confirmation; cancellation stops the batch.",
+            "Missing or replaced targets stop remaining options; they are never retargeted.",
+            "F5 refreshes the list and preserves the selected target when still available.",
+            "F6 creates a library; F17 changes the library filter.",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect()
+    }
+
+    fn activate(&mut self) -> ScreenResult {
+        self.refresh();
+        self.process_options()
+    }
+
     fn render(&mut self, frame: &mut Frame) {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
@@ -252,26 +474,51 @@ impl Screen for WrkLib {
             dialog.handle_key(key);
             match dialog.result() {
                 Some(true) => self.confirm_delete(),
-                Some(false) => self.status_message = Some("DLTLIB cancelled.".to_string()),
+                Some(false) => {
+                    self.queued_options.clear();
+                    self.status_message =
+                        Some("DLTLIB cancelled; remaining options cancelled.".into());
+                }
                 None => self.pending_delete = Some(dialog),
             }
-            return ScreenResult::none();
+            return if self.pending_delete.is_none() {
+                self.process_options()
+            } else {
+                ScreenResult::none()
+            };
         }
 
         if let Some((current, new_name, mut dialog)) = self.pending_rename.take() {
             dialog.handle_key(key);
             match dialog.result() {
                 Some(true) => self.confirm_rename(current, new_name),
-                Some(false) => self.status_message = Some("RNMLIB cancelled.".to_string()),
+                Some(false) => {
+                    self.queued_options.clear();
+                    self.status_message =
+                        Some("RNMLIB cancelled; remaining options cancelled.".into());
+                }
                 None => self.pending_rename = Some((current, new_name, dialog)),
             }
-            return ScreenResult::none();
+            return if self.pending_rename.is_none() {
+                self.process_options()
+            } else {
+                ScreenResult::none()
+            };
         }
 
         if self.edit_mode.is_some() {
             return match key.code {
-                KeyCode::Enter => self.finish_edit(),
+                KeyCode::Enter => {
+                    let result = self.finish_edit();
+                    if self.edit_mode.is_none() && self.pending_rename.is_none() {
+                        self.process_options()
+                    } else {
+                        result
+                    }
+                }
                 KeyCode::F(12) | KeyCode::Esc => {
+                    self.queued_options.clear();
+                    self.active_target = None;
                     self.edit_mode = None;
                     self.edit_buffer.clear();
                     ScreenResult::none()
@@ -288,11 +535,15 @@ impl Screen for WrkLib {
             };
         }
 
-        let Some(key) = self.table.confirm_option(key) else {
+        if self.table.edit_option(key) {
             return ScreenResult::none();
-        };
+        }
         match key.code {
-            KeyCode::F(3) | KeyCode::F(12) => ScreenResult::back(),
+            KeyCode::Enter => self.submit_options(),
+            KeyCode::F(3) | KeyCode::F(12) | KeyCode::Esc => {
+                self.queued_options.clear();
+                ScreenResult::back()
+            }
             KeyCode::F(4) => ScreenResult::goto(ScreenId::CommandLine),
             KeyCode::F(5) => {
                 self.refresh();
@@ -320,37 +571,6 @@ impl Screen for WrkLib {
             }
             KeyCode::PageDown => {
                 self.table.page_down();
-                ScreenResult::none()
-            }
-            KeyCode::Char('3') => self
-                .selected_library()
-                .map(|library| ScreenResult::with_data(ScreenId::ObjectBrowser, library))
-                .unwrap_or_else(ScreenResult::none),
-            KeyCode::Char('4') => {
-                self.option_buffer.clear();
-                self.request_delete_selected();
-                ScreenResult::none()
-            }
-            KeyCode::Char('5') => self
-                .selected_library()
-                .map(|library| {
-                    ScreenResult::with_data(
-                        ScreenId::ObjectDetail,
-                        format!("DSPOBJD OBJ({library})"),
-                    )
-                })
-                .unwrap_or_else(ScreenResult::none),
-            KeyCode::Char('7') => {
-                self.option_buffer.clear();
-                let initial = self.selected_library().unwrap_or_default().to_string();
-                self.begin_edit(EditMode::Rename, initial);
-                ScreenResult::none()
-            }
-            KeyCode::Char('2') => {
-                if let Some(library) = self.selected_library() {
-                    self.session.set_current_library(library);
-                    self.status_message = Some(format!("Current library changed to {library}."));
-                }
                 ScreenResult::none()
             }
             _ => ScreenResult::none(),
@@ -397,9 +617,24 @@ impl WrkLib {
     }
 
     fn render_help(&self, frame: &mut Frame, area: Rect) {
+        if self.edit_mode.is_some()
+            || self.pending_delete.is_some()
+            || self.pending_rename.is_some()
+        {
+            HelpBar::new()
+                .actions(vec![
+                    HelpAction::new("F1", "Help"),
+                    HelpAction::new("Enter", "Confirm"),
+                    HelpAction::new("F12", "Cancel batch"),
+                    HelpAction::new("Esc", "Cancel"),
+                ])
+                .render(frame, area);
+            return;
+        }
         HelpBar::new()
             .command("WRKLIB")
             .actions(vec![
+                HelpAction::new("F1", "Help"),
                 HelpAction::new("F3", "Back"),
                 HelpAction::new("F4", "Prompt"),
                 HelpAction::new("F5", "Refresh"),

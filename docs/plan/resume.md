@@ -1,6 +1,54 @@
 # Punto de reanudación
 
-Revisión: 2026-10-03. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
+Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
+
+## Checkpoint de Codex Cloud — 2026-10-08
+
+Se retomó `wip/local-recovery-2026-10-08` en el commit recuperado `335b45a8a75e7dda9f999884fce8245c8f56945d`, conservando el checkout previo y un bundle de sus referencias. La continuación utiliza el checkout real; el lockfile recuperado permite builds congelados y ya no necesita la copia auxiliar preparada para main.
+
+Se reprodujo sin root la falla paralela de CI: pruebas de spool, SQL y PDM compartían cambios de `L400_SPOOL_DIR`/`L400_ROOT`. Los fixtures que cambian configuración global se ejecutan ahora en procesos independientes, con sus aserciones originales. El helper exige que el escenario exacto ejecute una prueba y pase; no convierte un proceso sin pruebas en éxito. La suite general conserva ejecución paralela; no se modificaron permisos, autenticación ni lógica de spool.
+
+WRKLIB y WRKOBJ envían todas las opciones de fila en orden. Continúan al regresar de pantallas hijas, confirman cada mutación, cancelan el resto ante error/cancelación y comprueban la selección original antes de una mutación. La identidad persistente de objetos y bibliotecas locales impide aplicar una opción al reemplazo con el mismo nombre. F5 conserva el destino seleccionado; F1 y el pie de pantalla siguen la entrada y confirmación activa. Los límites existentes de mutación de bibliotecas en el servicio se mantienen explícitos.
+
+| Control en este entorno | Resultado |
+| --- | --- |
+| Build userspace congelado, formato y Clippy de todo userspace | Aprobados. |
+| Suite userspace en serie | 349 pruebas aprobadas; incluye 18 nuevas de catálogo/TUI. |
+| Suite unitaria TUI paralela | 133 aprobadas; cinco repeticiones adicionales con ocho hilos. |
+| Compilación real mediante servicio autenticado | 24 verificaciones CL/C/COBOL aprobadas, incluido PDM/SEU. |
+| Compilador DDS | 67 verificaciones aprobadas. |
+| Scanner de stubs silenciosos | Aprobado. |
+| Runtime `dev` | Inicio repetible, sesiones, catálogo y reinicio verificados. |
+
+Evidencia en el entorno: `output/validation/cloud-20261008/summary.json`, logs y reportes de compilación/DDS. Las 18 pruebas nuevas operan el catálogo local mediante el contrato público de teclas y pantallas y revisan ambos tamaños de presentación. No certifican la misma tanda contra PostgreSQL ni entre distintos UID.
+
+Docker responde, pero la descarga de la imagen PostgreSQL fijada por el repositorio agotó su timeout y no había imágenes precargadas. No se revalidaron integración PostgreSQL ni separación entre UID, perfil kernel/ZFS, cobertura instrumentada, ISO ni aceptación operacional. La integración nativa CL/C/COBOL no depende de ese contenedor y sí se ejecutó. La copia de archivos sigue sin acreditar backup consistente de PostgreSQL.
+
+El push autorizado fue rechazado por GitHub: el proxy autentica como `acpaysa`, sin escritura sobre el repositorio. La API de PR también devolvió HTTP 403. Los commits y un bundle de continuación se conservan en el entorno; no se consideran subidos ni restaurados en una tarea nueva. La publicación Cloud y la restauración deben verificarse después de resolver el acceso y usar los controles de la interfaz.
+
+### Siguiente bloque
+
+Extender el mismo contrato de opciones múltiples y ayuda a trabajos, perfiles y autoridades. Después continuar F05 (scheduler persistente, colas/subsistemas efectivos, recuperación de jobs, mensajes con respuesta, data areas, spool autenticado y writers), F06/F07 y F08–F13 en el orden del plan completo. Esta entrega no cierra el bloque de consola completo ni ningún gate y no produce la ISO final.
+
+### Reproducción de este checkpoint
+
+```sh
+cargo build --locked --workspace --exclude l400-ebpf --lib --bins --examples
+cargo fmt --all --check
+cargo clippy --locked --workspace --exclude l400-ebpf --all-targets -- -D warnings
+cargo test --locked --workspace --exclude l400-ebpf --no-fail-fast -- --test-threads=1
+cargo test --locked -p os400-tui --lib -- --test-threads=8
+python3 scripts/test/test_service_compilation.py --bin-dir target/debug \
+  --cobol-toolchain-root /workspace/.linux400-env/sysroot \
+  --evidence output/validation/cloud-20261008/service-compilation.json
+python3 scripts/test/test_dds_compiler.py --compiler target/debug/l400-dds \
+  --evidence output/validation/cloud-20261008/dds-compiler.json
+bash scripts/test/test_no_v1_silent_stubs.sh
+```
+
+En Cloud, activar `/workspace/.linux400-env/env.sh` y, antes de las pruebas, retirar `L400_RUNTIME_SOCKET`, `L400_RUNTIME_FD`, `L400_ROOT`, `L400_RUN_DIR` y `L400_SPOOL_DIR` de esa shell para que cada fixture utilice su servicio y datos propios. `start.sh` recrea el servicio autenticado `dev`; PostgreSQL se mantiene sin configurar. El sign-on interactivo sigue usando cuentas Linux/PAM; no se creó una credencial de operador.
+
+## Evidencia histórica conservada
 
 ## Estado conservado
 

@@ -244,3 +244,11 @@ PDM presenta todos los archivos SRC accesibles antes de abrir miembros. Conserva
 Pasaron formato, Clippy de TUI, 142 pruebas de TUI y 155 verificaciones reales de runtime, clientes, catálogo y autoridades. Se revisaron capturas de PDM/SEU y spool en 80×24 y 132×27. Se agruparon cambios y sólo se reconstruyeron TUI y sus ejemplos, reutilizando runtime, biblioteca y toolchain. No se recalculó cobertura instrumentada. Evidencia: `output/validation/pdm-resume-summary.json` y `pdm-resume-display/`.
 
 Este bloque no acredita spool en el servicio autenticado ni writers. Permanecen abiertas la generalización de opciones múltiples y ayuda a las demás listas, scheduling persistente, servicios F05 y el resto del plan. No se cierra ningún gate ni se genera la ISO final.
+
+## Continuación Cloud: CI paralelo y listas de catálogo
+
+El 2026-10-08 se retomó el rescate `335b45a` en la rama WIP, conservando la base anterior. Se reprodujo la carrera entre fixtures que cambiaban el entorno global de spool/SQL/PDM y se aisló cada escenario en un proceso propio. Se conservan aserciones, permisos y autenticación; la suite general sigue paralela. Pasaron sus 133 pruebas y cinco repeticiones con ocho hilos.
+
+WRKLIB/WRKOBJ incorporan tandas por orden de fila, continuación al volver de pantallas, confirmación individual, cancelación del resto ante error o cambio de destino y ayuda por operación. Las 18 pruebas nuevas usan catálogo local real, incluyendo sustitución de objetos durante la confirmación y ambos formatos de pantalla. La suite userspace pasó 349 pruebas, build congelado, formato, Clippy y scanner de stubs. Pasaron además 24 controles de compilación autenticada CL/C/COBOL y 67 casos DDS.
+
+Evidencia y siguiente pendiente: [checkpoint Cloud](resume.md). PostgreSQL/Docker y pruebas entre UID no se ejecutaron por timeout al descargar la imagen; tampoco se recalificaron kernel/ZFS, cobertura ni ISO. El push fue rechazado por permisos del proxy GitHub y la publicación/restauración Cloud sigue sin verificar. No se acepta ningún gate del plan.
