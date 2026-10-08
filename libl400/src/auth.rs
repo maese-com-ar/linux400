@@ -130,7 +130,7 @@ struct GroupEntry {
     authority: String,
 }
 
-fn encode_groups(groups: &GroupAuthorities) -> Result<Vec<u8>, AuthError> {
+pub(crate) fn encode_groups(groups: &GroupAuthorities) -> Result<Vec<u8>, AuthError> {
     if groups.len() > MAX_GROUP_AUTHORITIES {
         return Err(AuthError::InvalidManifest(
             "Too many group authorities".into(),
@@ -342,7 +342,7 @@ pub(crate) fn authority_attributes_with_groups(
     Ok(attributes)
 }
 
-fn build_auth_manifest(
+pub(crate) fn build_auth_manifest(
     path: &Path,
     auths: &HashMap<String, L400Authority>,
     groups: &GroupAuthorities,

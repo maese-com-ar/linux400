@@ -2,6 +2,18 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Continuación cloud — planes durables explícitos, 2026-10-08
+
+Partida limpia verificada en `bc1d2f14d5a265d88d76f8071c5a13ae53b2802d`, remoto/PR draft coincidentes y CI 37812529522 success. Se conserva autorización de push normal de bloques verificados y todo el alcance maestro. Sólo se usó cloud linux400; no se modificaron credenciales, red, seguridad o permisos persistentes del entorno.
+
+`MigrationPlans` guarda propuestas inmutables/versionadas/privadas y las reabre sin activar nada. Snapshot de bytes y dev/inode, ruta relativa, autor, candidato equivalente a agregados originales y checksum se validan junto a autoridad/bindings actuales. Rechaza corrupción, duplicados, cambios/revocación, rutas fuera del catálogo, directorio/aliases inseguros, plan de otro autor/catalogo y expansión incluso con checksum recalculado. Escritura incierta bloquea el dueño hasta reopen explícito. Apply/rollback siguen usando contexto autenticado, lock y journal. Dos procesos nuevos del test cargan/aplican/revierten exclusivamente fixture marcado, dejando bytes originales iguales. No hay endpoint ni migración real; QSYSOPR intacto. [D03A](../architecture/D03A-granular-authorities.md).
+
+Cierre: **460 tests Rust**, ocho nuevos; formato, Clippy userspace/all-targets, build congelado y scanner aprobados. **44 regresiones nativas focales**: 36 mensajes multi-UID y ocho núcleo/CL, todas aprobadas. No se presenta la regresión histórica de 484 checks como ejecución nueva: el bloque no cambia handlers de comandos ni activa almacenamiento de planes al arrancar. No se midió cobertura instrumentada ni se acepta ningún gate/full/instalación. Evidencia `output/validation/cloud-durable-migration-20261008/`; publicación/CI y recuperación se registran al cerrar.
+
+Preservación: bundle `/workspace/linux400-cloud-durable-migration-20261008.bundle`, evidencia `/workspace/linux400-cloud-durable-migration-evidence-20261008.tar.gz` y SHA256SUMS; verificar bundle/clone/fsck/hash y push normal/HEAD/CI. Reproducción de recuperación con `git bundle verify` y `git clone -b wip/local-recovery-2026-10-08 <bundle> <checkout-cloud-nuevo>`. La copia externa comprobada de código es GitHub; archivos locales no son transferencia externa confirmada. Copias anteriores intactas.
+
+Siguiente bloque independiente: CL/C de inquiries autenticadas y resultados en variables sin fallback local; después gestión operativa de planes/grants, espera en vistas de jobs, spool/writers y resto de F05–F13. Importación de planes a otro catálogo/transferencia de autor, herramientas de activación real y calificación full siguen pendientes. No requiere una decisión de producto para continuar integración CL/C. Activación de configuraciones reales requiere autorización separada.
+
 ## Continuación cloud — migración granular e inquiries autenticadas, 2026-10-08
 
 La autorización explícita vigente cubre pushes normales de bloques verificados al PR 16 draft; no requiere otra aprobación del padre. Se publicó `f274d156523d2aa4a247fe73167c2fa0becd23a0`; remoto/PR confirmaron SHA y CI [37807210655](https://github.com/andrescastiglia/linux400/actions/runs/37807210655) terminó success. Esto supera la entrega local de la nota previa. Ante aviso de desconexión se verificó shell/GitHub operativo y se conservó el trabajo sin publicar, sin cambiar credenciales/red/seguridad ni usar otro equipo.

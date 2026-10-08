@@ -10,6 +10,9 @@ use std::{
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
+mod durable;
+pub use durable::MigrationPlans;
+
 pub(crate) const ATTR: &str = "user.l400.auth.granular";
 const KEYS: &[&str] = &[
     auth::L400_AUTH_ATTR,
@@ -242,10 +245,12 @@ pub(crate) fn legacy(
     Ok(projected != L400Authority::Exclude
         && auth::auth_level(projected) >= auth::auth_level(required))
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Snapshot {
     dev: u64,
     ino: u64,
+    #[serde(deserialize_with = "durable::unique_attributes")]
     attrs: BTreeMap<String, Option<Vec<u8>>>,
 }
 fn snapshot(path: &Path) -> io::Result<Snapshot> {
@@ -476,9 +481,9 @@ pub(super) fn fixture_grant(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
-    fn fixture() -> (tempfile::TempDir, PathBuf, crate::context::ExecutionContext) {
+    pub(super) fn fixture() -> (tempfile::TempDir, PathBuf, crate::context::ExecutionContext) {
         let root = tempfile::tempdir().unwrap();
         fs::create_dir(root.path().join("QSYS")).unwrap();
         super::super::filesystem::recover(root.path()).unwrap();
