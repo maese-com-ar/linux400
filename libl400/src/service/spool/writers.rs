@@ -17,7 +17,7 @@ struct Output {
     content: String,
 }
 impl Manager {
-    fn synthetic_fixture(&self) -> io::Result<()> {
+    pub(super) fn synthetic_fixture(&self) -> io::Result<()> {
         let file = fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -252,7 +252,7 @@ impl Manager {
         }
         let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
         let allowed: &[&str] = match command {
-            "L400CRTWTR" => &["OUTQ", "WTR", "DEST"],
+            "L400CRTWTR" => &["OUTQ", "WTR", "DEST", "OBJID"],
             "L400DSPWTR" => &["OUTQ", "WTR"],
             "L400RECONWTR" => &["WTR", "ACTION", "CONFIRM"],
             _ => &["WTR"],
@@ -294,6 +294,15 @@ impl Manager {
             .get("OUTQ")
             .map(|q| self.authorize(session, q, L400Authority::All, None))
             .transpose()?;
+        if command == "L400CRTWTR"
+            && fields
+                .get("OBJID")
+                .is_some_and(|id| query.as_ref().is_none_or(|(q, _)| id != &q.object_id))
+        {
+            return Err(invalid(
+                "OUTQ identity changed; review writer configuration again",
+            ));
+        }
         let mut storage = self
             .store
             .lock()

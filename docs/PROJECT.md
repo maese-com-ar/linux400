@@ -52,3 +52,9 @@ Interrupted sin adopción/replay. WRKWTR ofrece opciones múltiples/reconciliaci
 revisada sobre runtime y distingue sesión histórica de supervisor vivo. D05C y
 checkpoint contienen evidencia/límites. No califica writers operacionales,
 destinos reales, retención o gates full/F05–F13.
+
+Continuación F05: CRTOUTQ/DLTOUTQ autenticados publican/eliminan sólo OUTQ sintéticas
+con journal, identidad exacta y autoridad actual. Registro durable de cola, spool
+o writer impide borrar; DLTOBJ/RNMOBJ no eluden ese lifecycle. WRKWTR F6 revisa
+OUTQ/ID y configura writer Stopped, sin efecto ni owner suministrado. La operación
+real, destinos/retención y job descriptions/classes siguen pendientes.

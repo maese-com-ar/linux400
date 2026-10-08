@@ -229,6 +229,11 @@ pub(crate) fn execute(
             return Err(invalid("Object not found or ambiguous"));
         }
         let row = &rows[0];
+        if row[2].as_deref() == Some("*OUTQ") && matches!(command, "DLTOBJ" | "RNMOBJ") {
+            return Err(invalid(
+                "OUTQ namespace changes require its reviewed lifecycle; no generic deletion or rename",
+            ));
+        }
         let library = row[0]
             .as_deref()
             .ok_or_else(|| invalid("Missing library"))?;

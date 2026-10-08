@@ -24,6 +24,7 @@ pub mod submit_job;
 pub mod support_report;
 pub mod system_panel;
 pub mod work_mgmt;
+pub mod writer_config;
 pub mod writers;
 pub mod wrk_job;
 pub mod wrk_lib;
@@ -83,6 +84,7 @@ pub enum ScreenId {
     PolicyAudit,
     SpoolOutq,
     Writers,
+    WriterConfigure,
     SystemPanel,
     InstallSummary,
     PtfMaintenance,

@@ -327,6 +327,7 @@ impl Screen for WriterView {
                     .collect();
                 self.advance();
             }
+            KeyCode::F(6) => return ScreenResult::goto(super::ScreenId::WriterConfigure),
             KeyCode::F(5) => self.refresh(),
             KeyCode::Esc | KeyCode::F(3) | KeyCode::F(12) => return ScreenResult::back(),
             KeyCode::Up => self.table.select_prev(),
@@ -385,7 +386,7 @@ impl Screen for WriterView {
             parts[3],
             1,
             1,
-            "F1=Help F3=Back F5=Refresh F12=Continue/cancel",
+            "F1=Help F3=Back F5=Refresh F6=Configure F12=Continue/cancel",
             STYLE_NORMAL,
         );
     }

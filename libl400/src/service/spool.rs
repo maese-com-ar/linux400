@@ -1,6 +1,7 @@
 //! Authenticated spool subset. Writers are trusted-core/synthetic only; no
 //! remote activation, real destination, automatic output or retention.
 mod continuous;
+mod lifecycle;
 mod writers;
 use super::{KernelGuard, Response, ResultTable, Session};
 use crate::{
@@ -40,7 +41,9 @@ impl Manager {
     pub(super) fn handles(c: &str) -> bool {
         matches!(
             c,
-            "WRKWTR"
+            "CRTOUTQ"
+                | "DLTOUTQ"
+                | "WRKWTR"
                 | "L400CRTWTR"
                 | "L400RUNWTR"
                 | "L400STARTWTR"
@@ -163,6 +166,9 @@ impl Manager {
         catalog: &RwLock<()>,
         guard: Option<&KernelGuard>,
     ) -> io::Result<Response> {
+        if matches!(command, "CRTOUTQ" | "DLTOUTQ") {
+            return self.queue_lifecycle(session, command, raw, catalog, guard);
+        }
         let command = if command == "WRKWTR" {
             "L400DSPWTR"
         } else {

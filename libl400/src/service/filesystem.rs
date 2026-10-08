@@ -602,8 +602,42 @@ pub(crate) fn create_source_file(root: &Path, destination: &Path, text: &str) ->
     sync_directory(&root.join(STAGE))
 }
 
-/// Publish a private, fixed-length data area with its initial value as one
-/// recoverable namespace operation. The caller holds the catalog write lock.
+/// Publish a private synthetic OUTQ as one recoverable namespace operation.
+/// The caller holds the catalog write lock.
+pub(crate) fn create_output_queue(root: &Path, destination: &Path, text: &str) -> io::Result<()> {
+    if fs::symlink_metadata(destination).is_ok() {
+        return Err(invalid("Output queue already exists"));
+    }
+    let stage = root.join(STAGE).join(random_id()?);
+    fs::create_dir(&stage)?;
+    let target = stage.join("outq");
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&target)?;
+    crate::object::catalog_object(&target, "*OUTQ", Some("OUTQ"), Some(text)).map_err(invalid)?;
+    crate::auth::set_object_authorities(
+        &target,
+        &[("*PUBLIC".into(), crate::auth::L400Authority::Exclude)].into(),
+    )
+    .map_err(invalid)?;
+    file.sync_all()?;
+    sync_directory(&stage)?;
+    sync_directory(&root.join(STAGE))?;
+    commit(
+        root,
+        "CRTOUTQ",
+        vec![Action::Move {
+            from: relative(root, &target)?,
+            to: relative(root, destination)?,
+            identity: Identity::read(&target)?,
+        }],
+    )?;
+    fs::remove_dir(stage)?;
+    sync_directory(&root.join(STAGE))
+}
+
 pub(crate) fn create_data_area(
     root: &Path,
     destination: &Path,
@@ -752,6 +786,31 @@ mod tests {
         )
         .unwrap();
         operation
+    }
+    #[test]
+    fn outq_staging_recovers_published_move_without_replacing_identity() {
+        let root = tempfile::tempdir().unwrap();
+        recover(root.path()).unwrap();
+        fs::create_dir(root.path().join("QSYS")).unwrap();
+        let stage = root.path().join(STAGE).join("outq");
+        fs::write(&stage, b"").unwrap();
+        xattr::set(&stage, "user.l400.objtype", b"*OUTQ").unwrap();
+        xattr::set(&stage, ID_ATTR, b"recovery-outq-id").unwrap();
+        let action = Action::Move {
+            from: relative(root.path(), &stage).unwrap(),
+            to: "QSYS/RECOVERQ".into(),
+            identity: Identity::read(&stage).unwrap(),
+        };
+        journal(root.path(), vec![action.clone()]);
+        apply(root.path(), &action).unwrap();
+        recover(root.path()).unwrap();
+        recover(root.path()).unwrap();
+        assert_eq!(
+            object_id(&root.path().join("QSYS/RECOVERQ")).unwrap(),
+            "recovery-outq-id"
+        );
+        assert!(!pending(root.path()).unwrap());
+        assert_eq!(fs::read_dir(root.path().join(AUDIT)).unwrap().count(), 1);
     }
     #[test]
     fn restart_finishes_partially_written_attributes() {

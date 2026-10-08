@@ -70,3 +70,10 @@ refresca y purga ante revocación/error; F12 continúa desde detalle o cancela d
 confirmación. Sin RPC por frame/backend local. SESSION_ID es histórico;
 WORKER_SESSION/LOOP observan supervisor vivo. Cerrar sesión/daemon detiene el loop;
 reopen nunca adopta/relanza. Destinos exclusivamente sintéticos.
+
+WRKWTR F6 configura writer sintético: Writer, OUTQ LIB/NOMBRE y label DEST.
+Enter revisa la identidad vigente y confirma configuración Stopped; vuelve a
+consultar y el servicio comprueba OBJID exacto. F12 cancela revisión. No inicia
+output. CRTOUTQ/DLTOUTQ están disponibles por línea de comandos/F4 v19 sólo en
+fixture sintético privado; delete exige OBJID y CONFIRM(*YES), sin registro durable
+spool/writer/historial. DLTOBJ/RNMOBJ rechazan OUTQ; ningún purge implícito.

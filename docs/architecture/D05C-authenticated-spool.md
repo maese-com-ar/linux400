@@ -152,3 +152,25 @@ ni añade keepalive oculto. Errores al persistir settlement se propagan al join 
 shutdown, sin reportar cierre durable exitoso ni reabrir el core; consultas del
 store poisoned fallan. Una caída SIGKILL de fixture prueba reinicio conservador,
 no power-loss/verificación de disco ni gates operacionales.
+
+## Lifecycle sintético de OUTQ y configuración revisada
+
+CRTOUTQ OUTQ(LIB/NOMBRE) TEXT(...) exige marker privado sintético, NSS/peer/binding
+vigentes y *CHANGE de biblioteca real. Publica *OUTQ con owner del peer, ID nuevo
+y public *EXCLUDE mediante staging, fsync y journal del catálogo. No reemplaza
+objetos ni acepta owner, permisos, paths o biblioteca implícita.
+DLTOUTQ OUTQ(LIB/NOMBRE) OBJID(id-revisado) CONFIRM(*YES) exige además *ALL de
+OUTQ e identidad exacta, bajo exclusión de catálogo y mutex de spool. Niega toda
+cola registrada durablemente, incluso sólo held, writer detenido o historial
+terminal; no purga/desprende referencias. Errores/poison no reabren el store.
+DLTOBJ/RNMOBJ no cambian namespace de OUTQ por fuera de este contrato. No existe
+rename autenticado de OUTQ en este subconjunto.
+
+WRKWTR F6 abre formulario Writer/OUTQ explícita/destino sintético opaco. Enter
+consulta y muestra ID, confirma, vuelve a consultar y envía OBJID a L400CRTWTR;
+el backend lo cruza antes de abrir storage. Configura Stopped, nunca start ni
+efecto implícito. Revocación/sustitución/error cancela revisión; F12 no muta.
+Owner sigue exclusivamente del peer. Metadata F4 v19 describe este contrato de
+servicio; CLI local histórica no certifica autenticación ni lifecycle persistente.
+Recuperación de journal conserva ID publicado e historial sin replay. Fixtures
+nativos son descartables; no destinos, permisos o migraciones reales.

@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 18;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 19;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -25,17 +25,17 @@ impl CommandMetadata {
             "CRTPF" | "CRTLF" | "DSPPFM" | "CLRPFM" | "ADDPFM" | "WRTPFM" | "CRTDTAQ"
             | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" | "CRTDTAARA" | "CHGDTAARA" | "DSPDTAARA"
             | "RTVDTAARA" | "DSPOBJAUT" | "GRTOBJAUT" | "RVKOBJAUT" | "CHKOBJAUT" | "CRTCMD"
-            | "STRSQL" | "DLTLIB" | "DLTOUTQ" | "DLTSPLF" | "CHGSPLFA" | "DSPFFD" | "CRTSRCPF"
-            | "WRKMBRPDM" | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM"
-            | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCBLPGM"
-            | "CALL" | "SNDPGMMSG" | "DSPMSG" | "SNDRPY" | "L400WAITMSG" | "L400DSPGRANT"
-            | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR" | "L400STARTWTR" | "L400ENDWTR"
-            | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPWAIT" | "L400SPOOL"
-            | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ"
-            | "HLDSPOOL" | "RLSSPOOL" => "L2",
+            | "STRSQL" | "DLTLIB" | "CRTOUTQ" | "DLTOUTQ" | "DLTSPLF" | "CHGSPLFA" | "DSPFFD"
+            | "CRTSRCPF" | "WRKMBRPDM" | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF"
+            | "CHGPFM" | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM"
+            | "CRTCBLPGM" | "CALL" | "SNDPGMMSG" | "DSPMSG" | "SNDRPY" | "L400WAITMSG"
+            | "L400DSPGRANT" | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR" | "L400STARTWTR"
+            | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPWAIT"
+            | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ"
+            | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
-            | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "CRTOUTQ" | "SBMJOB" | "CRTCLPGM"
-            | "CRTLIB" | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
+            | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
+            | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
             | "CHGCURLIB" | "WRKOBJ" | "DSPOBJD" | "CHGOBJD" | "DLTOBJ" | "CPYOBJ" | "RNMOBJ"
             | "CHKOBJINT" => "L3",
             _ => "L0",
@@ -1329,6 +1329,13 @@ const WRITER_CREATE_PARAMS: &[CommandParameter] = &[
         values: "opaque synthetic destination label; no path/network",
         default: "",
     },
+    CommandParameter {
+        name: "OBJID",
+        type_: "CHAR",
+        required: false,
+        values: "reviewed OUTQ identity; mismatch rejects configuration",
+        default: "",
+    },
 ];
 const WRITER_PARAMS: &[CommandParameter] = &[CommandParameter {
     name: "WTR",
@@ -1434,21 +1441,14 @@ const OUTQ_CREATE_PARAMS: &[CommandParameter] = &[
         name: "OUTQ",
         type_: "NAME",
         required: true,
-        values: "LIB/OUTQ",
+        values: "explicit LIB/OUTQ; private synthetic fixture",
         default: "",
-    },
-    CommandParameter {
-        name: "LIB",
-        type_: "NAME",
-        required: false,
-        values: "library name",
-        default: "*CURLIB",
     },
     CommandParameter {
         name: "TEXT",
         type_: "CHAR",
         required: false,
-        values: "description",
+        values: "description up to 256 bytes",
         default: "",
     },
 ];
@@ -1457,21 +1457,21 @@ const OUTQ_DELETE_PARAMS: &[CommandParameter] = &[
         name: "OUTQ",
         type_: "NAME",
         required: true,
-        values: "LIB/OUTQ",
+        values: "explicit LIB/OUTQ; unregistered synthetic queue only",
         default: "",
     },
     CommandParameter {
-        name: "LIB",
-        type_: "NAME",
-        required: false,
-        values: "library name",
-        default: "*LIBL",
+        name: "OBJID",
+        type_: "CHAR",
+        required: true,
+        values: "reviewed current OUTQ identity",
+        default: "",
     },
     CommandParameter {
         name: "CONFIRM",
         type_: "CHAR",
-        required: false,
-        values: "*YES,*NO",
+        required: true,
+        values: "*YES",
         default: "*NO",
     },
 ];
@@ -2078,13 +2078,13 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "CRTOUTQ",
-        text: "Create output queue",
+        text: "Create journaled synthetic output queue",
         authority: "*CHANGE",
         parameters: OUTQ_CREATE_PARAMS,
     },
     CommandMetadata {
         name: "DLTOUTQ",
-        text: "Delete output queue",
+        text: "Delete reviewed unregistered synthetic output queue",
         authority: "*ALL",
         parameters: OUTQ_DELETE_PARAMS,
     },

@@ -56,6 +56,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         "revoke" => rights(L400Authority::Exclude).map_err(io::Error::other)?,
         "restore" => rights(L400Authority::Change).map_err(io::Error::other)?,
+        "grant-library" => auth::set_object_authorities(
+            &root.join("QSYS"),
+            &[
+                ("COMPILEUSER".into(), L400Authority::All),
+                ("*PUBLIC".into(), L400Authority::Use),
+            ]
+            .into(),
+        )
+        .map_err(io::Error::other)?,
         "grant-producer" => rights(L400Authority::All).map_err(io::Error::other)?,
         "replace" => xattr::set(&queue, object::L400_ID_ATTR, b"replaced-synthetic-outq")?,
         "effect-service" => {
