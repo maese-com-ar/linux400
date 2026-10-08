@@ -1,3 +1,4 @@
+use crate::session::SessionContext;
 use crossterm::event::{KeyCode, KeyEvent};
 use l400::{WorkloadJob, list_jobs};
 use ratatui::{
@@ -25,22 +26,43 @@ pub struct WrkJob {
     tab: JobTab,
     scroll: usize,
     status: String,
+    session: Option<SessionContext>,
+    durable: Option<l400::service::JobView>,
+    runtime_lines: Vec<String>,
 }
 
 impl WrkJob {
     pub fn new(pid: u64) -> Self {
+        Self::create(pid, None)
+    }
+    pub fn with_session(number: u64, session: SessionContext) -> Self {
+        Self::create(number, Some(session))
+    }
+    fn authenticated(&self) -> bool {
+        self.session
+            .as_ref()
+            .is_some_and(SessionContext::uses_runtime)
+    }
+    fn create(pid: u64, session: Option<SessionContext>) -> Self {
         let mut screen = Self {
             pid,
             job: None,
             tab: JobTab::Detail,
             scroll: 0,
             status: String::new(),
+            session,
+            durable: None,
+            runtime_lines: vec![],
         };
         screen.refresh();
         screen
     }
 
     fn refresh(&mut self) {
+        if self.authenticated() {
+            self.refresh_runtime();
+            return;
+        }
         self.job = list_jobs()
             .ok()
             .and_then(|jobs| jobs.into_iter().find(|job| job.pid == self.pid));
@@ -51,6 +73,60 @@ impl WrkJob {
         };
     }
 
+    fn refresh_runtime(&mut self) {
+        self.durable = None;
+        let session = self.session.as_ref().unwrap().clone();
+        let result = (|| -> Result<Vec<String>, String> {
+            let response = session.execute_runtime("WRKJOB", &[format!("JOB({})", self.pid)])?;
+            let mut jobs =
+                l400::service::JobView::decode(&response).map_err(|error| error.to_string())?;
+            if jobs.len() != 1 || jobs[0].number != self.pid {
+                return Err("Runtime returned another job identity".into());
+            }
+            let job = jobs.remove(0);
+            let lines = match self.tab {
+                JobTab::Detail => vec![
+                    format!("Number     : {}", job.number),
+                    format!("Name       : {}", job.name),
+                    format!("User       : {}", job.user),
+                    format!("State      : {:?}", job.state),
+                    format!("Queue      : {}", job.queue),
+                    format!("Subsystem  : {}", job.subsystem),
+                    format!(
+                        "Worker PID : {}",
+                        job.process_id
+                            .map_or_else(|| "-".into(), |pid| pid.to_string())
+                    ),
+                    format!("Command    : {}", job.command),
+                    format!(
+                        "Result     : {}",
+                        job.result.as_deref().unwrap_or("Pending")
+                    ),
+                ],
+                JobTab::Log => session
+                    .execute_runtime("DSPJOBLOG", &[format!("JOB({})", job.number)])?
+                    .message
+                    .lines()
+                    .map(String::from)
+                    .collect(),
+                JobTab::Spool => vec!["Authenticated spool listing is not available yet.".into()],
+                JobTab::CallStack => vec!["Native process call stack is not captured yet.".into()],
+            };
+            self.durable = Some(job);
+            Ok(lines)
+        })();
+        match result {
+            Ok(lines) => {
+                self.runtime_lines = lines;
+                self.status = format!("Job number {} refreshed.", self.pid);
+            }
+            Err(error) => {
+                self.status = format!("Error loading job number {}: {error}", self.pid);
+                self.runtime_lines = vec![self.status.clone()];
+            }
+        }
+    }
+
     fn next_tab(&mut self) {
         self.tab = match self.tab {
             JobTab::Detail => JobTab::Log,
@@ -59,6 +135,9 @@ impl WrkJob {
             JobTab::CallStack => JobTab::Detail,
         };
         self.scroll = 0;
+        if self.authenticated() {
+            self.refresh();
+        }
     }
 
     fn prev_tab(&mut self) {
@@ -69,9 +148,15 @@ impl WrkJob {
             JobTab::CallStack => JobTab::Spool,
         };
         self.scroll = 0;
+        if self.authenticated() {
+            self.refresh();
+        }
     }
 
     fn body_lines(&self) -> Vec<String> {
+        if self.authenticated() {
+            return self.runtime_lines.clone();
+        }
         let Some(job) = &self.job else {
             return vec![self.status.clone()];
         };
@@ -161,7 +246,15 @@ impl Screen for WrkJob {
 impl WrkJob {
     fn render_header(&self, frame: &mut Frame, area: Rect) {
         let block = Block::default()
-            .title(format!(" WRKJOB PID {} ", self.pid))
+            .title(format!(
+                " WRKJOB {} {} ",
+                if self.authenticated() {
+                    "Number"
+                } else {
+                    "PID"
+                },
+                self.pid
+            ))
             .style(STYLE_HEADER)
             .borders(Borders::ALL)
             .border_style(STYLE_BORDER);
@@ -245,4 +338,66 @@ fn list_job_spool(job_name: &str) -> Vec<String> {
         lines.push("No spool files for this job.".to_string());
     }
     lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::screens::job_test_support::{job, rows, server, status};
+    use l400::scheduler::JobState;
+
+    #[test]
+    fn authenticated_detail_and_log_use_number_and_cache_rendering() {
+        let view = job(77, JobState::Completed, Some(9001));
+        let (_root, session, worker) = server(vec![
+            rows(std::slice::from_ref(&view)),
+            rows(&[view]),
+            status("CPF0000", "private log\nExit(0)"),
+        ]);
+        let mut screen = WrkJob::with_session(77, session);
+        assert!(screen.body_lines().contains(&"Number     : 77".into()));
+        assert!(screen.body_lines().contains(&"Worker PID : 9001".into()));
+        screen.next_tab();
+        assert_eq!(screen.body_lines(), ["private log", "Exit(0)"]);
+        assert_eq!(screen.body_lines(), ["private log", "Exit(0)"]);
+        let requests = worker.join().unwrap();
+        assert_eq!(requests.len(), 3);
+        assert!(
+            requests
+                .iter()
+                .all(|request| request.arguments == ["JOB(77)"])
+        );
+        assert_eq!(requests[2].command, "DSPJOBLOG");
+    }
+
+    #[test]
+    fn revoked_authority_clears_cached_detail_and_log() {
+        let (_root, session, worker) = server(vec![
+            rows(&[job(77, JobState::Queued, None)]),
+            status("CPF0001", "Not authorized"),
+        ]);
+        let mut screen = WrkJob::with_session(77, session);
+        screen.next_tab();
+        assert!(screen.durable.is_none());
+        assert!(screen.body_lines()[0].contains("CPF0001"));
+        assert!(!screen.body_lines()[0].contains("CALL PGM"));
+        assert_eq!(worker.join().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn wrong_identity_is_rejected_and_spool_does_not_scan_local_files() {
+        let (_root, session, worker) = server(vec![
+            rows(&[job(78, JobState::Queued, None)]),
+            rows(&[job(77, JobState::Queued, None)]),
+        ]);
+        let mut screen = WrkJob::with_session(77, session);
+        assert!(screen.body_lines()[0].contains("another job identity"));
+        screen.tab = JobTab::Spool;
+        screen.refresh();
+        assert_eq!(
+            screen.body_lines(),
+            ["Authenticated spool listing is not available yet."]
+        );
+        assert_eq!(worker.join().unwrap().len(), 2);
+    }
 }

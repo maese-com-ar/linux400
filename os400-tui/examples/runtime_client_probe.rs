@@ -1,12 +1,75 @@
 //! Integration probe run by test_runtime_database.py against the real service.
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use l400::scheduler::JobState;
 use os400_tui::SessionContext;
 use os400_tui::screens::{
     Screen, ScreenId, cmd_line::CommandLine, dsp_pfm::DspPfm, object_authority::ObjectAuthority,
     object_browser::ObjectBrowser, object_detail::ObjectDetail, str_seu::StrSeu, str_sql::StrSql,
     submit_job::SubmitJob, wrk_lib::WrkLib, wrk_mbr_pdm::WrkMbrPdm,
 };
+use os400_tui::screens::{work_mgmt::WorkManagement, wrk_job::WrkJob};
 use ratatui::{Terminal, backend::TestBackend};
+
+fn durable_job(session: &SessionContext, number: u64) -> l400::service::JobView {
+    let response = session
+        .execute_runtime("WRKJOB", &[format!("JOB({number})")])
+        .unwrap();
+    let mut jobs = l400::service::JobView::decode(&response).unwrap();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].number, number);
+    jobs.remove(0)
+}
+fn job_controls(session: &SessionContext, number: u64) {
+    let response = session
+        .execute_runtime("WRKUSRJOB", &["USER(*ALL)".into()])
+        .unwrap();
+    let jobs = l400::service::JobView::decode(&response).unwrap();
+    let index = jobs.iter().position(|job| job.number == number).unwrap();
+    let mut screen = WorkManagement::with_session(session.clone());
+    for _ in 0..index {
+        key(&mut screen, KeyCode::Down);
+    }
+    key(&mut screen, KeyCode::Char('3'));
+    key(&mut screen, KeyCode::Enter);
+    assert_eq!(durable_job(session, number).state, JobState::Held);
+    key(&mut screen, KeyCode::Char('6'));
+    key(&mut screen, KeyCode::Enter);
+    assert_eq!(durable_job(session, number).state, JobState::Queued);
+    key(&mut screen, KeyCode::Char('4'));
+    key(&mut screen, KeyCode::Enter);
+    assert!(rendered(&mut screen).contains("Confirm"));
+    key(&mut screen, KeyCode::F(12));
+    assert_eq!(durable_job(session, number).state, JobState::Queued);
+    key(&mut screen, KeyCode::Char('8'));
+    let result = screen.handle_key(KeyEvent::from(KeyCode::Enter));
+    assert_eq!(result.data, Some(number.to_string()));
+    let mut detail = WrkJob::with_session(number, session.clone());
+    assert!(rendered(&mut detail).contains(&format!("Number     : {number}")));
+    let spec = std::ffi::CString::new(format!("JOB({number})")).unwrap();
+    l400::ffi_commands::l400_wrkjob(spec.as_ptr());
+    assert_eq!(l400::ffi::l400_last_cpf_code(), 0);
+    // Removing configuration must not change an already bound process session.
+    unsafe {
+        std::env::remove_var("L400_RUNTIME_SOCKET");
+    }
+    assert!(l400::ffi::l400_runtime_configured());
+    l400::ffi_commands::l400_hldjob(spec.as_ptr());
+    assert_eq!(l400::ffi::l400_last_cpf_code(), 0);
+    assert_eq!(durable_job(session, number).state, JobState::Held);
+    l400::ffi_commands::l400_rlsjob(spec.as_ptr());
+    assert_eq!(l400::ffi::l400_last_cpf_code(), 0);
+    assert_eq!(durable_job(session, number).state, JobState::Queued);
+    let unknown = std::ffi::CString::new("JOB(90000000)").unwrap();
+    l400::ffi_commands::l400_hldjob(unknown.as_ptr());
+    assert_eq!(l400::ffi::l400_last_cpf_code(), 1);
+    l400::ffi_commands::l400_endjob(spec.as_ptr());
+    assert_eq!(l400::ffi::l400_last_cpf_code(), 6);
+    assert_eq!(durable_job(session, number).state, JobState::Queued);
+    println!(
+        "{}",
+        serde_json::json!({"checks":["TUI holds and releases pending durable job", "TUI cancelled confirmation preserves pending job", "TUI details use durable number", "FFI bound session survives removed configuration", "FFI unknown number fails through service", "FFI requires explicit end confirmation"]})
+    );
+}
 
 fn key(screen: &mut dyn Screen, code: KeyCode) {
     screen.handle_key(KeyEvent::new(code, KeyModifiers::NONE));
@@ -32,6 +95,10 @@ fn main() {
     let socket = std::env::args().nth(1).expect("runtime socket");
     let session = SessionContext::with_runtime(std::process::id() as u64, socket.into());
     let authenticated = session.execute_runtime("SESSION", &[]).unwrap();
+    if std::env::args().nth(2).as_deref() == Some("--job-controls") {
+        job_controls(&session, std::env::args().nth(3).unwrap().parse().unwrap());
+        return;
+    }
     if std::env::args().nth(2).as_deref() == Some("--batch-submit") {
         let program = std::env::args().nth(3).expect("permanent program");
         let mut screen = SubmitJob::new(session.clone());

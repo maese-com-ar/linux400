@@ -29,6 +29,17 @@ uint32_t l400_result_field(uint32_t table, uint32_t row, uint32_t column,
 uint32_t l400_result_message(unsigned char *buffer, uint32_t capacity,
                              uint32_t *length);
 bool l400_runtime_configured(void);
+/* With a configured runtime these wrappers use durable JOB(number), never PID.
+ * Results use the same persistent connection, CPF and structured result ABI.
+ * ENDJOB requires CONFIRM(*YES); it acknowledges intent, not observed exit.
+ * Without runtime configuration the historical local registry remains separate. */
+void l400_wrkactjob(void);
+void l400_wrkactjob_spec(const char *spec);
+void l400_wrkjob(const char *spec);
+void l400_hldjob(const char *spec);
+void l400_rlsjob(const char *spec);
+void l400_endjob(const char *spec);
+
 /* CALL character arguments are passed as UTF-8 argv values, not by-reference
  * IBM parameter storage. Preserves the caller job when invoked by the service. */
 uint32_t l400_call_program(const char *program, uint32_t count,

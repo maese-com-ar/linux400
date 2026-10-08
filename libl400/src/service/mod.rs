@@ -13,6 +13,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 mod batch;
+mod job_view;
+pub use job_view::JobView;
 mod call;
 pub(crate) mod catalog;
 mod compile;

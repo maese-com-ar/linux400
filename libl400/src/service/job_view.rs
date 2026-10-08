@@ -1,0 +1,219 @@
+//! Typed durable job results. A number is never interpreted as a process ID.
+use super::Response;
+use crate::scheduler::JobState;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JobView {
+    pub number: u64,
+    pub name: String,
+    pub user: String,
+    pub uid: u32,
+    pub state: JobState,
+    pub queue: String,
+    pub subsystem: String,
+    pub command: String,
+    pub process_id: Option<u32>,
+    pub result: Option<String>,
+}
+
+impl JobView {
+    pub fn decode(response: &Response) -> io::Result<Vec<Self>> {
+        let invalid = |message: &str| io::Error::new(io::ErrorKind::InvalidData, message);
+        if !response.succeeded() {
+            return Err(io::Error::other(format!(
+                "{} {}",
+                response.code, response.message
+            )));
+        }
+        if response.tables.len() != 1 {
+            return Err(invalid("Runtime omitted the durable job table"));
+        }
+        let table = &response.tables[0];
+        let mut columns = BTreeMap::new();
+        for (index, column) in table.columns.iter().enumerate() {
+            if columns.insert(column.as_str(), index).is_some() {
+                return Err(invalid("Duplicate job column"));
+            }
+        }
+        for column in [
+            "NUMBER",
+            "NAME",
+            "USER",
+            "UID",
+            "STATE",
+            "STATUS",
+            "JOBQ",
+            "PID",
+            "RESULT",
+            "SUBSYSTEM",
+            "COMMAND",
+        ] {
+            if !columns.contains_key(column) {
+                return Err(invalid("Incomplete durable job table"));
+            }
+        }
+        let mut numbers = BTreeSet::new();
+        table
+            .rows
+            .iter()
+            .map(|row| {
+                if row.len() != table.columns.len() {
+                    return Err(invalid("Invalid durable job row"));
+                }
+                let required = |name: &str| {
+                    row[columns[name]]
+                        .as_deref()
+                        .ok_or_else(|| invalid("NULL job identity or state"))
+                };
+                let number: u64 = required("NUMBER")?
+                    .parse()
+                    .map_err(|_| invalid("Invalid job number"))?;
+                if number == 0 || !numbers.insert(number) {
+                    return Err(invalid("Invalid or duplicate job number"));
+                }
+                let uid = required("UID")?
+                    .parse()
+                    .map_err(|_| invalid("Invalid job UID"))?;
+                let state: JobState =
+                    serde_json::from_value(serde_json::Value::String(required("STATE")?.into()))
+                        .map_err(|_| invalid("Unknown durable job state"))?;
+                if required("STATUS")? != state.to_string() {
+                    return Err(invalid("Inconsistent job state"));
+                }
+                let process_id = row[columns["PID"]]
+                    .as_deref()
+                    .map(|text| {
+                        let pid: u32 = text.parse().map_err(|_| invalid("Invalid worker PID"))?;
+                        if pid == 0 || pid > i32::MAX as u32 {
+                            return Err(invalid("Invalid worker PID"));
+                        }
+                        Ok(pid)
+                    })
+                    .transpose()?;
+                if matches!(
+                    state,
+                    JobState::Running | JobState::RunningHeld | JobState::Ending
+                ) && process_id.is_none()
+                {
+                    return Err(invalid("Running job omitted worker identity"));
+                }
+                Ok(Self {
+                    number,
+                    name: required("NAME")?.into(),
+                    user: required("USER")?.into(),
+                    uid,
+                    state,
+                    queue: required("JOBQ")?.into(),
+                    subsystem: required("SUBSYSTEM")?.into(),
+                    command: required("COMMAND")?.into(),
+                    process_id,
+                    result: row[columns["RESULT"]].clone(),
+                })
+            })
+            .collect()
+    }
+    pub fn can_end(&self) -> bool {
+        matches!(
+            self.state,
+            JobState::Queued | JobState::Held | JobState::Running | JobState::RunningHeld
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn response(state: JobState, pid: Option<&str>) -> Response {
+        Response {
+            version: super::super::PROTOCOL_VERSION,
+            code: "CPF0000".into(),
+            message: "jobs".into(),
+            session: None,
+            tables: vec![super::super::ResultTable {
+                columns: [
+                    "NUMBER",
+                    "NAME",
+                    "USER",
+                    "UID",
+                    "STATE",
+                    "STATUS",
+                    "JOBQ",
+                    "PID",
+                    "RESULT",
+                    "SUBSYSTEM",
+                    "COMMAND",
+                ]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+                rows: vec![vec![
+                    Some("77".into()),
+                    Some("JOB".into()),
+                    Some("USER".into()),
+                    Some("1001".into()),
+                    Some(format!("{state:?}")),
+                    Some(state.to_string()),
+                    Some("QBATCH".into()),
+                    pid.map(String::from),
+                    None,
+                    Some("QBATCHSBS".into()),
+                    Some("CALL PGM(QGPL/P)".into()),
+                ]],
+            }],
+        }
+    }
+    #[test]
+    fn pending_and_running_hold_remain_distinct_and_number_is_not_pid() {
+        let pending = JobView::decode(&response(JobState::Held, None))
+            .unwrap()
+            .remove(0);
+        let running = JobView::decode(&response(JobState::RunningHeld, Some("1234")))
+            .unwrap()
+            .remove(0);
+        assert_ne!(pending.state, running.state);
+        assert_eq!(pending.number, running.number);
+        assert_eq!(running.process_id, Some(1234));
+        assert!(pending.can_end() && running.can_end());
+        assert!(!JobView::decode(&response(JobState::Ended, Some("1234"))).unwrap()[0].can_end());
+    }
+    #[test]
+    fn malformed_identity_state_and_rows_are_rejected() {
+        let original = response(JobState::Running, Some("1234"));
+        for (column, value) in [
+            (0, Some("0")),
+            (3, Some("-1")),
+            (4, Some("invented")),
+            (5, Some("JOBQ")),
+            (7, Some("0")),
+            (7, None),
+        ] {
+            let mut test = response(JobState::Running, Some("1234"));
+            test.tables[0].rows[0][column] = value.map(String::from);
+            assert!(JobView::decode(&test).is_err());
+        }
+        let mut test = original;
+        let duplicate = test.tables[0].rows[0].clone();
+        test.tables[0].rows.push(duplicate);
+        assert!(JobView::decode(&test).is_err());
+        test.tables[0].rows.truncate(1);
+        test.tables[0].rows[0].pop();
+        assert!(JobView::decode(&test).is_err());
+    }
+    #[test]
+    fn omitted_or_duplicate_schema_and_error_response_are_not_empty_success() {
+        let mut test = response(JobState::Queued, None);
+        test.tables[0].columns[0] = "PID".into();
+        assert!(JobView::decode(&test).is_err());
+        test.tables.clear();
+        assert!(JobView::decode(&test).is_err());
+        test.code = "CPF0001".into();
+        assert!(
+            JobView::decode(&test)
+                .unwrap_err()
+                .to_string()
+                .contains("CPF0001")
+        );
+    }
+}

@@ -349,11 +349,14 @@ impl App {
                     confirm,
                 ))
             }
-            ScreenId::WorkManagement => Box::new(WorkManagement::new()),
-            ScreenId::WrkJob => Box::new(WrkJob::new(
+            ScreenId::WorkManagement => {
+                Box::new(WorkManagement::with_session(self.session.clone()))
+            }
+            ScreenId::WrkJob => Box::new(WrkJob::with_session(
                 data.as_deref()
                     .and_then(|value| value.parse::<u64>().ok())
                     .unwrap_or_default(),
+                self.session.clone(),
             )),
             ScreenId::WrkLib => Box::new(WrkLib::new(self.session.clone())),
             ScreenId::ObjectBrowser => {

@@ -176,7 +176,12 @@ pub unsafe extern "C" fn l400_command_buffer(source: *const u8, length: u32) -> 
 
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_runtime_configured() -> bool {
-    std::env::var_os("L400_RUNTIME_SOCKET").is_some()
+    // Binding is process-lifetime, including a closed session. Environment
+    // removal must not switch authenticated wrappers to local operations.
+    COMMAND_SESSION
+        .get()
+        .is_some_and(|session| session.lock().map_or(true, |state| state.is_some()))
+        || std::env::var_os("L400_RUNTIME_SOCKET").is_some()
         || std::env::var_os("L400_RUNTIME_FD").is_some()
 }
 

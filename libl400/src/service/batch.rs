@@ -471,8 +471,8 @@ impl Manager {
                 .get("JOB")
                 .map(|text| text.parse::<u64>().map_err(invalid))
                 .transpose()?;
-            let jobs: Vec<_> = store
-                .snapshot()?
+            let snapshot = store.snapshot()?;
+            let jobs: Vec<_> = snapshot
                 .jobs
                 .values()
                 .filter(|job| {
@@ -497,7 +497,17 @@ impl Manager {
             return Ok(Response {
                 tables: vec![ResultTable {
                     columns: [
-                        "NUMBER", "NAME", "USER", "UID", "STATUS", "JOBQ", "PID", "RESULT",
+                        "NUMBER",
+                        "NAME",
+                        "USER",
+                        "UID",
+                        "STATUS",
+                        "JOBQ",
+                        "PID",
+                        "RESULT",
+                        "SUBSYSTEM",
+                        "COMMAND",
+                        "STATE",
                     ]
                     .into_iter()
                     .map(str::to_string)
@@ -514,6 +524,9 @@ impl Manager {
                                 Some(job.queue.clone()),
                                 job.process.as_ref().map(|p| p.pid.to_string()),
                                 job.result.as_ref().map(|r| format!("{r:?}")),
+                                Some(snapshot.queues[&job.queue].subsystem.clone()),
+                                Some(job.command.clone()),
+                                Some(format!("{:?}", job.state)),
                             ]
                         })
                         .collect(),

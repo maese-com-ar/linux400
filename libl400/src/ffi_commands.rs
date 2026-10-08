@@ -314,6 +314,53 @@ pub extern "C" fn l400_wrksyssts() {
     println!("================================================");
 }
 
+// A configured runtime is authoritative: never reinterpret a durable JOB as a
+// local PID, including after protocol/transport failures.
+fn forward_job_command(command: &str, spec: &str) -> bool {
+    if !crate::ffi::l400_runtime_configured() {
+        return false;
+    }
+    let request = job_service_request(command, spec);
+    match request {
+        Ok(source) => unsafe {
+            crate::ffi::l400_command_buffer(source.as_ptr(), source.len() as u32);
+        },
+        Err(error) => {
+            crate::ffi::set_last_cpf("CPF0006");
+            crate::ffi_result::store(crate::service::Response {
+                version: crate::service::PROTOCOL_VERSION,
+                code: "CPF0006".into(),
+                message: error,
+                session: None,
+                tables: vec![],
+            });
+        }
+    }
+    true
+}
+fn job_service_request(command: &str, spec: &str) -> Result<String, String> {
+    let mut fields = crate::cl::parse_fields(spec).map_err(|error| error.to_string())?;
+    if command == "ENDJOB"
+        && fields.remove("CONFIRM").is_none_or(|value| {
+            !["*YES", "YES"]
+                .iter()
+                .any(|accepted| value.eq_ignore_ascii_case(accepted))
+        })
+    {
+        return Err("ENDJOB requires CONFIRM(*YES)".into());
+    }
+    let mut fields: Vec<_> = fields.into_iter().collect();
+    fields.sort_by(|left, right| left.0.cmp(&right.0));
+    Ok(format!(
+        "{command} {}",
+        fields
+            .into_iter()
+            .map(|(key, value)| { format!("{key}({})", crate::cl::quote_value(&value)) })
+            .collect::<Vec<_>>()
+            .join(" ")
+    ))
+}
+
 /// WRKACTJOB — Lista jobs activos del job registry
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrkactjob() {
@@ -323,6 +370,9 @@ pub extern "C" fn l400_wrkactjob() {
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrkactjob_spec(spec: *const c_char) {
     let spec = c_str_to_string(spec);
+    if forward_job_command("WRKACTJOB", &spec) {
+        return;
+    }
     let Some(fields) = parse_command_fields(&spec) else {
         return;
     };
@@ -478,6 +528,9 @@ fn job_pid_from_fields(fields: &std::collections::HashMap<String, String>) -> Op
 
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrkjob(spec: *const c_char) {
+    if forward_job_command("WRKJOB", &c_str_to_string(spec)) {
+        return;
+    }
     let Some(fields) = parse_command_fields(&c_str_to_string(spec)) else {
         return;
     };
@@ -545,6 +598,9 @@ pub extern "C" fn l400_wrkjob(spec: *const c_char) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_hldjob(spec: *const c_char) {
+    if forward_job_command("HLDJOB", &c_str_to_string(spec)) {
+        return;
+    }
     let Some(fields) = parse_command_fields(&c_str_to_string(spec)) else {
         return;
     };
@@ -562,6 +618,9 @@ pub extern "C" fn l400_hldjob(spec: *const c_char) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_rlsjob(spec: *const c_char) {
+    if forward_job_command("RLSJOB", &c_str_to_string(spec)) {
+        return;
+    }
     let Some(fields) = parse_command_fields(&c_str_to_string(spec)) else {
         return;
     };
@@ -579,6 +638,9 @@ pub extern "C" fn l400_rlsjob(spec: *const c_char) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_endjob(spec: *const c_char) {
+    if forward_job_command("ENDJOB", &c_str_to_string(spec)) {
+        return;
+    }
     let Some(fields) = parse_command_fields(&c_str_to_string(spec)) else {
         return;
     };
@@ -3208,10 +3270,11 @@ pub extern "C" fn l400_cpyobj(spec: *const c_char) {
     let Some(fields) = parse_command_fields(&raw) else {
         return;
     };
-    if fields
-        .get("DATA")
-        .is_some_and(|value| !value.eq_ignore_ascii_case("*YES"))
-    {
+    if fields.get("DATA").is_some_and(|value| {
+        !["*YES", "YES"]
+            .iter()
+            .any(|accepted| value.eq_ignore_ascii_case(accepted))
+    }) {
         emit_status(
             "CPF0006",
             None,
@@ -3777,5 +3840,43 @@ pub extern "C" fn l400_dsplib(spec: *const c_char) {
             clear_status();
         }
         Err(error) => emit_status("CPF0001", Some(&path), &error.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod durable_job_request_tests {
+    use super::job_service_request;
+    #[test]
+    fn service_request_keeps_durable_number_and_never_resolves_a_pid_or_name() {
+        for command in ["WRKJOB", "HLDJOB", "RLSJOB"] {
+            let request = job_service_request(command, "JOB(123)").unwrap();
+            let tokens = crate::cl::tokenize(&request).unwrap();
+            assert_eq!(tokens[0], command);
+            assert_eq!(
+                crate::cl::parse_fields(&tokens[1..].join(" ")).unwrap()["JOB"],
+                "123"
+            );
+        }
+        // Unsupported legacy PID fields are retained for explicit server rejection,
+        // never used for local lookup or signalling by the authenticated wrapper.
+        assert!(
+            job_service_request("HLDJOB", "PID(123)")
+                .unwrap()
+                .contains("PID(")
+        );
+    }
+    #[test]
+    fn end_requires_confirmation_and_removes_only_the_client_confirmation_field() {
+        assert!(job_service_request("ENDJOB", "JOB(123)").is_err());
+        assert!(job_service_request("ENDJOB", "JOB(123) CONFIRM(*NO)").is_err());
+        let request =
+            job_service_request("ENDJOB", "JOB(123) OPTION(*IMMED) CONFIRM(*YES)").unwrap();
+        let fields =
+            crate::cl::parse_fields(&crate::cl::tokenize(&request).unwrap()[1..].join(" "))
+                .unwrap();
+        assert_eq!(fields["JOB"], "123");
+        assert_eq!(fields["OPTION"], "*IMMED");
+        assert!(!fields.contains_key("CONFIRM"));
+        assert!(job_service_request("WRKJOB", "JOB(123) JOB(456)").is_err());
     }
 }

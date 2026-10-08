@@ -155,6 +155,11 @@ printf 'worker-uid=%s worker-gid=%s\n' "$(id -u)" "$(id -g)"
                 table = result["tables"][0]
                 return dict(zip(table["columns"], table["rows"][0]))
             check(f"UID {uid} held queue preserves authenticated pending batch", batch_row()["STATUS"] == "JOBQ" and int(batch_row()["UID"]) == uid)
+            controls = json.loads(run("docker", "exec", "--user", f"{uid}:{gid}",
+                "-e", "L400_RUNTIME_SOCKET=/run/probe/runtime.sock", name,
+                "/opt/l400/runtime_client_probe", "/run/probe/runtime.sock", "--job-controls", str(number)).stdout)
+            for label in controls["checks"]:
+                check(f"UID {uid} {label}", True)
             own_table = command(client, "WRKUSRJOB")["tables"][0]
             own_rows = [dict(zip(own_table["columns"], row)) for row in own_table["rows"]]
             check(f"UID {uid} current-user list excludes other owners", bool(own_rows) and all(int(row["UID"]) == uid for row in own_rows))
