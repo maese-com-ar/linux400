@@ -22,6 +22,7 @@ def main():
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--program-probes", action="store_true")
     parser.add_argument("--operator-ui", action="store_true")
+    parser.add_argument("--authority-plans", action="store_true")
     args = parser.parse_args()
     program_owner = tempfile.TemporaryDirectory(prefix="linux400-program-probes-")
     program_dir = Path(program_owner.name)
@@ -183,10 +184,36 @@ int main(void) {
         run("docker", "exec", name, "/opt/l400-bootstrap", "--root", "/data", "--quiet")
         original_qsysopr = fixture("fingerprint-qsysopr")
         fixture("seed")
+        if args.authority_plans:
+            fixture("seed-plan")
         start()
         sender, sender_session = client(1001)
         operator, _ = client(65534)
         verify("sender identity ignores forged profile/group environment", sender_session["uid"] == 1001 and sender_session["profile"] == "COMPILEUSER")
+        if args.authority_plans:
+            baseline_plan = fixture("fingerprint-plan")
+            grants = command(sender, "L400DSPGRANT OBJ(QSYS/PLANMSG)")
+            verify("legacy grants include validated rights and live bindings", row(grants)["FORMAT"] == "LEGACY" and row(grants)["RIGHTS"] == "1023" and row(grants)["BINDING"] == "MATCH")
+            command(operator, "L400DSPGRANT OBJ(QSYS/FIXMSG)", False)
+            command(sender, "L400DSPGRANT OBJ(QSYS/FIXMSG)", False)
+            plan_command = "L400AUTPLAN OBJ(QSYS/PLANMSG) OP(PREPARE) PLAN(native-plan)"
+            plan = command(sender, plan_command)
+            plan_row = row(plan)
+            verify("proposal binds authenticated author and object", plan_row["STATE"] == "PREPARED" and plan_row["AUTHOR_UID"] == "1001" and plan_row["AUTHOR_PROFILE"] == "COMPILEUSER" and plan_row["ID"] == "synthetic-native-plan-msgq")
+            retried_plan = row(command(sender, plan_command))
+            verify("proposal retry preserves baseline and candidate", retried_plan["BASELINE_SHA256"] == plan_row["BASELINE_SHA256"] and retried_plan["CANDIDATE_SHA256"] == plan_row["CANDIDATE_SHA256"])
+            command(operator, "L400AUTPLAN OBJ(QSYS/PLANMSG) OP(DISPLAY) PLAN(native-plan)", False)
+            command(sender, plan_command.replace("PREPARE", "APPLY"), False)
+            command(sender, plan_command + " USER(ROOT)", False)
+            verify("prepared proposal never changes authority bytes", fixture("fingerprint-plan") == baseline_plan)
+            root_inspector, _ = client(0)
+            active = command(root_inspector, "L400DSPGRANT OBJ(QSYS/FIXMSG)")
+            table = active["tables"][0]
+            entries = [dict(zip(table["columns"], values)) for values in table["rows"]]
+            append_only = next(entry for entry in entries if entry["TYPE"] == "USER" and entry["PROFILE"] == "COMPILEUSER")
+            verify("granular inspection does not round sender into USE", append_only["RIGHTS"] == "9" and append_only["PROJECTION"] == "*EXCLUDE")
+            close(root_inspector)
+
         source = "SNDPGMMSG TOMSGQ(QSYS/FIXMSG) MSGTYPE(*INQ) KEY(native-one) MSG('Continue native job?')"
         sent = command(sender, source)
         sent_row = row(sent)
@@ -276,6 +303,20 @@ int main(void) {
         sender, restarted_session = client(1001)
         operator, _ = client(65534)
         verify("restart uses a fresh job identity", restarted_session["job_id"] != sender_session["job_id"])
+        if args.authority_plans:
+            loaded_plan = row(command(sender, "L400AUTPLAN OBJ(QSYS/PLANMSG) OP(DISPLAY) PLAN(native-plan)"))
+            verify("new process/session loads proposal without activation", loaded_plan["STATE"] == "PREPARED" and loaded_plan["BASELINE_SHA256"] == plan_row["BASELINE_SHA256"] and fixture("fingerprint-plan") == baseline_plan)
+            fixture("corrupt-plan")
+            command(sender, plan_command, False)
+            corrupt_bytes = run("docker", "exec", name, "cat", "/data/.migration-plans/native-plan.json").stdout
+            verify("corrupted proposal remains unchanged", corrupt_bytes == "{}")
+            command(sender, plan_command.replace("native-plan", "revoked-plan"))
+            fixture("revoke-plan-admin")
+            revoked_plan_bytes = fixture("fingerprint-plan")
+            command(sender, "L400AUTPLAN OBJ(QSYS/PLANMSG) OP(DISPLAY) PLAN(revoked-plan)", False)
+            command(sender, "L400DSPGRANT OBJ(QSYS/PLANMSG)", False)
+            verify("admin revocation is not repaired by plan inspection", fixture("fingerprint-plan") == revoked_plan_bytes)
+
         retry = row(command(sender, source))
         verify("restart retry preserves inquiry number and answered state", retry["NUMBER"] == number and retry["STATE"] == "ANSWERED")
         recovered = row(command(sender, f"L400WAITMSG MSGQ(QSYS/FIXMSG) MSGKEY({number})"))

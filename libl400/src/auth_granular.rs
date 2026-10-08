@@ -66,6 +66,11 @@ impl Grant {
         }
     }
 
+    /// Validated rights bitset, for administrative inspection without widening its projection.
+    pub fn rights(self) -> u16 {
+        self.rights
+    }
+
     pub fn permits(self, operation: Operation) -> bool {
         let required = match operation {
             Operation::Read => OBJOPR | READ,

@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 13;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 14;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -28,7 +28,8 @@ impl CommandMetadata {
             | "STRSQL" | "DLTLIB" | "DLTOUTQ" | "DLTSPLF" | "CHGSPLFA" | "DSPFFD" | "CRTSRCPF"
             | "WRKMBRPDM" | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM"
             | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCBLPGM"
-            | "CALL" | "SNDPGMMSG" | "DSPMSG" | "SNDRPY" | "L400WAITMSG" => "L2",
+            | "CALL" | "SNDPGMMSG" | "DSPMSG" | "SNDRPY" | "L400WAITMSG" | "L400DSPGRANT"
+            | "L400AUTPLAN" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "WRKSPLF" | "WRKOUTQ" | "CRTOUTQ"
             | "DSPSPLF" | "SBMJOB" | "CRTCLPGM" | "CRTLIB" | "WRKLIB" | "DSPLIB" | "ADDLIBLE"
@@ -1656,7 +1657,50 @@ const INQUIRY_WAIT_PARAMS: &[CommandParameter] = &[
     },
 ];
 
+const GRANT_INSPECTION_PARAMS: &[CommandParameter] = &[CommandParameter {
+    name: "OBJ",
+    type_: "OBJ",
+    required: true,
+    values: "library/MSGQ",
+    default: "",
+}];
+const AUTH_PLAN_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "OBJ",
+        type_: "OBJ",
+        required: true,
+        values: "library/MSGQ",
+        default: "",
+    },
+    CommandParameter {
+        name: "OP",
+        type_: "CHAR",
+        required: true,
+        values: "PREPARE DISPLAY (no activation)",
+        default: "",
+    },
+    CommandParameter {
+        name: "PLAN",
+        type_: "CHAR",
+        required: true,
+        values: "immutable key: 1..64 ASCII letters/digits/_/-",
+        default: "",
+    },
+];
+
 pub const COMMAND_METADATA: &[CommandMetadata] = &[
+    CommandMetadata {
+        name: "L400DSPGRANT",
+        text: "Inspect MSGQ stored grants and current bindings without mutation",
+        authority: "MSGQ *ALL + library *USE",
+        parameters: GRANT_INSPECTION_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400AUTPLAN",
+        text: "Prepare or inspect immutable authority representation proposal; no activation",
+        authority: "MSGQ *ALL + original plan author + library *USE",
+        parameters: AUTH_PLAN_PARAMS,
+    },
     CommandMetadata {
         name: "SNDPGMMSG",
         text: "Send authenticated inquiry (service subset; CL INFO remains separate)",

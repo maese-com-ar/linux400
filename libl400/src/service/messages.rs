@@ -31,15 +31,18 @@ fn required<'a>(fields: &'a BTreeMap<String, String>, name: &str) -> io::Result<
 }
 pub(super) struct Manager {
     store: Mutex<Store>,
+    authority_operations: super::authority::Operations,
 }
 impl Manager {
     pub(super) fn open(root: &Path) -> io::Result<Arc<Self>> {
         Ok(Arc::new(Self {
             store: Mutex::new(Store::open(&root.join(".messages"))?),
+            authority_operations: super::authority::Operations::new(root),
         }))
     }
     pub(super) fn handles(command: &str) -> bool {
         matches!(command, "SNDPGMMSG" | "DSPMSG" | "SNDRPY" | "L400WAITMSG")
+            || super::authority::Operations::handles(command)
     }
     fn store(&self) -> io::Result<std::sync::MutexGuard<'_, Store>> {
         self.store
@@ -114,6 +117,11 @@ impl Manager {
         catalog: &RwLock<()>,
         kernel: Option<&KernelGuard>,
     ) -> io::Result<Response> {
+        if super::authority::Operations::handles(command) {
+            return self
+                .authority_operations
+                .execute(session, command, raw, catalog, kernel);
+        }
         let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
         let allowed: &[&str] = match command {
             "SNDPGMMSG" => &["MSG", "MSGTYPE", "TOMSGQ", "KEY"],

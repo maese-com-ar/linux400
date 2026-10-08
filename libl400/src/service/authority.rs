@@ -11,7 +11,9 @@ use std::{
     path::{Path, PathBuf},
 };
 mod durable;
+mod operations;
 pub use durable::MigrationPlans;
+pub(super) use operations::Operations;
 
 pub(crate) const ATTR: &str = "user.l400.auth.granular";
 const KEYS: &[&str] = &[

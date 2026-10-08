@@ -62,6 +62,85 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("{digest}");
         return Ok(());
     }
+    if args[1] == "seed-plan" {
+        let path = root.join("QSYS/PLANMSG");
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        object::catalog_object(
+            &path,
+            "*MSGQ",
+            Some("MSGQ"),
+            Some("Synthetic legacy authority proposal fixture"),
+        )?;
+        xattr::set(&path, object::L400_OWNER_ATTR, b"ROOT")?;
+        xattr::set(&path, object::L400_OWNER_UID_ATTR, b"0")?;
+        xattr::set(&path, object::L400_ID_ATTR, b"synthetic-native-plan-msgq")?;
+        l400::auth::set_object_authorities(
+            &path,
+            &[
+                ("ROOT".into(), L400Authority::All),
+                ("COMPILEUSER".into(), L400Authority::All),
+                ("NOBODY".into(), L400Authority::All),
+                ("*PUBLIC".into(), L400Authority::Exclude),
+            ]
+            .into(),
+        )?;
+        return Ok(());
+    }
+    if matches!(
+        args[1].as_str(),
+        "fingerprint-plan" | "revoke-plan-admin" | "corrupt-plan"
+    ) {
+        let path = root.join("QSYS/PLANMSG");
+        if xattr::get(&path, object::L400_ID_ATTR)?.as_deref()
+            != Some(b"synthetic-native-plan-msgq")
+        {
+            return Err("Refusing non-plan fixture".into());
+        }
+        if args[1] == "revoke-plan-admin" {
+            l400::auth::set_object_authorities(
+                &path,
+                &[
+                    ("ROOT".into(), L400Authority::All),
+                    ("COMPILEUSER".into(), L400Authority::Use),
+                    ("NOBODY".into(), L400Authority::All),
+                    ("*PUBLIC".into(), L400Authority::Exclude),
+                ]
+                .into(),
+            )?;
+        } else if args[1] == "corrupt-plan" {
+            let file = root.join(".migration-plans/native-plan.json");
+            let metadata = fs::symlink_metadata(&file)?;
+            use std::os::unix::fs::MetadataExt;
+            if !metadata.is_file() || metadata.nlink() != 1 {
+                return Err("Refusing aliased plan fixture".into());
+            }
+            fs::write(file, b"{}")?;
+        } else {
+            let mut hash = Sha256::new();
+            let mut keys = xattr::list(&path)?.collect::<Vec<_>>();
+            keys.sort();
+            for key in keys {
+                use std::os::unix::ffi::OsStrExt;
+                let name = key.as_bytes();
+                hash.update((name.len() as u64).to_be_bytes());
+                hash.update(name);
+                let value = xattr::get(&path, &key)?.unwrap_or_default();
+                hash.update((value.len() as u64).to_be_bytes());
+                hash.update(value);
+            }
+            println!(
+                "{}",
+                hash.finalize()
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect::<String>()
+            );
+        }
+        return Ok(());
+    }
     let path = root.join("QSYS/FIXMSG");
     if args[1] == "seed" {
         // This probe creates only its own synthetic named object, never QSYSOPR.
