@@ -42,3 +42,5 @@ cargo test --workspace --exclude l400-ebpf --no-fail-fast -- --test-threads=1
 La integración real del servicio se ejecuta con `scripts/test/test_runtime_toolchain.py` sobre artefactos preconstruidos. Incluye compiladores nativos, separación entre UID, datos PostgreSQL, DDS y CALL anidado. Véase [construcción y pruebas](../scripts/README.md).
 
 Los resultados reproducibles se conservan en `output/validation/`; el [registro de implementación](plan/baseline.md) identifica alcance y evidencia. La cobertura medida es de líneas y debe interpretarse junto con las pruebas funcionales. La calificación de instalación y perfil `full` requiere pruebas propias sobre la distribución.
+
+Mensajes F05: núcleo durable de inquiries/respuesta única en `messaging::Store`, con retries y recuperación, aún sin endpoint autenticado ni espera/reanudación certificada. Decisión de autoridad envío/respuesta pendiente: [D05B](architecture/D05B-inquiries.md). CL rechaza explícitamente MSGTYPE inquiry/escape no implementados.

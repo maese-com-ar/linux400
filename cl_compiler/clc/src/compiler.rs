@@ -1,3 +1,4 @@
+use crate::ast::{Parameter, Value};
 use crate::parser::parse_file;
 use std::collections::BTreeSet;
 use std::fs;
@@ -224,6 +225,21 @@ fn generate_command_call(command: &crate::ast::Command) -> String {
         }
 
         "SNDPGMMSG" => {
+            if let [Parameter::Positional(message)] = command.parameters.as_slice() {
+                return format!("l400_sndpgmmsg({});", value_to_c_expr(message));
+            }
+            let mut seen = std::collections::BTreeSet::new();
+            let supported = command.parameters.iter().all(|parameter| {
+                let Parameter::Named(key, value) = parameter else { return false; };
+                seen.insert(key.as_str()) && match key.as_str() {
+                    "MSG" => true,
+                    "MSGTYPE" => matches!(value, Value::Keyword(kind) | Value::StringLiteral(kind) if kind.eq_ignore_ascii_case("*INFO")),
+                    _ => false,
+                }
+            }) && seen.contains("MSG");
+            if !supported {
+                return "l400_set_status_cpf(\"CPF0006\"); l400_sndpgmmsg(\"SNDPGMMSG supports MSG and literal MSGTYPE(*INFO); inquiry/escape routing is not implemented\");".into();
+            }
             let msg = first_value(command, "MSG", "SNDPGMMSG sin mensaje");
             format!("l400_sndpgmmsg({});", value_to_c_expr(&msg))
         }
@@ -718,6 +734,45 @@ mod tests {
         }
     }
 
+    #[test]
+    fn sndpgmmsg_rejects_inquiry_escape_and_parameters_instead_of_ignoring_them() {
+        let message = Parameter::Named("MSG".into(), Value::StringLiteral("Continue?".into()));
+        for extra in [
+            Parameter::Named("MSGTYPE".into(), Value::Keyword("*INQ".into())),
+            Parameter::Named("MSGTYPE".into(), Value::Keyword("*ESCAPE".into())),
+            Parameter::Named("MSGTYPE".into(), Value::Variable("KIND".into())),
+            Parameter::Named("TOMSGQ".into(), Value::StringLiteral("QSYS/QSYSOPR".into())),
+            message.clone(),
+            Parameter::Positional(Value::StringLiteral("extra".into())),
+        ] {
+            let code = generate_command_call(&Command {
+                name: "SNDPGMMSG".into(),
+                parameters: vec![message.clone(), extra],
+            });
+            assert!(code.contains("CPF0006"));
+            assert!(!code.contains("l400_sndpgmmsg(\"Continue?\")"));
+        }
+    }
+    #[test]
+    fn sndpgmmsg_plain_and_literal_info_preserve_output() {
+        let message = Parameter::Named("MSG".into(), Value::StringLiteral("Information".into()));
+        for parameters in [
+            vec![message.clone()],
+            vec![Parameter::Positional(Value::StringLiteral(
+                "Information".into(),
+            ))],
+            vec![
+                message,
+                Parameter::Named("MSGTYPE".into(), Value::Keyword("*INFO".into())),
+            ],
+        ] {
+            let code = generate_command_call(&Command {
+                name: "SNDPGMMSG".into(),
+                parameters,
+            });
+            assert_eq!(code, "l400_sndpgmmsg(\"Information\");");
+        }
+    }
     #[test]
     fn generate_c_backend_emits_sndpgmmsg_output() {
         let program = program_from_commands(vec![
