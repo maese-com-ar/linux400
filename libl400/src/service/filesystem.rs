@@ -602,6 +602,49 @@ pub(crate) fn create_source_file(root: &Path, destination: &Path, text: &str) ->
     sync_directory(&root.join(STAGE))
 }
 
+/// Publish a private, fixed-length data area with its initial value as one
+/// recoverable namespace operation. The caller holds the catalog write lock.
+pub(crate) fn create_data_area(
+    root: &Path,
+    destination: &Path,
+    text: &str,
+    value: &[u8],
+) -> io::Result<()> {
+    if fs::symlink_metadata(destination).is_ok() {
+        return Err(invalid("Data area already exists"));
+    }
+    let stage = root.join(STAGE).join(random_id()?);
+    fs::create_dir(&stage)?;
+    let target = stage.join("area");
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&target)?;
+    crate::object::catalog_object(&target, "*DTAARA", Some("DTAARA"), Some(text))
+        .map_err(invalid)?;
+    crate::auth::set_object_authorities(
+        &target,
+        &[("*PUBLIC".into(), crate::auth::L400Authority::Exclude)].into(),
+    )
+    .map_err(invalid)?;
+    xattr::set(&target, super::data_area::VALUE_ATTR, value)?;
+    file.sync_all()?;
+    sync_directory(&stage)?;
+    sync_directory(&root.join(STAGE))?;
+    commit(
+        root,
+        "CRTDTAARA",
+        vec![Action::Move {
+            from: relative(root, &target)?,
+            to: relative(root, destination)?,
+            identity: Identity::read(&target)?,
+        }],
+    )?;
+    fs::remove_dir(stage)?;
+    sync_directory(&root.join(STAGE))
+}
+
 /// Caller holds the exclusive catalog lock and has checked the expected revision.
 pub(crate) fn write_source_member(
     root: &Path,

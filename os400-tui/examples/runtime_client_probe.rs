@@ -124,6 +124,45 @@ fn main() {
     let mut commands = CommandLine::with_session(session.clone());
     type_command(&mut commands, "CRTPF FILE(QTEMP/SCREEN)");
     assert!(rendered(&mut commands).contains("CPF0000"));
+    assert!(
+        session
+            .execute_runtime(
+                "CRTDTAARA",
+                &[
+                    "DTAARA(QTEMP/SCREEN)".into(),
+                    "TYPE(*CHAR)".into(),
+                    "LEN(8)".into()
+                ]
+            )
+            .is_err()
+    );
+    session
+        .execute_runtime(
+            "CRTDTAARA",
+            &[
+                "DTAARA(QTEMP/AREA)".into(),
+                "TYPE(*CHAR)".into(),
+                "LEN(8)".into(),
+                "VALUE(TEST)".into(),
+            ],
+        )
+        .unwrap();
+    assert!(
+        session
+            .execute_runtime("CRTPF", &["FILE(QTEMP/AREA)".into()])
+            .is_err()
+    );
+    let area = session
+        .execute_runtime("RTVDTAARA", &["DTAARA(QTEMP/AREA)".into()])
+        .unwrap();
+    assert_eq!(area.tables[0].rows[0][4].as_deref(), Some("TEST    "));
+    session
+        .execute_runtime(
+            "DLTOBJ",
+            &["OBJ(QTEMP/AREA)".into(), "CONFIRM(*YES)".into()],
+        )
+        .unwrap();
+    println!("PASS authenticated data areas reject shared PostgreSQL namespace collisions");
     key(&mut commands, KeyCode::Enter);
     type_command(
         &mut commands,

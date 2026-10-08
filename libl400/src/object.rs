@@ -127,6 +127,7 @@ fn object_default_attribute(objtype: &str) -> Option<&'static str> {
         "*PGM" => Some("ELF"),
         "*FILE" => Some("FILE"),
         "*DTAQ" => Some("DTAQ"),
+        "*DTAARA" => Some("DTAARA"),
         "*USRPRF" => Some("USRPRF"),
         "*CMD" => Some("CMD"),
         "*SRVPGM" => Some("SRVPGM"),

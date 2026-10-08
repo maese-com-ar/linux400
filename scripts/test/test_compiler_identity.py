@@ -132,6 +132,21 @@ printf 'worker-uid=%s worker-gid=%s\n' "$(id -u)" "$(id -g)"
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
             processes.append(client)
             info = response(client)["session"]
+            area = f"QGPL/AREA{uid}"
+            command(client, f"CRTDTAARA DTAARA({area}) TYPE(*CHAR) LEN(8) VALUE(ABC)")
+            command(client, f"CHGDTAARA DTAARA({area}) POS(4) LEN(3) VALUE(X)")
+            data = command(client, f"DSPDTAARA DTAARA({area})")["message"]
+            check(f"UID {uid} data area persists fixed length and range padding", data == "ABCX    " and len(data) == 8)
+            check(f"UID {uid} data area partial read is exact", command(client, f"RTVDTAARA DTAARA({area}) POS(3) LEN(4)")["message"] == "CX  ")
+            client.stdin.write(f"CHGDTAARA DTAARA({area}) POS(8) LEN(2) VALUE(Z)\n")
+            client.stdin.flush()
+            check(f"UID {uid} invalid data area update is rejected", response(client)["code"] != "CPF0000")
+            check(f"UID {uid} invalid update preserves data area", command(client, f"DSPDTAARA DTAARA({area})")["message"] == "ABCX    ")
+            denied = subprocess.run(["docker", "exec", "--user", "65534:65534", name,
+                "/opt/l400/l400-session", "--socket", "/run/probe/runtime.sock", "--json",
+                "--command", f"DSPDTAARA DTAARA({area})"], capture_output=True, text=True, timeout=10)
+            rejection = json.loads(denied.stdout)
+            check(f"UID {uid} private data area rejects another kernel UID", rejection["code"] != "CPF0000" and "ABCX" not in rejection["message"])
             command(client, "CRTSRCPF FILE(QTEMP/SRC)")
             command(client, "ADDPFM FILE(QTEMP/SRC) MBR(MAIN) SRCTYPE(C)")
             result = command(client, "CRTPGM PGM(QTEMP/PROGRAM) SRCFILE(QTEMP/SRC) SRCMBR(MAIN)")
@@ -182,6 +197,10 @@ printf 'worker-uid=%s worker-gid=%s\n' "$(id -u)" "$(id -g)"
                     raise TimeoutError("Runtime restart with pending batch")
                 run("docker", "exec", name, "chmod", "666", "/run/probe/runtime.sock")
                 check("held pending batch survives daemon restart without execution", batch_row()["STATUS"] == "JOBQ")
+                recovered = json.loads(run("docker", "exec", "--user", "1001:1001", name,
+                    "/opt/l400/l400-session", "--socket", "/run/probe/runtime.sock", "--json",
+                    "--command", "DSPDTAARA DTAARA(QGPL/AREA1001)").stdout)
+                check("data area survives real daemon restart under its owner", recovered["code"] == "CPF0000" and recovered["message"] == "ABCX    ")
             operator("RLSJOBQ JOBQ(QBATCH)")
             deadline = time.monotonic() + 15
             while batch_row()["STATUS"] not in ["COMPLETED", "FAILED", "INTERRUPTED"]:

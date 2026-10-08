@@ -92,4 +92,8 @@ pub const VALID_OBJ_TYPES: &[L400ObjType] = &[
         prefix: *b"*SBS",
         name: "*SBSD",
     },
+    L400ObjType {
+        prefix: *b"*DTA",
+        name: "*DTAARA",
+    },
 ];

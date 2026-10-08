@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 11;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 12;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -23,11 +23,12 @@ impl CommandMetadata {
             "GO" | "SIGNOFF" | "STRPDM" | "STRSEU" | "PWRDWNSYS" | "WRKUSRPRF" | "DSPPOLICY"
             | "DSPAUD" => "L1",
             "CRTPF" | "CRTLF" | "DSPPFM" | "CLRPFM" | "ADDPFM" | "WRTPFM" | "CRTDTAQ"
-            | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" | "DSPOBJAUT" | "GRTOBJAUT" | "RVKOBJAUT"
-            | "CHKOBJAUT" | "CRTCMD" | "STRSQL" | "DLTLIB" | "DLTOUTQ" | "DLTSPLF" | "CHGSPLFA"
-            | "DSPFFD" | "CRTSRCPF" | "WRKMBRPDM" | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM"
-            | "CPYSRCF" | "CHGPFM" | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR"
-            | "CRTPGM" | "CRTCBLPGM" | "CALL" => "L2",
+            | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" | "CRTDTAARA" | "CHGDTAARA" | "DSPDTAARA"
+            | "RTVDTAARA" | "DSPOBJAUT" | "GRTOBJAUT" | "RVKOBJAUT" | "CHKOBJAUT" | "CRTCMD"
+            | "STRSQL" | "DLTLIB" | "DLTOUTQ" | "DLTSPLF" | "CHGSPLFA" | "DSPFFD" | "CRTSRCPF"
+            | "WRKMBRPDM" | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM"
+            | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCBLPGM"
+            | "CALL" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "WRKSPLF" | "WRKOUTQ" | "CRTOUTQ"
             | "DSPSPLF" | "SBMJOB" | "CRTCLPGM" | "CRTLIB" | "WRKLIB" | "DSPLIB" | "ADDLIBLE"
@@ -1464,7 +1465,122 @@ const SUBMIT_JOB_PARAMS: &[CommandParameter] = &[
     },
 ];
 
+const DATA_AREA_CREATE_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "DTAARA",
+        type_: "QUAL",
+        required: true,
+        values: "",
+        default: "",
+    },
+    CommandParameter {
+        name: "TYPE",
+        type_: "CHAR",
+        required: true,
+        values: "*CHAR",
+        default: "",
+    },
+    CommandParameter {
+        name: "LEN",
+        type_: "DEC",
+        required: true,
+        values: "1..2000",
+        default: "",
+    },
+    CommandParameter {
+        name: "VALUE",
+        type_: "CHAR",
+        required: false,
+        values: "",
+        default: "",
+    },
+    CommandParameter {
+        name: "TEXT",
+        type_: "CHAR",
+        required: false,
+        values: "",
+        default: "",
+    },
+];
+const DATA_AREA_READ_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "DTAARA",
+        type_: "QUAL",
+        required: true,
+        values: "",
+        default: "",
+    },
+    CommandParameter {
+        name: "POS",
+        type_: "DEC",
+        required: false,
+        values: "1..2000",
+        default: "1",
+    },
+    CommandParameter {
+        name: "LEN",
+        type_: "DEC",
+        required: false,
+        values: "1..2000",
+        default: "",
+    },
+];
+const DATA_AREA_CHANGE_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "DTAARA",
+        type_: "QUAL",
+        required: true,
+        values: "",
+        default: "",
+    },
+    CommandParameter {
+        name: "POS",
+        type_: "DEC",
+        required: false,
+        values: "1..2000",
+        default: "1",
+    },
+    CommandParameter {
+        name: "LEN",
+        type_: "DEC",
+        required: false,
+        values: "1..2000",
+        default: "",
+    },
+    CommandParameter {
+        name: "VALUE",
+        type_: "CHAR",
+        required: true,
+        values: "",
+        default: "",
+    },
+];
+
 pub const COMMAND_METADATA: &[CommandMetadata] = &[
+    CommandMetadata {
+        name: "CRTDTAARA",
+        text: "Create authenticated character data area",
+        authority: "*CHANGE",
+        parameters: DATA_AREA_CREATE_PARAMS,
+    },
+    CommandMetadata {
+        name: "CHGDTAARA",
+        text: "Change authenticated data area range",
+        authority: "*CHANGE",
+        parameters: DATA_AREA_CHANGE_PARAMS,
+    },
+    CommandMetadata {
+        name: "DSPDTAARA",
+        text: "Display authenticated data area",
+        authority: "*USE",
+        parameters: DATA_AREA_READ_PARAMS,
+    },
+    CommandMetadata {
+        name: "RTVDTAARA",
+        text: "Retrieve authenticated data area range",
+        authority: "*USE",
+        parameters: DATA_AREA_READ_PARAMS,
+    },
     CommandMetadata {
         name: "WRKSYSSTS",
         text: "Work with system status",
