@@ -62,6 +62,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("{digest}");
         return Ok(());
     }
+    if args[1] == "seed-batch" {
+        let path = root.join("QGPL/BATCHINQ");
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        std::io::copy(&mut fs::File::open("/opt/native_cl_batch")?, &mut file)?;
+        file.sync_all()?;
+        object::catalog_object(
+            &path,
+            "*PGM",
+            Some("CLP"),
+            Some("Synthetic session correlation program"),
+        )?;
+        xattr::set(&path, object::L400_OWNER_ATTR, b"COMPILEUSER")?;
+        xattr::set(&path, object::L400_OWNER_UID_ATTR, b"1001")?;
+        l400::auth::set_object_authorities(
+            &path,
+            &[
+                ("COMPILEUSER".into(), L400Authority::All),
+                ("*PUBLIC".into(), L400Authority::Exclude),
+            ]
+            .into(),
+        )?;
+        l400::storage::write_toolchain_manifest(&path, "clc", env!("CARGO_PKG_VERSION"), None)?;
+        return Ok(());
+    }
     if args[1] == "seed-plan" {
         let path = root.join("QSYS/PLANMSG");
         fs::OpenOptions::new()

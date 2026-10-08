@@ -294,6 +294,16 @@ impl Manager {
         )
     }
     pub(super) fn command(&self, session: &Session, request: &Request) -> io::Result<Response> {
+        let identity = crate::identity::account_identity(session.peer.uid, session.peer.gid)?;
+        if identity.uid != session.context.identity.uid
+            || identity.profile != session.context.identity.profile
+            || identity.group_ids != session.context.identity.group_ids
+            || identity.groups != session.context.identity.groups
+        {
+            return Err(invalid(
+                "Authenticated batch identity changed; open a fresh session",
+            ));
+        }
         crate::cl::validate_arguments(&request.arguments).map_err(invalid)?;
         let command = request.command.trim().to_ascii_uppercase();
         let fields = crate::cl::parse_fields(&request.arguments.join(" ")).map_err(invalid)?;
@@ -494,6 +504,34 @@ impl Manager {
             if number.is_some() && jobs.is_empty() {
                 return Err(invalid("Job unavailable or unauthorized"));
             }
+            // Job visibility grants no message read/reply authority. Historical
+            // correlation requires current admission rights as well; revocation
+            // hides it without altering/rebinding the durable association.
+            let bindings = jobs
+                .iter()
+                .map(|job| {
+                    if Self::authority(
+                        session,
+                        &job.queue,
+                        "*JOBQ",
+                        crate::auth::L400Authority::Use,
+                    )
+                    .is_err()
+                        || Self::authority(
+                            session,
+                            &snapshot.queues[&job.queue].subsystem,
+                            "*SBSD",
+                            crate::auth::L400Authority::Use,
+                        )
+                        .is_err()
+                    {
+                        return Ok(None);
+                    }
+                    Ok(store
+                        .session_binding(job.number)?
+                        .map(|b| b.session.as_str().to_string()))
+                })
+                .collect::<io::Result<Vec<_>>>()?;
             return Ok(Response {
                 tables: vec![ResultTable {
                     columns: [
@@ -508,13 +546,15 @@ impl Manager {
                         "SUBSYSTEM",
                         "COMMAND",
                         "STATE",
+                        "SESSION_ID",
                     ]
                     .into_iter()
                     .map(str::to_string)
                     .collect(),
                     rows: jobs
                         .iter()
-                        .map(|job| {
+                        .zip(bindings)
+                        .map(|(job, binding)| {
                             vec![
                                 Some(job.number.to_string()),
                                 Some(job.name.clone()),
@@ -527,6 +567,7 @@ impl Manager {
                                 Some(snapshot.queues[&job.queue].subsystem.clone()),
                                 Some(job.command.clone()),
                                 Some(format!("{:?}", job.state)),
+                                binding,
                             ]
                         })
                         .collect(),
@@ -625,6 +666,63 @@ impl Manager {
         ))
     }
 
+    fn bind_worker(
+        &self,
+        session: &Session,
+        job: &crate::scheduler::ScheduledJob,
+        catalog: &RwLock<()>,
+        guard: Option<&KernelGuard>,
+    ) -> io::Result<()> {
+        let _read = catalog
+            .try_read()
+            .map_err(|_| invalid("Catalog is in use; worker association not committed"))?;
+        if let Some(guard) = guard {
+            guard.check()?;
+        }
+        if crate::cancellation::requested() || super::filesystem::pending(&self.root)? {
+            return Err(invalid(
+                "Worker association cancelled or catalog recovery required",
+            ));
+        }
+        let identity = crate::identity::account_identity(session.peer.uid, session.peer.gid)?;
+        if session.context.root != self.root
+            || session.peer.uid != job.context.uid
+            || session.peer.gid != job.context.gid
+            || identity.profile != job.context.profile
+            || identity.group_ids != job.context.supplementary_gids
+            || identity.profile != session.context.identity.profile
+            || identity.groups != session.context.identity.groups
+            || session.context.current_library != job.context.current_library
+            || session.context.library_list != job.context.library_list
+        {
+            return Err(invalid(
+                "Worker association requires current authenticated submitted context",
+            ));
+        }
+        Self::authority(
+            session,
+            &job.queue,
+            "*JOBQ",
+            crate::auth::L400Authority::Use,
+        )?;
+        let subsystem = locked(&self.store)?.snapshot()?.queues[&job.queue]
+            .subsystem
+            .clone();
+        Self::authority(
+            session,
+            &subsystem,
+            "*SBSD",
+            crate::auth::L400Authority::Use,
+        )?;
+        // Persist before any CALL effect, under the same authority/catalog read.
+        // Recovery never regenerates/rebinds this association from PID/name.
+        locked(&self.store)?.bind_session(
+            job.number,
+            crate::scheduler::SessionId::try_from(session.job_id.clone())?,
+            &job.context,
+        )
+    }
+
     pub(super) fn tick(
         self: &Arc<Self>,
         database: Option<Arc<crate::postgres::Database>>,
@@ -680,21 +778,7 @@ impl Manager {
                 session.batch = Some(owner.clone());
                 session.messages = messages;
                 session.control = Some(control.clone());
-                Self::authority(
-                    &session,
-                    &job.queue,
-                    "*JOBQ",
-                    crate::auth::L400Authority::Use,
-                )?;
-                let subsystem = locked(&owner.store)?.snapshot()?.queues[&job.queue]
-                    .subsystem
-                    .clone();
-                Self::authority(
-                    &session,
-                    &subsystem,
-                    "*SBSD",
-                    crate::auth::L400Authority::Use,
-                )?;
+                owner.bind_worker(&session, &job, &catalog, guard.as_ref())?;
                 let tokens = crate::cl::tokenize(&job.command).map_err(invalid)?;
                 Ok(execute_request(
                     &mut session,
@@ -1114,11 +1198,9 @@ mod tests {
         tick(&manager, Arc::new(AtomicBool::new(false)));
         wait(&manager, number, JobState::Failed);
         manager.join();
-        assert!(
-            manager.store.lock().unwrap().snapshot().unwrap().jobs[&number]
-                .process
-                .is_none()
-        );
+        let store = manager.store.lock().unwrap();
+        assert!(store.snapshot().unwrap().jobs[&number].process.is_none());
+        assert!(store.session_binding(number).unwrap().is_none());
     }
     #[test]
     fn another_uid_cannot_inspect_control_or_read_an_owned_job_log() {
@@ -1142,11 +1224,113 @@ mod tests {
         wait(&manager, number, JobState::Completed);
         manager.join();
         assert!(request(&manager, &peer, "DSPJOBLOG", &format!("JOB({number})")).is_err());
+        assert!(request(&manager, &peer, "WRKJOB", &format!("JOB({number})")).is_err());
+        assert!(
+            manager
+                .store
+                .lock()
+                .unwrap()
+                .session_binding(number)
+                .unwrap()
+                .is_some()
+        );
         assert!(
             request(&manager, &session, "DSPJOBLOG", &format!("JOB({number})"))
                 .unwrap()
                 .message
                 .contains("CPF0000")
+        );
+    }
+    #[test]
+    fn completed_jobs_keep_unique_worker_sessions_and_do_not_bind_submitter() {
+        let (root, manager, session) = fixture();
+        let first = submit(&manager, &session, "TRUE");
+        let second = submit(&manager, &session, "TRUE");
+        let stop = Arc::new(AtomicBool::new(false));
+        tick(&manager, stop.clone());
+        wait(&manager, first, JobState::Completed);
+        tick(&manager, stop);
+        wait(&manager, second, JobState::Completed);
+        manager.join();
+        let first_id = manager
+            .store
+            .lock()
+            .unwrap()
+            .session_binding(first)
+            .unwrap()
+            .unwrap()
+            .session
+            .clone();
+        let second_id = manager
+            .store
+            .lock()
+            .unwrap()
+            .session_binding(second)
+            .unwrap()
+            .unwrap()
+            .session
+            .clone();
+        assert_ne!(first_id, second_id);
+        assert_ne!(first_id.as_str(), session.job_id);
+        let response = request(&manager, &session, "WRKJOB", &format!("JOB({first})")).unwrap();
+        assert_eq!(
+            response.tables[0].rows[0].last().unwrap().as_deref(),
+            Some(first_id.as_str())
+        );
+        drop(manager);
+        let manager = Manager::open(root.path()).unwrap();
+        assert_eq!(
+            manager
+                .store
+                .lock()
+                .unwrap()
+                .session_binding(first)
+                .unwrap()
+                .unwrap()
+                .session,
+            first_id
+        );
+        assert_eq!(state(&manager, first), JobState::Completed);
+    }
+    #[test]
+    fn changed_authenticated_identity_cannot_inspect_session_association() {
+        let (_root, manager, mut session) = fixture();
+        let number = submit(&manager, &session, "TRUE");
+        tick(&manager, Arc::new(AtomicBool::new(false)));
+        wait(&manager, number, JobState::Completed);
+        manager.join();
+        session.context.identity.profile = "FORGED".into();
+        assert!(request(&manager, &session, "WRKJOB", &format!("JOB({number})")).is_err());
+    }
+    #[test]
+    fn catalog_conflict_or_forged_worker_does_not_commit_association() {
+        let (_root, manager, mut session) = fixture();
+        let number = submit(&manager, &session, "TRUE");
+        let job = manager.store.lock().unwrap().claim_next().unwrap().unwrap();
+        let catalog = RwLock::new(());
+        {
+            let _write = catalog.write().unwrap();
+            assert!(manager.bind_worker(&session, &job, &catalog, None).is_err());
+        }
+        assert!(
+            manager
+                .store
+                .lock()
+                .unwrap()
+                .session_binding(number)
+                .unwrap()
+                .is_none()
+        );
+        session.context.current_library = "QSYS".into();
+        assert!(manager.bind_worker(&session, &job, &catalog, None).is_err());
+        assert!(
+            manager
+                .store
+                .lock()
+                .unwrap()
+                .session_binding(number)
+                .unwrap()
+                .is_none()
         );
     }
 }

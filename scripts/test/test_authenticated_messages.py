@@ -23,7 +23,10 @@ def main():
     parser.add_argument("--program-probes", action="store_true")
     parser.add_argument("--operator-ui", action="store_true")
     parser.add_argument("--authority-plans", action="store_true")
+    parser.add_argument("--job-sessions", action="store_true")
     args = parser.parse_args()
+    if args.job_sessions and not args.program_probes:
+        parser.error("--job-sessions requires --program-probes")
     program_owner = tempfile.TemporaryDirectory(prefix="linux400-program-probes-")
     program_dir = Path(program_owner.name)
     names = ["l400-runtime", "l400-session", "l400-bootstrap", "examples/message_fixture"]
@@ -67,6 +70,12 @@ int main(void) {
 }
 ''')
         subprocess.run(["cc", str(c_source), "-I", "libl400/include", str(args.bin_dir.resolve() / "libl400.a"), "-lm", "-ldl", "-lpthread", "-o", str(program_dir / "native_c")], check=True, capture_output=True, text=True)
+        if args.job_sessions:
+            batch_source = program_dir / "batch.clp"
+            batch_source.write_text(cl_source.read_text().replace("program-cl", "batch-session").replace("CL native inquiry", "Batch session inquiry").replace("WAIT(10)", "WAIT(30)"))
+            subprocess.run([str(args.bin_dir / "clc"), "--input", str(batch_source), "--output", str(program_dir / "native_cl_batch")], env=environment, check=True, capture_output=True, text=True)
+            names.append("native_cl_batch")
+            paths.append(program_dir / "native_cl_batch")
         names.extend(["native_cl", "native_c", "native_cl_large"])
         paths.extend([program_dir / "native_cl", program_dir / "native_c", program_dir / "native_cl_large"])
     fixture_owner, staged = stage_executables(paths)
@@ -108,11 +117,16 @@ int main(void) {
             raise RuntimeError(handshake)
         return process, handshake["session"]
 
-    def command(process, source, succeeds=True):
+    def command(process, source, succeeds=True, record=True):
         process.stdin.write(source + "\n")
         process.stdin.flush()
         result = response(process)
-        verify("command " + source.split()[0] + (" accepted" if succeeds else " denied"), (result["code"] == "CPF0000") == succeeds)
+        label = "command " + source.split()[0] + (" accepted" if succeeds else " denied")
+        valid = (result["code"] == "CPF0000") == succeeds
+        if record:
+            verify(label, valid)
+        elif not valid:
+            raise AssertionError(label + ": " + str(result))
         return result
 
     def row(result):
@@ -183,6 +197,8 @@ int main(void) {
         run("docker", "exec", name, "sh", "-c", "groupadd -g 1001 compileuser; useradd -u 1001 -g 1001 compileuser; printf linux400-test-only > /data/.synthetic-message-fixture")
         run("docker", "exec", name, "/opt/l400-bootstrap", "--root", "/data", "--quiet")
         original_qsysopr = fixture("fingerprint-qsysopr")
+        if args.job_sessions:
+            fixture("seed-batch")
         fixture("seed")
         if args.authority_plans:
             fixture("seed-plan")
@@ -273,6 +289,44 @@ int main(void) {
             verify("CL inquiry without authenticated transport fails without local body", missing.returncode != 0 and "CL native inquiry" not in missing.stdout)
             denied_app = run("docker", "exec", "--user", "1:1", "-e", "L400_RUNTIME_SOCKET=/run/probe/runtime.sock", name, "/opt/native_cl", check=False)
             verify("CL inquiry from excluded UID fails without local body", denied_app.returncode != 0 and "CL native inquiry" not in denied_app.stdout)
+        batch_number = None
+        batch_session_id = None
+        if args.job_sessions:
+            def batch_job():
+                return row(command(sender, f"WRKJOB JOB({batch_number})", record=False))
+            submitted = command(sender, "SBMJOB CMD(CALL PGM(QGPL/BATCHINQ)) JOB(INQTEST)")
+            batch_number = int(submitted["message"].split()[1])
+            deadline = time.monotonic() + 12
+            batch_message = None
+            while batch_message is None:
+                current = command(operator, "DSPMSG MSGQ(QSYS/FIXMSG)", record=False)
+                table = current["tables"][0]
+                batch_message = next((dict(zip(table["columns"], r)) for r in table["rows"] if dict(zip(table["columns"], r))["TEXT"] == "Batch session inquiry"), None)
+                if time.monotonic() > deadline:
+                    raise TimeoutError("Batch inquiry admission")
+                if batch_message is None:
+                    time.sleep(0.02)
+            job = batch_job()
+            batch_session_id = job["SESSION_ID"]
+            verify("batch inquiry sender correlates to durable executor session", batch_session_id == batch_message["FROM_JOB"] and batch_session_id != sender_session["job_id"] and batch_message["FROM_UID"] == "1001" and job["STATE"] == "Running")
+            command(operator, f"WRKJOB JOB({batch_number})", False)
+            verify("raw session association remains private from sender UID", run("docker", "exec", "--user", "1001:1001", name, "cat", "/data/.scheduler/sessions.json", check=False).returncode != 0)
+            before = run("docker", "exec", name, "cat", "/data/.scheduler/sessions.json").stdout
+            administrator, _ = client(0)
+            command(administrator, "GRTOBJAUT OBJ(QSYS/QBATCH) OBJTYPE(*JOBQ) USER(COMPILEUSER) AUT(*EXCLUDE)")
+            verify("queue authority revocation hides historical association", batch_job()["SESSION_ID"] is None)
+            verify("association query never repairs revoked authority or rebinding", run("docker", "exec", name, "cat", "/data/.scheduler/sessions.json").stdout == before)
+            command(administrator, "GRTOBJAUT OBJ(QSYS/QBATCH) OBJTYPE(*JOBQ) USER(COMPILEUSER) AUT(*USE)")
+            close(administrator)
+            verify("restored fixture rights reveal same immutable association", batch_job()["SESSION_ID"] == batch_session_id)
+            command(operator, f"SNDRPY MSGQ(QSYS/FIXMSG) MSGKEY({batch_message['NUMBER']}) KEY(batch-session-reply) RPY('Resume correlated batch')")
+            deadline = time.monotonic() + 12
+            while batch_job()["STATE"] not in ["Completed", "Failed", "Interrupted"]:
+                if time.monotonic() > deadline:
+                    raise TimeoutError("Correlated batch completion")
+                time.sleep(0.02)
+            verify("correlated batch resumes and completes without changing session", batch_job()["STATE"] == "Completed" and batch_job()["SESSION_ID"] == batch_session_id)
+
         if args.operator_ui:
             ui("denied-read", number, "", uid=1001)
             ui_number = row(command(sender, source.replace("native-one", "native-ui")))["NUMBER"]
@@ -303,6 +357,10 @@ int main(void) {
         sender, restarted_session = client(1001)
         operator, _ = client(65534)
         verify("restart uses a fresh job identity", restarted_session["job_id"] != sender_session["job_id"])
+        if args.job_sessions:
+            recovered_job = row(command(sender, f"WRKJOB JOB({batch_number})"))
+            verify("daemon restart preserves historical executor session without adoption", recovered_job["STATE"] == "Completed" and recovered_job["SESSION_ID"] == batch_session_id and recovered_job["SESSION_ID"] != restarted_session["job_id"])
+
         if args.authority_plans:
             loaded_plan = row(command(sender, "L400AUTPLAN OBJ(QSYS/PLANMSG) OP(DISPLAY) PLAN(native-plan)"))
             verify("new process/session loads proposal without activation", loaded_plan["STATE"] == "PREPARED" and loaded_plan["BASELINE_SHA256"] == plan_row["BASELINE_SHA256"] and fixture("fingerprint-plan") == baseline_plan)

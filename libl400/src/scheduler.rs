@@ -12,6 +12,9 @@ use std::io::{self, Read};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
+mod sessions;
+pub use sessions::{SessionBinding, SessionId};
+
 const VERSION: u32 = 2;
 const MAX_STATE_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -313,6 +316,7 @@ pub struct Scheduler {
     directory: PathBuf,
     _lock: File,
     state: Snapshot,
+    sessions: sessions::Bindings,
     poisoned: bool,
 }
 
@@ -364,10 +368,12 @@ impl Scheduler {
             state.version = VERSION;
         }
         state.validate()?;
+        let sessions = sessions::Bindings::open(directory, &state)?;
         let mut scheduler = Self {
             directory: directory.into(),
             _lock: lock,
             state,
+            sessions,
             poisoned: false,
         };
         if migrated
@@ -398,8 +404,25 @@ impl Scheduler {
                 "Scheduler persistence uncertain; reopen and recover before continuing",
             ))
         } else {
-            Ok(())
+            self.sessions.healthy()
         }
+    }
+
+    /// Trusted-core association, not an authorization or a process adoption API.
+    pub fn bind_session(
+        &mut self,
+        number: u64,
+        id: SessionId,
+        context: &JobContext,
+    ) -> io::Result<()> {
+        self.healthy()?;
+        self.sessions.bind(&self.state, number, id, context)
+    }
+
+    /// Historical correlation only. Absence never permits inference from PID/name.
+    pub fn session_binding(&self, number: u64) -> io::Result<Option<&SessionBinding>> {
+        self.healthy()?;
+        self.sessions.get(number)
     }
 
     pub fn snapshot(&self) -> io::Result<&Snapshot> {
@@ -709,7 +732,7 @@ mod tests {
         }
     }
 
-    fn fixture(limit: u32) -> (tempfile::TempDir, Scheduler) {
+    pub(super) fn fixture(limit: u32) -> (tempfile::TempDir, Scheduler) {
         let root = tempfile::tempdir().unwrap();
         let mut scheduler = Scheduler::open(&root.path().join("scheduler")).unwrap();
         scheduler
@@ -734,7 +757,7 @@ mod tests {
         (root, scheduler)
     }
 
-    fn submit(scheduler: &mut Scheduler, priority: u8) -> u64 {
+    pub(super) fn submit(scheduler: &mut Scheduler, priority: u8) -> u64 {
         scheduler
             .submit("TESTJOB", "QBATCH", "WRKSYSSTS", context(), priority)
             .unwrap()
