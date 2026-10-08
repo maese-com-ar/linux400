@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 14;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 15;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -29,7 +29,7 @@ impl CommandMetadata {
             | "WRKMBRPDM" | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM"
             | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCBLPGM"
             | "CALL" | "SNDPGMMSG" | "DSPMSG" | "SNDRPY" | "L400WAITMSG" | "L400DSPGRANT"
-            | "L400AUTPLAN" => "L2",
+            | "L400AUTPLAN" | "L400DSPWAIT" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "WRKSPLF" | "WRKOUTQ" | "CRTOUTQ"
             | "DSPSPLF" | "SBMJOB" | "CRTCLPGM" | "CRTLIB" | "WRKLIB" | "DSPLIB" | "ADDLIBLE"
@@ -1689,6 +1689,18 @@ const AUTH_PLAN_PARAMS: &[CommandParameter] = &[
 ];
 
 pub const COMMAND_METADATA: &[CommandMetadata] = &[
+    CommandMetadata {
+        name: "L400DSPWAIT",
+        text: "Inspect revalidated batch wait state without inquiry payload or action",
+        authority: "Job visibility + current JOBQ/SBSD *USE + own MSGQ send or other-job MSGQ read",
+        parameters: &[CommandParameter {
+            name: "JOB",
+            type_: "UINT",
+            required: true,
+            values: "positive durable job number",
+            default: "",
+        }],
+    },
     CommandMetadata {
         name: "L400DSPGRANT",
         text: "Inspect MSGQ stored grants and current bindings without mutation",

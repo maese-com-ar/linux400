@@ -13,6 +13,8 @@ use std::{
     sync::{Arc, Mutex, RwLock},
     time::{Duration, Instant},
 };
+mod waits;
+
 fn invalid(message: impl ToString) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.to_string())
 }
@@ -31,18 +33,24 @@ fn required<'a>(fields: &'a BTreeMap<String, String>, name: &str) -> io::Result<
 }
 pub(super) struct Manager {
     store: Mutex<Store>,
+    waits: Mutex<waits::Store>,
     authority_operations: super::authority::Operations,
 }
 impl Manager {
     pub(super) fn open(root: &Path) -> io::Result<Arc<Self>> {
+        let store = Store::open(&root.join(".messages"))?;
+        let waits = waits::Store::open(&root.join(".messages"))?;
         Ok(Arc::new(Self {
-            store: Mutex::new(Store::open(&root.join(".messages"))?),
+            store: Mutex::new(store),
+            waits: Mutex::new(waits),
             authority_operations: super::authority::Operations::new(root),
         }))
     }
     pub(super) fn handles(command: &str) -> bool {
-        matches!(command, "SNDPGMMSG" | "DSPMSG" | "SNDRPY" | "L400WAITMSG")
-            || super::authority::Operations::handles(command)
+        matches!(
+            command,
+            "SNDPGMMSG" | "DSPMSG" | "SNDRPY" | "L400WAITMSG" | "L400DSPWAIT"
+        ) || super::authority::Operations::handles(command)
     }
     fn store(&self) -> io::Result<std::sync::MutexGuard<'_, Store>> {
         self.store
@@ -109,6 +117,113 @@ impl Manager {
         }
         Ok(message.reply.as_ref().map(|reply| reply.text.clone()))
     }
+    fn waits(&self) -> io::Result<std::sync::MutexGuard<'_, waits::Store>> {
+        self.waits
+            .lock()
+            .map_err(|_| invalid("Wait manager unavailable"))
+    }
+    fn query_wait(
+        &self,
+        session: &Session,
+        raw: &str,
+        catalog: &RwLock<()>,
+        kernel: Option<&KernelGuard>,
+    ) -> io::Result<Response> {
+        let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
+        if fields.len() != 1
+            || !fields.contains_key("JOB")
+            || crate::cl::tokenize(raw).map_err(invalid)?.len() != 1
+        {
+            return Err(invalid("Only JOB(number) is supported"));
+        }
+        let number = required(&fields, "JOB")?.parse::<u64>().map_err(invalid)?;
+        if number == 0 {
+            return Err(invalid("Positive job number required"));
+        }
+        let _read = catalog
+            .try_read()
+            .map_err(|_| invalid("Catalog busy; retry wait query"))?;
+        if let Some(k) = kernel {
+            k.check()?;
+        }
+        if crate::cancellation::requested() || super::filesystem::pending(&session.context.root)? {
+            return Err(invalid("Wait query cancelled or catalog recovery required"));
+        }
+        let (job, binding) = session
+            .batch
+            .as_ref()
+            .ok_or_else(denied)?
+            .wait_target(session, number)?;
+        let Some(binding) = binding else {
+            return Ok(wait_table(number, None, None, None, "NO_WAIT", false));
+        };
+        let attempt = self.waits()?.latest(number, &binding.session)?;
+        let Some((a, live)) = attempt else {
+            return Ok(wait_table(
+                number,
+                Some(binding.session.as_str()),
+                None,
+                None,
+                "NO_WAIT",
+                false,
+            ));
+        };
+        if a.uid != binding.context.uid || a.profile != binding.context.profile {
+            return Err(denied());
+        }
+        let own = session.peer.uid == a.uid && session.context.identity.profile == a.profile;
+        Self::authorize(
+            session,
+            &a.queue,
+            if own {
+                Operation::SendMessage
+            } else {
+                Operation::Read
+            },
+            Some(&a.queue_id),
+        )?;
+        let store = self.store()?;
+        let message = store.get(a.message)?.ok_or_else(denied)?;
+        if message.queue_id != a.queue_id
+            || message.sender.uid != a.uid
+            || message.sender.profile != a.profile
+        {
+            return Err(denied());
+        }
+        if a.state == waits::State::Answered && message.reply.is_none() {
+            return Err(invalid(
+                "Terminal wait record has no durable inquiry answer",
+            ));
+        }
+        let active = live
+            && a.state == waits::State::Waiting
+            && message.reply.is_none()
+            && matches!(
+                job.state,
+                crate::scheduler::JobState::Running | crate::scheduler::JobState::RunningHeld
+            );
+        let state = if a.state == waits::State::Waiting && message.reply.is_some() {
+            "ANSWER_AVAILABLE"
+        } else if active {
+            "WAITING"
+        } else {
+            match a.state {
+                waits::State::Waiting => "INTERRUPTED",
+                waits::State::Answered => "ANSWERED",
+                waits::State::Timeout => "TIMEOUT",
+                waits::State::Aborted => "ABORTED",
+                waits::State::Interrupted => "INTERRUPTED",
+            }
+        };
+        Ok(wait_table(
+            number,
+            Some(a.session.as_str()),
+            Some(&a.queue),
+            Some(a.message),
+            state,
+            active,
+        ))
+    }
     pub(super) fn execute(
         &self,
         session: &Session,
@@ -116,6 +231,37 @@ impl Manager {
         raw: &str,
         catalog: &RwLock<()>,
         kernel: Option<&KernelGuard>,
+    ) -> io::Result<Response> {
+        if command == "L400DSPWAIT" {
+            return self.query_wait(session, raw, catalog, kernel);
+        }
+        let mut lease = None;
+        let result = self.execute_message(session, command, raw, catalog, kernel, &mut lease);
+        if let Some(mut lease) = lease {
+            let state = match result
+                .as_ref()
+                .ok()
+                .and_then(|r| r.tables.first())
+                .and_then(|t| t.rows.first())
+                .and_then(|r| r.get(1))
+                .and_then(|s| s.as_deref())
+            {
+                Some("ANSWERED") => waits::State::Answered,
+                Some("TIMEOUT") => waits::State::Timeout,
+                _ => waits::State::Aborted,
+            };
+            lease.finish(state)?;
+        }
+        result
+    }
+    fn execute_message<'a>(
+        &'a self,
+        session: &Session,
+        command: &str,
+        raw: &str,
+        catalog: &RwLock<()>,
+        kernel: Option<&KernelGuard>,
+        lease: &mut Option<WaitLease<'a>>,
     ) -> io::Result<Response> {
         if super::authority::Operations::handles(command) {
             return self
@@ -195,7 +341,7 @@ impl Manager {
                 if super::filesystem::pending(&session.context.root)? {
                     return Err(invalid("Catalog recovery required"));
                 }
-                let (_, queue_id, actor) =
+                let (path, queue_id, actor) =
                     Self::authorize(session, spec, operation, expected_id.as_deref())?;
                 expected_id = Some(queue_id.clone());
                 let mut store = self.store()?;
@@ -274,11 +420,44 @@ impl Manager {
                             rows,
                         ));
                     }
-                    "L400WAITMSG" => Self::own_reply(
-                        store.get(number.unwrap())?.ok_or_else(denied)?,
-                        &actor,
-                        &queue_id,
-                    )?,
+                    "L400WAITMSG" => {
+                        let result = Self::own_reply(
+                            store.get(number.unwrap())?.ok_or_else(denied)?,
+                            &actor,
+                            &queue_id,
+                        )?;
+                        if result.is_none()
+                            && wait > 0
+                            && Instant::now() < end
+                            && lease.is_none()
+                            && let Some(control) = &session.control
+                        {
+                            let binding = control.wait_binding(session)?;
+                            let queue = path
+                                .strip_prefix(&session.context.root)
+                                .map_err(invalid)?
+                                .to_str()
+                                .ok_or_else(denied)?
+                                .to_string();
+                            let id = self.waits()?.begin(waits::Attempt {
+                                id: 0,
+                                job: binding.number,
+                                session: binding.session,
+                                uid: actor.uid,
+                                profile: actor.profile.clone(),
+                                queue,
+                                queue_id: queue_id.clone(),
+                                message: number.unwrap(),
+                                state: waits::State::Waiting,
+                            })?;
+                            *lease = Some(WaitLease {
+                                manager: self,
+                                id,
+                                finished: false,
+                            });
+                        }
+                        result
+                    }
                     _ => unreachable!(),
                 }
             }; // Release both locks before waiting or returning to the application.
@@ -302,6 +481,56 @@ impl Manager {
         }
     }
 }
+struct WaitLease<'a> {
+    manager: &'a Manager,
+    id: u64,
+    finished: bool,
+}
+impl WaitLease<'_> {
+    fn finish(&mut self, state: waits::State) -> io::Result<()> {
+        self.finished = true;
+        self.manager.waits()?.finish(self.id, state)
+    }
+}
+impl Drop for WaitLease<'_> {
+    fn drop(&mut self) {
+        if !self.finished
+            && let Ok(mut waits) = self.manager.waits()
+        {
+            let _ = waits.finish(self.id, waits::State::Aborted);
+        }
+    }
+}
+pub(super) fn wait_table(
+    job: u64,
+    session: Option<&str>,
+    queue: Option<&str>,
+    message: Option<u64>,
+    state: &str,
+    active: bool,
+) -> Response {
+    Response {
+        tables: vec![ResultTable {
+            columns: ["JOB", "SESSION_ID", "MSGQ", "MSGKEY", "STATE", "ACTIVE"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+            rows: vec![vec![
+                Some(job.to_string()),
+                session.map(String::from),
+                queue.map(String::from),
+                message.map(|n| n.to_string()),
+                Some(state.into()),
+                Some(if active { "YES" } else { "NO" }.into()),
+            ]],
+        }],
+        ..Response::status(
+            "CPF0000",
+            "Revalidated wait observation; no inquiry payload or application action",
+        )
+    }
+}
+
 fn table(columns: &[&str], rows: Vec<Vec<String>>) -> Response {
     let table = ResultTable {
         columns: columns.iter().map(|v| v.to_string()).collect(),

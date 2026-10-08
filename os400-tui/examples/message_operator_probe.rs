@@ -2,14 +2,16 @@
 use crossterm::event::{KeyCode, KeyEvent};
 use os400_tui::{
     SessionContext,
-    screens::{Screen, ScreenId, cmd_line::CommandLine, message_queue::MessageQueue},
+    screens::{
+        Screen, ScreenId, cmd_line::CommandLine, message_queue::MessageQueue, wrk_job::WrkJob,
+    },
 };
 use ratatui::{Terminal, backend::TestBackend};
 use std::io::{self, Write};
 fn key(screen: &mut MessageQueue, code: KeyCode) {
     screen.handle_key(KeyEvent::from(code));
 }
-fn render(screen: &mut MessageQueue) -> String {
+fn render(screen: &mut impl Screen) -> String {
     let mut terminal = Terminal::new(TestBackend::new(132, 27)).unwrap();
     terminal.draw(|f| screen.render(f)).unwrap();
     terminal
@@ -26,6 +28,42 @@ fn main() {
     let mode = &args[2];
     let number = args[3].parse::<u64>().unwrap();
     let session = SessionContext::with_runtime(710020, args[1].clone().into());
+    if mode.starts_with("job-wait") {
+        let mut screen = WrkJob::with_session(number, session);
+        screen.handle_key(KeyEvent::from(KeyCode::F(11)));
+        let display = render(&mut screen);
+        if mode == "job-wait-denied" {
+            assert!(display.contains("CPF0001"));
+            assert!(!display.contains("QSYS/FIXMSG"));
+        } else {
+            assert!(display.contains(&format!("Wait state : {}", args[4])));
+            assert!(!display.contains("Batch session inquiry"));
+            if mode == "job-wait-revoked" {
+                println!("READY");
+                io::stdout().flush().unwrap();
+                let mut line = String::new();
+                io::stdin().read_line(&mut line).unwrap();
+                screen.handle_key(KeyEvent::from(KeyCode::F(5)));
+                let display = render(&mut screen);
+                assert!(display.contains("CPF0001"));
+                assert!(!display.contains("QSYS/FIXMSG"));
+                assert!(!display.contains("Wait state : WAITING"));
+            }
+        }
+        let mut captures = vec![];
+        for (width, height) in [(80, 24), (132, 27)] {
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            terminal.draw(|f| screen.render(f)).unwrap();
+            let b = terminal.backend().buffer();
+            let cells=(0..height).map(|y|(0..width).map(|x|{let c=&b[(x,y)];serde_json::json!({"text":c.symbol(),"fg":format!("{:?}",c.fg),"bg":format!("{:?}",c.bg),"underline":false})}).collect::<Vec<_>>()).collect::<Vec<_>>();
+            captures.push(serde_json::json!({"width":width,"height":height,"cells":cells}));
+        }
+        println!(
+            "{}",
+            serde_json::json!({"result":"passed","captures":captures})
+        );
+        return;
+    }
     let command = format!("DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({number})");
     let mut entry = CommandLine::with_command(session.clone(), Some(&command), false);
     let route = entry.activate();

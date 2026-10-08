@@ -24,7 +24,10 @@ def main():
     parser.add_argument("--operator-ui", action="store_true")
     parser.add_argument("--authority-plans", action="store_true")
     parser.add_argument("--job-sessions", action="store_true")
+    parser.add_argument("--job-waits", action="store_true")
     args = parser.parse_args()
+    if args.job_waits and not (args.job_sessions and args.operator_ui):
+        parser.error("--job-waits requires --job-sessions and --operator-ui")
     if args.job_sessions and not args.program_probes:
         parser.error("--job-sessions requires --program-probes")
     program_owner = tempfile.TemporaryDirectory(prefix="linux400-program-probes-")
@@ -76,6 +79,15 @@ int main(void) {
             subprocess.run([str(args.bin_dir / "clc"), "--input", str(batch_source), "--output", str(program_dir / "native_cl_batch")], env=environment, check=True, capture_output=True, text=True)
             names.append("native_cl_batch")
             paths.append(program_dir / "native_cl_batch")
+            if args.job_waits:
+                for suffix in ["revoke", "crash"]:
+                    source=program_dir / ("wait-"+suffix+".clp")
+                    source.write_text(batch_source.read_text().replace("batch-session", "batch-wait-"+suffix).replace("Batch session inquiry", "Batch wait "+suffix))
+                    binary="native_cl_wait_"+suffix
+                    subprocess.run([str(args.bin_dir / "clc"), "--input", str(source), "--output", str(program_dir / binary)], env=environment, check=True, capture_output=True, text=True)
+                    names.append(binary)
+                    paths.append(program_dir / binary)
+
         names.extend(["native_cl", "native_c", "native_cl_large"])
         paths.extend([program_dir / "native_cl", program_dir / "native_c", program_dir / "native_cl_large"])
     fixture_owner, staged = stage_executables(paths)
@@ -154,8 +166,8 @@ int main(void) {
             path = directory / f"operator-{number}-{uuid.uuid4().hex[:8]}-{capture['width']}x{capture['height']}.json"
             path.write_text(json.dumps(capture) + "\n")
 
-    def paused_ui(mode, number, text):
-        process = subprocess.Popen(["docker", "exec", "-i", "--user", "65534:65534", "-e", "L400_USER=ROOT", name,
+    def paused_ui(mode, number, text, uid=65534):
+        process = subprocess.Popen(["docker", "exec", "-i", "--user", f"{uid}:{uid}", "-e", "L400_USER=ROOT", name,
             "/opt/message_operator_probe", "/run/probe/runtime.sock", mode, str(number), text],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
         clients.append(process)
@@ -199,6 +211,8 @@ int main(void) {
         original_qsysopr = fixture("fingerprint-qsysopr")
         if args.job_sessions:
             fixture("seed-batch")
+            if args.job_waits:
+                fixture("seed-batch-waits")
         fixture("seed")
         if args.authority_plans:
             fixture("seed-plan")
@@ -309,14 +323,38 @@ int main(void) {
             job = batch_job()
             batch_session_id = job["SESSION_ID"]
             verify("batch inquiry sender correlates to durable executor session", batch_session_id == batch_message["FROM_JOB"] and batch_session_id != sender_session["job_id"] and batch_message["FROM_UID"] == "1001" and job["STATE"] == "Running")
+            if args.job_waits:
+                def wait_view(job):
+                    return row(command(sender, f"L400DSPWAIT JOB({job})", record=False))
+                def await_active(job):
+                    deadline=time.monotonic()+10
+                    while True:
+                        view=wait_view(job)
+                        if view["ACTIVE"] == "YES":
+                            return view
+                        if time.monotonic()>deadline:
+                            raise TimeoutError("Effective batch wait registration")
+                        time.sleep(0.02)
+                effective=await_active(batch_number)
+                verify("effective wait binds actual session and message without payload", effective["STATE"]=="WAITING" and effective["SESSION_ID"]==batch_session_id and effective["MSGKEY"]==batch_message["NUMBER"] and "TEXT" not in effective and "REPLY" not in effective)
+                command(operator, f"L400DSPWAIT JOB({batch_number})", False)
+                command(sender, f"L400DSPWAIT JOB({batch_number}) USER(ROOT)", False)
+                ui("job-wait", batch_number, "WAITING", uid=1001)
+                paused_wait_ui=paused_ui("job-wait-revoked", batch_number, "WAITING", uid=1001)
             command(operator, f"WRKJOB JOB({batch_number})", False)
             verify("raw session association remains private from sender UID", run("docker", "exec", "--user", "1001:1001", name, "cat", "/data/.scheduler/sessions.json", check=False).returncode != 0)
             before = run("docker", "exec", name, "cat", "/data/.scheduler/sessions.json").stdout
             administrator, _ = client(0)
             command(administrator, "GRTOBJAUT OBJ(QSYS/QBATCH) OBJTYPE(*JOBQ) USER(COMPILEUSER) AUT(*EXCLUDE)")
             verify("queue authority revocation hides historical association", batch_job()["SESSION_ID"] is None)
+            if args.job_waits:
+                command(sender, f"L400DSPWAIT JOB({batch_number})", False)
+                finish_ui(paused_wait_ui)
             verify("association query never repairs revoked authority or rebinding", run("docker", "exec", name, "cat", "/data/.scheduler/sessions.json").stdout == before)
             command(administrator, "GRTOBJAUT OBJ(QSYS/QBATCH) OBJTYPE(*JOBQ) USER(COMPILEUSER) AUT(*USE)")
+            if args.job_waits:
+                observed=row(command(administrator,f"L400DSPWAIT JOB({batch_number})"))
+                verify("job administrator with MSGQ read sees metadata only", observed["ACTIVE"]=="YES" and "TEXT" not in observed and "REPLY" not in observed)
             close(administrator)
             verify("restored fixture rights reveal same immutable association", batch_job()["SESSION_ID"] == batch_session_id)
             command(operator, f"SNDRPY MSGQ(QSYS/FIXMSG) MSGKEY({batch_message['NUMBER']}) KEY(batch-session-reply) RPY('Resume correlated batch')")
@@ -326,6 +364,21 @@ int main(void) {
                     raise TimeoutError("Correlated batch completion")
                 time.sleep(0.02)
             verify("correlated batch resumes and completes without changing session", batch_job()["STATE"] == "Completed" and batch_job()["SESSION_ID"] == batch_session_id)
+            if args.job_waits:
+                terminal=wait_view(batch_number)
+                verify("answered wait is terminal and never stays active", terminal["STATE"]=="ANSWERED" and terminal["ACTIVE"]=="NO")
+                revoked_job=int(command(sender,"SBMJOB CMD(CALL PGM(QGPL/WAITREVOKE)) JOB(WAITREV)")["message"].split()[1])
+                revoked_wait=await_active(revoked_job)
+                fixture("revoke-sender")
+                command(sender,f"L400DSPWAIT JOB({revoked_job})",False)
+                deadline=time.monotonic()+10
+                while row(command(sender,f"WRKJOB JOB({revoked_job})",record=False))["STATE"]!="Failed":
+                    if time.monotonic()>deadline:raise TimeoutError("Revoked wait completion")
+                    time.sleep(0.02)
+                fixture("restore-sender")
+                aborted=wait_view(revoked_job)
+                verify("MSGQ revocation aborts wait without replying or resend", aborted["STATE"]=="ABORTED" and aborted["ACTIVE"]=="NO" and row(command(operator,f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({revoked_wait['MSGKEY']})"))["STATE"]=="PENDING")
+
 
         if args.operator_ui:
             ui("denied-read", number, "", uid=1001)
@@ -350,9 +403,19 @@ int main(void) {
             finish_ui(paused)
             fixture("restore-queue-id")
             verify("queue identity replacement preserves unanswered inquiry", row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({replaced_number})"))["STATE"] == "PENDING")
+        crashed_job=None
+        if args.job_waits:
+            crashed_job=int(command(sender,"SBMJOB CMD(CALL PGM(QGPL/WAITCRASH)) JOB(WAITCRASH)")["message"].split()[1])
+            crashed_wait=await_active(crashed_job)
         close(sender)
         close(operator)
-        stop()
+        if args.job_waits:
+            run("docker","exec",name,"sh","-c","kill -KILL $(cat /run/probe/runtime.pid)")
+            daemon.communicate(timeout=15)
+            verify("discardable daemon crash terminates wait owner",daemon.returncode!=0)
+            daemon=None
+        else:
+            stop()
         start()
         sender, restarted_session = client(1001)
         operator, _ = client(65534)
@@ -360,6 +423,15 @@ int main(void) {
         if args.job_sessions:
             recovered_job = row(command(sender, f"WRKJOB JOB({batch_number})"))
             verify("daemon restart preserves historical executor session without adoption", recovered_job["STATE"] == "Completed" and recovered_job["SESSION_ID"] == batch_session_id and recovered_job["SESSION_ID"] != restarted_session["job_id"])
+            if args.job_waits:
+                historical=wait_view(batch_number)
+                interrupted=wait_view(crashed_job)
+                verify("restart preserves completed wait without active adoption",historical["STATE"]=="ANSWERED" and historical["ACTIVE"]=="NO")
+                verify("crashed active wait recovers interrupted without reexecution", interrupted["STATE"]=="INTERRUPTED" and interrupted["ACTIVE"]=="NO" and interrupted["SESSION_ID"]==crashed_wait["SESSION_ID"] and row(command(sender,f"WRKJOB JOB({crashed_job})"))["STATE"]=="Interrupted")
+                verify("crash leaves durable inquiry pending without automatic response",row(command(operator,f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({crashed_wait['MSGKEY']})"))["STATE"]=="PENDING")
+                ui("job-wait",crashed_job,"INTERRUPTED",uid=1001)
+                ui("job-wait-denied",crashed_job,"INTERRUPTED",uid=65534)
+
 
         if args.authority_plans:
             loaded_plan = row(command(sender, "L400AUTPLAN OBJ(QSYS/PLANMSG) OP(DISPLAY) PLAN(native-plan)"))

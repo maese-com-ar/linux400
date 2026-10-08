@@ -50,6 +50,24 @@ impl Control {
             launched: AtomicBool::new(false),
         })
     }
+    pub(super) fn wait_binding(
+        &self,
+        session: &Session,
+    ) -> io::Result<crate::scheduler::SessionBinding> {
+        let store = locked(&self.store)?;
+        let job = &store.snapshot()?.jobs[&self.number];
+        let binding = store
+            .session_binding(self.number)?
+            .ok_or_else(|| invalid("Worker session is not durably bound"))?;
+        if binding.session.as_str() != session.job_id
+            || binding.context.uid != session.peer.uid
+            || binding.context.profile != session.context.identity.profile
+            || !matches!(job.state, JobState::Running | JobState::RunningHeld)
+        {
+            return Err(invalid("Worker wait association changed"));
+        }
+        Ok(binding.clone())
+    }
     pub(super) fn spawned(&self, pid: u32) -> io::Result<()> {
         self.launched.store(true, Ordering::Release);
         let identity = ProcessIdentity::read(pid)?;
@@ -666,6 +684,50 @@ impl Manager {
         ))
     }
 
+    pub(super) fn wait_target(
+        &self,
+        session: &Session,
+        number: u64,
+    ) -> io::Result<(
+        crate::scheduler::ScheduledJob,
+        Option<crate::scheduler::SessionBinding>,
+    )> {
+        let identity = crate::identity::account_identity(session.peer.uid, session.peer.gid)?;
+        if identity.uid != session.context.identity.uid
+            || identity.profile != session.context.identity.profile
+            || identity.group_ids != session.context.identity.group_ids
+            || identity.groups != session.context.identity.groups
+        {
+            return Err(invalid("Authenticated job identity changed"));
+        }
+        let store = locked(&self.store)?;
+        let job = store
+            .snapshot()?
+            .jobs
+            .get(&number)
+            .ok_or_else(|| invalid("Job unavailable"))?;
+        if identity.uid != job.context.uid || identity.profile != job.context.profile {
+            Self::authority(
+                session,
+                &job.queue,
+                "*JOBQ",
+                crate::auth::L400Authority::All,
+            )?;
+        }
+        Self::authority(
+            session,
+            &job.queue,
+            "*JOBQ",
+            crate::auth::L400Authority::Use,
+        )?;
+        Self::authority(
+            session,
+            &store.snapshot()?.queues[&job.queue].subsystem,
+            "*SBSD",
+            crate::auth::L400Authority::Use,
+        )?;
+        Ok((job.clone(), store.session_binding(number)?.cloned()))
+    }
     fn bind_worker(
         &self,
         session: &Session,
@@ -1332,5 +1394,223 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+    #[test]
+    fn actual_wait_query_isolated_and_revocation_aborts_without_resend() {
+        let (root, manager, mut caller) = fixture();
+        caller.batch = Some(manager.clone());
+        let path = root.path().join("QSYS/WAITMSG");
+        fs::write(&path, []).unwrap();
+        crate::context::with_context(&caller.context, || {
+            crate::catalog_object(&path, "*MSGQ", Some("MSGQ"), None).unwrap();
+            xattr::set(&path, crate::object::L400_OWNER_ATTR, b"DAEMON").unwrap();
+            xattr::set(&path, crate::object::L400_OWNER_UID_ATTR, b"1").unwrap();
+            crate::auth::set_object_authorities(
+                &path,
+                &[
+                    (
+                        caller.context.identity.profile.clone(),
+                        crate::auth::L400Authority::All,
+                    ),
+                    ("*PUBLIC".into(), crate::auth::L400Authority::Exclude),
+                ]
+                .into(),
+            )
+            .unwrap();
+        });
+        let messages = super::super::messages::Manager::open(root.path()).unwrap();
+        let number = submit(&manager, &caller, "TRUE");
+        let job = manager.store.lock().unwrap().claim_next().unwrap().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let owner = manager.clone();
+        let message_owner = messages.clone();
+        let peer = caller.peer;
+        let worker_root = root.path().to_owned();
+        let catalog = Arc::new(RwLock::new(()));
+        let worker_catalog = catalog.clone();
+        let worker = std::thread::spawn(move || {
+            let mut session = Session::create(&worker_root, peer, None).unwrap();
+            session.control = Some(Control::new(owner.store.clone(), number));
+            {
+                let mut store = owner.store.lock().unwrap();
+                store
+                    .bind_session(
+                        number,
+                        crate::scheduler::SessionId::try_from(session.job_id.clone()).unwrap(),
+                        &job.context,
+                    )
+                    .unwrap();
+                store
+                    .mark_started(number, ProcessIdentity::read(std::process::id()).unwrap())
+                    .unwrap();
+            }
+            let sent = message_owner
+                .execute(
+                    &session,
+                    "SNDPGMMSG",
+                    "TOMSGQ(QSYS/WAITMSG) MSGTYPE(*INQ) KEY(unit-wait) MSG('secret unit body')",
+                    &worker_catalog,
+                    None,
+                )
+                .unwrap();
+            let key = sent.tables[0].rows[0][0].as_deref().unwrap();
+            tx.send(()).unwrap();
+            message_owner.execute(
+                &session,
+                "L400WAITMSG",
+                &format!("MSGQ(QSYS/WAITMSG) MSGKEY({key}) WAIT(2)"),
+                &worker_catalog,
+                None,
+            )
+        });
+        rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(1);
+        loop {
+            let r = messages
+                .execute(
+                    &caller,
+                    "L400DSPWAIT",
+                    &format!("JOB({number})"),
+                    &catalog,
+                    None,
+                )
+                .unwrap();
+            if super::super::JobWaitView::decode(&r, number)
+                .unwrap()
+                .active
+            {
+                assert!(!r.message.contains("secret unit body"));
+                break;
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let mut other = Session::create(
+            root.path(),
+            PeerCredentials {
+                uid: 65534,
+                gid: 65534,
+                ..peer
+            },
+            None,
+        )
+        .unwrap();
+        other.batch = Some(manager.clone());
+        assert!(
+            messages
+                .execute(
+                    &other,
+                    "L400DSPWAIT",
+                    &format!("JOB({number})"),
+                    &catalog,
+                    None
+                )
+                .is_err()
+        );
+        crate::context::with_context(&caller.context, || {
+            crate::auth::set_object_authorities(
+                &path,
+                &[
+                    (
+                        caller.context.identity.profile.clone(),
+                        crate::auth::L400Authority::Exclude,
+                    ),
+                    ("*PUBLIC".into(), crate::auth::L400Authority::Exclude),
+                ]
+                .into(),
+            )
+            .unwrap()
+        });
+        assert!(
+            messages
+                .execute(
+                    &caller,
+                    "L400DSPWAIT",
+                    &format!("JOB({number})"),
+                    &catalog,
+                    None
+                )
+                .is_err()
+        );
+        assert!(worker.join().unwrap().is_err());
+        crate::context::with_context(&caller.context, || {
+            crate::auth::set_object_authorities(
+                &path,
+                &[
+                    (
+                        caller.context.identity.profile.clone(),
+                        crate::auth::L400Authority::All,
+                    ),
+                    ("*PUBLIC".into(), crate::auth::L400Authority::Exclude),
+                ]
+                .into(),
+            )
+            .unwrap()
+        });
+        let bytes = fs::read(root.path().join(".messages/waits.json")).unwrap();
+        let r = messages
+            .execute(
+                &caller,
+                "L400DSPWAIT",
+                &format!("JOB({number})"),
+                &catalog,
+                None,
+            )
+            .unwrap();
+        let view = super::super::JobWaitView::decode(&r, number).unwrap();
+        assert!(!view.active);
+        assert_eq!(view.state, "ABORTED");
+        assert_eq!(
+            fs::read(root.path().join(".messages/waits.json")).unwrap(),
+            bytes
+        );
+        // Valid JSON alone cannot claim delivery absent an immutable inquiry reply.
+        let mut forged: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        forged["attempts"][0]["state"] = "Answered".into();
+        let forged_bytes = serde_json::to_vec(&forged).unwrap();
+        fs::write(root.path().join(".messages/waits.json"), &forged_bytes).unwrap();
+        drop(messages);
+        let messages = super::super::messages::Manager::open(root.path()).unwrap();
+        assert!(
+            messages
+                .execute(
+                    &caller,
+                    "L400DSPWAIT",
+                    &format!("JOB({number})"),
+                    &catalog,
+                    None
+                )
+                .is_err()
+        );
+        assert_eq!(
+            fs::read(root.path().join(".messages/waits.json")).unwrap(),
+            forged_bytes
+        );
+    }
+    #[test]
+    fn pending_job_has_no_effective_wait_and_identity_parameters_are_rejected() {
+        let (root, manager, mut caller) = fixture();
+        caller.batch = Some(manager.clone());
+        let n = submit(&manager, &caller, "TRUE");
+        let messages = super::super::messages::Manager::open(root.path()).unwrap();
+        let catalog = RwLock::new(());
+        let r = messages
+            .execute(&caller, "L400DSPWAIT", &format!("JOB({n})"), &catalog, None)
+            .unwrap();
+        let v = super::super::JobWaitView::decode(&r, n).unwrap();
+        assert_eq!(v.state, "NO_WAIT");
+        assert!(v.session.is_none());
+        assert!(!root.path().join(".messages/waits.json").exists());
+        for arg in [
+            format!("JOB({n}) USER(ROOT)"),
+            "JOB(0)".into(),
+            format!("JOB({n}) JOB({n})"),
+        ] {
+            assert!(
+                messages
+                    .execute(&caller, "L400DSPWAIT", &arg, &catalog, None)
+                    .is_err()
+            );
+        }
     }
 }

@@ -23,6 +23,8 @@ mod batch;
 mod data_area;
 mod job_view;
 pub use job_view::JobView;
+mod job_wait_view;
+pub use job_wait_view::JobWaitView;
 mod call;
 pub(crate) mod catalog;
 mod compile;

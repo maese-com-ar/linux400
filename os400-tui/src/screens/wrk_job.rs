@@ -15,6 +15,7 @@ use crate::widgets::help_bar::{HelpAction, HelpBar};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum JobTab {
     Detail,
+    Wait,
     Log,
     Spool,
     CallStack,
@@ -78,6 +79,7 @@ impl WrkJob {
         let session = self.session.as_ref().unwrap().clone();
         let result = (|| -> Result<Vec<String>, String> {
             let response = session.execute_runtime("WRKJOB", &[format!("JOB({})", self.pid)])?;
+            let response_of_job = &response;
             let mut jobs =
                 l400::service::JobView::decode(&response).map_err(|error| error.to_string())?;
             if jobs.len() != 1 || jobs[0].number != self.pid {
@@ -103,6 +105,37 @@ impl WrkJob {
                         job.result.as_deref().unwrap_or("Pending")
                     ),
                 ],
+                JobTab::Wait => {
+                    let response = session
+                        .execute_runtime("L400DSPWAIT", &[format!("JOB({})", job.number)])?;
+                    let wait = l400::service::JobWaitView::decode(&response, job.number)
+                        .map_err(|e| e.to_string())?;
+                    let index = response_of_job.tables[0]
+                        .columns
+                        .iter()
+                        .position(|c| c == "SESSION_ID")
+                        .ok_or_else(|| "Runtime omitted job session association".to_string())?;
+                    {
+                        let expected = response_of_job.tables[0].rows[0][index].as_deref();
+                        if expected != wait.session.as_ref().map(|id| id.as_str()) {
+                            return Err("Job session changed while querying wait; refresh".into());
+                        }
+                    }
+                    vec![
+                        format!("Wait state : {}", wait.state),
+                        format!("Active     : {}", if wait.active { "YES" } else { "NO" }),
+                        format!(
+                            "Session    : {}",
+                            wait.session.as_ref().map_or("-", |s| s.as_str())
+                        ),
+                        format!("Message Q  : {}", wait.queue.as_deref().unwrap_or("-")),
+                        format!(
+                            "Message key: {}",
+                            wait.message.map_or_else(|| "-".into(), |n| n.to_string())
+                        ),
+                        "Observation only; F5 revalidates. No automatic retry.".into(),
+                    ]
+                }
                 JobTab::Log => session
                     .execute_runtime("DSPJOBLOG", &[format!("JOB({})", job.number)])?
                     .message
@@ -129,7 +162,8 @@ impl WrkJob {
 
     fn next_tab(&mut self) {
         self.tab = match self.tab {
-            JobTab::Detail => JobTab::Log,
+            JobTab::Detail => JobTab::Wait,
+            JobTab::Wait => JobTab::Log,
             JobTab::Log => JobTab::Spool,
             JobTab::Spool => JobTab::CallStack,
             JobTab::CallStack => JobTab::Detail,
@@ -143,7 +177,8 @@ impl WrkJob {
     fn prev_tab(&mut self) {
         self.tab = match self.tab {
             JobTab::Detail => JobTab::CallStack,
-            JobTab::Log => JobTab::Detail,
+            JobTab::Log => JobTab::Wait,
+            JobTab::Wait => JobTab::Detail,
             JobTab::Spool => JobTab::Log,
             JobTab::CallStack => JobTab::Spool,
         };
@@ -182,6 +217,9 @@ impl WrkJob {
                         .unwrap_or_else(|| "-".to_string())
                 ),
             ],
+            JobTab::Wait => {
+                vec!["Authenticated wait observation requires the runtime service.".into()]
+            }
             JobTab::Log => job
                 .log_path
                 .as_ref()
@@ -259,7 +297,7 @@ impl WrkJob {
             .borders(Borders::ALL)
             .border_style(STYLE_BORDER);
         frame.render_widget(block, area);
-        let tabs = "Detail   Log   Spool   Call stack";
+        let tabs = "Detail   Wait   Log   Spool   Call stack";
         let inner = Rect::new(area.x + 1, area.y + 1, area.width.saturating_sub(2), 2);
         frame.render_widget(
             Paragraph::new(format!("Tab: {:?}    {tabs}", self.tab)).style(STYLE_NORMAL),
@@ -357,7 +395,8 @@ mod tests {
         let mut screen = WrkJob::with_session(77, session);
         assert!(screen.body_lines().contains(&"Number     : 77".into()));
         assert!(screen.body_lines().contains(&"Worker PID : 9001".into()));
-        screen.next_tab();
+        screen.tab = JobTab::Log;
+        screen.refresh();
         assert_eq!(screen.body_lines(), ["private log", "Exit(0)"]);
         assert_eq!(screen.body_lines(), ["private log", "Exit(0)"]);
         let requests = worker.join().unwrap();
@@ -377,7 +416,8 @@ mod tests {
             status("CPF0001", "Not authorized"),
         ]);
         let mut screen = WrkJob::with_session(77, session);
-        screen.next_tab();
+        screen.tab = JobTab::Log;
+        screen.refresh();
         assert!(screen.durable.is_none());
         assert!(screen.body_lines()[0].contains("CPF0001"));
         assert!(!screen.body_lines()[0].contains("CALL PGM"));
@@ -399,5 +439,81 @@ mod tests {
             ["Authenticated spool listing is not available yet."]
         );
         assert_eq!(worker.join().unwrap().len(), 2);
+    }
+    fn with_binding(mut response: l400::service::Response) -> l400::service::Response {
+        let table = &mut response.tables[0];
+        table.columns.push("SESSION_ID".into());
+        for row in &mut table.rows {
+            row.push(Some("00000000000000000000000000000007".into()));
+        }
+        response
+    }
+    fn wait_response(state: &str) -> l400::service::Response {
+        l400::service::Response {
+            tables: vec![l400::service::ResultTable {
+                columns: ["JOB", "SESSION_ID", "MSGQ", "MSGKEY", "STATE", "ACTIVE"]
+                    .into_iter()
+                    .map(String::from)
+                    .collect(),
+                rows: vec![vec![
+                    Some("77".into()),
+                    Some("00000000000000000000000000000007".into()),
+                    Some("QSYS/FIXMSG".into()),
+                    Some("9".into()),
+                    Some(state.into()),
+                    Some(if state == "WAITING" { "YES" } else { "NO" }.into()),
+                ]],
+            }],
+            ..status("CPF0000", "wait")
+        }
+    }
+    #[test]
+    fn wait_tab_revalidates_and_clears_cached_metadata_on_revocation() {
+        let j = job(77, JobState::Running, Some(9001));
+        let (_root, session, worker) = server(vec![
+            with_binding(rows(std::slice::from_ref(&j))),
+            with_binding(rows(std::slice::from_ref(&j))),
+            wait_response("WAITING"),
+            with_binding(rows(&[j])),
+            status("CPF0001", "Not authorized"),
+        ]);
+        let mut screen = WrkJob::with_session(77, session);
+        screen.next_tab();
+        assert!(
+            screen
+                .body_lines()
+                .iter()
+                .any(|l| l == "Wait state : WAITING")
+        );
+        assert_eq!(screen.body_lines(), screen.body_lines());
+        screen.refresh();
+        assert!(screen.durable.is_none());
+        assert!(screen.body_lines()[0].contains("CPF0001"));
+        assert!(!screen.body_lines()[0].contains("QSYS/FIXMSG"));
+        let requests = worker.join().unwrap();
+        assert_eq!(requests[2].command, "L400DSPWAIT");
+        assert_eq!(requests[4].command, "L400DSPWAIT");
+    }
+    #[test]
+    fn wait_tab_rejects_changed_session_and_uncertain_transport_without_retry() {
+        for bad in [false, true] {
+            let j = job(77, JobState::Running, Some(9001));
+            let mut w = wait_response("WAITING");
+            if bad {
+                w.tables[0].rows[0][1] = Some("00000000000000000000000000000008".into());
+            } else {
+                w = status("CPF0001", "transport uncertain");
+            }
+            let (_root, session, worker) = server(vec![
+                with_binding(rows(std::slice::from_ref(&j))),
+                with_binding(rows(&[j])),
+                w,
+            ]);
+            let mut screen = WrkJob::with_session(77, session);
+            screen.next_tab();
+            assert!(screen.durable.is_none());
+            assert!(!screen.body_lines()[0].contains("QSYS/FIXMSG"));
+            assert_eq!(worker.join().unwrap().len(), 3);
+        }
     }
 }

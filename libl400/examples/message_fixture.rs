@@ -62,31 +62,44 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("{digest}");
         return Ok(());
     }
-    if args[1] == "seed-batch" {
-        let path = root.join("QGPL/BATCHINQ");
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)?;
-        std::io::copy(&mut fs::File::open("/opt/native_cl_batch")?, &mut file)?;
-        file.sync_all()?;
-        object::catalog_object(
-            &path,
-            "*PGM",
-            Some("CLP"),
-            Some("Synthetic session correlation program"),
-        )?;
-        xattr::set(&path, object::L400_OWNER_ATTR, b"COMPILEUSER")?;
-        xattr::set(&path, object::L400_OWNER_UID_ATTR, b"1001")?;
-        l400::auth::set_object_authorities(
-            &path,
+    if matches!(args[1].as_str(), "seed-batch" | "seed-batch-waits") {
+        let programs: &[(&str, &str)] = if args[1] == "seed-batch" {
+            &[("BATCHINQ", "native_cl_batch")]
+        } else {
             &[
-                ("COMPILEUSER".into(), L400Authority::All),
-                ("*PUBLIC".into(), L400Authority::Exclude),
+                ("WAITREVOKE", "native_cl_wait_revoke"),
+                ("WAITCRASH", "native_cl_wait_crash"),
             ]
-            .into(),
-        )?;
-        l400::storage::write_toolchain_manifest(&path, "clc", env!("CARGO_PKG_VERSION"), None)?;
+        };
+        for (name, binary) in programs {
+            let path = root.join("QGPL").join(name);
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)?;
+            std::io::copy(
+                &mut fs::File::open(Path::new("/opt").join(binary))?,
+                &mut file,
+            )?;
+            file.sync_all()?;
+            object::catalog_object(
+                &path,
+                "*PGM",
+                Some("CLP"),
+                Some("Synthetic job wait program"),
+            )?;
+            xattr::set(&path, object::L400_OWNER_ATTR, b"COMPILEUSER")?;
+            xattr::set(&path, object::L400_OWNER_UID_ATTR, b"1001")?;
+            l400::auth::set_object_authorities(
+                &path,
+                &[
+                    ("COMPILEUSER".into(), L400Authority::All),
+                    ("*PUBLIC".into(), L400Authority::Exclude),
+                ]
+                .into(),
+            )?;
+            l400::storage::write_toolchain_manifest(&path, "clc", env!("CARGO_PKG_VERSION"), None)?;
+        }
         return Ok(());
     }
     if args[1] == "seed-plan" {
@@ -208,7 +221,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Ok(());
         }
         let index = match args[1].as_str() {
-            "revoke-sender" => 0,
+            "revoke-sender" | "restore-sender" => 0,
             "revoke-operator" | "read-only-operator" | "restore-operator" => 1,
             _ => return Err("Unsupported fixture operation".into()),
         };
@@ -217,7 +230,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "restore-operator" => L400Authority::Change,
             _ => L400Authority::Exclude,
         };
-        doc["users"][index]["grant"] = serde_json::to_value(Grant::legacy(level))?;
+        doc["users"][index]["grant"] = serde_json::to_value(if args[1] == "restore-sender" {
+            Grant::message_sender()
+        } else {
+            Grant::legacy(level)
+        })?;
         install(&path, doc)?;
     }
     Ok(())
