@@ -1,4 +1,4 @@
-# D05B — Inquiries: núcleo durable y decisión de autoridad pendiente
+# D05B — Inquiries: núcleo durable e integración granular pendiente
 
 Estado: núcleo de decisiones implementado; endpoint autenticado, espera/respuesta del programa y aceptación A06/G05 pendientes. No reemplaza el alcance maestro F05 ni el servicio de mensajes completo.
 
@@ -42,3 +42,7 @@ Una escritura incierta envenena el dueño y bloquea incluso lecturas/retries. Re
 CL SNDPGMMSG conserva mensaje informativo simple/posicional y literal MSGTYPE(*INFO). Antes se ignoraban campos/tipos adicionales; ahora inquiry/escape, destino, tipos dinámicos y duplicados no soportados fijan CPF0006 sin imprimir el cuerpo como mensaje enviado. No se afirma routing MSGQ ni semántica escape por esta corrección. Nueve unit tests nuevos (siete núcleo, dos CL) y sonda nativa multiproceso verifican persistencia, lease, retries y respuesta inmutable; no son prueba de identidades autenticadas ni espera/reanudación de un programa.
 
 Continuar después de resolver autoridad: manager compartido, comandos, revalidación de queue ID/autoridades, espera interrumpible sin retener locks de catálogo/store, timeout explícito sin pérdida, recuperación/idempotencia de transporte y programa CL/C real consultado/respondido desde QSYSOPR. Mantener deadline/contratos D07 y alcance completo de mensajes/MSGF, job logs, data areas, spool/writers y F06–F13.
+
+## Continuación del contrato granular — 2026-10-08
+
+[D03A](D03A-granular-authorities.md) y `auth_granular` implementan la evaluación pura opt-in y su proyección conservadora. La decisión binaria antigua no es requisito técnico para este bloque independiente. No se activó migración, endpoint ni política de QSYSOPR; las condiciones de diseño y calificación siguen abiertas. La aplicación requerirá bindings confiables, snapshot validado y journal/revalidación; no instalar el JSON de Grant directamente como autoridad activa.

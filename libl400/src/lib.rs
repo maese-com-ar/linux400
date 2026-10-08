@@ -1,5 +1,6 @@
 pub mod audit;
 pub mod auth;
+pub mod auth_granular;
 pub mod backup;
 mod bdb_native;
 pub mod bootstrap;
