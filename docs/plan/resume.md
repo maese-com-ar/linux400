@@ -2,6 +2,35 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Diagnóstico ISO — log autorizado rechazado, 2026-10-09
+
+Prioridad: identificar causa de Build Alpine rootfs (Docker) antes de ampliar
+recurrencia. Checkout cloud limpio/único worktree en88288b5; código publicado
+eaf1debe6e706add2cdda4a9e1e5c620968120e1, PR17 draft/main.
+
+Lectura explícitamente autorizada: gh run view37989389466 --job114021722964
+--log. GitHub entregó URL de logs pero el receptor respondió Forbidden. Se
+detuvo la lectura: ninguna vía/endpoint alternativo ni nuevo request de logs,
+ningún rerun durante este diagnóstico, sin cambios de acceso/red/credenciales.
+Falta stdout/stderr concreto del step8 Build Alpine rootfs (Docker), job
+114021722964, corrida37989389466, intento2; archivo logs_102935711696.zip.
+El padre debe aportar ese contenido mediante acceso ya autorizado. Este rechazo
+acredita el bloqueo de acceso al diagnóstico, NO una causa externa del exit125.
+
+Comparación permitida con último éxito37986619385/job114011671983 en5002bb7:
+workflow PR CI, build_alpine_base/userspace/initramfs/iso, Cargo.toml/lock y
+rust-toolchain idénticos byte a byte. Ambos runners usan etiqueta ubuntu-latest,
+IDs distintos; no hay datos de Docker/image/registry del runner fallido. Binarios
+de aplicación sí cambiaron con el feature; no se infiere causalidad desde el
+exit125 ni se afirma entorno equivalente por la etiqueta. Tests+smoke success,
+release build success, Alpine step failure; no Build ISO/full/gate verde.
+
+Evidencia: output/validation/cloud-iso-diagnosis-20261009/summary.json y comparación
+de fuentes/jobs; error original conservado local, query firmada omitida del
+informe compartible. Documento publica estado fiel en misma rama WIP, sin rerun
+manual ni ampliación de recurrencia hasta diagnóstico concreto o bloqueo externo
+del build acreditado. Master/ledger/admisiones/aserciones permanecen intactos.
+
 ## Checkpoint local — CI Docker bloqueado, 2026-10-09
 
 Código de control de series publicado en PR17 draft/main, misma rama WIP,
