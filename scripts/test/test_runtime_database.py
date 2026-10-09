@@ -79,6 +79,7 @@ def main():
     parser.add_argument("--toolchain-bin-dir", type=Path, help="Native toolchain artifacts when service/TUI binaries are instrumented")
     parser.add_argument("--authorities", action="store_true", help="Exercise data authorities through different kernel UIDs")
     parser.add_argument("--catalog", action="store_true", help="Exercise object catalog and lifecycle commands")
+    parser.add_argument("--batch", action="store_true", help="Verify native SBMJOB -> PostgreSQL -> WRKACTJOB within 30s")
     args = parser.parse_args()
     if args.evidence:
         args.evidence.unlink(missing_ok=True)
@@ -113,7 +114,7 @@ def main():
         config.chmod(0o600)
         runtime_log = directory / "runtime.log"
         toolchain_arguments = []
-        if args.call:
+        if args.call or args.batch:
             compiler_config = directory / "toolchain.json"
             cobol_wrapper = directory / "cobol-wrapper"
             compiler_env = {key: os.environ[key] for key in ["COBC", "COB_CONFIG_DIR", "COB_COPY_DIR", "COB_CFLAGS", "COB_LIBS", "LD_LIBRARY_PATH"] if key in os.environ}
@@ -296,6 +297,9 @@ def main():
             if args.dds:
                 from runtime_dds_probe import exercise as exercise_dds
                 exercise_dds(first, directory, runtime_socket, binaries, env, run, admin, check)
+            if args.batch:
+                from runtime_batch_database_probe import exercise as exercise_batch
+                evidence["batch"] = exercise_batch(first, check)
             if args.call:
                 from runtime_call_probe import exercise as exercise_call
                 exercise_call(first, second, check)

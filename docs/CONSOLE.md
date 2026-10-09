@@ -274,3 +274,5 @@ la imagen actual: root se elimina y QSECOFR entra en TUI. Adaptar ese flujo exig
 probar el menú de instalación y las sesiones persistentes reales; no se habilita
 una shell alterando cuentas/seguridad para satisfacer aquel fixture. El marcador
 boot-mode y la cuenta se conservan según código; CI pendiente no equivale a boot.
+
+El recorrido batch nativo con PostgreSQL tiene una [sonda sintética reproducible](architecture/D05E-batch-postgresql-probe.md). WRKACTJOB muestra el proceso mientras ejecuta y WRKJOB/DSPJOBLOG conservan su resultado. CALL está limitado a30s; una ISO construida no acredita una base configurada ni este recorrido dentro del guest.

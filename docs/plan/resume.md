@@ -2,6 +2,21 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Aceptación sintética batch/PostgreSQL — 2026-10-09
+
+Sonda reproducible --batch añadida a test_runtime_database.py; fuente C real
+compilada/autorizada por CRTPGM y enviada con SBMJOB CMD(CALL PGM(QGPL/BATCHPG)).
+PostgreSQL18.6 aislado sin red, SCRAM verificado/password descartable/config0600,
+44checks pasados con binarios userspace anteriores c227; no rebuild Rust para
+esta sonda. Running real con UID1000/PID391914 y sesión batch propia, Completed
+10.864s, marcas nativas/joblog y resultado42 visible, ausente al terminar en
+WRKACTJOB. Primer fallo de fixture por colisión PF/PGM documentado y corregido
+sin cambiar guards. JSON/logs output/validation/cloud-batch-database-20261009;
+[D05E](../architecture/D05E-batch-postgresql-probe.md) conserva pasos y límites.
+Esto NO prueba el recorrido dentro de ISO, ni DB preconfigurada/distribución,
+procesos largos, instalación/reboot/full. Límite30s inalterado.
+Corrección serial175f9d0 publicada PR17; CI38004221831 todavía pendiente.
+
 ## Diagnóstico live y corrección de terminal — 2026-10-09
 
 CI38002285887/c227dbb terminó success en Tests+smoke y BuildISO.

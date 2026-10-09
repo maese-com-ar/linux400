@@ -1,0 +1,57 @@
+# Recorrido batch nativo con PostgreSQL sintético
+
+Validación cloud del 2026-10-09; no certifica ejecución de este recorrido dentro
+de la ISO, instalación, persistencia después de reboot ni perfil full.
+
+El runtime admite `--database-config /ruta/privada/database.conf`, archivo
+administrativo protegido con la conexión PostgreSQL. La sesión batch recibe su
+propia conexión/job de la misma base configurada; no toma credenciales del
+programa ni un socket de runtime suministrado por éste. CALL entrega un descriptor
+autenticado al ejecutable catalogado, conservando UID y contexto admitidos.
+
+Prueba reproducible desde la raíz, con los binarios userspace ya construidos y
+Docker disponible:
+
+```sh
+unset L400_RUNTIME_SOCKET L400_RUNTIME_FD L400_ROOT L400_RUN_DIR L400_SPOOL_DIR
+python3 scripts/test/test_runtime_database.py --batch \
+  --bin-dir target/debug \
+  --evidence output/validation/batch-database.json
+```
+
+El fixture crea directorios temporales privados, PostgreSQL identificado por
+digest y sin red, conexión por Unix socket, password aleatorio exclusivamente de
+prueba y archivo de configuración0600. Verifica SCRAM efectivo. No usa bases ni
+credenciales del usuario; termina el runtime y elimina su contenedor/directorios
+al cerrar. El JSON sólo conserva resultados, identidades y evidencia sintética.
+No sustituye una configuración PostgreSQL de la distribución.
+
+`runtime_batch_database_probe.py` crea un PF `QGPL/BATCHDB` con una fila inicial0,
+guarda fuente C en `QGPL/BATCHSRC`, compila `QGPL/BATCHPG` mediante CRTPGM y envía:
+
+```text
+SBMJOB CMD(CALL PGM(QGPL/BATCHPG)) JOB(DBDEMO)
+WRKACTJOB
+WRKJOB JOB(<número devuelto>)
+DSPJOBLOG JOB(<número devuelto>)
+DSPPFM FILE(QGPL/BATCHDB)
+```
+
+El ejecutable requiere descriptor heredado y UID no-root, imprime su PID/UID,
+ejecuta UPDATE, `SELECT pg_sleep(5)` y otro UPDATE mediante RUNSQL del servicio.
+La sonda exige Running con PID real y UID del remitente en WRKACTJOB, Completed,
+marcas nativas en joblog, valor42 visible desde otra sesión y desaparición de la
+lista activa. Conserva la fila activa, historial, log y resultado en JSON.
+La pausa acotada hace observable el job; no hay shell sintética ni ejecutor fake.
+
+Evidencia local: PostgreSQL18.6,44 comprobaciones del fixture completo aprobadas;
+recorrido batch10.864s, UID1000, PID391914, sesión batch distinta, valor42.
+El primer intento fue rechazado correctamente por colisión entre nombre de PF y
+PGM; la sonda usa BATCHPG separado y preserva el fallo inicial.
+
+Límites: SBMJOB sólo admite CMD(CALL PGM(...)), programas catalogados/autoridades
+vigentes; CALL tiene máximo30s y las clases pueden reducirlo. No admite jobs de
+duración libre, comandos arbitrarios de shell ni eliminación de los límites.
+La ISO no incluye una base PostgreSQL preparada ni este programa de muestra
+catalogado. Un ISO build exitoso no prueba esta integración dentro del guest.
+La prueba de Sign On/menu TCG es independiente y debe tener resultado terminal.
