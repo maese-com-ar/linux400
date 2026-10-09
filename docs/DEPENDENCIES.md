@@ -115,3 +115,28 @@ Official sources: [pull limits](https://docs.docker.com/docker-hub/usage/pulls/)
 [run pull policy](https://docs.docker.com/reference/cli/docker/container/run/),
 [scoped cache restore/save](https://github.com/actions/cache).
 No ISO/full gate accepted until actual build passes.
+
+
+## Authorized existing Docker Hub CI credentials (2026-10-09)
+
+Andrés confirmed DOCKERHUB_USERNAME/DOCKERHUB_TOKEN already configured in GitHub
+and authorized their use for pulls. Workflows consume only the existing secret
+references through official docker/login-action4.6.0, pinned to commit
+dbcb813823bdd20940b903addbd779551569679f (official release metadata checked).
+No values are read/copied by this agent, no account/token/access is created.
+PR authentication is confined to the image job, same-repository PRs and non-
+Dependabot actors, with contents:read and private runner.temp DOCKER_CONFIG;
+no new events/id-token/package rights. Normal immediate logout and action post-
+logout remove authentication; configuration is outside cache/artifacts/container.
+Packaging retains its existing triggers/permissions and never runs on this WIP.
+No image pushes or credential transfer to Cloud/other repositories.
+
+Successful login explicitly authorizes one cold Alpine pull now; without success
+PR preparation uses --no-pull. Archive/digest/configID/date checks, daily mutable-
+latest cache and --pull=never execution remain. Credential/action scopes for
+Buildx do not authenticate docker pull, so no misleading Buildx scope is applied.
+Actual PAT permissions remain those configured by Andrés; workflow only pulls.
+The secret-free provenance JSON is uploaded independently and digest/date are
+recorded as a public check notice; never upload Docker configuration.
+Login/pull/ISO outcomes and resolved Alpine digest remain pending exact-SHA CI.
+Official action: https://github.com/docker/login-action/releases/tag/v4.6.0

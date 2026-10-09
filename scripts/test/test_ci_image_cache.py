@@ -104,6 +104,31 @@ class CacheTests(unittest.TestCase):
             self.assertEqual(backend.count("load"), 0)
             self.assertEqual(backend.count("pull"), 0)
 
+    def test_ci_success_notice_records_digest_and_date_without_config_contents(self):
+        from contextlib import redirect_stdout
+        record = self.populated()
+        output = io.StringIO()
+        with patch.object(ci.sys, "argv", ["prepare", "--image", REFERENCE, "--cache-dir", str(self.root)]), patch.object(ci, "prepare", return_value=(IMAGE, "cache")), patch.dict(ci.os.environ, {"GITHUB_ACTIONS": "true", "GITHUB_OUTPUT": ""}), redirect_stdout(output):
+            self.assertEqual(ci.main(), 0)
+        self.assertIn("::notice title=Alpine provenance::" + record["repo_digest"], output.getvalue())
+        self.assertIn("acquired_at=" + ci.utc(record["acquired_at"]).isoformat(), output.getvalue())
+
+    def test_ci_failure_annotation_escapes_payload_and_preserves_failure(self):
+        from contextlib import redirect_stdout, redirect_stderr
+        output, error = io.StringIO(), io.StringIO()
+        with patch.object(ci.sys, "argv", ["prepare", "--image", REFERENCE, "--cache-dir", str(self.root)]), patch.object(ci, "prepare", side_effect=RuntimeError("Cold pull blocked%\nsecond line")), patch.dict(ci.os.environ, {"GITHUB_ACTIONS": "true"}), redirect_stdout(output), redirect_stderr(error):
+            self.assertEqual(ci.main(), 1)
+        self.assertIn("::error title=Alpine image preparation failed::Cold pull blocked%25%0Asecond line", output.getvalue())
+        self.assertIn("Image preparation failed:", error.getvalue())
+
+    def test_non_ci_failure_remains_stderr_without_workflow_annotation(self):
+        from contextlib import redirect_stdout, redirect_stderr
+        output, error = io.StringIO(), io.StringIO()
+        with patch.object(ci.sys, "argv", ["prepare", "--image", REFERENCE, "--cache-dir", str(self.root)]), patch.object(ci, "prepare", side_effect=RuntimeError("Cold pull blocked")), patch.dict(ci.os.environ, {"GITHUB_ACTIONS": "false"}), redirect_stdout(output), redirect_stderr(error):
+            self.assertEqual(ci.main(), 1)
+        self.assertEqual(output.getvalue(), "")
+        self.assertIn("Cold pull blocked", error.getvalue())
+
     def test_cold_before_cooldown_never_pulls(self):
         backend = Backend()
         with self.assertRaisesRegex(RuntimeError, "Cold pull blocked"):

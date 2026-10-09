@@ -188,11 +188,16 @@ def main():
         print(f"Verified image {image}; source={source}; subsequent execution must use --pull=never")
         record = json.loads((args.cache_dir / "provenance.json").read_text())
         print(f"Original repository digest={record['repo_digest']}; acquired_at={record['acquired_at']}; tag={args.image} (mutable)")
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::notice title=Alpine provenance::{record['repo_digest']}; image_id={record['image_id']}; acquired_at={utc(record['acquired_at']).isoformat()}")
         output = os.environ.get("GITHUB_OUTPUT")
         if output:
             with open(output, "a") as target:
                 target.write(f"image_id={image}\ncache_ready=true\nsource={source}\n")
     except (ValueError, RuntimeError, OSError, KeyError, tarfile.TarError) as error:
+        message = str(error)[:2048].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::error title=Alpine image preparation failed::{message}")
         print(f"Image preparation failed: {error}", file=sys.stderr)
         return 1
     return 0

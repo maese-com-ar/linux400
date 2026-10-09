@@ -13,6 +13,8 @@ jobs:
   package-iso:
     name: Build and Package ISO
     runs-on: ubuntu-latest
+    env:
+      DOCKER_CONFIG: ${{ runner.temp }}/linux400-docker-auth
 
     steps:
       - name: Checkout
@@ -75,6 +77,16 @@ jobs:
             echo "name=linux400-${{ steps.version.outputs.value }}.iso" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Login to Docker Hub for Alpine pull
+        id: docker_login
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          ecr: false
+          logout: true
+
       - name: Build Alpine rootfs (Docker)
         run: |
           mkdir -p "${{ github.workspace }}/output"
@@ -95,6 +107,10 @@ jobs:
               bash scripts/build/build_alpine_base.sh
             '
           sudo chown -R "$(id -u):$(id -g)" "${{ github.workspace }}/output"
+
+      - name: Logout Docker Hub after Alpine acquisition
+        if: always() && steps.docker_login.outcome == 'success'
+        run: docker logout docker.io
 
       - name: Build initramfs
         run: |
