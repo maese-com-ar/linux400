@@ -2,6 +2,54 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Diagnóstico aportado — cuota Docker Hub y caché legal, 2026-10-09
+
+Andrés aportó stdout/stderr concreto del job114021722964/run37989389466:
+"Unable to find image alpine:3.23 locally", Docker "toomanyrequests: You have
+reached your unauthenticated pull rate limit", exit125 antes del script Alpine.
+La causa de ESE fallo queda acreditada: cuota Hub anónima al descargar imagen,
+no código de rootfs/scheduler. Se conserva la historia/anotaciones anteriores;
+los otros fallos sin stderr individual no se atribuyen sólo por coincidencia125.
+Forbidden del receptor de logs sigue respetado, sin ruta alternativa.
+
+Consultas read-only de nombres de secrets/variables/permisos devolvieron403;
+no valores leídos, no se presume credencial disponible, no se cambian permisos.
+Se pidió confirmar sólo nombres de credenciales ya configuradas/autorizadas.
+Sin respuesta, no login ni cuentas/tokens/configuración persistente nueva.
+Metadata pública Docker Hub del tag también devolvió403 de túnel; no otra vía
+ni digest inventado. Se conserva original alpine:3.23, sin mirror/fuente nueva
+ni identidades rotativas/descarga Cloud para cebar cache y eludir cuota del runner.
+
+Workflow PR usa restore/save Actionscache6.1.0 con key OS/arch/alpine3.23/v1,
+archivo Docker save y provenance (RepoDigest observado al pull original, configID,
+SHA256 archivo). Verifica destino/plataforma/hash/config antes de Dockerload,
+rechaza cache corrupto/parcial/alias sin fallback/pull. Ejecuta exact configID
+con --pull=never. Confía en cache de Actions con ámbito del repo/PR y proveniencia
+de su pull legal, no promete nueva atestación criptográfica del registry al load.
+Guarda cache inmediatamente; errores posteriores de rootfs/ISO permanecen fallos.
+Epoch revisado invalida cache para futuras actualizaciones del tag; sin restore
+prefix que adopte otro origen. No cachea Dockerconfig ni credenciales.
+
+Cache miss requiere imagen ya local verificada o espera mínima desde denegación
+20:55UTC: primer pull permitido después de2026-10-10T03:00Z, una sola vez, sin
+retry/fallback. Seis horas elapsed NO garantizan cuota libre en IP compartida:
+si Hub vuelve a negar, se conserva su error y se detiene, sin reruns ciegos.
+Antes del umbral y sin cache el job falla explícitamente sin consumir un pull;
+ISO real sigue pendiente, no se simula éxito. Auth con secreto existente sólo
+si nombres y autorización se confirman; alternativa válida esperar renovación.
+
+12 tests Python offline y3 comprobaciones Docker reales de mecanismo (Ubuntu
+ya cacheada, save/load/run --pullnever/networknone/capdrop, NO base ISO alterna)
+pasaron. Python compile/diffcheck; artefactos Rust660/native1192 previos se
+reutilizan como evidencia ANTERIOR, no ejecución nueva: sus fuentes no cambiaron.
+Build/tests/admisiones no relajados, ninguna prueba deshabilitada. Documentación
+oficial consultada: Docker Hub usage/pulls, CLI image save/load/run y Actionscache.
+Evidencia en output/validation/cloud-iso-pull-cache-20261009/summary.json.
+
+Continuar core de cursor durable/materialización acotada conforme F05 mientras
+cuota/credenciales permiten ejecutar Build ISO real. Master intacto, cuatro ramas
+PR17draft, cgroupreadonly sin privilegios/seguridad/red nuevos; no merge/release/deploy.
+
 ## Continuidad autorizada — cadencia semanal finita, 2026-10-09
 
 Base ef0b0a84620df5c47a06725e9653b6c0673cae74, checkout cloud limpio/único

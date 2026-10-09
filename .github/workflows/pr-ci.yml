@@ -44,6 +44,9 @@ jobs:
       - name: Clippy (libl400)
         run: cargo clippy -p l400 --all-targets -- -D warnings
 
+      - name: Test verified image cache policy (offline)
+        run: python3 -m unittest discover -s scripts/test -p test_ci_image_cache.py -v
+
       - name: Run tests (libl400)
         run: |
           set +e
@@ -102,6 +105,32 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-iso-
 
+      # The supplied Docker125 log proves anonymous Hub quota exhaustion.
+      # No credential assumptions or fallback registry. Six-hour cooldown from
+      # the observed 2026-10-09 20:55 denial; elapsed time is not a quota guarantee.
+      - name: Restore verified Alpine image cache
+        id: alpine_cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ runner.temp }}/linux400-alpine-cache
+          key: ${{ runner.os }}-${{ runner.arch }}-alpine-3.23-v1
+
+      - name: Prepare exact Alpine image without blind retries
+        id: alpine_image
+        run: |
+          python3 scripts/build/prepare_ci_image.py \
+            --image alpine:3.23 \
+            --cache-dir "${{ runner.temp }}/linux400-alpine-cache" \
+            --pull-after 2026-10-10T03:00:00Z
+
+      # Save immediately: later rootfs/ISO failures must not discard a legal pull.
+      - name: Save verified Alpine image cache
+        if: steps.alpine_cache.outputs.cache-hit != 'true' && steps.alpine_image.outputs.cache_ready == 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ${{ runner.temp }}/linux400-alpine-cache
+          key: ${{ steps.alpine_cache.outputs.cache-primary-key }}
+
       - name: Install ISO build dependencies
         run: |
           sudo apt-get update -qq
@@ -139,12 +168,12 @@ jobs:
       - name: Build Alpine rootfs (Docker)
         run: |
           mkdir -p "${{ github.workspace }}/output"
-          docker run --rm \
+          docker run --rm --pull=never \
             -v "${{ github.workspace }}:/work" \
             -w /work \
             -e OUTPUT_DIR=/work/output \
             -e L400_SRC_DIR=/work \
-            alpine:3.23 \
+            "${{ steps.alpine_image.outputs.image_id }}" \
             sh -lc '
               set -eu
               apk add --no-cache bash curl

@@ -83,3 +83,27 @@ CI del SHA `c23aa1459dbce0794c117c67810919d41e9807df` terminó success
 en [37840748528](https://github.com/andrescastiglia/linux400/actions/runs/37840748528),
 Tests + smoke y Build ISO, con los refs actualizados. No acepta full/kernel,
 instalación ni ISO final.
+
+
+## CI image pull quota (2026-10-09)
+
+The supplied Docker125 stderr confirms anonymous Hub pull-rate exhaustion before
+the Alpine rootfs script. Preserve `alpine:3.23`; no alternate registry/account
+rotation. PR CI caches a legally acquired Docker save archive and observed
+RepoDigest/config identity, verifies integrity before load, and uses exact ID
+with `--pull=never`. Cache is scoped Actions data, not registry signature proof.
+A cold cache needs an available original image or an explicit elapsed six-hour
+cooldown, then one pull with no automatic retry; elapsed time is not an available
+quota guarantee. Save cache before later rootfs steps so subsequent failures do
+not discard the legal acquisition. Bump reviewed cache epoch to refresh a tag.
+
+Existing credential names could not be inspected (403); no login assumptions or
+new persistent access. If existing authorized names are provided, use official
+Docker login only with those secrets and ephemeral runner configuration; no
+new account/token or credential values in chat. Otherwise wait for quota.
+Official sources: [pull limits](https://docs.docker.com/docker-hub/usage/pulls/),
+[save](https://docs.docker.com/reference/cli/docker/image/save/),
+[load](https://docs.docker.com/reference/cli/docker/image/load/),
+[run pull policy](https://docs.docker.com/reference/cli/docker/container/run/),
+[scoped cache restore/save](https://github.com/actions/cache).
+No ISO/full gate accepted until actual build passes.
