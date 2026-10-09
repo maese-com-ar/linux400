@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 22;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 23;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -30,12 +30,12 @@ impl CommandMetadata {
             | "CHGPFM" | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM"
             | "CRTCBLPGM" | "CALL" | "SNDPGMMSG" | "DSPMSG" | "SNDRPY" | "L400WAITMSG"
             | "L400DSPGRANT" | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR" | "L400STARTWTR"
-            | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD"
-            | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ"
-            | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR"
-            | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPWAIT" | "L400SPOOL"
-            | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ"
-            | "HLDSPOOL" | "RLSSPOOL" => "L2",
+            | "L400DSPLEG" | "L400RCVLEG" | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD"
+            | "L400CRTJOBQ" | "L400ADDSBSD" | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE"
+            | "L400DLTSBSD" | "L400DLTJOBQ" | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD"
+            | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN"
+            | "L400DSPWAIT" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ"
+            | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -1264,6 +1264,36 @@ const DTAQ_RECEIVE_PARAMS: &[CommandParameter] = &[
         default: "0",
     },
 ];
+const LEGACY_RECOVERY_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "JOB",
+        type_: "DEC",
+        required: true,
+        values: "positive durable job number",
+        default: "",
+    },
+    CommandParameter {
+        name: "LIBID",
+        type_: "CHAR",
+        required: true,
+        values: "reviewed current QSYS ID",
+        default: "",
+    },
+    CommandParameter {
+        name: "REVIEW",
+        type_: "CHAR",
+        required: true,
+        values: "exact record review digest from L400DSPLEG",
+        default: "",
+    },
+    CommandParameter {
+        name: "CONFIRM",
+        type_: "CHAR",
+        required: true,
+        values: "*NO|*YES",
+        default: "*NO",
+    },
+];
 const BATCH_SBS_DISPLAY_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "SBS",
@@ -2398,6 +2428,24 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         parameters: POWER_PARAMS,
     },
     CommandMetadata {
+        name: "L400DSPLEG",
+        text: "Review an original-owner legacy job without identity adoption",
+        authority: "Original job UID/profile + current QSYS *ALL",
+        parameters: &[CommandParameter {
+            name: "JOB",
+            type_: "UINT",
+            required: true,
+            values: "positive durable job number",
+            default: "",
+        }],
+    },
+    CommandMetadata {
+        name: "L400RCVLEG",
+        text: "Acknowledge exactly reviewed legacy uncertainty without replay",
+        authority: "Original job UID/profile + current QSYS *ALL",
+        parameters: LEGACY_RECOVERY_PARAMS,
+    },
+    CommandMetadata {
         name: "L400WRKSBS",
         text: "Display authorized pinned subsystem registry",
         authority: "*USE",
@@ -2864,6 +2912,8 @@ mod tests {
         "WRKJOBQ",
         "L400WRKSBS",
         "L400DSPSBS",
+        "L400DSPLEG",
+        "L400RCVLEG",
         "HLDJOB",
         "RLSJOB",
         "ENDJOB",

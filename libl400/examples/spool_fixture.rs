@@ -118,6 +118,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 xattr::set(&target, object::L400_ID_ATTR, &fs::read(saved)?)?;
             }
         }
+        mode if mode.starts_with("legacy-starting-") => {
+            // Exclusive scheduler lease proves the disposable service is stopped.
+            let number: u64 = mode.trim_start_matches("legacy-starting-").parse()?;
+            let store = l400::scheduler::Scheduler::open(&root.join(".scheduler"))?;
+            let mut state = store.snapshot()?.clone();
+            if state
+                .jobs
+                .get(&number)
+                .is_none_or(|job| job.state != l400::scheduler::JobState::Queued)
+            {
+                return Err("Queued synthetic legacy target required".into());
+            }
+            state.version = 3;
+            state.catalog_queues.clear();
+            state.catalog_subsystems.clear();
+            for job in state.jobs.values_mut() {
+                job.binding = None;
+            }
+            let job = state.jobs.get_mut(&number).unwrap();
+            job.state = l400::scheduler::JobState::Starting;
+            job.process = None;
+            job.result = None;
+            l400::persistence::atomic_write(
+                &root.join(".scheduler/state.json"),
+                &serde_json::to_vec(&state)?,
+                0o600,
+            )?;
+            drop(store);
+        }
         "release-batch-offline" => {
             // Fault/recovery fixture only: caller stops the disposable daemon.
             let path = root.join(".scheduler/state.json");

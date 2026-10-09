@@ -2,6 +2,50 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Continuación cloud — reconciliación legacy explícita, 2026-10-09
+
+Partida 50843b39ec87fb8d3e9c6e5eebcb6f6935998cb8, vista de consulta publicada en
+PR 17 OPEN/draft. [CI 37868843166](https://github.com/andrescastiglia/linux400/actions/runs/37868843166)
+success exacta Tests + smoke/Build ISO. Bundle registry y tar/checksums verificados,
+clone bundle y GitHub/fsck/doce hashes; cuatro ramas remotas, permanentes sin mover.
+
+[D05](../architecture/D05-durable-scheduler.md)/[CONSOLE](../CONSOLE.md): RCVJOB
+sigue exigiendo identidad admitida y *ALL JOBQ; no bypass por objetos sustitutos.
+L400DSPLEG/L400RCVLEG son extensiones explícitas distintas: propietario histórico
+UID/perfil real **y** *ALL actual de QSYS regular/persistente. Otro propietario,
+aunque tenga *ALL de todo el catálogo actual, no obtiene control ni revisión.
+NSS/guard/recovery/cancelación y locks vigentes. REVIEW cubre registro completo y
+LIBID actual; CONFIRM(*YES) y revisión exacta requeridos. Proceso registrado
+vigente impide reconocer. Sólo resultado cambia a InterruptedAcknowledged; job
+Interrupted, binding ausente, contexto/policy/cola/historial/PID permanecen.
+Sin señales, replay, reencolado, identificación histórica inventada ni purge.
+No se acepta como prueba automática de ausencia de lanzamientos, descendientes o
+efectos: la revisión del operador sigue requerida, incluso NOT_CURRENT/UNRECORDED.
+
+**584 tests Rust**, cinco nuevos. Formato/Clippy userspace-all-targets/build frozen/
+scanner pasaron; sdk compartido usado por sondas con peers reales, schema v23.
+Fixture offline sólo con marcador sintético y lease exclusiva de Scheduler,
+servicio detenido; simula v3 sin bindings, conserva ownership/policy/sequence,
+recupera Interrupted y verifica roles/revisión/cambio único/restart/nuevo dispatch.
+Resultados finales/SHA/CI terminal en
+output/validation/cloud-legacy-recovery-20261009/summary.json.
+
+Fallos conservados: formatting LowerHex no implementado por output SHA-2 estable
+actual; sustituido por helper digest existente, sin downgrade/deps nuevas. Fixture
+Starting+PID era transición inválida; caso conocido usa Running+PID antes de crash,
+manteniendo la prohibición de reconocer proceso vigente. Ningún test deshabilitado,
+assertion de acceso/replay/persistencia relajada o retry escondido. Sólo cuatro
+archives .a hashed obsoletos regenerables removidos para espacio, con hashes/manifest;
+dos más recientes, SDK público, rlibs/binarios, fuentes/commits/bundles/evidencia
+preservados. Auditoría oficial/manifests intactos, excepción LLVM/plataforma vigente.
+La falla histórica inicial de revocación sigue sin atribución exacta por falta de
+respuesta original; condición suficiente reproducida/corregida y trazas nuevas.
+
+Siguiente bloque independiente: lifecycle/referencias JOBD/CLS conservando todas
+las dependencias históricas y sin overwrite/purge, con IDs/hash/confirmación y
+journal. Persisten bibliotecas/routing/recursos agregados/cgroups/periodicidad y todo
+F05–F13; no migración real, promociones/merge/tag/release/deploy ni gates/full.
+
 ## Continuación cloud — vista autenticada de registro, 2026-10-09
 
 Partida 9fa7c10869e4be82751878bb7ad6a383031feeaf, aislamiento de contención antes

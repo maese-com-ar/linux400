@@ -246,3 +246,34 @@ mutantes ni fallback local. MAXACT/estado son configuración, no uso efectivo.
 Ocho unit tests nuevos y sondas con peers reales/capturas de ambas anchuras comprueban
 contrato, filtros, IDs, persistencia/restart, no import legacy y bytes sin mutación.
 La reconciliación operacional legacy y lifecycle JOBD/CLS siguen pendientes.
+
+## Reconciliación legacy explícita — metadata v23, 2026-10-09
+
+RCVJOB conserva su contrato de *ALL JOBQ y binding histórico verificable. No se
+reinterpreta ni permite recuperar autoridad desde objetos sustitutos. Para jobs
+sin binding histórico, L400DSPLEG JOB(n) y L400RCVLEG constituyen una extensión
+separada: **UID/perfil del propietario original + *ALL actual de QSYS**. La
+biblioteca debe ser regular *LIB, sin alias y con ID persistente; NSS/guard,
+recovery y cancelación se comprueban bajo catálogo read → scheduler mutex.
+Ni root de otro propietario ni *ALL de una cola/subsistema/QSYS permiten actuar
+sobre un legacy ajeno. Jobs que sí tienen binding deben usar la ruta existente.
+
+La consulta privada devuelve LIBID y REVIEW (SHA-256 con dominio específico sobre
+el registro completo y el ID actual de QSYS), estado, si hay proceso registrado
+actual/ya no actual/no registrado y si queda incertidumbre. No modifica ni adopta
+identidades. **NOT_CURRENT/UNRECORDED no prueban ausencia de descendientes,
+lanzamientos desconocidos o efectos**; REVIEW_SCOPE exige su revisión manual.
+No firma una garantía de recuperación automática ni sustituye calificación instalada.
+
+L400RCVLEG JOB(n) LIBID(id) REVIEW(hash) CONFIRM(*YES) exige revisión exacta, rol y
+propietario actuales, Interrupted/Interrupted pendientes y ausencia del proceso
+registrado conocido. Reutiliza la decisión durable de acknowledge_interrupted:
+sólo cambia resultado a InterruptedAcknowledged; conserva estado, contexto,
+comando, policy, cola, proceso e identidad ausente. No señaliza, mata, reencola,
+repite trabajo, borra historia o inventa IDs. Lib/registro cambiados, rol revocado,
+confirmación ausente, proceso vigente o replay del token fallan sin efectos.
+Si la respuesta es incierta, revisar el store recuperado; no repetir por suposición.
+El reconocimiento permite evaluar **nuevos jobs válidos**; no vuelve ejecutables los
+legacy que quedaron sin identidad. Hay cinco unit tests y prueba nativa con stores
+v3 sintéticos bajo lease exclusiva, peers reales, denegaciones, cambio único,
+restart sin replay y nuevo job con binding efectivo. No migración de catálogo real.

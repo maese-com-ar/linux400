@@ -494,11 +494,46 @@ int main(int argc,char**argv){
                 (directory / f"batch-registry-{screen['mode']}-{screen['width']}x{screen['height']}.json").write_text(json.dumps(screen)+"\n")
             verify("registry inspection and cancellation preserve scheduler bytes",before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
             capture = json.loads(run("docker", "exec", "--user", "1001:1001", name, "/opt/writer_operator_probe", "/run/probe/runtime.sock", "batch-f4", "L400ADDJOBQE"))
-            verify("native contextual F4 renders reviewed association IDs at both widths", capture["result"] == "passed" and capture["schema"] == 22)
+            verify("native contextual F4 renders reviewed association IDs at both widths", capture["result"] == "passed" and capture["schema"] == 23)
             for screen in capture["captures"]:
                 directory = args.evidence.parent / "display"; directory.mkdir(parents=True, exist_ok=True)
                 (directory / f"batch-f4-{screen['width']}x{screen['height']}.json").write_text(json.dumps(screen) + "\n")
             verify("native F4 cancel leaves scheduler decisions byte-identical", before == run("docker", "exec", name, "cat", "/data/.scheduler/state.json"))
+        if args.batch_lifecycle:
+            command(producer,"HLDJOBQ JOBQ(QBATCH)")
+            legacy=int(command(producer,"SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) JOBD(QSYS/GOODDESC) JOB(LEGACY)")["message"].split()[1])
+            stop();fixture("legacy-starting-"+str(legacy));start();producer,_=client(1001);administrator,_=client(0)
+            record=row(command(producer,f"L400DSPLEG JOB({legacy})"))
+            verify("legacy review retains unknown launch and pending uncertainty",record["RECORDED_PROCESS"]=="UNRECORDED" and record["ACK_PENDING"]=="YES")
+            source=f"L400RCVLEG JOB({legacy}) LIBID({record['LIBID']}) REVIEW({record['REVIEW']}) CONFIRM(*YES)"
+            before=run("docker","exec",name,"cat","/data/.scheduler/state.json")
+            command(administrator,f"L400DSPLEG JOB({legacy})",False)
+            command(administrator,source,False)
+            command(producer,f"RCVJOB JOB({legacy}) CONFIRM(*YES)",False)
+            command(producer,source.replace(record["REVIEW"],"stale"),False)
+            command(producer,source.replace("*YES","*NO"),False)
+            command(administrator,"GRTOBJAUT OBJ(QSYS) OBJTYPE(*LIB) USER(COMPILEUSER) AUT(*EXCLUDE)")
+            command(producer,source,False)
+            command(administrator,"GRTOBJAUT OBJ(QSYS) OBJTYPE(*LIB) USER(COMPILEUSER) AUT(*ALL)")
+            verify("legacy denied decisions and role revocation preserve scheduler bytes",before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            command(producer,source)
+            after=json.loads(run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            old=json.loads(before);old["jobs"][str(legacy)]["result"]="InterruptedAcknowledged"
+            verify("legacy acknowledgement changes only reviewed result and preserves missing binding",after==old and "binding" not in after["jobs"][str(legacy)])
+            command(producer,source,False)
+            stop();start();producer,_=client(1001)
+            recovered=row(command(producer,f"L400DSPLEG JOB({legacy})"))
+            verify("legacy acknowledgement survives recovery without replay",recovered["RESULT"]=="ACKNOWLEDGED" and recovered["ACK_PENDING"]=="NO")
+            nextjob=int(command(producer,"SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) JOBD(QSYS/GOODDESC) JOB(AFTERLEG)")["message"].split()[1])
+            command(producer,"RLSJOBQ JOBQ(QBATCH)")
+            deadline=time.monotonic()+10
+            while True:
+                producer.stdin.write(f"WRKJOB JOB({nextjob})\n");producer.stdin.flush();current=row(response(producer))
+                if current["STATE"]=="Completed":break
+                if time.monotonic()>deadline:raise TimeoutError("new pinned job did not dispatch after legacy acknowledgement")
+                time.sleep(.05)
+            original=row(command(producer,f"WRKJOB JOB({legacy})"))
+            verify("only newly pinned native job dispatches after reviewed legacy recovery",current["PID"] is not None and original["STATE"]=="Interrupted" and original["PID"] is None and original["SESSION_ID"] is None)
         command(producer, "CRTOUTQ OUTQ(QSYS/LIFEQ) TEXT('synthetic queue')")
         qid=row(command(producer,"DSPOUTQ OUTQ(QSYS/LIFEQ)"))["QUEUE_ID"]
         foreign,_=client(65534)

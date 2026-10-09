@@ -1,5 +1,6 @@
 //! Authenticated admission and executor ownership for the durable scheduler.
 pub(super) mod definitions;
+mod legacy;
 pub(super) mod objects;
 mod registry;
 use super::{
@@ -395,6 +396,8 @@ impl Manager {
                 | "WRKJOBQ"
                 | "L400WRKSBS"
                 | "L400DSPSBS"
+                | "L400DSPLEG"
+                | "L400RCVLEG"
                 | "HLDJOBQ"
                 | "RLSJOBQ"
                 | "CHGJOBQ"
@@ -423,6 +426,8 @@ impl Manager {
         let command = request.command.trim().to_ascii_uppercase();
         let fields = crate::cl::parse_fields(&request.arguments.join(" ")).map_err(invalid)?;
         let allowed: &[&str] = match command.as_str() {
+            "L400DSPLEG" => &["JOB"],
+            "L400RCVLEG" => &["JOB", "LIBID", "REVIEW", "CONFIRM"],
             "L400WRKSBS" => &[],
             "L400DSPSBS" => &["SBS", "OBJID"],
             "SBMJOB" => &["CMD", "JOB", "JOBQ", "JOBPTY", "JOBD"],
@@ -448,6 +453,9 @@ impl Manager {
             return Err(invalid("WRKUSRJOB currently supports USER(*CURRENT|*ALL)"));
         }
         let mut store = locked(&self.store)?;
+        if matches!(command.as_str(), "L400DSPLEG" | "L400RCVLEG") {
+            return legacy::command(session, &mut store, &command, &fields);
+        }
         if matches!(command.as_str(), "L400WRKSBS" | "L400DSPSBS") {
             return registry::command(session, store.snapshot()?, &command, &fields);
         }

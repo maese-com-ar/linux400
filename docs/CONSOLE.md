@@ -136,3 +136,17 @@ Estado y MAXACT describen configuración persistente, no utilización de proceso
 El contador incluye sólo colas visibles con IDs verificados. Objetos sin registro,
 excluidos o sustituidos se omiten; la consulta no adopta legacy ni reconoce intentos
 inciertos. Se necesita el runtime autenticado, sin fallback local. Metadata v22.
+
+### Intentos legacy sin binding
+
+`L400DSPLEG JOB(n)` requiere ser el propietario original por UID/perfil y tener
+*ALL actual de QSYS. Muestra el ID actual de biblioteca y el hash del registro que
+se revisa. Antes de `L400RCVLEG JOB(n) LIBID(id) REVIEW(hash) CONFIRM(*YES)`, el
+operador debe revisar logs, posibles lanzamientos sin PID, descendientes y efectos.
+Un proceso no registrado o ya no actual no demuestra que no hubo efectos.
+
+El reconocimiento conserva el job Interrupted y sin binding; sólo marca su
+incertidumbre como reconocida. No reejecuta ni mata. IDs/revisión obsoletos, rol
+revocado, otro propietario, un proceso conocido presente y jobs con binding
+válido son rechazados. RCVJOB mantiene sus controles originales. Metadata v23;
+esta extensión parcial no certifica recuperación instalada ni gates/full.
