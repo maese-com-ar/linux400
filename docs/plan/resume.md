@@ -2,6 +2,31 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## BusyBox y terminal nativa; consola batch real — 2026-10-09
+
+175f9d0/CI38004221831 terminó failure, aunque tests/smoke pasaron: Sign On volvió
+a vencer360s con sólo resets ANSI. La hipótesis de dimensiones necesitaba cubrir
+el runtime real: BusyBox1.37 en el fixture Alpine devuelve error sin imprimir0 0
+para dimensiones cero (confirmado con tty real); GNUstty sí imprime0 0. Se
+corrige salida vacía/error, sin relajar el verificador. Conservados intentos de
+fixture sinTTY y ausencia local del digestAlpineCI; no se hizo pull alternativo.
+El TUI inicializa directamente el mismo controllingTTY que consulta Crossterm:
+ioctl GETWINSZ/SETWINSZ sólo si alguna dimensión falta, conserva tamaños válidos
+y pixels. UnitPTy real prueba cinco tamaños; ejecutable real enPTY0x0 muestra
+Sign On y cambia a80x24. CI añade esta comprobación, mantiene Sign On+menúTCG.
+696tests Rust/alltargets, build/formato/Clippy estricto y2testsShellPTY pasan.
+No se acredita ISO hasta resultado terminal del nuevo SHA.
+
+La sonda batch también captura el panel real abierto por WRKACTJOB80x24/132x27,
+contrasta Running/PID con el servicio y preserva salida.46checks PostgreSQL
+sintético pasan; batch10.411s. El panel usa WRKUSRJOB en su listado actual;
+WRKACTJOB del servicio sigue filtrando activos. Se documenta esa diferencia,
+sin cambiar la semántica del panel para satisfacer la sonda. Fuentes/probes y
+resultados en output/validation/cloud-batch-console-20261009 y
+output/validation/cloud-iso-native-terminal-20261009. Capturas no son ISO guest.
+DTAQ330fcb1 publicado con recuperación independiente; CI38005072421 pendiente.
+Todo sigue WIP; CALL30s, maestroF05–F13, instalación/reboot/full sin aceptar.
+
 ## DTAQ autenticada y verificada — 2026-10-09
 
 DSPDTAQ TUI deja de abrir sled local: sesión autenticada, tablas binarias exactas,

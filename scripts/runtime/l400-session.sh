@@ -148,11 +148,12 @@ fi
 
 # Serial consoles have no window-size negotiation; Linux starts them at 0x0.
 # Preserve every usable size (including SSH/virtual consoles). Only supply the
-# normal 80x24 fallback when the controlling terminal reports a zero dimension.
+# normal 80x24 fallback when dimensions are zero or unavailable. BusyBox stty
+# rejects a zero-size terminal instead of printing "0 0" like GNU stty.
 ensure_terminal_size() {
     terminal_size="$(stty size 2>/dev/null || true)"
     case "${terminal_size}" in
-        "0 "*|*" 0") stty rows 24 cols 80 2>/dev/null || true ;;
+        ""|"0 "*|*" 0") stty rows 24 cols 80 2>/dev/null || true ;;
     esac
 }
 

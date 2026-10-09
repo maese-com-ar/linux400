@@ -2,7 +2,7 @@
 import time
 
 
-def exercise(session, check):
+def exercise(session, check, capture=None):
     def literal(text):
         return "'" + text.replace("'", "''") + "'"
 
@@ -55,6 +55,10 @@ int main(void) {
     check('actual PostgreSQL batch job appears Running in WRKACTJOB', active is not None)
     check('active batch preserves authenticated submitting UID', active['UID'], str(session.info['uid']))
     check('active job has real worker PID', int(active['PID']) > 0)
+    console = capture(number) if capture else None
+    if console is not None:
+        check('real WRKACTJOB console displays active native job at both widths', console['state'] == 'Running' and len(console['captures']) == 2)
+        check('console and active service report same native PID', str(console['pid']), active['PID'])
     history = None
     while time.monotonic() < deadline:
         history = rows('WRKJOB', f'JOB({number})')[0]
@@ -73,5 +77,5 @@ int main(void) {
     check('completed batch no longer appears in WRKACTJOB',
           all(r['NUMBER'] != str(number) for r in rows('WRKACTJOB')))
     return {'number': number, 'elapsed_seconds': elapsed, 'active_job': active,
-            'completed_job': history, 'job_log': log, 'database_result': table,
+            'console': console, 'completed_job': history, 'job_log': log, 'database_result': table,
             'scope': 'native cloud service integration; not execution inside ISO; CALL limit unchanged'}

@@ -95,6 +95,37 @@ fn main() {
     let socket = std::env::args().nth(1).expect("runtime socket");
     let session = SessionContext::with_runtime(std::process::id() as u64, socket.into());
     let authenticated = session.execute_runtime("SESSION", &[]).unwrap();
+    if std::env::args().nth(2).as_deref() == Some("--batch-active") {
+        let number = std::env::args().nth(3).unwrap().parse().unwrap();
+        let job = durable_job(&session, number);
+        assert_eq!(job.state, JobState::Running);
+        let mut screen = WorkManagement::with_session(session.clone());
+        let mut captures = vec![];
+        for (width, height) in [(80, 24), (132, 27)] {
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            terminal.draw(|frame| screen.render(frame)).unwrap();
+            let buffer = terminal.backend().buffer();
+            let lines = (0..height)
+                .map(|y| {
+                    (0..width)
+                        .map(|x| buffer[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>();
+            let text = lines.join("\n");
+            assert!(
+                text.contains(&job.name) && text.contains("ACTIVE"),
+                "{text}"
+            );
+            captures.push(serde_json::json!({"width":width,"height":height,"lines":lines}));
+        }
+        println!(
+            "{}",
+            serde_json::json!({"number":number,"state":"Running",
+            "uid":job.uid,"pid":job.process_id,"captures":captures})
+        );
+        return;
+    }
     if std::env::args().nth(2).as_deref() == Some("--job-controls") {
         job_controls(&session, std::env::args().nth(3).unwrap().parse().unwrap());
         return;

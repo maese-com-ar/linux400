@@ -14,3 +14,5 @@ pub use style::*;
 
 #[cfg(test)]
 mod test_support;
+
+pub mod terminal_size;

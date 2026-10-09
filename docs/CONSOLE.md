@@ -282,3 +282,5 @@ consumir. F6 prepara envío; F7 confirma el consumo de la cabeza FIFO actual;
 F12 cancela. F5 revalida y F21 activa actualización opcional cada5s. Revocación,
 identidad cambiada o error vacían la vista y los borradores; un efecto sin ACK
 no se repite. Ver [contrato DTAQ](architecture/D05D-authenticated-data-queues.md).
+
+La sesión cubre el error de BusyBox al consultar tamaño cero; el TUI inicializa las dimensiones faltantes del terminal controlador a80×24 y conserva tamaños válidos. Las pruebas PTY no sustituyen el arranque live de la ISO.

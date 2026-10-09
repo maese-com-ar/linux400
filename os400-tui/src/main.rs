@@ -46,6 +46,21 @@ impl Drop for TerminalGuard {
 
 fn setup_terminal() -> Result<Terminal<CrosstermBackend<std::io::Stdout>>> {
     use std::io::stdout;
+    use std::os::fd::AsFd;
+    // Match Crossterm's controlling-terminal lookup rather than relying on
+    // an external stty applet or assuming stdin owns the same terminal.
+    let controlling = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/tty");
+    match controlling {
+        Ok(tty) => {
+            os400_tui::terminal_size::ensure_nonzero_size(tty.as_fd())?;
+        }
+        Err(_) => {
+            os400_tui::terminal_size::ensure_nonzero_size(stdout().as_fd())?;
+        }
+    }
 
     execute!(stdout(), EnterAlternateScreen, EnableBracketedPaste)?;
     if let Err(error) = enable_raw_mode() {

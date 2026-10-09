@@ -77,6 +77,9 @@ jobs:
           cargo build -p l400-loader
           cargo build -p os400-tui
 
+      - name: Observe actual TUI on a zero-size controlling PTY
+        run: python3 scripts/test/test_native_terminal.py --evidence "$RUNNER_TEMP/linux400-native-terminal.json"
+
       - name: Runtime smoke scripts
         run: |
           bash scripts/test/test_objects_v1_demo.sh

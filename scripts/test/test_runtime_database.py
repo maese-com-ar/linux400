@@ -88,6 +88,8 @@ def main():
     for binary in ("l400-runtime", "l400cmd", "l400-bootstrap"):
         if not (binaries / binary).is_file():
             raise RuntimeError(f"Build {binary} before running the test")
+    if args.batch and not (binaries / "examples/runtime_client_probe").is_file():
+        parser.error("Build the native runtime_client_probe before --batch")
     container = "linux400-runtime-db-" + uuid.uuid4().hex
     evidence = {"scope": "D02/D04 service integration; not full G06 acceptance", "checks": []}
     created = False
@@ -299,7 +301,11 @@ def main():
                 exercise_dds(first, directory, runtime_socket, binaries, env, run, admin, check)
             if args.batch:
                 from runtime_batch_database_probe import exercise as exercise_batch
-                evidence["batch"] = exercise_batch(first, check)
+                def capture_batch(number):
+                    output = run(str(binaries / "examples/runtime_client_probe"), str(runtime_socket),
+                                 "--batch-active", str(number), env=env)
+                    return json.loads(output.stdout)
+                evidence["batch"] = exercise_batch(first, check, capture_batch)
             if args.call:
                 from runtime_call_probe import exercise as exercise_call
                 exercise_call(first, second, check)

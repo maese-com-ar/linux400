@@ -9,7 +9,7 @@ propia conexión/job de la misma base configurada; no toma credenciales del
 programa ni un socket de runtime suministrado por éste. CALL entrega un descriptor
 autenticado al ejecutable catalogado, conservando UID y contexto admitidos.
 
-Prueba reproducible desde la raíz, con los binarios userspace ya construidos y
+Prueba reproducible desde la raíz, con los binarios userspace y examples/runtime_client_probe ya construidos y
 Docker disponible:
 
 ```sh
@@ -42,6 +42,9 @@ ejecuta UPDATE, `SELECT pg_sleep(5)` y otro UPDATE mediante RUNSQL del servicio.
 La sonda exige Running con PID real y UID del remitente en WRKACTJOB, Completed,
 marcas nativas en joblog, valor42 visible desde otra sesión y desaparición de la
 lista activa. Conserva la fila activa, historial, log y resultado en JSON.
+La sonda captura además el panel real que abre WRKACTJOB en80×24/132×27 y
+contrasta su PID con la fila activa. El panel reutiliza actualmente WRKUSRJOB para
+su listado; la consulta WRKACTJOB del servicio conserva su filtro de jobs activos.
 La pausa acotada hace observable el job; no hay shell sintética ni ejecutor fake.
 
 Evidencia local: PostgreSQL18.6,44 comprobaciones del fixture completo aprobadas;
