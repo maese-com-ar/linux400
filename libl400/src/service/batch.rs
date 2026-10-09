@@ -1,5 +1,6 @@
 //! Authenticated admission and executor ownership for the durable scheduler.
 pub(super) mod definitions;
+pub(super) mod objects;
 use super::{
     KernelGuard, PROTOCOL_VERSION, PeerCredentials, Request, Response, ResultTable, Session,
     compile, execute_request,

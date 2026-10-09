@@ -199,6 +199,74 @@ pub(in crate::service) fn verify(session: &Session) -> io::Result<()> {
     }
     Ok(())
 }
+/// Conservative dependency scan: v1 JOBD stores queue names, so retain even
+/// references that cannot prove a historical ID. Never returns private payload.
+pub(super) fn references_queue(root: &Path, queue: &str) -> io::Result<bool> {
+    for library in fs::read_dir(root)? {
+        let library = library?;
+        let name = library.file_name().to_string_lossy().into_owned();
+        if object::validate_object_name(&name).is_err() {
+            continue;
+        }
+        if library.file_type()?.is_symlink() {
+            return Err(invalid("Unsafe library alias during dependency scan"));
+        }
+        if !library.file_type()?.is_dir() {
+            continue;
+        }
+        if object::describe_object(&library.path())
+            .map_err(invalid)?
+            .objtype
+            != "*LIB"
+        {
+            continue;
+        }
+        for entry in fs::read_dir(library.path())? {
+            let entry = entry?;
+            if entry.file_type()?.is_symlink() {
+                return Err(invalid("Unsafe catalog alias during dependency scan"));
+            }
+            if object::describe_object(&entry.path())
+                .map_err(invalid)?
+                .objtype
+                != "*JOBD"
+            {
+                continue;
+            }
+            let file = fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(entry.path())?;
+            let metadata = file.metadata()?;
+            if !metadata.is_file()
+                || metadata.nlink() != 1
+                || metadata.uid() != unsafe { libc::geteuid() }
+                || metadata.mode() & 0o077 != 0
+                || metadata.len() > 32768
+            {
+                return Err(invalid("Unsafe JOBD dependency payload"));
+            }
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            file.take(32769).read_to_end(&mut bytes)?;
+            if bytes.len() > 32768 {
+                return Err(invalid("Oversized JOBD dependency payload"));
+            }
+            let definition: JobDefinition = serde_json::from_slice(&bytes)
+                .map_err(|_| invalid("Invalid JOBD dependency payload"))?;
+            if definition.version != 1 {
+                return Err(invalid("Unknown JOBD dependency version"));
+            }
+            object::validate_object_name(&definition.queue)
+                .map_err(|_| invalid("Invalid JOBD queue reference"))?;
+            if definition.queue.eq_ignore_ascii_case(queue) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
 pub(in crate::service) fn handles(c: &str) -> bool {
     matches!(
         c,

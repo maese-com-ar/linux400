@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 20;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 21;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -30,10 +30,11 @@ impl CommandMetadata {
             | "CHGPFM" | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM"
             | "CRTCBLPGM" | "CALL" | "SNDPGMMSG" | "DSPMSG" | "SNDRPY" | "L400WAITMSG"
             | "L400DSPGRANT" | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR" | "L400STARTWTR"
-            | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR"
-            | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPWAIT" | "L400SPOOL"
-            | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ"
-            | "HLDSPOOL" | "RLSSPOOL" => "L2",
+            | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD" | "L400ADDJOBQE" | "L400RMVSBSD"
+            | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ" | "L400CRTCLS" | "L400DSPCLS"
+            | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR"
+            | "L400AUTPLAN" | "L400DSPWAIT" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF"
+            | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -1262,6 +1263,177 @@ const DTAQ_RECEIVE_PARAMS: &[CommandParameter] = &[
         default: "0",
     },
 ];
+const BATCH_SBS_CREATE_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "SBS",
+        type_: "QUALIFIED",
+        required: true,
+        values: "QSYS/OBJECT",
+        default: "",
+    },
+    CommandParameter {
+        name: "TEXT",
+        type_: "CHAR",
+        required: false,
+        values: "",
+        default: "",
+    },
+];
+const BATCH_SBS_ADD_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "SBS",
+        type_: "QUALIFIED",
+        required: true,
+        values: "QSYS/OBJECT",
+        default: "",
+    },
+    CommandParameter {
+        name: "OBJID",
+        type_: "CHAR",
+        required: true,
+        values: "Reviewed persistent ID",
+        default: "",
+    },
+    CommandParameter {
+        name: "MAXACT",
+        type_: "UINT",
+        required: false,
+        values: "1..64",
+        default: "1",
+    },
+];
+const BATCH_SBS_REMOVE_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "SBS",
+        type_: "QUALIFIED",
+        required: true,
+        values: "QSYS/OBJECT",
+        default: "",
+    },
+    CommandParameter {
+        name: "OBJID",
+        type_: "CHAR",
+        required: true,
+        values: "Reviewed persistent ID",
+        default: "",
+    },
+];
+const BATCH_SBS_DELETE_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "SBS",
+        type_: "QUALIFIED",
+        required: true,
+        values: "QSYS/OBJECT",
+        default: "",
+    },
+    CommandParameter {
+        name: "OBJID",
+        type_: "CHAR",
+        required: true,
+        values: "Reviewed persistent ID",
+        default: "",
+    },
+    CommandParameter {
+        name: "CONFIRM",
+        type_: "CHAR",
+        required: true,
+        values: "*YES",
+        default: "",
+    },
+];
+const BATCH_QUEUE_CREATE_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "JOBQ",
+        type_: "QUALIFIED",
+        required: true,
+        values: "QSYS/OBJECT",
+        default: "",
+    },
+    CommandParameter {
+        name: "TEXT",
+        type_: "CHAR",
+        required: false,
+        values: "",
+        default: "",
+    },
+];
+const BATCH_QUEUE_ADD_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "JOBQ",
+        type_: "QUALIFIED",
+        required: true,
+        values: "QSYS/OBJECT",
+        default: "",
+    },
+    CommandParameter {
+        name: "OBJID",
+        type_: "CHAR",
+        required: true,
+        values: "Reviewed persistent ID",
+        default: "",
+    },
+    CommandParameter {
+        name: "SBS",
+        type_: "QUALIFIED",
+        required: true,
+        values: "QSYS/OBJECT",
+        default: "",
+    },
+    CommandParameter {
+        name: "SBSID",
+        type_: "CHAR",
+        required: true,
+        values: "Reviewed persistent subsystem ID",
+        default: "",
+    },
+    CommandParameter {
+        name: "MAXACT",
+        type_: "UINT",
+        required: false,
+        values: "1..64",
+        default: "1",
+    },
+];
+const BATCH_QUEUE_REMOVE_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "JOBQ",
+        type_: "QUALIFIED",
+        required: true,
+        values: "QSYS/OBJECT",
+        default: "",
+    },
+    CommandParameter {
+        name: "OBJID",
+        type_: "CHAR",
+        required: true,
+        values: "Reviewed persistent ID",
+        default: "",
+    },
+];
+const BATCH_QUEUE_DELETE_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "JOBQ",
+        type_: "QUALIFIED",
+        required: true,
+        values: "QSYS/OBJECT",
+        default: "",
+    },
+    CommandParameter {
+        name: "OBJID",
+        type_: "CHAR",
+        required: true,
+        values: "Reviewed persistent ID",
+        default: "",
+    },
+    CommandParameter {
+        name: "CONFIRM",
+        type_: "CHAR",
+        required: true,
+        values: "*YES",
+        default: "",
+    },
+];
+
 const CMD_PARAMS: &[CommandParameter] = &[CommandParameter {
     name: "CMD",
     type_: "NAME",
@@ -2207,6 +2379,54 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         text: "Power down system",
         authority: "*ALL",
         parameters: POWER_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400CRTSBSD",
+        text: "Create unregistered QSYS subsystem object",
+        authority: "*CHANGE",
+        parameters: BATCH_SBS_CREATE_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400CRTJOBQ",
+        text: "Create unregistered QSYS job queue object",
+        authority: "*CHANGE",
+        parameters: BATCH_QUEUE_CREATE_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400ADDSBSD",
+        text: "Register reviewed subsystem stopped",
+        authority: "*ALL",
+        parameters: BATCH_SBS_ADD_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400ADDJOBQE",
+        text: "Register reviewed job queue held with pinned subsystem",
+        authority: "*ALL",
+        parameters: BATCH_QUEUE_ADD_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400RMVSBSD",
+        text: "Detach stopped subsystem with no durable references",
+        authority: "*ALL",
+        parameters: BATCH_SBS_REMOVE_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400RMVJOBQE",
+        text: "Detach held queue with no job history",
+        authority: "*ALL",
+        parameters: BATCH_QUEUE_REMOVE_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400DLTSBSD",
+        text: "Delete reviewed detached subsystem object",
+        authority: "*ALL",
+        parameters: BATCH_SBS_DELETE_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400DLTJOBQ",
+        text: "Delete reviewed detached job queue object",
+        authority: "*ALL",
+        parameters: BATCH_QUEUE_DELETE_PARAMS,
     },
     CommandMetadata {
         name: "L400CRTCLS",

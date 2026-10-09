@@ -9,6 +9,37 @@ fn main() {
     let a: Vec<_> = std::env::args().collect();
     assert_eq!(a.len(), 4, "socket mode writer");
     let session = SessionContext::with_runtime(720021, a[1].clone().into());
+    if a[2] == "batch-f4" {
+        let mut form =
+            os400_tui::screens::cmd_line::CommandLine::with_command(session, Some(&a[3]), true);
+        let mut captures = vec![];
+        for (w, h) in [(80, 24), (132, 27)] {
+            let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+            terminal.draw(|f| form.render(f)).unwrap();
+            let buffer = terminal.backend().buffer();
+            let cells=(0..h).map(|y|(0..w).map(|x|{let c=&buffer[(x,y)];serde_json::json!({"text":c.symbol(),"fg":format!("{:?}",c.fg),"bg":format!("{:?}",c.bg),"underline":false})}).collect::<Vec<_>>()).collect::<Vec<_>>();
+            let text = cells
+                .iter()
+                .map(|row| {
+                    row.iter()
+                        .map(|cell| cell["text"].as_str().unwrap())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(text.contains("OBJID") && text.contains("SBSID"));
+            captures.push(serde_json::json!({"width":w,"height":h,"cells":cells}));
+        }
+        assert_eq!(
+            form.handle_key(KeyEvent::from(KeyCode::F(12))).next,
+            Some(ScreenId::Back)
+        );
+        println!(
+            "{}",
+            serde_json::json!({"result":"passed","schema":l400::cmd::COMMAND_METADATA_SCHEMA_VERSION,"captures":captures})
+        );
+        return;
+    }
     if a[2] == "configure" {
         let mut form = WriterConfig::new(session);
         for (i, value) in [a[3].as_str(), "QSYS/LIFEQ", "SINK"]

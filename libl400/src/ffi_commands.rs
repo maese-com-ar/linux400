@@ -2388,6 +2388,9 @@ pub extern "C" fn l400_strsql() {
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_crtjobq(spec: *const c_char) {
     let spec_str = c_str_to_string(spec);
+    if forward_spool_command("CRTJOBQ", &spec_str) {
+        return;
+    }
     let Some(fields) = parse_command_fields(&spec_str) else {
         return;
     };
@@ -2486,6 +2489,9 @@ pub extern "C" fn l400_crtjobq(spec: *const c_char) {
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dltjobq(spec: *const c_char) {
     let spec_str = c_str_to_string(spec);
+    if forward_spool_command("DLTJOBQ", &spec_str) {
+        return;
+    }
     let Some(fields) = parse_command_fields(&spec_str) else {
         return;
     };

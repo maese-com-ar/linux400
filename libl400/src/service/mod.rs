@@ -1139,6 +1139,31 @@ fn execute_request(
         }
         return response;
     }
+    if batch::objects::handles(&request.command.trim().to_ascii_uppercase()) {
+        let result = (|| {
+            let _locked = catalog_lock
+                .try_write()
+                .map_err(|_| invalid("Catalog busy; retry batch lifecycle phase"))?;
+            if let Some(guard) = kernel_guard {
+                guard.check()?;
+            }
+            if filesystem::pending(&session.context.root)? || crate::cancellation::requested() {
+                return Err(invalid("Catalog recovery/cancellation required"));
+            }
+            let manager = session
+                .batch
+                .as_ref()
+                .ok_or_else(|| invalid("Scheduler not configured"))?;
+            batch::objects::command(manager, session, &request)
+        })();
+        return Response {
+            session: Some(session.info()),
+            ..match result {
+                Ok(r) => r,
+                Err(e) => Response::status("CPF9898", e.to_string()),
+            }
+        };
+    }
     if batch::definitions::handles(&request.command.trim().to_ascii_uppercase()) {
         let result = (|| {
             let _locked = catalog_lock

@@ -356,6 +356,14 @@ impl Snapshot {
                 return Err(invalid("Catalog queue association inconsistent"));
             }
         }
+        let ids = self
+            .catalog_subsystems
+            .values()
+            .chain(self.catalog_queues.values().map(|b| &b.queue_id))
+            .collect::<BTreeSet<_>>();
+        if ids.len() != self.catalog_subsystems.len() + self.catalog_queues.len() {
+            return Err(invalid("Duplicate catalog identity in scheduler registry"));
+        }
         for (number, job) in &self.jobs {
             name(&job.name)?;
             job.context.validate()?;
@@ -601,6 +609,95 @@ impl Scheduler {
                 return Err(invalid("Queue catalog identity already pinned"));
             }
             state.catalog_queues.insert(queue.into(), binding);
+            Ok(())
+        })
+    }
+
+    /// Register only an explicitly reviewed object, as one durable decision.
+    pub fn register_catalog_subsystem(
+        &mut self,
+        subsystem: &str,
+        id: &str,
+        max_active: u32,
+    ) -> io::Result<()> {
+        self.change(|state| {
+            if state.subsystems.contains_key(subsystem)
+                || state.catalog_subsystems.contains_key(subsystem)
+            {
+                return Err(invalid("Subsystem already configured; no replacement"));
+            }
+            state.subsystems.insert(
+                subsystem.into(),
+                Subsystem {
+                    active: false,
+                    max_active,
+                },
+            );
+            state.catalog_subsystems.insert(subsystem.into(), id.into());
+            Ok(())
+        })
+    }
+    pub fn register_catalog_queue(
+        &mut self,
+        binding: QueueBinding,
+        max_active: u32,
+    ) -> io::Result<()> {
+        self.change(|state| {
+            if state.queues.contains_key(&binding.queue)
+                || state.catalog_queues.contains_key(&binding.queue)
+            {
+                return Err(invalid("Queue already configured; no replacement"));
+            }
+            state.queues.insert(
+                binding.queue.clone(),
+                JobQueue {
+                    subsystem: binding.subsystem.clone(),
+                    held: true,
+                    max_active,
+                },
+            );
+            state.catalog_queues.insert(binding.queue.clone(), binding);
+            Ok(())
+        })
+    }
+    /// No history purge: every durable job reference prevents detachment.
+    pub fn unregister_catalog_queue(&mut self, queue: &str, id: &str) -> io::Result<()> {
+        self.change(|state| {
+            let binding = state
+                .catalog_queues
+                .get(queue)
+                .ok_or_else(|| invalid("Queue catalog binding missing"))?;
+            if binding.queue_id != id
+                || !state.queues[queue].held
+                || state.jobs.values().any(|j| {
+                    j.queue == queue || j.binding.as_ref().is_some_and(|b| b.queue_id == id)
+                })
+            {
+                return Err(invalid(
+                    "Queue identity, hold or durable references prevent detachment",
+                ));
+            }
+            state.catalog_queues.remove(queue);
+            state.queues.remove(queue);
+            Ok(())
+        })
+    }
+    pub fn unregister_catalog_subsystem(&mut self, subsystem: &str, id: &str) -> io::Result<()> {
+        self.change(|state| {
+            if state.catalog_subsystems.get(subsystem).map(String::as_str) != Some(id)
+                || state.subsystems.get(subsystem).is_none_or(|s| s.active)
+                || state.queues.values().any(|q| q.subsystem == subsystem)
+                || state
+                    .jobs
+                    .values()
+                    .any(|j| j.binding.as_ref().is_some_and(|b| b.subsystem_id == id))
+            {
+                return Err(invalid(
+                    "Subsystem identity, activity or durable references prevent detachment",
+                ));
+            }
+            state.catalog_subsystems.remove(subsystem);
+            state.subsystems.remove(subsystem);
             Ok(())
         })
     }
@@ -1032,6 +1129,110 @@ mod tests {
         assert_eq!(scheduler.snapshot().unwrap().version, VERSION);
         assert_eq!(scheduler.snapshot().unwrap().jobs[&n].number, n);
     }
+    #[test]
+    fn catalog_registry_phases_preserve_holds_limits_and_all_history() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("store");
+        let mut s = Scheduler::open(&dir).unwrap();
+        s.register_catalog_subsystem("SBS", "sbs-id", 1).unwrap();
+        let b = QueueBinding {
+            queue: "QUEUE".into(),
+            queue_id: "queue-id".into(),
+            subsystem: "SBS".into(),
+            subsystem_id: "sbs-id".into(),
+        };
+        s.register_catalog_queue(b.clone(), 2).unwrap();
+        let n = s
+            .submit("FIRST", "QUEUE", "CALL PGM(QGPL/P)", context(), 50)
+            .unwrap();
+        let second = s
+            .submit("SECOND", "QUEUE", "CALL PGM(QGPL/P)", context(), 50)
+            .unwrap();
+        assert!(s.claim_next().unwrap().is_none());
+        s.configure_subsystem(
+            "SBS",
+            Subsystem {
+                active: true,
+                max_active: 1,
+            },
+        )
+        .unwrap();
+        assert!(s.claim_next().unwrap().is_none());
+        s.configure_queue(
+            "QUEUE",
+            JobQueue {
+                held: false,
+                subsystem: "SBS".into(),
+                max_active: 2,
+            },
+        )
+        .unwrap();
+        assert_eq!(s.claim_next().unwrap().unwrap().number, n);
+        assert!(s.claim_next().unwrap().is_none());
+        s.finish(
+            n,
+            JobResult::LaunchError("synthetic failure before executable".into()),
+        )
+        .unwrap();
+        s.cancel_pending(second).unwrap();
+        s.configure_queue(
+            "QUEUE",
+            JobQueue {
+                held: true,
+                subsystem: "SBS".into(),
+                max_active: 2,
+            },
+        )
+        .unwrap();
+        s.configure_subsystem(
+            "SBS",
+            Subsystem {
+                active: false,
+                max_active: 1,
+            },
+        )
+        .unwrap();
+        let saved = s.snapshot().unwrap().clone();
+        assert!(s.unregister_catalog_queue("QUEUE", "queue-id").is_err());
+        assert!(s.unregister_catalog_subsystem("SBS", "sbs-id").is_err());
+        assert_eq!(s.snapshot().unwrap(), &saved);
+        drop(s);
+        let s = Scheduler::open(&dir).unwrap();
+        assert_eq!(s.snapshot().unwrap(), &saved);
+        assert_eq!(s.snapshot().unwrap().jobs[&n].binding.as_ref(), Some(&b));
+    }
+    #[test]
+    fn empty_catalog_detachment_is_atomic_reviewed_and_not_resurrected() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("store");
+        let mut s = Scheduler::open(&dir).unwrap();
+        let before = s.snapshot().unwrap().clone();
+        assert!(s.register_catalog_subsystem("BAD", "id", 0).is_err());
+        assert_eq!(s.snapshot().unwrap(), &before);
+        s.register_catalog_subsystem("SBS", "id", 2).unwrap();
+        let before = s.snapshot().unwrap().clone();
+        assert!(s.register_catalog_subsystem("OTHER", "id", 1).is_err());
+        assert!(s.unregister_catalog_subsystem("SBS", "stale").is_err());
+        assert_eq!(s.snapshot().unwrap(), &before);
+        let b = QueueBinding {
+            queue: "QUEUE".into(),
+            queue_id: "queue-id".into(),
+            subsystem: "SBS".into(),
+            subsystem_id: "id".into(),
+        };
+        s.register_catalog_queue(b, 1).unwrap();
+        assert!(s.unregister_catalog_subsystem("SBS", "id").is_err());
+        assert!(s.unregister_catalog_queue("QUEUE", "stale").is_err());
+        s.unregister_catalog_queue("QUEUE", "queue-id").unwrap();
+        s.unregister_catalog_subsystem("SBS", "id").unwrap();
+        let before = s.snapshot().unwrap().clone();
+        drop(s);
+        let s = Scheduler::open(&dir).unwrap();
+        assert_eq!(s.snapshot().unwrap(), &before);
+        assert!(s.snapshot().unwrap().queues.is_empty());
+        assert!(s.snapshot().unwrap().subsystems.is_empty());
+    }
+
     #[test]
     fn catalog_bindings_are_atomic_immutable_and_survive_uncertain_recovery() {
         let (root, mut s) = fixture(1);

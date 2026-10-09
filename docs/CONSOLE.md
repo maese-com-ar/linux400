@@ -83,3 +83,32 @@ L400CRTCLS/L400DSPCLS/L400CRTJOBD/L400DSPJOBD. Son definiciones privadas inmutab
 SBMJOB JOBD(LIB/OBJ) captura sus defaults y límites acotados sin sustituir identidad.
 CPUSEC/MEMMB/TIMEOUT son extensiones Linux/400, distintas de CRTCLS de IBM.
 No hay pantalla dedicada, editor de clases ni routing operacional en este bloque.
+
+
+### JOBQ/SBSD: fases explícitas Linux/400
+
+Los comandos L400 actuales aceptan QSYS/OBJ explícito. Crear un objeto no registra
+el scheduler. La respuesta entrega OBJECT_ID para revisar la fase siguiente.
+L400ADDSBSD registra detenido; L400ADDJOBQE registra retenido y exige OBJID de la
+cola y SBSID del subsistema. MAXACT admite 1..64 en estas extensiones. F4 muestra
+los parámetros mediante metadata v21.
+
+```text
+L400CRTSBSD SBS(QSYS/MYSBS)
+L400CRTJOBQ JOBQ(QSYS/MYJOBQ)
+L400ADDSBSD SBS(QSYS/MYSBS) OBJID(ID_REVISADO_DEL_SBS) MAXACT(1)
+L400ADDJOBQE JOBQ(QSYS/MYJOBQ) OBJID(ID_REVISADO_DE_COLA) SBS(QSYS/MYSBS) SBSID(ID_REVISADO_DEL_SBS) MAXACT(1)
+```
+
+SBMJOB JOBQ(MYJOBQ) conserva una admisión autenticada. STRSBS SBS(MYSBS) y RLSJOBQ
+JOBQ(MYJOBQ) habilitan despacho explícitamente; cada uno solo conserva el otro
+control. El job captura los IDs y los verifica nuevamente al lanzar.
+
+Para una cola sin jobs ni historial ni JOBD dependientes, L400RMVJOBQE exige cola
+retenida e ID revisado; luego L400DLTJOBQ exige el mismo ID y CONFIRM(*YES). Para
+subsistema sin colas/referencias, ENDSBS precede L400RMVSBSD, seguido por
+L400DLTSBSD con confirmación. Retirar no borra el objeto; borrar no purga referencias.
+Una reapertura entre fases conserva esa distinción. QBATCH/QBATCHSBS mantienen su
+lifecycle bootstrap. Las extensiones no completan routing, recursos agregados,
+retención ni semántica integral IBM i; [D05](architecture/D05-durable-scheduler.md)
+detalla contratos, recuperación y límites verificados.

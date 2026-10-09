@@ -2,6 +2,63 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Continuación cloud — lifecycle JOBQ/SBSD explícito, 2026-10-09
+
+Partida 6c1b093f59d6bfb423e4d29b7898d8bd88679b3e, identidad de asociaciones
+publicada en PR 17 OPEN/draft y [CI 37863177677](https://github.com/andrescastiglia/linux400/actions/runs/37863177677)
+success exacta Tests + smoke y Build ISO. Bundle identities/evidencia/checksums,
+clones cloud independientes/fsck/nueve hashes verificados. develop/testing/main
+sin mover, misma única rama adicional; sin trabajo concurrente ajeno.
+
+[D05](../architecture/D05-durable-scheduler.md) y [CONSOLE](../CONSOLE.md):
+L400CRTSBSD/L400CRTJOBQ crean catálogo privado journaled con ID nuevo y sin registro.
+L400ADDSBSD/L400ADDJOBQE exigen IDs revisados, *ALL de objetos/*USE y *CHANGE de
+biblioteca/NSS, y registran detenido/retenido con MAXACT(1..64) en decisión durable
+única. L400RMVJOBQE/L400RMVSBSD retiran sólo cola retenida/subsistema detenido sin
+refs; namespace queda intacto. L400DLTJOBQ/L400DLTSBSD requieren registro ausente,
+ID revisado y CONFIRM(*YES), sin purge. Todas las fases bajo catálogo write →
+mutex scheduler, guard y ausencia de recovery/cancelación. QBATCH/QBATCHSBS
+bootstrap protegidos; sin USER/owner/path override, overwrite o adopción.
+
+No transacción conjunta entre stores ni registro automático: recovery entre
+crear/registrar o retirar/borrar conserva objeto no operativo y requiere fase
+explícita revisada. Todo historial de job bloquea detach/delete, incluso terminal;
+JOBD dependientes en cualquier biblioteca también bloquean por nombre legacy de
+cola, conservadoramente. Payload/schema/alias inseguro impide probar ausencia;
+error no revela valores privados. IDs duplicados de registry rechazados. F4 v21;
+la ABI C CRTJOBQ/DLTJOBQ con runtime configurado no tiene fallback local ni tras
+error; las rutas históricas unconfigured trusted no son autoridad del servicio.
+
+**568 tests Rust**, ocho nuevos. Formato, Clippy workspace userspace-all-targets,
+build frozen/scanner pasaron; el único ejemplo F4 cambiado después se formateó,
+lintó y reconstruyó focalmente, reutilizando servicio/SDK intactos. **915 checks
+nativos** finales: 300 spool/writers/UI/FFI/JOBD-CLS/IDs/lifecycle (57 adicionales),
+123 mensajes, ocho inquiry core y 484 runtime/toolchain/PostgreSQL 18.6. Peers reales,
+fases/restart, job efectivo por cola/subsistema nuevo sólo tras start/release,
+historial y JOBD conservados, empty detach/delete/recreate con ID distinto,
+C API socket ausente sin alterar namespace local. Capturas F4 80×24 y 132×27
+inspeccionadas: OBJID/SBSID/default MAXACT presentes; F12 deja snapshot byte-idéntico.
+QSYSOPR metadata/permisos byte-idénticos. Polling no contado.
+
+Primera sonda intentó DSPCMD, no disponible por runtime; corregida para formulario
+TUI F4 real, no endpoint inventado ni test deshabilitado. Fallo inicial de formato
+del nuevo ejemplo conservado/corregido; ninguna assertion relajada. Primera falla
+intermitente de revocación del bloque anterior sigue sin causa confirmada; logs
+preservados, repetición completa actual de mensajes pasó. Auditor oficial actual
+Rust 1.99/27 de 28 directas latest compatible, excepción LLVM documentada; no
+manifests/locks/pin cambiados ni fuentes de plataforma 403 eludidas. No califica
+paquetes de plataforma como latest ni kernel/full desde dev.
+
+Evidencia/SHA/publicación/CI terminal en
+output/validation/cloud-batch-lifecycle-20261009/summary.json; bundle previsto
+/workspace/linux400-cloud-batch-lifecycle-20261009.bundle y tar/checksums asociados,
+recuperación independiente cloud. Siguiente bloque: vista read-only/UI del registro
+subsystems/colas y lifecycle/referencias de JOBD/CLS con IDs de dependencias;
+reconciliación operacional de identidades legacy, otras bibliotecas, routing,
+recursos agregados/cgroups, periodicidad, mensajes/data areas/spool/writers
+operacionales y F05–F13 siguen íntegros. Sin promoción/merge17/tag/release/deploy,
+migraciones reales, credenciales/permisos persistentes o gates/full/ISO final aceptados.
+
 ## Continuación cloud — JOBQ/SBSD por identidad, 2026-10-09
 
 Partida 87ec253a0c939eb57fd6d91e63dd638714f1cfa3, PR 17 OPEN/draft,

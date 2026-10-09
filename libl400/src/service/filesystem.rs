@@ -802,6 +802,51 @@ mod tests {
         operation
     }
     #[test]
+    fn batch_namespace_journal_recovery_never_registers_or_repeats_effects() {
+        for kind in ["*JOBQ", "*SBSD"] {
+            for deleting in [false, true] {
+                let root = tempfile::tempdir().unwrap();
+                recover(root.path()).unwrap();
+                fs::create_dir(root.path().join("QSYS")).unwrap();
+                let path = root.path().join("QSYS/RECOVER");
+                let stage = root.path().join(STAGE).join("batch");
+                let source = if deleting { &path } else { &stage };
+                fs::write(source, b"").unwrap();
+                xattr::set(source, "user.l400.objtype", kind.as_bytes()).unwrap();
+                xattr::set(source, ID_ATTR, b"persistent-recovery-id").unwrap();
+                let action = if deleting {
+                    Action::Remove {
+                        path: "QSYS/RECOVER".into(),
+                        identity: Identity::read(source).unwrap(),
+                    }
+                } else {
+                    Action::Move {
+                        from: relative(root.path(), source).unwrap(),
+                        to: "QSYS/RECOVER".into(),
+                        identity: Identity::read(source).unwrap(),
+                    }
+                };
+                journal(root.path(), vec![action.clone()]);
+                apply(root.path(), &action).unwrap();
+                recover(root.path()).unwrap();
+                recover(root.path()).unwrap();
+                assert_eq!(path.exists(), !deleting);
+                if !deleting {
+                    assert_eq!(object_id(&path).unwrap(), "persistent-recovery-id");
+                }
+                assert!(!pending(root.path()).unwrap());
+                assert_eq!(fs::read_dir(root.path().join(AUDIT)).unwrap().count(), 1);
+                let _manager = crate::service::batch::Manager::open(root.path()).unwrap();
+                let snapshot: crate::scheduler::Snapshot = serde_json::from_slice(
+                    &fs::read(root.path().join(".scheduler/state.json")).unwrap(),
+                )
+                .unwrap();
+                assert!(!snapshot.queues.contains_key("RECOVER"));
+                assert!(!snapshot.subsystems.contains_key("RECOVER"));
+            }
+        }
+    }
+    #[test]
     fn outq_staging_recovers_published_move_without_replacing_identity() {
         let root = tempfile::tempdir().unwrap();
         recover(root.path()).unwrap();

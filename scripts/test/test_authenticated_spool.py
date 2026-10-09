@@ -23,13 +23,16 @@ def main():
     parser.add_argument("--continuous", action="store_true")
     parser.add_argument("--job-definitions", action="store_true")
     parser.add_argument("--batch-identities", action="store_true")
+    parser.add_argument("--batch-lifecycle", action="store_true")
     args = parser.parse_args()
+    if args.batch_lifecycle and not args.batch_identities:
+        parser.error("--batch-lifecycle requires --batch-identities")
     if args.batch_identities and not args.job_definitions:
         parser.error("--batch-identities requires --job-definitions")
     binaries = [args.bin_dir / p for p in ["l400-runtime", "l400-session", "l400-bootstrap", "examples/spool_fixture"]]
     if args.operator_ui:
         binaries.append(args.bin_dir / "examples/spool_operator_probe")
-    if args.continuous:
+    if args.continuous or args.batch_lifecycle:
         binaries.append(args.bin_dir / "examples/writer_operator_probe")
     if args.job_definitions:
         binaries.append(args.bin_dir / "examples/class_limits_probe")
@@ -60,21 +63,34 @@ def main():
             source.write_text('''#include "l400_runtime.h"
 #include <stdio.h>
 extern void l400_dspsplf(const char*);
+extern void l400_crtjobq(const char*);
+extern void l400_dltjobq(const char*);
 int main(int argc,char**argv){
  if(argc!=2)return 3;
  l400_dspsplf(argv[1]);
  printf("CPF=%u\\n",l400_last_cpf_code());
- return l400_last_cpf_code()==0?2:0;
+ if(l400_last_cpf_code()==0)return 2;
+ l400_crtjobq("JOBQ(NEWFFI)"); printf("CRT=%u\\n",l400_last_cpf_code());
+ if(l400_last_cpf_code()!=9898)return 4;
+ l400_dltjobq("JOBQ(KEEPFFI)"); printf("DLT=%u\\n",l400_last_cpf_code());
+ return l400_last_cpf_code()!=9898?5:0;
 }
 ''')
             executable = p / "probe"
             run("cc", str(source), "-I", "libl400/include", str(args.bin_dir / "libl400.a"), "-lm", "-ldl", "-lpthread", "-o", str(executable))
             environment = dict(os.environ, L400_RUNTIME_SOCKET=str(p / "missing.sock"), L400_SPOOL_DIR=directory)
+            raw_root = p / "raw-root"
+            (raw_root / "QSYS").mkdir(parents=True)
+            kept = raw_root / "QSYS" / "KEEPFFI"
+            kept.write_bytes(b"private-local-queue-must-stay")
+            environment["L400_ROOT"] = str(raw_root)
             environment.pop("L400_RUNTIME_FD", None)
             result = subprocess.run([str(executable), f"SPLF({report})"], env=environment, capture_output=True, text=True, timeout=15)
             verify("configured FFI transport failure returns CPF error", result.returncode == 0 and "CPF=9898" in result.stdout)
             verify("no FFI fallback leaks synthetic local payload", before.decode() not in result.stdout + result.stderr)
             verify("FFI failure leaves local source unchanged", report.read_bytes() == before)
+            verify("configured CRTJOBQ transport failure has no local fallback", "CRT=9898" in result.stdout and not (raw_root / "QSYS" / "NEWFFI").exists())
+            verify("configured DLTJOBQ transport failure preserves local namespace", "DLT=9898" in result.stdout and kept.read_bytes() == b"private-local-queue-must-stay")
 
     def response(p):
         if not select.select([p.stdout], [], [], 15)[0]:
@@ -407,6 +423,67 @@ int main(int argc,char**argv){
                 verify("failed original binding survives repeated recovery without replay", current["STATE"] == "Failed" and current["PID"] is None)
                 fixture("restore-" + target)
             verify("synthetic catalog identity restored without scheduler rebinding", command(producer, "WRKJOBQ JOBQ(QBATCH)")["code"] == "CPF0000")
+        if args.batch_lifecycle:
+            sid = row(command(producer, "L400CRTSBSD SBS(QSYS/LIFESBS) TEXT('synthetic stopped subsystem')"))["OBJECT_ID"]
+            qid = row(command(producer, "L400CRTJOBQ JOBQ(QSYS/LIFEJOBQ)"))["OBJECT_ID"]
+            command(producer, "SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) JOBD(QSYS/GOODDESC) JOBQ(LIFEJOBQ)", False)
+            stop(); start(); producer, _ = client(1001)
+            snapshot = json.loads(run("docker", "exec", name, "cat", "/data/.scheduler/state.json"))
+            verify("catalog-only objects survive recovery without registry adoption", "LIFEJOBQ" not in snapshot["queues"] and "LIFESBS" not in snapshot["subsystems"])
+            foreign, _ = client(65534)
+            command(foreign, f"L400ADDSBSD SBS(QSYS/LIFESBS) OBJID({sid})", False)
+            command(producer, f"L400ADDSBSD SBS(QSYS/LIFESBS) OBJID(stale)", False)
+            command(producer, f"L400ADDSBSD SBS(QSYS/LIFESBS) OBJID({sid}) MAXACT(65)", False)
+            command(producer, f"L400ADDSBSD SBS(QSYS/LIFESBS) OBJID({sid})")
+            command(producer, f"L400ADDJOBQE JOBQ(QSYS/LIFEJOBQ) OBJID({qid}) SBS(QSYS/LIFESBS) SBSID(stale)", False)
+            registered = row(command(producer, f"L400ADDJOBQE JOBQ(QSYS/LIFEJOBQ) OBJID({qid}) SBS(QSYS/LIFESBS) SBSID({sid})"))
+            verify("identity-reviewed queue registration starts held", registered["PHASE"] == "REGISTERED_HELD")
+            command(producer, f"L400DLTJOBQ JOBQ(QSYS/LIFEJOBQ) OBJID({qid}) CONFIRM(*YES)", False)
+            n = int(command(producer, "SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) JOBD(QSYS/GOODDESC) JOBQ(LIFEJOBQ)")["message"].split()[1])
+            stop(); start(); producer, _ = client(1001)
+            verify("registered held queue and stopped subsystem survive recovery", row(command(producer, f"WRKJOB JOB({n})"))["STATE"] == "Queued")
+            command(producer, "RLSJOBQ JOBQ(LIFEJOBQ)")
+            verify("release queue does not start stopped subsystem", row(command(producer, f"WRKJOB JOB({n})"))["STATE"] == "Queued")
+            command(producer, "STRSBS SBS(LIFESBS)")
+            deadline = time.monotonic() + 10
+            while True:
+                producer.stdin.write(f"WRKJOB JOB({n})\n"); producer.stdin.flush(); current = row(response(producer))
+                if current["STATE"] == "Completed": break
+                if time.monotonic() > deadline: raise TimeoutError("registered batch queue did not dispatch")
+                time.sleep(.05)
+            verify("explicit subsystem start launches native job under reviewed associations", current["PID"] is not None and current["SUBSYSTEM"] == "LIFESBS")
+            command(producer, "HLDJOBQ JOBQ(LIFEJOBQ)")
+            command(producer, "ENDSBS SBS(LIFESBS)")
+            command(producer, f"L400RMVJOBQE JOBQ(QSYS/LIFEJOBQ) OBJID({qid})", False)
+            command(producer, f"L400DLTJOBQ JOBQ(QSYS/LIFEJOBQ) OBJID({qid}) CONFIRM(*YES)", False)
+            command(producer, f"L400RMVSBSD SBS(QSYS/LIFESBS) OBJID({sid})", False)
+            stop(); start(); producer, _ = client(1001)
+            verify("terminal job history remains bound after rejected removal and recovery", row(command(producer, f"WRKJOB JOB({n})"))["STATE"] == "Completed")
+            empty_sid = row(command(producer, "L400CRTSBSD SBS(QSYS/EMPTYSBS)"))["OBJECT_ID"]
+            empty_qid = row(command(producer, "L400CRTJOBQ JOBQ(QSYS/EMPTYJOBQ)"))["OBJECT_ID"]
+            command(producer, f"L400ADDSBSD SBS(QSYS/EMPTYSBS) OBJID({empty_sid})")
+            command(producer, f"L400ADDJOBQE JOBQ(QSYS/EMPTYJOBQ) OBJID({empty_qid}) SBS(QSYS/EMPTYSBS) SBSID({empty_sid})")
+            command(producer, f"L400RMVSBSD SBS(QSYS/EMPTYSBS) OBJID({empty_sid})", False)
+            command(producer, f"L400RMVJOBQE JOBQ(QSYS/EMPTYJOBQ) OBJID({empty_qid})")
+            stop(); start(); producer, _ = client(1001)
+            snapshot = json.loads(run("docker", "exec", name, "cat", "/data/.scheduler/state.json"))
+            verify("detached catalog queue survives recovery without automatic registration", "EMPTYJOBQ" not in snapshot["queues"])
+            command(producer, f"L400DLTJOBQ JOBQ(QSYS/EMPTYJOBQ) OBJID({empty_qid})", False)
+            command(producer, f"L400DLTJOBQ JOBQ(QSYS/EMPTYJOBQ) OBJID({empty_qid}) CONFIRM(*YES)")
+            command(producer, f"L400RMVSBSD SBS(QSYS/EMPTYSBS) OBJID({empty_sid})")
+            command(producer, f"L400DLTSBSD SBS(QSYS/EMPTYSBS) OBJID({empty_sid}) CONFIRM(*YES)")
+            recreated = row(command(producer, "L400CRTJOBQ JOBQ(QSYS/EMPTYJOBQ)"))["OBJECT_ID"]
+            verify("recreated unregistered job queue has a new identity", recreated != empty_qid)
+            command(producer, f"L400DLTJOBQ JOBQ(QSYS/EMPTYJOBQ) OBJID({empty_qid}) CONFIRM(*YES)", False)
+            command(producer, "L400CRTJOBD JOBD(QSYS/REFDESC) CLS(QSYS/GOODCLS) JOBQ(EMPTYJOBQ) CURLIB(QSYS) INLLIBL(QSYS QGPL)")
+            command(producer, f"L400DLTJOBQ JOBQ(QSYS/EMPTYJOBQ) OBJID({recreated}) CONFIRM(*YES)", False)
+            before = run("docker", "exec", name, "cat", "/data/.scheduler/state.json")
+            capture = json.loads(run("docker", "exec", "--user", "1001:1001", name, "/opt/writer_operator_probe", "/run/probe/runtime.sock", "batch-f4", "L400ADDJOBQE"))
+            verify("native contextual F4 renders reviewed association IDs at both widths", capture["result"] == "passed" and capture["schema"] == 21)
+            for screen in capture["captures"]:
+                directory = args.evidence.parent / "display"; directory.mkdir(parents=True, exist_ok=True)
+                (directory / f"batch-f4-{screen['width']}x{screen['height']}.json").write_text(json.dumps(screen) + "\n")
+            verify("native F4 cancel leaves scheduler decisions byte-identical", before == run("docker", "exec", name, "cat", "/data/.scheduler/state.json"))
         command(producer, "CRTOUTQ OUTQ(QSYS/LIFEQ) TEXT('synthetic queue')")
         qid=row(command(producer,"DSPOUTQ OUTQ(QSYS/LIFEQ)"))["QUEUE_ID"]
         foreign,_=client(65534)

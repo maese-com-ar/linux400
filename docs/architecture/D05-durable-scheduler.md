@@ -168,3 +168,56 @@ siguen rechazando JOBQ/SBSD. Configuración por nombre heredada del núcleo trus
 sin bindings no constituye autorización del servicio. Recursos agregados/routing,
 cgroups, planificación periódica y todo F05–F13 siguen pendientes. Policy kernel
 continúa v2.4: este bloque no cambia allowlist ni califica attachment/full/gates.
+
+
+## Lifecycle explícito de catálogo y registro, 2026-10-09
+
+Extensiones L400, limitadas actualmente a QSYS y objetos regulares privados:
+
+| Fase | Comandos | Efecto confirmado |
+| --- | --- | --- |
+| Crear catálogo | L400CRTSBSD SBS(QSYS/OBJ), L400CRTJOBQ JOBQ(QSYS/OBJ) | Staging/fsync/journal, owner del peer, public *EXCLUDE, ID nuevo; sin registro ni despacho. |
+| Registrar | L400ADDSBSD SBS(...) OBJID(...) MAXACT(1..64), L400ADDJOBQE JOBQ(...) OBJID(...) SBS(...) SBSID(...) MAXACT(1..64) | Una decisión durable configura subsistema detenido o cola retenida con IDs revisados. |
+| Retirar registro | L400RMVJOBQE JOBQ(...) OBJID(...), L400RMVSBSD SBS(...) OBJID(...) | Cola retenida sin jobs/historial/JOBD dependientes; subsistema detenido sin colas o referencias. Namespace e ID permanecen. |
+| Borrar catálogo | L400DLTJOBQ JOBQ(...) OBJID(...) CONFIRM(*YES), L400DLTSBSD SBS(...) OBJID(...) CONFIRM(*YES) | Sólo objetos ya desprendidos, sin refs de registro/jobs/JOBD; borrado journaled. |
+
+Crear y registrar son operaciones distintas, al igual que retirar y borrar. No se
+promete una transacción conjunta entre archivos de catálogo y snapshot scheduler.
+Una caída entre fases conserva el objeto sin registro; reabrir no importa objetos
+nuevos ni registra colas desprendidas. La continuación requiere repetir la fase
+explícita con ID revisado, autoridades actuales y estado consultado. Una respuesta
+incierta no autoriza retry ciego. Las respuestas identifican OBJECT_ID y PHASE;
+no implican ejecución. Los objetos bootstrap QBATCH/QBATCHSBS no se retiran ni
+recrean por estas extensiones.
+
+Todas las fases usan write lock de catálogo → mutex scheduler, NSS completo,
+guard y ausencia de journal/cancelación. Requieren *USE/*CHANGE de biblioteca;
+registro/retiro/borrado, *ALL de objeto y de subsistema asociado cuando corresponde.
+No USER/owner/path override, overwrite, purga o adopción de PID. IDs duplicados en
+registry se rechazan sin cambio parcial. Límites positivos y holds/start se
+conservan al reabrir y reservan cupos durables antes de ejecutar.
+
+Cualquier job referenciado, incluso Completed/Failed/Cancelled/Interrupted,
+impide retirar la cola. El scan de JOBD considera sus nombres legacy de cola
+conservadoramente en todas las bibliotecas del catálogo, aun sin job admitido:
+retiene la referencia y nunca revela payload privado. Archivo/schema inseguro,
+alias, hardlink o payload inválido impide demostrar ausencia de dependencias;
+la operación falla sin mutar. No implementa retención/borrado de JOBD ni libera
+referencias históricas mediante un parámetro oculto.
+
+F4 metadata v21 describe IDs/confirmación/fases. CRTJOBQ/DLTJOBQ de la ABI C local
+siguen siendo rutas históricas trusted cuando no hay runtime; con transporte
+configurado se remiten a éste, incluidos errores, y nunca hacen fallback local.
+Los nombres estándar antiguos no se reinterpretan como las extensiones L400 de
+fases explícitas: si el servicio no los implementa, devuelve error. La sonda C
+comprueba CPF9898 con socket ausente y que el namespace local permanezca intacto.
+
+Ocho unit tests nuevos cubren fases, autoridad/revisión/exclusión de catálogo,
+JOBD/historial, límites efectivos de despacho, IDs duplicados, recovery de journal
+y errores sin payload. Sondas sintéticas con peers reales comprueban un job nativo
+por cola/subsistema nuevos sólo tras release/start, restart antes/después de cada
+fase y rechazo de deletion tras historial. No catálogos reales operados, no perfil
+full/gates/ISO final aceptados. Continúan bibliotecas distintas de QSYS, edición y
+retención de definiciones, identidad de dependencia JOBD por ID en vez de nombre,
+reconciliación operacional de legacy, routing, recursos agregados/cgroups,
+periodicidad y resto F05–F13.
