@@ -2,12 +2,13 @@
 
 Estado: política v2.3 de apertura, ejecución, atributos reservados y nombres de objetos verificada en una VM. El perfil completo de la distribución permanece pendiente.
 
-La extensión de allowlist *JOBD/*CLS tiene contrato **v2.4**, con tipos añadidos al
-final y contadores anteriores estables. El guard del servicio exige v2.4 y rechaza
-un loader declarado v2.3 aunque el resto del status coincida. Pruebas userspace
-verifican parser/handshake; la verificación histórica de VM v2.3 no se transfiere
-a v2.4. Attachment/proveniencia del binario y calificación full de esta extensión
-siguen pendientes; no se instala ni cambia configuración de un loader real aquí.
+La extensión de allowlist *JOBD/*CLS/*RTGE tiene contrato **v2.5**. Se conservan
+los índices históricos (JOBD15, CLS16); RTGE17 se añade al final. El guard exige
+v2.5 y rechaza loaders v2.3/v2.4 aunque el resto del status coincida. Pruebas
+userspace verifican el contrato, no attachment ni aplicación kernel de RTGE.
+La evidencia histórica de VM v2.3 no califica esta extensión. No se cambia un
+status real para aparentar actualización, ni se instala/adjunta un loader aquí.
+Attachment/proveniencia del binario y perfil full siguen pendientes.
 
 ## Reglas
 

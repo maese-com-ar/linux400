@@ -65,7 +65,7 @@ pub struct RoutingRule {
 }
 
 impl RoutingRule {
-    fn validate(&self) -> io::Result<()> {
+    pub(crate) fn validate(&self) -> io::Result<()> {
         self.reference.validate()?;
         self.class.validate()?;
         name(&self.subsystem)?;
@@ -82,6 +82,24 @@ impl RoutingRule {
     }
 }
 
+pub(crate) fn validate_catalog(rules: &[RoutingRule]) -> io::Result<()> {
+    let mut names = BTreeSet::new();
+    let mut identities = BTreeSet::new();
+    let mut sequences_by_name = BTreeSet::new();
+    let mut sequences_by_id = BTreeSet::new();
+    for rule in rules {
+        rule.validate()
+            .map_err(|_| invalid("Invalid routing catalog"))?;
+        if !names.insert(&rule.reference.spec)
+            || !identities.insert(&rule.reference.id)
+            || !sequences_by_name.insert((&rule.subsystem, rule.sequence))
+            || !sequences_by_id.insert((&rule.subsystem_id, rule.sequence))
+        {
+            return Err(invalid("Ambiguous routing catalog"));
+        }
+    }
+    Ok(())
+}
 /// Select from a complete catalog snapshot, including inaccessible rules.
 /// Authorize only the deterministic winner; denial never falls back to another
 /// rule. Error messages contain no private rule names or comparison payloads.
@@ -93,21 +111,9 @@ pub fn select_authorized<'a>(
 ) -> io::Result<&'a RoutingRule> {
     binding.validate()?;
     data(routing_data)?;
-    let mut names = BTreeSet::new();
-    let mut identities = BTreeSet::new();
-    let mut sequences_by_name = BTreeSet::new();
-    let mut sequences_by_id = BTreeSet::new();
+    validate_catalog(rules)?;
     let mut selected: Option<&RoutingRule> = None;
     for rule in rules {
-        rule.validate()
-            .map_err(|_| invalid("Invalid routing catalog"))?;
-        if !names.insert(&rule.reference.spec)
-            || !identities.insert(&rule.reference.id)
-            || !sequences_by_name.insert((&rule.subsystem, rule.sequence))
-            || !sequences_by_id.insert((&rule.subsystem_id, rule.sequence))
-        {
-            return Err(invalid("Ambiguous routing catalog"));
-        }
         if rule.subsystem == binding.subsystem
             && rule.subsystem_id == binding.subsystem_id
             && (rule.comparison == "*ANY" || rule.comparison == routing_data)

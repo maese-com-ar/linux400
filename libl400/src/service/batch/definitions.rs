@@ -3,6 +3,7 @@ mod lifecycle;
 #[cfg(test)]
 mod queue_identity_tests;
 mod revisions;
+pub(super) mod routing;
 use super::super::*;
 use crate::{
     auth::{self, L400Authority},
@@ -279,7 +280,18 @@ pub(in crate::service) fn verify(session: &Session) -> io::Result<()> {
         }
         policy.validate()?;
         let (_, d) = load(session, Some(&policy.jobd.spec), true)?;
-        if d.is_none_or(|(_, p)| p != *policy) {
+        let mut expected = d.ok_or_else(|| invalid("Admitted JOBD missing"))?.1;
+        if let Some(admitted) = &policy.routing {
+            let binding = session
+                .batch_binding
+                .as_ref()
+                .ok_or_else(|| invalid("Routing binding missing"))?;
+            let rule = routing::reviewed_rule(session, &admitted.rule.spec)?;
+            crate::scheduler::routing::verify_admission(policy, &rule, binding, |_| Ok(()))?;
+            expected =
+                crate::scheduler::routing::capture(&expected, &rule, binding, &admitted.data)?;
+        }
+        if expected != *policy {
             return Err(invalid(
                 "Admitted definition changed; no replacement adoption",
             ));
@@ -293,6 +305,13 @@ fn visit_payloads(
     root: &Path,
     kind: &str,
     mut matched: impl FnMut(&[u8]) -> io::Result<bool>,
+) -> io::Result<bool> {
+    visit_payload_paths(root, kind, |_, bytes| matched(bytes))
+}
+fn visit_payload_paths(
+    root: &Path,
+    kind: &str,
+    mut matched: impl FnMut(&Path, &[u8]) -> io::Result<bool>,
 ) -> io::Result<bool> {
     for library in fs::read_dir(root)? {
         let library = library?;
@@ -344,7 +363,7 @@ fn visit_payloads(
             if bytes.len() > 32768 {
                 return Err(invalid("Oversized catalog definition dependency payload"));
             }
-            if matched(&bytes)? {
+            if matched(&entry.path(), &bytes)? {
                 return Ok(true);
             }
         }
@@ -391,20 +410,24 @@ pub(super) fn references_queue(root: &Path, queue: &str) -> io::Result<bool> {
 }
 
 pub(in crate::service) fn handles(c: &str) -> bool {
-    matches!(
-        c,
-        "L400REVCLS"
-            | "L400REVJOBD"
-            | "L400CRTCLS"
-            | "L400DSPCLS"
-            | "L400CRTJOBD"
-            | "L400DSPJOBD"
-            | "L400DSPDEF"
-            | "L400DLTCLS"
-            | "L400DLTJOBD"
-    )
+    routing::handles(c)
+        || matches!(
+            c,
+            "L400REVCLS"
+                | "L400REVJOBD"
+                | "L400CRTCLS"
+                | "L400DSPCLS"
+                | "L400CRTJOBD"
+                | "L400DSPJOBD"
+                | "L400DSPDEF"
+                | "L400DLTCLS"
+                | "L400DLTJOBD"
+        )
 }
 pub(in crate::service) fn command(session: &Session, request: &Request) -> io::Result<Response> {
+    if routing::handles(&request.command.trim().to_ascii_uppercase()) {
+        return routing::command(session, request);
+    }
     if revisions::handles(&request.command.trim().to_ascii_uppercase()) {
         return revisions::command(session, request);
     }

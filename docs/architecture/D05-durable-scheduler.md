@@ -397,3 +397,47 @@ Próximo bloque: objetos y lifecycle de reglas inmutables, retención por todo
 historial/dependencias, comandos revisados y opt-in RTGDTA en SBMJOB, con pruebas
 nativas de selección/denegación/reinicio y límites reales. F05–F13 y recursos
 agregados/cgroups/periodicidad siguen completos y pendientes; ningún gate aceptado.
+
+
+## Routing efectivo autenticado, contrato L400 optativo (2026-10-09)
+
+El bloque posterior al contrato v5 conecta catálogo y scheduler sin habilitar
+routing implícito. `L400CRTRTG RTG(LIB/name) SBS(QSYS/name) SBSID(id) SEQ(1..9999)
+CMPVAL(exact|*ANY) CLS(LIB/class) CLSID(id) CLSDIGEST(hash) CONFIRM(*YES)` crea
+`*RTGE` inmutable mediante journal. Exige NSS actual, *ALL de SBS registrado por
+ID, *USE de clase y bibliotecas y *CHANGE destino. El payload v1 fija SBS nombre/ID,
+secuencia, comparación y clase ID/hash/límites revisados; ID propio lo genera el
+journal y no lo suministra el caller. No overwrite, grants/owner heredados ni
+cambios a definiciones fuente; objeto nuevo privado del creador autenticado.
+
+`L400DSPRTG RTG(...)` revisa ID/hash y dependencias con autoridades actuales.
+`L400DLTRTG RTG(...) OBJID(id) DIGEST(hash) CONFIRM(*YES)` requiere *ALL de regla
+y SBS, *CHANGE de biblioteca y ausencia de referencias por nombre o ID de **todo**
+el historial durable, incluidos terminales/fallidos/ack. Catálogo write -> mutex
+scheduler; ni purge ni fuerza. Las reglas retienen sus clases y SBS aun sin jobs;
+se elimina primero la regla unused. Operaciones genéricas no mutan RTGE. El tipo
+se añade al allowlist compartido como índice17, contrato v2.5; status v2.4 no puede
+certificarlo y no se adjunta kernel/loader real ni se acepta perfil full aquí.
+
+`SBMJOB ... JOBD(...) RTGDTA(data)` solicita routing explícito; sin RTGDTA sigue
+la admisión previa. Requiere JOBD y QueueBinding durable de la cola real, incluidas
+colas override. Bajo catalog read -> mutex scheduler se escanea el catálogo
+completo, sin saltar reglas privadas, y se elige secuencia mínima exact/ANY para
+SBS nombre/ID exactos. Toda forma/duplicado inválido falla cerrada; *USE actual de
+la ganadora/clase/SBS/bibliotecas y referencias exactas obligatorios. No match y
+ganadora no autorizada devuelven admisión unavailable, sin fallback ni payload.
+Una sustitución de ruta retenida por historial no se adopta en nuevos envíos.
+
+La policy conserva JOBD original y captura regla/data/SBS/clase/límites; no cambia
+UID, permisos, ambiente ni grants. Bind worker/CALL revalidan NSS, binding real,
+JOBD/defaults originales, regla exacta capturada y su clase/autorización actuales.
+No reseleccionan: una nueva regla prioritaria sólo afecta futuros envíos. Cambio
+de ID/hash, namespace o autoridad falla antes de CALL, sin correlación/proceso.
+Reopen preserva admisiones y no adopta/reenvía jobs. El scheduler sigue v5; metadata
+v26 describe comandos L2 parciales y F4 con CONFIRM(*NO), ambas anchuras/cancelación.
+
+Sigue siendo el subset Linux/400 documentado (ASCII imprimible1..80, exact sensible
+a mayúsculas, ANY, secuencia1..9999, executor CALL PGM acotado). IBM403 respetado,
+sin certificación IBM. No pools, routing steps/QCMD/CMPPOS/*JOBD RTGDTA, transferencia,
+control activo de reglas, recursos agregados/cgroups ni políticas calendar/missed
+certificados. Estas funcionalidades y F05–F13 continúan en el alcance maestro.

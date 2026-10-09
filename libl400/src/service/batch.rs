@@ -430,7 +430,7 @@ impl Manager {
             "L400RCVLEG" => &["JOB", "LIBID", "REVIEW", "CONFIRM"],
             "L400WRKSBS" => &[],
             "L400DSPSBS" => &["SBS", "OBJID"],
-            "SBMJOB" => &["CMD", "JOB", "JOBQ", "JOBPTY", "JOBD"],
+            "SBMJOB" => &["CMD", "JOB", "JOBQ", "JOBPTY", "JOBD", "RTGDTA"],
             "WRKJOBQ" | "HLDJOBQ" | "RLSJOBQ" => &["JOBQ"],
             "CHGJOBQ" => &["JOBQ", "MAXACT"],
             "STRSBS" | "ENDSBS" => &["SBS"],
@@ -460,7 +460,7 @@ impl Manager {
             return registry::command(session, store.snapshot()?, &command, &fields);
         }
         if command == "SBMJOB" {
-            let (effective, definition) =
+            let (effective, mut definition) =
                 definitions::admission(session, fields.get("JOBD").map(String::as_str))?;
             let queue_name = fields
                 .get("JOBQ")
@@ -480,7 +480,15 @@ impl Manager {
                 .ok_or_else(|| invalid("Queue not associated with scheduler"))?
                 .subsystem;
             Self::authority(session, subsystem, "*SBSD", crate::auth::L400Authority::Use)?;
-            verify_binding(session, Self::queue_binding(store.snapshot()?, queue)?)?;
+            let binding = Self::queue_binding(store.snapshot()?, queue)?;
+            verify_binding(session, binding)?;
+            if let Some(data) = fields.get("RTGDTA") {
+                let (_, policy) = definition
+                    .as_mut()
+                    .ok_or_else(|| invalid("RTGDTA requires an immutable JOBD"))?;
+                *policy =
+                    definitions::routing::admit(session, policy, binding, data, store.snapshot()?)?;
+            }
             let text = fields
                 .get("CMD")
                 .ok_or_else(|| invalid("CMD is required"))?;

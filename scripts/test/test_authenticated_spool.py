@@ -521,7 +521,7 @@ int main(int argc,char**argv){
                 (directory / f"batch-registry-{screen['mode']}-{screen['width']}x{screen['height']}.json").write_text(json.dumps(screen)+"\n")
             verify("registry inspection and cancellation preserve scheduler bytes",before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
             capture = json.loads(run("docker", "exec", "--user", "1001:1001", name, "/opt/writer_operator_probe", "/run/probe/runtime.sock", "batch-f4", "L400ADDJOBQE"))
-            verify("native contextual F4 renders reviewed association IDs at both widths", capture["result"] == "passed" and capture["schema"] == 25)
+            verify("native contextual F4 renders reviewed association IDs at both widths", capture["result"] == "passed" and capture["schema"] == 26)
             for screen in capture["captures"]:
                 directory = args.evidence.parent / "display"; directory.mkdir(parents=True, exist_ok=True)
                 (directory / f"batch-f4-{screen['width']}x{screen['height']}.json").write_text(json.dumps(screen) + "\n")
@@ -614,7 +614,7 @@ int main(int argc,char**argv){
             verify("JOBD revision captures reviewed class and ancestor without editing source",revised_desc["version"]==3 and revised_desc["previous"]["id"]==desc_source["OBJID"] and revised_desc["class"]["id"]==next_class["OBJID"] and revised_desc["priority"]==9 and original_desc==run("docker","exec",name,"cat","/data/QSYS/REVBASEJD"))
             verify("revision creation and rejection never refresh admitted policies",before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
             capture=json.loads(run("docker","exec","--user","1001:1001",name,"/opt/writer_operator_probe","/run/probe/runtime.sock","revision-f4","L400REVJOBD"))
-            verify("native F4 revision form exposes source and conditional dependency reviews",capture["result"]=="passed" and capture["schema"]==25 and len(capture["captures"])==2)
+            verify("native F4 revision form exposes source and conditional dependency reviews",capture["result"]=="passed" and capture["schema"]==26 and len(capture["captures"])==2)
             for screen in capture["captures"]:
                 directory=args.evidence.parent/"display";directory.mkdir(parents=True,exist_ok=True)
                 (directory/f"revision-f4-{screen['width']}x{screen['height']}.json").write_text(json.dumps(screen)+"\n")
@@ -639,6 +639,75 @@ int main(int argc,char**argv){
             command(producer,f"L400DLTCLS CLS(QSYS/ANCESTOR) OBJID({ancestor['OBJID']}) DIGEST({ancestor['DIGEST']}) CONFIRM(*YES)",False)
             command(producer,f"L400DLTCLS CLS(QSYS/DESCENDANT) OBJID({descendant['OBJID']}) DIGEST({descendant['DIGEST']}) CONFIRM(*YES)")
             command(producer,f"L400DLTCLS CLS(QSYS/ANCESTOR) OBJID({ancestor['OBJID']}) DIGEST({ancestor['DIGEST']}) CONFIRM(*YES)")
+        if args.batch_lifecycle:
+            command(producer,"HLDJOBQ JOBQ(QBATCH)")
+            sbs=row(command(producer,"L400DSPSBS SBS(QSYS/QBATCHSBS)"))
+            def route_source(name,seq,cls,comparison="*ANY"):
+                return f"L400CRTRTG RTG(QSYS/{name}) SBS(QSYS/QBATCHSBS) SBSID({sbs['OBJID']}) SEQ({seq}) CMPVAL({comparison}) CLS({cls['OBJ']}) CLSID({cls['OBJID']}) CLSDIGEST({cls['DIGEST']}) CONFIRM(*YES)"
+            def route_submit():
+                return int(command(producer,"SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) JOBD(QSYS/REVBASEJD) RTGDTA(DATA)")["message"].split()[1])
+            before=run("docker","exec",name,"cat","/data/.scheduler/state.json")
+            capture=json.loads(run("docker","exec","--user","1001:1001",name,"/opt/writer_operator_probe","/run/probe/runtime.sock","routing-f4","L400CRTRTG"))
+            (args.evidence.parent/"display"/"routing-f4.json").write_text(json.dumps(capture,indent=2)+"\n")
+            verify("native routing F4 exposes reviewed class/subsystem and cancel preserves scheduler",capture["result"]=="passed" and capture["schema"]==26 and len(capture["captures"])==2 and before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            baseline=row(command(producer,route_source("RTGOLD",20,cls_source,"DATA")))
+            before=run("docker","exec",name,"cat","/data/.scheduler/state.json")
+            no_match=command(producer,"SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) JOBD(QSYS/REVBASEJD) RTGDTA(data)",False)
+            verify("native routing exact comparison is case sensitive with no implicit default",before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            old_route_job=route_submit()
+            original=json.loads(run("docker","exec",name,"cat","/data/.scheduler/state.json"))["jobs"][str(old_route_job)]
+            administrator,_=client(0)
+            for cls in ["REVBASECLS","REVCLS"]:
+                command(producer,f"GRTOBJAUT OBJ(QSYS/{cls}) OBJTYPE(*CLS) USER(ROOT) AUT(*USE)")
+            private=row(command(administrator,route_source("RTGNEW",1,next_class)))
+            before=run("docker","exec",name,"cat","/data/.scheduler/state.json")
+            private_denial=command(producer,"SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) JOBD(QSYS/REVBASEJD) RTGDTA(DATA)",False)
+            verify("routing denial does not disclose private match existence",private_denial["message"]==no_match["message"])
+            verify("private winning route denies without fallback to authorized later rule",before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            command(administrator,"GRTOBJAUT OBJ(QSYS/RTGNEW) OBJTYPE(*RTGE) USER(COMPILEUSER) AUT(*USE)")
+            new_route_job=route_submit()
+            snapshot=json.loads(run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            verify("routing changes only future admissions and preserves authenticated UID",snapshot["jobs"][str(old_route_job)]==original and snapshot["jobs"][str(new_route_job)]["policy"]["routing"]["rule"]["id"]==private["OBJID"] and snapshot["jobs"][str(new_route_job)]["context"]["uid"]==1001)
+            command(producer,route_source("RTGDUP",20,cls_source),False)
+            command(producer,"SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) RTGDTA(DATA)",False)
+            stop();start();producer,_=client(1001);administrator,_=client(0)
+            recovered=json.loads(run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            verify("restart preserves original routing admissions without reselection",recovered["version"]==5 and recovered["jobs"][str(old_route_job)]==snapshot["jobs"][str(old_route_job)] and recovered["jobs"][str(new_route_job)]==snapshot["jobs"][str(new_route_job)])
+            command(producer,"RLSJOBQ JOBQ(QBATCH)")
+            for number,limit in [(old_route_job,"CPU=1 AS=67108864"),(new_route_job,"CPU=2 AS=134217728")]:
+                deadline=time.monotonic()+10
+                while True:
+                    producer.stdin.write(f"WRKJOB JOB({number})\n");producer.stdin.flush();status=row(response(producer))
+                    if status["STATE"]=="Completed":break
+                    if time.monotonic()>deadline:raise TimeoutError("routed job did not complete")
+                    time.sleep(.05)
+                verify("native CALL enforces captured routing class resource limits",limit in command(producer,f"DSPJOBLOG JOB({number})")["message"])
+            command(producer,"HLDJOBQ JOBQ(QBATCH)")
+            revoked=route_submit()
+            command(administrator,"RVKOBJAUT OBJ(QSYS/RTGNEW) OBJTYPE(*RTGE) USER(COMPILEUSER) AUT(*ALL)")
+            before=run("docker","exec",name,"cat","/data/.scheduler/state.json")
+            command(producer,"SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) JOBD(QSYS/REVBASEJD) RTGDTA(DATA)",False)
+            verify("revoked selected routing authority denies new admission atomically",before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            stop();start();producer,_=client(1001);administrator,_=client(0)
+            command(producer,"RLSJOBQ JOBQ(QBATCH)")
+            deadline=time.monotonic()+10
+            while True:
+                producer.stdin.write(f"WRKJOB JOB({revoked})\n");producer.stdin.flush();status=row(response(producer))
+                if status["STATE"]=="Failed":break
+                if time.monotonic()>deadline:raise TimeoutError("revoked route dispatched or failed to settle")
+                time.sleep(.05)
+            verify("recovered job revalidates revoked route before CALL without fallback",status["PID"] is None and status["SESSION_ID"] is None)
+            command(administrator,"GRTOBJAUT OBJ(QSYS/RTGNEW) OBJTYPE(*RTGE) USER(COMPILEUSER) AUT(*USE)")
+            command(administrator,f"L400DLTRTG RTG(QSYS/RTGNEW) OBJID({private['OBJID']}) DIGEST({private['DIGEST']}) CONFIRM(*YES)",False)
+            for cmd in [f"DLTOBJ OBJ(QSYS/RTGOLD) OBJTYPE(*RTGE) OBJID({baseline['OBJID']}) CONFIRM(*YES)",f"RNMOBJ OBJ(QSYS/RTGOLD) OBJTYPE(*RTGE) OBJID({baseline['OBJID']}) NEWNAME(MOVED)",f"CPYOBJ OBJ(QSYS/RTGOLD) OBJTYPE(*RTGE) OBJID({baseline['OBJID']}) TOOBJ(QGPL/COPY)"]:
+                command(producer,cmd,False)
+            verify("generic mutations retain the exact routing object identity",row(command(producer,"L400DSPRTG RTG(QSYS/RTGOLD)"))["OBJID"]==baseline["OBJID"])
+            unused=row(command(producer,route_source("RTGUNUSED",100,cls_source)))
+            command(producer,f"L400DLTRTG RTG(QSYS/RTGUNUSED) OBJID({unused['OBJID']}) DIGEST({unused['DIGEST']}) CONFIRM(*YES)")
+            replacement=row(command(producer,route_source("RTGUNUSED",100,cls_source)))
+            verify("reviewed unused route recreates with fresh identity",replacement["OBJID"]!=unused["OBJID"])
+            command(producer,f"L400DLTRTG RTG(QSYS/RTGUNUSED) OBJID({unused['OBJID']}) DIGEST({unused['DIGEST']}) CONFIRM(*YES)",False)
+            command(producer,f"L400DLTRTG RTG(QSYS/RTGUNUSED) OBJID({replacement['OBJID']}) DIGEST({replacement['DIGEST']}) CONFIRM(*YES)")
         command(producer, "CRTOUTQ OUTQ(QSYS/LIFEQ) TEXT('synthetic queue')")
         qid=row(command(producer,"DSPOUTQ OUTQ(QSYS/LIFEQ)"))["QUEUE_ID"]
         foreign,_=client(65534)

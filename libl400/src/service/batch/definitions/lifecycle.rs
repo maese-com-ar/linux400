@@ -108,6 +108,9 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
                 "JOBD dependency retains class; remove reviewed unused definitions first",
             ));
         }
+        if kind == "*CLS" && routing::references_class(&session.context.root, &target)? {
+            return Err(invalid("Routing dependency retains class"));
+        }
         if references_previous(&session.context.root, &target, kind)? {
             return Err(invalid(
                 "Definition revision retains its ancestor; remove reviewed unused descendants first",

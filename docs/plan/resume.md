@@ -2,6 +2,68 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Continuación cloud — routing efectivo autenticado, 2026-10-09
+
+Partida 9f1032e5bed357308cbad6e1c5eea4dfc37af5a5 publicada por push ordinario al
+mismo PR17 draft/main, SHA remoto exacto, cuatro ramas/permanentes intactas.
+[CI37971367733](https://github.com/andrescastiglia/linux400/actions/runs/37971367733)
+terminal success Tests + smoke y Build ISO exacta. Autorización actual explícita
+incluye publicación normal/CI de checkpoints: la restricción antigua de devolver
+cada push al padre quedó superada; no se asumen blockers ni se eluden denegaciones.
+Entorno cloud reiniciado disponible, único worktree/checkout limpio de partida;
+no andrex, otro equipo, credenciales, cambios operativos/permisos o datos reales.
+
+`*RTGE` v1 creado inmutable por L400CRTRTG con SBS nombre/ID registrado y clase
+ID/hash/límites revisados, CONFIRM(*YES), NSS/*ALL SBS/*USE dependencias/*CHANGE
+biblioteca. Owner privado nuevo del creador, sin copiar grants ni editar fuente.
+L400DSPRTG revisa referencias y derechos actuales; L400DLTRTG revisado ID/hash
+CONFIRM retiene por nombre o ID todos los jobs, incluidos terminales/fallidos/ACK.
+Reglas unused también retienen clase y SBS; borrarlas primero, sin purge/force.
+Operaciones genéricas no mutan rutas. Locks catálogo -> scheduler; sólo journal
+crea/elimina objetos, ninguna adopción/registro cruzado inventado.
+
+SBMJOB RTGDTA optativo exige JOBD y binding real. Catálogo completo incluso privado,
+selección mínima secuencia exact/ANY por SBS nombre/ID; inválidos/duplicados fallan
+cerrados. *USE actual ganadora/clase/SBS/bibliotecas y referencias exactas; sin
+fallback. No match y ganadora privada responden unavailable sin revelar existencia
+del match. Captura conserva JOBD/contexto/UID/grants; nueva regla sólo afecta
+admisiones futuras. Dispatch/CALL revalida regla capturada, clase, NSS, binding y
+defaults originales, nunca reselecciona. Namespace ID/hash retenido sustituido
+rechaza también nuevos envíos; no refresh de historial ni aceptación de sustitutos.
+
+**618 tests Rust**, seis nuevos del bloque: admisión/old/new, sustitución ID/hash/
+clase, borrado/recreación/revisión, invalidación atómica, retención real CLS/SBS
+sin jobs y permisos actuales/NSS. **1096 checks nativos**: 481 spool/routing (+54),
+123 mensajes, 8 núcleo, 484 runtime/PostgreSQL18.6 sintético. Exact sensible a
+mayúsculas y ANY, privado/no fallback/no oracle, UID admitido preservado, restart,
+RLIMIT reales1/2, revocación aceptada con denegación antes CALL sin PID/correlación,
+retención histórica, genéricos y unused ID nuevo verificados. F4/cancelación ambas
+anchuras. Fmt/Clippy/locked frozen workspace userspace tests/build/scanner/Python
+pasaron; binarios reutilizados tras cambios sólo de gramática de fixture.
+
+Logs iniciales preservados: visibilidad de helpers Clippy corregida; unit detectó
+adopción de ruta sustituida y se endureció el guard histórico; aserciones kernel
+mantienen índices15/16 literalmente y RTGE17/v2.4 rechazo. Tres fallos nativos de
+fixture por gramática incompleta OBJTYPE/AUT y RVK AUT(*USE) no admitido; se corrigió
+a contrato AUT(*ALL), sin debilitar pruebas ni afirmar revocación de un rechazo.
+Falla histórica de revocación sigue no atribuida, distinta de estos errores.
+
+Scheduler v5/metadata v26; tipo compartido añadido como índice17, contrato kernel
+v2.5. VM histórica v2.3 no lo califica; loader v2.4 se rechaza, no status fake/attach
+ni full certificado. Auditoría oficial fresca Rust1.99 y27/28 directas actuales,
+excepción LLVM23 frente a integración LLVM22 documentada; Cargo/locks/pin idénticos.
+Evidencia/SHA/CI terminal/recovery final:
+output/validation/cloud-effective-routing-20261009/summary.json. Respaldo working
+previo preservado; commit/bundle final independiente y evidencia con checksums.
+
+IBM403 respetado, sin compatibilidad IBM no probada. Sigue L400 ASCII1..80,
+exact/ANY, secuencia1..9999, executor CALL acotado, no pools/routing steps/QCMD/
+CMPPOS/RTGDTA*JOBD/transfer/control activo de reglas. Alcance maestro F05–F13 íntegro.
+Siguiente bloque: recursos agregados por cola/subsistema y contratos de capacidades
+cgroups, sin certificar aplicación full desde dev; después calendar/missed policies
+y routing-step/pools/operación instalada según dependencias del plan. No gates/ISO
+final aceptados, merges/promociones/tag/releases/deploy o datos reales.
+
 ## Continuación cloud — contrato durable de routing, 2026-10-09
 
 Partida real 5ff9d0331a59e02890dfe941e0de76017891b43a, checkout limpio y único

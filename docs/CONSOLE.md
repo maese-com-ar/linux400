@@ -184,3 +184,11 @@ CLSID and CLSDIGEST, all obtained from an authorized review. Legacy v1 needs
 explicit JOBQ/QUEUEID, never an automatic upgrade. New objects retain `previous`
 lineage; ancestors cannot be deleted until their unused descendants are removed,
 and job history remains retained. Lineage does not grant source/ancestor rights.
+
+
+F4/help metadata v26 añade `L400CRTRTG`, `L400DSPRTG`, `L400DLTRTG` y RTGDTA
+optativo de SBMJOB. Creación exige revisiones de SBS/clase y CONFIRM(*YES); borrado
+revisión ID/hash exacta. Cancelar F4 no crea objetos ni admite jobs. Sin RTGDTA
+no se selecciona ruta; con RTGDTA se exige JOBD, autoridad actual de la ganadora
+y binding real, sin fallback. No existe pantalla dedicada de edición de rutas
+ni semántica IBM certificada: ver [D05](architecture/D05-durable-scheduler.md).

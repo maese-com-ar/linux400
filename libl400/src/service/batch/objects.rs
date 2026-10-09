@@ -162,6 +162,14 @@ pub(in crate::service) fn command(
                 "Durable JOBD reference prevents queue detachment/deletion",
             ));
         }
+        if !queue
+            && !add
+            && super::definitions::routing::references_subsystem(&manager.root, target, &id)?
+        {
+            return Err(invalid(
+                "Routing reference prevents subsystem detachment/deletion",
+            ));
+        }
         if add {
             let max_active = fields
                 .get("MAXACT")

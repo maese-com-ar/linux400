@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 25;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 26;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -33,10 +33,11 @@ impl CommandMetadata {
             | "L400DSPDEF" | "L400DLTCLS" | "L400DLTJOBD" | "L400DSPLEG" | "L400RCVLEG"
             | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD"
             | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ"
-            | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD"
-            | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN"
-            | "L400DSPWAIT" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ"
-            | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" => "L2",
+            | "L400CRTRTG" | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD"
+            | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR"
+            | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPWAIT" | "L400SPOOL"
+            | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ"
+            | "HLDSPOOL" | "RLSSPOOL" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -1817,8 +1818,117 @@ const SUBMIT_JOB_PARAMS: &[CommandParameter] = &[
         values: "immutable LIB/JOBD; authenticated identity remains caller",
         default: "",
     },
+    CommandParameter {
+        name: "RTGDTA",
+        type_: "CHAR",
+        required: false,
+        values: "opt-in exact ASCII 1..80; requires JOBD; no routing steps",
+        default: "",
+    },
 ];
 
+const ROUTING_CREATE_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "RTG",
+        type_: "QUAL",
+        required: true,
+        values: "new LIB/RTG",
+        default: "",
+    },
+    CommandParameter {
+        name: "SBS",
+        type_: "QUAL",
+        required: true,
+        values: "registered QSYS/SBS",
+        default: "",
+    },
+    CommandParameter {
+        name: "SBSID",
+        type_: "CHAR",
+        required: true,
+        values: "reviewed persistent subsystem ID",
+        default: "",
+    },
+    CommandParameter {
+        name: "SEQ",
+        type_: "INT",
+        required: true,
+        values: "L400 sequence 1..9999",
+        default: "",
+    },
+    CommandParameter {
+        name: "CMPVAL",
+        type_: "CHAR",
+        required: true,
+        values: "exact ASCII 1..80 or *ANY",
+        default: "",
+    },
+    CommandParameter {
+        name: "CLS",
+        type_: "QUAL",
+        required: true,
+        values: "reviewed LIB/CLS",
+        default: "",
+    },
+    CommandParameter {
+        name: "CLSID",
+        type_: "CHAR",
+        required: true,
+        values: "reviewed class ID",
+        default: "",
+    },
+    CommandParameter {
+        name: "CLSDIGEST",
+        type_: "CHAR",
+        required: true,
+        values: "reviewed class SHA256",
+        default: "",
+    },
+    CommandParameter {
+        name: "CONFIRM",
+        type_: "ENUM",
+        required: true,
+        values: "*YES",
+        default: "*NO",
+    },
+];
+const ROUTING_REFERENCE_PARAMS: &[CommandParameter] = &[CommandParameter {
+    name: "RTG",
+    type_: "QUAL",
+    required: true,
+    values: "explicit LIB/RTG",
+    default: "",
+}];
+const ROUTING_DELETE_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "RTG",
+        type_: "QUAL",
+        required: true,
+        values: "explicit LIB/RTG",
+        default: "",
+    },
+    CommandParameter {
+        name: "OBJID",
+        type_: "CHAR",
+        required: true,
+        values: "reviewed routing ID",
+        default: "",
+    },
+    CommandParameter {
+        name: "DIGEST",
+        type_: "CHAR",
+        required: true,
+        values: "reviewed routing SHA256",
+        default: "",
+    },
+    CommandParameter {
+        name: "CONFIRM",
+        type_: "ENUM",
+        required: true,
+        values: "*YES",
+        default: "*NO",
+    },
+];
 const CLASS_REFERENCE_PARAMS: &[CommandParameter] = &[CommandParameter {
     name: "CLS",
     type_: "QUAL",
@@ -2598,6 +2708,24 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         parameters: BATCH_QUEUE_DELETE_PARAMS,
     },
     CommandMetadata {
+        name: "L400CRTRTG",
+        text: "Create reviewed immutable Linux/400 routing rule",
+        authority: "*ALL",
+        parameters: ROUTING_CREATE_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400DSPRTG",
+        text: "Review authorized routing rule and exact dependencies",
+        authority: "*USE",
+        parameters: ROUTING_REFERENCE_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400DLTRTG",
+        text: "Delete reviewed unused routing rule",
+        authority: "*ALL",
+        parameters: ROUTING_DELETE_PARAMS,
+    },
+    CommandMetadata {
         name: "L400REVCLS",
         text: "Create a reviewed immutable definition revision with lineage",
         authority: "*USE source/dependencies + *CHANGE destination library",
@@ -3165,6 +3293,9 @@ mod tests {
         "WRKJOBQ",
         "L400WRKSBS",
         "L400DSPSBS",
+        "L400CRTRTG",
+        "L400DSPRTG",
+        "L400DLTRTG",
         "L400REVCLS",
         "L400REVJOBD",
         "L400DSPDEF",

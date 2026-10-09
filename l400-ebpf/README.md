@@ -1,8 +1,8 @@
 # Política eBPF de Linux/400
 
-El código sigue el contrato v2.4 mediante trece hooks LSM para apertura, ejecución, atributos reservados y cambios de nombre, eliminación o enlaces de objetos etiquetados y altas en bibliotecas.
+El código sigue el contrato v2.5 mediante trece hooks LSM para apertura, ejecución, atributos reservados y cambios de nombre, eliminación o enlaces de objetos etiquetados y altas en bibliotecas.
 
-El allowlist incluye *JOBD/*CLS con índices anteriores conservados. La verificación histórica de VM corresponde a v2.3 y no califica esta extensión v2.4, attachment/proveniencia del binario o perfil full. El servicio exige un status de loader del mismo contrato; consultar [política kernel](../docs/architecture/kernel-policy.md) para evidencia y límites. No basta actualizar el texto de un status.
+El allowlist incluye *JOBD/*CLS/*RTGE con índices anteriores conservados. La verificación histórica de VM corresponde a v2.3 y no califica esta extensión v2.5, attachment/proveniencia del binario o perfil full. El servicio exige un status de loader del mismo contrato; consultar [política kernel](../docs/architecture/kernel-policy.md) para evidencia y límites. No basta actualizar el texto de un status.
 
 La política reconoce tipos completos, UID efectivo, grupos primarios y suplementarios, propietario y `*PUBLIC`. Distingue lectura y escritura. Sólo los objetos `*PGM` con atributo `C`, `CL` o `ELF` pueden ejecutarse. Las exclusiones privadas prevalecen sobre concesiones de grupo y públicas. Los atributos `user.l400.*` sólo pueden ser modificados por la cuenta de servicio configurada, incluso en archivos sin catalogar.
 
