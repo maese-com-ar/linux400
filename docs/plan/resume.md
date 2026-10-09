@@ -2,6 +2,30 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Checkpoint local — CI Docker bloqueado, 2026-10-09
+
+Código de control de series publicado en PR17 draft/main, misma rama WIP,
+SHA eaf1debe6e706add2cdda4a9e1e5c620968120e1. Push ordinario verificado, cuatro
+ramas remotas, permanentes intactas. 653 tests Rust/1600 checks nativos pasaron
+según evidencia del bloque siguiente; fuentes, SDK y runtime tienen procedencia
+documentada (última corrección sólo cfg(test), runtime nativo SHA coincide).
+
+CI37989389466 terminó failure para ese SHA. Tests + smoke success. Build ISO
+falló en Build Alpine rootfs (Docker), anotación exit125; único reintento del job
+fallido, mismo SHA/sin cambios, volvió a failure en el mismo step/exit125. No
+causa atribuida: anotaciones estructuradas no incluyen el mensaje concreto de
+Docker. Fallos/ambos intentos preservados; sin consulta ni bypass del endpoint de
+logs que antes devolvió403, sin credenciales/red/seguridad/permisos modificados.
+No se deshabilitó prueba, no se aceptó Build ISO/full ni se ocultó el fallo.
+
+Este checkpoint se conserva en commit/bundle local, sin publicar otro SHA sólo
+para repetir un fallo sin diagnóstico. El padre debe obtener el error concreto
+de Docker del step fallido mediante acceso/UI ya autorizado y diagnosticarlo
+antes de otro reintento; no se presume rate limit, daemon, red ni permiso.
+Evidencia terminal y recovery en output/validation/cloud-series-control-20261009.
+Sigue disponible el siguiente bloque independiente de contrato/calendar F05;
+cgroup delegado también continúa bloqueado por readonly como se describe abajo.
+
 ## Continuación cloud — control revisado de series pendientes, 2026-10-09
 
 Partida publicada 5002bb71265b0063cfb895f462ca6a10a2922a54, PR17 OPEN/draft/main;
