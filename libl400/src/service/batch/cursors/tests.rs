@@ -5,6 +5,28 @@ use crate::scheduler::{
     cursors::Template,
 };
 use crate::service::{PROTOCOL_VERSION, Request};
+// A parallel fork-based executor test can momentarily inherit another test's
+// flock before exec closes CLOEXEC descriptors. Reopen assertions must observe
+// their own process lifetime, not unrelated worker forks in the test harness.
+fn isolated_reopen_test(name: &str) -> bool {
+    const CHILD: &str = "L400_CURSOR_REOPEN_TEST_CHILD";
+    if std::env::var(CHILD).as_deref() == Ok(name) {
+        return false;
+    }
+    let full = format!("service::batch::cursors::tests::{name}");
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &full, "--test-threads=1"])
+        .env(CHILD, name)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed; 0 failed"),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    true
+}
 fn request(cmd: &str, args: &str) -> Request {
     Request {
         version: PROTOCOL_VERSION,
@@ -65,6 +87,9 @@ fn tick(m: &Manager) {
 }
 #[test]
 fn full_window_idle_reopen_and_concurrent_ticks_never_replay() {
+    if isolated_reopen_test("full_window_idle_reopen_and_concurrent_ticks_never_replay") {
+        return;
+    }
     let (r, m, s) = super::super::tests::fixture();
     let id = admit(&m, &s);
     let token = m.store.lock().unwrap().review_cursor(id).unwrap().token;
@@ -231,6 +256,11 @@ fn cursor_admission_requires_explicit_window_and_forbids_window_for_finite_serie
 }
 #[test]
 fn recovered_uncertain_attempt_requires_authenticated_ack_before_next_ordinal() {
+    if isolated_reopen_test(
+        "recovered_uncertain_attempt_requires_authenticated_ack_before_next_ordinal",
+    ) {
+        return;
+    }
     let (r, m, s) = super::super::tests::fixture();
     let id = admit(&m, &s);
     {

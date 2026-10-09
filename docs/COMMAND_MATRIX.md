@@ -135,7 +135,7 @@ La tabla histórica anterior describe rutas directas y no acredita el nuevo sche
 
 ## Data areas autenticadas — subconjunto F05
 
-CRTDTAARA, CHGDTAARA, DSPDTAARA y RTVDTAARA usan namespace/autoridades y journal del servicio. TYPE(*CHAR), LEN 1–2000, bytes ASCII imprimibles y rangos POS/LEN con padding, sin truncamiento. Respuesta estructurada conserva espacios; RTVDTAARA no asigna variables CL. Metadata schema 12, estado L2 parcial; ruta directa local y ABI tipada no se infieren. Contrato y límites: [D05A](architecture/D05A-data-areas.md). No acepta G05 ni full.
+CRTDTAARA, CHGDTAARA, DSPDTAARA y RTVDTAARA usan namespace/autoridades y journal del servicio. TYPE(*CHAR), LEN 1–2000, bytes ASCII imprimibles y rangos POS/LEN con padding, sin truncamiento. Respuesta estructurada conserva espacios; RTVDTAARA CLVAR en backend C asigna a una variable local *CHAR con LEN literal 1–2000, preserva padding y rechaza truncamiento/alias; CLVAR no se reenvía al servicio. Metadata schema 12, estado L2 parcial; ruta directa local y ABI tipada no se infieren. Contrato y límites: [D05A](architecture/D05A-data-areas.md). No acepta G05 ni full.
 
 ### Cursor diario/semanal durable — 2026-10-09
 

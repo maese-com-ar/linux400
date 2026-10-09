@@ -24,11 +24,14 @@ def main():
     parser.add_argument("--bin-dir", type=Path, default=Path("target/debug"))
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--program-probes", action="store_true")
+    parser.add_argument("--data-area-programs", action="store_true")
     parser.add_argument("--operator-ui", action="store_true")
     parser.add_argument("--authority-plans", action="store_true")
     parser.add_argument("--job-sessions", action="store_true")
     parser.add_argument("--job-waits", action="store_true")
     args = parser.parse_args()
+    if args.data_area_programs and not args.program_probes:
+        parser.error("--data-area-programs requires --program-probes")
     if args.job_waits and not (args.job_sessions and args.operator_ui):
         parser.error("--job-waits requires --job-sessions and --operator-ui")
     if args.job_sessions and not args.program_probes:
@@ -90,6 +93,14 @@ int main(void) {
                     subprocess.run([str(args.bin_dir / "clc"), "--input", str(source), "--output", str(program_dir / binary)], env=environment, check=True, capture_output=True, text=True)
                     names.append(binary)
                     paths.append(program_dir / binary)
+
+        if args.data_area_programs:
+            for binary, length, selection in [("area_exact",8,"POS(3) LEN(4)"),("area_large",2000,""),("area_small",3,""),("area_dynamic",3,"LEN(&N)")]:
+                source = program_dir / (binary + ".clp")
+                source.write_text(f"PGM\nDCL VAR(&DATA) TYPE(*CHAR) LEN({length}) VALUE('OLD')\nDCL VAR(&N) TYPE(*DEC) VALUE(8)\nRTVDTAARA DTAARA(QGPL/AREAPROBE) {selection} CLVAR(&DATA)\nMONMSG MSGID(CPF0000) EXEC(SNDPGMMSG MSG('READ_FAILED'))\nSNDPGMMSG MSG(&DATA)\nENDPGM\n")
+                subprocess.run([str(args.bin_dir / "clc"), "--input", str(source), "--output", str(program_dir / binary)], env=environment, check=True, capture_output=True, text=True)
+                names.append(binary)
+                paths.append(program_dir / binary)
 
         names.extend(["native_cl", "native_c", "native_cl_large"])
         paths.extend([program_dir / "native_cl", program_dir / "native_c", program_dir / "native_cl_large"])
@@ -332,6 +343,47 @@ int main(void) {
             verify("CL inquiry without authenticated transport fails without local body", missing.returncode != 0 and "CL native inquiry" not in missing.stdout)
             denied_app = run("docker", "exec", "--user", "1:1", "-e", "L400_RUNTIME_SOCKET=/run/probe/runtime.sock", name, "/opt/native_cl", check=False)
             verify("CL inquiry from excluded UID fails without local body", denied_app.returncode != 0 and "CL native inquiry" not in denied_app.stdout)
+        if args.data_area_programs:
+            administrator, _ = client(0)
+            command(administrator,"CRTDTAARA DTAARA(QGPL/AREAPROBE) TYPE(*CHAR) LEN(8) VALUE(ABCX)")
+            command(administrator,"GRTOBJAUT OBJ(QGPL/AREAPROBE) OBJTYPE(*DTAARA) USER(COMPILEUSER) AUT(*USE)")
+            def area_program(binary, uid=1001, configured=True):
+                arguments=["docker","exec","--user",f"{uid}:{uid}","-e","L400_USER=ROOT", "-e","L400_GROUPS=ROOT"]
+                if configured:
+                    arguments += ["-e","L400_RUNTIME_SOCKET=/run/probe/runtime.sock"]
+                return run(*arguments,name,"/opt/"+binary,check=False)
+            result=area_program("area_exact")
+            verify("CL data area partial retrieval pads declared target and preserves spaces",result.returncode==0 and "CX      \n" in result.stdout and "READ_FAILED" not in result.stdout)
+            for binary in ["area_small","area_dynamic"]:
+                result=area_program(binary)
+                verify("CL data area " + binary + " overflow refuses partial/stale destination", "READ_FAILED" in result.stdout and "ABC" not in result.stdout and "OLD" not in result.stdout)
+            result=area_program("area_exact",configured=False)
+            verify("CL data area without runtime has no local fallback", "READ_FAILED" in result.stdout and "CX" not in result.stdout and "OLD" not in result.stdout)
+            result=area_program("area_exact",uid=65534)
+            verify("CL data area peer authority rejects forged environment", "READ_FAILED" in result.stdout and "CX" not in result.stdout)
+            command(administrator,"RVKOBJAUT OBJ(QGPL/AREAPROBE) OBJTYPE(*DTAARA) USER(COMPILEUSER) AUT(*ALL)")
+            result=area_program("area_exact")
+            verify("CL data area revoked USE blocks retrieval", "READ_FAILED" in result.stdout and "CX" not in result.stdout)
+            command(administrator,"GRTOBJAUT OBJ(QGPL/AREAPROBE) OBJTYPE(*DTAARA) USER(COMPILEUSER) AUT(*USE)")
+            close(administrator)
+            close(sender)
+            close(operator)
+            stop()
+            start()
+            sender, _ = client(1001)
+            operator, _ = client(65534)
+            administrator, _ = client(0)
+            result=area_program("area_exact")
+            verify("CL data area result survives actual runtime restart without consumption",result.returncode==0 and "CX      \n" in result.stdout)
+            command(administrator,"DLTOBJ OBJ(QGPL/AREAPROBE) CONFIRM(*YES)")
+            large_value="Z"*2000
+            command(administrator,"CRTDTAARA DTAARA(QGPL/AREAPROBE) TYPE(*CHAR) LEN(2000) VALUE('"+large_value+"')")
+            command(administrator,"GRTOBJAUT OBJ(QGPL/AREAPROBE) OBJTYPE(*DTAARA) USER(COMPILEUSER) AUT(*USE)")
+            result=area_program("area_large")
+            verify("CL data area retrieves full 2000-byte maximum without truncation",result.returncode==0 and large_value+"\n" in result.stdout and "READ_FAILED" not in result.stdout)
+            verify("retrieval never consumes or changes stored data",command(administrator,"RTVDTAARA DTAARA(QGPL/AREAPROBE)")["message"]==large_value)
+            close(administrator)
+
         batch_number = None
         batch_session_id = None
         if args.job_sessions:

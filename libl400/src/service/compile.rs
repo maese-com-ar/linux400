@@ -441,19 +441,19 @@ mod tests {
 
     #[test]
     fn worker_limits_environment_and_closes_inherited_descriptors() {
-        let (_directory, tool, config, peer) = fixture(
-            "test -z \"${L400_RUNTIME_SOCKET-}${LD_PRELOAD-}${PGPASSWORD-}\"\n\
-             test \"$(id -u)\" != 0\n\
-             test \"$(awk '/NoNewPrivs:/ {print $2}' /proc/self/status)\" = 1\n\
-             test \"$(ulimit -c)\" = 0\n\
-             test ! -e /proc/self/fd/100\n\
-             test \"$(cat source.c)\" = contents\n\
-             cp /bin/true program\nprintf '\x1b[31mdiagnostic\n'",
-        );
         let file = File::open("/dev/null").unwrap();
         let fd = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_DUPFD, 100) };
-        assert_eq!(fd, 100);
+        assert!(fd >= 100);
         let _inherited = unsafe { File::from_raw_fd(fd) };
+        let (_directory, tool, config, peer) = fixture(&format!(
+            "test -z \"${{L400_RUNTIME_SOCKET-}}${{LD_PRELOAD-}}${{PGPASSWORD-}}\"\n\
+             test \"$(id -u)\" != 0\n\
+             test \"$(awk '/NoNewPrivs:/ {{print $2}}' /proc/self/status)\" = 1\n\
+             test \"$(ulimit -c)\" = 0\n\
+             test ! -e /proc/self/fd/{fd}\n\
+             test \"$(cat source.c)\" = contents\n\
+             cp /bin/true program\nprintf '\x1b[31mdiagnostic\n'"
+        ));
         let (program, diagnostics) = config
             .run(
                 &tool,

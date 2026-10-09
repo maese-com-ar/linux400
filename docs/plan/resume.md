@@ -2,6 +2,42 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Data areas recuperadas en CL autenticado — 2026-10-09
+
+Checkpoint b28cd4725927e7f80b13d5bf4dc117961083ebf5 reconciliado y publicado en
+PR17 draft/main. CI38001088335 terminal success en tests/smoke y Build ISO;
+evidencia de e04fef3/37999684583 conservada. Cuatro ramas permanentes/WIP intactas.
+
+RTVDTAARA CLVAR en backend C recupera valor *CHAR del servicio en destino local
+único DCL TYPE(*CHAR) LEN literal1..2000; no parámetro PGM ni alias con inputs.
+Sólo inputs DTAARA/POS/LEN viajan al servicio. Conserva espacios, completa padding
+del destino y rechaza truncamiento/capacidad insuficiente; errores vacían el
+destino, sin fallback local. LLVM rechaza integración; ABI tipada general, otros
+tipos/locks/transacciones y restoF05–F13 siguen pendientes según D05A/plan maestro.
+
+685 tests Rust paralelos (3 nuevos), formato/Clippy estricto userspace/alltargets,
+build frozen agrupado y scanner pasan.64 checks nativos autenticados mensajes/CL
+pasan en contenedor descartable sin red con peers1001/65534/0, incluyendo parcial,
+padding, máximo2000, rechazo de overflow estático/dinámico y runtime ausente,
+revocación, lectura sin consumo y reinicio real.17 tests offline de caché pasan.
+Fuentes/binarios finales hashados; no rebuild tras corrección del fixture Python.
+Auditoría oficial fresca Rust1.99/28crates; excepción LLVM23/Inkwell22 permanece.
+
+Fallos iniciales conservados: API Result incorrecta, test esperaba AST de parámetro
+duplicado ya rechazado por parser, carreras de fork entre fixtures y expectativa
+FD100 fijo, escape de braces al corregir fixture, variable de sesión histórica
+sobrescrita en sonda. Reopen se prueba en subprocess exacto con aserción1passed,
+conservando concurrencia interna; test de cierreFD verifica descriptor asignado.
+No guardas debilitadas, tests omitidos ni reintentos ocultos. Limpieza sólo de
+caché incremental reconstruible y ELF hashed obsoletos, dos últimos por target,
+sin retirar enlaces raíz/librerías/fuentes/evidencia; manifiesto preservado.
+
+Evidencia: output/validation/cloud-data-area-clvar-20261009. Publicación y CI del
+bloque completo se registrarán con sus SHA/resultados reales; permanece WIP.
+Capacidad cloud sin QEMU/KVM/OVMF; preparar verificación TCG aislada en runner CI
+con ISO recién construida, disco sintético, sin red de guest/artifact download,
+cambios de seguridad ni full. Ningún gate/instalación se afirma antes de evidencia.
+
 ## Cierre CI del cursor autenticado — 2026-10-09
 
 Fuente publicada y verificada: e04fef3d5cce729ce5718c8ea8618a61cd94bc5f,

@@ -8,7 +8,7 @@ Estado: parcial F05, sin aceptación G05. El servicio comparte namespace y autor
 
 `CHGDTAARA DTAARA(lib/name) VALUE(text) POS(n) LEN(n)` cambia un rango en una operación durable. POS es uno-based, default 1; LEN omitido selecciona desde POS hasta el final. VALUE debe caber y se rellena con espacios hasta completar el rango. Rangos vacíos, overflow y parámetros desconocidos/duplicados fallan antes de modificar. No existe creación implícita ni resize.
 
-`DSPDTAARA` y `RTVDTAARA` admiten DTAARA/POS/LEN con la misma selección. La respuesta estructurada contiene TYPE, LENGTH total, POS, LEN seleccionada y VALUE, sin borrar espacios. RTVDTAARA devuelve un resultado; asignación a CLVAR, ABI tipada y variables CL quedan pendientes. La metadata de prompting describe sólo este contrato.
+`DSPDTAARA` y `RTVDTAARA` admiten DTAARA/POS/LEN con la misma selección. La respuesta estructurada contiene TYPE, LENGTH total, POS, LEN seleccionada y VALUE, sin borrar espacios. RTVDTAARA devuelve un resultado; integración CLVAR de caracteres se describe abajo, mientras la ABI tipada general sigue pendiente. La metadata de prompting describe sólo este contrato.
 
 Creación requiere CHANGE de biblioteca. Lectura requiere USE de biblioteca y objeto; modificación requiere USE de biblioteca y CHANGE de objeto. Revocación se revalida en cada operación. Cambios requieren lock exclusivo del catálogo; lectores toman el lock compartido. Una operación bloqueada por otro uso devuelve CPF3202; no se reintenta automáticamente. El servicio propietario mantiene el lock de root y rechaza mutaciones con recuperación pendiente.
 
@@ -21,3 +21,25 @@ Creación publica desde staging con la identidad privada y valor inicial en un M
 `*DTAARA` se añade al contrato compartido sin desplazar los índices existentes. Comparte el prefijo kernel `*DTA` con DTAQ; la validación completa del nombre/tipo corresponde al runtime. No se acredita nueva diferenciación kernel ni full desde pruebas dev.
 
 Pendientes: tipos restantes/Unicode con semántica acordada, referencias CL/FFI tipadas, locks explícitos de aplicación, vistas dedicadas, copia/integridad/backups calificados, transacciones entre objetos/datos, mensajes inquiry y spool/writers. RNMOBJ preserva payload/identidad mediante Move del journal; DLTOBJ exige CONFIRM(*YES) y ALL de objeto. El lifecycle se verifica en unit tests y el borrado en la sonda PostgreSQL. Los otros comandos de catálogo requieren validación para este tipo; añadirlo no certifica todos esos recorridos. A06/G05 siguen abiertos.
+
+## Recuperación en CL compilado (backend C)
+
+`RTVDTAARA DTAARA(lib/name) POS(n) LEN(n) CLVAR(&DEST)` consume CLVAR en el
+compilador y delega únicamente DTAARA/POS/LEN al servicio autenticado. DEST exige
+una única declaración local `DCL VAR(&DEST) TYPE(*CHAR) LEN(1..2000)` literal;
+no parámetros PGM, tipos numéricos, declaraciones ambiguas ni alias con inputs.
+El compilador rechaza estos casos antes de emitir objeto. LEN literal de la
+selección no puede superar la capacidad destino; rangos dinámicos se validan
+por el servicio y por la ABI de resultados sin truncar. La recuperación completa
+hasta2000 bytes conserva espacios finales y rellena con espacios el destino más
+largo. El terminador C no forma parte de LEN. El destino se vacía antes de RPC;
+autoridad/transporte/rango/capacidad inválidos no dejan valor parcial ni stale.
+MONMSG puede tratar el CPF; no convierte la recuperación fallida en lectura.
+
+CLVAR no es un parámetro remoto ni un permiso: sesiones de CL/C conservan
+identidad y revalidación del servicio. Sin runtime no hay fallback local. La
+consulta no consume ni altera el objeto. RTVDTAARA sin CLVAR mantiene su respuesta
+estructurada. La capacidad declarada se aplica a destinos de esta integración;
+no se certifica el resto de DCL/CHGVAR ni la ABI tipada general por este bloque.
+LLVM rechaza esta integración explícitamente. Tipos restantes, locks de aplicación,
+transacciones entre objetos/datos y aceptación integrada permanecen pendientes.

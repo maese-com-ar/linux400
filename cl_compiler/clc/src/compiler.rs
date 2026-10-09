@@ -201,6 +201,11 @@ fn inquiry_call(command: &crate::ast::Command) -> String {
                 &["MSG", "MSGTYPE", "TOMSGQ", "KEY"],
                 &[("KEYVAR", 0)],
             ),
+            "RTVDTAARA" => (
+                &["DTAARA", "POS", "LEN", "CLVAR"],
+                &["DTAARA", "CLVAR"],
+                &[("CLVAR", 4)],
+            ),
             "L400WAITMSG" => (
                 &["MSGQ", "MSGKEY", "WAIT", "RPY", "STATE"],
                 &["MSGQ", "MSGKEY", "RPY", "STATE"],
@@ -259,6 +264,12 @@ fn inquiry_call(command: &crate::ast::Command) -> String {
             let var = sanitize_c_identifier(var);
             code.push_str(&format!(" if(l400_last_cpf_code()==0) {{ unsigned int length=0; if(l400_result_cstring(0,0,{column},(unsigned char*)var_{var},sizeof(var_{var}),&length)!=0) {{ var_{var}[0]=0; l400_set_status_cpf(\"CPF0006\"); }} }}"));
         }
+    }
+    if command.name == "RTVDTAARA"
+        && let Some(Value::Variable(var)) = named_param(command, "CLVAR")
+    {
+        let var = sanitize_c_identifier(var);
+        code.push_str(&format!(" if(l400_last_cpf_code()==0) {{ size_t used=strlen(var_{var}); memset(var_{var}+used,' ',sizeof(var_{var})-1-used); var_{var}[sizeof(var_{var})-1]=0; }}"));
     }
     code.push_str(" }");
     code
@@ -499,7 +510,9 @@ fn condition_to_c(
 }
 
 fn generate_execution(command: &crate::ast::Command) -> String {
-    if matches!(command.name.as_str(), "L400WAITMSG" | "SNDRPY" | "DSPMSG") {
+    if matches!(command.name.as_str(), "L400WAITMSG" | "SNDRPY" | "DSPMSG")
+        || (command.name == "RTVDTAARA" && named_param(command, "CLVAR").is_some())
+    {
         return inquiry_call(command);
     }
     let direct = generate_command_call(command);
@@ -659,6 +672,61 @@ fn collect_numeric_variables_from_statement(
     }
 }
 
+/// Only retrieval destinations opt into fixed character capacity. Other historical
+/// CL declarations retain their current representation until the full typed ABI.
+fn data_area_destinations(
+    ast: &crate::ast::Program,
+) -> Result<std::collections::BTreeMap<String, usize>, String> {
+    let mut targets = std::collections::BTreeMap::new();
+    for command in &ast.commands {
+        if command.name != "RTVDTAARA" || named_param(command, "CLVAR").is_none() {
+            continue;
+        }
+        let Some(Value::Variable(target)) = named_param(command, "CLVAR") else {
+            return Err("RTVDTAARA CLVAR requires a declared *CHAR variable".into());
+        };
+        let target = sanitize_c_identifier(target);
+        let declarations: Vec<_> = ast.commands.iter().filter(|c| c.name == "DCL" && matches!(named_param(c,"VAR"),Some(Value::Variable(v)) if sanitize_c_identifier(v)==target)).collect();
+        if declarations.len() != 1
+            || ast
+                .parameters
+                .iter()
+                .any(|p| sanitize_c_identifier(p) == target)
+        {
+            return Err(format!(
+                "RTVDTAARA CLVAR &{target} requires one local DCL, not a program parameter"
+            ));
+        }
+        let declaration = declarations[0];
+        if !matches!(named_param(declaration,"TYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind=="*CHAR")
+        {
+            return Err(format!("RTVDTAARA CLVAR &{target} requires TYPE(*CHAR)"));
+        }
+        let length = named_param(declaration, "LEN")
+            .filter(|v| !matches!(v, Value::Variable(_) | Value::List(_)))
+            .map(value_to_string)
+            .and_then(|v| v.parse::<usize>().ok())
+            .filter(|n| (1..=2000).contains(n))
+            .ok_or_else(|| {
+                format!("RTVDTAARA CLVAR &{target} requires literal DCL LEN(1..2000)")
+            })?;
+        if inquiry_call(command).contains("This inquiry form is not implemented") {
+            return Err("RTVDTAARA requires unique DTAARA/POS/LEN/CLVAR keywords and a destination distinct from inputs".into());
+        }
+        if let Some(value) = named_param(command, "LEN")
+            && !matches!(value, Value::Variable(_))
+            && value_to_string(value)
+                .parse::<usize>()
+                .ok()
+                .is_none_or(|n| n == 0 || n > length)
+        {
+            return Err("RTVDTAARA selected LEN must fit CLVAR without truncation".into());
+        }
+        targets.insert(target, length);
+    }
+    Ok(targets)
+}
+
 fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
     let mut body = Vec::new();
     body.push(format!(
@@ -683,9 +751,13 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
         generate_statement(statement, 1, &mut body, &numeric_variables);
     }
 
+    let data_area_targets = data_area_destinations(ast).unwrap_or_default();
     let declarations = declared_variables
         .iter()
-        .map(|var| format!("    char var_{var}[1024] = \"\";"))
+        .map(|var| {
+            let capacity = data_area_targets.get(var).map_or(1024, |length| length + 1);
+            format!("    char var_{var}[{capacity}] = \"\";")
+        })
         .collect::<Vec<_>>()
         .join("\n");
 
@@ -744,6 +816,8 @@ impl Compiler {
         let ast =
             parse_file(&source_code).map_err(|e| format!("Error de Análisis Sintáctico: {}", e))?;
 
+        data_area_destinations(&ast)?;
+
         println!(
             "AST procesado exitosamente: {} comandos",
             ast.commands.len()
@@ -752,7 +826,7 @@ impl Compiler {
         // 3. Generar código objeto
         #[cfg(feature = "llvm-backend")]
         {
-            if ast.commands.iter().any(|command|matches!(command.name.as_str(),"L400WAITMSG"|"SNDRPY"|"DSPMSG") || (command.name=="SNDPGMMSG" && matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind.eq_ignore_ascii_case("*INQ")))) {
+            if ast.commands.iter().any(|command|matches!(command.name.as_str(),"L400WAITMSG"|"SNDRPY"|"DSPMSG") || (command.name=="RTVDTAARA" && named_param(command,"CLVAR").is_some()) || (command.name=="SNDPGMMSG" && matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind.eq_ignore_ascii_case("*INQ")))) {
                 return Err("Authenticated inquiries require the C backend; LLVM lowering is not implemented".into());
             }
             use crate::codegen::CodeGenerator;
@@ -1222,5 +1296,56 @@ mod tests {
         command.parameters[2] = Parameter::Named("RPY".into(), Value::Variable("NUMBER".into()));
         assert!(generate_execution(&command).contains("CPF0006"));
         assert!(!generate_execution(&command).contains("l400_command_keywords"));
+    }
+    #[test]
+    fn data_area_retrieval_preserves_declared_capacity_and_runtime_only_route() {
+        let ast = parse_file("PGM\nDCL VAR(&DATA) TYPE(*CHAR) LEN(2000)\nRTVDTAARA DTAARA(QGPL/AREA) POS(2) LEN(1999) CLVAR(&DATA)\nENDPGM\n").unwrap();
+        assert_eq!(data_area_destinations(&ast).unwrap()["DATA"], 2000);
+        let code = generate_c_backend("data.clp", &ast);
+        assert!(code.contains("char var_DATA[2001]"));
+        assert!(code.contains("l400_result_cstring(0,0,4"));
+        assert!(code.contains("memset(var_DATA+used,' ',sizeof(var_DATA)-1-used)"));
+        assert!(!code.contains("\"CLVAR\""));
+        assert!(!code.contains("l400_runtime_configured()"));
+    }
+
+    #[test]
+    fn data_area_destinations_reject_ambiguity_types_aliases_and_overflow() {
+        for source in [
+            "DCL VAR(&V) TYPE(*CHAR) LEN(4)\nRTVDTAARA DTAARA(QGPL/A) CLVAR('V')",
+            "RTVDTAARA DTAARA(QGPL/A) CLVAR(&V)",
+            "DCL VAR(&V) TYPE(*DEC) LEN(4)\nRTVDTAARA DTAARA(QGPL/A) CLVAR(&V)",
+            "DCL VAR(&V) TYPE(*CHAR)\nRTVDTAARA DTAARA(QGPL/A) CLVAR(&V)",
+            "DCL VAR(&V) TYPE(*CHAR) LEN(2001)\nRTVDTAARA DTAARA(QGPL/A) CLVAR(&V)",
+            "DCL VAR(&V) TYPE(*CHAR) LEN(0)\nRTVDTAARA DTAARA(QGPL/A) CLVAR(&V)",
+            "DCL VAR(&V) TYPE(*CHAR) LEN(&N)\nRTVDTAARA DTAARA(QGPL/A) CLVAR(&V)",
+            "DCL VAR(&V) TYPE(*CHAR) LEN(4)\nRTVDTAARA DTAARA(&V) CLVAR(&V)",
+            "DCL VAR(&V) TYPE(*CHAR) LEN(4)\nRTVDTAARA DTAARA(QGPL/A) LEN(5) CLVAR(&V)",
+            "DCL VAR(&V) TYPE(*CHAR) LEN(4)\nRTVDTAARA DTAARA(QGPL/A) USER(ROOT) CLVAR(&V)",
+            "DCL VAR(&V) TYPE(*CHAR) LEN(4)\nDCL VAR(&V) TYPE(*CHAR) LEN(4)\nRTVDTAARA DTAARA(QGPL/A) CLVAR(&V)",
+            "DCL VAR(&V) TYPE(*CHAR) LEN(4)\nRTVDTAARA DTAARA(QGPL/A) CLVAR(&V) CLVAR(&V)",
+        ] {
+            match parse_file(&format!("PGM\n{source}\nENDPGM\n")) {
+                Ok(ast) => assert!(data_area_destinations(&ast).is_err(), "{source}"),
+                Err(error) => {
+                    assert!(source.contains("CLVAR(&V) CLVAR(&V)"));
+                    assert!(error.to_string().contains("duplicate parameter CLVAR"));
+                }
+            }
+        }
+        let ast = parse_file("PGM PARM(&V)\nDCL VAR(&V) TYPE(*CHAR) LEN(4)\nRTVDTAARA DTAARA(QGPL/A) CLVAR(&V)\nENDPGM\n").unwrap();
+        assert!(data_area_destinations(&ast).is_err());
+    }
+
+    #[test]
+    fn nested_data_area_retrieval_and_dynamic_range_are_validated() {
+        let ast = parse_file("PGM\nDCL VAR(&V) TYPE(*CHAR) LEN(8)\nDCL VAR(&N) TYPE(*DEC) VALUE(3)\nIF COND(&N *EQ 3) THEN(RTVDTAARA DTAARA(QGPL/A) LEN(&N) CLVAR(&V))\nMONMSG MSGID(CPF0001) EXEC(RTVDTAARA DTAARA(QGPL/A) LEN(2) CLVAR(&V))\nENDPGM\n").unwrap();
+        assert_eq!(data_area_destinations(&ast).unwrap()["V"], 8);
+        let code = generate_c_backend("nested.clp", &ast);
+        assert_eq!(code.matches("l400_result_cstring(0,0,4").count(), 2);
+        assert!(code.contains("var_N"));
+        // Retrieval without CLVAR retains the structured command contract.
+        let ast = parse_file("PGM\nRTVDTAARA DTAARA(QGPL/A)\nENDPGM\n").unwrap();
+        assert!(data_area_destinations(&ast).unwrap().is_empty());
     }
 }
