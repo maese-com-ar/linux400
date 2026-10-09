@@ -2,6 +2,58 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Continuación cloud — JOBQ/SBSD por identidad, 2026-10-09
+
+Partida 87ec253a0c939eb57fd6d91e63dd638714f1cfa3, PR 17 OPEN/draft,
+[CI 37861354011](https://github.com/andrescastiglia/linux400/actions/runs/37861354011)
+success exacta. Remotas develop/testing/main intactas y única adicional
+wip/cloud-f05-writers-2026-10-08; checkout cloud sin cambios ajenos.
+
+[D05](../architecture/D05-durable-scheduler.md): schema v4 registra IDs persistentes
+JOBQ/SBSD separados de settings. SBMJOB captura vínculo en su decisión única;
+NSS, tipo, alias/hardlink, xattr persistente, biblioteca y derechos vigentes se
+revalidan en comandos/binding y cada CALL. No inode fallback ni refresh/adopción
+al reabrir. Sustitución antes de ejecutar → LaunchError/Failed sin proceso ni
+sesión. Owner conserva historia, pero correlation/wait falla y *ALL de objeto
+reemplazado no otorga administración histórica. No mata retroactivamente un CALL
+ya lanzado. Registro pinned no cambia IDs ni asociación, incluso tras historial
+terminal. DLTOBJ/RNMOBJ genéricos siguen sin permitir JOBQ/SBSD.
+
+v1/v2 válidos sin policy y v3 con policy opcional conservan secuencia, contexto,
+estados y referencias; no inventan IDs de jobs anteriores. Bindings legacy se
+rechazan. Pendiente legacy sin identidad falla antes de lanzar; intentos inciertos
+permanecen Interrupted/bloqueo y no hay aún reconciliación operacional segura de
+referencias ausentes. No se opera catálogo real. Startup con catálogo incompleto
+se permite; batch requiere objetos e IDs válidos, sin crearlos automáticamente.
+
+**560 tests Rust**, seis nuevos; formato, Clippy userspace-all-targets, build
+locked-frozen/scanner pasaron. **858 checks nativos** finales: 243 spool/writers/
+UI/FFI/JOBD-CLS/IDs (46 adicionales), 123 mensajes, ocho inquiry core y 484 runtime/
+toolchain/PostgreSQL 18.6. Peers 1001/65534/0, ambas sustituciones tras restart,
+no administración ni nuevas decisiones desde objeto reemplazado, Failed antes de
+proceso y siguiente recovery sin replay. Fixture offline sólo cambia held con
+daemon detenido y restaura IDs sintéticos; no catálogo real. QSYSOPR metadata y
+permisos byte-idénticos. Polling no se cuenta.
+
+Errores iniciales import MetadataExt/edición de script y warning Clippy corregidos;
+regresión real de startup vacío/incompleto corregida sin deshabilitar tests.
+Primera sonda mensajes falló revocación sin registrar respuesta completa; logger
+mejorado y repetición íntegra pasó 123 checks, sin retries/filtros/permisos ni
+assertions relajadas. Causa del primer fallo no confirmada; logs conservados para
+seguimiento, no gate operacional aceptado. Auditor oficial revalidó Rust 1.99 y
+27/28 directas latest estable; excepción LLVM y límites de plataforma intactos,
+sin manifests/locks/pin cambiados. Evidencia/SHA/publicación/CI terminal y hashes
+al cerrar en output/validation/cloud-batch-identities-20261008/summary.json.
+
+Bundle previsto /workspace/linux400-cloud-batch-identities-20261009.bundle,
+evidencia/checksums asociados y recuperación cloud independiente. Próximo bloque:
+lifecycle coordinado JOBQ/SBSD namespace/registry con journal, refs activas e
+históricas, asociaciones/recuperación/concurrencia. Sigue pendiente procedimiento
+operacional para identidades legacy ausentes, recursos agregados/routing/cgroups,
+periodicidad, mensajes/data areas/spool/writers operacionales y F05–F13. Kernel
+policy v2.4 no cambió; sin attachment/full/gates/ISO final aceptados. Sin nuevas
+ramas, promoción, merge17, tag/release/deploy o cambios persistentes del host.
+
 ## Organización permanente de ramas, 2026-10-08
 
 Regla de Andrés incorporada en AGENTS.md y [BRANCHES](../BRANCHES.md): develop,

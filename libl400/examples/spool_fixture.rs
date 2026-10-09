@@ -36,7 +36,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .into(),
         )
     };
-    match args[1].as_str() {
+    let mode = args[1].as_str();
+    match mode {
         "seed" => {
             fs::OpenOptions::new()
                 .write(true)
@@ -93,6 +94,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 )
                 .map_err(io::Error::other)?;
             }
+        }
+        "replace-jobq" | "replace-sbsd" | "restore-jobq" | "restore-sbsd" => {
+            let subsystem = mode.ends_with("sbsd");
+            let target = root
+                .join("QSYS")
+                .join(if subsystem { "QBATCHSBS" } else { "QBATCH" });
+            let saved = root.join(if subsystem {
+                ".fixture-sbsd-id"
+            } else {
+                ".fixture-jobq-id"
+            });
+            if mode.starts_with("replace") {
+                let id = xattr::get(&target, object::L400_ID_ATTR)?
+                    .ok_or("Fixture persistent ID required")?;
+                l400::persistence::atomic_write(&saved, &id, 0o600)?;
+                xattr::set(
+                    &target,
+                    object::L400_ID_ATTR,
+                    b"synthetic-replaced-batch-id",
+                )?;
+            } else {
+                xattr::set(&target, object::L400_ID_ATTR, &fs::read(saved)?)?;
+            }
+        }
+        "release-batch-offline" => {
+            // Fault/recovery fixture only: caller stops the disposable daemon.
+            let path = root.join(".scheduler/state.json");
+            let mut state: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
+            state["queues"]["QBATCH"]["held"] = serde_json::json!(false);
+            l400::persistence::atomic_write(&path, &serde_json::to_vec(&state)?, 0o600)?;
         }
         "replace-class" => xattr::set(
             root.join("QSYS/BOUNDCLS"),

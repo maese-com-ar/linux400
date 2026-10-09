@@ -257,6 +257,9 @@ pub(super) fn execute(
             return Err(invalid("Catalog recovery required; restart the service"));
         }
         super::batch::definitions::verify(session)?;
+        if let Some(binding) = &session.batch_binding {
+            super::batch::verify_binding(session, binding)?;
+        }
         let context = session.context.clone();
         crate::context::with_context(&context, || {
             image(

@@ -22,7 +22,10 @@ def main():
     parser.add_argument("--operator-ui", action="store_true")
     parser.add_argument("--continuous", action="store_true")
     parser.add_argument("--job-definitions", action="store_true")
+    parser.add_argument("--batch-identities", action="store_true")
     args = parser.parse_args()
+    if args.batch_identities and not args.job_definitions:
+        parser.error("--batch-identities requires --job-definitions")
     binaries = [args.bin_dir / p for p in ["l400-runtime", "l400-session", "l400-bootstrap", "examples/spool_fixture"]]
     if args.operator_ui:
         binaries.append(args.bin_dir / "examples/spool_operator_probe")
@@ -369,6 +372,41 @@ int main(int argc,char**argv){
                 if not param:
                     log=command(producer,f"DSPJOBLOG JOB({n})")["message"]
                     verify("native child observes actual CPU and address-space limits","CPU=1 AS=67108864" in log)
+        if args.batch_identities:
+            for target in ["jobq", "sbsd"]:
+                operator, _ = client(0)
+                command(producer, "HLDJOBQ JOBQ(QBATCH)")
+                n = int(command(producer, "SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) JOBD(QSYS/GOODDESC)")["message"].split()[1])
+                stop()
+                fixture("replace-" + target)
+                start()
+                producer, _ = client(1001)
+                operator, _ = client(0)
+                before = run("docker", "exec", name, "cat", "/data/.scheduler/state.json")
+                command(producer, "SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) JOBD(QSYS/GOODDESC)", False)
+                command(producer, "RLSJOBQ JOBQ(QBATCH)", False)
+                command(producer, f"ENDJOB JOB({n})", False)
+                command(operator, f"WRKJOB JOB({n})", False)
+                verify("replacement " + target + " cannot authorize or mutate prior durable decisions", before == run("docker", "exec", name, "cat", "/data/.scheduler/state.json"))
+                history = row(command(producer, f"WRKJOB JOB({n})"))
+                verify("owner retains history with no replacement correlation", history["STATE"] == "Queued" and history["SESSION_ID"] is None)
+                stop()
+                fixture("release-batch-offline")
+                start()
+                producer, _ = client(1001)
+                deadline = time.monotonic() + 10
+                while True:
+                    producer.stdin.write(f"WRKJOB JOB({n})\n"); producer.stdin.flush()
+                    current = row(response(producer))
+                    if current["STATE"] == "Failed": break
+                    if time.monotonic() > deadline: raise TimeoutError("replacement batch identity did not settle")
+                    time.sleep(.05)
+                verify("replacement " + target + " fails before native launch", current["PID"] is None and "identity changed" in current["RESULT"])
+                stop(); start(); producer, _ = client(1001)
+                current = row(command(producer, f"WRKJOB JOB({n})"))
+                verify("failed original binding survives repeated recovery without replay", current["STATE"] == "Failed" and current["PID"] is None)
+                fixture("restore-" + target)
+            verify("synthetic catalog identity restored without scheduler rebinding", command(producer, "WRKJOBQ JOBQ(QBATCH)")["code"] == "CPF0000")
         command(producer, "CRTOUTQ OUTQ(QSYS/LIFEQ) TEXT('synthetic queue')")
         qid=row(command(producer,"DSPOUTQ OUTQ(QSYS/LIFEQ)"))["QUEUE_ID"]
         foreign,_=client(65534)

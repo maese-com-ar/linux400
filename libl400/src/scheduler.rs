@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 mod sessions;
 pub use sessions::{SessionBinding, SessionId};
 
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 const MAX_STATE_BYTES: u64 = 16 * 1024 * 1024;
 
 fn invalid(message: impl ToString) -> io::Error {
@@ -74,6 +74,30 @@ pub struct JobQueue {
 pub struct Subsystem {
     pub active: bool,
     pub max_active: u32,
+}
+
+/// Immutable catalog identities, separate from mutable dispatch settings.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QueueBinding {
+    pub queue: String,
+    pub queue_id: String,
+    pub subsystem: String,
+    pub subsystem_id: String,
+}
+fn catalog_id(id: &str) -> io::Result<()> {
+    if id.is_empty() || id.len() > 128 || !id.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(invalid("Invalid catalog identity"));
+    }
+    Ok(())
+}
+impl QueueBinding {
+    fn validate(&self) -> io::Result<()> {
+        name(&self.queue)?;
+        name(&self.subsystem)?;
+        catalog_id(&self.queue_id)?;
+        catalog_id(&self.subsystem_id)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -262,6 +286,8 @@ pub struct ScheduledJob {
     pub priority: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub policy: Option<ExecutionPolicy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding: Option<QueueBinding>,
     pub state: JobState,
     pub process: Option<ProcessIdentity>,
     pub result: Option<JobResult>,
@@ -275,6 +301,10 @@ pub struct Snapshot {
     pub subsystems: BTreeMap<String, Subsystem>,
     pub queues: BTreeMap<String, JobQueue>,
     pub jobs: BTreeMap<u64, ScheduledJob>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub catalog_subsystems: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub catalog_queues: BTreeMap<String, QueueBinding>,
 }
 
 impl Default for Snapshot {
@@ -285,6 +315,8 @@ impl Default for Snapshot {
             subsystems: BTreeMap::new(),
             queues: BTreeMap::new(),
             jobs: BTreeMap::new(),
+            catalog_subsystems: BTreeMap::new(),
+            catalog_queues: BTreeMap::new(),
         }
     }
 }
@@ -306,9 +338,33 @@ impl Snapshot {
                 return Err(invalid("Invalid queue association or limit"));
             }
         }
+        for (subsystem, id) in &self.catalog_subsystems {
+            if !self.subsystems.contains_key(subsystem) {
+                return Err(invalid("Catalog subsystem not configured"));
+            }
+            catalog_id(id)?;
+        }
+        for (queue, binding) in &self.catalog_queues {
+            binding.validate()?;
+            if binding.queue != *queue
+                || self
+                    .queues
+                    .get(queue)
+                    .is_none_or(|q| q.subsystem != binding.subsystem)
+                || self.catalog_subsystems.get(&binding.subsystem) != Some(&binding.subsystem_id)
+            {
+                return Err(invalid("Catalog queue association inconsistent"));
+            }
+        }
         for (number, job) in &self.jobs {
             name(&job.name)?;
             job.context.validate()?;
+            if let Some(binding) = &job.binding {
+                binding.validate()?;
+                if self.catalog_queues.get(&job.queue) != Some(binding) {
+                    return Err(invalid("Job catalog association changed"));
+                }
+            }
             if let Some(policy) = &job.policy {
                 policy.validate()?;
             }
@@ -418,9 +474,16 @@ impl Scheduler {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Snapshot::default(),
             Err(error) => return Err(error),
         };
-        let migrated = matches!(state.version, 1 | 2);
-        if migrated && state.jobs.values().any(|job| job.policy.is_some()) {
+        let migrated = matches!(state.version, 1..=3);
+        if matches!(state.version, 1 | 2) && state.jobs.values().any(|job| job.policy.is_some()) {
             return Err(invalid("Legacy schema cannot contain class policy"));
+        }
+        if migrated
+            && (!state.catalog_queues.is_empty()
+                || !state.catalog_subsystems.is_empty()
+                || state.jobs.values().any(|job| job.binding.is_some()))
+        {
+            return Err(invalid("Legacy schema cannot contain catalog bindings"));
         }
         if migrated {
             state.version = VERSION;
@@ -511,6 +574,37 @@ impl Scheduler {
         Ok(result)
     }
 
+    /// Pin an explicitly verified catalog identity. No implicit replacement.
+    pub fn bind_catalog_subsystem(&mut self, subsystem: &str, id: &str) -> io::Result<()> {
+        if self
+            .state
+            .catalog_subsystems
+            .get(subsystem)
+            .is_some_and(|old| old == id)
+        {
+            return self.healthy();
+        }
+        self.change(|state| {
+            if state.catalog_subsystems.contains_key(subsystem) {
+                return Err(invalid("Subsystem catalog identity already pinned"));
+            }
+            state.catalog_subsystems.insert(subsystem.into(), id.into());
+            Ok(())
+        })
+    }
+    pub fn bind_catalog_queue(&mut self, queue: &str, binding: QueueBinding) -> io::Result<()> {
+        if self.state.catalog_queues.get(queue) == Some(&binding) {
+            return self.healthy();
+        }
+        self.change(|state| {
+            if state.catalog_queues.contains_key(queue) {
+                return Err(invalid("Queue catalog identity already pinned"));
+            }
+            state.catalog_queues.insert(queue.into(), binding);
+            Ok(())
+        })
+    }
+
     pub fn configure_subsystem(&mut self, subsystem: &str, settings: Subsystem) -> io::Result<()> {
         name(subsystem)?;
         self.change(|state| {
@@ -522,6 +616,15 @@ impl Scheduler {
     pub fn configure_queue(&mut self, queue: &str, settings: JobQueue) -> io::Result<()> {
         name(queue)?;
         self.change(|state| {
+            if state
+                .catalog_queues
+                .get(queue)
+                .is_some_and(|b| b.subsystem != settings.subsystem)
+            {
+                return Err(invalid(
+                    "Pinned queue association requires specialized lifecycle",
+                ));
+            }
             if let Some(previous) = state.queues.get(queue)
                 && previous.subsystem != settings.subsystem
                 && state
@@ -570,6 +673,7 @@ impl Scheduler {
                     context,
                     priority,
                     policy,
+                    binding: state.catalog_queues.get(queue).cloned(),
                     state: JobState::Queued,
                     process: None,
                     result: None,
@@ -895,6 +999,20 @@ mod tests {
         );
         let mut old = scheduler.snapshot().unwrap().clone();
         drop(scheduler);
+        old.version = 3;
+        crate::persistence::atomic_write(
+            &dir.join("state.json"),
+            &serde_json::to_vec(&old).unwrap(),
+            0o600,
+        )
+        .unwrap();
+        let migrated = Scheduler::open(&dir).unwrap();
+        assert_eq!(
+            migrated.snapshot().unwrap().jobs[&n].policy.as_ref(),
+            Some(&policy)
+        );
+        assert!(migrated.snapshot().unwrap().jobs[&n].binding.is_none());
+        drop(migrated);
         old.version = 2;
         crate::persistence::atomic_write(
             &dir.join("state.json"),
@@ -914,6 +1032,89 @@ mod tests {
         assert_eq!(scheduler.snapshot().unwrap().version, VERSION);
         assert_eq!(scheduler.snapshot().unwrap().jobs[&n].number, n);
     }
+    #[test]
+    fn catalog_bindings_are_atomic_immutable_and_survive_uncertain_recovery() {
+        let (root, mut s) = fixture(1);
+        let before = s.snapshot().unwrap().clone();
+        assert!(s.bind_catalog_subsystem("MISSING", "id").is_err());
+        assert_eq!(s.snapshot().unwrap(), &before);
+        s.bind_catalog_subsystem("QBATCH", "subsystem-original")
+            .unwrap();
+        let b = QueueBinding {
+            queue: "QBATCH".into(),
+            queue_id: "queue-original".into(),
+            subsystem: "QBATCH".into(),
+            subsystem_id: "subsystem-original".into(),
+        };
+        let mut wrong = b.clone();
+        wrong.subsystem_id = "different".into();
+        assert!(s.bind_catalog_queue("QBATCH", wrong).is_err());
+        s.bind_catalog_queue("QBATCH", b.clone()).unwrap();
+        let n = submit(&mut s, 50);
+        assert_eq!(s.snapshot().unwrap().jobs[&n].binding.as_ref(), Some(&b));
+        let before = s.snapshot().unwrap().clone();
+        assert!(s.bind_catalog_subsystem("QBATCH", "replacement").is_err());
+        let mut wrong = b.clone();
+        wrong.queue_id = "replacement".into();
+        assert!(s.bind_catalog_queue("QBATCH", wrong).is_err());
+        assert_eq!(s.snapshot().unwrap(), &before);
+        s.bind_catalog_queue("QBATCH", b.clone()).unwrap();
+        assert_eq!(s.snapshot().unwrap(), &before);
+        s.claim_next().unwrap();
+        let directory = s.directory.clone();
+        drop(s);
+        let mut s = Scheduler::open(&directory).unwrap();
+        assert_eq!(s.snapshot().unwrap().jobs[&n].state, JobState::Interrupted);
+        assert_eq!(s.snapshot().unwrap().jobs[&n].binding.as_ref(), Some(&b));
+        assert!(s.claim_next().is_err());
+        s.acknowledge_interrupted(n).unwrap();
+        assert!(s.claim_next().unwrap().is_none());
+        assert!(s.bind_catalog_subsystem("QBATCH", "replacement").is_err());
+        drop(root);
+    }
+    #[test]
+    fn legacy_jobs_preserve_sequence_without_inventing_catalog_admission() {
+        let (_root, mut s) = fixture(1);
+        let n = submit(&mut s, 50);
+        let directory = s.directory.clone();
+        let mut old = s.snapshot().unwrap().clone();
+        old.version = 3;
+        drop(s);
+        crate::persistence::atomic_write(
+            &directory.join("state.json"),
+            &serde_json::to_vec(&old).unwrap(),
+            0o600,
+        )
+        .unwrap();
+        let mut s = Scheduler::open(&directory).unwrap();
+        assert_eq!(s.snapshot().unwrap().jobs[&n].binding, None);
+        assert_eq!(s.snapshot().unwrap().next_number, n + 1);
+        s.bind_catalog_subsystem("QBATCH", "subsystem-new").unwrap();
+        s.bind_catalog_queue(
+            "QBATCH",
+            QueueBinding {
+                queue: "QBATCH".into(),
+                queue_id: "queue-new".into(),
+                subsystem: "QBATCH".into(),
+                subsystem_id: "subsystem-new".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(s.snapshot().unwrap().jobs[&n].binding, None);
+        let admitted = submit(&mut s, 50);
+        assert!(s.snapshot().unwrap().jobs[&admitted].binding.is_some());
+        let mut invalid = s.snapshot().unwrap().clone();
+        drop(s);
+        invalid.version = 3;
+        crate::persistence::atomic_write(
+            &directory.join("state.json"),
+            &serde_json::to_vec(&invalid).unwrap(),
+            0o600,
+        )
+        .unwrap();
+        assert!(Scheduler::open(&directory).is_err());
+    }
+
     #[test]
     fn held_queue_accepts_pending_jobs_without_dispatching_and_survives_restart() {
         let (root, mut scheduler) = fixture(2);

@@ -135,10 +135,10 @@ int main(void) {
         result = response(process)
         label = "command " + source.split()[0] + (" accepted" if succeeds else " denied")
         valid = (result["code"] == "CPF0000") == succeeds
+        if not valid:
+            raise AssertionError(label + ": " + str(result))
         if record:
             verify(label, valid)
-        elif not valid:
-            raise AssertionError(label + ": " + str(result))
         return result
 
     def row(result):

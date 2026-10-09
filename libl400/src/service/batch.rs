@@ -7,7 +7,7 @@ use super::{
 use crate::scheduler::{
     JobContext, JobQueue, JobResult, JobState, ProcessIdentity, Scheduler, Subsystem,
 };
-use std::os::unix::process::ExitStatusExt;
+use std::os::unix::{fs::MetadataExt, process::ExitStatusExt};
 use std::{
     collections::BTreeMap,
     fs, io,
@@ -207,6 +207,50 @@ fn signal(pid: u32, signal: i32) -> io::Result<()> {
     Ok(())
 }
 
+pub(super) fn verify_binding(
+    session: &Session,
+    binding: &crate::scheduler::QueueBinding,
+) -> io::Result<()> {
+    if crate::identity::account_identity(session.peer.uid, session.peer.gid)?
+        != session.context.identity
+    {
+        return Err(invalid("Batch catalog peer identity changed"));
+    }
+    for (name, kind, id) in [
+        (&binding.queue, "*JOBQ", &binding.queue_id),
+        (&binding.subsystem, "*SBSD", &binding.subsystem_id),
+    ] {
+        Manager::authority(session, name, kind, crate::auth::L400Authority::Use)?;
+        if catalog_identity(&session.context.root, name, kind)? != *id {
+            return Err(invalid(
+                "Batch catalog identity changed; no replacement adoption",
+            ));
+        }
+    }
+    Ok(())
+}
+fn catalog_identity(root: &Path, name: &str, kind: &str) -> io::Result<String> {
+    crate::object::validate_object_name(name).map_err(invalid)?;
+    if !fs::symlink_metadata(root.join("QSYS"))?.is_dir() {
+        return Err(invalid("Batch catalog library cannot be an alias"));
+    }
+    let path = root.join("QSYS").join(name);
+    let metadata = fs::symlink_metadata(&path)?;
+    if !metadata.is_file()
+        || metadata.nlink() != 1
+        || crate::object::describe_object(&path)
+            .map_err(invalid)?
+            .objtype
+            != kind
+    {
+        return Err(invalid("Invalid batch catalog object type/alias"));
+    }
+    // Require the persistent catalog xattr, never adopt an inode-only fallback.
+    let id = xattr::get(&path, crate::object::L400_ID_ATTR)?
+        .ok_or_else(|| invalid("Persistent batch catalog ID required"))?;
+    String::from_utf8(id).map_err(invalid)
+}
+
 pub(super) struct Manager {
     store: Arc<Mutex<Scheduler>>,
     controls: Mutex<BTreeMap<u64, Arc<Control>>>,
@@ -253,6 +297,38 @@ impl Manager {
                 },
             )?;
         }
+        // Register bootstrap objects only once. Old jobs retain absent bindings;
+        // re-opening never refreshes a recorded ID from the current namespace.
+        if root.join("QSYS").try_exists()? {
+            if !store
+                .snapshot()?
+                .catalog_subsystems
+                .contains_key("QBATCHSBS")
+                && root.join("QSYS/QBATCHSBS").try_exists()?
+            {
+                store.bind_catalog_subsystem(
+                    "QBATCHSBS",
+                    &catalog_identity(root, "QBATCHSBS", "*SBSD")?,
+                )?;
+            }
+            if !store.snapshot()?.catalog_queues.contains_key("QBATCH")
+                && store
+                    .snapshot()?
+                    .catalog_subsystems
+                    .contains_key("QBATCHSBS")
+                && root.join("QSYS/QBATCH").try_exists()?
+            {
+                store.bind_catalog_queue(
+                    "QBATCH",
+                    crate::scheduler::QueueBinding {
+                        queue: "QBATCH".into(),
+                        queue_id: catalog_identity(root, "QBATCH", "*JOBQ")?,
+                        subsystem: "QBATCHSBS".into(),
+                        subsystem_id: store.snapshot()?.catalog_subsystems["QBATCHSBS"].clone(),
+                    },
+                )?;
+            }
+        }
         super::private_directory(&root.join(".scheduler/logs"))?;
         Ok(Arc::new(Self {
             store: Arc::new(Mutex::new(store)),
@@ -290,6 +366,22 @@ impl Manager {
             ));
         }
         Ok(())
+    }
+    fn queue_binding<'a>(
+        snapshot: &'a crate::scheduler::Snapshot,
+        queue: &str,
+    ) -> io::Result<&'a crate::scheduler::QueueBinding> {
+        snapshot
+            .catalog_queues
+            .get(queue)
+            .ok_or_else(|| invalid("Queue catalog association not pinned"))
+    }
+    fn job_binding(
+        job: &crate::scheduler::ScheduledJob,
+    ) -> io::Result<&crate::scheduler::QueueBinding> {
+        job.binding.as_ref().ok_or_else(|| {
+            invalid("Legacy job has no admitted catalog identity; no adoption/replay")
+        })
     }
     pub(super) fn handles(command: &str) -> bool {
         matches!(
@@ -371,6 +463,7 @@ impl Manager {
                 .ok_or_else(|| invalid("Queue not associated with scheduler"))?
                 .subsystem;
             Self::authority(session, subsystem, "*SBSD", crate::auth::L400Authority::Use)?;
+            verify_binding(session, Self::queue_binding(store.snapshot()?, queue)?)?;
             let text = fields
                 .get("CMD")
                 .ok_or_else(|| invalid("CMD is required"))?;
@@ -440,6 +533,7 @@ impl Manager {
                     crate::auth::L400Authority::All
                 },
             )?;
+            verify_binding(session, Self::queue_binding(store.snapshot()?, queue)?)?;
             let mut settings = store
                 .snapshot()?
                 .queues
@@ -473,6 +567,14 @@ impl Manager {
                 .to_ascii_uppercase();
             let subsystem = subsystem_name.as_str();
             Self::authority(session, subsystem, "*SBSD", crate::auth::L400Authority::All)?;
+            let expected = store
+                .snapshot()?
+                .catalog_subsystems
+                .get(subsystem)
+                .ok_or_else(|| invalid("Subsystem catalog identity not pinned"))?;
+            if catalog_identity(&self.root, subsystem, "*SBSD")? != *expected {
+                return Err(invalid("Subsystem catalog identity changed"));
+            }
             let mut settings = store
                 .snapshot()?
                 .subsystems
@@ -496,13 +598,16 @@ impl Manager {
         }
         let admin = |job: &crate::scheduler::ScheduledJob| {
             session.context.identity.uid == job.context.uid
-                || Self::authority(
-                    session,
-                    &job.queue,
-                    "*JOBQ",
-                    crate::auth::L400Authority::All,
-                )
-                .is_ok()
+                || (Self::job_binding(job)
+                    .and_then(|b| verify_binding(session, b))
+                    .is_ok()
+                    && Self::authority(
+                        session,
+                        &job.queue,
+                        "*JOBQ",
+                        crate::auth::L400Authority::All,
+                    )
+                    .is_ok())
         };
         if matches!(command.as_str(), "WRKACTJOB" | "WRKUSRJOB" | "WRKJOB") {
             let number = fields
@@ -538,13 +643,16 @@ impl Manager {
             let bindings = jobs
                 .iter()
                 .map(|job| {
-                    if Self::authority(
-                        session,
-                        &job.queue,
-                        "*JOBQ",
-                        crate::auth::L400Authority::Use,
-                    )
-                    .is_err()
+                    if Self::job_binding(job)
+                        .and_then(|b| verify_binding(session, b))
+                        .is_err()
+                        || Self::authority(
+                            session,
+                            &job.queue,
+                            "*JOBQ",
+                            crate::auth::L400Authority::Use,
+                        )
+                        .is_err()
                         || Self::authority(
                             session,
                             &snapshot.queues[&job.queue].subsystem,
@@ -655,6 +763,7 @@ impl Manager {
             }
             return Ok(Response::status("CPF0000", String::from_utf8_lossy(&bytes)));
         }
+        verify_binding(session, Self::job_binding(&job)?)?;
         if command == "RCVJOB" {
             Self::authority(
                 session,
@@ -736,6 +845,7 @@ impl Manager {
             "*SBSD",
             crate::auth::L400Authority::Use,
         )?;
+        verify_binding(session, Self::job_binding(job)?)?;
         Ok((job.clone(), store.session_binding(number)?.cloned()))
     }
     fn bind_worker(
@@ -786,6 +896,7 @@ impl Manager {
             "*SBSD",
             crate::auth::L400Authority::Use,
         )?;
+        verify_binding(session, Self::job_binding(job)?)?;
         if let Some(policy) = &job.policy {
             let (initial, _) = definitions::admission(session, Some(&policy.jobd.spec))?;
             if initial.current_library != job.context.current_library
@@ -856,6 +967,7 @@ impl Manager {
                 session.context.current_library = job.context.current_library.clone();
                 session.context.library_list = job.context.library_list.clone();
                 session.batch_policy = job.policy.clone();
+                session.batch_binding = job.binding.clone();
                 session.toolchain = toolchain;
                 session.batch = Some(owner.clone());
                 session.messages = messages;
@@ -1005,6 +1117,160 @@ mod tests {
         manager
             .tick(None, None, Arc::new(RwLock::new(())), None, stop, None)
             .unwrap();
+    }
+
+    #[test]
+    fn replaced_queue_or_subsystem_never_adopts_pending_job_after_restart() {
+        for target in ["QBATCH", "QBATCHSBS"] {
+            let (root, manager, session) = fixture();
+            let n = submit(&manager, &session, "TRUE");
+            let saved = manager.store.lock().unwrap().snapshot().unwrap().clone();
+            assert!(saved.jobs[&n].binding.is_some());
+            xattr::set(
+                root.path().join("QSYS").join(target),
+                crate::object::L400_ID_ATTR,
+                b"replacement-id",
+            )
+            .unwrap();
+            assert!(request(&manager, &session, "SBMJOB", "CMD(CALL PGM(QGPL/TRUE))").is_err());
+            assert!(request(&manager, &session, "HLDJOB", &format!("JOB({n})")).is_err());
+            assert!(request(&manager, &session, "HLDJOBQ", "").is_err());
+            if target == "QBATCHSBS" {
+                assert!(request(&manager, &session, "STRSBS", "SBS(QBATCHSBS)").is_err());
+            }
+            assert_eq!(manager.store.lock().unwrap().snapshot().unwrap(), &saved);
+            let history = request(&manager, &session, "WRKJOB", &format!("JOB({n})")).unwrap();
+            assert_eq!(history.tables[0].rows[0][11], None);
+            assert!(manager.wait_target(&session, n).is_err());
+            drop(manager);
+            let manager = Manager::open(root.path()).unwrap();
+            assert_eq!(
+                manager.store.lock().unwrap().snapshot().unwrap().jobs[&n].binding,
+                saved.jobs[&n].binding
+            );
+            tick(&manager, Arc::new(AtomicBool::new(false)));
+            wait(&manager, n, JobState::Failed);
+            manager.join();
+            let store = manager.store.lock().unwrap();
+            let job = &store.snapshot().unwrap().jobs[&n];
+            assert!(
+                matches!(&job.result, Some(JobResult::LaunchError(message)) if message.contains("identity changed"))
+            );
+            assert!(job.process.is_none());
+            assert!(store.session_binding(n).unwrap().is_none());
+        }
+    }
+    #[test]
+    fn changed_catalog_id_cannot_grant_old_job_administration_or_call_admission() {
+        let (root, manager, mut session) = fixture();
+        let n = submit(&manager, &session, "TRUE");
+        let b = manager.store.lock().unwrap().snapshot().unwrap().jobs[&n]
+            .binding
+            .clone()
+            .unwrap();
+        session.batch_binding = Some(b.clone());
+        verify_binding(&session, &b).unwrap();
+        let queue = root.path().join("QSYS/QBATCH");
+        xattr::set(&queue, crate::object::L400_ID_ATTR, b"replacement-id").unwrap();
+        assert!(
+            super::super::call::execute(
+                &mut session,
+                &crate::cl::tokenize("PGM(QGPL/TRUE)").unwrap(),
+                &RwLock::new(()),
+                None
+            )
+            .is_err()
+        );
+        let other = Session::create(
+            root.path(),
+            PeerCredentials {
+                pid: std::process::id() as i32,
+                uid: 65534,
+                gid: 65534,
+            },
+            None,
+        )
+        .unwrap();
+        crate::auth::grant_object_authority(&queue, "NOBODY", crate::auth::L400Authority::All)
+            .unwrap();
+        assert!(request(&manager, &other, "WRKJOB", &format!("JOB({n})")).is_err());
+        assert!(request(&manager, &other, "ENDJOB", &format!("JOB({n})")).is_err());
+    }
+    #[test]
+    fn pinned_catalog_requires_current_authority_nss_and_unaliased_persistent_id() {
+        let (root, manager, session) = fixture();
+        let n = submit(&manager, &session, "TRUE");
+        let b = manager.store.lock().unwrap().snapshot().unwrap().jobs[&n]
+            .binding
+            .clone()
+            .unwrap();
+        let mut other = Session::create(
+            root.path(),
+            PeerCredentials {
+                pid: std::process::id() as i32,
+                uid: 65534,
+                gid: 65534,
+            },
+            None,
+        )
+        .unwrap();
+        verify_binding(&other, &b).unwrap();
+        let q = root.path().join("QSYS/QBATCH");
+        crate::auth::grant_object_authority(&q, "NOBODY", crate::auth::L400Authority::Exclude)
+            .unwrap();
+        assert!(verify_binding(&other, &b).is_err());
+        crate::auth::grant_object_authority(&q, "NOBODY", crate::auth::L400Authority::Use).unwrap();
+        verify_binding(&other, &b).unwrap();
+        other.context.identity.profile = "FORGED".into();
+        assert!(verify_binding(&other, &b).is_err());
+        fs::hard_link(&q, root.path().join("QSYS/ALIAS")).unwrap();
+        assert!(verify_binding(&session, &b).is_err());
+        fs::remove_file(root.path().join("QSYS/ALIAS")).unwrap();
+        xattr::remove(&q, crate::object::L400_ID_ATTR).unwrap();
+        assert!(verify_binding(&session, &b).is_err());
+        assert_eq!(
+            manager.store.lock().unwrap().snapshot().unwrap().jobs[&n]
+                .binding
+                .as_ref(),
+            Some(&b)
+        );
+    }
+    #[test]
+    fn legacy_service_job_is_retained_but_not_adopted_from_bootstrap_names() {
+        let (root, manager, session) = fixture();
+        let n = submit(&manager, &session, "TRUE");
+        let mut old = manager.store.lock().unwrap().snapshot().unwrap().clone();
+        old.version = 3;
+        old.catalog_subsystems.clear();
+        old.catalog_queues.clear();
+        old.jobs.get_mut(&n).unwrap().binding = None;
+        drop(manager);
+        crate::persistence::atomic_write(
+            &root.path().join(".scheduler/state.json"),
+            &serde_json::to_vec(&old).unwrap(),
+            0o600,
+        )
+        .unwrap();
+        let manager = Manager::open(root.path()).unwrap();
+        assert!(
+            manager.store.lock().unwrap().snapshot().unwrap().jobs[&n]
+                .binding
+                .is_none()
+        );
+        tick(&manager, Arc::new(AtomicBool::new(false)));
+        wait(&manager, n, JobState::Failed);
+        manager.join();
+        let store = manager.store.lock().unwrap();
+        assert!(
+            matches!(&store.snapshot().unwrap().jobs[&n].result, Some(JobResult::LaunchError(m)) if m.contains("Legacy job"))
+        );
+        assert!(store.snapshot().unwrap().jobs[&n].process.is_none());
+        drop(store);
+        let fresh = submit(&manager, &session, "TRUE");
+        assert_eq!(fresh, n + 1);
+        tick(&manager, Arc::new(AtomicBool::new(false)));
+        wait(&manager, fresh, JobState::Completed);
+        manager.join();
     }
 
     #[test]

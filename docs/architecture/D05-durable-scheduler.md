@@ -122,3 +122,49 @@ Routing entries, RUNPTY/timeslice, límites agregados/cgroups, TMPSTG, clases po
 subsistema, jobs largos, edición/deletion coordinada y reconciliación operacional
 siguen pendientes del alcance maestro. El allowlist compartido añade *JOBD/*CLS al
 final, conservando índices existentes; no califica LSM/full desde tests dev.
+
+
+## Asociaciones JOBQ/SBSD por identidad, esquema v4 (2026-10-09)
+
+El registry conserva IDs persistentes del catálogo separados de held/max_active y
+active/max_active. La cola vincula su ID, nombre de subsistema y su ID; el job
+captura ese vínculo en la misma decisión durable que asigna número, contexto y
+política. Una referencia registrada no se reemplaza ni se mueve por nombre,
+aunque no haya procesos activos o el historial sea terminal. Defaults bootstrap
+se registran una vez cuando los objetos reales existen; un catálogo incompleto
+puede abrir el servicio, pero no admitir batch sin una asociación comprobable.
+Reapertura no refresca IDs registrados desde el namespace vigente.
+
+SBMJOB, controles de cola/subsistema, binding del worker y cada CALL requieren ID,
+tipo, objeto regular sin hardlink/symlink, biblioteca sin alias, xattr de ID
+persistente, NSS y autoridades actuales. No se adopta fallback de inode. Mantienen
+read lock de catálogo y orden catálogo → mutex scheduler. La sustitución de JOBQ
+o SBSD después de admisión produce LaunchError/Failed antes del proceso/binding.
+Revocación impide acciones; no confiere derechos por un objeto recreado. No
+termina inmediatamente un CALL ya iniciado: vuelve a comprobar antes del siguiente
+CALL. Owner conserva consulta histórica; correlation/wait se ocultan cuando falla
+el vínculo, y *ALL de un objeto sustituto no concede administración del job viejo.
+
+v1/v2 válidos sin policy y v3 válidos con policy opcional se convierten a v4 sin
+perder números/contexto/estados ni inventar IDs para jobs históricos. Bindings en
+schema legado se rechazan. Los jobs viejos sin binding nunca se relanzan usando
+objetos actuales: pendientes fallan antes de ejecutar; intentos inciertos conservan
+Interrupted y bloqueo de despacho. No existe aún procedimiento operacional para
+reconciliar una referencia histórica cuya identidad no fue capturada. RCVJOB no
+elude esa ausencia ni acepta autoridad de un objeto nuevo. Es límite explícito,
+no migración operacional aceptada; sólo fixtures fueron migrados.
+
+Seis unit tests adicionales cubren persistencia/recovery incierta, registro atómico
+sin overwrite, migración sin adopción, sustitución antes de proceso tras restart,
+autoridad de reemplazo y CALL denegados, revocación/NSS/alias/ID ausente y legado
+retenido. La sonda `--batch-identities` usa peers reales y objetos sintéticos;
+release-batch-offline sólo modifica held de su fixture con daemon detenido para
+observar el rechazo de dispatch. No cambia decisiones ni IDs de un catálogo real.
+
+Falta el lifecycle coordinado de namespace/registro (crear, asociar y borrar con
+refs activas e históricas, journal y recovery entre stores), bibliotecas distintas
+de QSYS, historial/retención y reconciliación operacional. DLTOBJ/RNMOBJ genéricos
+siguen rechazando JOBQ/SBSD. Configuración por nombre heredada del núcleo trusted
+sin bindings no constituye autorización del servicio. Recursos agregados/routing,
+cgroups, planificación periódica y todo F05–F13 siguen pendientes. Policy kernel
+continúa v2.4: este bloque no cambia allowlist ni califica attachment/full/gates.
