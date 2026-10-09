@@ -103,14 +103,15 @@ def restore(directory, reference):
     regular(record_path, MAX_METADATA)
     regular(archive_path, MAX_ARCHIVE)
     record = json.loads(record_path.read_text())
-    if set(record) != {"version", "reference", "platform", "image_id", "repo_digest", "archive_sha256"}:
+    if set(record) != {"version", "reference", "platform", "image_id", "repo_digest", "archive_sha256", "acquired_at"}:
         raise ValueError("Unexpected cache provenance fields")
     if type(record["version"]) is not int or any(not isinstance(record[k], str) for k in record if k != "version"):
         raise ValueError("Invalid cache provenance types")
-    if record["version"] != 1 or record["reference"] != reference or record["platform"] != "linux/amd64":
+    if record["version"] != 2 or record["reference"] != reference or record["platform"] != "linux/amd64":
         raise ValueError("Cache provenance target mismatch")
     if not SHA.fullmatch(record["image_id"]):
         raise ValueError("Invalid cached image identity")
+    utc(record["acquired_at"])
     registry_digest({"RepoDigests": [record["repo_digest"]]}, reference)
     if digest(archive_path) != record["archive_sha256"]:
         raise ValueError("Cached archive integrity mismatch")
@@ -131,9 +132,10 @@ def save(directory, reference, value):
         command(["docker", "image", "save", "--output", str(archive), reference])
         regular(archive, MAX_ARCHIVE)
         archive_config(archive, value["Id"])
-        record = {"version": 1, "reference": reference, "platform": "linux/amd64",
+        record = {"version": 2, "reference": reference, "platform": "linux/amd64",
                   "image_id": value["Id"], "repo_digest": original,
-                  "archive_sha256": digest(archive)}
+                  "archive_sha256": digest(archive),
+                  "acquired_at": dt.datetime.now(dt.timezone.utc).isoformat()}
         provenance = Path(scratch) / "provenance.json"
         provenance.write_text(json.dumps(record, indent=2) + "\n")
         os.chmod(archive, 0o600)
@@ -184,6 +186,8 @@ def main():
     try:
         image, source = prepare(args.cache_dir, args.image, args.pull_after, no_pull=args.no_pull)
         print(f"Verified image {image}; source={source}; subsequent execution must use --pull=never")
+        record = json.loads((args.cache_dir / "provenance.json").read_text())
+        print(f"Original repository digest={record['repo_digest']}; acquired_at={record['acquired_at']}; tag={args.image} (mutable)")
         output = os.environ.get("GITHUB_OUTPUT")
         if output:
             with open(output, "a") as target:

@@ -2,6 +2,53 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Login Docker y selector latest — handoff 2026-10-09
+
+Nueva instrucción de Andrés supersede conservar el selector alpine:3.23: los
+workflows PR y packaging seleccionan alpine:latest. El tag es mutable; PR usa
+cache diario UTC, provenance v2 con digest/configID/SHA256 y acquired_at UTC,
+conservados al restore, y ejecución --pull=never por ID. Packaging realiza un
+único pull original y registra digest/ID/fecha antes de ejecutar ese ID. No se
+promete reproducibilidad ni comprobación remota fresca durante restore. El
+script de rootfs mantiene ALPINE_VERSION=3.23 y minirootfs3.23.0/reposv3.23;
+cambiar la imagen de herramientas NO actualiza automáticamente ese sistema.
+No se presume cuál release resuelve latest; digest/fecha reales de Alpine
+pendientes de una adquisición legal, sin inventar valores.
+
+Se ejecutó UN docker login oficial (CLI28.4.0, sin --username): falló iniciar
+web/device flow y cayó a Username. Se canceló Ctrl-C sin introducir usuario,
+password/PAT ni generar código. No hay consentimiento pendiente ni código válido.
+URL oficial de activación: https://login.docker.com/activate ; abrirla sin código
+no completa el login. La CLI no mostró causa técnica detallada; no atribuir
+403 específico a este intento. No se repitió login ni cambió red/credenciales.
+El padre debe gestionar acceso soportado al flujo web/terminal Cloud con Andrés.
+
+Login Cloud no autentica runners GitHub. Propuesta mínima pendiente de aprobación:
+Andrés configura directamente en GitHub los secrets DOCKERHUB_USERNAME y
+DOCKERHUB_TOKEN (nombres propuestos, no existencia verificada), usando credencial
+existente autorizada o aprobación separada para una de sólo lectura. Incorporar
+login oficial antes de Prepare Alpine, en runner efímero, con logout/limpieza
+al cerrar; no copiar config.json/token Cloud, no valores en chat/logs/Git ni
+cambios de permisos/eventos para exponer secrets a forks. No se implementa ni
+configura esa autenticación CI todavía; lectura de secrets ya rechazada403.
+El cooldown anónimo sigue vigente hasta autorización/auth efectiva.
+
+Validación de este bloque:14 unit tests offline cache/provenance pasan; ambos
+YAML parseados; py_compile y diff --check pasan. Rust comprometido no cambia en
+este bloque: no recompilado ni resultados anteriores recontados. Build ISO y
+pull Alpine no ejecutados porque login no autorizado exitosamente. CI81ef53e
+run37994638570 terminó Tests+smoke success / BuildISO failure en Prepare image;
+no rerun ciego ni gate aceptado.
+
+Trabajo cursor core previo preservado SIN verificar y SIN incluir en este commit:
+5 archivos existentes modificados + nuevo scheduler/cursors.rs; falta el módulo
+cursors/tests.rs referido por cfg(test), por lo que no compilar/pruebas antes de
+completarlo. Incluye propuesta schema10/capturedTZ/window1..32/ledger atómico,
+no habilita CLI indefinite ni tick autenticado. Evidencia/patch/copias en
+output/validation/cloud-docker-latest-20261009; fuente sigue en working tree.
+Retomar las pruebas y validación del bloque completo; no publicarlo como feature
+terminado. Se conservan todos los bundles y archivos anteriores.
+
 ## Diagnóstico aportado — cuota Docker Hub y caché legal, 2026-10-09
 
 Andrés aportó stdout/stderr concreto del job114021722964/run37989389466:

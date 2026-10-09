@@ -78,12 +78,17 @@ jobs:
       - name: Build Alpine rootfs (Docker)
         run: |
           mkdir -p "${{ github.workspace }}/output"
-          docker run --rm \
+          # One original Hub pull; no retry or fallback. Record the resolved image.
+          docker image pull --platform linux/amd64 alpine:latest
+          docker image inspect alpine:latest --format '{{json .RepoDigests}} {{.Id}}'
+          date -u +%Y-%m-%dT%H:%M:%SZ
+          ALPINE_IMAGE_ID=$(docker image inspect alpine:latest --format '{{.Id}}')
+          docker run --rm --pull=never \
             -v "${{ github.workspace }}:/work" \
             -w /work \
             -e OUTPUT_DIR=/work/output \
             -e L400_SRC_DIR=/work \
-            alpine:3.23 \
+            "$ALPINE_IMAGE_ID" \
             sh -lc '
               set -eu
               apk add --no-cache bash curl

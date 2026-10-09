@@ -88,17 +88,25 @@ instalación ni ISO final.
 ## CI image pull quota (2026-10-09)
 
 The supplied Docker125 stderr confirms anonymous Hub pull-rate exhaustion before
-the Alpine rootfs script. Preserve `alpine:3.23`; no alternate registry/account
+the Alpine rootfs script. Andrés subsequently requested `alpine:latest` as
+the Docker tool image (2026-10-09); no alternate registry/account
 rotation. PR CI caches a legally acquired Docker save archive and observed
 RepoDigest/config identity, verifies integrity before load, and uses exact ID
 with `--pull=never`. Cache is scoped Actions data, not registry signature proof.
 A cold cache needs an available original image or an explicit elapsed six-hour
 cooldown, then one pull with no automatic retry; elapsed time is not an available
 quota guarantee. Save cache before later rootfs steps so subsequent failures do
-not discard the legal acquisition. Bump reviewed cache epoch to refresh a tag.
+not discard the legal acquisition. The mutable latest selector has an exact UTC-day cache bucket and acquisition
+date/digest provenance; restore is not a fresh remote tag resolution. The
+rootfs script still pins minirootfs/repositories to Alpine3.23 independently.
 
 Existing credential names could not be inspected (403); no login assumptions or
-new persistent access. If existing authorized names are provided, use official
+new CI persistent access. One explicitly requested Cloud device-login attempt
+failed to start web login and was cancelled at Username without credentials.
+No code issued. Cloud login does not authenticate GitHub Actions. Proposed
+DOCKERHUB_USERNAME/DOCKERHUB_TOKEN secrets require user configuration/approval
+and a separate official runner login; do not copy Cloud credentials.
+If existing authorized names are provided, use official
 Docker login only with those secrets and ephemeral runner configuration; no
 new account/token or credential values in chat. Otherwise wait for quota.
 Official sources: [pull limits](https://docs.docker.com/docker-hub/usage/pulls/),

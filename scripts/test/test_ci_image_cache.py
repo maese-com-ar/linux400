@@ -14,7 +14,7 @@ from unittest.mock import patch
 spec = importlib.util.spec_from_file_location("ci_image", Path(__file__).parents[1] / "build/prepare_ci_image.py")
 ci = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ci)
-REFERENCE = "alpine:3.23"
+REFERENCE = "alpine:latest"
 RAW = json.dumps({"os": "linux", "architecture": "amd64", "rootfs": {"diff_ids": []}}).encode()
 IMAGE = "sha256:" + hashlib.sha256(RAW).hexdigest()
 VALUE = {"Id": IMAGE, "Os": "linux", "Architecture": "amd64", "RepoDigests": ["alpine@sha256:" + "a" * 64]}
@@ -85,6 +85,24 @@ class CacheTests(unittest.TestCase):
         self.assertEqual(backend.count("pull"), 0)
         self.assertEqual(backend.count("load"), 1)
         self.assertEqual(backend.calls[-1], ["docker", "image", "inspect", IMAGE])
+
+    def test_acquisition_date_is_preserved_on_cache_restore(self):
+        record = self.populated()
+        self.assertEqual(record["version"], 2)
+        self.assertEqual(ci.utc(record["acquired_at"]).utcoffset(), dt.timedelta(0))
+        self.prepare(Backend(), no_pull=True)
+        self.assertEqual(json.loads((self.root / "provenance.json").read_text()), record)
+
+    def test_invalid_acquisition_date_rejects_before_load_or_pull(self):
+        record = self.populated()
+        for value in ["invalid", "2026-10-09T21:00:00", "2026-10-09T21:00:00+03:00"]:
+            record["acquired_at"] = value
+            self.replace_record(record)
+            backend = Backend()
+            with self.assertRaises(ValueError):
+                self.prepare(backend, no_pull=True)
+            self.assertEqual(backend.count("load"), 0)
+            self.assertEqual(backend.count("pull"), 0)
 
     def test_cold_before_cooldown_never_pulls(self):
         backend = Backend()

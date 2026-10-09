@@ -108,18 +108,23 @@ jobs:
       # The supplied Docker125 log proves anonymous Hub quota exhaustion.
       # No credential assumptions or fallback registry. Six-hour cooldown from
       # the observed 2026-10-09 20:55 denial; elapsed time is not a quota guarantee.
+      # latest is mutable: refresh its cache bucket once per UTC day.
+      - name: Select Alpine cache observation day
+        id: alpine_day
+        run: echo "value=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
       - name: Restore verified Alpine image cache
         id: alpine_cache
         uses: actions/cache/restore@v6.1.0
         with:
           path: ${{ runner.temp }}/linux400-alpine-cache
-          key: ${{ runner.os }}-${{ runner.arch }}-alpine-3.23-v1
+          key: ${{ runner.os }}-${{ runner.arch }}-alpine-latest-v2-${{ steps.alpine_day.outputs.value }}
 
       - name: Prepare exact Alpine image without blind retries
         id: alpine_image
         run: |
           python3 scripts/build/prepare_ci_image.py \
-            --image alpine:3.23 \
+            --image alpine:latest \
             --cache-dir "${{ runner.temp }}/linux400-alpine-cache" \
             --pull-after 2026-10-10T03:00:00Z
 
