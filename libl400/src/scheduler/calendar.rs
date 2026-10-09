@@ -335,7 +335,14 @@ pub fn resolve(
         || m.mode() & 0o022 != 0
         || m.len() > 1024 * 1024
     {
-        return Err(invalid("Unsafe system timezone file"));
+        return Err(invalid(format!(
+            "Unsafe system timezone file: regular={} owner={} expected={} mode={:o} bytes={}",
+            m.is_file(),
+            m.uid(),
+            fs::metadata("/")?.uid(),
+            m.mode(),
+            m.len()
+        )));
     }
     let mut b = Vec::new();
     f.take(1024 * 1024 + 1).read_to_end(&mut b)?;
