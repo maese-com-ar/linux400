@@ -2,6 +2,21 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Diagnóstico live y corrección de terminal — 2026-10-09
+
+CI38002285887/c227dbb terminó success en Tests+smoke y BuildISO.
+CI38002687304/1143fdb terminó failure: no apareció Sign On en360s;
+annotation muestra sólo secuencias de redibujado sin celdas visibles. El arranque
+llega a emitir TUI, pero no se acepta login/boot/instalación/full.
+La consola serie carece de negociación de dimensiones y nace0x0; l400-session
+ahora establece80x24 exclusivamente cuando stty reporta alguna dimensión cero.
+Prueba con PTY real reproduce0x0/0x132/27x0 y conserva27x132/24x80.
+No cambia cuentas, permisos, límites ni requisitos del verificador TCG; conserva
+la exigencia de Sign On y menú reales. El nuevo CI debe confirmar la causa en ISO.
+DTAQ autenticada sigue en cambios locales no compilados; no se publica con este
+bloque. Se prepara recorrido PostgreSQL sintético independiente, sin afirmar
+que ya corre dentro de ISO ni permitir CALL prolongado fuera del límite30s.
+
 ## Verificador live TCG preparado — 2026-10-09
 
 Bloque data areas c227dbbb32146c88cce2af7c0cd9e3963f2b35b7 publicado; CI38002285887

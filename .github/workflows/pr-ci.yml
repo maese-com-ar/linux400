@@ -50,6 +50,9 @@ jobs:
       - name: Test ISO serial evidence parsing (offline)
         run: python3 -m unittest discover -s scripts/test -p test_ci_iso_boot_protocol.py -v
 
+      - name: Test real terminal dimensions (offline PTY)
+        run: python3 -m unittest discover -s scripts/test -p test_terminal_size.py -v
+
       - name: Run tests (libl400)
         run: |
           set +e

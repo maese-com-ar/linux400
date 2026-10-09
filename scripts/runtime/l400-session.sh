@@ -146,7 +146,18 @@ if [ ! -x "${os400_tui_bin}" ] && [ -x /opt/l400/bin/os400-tui ]; then
     os400_tui_bin="/opt/l400/bin/os400-tui"
 fi
 
+# Serial consoles have no window-size negotiation; Linux starts them at 0x0.
+# Preserve every usable size (including SSH/virtual consoles). Only supply the
+# normal 80x24 fallback when the controlling terminal reports a zero dimension.
+ensure_terminal_size() {
+    terminal_size="$(stty size 2>/dev/null || true)"
+    case "${terminal_size}" in
+        "0 "*|*" 0") stty rows 24 cols 80 2>/dev/null || true ;;
+    esac
+}
+
 while true; do
+    ensure_terminal_size
     stty sane 2>/dev/null || true
 
     if [ ! -x "${os400_tui_bin}" ]; then
