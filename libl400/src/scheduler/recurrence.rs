@@ -154,7 +154,7 @@ impl SeriesReview {
     }
 }
 impl Scheduler {
-    fn series_store_identity(&self) -> io::Result<[u64; 6]> {
+    pub(super) fn series_store_identity(&self) -> io::Result<[u64; 6]> {
         use std::os::unix::fs::MetadataExt;
         self.healthy()?;
         let m = std::fs::symlink_metadata(&self.directory)?;
@@ -260,6 +260,7 @@ impl Scheduler {
                         policy: admission.policy.clone(),
                         binding: state.catalog_queues.get(&admission.queue).cloned(),
                         occurrence: Some(occurrence),
+                        cursor: None,
                         series: Some(SeriesBinding {
                             first_number,
                             ordinal,
@@ -727,7 +728,7 @@ mod tests {
         )
         .unwrap();
         let migrated = Scheduler::open(&r.path().join("scheduler")).unwrap();
-        assert_eq!(migrated.snapshot().unwrap().version, 9);
+        assert_eq!(migrated.snapshot().unwrap().version, 10);
         assert_eq!(migrated.snapshot().unwrap().jobs, legacy.jobs);
         assert_eq!(migrated.snapshot().unwrap().resources, legacy.resources);
     }

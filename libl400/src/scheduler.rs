@@ -13,13 +13,14 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 pub mod calendar;
+pub mod cursors;
 pub mod recurrence;
 pub mod resources;
 pub mod routing;
 mod sessions;
 pub use sessions::{SessionBinding, SessionId};
 
-const VERSION: u32 = 9;
+const VERSION: u32 = 10;
 const MAX_STATE_BYTES: u64 = 16 * 1024 * 1024;
 
 fn invalid(message: impl ToString) -> io::Error {
@@ -302,6 +303,8 @@ pub struct ScheduledJob {
     pub occurrence: Option<calendar::Occurrence>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub series: Option<recurrence::SeriesBinding>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<cursors::Member>,
     pub state: JobState,
     pub process: Option<ProcessIdentity>,
     pub result: Option<JobResult>,
@@ -321,6 +324,8 @@ pub struct Snapshot {
     pub catalog_queues: BTreeMap<String, QueueBinding>,
     #[serde(default, skip_serializing_if = "resources::Budgets::is_empty")]
     pub resources: resources::Budgets,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub cursors: BTreeMap<u64, cursors::Cursor>,
 }
 
 impl Default for Snapshot {
@@ -334,6 +339,7 @@ impl Default for Snapshot {
             catalog_subsystems: BTreeMap::new(),
             catalog_queues: BTreeMap::new(),
             resources: resources::Budgets::default(),
+            cursors: BTreeMap::new(),
         }
     }
 }
@@ -345,6 +351,7 @@ impl Snapshot {
         }
         resources::validate(self)?;
         recurrence::validate(self)?;
+        cursors::validate(self)?;
         for job in self.jobs.values() {
             if let Some(o) = &job.occurrence {
                 o.validate()?;
@@ -517,7 +524,13 @@ impl Scheduler {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Snapshot::default(),
             Err(error) => return Err(error),
         };
-        let migrated = matches!(state.version, 1..=8);
+        let legacy_version = state.version;
+        let migrated = matches!(state.version, 1..=9);
+        if state.version < 10
+            && (!state.cursors.is_empty() || state.jobs.values().any(|j| j.cursor.is_some()))
+        {
+            return Err(invalid("Legacy schema cannot contain cursor ledger"));
+        }
         if state.version < 9
             && state
                 .jobs
@@ -558,9 +571,11 @@ impl Scheduler {
         }
         if migrated {
             state.version = VERSION;
-            for job in state.jobs.values_mut() {
-                if let Some(binding) = &mut job.series {
-                    binding.cadence = Some(calendar::Cadence::Daily);
+            if legacy_version < 9 {
+                for job in state.jobs.values_mut() {
+                    if let Some(binding) = &mut job.series {
+                        binding.cadence = Some(calendar::Cadence::Daily);
+                    }
                 }
             }
         }
@@ -879,6 +894,7 @@ impl Scheduler {
                     binding: state.catalog_queues.get(&queue).cloned(),
                     occurrence,
                     series: None,
+                    cursor: None,
                     state: JobState::Queued,
                     process: None,
                     result: None,

@@ -673,7 +673,7 @@ int main(int argc,char**argv){
             command(producer,"SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) RTGDTA(DATA)",False)
             stop();start();producer,_=client(1001);administrator,_=client(0)
             recovered=json.loads(run("docker","exec",name,"cat","/data/.scheduler/state.json"))
-            verify("restart preserves original routing admissions without reselection",recovered["version"]==9 and recovered["jobs"][str(old_route_job)]==snapshot["jobs"][str(old_route_job)] and recovered["jobs"][str(new_route_job)]==snapshot["jobs"][str(new_route_job)])
+            verify("restart preserves original routing admissions without reselection",recovered["version"]==10 and recovered["jobs"][str(old_route_job)]==snapshot["jobs"][str(old_route_job)] and recovered["jobs"][str(new_route_job)]==snapshot["jobs"][str(new_route_job)])
             command(producer,"RLSJOBQ JOBQ(QBATCH)")
             for number,limit in [(old_route_job,"CPU=1 AS=67108864"),(new_route_job,"CPU=2 AS=134217728")]:
                 deadline=time.monotonic()+10
@@ -741,7 +741,7 @@ int main(int argc,char**argv){
             saved=json.loads(run("docker","exec",name,"cat","/data/.scheduler/state.json"))
             stop();start();producer,_=client(1001)
             recovered=json.loads(run("docker","exec",name,"cat","/data/.scheduler/state.json"))
-            verify("budget recovery preserves declarations routing and original pending policies",recovered["version"]==9 and recovered["resources"]==saved["resources"] and recovered["jobs"][str(first)]==saved["jobs"][str(first)] and recovered["jobs"][str(second)]==saved["jobs"][str(second)])
+            verify("budget recovery preserves declarations routing and original pending policies",recovered["version"]==10 and recovered["resources"]==saved["resources"] and recovered["jobs"][str(first)]==saved["jobs"][str(first)] and recovered["jobs"][str(second)]==saved["jobs"][str(second)])
             command(producer,"RLSJOBQ JOBQ(QBATCH)")
             deadline=time.monotonic()+10
             while True:
@@ -809,7 +809,7 @@ int main(int argc,char**argv){
             command(foreign,f"WRKJOB JOB({future})",False)
             stop();start();producer,_=client(1001)
             recovered=json.loads(run("docker","exec",name,"cat","/data/.scheduler/state.json"))
-            verify("calendar restart preserves captured original policies bindings zones and outcomes",recovered["version"]==9 and all(recovered["jobs"][str(n)]==saved["jobs"][str(n)] for n in [future,runonce,skipped]))
+            verify("calendar restart preserves captured original policies bindings zones and outcomes",recovered["version"]==10 and all(recovered["jobs"][str(n)]==saved["jobs"][str(n)] for n in [future,runonce,skipped]))
             command(producer,"RLSJOBQ JOBQ(QBATCH)")
             deadline=time.monotonic()+12
             while True:
@@ -869,7 +869,7 @@ int main(int argc,char**argv){
             saved=json.loads(run("docker","exec",name,"cat","/data/.scheduler/state.json"))
             stop();start();producer,_=client(1001)
             recovered=json.loads(run("docker","exec",name,"cat","/data/.scheduler/state.json"))
-            verify("restart preserves entire recurring ledger and all original admissions without expansion",recovered["version"]==9 and recovered["next_number"]==saved["next_number"] and all(recovered["jobs"][str(n)]==saved["jobs"][str(n)] for n in future+skipped+running))
+            verify("restart preserves entire recurring ledger and all original admissions without expansion",recovered["version"]==10 and recovered["next_number"]==saved["next_number"] and all(recovered["jobs"][str(n)]==saved["jobs"][str(n)] for n in future+skipped+running))
             command(producer,"RLSJOBQ JOBQ(QBATCH)")
             deadline=time.monotonic()+10
             while True:

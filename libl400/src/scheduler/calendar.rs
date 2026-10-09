@@ -34,7 +34,7 @@ pub enum MissedPolicy {
     RunOnce,
     Skip,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Fold {
     Reject,
     First,
@@ -493,7 +493,59 @@ fn read_zone_file(path: &Path, expected_uid: u32) -> io::Result<Vec<u8>> {
     Ok(b)
 }
 
+/// Immutable original TZif data for a trusted durable cursor, never refreshed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CapturedZone {
+    name: String,
+    digest: String,
+    bytes: Vec<u8>,
+}
+impl CapturedZone {
+    pub fn read(name: &str) -> io::Result<Self> {
+        Self::from_bytes(name, &load_zone(name)?)
+    }
+    /// Trusted fixture/core input only; production adapters must use read().
+    pub fn from_bytes(name: &str, bytes: &[u8]) -> io::Result<Self> {
+        let zone = Self {
+            name: name.into(),
+            digest: Sha256::digest(bytes)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect(),
+            bytes: bytes.to_vec(),
+        };
+        zone.validate()?;
+        Ok(zone)
+    }
+    pub(super) fn validate(&self) -> io::Result<()> {
+        zone_name(&self.name)?;
+        if self.bytes.len() > 1024 * 1024
+            || self.digest
+                != Sha256::digest(&self.bytes)
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect::<String>()
+        {
+            return Err(invalid("Captured timezone integrity mismatch"));
+        }
+        tzif(&self.bytes)?;
+        Ok(())
+    }
+    pub fn resolve(
+        &self,
+        local: &str,
+        fold: Fold,
+        grace: u32,
+        missed: MissedPolicy,
+    ) -> io::Result<Occurrence> {
+        self.validate()?;
+        resolve_bytes(local, &self.name, &self.bytes, fold, grace, missed)
+    }
+}
 /// Trusted admission payload; service must authenticate all original dependencies.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Admission {
     pub name: String,
     pub queue: String,
@@ -782,7 +834,7 @@ mod tests {
         )
         .unwrap();
         let s = Scheduler::open(&r.path().join("scheduler")).unwrap();
-        assert_eq!(s.snapshot().unwrap().version, 9);
+        assert_eq!(s.snapshot().unwrap().version, 10);
         assert_eq!(s.snapshot().unwrap().jobs[&n], state.jobs[&n]);
     }
 }

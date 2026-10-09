@@ -239,3 +239,9 @@ y parámetros temporales completos. *WEEKLY mantiene hora local y día de semana
 gap/ambigüedad no revisada rechaza la serie entera. WRKJOB y L400DSPSER muestran
 CADENCE al final de las columnas. F4 conserva REPEAT/COUNT vacíos para one-shot;
 los controles revisados siguen siendo pendientes y requieren autoridad actual.
+
+Núcleo interno de cursor durable (schema10): ventana/lote1..32 y ledger atómico,
+TZif capturado, bloqueo explícito y controles revisados, probados en userspace.
+El adaptador autenticado y tick siguen pendientes: COUNT indefinido y comandos
+operativos de cursor no están habilitados. La interfaz actual conserva metadata31
+con recurrencia diaria/semanal finita2..32 y sus controles existentes.

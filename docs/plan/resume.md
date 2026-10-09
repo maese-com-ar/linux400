@@ -2,6 +2,48 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Cursor durable: núcleo verificado, adaptador pendiente — 2026-10-09
+
+Bloque confiable userspace schema10: snapshot único guarda cursor, TZif capturado,
+ventana1..32, posición civil/ordinal y ledger completo de jobs originales. Lotes
+1..32 rellenan únicamente espacio liberado por resultados terminales o ACK de
+Interrupted, sin replay ni refresco de zona/contexto/routing. Identidad original
+y ambos presupuestos actuales se revalidan por miembro. Ventana llena/held/
+cancelled/blocked no escribe. Huecos de calendario y horizonte civil bloquean
+sin saltar; lote posterior devuelve prefijo válido + bloqueo explícito, inicial
+es todo-o-nada. Hold/release/cancel revisados conservan historia y rechazan
+revisión stale/de otro store o miembros activos/inciertos. Historial sujeto al
+límite16MiB; no garantía de materialización para siempre. Migración9→10 conserva
+Weekly, esquemas anteriores no admiten cursor etiquetado como legacy.
+
+NO habilita COUNT indefinido, comandos ni tick automático. Metadata31 y API
+operativa finita permanecen. Próximo bloque: adaptador autenticado con sesión,
+NSS, *ALL actual sobre JOBQ/SBS originales, confirmación/binding y materializador
+acotado del servicio; worker conserva comprobación antes de CALL. No gateG05/full.
+
+Validación:fmt, Clippy estricto workspace/alltargets, build agrupado y673 tests
+Rust (13 nuevos de cursor) pasan. Regresión autenticada spool/batch1061
+checks pasa con binarios finales schema10, sin red/producción.14 tests offline
+cache/provenance y scanner no-stubs también pasan. Inicialmente dos intentos de link agotaron
+espacio; se preservan logs y manifiestos: caché incremental reconstruible y120
+ELF hashed antiguos retirados, manteniendo dos más nuevos por target y enlaces
+de raíz; fuentes, Git, bibliotecas, SDK, bundles/evidencia intactos. Tercer intento
+corrió tests:12 cursor pasaron y fixture de presupuestos falló por falta de pin
+original. Se corrigió el fixture, no la guarda; batería final completa pasó,
+sin ignorados. Auditoría oficial fresca Rust1.99/28crates; excepción LLVM23 vs
+InkwellLLVM22 continúa documentada. Cgrouphost sigue readonly sin delegación;
+no intento de privilegios ni certificación full. Evidencia en
+output/validation/cloud-cursor-core-20261009; resultados previos de mensajes/
+Postgres/kernel mantienen su fecha/proveniencia y no se cuentan como nuevos.
+
+Publicación solicitada del bloque latest: b3038025801d092b29fc6e1fffe96234523d90f7
+verificada en misma WIP/PR17 draft/main, cuatro ramas intactas. CI37996027934
+terminal FAILURE: Tests+smoke SUCCESS, BuildISO falla en Prepare exact Alpine
+image, antes de rootfs/release. Anotación sólo exit1; no atribuir este run a una
+nueva cuota sin stderr individual. Código impide coldpull antes10oct03:00UTC;
+no hubo login exitoso ni rerun/secret nuevo. ISO continúa pendiente. La causa
+cuota del run37989389466 sí fue acreditada por stderr aportado por Andrés.
+
 ## Login Docker y selector latest — handoff 2026-10-09
 
 Nueva instrucción de Andrés supersede conservar el selector alpine:3.23: los

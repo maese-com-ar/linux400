@@ -627,3 +627,33 @@ Mensual/exclusiones/routing steps/pools/operación y enforcement delegado siguen
 en plan maestro. CI Build ISO permanece pendiente de diagnóstico concreto:
 Forbidden del log no demuestra causa externa del Docker125. No cambiar build,
 permisos o pruebas para ocultar fallos; no aceptar full/gates desde dev.
+
+## Núcleo de cursor durable (schema10; adaptador operativo pendiente)
+
+El núcleo confiable admite un cursor diario/semanal con ventana de1..32 jobs
+pendientes o inciertos y lote de materialización de1..32. Cursor y jobs se
+persisten juntos en el snapshot privado; ordinal y siguiente fecha civil avanzan
+sólo al insertar sus miembros. Otros jobs pueden intercalar sus números sin
+alterar el ordinal. El ledger conserva todo el historial y el límite existente
+de16MiB del snapshot sigue aplicando: no se promete duración infinita ni purga.
+La zona TZif se captura con bytes/digest al admitir y cada UTC se obtiene de esa
+captura, sin cambio global TZ ni refresco de reglas de zona al reiniciar.
+
+Ventana llena, Held, Cancelled o Blocked no escriben ni regeneran jobs. Recovery
+mantiene un intento Interrupted dentro de la ventana hasta ACK explícito; nunca
+reintenta ese ordinal. Cada nuevo miembro conserva contexto/policy/binding y
+revalida presupuestos actuales de JOBQ/SBS y la misma identidad del catálogo.
+Hueco civil no resoluble o fin del horizonte1970..2099 bloquean el cursor sin
+saltar fechas. Un lote posterior puede conservar un prefijo válido y devolver
+cantidad insertada + bloqueo explícito; el primer lote es todo-o-nada.
+
+Hold/release/cancel requieren revisión de todos los miembros y la identidad
+física del almacén, rechazan miembros activos/inciertos, no envían señales ni
+purgan historial. Sólo cancel está habilitado sobre un cursor bloqueado. La
+revisión no otorga autoridad: el futuro adaptador debe comprobar sesión/NSS,
+*ALL actual en originales de JOBQ/SBS, confirmación y bindings antes de operar,
+y el worker debe seguir comprobando originales antes de CALL. No hay aún
+COUNT indefinido, comandos de cursor o tick automático autenticado. Metadata de
+consola permanece31; no se acepta G05, ISO ni full por estas APIs internas.
+Migración de schema9 a10 conserva Daily/Weekly explícitos; schemas anteriores
+no pueden introducir un ledger de cursor bajo etiqueta antigua.
