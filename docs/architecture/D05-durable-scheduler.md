@@ -544,7 +544,7 @@ pendiente una vez al poder despacharlo; no coalescea fechas. SKIP conserva Misse
 por cada fecha pendiente al superar due+GRACE, incluso Held; las futuras esperan.
 Starting/Interrupted jamás se reintentan por reloj atrás/reinicio. Los controles por job permanecen; el control conjunto pendiente se describe abajo.
 No hay edición, extensión, purge,
-recurrencia indefinida, weekly/monthly, exclusiones ni retry automático.
+recurrencia indefinida, monthly, exclusiones ni retry automático.
 
 Vistas autorizadas añaden SERIES_ID/ORDINAL/COUNT después de columnas calendario;
 los índices previos, incluido SESSION_ID11, permanecen. F4 deja REPEAT/COUNT vacíos
@@ -588,5 +588,42 @@ otros calendarios, con identidad de ocurrencia, cursor/materialización acotada,
 política explícita para missed/DST y recuperación sin duplicación. No extender
 silenciosamente el actual COUNT2..32 ni declarar RRULE/cron/IBM completo. Mantener
 las dependencias actuales de identidad, admisión congelada, recursos y workers.
-Weekly/monthly/exclusiones, edición/extensión, routing steps/pools y enforcement
+Monthly/exclusiones, edición/extensión, routing steps/pools y enforcement
 cgroup delegado siguen pendientes conforme al plan maestro; ningún gate aceptado.
+
+
+### Cadencia semanal finita (scheduler v9, metadata v31)
+
+`SBMJOB REPEAT(*WEEKLY) COUNT(2..32)` conserva los parámetros temporales explícitos
+AT/TIMEZONE/MISSED/GRACE y FOLD. Parte de la fecha local inicial y suma siete días
+civiles por miembro, con misma hora local y día de semana; no suma604800s UTC.
+DST puede producir167/169h. Toda la expansión usa una sola lectura de TZif
+protegida y se admite en una transacción. Gap/ambigüedad no revisada de cualquier
+miembro, COUNT fuera de rango o horizonte civil/TZif excedido rechazan todo sin
+consumir números. No BYDAY, mensual, exclusiones, cron/RRULE IBM ni indefinida.
+
+La cadencia Daily/Weekly queda en cada SeriesBinding y debe coincidir con todos
+los miembros y sus fechas. Serie v9 sin cadencia o mezcla de cadencias se rechaza.
+El core diario existente delega explícitamente a Daily; no reinterpreta fechas.
+Migración v8 sólo acepta cadencia ausente y añade Daily a sus ledgers legítimos,
+sin tocar admisiones, fechas/UTC/hash/offset, recursos, estados/historial/sesiones
+ni secuencia. Schema legado con cadencia efectiva explícita se rechaza; una
+serie semanal etiquetada como diaria falla por intervalo. Migración anterior
+1..7 mantiene sus guardas y no inventa ledger para one-shot. La escritura de
+migración invalida reviews anteriores; una reapertura sin cambios no escribe.
+
+WRKJOB y revisión de serie añaden CADENCE después de columnas anteriores. Los
+controles revisados pendientes y autorización actual de cola/SBS se conservan;
+cada CALL revalida original UID/NSS/clase/routing y ambos presupuestos. Weekly
+RUNONCE ejecuta cada miembro admitido una vez; SKIP persiste Missed por miembro
+pendiente sin PID/sesión, incluso Held. Starting/Interrupted sigue sin retry:
+recuperación/ACK no regeneran jobs. Todo historial y ledger se conservan.
+
+Siguiente independiente: contrato de cursor durable e identidad estable de
+ocurrencia para materialización acotada de recurrencia indefinida. Requiere
+atomicidad cursor+job, recovery/tick concurrente, deduplicación interna y control
+revisado de serie ampliable con autoridad actual; no extender COUNT silenciosamente.
+Mensual/exclusiones/routing steps/pools/operación y enforcement delegado siguen
+en plan maestro. CI Build ISO permanece pendiente de diagnóstico concreto:
+Forbidden del log no demuestra causa externa del Docker125. No cambiar build,
+permisos o pruebas para ocultar fallos; no aceptar full/gates desde dev.

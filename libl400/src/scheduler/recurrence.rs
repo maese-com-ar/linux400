@@ -7,10 +7,15 @@ pub struct SeriesBinding {
     pub first_number: u64,
     pub ordinal: u16,
     pub count: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cadence: Option<calendar::Cadence>,
 }
 pub(super) fn validate(state: &Snapshot) -> io::Result<()> {
     for job in state.jobs.values().filter(|j| j.series.is_some()) {
         let b = job.series.as_ref().unwrap();
+        let cadence = b
+            .cadence
+            .ok_or_else(|| invalid("Current recurrence lacks explicit cadence"))?;
         if b.first_number.checked_add(u64::from(b.count)).is_none()
             || !(2..=32).contains(&b.count)
             || b.ordinal == 0
@@ -30,6 +35,7 @@ pub(super) fn validate(state: &Snapshot) -> io::Result<()> {
         if fb.first_number != b.first_number
             || fb.ordinal != 1
             || fb.count != b.count
+            || fb.cadence != b.cadence
             || first.name != job.name
             || first.command != job.command
             || first.queue != job.queue
@@ -50,7 +56,7 @@ pub(super) fn validate(state: &Snapshot) -> io::Result<()> {
             .ok_or_else(|| invalid("Recurrence lacks occurrence"))?;
         let mut local = start.local.clone();
         for _ in 1..b.ordinal {
-            local = calendar::next_local(&local)?;
+            local = cadence.next_local(&local)?;
         }
         if o.local != local
             || o.timezone != start.timezone
@@ -221,8 +227,16 @@ impl Scheduler {
         admission: calendar::Admission,
         occurrences: Vec<calendar::Occurrence>,
     ) -> io::Result<u64> {
+        self.submit_recurring_series(admission, occurrences, calendar::Cadence::Daily)
+    }
+    pub fn submit_recurring_series(
+        &mut self,
+        admission: calendar::Admission,
+        occurrences: Vec<calendar::Occurrence>,
+        cadence: calendar::Cadence,
+    ) -> io::Result<u64> {
         if !(2..=32).contains(&occurrences.len()) {
-            return Err(invalid("Daily COUNT requires2..32"));
+            return Err(invalid("Finite recurrence COUNT requires2..32"));
         }
         self.change(|state| {
             resources::admission(state, &admission.queue, admission.policy.as_ref())?;
@@ -250,6 +264,7 @@ impl Scheduler {
                             first_number,
                             ordinal,
                             count,
+                            cadence: Some(cadence),
                         }),
                         state: JobState::Queued,
                         process: None,
@@ -712,7 +727,7 @@ mod tests {
         )
         .unwrap();
         let migrated = Scheduler::open(&r.path().join("scheduler")).unwrap();
-        assert_eq!(migrated.snapshot().unwrap().version, 8);
+        assert_eq!(migrated.snapshot().unwrap().version, 9);
         assert_eq!(migrated.snapshot().unwrap().jobs, legacy.jobs);
         assert_eq!(migrated.snapshot().unwrap().resources, legacy.resources);
     }
@@ -779,3 +794,5 @@ mod tests {
         assert!(s.claim_next_at(due).unwrap().is_none());
     }
 }
+#[cfg(test)]
+mod weekly_tests;

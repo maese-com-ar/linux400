@@ -3,6 +3,32 @@
 //! footer extrapolation. Dynamic zones reject dates beyond explicit TZif coverage.
 use super::*;
 use sha2::{Digest, Sha256};
+/// Civil cadence; no fixed UTC duration or implicit arbitrary interval.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Cadence {
+    Daily,
+    Weekly,
+}
+impl Cadence {
+    pub fn keyword(self) -> &'static str {
+        match self {
+            Self::Daily => "*DAILY",
+            Self::Weekly => "*WEEKLY",
+        }
+    }
+    pub(super) fn next_local(self, local: &str) -> io::Result<String> {
+        let days = match self {
+            Self::Daily => 1,
+            Self::Weekly => 7,
+        };
+        (0..days).try_fold(local.to_string(), |day, _| next_local(&day))
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Recurrence {
+    pub cadence: Cadence,
+    pub count: u16,
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MissedPolicy {
     RunOnce,
@@ -341,14 +367,16 @@ pub fn resolve_daily(
     missed: MissedPolicy,
     count: u16,
 ) -> io::Result<Vec<Occurrence>> {
-    resolve_daily_bytes(
+    resolve_recurrence(
         local,
         timezone,
-        &load_zone(timezone)?,
         fold,
         grace,
         missed,
-        count,
+        Recurrence {
+            cadence: Cadence::Daily,
+            count,
+        },
     )
 }
 pub fn resolve_daily_bytes(
@@ -360,14 +388,54 @@ pub fn resolve_daily_bytes(
     missed: MissedPolicy,
     count: u16,
 ) -> io::Result<Vec<Occurrence>> {
-    if !(2..=32).contains(&count) {
-        return Err(invalid("Daily COUNT requires2..32"));
+    resolve_recurrence_bytes(
+        local,
+        timezone,
+        bytes,
+        fold,
+        grace,
+        missed,
+        Recurrence {
+            cadence: Cadence::Daily,
+            count,
+        },
+    )
+}
+pub fn resolve_recurrence(
+    local: &str,
+    timezone: &str,
+    fold: Fold,
+    grace: u32,
+    missed: MissedPolicy,
+    recurrence: Recurrence,
+) -> io::Result<Vec<Occurrence>> {
+    resolve_recurrence_bytes(
+        local,
+        timezone,
+        &load_zone(timezone)?,
+        fold,
+        grace,
+        missed,
+        recurrence,
+    )
+}
+pub fn resolve_recurrence_bytes(
+    local: &str,
+    timezone: &str,
+    bytes: &[u8],
+    fold: Fold,
+    grace: u32,
+    missed: MissedPolicy,
+    recurrence: Recurrence,
+) -> io::Result<Vec<Occurrence>> {
+    if !(2..=32).contains(&recurrence.count) {
+        return Err(invalid("Finite recurrence COUNT requires2..32"));
     }
     let mut next = local.to_string();
     let mut occurrences = Vec::new();
-    for index in 0..count {
+    for index in 0..recurrence.count {
         if index > 0 {
-            next = next_local(&next)?;
+            next = recurrence.cadence.next_local(&next)?;
         }
         occurrences.push(resolve_bytes(&next, timezone, bytes, fold, grace, missed)?);
     }
@@ -714,7 +782,7 @@ mod tests {
         )
         .unwrap();
         let s = Scheduler::open(&r.path().join("scheduler")).unwrap();
-        assert_eq!(s.snapshot().unwrap().version, 8);
+        assert_eq!(s.snapshot().unwrap().version, 9);
         assert_eq!(s.snapshot().unwrap().jobs[&n], state.jobs[&n]);
     }
 }

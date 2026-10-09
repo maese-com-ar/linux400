@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 30;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 31;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -1865,7 +1865,7 @@ const SUBMIT_JOB_PARAMS: &[CommandParameter] = &[
         name: "REPEAT",
         type_: "CHAR",
         required: false,
-        values: "*DAILY; finite civil daily recurrence, complete series admits atomically",
+        values: "*DAILY,*WEEKLY; finite civil recurrence, complete series admits atomically",
         default: "",
     },
     CommandParameter {

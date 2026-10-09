@@ -54,6 +54,7 @@ pub(super) fn command(
                     "PENDING",
                     "CONTROLLABLE",
                     "CHANGED",
+                    "CADENCE",
                 ]
                 .into_iter()
                 .map(str::to_string)
@@ -65,6 +66,11 @@ pub(super) fn command(
                     Some(reviewed.pending_count().to_string()),
                     Some(reviewed.controllable().to_string()),
                     Some(changed.to_string()),
+                    reviewed.members[0]
+                        .series
+                        .as_ref()
+                        .and_then(|s| s.cadence)
+                        .map(|c| c.keyword().into()),
                 ]],
             },
             ResultTable {

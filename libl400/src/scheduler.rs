@@ -19,7 +19,7 @@ pub mod routing;
 mod sessions;
 pub use sessions::{SessionBinding, SessionId};
 
-const VERSION: u32 = 8;
+const VERSION: u32 = 9;
 const MAX_STATE_BYTES: u64 = 16 * 1024 * 1024;
 
 fn invalid(message: impl ToString) -> io::Error {
@@ -517,7 +517,17 @@ impl Scheduler {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Snapshot::default(),
             Err(error) => return Err(error),
         };
-        let migrated = matches!(state.version, 1..=7);
+        let migrated = matches!(state.version, 1..=8);
+        if state.version < 9
+            && state
+                .jobs
+                .values()
+                .any(|j| j.series.as_ref().is_some_and(|b| b.cadence.is_some()))
+        {
+            return Err(invalid(
+                "Legacy schema cannot contain explicit recurrence cadence",
+            ));
+        }
         if state.version < 8 && state.jobs.values().any(|j| j.series.is_some()) {
             return Err(invalid("Legacy schema cannot contain recurrence ledger"));
         }
@@ -548,6 +558,11 @@ impl Scheduler {
         }
         if migrated {
             state.version = VERSION;
+            for job in state.jobs.values_mut() {
+                if let Some(binding) = &mut job.series {
+                    binding.cadence = Some(calendar::Cadence::Daily);
+                }
+            }
         }
         state.validate()?;
         let sessions = sessions::Bindings::open(directory, &state)?;

@@ -232,3 +232,10 @@ y CONFIRM(*YES). F4 muestra esos campos en ambas anchuras y cancelar no escribe.
 Requiere *ALL actual de cola y subsistema. Cambia sólo pendientes, conserva todo
 el historial y bloquea miembros activos/inciertos; cualquier escritura concurrente
 exige revisar de nuevo. No modifica procesos ni regenera ocurrencias; ver D05.
+
+
+Cadencia semanal (metadata v31): REPEAT admite *DAILY o *WEEKLY con COUNT2..32
+y parámetros temporales completos. *WEEKLY mantiene hora local y día de semana;
+gap/ambigüedad no revisada rechaza la serie entera. WRKJOB y L400DSPSER muestran
+CADENCE al final de las columnas. F4 conserva REPEAT/COUNT vacíos para one-shot;
+los controles revisados siguen siendo pendientes y requieren autoridad actual.

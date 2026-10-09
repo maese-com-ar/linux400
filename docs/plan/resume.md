@@ -2,6 +2,57 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Continuidad autorizada — cadencia semanal finita, 2026-10-09
+
+Base ef0b0a84620df5c47a06725e9653b6c0673cae74, checkout cloud limpio/único
+worktree y PR17 draft/main en única WIP con cuatro ramas; permanentes intactas.
+Se pidió a Andrés stdout/stderr concreto del job114021722964/stepAlpine, sin
+secretos. Sigue pendiente respuesta, Forbidden respetado sin otra ruta/log
+request ni rerun manual. Autorización vigente permite independiente F05 mientras
+falta diagnóstico, manteniendo build/ISO pendientes y causa histórica abierta.
+
+CI documental37990858564 terminó failure para ef0b0a8: Tests+smoke success,
+release tools success, Build Alpine rootfs failure. No Build ISO/full/gate verde,
+no causa atribuida ni suposición de infraestructura. Workflow/build/pins siguen
+idénticos al último éxito5002bb7; nuevo bloque no modifica construcción/acceso.
+La historia Docker125 se conserva incluso si una corrida posterior pasa.
+
+Scheduler v9/metadata v31 añade REPEAT(*WEEKLY) COUNT2..32 con todos los
+parámetros temporales explícitos. Siete días civiles desde fecha inicial, mismo
+día semanal/hora local; DST167/169h y FOLD por miembro, no604800s fijo. Una
+lectura protegida de TZif/expansión/admisión atómica; gap/ambigüedad no revisada,
+horizonte/count inválidos rechazan todo sin consumir números. Cadencia explícita
+en ledger y uniforme con fechas/mismos atributos originales; mezcla/ausencia
+v9 denegadas. v8 legítimo añade Daily sin reinterpretar fechas/UTC/offset/hash,
+UID/contexto/clase/routing, estados/sesiones/historial/recursos ni numeración.
+Cadencia efectiva bajo schema legado se rechaza; guards1..7 intactos.
+
+WRKJOB/L400DSPSER añaden CADENCE al final; índices anteriores preservados.
+Controles revisados/currentAll de cola y SBS, workerNSS/USE/routing, ambos
+presupuestos y lifecycle/ACK conservados. RUNONCE por miembro una vez; SKIP
+persiste Missed sin PID/session inclusoHeld; Starting/Interrupted sin replay.
+No materialización posterior, deduplicación de transporte o garantía externa.
+
+660 tests Rust (siete nuevos) y1192 checks nativos recién ejecutados:1061
+spool/batch,123 mensajes,8 núcleo. Civiles DST/fold/gap/bisiesto/horizonte, conteo,
+ledger/cadencia inválida/atomicidad, migración/reapertura, clock/recovery/ACK/
+review/no duplicación; fixture autenticado migra v8 y dispatch weekly con sesiones
+únicas, conserva historial y rechaza routing revocado antes de cada CALL tras
+HOLD/RELEASE. F4 schema31, anchuras/cancelación y regresiones previas pasaron.
+Fmt/Clippy -D warnings/locked frozen suite/build conumask022/scanner/Python y
+auditoría oficial pasaron a primer intento. Sin editar Cargo/locks/pins; excepción
+LLVM registrada. Artefactos userspace agrupados, sin recompilación por docs.
+Suite PostgreSQL484 del bloque previo se conserva como evidencia anterior, no
+se cuenta ni certifica como recién ejecutada aquí. Fuentes/binaries/hash/CI/refs/
+recovery en output/validation/cloud-weekly-20261009/summary.json.
+
+Master F05–F13 íntegro. Próximo: contrato de cursor durable/clave de ocurrencia/
+materialización acotada para indefinida con atomicidad/recovery/tick concurrente
+sin duplicación y control de serie ampliable. No extender COUNT2..32 silenciosamente.
+Mensual/exclusiones/edición/routing steps/pools/operación y enforcement delegado
+siguen pendientes. Cgroupreadonly persiste, sin nuevos privilegios, cambios
+host, credenciales/red/seguridad, andrex, datos reales, merge/release/deploy.
+
 ## Diagnóstico ISO — log autorizado rechazado, 2026-10-09
 
 Prioridad: identificar causa de Build Alpine rootfs (Docker) antes de ampliar

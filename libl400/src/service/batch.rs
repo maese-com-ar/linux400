@@ -557,7 +557,9 @@ impl Manager {
             };
             let number = match plan {
                 calendar::Plan::Single(o) => store.submit_occurrence(admission, o)?,
-                calendar::Plan::Daily(v) => store.submit_series(admission, v)?,
+                calendar::Plan::Recurring(cadence, v) => {
+                    store.submit_recurring_series(admission, v, cadence)?
+                }
             };
             return Ok(Response::status(
                 "CPF0000",
@@ -743,6 +745,7 @@ impl Manager {
                         "SERIES_ID",
                         "ORDINAL",
                         "COUNT",
+                        "CADENCE",
                     ]
                     .into_iter()
                     .map(str::to_string)
@@ -776,6 +779,10 @@ impl Manager {
                                 job.series.as_ref().map(|s| s.first_number.to_string()),
                                 job.series.as_ref().map(|s| s.ordinal.to_string()),
                                 job.series.as_ref().map(|s| s.count.to_string()),
+                                job.series
+                                    .as_ref()
+                                    .and_then(|s| s.cadence)
+                                    .map(|c| c.keyword().into()),
                             ]
                         })
                         .collect(),

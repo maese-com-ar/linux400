@@ -1,5 +1,5 @@
 //! Explicit opt-in: no guessed timezone or replay policy, no client clock override.
-use crate::scheduler::calendar::{self, Fold, MissedPolicy, Occurrence};
+use crate::scheduler::calendar::{self, Cadence, Fold, MissedPolicy, Occurrence, Recurrence};
 use std::{collections::BTreeMap, io};
 pub(super) fn admission(f: &BTreeMap<String, String>) -> io::Result<Option<Occurrence>> {
     let keys = ["AT", "TIMEZONE", "FOLD", "MISSED", "GRACE"];
@@ -27,15 +27,17 @@ pub(super) fn admission(f: &BTreeMap<String, String>) -> io::Result<Option<Occur
 }
 pub(super) enum Plan {
     Single(Option<Occurrence>),
-    Daily(Vec<Occurrence>),
+    Recurring(Cadence, Vec<Occurrence>),
 }
 pub(super) fn plan(f: &BTreeMap<String, String>) -> io::Result<Plan> {
     if !f.contains_key("REPEAT") && !f.contains_key("COUNT") {
         return admission(f).map(Plan::Single);
     }
-    if f.get("REPEAT").map(String::as_str) != Some("*DAILY") {
-        return Err(io::Error::other("Explicit REPEAT(*DAILY) required"));
-    }
+    let cadence = match f.get("REPEAT").map(String::as_str) {
+        Some("*DAILY") => Cadence::Daily,
+        Some("*WEEKLY") => Cadence::Weekly,
+        _ => return Err(io::Error::other("Explicit REPEAT(*DAILY|*WEEKLY) required")),
+    };
     let count = f
         .get("COUNT")
         .ok_or_else(|| io::Error::other("COUNT required"))?
@@ -57,15 +59,15 @@ pub(super) fn plan(f: &BTreeMap<String, String>) -> io::Result<Plan> {
         "*SKIP" => MissedPolicy::Skip,
         _ => return Err(io::Error::other("Explicit MISSED required")),
     };
-    calendar::resolve_daily(
+    calendar::resolve_recurrence(
         required("AT")?,
         required("TIMEZONE")?,
         fold,
         required("GRACE")?.parse().map_err(io::Error::other)?,
         missed,
-        count,
+        Recurrence { cadence, count },
     )
-    .map(Plan::Daily)
+    .map(|v| Plan::Recurring(cadence, v))
 }
 #[cfg(test)]
 mod tests {
@@ -102,5 +104,32 @@ mod recurrence_tests {
             plan(&BTreeMap::new()).unwrap(),
             Plan::Single(None)
         ));
+    }
+}
+#[cfg(test)]
+mod weekly_tests {
+    use super::*;
+    #[test]
+    fn weekly_is_explicit_and_retains_complete_bounded_calendar_contract() {
+        let f = crate::cl::parse_fields("REPEAT(*WEEKLY)").unwrap();
+        assert_eq!(plan(&f).err().unwrap().to_string(), "COUNT required");
+        for source in [
+            "REPEAT(*MONTHLY) COUNT(3)",
+            "REPEAT(*WEEKLY) COUNT(3)",
+            "REPEAT(*WEEKLY) COUNT(1) AT(2030-01-01T00:00:00) TIMEZONE(Etc/UTC) MISSED(*RUNONCE) GRACE(0)",
+            "REPEAT(*WEEKLY) COUNT(3) AT(2030-01-01T00:00:00) TIMEZONE(Etc/UTC) GRACE(0)",
+        ] {
+            assert!(plan(&crate::cl::parse_fields(source).unwrap()).is_err());
+        }
+        let repeat = crate::cmd::COMMAND_METADATA
+            .iter()
+            .find(|c| c.name == "SBMJOB")
+            .unwrap()
+            .parameters
+            .iter()
+            .find(|p| p.name == "REPEAT")
+            .unwrap();
+        assert!(repeat.values.contains("*DAILY") && repeat.values.contains("*WEEKLY"));
+        assert_eq!(repeat.default, "");
     }
 }
