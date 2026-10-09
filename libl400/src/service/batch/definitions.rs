@@ -246,6 +246,7 @@ fn load(
         cpu_seconds: c.cpu_seconds,
         memory_mb: c.memory_mb,
         elapsed_seconds: c.elapsed_seconds,
+        routing: None,
     };
     p.validate()?;
     ctx.current_library = d.current_library.clone();

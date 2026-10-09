@@ -33,6 +33,7 @@ fn legacy(s: &Session) -> ExecutionPolicy {
         cpu_seconds: c.cpu_seconds,
         memory_mb: c.memory_mb,
         elapsed_seconds: c.elapsed_seconds,
+        routing: None,
     }
 }
 #[test]
@@ -165,4 +166,29 @@ fn missing_or_malformed_persistent_queue_id_does_not_create_definition() {
         );
         assert!(!r.path().join("QGPL/NEW").exists());
     }
+}
+
+#[test]
+fn routing_contract_alone_cannot_enable_service_execution() {
+    let (r, m, mut s) = super::super::tests::fixture();
+    setup(&s);
+    let (_, d) = admission(&s, Some("QGPL/DESC")).unwrap();
+    let mut policy = d.unwrap().1;
+    let binding = m.store.lock().unwrap().snapshot().unwrap().catalog_queues["QBATCH"].clone();
+    policy.routing = Some(crate::scheduler::routing::RoutingAdmission {
+        rule: DefinitionRef {
+            spec: "QGPL/RULE".into(),
+            id: "rule-id".into(),
+            digest: "a".repeat(64),
+        },
+        data: "DATA".into(),
+        subsystem: binding.subsystem.clone(),
+        subsystem_id: binding.subsystem_id.clone(),
+    });
+    policy.validate().unwrap();
+    let before = fs::read(r.path().join("QGPL/DESC")).unwrap();
+    s.batch_policy = Some(policy);
+    s.batch_binding = Some(binding);
+    assert!(verify(&s).is_err());
+    assert_eq!(before, fs::read(r.path().join("QGPL/DESC")).unwrap());
 }

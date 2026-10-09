@@ -12,10 +12,11 @@ use std::io::{self, Read};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
+pub mod routing;
 mod sessions;
 pub use sessions::{SessionBinding, SessionId};
 
-const VERSION: u32 = 4;
+const VERSION: u32 = 5;
 const MAX_STATE_BYTES: u64 = 16 * 1024 * 1024;
 
 fn invalid(message: impl ToString) -> io::Error {
@@ -259,11 +260,16 @@ pub struct ExecutionPolicy {
     pub cpu_seconds: u64,
     pub memory_mb: u64,
     pub elapsed_seconds: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routing: Option<routing::RoutingAdmission>,
 }
 impl ExecutionPolicy {
     pub fn validate(&self) -> io::Result<()> {
         self.jobd.validate()?;
         self.class.validate()?;
+        if let Some(routing) = &self.routing {
+            routing.validate()?;
+        }
         if !(1..=20).contains(&self.cpu_seconds)
             || !(64..=2048).contains(&self.memory_mb)
             || !(1..=30).contains(&self.elapsed_seconds)
@@ -375,6 +381,11 @@ impl Snapshot {
             }
             if let Some(policy) = &job.policy {
                 policy.validate()?;
+                if let Some(routing) = &policy.routing {
+                    routing.verify_binding(job.binding.as_ref().ok_or_else(|| {
+                        invalid("Routed admission requires a catalog queue binding")
+                    })?)?;
+                }
             }
             if *number == 0
                 || *number != job.number
@@ -482,11 +493,20 @@ impl Scheduler {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Snapshot::default(),
             Err(error) => return Err(error),
         };
-        let migrated = matches!(state.version, 1..=3);
+        let migrated = matches!(state.version, 1..=4);
+        if state.version < VERSION
+            && state.jobs.values().any(|job| {
+                job.policy
+                    .as_ref()
+                    .is_some_and(|policy| policy.routing.is_some())
+            })
+        {
+            return Err(invalid("Legacy schema cannot contain routing admission"));
+        }
         if matches!(state.version, 1 | 2) && state.jobs.values().any(|job| job.policy.is_some()) {
             return Err(invalid("Legacy schema cannot contain class policy"));
         }
-        if migrated
+        if matches!(state.version, 1..=3)
             && (!state.catalog_queues.is_empty()
                 || !state.catalog_subsystems.is_empty()
                 || state.jobs.values().any(|job| job.binding.is_some()))
@@ -992,7 +1012,7 @@ mod tests {
     use std::process::Command;
     use std::sync::{Arc, Mutex};
 
-    fn context() -> JobContext {
+    pub(super) fn context() -> JobContext {
         JobContext {
             uid: unsafe { libc::geteuid() },
             gid: unsafe { libc::getegid() },
@@ -1056,6 +1076,7 @@ mod tests {
             cpu_seconds: 1,
             memory_mb: 64,
             elapsed_seconds: 1,
+            routing: None,
         };
         let before = scheduler.snapshot().unwrap().next_number;
         let mut invalid = policy.clone();

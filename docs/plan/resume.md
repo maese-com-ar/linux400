@@ -2,6 +2,58 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Continuación cloud — contrato durable de routing, 2026-10-09
+
+Partida real 5ff9d0331a59e02890dfe941e0de76017891b43a, checkout limpio y único
+worktree, remoto coincidente y PR17 OPEN/draft/main; cuatro ramas, permanentes
+sin mover. PR16/64ebd91 son antecedentes ya superados, no se revierte progreso.
+Cloud exclusivamente; .agents/skills ausente. Docker 28.4 y las dos imágenes
+existentes confirmados mediante consulta inocua. No credenciales/permisos/red
+persistente cambiados ni operación real. Una creación de proceso falló por
+transporte; read-only inmediato confirmó cambios esperados y ausencia de archivos
+de evidencia pendientes antes de continuar, sin mutaciones repetidas a ciegas.
+
+Nuevo contrato interno scheduler::routing: selección por mínima secuencia del
+catálogo completo, exact/ANY, coincidencia nombre e ID del subsistema. Duplicados,
+catálogo inválido y falta de match rechazan; autoridad de ganadora denegada no
+permite fallback ni revela payload privado. Captura inmutable de regla ID/hash,
+datos, subsistema y clase/límites; sin modificación de JOBD/contexto/grants. No
+refresh de policy capturada; revalidación sólo de la regla capturada y autoridad
+actual, no nueva selección. **No comandos ni routing efectivo de SBMJOB todavía**:
+el servicio rechaza policies de routing antes de CALL, probado expresamente.
+Este bloque habilita el contrato, no completa routing ni ningún gate F05.
+
+Scheduler v5 añade routing opcional omitido en policies anteriores. Migración v4
+conserva historial/identidades/contexto/policies sin inventar rutas; intentos
+activos siguen Interrupted según recuperación existente. Versiones 1..4 no pueden
+atribuirse routing. Binding ausente/sustituto rechaza admisión sin consumir número
+ni escribir snapshot. No stores reales migrados; metadata v25/kernel v2.4 intactos.
+Once tests nuevos cubren orden/exact/ANY, no fallback/leak, captura, cambio futuro,
+recuperación, IDs/hashes/clase/límites/autoridad, denegación atómica y compatibilidad.
+612 tests Rust y **1042 checks nativos** (427 spool/lifecycle, 123 mensajes,
+8 núcleo, 484 runtime/PostgreSQL18.6 sintético) pasaron;
+fmt/Clippy/build/scanner locked/frozen pasaron. Primeros seis
+fallos CLI atribuibles a env.sh exportando socket runtime inactivo: Connection
+refused. Suite completa con variables de runtime limpiadas pasó; logs iniciales
+preservados. Dos fallos Clippy de tests corregidos sin suppressions. Esto es
+independiente de la falla histórica de revocación, que sigue no atribuida.
+
+Auditoría oficial fresca: Rust1.99, 27/28 directas actuales; llvm-sys231 continúa
+incompatible con integración LLVM22 documentada. Inputs manifests/locks/pin byte
+idénticos a partida. Evidencia y resumen final en
+output/validation/cloud-routing-contract-20261009/. IBM403 del bloque previo se
+respeta; secuencia 1..9999/datos ASCII 1..80/exact/ANY son contrato L400, sin
+compatibilidad IBM certificada. Pools, routing steps, QCMD y semántica IBM restante
+continúan pendientes junto al plan maestro F05–F13 intacto.
+
+Próximo bloque: catálogo/lifecycle inmutable de reglas, retención por historial y
+CLS/SBSD, comandos revisados, opt-in RTGDTA y revalidación autenticada bajo lock;
+probar ejecución nativa con RLIMIT, revocación, cambios de reglas y restart. Luego
+recursos agregados/cgroups y calendar/missed policies. No full/ISO final aceptado.
+Checkpoint local revisable y bundle recuperable antes de publicación nueva; el
+padre gestiona publicación/autorización y CI exacta. No merge/promoción/tag/release/
+deploy ni cambios de permisos. No asumir acceso de escritura por lecturas remotas.
+
 ## Continuación cloud — revisiones inmutables de definiciones, 2026-10-09
 
 Partida 5f131d928485aa5b0426df97f944473cedee5a86, checkout y remoto coincidentes,

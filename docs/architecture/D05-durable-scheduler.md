@@ -359,3 +359,41 @@ compatible; the new versions require valid lineage. Command metadata v25, schedu
 v4 unchanged; no real migration. No changes to class bounds or aggregate resource
 semantics; routing, resources/cgroups and calendar/missed-occurrence scheduling
 remain pending together with the master F05–F13 requirements.
+
+## Contrato de admisión de routing, esquema v5 (2026-10-09)
+
+El scheduler incorpora primitivas de selección y captura, todavía **sin comandos
+ni selección efectiva en SBMJOB**. Son API para el servicio confiable; no autentican
+por sí mismas. El servicio actual rechaza cualquier policy con routing, antes de
+CALL, hasta completar lectura segura del catálogo y revalidación autenticada.
+No se añade tipo de objeto ni cambia el contrato kernel en este bloque.
+
+`select_authorized` recibe el catálogo completo, incluidas reglas privadas, y
+elige la secuencia mínima cuyo subsistema **nombre e ID** coincida con la cola
+admitida y cuyo comparison sea exacto o `*ANY`. Secuencias duplicadas por nombre
+o ID de subsistema, referencias duplicadas y reglas malformadas rechazan todo
+el catálogo. Sólo se autoriza la ganadora; una denegación nunca busca otra regla
+ni revela su payload. Datos imprimibles ASCII de 1..80 bytes, comparación sensible
+a mayúsculas y secuencias 1..9999 son decisiones explícitas de Linux/400. IBM devolvió
+403 durante la investigación previa: no se declara equivalencia IBM ni se elude
+esa restricción; comparación por posición/routing steps/pools/QCMD siguen pendientes.
+
+La captura conserva JOBD, fija DefinitionRef de regla y clase, datos, subsistema
+nombre/ID y límites acotados; no recibe UID, grants ni contexto para modificarlos.
+Una policy ya capturada no puede refrescarse. `verify_admission` compara sólo la
+regla capturada y su clase/límites exactos, exige autoridad actual mediante callback
+y jamás reselecciona el catálogo. El servicio futuro debe leer esos IDs/hashes del
+catálogo bajo lock y verificar por separado JOBD, clase, cola, subsistema y NSS.
+Estos helpers no sustituyen esas comprobaciones ni habilitan ejecución.
+
+Esquema v5 admite routing opcional, omitido al serializar policies previas. La
+conversión v4 conserva jobs, contexto, referencias e historial: sólo cambia la
+versión, más la recuperación conservadora de intentos activos ya existente.
+Versiones 1..4 con routing se rechazan sin escribir. Routing requiere QueueBinding
+durable coherente con el subsistema capturado; una admisión inválida no consume
+número ni modifica el snapshot. No se han migrado stores reales.
+
+Próximo bloque: objetos y lifecycle de reglas inmutables, retención por todo
+historial/dependencias, comandos revisados y opt-in RTGDTA en SBMJOB, con pruebas
+nativas de selección/denegación/reinicio y límites reales. F05–F13 y recursos
+agregados/cgroups/periodicidad siguen completos y pendientes; ningún gate aceptado.
