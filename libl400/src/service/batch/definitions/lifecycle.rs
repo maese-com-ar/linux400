@@ -11,7 +11,7 @@ fn current(session: &Session, spec: &str, kind: &str) -> io::Result<DefinitionRe
         Ok(r)
     }
 }
-fn matches(reference: &DefinitionRef, target: &DefinitionRef) -> bool {
+pub(super) fn matches(reference: &DefinitionRef, target: &DefinitionRef) -> bool {
     reference.spec.eq_ignore_ascii_case(&target.spec) || reference.id == target.id
 }
 pub(super) fn handles(command: &str) -> bool {
@@ -106,6 +106,11 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
         {
             return Err(invalid(
                 "JOBD dependency retains class; remove reviewed unused definitions first",
+            ));
+        }
+        if references_previous(&session.context.root, &target, kind)? {
+            return Err(invalid(
+                "Definition revision retains its ancestor; remove reviewed unused descendants first",
             ));
         }
         crate::context::with_context(&session.context, || {

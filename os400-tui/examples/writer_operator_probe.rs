@@ -57,7 +57,7 @@ fn main() {
         );
         return;
     }
-    if a[2] == "batch-f4" {
+    if a[2] == "batch-f4" || a[2] == "revision-f4" {
         let mut form =
             os400_tui::screens::cmd_line::CommandLine::with_command(session, Some(&a[3]), true);
         let mut captures = vec![];
@@ -75,7 +75,16 @@ fn main() {
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
-            assert!(text.contains("OBJID") && text.contains("SBSID"));
+            if a[2] == "revision-f4" {
+                assert!(
+                    text.contains("FROMJOBD")
+                        && text.contains("CLSDIGEST")
+                        && text.contains("QUEUEID")
+                        && text.contains("CONFIRM")
+                );
+            } else {
+                assert!(text.contains("OBJID") && text.contains("SBSID"));
+            }
             captures.push(serde_json::json!({"width":w,"height":h,"cells":cells}));
         }
         assert_eq!(

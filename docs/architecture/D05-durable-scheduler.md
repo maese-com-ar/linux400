@@ -325,3 +325,37 @@ Scheduler schema stays v4 and command metadata v24; no real stores are migrated.
 This supersedes the earlier pending JOBD→JOBQ identity statement for new v2
 payloads. Versioned edits, other-library queue routing, cgroups/aggregate resources,
 periodic scheduling and the remaining F05–F13 scope remain pending.
+
+### Immutable definition revisions (cloud, 2026-10-09)
+
+L400REVCLS FROMCLS(source) CLS(new) OBJID(source-id) DIGEST(source-hash)
+CONFIRM(*YES) creates a distinct *CLS payload v2, with optional CPUSEC/MEMMB/
+TIMEOUT changes within the existing bounds. L400REVJOBD FROMJOBD(source) JOBD(new)
+uses the same review and creates *JOBD v3; optional JOBPTY/CURLIB/INLLIBL edits
+preserve omitted defaults. Source must be readable with current *USE; destination
+requires library *CHANGE. New objects get fresh IDs, current creator ownership
+and private default grants through the catalog journal. Existing targets and
+same-name edits are rejected, including aliases; no source ACL or owner is copied.
+Source payload, all admitted execution policies and scheduler bytes are unchanged.
+
+Payload `previous` holds the reviewed same-kind source DefinitionRef (qualified
+name, persistent ID and exact payload digest). Repeated revisions point to the
+immediate ancestor. The link is **provenance, not an executable dependency**:
+new object authorization and active class/queue/library dependencies are checked
+independently; access to an ancestor is not inherited or required for executing
+an already valid child. Namespace deletion still retains every ancestor while a
+same-kind descendant exists, by name or ID. Complete private payload scans reject
+malformed/unsafe revisions without leaking data. Remove unused descendants first;
+job history and cross-kind dependencies continue to prevent deletion/purge.
+
+Inherited queue IDs and class ID/hash are never refreshed implicitly. Changing
+JOBQ requires explicit JOBQ/QUEUEID matching the currently authorized persistent
+QSYS queue. Replacing CLS requires CLS/CLSID/CLSDIGEST reviewed exactly. A v1
+JOBD revision requires explicit JOBQ/QUEUEID; source v1 stays unchanged and remains
+inadmissible for new jobs. A new revision does not register/adopt a substituted
+queue or subsystem: its independent scheduler QueueBinding must still validate.
+Unknown/stray review fields fail closed. *CLS v1 and *JOBD v1/v2 bytes remain
+compatible; the new versions require valid lineage. Command metadata v25, scheduler
+v4 unchanged; no real migration. No changes to class bounds or aggregate resource
+semantics; routing, resources/cgroups and calendar/missed-occurrence scheduling
+remain pending together with the master F05–F13 requirements.

@@ -2,6 +2,47 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Continuación cloud — revisiones inmutables de definiciones, 2026-10-09
+
+Partida 5f131d928485aa5b0426df97f944473cedee5a86, checkout y remoto coincidentes,
+PR17 OPEN/draft/main, cuatro ramas; ninguna modificación posterior/concurrente.
+[CI 37874016561](https://github.com/andrescastiglia/linux400/actions/runs/37874016561)
+terminal success exacta Tests + smoke/Build ISO. Entorno reiniciado disponible:
+ejecución real 17:14:36 UTC confirmó archivos y SHA ante avisos de desconexión;
+una creación de proceso falló por transporte, read-only confirmó cero mutaciones
+antes de repetir. Docker 28.4 y dos imágenes existentes disponibles por consultas
+inocuas; sólo pruebas efímeras sintéticas sin red. Respaldo working tar preservado.
+
+L400REVCLS/L400REVJOBD crean objeto nuevo y lineage `previous` con ID/hash exactos
+revisados, CONFIRM(*YES), *USE actual de origen/dependencias y *CHANGE destino.
+No overwrite, owner/grants copiados, cambio de source, refresh de jobs ni purge.
+CLS v2/JOBD v3 requieren ancestor DefinitionRef; versiones previas conservan bytes.
+Lineage es provenance, no dependencia ejecutable ni concesión de autoridad del
+ancestro. Scans de catálogo completo retienen ancestros por nombre o ID, sin
+exponer payload privado; descendientes unused deben eliminarse primero y todo
+historial sigue retenido. Queue/class heredados no se refrescan: cambios requieren
+JOBQ/QUEUEID o CLS/CLSID/CLSDIGEST explícitos revalidados; v1 sólo mediante copia
+nueva con JOBQ/QUEUEID revisados. No registro/adopción de asociaciones sustitutas.
+
+601 tests Rust, siete nuevos; **1042 checks nativos** (427 spool/lifecycle,
+123 mensajes, 8 núcleo, 484 runtime/PostgreSQL 18.6 sintético), primera corrida
+completa sin fallos. F4 revisiones/cancelación probado en ambas anchuras. Formato/Clippy/userspace-all-targets tests/build
+locked/frozen/scanner pasaron. Primera Clippy pidió patrón de rango 1..=3;
+corregido sin suppressions, log conservado. Sondas nativas/SHA/CI terminal y
+recuperación final en output/validation/cloud-definition-revisions-20261009/summary.json.
+Auditoría oficial fresca Rust1.99/27 de28 directas actuales, LLVM231 incompatible
+con soporte LLVM22 actual documentado; sin downgrade/manifests/locks/pin cambiados.
+Falla histórica de revocación sigue no atribuida por respuesta original ausente;
+ninguna suite posterior verde explica su causa. No riesgo actual de bypass
+observado en las comprobaciones de autoridad/owner/revisión; no certificación full.
+
+Siguiente bloque técnico: contrato de routing y selección efectiva de entradas
+sin refrescar admisiones, antes de agregados/cgroups y calendar/missed policies.
+Plan F05–F13 íntegro, ningún gate/full/ISO final aceptado ni migración real.
+Mantener publicación ordinaria de checkpoints verificados al mismo PR17 draft,
+CI exacta y cuatro ramas; sin merge/promociones/tag/release/deploy ni cambios
+operativos reales/credenciales/seguridad/permisos.
+
 ## Continuación cloud — JOBD→JOBQ por identidad, 2026-10-09
 
 Partida a8e6849b27117dc4d2b7d6596d7d7ff832f4f692 publicada ordinariamente al mismo

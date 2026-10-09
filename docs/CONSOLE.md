@@ -168,3 +168,19 @@ cannot admit new jobs: create a new v2 definition under another unused name.
 Already admitted v1 jobs require their original durable matching QueueBinding;
 legacy default dependencies unproved by an overridden queue fail before launch.
 No automatic migration or identity adoption occurs; retained history is preserved.
+
+#### Immutable revisions (metadata v25)
+
+Review the source with L400DSPDEF, then use L400REVCLS FROMCLS(QGPL/OLD)
+CLS(QGPL/NEW) OBJID(...) DIGEST(...) CONFIRM(*YES), optionally changing CPUSEC,
+MEMMB or TIMEOUT. L400REVJOBD FROMJOBD(...) JOBD(new) supports JOBPTY, CURLIB and
+INLLIBL; omitted values are inherited. F4 leaves optional edits blank and defaults
+confirmation to *NO. Current *USE of source/dependencies and *CHANGE of the
+new target library are required. Revisions always create a fresh object; no
+existing target, owner/grant copy, source overwrite or admitted-policy refresh.
+
+Explicit JOBQ replacement requires QUEUEID; explicit CLS replacement requires
+CLSID and CLSDIGEST, all obtained from an authorized review. Legacy v1 needs
+explicit JOBQ/QUEUEID, never an automatic upgrade. New objects retain `previous`
+lineage; ancestors cannot be deleted until their unused descendants are removed,
+and job history remains retained. Lineage does not grant source/ancestor rights.

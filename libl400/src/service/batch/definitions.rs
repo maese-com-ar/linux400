@@ -2,6 +2,7 @@
 mod lifecycle;
 #[cfg(test)]
 mod queue_identity_tests;
+mod revisions;
 use super::super::*;
 use crate::{
     auth::{self, L400Authority},
@@ -17,15 +18,21 @@ struct Class {
     cpu_seconds: u64,
     memory_mb: u64,
     elapsed_seconds: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    previous: Option<DefinitionRef>,
 }
 impl Class {
     fn validate(&self) -> io::Result<()> {
-        if self.version != 1
+        if !matches!(self.version, 1 | 2)
+            || (self.version == 2) != self.previous.is_some()
             || !(1..=20).contains(&self.cpu_seconds)
             || !(64..=2048).contains(&self.memory_mb)
             || !(1..=30).contains(&self.elapsed_seconds)
         {
             return Err(invalid("Unsupported class version or runner limits"));
+        }
+        if let Some(previous) = &self.previous {
+            previous.validate()?;
         }
         Ok(())
     }
@@ -41,6 +48,8 @@ pub(super) struct JobDefinition {
     current_library: String,
     library_list: Vec<String>,
     class: DefinitionRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    previous: Option<DefinitionRef>,
 }
 fn path(
     session: &Session,
@@ -128,7 +137,8 @@ fn read<T: DeserializeOwned>(
     Ok((value, r))
 }
 fn shape(d: &JobDefinition) -> io::Result<()> {
-    if !matches!(d.version, 1 | 2)
+    if !matches!(d.version, 1..=3)
+        || (d.version == 3) != d.previous.is_some()
         || (d.version == 1) != d.queue_id.is_none()
         || d.queue_id.as_ref().is_some_and(|id| !valid_queue_id(id))
         || !(1..=99).contains(&d.priority)
@@ -148,6 +158,9 @@ fn shape(d: &JobDefinition) -> io::Result<()> {
         if lib == "QTEMP" {
             return Err(invalid("Initial libraries must be persistent"));
         }
+    }
+    if let Some(previous) = &d.previous {
+        previous.validate()?;
     }
     d.class.validate()
 }
@@ -275,9 +288,10 @@ pub(in crate::service) fn verify(session: &Session) -> io::Result<()> {
 }
 /// Conservative dependency scan: v1 JOBD stores queue names, so retain even
 /// references that cannot prove a historical ID. Never returns private payload.
-fn visit_job_definitions(
+fn visit_payloads(
     root: &Path,
-    mut matched: impl FnMut(&JobDefinition) -> bool,
+    kind: &str,
+    mut matched: impl FnMut(&[u8]) -> io::Result<bool>,
 ) -> io::Result<bool> {
     for library in fs::read_dir(root)? {
         let library = library?;
@@ -306,7 +320,7 @@ fn visit_job_definitions(
             if object::describe_object(&entry.path())
                 .map_err(|_| invalid("Invalid catalog during dependency scan"))?
                 .objtype
-                != "*JOBD"
+                != kind
             {
                 continue;
             }
@@ -321,23 +335,51 @@ fn visit_job_definitions(
                 || metadata.mode() & 0o077 != 0
                 || metadata.len() > 32768
             {
-                return Err(invalid("Unsafe JOBD dependency payload"));
+                return Err(invalid("Unsafe catalog definition dependency payload"));
             }
             use std::io::Read;
             let mut bytes = Vec::new();
             file.take(32769).read_to_end(&mut bytes)?;
             if bytes.len() > 32768 {
-                return Err(invalid("Oversized JOBD dependency payload"));
+                return Err(invalid("Oversized catalog definition dependency payload"));
             }
-            let definition: JobDefinition = serde_json::from_slice(&bytes)
-                .map_err(|_| invalid("Invalid JOBD dependency payload"))?;
-            shape(&definition).map_err(|_| invalid("Invalid JOBD dependency shape"))?;
-            if matched(&definition) {
+            if matched(&bytes)? {
                 return Ok(true);
             }
         }
     }
     Ok(false)
+}
+
+fn visit_job_definitions(
+    root: &Path,
+    mut matched: impl FnMut(&JobDefinition) -> bool,
+) -> io::Result<bool> {
+    visit_payloads(root, "*JOBD", |bytes| {
+        let d: JobDefinition = serde_json::from_slice(bytes)
+            .map_err(|_| invalid("Invalid JOBD dependency payload"))?;
+        shape(&d).map_err(|_| invalid("Invalid JOBD dependency shape"))?;
+        Ok(matched(&d))
+    })
+}
+fn references_previous(root: &Path, target: &DefinitionRef, kind: &str) -> io::Result<bool> {
+    if kind == "*JOBD" {
+        visit_job_definitions(root, |d| {
+            d.previous
+                .as_ref()
+                .is_some_and(|r| lifecycle::matches(r, target))
+        })
+    } else {
+        visit_payloads(root, "*CLS", |bytes| {
+            let c: Class = serde_json::from_slice(bytes)
+                .map_err(|_| invalid("Invalid CLS dependency payload"))?;
+            c.validate()
+                .map_err(|_| invalid("Invalid CLS dependency shape"))?;
+            Ok(c.previous
+                .as_ref()
+                .is_some_and(|r| lifecycle::matches(r, target)))
+        })
+    }
 }
 
 pub(super) fn references_queue(root: &Path, queue: &str) -> io::Result<bool> {
@@ -350,7 +392,9 @@ pub(super) fn references_queue(root: &Path, queue: &str) -> io::Result<bool> {
 pub(in crate::service) fn handles(c: &str) -> bool {
     matches!(
         c,
-        "L400CRTCLS"
+        "L400REVCLS"
+            | "L400REVJOBD"
+            | "L400CRTCLS"
             | "L400DSPCLS"
             | "L400CRTJOBD"
             | "L400DSPJOBD"
@@ -360,6 +404,9 @@ pub(in crate::service) fn handles(c: &str) -> bool {
     )
 }
 pub(in crate::service) fn command(session: &Session, request: &Request) -> io::Result<Response> {
+    if revisions::handles(&request.command.trim().to_ascii_uppercase()) {
+        return revisions::command(session, request);
+    }
     if lifecycle::handles(&request.command.trim().to_ascii_uppercase()) {
         return lifecycle::command(session, request);
     }
@@ -400,6 +447,7 @@ pub(in crate::service) fn command(session: &Session, request: &Request) -> io::R
         let c = if create {
             Class {
                 version: 1,
+                previous: None,
                 cpu_seconds: f
                     .get("CPUSEC")
                     .map_or(Ok(20), |s| s.parse().map_err(invalid))?,
@@ -424,6 +472,7 @@ pub(in crate::service) fn command(session: &Session, request: &Request) -> io::R
             let queue_id = Some(queue_identity(&session.context.root, &queue)?);
             JobDefinition {
                 version: 2,
+                previous: None,
                 queue,
                 queue_id,
                 priority: f

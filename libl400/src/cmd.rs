@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 24;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 25;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -33,10 +33,10 @@ impl CommandMetadata {
             | "L400DSPDEF" | "L400DLTCLS" | "L400DLTJOBD" | "L400DSPLEG" | "L400RCVLEG"
             | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD"
             | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ"
-            | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR"
-            | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPWAIT" | "L400SPOOL"
-            | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ"
-            | "HLDSPOOL" | "RLSSPOOL" => "L2",
+            | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD"
+            | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN"
+            | "L400DSPWAIT" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ"
+            | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -2598,6 +2598,167 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         parameters: BATCH_QUEUE_DELETE_PARAMS,
     },
     CommandMetadata {
+        name: "L400REVCLS",
+        text: "Create a reviewed immutable definition revision with lineage",
+        authority: "*USE source/dependencies + *CHANGE destination library",
+        parameters: &[
+            CommandParameter {
+                name: "FROMCLS",
+                type_: "QUALIFIED",
+                required: true,
+                values: "reviewed source LIB/OBJECT",
+                default: "",
+            },
+            CommandParameter {
+                name: "CLS",
+                type_: "QUALIFIED",
+                required: true,
+                values: "distinct unused destination LIB/OBJECT",
+                default: "",
+            },
+            CommandParameter {
+                name: "OBJID",
+                type_: "CHAR",
+                required: true,
+                values: "reviewed source persistent ID",
+                default: "",
+            },
+            CommandParameter {
+                name: "DIGEST",
+                type_: "CHAR",
+                required: true,
+                values: "reviewed source payload hash",
+                default: "",
+            },
+            CommandParameter {
+                name: "CONFIRM",
+                type_: "CHAR",
+                required: true,
+                values: "*NO|*YES",
+                default: "*NO",
+            },
+            CommandParameter {
+                name: "CPUSEC",
+                type_: "UINT",
+                required: false,
+                values: "1..20, inherit if omitted",
+                default: "",
+            },
+            CommandParameter {
+                name: "MEMMB",
+                type_: "UINT",
+                required: false,
+                values: "64..2048, inherit if omitted",
+                default: "",
+            },
+            CommandParameter {
+                name: "TIMEOUT",
+                type_: "UINT",
+                required: false,
+                values: "1..30, inherit if omitted",
+                default: "",
+            },
+        ],
+    },
+    CommandMetadata {
+        name: "L400REVJOBD",
+        text: "Create a reviewed immutable definition revision with lineage",
+        authority: "*USE source/dependencies + *CHANGE destination library",
+        parameters: &[
+            CommandParameter {
+                name: "FROMJOBD",
+                type_: "QUALIFIED",
+                required: true,
+                values: "reviewed source LIB/OBJECT",
+                default: "",
+            },
+            CommandParameter {
+                name: "JOBD",
+                type_: "QUALIFIED",
+                required: true,
+                values: "distinct unused destination LIB/OBJECT",
+                default: "",
+            },
+            CommandParameter {
+                name: "OBJID",
+                type_: "CHAR",
+                required: true,
+                values: "reviewed source persistent ID",
+                default: "",
+            },
+            CommandParameter {
+                name: "DIGEST",
+                type_: "CHAR",
+                required: true,
+                values: "reviewed source payload hash",
+                default: "",
+            },
+            CommandParameter {
+                name: "CONFIRM",
+                type_: "CHAR",
+                required: true,
+                values: "*NO|*YES",
+                default: "*NO",
+            },
+            CommandParameter {
+                name: "CLS",
+                type_: "QUALIFIED",
+                required: false,
+                values: "explicit replacement class",
+                default: "",
+            },
+            CommandParameter {
+                name: "CLSID",
+                type_: "CHAR",
+                required: false,
+                values: "required with CLS",
+                default: "",
+            },
+            CommandParameter {
+                name: "CLSDIGEST",
+                type_: "CHAR",
+                required: false,
+                values: "required with CLS",
+                default: "",
+            },
+            CommandParameter {
+                name: "JOBQ",
+                type_: "NAME",
+                required: false,
+                values: "explicit QSYS replacement; required for v1",
+                default: "",
+            },
+            CommandParameter {
+                name: "QUEUEID",
+                type_: "CHAR",
+                required: false,
+                values: "required with JOBQ",
+                default: "",
+            },
+            CommandParameter {
+                name: "JOBPTY",
+                type_: "UINT",
+                required: false,
+                values: "1..99, inherit if omitted",
+                default: "",
+            },
+            CommandParameter {
+                name: "CURLIB",
+                type_: "NAME",
+                required: false,
+                values: "persistent current library",
+                default: "",
+            },
+            CommandParameter {
+                name: "INLLIBL",
+                type_: "LIST",
+                required: false,
+                values: "unique persistent initial library list",
+                default: "",
+            },
+        ],
+    },
+    CommandMetadata {
         name: "L400CRTCLS",
         text: "Create bounded Linux execution class",
         authority: "*CHANGE",
@@ -3004,6 +3165,8 @@ mod tests {
         "WRKJOBQ",
         "L400WRKSBS",
         "L400DSPSBS",
+        "L400REVCLS",
+        "L400REVJOBD",
         "L400DSPDEF",
         "L400DLTCLS",
         "L400DLTJOBD",
