@@ -112,3 +112,13 @@ Una reapertura entre fases conserva esa distinción. QBATCH/QBATCHSBS mantienen 
 lifecycle bootstrap. Las extensiones no completan routing, recursos agregados,
 retención ni semántica integral IBM i; [D05](architecture/D05-durable-scheduler.md)
 detalla contratos, recuperación y límites verificados.
+
+### Contención al cambiar autoridades
+
+GRTOBJAUT/RVKOBJAUT del servicio esperan hasta un segundo por el lock exclusivo
+del catálogo antes de ejecutar una única vez. Los lectores breves de mensajes
+pueden coexistir con una espera activa sin rechazar inmediatamente la revocación.
+Tras adquirir el lock se comprueban cancelación, guard, recovery y autoridad actual.
+CPF3202 informa que el cambio **no se ejecutó** si la contención continúa; los
+derechos anteriores siguen vigentes. Una respuesta de error no confirma revocación.
+No se repite una mutación después de ejecutarla ni se interpreta timeout como éxito.

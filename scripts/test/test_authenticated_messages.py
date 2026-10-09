@@ -4,6 +4,9 @@
 Offline ACLs and revocations are synthetic fixtures, not production migration.
 """
 import argparse
+import datetime
+import hashlib
+import sys
 import json
 from pathlib import Path
 import select
@@ -93,6 +96,18 @@ int main(void) {
     fixture_owner, staged = stage_executables(paths)
     name = "linux400-message-probe-" + uuid.uuid4().hex
     evidence = {"scope": "Authenticated inquiry subset; synthetic offline ACL fixtures; no real activation, full kernel, general RCVMSG/MSGF or gate acceptance", "checks": []}
+    started = time.monotonic_ns()
+    evidence["reproduction"] = {
+        "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "argv": sys.argv,
+        "seed": None,
+        "order": "Fixed script order; UUID names isolate containers, not test choices",
+        "source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "commands": [],
+        "responses": [],
+        "daemon_exits": [],
+        "container": name,
+    }
     created = False
     daemon = None
     clients = []
@@ -115,7 +130,12 @@ int main(void) {
         line = client.stdout.readline()
         if not line:
             raise RuntimeError("message client ended: " + client.stderr.read())
-        return json.loads(line)
+        value = json.loads(line)
+        evidence["reproduction"]["responses"].append({
+            "client_pid": client.pid, "received_ns": time.monotonic_ns() - started,
+            "response": value,
+        })
+        return value
 
     def client(uid, gid=None):
         gid = uid if gid is None else gid
@@ -130,9 +150,14 @@ int main(void) {
         return process, handshake["session"]
 
     def command(process, source, succeeds=True, record=True):
+        event = {"sequence": len(evidence["reproduction"]["commands"]),
+                 "client_pid": process.pid, "source": source, "expected_success": succeeds,
+                 "started_ns": time.monotonic_ns() - started}
+        evidence["reproduction"]["commands"].append(event)
         process.stdin.write(source + "\n")
         process.stdin.flush()
         result = response(process)
+        event.update(response=result, finished_ns=time.monotonic_ns() - started)
         label = "command " + source.split()[0] + (" accepted" if succeeds else " denied")
         valid = (result["code"] == "CPF0000") == succeeds
         if not valid:
@@ -193,6 +218,10 @@ int main(void) {
         nonlocal daemon
         run("docker", "exec", name, "sh", "-c", "kill -TERM $(cat /run/probe/runtime.pid)")
         stdout, stderr = daemon.communicate(timeout=15)
+        evidence["reproduction"]["daemon_exits"].append({
+            "finished_ns": time.monotonic_ns() - started, "returncode": daemon.returncode,
+            "stdout": stdout, "stderr": stderr,
+        })
         if daemon.returncode:
             raise RuntimeError(stdout + stderr)
         daemon = None

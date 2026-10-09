@@ -2,6 +2,55 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Continuación cloud — revocación y contención, 2026-10-09
+
+Partida 906576a3d1280f2b737431b497e10d4ff8d0a02a, PR 17 OPEN/draft y
+[CI 37865406060](https://github.com/andrescastiglia/linux400/actions/runs/37865406060)
+success Tests + smoke y Build ISO. Cloud retomado limpio, bundle y trece hashes
+verificados en worktree y dos clones; permanentes intactas, una sola rama adicional.
+
+Antes de ampliar funciones se aisló una condición suficiente para el fallo previo:
+GRTOBJAUT/RVKOBJAUT hacía try_write una sola vez; un lector breve del catálogo
+provoca CPF3202 sin ejecutar el cambio. La regresión controlada mantuvo un read
+lock durante una solicitud única de revocación y falló antes del ajuste con ese
+código exacto. No hubo seed aleatoria ni retry de comandos. Esto **no identifica
+con certeza la respuesta histórica**: su log sólo guardó la assertion, sin código,
+respuesta, seed o tiempos precisos. Originales, hashes y mtimes preservados en
+output/validation/cloud-revocation-contention-20261009/historical-provenance.json;
+no se reconstruyen esos datos por suposición ni se cierra el fallo por runs que pasan.
+
+El servicio ahora arbitra hasta un segundo antes de ejecutar una sola vez el cambio
+de autoridad; no repite efectos. Tras obtener exclusión revalida cancelación,
+guard/recovery y autoridad vigente. Timeout CPF3202 indica no ejecución y conserva
+los derechos anteriores; lock poisoned/cancelación fallan explícitamente. Tres
+regresiones comprueban lector breve, contención prolongada sin mutación y revocación
+de autoridad del solicitante antes de ejecutar. La última fixture inicial usó owner
+con autoridad implícita y falló por esa premisa; corregida a peer NSS NOBODY no-owner,
+sin debilitar la comprobación de denegación. Clippy detectó Err Response grande;
+corregido a tuple estática, sin silenciar lint. Todos los logs iniciales conservados.
+
+Riesgo observado: un cambio rechazado deja vigentes los derechos anteriores; debe
+ser tratado como revocación no realizada. No hay evidencia aquí de acceso tras una
+revocación **confirmada** ni de entrega indebida. Saturación/operación larga aún puede
+agotar el plazo; no se promete prioridad global ni starvation-free. La sonda nativa
+conserva fuente hash/argv/orden fijo, timestamp UTC y tiempos monotónicos por comando,
+respuestas completas incluso negativas, UUID de aislamiento y salida del daemon.
+No se usa retry para esconder contención ni se relajan assertions de revocación.
+
+Formato, Clippy userspace-all-targets, build locked/frozen/scanner y **571 tests
+Rust** pasaron. Sonda completa nativa de mensajes: **123 checks**, incluidos peer
+real/espera batch/revocación/metadata denegada; 439 comandos y 461 respuestas con
+tiempos guardados. Spool **300** y core inquiry **8** también pasaron. El resumen
+incluye el resultado final del runtime/toolchain, sin trasladar pruebas dev a full.
+Auditor oficial Rust 1.99/27 de 28 directas actualizado; excepción LLVM vigente,
+sin manifests/locks/pins ni bypass de fuentes de plataforma 403.
+
+Resultados/SHA/CI terminal y límites se registran en
+output/validation/cloud-revocation-contention-20261009/summary.json. Próximos bloques
+siguen siendo vista de registro de subsistemas, reconciliación legacy y lifecycle
+JOBD/CLS; el alcance completo F05–F13 permanece abierto. Sin migración real,
+promoción/merge/tag/release/deploy ni aceptación de gates/full.
+
 ## Continuación cloud — lifecycle JOBQ/SBSD explícito, 2026-10-09
 
 Partida 6c1b093f59d6bfb423e4d29b7898d8bd88679b3e, identidad de asociaciones

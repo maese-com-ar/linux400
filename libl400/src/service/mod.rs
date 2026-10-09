@@ -1096,6 +1096,36 @@ fn serve_connection(
     }
 }
 
+// Authority changes arbitrate briefly with transient readers before executing once.
+// A timeout is explicit and has no effects; never retry a command after execution.
+fn authority_catalog_write(
+    lock: &std::sync::RwLock<()>,
+    wait: Duration,
+) -> Result<std::sync::RwLockWriteGuard<'_, ()>, (&'static str, &'static str)> {
+    let end = std::time::Instant::now() + wait;
+    loop {
+        if crate::cancellation::requested() {
+            return Err(("CPF9898", "Authority change cancelled before execution"));
+        }
+        match lock.try_write() {
+            Ok(guard) => return Ok(guard),
+            Err(std::sync::TryLockError::Poisoned(_)) => {
+                return Err(("CPF9898", "Catalog lock unavailable; authority unchanged"));
+            }
+            Err(std::sync::TryLockError::WouldBlock) => {
+                let now = std::time::Instant::now();
+                if now >= end {
+                    return Err((
+                        "CPF3202",
+                        "Catalog remains in use; authority change not executed",
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(2).min(end - now));
+            }
+        }
+    }
+}
+
 fn execute_request(
     session: &mut Session,
     request: Request,
@@ -1273,7 +1303,12 @@ fn execute_request(
         }
         session.execute(request)
     };
-    let mut response = if exclusive {
+    let mut response = if matches!(command.as_str(), "GRTOBJAUT" | "RVKOBJAUT") {
+        match authority_catalog_write(catalog_lock, Duration::from_secs(1)) {
+            Ok(_guard) => execute(session, request),
+            Err((code, message)) => Response::status(code, message),
+        }
+    } else if exclusive {
         match catalog_lock.try_write() {
             Ok(_guard) => execute(session, request),
             Err(_) => Response::status(

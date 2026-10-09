@@ -675,4 +675,107 @@ mod tests {
             "CPF0000"
         );
     }
+    #[test]
+    fn authority_revocation_waits_for_brief_catalog_reader_without_resubmission() {
+        let (root, _manager, mut session) = super::super::tests::fixture();
+        let path = root.path().join("QSYS/QBATCH");
+        let before = auth::get_object_authorities(&path).unwrap();
+        let catalog = RwLock::new(());
+        let reader = catalog.read().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let early = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let response = run(
+                    &mut session,
+                    "GRTOBJAUT",
+                    "OBJ(QSYS/QBATCH) OBJTYPE(*JOBQ) USER(NOBODY) AUT(*EXCLUDE)",
+                    &catalog,
+                );
+                tx.send(response).unwrap();
+            });
+            let early = rx.recv_timeout(std::time::Duration::from_millis(40)).ok();
+            assert_eq!(auth::get_object_authorities(&path).unwrap(), before);
+            drop(reader);
+            early
+        });
+        assert!(
+            early.is_none(),
+            "revocation returned before reader release: {early:?}"
+        );
+        let response = rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
+        assert_eq!(response.code, "CPF0000", "{}", response.message);
+        assert_eq!(
+            auth::get_object_authorities(&path).unwrap()["NOBODY"],
+            L400Authority::Exclude
+        );
+    }
+
+    #[test]
+    fn authority_contention_timeout_preserves_rights_and_reports_no_execution() {
+        let (root, _manager, mut session) = super::super::tests::fixture();
+        let path = root.path().join("QSYS/QBATCH");
+        let before = auth::get_object_authorities(&path).unwrap();
+        let catalog = RwLock::new(());
+        let _reader = catalog.read().unwrap();
+        let response = run(
+            &mut session,
+            "RVKOBJAUT",
+            "OBJ(QSYS/QBATCH) OBJTYPE(*JOBQ) USER(NOBODY) AUT(*ALL)",
+            &catalog,
+        );
+        assert_eq!(response.code, "CPF3202");
+        assert!(response.message.contains("not executed"));
+        assert_eq!(auth::get_object_authorities(&path).unwrap(), before);
+    }
+    #[test]
+    fn authority_change_revalidates_authority_after_reader_release() {
+        let (root, _manager, original) = super::super::tests::fixture();
+        let (uid, gid) = crate::identity::named_account("NOBODY").unwrap().unwrap();
+        let mut session = Session::create(
+            root.path(),
+            crate::service::PeerCredentials {
+                uid,
+                gid,
+                ..original.peer
+            },
+            None,
+        )
+        .unwrap();
+        let path = root.path().join("QSYS/QBATCH");
+        let (owner_uid, _) = crate::identity::named_account("DAEMON").unwrap().unwrap();
+        xattr::set(&path, object::L400_OWNER_ATTR, b"DAEMON").unwrap();
+        xattr::set(
+            &path,
+            object::L400_OWNER_UID_ATTR,
+            owner_uid.to_string().as_bytes(),
+        )
+        .unwrap();
+        auth::grant_object_authority(&path, "NOBODY", L400Authority::All).unwrap();
+        let catalog = RwLock::new(());
+        let reader = catalog.read().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let early = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                tx.send(run(
+                    &mut session,
+                    "GRTOBJAUT",
+                    "OBJ(QSYS/QBATCH) OBJTYPE(*JOBQ) USER(NOBODY) AUT(*EXCLUDE)",
+                    &catalog,
+                ))
+                .unwrap();
+            });
+            let early = rx.recv_timeout(std::time::Duration::from_millis(40)).ok();
+            // Synthetic external ACL change while execution is excluded by the reader.
+            auth::grant_object_authority(&path, "NOBODY", L400Authority::Exclude).unwrap();
+            drop(reader);
+            early
+        });
+        assert!(early.is_none());
+        let response = rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
+        assert_eq!(response.code, "CPF0001", "{}", response.message);
+        assert_eq!(
+            auth::get_object_authorities(&path).unwrap().get("NOBODY"),
+            Some(&L400Authority::Exclude)
+        );
+    }
 }
