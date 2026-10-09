@@ -13,12 +13,13 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 pub mod calendar;
+pub mod recurrence;
 pub mod resources;
 pub mod routing;
 mod sessions;
 pub use sessions::{SessionBinding, SessionId};
 
-const VERSION: u32 = 7;
+const VERSION: u32 = 8;
 const MAX_STATE_BYTES: u64 = 16 * 1024 * 1024;
 
 fn invalid(message: impl ToString) -> io::Error {
@@ -299,6 +300,8 @@ pub struct ScheduledJob {
     pub binding: Option<QueueBinding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub occurrence: Option<calendar::Occurrence>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub series: Option<recurrence::SeriesBinding>,
     pub state: JobState,
     pub process: Option<ProcessIdentity>,
     pub result: Option<JobResult>,
@@ -341,6 +344,7 @@ impl Snapshot {
             return Err(invalid("Unsupported scheduler state version or sequence"));
         }
         resources::validate(self)?;
+        recurrence::validate(self)?;
         for job in self.jobs.values() {
             if let Some(o) = &job.occurrence {
                 o.validate()?;
@@ -513,7 +517,10 @@ impl Scheduler {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Snapshot::default(),
             Err(error) => return Err(error),
         };
-        let migrated = matches!(state.version, 1..=6);
+        let migrated = matches!(state.version, 1..=7);
+        if state.version < 8 && state.jobs.values().any(|j| j.series.is_some()) {
+            return Err(invalid("Legacy schema cannot contain recurrence ledger"));
+        }
         if state.version < 7 && state.jobs.values().any(|j| j.occurrence.is_some()) {
             return Err(invalid("Legacy schema cannot contain calendar occurrences"));
         }
@@ -856,6 +863,7 @@ impl Scheduler {
                     policy,
                     binding: state.catalog_queues.get(&queue).cloned(),
                     occurrence,
+                    series: None,
                     state: JobState::Queued,
                     process: None,
                     result: None,

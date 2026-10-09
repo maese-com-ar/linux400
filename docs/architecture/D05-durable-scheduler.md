@@ -514,3 +514,42 @@ de modo0777/root-owned observado en CI, además de owner/alias/tamaño. Tests de
 seguridad usan exclusivamente archivos temporales; prueba nativa cubre consulta
 real protegida. Anotaciones CI acotadas conservan fallos/código original, sin
 consultar el endpoint de logs que devolvió403 ni cambiar permisos del runner.
+
+
+### Recurrencia civil diaria finita (scheduler v8, metadata v29)
+
+SBMJOB añade `REPEAT(*DAILY) COUNT(2..32)` junto con AT, TIMEZONE, MISSED y GRACE.
+El rango es un límite de implementación L400, sin cron/RRULE IBM certificado. La
+zona protegida se lee una sola vez para toda la expansión: fechas locales diarias,
+hora de pared constante, UTC/offset por fecha y mismo digest original. DST puede
+producir intervalos23/25h. FOLD explícito resuelve una hora repetida una vez por día;
+un gap o ambigüedad no revisada en cualquier fecha rechaza la serie completa. No
+se desplaza una hora inexistente ni se saltea silenciosamente una fecha.
+
+La admisión reserva números contiguos para todos los miembros en un único cambio
+atómico del snapshot; no lanza procesos. SERIES_ID es el primer número, ORDINAL
+1..COUNT identifica el miembro, COUNT incluye todas las fechas. Validación exige
+ledger completo sin números/ordinales duplicados, fechas civiles consecutivas y
+UTC estrictamente creciente; contexto/UID, nombre/comando/prioridad, binding y
+política de definición/routing coinciden con la admisión original. Miembros y
+historial no se refrescan ni se generan otra vez al hacer tick/reabrir. Una nueva
+petición SBMJOB explícita crea una serie distinta: no es deduplicación de reintentos
+de transporte ni idempotencia de efectos externos.
+
+Cada miembro usa lifecycle/hold/end/ACK originales y sus propios PID/session/log.
+Antes de su CALL se revalida NSS y autoridad de todos los objetos/routing; revocar
+permiso puede impedir cada miembro pendiente, nunca refresca el snapshot. Claim
+respeta ambos presupuestos además de prioridad/cupos. RUNONCE ejecuta cada miembro
+pendiente una vez al poder despacharlo; no coalescea fechas. SKIP conserva Missed
+por cada fecha pendiente al superar due+GRACE, incluso Held; las futuras esperan.
+Starting/Interrupted jamás se reintentan por reloj atrás/reinicio. Por ahora hold/
+end son por job; no hay edición, extensión, stop/cancel de serie completa, purge,
+recurrencia indefinida, weekly/monthly, exclusiones ni retry automático.
+
+Vistas autorizadas añaden SERIES_ID/ORDINAL/COUNT después de columnas calendario;
+los índices previos, incluido SESSION_ID11, permanecen. F4 deja REPEAT/COUNT vacíos
+para conservar admisión inmediata o una ocurrencia. Snapshot v7 migra sin añadir
+ledger a jobs existentes; marcador antiguo con ledger se rechaza. Rechazo timezone
+unsafe0777, ownership/alias/tamaño y TZif acotado se conservan; logs403 respetados.
+Cgroup driver delegado sigue bloqueado por mountreadonly: ninguna habilitación de
+privilegios/remounts/seguridad ni certificación full. Plan/gates generales abiertos.

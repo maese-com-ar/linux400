@@ -90,6 +90,8 @@ fn main() {
                         && text.contains("FOLD")
                         && text.contains("MISSED")
                         && text.contains("GRACE")
+                        && text.contains("REPEAT")
+                        && text.contains("COUNT")
                 );
             } else if a[2] == "budget-f4" {
                 assert!(

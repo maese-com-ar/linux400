@@ -1,5 +1,5 @@
 //! Single occurrence calendar: immutable UTC instant and reviewed local-zone
-//! provenance. No process-global TZ mutation, recurrence, leap-second or POSIX
+//! provenance. Finite daily series reuse this resolver. No global TZ, leap-second or POSIX
 //! footer extrapolation. Dynamic zones reject dates beyond explicit TZif coverage.
 use super::*;
 use sha2::{Digest, Sha256};
@@ -319,14 +319,90 @@ pub fn resolve(
     grace_seconds: u32,
     missed: MissedPolicy,
 ) -> io::Result<Occurrence> {
+    let b = load_zone(timezone)?;
+    resolve_bytes(local, timezone, &b, fold, grace_seconds, missed)
+}
+fn load_zone(timezone: &str) -> io::Result<Vec<u8>> {
     zone_name(timezone)?;
     let root = Path::new("/usr/share/zoneinfo").canonicalize()?;
     let path = root.join(timezone).canonicalize()?;
     if !path.starts_with(&root) {
         return Err(invalid("Timezone alias escapes trusted root"));
     }
-    let b = read_zone_file(&path, fs::metadata("/")?.uid())?;
-    resolve_bytes(local, timezone, &b, fold, grace_seconds, missed)
+    read_zone_file(&path, fs::metadata("/")?.uid())
+}
+/// One protected timezone read for the entire finite series. A missing/ambiguous
+/// date rejects the complete expansion; captured instants are never recomputed.
+pub fn resolve_daily(
+    local: &str,
+    timezone: &str,
+    fold: Fold,
+    grace: u32,
+    missed: MissedPolicy,
+    count: u16,
+) -> io::Result<Vec<Occurrence>> {
+    resolve_daily_bytes(
+        local,
+        timezone,
+        &load_zone(timezone)?,
+        fold,
+        grace,
+        missed,
+        count,
+    )
+}
+pub fn resolve_daily_bytes(
+    local: &str,
+    timezone: &str,
+    bytes: &[u8],
+    fold: Fold,
+    grace: u32,
+    missed: MissedPolicy,
+    count: u16,
+) -> io::Result<Vec<Occurrence>> {
+    if !(2..=32).contains(&count) {
+        return Err(invalid("Daily COUNT requires2..32"));
+    }
+    let mut next = local.to_string();
+    let mut occurrences = Vec::new();
+    for index in 0..count {
+        if index > 0 {
+            next = next_local(&next)?;
+        }
+        occurrences.push(resolve_bytes(&next, timezone, bytes, fold, grace, missed)?);
+    }
+    Ok(occurrences)
+}
+pub(super) fn next_local(local: &str) -> io::Result<String> {
+    civil(local)?;
+    let y = local[0..4].parse::<u32>().unwrap();
+    let m = local[5..7].parse::<usize>().unwrap();
+    let d = local[8..10].parse::<u32>().unwrap();
+    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+    let days = [
+        31,
+        if leap { 29 } else { 28 },
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
+    let (y, m, d) = if d < days[m - 1] {
+        (y, m, d + 1)
+    } else if m < 12 {
+        (y, m + 1, 1)
+    } else {
+        (y + 1, 1, 1)
+    };
+    let s = format!("{y:04}-{m:02}-{d:02}{}", &local[10..]);
+    civil(&s)?;
+    Ok(s)
 }
 fn read_zone_file(path: &Path, expected_uid: u32) -> io::Result<Vec<u8>> {
     let f = OpenOptions::new()
@@ -638,7 +714,7 @@ mod tests {
         )
         .unwrap();
         let s = Scheduler::open(&r.path().join("scheduler")).unwrap();
-        assert_eq!(s.snapshot().unwrap().version, 7);
+        assert_eq!(s.snapshot().unwrap().version, 8);
         assert_eq!(s.snapshot().unwrap().jobs[&n], state.jobs[&n]);
     }
 }

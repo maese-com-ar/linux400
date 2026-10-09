@@ -217,3 +217,10 @@ zona explícita, política y margen. FOLD omitido rechaza ambigüedad; *FIRST/*L
 seleccionan la UTC revisada, gap se rechaza. F4 inicia temporal vacío, cancelar no
 admite jobs. WRKJOB expone UTC/offset/digest/política originales. Ver D05 para
 límites de TZif, SKIP al vencer y recurrencia pendiente.
+
+
+Recurrencia finita (metadata v29): SBMJOB REPEAT(*DAILY) COUNT(2..32) exige los
+parámetros temporales completos. F4 ofrece REPEAT/COUNT vacíos; cancelar no admite
+miembros. WRKJOB muestra SERIES_ID/ORDINAL/COUNT, y cada job conserva los controles
+existentes. DST mantiene hora local, un gap rechaza toda la serie. RUNONCE/SKIP
+operan por miembro; control de serie completa y recurrencia indefinida pendientes.

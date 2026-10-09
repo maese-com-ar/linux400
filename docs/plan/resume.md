@@ -2,6 +2,49 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Continuación cloud — recurrencia civil diaria finita, 2026-10-09
+
+Partida publicada912b2045d693b5c80b6e1aad85ac4c0558d1dfb3, PR17 OPEN/draft/main;
+[CI37984044773](https://github.com/andrescastiglia/linux400/actions/runs/37984044773)
+terminal success Tests+smoke/Build ISO exactos. Checkout limpio, único worktree,
+cuatro ramas verificadas y permanentes intactas; autorización push ordinario/CI
+continúa sin merge/promoción/tag/release/deploy. No andrex ni datos reales.
+
+Scheduler v8/metadata v29: SBMJOB REPEAT(*DAILY) COUNT2..32 junto a AT/TIMEZONE/
+MISSED/GRACE. Un único read de zona protegida captura todas las fechas locales y
+UTC/offset/digest. DST23/25h, FOLD explícito una ocurrencia diaria; gap/ambigüedad
+cualquier miembro rechaza todo. Números contiguos/SERIES_ID primer número/ORDINAL/
+COUNT se insertan en una transacción; no se generan de nuevo en tick o reapertura.
+Ledger completo/ordenado/único y mismos UID/contexto/comando/prioridad/binding/
+clase/routing requeridos. Todos los jobs históricos y admisiones previas intactos.
+
+1551 checks nativos:936 spool/series,123 mensajes,8 núcleo y484 runtime/PostgreSQL18.6.
+647 tests Rust, siete nuevos: civil DST/folds/bisiesto/gap/rangos; reloj atrás/
+reinicio/reconciliación/no duplicación; missed por miembro/held/futuro; corrupción,
+atomicidad y rechazo v7 mal etiquetado; ambos presupuestos/políticas originales;
+parámetros explícitos completos. Fmt/Clippy -D warnings/locked frozen userspace
+suite/build/scanner/Python pasaron. Evidencia nativa, SHA/push/CI terminal y recovery
+en output/validation/cloud-recurrence-20261009/summary.json. Artefactos agrupados,
+no cambios de Cargo/locks/pins; auditoría oficial fresca y excepción LLVM registrada.
+
+RUNONCE no coalescea fechas, SKIP persiste Missed por cada vencida sin PID/session;
+futuras esperan. Cada miembro revalida derechos actuales y routing antes CALL,
+reserva ambos presupuestos, y usa hold/end/log/session/ACK existentes sin retry.
+F4 campos vacíos conserva one-shot/inmediato, dos anchuras/cancelación; vistas
+mantienen índices anteriores. Migración7 añade series=None sin reinterpretar fechas.
+Zona unsafe0777 sigue denegada; fixtures TZif2026b verificadas, sin cambios de
+permisos del host/runner ni consulta/bypass de logs403. Histórica revocación sin
+causa atribuida sigue abierta, independiente de los nuevos negativos controlados.
+
+Alcance parcial explícito: diaria finita2..32, sin cron/weekly/monthly/indefinida,
+exclusiones, edición/extensión o stop/cancel conjunto; una nueva petición explícita
+crea otra serie, sin deduplicación de transporte ni garantía idempotente externa.
+Cgroup delegado continúa bloqueado por mountreadonly; no privilegios/seguridad
+habilitados ni perfil full/gates/ISO final aceptados. Master F05–F13 íntegro.
+Siguiente bloque: control revisado de series pendientes con autoridad actual y
+retención de ledger, después otros calendarios/operación/routing steps/pools según
+plan. Driver cgroup sólo con fixture privado ya delegado revisado sin cambios host.
+
 ## Continuación cloud — calendario de ocurrencia única, 2026-10-09
 
 Partida publicada 046505b88bc9a509e46a4700aedba4ca6cc6a6c6, PR17 OPEN/draft/main;

@@ -25,6 +25,48 @@ pub(super) fn admission(f: &BTreeMap<String, String>) -> io::Result<Option<Occur
     let grace = required("GRACE")?.parse().map_err(io::Error::other)?;
     calendar::resolve(required("AT")?, required("TIMEZONE")?, fold, grace, missed).map(Some)
 }
+pub(super) enum Plan {
+    Single(Option<Occurrence>),
+    Daily(Vec<Occurrence>),
+}
+pub(super) fn plan(f: &BTreeMap<String, String>) -> io::Result<Plan> {
+    if !f.contains_key("REPEAT") && !f.contains_key("COUNT") {
+        return admission(f).map(Plan::Single);
+    }
+    if f.get("REPEAT").map(String::as_str) != Some("*DAILY") {
+        return Err(io::Error::other("Explicit REPEAT(*DAILY) required"));
+    }
+    let count = f
+        .get("COUNT")
+        .ok_or_else(|| io::Error::other("COUNT required"))?
+        .parse()
+        .map_err(io::Error::other)?;
+    let required = |k: &str| {
+        f.get(k)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| io::Error::other(format!("{k} required for recurrence")))
+    };
+    let fold = match f.get("FOLD").map_or("*REJECT", String::as_str) {
+        "*REJECT" => Fold::Reject,
+        "*FIRST" => Fold::First,
+        "*LAST" => Fold::Last,
+        _ => return Err(io::Error::other("Invalid FOLD")),
+    };
+    let missed = match required("MISSED")?.as_str() {
+        "*RUNONCE" => MissedPolicy::RunOnce,
+        "*SKIP" => MissedPolicy::Skip,
+        _ => return Err(io::Error::other("Explicit MISSED required")),
+    };
+    calendar::resolve_daily(
+        required("AT")?,
+        required("TIMEZONE")?,
+        fold,
+        required("GRACE")?.parse().map_err(io::Error::other)?,
+        missed,
+        count,
+    )
+    .map(Plan::Daily)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -40,5 +82,25 @@ mod tests {
             assert!(admission(&crate::cl::parse_fields(args).unwrap()).is_err());
         }
         assert_eq!(admission(&BTreeMap::new()).unwrap(), None);
+    }
+}
+#[cfg(test)]
+mod recurrence_tests {
+    use super::*;
+    #[test]
+    fn daily_requires_explicit_complete_parameters_and_bounded_count() {
+        for args in [
+            "REPEAT(*DAILY)",
+            "COUNT(3)",
+            "REPEAT(*HOURLY) COUNT(3)",
+            "REPEAT(*DAILY) COUNT(0)",
+            "AT(2026-01-01T00:00:00) TIMEZONE(Etc/UTC) MISSED(*RUNONCE) GRACE(0) COUNT(3)",
+        ] {
+            assert!(plan(&crate::cl::parse_fields(args).unwrap()).is_err());
+        }
+        assert!(matches!(
+            plan(&BTreeMap::new()).unwrap(),
+            Plan::Single(None)
+        ));
     }
 }

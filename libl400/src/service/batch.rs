@@ -438,7 +438,7 @@ impl Manager {
             "L400DSPSBS" => &["SBS", "OBJID"],
             "SBMJOB" => &[
                 "CMD", "JOB", "JOBQ", "JOBPTY", "JOBD", "RTGDTA", "AT", "TIMEZONE", "FOLD",
-                "MISSED", "GRACE",
+                "MISSED", "GRACE", "REPEAT", "COUNT",
             ],
             "WRKJOBQ" | "HLDJOBQ" | "RLSJOBQ" => &["JOBQ"],
             "CHGJOBQ" => &["JOBQ", "MAXACT"],
@@ -538,18 +538,19 @@ impl Manager {
                 Ok(definition.as_ref().map_or(50, |(d, _)| d.priority)),
                 |text| text.parse::<u8>().map_err(invalid),
             )?;
-            let occurrence = calendar::admission(&fields)?;
-            let number = store.submit_occurrence(
-                crate::scheduler::calendar::Admission {
-                    name: fields.get("JOB").map_or("QBATCH", String::as_str).into(),
-                    queue: queue.into(),
-                    command: text.into(),
-                    context,
-                    priority,
-                    policy: definition.map(|(_, p)| p),
-                },
-                occurrence,
-            )?;
+            let plan = calendar::plan(&fields)?;
+            let admission = crate::scheduler::calendar::Admission {
+                name: fields.get("JOB").map_or("QBATCH", String::as_str).into(),
+                queue: queue.into(),
+                command: text.into(),
+                context,
+                priority,
+                policy: definition.map(|(_, p)| p),
+            };
+            let number = match plan {
+                calendar::Plan::Single(o) => store.submit_occurrence(admission, o)?,
+                calendar::Plan::Daily(v) => store.submit_series(admission, v)?,
+            };
             return Ok(Response::status(
                 "CPF0000",
                 format!("Job {number} submitted durably"),
@@ -731,6 +732,9 @@ impl Manager {
                         "OFFSET_SECONDS",
                         "MISSED",
                         "GRACE",
+                        "SERIES_ID",
+                        "ORDINAL",
+                        "COUNT",
                     ]
                     .into_iter()
                     .map(str::to_string)
@@ -761,6 +765,9 @@ impl Manager {
                                     .map(|o| o.offset_seconds.to_string()),
                                 job.occurrence.as_ref().map(|o| format!("{:?}", o.missed)),
                                 job.occurrence.as_ref().map(|o| o.grace_seconds.to_string()),
+                                job.series.as_ref().map(|s| s.first_number.to_string()),
+                                job.series.as_ref().map(|s| s.ordinal.to_string()),
+                                job.series.as_ref().map(|s| s.count.to_string()),
                             ]
                         })
                         .collect(),
