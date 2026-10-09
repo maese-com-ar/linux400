@@ -522,7 +522,7 @@ int main(int argc,char**argv){
                 (directory / f"batch-registry-{screen['mode']}-{screen['width']}x{screen['height']}.json").write_text(json.dumps(screen)+"\n")
             verify("registry inspection and cancellation preserve scheduler bytes",before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
             capture = json.loads(run("docker", "exec", "--user", "1001:1001", name, "/opt/writer_operator_probe", "/run/probe/runtime.sock", "batch-f4", "L400ADDJOBQE"))
-            verify("native contextual F4 renders reviewed association IDs at both widths", capture["result"] == "passed" and capture["schema"] == 29)
+            verify("native contextual F4 renders reviewed association IDs at both widths", capture["result"] == "passed" and capture["schema"] == 30)
             for screen in capture["captures"]:
                 directory = args.evidence.parent / "display"; directory.mkdir(parents=True, exist_ok=True)
                 (directory / f"batch-f4-{screen['width']}x{screen['height']}.json").write_text(json.dumps(screen) + "\n")
@@ -615,7 +615,7 @@ int main(int argc,char**argv){
             verify("JOBD revision captures reviewed class and ancestor without editing source",revised_desc["version"]==3 and revised_desc["previous"]["id"]==desc_source["OBJID"] and revised_desc["class"]["id"]==next_class["OBJID"] and revised_desc["priority"]==9 and original_desc==run("docker","exec",name,"cat","/data/QSYS/REVBASEJD"))
             verify("revision creation and rejection never refresh admitted policies",before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
             capture=json.loads(run("docker","exec","--user","1001:1001",name,"/opt/writer_operator_probe","/run/probe/runtime.sock","revision-f4","L400REVJOBD"))
-            verify("native F4 revision form exposes source and conditional dependency reviews",capture["result"]=="passed" and capture["schema"]==29 and len(capture["captures"])==2)
+            verify("native F4 revision form exposes source and conditional dependency reviews",capture["result"]=="passed" and capture["schema"]==30 and len(capture["captures"])==2)
             for screen in capture["captures"]:
                 directory=args.evidence.parent/"display";directory.mkdir(parents=True,exist_ok=True)
                 (directory/f"revision-f4-{screen['width']}x{screen['height']}.json").write_text(json.dumps(screen)+"\n")
@@ -650,7 +650,7 @@ int main(int argc,char**argv){
             before=run("docker","exec",name,"cat","/data/.scheduler/state.json")
             capture=json.loads(run("docker","exec","--user","1001:1001",name,"/opt/writer_operator_probe","/run/probe/runtime.sock","routing-f4","L400CRTRTG"))
             (args.evidence.parent/"display"/"routing-f4.json").write_text(json.dumps(capture,indent=2)+"\n")
-            verify("native routing F4 exposes reviewed class/subsystem and cancel preserves scheduler",capture["result"]=="passed" and capture["schema"]==29 and len(capture["captures"])==2 and before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            verify("native routing F4 exposes reviewed class/subsystem and cancel preserves scheduler",capture["result"]=="passed" and capture["schema"]==30 and len(capture["captures"])==2 and before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
             baseline=row(command(producer,route_source("RTGOLD",20,cls_source,"DATA")))
             before=run("docker","exec",name,"cat","/data/.scheduler/state.json")
             no_match=command(producer,"SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) JOBD(QSYS/REVBASEJD) RTGDTA(data)",False)
@@ -724,7 +724,7 @@ int main(int argc,char**argv){
             before=run("docker","exec",name,"cat","/data/.scheduler/state.json")
             capture=json.loads(run("docker","exec","--user","1001:1001",name,"/opt/writer_operator_probe","/run/probe/runtime.sock","budget-f4","L400CHGBUD"))
             (args.evidence.parent/"display"/"budget-f4.json").write_text(json.dumps(capture,indent=2)+"\n")
-            verify("budget F4 exposes explicit scope identity declared AS and confirmation without mutation",capture["schema"]==29 and len(capture["captures"])==2 and before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            verify("budget F4 exposes explicit scope identity declared AS and confirmation without mutation",capture["schema"]==30 and len(capture["captures"])==2 and before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
             command(producer,budget("*JOBQ","QBATCH",qid,"64"))
             command(producer,budget("*SBS","QBATCHSBS",sid,"64"))
             before=run("docker","exec",name,"cat","/data/.scheduler/state.json")
@@ -780,7 +780,7 @@ int main(int argc,char**argv){
             before=run("docker","exec",name,"cat","/data/.scheduler/state.json")
             capture=json.loads(run("docker","exec","--user","1001:1001",name,"/opt/writer_operator_probe","/run/probe/runtime.sock","calendar-f4","SBMJOB"))
             (args.evidence.parent/"display"/"calendar-f4.json").write_text(json.dumps(capture,indent=2)+"\n")
-            verify("calendar F4 exposes explicit occurrence zone fold missed grace and cancellation",capture["schema"]==29 and len(capture["captures"])==2 and before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            verify("calendar F4 exposes explicit occurrence zone fold missed grace and cancellation",capture["schema"]==30 and len(capture["captures"])==2 and before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
             def timed(at,zone="Etc/UTC",missed="*RUNONCE",fold="*REJECT",grace=0,route=False):
                 base="SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) JOBD(QSYS/REVBASEJD) RTGDTA(DATA)" if route else "SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) JOBD(QSYS/BUDJD)"
                 return f"{base} AT({at}) TIMEZONE({zone}) FOLD({fold}) MISSED({missed}) GRACE({grace})"
@@ -908,6 +908,60 @@ int main(int argc,char**argv){
             final=json.loads(run("docker","exec",name,"cat","/data/.scheduler/state.json"))
             verify("every recurring member revalidates revoked routing before CALL without refresh or fallback",all(x["PID"] is None and x["SESSION_ID"] is None for x in statuses) and all(final["jobs"][str(n)]["policy"]==captured["jobs"][str(n)]["policy"] and final["jobs"][str(n)]["series"]==captured["jobs"][str(n)]["series"] for n in revoked))
             command(producer,budget("*JOBQ","QBATCH",qid,"*NONE"));command(producer,budget("*SBS","QBATCHSBS",sid,"*NONE"))
+        if args.batch_lifecycle:
+            command(producer,"HLDJOBQ JOBQ(QBATCH)")
+            controlled=series("2030-01-01T00:00:00")
+            def review_series(actor=None):
+                if actor is None:actor=producer
+                return row(command(actor,f"L400DSPSER SERIES({controlled[0]})"))
+            def ctl(token,action,actor=None,confirm="*YES",expected=True):
+                if actor is None:actor=producer
+                return command(actor,f"L400CTLSER SERIES({controlled[0]}) ACTION({action}) REVIEW({token}) CONFIRM({confirm})",expected)
+            def state():return json.loads(run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            saved=state();review=review_series()
+            verify("authorized series review contains complete pending count and exact token",review["COUNT"]=="3" and review["PENDING"]=="3" and review["CONTROLLABLE"]=="true" and len(review["REVIEW"])==64)
+            before=run("docker","exec",name,"cat","/data/.scheduler/state.json")
+            capture=json.loads(run("docker","exec","--user","1001:1001",name,"/opt/writer_operator_probe","/run/probe/runtime.sock","series-f4","L400CTLSER"))
+            (args.evidence.parent/"display"/"series-f4.json").write_text(json.dumps(capture,indent=2)+"\n")
+            verify("series F4 renders review action confirmation at both widths and cancel has no effect",capture["schema"]==30 and len(capture["captures"])==2 and before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            ctl(review["REVIEW"],"*HOLD",confirm="*NO",expected=False)
+            ctl(review["REVIEW"],"*PURGE",expected=False)
+            command(producer,f"L400DSPSER SERIES({controlled[1]})",False)
+            command(producer,f"L400CTLSER SERIES({controlled[0]}) ACTION(*HOLD) REVIEW({review['REVIEW']}) CONFIRM(*YES) USER(ROOT)",False)
+            verify("unconfirmed unsupported and non-origin series operations do not write",before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            command(producer,f"HLDJOB JOB({controlled[1]})")
+            ctl(review["REVIEW"],"*CANCEL",expected=False)
+            ctl(review_series()["REVIEW"],"*HOLD")
+            held=state()
+            verify("reviewed HOLD changes every pending member atomically without modifying captured admission",all(held["jobs"][str(n)]["state"]=="Held" and {k:v for k,v in held["jobs"][str(n)].items() if k not in ["state","result"]}=={k:v for k,v in saved["jobs"][str(n)].items() if k not in ["state","result"]} for n in controlled))
+            token=review_series()["REVIEW"]
+            stop();start();producer,_=client(1001);administrator,_=client(0);foreign,_=client(65534)
+            verify("restart preserves pending-only series review without expansion",review_series()["REVIEW"]==token and state()["next_number"]==saved["next_number"])
+            for obj,kind in [("QBATCH","*JOBQ"),("QBATCHSBS","*SBSD")]:
+                command(administrator,f"GRTOBJAUT OBJ(QSYS/{obj}) OBJTYPE({kind}) USER(NOBODY) AUT(*ALL)")
+            token=review_series(foreign)["REVIEW"]
+            command(administrator,"RVKOBJAUT OBJ(QSYS/QBATCHSBS) OBJTYPE(*SBSD) USER(NOBODY) AUT(*ALL)")
+            before=run("docker","exec",name,"cat","/data/.scheduler/state.json")
+            command(foreign,f"L400DSPSER SERIES({controlled[0]})",False)
+            ctl(token,"*RELEASE",actor=foreign,expected=False)
+            verify("confirmed subsystem authority revocation invalidates view and control even with reviewed token",before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            command(administrator,"GRTOBJAUT OBJ(QSYS/QBATCHSBS) OBJTYPE(*SBSD) USER(NOBODY) AUT(*ALL)")
+            token=review_series(foreign)["REVIEW"]
+            command(administrator,"RVKOBJAUT OBJ(QSYS/QBATCH) OBJTYPE(*JOBQ) USER(NOBODY) AUT(*ALL)")
+            command(foreign,f"L400DSPSER SERIES({controlled[0]})",False)
+            ctl(token,"*CANCEL",actor=foreign,expected=False)
+            verify("queue authority revocation also denies private aggregate and mutation",before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            ctl(review_series()["REVIEW"],"*RELEASE")
+            ctl(review["REVIEW"],"*CANCEL",expected=False)
+            command(producer,f"ENDJOB JOB({controlled[0]})")
+            terminal=state()["jobs"][str(controlled[0])]
+            ctl(review_series()["REVIEW"],"*CANCEL")
+            cancelled=state()
+            verify("CANCEL preserves existing terminal history and original ledger sequence",cancelled["jobs"][str(controlled[0])]==terminal and cancelled["next_number"]==saved["next_number"] and all(cancelled["jobs"][str(n)]["state"]=="Cancelled" and cancelled["jobs"][str(n)]["series"]==saved["jobs"][str(n)]["series"] for n in controlled))
+            ctl(review_series()["REVIEW"],"*RELEASE",expected=False)
+            stop();start();producer,_=client(1001)
+            verify("cancelled series stays terminal on recovery without new members or sessions",state()["next_number"]==saved["next_number"] and all(state()["jobs"][str(n)]==cancelled["jobs"][str(n)] for n in controlled))
+            command(producer,"RLSJOBQ JOBQ(QBATCH)")
         command(producer, "CRTOUTQ OUTQ(QSYS/LIFEQ) TEXT('synthetic queue')")
         qid=row(command(producer,"DSPOUTQ OUTQ(QSYS/LIFEQ)"))["QUEUE_ID"]
         foreign,_=client(65534)

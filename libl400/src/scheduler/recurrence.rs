@@ -96,7 +96,124 @@ pub(super) fn validate(state: &Snapshot) -> io::Result<()> {
     }
     Ok(())
 }
+/// A review is bound to the private store identity and every admission/state.
+/// It is not an authorization credential. Service callers must authorize anew.
+#[derive(Clone, Debug)]
+pub struct SeriesReview {
+    pub token: String,
+    pub members: Vec<ScheduledJob>,
+}
+#[derive(Clone, Copy, Debug)]
+pub enum SeriesAction {
+    Hold,
+    Release,
+    Cancel,
+}
+fn members(state: &Snapshot, first: u64) -> io::Result<Vec<ScheduledJob>> {
+    validate(state)?;
+    let binding = state
+        .jobs
+        .get(&first)
+        .and_then(|j| j.series.as_ref())
+        .filter(|b| b.first_number == first && b.ordinal == 1)
+        .ok_or_else(|| invalid("Original series number required"))?;
+    Ok((0..u64::from(binding.count))
+        .map(|i| state.jobs[&(first + i)].clone())
+        .collect())
+}
+fn token(identity: [u64; 6], jobs: &[ScheduledJob]) -> io::Result<String> {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    hash.update(b"linux400-series-review-v1\0");
+    for value in identity {
+        hash.update(value.to_be_bytes());
+    }
+    hash.update(serde_json::to_vec(jobs).map_err(invalid)?);
+    Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+fn pending(job: &ScheduledJob) -> bool {
+    matches!(job.state, JobState::Queued | JobState::Held)
+}
+fn uncertain(job: &ScheduledJob) -> bool {
+    job.state.consumes_slot()
+        || (job.state == JobState::Interrupted
+            && job.result != Some(JobResult::InterruptedAcknowledged))
+}
+impl SeriesReview {
+    pub fn pending_count(&self) -> usize {
+        self.members.iter().filter(|j| pending(j)).count()
+    }
+    pub fn controllable(&self) -> bool {
+        self.pending_count() > 0 && !self.members.iter().any(uncertain)
+    }
+}
 impl Scheduler {
+    fn series_store_identity(&self) -> io::Result<[u64; 6]> {
+        use std::os::unix::fs::MetadataExt;
+        self.healthy()?;
+        let m = std::fs::symlink_metadata(&self.directory)?;
+        let state = std::fs::symlink_metadata(self.directory.join("state.json"))?;
+        Ok([
+            m.dev(),
+            m.ino(),
+            state.dev(),
+            state.ino(),
+            state.ctime() as u64,
+            state.ctime_nsec() as u64,
+        ])
+    }
+    pub fn review_series(&self, first: u64) -> io::Result<SeriesReview> {
+        let identity = self.series_store_identity()?;
+        let members = members(&self.state, first)?;
+        Ok(SeriesReview {
+            token: token(identity, &members)?,
+            members,
+        })
+    }
+    /// All-or-nothing pending-only control. Never signals, regenerates or erases.
+    pub fn control_series(
+        &mut self,
+        first: u64,
+        review: &str,
+        action: SeriesAction,
+    ) -> io::Result<usize> {
+        let identity = self.series_store_identity()?;
+        if review.len() != 64
+            || !review
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return Err(invalid("Exact series REVIEW required"));
+        }
+        self.change(|state| {
+            let cohort = members(state, first)?;
+            if token(identity, &cohort)? != review {
+                return Err(invalid("Series changed since review"));
+            }
+            if cohort.iter().any(uncertain) || !cohort.iter().any(pending) {
+                return Err(invalid(
+                    "Series has active/uncertain members or no pending work",
+                ));
+            }
+            let mut changed = 0;
+            for original in cohort.iter().filter(|j| pending(j)) {
+                let job = state.jobs.get_mut(&original.number).unwrap();
+                let target = match action {
+                    SeriesAction::Hold => JobState::Held,
+                    SeriesAction::Release => JobState::Queued,
+                    SeriesAction::Cancel => JobState::Cancelled,
+                };
+                if job.state != target {
+                    job.state = target;
+                    if matches!(action, SeriesAction::Cancel) {
+                        job.result = Some(JobResult::Cancelled);
+                    }
+                    changed += 1;
+                }
+            }
+            Ok(changed)
+        })
+    }
     /// Trusted core: service resolves/authenticates original dependencies once;
     /// every worker must still revalidate current authority before its own CALL.
     pub fn submit_series(
@@ -172,6 +289,182 @@ mod tests {
             priority: 50,
             policy: None,
         }
+    }
+    fn controlled() -> (tempfile::TempDir, Scheduler, u64, i64) {
+        let (r, mut s) = fixture(4);
+        let dates = daily(
+            "2030-01-01T00:00:00",
+            "Etc/UTC",
+            3,
+            Fold::Reject,
+            MissedPolicy::RunOnce,
+        );
+        let due = dates[0].due_utc;
+        let first = s.submit_series(admission(), dates).unwrap();
+        (r, s, first, due)
+    }
+    #[test]
+    fn reviewed_pending_controls_are_atomic_and_preserve_admissions_and_terminal_history() {
+        let (_r, mut s, first, due) = controlled();
+        s.claim_next_at(due).unwrap().unwrap();
+        s.finish(
+            first,
+            JobResult::LaunchError("synthetic admission failure".into()),
+        )
+        .unwrap();
+        let before = s.state.clone();
+        let review = s.review_series(first).unwrap();
+        assert_eq!(review.pending_count(), 2);
+        assert!(review.controllable());
+        assert_eq!(
+            s.control_series(first, &review.token, SeriesAction::Hold)
+                .unwrap(),
+            2
+        );
+        assert_eq!(s.state.jobs[&first], before.jobs[&first]);
+        assert!(
+            s.control_series(first, &review.token, SeriesAction::Cancel)
+                .is_err()
+        );
+        let held = s.review_series(first).unwrap();
+        assert_eq!(
+            s.control_series(first, &held.token, SeriesAction::Release)
+                .unwrap(),
+            2
+        );
+        assert!(
+            s.control_series(first, &review.token, SeriesAction::Cancel)
+                .is_err()
+        );
+        let fresh = s.review_series(first).unwrap();
+        assert_eq!(
+            s.control_series(first, &fresh.token, SeriesAction::Cancel)
+                .unwrap(),
+            2
+        );
+        for n in first + 1..first + 3 {
+            let mut expected = before.jobs[&n].clone();
+            expected.state = JobState::Cancelled;
+            expected.result = Some(JobResult::Cancelled);
+            assert_eq!(s.state.jobs[&n], expected);
+        }
+        assert_eq!(s.state.next_number, before.next_number);
+        assert!(!s.review_series(first).unwrap().controllable());
+        assert!(
+            s.control_series(
+                first,
+                &s.review_series(first).unwrap().token,
+                SeriesAction::Release
+            )
+            .is_err()
+        );
+        assert!(s.claim_next_at(due + 999999).unwrap().is_none());
+    }
+    #[test]
+    fn stale_member_change_active_claim_and_recovery_cannot_partially_control_series() {
+        let (r, mut s, first, due) = controlled();
+        let token = s.review_series(first).unwrap().token;
+        s.hold_pending(first + 1, true).unwrap();
+        let path = r.path().join("scheduler/state.json");
+        let before = fs::read(&path).unwrap();
+        assert!(
+            s.control_series(first, &token, SeriesAction::Cancel)
+                .is_err()
+        );
+        assert_eq!(fs::read(&path).unwrap(), before);
+        s.hold_pending(first + 1, false).unwrap();
+        let review = s.review_series(first).unwrap();
+        s.claim_next_at(due).unwrap().unwrap();
+        assert!(
+            s.control_series(first, &review.token, SeriesAction::Hold)
+                .is_err()
+        );
+        let active = s.review_series(first).unwrap();
+        assert!(!active.controllable());
+        let before = fs::read(&path).unwrap();
+        assert!(
+            s.control_series(first, &active.token, SeriesAction::Cancel)
+                .is_err()
+        );
+        assert_eq!(fs::read(&path).unwrap(), before);
+        drop(s);
+        let mut s = Scheduler::open(&r.path().join("scheduler")).unwrap();
+        assert_ne!(s.review_series(first).unwrap().token, active.token);
+        let recovered = s.review_series(first).unwrap();
+        assert!(!recovered.controllable());
+        assert!(
+            s.control_series(first, &recovered.token, SeriesAction::Release)
+                .is_err()
+        );
+        s.acknowledge_interrupted(first).unwrap();
+        let ack = s.state.jobs[&first].clone();
+        let reviewed = s.review_series(first).unwrap();
+        s.control_series(first, &reviewed.token, SeriesAction::Cancel)
+            .unwrap();
+        assert_eq!(s.state.jobs[&first], ack);
+        assert!(s.claim_next_at(due + 999999).unwrap().is_none());
+    }
+    #[test]
+    fn reviewed_pending_restart_is_stable_but_token_cannot_cross_private_stores() {
+        let (r, s, first, _) = controlled();
+        let reviewed = s.review_series(first).unwrap();
+        let bytes = fs::read(r.path().join("scheduler/state.json")).unwrap();
+        drop(s);
+        let mut s = Scheduler::open(&r.path().join("scheduler")).unwrap();
+        assert_eq!(s.review_series(first).unwrap().token, reviewed.token);
+        let other = tempfile::tempdir().unwrap();
+        let directory = other.path().join("scheduler");
+        drop(Scheduler::open(&directory).unwrap());
+        crate::persistence::atomic_write(&directory.join("state.json"), &bytes, 0o600).unwrap();
+        let mut copied = Scheduler::open(&directory).unwrap();
+        assert_ne!(copied.review_series(first).unwrap().token, reviewed.token);
+        assert!(
+            copied
+                .control_series(first, &reviewed.token, SeriesAction::Cancel)
+                .is_err()
+        );
+        assert_eq!(fs::read(directory.join("state.json")).unwrap(), bytes);
+        assert!(s.review_series(first + 1).is_err());
+        assert!(s.review_series(0).is_err());
+        assert!(
+            s.control_series(first, "bad", SeriesAction::Cancel)
+                .is_err()
+        );
+        s.control_series(first, &reviewed.token, SeriesAction::Hold)
+            .unwrap();
+    }
+    #[test]
+    fn concurrent_reviewed_controls_have_one_winner_and_never_duplicate_members() {
+        use std::sync::{Arc, Barrier, Mutex};
+        let (_r, s, first, _) = controlled();
+        let review = s.review_series(first).unwrap().token;
+        let store = Arc::new(Mutex::new(s));
+        let barrier = Arc::new(Barrier::new(2));
+        let handles: Vec<_> = [SeriesAction::Hold, SeriesAction::Cancel]
+            .into_iter()
+            .map(|action| {
+                let store = store.clone();
+                let barrier = barrier.clone();
+                let review = review.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    store.lock().unwrap().control_series(first, &review, action)
+                })
+            })
+            .collect();
+        let results: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+        let store = store.lock().unwrap();
+        assert_eq!(store.state.jobs.len(), 3);
+        assert_eq!(store.state.next_number, first + 3);
+        assert!(
+            store
+                .state
+                .jobs
+                .values()
+                .all(|j| j.state == store.state.jobs[&first].state)
+        );
+        validate(&store.state).unwrap();
     }
     #[test]
     fn civil_daily_dst_preserves_wall_time_not_86400_second_intervals() {

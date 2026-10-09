@@ -542,8 +542,8 @@ permiso puede impedir cada miembro pendiente, nunca refresca el snapshot. Claim
 respeta ambos presupuestos además de prioridad/cupos. RUNONCE ejecuta cada miembro
 pendiente una vez al poder despacharlo; no coalescea fechas. SKIP conserva Missed
 por cada fecha pendiente al superar due+GRACE, incluso Held; las futuras esperan.
-Starting/Interrupted jamás se reintentan por reloj atrás/reinicio. Por ahora hold/
-end son por job; no hay edición, extensión, stop/cancel de serie completa, purge,
+Starting/Interrupted jamás se reintentan por reloj atrás/reinicio. Los controles por job permanecen; el control conjunto pendiente se describe abajo.
+No hay edición, extensión, purge,
 recurrencia indefinida, weekly/monthly, exclusiones ni retry automático.
 
 Vistas autorizadas añaden SERIES_ID/ORDINAL/COUNT después de columnas calendario;
@@ -553,3 +553,40 @@ ledger a jobs existentes; marcador antiguo con ledger se rechaza. Rechazo timezo
 unsafe0777, ownership/alias/tamaño y TZif acotado se conservan; logs403 respetados.
 Cgroup driver delegado sigue bloqueado por mountreadonly: ninguna habilitación de
 privilegios/remounts/seguridad ni certificación full. Plan/gates generales abiertos.
+
+
+### Control revisado de series pendientes (metadata v30, scheduler v8)
+
+`L400DSPSER SERIES(primer_numero)` devuelve revisión SHA256, conteos y estado de
+cada miembro. `L400CTLSER SERIES(primer_numero) ACTION(*HOLD|*RELEASE|*CANCEL)
+REVIEW(token) CONFIRM(*YES)` exige revisión exacta y confirmación; ambos comandos
+requieren autoridad actual *ALL en JOBQ y SBSD y las identidades originales fijadas.
+Ser propietario del job o poseer *USE no sustituye esos derechos. NSS y catálogo se
+revalidan bajo el orden de locks del servicio. Token no concede autoridad.
+
+La revisión cubre admisiones y estados completos, identidad del directorio privado
+y versión física del archivo de estado (device/inode/ctime nanosegundos). Cualquier
+escritura del scheduler, incluso sobre otra cola o HOLD seguido de RELEASE, exige
+una nueva revisión; no es un identificador portátil ni una garantía externa de
+idempotencia. Una reapertura sin escritura conserva la revisión; recuperación de
+Starting a Interrupted la invalida. No se adapta una revisión a otro almacenamiento.
+
+Un único cambio atómico valida toda la serie antes de modificar sólo Queued/Held.
+HOLD deja todos los pendientes Held; RELEASE los devuelve a Queued; CANCEL persiste
+Cancelled y resultado Cancelled. Historial terminal, UID/contexto/comando/prioridad,
+fechas/ledger, políticas/clase/routing y números se conservan. Cualquier Starting,
+Running, RunningHeld, Ending o Interrupted no reconocido bloquea toda la operación.
+Tras ACK existente sólo se controlan los pendientes; nunca se recrea el miembro
+interrumpido ni se generan procesos, señales, sesiones o nuevos números. No se
+borra historial. Sin pendientes se rechaza la operación. RELEASE conserva la
+admisión: el worker revalida permisos actuales de programa/definiciones/routing
+antes de CALL. HOLD/CANCEL siguen disponibles sin *USE en esos objetos cuando el
+operador mantiene *ALL de cola y subsistema.
+
+Siguiente bloque F05: especificar ledger durable para recurrencia indefinida y
+otros calendarios, con identidad de ocurrencia, cursor/materialización acotada,
+política explícita para missed/DST y recuperación sin duplicación. No extender
+silenciosamente el actual COUNT2..32 ni declarar RRULE/cron/IBM completo. Mantener
+las dependencias actuales de identidad, admisión congelada, recursos y workers.
+Weekly/monthly/exclusiones, edición/extensión, routing steps/pools y enforcement
+cgroup delegado siguen pendientes conforme al plan maestro; ningún gate aceptado.

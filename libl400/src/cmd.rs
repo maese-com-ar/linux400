@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 29;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 30;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -33,11 +33,12 @@ impl CommandMetadata {
             | "L400DSPDEF" | "L400DLTCLS" | "L400DLTJOBD" | "L400DSPLEG" | "L400RCVLEG"
             | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD"
             | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ"
-            | "L400CHGBUD" | "L400DSPBUD" | "L400CRTRTG" | "L400DSPRTG" | "L400DLTRTG"
-            | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD"
-            | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN"
-            | "L400DSPWAIT" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ"
-            | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" => "L2",
+            | "L400DSPSER" | "L400CTLSER" | "L400CHGBUD" | "L400DSPBUD" | "L400CRTRTG"
+            | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS"
+            | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR"
+            | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPWAIT" | "L400SPOOL" | "WRKSPLF"
+            | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL"
+            | "RLSSPOOL" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -1899,6 +1900,43 @@ const BUDGET_REFERENCE_PARAMS: &[CommandParameter] = &[
         default: "",
     },
 ];
+const SERIES_DISPLAY_PARAMS: &[CommandParameter] = &[CommandParameter {
+    name: "SERIES",
+    type_: "INT",
+    required: true,
+    values: "original first durable number",
+    default: "",
+}];
+const SERIES_CONTROL_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "SERIES",
+        type_: "INT",
+        required: true,
+        values: "original first durable number",
+        default: "",
+    },
+    CommandParameter {
+        name: "ACTION",
+        type_: "CHAR",
+        required: true,
+        values: "*HOLD,*RELEASE,*CANCEL",
+        default: "",
+    },
+    CommandParameter {
+        name: "REVIEW",
+        type_: "CHAR",
+        required: true,
+        values: "exact current series review token",
+        default: "",
+    },
+    CommandParameter {
+        name: "CONFIRM",
+        type_: "CHAR",
+        required: true,
+        values: "*YES",
+        default: "*NO",
+    },
+];
 const BUDGET_CHANGE_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "SCOPE",
@@ -2817,6 +2855,18 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         parameters: BATCH_QUEUE_DELETE_PARAMS,
     },
     CommandMetadata {
+        name: "L400DSPSER",
+        text: "Review entire durable series",
+        authority: "Current queue and subsystem *ALL",
+        parameters: SERIES_DISPLAY_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400CTLSER",
+        text: "Control exactly reviewed pending series members",
+        authority: "Current queue and subsystem *ALL",
+        parameters: SERIES_CONTROL_PARAMS,
+    },
+    CommandMetadata {
         name: "L400CHGBUD",
         text: "Set reviewed declared class AS admission budget",
         authority: "*ALL",
@@ -3414,6 +3464,8 @@ mod tests {
         "WRKJOBQ",
         "L400WRKSBS",
         "L400DSPSBS",
+        "L400DSPSER",
+        "L400CTLSER",
         "L400CHGBUD",
         "L400DSPBUD",
         "L400CRTRTG",

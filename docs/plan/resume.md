@@ -2,6 +2,55 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Continuación cloud — control revisado de series pendientes, 2026-10-09
+
+Partida publicada 5002bb71265b0063cfb895f462ca6a10a2922a54, PR17 OPEN/draft/main;
+checkout limpio, único worktree, upstream/push URL/capacidades actuales y cuatro
+ramas verificadas. Autorización vigente para push ordinario/CI exacta, sin merge,
+promoción/tag/release/deploy ni cambios de permisos/credenciales/red/seguridad.
+Sólo cloud linux400, fixtures sintéticos, sin andrex ni producción/datos reales.
+
+Scheduler v8/metadata v30: L400DSPSER SERIES(primer_numero) devuelve revisión
+SHA256/conteos/estados de todos los miembros. L400CTLSER exige SERIES, ACTION
+*HOLD/*RELEASE/*CANCEL, REVIEW exacta y CONFIRM(*YES). Ambos requieren *ALL actual
+de JOBQ y SBSD con identidad de catálogo original y NSS actual; propietario del
+job/*USE/token no sustituyen derechos. Locks de catálogo y scheduler conservados.
+
+Control atómico sólo Queued/Held, sin señales, procesos, sesiones, expansión ni
+nuevos números. Historial terminal, ledger y admisiones originales intactos.
+Starting/Running/RunningHeld/Ending/Interrupted no reconocido bloquean el conjunto.
+ACK existente permite controlar sólo pendientes restantes, jamás recrea al miembro
+incierto. Revisión incluye contenido/estado completo, directorio privado y versión
+física del state.json: toda escritura requiere revisión nueva, incluso HOLD+RELEASE
+o una cola ajena. Reinicio sin escritura conserva revisión, recuperación la cambia;
+no se adapta token a otro store. RELEASE conserva validación worker antes de CALL.
+
+653 tests Rust, seis nuevos: atomicidad/historial, revisión obsoleta/claim/ACK,
+restart/copia privada/tokens/rangos, controles concurrentes con un ganador y sin
+duplicación, confirmación/NSS/identidad, y denegación *USE de operador ajeno.
+1600 checks nativos recién ejecutados:985 spool/batch,123 mensajes,8 núcleo y484
+runtime/PostgreSQL18.6 (24 compilación,53 identidad compilador,9 runtime,67 DDS,331
+base de datos). F4 dos anchuras/cancelación, revocaciones efectivas de cola y SBS,
+restart/historial/no reexpansión, routing revoked antes de CALL y demás regresiones.
+Fmt/Clippy -D warnings/userspace locked frozen tests/build/scanner/Python y auditoría
+oficial pasaron. Cargo/locks/pins intactos; excepción LLVM estable documentada.
+
+Se conservaron fallos iniciales: un nombre incorrecto en contexto de fixture y
+una finalización Exit inválida desde Starting; corregidos sólo tests, sin deshabilitar
+asserts. Revisión final fija modo0600 del fixture de copia independientemente del
+umask; suite final con022. Código de producción nativo permanece intacto; último
+cambio sólo cfg(test), fuentes y hashes se conservan con procedencia explícita.
+Evidencia, SHA/publicación/CI terminal/bundle/recovery en
+output/validation/cloud-series-control-20261009/summary.json.
+
+Cgroup readonly sigue bloqueado: se necesita subtree privado writable ya delegado
+y revisado; no cambios host ni certificación full/ISO/gates desde dev. Revocación
+histórica sin evidencia causal continúa abierta, independiente de los nuevos
+negativos controlados. Master F05–F13 íntegro. Siguiente: ledger/cursor/materialización
+acotada de recurrencia indefinida y otros calendarios según D05/NEXT_BLOCK, sin
+extender silenciosamente COUNT2..32; después operación/routing steps/pools según
+plan. No edición/extensión/exclusiones/cron/RRULE IBM completo aceptados.
+
 ## Continuación cloud — recurrencia civil diaria finita, 2026-10-09
 
 Partida publicada912b2045d693b5c80b6e1aad85ac4c0558d1dfb3, PR17 OPEN/draft/main;

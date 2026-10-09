@@ -63,6 +63,7 @@ fn main() {
         "routing-f4",
         "budget-f4",
         "calendar-f4",
+        "series-f4",
     ]
     .contains(&a[2].as_str())
     {
@@ -83,7 +84,14 @@ fn main() {
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
-            if a[2] == "calendar-f4" {
+            if a[2] == "series-f4" {
+                assert!(
+                    text.contains("SERIES")
+                        && text.contains("ACTION")
+                        && text.contains("REVIEW")
+                        && text.contains("CONFIRM")
+                );
+            } else if a[2] == "calendar-f4" {
                 assert!(
                     text.contains("AT")
                         && text.contains("TIMEZONE")

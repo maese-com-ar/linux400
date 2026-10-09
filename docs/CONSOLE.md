@@ -223,4 +223,12 @@ Recurrencia finita (metadata v29): SBMJOB REPEAT(*DAILY) COUNT(2..32) exige los
 parámetros temporales completos. F4 ofrece REPEAT/COUNT vacíos; cancelar no admite
 miembros. WRKJOB muestra SERIES_ID/ORDINAL/COUNT, y cada job conserva los controles
 existentes. DST mantiene hora local, un gap rechaza toda la serie. RUNONCE/SKIP
-operan por miembro; control de serie completa y recurrencia indefinida pendientes.
+operan por miembro; recurrencia indefinida sigue pendiente.
+
+
+Control de serie (metadata v30): L400DSPSER SERIES(primer_numero) devuelve REVIEW
+y estados; L400CTLSER exige SERIES, ACTION(*HOLD|*RELEASE|*CANCEL), REVIEW actual
+y CONFIRM(*YES). F4 muestra esos campos en ambas anchuras y cancelar no escribe.
+Requiere *ALL actual de cola y subsistema. Cambia sólo pendientes, conserva todo
+el historial y bloquea miembros activos/inciertos; cualquier escritura concurrente
+exige revisar de nuevo. No modifica procesos ni regenera ocurrencias; ver D05.

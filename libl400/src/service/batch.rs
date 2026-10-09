@@ -5,6 +5,7 @@ mod legacy;
 pub(super) mod objects;
 mod registry;
 mod resources;
+mod series;
 use super::{
     KernelGuard, PROTOCOL_VERSION, PeerCredentials, Request, Response, ResultTable, Session,
     compile, execute_request,
@@ -391,7 +392,9 @@ impl Manager {
     pub(super) fn handles(command: &str) -> bool {
         matches!(
             command,
-            "L400CHGBUD"
+            "L400DSPSER"
+                | "L400CTLSER"
+                | "L400CHGBUD"
                 | "L400DSPBUD"
                 | "SBMJOB"
                 | "WRKACTJOB"
@@ -430,6 +433,8 @@ impl Manager {
         let command = request.command.trim().to_ascii_uppercase();
         let fields = crate::cl::parse_fields(&request.arguments.join(" ")).map_err(invalid)?;
         let allowed: &[&str] = match command.as_str() {
+            "L400DSPSER" => &["SERIES"],
+            "L400CTLSER" => &["SERIES", "ACTION", "REVIEW", "CONFIRM"],
             "L400CHGBUD" => &["SCOPE", "OBJ", "OBJID", "ASMB", "CONFIRM"],
             "L400DSPBUD" => &["SCOPE", "OBJ", "OBJID"],
             "L400DSPLEG" => &["JOB"],
@@ -462,6 +467,9 @@ impl Manager {
             return Err(invalid("WRKUSRJOB currently supports USER(*CURRENT|*ALL)"));
         }
         let mut store = locked(&self.store)?;
+        if matches!(command.as_str(), "L400DSPSER" | "L400CTLSER") {
+            return series::command(session, &mut store, &command, &fields);
+        }
         if matches!(command.as_str(), "L400CHGBUD" | "L400DSPBUD") {
             return resources::command(session, &mut store, &command, &fields);
         }
