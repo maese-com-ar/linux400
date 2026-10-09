@@ -441,3 +441,28 @@ a mayúsculas, ANY, secuencia1..9999, executor CALL PGM acotado). IBM403 respeta
 sin certificación IBM. No pools, routing steps/QCMD/CMPPOS/*JOBD RTGDTA, transferencia,
 control activo de reglas, recursos agregados/cgroups ni políticas calendar/missed
 certificados. Estas funcionalidades y F05–F13 continúan en el alcance maestro.
+
+
+### Presupuestos agregados revisados (scheduler v6, metadata v27)
+
+`L400DSPBUD SCOPE(*JOBQ|*SBS) OBJ(QSYS/nombre) OBJID(id)` muestra límite y
+reservas nominales. `L400CHGBUD` añade `ASMB(64..1048576|*NONE) CONFIRM(*YES)`.
+Ambas operaciones requieren *ALL actual y la identidad registrada revisada; cola
+revalida también su binding SBS. F4 comienza sin presupuesto implícito y con
+confirmación *NO. Sin presupuesto se conserva la admisión original.
+
+La reserva suma los MEMMB capturados de clase; no es RSS, cuota CPU ni aislamiento
+kernel. Starting, Running, RunningHeld y Ending reservan; Interrupted reserva hasta
+ACK explícito. Nuevas admisiones sin clase o mayores que un techo se rechazan sin
+número; pendientes anteriores permanecen intactos y esperan si no caben. Ambos
+ámbitos se comprueban en el claim persistente antes del lanzamiento, además de los
+cupos existentes. Un presupuesto menor que reservas activas/inciertas se rechaza.
+Historial, UID, permisos y routing originales no se refrescan.
+
+La inspección cgroup2 es de sólo lectura y rechaza filesystem ordinario. El fixture
+Docker separado verifica CPU, memoria y pids efectivos con descendientes sintéticos,
+sin capacidades añadidas. No integra todavía el escritor cgroup de Linux/400. El
+mount cloud readonly impide validar attach/escritura; requiere un subárbol privado
+ya delegado, sin modificar seguridad/privilegios del host. La [documentación oficial
+cgroup v2](https://www.kernel.org/doc/html/latest/admin-guide/cgroup-v2.html) define
+la jerarquía/controladores; estos presupuestos y rangos son elecciones L400.

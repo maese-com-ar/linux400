@@ -12,11 +12,12 @@ use std::io::{self, Read};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
+pub mod resources;
 pub mod routing;
 mod sessions;
 pub use sessions::{SessionBinding, SessionId};
 
-const VERSION: u32 = 5;
+const VERSION: u32 = 6;
 const MAX_STATE_BYTES: u64 = 16 * 1024 * 1024;
 
 fn invalid(message: impl ToString) -> io::Error {
@@ -311,6 +312,8 @@ pub struct Snapshot {
     pub catalog_subsystems: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub catalog_queues: BTreeMap<String, QueueBinding>,
+    #[serde(default, skip_serializing_if = "resources::Budgets::is_empty")]
+    pub resources: resources::Budgets,
 }
 
 impl Default for Snapshot {
@@ -323,6 +326,7 @@ impl Default for Snapshot {
             jobs: BTreeMap::new(),
             catalog_subsystems: BTreeMap::new(),
             catalog_queues: BTreeMap::new(),
+            resources: resources::Budgets::default(),
         }
     }
 }
@@ -332,6 +336,7 @@ impl Snapshot {
         if self.version != VERSION || self.next_number == 0 {
             return Err(invalid("Unsupported scheduler state version or sequence"));
         }
+        resources::validate(self)?;
         for (key, subsystem) in &self.subsystems {
             name(key)?;
             if subsystem.max_active == 0 {
@@ -493,8 +498,11 @@ impl Scheduler {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Snapshot::default(),
             Err(error) => return Err(error),
         };
-        let migrated = matches!(state.version, 1..=4);
-        if state.version < VERSION
+        let migrated = matches!(state.version, 1..=5);
+        if state.version < VERSION && !state.resources.is_empty() {
+            return Err(invalid("Legacy schema cannot contain resource budgets"));
+        }
+        if state.version < 5
             && state.jobs.values().any(|job| {
                 job.policy
                     .as_ref()
@@ -566,6 +574,16 @@ impl Scheduler {
     ) -> io::Result<()> {
         self.healthy()?;
         self.sessions.bind(&self.state, number, id, context)
+    }
+
+    /// Trusted core only: service must authenticate rights and pinned namespace.
+    pub fn set_resource_budget(
+        &mut self,
+        scope: resources::Scope,
+        target: &str,
+        limit: Option<resources::Budget>,
+    ) -> io::Result<()> {
+        self.change(|state| resources::set(state, scope, target, limit))
     }
 
     /// Historical correlation only. Absence never permits inference from PID/name.
@@ -697,6 +715,7 @@ impl Scheduler {
                     "Queue identity, hold or durable references prevent detachment",
                 ));
             }
+            state.resources.queues.remove(queue);
             state.catalog_queues.remove(queue);
             state.queues.remove(queue);
             Ok(())
@@ -716,6 +735,7 @@ impl Scheduler {
                     "Subsystem identity, activity or durable references prevent detachment",
                 ));
             }
+            state.resources.subsystems.remove(subsystem);
             state.catalog_subsystems.remove(subsystem);
             state.subsystems.remove(subsystem);
             Ok(())
@@ -776,6 +796,7 @@ impl Scheduler {
         policy: Option<ExecutionPolicy>,
     ) -> io::Result<u64> {
         self.change(|state| {
+            resources::admission(state, queue, policy.as_ref())?;
             let number = state.next_number;
             state.next_number = number
                 .checked_add(1)
@@ -825,7 +846,8 @@ impl Scheduler {
                 }
                 let queue = &self.state.queues[&job.queue];
                 let subsystem = &self.state.subsystems[&queue.subsystem];
-                !queue.held
+                resources::eligible(&self.state, job)
+                    && !queue.held
                     && subsystem.active
                     && self
                         .state

@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 26;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 27;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -33,11 +33,11 @@ impl CommandMetadata {
             | "L400DSPDEF" | "L400DLTCLS" | "L400DLTJOBD" | "L400DSPLEG" | "L400RCVLEG"
             | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD"
             | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ"
-            | "L400CRTRTG" | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD"
-            | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR"
-            | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPWAIT" | "L400SPOOL"
-            | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ"
-            | "HLDSPOOL" | "RLSSPOOL" => "L2",
+            | "L400CHGBUD" | "L400DSPBUD" | "L400CRTRTG" | "L400DSPRTG" | "L400DLTRTG"
+            | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD"
+            | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN"
+            | "L400DSPWAIT" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ"
+            | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -1827,6 +1827,66 @@ const SUBMIT_JOB_PARAMS: &[CommandParameter] = &[
     },
 ];
 
+const BUDGET_REFERENCE_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "SCOPE",
+        type_: "ENUM",
+        required: true,
+        values: "*JOBQ|*SBS",
+        default: "*JOBQ",
+    },
+    CommandParameter {
+        name: "OBJ",
+        type_: "QUAL",
+        required: true,
+        values: "registered QSYS/object",
+        default: "",
+    },
+    CommandParameter {
+        name: "OBJID",
+        type_: "CHAR",
+        required: true,
+        values: "reviewed persistent identity",
+        default: "",
+    },
+];
+const BUDGET_CHANGE_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "SCOPE",
+        type_: "ENUM",
+        required: true,
+        values: "*JOBQ|*SBS",
+        default: "*JOBQ",
+    },
+    CommandParameter {
+        name: "OBJ",
+        type_: "QUAL",
+        required: true,
+        values: "registered QSYS/object",
+        default: "",
+    },
+    CommandParameter {
+        name: "OBJID",
+        type_: "CHAR",
+        required: true,
+        values: "reviewed persistent identity",
+        default: "",
+    },
+    CommandParameter {
+        name: "ASMB",
+        type_: "CHAR",
+        required: true,
+        values: "declared class virtual caps MiB 64..1048576 or *NONE; not RSS",
+        default: "",
+    },
+    CommandParameter {
+        name: "CONFIRM",
+        type_: "ENUM",
+        required: true,
+        values: "*YES",
+        default: "*NO",
+    },
+];
 const ROUTING_CREATE_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "RTG",
@@ -2708,6 +2768,18 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         parameters: BATCH_QUEUE_DELETE_PARAMS,
     },
     CommandMetadata {
+        name: "L400CHGBUD",
+        text: "Set reviewed declared class AS admission budget",
+        authority: "*ALL",
+        parameters: BUDGET_CHANGE_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400DSPBUD",
+        text: "Inspect operator-only declared resource reservations",
+        authority: "*ALL",
+        parameters: BUDGET_REFERENCE_PARAMS,
+    },
+    CommandMetadata {
         name: "L400CRTRTG",
         text: "Create reviewed immutable Linux/400 routing rule",
         authority: "*ALL",
@@ -3293,6 +3365,8 @@ mod tests {
         "WRKJOBQ",
         "L400WRKSBS",
         "L400DSPSBS",
+        "L400CHGBUD",
+        "L400DSPBUD",
         "L400CRTRTG",
         "L400DSPRTG",
         "L400DLTRTG",

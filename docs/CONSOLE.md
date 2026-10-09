@@ -192,3 +192,20 @@ revisión ID/hash exacta. Cancelar F4 no crea objetos ni admite jobs. Sin RTGDTA
 no se selecciona ruta; con RTGDTA se exige JOBD, autoridad actual de la ganadora
 y binding real, sin fallback. No existe pantalla dedicada de edición de rutas
 ni semántica IBM certificada: ver [D05](architecture/D05-durable-scheduler.md).
+
+
+### Presupuestos agregados revisados (scheduler v6, metadata v27)
+
+`L400DSPBUD SCOPE(*JOBQ|*SBS) OBJ(QSYS/nombre) OBJID(id)` muestra límite y
+reservas nominales. `L400CHGBUD` añade `ASMB(64..1048576|*NONE) CONFIRM(*YES)`.
+Ambas operaciones requieren *ALL actual y la identidad registrada revisada; cola
+revalida también su binding SBS. F4 comienza sin presupuesto implícito y con
+confirmación *NO. Sin presupuesto se conserva la admisión original.
+
+La reserva suma los MEMMB capturados de clase; no es RSS, cuota CPU ni aislamiento
+kernel. Starting, Running, RunningHeld y Ending reservan; Interrupted reserva hasta
+ACK explícito. Nuevas admisiones sin clase o mayores que un techo se rechazan sin
+número; pendientes anteriores permanecen intactos y esperan si no caben. Ambos
+ámbitos se comprueban en el claim persistente antes del lanzamiento, además de los
+cupos existentes. Un presupuesto menor que reservas activas/inciertas se rechaza.
+Historial, UID, permisos y routing originales no se refrescan.

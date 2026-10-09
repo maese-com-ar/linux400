@@ -57,7 +57,7 @@ fn main() {
         );
         return;
     }
-    if ["batch-f4", "revision-f4", "routing-f4"].contains(&a[2].as_str()) {
+    if ["batch-f4", "revision-f4", "routing-f4", "budget-f4"].contains(&a[2].as_str()) {
         let mut form =
             os400_tui::screens::cmd_line::CommandLine::with_command(session, Some(&a[3]), true);
         let mut captures = vec![];
@@ -75,7 +75,14 @@ fn main() {
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
-            if a[2] == "routing-f4" {
+            if a[2] == "budget-f4" {
+                assert!(
+                    text.contains("SCOPE")
+                        && text.contains("OBJID")
+                        && text.contains("ASMB")
+                        && text.contains("CONFIRM")
+                );
+            } else if a[2] == "routing-f4" {
                 assert!(
                     text.contains("RTG")
                         && text.contains("CMPVAL")

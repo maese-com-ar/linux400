@@ -521,7 +521,7 @@ int main(int argc,char**argv){
                 (directory / f"batch-registry-{screen['mode']}-{screen['width']}x{screen['height']}.json").write_text(json.dumps(screen)+"\n")
             verify("registry inspection and cancellation preserve scheduler bytes",before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
             capture = json.loads(run("docker", "exec", "--user", "1001:1001", name, "/opt/writer_operator_probe", "/run/probe/runtime.sock", "batch-f4", "L400ADDJOBQE"))
-            verify("native contextual F4 renders reviewed association IDs at both widths", capture["result"] == "passed" and capture["schema"] == 26)
+            verify("native contextual F4 renders reviewed association IDs at both widths", capture["result"] == "passed" and capture["schema"] == 27)
             for screen in capture["captures"]:
                 directory = args.evidence.parent / "display"; directory.mkdir(parents=True, exist_ok=True)
                 (directory / f"batch-f4-{screen['width']}x{screen['height']}.json").write_text(json.dumps(screen) + "\n")
@@ -614,7 +614,7 @@ int main(int argc,char**argv){
             verify("JOBD revision captures reviewed class and ancestor without editing source",revised_desc["version"]==3 and revised_desc["previous"]["id"]==desc_source["OBJID"] and revised_desc["class"]["id"]==next_class["OBJID"] and revised_desc["priority"]==9 and original_desc==run("docker","exec",name,"cat","/data/QSYS/REVBASEJD"))
             verify("revision creation and rejection never refresh admitted policies",before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
             capture=json.loads(run("docker","exec","--user","1001:1001",name,"/opt/writer_operator_probe","/run/probe/runtime.sock","revision-f4","L400REVJOBD"))
-            verify("native F4 revision form exposes source and conditional dependency reviews",capture["result"]=="passed" and capture["schema"]==26 and len(capture["captures"])==2)
+            verify("native F4 revision form exposes source and conditional dependency reviews",capture["result"]=="passed" and capture["schema"]==27 and len(capture["captures"])==2)
             for screen in capture["captures"]:
                 directory=args.evidence.parent/"display";directory.mkdir(parents=True,exist_ok=True)
                 (directory/f"revision-f4-{screen['width']}x{screen['height']}.json").write_text(json.dumps(screen)+"\n")
@@ -649,7 +649,7 @@ int main(int argc,char**argv){
             before=run("docker","exec",name,"cat","/data/.scheduler/state.json")
             capture=json.loads(run("docker","exec","--user","1001:1001",name,"/opt/writer_operator_probe","/run/probe/runtime.sock","routing-f4","L400CRTRTG"))
             (args.evidence.parent/"display"/"routing-f4.json").write_text(json.dumps(capture,indent=2)+"\n")
-            verify("native routing F4 exposes reviewed class/subsystem and cancel preserves scheduler",capture["result"]=="passed" and capture["schema"]==26 and len(capture["captures"])==2 and before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            verify("native routing F4 exposes reviewed class/subsystem and cancel preserves scheduler",capture["result"]=="passed" and capture["schema"]==27 and len(capture["captures"])==2 and before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
             baseline=row(command(producer,route_source("RTGOLD",20,cls_source,"DATA")))
             before=run("docker","exec",name,"cat","/data/.scheduler/state.json")
             no_match=command(producer,"SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) JOBD(QSYS/REVBASEJD) RTGDTA(data)",False)
@@ -672,7 +672,7 @@ int main(int argc,char**argv){
             command(producer,"SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) RTGDTA(DATA)",False)
             stop();start();producer,_=client(1001);administrator,_=client(0)
             recovered=json.loads(run("docker","exec",name,"cat","/data/.scheduler/state.json"))
-            verify("restart preserves original routing admissions without reselection",recovered["version"]==5 and recovered["jobs"][str(old_route_job)]==snapshot["jobs"][str(old_route_job)] and recovered["jobs"][str(new_route_job)]==snapshot["jobs"][str(new_route_job)])
+            verify("restart preserves original routing admissions without reselection",recovered["version"]==6 and recovered["jobs"][str(old_route_job)]==snapshot["jobs"][str(old_route_job)] and recovered["jobs"][str(new_route_job)]==snapshot["jobs"][str(new_route_job)])
             command(producer,"RLSJOBQ JOBQ(QBATCH)")
             for number,limit in [(old_route_job,"CPU=1 AS=67108864"),(new_route_job,"CPU=2 AS=134217728")]:
                 deadline=time.monotonic()+10
@@ -708,6 +708,72 @@ int main(int argc,char**argv){
             verify("reviewed unused route recreates with fresh identity",replacement["OBJID"]!=unused["OBJID"])
             command(producer,f"L400DLTRTG RTG(QSYS/RTGUNUSED) OBJID({unused['OBJID']}) DIGEST({unused['DIGEST']}) CONFIRM(*YES)",False)
             command(producer,f"L400DLTRTG RTG(QSYS/RTGUNUSED) OBJID({replacement['OBJID']}) DIGEST({replacement['DIGEST']}) CONFIRM(*YES)")
+        if args.batch_lifecycle:
+            command(producer,"HLDJOBQ JOBQ(QBATCH)")
+            details=command(producer,"L400DSPSBS SBS(QSYS/QBATCHSBS)")
+            sid=row(details)["OBJID"];qid=details["tables"][1]["rows"][0][1]
+            def budget(scope,obj,id,value):
+                return f"L400CHGBUD SCOPE({scope}) OBJ(QSYS/{obj}) OBJID({id}) ASMB({value}) CONFIRM(*YES)"
+            def budget_view(scope,obj,id):
+                return row(command(producer,f"L400DSPBUD SCOPE({scope}) OBJ(QSYS/{obj}) OBJID({id})"))
+            command(producer,"CHGJOBQ JOBQ(QBATCH) MAXACT(4)")
+            command(producer,"CHGSBSD SBS(QBATCHSBS) MAXACT(4)")
+            command(producer,"L400CRTCLS CLS(QSYS/BUDCLS) CPUSEC(1) MEMMB(64) TIMEOUT(10)")
+            command(producer,"L400CRTJOBD JOBD(QSYS/BUDJD) CLS(QSYS/BUDCLS) CURLIB(QSYS) INLLIBL(QSYS QGPL)")
+            before=run("docker","exec",name,"cat","/data/.scheduler/state.json")
+            capture=json.loads(run("docker","exec","--user","1001:1001",name,"/opt/writer_operator_probe","/run/probe/runtime.sock","budget-f4","L400CHGBUD"))
+            (args.evidence.parent/"display"/"budget-f4.json").write_text(json.dumps(capture,indent=2)+"\n")
+            verify("budget F4 exposes explicit scope identity declared AS and confirmation without mutation",capture["schema"]==27 and len(capture["captures"])==2 and before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            command(producer,budget("*JOBQ","QBATCH",qid,"64"))
+            command(producer,budget("*SBS","QBATCHSBS",sid,"64"))
+            before=run("docker","exec",name,"cat","/data/.scheduler/state.json")
+            foreign,_=client(65534)
+            command(foreign,f"L400DSPBUD SCOPE(*JOBQ) OBJ(QSYS/QBATCH) OBJID({qid})",False)
+            command(foreign,budget("*JOBQ","QBATCH",qid,"128"),False)
+            command(producer,budget("*JOBQ","QBATCH","stale","128"),False)
+            command(producer,budget("*JOBQ","QBATCH",qid,"128").replace("*YES","*NO"),False)
+            command(producer,"SBMJOB CMD(CALL PGM(QSYS/DEFPROBE))",False)
+            command(producer,"SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) JOBD(QSYS/REVBASEJD) RTGDTA(DATA)",False)
+            verify("resource denials preserve snapshot sequence and routed effective cost without fallback",before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            first=int(command(producer,"SBMJOB CMD(CALL PGM(QSYS/DEFPROBE) PARM('sleep')) JOBD(QSYS/BUDJD)")["message"].split()[1])
+            second=int(command(producer,"SBMJOB CMD(CALL PGM(QSYS/DEFPROBE) PARM('sleep')) JOBD(QSYS/BUDJD)")["message"].split()[1])
+            saved=json.loads(run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            stop();start();producer,_=client(1001)
+            recovered=json.loads(run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            verify("budget recovery preserves declarations routing and original pending policies",recovered["version"]==6 and recovered["resources"]==saved["resources"] and recovered["jobs"][str(first)]==saved["jobs"][str(first)] and recovered["jobs"][str(second)]==saved["jobs"][str(second)])
+            command(producer,"RLSJOBQ JOBQ(QBATCH)")
+            deadline=time.monotonic()+10
+            while True:
+                producer.stdin.write(f"WRKJOB JOB({first})\n");producer.stdin.flush();status=row(response(producer))
+                if status["STATE"]=="Running":break
+                if time.monotonic()>deadline:raise TimeoutError("budgeted first job did not start")
+                time.sleep(.02)
+            verify("aggregate budget serializes jobs despite four queue and subsystem slots",row(command(producer,f"WRKJOB JOB({second})"))["STATE"]=="Queued" and budget_view("*JOBQ","QBATCH",qid)["RESERVED_ASMB"]=="64")
+            command(producer,f"HLDJOB JOB({first})")
+            verify("held live job retains declared reservation and exposes declared-only scope",budget_view("*SBS","QBATCHSBS",sid)["RESERVED_ASMB"]=="64" and budget_view("*JOBQ","QBATCH",qid)["KIND"]=="DECLARED_CLASS_AS_ONLY")
+            command(producer,budget("*JOBQ","QBATCH",qid,"128"))
+            verify("subsystem ceiling still blocks a job after queue ceiling grows",row(command(producer,f"WRKJOB JOB({second})"))["STATE"]=="Queued")
+            command(producer,budget("*SBS","QBATCHSBS",sid,"128"))
+            deadline=time.monotonic()+10
+            while True:
+                producer.stdin.write(f"WRKJOB JOB({second})\n");producer.stdin.flush();status=row(response(producer))
+                if status["STATE"]=="Running":break
+                if time.monotonic()>deadline:raise TimeoutError("expanded budget did not admit second job")
+                time.sleep(.02)
+            verify("expanded budget admits next captured policy without refreshing either job",budget_view("*JOBQ","QBATCH",qid)["RESERVED_ASMB"]=="128" and json.loads(run("docker","exec",name,"cat","/data/.scheduler/state.json"))["jobs"][str(first)]["policy"]==saved["jobs"][str(first)]["policy"])
+            command(producer,budget("*JOBQ","QBATCH",qid,"64"),False)
+            command(producer,f"RLSJOB JOB({first})")
+            for number in [first,second]:
+                deadline=time.monotonic()+12
+                while True:
+                    producer.stdin.write(f"WRKJOB JOB({number})\n");producer.stdin.flush();status=row(response(producer))
+                    if status["STATE"]=="Completed":break
+                    if time.monotonic()>deadline:raise TimeoutError("budgeted job failed to complete")
+                    time.sleep(.05)
+            verify("completed jobs release declared reservations without deleting history",budget_view("*SBS","QBATCHSBS",sid)["RESERVED_ASMB"]=="0")
+            command(producer,budget("*JOBQ","QBATCH",qid,"*NONE"))
+            command(producer,budget("*SBS","QBATCHSBS",sid,"*NONE"))
+            verify("confirmed budget removal is explicit and leaves captured policies intact",budget_view("*JOBQ","QBATCH",qid)["ASMB"] is None)
         command(producer, "CRTOUTQ OUTQ(QSYS/LIFEQ) TEXT('synthetic queue')")
         qid=row(command(producer,"DSPOUTQ OUTQ(QSYS/LIFEQ)"))["QUEUE_ID"]
         foreign,_=client(65534)

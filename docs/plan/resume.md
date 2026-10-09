@@ -2,6 +2,49 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Continuación cloud — presupuestos agregados y aislamiento sintético, 2026-10-09
+
+Partida publicada 11355e599aa2cc0a3c2059bb67a05aeaf1a50cf8, mismo PR17 draft/main,
+único worktree; cuatro ramas remotas y puntas permanentes verificadas intactas.
+Scheduler v6/metadata v27: L400CHGBUD/L400DSPBUD administran presupuestos optativos
+por JOBQ/SBS mediante nombre QSYS, OBJID revisado y *ALL actual. Cambios exigen
+CONFIRM(*YES); F4/cancelación comprobados en ambas anchuras. No se altera UID,
+permisos, routing publicado ni políticas originales de jobs.
+
+ASMB reserva la suma de límites declarados de clase, no RSS ni enforcement kernel.
+Starting/Running/RunningHeld/Ending y Interrupted no reconocido retienen reserva;
+ACK explícito libera incertidumbre. Admisión sin política/costo superior falla sin
+asignar número. Claim atómico considera ambos ámbitos además de prioridades/cupos;
+first-fit conserva el orden entre candidatos elegibles. Reducciones inconsistentes
+se rechazan sin escritura; cambiar presupuestos no refresca admisiones previas.
+Migración v5 conserva routing/políticas y añade presupuestos vacíos, sin adoptar
+identidades ni hacer migración de datos reales.
+
+628 tests Rust (10 nuevos), 1148 checks nativos: 526 spool/budgets, 123 mensajes,
+8 núcleo, 484 runtime/PostgreSQL18.6 y 7 aislamiento kernel independiente. Fmt,
+Clippy -D warnings, tests/build locked/frozen, scanner y Python pasaron. Fixtures
+sintéticos únicamente; pruebas junto al código, construcción agrupada y binarios
+reutilizados. Auditoría oficial fresca: Rust1.99, 27/28 directas actuales; excepción
+LLVM23/integración LLVM22 documentada; Cargo/locks/pin sin cambios.
+
+Contrato cgroup2 de lectura verifica filesystem real, atributos acotados y política
+CPU/memoria/pids; rechaza archivos simulados. Docker privado efímero sin red, rootfs
+readonly, UID65534, cap-drop ALL y no-new-privileges prueba pids EAGAIN, throttling y
+OOM del hijo designado, todos unidos. No se escriben cgroups ni seguridad del host.
+Esto NO certifica un escritor delegado de Linux/400 ni perfil full. Inspección cloud:
+/sys/fs/cgroup readonly, cgroup.procs no escribible, UID1000. Validación de attach/
+escritor L400 bloqueada hasta disponer de un subárbol cgroup2 privado previamente
+delegado con ownership/controllers revisados; no remount ni privilegios añadidos.
+
+Evidencia: output/validation/cloud-resource-budgets-20261009/summary.json,
+cgroup-runtime-capabilities.json y cgroup-kernel.json. Commit, bundle, recuperación
+independiente, publicación ordinaria y CI exacta quedan registrados en summary.
+No gates aceptados ni merge/promoción/tag/release/deploy. F05–F13 conservan todo el
+alcance. Revocación histórica sigue sin causa atribuida; nuevas pruebas no la cierran.
+Siguiente: integración del driver sólo con fixture ya delegado; mientras tanto,
+calendar/timezone/missed policies es bloque independiente, luego routing steps/pools
+según dependencias. No sustituir enforcement agregado pendiente por presupuestos.
+
 ## Continuación cloud — routing efectivo autenticado, 2026-10-09
 
 Partida 9f1032e5bed357308cbad6e1c5eea4dfc37af5a5 publicada por push ordinario al
