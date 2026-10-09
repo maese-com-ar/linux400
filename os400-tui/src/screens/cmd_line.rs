@@ -442,6 +442,9 @@ impl CommandLine {
             "DSPAUD" => Some(ScreenResult::with_data(ScreenId::PolicyAudit, command)),
             "DSPCMD" | "WRKCMD" => Some(ScreenResult::with_data(ScreenId::SystemPanel, command)),
             "DSPPFM" => Some(ScreenResult::with_data(ScreenId::DspPfm, command)),
+            "L400WRKSBS" | "L400DSPSBS" => {
+                Some(ScreenResult::with_data(ScreenId::BatchRegistry, command))
+            }
             "WRKWTR" | "L400DSPWTR" => Some(ScreenResult::with_data(ScreenId::Writers, command)),
             "WRKSPLF" | "WRKOUTQ" => Some(ScreenResult::with_data(ScreenId::SpoolOutq, command)),
             "WRKSYSVAL" => Some(ScreenResult::goto(ScreenId::WrkSysVal)),
@@ -1018,5 +1021,17 @@ mod tests {
             "Expected CPF0002 in error: {}",
             error
         );
+    }
+    #[test]
+    fn batch_registry_commands_route_to_authenticated_read_only_view() {
+        let mut screen = CommandLine::with_session(SessionContext::new(721));
+        for command in [
+            "L400WRKSBS",
+            "L400DSPSBS SBS(QSYS/QBATCHSBS) OBJID(reviewed)",
+        ] {
+            let result = screen.route_interactive_command(command).unwrap();
+            assert_eq!(result.next, Some(ScreenId::BatchRegistry));
+            assert_eq!(result.data.as_deref(), Some(command));
+        }
     }
 }

@@ -1,6 +1,7 @@
 //! Authenticated admission and executor ownership for the durable scheduler.
 pub(super) mod definitions;
 pub(super) mod objects;
+mod registry;
 use super::{
     KernelGuard, PROTOCOL_VERSION, PeerCredentials, Request, Response, ResultTable, Session,
     compile, execute_request,
@@ -392,6 +393,8 @@ impl Manager {
                 | "WRKUSRJOB"
                 | "WRKJOB"
                 | "WRKJOBQ"
+                | "L400WRKSBS"
+                | "L400DSPSBS"
                 | "HLDJOBQ"
                 | "RLSJOBQ"
                 | "CHGJOBQ"
@@ -420,6 +423,8 @@ impl Manager {
         let command = request.command.trim().to_ascii_uppercase();
         let fields = crate::cl::parse_fields(&request.arguments.join(" ")).map_err(invalid)?;
         let allowed: &[&str] = match command.as_str() {
+            "L400WRKSBS" => &[],
+            "L400DSPSBS" => &["SBS", "OBJID"],
             "SBMJOB" => &["CMD", "JOB", "JOBQ", "JOBPTY", "JOBD"],
             "WRKJOBQ" | "HLDJOBQ" | "RLSJOBQ" => &["JOBQ"],
             "CHGJOBQ" => &["JOBQ", "MAXACT"],
@@ -443,6 +448,9 @@ impl Manager {
             return Err(invalid("WRKUSRJOB currently supports USER(*CURRENT|*ALL)"));
         }
         let mut store = locked(&self.store)?;
+        if matches!(command.as_str(), "L400WRKSBS" | "L400DSPSBS") {
+            return registry::command(session, store.snapshot()?, &command, &fields);
+        }
         if command == "SBMJOB" {
             let (effective, definition) =
                 definitions::admission(session, fields.get("JOBD").map(String::as_str))?;

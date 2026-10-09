@@ -2,6 +2,44 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Continuación cloud — vista autenticada de registro, 2026-10-09
+
+Partida 9fa7c10869e4be82751878bb7ad6a383031feeaf, aislamiento de contención antes
+de ampliar funciones. [CI 37867375542](https://github.com/andrescastiglia/linux400/actions/runs/37867375542)
+success exacta Tests + smoke/Build ISO. Bundle revocation-contention y evidencia/
+checksums verifican recuperación en clone del bundle y clone GitHub, fsck/cinco
+hashes. PR 17 sigue OPEN/draft; tres permanentes intactas y única rama adicional.
+La respuesta histórica ausente sigue sin atribución exacta, aunque la condición
+controlada CPF3202 quedó reproducida/corregida. No se cierra por runs posteriores.
+
+[D05](../architecture/D05-durable-scheduler.md) y [CONSOLE](../CONSOLE.md):
+L400WRKSBS/L400DSPSBS muestran sólo asociaciones registradas por ID verificable,
+autoridad vigente/NSS y QSYS regular. Cola visible requiere JOBQ/SBSD matching;
+contador no revela colas excluidas. No contexto/cuerpo/history de jobs, cambios,
+importación legacy, adopción de objetos nuevos ni reconocimiento de incertidumbre.
+OBJID opcional revisado en detalle; TUI lo captura en selección/refresco, valida
+schema y relación entre tablas, limpia datos al denegar/cambiar identidad y nunca
+hace fallback local. F5/Enter/F12/F3/F1 mantienen navegación de consulta.
+Estado/MAXACT son settings durables, no recursos ocupados. Metadata v22, sin tipos
+ni policy/guard/kernel nuevos.
+
+**579 tests Rust**, ocho nuevos; formato, Clippy userspace-all-targets, build
+locked/frozen y scanner pasaron. Evidencia nativa final/SHA/CI terminal en
+output/validation/cloud-batch-registry-20261009/summary.json. Fallos iniciales
+conservados: fixture asumió held y ahora lo establece con HLDJOBQ; fake protocol
+agregó handshake que el cliente compartido no manda; comprobación del ID quoted
+se corrigió a parseo semántico exacto de SBS/OBJID. No assertion de autoridad,
+reemplazo, relación o borrado de cache debilitada; ningún test deshabilitado.
+Auditoría oficial Rust/directas del bloque inmediatamente anterior reutilizada
+con manifests/locks/pin idénticos; no se afirma latest global de plataforma.
+
+Siguiente bloque: reconciliación explícita de legacy sin identidad histórica y
+lifecycle/referencias JOBD/CLS. Mantener RCVJOB sin bypass por *ALL de sustitutos;
+ninguna consulta actual inventa identidad pasada ni prueba ausencia de efectos,
+procesos desconocidos o descendientes. Routing, recursos agregados/cgroups,
+periodicidad y todo F05–F13 siguen íntegros. Sin migraciones reales, promoción,
+merge/tag/release/deploy ni gates/full/ISO final aceptados.
+
 ## Continuación cloud — revocación y contención, 2026-10-09
 
 Partida 906576a3d1280f2b737431b497e10d4ff8d0a02a, PR 17 OPEN/draft y

@@ -9,6 +9,54 @@ fn main() {
     let a: Vec<_> = std::env::args().collect();
     assert_eq!(a.len(), 4, "socket mode writer");
     let session = SessionContext::with_runtime(720021, a[1].clone().into());
+    if a[2] == "batch-registry" {
+        let mut captures = vec![];
+        for (mode, command) in [
+            ("list", "L400WRKSBS".to_string()),
+            ("detail", format!("L400DSPSBS SBS({})", a[3])),
+        ] {
+            let mut view = os400_tui::screens::batch_registry::BatchRegistry::new(
+                Some(&command),
+                session.clone(),
+            );
+            view.handle_key(KeyEvent::from(KeyCode::F(5)));
+            for (w, h) in [(80, 24), (132, 27)] {
+                let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
+                t.draw(|f| view.render(f)).unwrap();
+                let b = t.backend().buffer();
+                let cells=(0..h).map(|y|(0..w).map(|x|{let c=&b[(x,y)];serde_json::json!({"text":c.symbol(),"fg":format!("{:?}",c.fg),"bg":format!("{:?}",c.bg),"underline":false})}).collect::<Vec<_>>()).collect::<Vec<_>>();
+                let text = cells
+                    .iter()
+                    .map(|row| {
+                        row.iter()
+                            .map(|c| c["text"].as_str().unwrap())
+                            .collect::<String>()
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                assert!(text.contains(&a[3]));
+                if mode == "detail" {
+                    assert!(text.contains("JOBQ: QSYS/LIFEJOBQ") && text.contains("OBJID:"));
+                }
+                captures.push(serde_json::json!({"mode":mode,"width":w,"height":h,"cells":cells}));
+            }
+            let back = view.handle_key(KeyEvent::from(KeyCode::F(12)));
+            if mode == "detail" {
+                assert!(back.next.is_none());
+                assert_eq!(
+                    view.handle_key(KeyEvent::from(KeyCode::F(12))).next,
+                    Some(ScreenId::Back)
+                );
+            } else {
+                assert_eq!(back.next, Some(ScreenId::Back));
+            }
+        }
+        println!(
+            "{}",
+            serde_json::json!({"result":"passed","captures":captures})
+        );
+        return;
+    }
     if a[2] == "batch-f4" {
         let mut form =
             os400_tui::screens::cmd_line::CommandLine::with_command(session, Some(&a[3]), true);

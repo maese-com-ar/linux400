@@ -221,3 +221,28 @@ full/gates/ISO final aceptados. Continúan bibliotecas distintas de QSYS, edici�
 retención de definiciones, identidad de dependencia JOBD por ID en vez de nombre,
 reconciliación operacional de legacy, routing, recursos agregados/cgroups,
 periodicidad y resto F05–F13.
+
+## Registro autenticado de consulta — metadata v22, 2026-10-09
+
+L400WRKSBS lista sólo subsistemas registrados por ID cuya biblioteca, objeto,
+tipo/alias/hardlink/ID y *USE actuales verifican. L400DSPSBS SBS(QSYS/OBJ)
+[OBJID(id-revisado)] devuelve ese subsistema y las colas registradas cuya pareja
+JOBQ/SBSD y derechos vigentes verifican; OBJID captura la selección para rechazar
+sustitución antes de consultar. NAME/ID/STATE/MAXACT y VISIBLE_JOBQ describen
+settings durables y colas visibles al actor, no procesos/cupos ocupados ni una
+certificación operacional. No expone cuerpos/contextos/historial de jobs.
+
+Listados omiten objetos no autorizados, ausentes, inseguros o sustituidos sin
+revelar sus nombres/IDs; detalle explícito falla sin tablas si SBS no verifica.
+Una cola excluida no se cuenta. Configuración legacy sin pin no se importa ni se
+repara. Todas las consultas bajo catálogo read → scheduler mutex/NSS actual,
+snapshot validado; no writes de catálogo/store ni permisos ni recuperación.
+
+TUI L400WRKSBS/L400DSPSBS usa sólo la conexión autenticada compartida. Enter consulta
+el ID capturado; F5 conserva destino por nombre+ID o elimina selección/datos
+cacheados ante cambio/denegación/schema inválido; detalle valida relación de tablas.
+F12 vuelve a lista o sale, F3 sale, F1 explica consulta y límites. Sin acciones
+mutantes ni fallback local. MAXACT/estado son configuración, no uso efectivo.
+Ocho unit tests nuevos y sondas con peers reales/capturas de ambas anchuras comprueban
+contrato, filtros, IDs, persistencia/restart, no import legacy y bytes sin mutación.
+La reconciliación operacional legacy y lifecycle JOBD/CLS siguen pendientes.

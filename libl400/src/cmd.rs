@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 21;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 22;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -30,11 +30,12 @@ impl CommandMetadata {
             | "CHGPFM" | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM"
             | "CRTCBLPGM" | "CALL" | "SNDPGMMSG" | "DSPMSG" | "SNDRPY" | "L400WAITMSG"
             | "L400DSPGRANT" | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR" | "L400STARTWTR"
-            | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD" | "L400ADDJOBQE" | "L400RMVSBSD"
-            | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ" | "L400CRTCLS" | "L400DSPCLS"
-            | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR"
-            | "L400AUTPLAN" | "L400DSPWAIT" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF"
-            | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" => "L2",
+            | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD"
+            | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ"
+            | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR"
+            | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPWAIT" | "L400SPOOL"
+            | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ"
+            | "HLDSPOOL" | "RLSSPOOL" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -1263,6 +1264,22 @@ const DTAQ_RECEIVE_PARAMS: &[CommandParameter] = &[
         default: "0",
     },
 ];
+const BATCH_SBS_DISPLAY_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "SBS",
+        type_: "QUALIFIED",
+        required: true,
+        values: "QSYS/OBJECT",
+        default: "",
+    },
+    CommandParameter {
+        name: "OBJID",
+        type_: "CHAR",
+        required: false,
+        values: "reviewed persistent ID",
+        default: "",
+    },
+];
 const BATCH_SBS_CREATE_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "SBS",
@@ -2381,6 +2398,18 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         parameters: POWER_PARAMS,
     },
     CommandMetadata {
+        name: "L400WRKSBS",
+        text: "Display authorized pinned subsystem registry",
+        authority: "*USE",
+        parameters: NO_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400DSPSBS",
+        text: "Display reviewed subsystem and authorized queue associations",
+        authority: "*USE",
+        parameters: BATCH_SBS_DISPLAY_PARAMS,
+    },
+    CommandMetadata {
         name: "L400CRTSBSD",
         text: "Create unregistered QSYS subsystem object",
         authority: "*CHANGE",
@@ -2833,6 +2862,8 @@ mod tests {
         "WRKACTJOB",
         "WRKJOB",
         "WRKJOBQ",
+        "L400WRKSBS",
+        "L400DSPSBS",
         "HLDJOB",
         "RLSJOB",
         "ENDJOB",

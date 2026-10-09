@@ -122,3 +122,17 @@ Tras adquirir el lock se comprueban cancelación, guard, recovery y autoridad ac
 CPF3202 informa que el cambio **no se ejecutó** si la contención continúa; los
 derechos anteriores siguen vigentes. Una respuesta de error no confirma revocación.
 No se repite una mutación después de ejecutarla ni se interpreta timeout como éxito.
+
+### Registro de subsistemas
+
+`L400WRKSBS` abre la lista autenticada de asociaciones registradas que el usuario
+puede consultar. Enter muestra el subsistema seleccionado y sus colas autorizadas.
+`L400DSPSBS SBS(QSYS/OBJ) OBJID(id)` consulta directamente un ID revisado; OBJID es
+opcional para una primera consulta explícita. F5 revalida identidad y permisos;
+F12 vuelve a la lista o sale, F3 sale, F1 explica la vista. Un error elimina datos
+cacheados; una selección desaparecida o cambiada no se reutiliza por posición.
+
+Estado y MAXACT describen configuración persistente, no utilización de procesos.
+El contador incluye sólo colas visibles con IDs verificados. Objetos sin registro,
+excluidos o sustituidos se omiten; la consulta no adopta legacy ni reconoce intentos
+inciertos. Se necesita el runtime autenticado, sin fallback local. Metadata v22.

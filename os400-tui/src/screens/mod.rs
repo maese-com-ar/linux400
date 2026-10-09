@@ -1,4 +1,5 @@
 pub mod admin_views;
+pub mod batch_registry;
 pub mod classic;
 pub mod cmd_line;
 pub mod dsp_log;
@@ -84,6 +85,7 @@ pub enum ScreenId {
     PolicyAudit,
     SpoolOutq,
     Writers,
+    BatchRegistry,
     WriterConfigure,
     SystemPanel,
     InstallSummary,

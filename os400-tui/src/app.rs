@@ -446,6 +446,12 @@ impl App {
             ScreenId::WriterConfigure => Box::new(
                 crate::screens::writer_config::WriterConfig::new(self.session.clone()),
             ),
+            ScreenId::BatchRegistry => {
+                Box::new(crate::screens::batch_registry::BatchRegistry::new(
+                    data.as_deref(),
+                    self.session.clone(),
+                ))
+            }
             ScreenId::Writers => Box::new(crate::screens::writers::WriterView::new(
                 data.as_deref(),
                 self.session.clone(),
