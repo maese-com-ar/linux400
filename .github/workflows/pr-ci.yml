@@ -88,8 +88,6 @@ jobs:
     needs: test
     permissions:
       contents: read
-    env:
-      DOCKER_CONFIG: ${{ runner.temp }}/linux400-docker-auth
 
     steps:
       - name: Checkout
@@ -127,6 +125,8 @@ jobs:
       # Existing secrets explicitly authorized by Andrés. Never expose them to
       # forks/Dependabot or an image/container/cache; only this ephemeral job.
       - name: Login to Docker Hub for Alpine pull
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/linux400-docker-auth
         id: docker_login
         if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
@@ -138,6 +138,8 @@ jobs:
           logout: true
 
       - name: Prepare exact Alpine image without blind retries
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/linux400-docker-auth
         id: alpine_image
         run: |
           pull_policy=(--no-pull)
@@ -150,6 +152,8 @@ jobs:
             "${pull_policy[@]}"
 
       - name: Logout Docker Hub after Alpine acquisition
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/linux400-docker-auth
         if: always() && steps.docker_login.outcome == 'success'
         run: docker logout docker.io
 
