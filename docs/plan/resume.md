@@ -2,6 +2,38 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Cierre CI del cursor autenticado — 2026-10-09
+
+Fuente publicada y verificada: e04fef3d5cce729ce5718c8ea8618a61cd94bc5f,
+PR17 draft → main, cuatro ramas remotas sin promoción. CI37999684583 terminal
+success: Tests+smoke y Build ISO, incluido upload del artefacto, pasan. El CI
+cd12ea1/run37998892135 también terminó success: login oficial con secretos
+existentes, adquisición autorizada de Alpine y logout normal/postaction pasaron.
+El run del adaptador restauró caché verificada y no guardó/pulló otra imagen;
+login, preparación por ID exacto y logout pasaron. Notice público conserva
+alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6,
+image_id sha256:320994c3b997e2ec6433f717f153e108023c5bec8fefa8d76b83451d16d05ea8,
+adquirida 2026-10-09T22:29:31.824390+00:00. alpine:latest es mutable;
+rootfs sigue su versión explícita3.23, sin inferir actualización de OS.
+
+Artefacto linux400.iso ID11648644765, ZIP109589583 bytes; digest del ZIP informado
+por API sha256:0c839cca9d60f2e27aaca108ebc02b4c01b49dce6c18eb8d186264b4088051e2,
+NO checksum local de ISO. Una descarga previa de provenance fue Forbidden;
+se preservó recibo redactado y no se reiteró ni buscó ruta alternativa. No hay
+ISO local descargada, arranque/instalación probado ni certificado full/G05.
+682 tests Rust,1125 checks nativos y17 tests cache/provenance locales conservan
+su evidencia final; no hubo recompilación por este cierre documental.
+
+Este checkpoint documental queda en commit local y bundle final; el SHA remoto
+validado continúa e04fef3. Evidencia terminal y artefactos están en
+output/validation/cloud-cursor-adapter-20261009 y cloud-ci-docker-auth-20261009.
+Próximo trabajo independiente: continuar pendientes maestros F05/G05 conforme
+implementation_plan, sin reducir contratos ni aceptar gates por tests dev.
+Host cgroup readonly: full requiere delegación aislada autorizada; no se cambió
+seguridad/permisos. Historial completo del cursor sigue acotado16MiB y horizonte
+civil1970..2099. Los checkpoints inferiores son históricos y quedan superados
+por este resultado terminal, manteniendo fallos y límites documentados.
+
 ## Cursor autenticado y tick acotado — 2026-10-09
 
 Checkpoint core0c6dda0da1f2165efc1f4eab9f5ed9d9f12b9aa9 publicado en la misma
