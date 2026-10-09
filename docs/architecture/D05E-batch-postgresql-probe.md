@@ -55,6 +55,8 @@ PGM; la sonda usa BATCHPG separado y preserva el fallo inicial.
 Límites: SBMJOB sólo admite CMD(CALL PGM(...)), programas catalogados/autoridades
 vigentes; CALL tiene máximo30s y las clases pueden reducirlo. No admite jobs de
 duración libre, comandos arbitrarios de shell ni eliminación de los límites.
+El builder copia l400-runtime, pero no lo arranca ni exporta L400_RUNTIME_SOCKET
+en el perfil generado; la consola por defecto no conecta todavía ese servicio.
 La ISO no incluye una base PostgreSQL preparada ni este programa de muestra
 catalogado. Un ISO build exitoso no prueba esta integración dentro del guest.
 La prueba de Sign On/menu TCG es independiente y debe tener resultado terminal.

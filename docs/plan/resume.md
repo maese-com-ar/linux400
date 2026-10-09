@@ -2,6 +2,37 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Cierre live real y límite de integración ISO — 2026-10-09
+
+Fuente978fff837c001abbafd137d6afa1a578c4370876 publicada y verificada en PR17
+OPEN/draft/main, cuatro ramas sin promoción. CI38005962726 terminó success:
+Tests+smoke, PTY ejecutable real y BuildISO pasan; las annotations confirman
+Sign On y menú observados en guestTCG offline después de QSECOFR/l400. El fallo
+BusyBox queda corregido sin retirar ni relajar esa prueba. No prueba instalación,
+persistencia/reboot, full/G05/G10 ni la integración PostgreSQL dentro del guest.
+175f9d0/38004221831,ebf6d72/38004493155 y330fcb1/38005072421 conservaron tests/smoke
+success y BuildISO failure por el mismo Sign On antes de esta corrección.
+
+Capacidades probadas: cloud nativo SBMJOB/CALLC autorizado, PostgreSQL aislado,
+Running/PID real y panelWRKACTJOB80x24/132x27, Completed/log/valor42;46checks,
+10.411s y límiteCALL30s intacto. ISO: arranque default Sign On y menú reales.
+Configuración real de imagen: builder copia /opt/l400/bin/l400-runtime pero
+configure_shell_environment no exporta L400_RUNTIME_SOCKET y los launchers
+runtime/build no arrancan ese servicio. La consola por defecto aún no conecta
+los endpoints autenticados F05. Tampoco provisiona una DB ni el PGM de muestra.
+Siguiente bloque coherente: integrar arranque/configuración del runtime en la
+imagen y probar su contrato real, después el recorrido DB sintético dentro de
+VM, respetando perfil/guard kernel. No presentar features empaquetados como
+operación default ni reducir el alcance maestro. DocsD05D/D05E preservan límites.
+
+696tests Rust/formato/build/Clippy y sondas nativas previas permanecen válidos;
+este checkpoint sólo cambia documentación, sin recompilar fuentes Rust iguales.
+Bundle /workspace/linux400-cloud-native-terminal-20261009.bundle recuperado en
+clone independiente con13 hashes/fsck; evidencia y checksums junto al bundle.
+Artefactos/logs no descargados; metadata/annotations guardadas localmente en
+output/validation/cloud-iso-native-terminal-20261009. Checkpoint documental se
+publica sobre fuente verificada, conservando WIP; seguir su CI porSHA exacto.
+
 ## BusyBox y terminal nativa; consola batch real — 2026-10-09
 
 175f9d0/CI38004221831 terminó failure, aunque tests/smoke pasaron: Sign On volvió
