@@ -279,6 +279,20 @@ impl Scheduler {
     }
     /// No clock input: stable civil position advances only together with new jobs.
     /// At most batch/window(1..32); total history is retained under state capacity.
+    pub fn cursor_has_capacity(&self, id: u64) -> io::Result<bool> {
+        self.healthy()?;
+        let c = self
+            .state
+            .cursors
+            .get(&id)
+            .ok_or_else(|| invalid("Unknown cursor"))?;
+        Ok(c.status == Status::Active
+            && members(&self.state, id)
+                .iter()
+                .filter(|j| outstanding(j))
+                .count()
+                < usize::from(c.template.window))
+    }
     pub fn materialize_cursor(&mut self, id: u64, batch: u16) -> io::Result<Materialized> {
         self.healthy()?;
         if !(1..=32).contains(&batch) {

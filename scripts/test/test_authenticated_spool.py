@@ -522,7 +522,7 @@ int main(int argc,char**argv){
                 (directory / f"batch-registry-{screen['mode']}-{screen['width']}x{screen['height']}.json").write_text(json.dumps(screen)+"\n")
             verify("registry inspection and cancellation preserve scheduler bytes",before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
             capture = json.loads(run("docker", "exec", "--user", "1001:1001", name, "/opt/writer_operator_probe", "/run/probe/runtime.sock", "batch-f4", "L400ADDJOBQE"))
-            verify("native contextual F4 renders reviewed association IDs at both widths", capture["result"] == "passed" and capture["schema"] == 31)
+            verify("native contextual F4 renders reviewed association IDs at both widths", capture["result"] == "passed" and capture["schema"] == 32)
             for screen in capture["captures"]:
                 directory = args.evidence.parent / "display"; directory.mkdir(parents=True, exist_ok=True)
                 (directory / f"batch-f4-{screen['width']}x{screen['height']}.json").write_text(json.dumps(screen) + "\n")
@@ -615,7 +615,7 @@ int main(int argc,char**argv){
             verify("JOBD revision captures reviewed class and ancestor without editing source",revised_desc["version"]==3 and revised_desc["previous"]["id"]==desc_source["OBJID"] and revised_desc["class"]["id"]==next_class["OBJID"] and revised_desc["priority"]==9 and original_desc==run("docker","exec",name,"cat","/data/QSYS/REVBASEJD"))
             verify("revision creation and rejection never refresh admitted policies",before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
             capture=json.loads(run("docker","exec","--user","1001:1001",name,"/opt/writer_operator_probe","/run/probe/runtime.sock","revision-f4","L400REVJOBD"))
-            verify("native F4 revision form exposes source and conditional dependency reviews",capture["result"]=="passed" and capture["schema"]==31 and len(capture["captures"])==2)
+            verify("native F4 revision form exposes source and conditional dependency reviews",capture["result"]=="passed" and capture["schema"]==32 and len(capture["captures"])==2)
             for screen in capture["captures"]:
                 directory=args.evidence.parent/"display";directory.mkdir(parents=True,exist_ok=True)
                 (directory/f"revision-f4-{screen['width']}x{screen['height']}.json").write_text(json.dumps(screen)+"\n")
@@ -650,7 +650,7 @@ int main(int argc,char**argv){
             before=run("docker","exec",name,"cat","/data/.scheduler/state.json")
             capture=json.loads(run("docker","exec","--user","1001:1001",name,"/opt/writer_operator_probe","/run/probe/runtime.sock","routing-f4","L400CRTRTG"))
             (args.evidence.parent/"display"/"routing-f4.json").write_text(json.dumps(capture,indent=2)+"\n")
-            verify("native routing F4 exposes reviewed class/subsystem and cancel preserves scheduler",capture["result"]=="passed" and capture["schema"]==31 and len(capture["captures"])==2 and before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            verify("native routing F4 exposes reviewed class/subsystem and cancel preserves scheduler",capture["result"]=="passed" and capture["schema"]==32 and len(capture["captures"])==2 and before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
             baseline=row(command(producer,route_source("RTGOLD",20,cls_source,"DATA")))
             before=run("docker","exec",name,"cat","/data/.scheduler/state.json")
             no_match=command(producer,"SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) JOBD(QSYS/REVBASEJD) RTGDTA(data)",False)
@@ -724,7 +724,7 @@ int main(int argc,char**argv){
             before=run("docker","exec",name,"cat","/data/.scheduler/state.json")
             capture=json.loads(run("docker","exec","--user","1001:1001",name,"/opt/writer_operator_probe","/run/probe/runtime.sock","budget-f4","L400CHGBUD"))
             (args.evidence.parent/"display"/"budget-f4.json").write_text(json.dumps(capture,indent=2)+"\n")
-            verify("budget F4 exposes explicit scope identity declared AS and confirmation without mutation",capture["schema"]==31 and len(capture["captures"])==2 and before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            verify("budget F4 exposes explicit scope identity declared AS and confirmation without mutation",capture["schema"]==32 and len(capture["captures"])==2 and before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
             command(producer,budget("*JOBQ","QBATCH",qid,"64"))
             command(producer,budget("*SBS","QBATCHSBS",sid,"64"))
             before=run("docker","exec",name,"cat","/data/.scheduler/state.json")
@@ -780,7 +780,7 @@ int main(int argc,char**argv){
             before=run("docker","exec",name,"cat","/data/.scheduler/state.json")
             capture=json.loads(run("docker","exec","--user","1001:1001",name,"/opt/writer_operator_probe","/run/probe/runtime.sock","calendar-f4","SBMJOB"))
             (args.evidence.parent/"display"/"calendar-f4.json").write_text(json.dumps(capture,indent=2)+"\n")
-            verify("calendar F4 exposes explicit occurrence zone fold missed grace and cancellation",capture["schema"]==31 and len(capture["captures"])==2 and before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            verify("calendar F4 exposes explicit occurrence zone fold missed grace and cancellation",capture["schema"]==32 and len(capture["captures"])==2 and before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
             def timed(at,zone="Etc/UTC",missed="*RUNONCE",fold="*REJECT",grace=0,route=False):
                 base="SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) JOBD(QSYS/REVBASEJD) RTGDTA(DATA)" if route else "SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) JOBD(QSYS/BUDJD)"
                 return f"{base} AT({at}) TIMEZONE({zone}) FOLD({fold}) MISSED({missed}) GRACE({grace})"
@@ -923,7 +923,7 @@ int main(int argc,char**argv){
             before=run("docker","exec",name,"cat","/data/.scheduler/state.json")
             capture=json.loads(run("docker","exec","--user","1001:1001",name,"/opt/writer_operator_probe","/run/probe/runtime.sock","series-f4","L400CTLSER"))
             (args.evidence.parent/"display"/"series-f4.json").write_text(json.dumps(capture,indent=2)+"\n")
-            verify("series F4 renders review action confirmation at both widths and cancel has no effect",capture["schema"]==31 and len(capture["captures"])==2 and before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            verify("series F4 renders review action confirmation at both widths and cancel has no effect",capture["schema"]==32 and len(capture["captures"])==2 and before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
             ctl(review["REVIEW"],"*HOLD",confirm="*NO",expected=False)
             ctl(review["REVIEW"],"*PURGE",expected=False)
             command(producer,f"L400DSPSER SERIES({controlled[1]})",False)
@@ -1023,6 +1023,93 @@ int main(int argc,char**argv){
                 time.sleep(.02)
             final=state()
             verify("weekly RELEASE retains original routing and current revocation denies every CALL",all(x["PID"] is None and x["SESSION_ID"] is None for x in statuses) and all(final["jobs"][str(n)]["policy"]==captured["jobs"][str(n)]["policy"] and final["jobs"][str(n)]["series"]==captured["jobs"][str(n)]["series"] for n in revoked))
+            command(producer,"HLDJOBQ JOBQ(QBATCH)")
+            before=state()
+            for line in [timed("2030-01-01T00:00:00")+" REPEAT(*DAILY) COUNT(*UNBOUNDED)",timed("2030-01-01T00:00:00")+" REPEAT(*DAILY) COUNT(*UNBOUNDED) WINDOW(33)",timed("2030-01-01T00:00:00")+" REPEAT(*DAILY) COUNT(3) WINDOW(2)"]:
+                command(producer,line,False)
+            verify("unbounded cursor requires explicit bounded window without numbers consumed",state()==before)
+            cursor_response=command(producer,timed("2030-01-01T00:00:00")+" REPEAT(*DAILY) COUNT(*UNBOUNDED) WINDOW(2)")
+            cursor=int(cursor_response["message"].split()[1]);initial=state()
+            members=[j for j in initial["jobs"].values() if j.get("cursor",{}).get("cursor")==cursor]
+            verify("native cursor stores captured TZif and initial complete bounded window",len(members)==2 and [j["cursor"]["ordinal"] for j in members]==[1,2] and initial["cursors"][str(cursor)]["next_ordinal"]==3 and initial["cursors"][str(cursor)]["template"]["zone"]["bytes"])
+            displayed=row(command(producer,f"WRKJOB JOB({cursor})"))
+            verify("job view exposes durable cursor identity independently of finite series",displayed["CURSOR_ID"]==str(cursor) and displayed["CURSOR_ORDINAL"]=="1" and displayed["SERIES_ID"] is None)
+            viewed=row(command(producer,f"L400DSPCUR CURSOR({cursor})"))
+            verify("cursor review reports current originals without granting authority",viewed["ORIGINAL_AUTH_CURRENT"]=="true" and viewed["WINDOW"]=="2" and viewed["CADENCE"]=="*DAILY")
+            foreign,_=client(65534)
+            command(foreign,f"L400DSPCUR CURSOR({cursor})",False)
+            cursor_args=f"CURSOR({cursor}) ACTION(*HOLD) REVIEW({viewed['REVIEW']}) CONFIRM(*YES)"
+            command(producer,cursor_args.replace("CURSOR", "L400CTLCUR CURSOR",1).replace("*YES","*NO"),False)
+            command(producer,"L400CTLCUR "+cursor_args)
+            command(producer,f"ENDJOB JOB({cursor}) OPTION(*IMMED)")
+            held=state()
+            verify("held cursor preserves freed ordinal until reviewed release",held["cursors"][str(cursor)]["status"]=="Held" and held["cursors"][str(cursor)]["next_ordinal"]==3)
+            viewed=row(command(producer,f"L400DSPCUR CURSOR({cursor})"))
+            command(producer,f"L400CTLCUR CURSOR({cursor}) ACTION(*RELEASE) REVIEW({viewed['REVIEW']}) CONFIRM(*YES)")
+            def await_ordinal(expected):
+                deadline=time.monotonic()+8
+                while True:
+                    snap=state()
+                    if snap["cursors"][str(cursor)]["next_ordinal"]==expected:return snap
+                    if time.monotonic()>deadline:raise TimeoutError(f"cursor position did not become {expected}")
+                    time.sleep(.02)
+            expanded=await_ordinal(4)
+            third=next(j for j in expanded["jobs"].values() if j.get("cursor")=={"cursor":cursor,"ordinal":3})
+            verify("tick advances position with one new member retaining captured context and zone",third["occurrence"]["local"]=="2030-01-03T00:00:00" and third["context"]==members[0]["context"] and expanded["cursors"][str(cursor)]["template"]==initial["cursors"][str(cursor)]["template"])
+            command(administrator,"RVKOBJAUT OBJ(QSYS/QBATCH) OBJTYPE(*JOBQ) USER(COMPILEUSER) AUT(*ALL)")
+            command(administrator,f"ENDJOB JOB({cursor+1}) OPTION(*IMMED)")
+            denied=state();time.sleep(.4)
+            verify("revoked original ALL prevents cursor generation despite released capacity",state()==denied and denied["cursors"][str(cursor)]["next_ordinal"]==4)
+            viewed=row(command(administrator,f"L400DSPCUR CURSOR({cursor})"))
+            verify("operator can diagnose original-owner revocation without using operator authority for tick",viewed["ORIGINAL_AUTH_CURRENT"]=="false")
+            stop();start();producer,_=client(1001);administrator,_=client(0)
+            verify("restart preserves revoked cursor position without replay",state()==denied)
+            command(administrator,"GRTOBJAUT OBJ(QSYS/QBATCH) OBJTYPE(*JOBQ) USER(COMPILEUSER) AUT(*ALL)")
+            restored=await_ordinal(5)
+            fourth=next(j for j in restored["jobs"].values() if j.get("cursor")=={"cursor":cursor,"ordinal":4})
+            verify("restored original authority resumes next ordinal without replacing old outcomes",fourth["occurrence"]["local"]=="2030-01-04T00:00:00" and restored["jobs"][str(cursor)]==denied["jobs"][str(cursor)] and restored["jobs"][str(cursor+1)]==denied["jobs"][str(cursor+1)])
+            viewed=row(command(producer,f"L400DSPCUR CURSOR({cursor})"))
+            command(producer,f"L400CTLCUR CURSOR({cursor}) ACTION(*CANCEL) REVIEW({viewed['REVIEW']}) CONFIRM(*YES)")
+            saved=state();stop();start();producer,_=client(1001)
+            verify("cancelled cursor stops generation and preserves complete ledger across restart",state()==saved and saved["cursors"][str(cursor)]["status"]=="Cancelled")
+            administrator,_=client(0)
+            command(administrator,"GRTOBJAUT OBJ(QSYS/RTGNEW) OBJTYPE(*RTGE) USER(COMPILEUSER) AUT(*USE)")
+            routed=int(command(producer,timed("2030-01-01T00:00:00",route=True)+" REPEAT(*WEEKLY) COUNT(*UNBOUNDED) WINDOW(1)")["message"].split()[1])
+            routed_saved=state()
+            command(administrator,"RVKOBJAUT OBJ(QSYS/RTGNEW) OBJTYPE(*RTGE) USER(COMPILEUSER) AUT(*ALL)")
+            command(producer,f"ENDJOB JOB({routed}) OPTION(*IMMED)")
+            route_denied=state();time.sleep(.4)
+            verify("cursor materializer revalidates captured routing authority without fallback",state()==route_denied and route_denied["cursors"][str(routed)]["next_ordinal"]==2)
+            viewed=row(command(producer,f"L400DSPCUR CURSOR({routed})"))
+            verify("weekly cursor reports original routing revocation and captured cadence",viewed["ORIGINAL_AUTH_CURRENT"]=="false" and viewed["CADENCE"]=="*WEEKLY" and route_denied["cursors"][str(routed)]["template"]==routed_saved["cursors"][str(routed)]["template"])
+            command(producer,f"L400CTLCUR CURSOR({routed}) ACTION(*CANCEL) REVIEW({viewed['REVIEW']}) CONFIRM(*YES)")
+            executed=int(command(producer,timed("2000-01-01T00:00:00")+" REPEAT(*DAILY) COUNT(*UNBOUNDED) WINDOW(1)")["message"].split()[1])
+            command(producer,"RLSJOBQ JOBQ(QBATCH)")
+            deadline=time.monotonic()+10
+            while True:
+                first_status=row(command(producer,f"WRKJOB JOB({executed})"))
+                if first_status["STATE"]=="Completed":break
+                if time.monotonic()>deadline:raise TimeoutError("cursor native CALL did not complete")
+                time.sleep(.02)
+            command(producer,"HLDJOBQ JOBQ(QBATCH)")
+            deadline=time.monotonic()+10
+            while True:
+                executed_snapshot=state()
+                executed_members=[j for j in executed_snapshot["jobs"].values() if j.get("cursor",{}).get("cursor")==executed]
+                if any(j["state"]=="Queued" for j in executed_members) and not any(j["state"] in ["Starting","Running","RunningHeld","Ending","Interrupted"] for j in executed_members):break
+                if time.monotonic()>deadline:raise TimeoutError("cursor workers did not settle under held queue")
+                time.sleep(.02)
+            completed_members=[j for j in executed_members if j["state"]=="Completed"]
+            session_record=json.loads(run("docker","exec",name,"cat","/data/.scheduler/sessions.json"))
+            completed_numbers={j["number"] for j in completed_members}
+            sessions=[binding["session"] for binding in session_record["bindings"] if binding["number"] in completed_numbers]
+            verify("real cursor CALL completes with distinct durable worker sessions and bounded pending window",first_status["SESSION_ID"] is not None and len(completed_members)>=1 and len(sessions)==len(completed_members) and len(sessions)==len(set(sessions)) and sum(j["state"]=="Queued" for j in executed_members)==1)
+            verify("executed cursor preserves complete ordinal ledger and original admission",sorted(j["cursor"]["ordinal"] for j in executed_members)==list(range(1,len(executed_members)+1)) and all(j["context"]==executed_members[0]["context"] for j in executed_members))
+            viewed=row(command(producer,f"L400DSPCUR CURSOR({executed})"))
+            command(producer,f"L400CTLCUR CURSOR({executed}) ACTION(*CANCEL) REVIEW({viewed['REVIEW']}) CONFIRM(*YES)")
+            completed_saved=state();completed_sessions=run("docker","exec",name,"cat","/data/.scheduler/sessions.json");stop();start();producer,_=client(1001)
+            verify("executed cursor results sessions and cancelled pending ledger survive restart without replay",state()==completed_saved and run("docker","exec",name,"cat","/data/.scheduler/sessions.json")==completed_sessions)
+
         command(producer, "CRTOUTQ OUTQ(QSYS/LIFEQ) TEXT('synthetic queue')")
         qid=row(command(producer,"DSPOUTQ OUTQ(QSYS/LIFEQ)"))["QUEUE_ID"]
         foreign,_=client(65534)

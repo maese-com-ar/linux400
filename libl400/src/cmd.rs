@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 31;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 32;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -33,12 +33,12 @@ impl CommandMetadata {
             | "L400DSPDEF" | "L400DLTCLS" | "L400DLTJOBD" | "L400DSPLEG" | "L400RCVLEG"
             | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD"
             | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ"
-            | "L400DSPSER" | "L400CTLSER" | "L400CHGBUD" | "L400DSPBUD" | "L400CRTRTG"
-            | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS"
-            | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR"
-            | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPWAIT" | "L400SPOOL" | "WRKSPLF"
-            | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL"
-            | "RLSSPOOL" => "L2",
+            | "L400DSPCUR" | "L400CTLCUR" | "L400DSPSER" | "L400CTLSER" | "L400CHGBUD"
+            | "L400DSPBUD" | "L400CRTRTG" | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS"
+            | "L400REVJOBD" | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD"
+            | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPWAIT"
+            | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ"
+            | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -1865,14 +1865,21 @@ const SUBMIT_JOB_PARAMS: &[CommandParameter] = &[
         name: "REPEAT",
         type_: "CHAR",
         required: false,
-        values: "*DAILY,*WEEKLY; finite civil recurrence, complete series admits atomically",
+        values: "*DAILY,*WEEKLY; civil recurrence; finite series admits atomically",
         default: "",
     },
     CommandParameter {
         name: "COUNT",
+        type_: "CHAR",
+        required: false,
+        values: "2..32 finite or *UNBOUNDED with explicit WINDOW(1..32); required with REPEAT",
+        default: "",
+    },
+    CommandParameter {
+        name: "WINDOW",
         type_: "INT",
         required: false,
-        values: "2..32; required with REPEAT; any gap rejects complete series",
+        values: "1..32; required only with COUNT(*UNBOUNDED)",
         default: "",
     },
 ];
@@ -1898,6 +1905,43 @@ const BUDGET_REFERENCE_PARAMS: &[CommandParameter] = &[
         required: true,
         values: "reviewed persistent identity",
         default: "",
+    },
+];
+const CURSOR_DISPLAY_PARAMS: &[CommandParameter] = &[CommandParameter {
+    name: "CURSOR",
+    type_: "INT",
+    required: true,
+    values: "original durable cursor number",
+    default: "",
+}];
+const CURSOR_CONTROL_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "CURSOR",
+        type_: "INT",
+        required: true,
+        values: "original durable cursor number",
+        default: "",
+    },
+    CommandParameter {
+        name: "ACTION",
+        type_: "CHAR",
+        required: true,
+        values: "*HOLD,*RELEASE,*CANCEL",
+        default: "",
+    },
+    CommandParameter {
+        name: "REVIEW",
+        type_: "CHAR",
+        required: true,
+        values: "exact current cursor review token",
+        default: "",
+    },
+    CommandParameter {
+        name: "CONFIRM",
+        type_: "CHAR",
+        required: true,
+        values: "*YES",
+        default: "*NO",
     },
 ];
 const SERIES_DISPLAY_PARAMS: &[CommandParameter] = &[CommandParameter {
@@ -2855,6 +2899,18 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         parameters: BATCH_QUEUE_DELETE_PARAMS,
     },
     CommandMetadata {
+        name: "L400DSPCUR",
+        text: "Review durable civil cursor and original authority",
+        authority: "Current original queue and subsystem *ALL",
+        parameters: CURSOR_DISPLAY_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400CTLCUR",
+        text: "Control exactly reviewed durable cursor generation",
+        authority: "Current original queue and subsystem *ALL",
+        parameters: CURSOR_CONTROL_PARAMS,
+    },
+    CommandMetadata {
         name: "L400DSPSER",
         text: "Review entire durable series",
         authority: "Current queue and subsystem *ALL",
@@ -3464,6 +3520,8 @@ mod tests {
         "WRKJOBQ",
         "L400WRKSBS",
         "L400DSPSBS",
+        "L400DSPCUR",
+        "L400CTLCUR",
         "L400DSPSER",
         "L400CTLSER",
         "L400CHGBUD",

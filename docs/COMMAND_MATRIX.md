@@ -136,3 +136,11 @@ La tabla histórica anterior describe rutas directas y no acredita el nuevo sche
 ## Data areas autenticadas — subconjunto F05
 
 CRTDTAARA, CHGDTAARA, DSPDTAARA y RTVDTAARA usan namespace/autoridades y journal del servicio. TYPE(*CHAR), LEN 1–2000, bytes ASCII imprimibles y rangos POS/LEN con padding, sin truncamiento. Respuesta estructurada conserva espacios; RTVDTAARA no asigna variables CL. Metadata schema 12, estado L2 parcial; ruta directa local y ABI tipada no se infieren. Contrato y límites: [D05A](architecture/D05A-data-areas.md). No acepta G05 ni full.
+
+### Cursor diario/semanal durable — 2026-10-09
+
+| Comando | Alcance userspace verificado | Límite |
+| --- | --- | --- |
+| SBMJOB | COUNT(*UNBOUNDED) exige WINDOW1..32 y calendario explícito; *ALL actual de JOBQ/SBS originales; ledger atómico con TZif capturado | Historial16MiB, horizonte/TZif acotados; no calendario arbitrario ni gate completo |
+| L400DSPCUR | Vista privada revisada del cursor y autorización original actual | *ALL actual en ambos originales; no credencial reutilizable |
+| L400CTLCUR | Hold/release/cancel confirmado de cursor revisado y miembros pendientes | Rechaza miembros activos/inciertos; no señales, purge ni replay |

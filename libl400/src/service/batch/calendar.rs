@@ -25,12 +25,22 @@ pub(super) fn admission(f: &BTreeMap<String, String>) -> io::Result<Option<Occur
     let grace = required("GRACE")?.parse().map_err(io::Error::other)?;
     calendar::resolve(required("AT")?, required("TIMEZONE")?, fold, grace, missed).map(Some)
 }
+pub(super) struct CursorPlan {
+    pub start_local: String,
+    pub zone: calendar::CapturedZone,
+    pub cadence: Cadence,
+    pub fold: Fold,
+    pub grace: u32,
+    pub missed: MissedPolicy,
+    pub window: u16,
+}
 pub(super) enum Plan {
+    Cursor(CursorPlan),
     Single(Option<Occurrence>),
     Recurring(Cadence, Vec<Occurrence>),
 }
 pub(super) fn plan(f: &BTreeMap<String, String>) -> io::Result<Plan> {
-    if !f.contains_key("REPEAT") && !f.contains_key("COUNT") {
+    if !f.contains_key("REPEAT") && !f.contains_key("COUNT") && !f.contains_key("WINDOW") {
         return admission(f).map(Plan::Single);
     }
     let cadence = match f.get("REPEAT").map(String::as_str) {
@@ -40,9 +50,7 @@ pub(super) fn plan(f: &BTreeMap<String, String>) -> io::Result<Plan> {
     };
     let count = f
         .get("COUNT")
-        .ok_or_else(|| io::Error::other("COUNT required"))?
-        .parse()
-        .map_err(io::Error::other)?;
+        .ok_or_else(|| io::Error::other("COUNT required"))?;
     let required = |k: &str| {
         f.get(k)
             .filter(|s| !s.is_empty())
@@ -59,6 +67,28 @@ pub(super) fn plan(f: &BTreeMap<String, String>) -> io::Result<Plan> {
         "*SKIP" => MissedPolicy::Skip,
         _ => return Err(io::Error::other("Explicit MISSED required")),
     };
+    let grace = required("GRACE")?.parse().map_err(io::Error::other)?;
+    if count == "*UNBOUNDED" {
+        let window: u16 = required("WINDOW")?.parse().map_err(io::Error::other)?;
+        if !(1..=32).contains(&window) {
+            return Err(io::Error::other("WINDOW requires1..32"));
+        }
+        let zone = calendar::CapturedZone::read(required("TIMEZONE")?)?;
+        zone.resolve(required("AT")?, fold, grace, missed)?;
+        return Ok(Plan::Cursor(CursorPlan {
+            start_local: required("AT")?.clone(),
+            zone,
+            cadence,
+            fold,
+            grace,
+            missed,
+            window,
+        }));
+    }
+    if f.contains_key("WINDOW") {
+        return Err(io::Error::other("WINDOW only applies to COUNT(*UNBOUNDED)"));
+    }
+    let count = count.parse().map_err(io::Error::other)?;
     calendar::resolve_recurrence(
         required("AT")?,
         required("TIMEZONE")?,

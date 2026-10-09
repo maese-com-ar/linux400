@@ -245,3 +245,14 @@ TZif capturado, bloqueo explícito y controles revisados, probados en userspace.
 El adaptador autenticado y tick siguen pendientes: COUNT indefinido y comandos
 operativos de cursor no están habilitados. La interfaz actual conserva metadata31
 con recurrencia diaria/semanal finita2..32 y sus controles existentes.
+
+Adaptador de cursor (metadata32): SBMJOB REPEAT(*DAILY|*WEEKLY)
+COUNT(*UNBOUNDED) WINDOW(1..32) con AT/TIMEZONE/MISSED/GRACE completos. Requiere
+*ALL actual de JOBQ/SBS originales; la ventana acota jobs pendientes/inciertos,
+no duración o historial. F4 ofrece WINDOW vacío y ayuda de COUNT; cancelarlo no
+admite jobs. WRKJOB agrega CURSOR_ID/CURSOR_ORDINAL. L400DSPCUR CURSOR(id) devuelve
+REVIEW y ORIGINAL_AUTH_CURRENT; L400CTLCUR CURSOR(id) ACTION(*HOLD|*RELEASE|*CANCEL)
+REVIEW(token) CONFIRM(*YES) controla generación y pendientes. ENDJOB de un miembro
+no detiene el cursor. Revisión se invalida con cambios del snapshot; reconsultar
+antes de confirmar. El tick revalida al titular original y no adopta permisos
+prestados del operador. Ledger, fechas fallidas y límites están en D05.

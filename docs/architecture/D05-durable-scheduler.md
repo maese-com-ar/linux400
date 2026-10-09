@@ -657,3 +657,40 @@ COUNT indefinido, comandos de cursor o tick automático autenticado. Metadata de
 consola permanece31; no se acepta G05, ISO ni full por estas APIs internas.
 Migración de schema9 a10 conserva Daily/Weekly explícitos; schemas anteriores
 no pueden introducir un ledger de cursor bajo etiqueta antigua.
+
+## Adaptador autenticado de cursor (metadata32)
+
+SBMJOB REPEAT(*DAILY|*WEEKLY) COUNT(*UNBOUNDED) WINDOW(1..32) requiere AT,
+TIMEZONE, MISSED y GRACE explícitos (FOLD conserva rechazo por defecto). Captura
+TZif mediante el lector protegido existente; ningún cliente aporta bytes de zona
+ni reloj. Requiere *ALL actual de cola y subsistema originales, además de las
+comprobaciones CALL/JOBD/CLS/routing existentes. COUNT2..32 sigue admitiendo una
+serie finita atómica; WINDOW fuera de *UNBOUNDED se rechaza sin consumir números.
+
+El tick del servicio revisa hasta cuatro cursores activos por vuelta y materializa
+hasta un miembro por cursor. La rotación en memoria es sólo una ayuda para repartir
+turnos: tras reinicio la posición válida proviene exclusivamente del ledger. Bajo
+read lock del catálogo y mutex del scheduler, reconstruye la identidad NSS del
+titular original, compara perfil y grupos capturados, verifica *ALL actual de ambos
+objetos/IDs y las definiciones/ruta/contexto y admisión CALL originales. No utiliza
+la autoridad de un operador conectado para generar. Revocación, reemplazo, cambio
+NSS, presupuesto insuficiente o capacidad de snapshot detienen esa materialización
+sin saltar fecha/ordinal, refrescar admisión ni afectar otros cursores/jobs.
+Persistencia fallida que deja el store inseguro propaga su error; no continúa con
+memoria obsoleta. Ventana llena, catálogo ocupado, stop o recovery pendiente no
+materializan; un intento Interrupted ocupa ventana hasta RCVJOB confirmado.
+
+L400DSPCUR CURSOR(id) muestra revisión, estado, ventana, siguiente posición,
+bloqueo, cadencia, cantidad histórica y ORIGINAL_AUTH_CURRENT. Este último campo
+informa autorización/definiciones del titular, no capacidad de presupuesto ni
+promesa de ejecución. L400CTLCUR agrega ACTION(*HOLD|*RELEASE|*CANCEL), REVIEW y
+CONFIRM(*YES), exige NSS y *ALL actuales del operador en ambos originales y nunca
+reintenta ni purga. WRKJOB muestra CURSOR_ID/CURSOR_ORDINAL por miembro.
+ENDJOB sobre un miembro libera ventana: no cancela la generación del cursor;
+utilizar L400CTLCUR ACTION(*CANCEL) para detener las ocurrencias futuras.
+
+Se conserva límite16MiB/horizonte civil/TZif; no calendario mensual arbitrario,
+purga/retención ilimitada ni garantía de equidad/latencia de dispatch. Worker
+vuelve a comprobar originales y autoridad antes de CALL; revocar sólo *ALL puede
+detener generación mientras *USE aún permite miembros ya admitidos. No se acepta
+G05 completo, ISO ni full por pruebas de este subconjunto en userspace.

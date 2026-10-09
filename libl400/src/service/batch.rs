@@ -1,5 +1,6 @@
 //! Authenticated admission and executor ownership for the durable scheduler.
 mod calendar;
+mod cursors;
 pub(super) mod definitions;
 mod legacy;
 pub(super) mod objects;
@@ -21,7 +22,7 @@ use std::{
     process::ExitStatus,
     sync::{
         Arc, Mutex, RwLock,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread::JoinHandle,
 };
@@ -261,6 +262,7 @@ pub(super) struct Manager {
     store: Arc<Mutex<Scheduler>>,
     controls: Mutex<BTreeMap<u64, Arc<Control>>>,
     workers: Mutex<Vec<JoinHandle<()>>>,
+    cursor_turn: AtomicU64,
     root: std::path::PathBuf,
 }
 impl Manager {
@@ -340,6 +342,7 @@ impl Manager {
             store: Arc::new(Mutex::new(store)),
             controls: Mutex::new(BTreeMap::new()),
             workers: Mutex::new(Vec::new()),
+            cursor_turn: AtomicU64::new(0),
             root: root.into(),
         }))
     }
@@ -392,7 +395,9 @@ impl Manager {
     pub(super) fn handles(command: &str) -> bool {
         matches!(
             command,
-            "L400DSPSER"
+            "L400DSPCUR"
+                | "L400CTLCUR"
+                | "L400DSPSER"
                 | "L400CTLSER"
                 | "L400CHGBUD"
                 | "L400DSPBUD"
@@ -433,6 +438,8 @@ impl Manager {
         let command = request.command.trim().to_ascii_uppercase();
         let fields = crate::cl::parse_fields(&request.arguments.join(" ")).map_err(invalid)?;
         let allowed: &[&str] = match command.as_str() {
+            "L400DSPCUR" => &["CURSOR"],
+            "L400CTLCUR" => &["CURSOR", "ACTION", "REVIEW", "CONFIRM"],
             "L400DSPSER" => &["SERIES"],
             "L400CTLSER" => &["SERIES", "ACTION", "REVIEW", "CONFIRM"],
             "L400CHGBUD" => &["SCOPE", "OBJ", "OBJID", "ASMB", "CONFIRM"],
@@ -443,7 +450,7 @@ impl Manager {
             "L400DSPSBS" => &["SBS", "OBJID"],
             "SBMJOB" => &[
                 "CMD", "JOB", "JOBQ", "JOBPTY", "JOBD", "RTGDTA", "AT", "TIMEZONE", "FOLD",
-                "MISSED", "GRACE", "REPEAT", "COUNT",
+                "MISSED", "GRACE", "REPEAT", "COUNT", "WINDOW",
             ],
             "WRKJOBQ" | "HLDJOBQ" | "RLSJOBQ" => &["JOBQ"],
             "CHGJOBQ" => &["JOBQ", "MAXACT"],
@@ -467,6 +474,9 @@ impl Manager {
             return Err(invalid("WRKUSRJOB currently supports USER(*CURRENT|*ALL)"));
         }
         let mut store = locked(&self.store)?;
+        if matches!(command.as_str(), "L400DSPCUR" | "L400CTLCUR") {
+            return cursors::command(session, &mut store, &command, &fields);
+        }
         if matches!(command.as_str(), "L400DSPSER" | "L400CTLSER") {
             return series::command(session, &mut store, &command, &fields);
         }
@@ -556,6 +566,20 @@ impl Manager {
                 policy: definition.map(|(_, p)| p),
             };
             let number = match plan {
+                calendar::Plan::Cursor(c) => {
+                    let template = crate::scheduler::cursors::Template {
+                        admission,
+                        start_local: c.start_local,
+                        zone: c.zone,
+                        cadence: c.cadence,
+                        fold: c.fold,
+                        grace: c.grace,
+                        missed: c.missed,
+                        window: c.window,
+                    };
+                    cursors::authorize(session, binding)?;
+                    store.submit_cursor(template)?
+                }
                 calendar::Plan::Single(o) => store.submit_occurrence(admission, o)?,
                 calendar::Plan::Recurring(cadence, v) => {
                     store.submit_recurring_series(admission, v, cadence)?
@@ -746,6 +770,8 @@ impl Manager {
                         "ORDINAL",
                         "COUNT",
                         "CADENCE",
+                        "CURSOR_ID",
+                        "CURSOR_ORDINAL",
                     ]
                     .into_iter()
                     .map(str::to_string)
@@ -783,6 +809,8 @@ impl Manager {
                                     .as_ref()
                                     .and_then(|s| s.cadence)
                                     .map(|c| c.keyword().into()),
+                                job.cursor.as_ref().map(|c| c.cursor.to_string()),
+                                job.cursor.as_ref().map(|c| c.ordinal.to_string()),
                             ]
                         })
                         .collect(),
@@ -1017,6 +1045,7 @@ impl Manager {
             }
         }
         drop(workers);
+        self.materialize_cursors(&catalog, guard.as_ref(), &stop)?;
         let job = match locked(&self.store)?.claim_next() {
             Ok(job) => job,
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => None,

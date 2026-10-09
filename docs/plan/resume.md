@@ -2,6 +2,66 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Cursor autenticado y tick acotado — 2026-10-09
+
+Checkpoint core0c6dda0da1f2165efc1f4eab9f5ed9d9f12b9aa9 publicado en la misma
+WIP/PR17 draft/main; cuatro ramas conservadas. CI37996942944 terminal failure:
+Tests+smoke success, BuildISO falla en Prepare image exit1. Sin rerun; anotación
+sólo genérica. Lectura explícita del job distinto de b303802/run37996027934 fue
+rechazada Forbidden por receptor logs; no ruta alternativa ni reiteración.
+No atribuir estos exit1 a una cuota nueva; antecedente125 con stderr de Andrés
+sí acredita cuota anónima. Este bloque agrega error annotation acotada/escapada
+al helper para que próximo CI identifique rechazo de cooldown/cache/pull con
+su causa concreta, preservando exitcode. La confirmación posterior de Andrés autorizó usar secretos ya configurados:
+CI se implementó separado en059ca72 y corrección de contextos en cd12ea1, sin
+valores consultados/copias/credenciales nuevas; sólo login oficial4.6.0 fijado por
+SHA y logout inmediato/normal. Primer CI059ca72 no creó jobs: runner.temp no
+estaba permitido en job.env; corregido a step.env según docs oficiales, sin
+reescritura remota ni relanzar aquel run. CIcd12ea1 run37998892135 está en curso.
+Login exitoso autoriza un coldpull original; sin éxito --no-pull. Provenance
+secret-free se guarda como artifact y notice con digest/fecha/ID. ISO pendiente
+hasta resultado real terminal; no se reinicia login Cloud.
+
+Adaptador COUNT(*UNBOUNDED) exige WINDOW1..32 y calendario completo y lectorTZif
+protegido. Metadata32 cambia COUNT a CHAR y añade WINDOW y L400DSPCUR/L400CTLCUR;
+WRKJOB agrega CURSOR_ID/CURSOR_ORDINAL. *ALL actual de cola y subsistema original
+para admisión/control; ninguna excepción por owner. Tick hasta4 cursores/1 nuevo
+miembro cada uno por vuelta, con rotación temporal sólo como ayuda de reparto.
+Antes de generar, bajo read lock de catálogo y mutex de snapshot, reconstruye
+NSS del titular capturado, exige perfil/grupos originales, *ALL de ambos IDs,
+contexto JOBD/policy/routing originales y CALL autorizado actual. No toma derechos
+del operador ni refresca admisión. Ventana llena/stop/catálogo ocupado/recovery
+no generan; revocación, presupuesto o límite de snapshot conservan posición.
+Fallo persistente inseguro propaga error. Recovery Interrupted consume ventana
+hasta RCVJOB autenticado confirmado; no vuelve a generar ese ordinal.
+
+L400DSPCUR expone revisión/estado/posición/bloqueo/ventana/cadencia/historial y
+ORIGINAL_AUTH_CURRENT (autoridad/definiciones, no presupuesto ni promesa de efecto).
+L400CTLCUR exige REVIEW/CONFIRM*YES y puede hold/release/cancel sólo sin miembros
+activos/inciertos, conservando todos los resultados y ledger. ENDJOB de un miembro
+NO cancela el cursor, puede liberar ventana; cancelar generación explícitamente.
+Drivers agregados a listas userspace/rootfs; scripts y camposF4 verificados sin
+prometer ISO. Límites16MiB,1970..2099/TZif y gatefull/G05 permanecen.
+
+Formato/Clippy estricto/build agrupado y682 tests Rust pasan (9 nuevos adaptador:
+revocación de ambos originales, NSS obsoleto, IDs reemplazados, catálogo ocupado,
+stop, reinicio/ACK, concurrencia/rotación, controles confirmados y no acceso a
+catálogo cuando el cursor está ocioso).17 tests offline
+cache/provenance/anotación y scanner no-stubs pasan; auditoría oficial fresca
+Rust1.99 y28crates sin fuentes unresolved, excepción LLVM23/InkwellLLVM22 vigente.
+Cgroup host readonly sin delegación ni intento de privilegios. Regresión nativa
+spool/batch1125 checks pasa con metadata32/schema10 y binarios finales, incluyendo
+CALL real con sesiones durables y reinicio sin replay de resultados ni bindings.
+Conservar evidencias de expectativas metadata31 corregidas,
+colisión response del fixture corregida y tercer intento interrumpido al detectar
+colisión args/Namespace antes de su fallo inevitable. Luego un rechazo declarado
+Catalog busy antes de admitir cursores mostró contención del tick nuevo: se
+quitó su acceso al catálogo si no hay capacidad que materializar y se probó esa
+ruta. Suite ampliada final completa pasó; no reintentos ocultos. No guardas relajadas ni
+tests omitidos; artefactos Rust reutilizados en estas correcciones Python.
+Evidencia: output/validation/cloud-cursor-adapter-20261009. SQL/Postgres, mensajes
+y kernel previos conservan fecha/proveniencia y no son checks nuevos de este bloque.
+
 ## Cursor durable: núcleo verificado, adaptador pendiente — 2026-10-09
 
 Bloque confiable userspace schema10: snapshot único guarda cursor, TZif capturado,
