@@ -325,28 +325,28 @@ pub fn resolve(
     if !path.starts_with(&root) {
         return Err(invalid("Timezone alias escapes trusted root"));
     }
+    let b = read_zone_file(&path, fs::metadata("/")?.uid())?;
+    resolve_bytes(local, timezone, &b, fold, grace_seconds, missed)
+}
+fn read_zone_file(path: &Path, expected_uid: u32) -> io::Result<Vec<u8>> {
     let f = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)?;
     let m = f.metadata()?;
-    if !m.is_file()
-        || m.uid() != fs::metadata("/")?.uid()
-        || m.mode() & 0o022 != 0
-        || m.len() > 1024 * 1024
-    {
+    if !m.is_file() || m.uid() != expected_uid || m.mode() & 0o022 != 0 || m.len() > 1024 * 1024 {
         return Err(invalid(format!(
             "Unsafe system timezone file: regular={} owner={} expected={} mode={:o} bytes={}",
             m.is_file(),
             m.uid(),
-            fs::metadata("/")?.uid(),
+            expected_uid,
             m.mode(),
             m.len()
         )));
     }
     let mut b = Vec::new();
     f.take(1024 * 1024 + 1).read_to_end(&mut b)?;
-    resolve_bytes(local, timezone, &b, fold, grace_seconds, missed)
+    Ok(b)
 }
 
 /// Trusted admission payload; service must authenticate all original dependencies.
@@ -361,6 +361,23 @@ pub struct Admission {
 #[cfg(test)]
 mod tests {
     use super::super::tests::{context, fixture};
+    pub(super) fn fixture_resolve(
+        local: &str,
+        zone: &str,
+        fold: Fold,
+        grace: u32,
+        missed: MissedPolicy,
+    ) -> io::Result<Occurrence> {
+        let bytes: &[u8] = match zone {
+            "Etc/UTC" => include_bytes!("../../tests/fixtures/timezone/utc.tzif"),
+            "America/New_York" => include_bytes!("../../tests/fixtures/timezone/new-york.tzif"),
+            "America/Argentina/Buenos_Aires" => {
+                include_bytes!("../../tests/fixtures/timezone/buenos-aires.tzif")
+            }
+            _ => return Err(invalid("Fixture timezone unavailable")),
+        };
+        resolve_bytes(local, zone, bytes, fold, grace, missed)
+    }
     use super::*;
     fn bytes(dynamic: bool) -> Vec<u8> {
         let mut b = b"TZif\0".to_vec();
@@ -480,15 +497,17 @@ mod tests {
         );
     }
     #[test]
-    fn real_system_iana_transitions_and_zones() {
+    fn captured_iana_transitions_and_zones() {
         let l = "2026-11-01T01:30:00";
-        let a = resolve(l, "America/New_York", Fold::First, 0, MissedPolicy::RunOnce).unwrap();
-        let z = resolve(l, "America/New_York", Fold::Last, 0, MissedPolicy::RunOnce).unwrap();
+        let a =
+            fixture_resolve(l, "America/New_York", Fold::First, 0, MissedPolicy::RunOnce).unwrap();
+        let z =
+            fixture_resolve(l, "America/New_York", Fold::Last, 0, MissedPolicy::RunOnce).unwrap();
         assert_eq!(z.due_utc - a.due_utc, 3600);
         assert_eq!(a.offset_seconds, -14400);
         assert_eq!(z.offset_seconds, -18000);
         assert!(
-            resolve(
+            fixture_resolve(
                 "2026-03-08T02:30:00",
                 "America/New_York",
                 Fold::Reject,
@@ -497,8 +516,8 @@ mod tests {
             )
             .is_err()
         );
-        let utc = resolve(l, "Etc/UTC", Fold::Reject, 0, MissedPolicy::RunOnce).unwrap();
-        let ar = resolve(
+        let utc = fixture_resolve(l, "Etc/UTC", Fold::Reject, 0, MissedPolicy::RunOnce).unwrap();
+        let ar = fixture_resolve(
             l,
             "America/Argentina/Buenos_Aires",
             Fold::Reject,
@@ -626,6 +645,7 @@ mod tests {
 #[cfg(test)]
 mod integration_tests {
     use super::super::tests::{context, fixture};
+    use super::tests::fixture_resolve;
     use super::*;
     #[test]
     fn fixed_footer_exact_complete_and_dynamic_rules_not_extrapolated() {
@@ -676,7 +696,7 @@ mod integration_tests {
             elapsed_seconds: 1,
             routing: None,
         };
-        let o = resolve(
+        let o = fixture_resolve(
             "2026-10-09T12:00:00",
             "Etc/UTC",
             Fold::Reject,
@@ -722,5 +742,44 @@ mod integration_tests {
         );
         assert_eq!(s.snapshot().unwrap().jobs[&numbers[1]].policy, Some(p));
         assert_eq!(s.snapshot().unwrap().jobs[&numbers[1]].occurrence, Some(o));
+    }
+}
+#[cfg(test)]
+mod file_security_tests {
+    use super::*;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    #[test]
+    fn unsafe_group_world_modes_wrong_owner_and_alias_are_rejected_without_change() {
+        let r = tempfile::tempdir().unwrap();
+        let path = r.path().join("zone");
+        let bytes = include_bytes!("../../tests/fixtures/timezone/utc.tzif");
+        fs::write(&path, bytes).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let uid = fs::metadata(&path).unwrap().uid();
+        assert_eq!(read_zone_file(&path, uid).unwrap(), bytes);
+        assert!(read_zone_file(&path, uid.wrapping_add(1)).is_err());
+        for mode in [0o620, 0o602, 0o777] {
+            fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+            assert!(read_zone_file(&path, uid).is_err());
+            assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, mode);
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let alias = r.path().join("alias");
+        symlink(&path, &alias).unwrap();
+        assert!(read_zone_file(&alias, uid).is_err());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
+    #[test]
+    fn directory_and_oversized_timezone_rejected_before_parse() {
+        let r = tempfile::tempdir().unwrap();
+        let uid = fs::metadata(r.path()).unwrap().uid();
+        assert!(read_zone_file(r.path(), uid).is_err());
+        let path = r.path().join("large");
+        let f = File::create(&path).unwrap();
+        f.set_len(1024 * 1024 + 1).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(read_zone_file(&path, uid).is_err());
+        assert_eq!(fs::metadata(&path).unwrap().len(), 1024 * 1024 + 1);
     }
 }

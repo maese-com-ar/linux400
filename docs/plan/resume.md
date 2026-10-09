@@ -22,7 +22,7 @@ Todos los derechos actuales se revalidan antes CALL, incluidos routing revocado;
 ambos presupuestos/clases originales se preservan. No early/duplicate por reloj atrás.
 
 1195 checks nativos:580 spool/calendario,123 mensajes,8 núcleo y484 runtime/PostgreSQL18.6.
-638 tests Rust, diez nuevos: civil/bisiesto, gap/fold/zonas, TZif/provenance/inválidos,
+640 tests Rust, doce nuevos: civil/bisiesto, gap/fold/zonas, TZif/provenance/inválidos,
 reloj/restart/no replay, SKIP/held/margen, atomicidad/migración6 y recursos conjuntos.
 Fmt/Clippy -D warnings/locked frozen userspace tests/build/scanner/Python pasaron.
 Evidencia nativa, publicación ordinaria, SHA/CI terminal y recuperación exacta en
@@ -40,7 +40,14 @@ reinicio, no weakening ni tests deshabilitados. Revocación histórica sigue no 
 CI inicial37982734878 falló en libl400; log remoto denegado403, sin eludirlo ni
 cambiar identidad. Anotaciones originales sólo contienen exit101; workflow ahora
 publica contexto acotado de fallos como anotaciones preservando el exit original,
-sin omitir tests. Evidencia de diagnóstico y estado terminal en summary.json.
+sin omitir tests. Diagnóstico37983519690: archivos timezone root-owned modo0777
+son inseguros y siguen rechazados. DST usa ahora fixtures TZif2026b con provenance/
+SHA capturadas; dos tests nuevos verifican modos022/777, owner distinto, alias,
+directorio y tamaño sin modificar datos ni permisos del sistema. Prueba nativa del
+lector real protegido continúa obligatoria. No se debilitó el guard ni se omitió
+ninguna aserción DST. Reproducción local del comando CI agotó disco por variantes
+de Cargo; sólo cachés regenerables obsoletas limpiadas, manifiesto preservado.
+Evidencia de diagnóstico y estado terminal en summary.json.
 
 Límites: una ocurrencia,1970..2099, transición explícita o footer POSIX fijo; sin
 leap seconds, extrapolación DST, recurrencia, series o calendario de exclusiones.

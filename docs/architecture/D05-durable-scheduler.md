@@ -506,3 +506,11 @@ Dispatch conserva prioridades/cupos y ambos presupuestos, revalida NSS/objetos/
 permisos/routing antes de CALL. No certifica transacción entre catálogo y snapshot,
 recurrencia, IBM ni perfil full. Cgroup delegado continúa pendiente: mount cloud
 readonly; no se intentan remounts, privilegios o habilitación de controladores.
+
+
+Los unit tests DST usan fixtures TZif2026b capturadas con SHA/provenance, independientes
+de la seguridad de los archivos del runner. El lector de runtime conserva rechazo
+de modo0777/root-owned observado en CI, además de owner/alias/tamaño. Tests de
+seguridad usan exclusivamente archivos temporales; prueba nativa cubre consulta
+real protegida. Anotaciones CI acotadas conservan fallos/código original, sin
+consultar el endpoint de logs que devolvió403 ni cambiar permisos del runner.
