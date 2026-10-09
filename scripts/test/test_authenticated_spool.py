@@ -388,6 +388,27 @@ int main(int argc,char**argv){
                 if not param:
                     log=command(producer,f"DSPJOBLOG JOB({n})")["message"]
                     verify("native child observes actual CPU and address-space limits","CPU=1 AS=67108864" in log)
+            current_definition=json.loads(command(producer,"L400DSPJOBD JOBD(QSYS/GOODDESC)")["message"])
+            state=json.loads(run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            verify("new JOBD v2 captures exact persistent default queue identity",current_definition["version"]==2 and current_definition["queue_id"]==state["catalog_queues"]["QBATCH"]["queue_id"])
+            command(producer,"L400CRTJOBD JOBD(QSYS/LEGACYDESC) CLS(QSYS/GOODCLS) CURLIB(QSYS) INLLIBL(QSYS QGPL)")
+            command(producer,"HLDJOBQ JOBQ(QBATCH)")
+            admitted_legacy=int(command(producer,"SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) JOBD(QSYS/LEGACYDESC)")["message"].split()[1])
+            stop();fixture("legacy-definition-"+str(admitted_legacy));start();producer,_=client(1001)
+            legacy_payload=json.loads(command(producer,"L400DSPJOBD JOBD(QSYS/LEGACYDESC)")["message"])
+            verify("legacy definition inspection never synthesizes a queue identity",legacy_payload["version"]==1 and "queue_id" not in legacy_payload)
+            before=run("docker","exec",name,"cat","/data/.scheduler/state.json")
+            command(producer,"SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) JOBD(QSYS/LEGACYDESC)",False)
+            command(producer,"SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) JOBD(QSYS/LEGACYDESC) JOBQ(QBATCH)",False)
+            verify("legacy new admission denials preserve scheduler bytes",before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            command(producer,"RLSJOBQ JOBQ(QBATCH)")
+            deadline=time.monotonic()+10
+            while True:
+                producer.stdin.write(f"WRKJOB JOB({admitted_legacy})\n");producer.stdin.flush();historical=row(response(producer))
+                if historical["STATE"]=="Completed":break
+                if time.monotonic()>deadline:raise TimeoutError("proved historical v1 admission did not settle")
+                time.sleep(.05)
+            verify("existing legacy admission runs only with durable original binding",historical["PID"] is not None)
         if args.batch_identities:
             for target in ["jobq", "sbsd"]:
                 operator, _ = client(0)
@@ -438,6 +459,12 @@ int main(int argc,char**argv){
             command(producer, f"L400ADDJOBQE JOBQ(QSYS/LIFEJOBQ) OBJID({qid}) SBS(QSYS/LIFESBS) SBSID(stale)", False)
             registered = row(command(producer, f"L400ADDJOBQE JOBQ(QSYS/LIFEJOBQ) OBJID({qid}) SBS(QSYS/LIFESBS) SBSID({sid})"))
             verify("identity-reviewed queue registration starts held", registered["PHASE"] == "REGISTERED_HELD")
+            stop();fixture("replace-jobq");start();producer,_=client(1001)
+            before=run("docker","exec",name,"cat","/data/.scheduler/state.json")
+            command(producer,"L400DSPJOBD JOBD(QSYS/GOODDESC)",False)
+            command(producer,"SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) JOBD(QSYS/GOODDESC) JOBQ(LIFEJOBQ)",False)
+            verify("explicit authorized queue override cannot bypass replaced JOBD default dependency",before==run("docker","exec",name,"cat","/data/.scheduler/state.json"))
+            stop();fixture("restore-jobq");start();producer,_=client(1001)
             command(producer, f"L400DLTJOBQ JOBQ(QSYS/LIFEJOBQ) OBJID({qid}) CONFIRM(*YES)", False)
             n = int(command(producer, "SBMJOB CMD(CALL PGM(QSYS/DEFPROBE)) JOBD(QSYS/GOODDESC) JOBQ(LIFEJOBQ)")["message"].split()[1])
             stop(); start(); producer, _ = client(1001)

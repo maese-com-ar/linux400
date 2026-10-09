@@ -1,5 +1,7 @@
 //! Linux/400 bounded class extensions; immutable definitions, never identity overrides.
 mod lifecycle;
+#[cfg(test)]
+mod queue_identity_tests;
 use super::super::*;
 use crate::{
     auth::{self, L400Authority},
@@ -33,6 +35,8 @@ impl Class {
 pub(super) struct JobDefinition {
     version: u32,
     pub queue: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    queue_id: Option<String>,
     pub priority: u8,
     current_library: String,
     library_list: Vec<String>,
@@ -124,7 +128,9 @@ fn read<T: DeserializeOwned>(
     Ok((value, r))
 }
 fn shape(d: &JobDefinition) -> io::Result<()> {
-    if d.version != 1
+    if !matches!(d.version, 1 | 2)
+        || (d.version == 1) != d.queue_id.is_none()
+        || d.queue_id.as_ref().is_some_and(|id| !valid_queue_id(id))
         || !(1..=99).contains(&d.priority)
         || d.library_list.is_empty()
         || d.library_list.len() > 249
@@ -144,6 +150,16 @@ fn shape(d: &JobDefinition) -> io::Result<()> {
         }
     }
     d.class.validate()
+}
+fn valid_queue_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_graphic())
+}
+fn queue_identity(root: &Path, queue: &str) -> io::Result<String> {
+    let id = super::catalog_identity(root, queue, "*JOBQ")?;
+    if !valid_queue_id(&id) {
+        return Err(invalid("Invalid persistent JOBD queue ID"));
+    }
+    Ok(id)
 }
 fn libraries(session: &Session, d: &JobDefinition) -> io::Result<()> {
     shape(d)?;
@@ -165,11 +181,20 @@ fn libraries(session: &Session, d: &JobDefinition) -> io::Result<()> {
             return Err(invalid("Initial library authority denied"));
         }
     }
-    super::Manager::authority(session, &d.queue, "*JOBQ", L400Authority::Use)
+    super::Manager::authority(session, &d.queue, "*JOBQ", L400Authority::Use)?;
+    if let Some(id) = &d.queue_id
+        && queue_identity(&session.context.root, &d.queue)? != *id
+    {
+        return Err(invalid(
+            "JOBD default queue identity changed; no replacement adoption",
+        ));
+    }
+    Ok(())
 }
-pub(super) fn admission(
+fn load(
     session: &Session,
     spec: Option<&str>,
+    admitted_legacy: bool,
 ) -> io::Result<(
     crate::context::ExecutionContext,
     Option<(JobDefinition, ExecutionPolicy)>,
@@ -180,6 +205,23 @@ pub(super) fn admission(
     };
     let (d, jobd) = read::<JobDefinition>(session, spec, "*JOBD")?;
     libraries(session, &d)?;
+    if d.version == 1 {
+        if !admitted_legacy {
+            return Err(invalid(
+                "Legacy JOBD has no queue ID; new admission requires a new reviewed v2 definition",
+            ));
+        }
+        let binding = session
+            .batch_binding
+            .as_ref()
+            .ok_or_else(|| invalid("Legacy JOBD requires its admitted durable queue binding"))?;
+        if !binding.queue.eq_ignore_ascii_case(&d.queue) {
+            return Err(invalid(
+                "Legacy default queue identity unproved by admitted binding",
+            ));
+        }
+        super::verify_binding(session, binding)?;
+    }
     let (c, class) = read::<Class>(session, &d.class.spec, "*CLS")?;
     c.validate()?;
     if class != d.class {
@@ -199,6 +241,21 @@ pub(super) fn admission(
         .collect();
     Ok((ctx, Some((d, p))))
 }
+pub(super) fn admission(
+    session: &Session,
+    spec: Option<&str>,
+) -> io::Result<(
+    crate::context::ExecutionContext,
+    Option<(JobDefinition, ExecutionPolicy)>,
+)> {
+    load(session, spec, false)
+}
+pub(super) fn admitted_context(
+    session: &Session,
+    spec: &str,
+) -> io::Result<crate::context::ExecutionContext> {
+    load(session, Some(spec), true).map(|(ctx, _)| ctx)
+}
 pub(in crate::service) fn verify(session: &Session) -> io::Result<()> {
     if let Some(policy) = &session.batch_policy {
         if crate::identity::account_identity(session.peer.uid, session.peer.gid)?
@@ -207,7 +264,7 @@ pub(in crate::service) fn verify(session: &Session) -> io::Result<()> {
             return Err(invalid("Class peer identity changed"));
         }
         policy.validate()?;
-        let (_, d) = admission(session, Some(&policy.jobd.spec))?;
+        let (_, d) = load(session, Some(&policy.jobd.spec), true)?;
         if d.is_none_or(|(_, p)| p != *policy) {
             return Err(invalid(
                 "Admitted definition changed; no replacement adoption",
@@ -284,7 +341,10 @@ fn visit_job_definitions(
 }
 
 pub(super) fn references_queue(root: &Path, queue: &str) -> io::Result<bool> {
-    visit_job_definitions(root, |d| d.queue.eq_ignore_ascii_case(queue))
+    let id = queue_identity(root, queue)?;
+    visit_job_definitions(root, |d| {
+        d.queue.eq_ignore_ascii_case(queue) || d.queue_id.as_deref() == Some(id.as_str())
+    })
 }
 
 pub(in crate::service) fn handles(c: &str) -> bool {
@@ -359,9 +419,13 @@ pub(in crate::service) fn command(session: &Session, request: &Request) -> io::R
         let d = if create {
             let (c, class) = read::<Class>(session, required("CLS")?, "*CLS")?;
             c.validate()?;
+            let queue = f.get("JOBQ").cloned().unwrap_or("QBATCH".into());
+            super::Manager::authority(session, &queue, "*JOBQ", L400Authority::Use)?;
+            let queue_id = Some(queue_identity(&session.context.root, &queue)?);
             JobDefinition {
-                version: 1,
-                queue: f.get("JOBQ").cloned().unwrap_or("QBATCH".into()),
+                version: 2,
+                queue,
+                queue_id,
                 priority: f
                     .get("JOBPTY")
                     .map_or(Ok(50), |s| s.parse().map_err(invalid))?,

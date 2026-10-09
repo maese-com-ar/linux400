@@ -160,3 +160,11 @@ F4 metadata defaults confirmation to *NO. Current object *ALL and library *CHANG
 are required; a review token never grants authority. All durable job history and
 JOBD class references retain definitions. Unused objects are journaled away without
 changing any job; recreation invalidates old reviews. No force/purge/overwrite.
+
+New `L400CRTJOBD` definitions use payload v2 and pin the persistent ID of their
+QSYS default JOBQ. `L400DSPJOBD` displays this ID and rejects a replaced dependency;
+explicit SBMJOB JOBQ does not bypass its validation. V1 remains readable but
+cannot admit new jobs: create a new v2 definition under another unused name.
+Already admitted v1 jobs require their original durable matching QueueBinding;
+legacy default dependencies unproved by an overridden queue fail before launch.
+No automatic migration or identity adoption occurs; retained history is preserved.

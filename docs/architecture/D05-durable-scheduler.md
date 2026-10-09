@@ -298,3 +298,30 @@ transaction is introduced. Current unused JOBD/CLS deletion supersedes the earli
 statement that all definition retention operations are pending. JOBD v1 queue
 references remain conservative by name; typed queue dependencies, versioned edits,
 routing, aggregated resources/cgroups and periodic scheduling remain pending.
+
+### JOBD default queue identity, payload v2 (cloud, 2026-10-09)
+
+New `L400CRTJOBD` payloads are v2 with a required `queue_id` captured from the
+regular QSYS *JOBQ persistent ID after current *USE authorization. Missing,
+malformed, aliased or substituted queue identities fail closed. Inspecting or
+admitting v2 revalidates that default dependency even when SBMJOB supplies a
+JOBQ override; the effective queue/subsystem still requires its own current
+registered QueueBinding and authorities. No queue payload digest is pinned:
+held/released state and authorized settings can change independently of identity.
+
+V1 has no queue_id and is preserved byte-for-byte, without automatic migration.
+Read-only inspection and reviewed unused deletion remain available. **New
+submissions using v1 are rejected**, including submissions made inside a batch
+session; create a distinct reviewed v2 definition instead of overwriting history.
+Existing admitted v1 jobs can execute only if their immutable policy/digest and
+original durable QueueBinding prove the default queue name and exact current
+queue/subsystem identities. A legacy override pointing to another queue does
+not prove the default dependency and fails before CALL; absent/substituted
+bindings also fail. No identity is synthesized from current names or PIDs.
+
+Dependency removal scans retain a JOBQ if any v2 JOBD matches its name **or** ID;
+v1 names remain conservative references. Full history retention is unchanged.
+Scheduler schema stays v4 and command metadata v24; no real stores are migrated.
+This supersedes the earlier pending JOBD→JOBQ identity statement for new v2
+payloads. Versioned edits, other-library queue routing, cgroups/aggregate resources,
+periodic scheduling and the remaining F05–F13 scope remain pending.

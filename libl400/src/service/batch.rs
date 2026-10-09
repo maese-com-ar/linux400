@@ -915,7 +915,7 @@ impl Manager {
         )?;
         verify_binding(session, Self::job_binding(job)?)?;
         if let Some(policy) = &job.policy {
-            let (initial, _) = definitions::admission(session, Some(&policy.jobd.spec))?;
+            let initial = definitions::admitted_context(session, &policy.jobd.spec)?;
             if initial.current_library != job.context.current_library
                 || initial.library_list != job.context.library_list
             {

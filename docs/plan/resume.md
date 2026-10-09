@@ -2,6 +2,44 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Continuación cloud — JOBD→JOBQ por identidad, 2026-10-09
+
+Partida a8e6849b27117dc4d2b7d6596d7d7ff832f4f692 publicada ordinariamente al mismo
+PR17 OPEN/draft, sin mover permanentes ni crear ramas. CI
+[37872611234](https://github.com/andrescastiglia/linux400/actions/runs/37872611234)
+terminal success Tests + smoke y Build ISO exacta; recuperación bundle/GitHub,
+fsck/ocho hashes y checksums verificados. La autorización vigente incluye publicar
+checkpoints verificados y su CI exacta; no pausas por bloque ni merges/promociones.
+
+Nuevo JOBD payload v2 captura queue_id persistente QSYS/*JOBQ con *USE actual;
+no fallback inode, alias/ID malformado/sustituto. Display/admission y CALL verifican
+la dependencia por defecto aun si JOBQ explícito apunta a otra cola autorizada.
+La asociación de ejecución conserva su QueueBinding independiente vigente.
+V1 no migra ni sintetiza IDs: consulta/borrado seguro siguen; envíos nuevos se
+rechazan incluso dentro de otro job. Los ya admitidos sólo pueden lanzar si su
+policy/hash original y binding durable prueban exactamente la cola por defecto.
+Override legacy de otra cola no prueba ese default y falla sin CALL. Crear un
+JOBD v2 bajo otro nombre en vez de modificar definiciones/historial retenidos.
+El scan retiene JOBQ por nombre o ID v2 y por nombre conservador v1.
+
+**594 tests Rust**, cinco nuevos, formato/Clippy/userspace-all-targets build
+locked frozen/scanner pasaron; **1001 checks nativos** (386 spool/lifecycle,
+123 mensajes, 8 núcleo, 484 runtime/PostgreSQL 18.6 sintético). Todas las sondas
+pasaron a la primera. Auditoría oficial del bloque previo reutilizada con inputs
+Cargo/locks/pin byte-idénticos: Rust1.99, 27/28 directas, excepción LLVM vigente.
+Cinco unit tests importantes junto al código; fixture offline sólo con marcador
+sintético y lease Scheduler exclusiva, servicio detenido, objetivo Queued único,
+para modelo de payload v1/policy original/binding v4. Sin migraciones reales.
+Formato/Clippy/tests/build/scanner y sondas nativas, SHA/CI/evidencia final se
+registran en output/validation/cloud-jobd-queue-identities-20261009/summary.json.
+Clippy inicial pidió collapsible_if, corregido sin suppressions; log preservado.
+La falla histórica de revocación sigue sin respuesta original ni atribución
+exacta; no se cierra por ninguna suite posterior verde. No bypass de autoridad
+actual observado: el riesgo de identidad de defaults por nombre queda bloqueado
+por v2 y denegación de nuevas admisiones v1. Scheduler v4/metadata v24 intactos.
+Mantener F05–F13: edición versionada, colas fuera de QSYS/routing, recursos
+agregados/cgroups/periodicidad y operación instalada; ningún gate/full aceptado.
+
 ## Continuación cloud — lifecycle JOBD/CLS, 2026-10-09
 
 Partida f668fe090bc948f541ed814c343ce514edfabb51, reconciliación legacy publicada

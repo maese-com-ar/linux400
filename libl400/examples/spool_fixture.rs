@@ -118,6 +118,79 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 xattr::set(&target, object::L400_ID_ATTR, &fs::read(saved)?)?;
             }
         }
+        mode if mode.starts_with("legacy-definition-") => {
+            // Synthetic historical v1 payload and admitted policy only, exclusive lease.
+            let number: u64 = mode.trim_start_matches("legacy-definition-").parse()?;
+            let store = l400::scheduler::Scheduler::open(&root.join(".scheduler"))?;
+            let mut state = store.snapshot()?.clone();
+            let job = state
+                .jobs
+                .get(&number)
+                .ok_or("Synthetic queued job required")?;
+            if job.state != l400::scheduler::JobState::Queued {
+                return Err("Queued job required".into());
+            }
+            let policy = job
+                .policy
+                .as_ref()
+                .ok_or("Synthetic policy required")?
+                .clone();
+            let binding = job.binding.as_ref().ok_or("Admitted binding required")?;
+            if state
+                .jobs
+                .values()
+                .filter(|j| {
+                    j.policy
+                        .as_ref()
+                        .is_some_and(|p| p.jobd.spec == policy.jobd.spec)
+                })
+                .count()
+                != 1
+            {
+                return Err("Unique synthetic definition target required".into());
+            }
+            let (library, name) = policy
+                .jobd
+                .spec
+                .split_once('/')
+                .ok_or("Qualified fixture definition required")?;
+            object::validate_object_name(library).map_err(io::Error::other)?;
+            object::validate_object_name(name).map_err(io::Error::other)?;
+            let path = root.join(library).join(name);
+            let bytes = fs::read(&path)?;
+            if l400::spool::digest(&bytes) != policy.jobd.digest {
+                return Err("Fixture definition digest mismatch".into());
+            }
+            let mut value: serde_json::Value = serde_json::from_slice(&bytes)?;
+            if value["version"] != 2
+                || value["queue"] != binding.queue
+                || value["queue_id"] != binding.queue_id
+            {
+                return Err("Exact v2 synthetic dependency required".into());
+            }
+            value["version"] = 1.into();
+            value
+                .as_object_mut()
+                .ok_or("Object required")?
+                .remove("queue_id");
+            let bytes = serde_json::to_vec(&value)?;
+            fs::write(&path, &bytes)?;
+            state
+                .jobs
+                .get_mut(&number)
+                .unwrap()
+                .policy
+                .as_mut()
+                .unwrap()
+                .jobd
+                .digest = l400::spool::digest(&bytes);
+            l400::persistence::atomic_write(
+                &root.join(".scheduler/state.json"),
+                &serde_json::to_vec(&state)?,
+                0o600,
+            )?;
+            drop(store);
+        }
         mode if mode.starts_with("legacy-starting-") => {
             // Exclusive scheduler lease proves the disposable service is stopped.
             let number: u64 = mode.trim_start_matches("legacy-starting-").parse()?;
