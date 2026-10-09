@@ -37,6 +37,11 @@ al agregar columnas (misma aserción); ownership timezone validado contra UID re
 de imagen remapeado sin chmod/chown. Native corrigió cliente viejo ya cerrado tras
 reinicio, no weakening ni tests deshabilitados. Revocación histórica sigue no atribuida.
 
+CI inicial37982734878 falló en libl400; log remoto denegado403, sin eludirlo ni
+cambiar identidad. Anotaciones originales sólo contienen exit101; workflow ahora
+publica contexto acotado de fallos como anotaciones preservando el exit original,
+sin omitir tests. Evidencia de diagnóstico y estado terminal en summary.json.
+
 Límites: una ocurrencia,1970..2099, transición explícita o footer POSIX fijo; sin
 leap seconds, extrapolación DST, recurrencia, series o calendario de exclusiones.
 No scheduler operacional/full/gates/ISO final aceptados. Cgroup escritor continúa

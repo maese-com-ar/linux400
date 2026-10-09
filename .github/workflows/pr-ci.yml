@@ -45,7 +45,15 @@ jobs:
         run: cargo clippy -p l400 --all-targets -- -D warnings
 
       - name: Run tests (libl400)
-        run: cargo test -p l400 --verbose -- --test-threads=1
+        run: |
+          set +e
+          cargo test -p l400 --verbose -- --test-threads=1 > "$RUNNER_TEMP/l400-tests.log" 2>&1
+          l400_test_status=$?
+          cat "$RUNNER_TEMP/l400-tests.log"
+          if [ "$l400_test_status" -ne 0 ]; then
+            python3 scripts/test/annotate_test_failures.py "$RUNNER_TEMP/l400-tests.log"
+          fi
+          exit "$l400_test_status"
 
       - name: Run tests (CL compiler)
         run: cargo test -p clc --verbose
