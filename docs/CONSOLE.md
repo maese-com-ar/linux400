@@ -276,3 +276,9 @@ una shell alterando cuentas/seguridad para satisfacer aquel fixture. El marcador
 boot-mode y la cuenta se conservan según código; CI pendiente no equivale a boot.
 
 El recorrido batch nativo con PostgreSQL tiene una [sonda sintética reproducible](architecture/D05E-batch-postgresql-probe.md). WRKACTJOB muestra el proceso mientras ejecuta y WRKJOB/DSPJOBLOG conservan su resultado. CALL está limitado a30s; una ISO construida no acredita una base configurada ni este recorrido dentro del guest.
+
+DSPDTAQ consulta la cola mediante la sesión autenticada y muestra bytes/orden sin
+consumir. F6 prepara envío; F7 confirma el consumo de la cabeza FIFO actual;
+F12 cancela. F5 revalida y F21 activa actualización opcional cada5s. Revocación,
+identidad cambiada o error vacían la vista y los borradores; un efecto sin ACK
+no se repite. Ver [contrato DTAQ](architecture/D05D-authenticated-data-queues.md).

@@ -44,6 +44,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         return Err("Explicit synthetic fixture marker required".into());
     }
+    if args[1] == "replace-uiq-id" {
+        let path = root.join("QGPL/UIQ");
+        if object::describe_object(&path)?.objtype != "*DTAQ"
+            || fs::symlink_metadata(&path)?.file_type().is_symlink()
+        {
+            return Err("Only explicit synthetic UIQ is permitted".into());
+        }
+        xattr::set(&path, object::L400_ID_ATTR, b"synthetic-uiq-replaced")?;
+        return Ok(());
+    }
     if args[1] == "fingerprint-qsysopr" {
         let path = root.join("QSYS/QSYSOPR");
         let mut keys = xattr::list(&path)?.collect::<Vec<_>>();

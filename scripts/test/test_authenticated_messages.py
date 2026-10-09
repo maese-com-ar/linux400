@@ -25,6 +25,7 @@ def main():
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--program-probes", action="store_true")
     parser.add_argument("--data-area-programs", action="store_true")
+    parser.add_argument("--data-queue-ui", action="store_true")
     parser.add_argument("--operator-ui", action="store_true")
     parser.add_argument("--authority-plans", action="store_true")
     parser.add_argument("--job-sessions", action="store_true")
@@ -41,6 +42,8 @@ def main():
     names = ["l400-runtime", "l400-session", "l400-bootstrap", "examples/message_fixture"]
     if args.operator_ui:
         names.append("examples/message_operator_probe")
+    if args.data_queue_ui:
+        names.append("examples/dtaq_operator_probe")
     paths = [args.bin_dir / binary for binary in names]
     if args.program_probes:
         cl_source = program_dir / "inquiry.clp"
@@ -283,6 +286,51 @@ int main(void) {
             append_only = next(entry for entry in entries if entry["TYPE"] == "USER" and entry["PROFILE"] == "COMPILEUSER")
             verify("granular inspection does not round sender into USE", append_only["RIGHTS"] == "9" and append_only["PROJECTION"] == "*EXCLUDE")
             close(root_inspector)
+
+        if args.data_queue_ui:
+            administrator,_=client(0)
+            command(administrator,"CRTDTAQ DTAQ(QGPL/UIQ)")
+            command(administrator,"GRTOBJAUT OBJ(QGPL/UIQ) OBJTYPE(*DTAQ) USER(COMPILEUSER) AUT(*CHANGE)")
+            command(administrator,"SNDDTAQ DTAQ(QGPL/UIQ) MSG(native-head)")
+            def queue_rows():
+                output=run("docker","exec","--user","0:0",name,"/opt/dtaq_operator_probe","/run/probe/runtime.sock","rows")
+                value=json.loads(output.stdout)
+                return value["tables"][1]["rows"]
+            def queue_ui(mode,paused=False):
+                arguments=["docker","exec","-i","--user","1001:1001","-e","L400_USER=ROOT","-e","L400_ROOT=/forged",name,"/opt/dtaq_operator_probe","/run/probe/runtime.sock",mode]
+                if paused:
+                    process=subprocess.Popen(arguments,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,bufsize=1)
+                    clients.append(process)
+                    if not select.select([process.stdout],[],[],12)[0] or process.stdout.readline().strip()!="READY":
+                        raise RuntimeError("DTAQ UI failed to reach reviewed operation")
+                    return process
+                output=run(*arguments)
+                result=json.loads(output.stdout.strip())
+                verify("native authenticated DTAQ UI " + mode,result["result"]=="passed")
+                directory=args.evidence.parent/"dtaq-display";directory.mkdir(exist_ok=True)
+                (directory/(mode+".json")).write_text(json.dumps(result,indent=2)+"\n")
+            queue_ui("read")
+            verify("native DTAQ display is non-consuming",len(queue_rows())==1)
+            queue_ui("receive-cancel")
+            verify("native cancelled FIFO confirmation preserves message",len(queue_rows())==1)
+            queue_ui("send")
+            rows=queue_rows()
+            verify("native DTAQ send uses peer and preserves UTF8 quoting",len(rows)==2 and bytes.fromhex(rows[1][2]).decode()=="native ' ✓")
+            queue_ui("receive")
+            verify("native confirmed receive consumes exactly current FIFO head",len(queue_rows())==1 and bytes.fromhex(queue_rows()[0][2]).decode()=="native ' ✓")
+            command(administrator,"SNDDTAQ DTAQ(QGPL/UIQ) MSG(native-head)")
+            for mode,change in [("send-paused","revoke"),("receive-paused","replace"),("refresh-paused","exclude")]:
+                before=queue_rows()
+                process=queue_ui(mode,True)
+                if change=="replace": fixture("replace-uiq-id")
+                else:
+                    command(administrator,"GRTOBJAUT OBJ(QGPL/UIQ) OBJTYPE(*DTAQ) USER(COMPILEUSER) AUT("+("*USE" if change=="revoke" else "*EXCLUDE")+")")
+                stdout,stderr=process.communicate("continue\n",timeout=15);clients.remove(process)
+                result=json.loads(stdout.strip())
+                verify("DTAQ reviewed " + change + " rejects stale operation/cache",process.returncode==0 and result["result"]=="passed")
+                verify("DTAQ denied action preserves exact FIFO rows",queue_rows()==before)
+                command(administrator,"GRTOBJAUT OBJ(QGPL/UIQ) OBJTYPE(*DTAQ) USER(COMPILEUSER) AUT(*CHANGE)")
+            close(administrator)
 
         source = "SNDPGMMSG TOMSGQ(QSYS/FIXMSG) MSGTYPE(*INQ) KEY(native-one) MSG('Continue native job?')"
         sent = command(sender, source)

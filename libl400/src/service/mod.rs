@@ -917,6 +917,21 @@ impl Session {
                 ..response
             };
         }
+        if command == "DSPDTAQ" && request.structured {
+            let result = crate::context::with_context(&self.context, || {
+                crate::data_commands::display_queue(&raw)
+            });
+            return Response {
+                session: Some(self.info()),
+                ..match result {
+                    Ok(output) => Response {
+                        tables: output.tables,
+                        ..Response::status("CPF0000", output.message)
+                    },
+                    Err(error) => Response::status(error.code, error.detail),
+                }
+            };
+        }
         if command == "CRTDTAQ"
             && let Some(job) = self.database.as_ref()
         {

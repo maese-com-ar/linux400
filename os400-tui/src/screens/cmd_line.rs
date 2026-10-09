@@ -143,13 +143,7 @@ impl CommandLine {
             "WRKOBJ" => {
                 return ScreenResult::goto(ScreenId::ObjectBrowser);
             }
-            cmd if cmd.starts_with("DSPDTAQ") => {
-                let tokens = tokenize_cl_command(cmd);
-                let dtaq = extract_command_arg(&tokens[1..], "DTAQ")
-                    .or_else(|| tokens.get(1).map(|value| value.to_string()))
-                    .unwrap_or_else(|| "QUSRSYS/QEZJOBLOG".to_string());
-                return ScreenResult::with_data(ScreenId::DataQueueViewer, dtaq);
-            }
+            "DSPDTAQ" => return ScreenResult::goto(ScreenId::DataQueueViewer),
             cmd if cmd.starts_with("DSPPFM") => {
                 return ScreenResult::with_data(ScreenId::DspPfm, cmd);
             }
@@ -437,6 +431,7 @@ impl CommandLine {
             "WRKOBJ" => Some(ScreenResult::goto(ScreenId::ObjectBrowser)),
             "WRKUSRPRF" => Some(ScreenResult::goto(ScreenId::UserProfiles)),
             "DSPMSG" => Some(ScreenResult::with_data(ScreenId::MessageQueue, command)),
+            "DSPDTAQ" => Some(ScreenResult::with_data(ScreenId::DataQueueViewer, command)),
             "DSPLOG" => Some(ScreenResult::goto(ScreenId::DspLog)),
             "DSPPOLICY" => Some(ScreenResult::goto(ScreenId::DspPolicy)),
             "DSPAUD" => Some(ScreenResult::with_data(ScreenId::PolicyAudit, command)),

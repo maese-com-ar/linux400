@@ -2,6 +2,37 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## DTAQ autenticada y verificada — 2026-10-09
+
+DSPDTAQ TUI deja de abrir sled local: sesión autenticada, tablas binarias exactas,
+lectura sin consumo1024entradas/128KiB, decoder estricto/cache fail-closed,
+selección por secuencia/F4/F5/F21 opcional5s. F6 envío citado una vez/F7 cabezaFIFO
+confirmada/F12 cancela; OBJID revisado y autoridad vigente antes del efecto,
+WAIT0 para receive con pin. ACK fallido no replay/fallback. Metadata33/protocolo1.
+[D05D](../architecture/D05D-authenticated-data-queues.md) detalla contratos/límites.
+
+695tests Rust userspace/alltargets paralelos pasan sin ignored/fail; diez nuevos
+reader/adapter/UI. Formato/Clippy estricto/build frozen pasan.163checks nativos
+mensajes/dataareas/jobs/UI y1104checks scheduler/spool/writers pasan en peers
+sintéticos reales sin red, incluyendo revocación/reemplazo entre vista y Enter,
+UTF8quoted send/consumo/cancel80x24/132x27. El conteo de checks del fixture incluye
+polls de estado y varía; no se retiraron escenarios ni flags.44checks PostgreSQL
+con runtime final pasan: batch13.928s/UID1000/PID420641/valor42; PID/UID de joblog
+coinciden exactamente con WRKACTJOB.17offline cache tests/auditoría oficial fresca
+Rust1.99/28crates pasan, excepciónLLVM23/Inkwell22 vigente.
+
+Fallos iniciales conservados: loader test mutaba env global y forks paralelos
+heredaban momentáneamente flock de reapertura; asserts de reapertura y prueba
+de env ahora corren subprocess exacto/1passed0failed, misma semántica interna.
+Fixtures UI asumían handshake SESSION inexistente y CLI JSON no estructurado;
+se ajustó mock al RPC real y sonda de filas a Client estructurado. No mocks de
+autoridad/kernel ni guardas debilitadas. Caché incremental reconstruible retirada
+tras detener Cargo por espacio, conservando artefactos finales/fuentes/evidencia.
+Evidencia output/validation/cloud-dtaq-ui-20261009 conserva fallos/salidas finales,
+hashes, capturas y JSON reproducible. CI exacto/publicación pendientes al cierre;
+PR17 sigue draft/main. Sin aceptación full/instalación/reboot ni gates maestros.
+El recorrido PostgreSQL sigue siendo cloud nativo, NO ejecutado dentro de ISO.
+
 ## Aceptación sintética batch/PostgreSQL — 2026-10-09
 
 Sonda reproducible --batch añadida a test_runtime_database.py; fuente C real

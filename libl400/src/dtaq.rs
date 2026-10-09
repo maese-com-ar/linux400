@@ -32,6 +32,8 @@ pub enum DtaqError {
     Timeout,
     #[error("Queue wait cancelled: service is stopping")]
     Cancelled,
+    #[error("Queue display exceeds explicit entry/byte limits; no partial result")]
+    DisplayLimit,
     #[error("Queue Empty")]
     Empty,
     #[error("Storage Error: {0}")]
@@ -208,26 +210,46 @@ impl DataQueue {
     }
 
     pub fn read_all(&self) -> Result<Vec<(u64, Vec<u8>)>, DtaqError> {
+        self.read_all_bounded(usize::MAX, usize::MAX)
+    }
+
+    /// Non-consuming bounded display. Limits reject the whole snapshot; they
+    /// never drop/truncate entries or acknowledge delivery.
+    pub fn read_all_bounded(
+        &self,
+        entries: usize,
+        bytes: usize,
+    ) -> Result<Vec<(u64, Vec<u8>)>, DtaqError> {
         require_queue_authority(&self.path, crate::auth::L400Authority::Use)?;
+        let mut result = Vec::new();
+        let mut total = 0usize;
+        let mut push = |key: &[u8], value: &[u8]| -> Result<(), DtaqError> {
+            total = total
+                .checked_add(value.len())
+                .filter(|n| *n <= bytes)
+                .ok_or(DtaqError::DisplayLimit)?;
+            if result.len() >= entries {
+                return Err(DtaqError::DisplayLimit);
+            }
+            result.push((decode_queue_key(key)?, value.to_vec()));
+            Ok(())
+        };
         match &self.storage {
             DataQueueStorage::Sled { tree, .. } => {
-                let mut result = Vec::new();
                 for item in tree.iter() {
                     let (key, value) = item?;
-                    let id = decode_queue_key(key.as_ref())?;
-                    result.push((id, value.to_vec()));
+                    push(&key, &value)?;
                 }
-                Ok(result)
             }
             DataQueueStorage::BerkeleyDb { db } => {
-                let rows = db.read_all()?;
-                let mut result = Vec::with_capacity(rows.len());
-                for (key, value) in rows {
-                    result.push((decode_queue_key(&key)?, value));
+                // The optional backend provides a materialized read; limits
+                // bound the returned view, not its internal allocation.
+                for (key, value) in db.read_all()? {
+                    push(&key, &value)?;
                 }
-                Ok(result)
             }
         }
+        Ok(result)
     }
 }
 
@@ -300,5 +322,26 @@ mod tests {
         assert!(queue.rcvdtaq(0).is_err());
         assert!(queue.snddtaq(b"denied").is_err());
         assert_eq!(queue.read_all().unwrap()[0].1, b"pending");
+    }
+    #[test]
+    fn bounded_display_preserves_binary_fifo_and_never_consumes_on_limit() {
+        let root = tempfile::tempdir().unwrap();
+        let library = create_library(root.path(), "QGPL").unwrap();
+        let queue = crtdtaq(&library, "BOUNDED").unwrap();
+        queue.snddtaq(b"\0\n\xff").unwrap();
+        queue.snddtaq(b"next").unwrap();
+        for (entries, bytes) in [(0, 7), (1, 7), (2, 6)] {
+            assert!(matches!(
+                queue.read_all_bounded(entries, bytes),
+                Err(DtaqError::DisplayLimit)
+            ));
+            assert_eq!(queue.read_all().unwrap().len(), 2);
+        }
+        let rows = queue.read_all_bounded(2, 7).unwrap();
+        assert_eq!(rows[0].1, b"\0\n\xff");
+        assert!(rows[0].0 < rows[1].0);
+        assert_eq!(queue.rcvdtaq(0).unwrap(), b"\0\n\xff");
+        assert_eq!(queue.rcvdtaq(0).unwrap(), b"next");
+        assert!(queue.read_all_bounded(0, 0).unwrap().is_empty());
     }
 }

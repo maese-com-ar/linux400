@@ -1229,6 +1229,11 @@ mod tests {
 
     #[test]
     fn replaced_queue_or_subsystem_never_adopts_pending_job_after_restart() {
+        if crate::isolated_process_test(
+            "service::batch::tests::replaced_queue_or_subsystem_never_adopts_pending_job_after_restart",
+        ) {
+            return;
+        }
         for target in ["QBATCH", "QBATCHSBS"] {
             let (root, manager, session) = fixture();
             let n = submit(&manager, &session, "TRUE");
@@ -1345,6 +1350,11 @@ mod tests {
     }
     #[test]
     fn legacy_service_job_is_retained_but_not_adopted_from_bootstrap_names() {
+        if crate::isolated_process_test(
+            "service::batch::tests::legacy_service_job_is_retained_but_not_adopted_from_bootstrap_names",
+        ) {
+            return;
+        }
         let (root, manager, session) = fixture();
         let n = submit(&manager, &session, "TRUE");
         let mut old = manager.store.lock().unwrap().snapshot().unwrap().clone();
@@ -1383,6 +1393,11 @@ mod tests {
 
     #[test]
     fn job_description_survives_recovery_and_class_limits_are_effective() {
+        if crate::isolated_process_test(
+            "service::batch::tests::job_description_survives_recovery_and_class_limits_are_effective",
+        ) {
+            return;
+        }
         let (root, m, s) = fixture();
         let definition = |c: &str, args: &str| {
             definitions::command(
@@ -1609,6 +1624,11 @@ mod tests {
     }
     #[test]
     fn held_queue_keeps_jobs_persistent_and_subsystem_stop_prevents_execution() {
+        if crate::isolated_process_test(
+            "service::batch::tests::held_queue_keeps_jobs_persistent_and_subsystem_stop_prevents_execution",
+        ) {
+            return;
+        }
         let (root, manager, session) = fixture();
         request(&manager, &session, "HLDJOBQ", "").unwrap();
         let number = submit(&manager, &session, "TRUE");
@@ -1637,6 +1657,11 @@ mod tests {
     }
     #[test]
     fn real_executor_preserves_result_log_and_cleans_independent_qtemp() {
+        if crate::isolated_process_test(
+            "service::batch::tests::real_executor_preserves_result_log_and_cleans_independent_qtemp",
+        ) {
+            return;
+        }
         let (root, manager, session) = fixture();
         let number = submit(&manager, &session, "TRUE");
         tick(&manager, Arc::new(AtomicBool::new(false)));
@@ -1702,6 +1727,11 @@ mod tests {
     }
     #[test]
     fn shutdown_interrupts_owned_worker_without_resubmission() {
+        if crate::isolated_process_test(
+            "service::batch::tests::shutdown_interrupts_owned_worker_without_resubmission",
+        ) {
+            return;
+        }
         let (root, manager, session) = fixture();
         let response = request(
             &manager,
@@ -1799,6 +1829,11 @@ mod tests {
     }
     #[test]
     fn completed_jobs_keep_unique_worker_sessions_and_do_not_bind_submitter() {
+        if crate::isolated_process_test(
+            "service::batch::tests::completed_jobs_keep_unique_worker_sessions_and_do_not_bind_submitter",
+        ) {
+            return;
+        }
         let (root, manager, session) = fixture();
         let first = submit(&manager, &session, "TRUE");
         let second = submit(&manager, &session, "TRUE");
@@ -1891,6 +1926,11 @@ mod tests {
     }
     #[test]
     fn actual_wait_query_isolated_and_revocation_aborts_without_resend() {
+        if crate::isolated_process_test(
+            "service::batch::tests::actual_wait_query_isolated_and_revocation_aborts_without_resend",
+        ) {
+            return;
+        }
         let (root, manager, mut caller) = fixture();
         caller.batch = Some(manager.clone());
         let path = root.path().join("QSYS/WAITMSG");
@@ -2083,6 +2123,11 @@ mod tests {
     }
     #[test]
     fn pending_job_has_no_effective_wait_and_identity_parameters_are_rejected() {
+        if crate::isolated_process_test(
+            "service::batch::tests::pending_job_has_no_effective_wait_and_identity_parameters_are_rejected",
+        ) {
+            return;
+        }
         let (root, manager, mut caller) = fixture();
         caller.batch = Some(manager.clone());
         let n = submit(&manager, &caller, "TRUE");

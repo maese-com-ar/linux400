@@ -84,9 +84,9 @@ Referencias IBM i 7.6 usadas por las etiquetas de `ibm_source`:
 | ADDPFM | Database files | L2 partial | Adds a named member to the current PF backend | PF gap | `libl400/tests/command_contract.rs`; integration qualification pending | database |
 | WRTPFM | Database files | L2 partial | Writes KEY/DATA to an existing PF member with validation and Change authority | PF gap | `libl400/tests/command_contract.rs`; integration qualification pending | database |
 | CRTDTAQ | Data queues | L2 partial | Creates a queue in an authorized library through the current backend | DTAQ viewer depends on existing objects | `libl400/tests/command_contract.rs`; integration qualification pending | data-queue |
-| SNDDTAQ | Data queues | L2 partial | Persists a message with Change authority | DTAQ gap | `libl400/tests/command_contract.rs`; integration qualification pending | data-queue |
-| RCVDTAQ | Data queues | L2 partial | Receives and flushes removal with WAIT(0); shared-service waiting remains unavailable | DTAQ gap | `libl400/tests/command_contract.rs`; integration qualification pending | data-queue |
-| DSPDTAQ | Data queues | L2 partial | Displays queue contents without consuming messages, with Use authority | DTAQ viewer exists | `libl400/tests/command_contract.rs`; integration qualification pending | data-queue |
+| SNDDTAQ | Data queues | L2 partial | Authenticated service persists with Change authority; optional OBJID rejects replaced reviewed target | F6 send draft/Enter once/F12 cancel, same peer | `test_authenticated_messages.py --data-queue-ui`, unit tests; operational qualification pending | data-queue |
+| RCVDTAQ | Data queues | L2 partial | Authenticated FIFO receive; reviewed OBJID supports WAIT(0) only, authority/identity revalidated | F7 confirms current FIFO head, failed ACK has no replay | `test_authenticated_messages.py --data-queue-ui`, unit tests; keyed queues/lifecycle/full pending | data-queue |
+| DSPDTAQ | Data queues | L2 partial | Non-consuming authenticated binary structured display, 1024 entries/128KiB payload bound | Same-session viewer, cache purged on errors, F4/F5/F21 | `test_authenticated_messages.py --data-queue-ui`, strict decoder/bounded reader unit tests; operational qualification pending | data-queue |
 
 ## Known phase-0 gaps
 

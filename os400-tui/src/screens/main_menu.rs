@@ -181,7 +181,7 @@ impl MainMenu {
             "WRKLIB" => ScreenResult::goto(ScreenId::WrkLib),
             "WRKOBJ" => ScreenResult::goto(ScreenId::ObjectBrowser),
             "WRKACTJOB" => ScreenResult::goto(ScreenId::WorkManagement),
-            "DSPDTAQ" => ScreenResult::goto(ScreenId::DataQueueViewer),
+            "DSPDTAQ" => ScreenResult::with_data(ScreenId::DataQueueViewer, command),
             "DSPPFM" => ScreenResult::goto(ScreenId::DspPfm),
             "CMD" => ScreenResult::goto(ScreenId::CommandLine),
             "SBMJOB" => ScreenResult::goto(ScreenId::SubmitJob),

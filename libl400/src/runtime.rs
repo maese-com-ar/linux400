@@ -620,6 +620,9 @@ mod tests {
 
     #[test]
     fn loader_status_round_trip() {
+        if crate::isolated_process_test("runtime::tests::loader_status_round_trip") {
+            return;
+        }
         let root = tempdir().unwrap();
         unsafe {
             env::set_var("L400_RUN_DIR", root.path());

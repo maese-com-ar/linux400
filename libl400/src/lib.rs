@@ -96,3 +96,25 @@ pub use zfs::{
 pub extern "C" fn init() {
     let _ = enable_for_platform();
 }
+
+// Keep process-global environment and fork-inherited flock assertions independent
+// of unrelated parallel tests. The child must actually run exactly one test.
+#[cfg(test)]
+pub(crate) fn isolated_process_test(full_name: &str) -> bool {
+    const CHILD: &str = "L400_ISOLATED_PROCESS_TEST";
+    if std::env::var(CHILD).as_deref() == Ok(full_name) {
+        return false;
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", full_name, "--test-threads=1"])
+        .env(CHILD, full_name)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed; 0 failed"),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    true
+}

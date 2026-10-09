@@ -366,11 +366,10 @@ impl App {
                     Box::new(ObjectBrowser::with_session(self.session.clone()))
                 }
             }
-            ScreenId::DataQueueViewer => Box::new(
-                data.as_deref()
-                    .map(DataQueueViewer::from_spec)
-                    .unwrap_or_default(),
-            ),
+            ScreenId::DataQueueViewer => Box::new(DataQueueViewer::with_session(
+                data.as_deref(),
+                self.session.clone(),
+            )),
             ScreenId::MessageQueue => Box::new(crate::screens::message_queue::MessageQueue::new(
                 data.as_deref(),
                 self.session.clone(),

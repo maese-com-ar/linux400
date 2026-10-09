@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 32;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 33;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -1228,6 +1228,23 @@ const DTAQ_PARAMS: &[CommandParameter] = &[
         default: "",
     },
 ];
+const DTAQ_REVIEW_ID: CommandParameter = CommandParameter {
+    name: "OBJID",
+    type_: "CHAR",
+    required: false,
+    values: "reviewed stable queue ID; L400 extension",
+    default: "",
+};
+const DTAQ_DISPLAY_PARAMS: &[CommandParameter] = &[DTAQ_PARAMS[0], DTAQ_CREATE_PARAMS[1]];
+const DTAQ_SEND_PARAMS: &[CommandParameter] = &[
+    DTAQ_PARAMS[0],
+    DTAQ_CREATE_PARAMS[1],
+    CommandParameter {
+        required: true,
+        ..DTAQ_PARAMS[1]
+    },
+    DTAQ_REVIEW_ID,
+];
 const DTAQ_CREATE_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "DTAQ",
@@ -1266,6 +1283,7 @@ const DTAQ_RECEIVE_PARAMS: &[CommandParameter] = &[
         values: "seconds",
         default: "0",
     },
+    DTAQ_REVIEW_ID,
 ];
 const LEGACY_RECOVERY_PARAMS: &[CommandParameter] = &[
     CommandParameter {
@@ -3463,7 +3481,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         name: "SNDDTAQ",
         text: "Send data queue message",
         authority: "*CHANGE",
-        parameters: DTAQ_PARAMS,
+        parameters: DTAQ_SEND_PARAMS,
     },
     CommandMetadata {
         name: "RCVDTAQ",
@@ -3475,7 +3493,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         name: "DSPDTAQ",
         text: "Display data queue",
         authority: "*USE",
-        parameters: DTAQ_PARAMS,
+        parameters: DTAQ_DISPLAY_PARAMS,
     },
 ];
 
