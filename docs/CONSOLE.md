@@ -256,3 +256,21 @@ REVIEW(token) CONFIRM(*YES) controla generación y pendientes. ENDJOB de un miem
 no detiene el cursor. Revisión se invalida con cambios del snapshot; reconsultar
 antes de confirmar. El tick revalida al titular original y no adopta permisos
 prestados del operador. Ledger, fechas fallidas y límites están en D05.
+
+## Verificación live en CI (TCG)
+
+El verificador `scripts/test/test_ci_iso_boot.py` inicia la ISO recién construida
+por UEFI/OVMF con emulación TCG, sin KVM, red ni discos del host. Exige pantalla
+Sign On completa y luego el menú principal real tras autenticarse con los defaults
+públicos QSECOFR/l400 del builder. Reconstruye celdas ANSI para no confundir redraws,
+echo o logs de login con los resultados. La evidencia conserva log serial acotado,
+SHA256 de los bytes ISO leídos en el runner, versión QEMU y estado de cada etapa.
+No descarga artifacts ni consulta credenciales de instalaciones reales.
+
+Esto verifica sólo arranque live y sign-on cuando el job termina success. No prueba
+instalación, reinicio persistente, operación completa ni perfil full. La sonda
+histórica `test_e2e_install_qemu.sh` espera un login root/shell que no representa
+la imagen actual: root se elimina y QSECOFR entra en TUI. Adaptar ese flujo exige
+probar el menú de instalación y las sesiones persistentes reales; no se habilita
+una shell alterando cuentas/seguridad para satisfacer aquel fixture. El marcador
+boot-mode y la cuenta se conservan según código; CI pendiente no equivale a boot.

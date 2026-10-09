@@ -2,6 +2,32 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Verificador live TCG preparado — 2026-10-09
+
+Bloque data areas c227dbbb32146c88cce2af7c0cd9e3963f2b35b7 publicado; CI38002285887
+pendiente de resultado terminal en este checkpoint, con685 tests Rust/64checks
+nativos/17offline locales verificados y recuperación independiente del bundle.
+No se vuelve a compilar Rust por el verificador Python/workflow/documentación.
+
+Cloud no tiene QEMU ni KVM/OVMF; el job efímero Build ISO añade paquetes normales
+QEMU/OVMF de su repositorio, sin ampliar permissions(contents:read), cgroups,
+KVM, seguridad ni credenciales. Corre contra ISO local recién construida después
+de upload, guest sin red/discos del host y variablesEFI descartables. Exige la
+pantalla Sign On real y luego menú principal después del default público
+QSECOFR/l400, cuyos bytes/hash de la fuente fueron contrastados. Conserva ISO
+SHA256 local en runner/versionQEMU/logserial/summary y notice/error annotations,
+sin descarga/reiteración/ruta alternativa del Forbidden de provenance.
+
+Cuatro unitarios offline del parser pasan: form completo, echo insuficiente,
+redraw incremental sobre celdas existentes, borrado de pantalla anterior/cursor,
+escape parcial y límites. Se preserva expectativa inicial de erase corregida
+(XBY se conserva antes de borrar desde cursor siguiente). YAML y Pycompile pasan.
+Sin prueba QEMU real todavía ni certificación boot. La sonda histórica install
+espera loginroot/shell; imagen actual elimina root y ejecuta TUI de QSECOFR.
+Este bloque no altera esos contratos para hacerla pasar: instalación persistente,
+reboot y full/G05/G10 siguen sin aceptar. Resultado real CI del nuevo SHA pendiente;
+evidencia en output/validation/cloud-iso-tcg-20261009 y checkpoint CL previo.
+
 ## Data areas recuperadas en CL autenticado — 2026-10-09
 
 Checkpoint b28cd4725927e7f80b13d5bf4dc117961083ebf5 reconciliado y publicado en

@@ -47,6 +47,9 @@ jobs:
       - name: Test verified image cache policy (offline)
         run: python3 -m unittest discover -s scripts/test -p test_ci_image_cache.py -v
 
+      - name: Test ISO serial evidence parsing (offline)
+        run: python3 -m unittest discover -s scripts/test -p test_ci_iso_boot_protocol.py -v
+
       - name: Run tests (libl400)
         run: |
           set +e
@@ -188,7 +191,9 @@ jobs:
             dosfstools \
             libattr1-dev \
             xattr \
-            musl-tools
+            musl-tools \
+            qemu-system-x86 \
+            ovmf
 
       - name: Build user-space tools (release)
         run: bash scripts/build/build_userspace.sh
@@ -261,3 +266,21 @@ jobs:
           name: ${{ steps.iso_name.outputs.iso_name }}
           path: ${{ steps.finalize_iso.outputs.iso_path }}
           retention-days: 14
+
+      - name: Verify actual default live boot and sign-on (offline TCG)
+        id: iso_live
+        timeout-minutes: 14
+        run: |
+          python3 scripts/test/test_ci_iso_boot.py \
+            --iso "${{ github.workspace }}/output/${{ steps.iso_name.outputs.iso_name }}" \
+            --work-dir "${{ runner.temp }}/linux400-iso-live-check"
+
+      - name: Preserve offline live boot evidence
+        if: always() && steps.iso_live.outcome != 'skipped'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: iso-live-evidence-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/linux400-iso-live-check/summary.json
+            ${{ runner.temp }}/linux400-iso-live-check/live.log
+          if-no-files-found: error
