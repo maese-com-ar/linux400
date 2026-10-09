@@ -1,4 +1,5 @@
 //! Authenticated admission and executor ownership for the durable scheduler.
+mod calendar;
 pub(super) mod definitions;
 mod legacy;
 pub(super) mod objects;
@@ -435,7 +436,10 @@ impl Manager {
             "L400RCVLEG" => &["JOB", "LIBID", "REVIEW", "CONFIRM"],
             "L400WRKSBS" => &[],
             "L400DSPSBS" => &["SBS", "OBJID"],
-            "SBMJOB" => &["CMD", "JOB", "JOBQ", "JOBPTY", "JOBD", "RTGDTA"],
+            "SBMJOB" => &[
+                "CMD", "JOB", "JOBQ", "JOBPTY", "JOBD", "RTGDTA", "AT", "TIMEZONE", "FOLD",
+                "MISSED", "GRACE",
+            ],
             "WRKJOBQ" | "HLDJOBQ" | "RLSJOBQ" => &["JOBQ"],
             "CHGJOBQ" => &["JOBQ", "MAXACT"],
             "STRSBS" | "ENDSBS" => &["SBS"],
@@ -534,13 +538,17 @@ impl Manager {
                 Ok(definition.as_ref().map_or(50, |(d, _)| d.priority)),
                 |text| text.parse::<u8>().map_err(invalid),
             )?;
-            let number = store.submit_with_policy(
-                fields.get("JOB").map_or("QBATCH", String::as_str),
-                queue,
-                text,
-                context,
-                priority,
-                definition.map(|(_, policy)| policy),
+            let occurrence = calendar::admission(&fields)?;
+            let number = store.submit_occurrence(
+                crate::scheduler::calendar::Admission {
+                    name: fields.get("JOB").map_or("QBATCH", String::as_str).into(),
+                    queue: queue.into(),
+                    command: text.into(),
+                    context,
+                    priority,
+                    policy: definition.map(|(_, p)| p),
+                },
+                occurrence,
             )?;
             return Ok(Response::status(
                 "CPF0000",
@@ -716,6 +724,13 @@ impl Manager {
                         "COMMAND",
                         "STATE",
                         "SESSION_ID",
+                        "DUE_UTC",
+                        "LOCAL_AT",
+                        "TIMEZONE",
+                        "TZ_DIGEST",
+                        "OFFSET_SECONDS",
+                        "MISSED",
+                        "GRACE",
                     ]
                     .into_iter()
                     .map(str::to_string)
@@ -737,6 +752,15 @@ impl Manager {
                                 Some(job.command.clone()),
                                 Some(format!("{:?}", job.state)),
                                 binding,
+                                job.occurrence.as_ref().map(|o| o.due_utc.to_string()),
+                                job.occurrence.as_ref().map(|o| o.local.clone()),
+                                job.occurrence.as_ref().map(|o| o.timezone.clone()),
+                                job.occurrence.as_ref().map(|o| o.timezone_digest.clone()),
+                                job.occurrence
+                                    .as_ref()
+                                    .map(|o| o.offset_seconds.to_string()),
+                                job.occurrence.as_ref().map(|o| format!("{:?}", o.missed)),
+                                job.occurrence.as_ref().map(|o| o.grace_seconds.to_string()),
                             ]
                         })
                         .collect(),
@@ -1755,7 +1779,7 @@ mod tests {
         assert_ne!(first_id.as_str(), session.job_id);
         let response = request(&manager, &session, "WRKJOB", &format!("JOB({first})")).unwrap();
         assert_eq!(
-            response.tables[0].rows[0].last().unwrap().as_deref(),
+            response.tables[0].rows[0][11].as_deref(),
             Some(first_id.as_str())
         );
         drop(manager);

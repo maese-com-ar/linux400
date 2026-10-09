@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 27;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 28;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -1823,6 +1823,41 @@ const SUBMIT_JOB_PARAMS: &[CommandParameter] = &[
         type_: "CHAR",
         required: false,
         values: "opt-in exact ASCII 1..80; requires JOBD; no routing steps",
+        default: "",
+    },
+    CommandParameter {
+        name: "AT",
+        type_: "CHAR",
+        required: false,
+        values: "YYYY-MM-DDTHH:MM:SS; single occurrence",
+        default: "",
+    },
+    CommandParameter {
+        name: "TIMEZONE",
+        type_: "CHAR",
+        required: false,
+        values: "explicit system IANA zone; required with AT",
+        default: "",
+    },
+    CommandParameter {
+        name: "FOLD",
+        type_: "CHAR",
+        required: false,
+        values: "*REJECT|*FIRST|*LAST for repeated local hour; omitted rejects ambiguity",
+        default: "",
+    },
+    CommandParameter {
+        name: "MISSED",
+        type_: "CHAR",
+        required: false,
+        values: "*RUNONCE|*SKIP; required with AT",
+        default: "",
+    },
+    CommandParameter {
+        name: "GRACE",
+        type_: "INT",
+        required: false,
+        values: "0..86400 seconds; required with AT",
         default: "",
     },
 ];

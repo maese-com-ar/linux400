@@ -209,3 +209,11 @@ número; pendientes anteriores permanecen intactos y esperan si no caben. Ambos
 ámbitos se comprueban en el claim persistente antes del lanzamiento, además de los
 cupos existentes. Un presupuesto menor que reservas activas/inciertas se rechaza.
 Historial, UID, permisos y routing originales no se refrescan.
+
+
+Calendario de ocurrencia única (metadata v28): SBMJOB agrega AT, TIMEZONE, FOLD,
+MISSED y GRACE, todos optativos para conservar envío inmediato. Con AT se exige
+zona explícita, política y margen. FOLD omitido rechaza ambigüedad; *FIRST/*LAST
+seleccionan la UTC revisada, gap se rechaza. F4 inicia temporal vacío, cancelar no
+admite jobs. WRKJOB expone UTC/offset/digest/política originales. Ver D05 para
+límites de TZif, SKIP al vencer y recurrencia pendiente.

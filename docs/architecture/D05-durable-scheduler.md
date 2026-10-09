@@ -466,3 +466,43 @@ mount cloud readonly impide validar attach/escritura; requiere un subárbol priv
 ya delegado, sin modificar seguridad/privilegios del host. La [documentación oficial
 cgroup v2](https://www.kernel.org/doc/html/latest/admin-guide/cgroup-v2.html) define
 la jerarquía/controladores; estos presupuestos y rangos son elecciones L400.
+
+
+### Ocurrencia única de calendario (scheduler v7, metadata v28)
+
+SBMJOB mantiene el envío inmediato si no hay parámetros temporales. Para admitir
+una ocurrencia única se requiere `AT(YYYY-MM-DDTHH:MM:SS) TIMEZONE(zona/IANA)
+MISSED(*RUNONCE|*SKIP) GRACE(0..86400)`. FOLD optativo *REJECT (omisión), *FIRST
+(o primera UTC de hora repetida) o *LAST; las horas inexistentes se rechazan.
+No se deduce zona del cliente, no USER/NOW/reloj remoto, ni modificación global TZ.
+F4 deja campos temporales vacíos, para preservar el envío inmediato habitual.
+
+El lector TZif acotado consulta sólo /usr/share/zoneinfo, acepta aliases canónicos
+internos y exige archivo regular no escribible por grupo/otros, propietario de la
+imagen raíz real (incluido UID remapeado en cloud), sin traversal ni escape. Captura
+zona, SHA256, hora local, offset, instante UTC, margen y política junto con contexto,
+definiciones, binding y routing originales en la misma transacción de admisión.
+Reapertura/actualización de tzdata no reinterpretan lo ya admitido. Formato basado en
+[RFC9636](https://www.rfc-editor.org/rfc/rfc9636.html); implementación parcial L400:
+años1970..2099, sin segundos intercalares, antes del primer transition rechazado,
+zonas dinámicas sólo dentro de transiciones explícitas. Footer POSIX fijo completo
+permite futuro constante; reglas DST de footer no se extrapolan. Más cobertura y
+recurrencia/calendarios de exclusión/cancelación de series siguen pendientes.
+
+`claim_next_at(utc)` permite reloj controlado en núcleo trusted; el servicio utiliza
+SystemTime y no expone el reloj inyectado al cliente. Antes de due no hay claim;
+en due/tras atraso RUNONCE entra una sola vez en el lifecycle original. SKIP expira
+Queued/Held al superar estrictamente due+GRACE: persiste Cancelled/result Missed,
+sin PID/SessionId ni efecto. Retención de cola/job/SBS o recursos puede ocasionar
+atraso: nunca se cambia la política al liberar. Starting y estados posteriores no
+se saltan ni reenvían por cambios de reloj. Salto atrás no duplica jobs ya claimed,
+y recuperación Interrupted conserva ACK explícito sin retry. No hay promesa de
+precisión de reloj ni puntualidad durante bloqueo/carga; se mantiene reconciliación
+conservadora de intentos inciertos.
+
+Vistas autorizadas añaden DUE_UTC, LOCAL_AT, TIMEZONE, TZ_DIGEST, OFFSET_SECONDS,
+MISSED y GRACE después de los índices existentes; SESSION_ID continúa en índice11.
+Dispatch conserva prioridades/cupos y ambos presupuestos, revalida NSS/objetos/
+permisos/routing antes de CALL. No certifica transacción entre catálogo y snapshot,
+recurrencia, IBM ni perfil full. Cgroup delegado continúa pendiente: mount cloud
+readonly; no se intentan remounts, privilegios o habilitación de controladores.

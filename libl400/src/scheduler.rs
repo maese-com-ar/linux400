@@ -12,12 +12,13 @@ use std::io::{self, Read};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
+pub mod calendar;
 pub mod resources;
 pub mod routing;
 mod sessions;
 pub use sessions::{SessionBinding, SessionId};
 
-const VERSION: u32 = 6;
+const VERSION: u32 = 7;
 const MAX_STATE_BYTES: u64 = 16 * 1024 * 1024;
 
 fn invalid(message: impl ToString) -> io::Error {
@@ -222,6 +223,7 @@ pub enum JobResult {
     Signal(i32),
     LaunchError(String),
     Cancelled,
+    Missed,
     Interrupted,
     InterruptedAcknowledged,
 }
@@ -295,6 +297,8 @@ pub struct ScheduledJob {
     pub policy: Option<ExecutionPolicy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binding: Option<QueueBinding>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub occurrence: Option<calendar::Occurrence>,
     pub state: JobState,
     pub process: Option<ProcessIdentity>,
     pub result: Option<JobResult>,
@@ -337,6 +341,11 @@ impl Snapshot {
             return Err(invalid("Unsupported scheduler state version or sequence"));
         }
         resources::validate(self)?;
+        for job in self.jobs.values() {
+            if let Some(o) = &job.occurrence {
+                o.validate()?;
+            }
+        }
         for (key, subsystem) in &self.subsystems {
             name(key)?;
             if subsystem.max_active == 0 {
@@ -432,7 +441,13 @@ impl Snapshot {
                             && job.process.is_none()
                 }
                 JobState::Cancelled => {
-                    job.process.is_none() && job.result == Some(JobResult::Cancelled)
+                    job.process.is_none()
+                        && (job.result == Some(JobResult::Cancelled)
+                            || (job.result == Some(JobResult::Missed)
+                                && job
+                                    .occurrence
+                                    .as_ref()
+                                    .is_some_and(|o| o.missed == calendar::MissedPolicy::Skip)))
                 }
                 JobState::Interrupted => matches!(
                     job.result,
@@ -498,8 +513,11 @@ impl Scheduler {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Snapshot::default(),
             Err(error) => return Err(error),
         };
-        let migrated = matches!(state.version, 1..=5);
-        if state.version < VERSION && !state.resources.is_empty() {
+        let migrated = matches!(state.version, 1..=6);
+        if state.version < 7 && state.jobs.values().any(|j| j.occurrence.is_some()) {
+            return Err(invalid("Legacy schema cannot contain calendar occurrences"));
+        }
+        if state.version < 6 && !state.resources.is_empty() {
             return Err(invalid("Legacy schema cannot contain resource budgets"));
         }
         if state.version < 5
@@ -795,8 +813,33 @@ impl Scheduler {
         priority: u8,
         policy: Option<ExecutionPolicy>,
     ) -> io::Result<u64> {
+        self.submit_occurrence(
+            calendar::Admission {
+                name: job_name.into(),
+                queue: queue.into(),
+                command: command.into(),
+                context,
+                priority,
+                policy,
+            },
+            None,
+        )
+    }
+    pub fn submit_occurrence(
+        &mut self,
+        admission: calendar::Admission,
+        occurrence: Option<calendar::Occurrence>,
+    ) -> io::Result<u64> {
+        let calendar::Admission {
+            name: job_name,
+            queue,
+            command,
+            context,
+            priority,
+            policy,
+        } = admission;
         self.change(|state| {
-            resources::admission(state, queue, policy.as_ref())?;
+            resources::admission(state, &queue, policy.as_ref())?;
             let number = state.next_number;
             state.next_number = number
                 .checked_add(1)
@@ -805,13 +848,14 @@ impl Scheduler {
                 number,
                 ScheduledJob {
                     number,
-                    name: job_name.into(),
-                    queue: queue.into(),
-                    command: command.into(),
+                    name: job_name,
+                    queue: queue.clone(),
+                    command,
                     context,
                     priority,
                     policy,
-                    binding: state.catalog_queues.get(queue).cloned(),
+                    binding: state.catalog_queues.get(&queue).cloned(),
+                    occurrence,
                     state: JobState::Queued,
                     process: None,
                     result: None,
@@ -824,7 +868,30 @@ impl Scheduler {
     /// Reserve a concurrency slot durably BEFORE invoking an executor.
     /// Starting counts against both queue and subsystem limits.
     pub fn claim_next(&mut self) -> io::Result<Option<ScheduledJob>> {
+        self.claim_next_at(calendar::utc_now()?)
+    }
+    /// Trusted injected UTC clock; no client clock parameter or host time changes.
+    pub fn claim_next_at(&mut self, now: i64) -> io::Result<Option<ScheduledJob>> {
         self.healthy()?;
+        if now < 0 {
+            return Err(invalid("Invalid UTC clock"));
+        }
+        if self.state.jobs.values().any(|j| {
+            matches!(j.state, JobState::Queued | JobState::Held)
+                && j.occurrence.as_ref().is_some_and(|o| o.missed_at(now))
+        }) {
+            self.change(|state| {
+                for job in state.jobs.values_mut() {
+                    if matches!(job.state, JobState::Queued | JobState::Held)
+                        && job.occurrence.as_ref().is_some_and(|o| o.missed_at(now))
+                    {
+                        job.state = JobState::Cancelled;
+                        job.result = Some(JobResult::Missed);
+                    }
+                }
+                Ok(())
+            })?;
+        }
         if self
             .state
             .jobs
@@ -841,7 +908,9 @@ impl Scheduler {
             .jobs
             .values()
             .filter(|job| {
-                if job.state != JobState::Queued {
+                if job.state != JobState::Queued
+                    || job.occurrence.as_ref().is_some_and(|o| now < o.due_utc)
+                {
                     return false;
                 }
                 let queue = &self.state.queues[&job.queue];

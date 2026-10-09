@@ -2,6 +2,51 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Continuación cloud — calendario de ocurrencia única, 2026-10-09
+
+Partida publicada 046505b88bc9a509e46a4700aedba4ca6cc6a6c6, PR17 OPEN/draft/main;
+checkout limpio, único worktree, cuatro ramas remotas y permanentes verificadas.
+Autorización vigente incluye push ordinario/CI exacta; no merge/promoción/tag/deploy.
+Sin andrex, datos reales, credenciales, permisos persistentes ni reloj host cambiado.
+
+Scheduler v7/metadata v28: SBMJOB AT+TIMEZONE+MISSED+GRACE admite una ocurrencia
+única; FOLD *FIRST/*LAST explícito para repetición o rechazo por omisión, gap falla.
+Zona sistema readonly con propietario real de imagen y SHA256; UTC, offset, local,
+política y margen se capturan atómicamente con UID/contexto/binding/defs/routing.
+No refresh tras tzdata/reinicio. F4 temporal vacío conserva envío inmediato; ambas
+anchuras/cancelación y vistas autorizadas verificadas, índices previos preservados.
+Núcleo trusted claim_next_at acepta reloj controlado, servicio usa SystemTime sin
+NOW cliente. SKIP persiste Missed sin PID/session al superar due+grace en pendientes
+incluidos Held; RUNONCE usa claim único y recuperación Interrupted sin retry.
+Todos los derechos actuales se revalidan antes CALL, incluidos routing revocado;
+ambos presupuestos/clases originales se preservan. No early/duplicate por reloj atrás.
+
+1195 checks nativos:580 spool/calendario,123 mensajes,8 núcleo y484 runtime/PostgreSQL18.6.
+638 tests Rust, diez nuevos: civil/bisiesto, gap/fold/zonas, TZif/provenance/inválidos,
+reloj/restart/no replay, SKIP/held/margen, atomicidad/migración6 y recursos conjuntos.
+Fmt/Clippy -D warnings/locked frozen userspace tests/build/scanner/Python pasaron.
+Evidencia nativa, publicación ordinaria, SHA/CI terminal y recuperación exacta en
+output/validation/cloud-calendar-20261009/summary.json. Fixtures sintéticos: no
+privilegios/cgroups/reloj host habilitados; artefactos reutilizados tras corrección
+exclusiva de script. Rust1.99 y27/28 directas auditados oficial nuevamente, excepción
+LLVM integración documentada; Cargo/lock/pin sin cambios.
+
+Logs iniciales preservados: digest SHA tipo actualizado y conversiones Clippy;
+test integración nuevo corrigió firma bind; test previo SessionId actualizó índice11
+al agregar columnas (misma aserción); ownership timezone validado contra UID real
+de imagen remapeado sin chmod/chown. Native corrigió cliente viejo ya cerrado tras
+reinicio, no weakening ni tests deshabilitados. Revocación histórica sigue no atribuida.
+
+Límites: una ocurrencia,1970..2099, transición explícita o footer POSIX fijo; sin
+leap seconds, extrapolación DST, recurrencia, series o calendario de exclusiones.
+No scheduler operacional/full/gates/ISO final aceptados. Cgroup escritor continúa
+bloqueado por mountreadonly/cgroup.procs no escribible; siete checks Docker del
+bloque anterior independientes, no evidencia de attach L400 ni privilegios pedidos.
+Alcance maestro íntegro. Siguiente: contrato durable de recurrencia/ocurrencias e
+idempotencia con missed policies y autoridades actuales, después integración
+operacional/routing steps/pools según plan. Driver cgroup sólo con fixture privado
+ya delegado revisado, sin cambios de host para habilitarlo.
+
 ## Continuación cloud — presupuestos agregados y aislamiento sintético, 2026-10-09
 
 Partida publicada 11355e599aa2cc0a3c2059bb67a05aeaf1a50cf8, mismo PR17 draft/main,
