@@ -1,4 +1,5 @@
 //! Linux/400 bounded class extensions; immutable definitions, never identity overrides.
+mod lifecycle;
 use super::super::*;
 use crate::{
     auth::{self, L400Authority},
@@ -112,12 +113,17 @@ fn read<T: DeserializeOwned>(
     let value = serde_json::from_slice(&b).map_err(invalid)?;
     let r = DefinitionRef {
         spec: spec.into(),
-        id: super::super::filesystem::object_id(&p)?,
+        id: String::from_utf8(
+            xattr::get(&p, object::L400_ID_ATTR)?
+                .ok_or_else(|| invalid("Persistent definition ID required; no inode fallback"))?,
+        )
+        .map_err(|_| invalid("Invalid definition ID"))?,
         digest: crate::spool::digest(&b),
     };
+    r.validate()?;
     Ok((value, r))
 }
-fn libraries(session: &Session, d: &JobDefinition) -> io::Result<()> {
+fn shape(d: &JobDefinition) -> io::Result<()> {
     if d.version != 1
         || !(1..=99).contains(&d.priority)
         || d.library_list.is_empty()
@@ -130,6 +136,17 @@ fn libraries(session: &Session, d: &JobDefinition) -> io::Result<()> {
     {
         return Err(invalid("Invalid job description"));
     }
+    object::validate_object_name(&d.queue).map_err(invalid)?;
+    for lib in std::iter::once(&d.current_library).chain(d.library_list.iter()) {
+        object::validate_object_name(lib).map_err(invalid)?;
+        if lib == "QTEMP" {
+            return Err(invalid("Initial libraries must be persistent"));
+        }
+    }
+    d.class.validate()
+}
+fn libraries(session: &Session, d: &JobDefinition) -> io::Result<()> {
+    shape(d)?;
     for lib in std::iter::once(&d.current_library).chain(d.library_list.iter()) {
         object::validate_object_name(lib).map_err(invalid)?;
         if lib == "QTEMP" {
@@ -201,7 +218,10 @@ pub(in crate::service) fn verify(session: &Session) -> io::Result<()> {
 }
 /// Conservative dependency scan: v1 JOBD stores queue names, so retain even
 /// references that cannot prove a historical ID. Never returns private payload.
-pub(super) fn references_queue(root: &Path, queue: &str) -> io::Result<bool> {
+fn visit_job_definitions(
+    root: &Path,
+    mut matched: impl FnMut(&JobDefinition) -> bool,
+) -> io::Result<bool> {
     for library in fs::read_dir(root)? {
         let library = library?;
         let name = library.file_name().to_string_lossy().into_owned();
@@ -215,7 +235,7 @@ pub(super) fn references_queue(root: &Path, queue: &str) -> io::Result<bool> {
             continue;
         }
         if object::describe_object(&library.path())
-            .map_err(invalid)?
+            .map_err(|_| invalid("Invalid catalog during dependency scan"))?
             .objtype
             != "*LIB"
         {
@@ -227,7 +247,7 @@ pub(super) fn references_queue(root: &Path, queue: &str) -> io::Result<bool> {
                 return Err(invalid("Unsafe catalog alias during dependency scan"));
             }
             if object::describe_object(&entry.path())
-                .map_err(invalid)?
+                .map_err(|_| invalid("Invalid catalog during dependency scan"))?
                 .objtype
                 != "*JOBD"
             {
@@ -254,12 +274,8 @@ pub(super) fn references_queue(root: &Path, queue: &str) -> io::Result<bool> {
             }
             let definition: JobDefinition = serde_json::from_slice(&bytes)
                 .map_err(|_| invalid("Invalid JOBD dependency payload"))?;
-            if definition.version != 1 {
-                return Err(invalid("Unknown JOBD dependency version"));
-            }
-            object::validate_object_name(&definition.queue)
-                .map_err(|_| invalid("Invalid JOBD queue reference"))?;
-            if definition.queue.eq_ignore_ascii_case(queue) {
+            shape(&definition).map_err(|_| invalid("Invalid JOBD dependency shape"))?;
+            if matched(&definition) {
                 return Ok(true);
             }
         }
@@ -267,13 +283,26 @@ pub(super) fn references_queue(root: &Path, queue: &str) -> io::Result<bool> {
     Ok(false)
 }
 
+pub(super) fn references_queue(root: &Path, queue: &str) -> io::Result<bool> {
+    visit_job_definitions(root, |d| d.queue.eq_ignore_ascii_case(queue))
+}
+
 pub(in crate::service) fn handles(c: &str) -> bool {
     matches!(
         c,
-        "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD"
+        "L400CRTCLS"
+            | "L400DSPCLS"
+            | "L400CRTJOBD"
+            | "L400DSPJOBD"
+            | "L400DSPDEF"
+            | "L400DLTCLS"
+            | "L400DLTJOBD"
     )
 }
 pub(in crate::service) fn command(session: &Session, request: &Request) -> io::Result<Response> {
+    if lifecycle::handles(&request.command.trim().to_ascii_uppercase()) {
+        return lifecycle::command(session, request);
+    }
     let id = crate::identity::account_identity(session.peer.uid, session.peer.gid)?;
     if id != session.context.identity {
         return Err(invalid("Definition peer identity changed"));

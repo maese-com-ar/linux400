@@ -277,3 +277,24 @@ El reconocimiento permite evaluar **nuevos jobs válidos**; no vuelve ejecutable
 legacy que quedaron sin identidad. Hay cinco unit tests y prueba nativa con stores
 v3 sintéticos bajo lease exclusiva, peers reales, denegaciones, cambio único,
 restart sin replay y nuevo job con binding efectivo. No migración de catálogo real.
+
+### Reviewed JOBD/CLS removal (cloud, 2026-10-09)
+
+`L400DSPDEF OBJ(LIB/OBJECT) OBJTYPE(*JOBD|*CLS)` returns the authorized current
+persistent OBJID and SHA256 payload DIGEST. Definition reads require their
+persistent catalog ID; an inode is never substituted for a missing identity.
+`L400DLTJOBD JOBD(...)` and `L400DLTCLS CLS(...)` require exact OBJID/DIGEST,
+CONFIRM(*YES), current object *ALL and library *CHANGE, authenticated NSS identity,
+healthy service guard and available scheduler history. Definitions remain immutable.
+
+Under catalog write lock then scheduler mutex, any matching name or ID in **all**
+durable execution policies blocks deletion, including terminal and acknowledged
+legacy jobs. CLS removal additionally scans every catalog JOBD, without exposing
+private payloads. Malformed/unsafe dependencies prevent proving absence. Removal
+uses the existing catalog Move/Remove journal and recovery; scheduler bytes remain
+unchanged. Recreated definitions receive fresh IDs and cannot accept old reviews.
+No force override, retention purge, replacement adoption or joint catalog/scheduler
+transaction is introduced. Current unused JOBD/CLS deletion supersedes the earlier
+statement that all definition retention operations are pending. JOBD v1 queue
+references remain conservative by name; typed queue dependencies, versioned edits,
+routing, aggregated resources/cgroups and periodic scheduling remain pending.

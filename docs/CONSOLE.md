@@ -150,3 +150,13 @@ incertidumbre como reconocida. No reejecuta ni mata. IDs/revisión obsoletos, ro
 revocado, otro propietario, un proceso conocido presente y jobs con binding
 válido son rechazados. RCVJOB mantiene sus controles originales. Metadata v23;
 esta extensión parcial no certifica recuperación instalada ni gates/full.
+
+#### Reviewed definition lifecycle (schema v24)
+
+Use `L400DSPDEF OBJ(QGPL/MYDESC) OBJTYPE(*JOBD)` (or `*CLS`) to review the
+persistent OBJID and payload DIGEST. `L400DLTJOBD JOBD(QGPL/MYDESC)` and
+`L400DLTCLS CLS(QGPL/MYCLASS)` also require `OBJID(...) DIGEST(...) CONFIRM(*YES)`.
+F4 metadata defaults confirmation to *NO. Current object *ALL and library *CHANGE
+are required; a review token never grants authority. All durable job history and
+JOBD class references retain definitions. Unused objects are journaled away without
+changing any job; recreation invalidates old reviews. No force/purge/overwrite.

@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 23;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 24;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -30,12 +30,13 @@ impl CommandMetadata {
             | "CHGPFM" | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM"
             | "CRTCBLPGM" | "CALL" | "SNDPGMMSG" | "DSPMSG" | "SNDRPY" | "L400WAITMSG"
             | "L400DSPGRANT" | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR" | "L400STARTWTR"
-            | "L400DSPLEG" | "L400RCVLEG" | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD"
-            | "L400CRTJOBQ" | "L400ADDSBSD" | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE"
-            | "L400DLTSBSD" | "L400DLTJOBQ" | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD"
-            | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN"
-            | "L400DSPWAIT" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ"
-            | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" => "L2",
+            | "L400DSPDEF" | "L400DLTCLS" | "L400DLTJOBD" | "L400DSPLEG" | "L400RCVLEG"
+            | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD"
+            | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ"
+            | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR"
+            | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPWAIT" | "L400SPOOL"
+            | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ"
+            | "HLDSPOOL" | "RLSSPOOL" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -2428,6 +2429,97 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         parameters: POWER_PARAMS,
     },
     CommandMetadata {
+        name: "L400DSPDEF",
+        text: "Inspect immutable definition identity",
+        authority: "*USE",
+        parameters: &[
+            CommandParameter {
+                name: "OBJ",
+                type_: "QUALIFIED",
+                required: true,
+                values: "LIB/OBJECT",
+                default: "",
+            },
+            CommandParameter {
+                name: "OBJTYPE",
+                type_: "CHAR",
+                required: true,
+                values: "*CLS|*JOBD",
+                default: "",
+            },
+        ],
+    },
+    CommandMetadata {
+        name: "L400DLTCLS",
+        text: "Delete exactly reviewed unused definition preserving history",
+        authority: "*ALL object + *CHANGE library",
+        parameters: &[
+            CommandParameter {
+                name: "CLS",
+                type_: "QUALIFIED",
+                required: true,
+                values: "LIB/OBJECT",
+                default: "",
+            },
+            CommandParameter {
+                name: "OBJID",
+                type_: "CHAR",
+                required: true,
+                values: "reviewed persistent ID",
+                default: "",
+            },
+            CommandParameter {
+                name: "DIGEST",
+                type_: "CHAR",
+                required: true,
+                values: "reviewed payload digest",
+                default: "",
+            },
+            CommandParameter {
+                name: "CONFIRM",
+                type_: "CHAR",
+                required: true,
+                values: "*NO|*YES",
+                default: "*NO",
+            },
+        ],
+    },
+    CommandMetadata {
+        name: "L400DLTJOBD",
+        text: "Delete exactly reviewed unused definition preserving history",
+        authority: "*ALL object + *CHANGE library",
+        parameters: &[
+            CommandParameter {
+                name: "JOBD",
+                type_: "QUALIFIED",
+                required: true,
+                values: "LIB/OBJECT",
+                default: "",
+            },
+            CommandParameter {
+                name: "OBJID",
+                type_: "CHAR",
+                required: true,
+                values: "reviewed persistent ID",
+                default: "",
+            },
+            CommandParameter {
+                name: "DIGEST",
+                type_: "CHAR",
+                required: true,
+                values: "reviewed payload digest",
+                default: "",
+            },
+            CommandParameter {
+                name: "CONFIRM",
+                type_: "CHAR",
+                required: true,
+                values: "*NO|*YES",
+                default: "*NO",
+            },
+        ],
+    },
+    CommandMetadata {
         name: "L400DSPLEG",
         text: "Review an original-owner legacy job without identity adoption",
         authority: "Original job UID/profile + current QSYS *ALL",
@@ -2912,6 +3004,9 @@ mod tests {
         "WRKJOBQ",
         "L400WRKSBS",
         "L400DSPSBS",
+        "L400DSPDEF",
+        "L400DLTCLS",
+        "L400DLTJOBD",
         "L400DSPLEG",
         "L400RCVLEG",
         "HLDJOB",

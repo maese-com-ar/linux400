@@ -2,6 +2,40 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Continuación cloud — lifecycle JOBD/CLS, 2026-10-09
+
+Partida f668fe090bc948f541ed814c343ce514edfabb51, reconciliación legacy publicada
+WIP PR17. CI [37870955374](https://github.com/andrescastiglia/linux400/actions/runs/37870955374)
+terminal success Tests + smoke/Build ISO exacta. Bundle legacy recuperado en clone
+independiente/fsck/ocho hashes; bundle y evidencia tar/checksums preservados.
+
+L400DSPDEF revisa ID persistente/hash del payload; L400DLTJOBD/L400DLTCLS exigen
+revisión exacta, CONFIRM(*YES), *ALL actual del objeto y *CHANGE de biblioteca.
+Sin identidad persistente no se admite definición ni fallback inode. Catálogo
+write → mutex scheduler mantiene todas las referencias por nombre o ID del
+historial durable, incluso terminal/legacy reconocido. CLS conserva dependencias
+JOBD de todo el catálogo; scan incompleto/corrupto/alias impide probar ausencia.
+Sólo objetos sin referencias se borran mediante journal, sin modificar scheduler,
+replay/purge/overwrite/adopción. Metadata v24 con F4 confirmation *NO.
+
+589 tests Rust, cinco nuevos, formato/Clippy/build locked frozen/scanner pasaron.
+El fallo inicial de borrow temporal en fixture quedó conservado y corregido
+capturando el valor del snapshot bajo mutex. La primera sonda completó el lifecycle
+y luego falló por reutilizar una variable de otro test; variable específica
+corregida, log preservado, sin relajar assertions. Pruebas nativas: **980** checks (365 spool/lifecycle, 123 mensajes, 8 núcleo,
+484 runtime), incluyendo PostgreSQL 18.6 efímero sintético. Evidencia final
+en output/validation/cloud-definition-lifecycle-20261009/summary.json;
+no afirmar aceptación de gates/full por estas sondas dev. Mantener el master
+completo F05–F13: referencias JOBD→JOBQ por ID/versionado, bibliotecas/routing,
+recursos agregados/cgroups/periodicidad siguen pendientes. La respuesta histórica
+de revocación sigue sin atribución exacta; la condición suficiente CPF3202 está
+reproducida/corregida, sin evidencia de acceso posterior a revocación confirmada.
+Auditoría oficial fresca: Rust1.99, 27/28 directas actuales, excepción LLVM vigente,
+inputs Cargo/locks/pin byte-idénticos; no latest global ni full certificados.
+Commit/bundle local listo para revisión/publicación por el padre; no nuevo push
+de este bloque ni CI remota afirmada. Sin migraciones reales, promociones/merge/
+tag/release/deploy ni cambios de host.
+
 ## Continuación cloud — reconciliación legacy explícita, 2026-10-09
 
 Partida 50843b39ec87fb8d3e9c6e5eebcb6f6935998cb8, vista de consulta publicada en

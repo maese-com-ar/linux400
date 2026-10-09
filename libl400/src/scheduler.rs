@@ -232,7 +232,7 @@ pub struct DefinitionRef {
     pub digest: String,
 }
 impl DefinitionRef {
-    fn validate(&self) -> io::Result<()> {
+    pub(crate) fn validate(&self) -> io::Result<()> {
         let (library, object) = self
             .spec
             .split_once('/')
