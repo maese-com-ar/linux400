@@ -24,6 +24,16 @@ final: cargo fmt --all --check y Clippy l400 --all-targets pasan; cargo test
 -j1 -p l400 -p clc -p os400-tui --all-targets pasa681 pruebas, cero fallos e
 ignorados,29 suites. Las tres nuevas pasan en ese cierre. Recibos completos y
 manifiestos de limpieza en output/validation/cloud-f05-concurrency-review-20261010.
+Fuente6167ada64e4311827c1c89640e2119b0bb8e47c1 publicada por push ordinario
+como acpaysa; GitHub confirma el mismo HEAD en PR17 OPEN draft/main. Cuatro
+ramas remotas; main/develop/testing conservan sus tips. Escritura de este push
+confirmada sin cambiar credenciales/proxy/permisos; no garantiza acceso futuro.
+CI38013166058 terminal failure del SHA exacto: Tests+smoke success, BuildISO
+failure. Arranque default TCG observa Sign On/menú (success); demo PostgreSQL
+detecta primera causa: initdb/postgres no puede abrir/crear /dev/null, falla
+post-bootstrap y sale1 antes de Sign On. Anotaciones/metadata conservadas;
+no se descargaron logs por rutas alternativas ni se reintentaron efectos.
+Este checkpoint de resultado queda en commit local; fuente publicada no cambia.
 No se acepta gate full ni demo PostgreSQL guest: sigue pendiente aprobación
 específica del patch /dev/null0903958fc5b96dea334bae93b3f7d9a0e45b7f5c9f221beae12e42a4bf0edecf,
 que continúa sin aplicar. Los fallos CI anteriores se conservan más abajo.
