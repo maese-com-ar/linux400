@@ -822,6 +822,236 @@ mod tests {
         assert_eq!(fs::read(path.join("state.json")).unwrap(), b"corrupt");
     }
     #[test]
+    fn full_mixed_history_retains_answers_sources_and_retries_after_reopen() {
+        let (root, mut store) = fixture();
+        let source = Source::Definition {
+            file_id: "a".repeat(32),
+            message_id: "APP0001".into(),
+        };
+        for index in 0..QUEUE_CAPACITY {
+            let kind = [Kind::Inquiry, Kind::Informational, Kind::Diagnostic][index % 3];
+            let message = store
+                .send_sourced(
+                    "queue-A",
+                    actor(1001, "original-job"),
+                    &format!("retained-{index}"),
+                    "Retained history",
+                    kind,
+                    source.clone(),
+                )
+                .unwrap();
+            if kind == Kind::Inquiry && index % 2 == 0 {
+                store
+                    .answer(
+                        message.number,
+                        actor(1002, "original-operator"),
+                        &format!("answer-{index}"),
+                        "Retained reply",
+                    )
+                    .unwrap();
+            }
+        }
+        let history = store.state.inquiries.clone();
+        let bytes = fs::read(root.path().join("messages/state.json")).unwrap();
+        drop(store);
+        let mut store = Store::open(&root.path().join("messages")).unwrap();
+        assert_eq!(store.state.inquiries, history);
+        for message in &history {
+            assert_eq!(
+                store
+                    .send_sourced(
+                        "queue-A",
+                        actor(1001, "new-job"),
+                        &message.key,
+                        &message.text,
+                        message.kind,
+                        message.source.clone()
+                    )
+                    .unwrap(),
+                *message
+            );
+            if let Some(reply) = &message.reply {
+                assert_eq!(
+                    store
+                        .answer(
+                            message.number,
+                            actor(1002, "new-operator"),
+                            &reply.key,
+                            &reply.text
+                        )
+                        .unwrap(),
+                    *message
+                );
+            }
+        }
+        assert!(
+            store
+                .send("queue-A", actor(1001, "new-job"), "overflow", "No eviction")
+                .is_err()
+        );
+        assert!(
+            store
+                .send_sourced(
+                    "queue-A",
+                    actor(1001, "new-job"),
+                    &history[0].key,
+                    &history[0].text,
+                    history[0].kind,
+                    Source::Inline
+                )
+                .is_err()
+        );
+        assert_eq!(
+            store
+                .queue("queue-A")
+                .unwrap()
+                .into_iter()
+                .cloned()
+                .collect::<Vec<_>>(),
+            history
+        );
+        assert_eq!(
+            fs::read(root.path().join("messages/state.json")).unwrap(),
+            bytes
+        );
+        let other = store
+            .send(
+                "queue-B",
+                actor(1001, "new-job"),
+                "other",
+                "Independent queue",
+            )
+            .unwrap();
+        assert_eq!(other.number, QUEUE_CAPACITY as u64 + 1);
+        assert_eq!(store.queue("queue-A").unwrap().len(), QUEUE_CAPACITY);
+    }
+
+    fn retained_snapshot(body: &str) -> Snapshot {
+        Snapshot {
+            version: 3,
+            next_number: MAX_RECORDS as u64 + 1,
+            inquiries: (0..MAX_RECORDS)
+                .map(|index| Inquiry {
+                    source: Source::Inline,
+                    kind: [Kind::Inquiry, Kind::Informational, Kind::Diagnostic][index % 3],
+                    number: index as u64 + 1,
+                    queue_id: format!("retained-queue-{}", index / QUEUE_CAPACITY),
+                    sender: actor(1001, "original-job"),
+                    key: format!("retained-{index}"),
+                    text: body.into(),
+                    reply: None,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn global_retained_history_limit_allows_reply_and_retry_without_eviction() {
+        let (root, mut store) = fixture();
+        let snapshot = retained_snapshot("Retained");
+        snapshot.validate().unwrap();
+        store.install(snapshot).unwrap();
+        let original = store.get(1).unwrap().unwrap().clone();
+        let before = fs::read(root.path().join("messages/state.json")).unwrap();
+        assert!(
+            store
+                .send(
+                    "new-empty-queue",
+                    actor(1001, "new-job"),
+                    "overflow",
+                    "No eviction"
+                )
+                .is_err()
+        );
+        assert_eq!(
+            store
+                .send_typed(
+                    &original.queue_id,
+                    actor(1001, "new-job"),
+                    &original.key,
+                    &original.text,
+                    original.kind
+                )
+                .unwrap(),
+            original
+        );
+        assert_eq!(
+            fs::read(root.path().join("messages/state.json")).unwrap(),
+            before
+        );
+        let answered = store
+            .answer(1, actor(1002, "operator"), "answer", "Still answerable")
+            .unwrap();
+        assert_eq!(answered.state(), "ANSWERED");
+        let history = store.state.inquiries.clone();
+        drop(store);
+        let mut store = Store::open(&root.path().join("messages")).unwrap();
+        assert_eq!(store.state.inquiries, history);
+        assert_eq!(store.state.next_number, MAX_RECORDS as u64 + 1);
+        assert!(store.queue("new-empty-queue").unwrap().is_empty());
+        assert_eq!(
+            store
+                .answer(1, actor(1002, "new-operator"), "answer", "Still answerable")
+                .unwrap(),
+            answered
+        );
+        assert!(
+            store
+                .send(
+                    "new-empty-queue",
+                    actor(1001, "new-job"),
+                    "overflow",
+                    "No eviction"
+                )
+                .is_err()
+        );
+        assert_eq!(store.state.inquiries.len(), MAX_RECORDS);
+    }
+
+    #[test]
+    fn encoded_history_limit_rejects_before_write_without_poison_or_sequence_loss() {
+        let (root, mut store) = fixture();
+        let original = store
+            .send(
+                "queue-A",
+                actor(1001, "original-job"),
+                "original",
+                "Retained",
+            )
+            .unwrap();
+        let bytes = fs::read(root.path().join("messages/state.json")).unwrap();
+        // Legal text expands during JSON encoding; count/character limits alone
+        // cannot guarantee the documented 16 MiB durable snapshot limit.
+        let candidate = retained_snapshot(&"\t".repeat(4096));
+        candidate.validate().unwrap();
+        assert!(serde_json::to_vec(&candidate).unwrap().len() as u64 > MAX_BYTES);
+        let error = store
+            .install_with(candidate, |_, _| {
+                panic!("Oversized history reached disk writer")
+            })
+            .unwrap_err();
+        assert!(error.to_string().contains("snapshot capacity"));
+        assert_eq!(
+            fs::read(root.path().join("messages/state.json")).unwrap(),
+            bytes
+        );
+        assert_eq!(
+            store
+                .send("queue-A", actor(1001, "new-job"), "original", "Retained")
+                .unwrap(),
+            original
+        );
+        let next = store
+            .send("queue-A", actor(1001, "new-job"), "next", "Still writable")
+            .unwrap();
+        assert_eq!(next.number, original.number + 1);
+        drop(store);
+        let store = Store::open(&root.path().join("messages")).unwrap();
+        assert_eq!(store.get(original.number).unwrap(), Some(&original));
+        assert_eq!(store.get(next.number).unwrap(), Some(&next));
+    }
+
+    #[test]
     fn capacity_validation_and_sequence_exhaustion_preserve_existing_messages() {
         let (_root, mut store) = fixture();
         for index in 0..QUEUE_CAPACITY {

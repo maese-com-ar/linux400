@@ -27,6 +27,7 @@ def main():
     parser.add_argument("--message-files", action="store_true")
     parser.add_argument("--msgf-send", action="store_true")
     parser.add_argument("--cpf-monitors", action="store_true")
+    parser.add_argument("--retained-capacity", action="store_true")
     parser.add_argument("--data-area-programs", action="store_true")
     parser.add_argument("--data-queue-ui", action="store_true")
     parser.add_argument("--operator-ui", action="store_true")
@@ -727,6 +728,50 @@ int main(void) {
         root, _ = client(0)
         pending_after = row(command(root, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({second})"))
         verify("revocation preserves unanswered durable inquiry", pending_after["STATE"] == "PENDING")
+        if args.retained_capacity:
+            # Only the marked disposable ACL fixture is restored. No new
+            # retention policy, consumption, purge or production grant exists.
+            fixture("restore-sender")
+            fixture("restore-operator")
+            existing = command(operator, "DSPMSG MSGQ(QSYS/FIXMSG)")["tables"][0]
+            verify("retained fixture starts below the documented queue bound", len(existing["rows"]) < 64)
+            for index in range(64 - len(existing["rows"])):
+                kind = ["*INQ", "*INFO", "*DIAG"][index % 3]
+                command(sender, f"SNDPGMMSG TOMSGQ(QSYS/FIXMSG) MSGTYPE({kind}) KEY(capacity-{index}) MSG('Retained capacity fixture {index}')", record=False)
+            full = command(operator, "DSPMSG MSGQ(QSYS/FIXMSG)")["tables"][0]
+            verify("all message states count toward retained capacity without eviction", len(full["rows"]) == 64 and all(values in full["rows"] for values in existing["rows"]))
+            answer_at_capacity = f"SNDRPY MSGQ(QSYS/FIXMSG) MSGKEY({second}) KEY(capacity-answer) RPY('Answer at capacity')"
+            command(operator, answer_at_capacity)
+            verify("full queue still accepts a pending inquiry reply", row(command(sender, f"L400WAITMSG MSGQ(QSYS/FIXMSG) MSGKEY({second}) WAIT(0)"))["REPLY"] == "Answer at capacity")
+            full = command(operator, "DSPMSG MSGQ(QSYS/FIXMSG)")["tables"][0]
+            persisted = run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout
+            overflow = "SNDPGMMSG TOMSGQ(QSYS/FIXMSG) MSGTYPE(*INFO) KEY(capacity-overflow) MSG('Must not evict')"
+            command(sender, overflow, False)
+            verify("literal retry succeeds at capacity with historical identity", row(command(sender, source))["NUMBER"] == number and row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({number})"))["FROM_JOB"] == sender_session["job_id"])
+            if args.msgf_send:
+                verify("MSGF retry preserves number at capacity", row(command(sender, msgf_raw))["NUMBER"] == msgf_number)
+            command(operator, answer_at_capacity)
+            verify("repeated display does not consume retained messages", command(operator, "DSPMSG MSGQ(QSYS/FIXMSG)")["tables"][0] == full)
+            fixture("revoke-sender")
+            command(sender, source, False)
+            fixture("restore-sender")
+            fixture("revoke-operator")
+            command(operator, "DSPMSG MSGQ(QSYS/FIXMSG)", False)
+            fixture("restore-operator")
+            verify("full-queue denial and retries leave snapshot byte-identical", run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout == persisted)
+            close(sender)
+            close(operator)
+            close(root)
+            stop()
+            start()
+            sender, _ = client(1001)
+            operator, _ = client(65534)
+            root, _ = client(0)
+            verify("restart retains full mixed queue and all historical origins", command(operator, "DSPMSG MSGQ(QSYS/FIXMSG)")["tables"][0] == full)
+            verify("restart keeps full-queue retry and immutable reply", row(command(sender, source))["NUMBER"] == number and row(command(sender, f"L400WAITMSG MSGQ(QSYS/FIXMSG) MSGKEY({second}) WAIT(0)"))["REPLY"] == "Answer at capacity")
+            command(operator, answer_at_capacity)
+            command(sender, overflow, False)
+            verify("restart never frees retained capacity or advances snapshot on denial", run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout == persisted)
         verify("QSYSOPR metadata and permissions stay byte-identical", fixture("fingerprint-qsysopr") == original_qsysopr)
         close(sender)
         close(operator)

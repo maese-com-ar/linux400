@@ -5,6 +5,54 @@ Revisión: 2026-10-10. Objetivo vigente: completar todo el plan, agrupar la impl
 
 
 
+## Capacidad retenida y próximo contrato de mensajes — 2026-10-10
+
+Partida publicada9293fa7ed84097faf2a5cd4d37771cbca1ba3c04, PR17 OPEN draft
+hacia main; cuatro refs remotas y una WIP, sin trabajo concurrente ni cambios
+de configuración. CI anterior38023063907 terminal failure: Tests+smoke y live
+default TCG Sign On/menú success; demo PostgreSQL falla por /dev/null EACCES
+al inicializar. Propuesta patch0903958fc5b96dea334bae93b3f7d9a0e45b7f5c9f221beae12e42a4bf0edecf
+intacta y sin aplicar; modo del dispositivo no observado. DemoISO+PG sigue
+siendo objetivo prioritario pendiente de esa aprobación específica.
+
+D05B/D05F definen historial no consumidor, límites y retries; sustitución,
+RCVMSG/ACK y retención operacional no tienen contrato suficiente. Se entrega
+[propuesta breve D05H](../architecture/D05H-message-next-contract.md): elegir
+primero *CHAR UTF-8 explícito o compatibilidad binaria MSGDTA; definir formato,
+aridad, límites y argumentos durables antes de implementación. Consumo/ACK y
+retención necesitan decidir historial versus eliminación y horizonte de dedup,
+referencias waits y reloj/eligibilidad. No se adopta ni implementa la propuesta.
+No se consulta nuevamente ni se elude el403 de IBM; fuentes internas accesibles.
+
+Componente independiente:3 unit tests nuevos verifican el contrato vigente de
+saturación, historial mixto/respuestas/procedencia y retry tras reopen; límite
+4096 globales con reply/retry y espacio en bytes; JSON expandido mayor a16MiB
+rechazado antes del writer, sin poison ni pérdida de secuencia. Sonda nueva
+--retained-capacity llega a64 mensajes con identidades reales del fixture,
+comprueba lectura no consumidora, reply/retry al límite de cantidad, revocación
+actual y recuperación íntegra/byte-idéntica. No hay cambios de comportamiento
+productivo, endpoints, esquema3, protocolo1, metadata36 ni autoridades reales.
+Respuesta puede fallar si sus bytes exceden límite; no respuesta ilimitada.
+Cierre local:fmt/Clippy/build frozen aprobados;706 tests en30 suites, cero
+fallos/ignorados. Sonda offline:156 verificaciones aprobadas con CL, MSGF,
+MONMSG y capacidad retenida; QSYSOPR byte-idéntico. Sin medición nueva de
+cobertura, power-loss ni calificación operacional/kernel/full. Fuentes y
+pruebas cerradas en un bloque; no pruebas deshabilitadas ni fallos maquillados.
+
+Código de pruebas, sonda, propuesta y checkpoint se agrupan en un único commit.
+Evidencia:output/validation/cloud-message-retained-capacity-20261010; recibo
+remoto/CI terminal por SHA exacto en la entrega y allí, sin asumir resultado.
+Bundle completo:/workspace/linux400-cloud-message-retained-capacity-20261010.bundle;
+recuperación mediante clone -b wip/cloud-f05-writers-2026-10-08 a directorio nuevo,
+fsck y hashes. Evidencia y checksums se entregan junto al bundle. No nuevo
+commit documental para forzar otra CI del mismo bloque.
+
+Pendientes: decisión de D05H, escape real por destino/nivel/propagación/ACK,
+sustitución/traducción, recepción, retención/lifecycle y todo alcance F05–F13.
+No gates A06/G05/full/instalación aceptados ni producción, merge, promoción,
+tag/release/deploy. Los *PGM CL existentes necesitan recompilar para incorporar
+D05G; este bloque de pruebas no cambia el lowering ni su ABI.
+
 ## Bloque MONMSG/CPF exacto — 2026-10-10
 
 Desde el checkpoint remoto c3aa25c4b9ee5f2a689eb2b019fe43e6d578a814,

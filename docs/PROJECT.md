@@ -93,3 +93,9 @@ MONMSG en CL C compara ahora el CPF completo, conserva CPF0000 genérico y
 rechaza filtros inválidos antes de compilar. El runtime mantiene el ABI
 numérico y una identidad efímera por thread; el escape real y su ámbito de
 llamada siguen pendientes. [Contrato D05G](architecture/D05G-cpf-monitors.md).
+
+El contrato actual de mensajes retiene todos los estados, sin consumo ni
+evicción automática. La validación de saturación y recuperación se amplía sin
+nuevos endpoints. Sustitución, recepción/ACK y política de retención necesitan
+las decisiones enumeradas en [propuesta D05H](architecture/D05H-message-next-contract.md);
+la propuesta no está aprobada ni habilitada y no resuelve la demo PostgreSQL.
