@@ -5,6 +5,50 @@ Revisión: 2026-10-10. Objetivo vigente: completar todo el plan, agrupar la impl
 
 
 
+## Bloque MONMSG/CPF exacto — 2026-10-10
+
+Desde el checkpoint remoto c3aa25c4b9ee5f2a689eb2b019fe43e6d578a814,
+se corrige un prerrequisito real de F05/F03: MSGID alfanumérico o inválido ya
+no se convierte en cero y captura genéricamente otro error. CL C compara el
+CPF completo; CPF0000 conserva el genérico explícito. Validación recursiva
+rechaza filtros inválidos/no CPF antes de compilar. Estado completo efímero
+por thread, clear de ambos estados, ABI numérico compatible y nueva función
+C de comparación. LLVM rechaza MONMSG; no se acredita lowering LLVM.
+[Contrato y límites D05G](../architecture/D05G-cpf-monitors.md).
+
+Formato, Clippy estricto y build frozen aprobados. All-targets de l400/clc/
+os400-tui/l400-ebpf-common:703 pruebas,30 suites,cero fallos/ignorados. Incluye
+3 unit tests nuevos de identidad exacta, filtros negativos, aislamiento por
+thread/FFI y validación del compilador, sin retirar ni deshabilitar pruebas.
+Sonda nativa offline: 128 verificaciones aprobadas, con CL compilado,
+UID1001/L400_USER falsificado, catálogo privado, autoridad actual/revocación
+y reinicio. Filtro exacto captura/resume; filtro incorrecto conserva fallo
+y detiene flujo, incluso tras revocación y reopen. Persistencia y procedencia
+MSGF/replies anteriores y QSYSOPR byte-identical siguen verificadas.
+La primera ejecución Clippy señaló literal C manual de una prueba de UTF-8
+inválido; se corrigió con literal C sin relajar el lint. Logs iniciales y
+finales preservados. Sin medición nueva de cobertura ni aceptación full.
+
+Código, tests y checkpoint se agrupan en un único commit. Evidencia local en
+output/validation/cloud-monmsg-cpf-20261010; el recibo de publicación y CI
+terminal por SHA exacto se guarda allí y se informa en la entrega, sin
+presuponer resultado antes de ejecutarla. Remoto verificado: cuatro ramas,
+PR17 OPEN draft hacia main, una WIP, actor acpaysa; sin cambiar identidad,
+fetch, permisos o credenciales. Bundle completo recuperable en
+/workspace/linux400-cloud-monmsg-cpf-20261010.bundle; clonar con
+-b wip/cloud-f05-writers-2026-10-08 a un directorio nuevo y verificar fsck y
+checksums de fuentes. Evidencia/SHA256SUMS se entregan junto al bundle.
+
+Escape real sigue bloqueado por contrato de destino/nivel de llamada,
+propagación/consumo/ACK y ámbito/precedencia de monitores no definidos en
+D05B/D05F. La consulta oficial IBM MONMSG devolvió HTTP403; no se eludió ni
+se usó como prueba de semántica. Se corrigió el subconjunto documentado del
+proyecto, sin añadir *ESCAPE. Sustitución/traducción, recepción/ACK, retención,
+lifecycle y todo F05–F13 permanecen abiertos. Schema3/protocolo1/metadata36
+permanecen; MSGF admite únicamente INQ/INFO/DIAG. No se persiste ni relanza
+un monitor tras reinicio. Ningún gate G05/A06/full aceptado. La propuesta
+/dev/null continúa sin aplicar: no hay aprobación de ese cambio.
+
 ## Cierre publicado de MSGF — 2026-10-10
 
 Catálogo2cd86e2 y envío/procedencia b332b4fffeb749e8b02606d91c848ca3ec91280c

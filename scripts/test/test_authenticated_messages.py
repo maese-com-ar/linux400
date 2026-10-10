@@ -26,6 +26,7 @@ def main():
     parser.add_argument("--program-probes", action="store_true")
     parser.add_argument("--message-files", action="store_true")
     parser.add_argument("--msgf-send", action="store_true")
+    parser.add_argument("--cpf-monitors", action="store_true")
     parser.add_argument("--data-area-programs", action="store_true")
     parser.add_argument("--data-queue-ui", action="store_true")
     parser.add_argument("--operator-ui", action="store_true")
@@ -33,6 +34,8 @@ def main():
     parser.add_argument("--job-sessions", action="store_true")
     parser.add_argument("--job-waits", action="store_true")
     args = parser.parse_args()
+    if args.cpf_monitors and not (args.msgf_send and args.program_probes):
+        parser.error("--cpf-monitors requires --msgf-send --program-probes")
     if args.msgf_send and not (args.message_files and args.program_probes):
         parser.error("--msgf-send requires --message-files --program-probes")
     if args.data_area_programs and not args.program_probes:
@@ -116,6 +119,17 @@ int main(void) {
             subprocess.run([str(args.bin_dir / "clc"), "--input", str(msgf_source), "--output", str(program_dir / "native_cl_msgf")], env=environment, check=True, capture_output=True, text=True)
             names.append("native_cl_msgf")
             paths.append(program_dir / "native_cl_msgf")
+        if args.cpf_monitors:
+            for binary, monitor in [("monitor_exact", "CPF0001"), ("monitor_wrong", "CPF12AB"), ("monitor_generic", "CPF0000")]:
+                source = program_dir / (binary + ".clp")
+                source.write_text("PGM\nSNDPGMMSG MSGF(QGPL/STATICMSG) MSGID(APP9999) TOMSGQ(QSYS/FIXMSG) KEY("+binary+")\nMONMSG MSGID("+monitor+") EXEC(SNDPGMMSG MSG('CAUGHT'))\nSNDPGMMSG MSG('AFTER')\nENDPGM\n")
+                subprocess.run([str(args.bin_dir / "clc"), "--input", str(source), "--output", str(program_dir / binary)], env=environment, check=True, capture_output=True, text=True)
+                names.append(binary); paths.append(program_dir / binary)
+            bad = program_dir / "invalid-monitor.clp"
+            bad.write_text("PGM\nMONMSG MSGID(APP0001)\nENDPGM\n")
+            rejected = subprocess.run([str(args.bin_dir / "clc"), "--input", str(bad), "--output", str(program_dir / "invalid_monitor")], env=environment, capture_output=True, text=True)
+            if rejected.returncode == 0 or (program_dir / "invalid_monitor").exists():
+                raise AssertionError("Malformed/non-CPF MONMSG compiled as generic monitor")
         names.extend(["native_cl", "native_c", "native_cl_large"])
         paths.extend([program_dir / "native_cl", program_dir / "native_c", program_dir / "native_cl_large"])
     fixture_owner, staged = stage_executables(paths)
@@ -317,6 +331,19 @@ int main(void) {
                 snapshot = json.loads(run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout)
                 msgf_record = next(m for m in snapshot["inquiries"] if m["number"] == int(msgf_number))
                 verify("MSGF source persists explicit catalog and definition IDs", snapshot["version"] == 3 and msgf_record["source"]["Definition"]["message_id"] == "APP0001" and len(msgf_record["source"]["Definition"]["file_id"]) == 32)
+            if args.cpf_monitors:
+                def monitor_program(binary):
+                    return run("docker", "exec", "--user", "1001:1001", "-e", "L400_RUNTIME_SOCKET=/run/probe/runtime.sock", "-e", "L400_USER=ROOT", name, "/opt/"+binary, check=False)
+                result = monitor_program("monitor_exact")
+                verify("MONMSG exact CPF handles service failure then resumes", result.returncode == 0 and "CAUGHT" in result.stdout and "AFTER" in result.stdout)
+                result = monitor_program("monitor_wrong")
+                verify("MONMSG alphanumeric ID never becomes wildcard for another CPF", result.returncode != 0 and "CAUGHT" not in result.stdout and "AFTER" not in result.stdout)
+                result = monitor_program("monitor_generic")
+                verify("MONMSG CPF0000 retains explicit generic CPF behavior", result.returncode == 0 and "CAUGHT" in result.stdout and "AFTER" in result.stdout)
+                command(administrator, "RVKOBJAUT OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF) USER(COMPILEUSER) AUT(*ALL)")
+                result = monitor_program("monitor_wrong")
+                verify("MONMSG wrong ID cannot hide current authority revocation", result.returncode != 0 and "CAUGHT" not in result.stdout and "AFTER" not in result.stdout)
+                command(administrator, "GRTOBJAUT OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF) USER(COMPILEUSER) AUT(*USE)")
             static_catalog = command(sender, "DSPMSGD MSGF(QGPL/STATICMSG)")["tables"]
             verify("MSGF backing file remains private", run("docker", "exec", name, "stat", "-c", "%a", "/data/QGPL/STATICMSG").stdout.strip() == "600")
             static_id = row(command(administrator, "DSPOBJD OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF)"))["ID"]
@@ -631,6 +658,10 @@ int main(void) {
                 recovered_record = next(m for m in snapshot["inquiries"] if m["number"] == int(msgf_number))
                 verify("MSGF message provenance survives daemon restart", recovered_record == msgf_record and recovered_record["source"]["Definition"]["file_id"] == static_id)
                 verify("MSGF retry after restart preserves historical sender job", row(command(sender, msgf_raw))["NUMBER"] == msgf_number and row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({msgf_number})"))["FROM_JOB"] == msgf_history["FROM_JOB"])
+            if args.cpf_monitors:
+                result = monitor_program("monitor_wrong")
+                verify("Restart does not replay or repair a mismatched MONMSG", result.returncode != 0 and "CAUGHT" not in result.stdout and "AFTER" not in result.stdout)
+
 
             close(administrator)
 

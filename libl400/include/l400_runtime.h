@@ -6,6 +6,9 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+/* Exact current-thread CPF match; CPF0000 catches any failing CPF in the
+ * current subset. Malformed/non-CPF IDs never match. Does not clear status. */
+bool l400_status_matches_cpf(const char *filter);
 /* A process owns one persistent job connection. No automatic reconnection or
  * replay occurs after transport failure. Configure L400_RUNTIME_SOCKET before
  * the first call. Return value is the numeric CPF code (zero on success). */

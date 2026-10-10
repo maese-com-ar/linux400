@@ -4,21 +4,53 @@ use std::os::raw::c_char;
 
 thread_local! {
     static LAST_CPF_CODE: Cell<u32> = const { Cell::new(0) };
+    static LAST_CPF_ID: Cell<Option<[u8; 7]>> = const { Cell::new(None) };
 }
 
 pub fn set_last_cpf(code: &str) {
     let normalized = crate::status::normalize_cpf(code);
-    let numeric = normalized
-        .trim()
-        .strip_prefix("CPF")
-        .unwrap_or(normalized.trim())
-        .parse::<u32>()
-        .unwrap_or(1);
+    let normalized = if crate::status::is_cpf_identifier(&normalized) {
+        normalized.as_str()
+    } else {
+        "CPF0001"
+    };
+    let numeric = normalized[3..].parse::<u32>().unwrap_or(1);
+    let mut id = [0; 7];
+    id.copy_from_slice(normalized.as_bytes());
+    LAST_CPF_ID.set(Some(id));
     LAST_CPF_CODE.set(numeric);
 }
 
 pub fn clear_last_cpf() {
+    LAST_CPF_ID.set(None);
     LAST_CPF_CODE.set(0);
+}
+
+pub fn status_matches_cpf(filter: &str) -> bool {
+    let filter = filter.trim().to_ascii_uppercase();
+    if !crate::status::is_cpf_identifier(&filter) || LAST_CPF_CODE.get() == 0 {
+        return false;
+    }
+    if filter == "CPF0000" {
+        return true;
+    }
+    LAST_CPF_ID
+        .get()
+        .is_some_and(|id| id.as_slice() == filter.as_bytes())
+}
+
+/// Match the current thread's exact CPF ID, or the existing CPF0000 generic monitor.
+/// Numeric status remains compatible; malformed/non-CPF filters never match.
+/// # Safety
+/// `filter` must be null or a valid NUL-terminated C string for this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn l400_status_matches_cpf(filter: *const c_char) -> bool {
+    if filter.is_null() {
+        return false;
+    }
+    unsafe { CStr::from_ptr(filter) }
+        .to_str()
+        .is_ok_and(status_matches_cpf)
 }
 
 /// Envía un mensaje del programa (SNDPGMMSG) a la salida estándar/log del sistema.
@@ -269,6 +301,50 @@ pub unsafe extern "C" fn l400_call_program(
 mod tests {
     use super::*;
 
+    #[test]
+    fn exact_alphanumeric_status_is_not_an_alias_or_generic_filter() {
+        set_last_cpf("CPF12AB");
+        assert_eq!(l400_last_cpf_code(), 1);
+        assert!(status_matches_cpf("CPF12AB"));
+        assert!(status_matches_cpf("cpf12ab"));
+        assert!(status_matches_cpf("CPF0000"));
+        for filter in [
+            "CPF0001", "CPF1200", "APP0001", "BOGUS", "", "*ALL", "CPF@@@@", "CPF",
+        ] {
+            assert!(!status_matches_cpf(filter));
+        }
+        clear_last_cpf();
+        assert!(!status_matches_cpf("CPF0000"));
+        assert!(!status_matches_cpf("CPF12AB"));
+        set_last_cpf("2204");
+        assert_eq!(l400_last_cpf_code(), 2204);
+        assert!(status_matches_cpf("CPF2204"));
+        assert!(!status_matches_cpf("CPF0001"));
+        set_last_cpf("invalid");
+        assert_eq!(l400_last_cpf_code(), 1);
+        assert!(status_matches_cpf("CPF0001"));
+        assert!(!status_matches_cpf("invalid"));
+        clear_last_cpf();
+    }
+    #[test]
+    fn exact_status_is_thread_local_and_invalid_ffi_filters_fail_closed() {
+        set_last_cpf("CPF12AB");
+        std::thread::spawn(|| {
+            assert!(!status_matches_cpf("CPF12AB"));
+            set_last_cpf("CPF0001");
+            assert!(status_matches_cpf("CPF0001"));
+            clear_last_cpf();
+            assert!(!status_matches_cpf("CPF0001"));
+        })
+        .join()
+        .unwrap();
+        assert!(status_matches_cpf("CPF12AB"));
+        unsafe {
+            assert!(!l400_status_matches_cpf(std::ptr::null()));
+            assert!(!l400_status_matches_cpf(c"\xff".as_ptr()));
+        }
+        clear_last_cpf();
+    }
     #[test]
     fn status_is_not_shared_between_concurrent_callers() {
         set_last_cpf("CPF2204");

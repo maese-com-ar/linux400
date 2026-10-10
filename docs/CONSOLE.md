@@ -334,3 +334,9 @@ SNDPGMMSG por servicio admite MSGF/MSGID junto con TOMSGQ/KEY, excluyendo
 MSG/MSGTYPE (metadata36). El prompting describe ambas formas; DSPMSG mantiene
 sus siete columnas y operación actual, mientras el store conserva procedencia
 durable. [Contrato D05F](architecture/D05F-message-files.md).
+
+Los programas CL C con MONMSG aceptan identificadores CPF literales completos
+(7 caracteres ASCII); CPF0000 sigue siendo el genérico explícito. Un filtro
+alfanumérico no captura otro error por conversión numérica. Filtros malformados
+o no CPF se rechazan al compilar; los patrones de familia y escape real
+siguen pendientes. [Límites D05G](architecture/D05G-cpf-monitors.md).

@@ -482,13 +482,20 @@ fn generate_command_call(command: &crate::ast::Command) -> String {
     }
 }
 
-fn msgid_to_numeric(msgid: &str) -> u32 {
-    msgid
-        .trim()
-        .strip_prefix("CPF")
-        .unwrap_or(msgid.trim())
-        .parse::<u32>()
-        .unwrap_or(0)
+fn valid_monitor_id(msgid: &str) -> bool {
+    l400::status::is_cpf_identifier(&msgid.trim().to_ascii_uppercase())
+}
+
+fn validate_monitors(statements: &[crate::ast::Statement]) -> Result<(), String> {
+    for statement in statements {
+        match statement {
+            crate::ast::Statement::MonMsg { msgid, .. } if !valid_monitor_id(msgid) => return Err("MONMSG requires a literal CPF plus four ASCII alphanumeric characters; malformed/non-CPF IDs are not generic monitors".into()),
+            crate::ast::Statement::If { then_branch, else_branch, .. } => { validate_monitors(then_branch)?; validate_monitors(else_branch)?; },
+            crate::ast::Statement::While { body, .. } => validate_monitors(body)?,
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 fn condition_to_c(
@@ -582,11 +589,15 @@ fn generate_statement(
             }
         }
         crate::ast::Statement::MonMsg { msgid, exec } => {
-            let code = msgid_to_numeric(msgid);
-            if code == 0 {
-                out.push(format!("{pad}if (l400_last_cpf_code() != 0) {{"));
+            if valid_monitor_id(msgid) {
+                out.push(format!(
+                    "{pad}if (l400_status_matches_cpf({})) {{",
+                    escape_c_string(&msgid.trim().to_ascii_uppercase())
+                ));
             } else {
-                out.push(format!("{pad}if (l400_last_cpf_code() == {code}) {{"));
+                out.push(format!(
+                    "{pad}if (0) {{ /* unsupported MONMSG ID; compile validation rejects */"
+                ));
             }
             out.push(format!("{pad}    l400_clear_status();"));
             if let Some(exec) = exec {
@@ -780,6 +791,7 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
          #include <stdlib.h>\n\
          extern void l400_sndpgmmsg(const char*);\n\
          extern unsigned int l400_last_cpf_code(void);\n\
+         extern _Bool l400_status_matches_cpf(const char*);\n\
          extern void l400_clear_status(void);\n\
          extern void l400_set_status_cpf(const char*);\n\
          extern _Bool l400_runtime_configured(void);\n\
@@ -836,11 +848,13 @@ impl Compiler {
             ast.commands.len()
         );
 
+        validate_monitors(&ast.statements)?;
+
         // 3. Generar código objeto
         #[cfg(feature = "llvm-backend")]
         {
-            if ast.commands.iter().any(|command|matches!(command.name.as_str(),"L400WAITMSG"|"SNDRPY"|"DSPMSG") || (command.name=="RTVDTAARA" && named_param(command,"CLVAR").is_some()) || (command.name=="SNDPGMMSG" && (named_param(command,"MSGF").is_some() || named_param(command,"MSGID").is_some() || named_param(command,"TOMSGQ").is_some() || matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind.eq_ignore_ascii_case("*INQ"))))) {
-                return Err("Authenticated inquiries require the C backend; LLVM lowering is not implemented".into());
+            if ast.commands.iter().any(|command|matches!(command.name.as_str(),"L400WAITMSG"|"SNDRPY"|"DSPMSG"|"MONMSG") || (command.name=="RTVDTAARA" && named_param(command,"CLVAR").is_some()) || (command.name=="SNDPGMMSG" && (named_param(command,"MSGF").is_some() || named_param(command,"MSGID").is_some() || named_param(command,"TOMSGQ").is_some() || matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind.eq_ignore_ascii_case("*INQ"))))) {
+                return Err("Authenticated messages and MONMSG require the C backend; LLVM lowering is not implemented".into());
             }
             use crate::codegen::CodeGenerator;
             use inkwell::context::Context;
@@ -1053,6 +1067,49 @@ mod tests {
     }
 
     #[test]
+    fn monitor_validation_never_converts_unsupported_ids_to_wildcards() {
+        for id in ["CPF0000", "CPF2204", "CPF12AB", "cpf12ab"] {
+            assert!(
+                validate_monitors(&[Statement::MonMsg {
+                    msgid: id.into(),
+                    exec: None
+                }])
+                .is_ok()
+            );
+        }
+        for id in ["APP0001", "BOGUS", "CPF12", "CPF@@@@", "*ALL", ""] {
+            let bad = Statement::MonMsg {
+                msgid: id.into(),
+                exec: None,
+            };
+            assert!(validate_monitors(std::slice::from_ref(&bad)).is_err());
+            assert!(
+                validate_monitors(&[Statement::While {
+                    condition: Condition {
+                        left: Value::StringLiteral("1".into()),
+                        operator: "*EQ".into(),
+                        right: Value::StringLiteral("1".into())
+                    },
+                    body: vec![bad],
+                    until: false
+                }])
+                .is_err()
+            );
+        }
+        let program = Program {
+            commands: vec![],
+            statements: vec![Statement::MonMsg {
+                msgid: "CPF12AB".into(),
+                exec: None,
+            }],
+            parameters: vec![],
+        };
+        let code = generate_c_backend("monitor.clp", &program);
+        assert!(code.contains("l400_status_matches_cpf(\"CPF12AB\")"));
+        assert!(!code.contains("l400_last_cpf_code() == 1"));
+        assert!(!code.contains("if (l400_last_cpf_code() != 0) {"));
+    }
+    #[test]
     fn monmsg_checks_runtime_cpf_status() {
         let program = Program {
             commands: Vec::new(),
@@ -1079,7 +1136,7 @@ mod tests {
         };
         let code = generate_c_backend("demo.clp", &program);
 
-        assert!(code.contains("l400_last_cpf_code() == 2204"));
+        assert!(code.contains("l400_status_matches_cpf(\"CPF2204\")"));
         assert!(code.contains("l400_clear_status();"));
         assert!(code.contains("caught"));
     }

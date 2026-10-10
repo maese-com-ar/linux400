@@ -88,3 +88,8 @@ Envío MSGF WIP: servicio y CL C resuelven definición autorizada actual y copia
 texto/tipo con procedencia durable en schema3. Retry compara catálogo/MSGID y
 no adopta reemplazos. Migra historia1/2 sin atribuir origen inventado. No
 sustitución, escape, recepción/retención ni nuevo gate aceptado. Ver D05F.
+
+MONMSG en CL C compara ahora el CPF completo, conserva CPF0000 genérico y
+rechaza filtros inválidos antes de compilar. El runtime mantiene el ABI
+numérico y una identidad efímera por thread; el escape real y su ámbito de
+llamada siguen pendientes. [Contrato D05G](architecture/D05G-cpf-monitors.md).
