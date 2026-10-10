@@ -4,6 +4,45 @@ Revisión: 2026-10-10. Objetivo vigente: completar todo el plan, agrupar la impl
 
 
 
+
+## Cierre publicado de MSGF — 2026-10-10
+
+Catálogo2cd86e2 y envío/procedencia b332b4fffeb749e8b02606d91c848ca3ec91280c
+publicados por push ordinario como acpaysa en la única WIP de PR17 OPEN draft
+hacia main; cuatro ramas remotas, sin promoción/merge/tag/deploy. CI exactas
+38019640564 y38020429062 ambas terminal failure. Tests+smoke success y live
+default TCG Sign On/menú success en ambos SHA; demo PostgreSQL falla antes de
+Sign On por initdb/postgres sin acceso a /dev/null. No demo verde ni gates
+full/operacionales aceptados. Metadata/anotaciones terminales preservan primera
+causa; no descarga por rutas alternativas ni ajuste de permisos.
+
+Sourceb332b4f: fmt/Clippy/build frozen pasan,700 unit/integration tests de las
+cuatro packages/all-targets (cero fallos/ignorados,30 suites),121checks nativos
+con CL real, autoridades/revocación y procedencia persistida tras restart.
+Estos resultados cubren el subconjunto D05F; no todo el workspace, líneas de
+cobertura, instalación, full o aceptación operacional. Counts previos y fallos
+pre-cierre siguen conservados. Schema3/protocolo1/metadata36; fuentes Rust y
+sonda no cambian en este checkpoint, por lo que se reutilizan artefactos y
+verificaciones locales. CI del checkpoint documental se sigue separadamente
+por SHA exacto, con recibo final en la entrega; no se presume resultado.
+
+GitHub confirma b332b4f en PR17. Cache local de remote-tracking no contiene
+esta WIP; la verificación usa ls-remote/PR y ancestro real, sin cambiar fetch,
+credenciales/proxy ni seguridad. No queda commit fuente sólo local. Bundles
+completos y evidencia en /workspace/linux400-cloud-msgf-send-20261010.bundle
+(sourceb332b4f), linux400-cloud-msgf-send-checkpoint-20261010.bundle
+(checkpoint), linux400-cloud-msgf-send-evidence-20261010.tar.gz y checksums.
+Recuperación independiente de source: git clone -b wip/cloud-f05-writers-2026-10-08
+<bundle> <directorio-nuevo>; fsck pasa y11fuentes del bloque coinciden en SHA256.
+El checkpoint se recupera y compara igualmente antes de la entrega.
+
+Pendientes: vista operacional de procedencia, sustitución/traducción, escape
+con MONMSG, recepción/ACK, retención y lifecycle MSGF, y todos los restantes
+requisitos/gates del plan F05–F13. Demo guest depende de aprobación específica
+/dev/null, patch0903958fc5b96dea334bae93b3f7d9a0e45b7f5c9f221beae12e42a4bf0edecf
+sin aplicar. Sujeto/ámbito son el dispositivo null efímero del live opt-in,
+no host/installed/full. No se alteran permisos o identidades para ocultar fallo.
+
 ## F05 independiente: envío MSGF y procedencia durable — 2026-10-10
 
 Publicación autorizada del catálogo2cd86e2dc6561b2c0184cf130cd68f0cf6a2cfc2
