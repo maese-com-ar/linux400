@@ -73,9 +73,11 @@ class Session:
                            'structured': structured}).encode()
         self.socket.sendall(struct.pack('!I', len(data))+data)
         length = struct.unpack('!I', self.receive(4))[0]
-        if length > 4*1024*1024:
+        if length == 0 or length > 1024*1024:
             raise RuntimeError('Oversize runtime response')
         response = json.loads(self.receive(length))
+        if response.get('version') != 1:
+            raise RuntimeError('Unsupported runtime response version')
         if response['code'] != 'CPF0000':
             raise RuntimeError(f'{command}: {response}')
         return response
@@ -107,6 +109,19 @@ def redact(text):
     return re.sub(r"(?i)(password\s*(?:=|\s)\s*)(?:'[^']*'|\S+)", r"\1[redacted]", text)
 
 
+def wait_postgres(pg, pg_bin):
+    deadline = time.monotonic()+60
+    while True:
+        if pg.poll() is not None or time.monotonic()>deadline:
+            raise RuntimeError('Isolated PostgreSQL failed to become ready')
+        ready = subprocess.run([str(pg_bin/'pg_isready'), '-h', str(BASE/'pgsocket'),
+                                '-U', 'postgres', '-d', 'postgres'], stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=5)
+        if ready.returncode == 0:
+            return
+        time.sleep(.1)
+
+
 def serve():
     def stopped(signum, frame):
         raise SystemExit(128+signum)
@@ -128,7 +143,7 @@ def serve():
     pg_bin = Path('/usr/libexec/postgresql18')
     subprocess.run([str(pg_bin/'initdb'), '-D', str(BASE/'pgdata'), '--username=postgres',
                     '--auth-local=reject', '--auth-host=reject', '--encoding=UTF8', '--locale=C'],
-                   check=True, preexec_fn=drop_postgres)
+                   check=True, preexec_fn=drop_postgres, timeout=60)
     # Only UID-0 QSECOFR maps to the administrator over this private socket.
     # Runtime-generated restricted per-job roles continue to use SCRAM.
     (BASE/'pgdata/pg_ident.conf').write_text('l400demo qsecofr postgres\n')
@@ -142,20 +157,16 @@ def serve():
                                '-c', 'listen_addresses=', '-c', 'unix_socket_directories='+str(BASE/'pgsocket'),
                                '-c', 'unix_socket_permissions=0700', '-c', 'password_encryption=scram-sha-256'],
                               preexec_fn=drop_postgres)
-        deadline = time.monotonic()+60
-        while not (BASE/'pgsocket/.s.PGSQL.5432').exists():
-            if pg.poll() is not None or time.monotonic()>deadline:
-                raise RuntimeError('Isolated PostgreSQL failed to start')
-            time.sleep(.1)
+        wait_postgres(pg, pg_bin)
         subprocess.run([str(pg_bin/'psql'), '-h', str(BASE/'pgsocket'), '-U', 'postgres', '-d', 'postgres',
-                        '-X', '-v', 'ON_ERROR_STOP=1', '-c', 'CREATE DATABASE linux400'], check=True)
+                        '-X', '-v', 'ON_ERROR_STOP=1', '-c', 'CREATE DATABASE linux400'], check=True, timeout=30)
         config = BASE/'database.conf'
         config.write_text(f'host={BASE}/pgsocket user=postgres dbname=linux400\n')
         toolchain = BASE/'toolchain.json'
         toolchain.write_text(json.dumps({'library_directory':'/lib/l400', 'c':'/opt/l400/bin/c400c',
                                         'cl':'/opt/l400/bin/clc', 'cobol':'/opt/l400/bin/cob400c'}))
         env = environment()
-        subprocess.run(['/opt/l400/bin/l400-bootstrap', '--quiet'], env=env, check=True)
+        subprocess.run(['/opt/l400/bin/l400-bootstrap', '--quiet'], env=env, check=True, timeout=60)
         runtime = subprocess.Popen(['/opt/l400/bin/l400-runtime', '--root', env['L400_ROOT'],
                                     '--socket', str(BASE/'runtime.sock'), '--database-config', str(config),
                                     '--toolchain-config', str(toolchain)], env=env)

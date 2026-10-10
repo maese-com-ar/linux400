@@ -17,8 +17,16 @@ Prueba nueva QEMU TCG de ISO selecciona demo por GRUB, autentica con el default
 público existente, envía SBMJOB CALL, observa WRKACTJOB/ACTIVE, job log nativo
 PostgreSQL y DSPPFM valor42. En este checkpoint todavía debe ejecutarse CI;
 no declarar éxito del recorrido antes de evidencia terminal del SHA publicado.
-Siete unit tests Python cubren modo/perfil/identidad, framing, desconexión,
+Once unit tests Python cubren modo/perfil/identidad, framing, desconexión,
 respuesta sobredimensionada/error sin replay, revisión source y entorno privado.
+Revisión de arranque frío agrega pg_isready acotado antes de CREATE DATABASE,
+subprocesos de preparación con timeout y F5 para consultar ACTIVE/Completed real;
+no cambia presupuestos ni presupone finalización por una espera fija. Framing
+verifica versión1/1MiB y frames vacíos sin replay. Local pasan11 unit nuevos,
+4parserANSI,2PTY y ejecutable real Sign On; fmt/Clippy reutilizan Rust696.
+Fuente inicial e028ec2 publicada; CI38008407910 confirmó Tests+smoke y arranque
+live default Sign On/menú. Demo guest aún en curso; conservar resultado terminal
+y verificar también el SHA de esta corrección antes de cerrar el recorrido.
 Fuentes Rust iguales: reutilizar artefactos y evidencia696; fmt/Clippy pertinentes.
 Instalación/reboot/full permanecen independientes, sin gates aceptados.
 

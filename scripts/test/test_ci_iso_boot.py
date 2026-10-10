@@ -143,10 +143,14 @@ def main():
         process = subprocess.Popen(arguments, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, bufsize=0)
         with (work / "live.log").open("wb") as log:
-            def wait_for(label, predicate, timeout=360):
+            def wait_for(label, predicate, timeout=360, refresh=False):
                 nonlocal serial
                 deadline = time.monotonic()+timeout
+                next_refresh = time.monotonic()+1
                 while not predicate(serial):
+                    if refresh and time.monotonic() >= next_refresh:
+                        send(b"\x1b[15~")  # F5: query actual observed state; never resubmit.
+                        next_refresh = time.monotonic()+1
                     if time.monotonic() >= deadline:
                         raise TimeoutError(f"Actual guest {label} did not appear before deadline")
                     if select.select([process.stdout], [], [], .2)[0]:
@@ -182,7 +186,7 @@ def main():
                 wait_for('menu-after-submit', lambda output: stage_visible(output, 'menu'), 15)
                 send(b'WRKACTJOB\r')
                 wait_for('active-job', lambda output: 'Work with Durable Jobs' in visible_text(output)
-                         and bool(re.search(r'DBDEMO\s+QSECOFR\s+ACTIVE', visible_text(output))), 15)
+                         and bool(re.search(r'DBDEMO\s+QSECOFR\s+ACTIVE', visible_text(output))), 15, refresh=True)
                 # Allow the unchanged 30s CALL budget to finish; never resubmit on uncertainty.
                 finish = time.monotonic()+12
                 while time.monotonic()<finish:
@@ -196,7 +200,11 @@ def main():
                 wait_for('menu-after-job', lambda output: stage_visible(output, 'menu'), 15)
                 send(f'WRKJOB JOB({number})\r'.encode())
                 wait_for('completed-job', lambda output: 'Completed' in visible_text(output)
-                         and 'DBDEMO' in visible_text(output), 30)
+                         and 'DBDEMO' in visible_text(output), 30, refresh=True)
+                pid = re.search(r'Worker PID\s*:\s*([0-9]+)', visible_text(serial))
+                if pid is None or int(pid.group(1)) <= 0:
+                    raise RuntimeError('Completed guest job lacks real worker PID')
+                evidence['worker_pid'] = int(pid.group(1))
                 send(b'\x1b[24~')
                 wait_for('menu-before-log', lambda output: stage_visible(output, 'menu'), 15)
                 send(f'DSPJOBLOG JOB({number})\r'.encode())

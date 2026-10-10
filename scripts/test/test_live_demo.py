@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import struct
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 spec = importlib.util.spec_from_file_location('live_demo', Path(__file__).resolve().parents[1]/'runtime/l400_live_demo.py')
 demo = importlib.util.module_from_spec(spec)
@@ -44,14 +44,22 @@ class DemoTests(unittest.TestCase):
 
     def test_oversize_and_error_fail_without_replay(self):
         session=object.__new__(demo.Session)
-        with patch.object(session,'receive',return_value=struct.pack('!I',4*1024*1024+1)):
+        with patch.object(session,'receive',return_value=struct.pack('!I',1024*1024+1)):
             with patch.object(demo.socket,'socket') as socket:
                 session.socket=socket.return_value
                 with self.assertRaisesRegex(RuntimeError,'Oversize'): session.call('WRKJOB')
                 self.assertEqual(session.socket.sendall.call_count,1)
-        body=json.dumps({'code':'CPF9802','message':'denied'}).encode()
+        body=json.dumps({'version':1,'code':'CPF9802','message':'denied'}).encode()
         with patch.object(session,'receive',side_effect=[struct.pack('!I',len(body)),body]):
             with self.assertRaisesRegex(RuntimeError,'denied'): session.call('CALL')
+
+    def test_zero_frame_and_wrong_protocol_version(self):
+        session=object.__new__(demo.Session);session.socket=Mock()
+        with patch.object(session,'receive',return_value=struct.pack('!I',0)):
+            with self.assertRaisesRegex(RuntimeError,'Oversize'): session.call('SESSION')
+        body=json.dumps({'version':2,'code':'CPF0000'}).encode()
+        with patch.object(session,'receive',side_effect=[struct.pack('!I',len(body)),body]):
+            with self.assertRaisesRegex(RuntimeError,'version'): session.call('SESSION')
 
     def test_preparation_revision_and_real_call_contract(self):
         class Session:
@@ -73,6 +81,27 @@ class DemoTests(unittest.TestCase):
             self.assertNotIn('L400_RUNTIME_FD',env)
             self.assertNotIn('L400_RUNTIME_SOCKET',env)
             self.assertEqual(env['L400_ROOT'],'/run/l400-live-demo/objects')
+
+    def test_database_waits_for_accepting_not_merely_socket_path(self):
+        pg=Mock();pg.poll.return_value=None
+        with patch.object(demo.subprocess,'run',side_effect=[Mock(returncode=1),Mock(returncode=1),Mock(returncode=0)]) as run, patch.object(demo.time,'sleep') as sleep:
+            demo.wait_postgres(pg,Path('/usr/libexec/postgresql18'))
+            self.assertEqual(run.call_count,3)
+            self.assertEqual(sleep.call_count,2)
+            self.assertIn('/run/l400-live-demo/pgsocket',run.call_args.args[0])
+            self.assertEqual(run.call_args.kwargs['timeout'],5)
+
+    def test_database_death_fails_without_external_fallback(self):
+        pg=Mock();pg.poll.return_value=1
+        with patch.object(demo.subprocess,'run') as run:
+            with self.assertRaisesRegex(RuntimeError,'ready'): demo.wait_postgres(pg,Path('/private'))
+            run.assert_not_called()
+
+    def test_database_startup_has_deadline(self):
+        pg=Mock();pg.poll.return_value=None
+        with patch.object(demo.time,'monotonic',side_effect=[0,61]), patch.object(demo.subprocess,'run') as run:
+            with self.assertRaisesRegex(RuntimeError,'ready'): demo.wait_postgres(pg,Path('/private'))
+            run.assert_not_called()
 
     def test_redacts_synthetic_role_passwords(self):
         self.assertEqual(demo.redact("PASSWORD 'abcdef' password=foo"),'PASSWORD [redacted] password=[redacted]')
