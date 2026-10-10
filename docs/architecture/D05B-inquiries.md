@@ -12,7 +12,7 @@ La pregunta histórica CHANGE/ALL versus USE/CHANGE quedó superada por el contr
 
 | Comando del servicio | Parámetros / resultado | Autoridad |
 | --- | --- | --- |
-| SNDPGMMSG | TOMSGQ, MSGTYPE(*INQ), MSG, KEY; devuelve NUMBER/STATE | OBJOPR+ADD |
+| SNDPGMMSG | TOMSGQ, MSGTYPE(*INQ / *INFO / *DIAG), MSG, KEY; devuelve NUMBER/STATE | OBJOPR+ADD |
 | DSPMSG | MSGQ, MSGKEY opcional; número, estado, origen histórico, texto/reply | OBJOPR+READ |
 | SNDRPY | MSGQ, MSGKEY, RPY, KEY; respuesta única, NUMBER/STATE | USE+ADD |
 | L400WAITMSG | MSGQ, MSGKEY, WAIT(0..30); NUMBER/STATE/REPLY de inquiry propia | OBJOPR+ADD vigente **y** UID/perfil del emisor |
@@ -24,6 +24,24 @@ El peer del socket fija UID/GID y Session; cuerpo/env no seleccionan USER/grupos
 Manager compartido por sesiones y batch; una CALL conserva Session y broker. Un Mutex serializa el Store, sin mantenerlo durante espera. Respuestas del servicio se limitan a MAX_FRAME; DSPMSG demasiado grande exige MSGKEY, sin truncar ni fingir lista vacía. Metadata schema 13 describe este subconjunto L2 parcial y el canal específico L400WAITMSG. No se añadió RCVMSG/MSGF ni una pantalla dedicada.
 
 ## Persistencia, retries y recuperación
+
+El esquema2 conserva un tipo inmutable por registro: Inquiry, Informational o
+Diagnostic. Reapertura migra un snapshot1 validado como inquiries, conservando
+número, contexto, texto, reply y secuencia; no interpreta registros de otro tipo
+en schema1. Schema2 exige kind explícito y rechaza su ausencia, sin inferir
+inquiry desde un registro corrupto; campos duplicados/desconocidos siguen
+rechazados. `*INFO` devuelve STATE INFO y `*DIAG` DIAGNOSTIC: son historial
+consultable sin consumo, no esperan ni aceptan respuesta. SNDRPY/L400WAITMSG
+los rechazan sin alterar el mensaje. Una clave idéntica con otro tipo es conflicto,
+no una conversión ni otro envío. Comparten los límites existentes con inquiries;
+no evicción, purge, recepción ni entrega exactly-once. La consola permite consulta
+y rechaza reply en estos estados. Esto no implementa MSGF ni escape de programa.
+
+El backend C de CL usa transporte autenticado cuando TOMSGQ es explícita,
+incluidos *INFO/*DIAG, con KEY obligatoria y KEYVAR opcional. La forma local
+simple *INFO conserva stdout; una forma de cola incompleta falla, sin fallback.
+LLVM rechaza toda forma de cola explícita. Metadata de comandos34 anuncia los
+tres tipos; protocolo1 y columnas NUMBER/STATE y DSPMSG permanecen estables.
 
 `messaging::Store` sigue siendo núcleo confiable, no autenticador por sí mismo. El servicio suministra actor UID/perfil/job derivado de sesión y queue ID persistente después de autorizar. Conserva 64 registros por cola/4096 globales, snapshot de 16 MiB; cuerpo UTF-8 hasta 4096 bytes y reply hasta 2048, sin controles salvo newline/tab. Tokens/key ASCII imprimibles de 1–128 bytes. Capacidad llena rechaza sin evicción automática.
 

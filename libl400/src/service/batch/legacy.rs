@@ -196,6 +196,13 @@ mod tests {
     }
     #[test]
     fn exact_owner_review_acknowledges_only_uncertainty_and_never_adopts_or_replays() {
+        // Reopen must observe this fixture's lifetime, not flock descriptors
+        // momentarily inherited by unrelated parallel fork/exec tests.
+        if crate::isolated_process_test(
+            "service::batch::legacy::tests::exact_owner_review_acknowledges_only_uncertainty_and_never_adopts_or_replays",
+        ) {
+            return;
+        }
         let (root, manager, mut session, n) = fixture(None, false);
         let before = fs::read(root.path().join(".scheduler/state.json")).unwrap();
         let p = preview(&mut session, n);

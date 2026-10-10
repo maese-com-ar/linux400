@@ -57,12 +57,31 @@ pub struct Reply {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Inquiry {
+    #[serde(default)]
+    pub kind: Kind,
     pub number: u64,
     pub queue_id: String,
     pub sender: Actor,
     pub key: String,
     pub text: String,
     pub reply: Option<Reply>,
+}
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum Kind {
+    #[default]
+    Inquiry,
+    Informational,
+    Diagnostic,
+}
+impl Inquiry {
+    pub fn state(&self) -> &'static str {
+        match self.kind {
+            Kind::Informational => "INFO",
+            Kind::Diagnostic => "DIAGNOSTIC",
+            Kind::Inquiry if self.reply.is_some() => "ANSWERED",
+            Kind::Inquiry => "PENDING",
+        }
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -74,7 +93,7 @@ struct Snapshot {
 impl Default for Snapshot {
     fn default() -> Self {
         Self {
-            version: 1,
+            version: 2,
             next_number: 1,
             inquiries: vec![],
         }
@@ -82,13 +101,21 @@ impl Default for Snapshot {
 }
 impl Snapshot {
     fn validate(&self) -> io::Result<()> {
-        if self.version != 1 || self.next_number == 0 || self.inquiries.len() > MAX_RECORDS {
+        if !matches!(self.version, 1 | 2)
+            || self.next_number == 0
+            || self.inquiries.len() > MAX_RECORDS
+        {
             return Err(invalid("Invalid message snapshot version or capacity"));
         }
         let mut previous = 0;
         let mut keys = BTreeSet::new();
         let mut queues = BTreeMap::<&str, usize>::new();
         for message in &self.inquiries {
+            if (self.version == 1 && message.kind != Kind::Inquiry)
+                || (message.kind != Kind::Inquiry && message.reply.is_some())
+            {
+                return Err(invalid("Invalid message kind/version or reply"));
+            }
             if message.number <= previous || message.number >= self.next_number {
                 return Err(invalid("Invalid or duplicate inquiry number"));
             }
@@ -113,6 +140,29 @@ impl Snapshot {
         }
         Ok(())
     }
+}
+fn decode_snapshot(bytes: &[u8]) -> io::Result<Snapshot> {
+    // Check presence separately: the legacy serde default must never repair
+    // a missing v2 kind into an inquiry. The final strict decode still rejects
+    // duplicate/unknown fields; this small header ignores payload allocation.
+    #[derive(Deserialize)]
+    struct Header {
+        version: u32,
+        inquiries: Vec<KindHeader>,
+    }
+    #[derive(Deserialize)]
+    struct KindHeader {
+        kind: Option<Kind>,
+    }
+    let header: Header = serde_json::from_slice(bytes).map_err(invalid)?;
+    if header.inquiries.len() > MAX_RECORDS
+        || (header.version == 2 && header.inquiries.iter().any(|m| m.kind.is_none()))
+    {
+        return Err(invalid(
+            "Message schema2 requires explicit kind within capacity",
+        ));
+    }
+    serde_json::from_slice(bytes).map_err(invalid)
 }
 pub struct Store {
     directory: PathBuf,
@@ -165,7 +215,7 @@ impl Store {
                 if bytes.len() as u64 > MAX_BYTES {
                     return Err(invalid("Oversized message snapshot"));
                 }
-                serde_json::from_slice(&bytes).map_err(invalid)?
+                decode_snapshot(&bytes)?
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => Snapshot::default(),
             Err(error) => return Err(error),
@@ -177,7 +227,8 @@ impl Store {
             state,
             poisoned: false,
         };
-        if !path.exists() {
+        if !path.exists() || store.state.version == 1 {
+            store.state.version = 2;
             store.install(store.state.clone())?;
         }
         Ok(store)
@@ -221,6 +272,16 @@ impl Store {
         key: &str,
         body: &str,
     ) -> io::Result<Inquiry> {
+        self.send_typed(queue_id, sender, key, body, Kind::Inquiry)
+    }
+    pub fn send_typed(
+        &mut self,
+        queue_id: &str,
+        sender: Actor,
+        key: &str,
+        body: &str,
+        kind: Kind,
+    ) -> io::Result<Inquiry> {
         self.ready()?;
         token(queue_id)?;
         sender.validate()?;
@@ -232,7 +293,10 @@ impl Store {
             .iter()
             .find(|m| m.queue_id == queue_id && m.sender.uid == sender.uid && m.key == key)
         {
-            if existing.text != body || existing.sender.profile != sender.profile {
+            if existing.text != body
+                || existing.sender.profile != sender.profile
+                || existing.kind != kind
+            {
                 return Err(invalid("Inquiry idempotency conflict"));
             }
             return Ok(existing.clone());
@@ -254,6 +318,7 @@ impl Store {
             .checked_add(1)
             .ok_or_else(|| invalid("Inquiry number exhausted"))?;
         let inquiry = Inquiry {
+            kind,
             number: self.state.next_number,
             queue_id: queue_id.into(),
             sender,
@@ -285,6 +350,9 @@ impl Store {
             .position(|m| m.number == number)
             .ok_or_else(|| invalid("Inquiry not found"))?;
         let current = &self.state.inquiries[index];
+        if current.kind != Kind::Inquiry {
+            return Err(invalid("Only inquiries accept replies"));
+        }
         if let Some(reply) = &current.reply {
             if reply.actor.uid == actor.uid
                 && reply.actor.profile == actor.profile
@@ -335,6 +403,108 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let store = Store::open(&root.path().join("messages")).unwrap();
         (root, store)
+    }
+    #[test]
+    fn schema2_missing_kind_is_corruption_and_duplicate_fields_still_fail() {
+        let (_root, mut store) = fixture();
+        store
+            .send_typed(
+                "queue-A",
+                actor(1001, "job-A"),
+                "info",
+                "Notice",
+                Kind::Informational,
+            )
+            .unwrap();
+        let mut value = serde_json::to_value(&store.state).unwrap();
+        value["inquiries"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("kind");
+        assert!(decode_snapshot(&serde_json::to_vec(&value).unwrap()).is_err());
+        let valid = serde_json::to_string(&store.state).unwrap();
+        assert!(
+            decode_snapshot(
+                valid
+                    .replacen(
+                        "\"kind\":\"Informational\"",
+                        "\"kind\":\"Informational\",\"kind\":\"Inquiry\"",
+                        1
+                    )
+                    .as_bytes()
+            )
+            .is_err()
+        );
+        assert_eq!(
+            decode_snapshot(valid.as_bytes()).unwrap().inquiries,
+            store.state.inquiries
+        );
+    }
+    #[test]
+    fn typed_messages_recover_without_reply_and_conflicting_retry_has_no_effect() {
+        let (root, mut store) = fixture();
+        for (key, kind, state) in [
+            ("info", Kind::Informational, "INFO"),
+            ("diag", Kind::Diagnostic, "DIAGNOSTIC"),
+        ] {
+            let message = store
+                .send_typed("queue-A", actor(1001, "job-A"), key, "Preserved", kind)
+                .unwrap();
+            assert_eq!(message.state(), state);
+            assert!(
+                store
+                    .answer(message.number, actor(1002, "operator"), "reply", "Yes")
+                    .is_err()
+            );
+            assert!(
+                store
+                    .send("queue-A", actor(1001, "job-B"), key, "Preserved")
+                    .is_err()
+            );
+            assert_eq!(
+                store
+                    .send_typed("queue-A", actor(1001, "job-B"), key, "Preserved", kind)
+                    .unwrap(),
+                message
+            );
+        }
+        let records = store.state.inquiries.clone();
+        drop(store);
+        let recovered = Store::open(&root.path().join("messages")).unwrap();
+        assert_eq!(recovered.state.inquiries, records);
+        assert!(recovered.state.inquiries.iter().all(|m| m.reply.is_none()));
+    }
+    #[test]
+    fn legacy_migration_preserves_inquiries_and_rejects_typed_legacy_or_impossible_reply() {
+        let (root, mut store) = fixture();
+        let original = store
+            .send("queue-A", actor(1001, "job-A"), "legacy", "Pending")
+            .unwrap();
+        let path = root.path().join("messages/state.json");
+        let mut legacy = serde_json::to_value(&store.state).unwrap();
+        legacy["version"] = serde_json::json!(1);
+        legacy["inquiries"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("kind");
+        drop(store);
+        crate::persistence::atomic_write(&path, &serde_json::to_vec(&legacy).unwrap(), 0o600)
+            .unwrap();
+        let recovered = Store::open(&root.path().join("messages")).unwrap();
+        assert_eq!(recovered.state.version, 2);
+        assert_eq!(recovered.get(original.number).unwrap(), Some(&original));
+        let mut invalid_legacy = recovered.state.clone();
+        invalid_legacy.version = 1;
+        invalid_legacy.inquiries[0].kind = Kind::Informational;
+        assert!(invalid_legacy.validate().is_err());
+        let mut invalid_reply = recovered.state.clone();
+        invalid_reply.inquiries[0].kind = Kind::Diagnostic;
+        invalid_reply.inquiries[0].reply = Some(Reply {
+            actor: actor(1002, "operator"),
+            key: "reply".into(),
+            text: "Yes".into(),
+        });
+        assert!(invalid_reply.validate().is_err());
     }
     #[test]
     fn send_retry_across_sessions_and_restart_preserves_original_identity() {
@@ -423,6 +593,7 @@ mod tests {
         let mut candidate = store.state.clone();
         candidate.next_number = 2;
         candidate.inquiries.push(Inquiry {
+            kind: Kind::Inquiry,
             number: 1,
             queue_id: "queue-A".into(),
             sender: actor(1001, "job-A"),
@@ -532,7 +703,7 @@ mod tests {
         bad.next_number = 3;
         assert!(bad.validate().is_err());
         let mut bad = state.clone();
-        bad.version = 2;
+        bad.version = 3;
         assert!(bad.validate().is_err());
         let mut bad = state.clone();
         bad.next_number = 1;

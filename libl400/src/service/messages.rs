@@ -3,7 +3,7 @@ use super::{KernelGuard, Response, ResultTable, Session};
 use crate::{
     auth::L400Authority,
     auth_granular::Operation,
-    messaging::{Actor, Inquiry, Store},
+    messaging::{Actor, Inquiry, Kind, Store},
     object,
 };
 use std::{
@@ -119,6 +119,7 @@ impl Manager {
     }
     fn own_reply(message: &Inquiry, actor: &Actor, queue_id: &str) -> io::Result<Option<String>> {
         if message.queue_id != queue_id
+            || message.kind != Kind::Inquiry
             || message.sender.uid != actor.uid
             || message.sender.profile != actor.profile
         {
@@ -309,11 +310,16 @@ impl Manager {
         if matches!(command, "L400WAITMSG" | "SNDRPY") && number.is_none() {
             return Err(invalid("MSGKEY is required"));
         }
-        if command == "SNDPGMMSG" && required(&fields, "MSGTYPE")? != "*INQ" {
-            return Err(invalid(
-                "Only MSGTYPE(*INQ) is implemented by the authenticated message service",
-            ));
-        }
+        let kind = if command == "SNDPGMMSG" {
+            match required(&fields, "MSGTYPE")? {
+                "*INQ" => Kind::Inquiry,
+                "*INFO" => Kind::Informational,
+                "*DIAG" => Kind::Diagnostic,
+                _ => return Err(invalid("Supported MSGTYPE values: *INQ, *INFO, *DIAG")),
+            }
+        } else {
+            Kind::Inquiry
+        };
         let wait = fields
             .get("WAIT")
             .map(|v| v.parse::<u64>().map_err(invalid))
@@ -359,23 +365,16 @@ impl Manager {
                 let mut store = self.store()?;
                 match command {
                     "SNDPGMMSG" => {
-                        let inquiry = store.send(
+                        let inquiry = store.send_typed(
                             &queue_id,
                             actor,
                             required(&fields, "KEY")?,
                             required(&fields, "MSG")?,
+                            kind,
                         )?;
                         return Ok(table(
                             &["NUMBER", "STATE"],
-                            vec![vec![
-                                inquiry.number.to_string(),
-                                if inquiry.reply.is_some() {
-                                    "ANSWERED"
-                                } else {
-                                    "PENDING"
-                                }
-                                .into(),
-                            ]],
+                            vec![vec![inquiry.number.to_string(), inquiry.state().into()]],
                         ));
                     }
                     "SNDRPY" => {
@@ -402,12 +401,7 @@ impl Manager {
                             .map(|m| {
                                 vec![
                                     m.number.to_string(),
-                                    if m.reply.is_some() {
-                                        "ANSWERED"
-                                    } else {
-                                        "PENDING"
-                                    }
-                                    .into(),
+                                    m.state().into(),
                                     m.sender.uid.to_string(),
                                     m.sender.profile.clone(),
                                     m.sender.job.clone(),
@@ -677,6 +671,67 @@ mod tests {
             .unwrap()
     }
     #[test]
+    fn append_only_typed_messages_are_visible_but_never_answered_or_waited() {
+        let (_root, _path, manager, sender, operator, catalog) = fixture();
+        for (kind, state) in [("*INFO", "INFO"), ("*DIAG", "DIAGNOSTIC")] {
+            let raw = format!(
+                "TOMSGQ(QSYS/FIXTURE) MSGTYPE({kind}) KEY({state}) MSG('Synthetic notice')"
+            );
+            let sent = manager
+                .execute(&sender, "SNDPGMMSG", &raw, &catalog, None)
+                .unwrap();
+            assert_eq!(sent.tables[0].columns, ["NUMBER", "STATE"]);
+            assert_eq!(sent.tables[0].rows[0][1].as_deref(), Some(state));
+            let number = sent.tables[0].rows[0][0].as_ref().unwrap();
+            assert!(
+                manager
+                    .execute(&sender, "DSPMSG", "MSGQ(QSYS/FIXTURE)", &catalog, None)
+                    .is_err()
+            );
+            assert!(
+                manager
+                    .execute(
+                        &operator,
+                        "SNDRPY",
+                        &format!("MSGQ(QSYS/FIXTURE) MSGKEY({number}) KEY(reply) RPY('Yes')"),
+                        &catalog,
+                        None
+                    )
+                    .is_err()
+            );
+            assert!(
+                manager
+                    .execute(
+                        &sender,
+                        "L400WAITMSG",
+                        &format!("MSGQ(QSYS/FIXTURE) MSGKEY({number}) WAIT(0)"),
+                        &catalog,
+                        None
+                    )
+                    .is_err()
+            );
+            let seen = manager
+                .execute(
+                    &operator,
+                    "DSPMSG",
+                    &format!("MSGQ(QSYS/FIXTURE) MSGKEY({number})"),
+                    &catalog,
+                    None,
+                )
+                .unwrap();
+            assert_eq!(seen.tables[0].rows[0][1].as_deref(), Some(state));
+            assert_eq!(seen.tables[0].rows[0][6].as_deref(), Some(""));
+            assert_eq!(
+                manager
+                    .execute(&sender, "SNDPGMMSG", &raw, &catalog, None)
+                    .unwrap()
+                    .tables[0]
+                    .rows,
+                sent.tables[0].rows
+            );
+        }
+    }
+    #[test]
     fn append_only_sender_cannot_read_reply_or_receive_another_senders_decision() {
         let (_root, _path, manager, sender, operator, catalog) = fixture();
         let number = send(&manager, &sender, &catalog);
@@ -928,7 +983,7 @@ mod tests {
     fn malformed_parameters_and_cancellation_never_admit_messages() {
         let (_root, _path, manager, sender, _operator, catalog) = fixture();
         for raw in [
-            "TOMSGQ(QSYS/FIXTURE) MSGTYPE(*INFO) KEY(a) MSG('No')",
+            "TOMSGQ(QSYS/FIXTURE) MSGTYPE(*ESCAPE) KEY(a) MSG('No')",
             "TOMSGQ(QSYS/FIXTURE) MSGTYPE(*INQ) KEY(a) MSG('No') USER(ROOT)",
             "TOMSGQ(QSYS/FIXTURE) MSGTYPE(*INQ) KEY(a) KEY(b) MSG('No')",
         ] {

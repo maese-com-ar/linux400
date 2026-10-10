@@ -376,13 +376,12 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
 
-    fn setup_test_dir() -> String {
-        let test_dir = "/tmp/l400_ptf_test".to_string();
-        if Path::new(&test_dir).exists() {
-            fs::remove_dir_all(&test_dir).ok();
-        }
-        fs::create_dir_all(&test_dir).expect("Failed to create test dir");
-        test_dir
+    fn setup_test_dir() -> (tempfile::TempDir, String) {
+        // Each parallel fixture owns its directory; no test deletes another's
+        // manifest while it is being created.
+        let owner = tempfile::tempdir().expect("Failed to create test dir");
+        let path = owner.path().to_string_lossy().into_owned();
+        (owner, path)
     }
 
     fn create_fake_ptf_package(test_dir: &str, id: &str, version: &str) -> String {
@@ -413,7 +412,7 @@ mod tests {
 
     #[test]
     fn test_apply_ptf_success() {
-        let test_dir = setup_test_dir();
+        let (_test_dir_owner, test_dir) = setup_test_dir();
         let ptf_path = create_fake_ptf_package(&test_dir, "PTF0001", "0.2.1");
 
         // apply_ptf requires confirm=true to actually apply
@@ -428,7 +427,7 @@ mod tests {
 
     #[test]
     fn test_apply_ptf_with_precheck() {
-        let test_dir = setup_test_dir();
+        let (_test_dir_owner, test_dir) = setup_test_dir();
         let ptf_path = create_fake_ptf_package(&test_dir, "PTF0002", "0.2.1");
 
         // This test assumes l400-upgrade-check exists or will skip
@@ -442,7 +441,7 @@ mod tests {
 
     #[test]
     fn test_rollback_ptf() {
-        let test_dir = setup_test_dir();
+        let (_test_dir_owner, test_dir) = setup_test_dir();
         let ptf_path = create_fake_ptf_package(&test_dir, "PTF0003", "0.2.1");
 
         // First apply (with confirm=true)
@@ -460,7 +459,7 @@ mod tests {
 
     #[test]
     fn test_downgrade_rejected() {
-        let test_dir = setup_test_dir();
+        let (_test_dir_owner, test_dir) = setup_test_dir();
 
         // Create PTF with lower version than current
         let ptf_path = create_fake_ptf_package(&test_dir, "PTF0004", "0.1.0");
@@ -491,7 +490,7 @@ mod tests {
 
     #[test]
     fn test_missing_manifest() {
-        let test_dir = setup_test_dir();
+        let (_test_dir_owner, test_dir) = setup_test_dir();
         let ptf_dir = Path::new(&test_dir).join("PTF0007");
         fs::create_dir_all(&ptf_dir).expect("Failed to create PTF dir");
         // Don't create manifest.toml

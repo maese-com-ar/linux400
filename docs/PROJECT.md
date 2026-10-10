@@ -23,6 +23,12 @@ Los contratos y límites se publican en [arquitectura](architecture/) y en la [m
 
 ## Requisitos abiertos
 
+Mensajes F05 (metadata34): *INFO y *DIAG explícitos en SNDPGMMSG por servicio
+conservan historial durable sin consumo ni respuesta; CL C y consola comparten
+el contrato. Schema2 exige tipo y migra inquiries1 sin cambiar su contexto.
+MSGF, escape, recepción, retención y aceptación operacional siguen abiertos;
+ver [D05B](architecture/D05B-inquiries.md).
+
 - Completar scheduler operacional: comandos/admisión, job descriptions/classes, recursos, jobs largos, planificación periódica y reconciliación de workers. Mensajes con respuesta, data areas, spool autenticado y writers.
 - Identidad general por biblioteca/nombre/tipo, ciclo completo de perfiles y autoridades especiales.
 - DDS completo, administración de journal, migración productiva y recuperación instalada.

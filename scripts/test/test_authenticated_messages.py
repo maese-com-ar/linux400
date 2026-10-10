@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Native MSGQ inquiry transport with real UIDs in a disposable offline container.
+"""Native MSGQ INQ/INFO/DIAG transport with real UIDs in a disposable offline container.
 
 Offline ACLs and revocations are synthetic fixtures, not production migration.
 """
@@ -55,6 +55,7 @@ SNDPGMMSG MSG('CL native inquiry') MSGTYPE(*INQ) TOMSGQ(QSYS/FIXMSG) KEY(program
 L400WAITMSG MSGQ(QSYS/FIXMSG) MSGKEY(&NUMBER) WAIT(10) RPY(&REPLY) STATE(&STATE)
 SNDPGMMSG MSG(&STATE)
 SNDPGMMSG MSG(&REPLY)
+SNDPGMMSG MSG('CL native information') MSGTYPE(*INFO) TOMSGQ(QSYS/FIXMSG) KEY(program-cl-info)
 ENDPGM
 """)
         import os
@@ -109,7 +110,7 @@ int main(void) {
         paths.extend([program_dir / "native_cl", program_dir / "native_c", program_dir / "native_cl_large"])
     fixture_owner, staged = stage_executables(paths)
     name = "linux400-message-probe-" + uuid.uuid4().hex
-    evidence = {"scope": "Authenticated inquiry subset; synthetic offline ACL fixtures; no real activation, full kernel, general RCVMSG/MSGF or gate acceptance", "checks": []}
+    evidence = {"scope": "Authenticated INQ/INFO/DIAG subset; synthetic offline ACL fixtures; no real activation, full kernel, general RCVMSG/MSGF or gate acceptance", "checks": []}
     started = time.monotonic_ns()
     evidence["reproduction"] = {
         "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -387,6 +388,9 @@ int main(void) {
                     verify("CL oversized reply fails without partial output", application.returncode != 0 and "X" * 50 not in stdout)
                 else:
                     verify(binary + " resumes with ANSWERED and exact UTF8 reply", application.returncode == 0 and "ANSWERED" in stdout and "Reply UTF8 ✓" in stdout)
+            listing = command(operator, "DSPMSG MSGQ(QSYS/FIXMSG)")["tables"][0]
+            native_info = [dict(zip(listing["columns"], values)) for values in listing["rows"] if dict(zip(listing["columns"], values))["TEXT"] == "CL native information"]
+            verify("CL explicit INFO queue stores authenticated history instead of stdout", len(native_info) == 1 and native_info[0]["STATE"] == "INFO" and native_info[0]["FROM_UID"] == "1001")
             missing = run("docker", "exec", "--user", "1001:1001", name, "/opt/native_cl", check=False)
             verify("CL inquiry without authenticated transport fails without local body", missing.returncode != 0 and "CL native inquiry" not in missing.stdout)
             denied_app = run("docker", "exec", "--user", "1:1", "-e", "L400_RUNTIME_SOCKET=/run/probe/runtime.sock", name, "/opt/native_cl", check=False)
@@ -536,6 +540,18 @@ int main(void) {
         if args.job_waits:
             crashed_job=int(command(sender,"SBMJOB CMD(CALL PGM(QGPL/WAITCRASH)) JOB(WAITCRASH)")["message"].split()[1])
             crashed_wait=await_active(crashed_job)
+        typed_messages = []
+        for kind, state in [("*INFO", "INFO"), ("*DIAG", "DIAGNOSTIC")]:
+            raw = f"SNDPGMMSG TOMSGQ(QSYS/FIXMSG) MSGTYPE({kind}) KEY(typed-{state}) MSG('Synthetic {state}')"
+            sent_typed = row(command(sender, raw))
+            typed_number = sent_typed["NUMBER"]
+            verify(f"{state} send has no inquiry wait", sent_typed["STATE"] == state and set(sent_typed) == {"NUMBER", "STATE"})
+            verify(f"{state} retry preserves number", row(command(sender, raw)) == sent_typed)
+            command(sender, raw.replace(kind, "*INQ"), False)
+            command(sender, f"L400WAITMSG MSGQ(QSYS/FIXMSG) MSGKEY({typed_number}) WAIT(0)", False)
+            command(operator, f"SNDRPY MSGQ(QSYS/FIXMSG) MSGKEY({typed_number}) KEY(typed-reply) RPY('No')", False)
+            typed_origin = row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({typed_number})"))["FROM_JOB"]
+            typed_messages.append((typed_number, state, typed_origin))
         close(sender)
         close(operator)
         if args.job_waits:
@@ -549,6 +565,9 @@ int main(void) {
         sender, restarted_session = client(1001)
         operator, _ = client(65534)
         verify("restart uses a fresh job identity", restarted_session["job_id"] != sender_session["job_id"])
+        for typed_number, state, typed_origin in typed_messages:
+            recovered_typed = row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({typed_number})"))
+            verify(f"{state} survives daemon restart without reply", recovered_typed["STATE"] == state and recovered_typed["REPLY"] == "" and recovered_typed["FROM_JOB"] == typed_origin)
         if args.job_sessions:
             recovered_job = row(command(sender, f"WRKJOB JOB({batch_number})"))
             verify("daemon restart preserves historical executor session without adoption", recovered_job["STATE"] == "Completed" and recovered_job["SESSION_ID"] == batch_session_id and recovered_job["SESSION_ID"] != restarted_session["job_id"])
@@ -594,6 +613,8 @@ int main(void) {
         denied = response(sender)
         verify("revocation during wait denies delivery", denied["code"] != "CPF0000" and "tables" not in denied)
         command(sender, source, False)
+        for kind, state in [("*INFO", "INFO"), ("*DIAG", "DIAGNOSTIC")]:
+            command(sender, f"SNDPGMMSG TOMSGQ(QSYS/FIXMSG) MSGTYPE({kind}) KEY(typed-{state}) MSG('Synthetic {state}')", False)
         command(sender, f"L400WAITMSG MSGQ(QSYS/FIXMSG) MSGKEY({number})", False)
         paused = paused_ui("revoked", second, "Never delivered after revocation") if args.operator_ui else None
         fixture("revoke-operator")

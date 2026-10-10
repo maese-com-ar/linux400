@@ -2,6 +2,47 @@
 
 Revisión: 2026-10-10. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## F05 independiente: información y diagnóstico autenticados — 2026-10-10
+
+Checkpoint4ef3f0d publicado en la misma WIP/PR17 draft por push ordinario como
+acpaysa. CI38014092609 terminal failure: tests/smoke y live default TCG pasan;
+demo vuelve a fallar por initdb/postgres sin acceso a /dev/null. Anotaciones
+preservadas; patch pendiente sigue sin aplicar, sin cambios de permisos.
+
+Se avanzó en el requisito explícito F05 de mensajes informativos/diagnósticos:
+SNDPGMMSG con TOMSGQ/KEY/MSGTYPE explícitos admite *INFO y *DIAG además de *INQ,
+con las mismas autoridades OBJOPR+ADD. DSPMSG conserva columnas y muestra INFO
+o DIAGNOSTIC, sin consumo. SNDRPY y L400WAITMSG rechazan esos registros; retry
+con otro tipo es conflicto. Schema2 exige kind explícito, sin convertir datos
+corruptos en inquiries; migración1 conserva números/contexto/texto/reply/secuencia.
+La lectura mantiene rechazo de campos duplicados/desconocidos y límites previos.
+CL C con TOMSGQ explícita usa servicio sin fallback; *INFO simple sigue local.
+Consola admite ambos estados y sólo permite reply a PENDING. Metadata34/protocolo1.
+MSGF, escape, recepción/ACK, retención, operación y todos los gates siguen abiertos.
+
+Cierre: fmt, Clippy l400/clc/os400-tui all-targets y build frozen agrupado pasan.
+687 pruebas de esas tres packages/all-targets, cero fallos/ignorados,29 suites;
+90 checks nativos con --program-probes --operator-ui en contenedor descartable
+sin red y peers1001/65534/0 pasan: CL INFO real, ambos tipos/retry/rechazos,
+revocación, UI y restart con origen preservado. QSYSOPR conserva su fingerprint.
+No es evidencia guest/full ni migración de autoridades reales. Recibos en
+output/validation/cloud-typed-messages-20261010, con fuentes y límites.
+
+Conteos reconciliados por logs:696 anteriores eran workspace sin eBPF; selección
+posterior l400/clc/os400-tui omite18 pruebas (common4, loader12+integración2),
+y seis packages/siete suites adicionales, las otras con cero tests. Tres tests
+de concurrencia añadidos producen696-18+3=681. Este bloque añade seis:687.
+La diferencia es selección/versión de fuentes, no eliminación de tests ni prueba
+de regresión o cobertura total. Initial686 anterior al endurecimiento se conserva.
+
+Fallos de cierre conservados: reopen legacy recibió WouldBlock bajo forks ajenos;
+solo pasó1/1 y se aplicó el helper existente que exige una ejecución exacta del
+test en child, manteniendo todas sus aserciones y el resto paralelo. PTF perdió
+un manifiesto porque cinco fixtures borraban /tmp/l400_ptf_test compartido;
+ahora cada uno retiene TempDir propio. Sólo cambia ese harness, no PTF runtime
+ni las limitaciones de sus tests históricos. También se corrigió antes de
+publicar la inferencia de kind ausente en schema2 con prueba de corrupción.
+
 ## Revisión independiente F05: concurrencia y espera — 2026-10-10
 
 Tres pruebas nuevas cubren el contrato existente: cancelación DTAQ compartida

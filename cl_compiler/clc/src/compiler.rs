@@ -307,7 +307,8 @@ fn generate_command_call(command: &crate::ast::Command) -> String {
         }
 
         "SNDPGMMSG" => {
-            if matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind.eq_ignore_ascii_case("*INQ"))
+            if named_param(command, "TOMSGQ").is_some()
+                || matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind.eq_ignore_ascii_case("*INQ"))
             {
                 return inquiry_call(command);
             }
@@ -826,7 +827,7 @@ impl Compiler {
         // 3. Generar código objeto
         #[cfg(feature = "llvm-backend")]
         {
-            if ast.commands.iter().any(|command|matches!(command.name.as_str(),"L400WAITMSG"|"SNDRPY"|"DSPMSG") || (command.name=="RTVDTAARA" && named_param(command,"CLVAR").is_some()) || (command.name=="SNDPGMMSG" && matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind.eq_ignore_ascii_case("*INQ")))) {
+            if ast.commands.iter().any(|command|matches!(command.name.as_str(),"L400WAITMSG"|"SNDRPY"|"DSPMSG") || (command.name=="RTVDTAARA" && named_param(command,"CLVAR").is_some()) || (command.name=="SNDPGMMSG" && (named_param(command,"TOMSGQ").is_some() || matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind.eq_ignore_ascii_case("*INQ"))))) {
                 return Err("Authenticated inquiries require the C backend; LLVM lowering is not implemented".into());
             }
             use crate::codegen::CodeGenerator;
@@ -1252,6 +1253,30 @@ mod tests {
         let code = generate_c_backend("demo.clp", &program);
         assert!(code.contains("strcmp(var_STATUS, \"A\") > 0"));
         assert!(!code.contains("atof(var_STATUS)"));
+    }
+    #[test]
+    fn explicit_informational_and_diagnostic_queues_require_authenticated_transport() {
+        for kind in ["*INFO", "*DIAG"] {
+            let command = Command {
+                name: "SNDPGMMSG".into(),
+                parameters: vec![
+                    Parameter::Named("MSGTYPE".into(), Value::Keyword(kind.into())),
+                    Parameter::Named("MSG".into(), Value::StringLiteral("Notice".into())),
+                    Parameter::Named("TOMSGQ".into(), Value::StringLiteral("QSYS/FIXMSG".into())),
+                    Parameter::Named("KEY".into(), Value::StringLiteral("notice-key".into())),
+                ],
+            };
+            let code = generate_execution(&command);
+            assert!(code.contains("l400_command_keywords_silent"));
+            assert!(code.contains(kind));
+            assert!(!code.contains("l400_runtime_configured"));
+            assert!(!code.contains("l400_sndpgmmsg(\"Notice\")"));
+            let mut invalid = command;
+            invalid
+                .parameters
+                .retain(|p| !matches!(p, Parameter::Named(name, _) if name == "KEY"));
+            assert!(generate_execution(&invalid).contains("CPF0006"));
+        }
     }
     #[test]
     fn compiled_inquiry_routes_dynamic_values_and_retrieves_key_without_forwarding_output() {

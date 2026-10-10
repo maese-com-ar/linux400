@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 33;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 34;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -2329,7 +2329,7 @@ const INQUIRY_SEND_PARAMS: &[CommandParameter] = &[
         name: "MSGTYPE",
         type_: "CHAR",
         required: true,
-        values: "*INQ",
+        values: "*INQ *INFO *DIAG",
         default: "*INQ",
     },
     CommandParameter {
@@ -2475,13 +2475,13 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "SNDPGMMSG",
-        text: "Send authenticated inquiry (service subset; CL INFO remains separate)",
+        text: "Send authenticated inquiry, information or diagnostic; explicit queue/key",
         authority: "*OBJOPR+*ADD",
         parameters: INQUIRY_SEND_PARAMS,
     },
     CommandMetadata {
         name: "DSPMSG",
-        text: "Display authorized inquiry queue",
+        text: "Display authorized messages without consumption",
         authority: "*OBJOPR+*READ",
         parameters: INQUIRY_DISPLAY_PARAMS,
     },

@@ -84,10 +84,13 @@ impl Inquiry {
                     || !numbers.insert(inquiry.number)
                     || inquiry.profile.is_empty()
                     || inquiry.job.is_empty()
-                    || !matches!(inquiry.state.as_str(), "PENDING" | "ANSWERED")
+                    || !matches!(
+                        inquiry.state.as_str(),
+                        "PENDING" | "ANSWERED" | "INFO" | "DIAGNOSTIC"
+                    )
                     || inquiry.text.len() > 4096
                     || inquiry.reply.len() > 2048
-                    || inquiry.state == "PENDING" && !inquiry.reply.is_empty()
+                    || inquiry.state != "ANSWERED" && !inquiry.reply.is_empty()
                     || inquiry.state == "ANSWERED" && inquiry.reply.trim().is_empty()
                     || inquiry
                         .profile
@@ -700,6 +703,19 @@ mod tests {
             .iter()
             .map(|c| c.symbol())
             .collect()
+    }
+    #[test]
+    fn non_inquiry_messages_are_displayable_and_cannot_carry_replies() {
+        for state in ["INFO", "DIAGNOSTIC"] {
+            let mut message = row(1);
+            message.state = state.into();
+            assert_eq!(
+                Inquiry::decode(&rows(&[message.clone()])).unwrap(),
+                [message.clone()]
+            );
+            message.reply = "Impossible reply".into();
+            assert!(Inquiry::decode(&rows(&[message])).is_err());
+        }
     }
     #[test]
     fn malformed_or_ambiguous_message_results_are_rejected() {
