@@ -8,6 +8,7 @@ mod cancellation;
 pub mod cgroup;
 pub mod cl;
 pub mod cmd;
+pub mod compiler;
 mod context;
 pub mod data_commands;
 pub mod db;

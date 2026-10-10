@@ -289,6 +289,7 @@ impl Toolchain {
             .env("HOME", &work)
             .env("TMPDIR", &work)
             .env("L400_LIB_PATH", &self.library_directory)
+            .env(crate::compiler::ARTIFACT_ONLY_ENV, "1")
             .args(["--input", &input_name, "--output", "program"])
             .stdin(Stdio::null())
             .stdout(log.try_clone()?)
@@ -452,6 +453,7 @@ mod tests {
              test \"$(ulimit -c)\" = 0\n\
              test ! -e /proc/self/fd/{fd}\n\
              test \"$(cat source.c)\" = contents\n\
+             test \"$L400_TOOLCHAIN_ARTIFACT_ONLY\" = 1\n\
              cp /bin/true program\nprintf '\x1b[31mdiagnostic\n'"
         ));
         let (program, diagnostics) = config

@@ -5,6 +5,53 @@ Revisión: 2026-10-10. Objetivo vigente: completar todo el plan, agrupar la impl
 
 
 
+## Compilador entrega ELF; publicación autenticada del servicio — 2026-10-10
+
+Partida ba2334e0424f5e18cb9ff005cf5dea43d75c250e, PR17 OPEN draft→main,
+una WIP y cuatro ramas remotas verificadas; único worktree, sin trabajo
+concurrente. CI38031548156 terminó failure: Tests+smoke y live default TCG
+success. En opt-in PG, initdb terminó, PostgreSQL18.6 abrió el socket privado,
+CREATE DATABASE y runtime arrancaron. CRTPGM generó ELF pero falló al catalogar
+su archivo temporal con Permission denied. No alcanzó SBMJOB; la causa exacta
+del EACCES de metadata no fue medida y no se atribuye a un dispositivo concreto.
+
+D07 ya asigna metadata/journal/publicación final al daemon autenticado.
+El worker ahora solicita L400_TOOLCHAIN_ARTIFACT_ONLY=1; C/CL/COBOL entregan
+ELF sin catalogación temporal redundante. Sin flag, o con otro valor, conservan
+catalogación estricta y errores. El flag no acredita identidad ni autoridades;
+el servicio valida ELF y publica sus propios atributos después de autorización.
+Se conservan UID no-root, grupos vacíos, NNP, cierre de FD, límites, fsync y
+no-overwrite de COBOL. No cambios de dispositivos, credenciales ni permisos.
+
+Cierre: fmt, Clippy estricto frozen de seis paquetes y707 tests/32 suites
+aprobados, cero fallos/ignorados. Nuevo unit test del flag y fixture de entorno
+ampliado. 36 verificaciones con compilación/ejecución C/CL/COBOL real en modos
+standalone default, artifact-only y valor inválido;24 de CRTPGM autenticado
+real incluyendo identidad final, reemplazo, integridad, recuperación y PDM/SEU.
+Docker offline con imagen cacheada verifica aislamientos reales del worker y
+CALL; el host nativo no certifica descenso root→nobody con compilador real:
+la combinación se comprueba en ISO CI. Sin medición nueva de cobertura/full.
+
+Evidencia: output/validation/cloud-compiler-artifact-boundary-20261010.
+GnuCOBOL3.2 se extrajo del cache de paquetes existente en directorio de usuario,
+sin instalación del host ni descarga. Se quitaron21 binarios de ejemplos
+obsoletos regenerables (manifest conservado), preservando fuentes, evidencia,
+bundles y binarios estables. Primer build pidió un ejemplo en paquete incorrecto;
+log conservado y selección corregida, build posterior aprobado. Se agruparon
+cambios antes de validar; ninguna prueba deshabilitada ni resultado ocultado.
+
+La pausa temporal por cuota Actions se respetó. El padre verificó luego
+presupuesto $0/Stop usage activo sin cambios y autorizó retomar un push normal
+y CI exacta, sin reruns duplicados. Se publica sólo en la WIP de PR17; resultado
+terminal por SHA y recuperación independiente se entregan con el bundle
+/workspace/linux400-cloud-compiler-artifact-boundary-20261010.bundle.
+No se presume ISO+PG verde hasta recibo terminal. Si la cuota bloquea, conservar
+bundle y evidencia; no modificar gasto/permisos ni eludir respuestas403.
+
+Sigue abierto el objetivo maestro F05–F13 y decisiones D05H, escape real,
+retención y calificación operacional. No gates full/kernel/instalación/G05,
+merge, promoción, tag, release ni deploy aceptados por estas pruebas.
+
 ## Patch null autorizado y reanudación ISO/PostgreSQL — 2026-10-10
 
 Andrés autorizó explícitamente el2026-10-10T06:29:14.779407Z el cambio

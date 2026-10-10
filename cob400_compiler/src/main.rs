@@ -87,13 +87,15 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     if !command.status()?.success() {
         return Err("COBOL compilation failed; output was not published".into());
     }
-    l400::catalog_object(&executable, "*PGM", Some("ELF"), Some("COBOL program"))?;
-    l400::write_toolchain_manifest(
-        &executable,
-        "cob400c",
-        env!("CARGO_PKG_VERSION"),
-        input.to_str(),
-    )?;
+    if !l400::compiler::artifact_only_requested() {
+        l400::catalog_object(&executable, "*PGM", Some("ELF"), Some("COBOL program"))?;
+        l400::write_toolchain_manifest(
+            &executable,
+            "cob400c",
+            env!("CARGO_PKG_VERSION"),
+            input.to_str(),
+        )?;
+    }
     std::fs::File::open(&executable)?.sync_all()?;
     std::fs::hard_link(&executable, &args.output)?;
     std::fs::File::open(parent)?.sync_all()?;

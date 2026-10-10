@@ -28,6 +28,18 @@ Se requiere `*USE` sobre la fuente, `*CHANGE` sobre la biblioteca de destino y `
 
 El compilador recibe una copia de la fuente fuera del catálogo privado. El servicio importa únicamente los bytes de un archivo regular ELF, asigna la metadata y registra la publicación en el journal. Los objetos nuevos pertenecen al perfil autenticado y excluyen a `*PUBLIC`. El reemplazo conserva propietario y autoridades existentes. Un error de compilación conserva la generación anterior.
 
+El worker recibe `L400_TOOLCHAIN_ARTIFACT_ONLY=1` en su entorno mínimo.
+C/CL/COBOL sólo generan ELF en ese modo; no catalogan ni generan IDs/manifests
+sobre su salida temporal. El daemon ignora xattrs del compilador y asigna toda
+metadata final tras validar bytes/archivo y autoridad. Así no requiere acceso
+del worker a dispositivos de entropía o al catálogo privado para metadata
+que iba a descartarse. La variable no es credencial ni otorga autoridad.
+Valor ausente o distinto de1 conserva catalogación estricta standalone;
+no se cambia a raw después de un error ni se ignoran errores de publicación.
+El argumento CLI de compiladores configurados permanece igual; herramientas
+externas pueden adoptar el mismo modo de salida definido por D07. UID/GID,
+grupos vacíos, NNP, descriptores cerrados y límites del worker permanecen.
+
 El servicio mantiene el bloqueo de catálogo durante la operación. La fuente, las autoridades y el destino quedan estables respecto de otros clientes del servicio. Las operaciones concurrentes incompatibles reciben el diagnóstico de catálogo ocupado. La compilación no participa en COMMIT o ROLLBACK de datos.
 
 ## Configuración

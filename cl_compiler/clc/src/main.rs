@@ -81,6 +81,11 @@ fn main() {
         Ok(status) if status.success() => {
             println!("Proceso Completo de C/C++ Linker!");
 
+            if l400::compiler::artifact_only_requested() {
+                println!("ELF artifact emitted; authenticated service owns catalog publication.");
+                return;
+            }
+
             // 3. Catalogación estricta ZFS
             println!(">> (3) Integrando al Single-Level Storage (zfs xattr)...");
 

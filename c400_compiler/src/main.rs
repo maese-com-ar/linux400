@@ -88,6 +88,11 @@ fn main() {
         }
     }
 
+    if l400::compiler::artifact_only_requested() {
+        println!("   [OK] ELF artifact emitted; authenticated service owns catalog publication.");
+        return;
+    }
+
     // Paso 2: Catalogación estricta ZFS
     println!(">> (2) Integración Single-Level Storage (zfs xattr)...");
     match catalog_object(
