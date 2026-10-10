@@ -2,6 +2,63 @@
 
 Revisión: 2026-10-10. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+
+## F05 independiente: catálogo estático MSGF — 2026-10-10
+
+Partida real verificada:38d6c0288d699acf788f6bdc33eee4dd95330bcf, única worktree
+wip/cloud-f05-writers-2026-10-08; PR17 OPEN draft/main y cuatro ramas remotas.
+PR16/SHA64ebd91 pertenecen a la partida histórica ya superada. Actor de lectura
+GitHub acpaysa; no nueva prueba de escritura ni cambios de credenciales/red.
+.agents/skills no existe en este checkout; workflows disponibles contienen
+rutas locales históricas, que no se usaron. Sólo se operó en cloud /workspace.
+
+Bloque: CRTMSGF crea objeto privado *MSGF; ADDMSGD añade definición inmutable
+*INQ/*INFO/*DIAG; DSPMSGD consulta un ID o todas las definiciones con autoridad
+actual. Biblioteca CHANGE para crear; USE y objeto CHANGE/USE para añadir/leer.
+Payload version1, MSGID AAA0000, hasta16 entradas/2000 bytes JSON codificados,
+texto UTF-8 literal1..1024 bytes; rechaza truncamiento, duplicados y corrupción.
+Journal de creación/atributos, PUBLIC EXCLUDE, archivo600, ID preservado; aliases
+simbólicos/hardlinks y colisiones se rechazan. Bootstrap toma las tres CMD de
+metadata35; tipo común añadido al final preserva índices. Comparte prefijo
+kernel *MSG con MSGQ, sin nueva calificación kernel/full. No crea QCPFMSG ni
+modifica QSYSOPR. Inventario/save-restore/límites documentados en D05F.
+
+Cierre final: fmt y Clippy estricto all-targets l400/clc/os400-tui/common pasan;
+tests frozen serial696, cero fallos/ignorados,30 suites. Conteo: selección
+anterior687 +5 unit tests MSGF +4 common incluidos esta vez=696; no confundir
+con696 histórico de otra selección. Build agrupado de runtime/session/bootstrap
+y message_fixture pasa. Sonda nativa --message-files82checks pasa en contenedor
+nuevo descartable sin red: peers0/1001/65534, grants/revocación/negativas, datos
+e ID estables tras restart y QSYSOPR byte-idéntico. No son datos reales ni una
+migración de autoridades. Evidencia en output/validation/cloud-msgf-catalog-20261010.
+
+Fallo inicial nativo conservado: seis checks pasaron antes de KeyError tables;
+l400-session --json no solicitaba formato estructurado y DSPMSGD textual sólo
+emitía título. Corrección: salida textual contiene tabla; nueva opción explícita
+--structured solicita tablas, independiente de --json y sin cambiar su default.
+Sonda final comprueba ambos modos. Se repitieron Clippy/tests/build después del
+cambio Rust; logs anteriores se conservan. No se deshabilitaron tests ni se
+relajaron assertions. La sonda final es un fixture nuevo, no replay del fallido.
+
+Fuente y checkpoint quedan en commit local WIP listo para revisión/publicación
+por el padre, como exige esta delegación antes de nueva publicación remota.
+No push ni nuevo CI; remoto continúa38d6c02. Bundle completo y evidencia aparte
+linux400-cloud-msgf-catalog-20261010.bundle y
+linux400-cloud-msgf-catalog-evidence-20261010.tar.gz en /workspace; recuperación
+soportada con git clone -b wip/cloud-f05-writers-2026-10-08 <bundle> <directorio>,
+verificación fsck y hashes de fuentes. La referencia exacta se entrega al padre.
+
+Siguiente bloque dependiente: envío de definición mediante MSGF/MSGID, autoridad
+vigente simultánea sobre catálogo y cola, procedencia durable ligada al ID del
+objeto y definición, retry sin adoptar reemplazos y migración explícita del
+store de mensajes. SNDPGMMSG actual sigue literal; aún no admite MSGF/MSGID.
+Sustitución/traducción, escape/MONMSG, recepción/ACK, retención y lifecycle
+MSGF siguen abiertos. Objetivo F05–F13/gates íntegro. No se certifica restore
+consistente, installed, full ni demo PostgreSQL guest. Propuesta /dev/null
+0903958fc5b96dea334bae93b3f7d9a0e45b7f5c9f221beae12e42a4bf0edecf sigue sin aplicar;
+únicamente git apply --check pasa. Su ajuste específico sigue pendiente del
+padre/usuario; no cambios de permisos para resolver el bloqueo.
+
 ## F05 independiente: información y diagnóstico autenticados — 2026-10-10
 
 Checkpoint4ef3f0d publicado en la misma WIP/PR17 draft por push ordinario como

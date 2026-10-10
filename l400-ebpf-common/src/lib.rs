@@ -108,4 +108,8 @@ pub const VALID_OBJ_TYPES: &[L400ObjType] = &[
         prefix: *b"*RTG",
         name: "*RTGE",
     },
+    L400ObjType {
+        prefix: *b"*MSG",
+        name: "*MSGF",
+    },
 ];

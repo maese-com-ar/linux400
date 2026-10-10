@@ -24,6 +24,7 @@ def main():
     parser.add_argument("--bin-dir", type=Path, default=Path("target/debug"))
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--program-probes", action="store_true")
+    parser.add_argument("--message-files", action="store_true")
     parser.add_argument("--data-area-programs", action="store_true")
     parser.add_argument("--data-queue-ui", action="store_true")
     parser.add_argument("--operator-ui", action="store_true")
@@ -110,7 +111,7 @@ int main(void) {
         paths.extend([program_dir / "native_cl", program_dir / "native_c", program_dir / "native_cl_large"])
     fixture_owner, staged = stage_executables(paths)
     name = "linux400-message-probe-" + uuid.uuid4().hex
-    evidence = {"scope": "Authenticated INQ/INFO/DIAG subset; synthetic offline ACL fixtures; no real activation, full kernel, general RCVMSG/MSGF or gate acceptance", "checks": []}
+    evidence = {"scope": "Authenticated INQ/INFO/DIAG subset; synthetic offline ACL fixtures; no real activation, full kernel, general RCVMSG, MSGF send/substitution or gate acceptance", "checks": []}
     started = time.monotonic_ns()
     evidence["reproduction"] = {
         "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -156,7 +157,8 @@ int main(void) {
         gid = uid if gid is None else gid
         process = subprocess.Popen(["docker", "exec", "-i", "--user", f"{uid}:{gid}",
             "-e", "L400_USER=ROOT", "-e", "USER=root", "-e", "L400_GROUPS=ROOT", name,
-            "/opt/l400-session", "--socket", "/run/probe/runtime.sock", "--json"],
+            "/opt/l400-session", "--socket", "/run/probe/runtime.sock", "--json",
+            *(["--structured"] if args.message_files else [])],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
         clients.append(process)
         handshake = response(process)
@@ -264,6 +266,30 @@ int main(void) {
         sender, sender_session = client(1001)
         operator, _ = client(65534)
         verify("sender identity ignores forged profile/group environment", sender_session["uid"] == 1001 and sender_session["profile"] == "COMPILEUSER")
+        if args.message_files:
+            administrator, _ = client(0)
+            command(administrator, "CRTMSGF MSGF(QGPL/STATICMSG) TEXT('Synthetic static catalog')")
+            command(administrator, "ADDMSGD MSGF(QGPL/STATICMSG) MSGID(APP0001) MSGTYPE(*INQ) MSG('Continue synthetic operation?')")
+            command(sender, "DSPMSGD MSGF(QGPL/STATICMSG)", False)
+            command(administrator, "GRTOBJAUT OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF) USER(COMPILEUSER) AUT(*USE)")
+            static_definition = row(command(sender, "DSPMSGD MSGF(QGPL/STATICMSG) MSGID(APP0001)"))
+            verify("MSGF returns exact static definition to authenticated non-root reader", static_definition == {"MSGID": "APP0001", "MSGTYPE": "*INQ", "TEXT": "Continue synthetic operation?"})
+            plain = run("docker", "exec", "--user", "1001:1001", name, "/opt/l400-session", "--socket", "/run/probe/runtime.sock", "--command", "DSPMSGD MSGF(QGPL/STATICMSG) MSGID(APP0001)")
+            verify("MSGF plain command renders authorized definition", "APP0001" in plain.stdout and "Continue synthetic operation?" in plain.stdout)
+            command(sender, "ADDMSGD MSGF(QGPL/STATICMSG) MSGID(APP0002) MSGTYPE(*INFO) MSG(denied)", False)
+            command(administrator, "GRTOBJAUT OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF) USER(COMPILEUSER) AUT(*CHANGE)")
+            command(sender, "ADDMSGD MSGF(QGPL/STATICMSG) MSGID(APP0002) MSGTYPE(*DIAG) MSG('Synthetic diagnostic')")
+            command(sender, "ADDMSGD MSGF(QGPL/STATICMSG) MSGID(APP0001) MSGTYPE(*INFO) MSG(replacement)", False)
+            command(sender, "CRTMSGF MSGF(QGPL/STATICMSG)", False)
+            command(sender, "DSPMSGD MSGF(QGPL/STATICMSG) MSGID(APP9999)", False)
+            command(administrator, "RVKOBJAUT OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF) USER(COMPILEUSER) AUT(*ALL)")
+            command(sender, "DSPMSGD MSGF(QGPL/STATICMSG)", False)
+            command(sender, "ADDMSGD MSGF(QGPL/STATICMSG) MSGID(APP0003) MSGTYPE(*INFO) MSG(revoked)", False)
+            command(administrator, "GRTOBJAUT OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF) USER(COMPILEUSER) AUT(*USE)")
+            static_catalog = command(sender, "DSPMSGD MSGF(QGPL/STATICMSG)")["tables"]
+            verify("MSGF backing file remains private", run("docker", "exec", name, "stat", "-c", "%a", "/data/QGPL/STATICMSG").stdout.strip() == "600")
+            static_id = row(command(administrator, "DSPOBJD OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF)"))["ID"]
+            close(administrator)
         if args.authority_plans:
             baseline_plan = fixture("fingerprint-plan")
             grants = command(sender, "L400DSPGRANT OBJ(QSYS/PLANMSG)")
@@ -565,6 +591,12 @@ int main(void) {
         sender, restarted_session = client(1001)
         operator, _ = client(65534)
         verify("restart uses a fresh job identity", restarted_session["job_id"] != sender_session["job_id"])
+        if args.message_files:
+            verify("MSGF definitions survive daemon restart", command(sender, "DSPMSGD MSGF(QGPL/STATICMSG)")["tables"] == static_catalog)
+            administrator, _ = client(0)
+            verify("MSGF recovery preserves object identity", row(command(administrator, "DSPOBJD OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF)"))["ID"] == static_id)
+            close(administrator)
+
         for typed_number, state, typed_origin in typed_messages:
             recovered_typed = row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({typed_number})"))
             verify(f"{state} survives daemon restart without reply", recovered_typed["STATE"] == state and recovered_typed["REPLY"] == "" and recovered_typed["FROM_JOB"] == typed_origin)

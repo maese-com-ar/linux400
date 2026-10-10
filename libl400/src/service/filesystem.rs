@@ -658,8 +658,40 @@ pub(crate) fn create_data_area(
     text: &str,
     value: &[u8],
 ) -> io::Result<()> {
+    create_payload_object(
+        root,
+        destination,
+        text,
+        value,
+        ("*DTAARA", super::data_area::VALUE_ATTR, "CRTDTAARA"),
+    )
+}
+
+pub(crate) fn create_message_file(
+    root: &Path,
+    destination: &Path,
+    text: &str,
+    value: &[u8],
+) -> io::Result<()> {
+    create_payload_object(
+        root,
+        destination,
+        text,
+        value,
+        ("*MSGF", super::message_file::VALUE_ATTR, "CRTMSGF"),
+    )
+}
+
+fn create_payload_object(
+    root: &Path,
+    destination: &Path,
+    text: &str,
+    value: &[u8],
+    contract: (&str, &str, &str),
+) -> io::Result<()> {
+    let (kind, attribute, command) = contract;
     if fs::symlink_metadata(destination).is_ok() {
-        return Err(invalid("Data area already exists"));
+        return Err(invalid("Object already exists"));
     }
     let stage = root.join(STAGE).join(random_id()?);
     fs::create_dir(&stage)?;
@@ -669,20 +701,19 @@ pub(crate) fn create_data_area(
         .create_new(true)
         .mode(0o600)
         .open(&target)?;
-    crate::object::catalog_object(&target, "*DTAARA", Some("DTAARA"), Some(text))
-        .map_err(invalid)?;
+    crate::object::catalog_object(&target, kind, None, Some(text)).map_err(invalid)?;
     crate::auth::set_object_authorities(
         &target,
         &[("*PUBLIC".into(), crate::auth::L400Authority::Exclude)].into(),
     )
     .map_err(invalid)?;
-    xattr::set(&target, super::data_area::VALUE_ATTR, value)?;
+    xattr::set(&target, attribute, value)?;
     file.sync_all()?;
     sync_directory(&stage)?;
     sync_directory(&root.join(STAGE))?;
     commit(
         root,
-        "CRTDTAARA",
+        command,
         vec![Action::Move {
             from: relative(root, &target)?,
             to: relative(root, destination)?,

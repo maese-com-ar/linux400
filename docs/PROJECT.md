@@ -78,3 +78,8 @@ Demo PostgreSQL opt-in empaquetada, pero initdb falla como postgres por acceso
 null efímero propuesto, sin aplicar bajo restricción de seguridad. No identidad
 GitHub bloqueada ni cambios de runtime a root; ver checkpoint y D05E. Persistencia,
 instalación/reboot, perfil full y alcance maestro siguen pendientes.
+
+Catálogo MSGF WIP (2026-10-10): CRTMSGF privado, ADDMSGD inmutable y DSPMSGD
+autenticados, límites y journal del namespace; metadata35 y tipo compartido
+*MSGF. Transporte desde definición todavía pendiente. No bootstrap de QCPFMSG,
+migración real de autoridades ni gates aceptados. [D05F](architecture/D05F-message-files.md).

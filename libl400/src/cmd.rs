@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 34;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 35;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -24,21 +24,22 @@ impl CommandMetadata {
             | "DSPAUD" => "L1",
             "CRTPF" | "CRTLF" | "DSPPFM" | "CLRPFM" | "ADDPFM" | "WRTPFM" | "CRTDTAQ"
             | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" | "CRTDTAARA" | "CHGDTAARA" | "DSPDTAARA"
-            | "RTVDTAARA" | "DSPOBJAUT" | "GRTOBJAUT" | "RVKOBJAUT" | "CHKOBJAUT" | "CRTCMD"
-            | "STRSQL" | "DLTLIB" | "CRTOUTQ" | "DLTOUTQ" | "DLTSPLF" | "CHGSPLFA" | "DSPFFD"
-            | "CRTSRCPF" | "WRKMBRPDM" | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF"
-            | "CHGPFM" | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM"
-            | "CRTCBLPGM" | "CALL" | "SNDPGMMSG" | "DSPMSG" | "SNDRPY" | "L400WAITMSG"
-            | "L400DSPGRANT" | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR" | "L400STARTWTR"
-            | "L400DSPDEF" | "L400DLTCLS" | "L400DLTJOBD" | "L400DSPLEG" | "L400RCVLEG"
-            | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD"
-            | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ"
-            | "L400DSPCUR" | "L400CTLCUR" | "L400DSPSER" | "L400CTLSER" | "L400CHGBUD"
-            | "L400DSPBUD" | "L400CRTRTG" | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS"
-            | "L400REVJOBD" | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD"
-            | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPWAIT"
-            | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ"
-            | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" => "L2",
+            | "CRTMSGF" | "ADDMSGD" | "DSPMSGD" | "RTVDTAARA" | "DSPOBJAUT" | "GRTOBJAUT"
+            | "RVKOBJAUT" | "CHKOBJAUT" | "CRTCMD" | "STRSQL" | "DLTLIB" | "CRTOUTQ"
+            | "DLTOUTQ" | "DLTSPLF" | "CHGSPLFA" | "DSPFFD" | "CRTSRCPF" | "WRKMBRPDM"
+            | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM" | "OVRDBF"
+            | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCBLPGM" | "CALL"
+            | "SNDPGMMSG" | "DSPMSG" | "SNDRPY" | "L400WAITMSG" | "L400DSPGRANT" | "L400CRTWTR"
+            | "WRKWTR" | "L400RUNWTR" | "L400STARTWTR" | "L400DSPDEF" | "L400DLTCLS"
+            | "L400DLTJOBD" | "L400DSPLEG" | "L400RCVLEG" | "L400WRKSBS" | "L400DSPSBS"
+            | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD" | "L400ADDJOBQE" | "L400RMVSBSD"
+            | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ" | "L400DSPCUR" | "L400CTLCUR"
+            | "L400DSPSER" | "L400CTLSER" | "L400CHGBUD" | "L400DSPBUD" | "L400CRTRTG"
+            | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS"
+            | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR"
+            | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPWAIT" | "L400SPOOL" | "WRKSPLF"
+            | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL"
+            | "RLSSPOOL" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -2226,6 +2227,68 @@ const JOBD_CREATE_PARAMS: &[CommandParameter] = &[
         default: "",
     },
 ];
+const MESSAGE_FILE_CREATE_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "MSGF",
+        type_: "QUAL",
+        required: true,
+        values: "",
+        default: "",
+    },
+    CommandParameter {
+        name: "TEXT",
+        type_: "CHAR",
+        required: false,
+        values: "0..256 UTF-8 bytes",
+        default: "",
+    },
+];
+const MESSAGE_FILE_ADD_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "MSGF",
+        type_: "QUAL",
+        required: true,
+        values: "",
+        default: "",
+    },
+    CommandParameter {
+        name: "MSGID",
+        type_: "CHAR",
+        required: true,
+        values: "AAA0000",
+        default: "",
+    },
+    CommandParameter {
+        name: "MSGTYPE",
+        type_: "CHAR",
+        required: true,
+        values: "*INQ *INFO *DIAG",
+        default: "",
+    },
+    CommandParameter {
+        name: "MSG",
+        type_: "CHAR",
+        required: true,
+        values: "1..1024 UTF-8 bytes; immutable static text",
+        default: "",
+    },
+];
+const MESSAGE_FILE_DISPLAY_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "MSGF",
+        type_: "QUAL",
+        required: true,
+        values: "",
+        default: "",
+    },
+    CommandParameter {
+        name: "MSGID",
+        type_: "CHAR",
+        required: false,
+        values: "AAA0000; omitted lists all",
+        default: "",
+    },
+];
 const DATA_AREA_CREATE_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "DTAARA",
@@ -2496,6 +2559,24 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         text: "Wait for own durable inquiry result without queue read",
         authority: "*OBJOPR+*ADD + sender identity",
         parameters: INQUIRY_WAIT_PARAMS,
+    },
+    CommandMetadata {
+        name: "CRTMSGF",
+        text: "Create private static message catalog; bounded Linux/400 subset",
+        authority: "library *CHANGE",
+        parameters: MESSAGE_FILE_CREATE_PARAMS,
+    },
+    CommandMetadata {
+        name: "ADDMSGD",
+        text: "Append immutable static message definition; no substitution",
+        authority: "library *USE + MSGF *CHANGE",
+        parameters: MESSAGE_FILE_ADD_PARAMS,
+    },
+    CommandMetadata {
+        name: "DSPMSGD",
+        text: "Display current authorized message definitions",
+        authority: "library *USE + MSGF *USE",
+        parameters: MESSAGE_FILE_DISPLAY_PARAMS,
     },
     CommandMetadata {
         name: "CRTDTAARA",

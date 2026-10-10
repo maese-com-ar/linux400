@@ -137,6 +137,7 @@ fn object_default_attribute(objtype: &str) -> Option<&'static str> {
         "*AUTL" => Some("AUTL"),
         "*SAVF" => Some("SAVF"),
         "*MSGQ" => Some("MSGQ"),
+        "*MSGF" => Some("MSGF"),
         "*SBSD" => Some("SBSD"),
         _ => None,
     }

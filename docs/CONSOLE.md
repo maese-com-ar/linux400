@@ -325,3 +325,7 @@ output/linux400.iso --work-dir /tmp/unique-new-evidence` con QEMU TCG, OVMF,
 `-nic none`, ISO readonly y variables EFI nuevas. Guarda serial, pantallas y
 summary; esta prueba debe resultar success al SHA exacto antes de afirmar el
 recorrido. Instalación, persistencia/reboot y full se prueban aparte.
+
+Los comandos CRTMSGF/ADDMSGD/DSPMSGD ofrecen prompting por metadata35 y ejecutan
+el catálogo estático autenticado por servicio. No hay pantalla dedicada MSGF;
+DSPMSG conserva su transporte literal. [Límites D05F](architecture/D05F-message-files.md).

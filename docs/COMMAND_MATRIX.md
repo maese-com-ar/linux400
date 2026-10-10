@@ -144,3 +144,11 @@ CRTDTAARA, CHGDTAARA, DSPDTAARA y RTVDTAARA usan namespace/autoridades y journal
 | SBMJOB | COUNT(*UNBOUNDED) exige WINDOW1..32 y calendario explícito; *ALL actual de JOBQ/SBS originales; ledger atómico con TZif capturado | Historial16MiB, horizonte/TZif acotados; no calendario arbitrario ni gate completo |
 | L400DSPCUR | Vista privada revisada del cursor y autorización original actual | *ALL actual en ambos originales; no credencial reutilizable |
 | L400CTLCUR | Hold/release/cancel confirmado de cursor revisado y miembros pendientes | Rechaza miembros activos/inciertos; no señales, purge ni replay |
+
+## Catálogo estático MSGF — prototipo F05
+
+CRTMSGF, ADDMSGD y DSPMSGD usan servicio autenticado y metadata35 (L2 parcial).
+Definiciones inmutables *INQ/*INFO/*DIAG, MSGID AAA0000, UTF-8 literal, máximo16
+entradas/2000 bytes codificados. Autoridad de biblioteca y objeto vigente en
+cada petición; creación privada y journal persistente. No envío desde MSGF,
+sustitución, escape, traducción ni lifecycle general. [Contrato D05F](architecture/D05F-message-files.md).

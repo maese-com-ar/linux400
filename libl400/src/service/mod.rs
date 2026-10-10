@@ -24,6 +24,7 @@ struct Managers {
 mod batch;
 mod data_area;
 mod job_view;
+mod message_file;
 pub use job_view::JobView;
 mod job_wait_view;
 pub use job_wait_view::JobWaitView;
@@ -780,9 +781,13 @@ impl Session {
                 _ => return Response::status("CPF0006", "RUNSQL requires SQL(statement)"),
             }
         }
-        if data_area::handles(&command) {
+        if data_area::handles(&command) || message_file::handles(&command) {
             let result = crate::context::with_context(&self.context, || {
-                data_area::execute(self.database.as_mut(), &command, &raw)
+                if message_file::handles(&command) {
+                    message_file::execute(self.database.as_mut(), &command, &raw)
+                } else {
+                    data_area::execute(self.database.as_mut(), &command, &raw)
+                }
             });
             return match result {
                 Ok(output) => Response {
@@ -1296,6 +1301,8 @@ fn execute_request(
             | "CRTLF"
             | "CRTDTAQ"
             | "CRTDTAARA"
+            | "CRTMSGF"
+            | "ADDMSGD"
             | "CHGDTAARA"
             | "CHGOBJD"
             | "RNMOBJ"

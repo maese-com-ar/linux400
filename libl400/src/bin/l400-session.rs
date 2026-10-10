@@ -13,14 +13,17 @@ struct Args {
     command: Option<String>,
     #[arg(long)]
     json: bool,
+    /// Request structured result tables in addition to the command message.
+    #[arg(long)]
+    structured: bool,
 }
 
-fn execute(client: &mut Client, source: &str, json: bool) -> io::Result<bool> {
+fn execute(client: &mut Client, source: &str, json: bool, structured: bool) -> io::Result<bool> {
     let tokens = l400::cl::tokenize(source).map_err(io::Error::other)?;
     let Some(command) = tokens.first() else {
         return Ok(true);
     };
-    let response = client.command(command, &tokens[1..])?;
+    let response = client.command_with_format(command, &tokens[1..], structured)?;
     let stdout = io::stdout();
     let mut stdout = stdout.lock();
     if json {
@@ -48,11 +51,11 @@ fn execute(client: &mut Client, source: &str, json: bool) -> io::Result<bool> {
 fn run(args: Args) -> io::Result<bool> {
     let mut client = Client::connect(&args.socket)?;
     if let Some(command) = args.command {
-        return execute(&mut client, &command, args.json);
+        return execute(&mut client, &command, args.json, args.structured);
     }
-    let mut successful = execute(&mut client, "SESSION", args.json)?;
+    let mut successful = execute(&mut client, "SESSION", args.json, args.structured)?;
     for line in io::stdin().lock().lines() {
-        successful &= execute(&mut client, &line?, args.json)?;
+        successful &= execute(&mut client, &line?, args.json, args.structured)?;
     }
     Ok(successful)
 }
