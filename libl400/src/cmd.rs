@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 35;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 36;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -2391,15 +2391,15 @@ const INQUIRY_SEND_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "MSGTYPE",
         type_: "CHAR",
-        required: true,
+        required: false,
         values: "*INQ *INFO *DIAG",
-        default: "*INQ",
+        default: "",
     },
     CommandParameter {
         name: "MSG",
         type_: "CHAR",
-        required: true,
-        values: "1..4096 UTF-8 bytes",
+        required: false,
+        values: "1..4096 UTF-8 bytes; required with MSGTYPE unless MSGF/MSGID",
         default: "",
     },
     CommandParameter {
@@ -2407,6 +2407,20 @@ const INQUIRY_SEND_PARAMS: &[CommandParameter] = &[
         type_: "CHAR",
         required: true,
         values: "1..128 ASCII idempotency key",
+        default: "",
+    },
+    CommandParameter {
+        name: "MSGF",
+        type_: "QUAL",
+        required: false,
+        values: "authorized catalog; pair with MSGID instead of MSG/MSGTYPE",
+        default: "",
+    },
+    CommandParameter {
+        name: "MSGID",
+        type_: "CHAR",
+        required: false,
+        values: "AAA0000; requires MSGF",
         default: "",
     },
 ];
@@ -2538,7 +2552,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "SNDPGMMSG",
-        text: "Send authenticated inquiry, information or diagnostic; explicit queue/key",
+        text: "Send authenticated literal or MSGF definition; exclusive forms, explicit queue/key",
         authority: "*OBJOPR+*ADD",
         parameters: INQUIRY_SEND_PARAMS,
     },

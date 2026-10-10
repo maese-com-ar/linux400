@@ -54,9 +54,42 @@ pub struct Reply {
     pub key: String,
     pub text: String,
 }
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub enum Source {
+    #[default]
+    Inline,
+    Definition {
+        file_id: String,
+        message_id: String,
+    },
+}
+impl Source {
+    fn validate(&self) -> io::Result<()> {
+        if let Self::Definition {
+            file_id,
+            message_id,
+        } = self
+            && (file_id.len() != 32
+                || !file_id
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                || message_id.len() != 7
+                || !message_id.as_bytes()[..3]
+                    .iter()
+                    .all(u8::is_ascii_uppercase)
+                || !message_id.as_bytes()[3..].iter().all(u8::is_ascii_digit))
+        {
+            return Err(invalid("Invalid durable message definition source"));
+        }
+        Ok(())
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Inquiry {
+    #[serde(default)]
+    pub source: Source,
     #[serde(default)]
     pub kind: Kind,
     pub number: u64,
@@ -93,7 +126,7 @@ struct Snapshot {
 impl Default for Snapshot {
     fn default() -> Self {
         Self {
-            version: 2,
+            version: 3,
             next_number: 1,
             inquiries: vec![],
         }
@@ -101,7 +134,7 @@ impl Default for Snapshot {
 }
 impl Snapshot {
     fn validate(&self) -> io::Result<()> {
-        if !matches!(self.version, 1 | 2)
+        if !matches!(self.version, 1..=3)
             || self.next_number == 0
             || self.inquiries.len() > MAX_RECORDS
         {
@@ -111,7 +144,9 @@ impl Snapshot {
         let mut keys = BTreeSet::new();
         let mut queues = BTreeMap::<&str, usize>::new();
         for message in &self.inquiries {
-            if (self.version == 1 && message.kind != Kind::Inquiry)
+            message.source.validate()?;
+            if (self.version < 3 && message.source != Source::Inline)
+                || (self.version == 1 && message.kind != Kind::Inquiry)
                 || (message.kind != Kind::Inquiry && message.reply.is_some())
             {
                 return Err(invalid("Invalid message kind/version or reply"));
@@ -153,13 +188,15 @@ fn decode_snapshot(bytes: &[u8]) -> io::Result<Snapshot> {
     #[derive(Deserialize)]
     struct KindHeader {
         kind: Option<Kind>,
+        source: Option<Source>,
     }
     let header: Header = serde_json::from_slice(bytes).map_err(invalid)?;
     if header.inquiries.len() > MAX_RECORDS
-        || (header.version == 2 && header.inquiries.iter().any(|m| m.kind.is_none()))
+        || (header.version >= 2 && header.inquiries.iter().any(|m| m.kind.is_none()))
+        || (header.version == 3 && header.inquiries.iter().any(|m| m.source.is_none()))
     {
         return Err(invalid(
-            "Message schema2 requires explicit kind within capacity",
+            "Message schema requires explicit kind/source within capacity",
         ));
     }
     serde_json::from_slice(bytes).map_err(invalid)
@@ -227,8 +264,8 @@ impl Store {
             state,
             poisoned: false,
         };
-        if !path.exists() || store.state.version == 1 {
-            store.state.version = 2;
+        if !path.exists() || store.state.version < 3 {
+            store.state.version = 3;
             store.install(store.state.clone())?;
         }
         Ok(store)
@@ -282,7 +319,19 @@ impl Store {
         body: &str,
         kind: Kind,
     ) -> io::Result<Inquiry> {
+        self.send_sourced(queue_id, sender, key, body, kind, Source::Inline)
+    }
+    pub fn send_sourced(
+        &mut self,
+        queue_id: &str,
+        sender: Actor,
+        key: &str,
+        body: &str,
+        kind: Kind,
+        source: Source,
+    ) -> io::Result<Inquiry> {
         self.ready()?;
+        source.validate()?;
         token(queue_id)?;
         sender.validate()?;
         token(key)?;
@@ -296,6 +345,7 @@ impl Store {
             if existing.text != body
                 || existing.sender.profile != sender.profile
                 || existing.kind != kind
+                || existing.source != source
             {
                 return Err(invalid("Inquiry idempotency conflict"));
             }
@@ -318,6 +368,7 @@ impl Store {
             .checked_add(1)
             .ok_or_else(|| invalid("Inquiry number exhausted"))?;
         let inquiry = Inquiry {
+            source,
             kind,
             number: self.state.next_number,
             queue_id: queue_id.into(),
@@ -405,6 +456,131 @@ mod tests {
         (root, store)
     }
     #[test]
+    fn definition_provenance_recovers_and_replacement_retry_cannot_adopt() {
+        let (root, mut store) = fixture();
+        let source = Source::Definition {
+            file_id: "a".repeat(32),
+            message_id: "APP0001".into(),
+        };
+        let original = store
+            .send_sourced(
+                "queue-A",
+                actor(1001, "old-job"),
+                "definition",
+                "Same body",
+                Kind::Inquiry,
+                source.clone(),
+            )
+            .unwrap();
+        store
+            .answer(original.number, actor(1002, "operator"), "reply", "Yes")
+            .unwrap();
+        let saved = store.get(original.number).unwrap().unwrap().clone();
+        drop(store);
+        let mut store = Store::open(&root.path().join("messages")).unwrap();
+        assert_eq!(
+            store
+                .send_sourced(
+                    "queue-A",
+                    actor(1001, "new-job"),
+                    "definition",
+                    "Same body",
+                    Kind::Inquiry,
+                    source
+                )
+                .unwrap(),
+            saved
+        );
+        for source in [
+            Source::Inline,
+            Source::Definition {
+                file_id: "b".repeat(32),
+                message_id: "APP0001".into(),
+            },
+            Source::Definition {
+                file_id: "a".repeat(32),
+                message_id: "APP0002".into(),
+            },
+        ] {
+            assert!(
+                store
+                    .send_sourced(
+                        "queue-A",
+                        actor(1001, "new-job"),
+                        "definition",
+                        "Same body",
+                        Kind::Inquiry,
+                        source
+                    )
+                    .is_err()
+            );
+        }
+        assert_eq!(store.queue("queue-A").unwrap(), vec![&saved]);
+    }
+    #[test]
+    fn schema2_migration_preserves_typed_history_and_requires_explicit_schema3_source() {
+        let (root, mut store) = fixture();
+        for (key, kind) in [
+            ("inquiry", Kind::Inquiry),
+            ("info", Kind::Informational),
+            ("diag", Kind::Diagnostic),
+        ] {
+            store
+                .send_typed("queue-A", actor(1001, "old-job"), key, "Preserved", kind)
+                .unwrap();
+        }
+        store
+            .answer(1, actor(1002, "operator"), "reply", "Yes")
+            .unwrap();
+        let original = store.state.clone();
+        let path = root.path().join("messages/state.json");
+        let mut legacy = serde_json::to_value(&store.state).unwrap();
+        legacy["version"] = serde_json::json!(2);
+        for message in legacy["inquiries"].as_array_mut().unwrap() {
+            message.as_object_mut().unwrap().remove("source");
+        }
+        drop(store);
+        crate::persistence::atomic_write(&path, &serde_json::to_vec(&legacy).unwrap(), 0o600)
+            .unwrap();
+        let store = Store::open(&root.path().join("messages")).unwrap();
+        assert_eq!(store.state.version, 3);
+        assert_eq!(store.state.next_number, original.next_number);
+        assert_eq!(store.state.inquiries, original.inquiries);
+        let mut damaged = serde_json::to_value(&store.state).unwrap();
+        damaged["inquiries"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("source");
+        assert!(decode_snapshot(&serde_json::to_vec(&damaged).unwrap()).is_err());
+        damaged["inquiries"][0]["source"] = serde_json::Value::Null;
+        assert!(decode_snapshot(&serde_json::to_vec(&damaged).unwrap()).is_err());
+        for source in [
+            Source::Definition {
+                file_id: "FS:1:2".into(),
+                message_id: "APP0001".into(),
+            },
+            Source::Definition {
+                file_id: "a".repeat(32),
+                message_id: "bad".into(),
+            },
+        ] {
+            assert!(source.validate().is_err());
+        }
+        let encoded = serde_json::to_string(&store.state).unwrap();
+        assert!(
+            decode_snapshot(
+                encoded
+                    .replacen(
+                        "\"source\":\"Inline\"",
+                        "\"source\":\"Inline\",\"source\":\"Inline\"",
+                        1
+                    )
+                    .as_bytes()
+            )
+            .is_err()
+        );
+    }
+    #[test]
     fn schema2_missing_kind_is_corruption_and_duplicate_fields_still_fail() {
         let (_root, mut store) = fixture();
         store
@@ -417,6 +593,7 @@ mod tests {
             )
             .unwrap();
         let mut value = serde_json::to_value(&store.state).unwrap();
+        value["version"] = serde_json::json!(2);
         value["inquiries"][0]
             .as_object_mut()
             .unwrap()
@@ -491,7 +668,7 @@ mod tests {
         crate::persistence::atomic_write(&path, &serde_json::to_vec(&legacy).unwrap(), 0o600)
             .unwrap();
         let recovered = Store::open(&root.path().join("messages")).unwrap();
-        assert_eq!(recovered.state.version, 2);
+        assert_eq!(recovered.state.version, 3);
         assert_eq!(recovered.get(original.number).unwrap(), Some(&original));
         let mut invalid_legacy = recovered.state.clone();
         invalid_legacy.version = 1;
@@ -593,6 +770,7 @@ mod tests {
         let mut candidate = store.state.clone();
         candidate.next_number = 2;
         candidate.inquiries.push(Inquiry {
+            source: Source::Inline,
             kind: Kind::Inquiry,
             number: 1,
             queue_id: "queue-A".into(),
@@ -703,7 +881,7 @@ mod tests {
         bad.next_number = 3;
         assert!(bad.validate().is_err());
         let mut bad = state.clone();
-        bad.version = 3;
+        bad.version = 4;
         assert!(bad.validate().is_err());
         let mut bad = state.clone();
         bad.next_number = 1;

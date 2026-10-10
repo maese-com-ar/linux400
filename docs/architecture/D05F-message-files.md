@@ -35,10 +35,39 @@ El save/restore existente con tar/xattrs debe preservar payload, ID, owner y
 manifest de autoridad; no se certifica backup consistente ni restore completo
 por estos tests. RNMOBJ/DLTOBJ/CPYOBJ siguen sin lifecycle habilitado para MSGF.
 
-Pendientes del objetivo maestro: enviar desde definición con revalidación e
-identidad/proveniencia durable, sustitución tipada, traducción, escape/MONMSG,
-recepción/ACK, retención y lifecycle de definiciones. No se admite MSGF/MSGID
-como nueva forma de SNDPGMMSG todavía: su transporte literal anterior se conserva.
-Pruebas unitarias cubren límites/codec/rechazo sin mutación, autoridad y
-revocación, colisión, recuperación, aliases y corrupción. La sonda nativa
---message-files usa sólo fixture descartable sin red, peers reales y reinicio.
+## Envío con procedencia durable
+
+SNDPGMMSG admite una alternativa exclusiva: TOMSGQ y KEY más MSGF/MSGID;
+MSG/MSGTYPE sólo pertenecen a la forma literal anterior. Mezcla, falta de un
+campo, definición ausente o tipo/payload/ID corruptos fallan sin fallback ni
+efecto nuevo. MSGF requiere USE en biblioteca y objeto; la cola conserva
+OBJOPR+ADD. Una única identidad NSS actual y el mismo lock de catálogo sirven
+para ambas decisiones, incluso en retry. No se confía en variables de entorno.
+
+Se copia el tipo y texto de la definición al enviar. Schema3 del store de
+mensajes conserva Source Inline o Definition(file_id,message_id). El ID del
+catálogo es persistente hexadecimal32; no hay fallback dev/inode. Retry con la
+misma cola/UID/key debe coincidir también en source/tipo/texto/perfil: no adopta
+un catálogo reemplazado, aunque repita texto, ni convierte un literal en
+mensaje de definición. Número, contexto original y reply se conservan tras
+reinicio; autoridad del catálogo actual vuelve a validarse antes de devolver
+un retry. History no se relee desde el catálogo mutable ni depende de que esté
+presente para consultarla o responder por la cola autorizada.
+
+Migración de schemas1/2 validados a3 mantiene números, secuencia, tipos, textos,
+contextos y replies; sus sources son Inline, sin atribuir catálogo histórico.
+Version3 exige source y kind explícitos; campos ausentes/null/duplicados,
+fuentes malformadas y versiones desconocidas fallan. Decodificación final
+estricta conserva deny_unknown_fields. No downgrade automático a2. Protocolo1
+y tablas NUMBER/STATE y DSPMSG de7 columnas permanecen; procedencia se guarda
+en el store privado. No se expone mediante una lectura local alternativa.
+
+CL C reenvía la forma MSGF y opcional KEYVAR con el número devuelto; errores
+CPF0006 no imprimen MSG como fallback. Backend LLVM la rechaza explícitamente.
+Metadata36 describe ambas formas, sin defaults implícitos en servicio.
+
+Pendientes del objetivo maestro: sustitución tipada, traducción, escape/MONMSG,
+recepción/ACK, retención y lifecycle de definiciones. No se acepta G05/full ni
+compatibilidad completa. Pruebas unitarias y sonda --msgf-send cubren migración,
+persistencia/proveniencia, autoridad/revocación, retry/conflictos y CL real en
+fixture descartable offline. Ver checkpoint para resultados exactos y límites.

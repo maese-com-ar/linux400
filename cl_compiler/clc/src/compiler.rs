@@ -196,6 +196,16 @@ fn runtime_command_call(command: &crate::ast::Command) -> String {
 fn inquiry_call(command: &crate::ast::Command) -> String {
     let (allowed, required, outputs): (&[&str], &[&str], &[(&str, u32)]) =
         match command.name.as_str() {
+            "SNDPGMMSG"
+                if named_param(command, "MSGF").is_some()
+                    || named_param(command, "MSGID").is_some() =>
+            {
+                (
+                    &["MSGF", "MSGID", "TOMSGQ", "KEY", "KEYVAR"],
+                    &["MSGF", "MSGID", "TOMSGQ", "KEY"],
+                    &[("KEYVAR", 0)],
+                )
+            }
             "SNDPGMMSG" => (
                 &["MSG", "MSGTYPE", "TOMSGQ", "KEY", "KEYVAR"],
                 &["MSG", "MSGTYPE", "TOMSGQ", "KEY"],
@@ -307,7 +317,9 @@ fn generate_command_call(command: &crate::ast::Command) -> String {
         }
 
         "SNDPGMMSG" => {
-            if named_param(command, "TOMSGQ").is_some()
+            if named_param(command, "MSGF").is_some()
+                || named_param(command, "MSGID").is_some()
+                || named_param(command, "TOMSGQ").is_some()
                 || matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind.eq_ignore_ascii_case("*INQ"))
             {
                 return inquiry_call(command);
@@ -827,7 +839,7 @@ impl Compiler {
         // 3. Generar código objeto
         #[cfg(feature = "llvm-backend")]
         {
-            if ast.commands.iter().any(|command|matches!(command.name.as_str(),"L400WAITMSG"|"SNDRPY"|"DSPMSG") || (command.name=="RTVDTAARA" && named_param(command,"CLVAR").is_some()) || (command.name=="SNDPGMMSG" && (named_param(command,"TOMSGQ").is_some() || matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind.eq_ignore_ascii_case("*INQ"))))) {
+            if ast.commands.iter().any(|command|matches!(command.name.as_str(),"L400WAITMSG"|"SNDRPY"|"DSPMSG") || (command.name=="RTVDTAARA" && named_param(command,"CLVAR").is_some()) || (command.name=="SNDPGMMSG" && (named_param(command,"MSGF").is_some() || named_param(command,"MSGID").is_some() || named_param(command,"TOMSGQ").is_some() || matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind.eq_ignore_ascii_case("*INQ"))))) {
                 return Err("Authenticated inquiries require the C backend; LLVM lowering is not implemented".into());
             }
             use crate::codegen::CodeGenerator;
@@ -1253,6 +1265,36 @@ mod tests {
         let code = generate_c_backend("demo.clp", &program);
         assert!(code.contains("strcmp(var_STATUS, \"A\") > 0"));
         assert!(!code.contains("atof(var_STATUS)"));
+    }
+    #[test]
+    fn message_file_form_requires_exclusive_authenticated_transport() {
+        let command = Command {
+            name: "SNDPGMMSG".into(),
+            parameters: vec![
+                Parameter::Named("MSGF".into(), Value::StringLiteral("QGPL/DEFS".into())),
+                Parameter::Named("MSGID".into(), Value::StringLiteral("APP0001".into())),
+                Parameter::Named("TOMSGQ".into(), Value::StringLiteral("QSYS/FIXMSG".into())),
+                Parameter::Named("KEY".into(), Value::StringLiteral("catalog-key".into())),
+                Parameter::Named("KEYVAR".into(), Value::Variable("NUMBER".into())),
+            ],
+        };
+        let code = generate_execution(&command);
+        assert!(code.contains("l400_command_keywords_silent"));
+        assert!(code.contains("l400_result_cstring"));
+        assert!(!code.contains("l400_runtime_configured"));
+        for missing in ["MSGF", "MSGID", "TOMSGQ", "KEY"] {
+            let mut invalid = command.clone();
+            invalid
+                .parameters
+                .retain(|p| !matches!(p,Parameter::Named(name,_) if name==missing));
+            assert!(generate_execution(&invalid).contains("CPF0006"));
+        }
+        let mut mixed = command;
+        mixed.parameters.push(Parameter::Named(
+            "MSG".into(),
+            Value::StringLiteral("override".into()),
+        ));
+        assert!(generate_execution(&mixed).contains("CPF0006"));
     }
     #[test]
     fn explicit_informational_and_diagnostic_queues_require_authenticated_transport() {

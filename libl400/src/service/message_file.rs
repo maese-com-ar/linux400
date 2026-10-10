@@ -219,6 +219,58 @@ pub(super) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result
     })
 }
 
+/// Caller holds the catalog read lock and installs the current authenticated context.
+pub(super) fn resolve(
+    spec: &str,
+    message_id: &str,
+) -> Result<(String, crate::messaging::Kind, String)> {
+    validate_id(message_id)?;
+    let root = object::resolve_l400_root();
+    let path = object::resolve_object_path(&root, spec, None).map_err(invalid)?;
+    library(&path, L400Authority::Use)?;
+    let metadata = fs::symlink_metadata(&path)?;
+    if !metadata.is_file()
+        || metadata.file_type().is_symlink()
+        || metadata.nlink() != 1
+        || object::describe_object(&path).map_err(invalid)?.objtype != "*MSGF"
+        || !crate::auth::check_authority_for_identity(
+            &path,
+            &L400Identity::from_env(),
+            L400Authority::Use,
+        )
+        .map_err(invalid)?
+    {
+        return Err(invalid("Message file authority or identity insufficient"));
+    }
+    let id = String::from_utf8(
+        xattr::get(&path, object::L400_ID_ATTR)?
+            .ok_or_else(|| invalid("Missing message file ID"))?,
+    )
+    .map_err(invalid)?;
+    if id.len() != 32
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    {
+        return Err(invalid("Invalid durable message file ID"));
+    }
+    let catalog = Catalog::decode(
+        &xattr::get(&path, VALUE_ATTR)?.ok_or_else(|| invalid("Missing message catalog"))?,
+    )?;
+    let definition = catalog
+        .definitions
+        .into_iter()
+        .find(|d| d.id == message_id)
+        .ok_or_else(|| invalid("Message definition not found"))?;
+    let kind = match definition.kind.as_str() {
+        "*INQ" => crate::messaging::Kind::Inquiry,
+        "*INFO" => crate::messaging::Kind::Informational,
+        "*DIAG" => crate::messaging::Kind::Diagnostic,
+        _ => return Err(invalid("Invalid message definition type")),
+    };
+    Ok((id, kind, definition.text))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

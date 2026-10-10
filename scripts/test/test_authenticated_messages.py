@@ -25,6 +25,7 @@ def main():
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--program-probes", action="store_true")
     parser.add_argument("--message-files", action="store_true")
+    parser.add_argument("--msgf-send", action="store_true")
     parser.add_argument("--data-area-programs", action="store_true")
     parser.add_argument("--data-queue-ui", action="store_true")
     parser.add_argument("--operator-ui", action="store_true")
@@ -32,6 +33,8 @@ def main():
     parser.add_argument("--job-sessions", action="store_true")
     parser.add_argument("--job-waits", action="store_true")
     args = parser.parse_args()
+    if args.msgf_send and not (args.message_files and args.program_probes):
+        parser.error("--msgf-send requires --message-files --program-probes")
     if args.data_area_programs and not args.program_probes:
         parser.error("--data-area-programs requires --program-probes")
     if args.job_waits and not (args.job_sessions and args.operator_ui):
@@ -107,11 +110,17 @@ int main(void) {
                 names.append(binary)
                 paths.append(program_dir / binary)
 
+        if args.msgf_send:
+            msgf_source = program_dir / "msgf.clp"
+            msgf_source.write_text("PGM\nDCL VAR(&NUMBER) TYPE(*CHAR)\nSNDPGMMSG MSGF(QGPL/STATICMSG) MSGID(APP0002) TOMSGQ(QSYS/FIXMSG) KEY(program-cl-msgf) KEYVAR(&NUMBER)\nSNDPGMMSG MSG(&NUMBER)\nENDPGM\n")
+            subprocess.run([str(args.bin_dir / "clc"), "--input", str(msgf_source), "--output", str(program_dir / "native_cl_msgf")], env=environment, check=True, capture_output=True, text=True)
+            names.append("native_cl_msgf")
+            paths.append(program_dir / "native_cl_msgf")
         names.extend(["native_cl", "native_c", "native_cl_large"])
         paths.extend([program_dir / "native_cl", program_dir / "native_c", program_dir / "native_cl_large"])
     fixture_owner, staged = stage_executables(paths)
     name = "linux400-message-probe-" + uuid.uuid4().hex
-    evidence = {"scope": "Authenticated INQ/INFO/DIAG subset; synthetic offline ACL fixtures; no real activation, full kernel, general RCVMSG, MSGF send/substitution or gate acceptance", "checks": []}
+    evidence = {"scope": "Authenticated INQ/INFO/DIAG subset; synthetic offline ACL fixtures; no real activation, full kernel, general RCVMSG, MSGF substitution/translation or gate acceptance", "checks": []}
     started = time.monotonic_ns()
     evidence["reproduction"] = {
         "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -286,6 +295,28 @@ int main(void) {
             command(sender, "DSPMSGD MSGF(QGPL/STATICMSG)", False)
             command(sender, "ADDMSGD MSGF(QGPL/STATICMSG) MSGID(APP0003) MSGTYPE(*INFO) MSG(revoked)", False)
             command(administrator, "GRTOBJAUT OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF) USER(COMPILEUSER) AUT(*USE)")
+            if args.msgf_send:
+                msgf_raw = "SNDPGMMSG TOMSGQ(QSYS/FIXMSG) KEY(msgf-native) MSGF(QGPL/STATICMSG) MSGID(APP0001)"
+                msgf_sent = row(command(sender, msgf_raw))
+                msgf_number = msgf_sent["NUMBER"]
+                msgf_history = row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({msgf_number})"))
+                verify("MSGF inquiry copies exact definition and authenticated origin", msgf_sent["STATE"] == "PENDING" and msgf_history["TEXT"] == "Continue synthetic operation?" and msgf_history["FROM_UID"] == "1001")
+                verify("MSGF retry retains original message number", row(command(sender, msgf_raw)) == msgf_sent)
+                for invalid in [msgf_raw + " MSG(override)", msgf_raw + " MSGTYPE(*INQ)", msgf_raw.replace(" MSGID(APP0001)", ""), msgf_raw.replace("APP0001", "APP9999"), "SNDPGMMSG TOMSGQ(QSYS/FIXMSG) KEY(msgf-native) MSGTYPE(*INQ) MSG('Continue synthetic operation?')"]:
+                    command(sender, invalid, False)
+                command(administrator, "RVKOBJAUT OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF) USER(COMPILEUSER) AUT(*ALL)")
+                command(sender, msgf_raw, False)
+                command(administrator, "GRTOBJAUT OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF) USER(COMPILEUSER) AUT(*USE)")
+                verify("MSGF regrant preserves retry identity without re-adoption", row(command(sender, msgf_raw)) == msgf_sent)
+                command(operator, f"SNDRPY MSGQ(QSYS/FIXMSG) MSGKEY({msgf_number}) KEY(msgf-reply) RPY('Yes')")
+                verify("MSGF inquiry reply uses existing own-wait contract", row(command(sender, f"L400WAITMSG MSGQ(QSYS/FIXMSG) MSGKEY({msgf_number}) WAIT(0)"))["REPLY"] == "Yes")
+                application = run("docker", "exec", "--user", "1001:1001", "-e", "L400_RUNTIME_SOCKET=/run/probe/runtime.sock", name, "/opt/native_cl_msgf")
+                messages = command(operator, "DSPMSG MSGQ(QSYS/FIXMSG)")["tables"][0]
+                cl_message = next(dict(zip(messages["columns"], values)) for values in messages["rows"] if dict(zip(messages["columns"], values))["TEXT"] == "Synthetic diagnostic")
+                verify("CL MSGF send returns number and copies diagnostic type", cl_message["STATE"] == "DIAGNOSTIC" and cl_message["NUMBER"] in application.stdout and cl_message["FROM_UID"] == "1001")
+                snapshot = json.loads(run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout)
+                msgf_record = next(m for m in snapshot["inquiries"] if m["number"] == int(msgf_number))
+                verify("MSGF source persists explicit catalog and definition IDs", snapshot["version"] == 3 and msgf_record["source"]["Definition"]["message_id"] == "APP0001" and len(msgf_record["source"]["Definition"]["file_id"]) == 32)
             static_catalog = command(sender, "DSPMSGD MSGF(QGPL/STATICMSG)")["tables"]
             verify("MSGF backing file remains private", run("docker", "exec", name, "stat", "-c", "%a", "/data/QGPL/STATICMSG").stdout.strip() == "600")
             static_id = row(command(administrator, "DSPOBJD OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF)"))["ID"]
@@ -595,6 +626,12 @@ int main(void) {
             verify("MSGF definitions survive daemon restart", command(sender, "DSPMSGD MSGF(QGPL/STATICMSG)")["tables"] == static_catalog)
             administrator, _ = client(0)
             verify("MSGF recovery preserves object identity", row(command(administrator, "DSPOBJD OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF)"))["ID"] == static_id)
+            if args.msgf_send:
+                snapshot = json.loads(run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout)
+                recovered_record = next(m for m in snapshot["inquiries"] if m["number"] == int(msgf_number))
+                verify("MSGF message provenance survives daemon restart", recovered_record == msgf_record and recovered_record["source"]["Definition"]["file_id"] == static_id)
+                verify("MSGF retry after restart preserves historical sender job", row(command(sender, msgf_raw))["NUMBER"] == msgf_number and row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({msgf_number})"))["FROM_JOB"] == msgf_history["FROM_JOB"])
+
             close(administrator)
 
         for typed_number, state, typed_origin in typed_messages:
@@ -645,6 +682,8 @@ int main(void) {
         denied = response(sender)
         verify("revocation during wait denies delivery", denied["code"] != "CPF0000" and "tables" not in denied)
         command(sender, source, False)
+        if args.msgf_send:
+            command(sender, msgf_raw, False)
         for kind, state in [("*INFO", "INFO"), ("*DIAG", "DIAGNOSTIC")]:
             command(sender, f"SNDPGMMSG TOMSGQ(QSYS/FIXMSG) MSGTYPE({kind}) KEY(typed-{state}) MSG('Synthetic {state}')", False)
         command(sender, f"L400WAITMSG MSGQ(QSYS/FIXMSG) MSGKEY({number})", False)

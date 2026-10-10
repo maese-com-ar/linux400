@@ -71,7 +71,7 @@ impl Manager {
         spec: &str,
         operation: Operation,
         expected: Option<&str>,
-    ) -> io::Result<(PathBuf, String, Actor)> {
+    ) -> io::Result<(PathBuf, String, Actor, crate::auth::L400Identity)> {
         // NSS membership and profile are refreshed, including retries and every wait poll.
         let identity = crate::identity::account_identity(session.peer.uid, session.peer.gid)?;
         if identity.uid != session.context.identity.uid
@@ -111,9 +111,10 @@ impl Manager {
                 id,
                 Actor {
                     uid: identity.uid,
-                    profile: identity.profile,
+                    profile: identity.profile.clone(),
                     job: session.job_id.clone(),
                 },
+                identity,
             ))
         })
     }
@@ -283,7 +284,7 @@ impl Manager {
         }
         let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
         let allowed: &[&str] = match command {
-            "SNDPGMMSG" => &["MSG", "MSGTYPE", "TOMSGQ", "KEY"],
+            "SNDPGMMSG" => &["MSG", "MSGTYPE", "TOMSGQ", "KEY", "MSGF", "MSGID"],
             "DSPMSG" => &["MSGQ", "MSGKEY"],
             "SNDRPY" => &["MSGQ", "MSGKEY", "RPY", "KEY"],
             "L400WAITMSG" => &["MSGQ", "MSGKEY", "WAIT"],
@@ -310,7 +311,16 @@ impl Manager {
         if matches!(command, "L400WAITMSG" | "SNDRPY") && number.is_none() {
             return Err(invalid("MSGKEY is required"));
         }
-        let kind = if command == "SNDPGMMSG" {
+        let from_definition =
+            command == "SNDPGMMSG" && (fields.contains_key("MSGF") || fields.contains_key("MSGID"));
+        if from_definition && (fields.contains_key("MSG") || fields.contains_key("MSGTYPE")) {
+            return Err(invalid("MSGF/MSGID cannot be mixed with MSG/MSGTYPE"));
+        }
+        if from_definition {
+            required(&fields, "MSGF")?;
+            required(&fields, "MSGID")?;
+        }
+        let kind = if command == "SNDPGMMSG" && !from_definition {
             match required(&fields, "MSGTYPE")? {
                 "*INQ" => Kind::Inquiry,
                 "*INFO" => Kind::Informational,
@@ -359,18 +369,45 @@ impl Manager {
                 if super::filesystem::pending(&session.context.root)? {
                     return Err(invalid("Catalog recovery required"));
                 }
-                let (path, queue_id, actor) =
+                let (path, queue_id, actor, identity) =
                     Self::authorize(session, spec, operation, expected_id.as_deref())?;
                 expected_id = Some(queue_id.clone());
                 let mut store = self.store()?;
                 match command {
                     "SNDPGMMSG" => {
-                        let inquiry = store.send_typed(
+                        let (kind, body, source) = if from_definition {
+                            let mut context = session.context.clone();
+                            context.identity = identity;
+                            let (file_id, kind, body) =
+                                crate::context::with_context(&context, || {
+                                    super::message_file::resolve(
+                                        required(&fields, "MSGF")?,
+                                        required(&fields, "MSGID")?,
+                                    )
+                                    .map_err(invalid)
+                                })?;
+                            (
+                                kind,
+                                body,
+                                crate::messaging::Source::Definition {
+                                    file_id,
+                                    message_id: required(&fields, "MSGID")?.into(),
+                                },
+                            )
+                        } else {
+                            (
+                                kind,
+                                required(&fields, "MSG")?.into(),
+                                crate::messaging::Source::Inline,
+                            )
+                        };
+                        let inquiry = store.send_sourced(
                             &queue_id,
                             actor,
                             required(&fields, "KEY")?,
-                            required(&fields, "MSG")?,
+                            &body,
                             kind,
+                            source,
                         )?;
                         return Ok(table(
                             &["NUMBER", "STATE"],
@@ -669,6 +706,119 @@ mod tests {
             .unwrap()
             .parse()
             .unwrap()
+    }
+    #[test]
+    fn definition_send_revalidates_authority_and_rejects_replaced_catalog_retry() {
+        let (root, _queue, manager, sender, _operator, catalog) = fixture();
+        let path = root.path().join("QSYS/DEFINITIONS");
+        crate::context::with_context(&sender.context, || {
+            super::super::message_file::execute(None, "CRTMSGF", "MSGF(QSYS/DEFINITIONS)").unwrap();
+            super::super::message_file::execute(
+                None,
+                "ADDMSGD",
+                "MSGF(QSYS/DEFINITIONS) MSGID(APP0001) MSGTYPE(*INFO) MSG('Same text')",
+            )
+            .unwrap();
+        });
+        let raw = "TOMSGQ(QSYS/FIXTURE) KEY(definition) MSGF(QSYS/DEFINITIONS) MSGID(APP0001)";
+        let sent = manager
+            .execute(&sender, "SNDPGMMSG", raw, &catalog, None)
+            .unwrap();
+        assert_eq!(sent.tables[0].rows[0][1].as_deref(), Some("INFO"));
+        let number = sent.tables[0].rows[0][0].as_ref().unwrap().parse().unwrap();
+        let original = manager
+            .store()
+            .unwrap()
+            .get(number)
+            .unwrap()
+            .unwrap()
+            .clone();
+        assert!(
+            matches!(&original.source, crate::messaging::Source::Definition { file_id, message_id } if file_id.len()==32 && message_id=="APP0001")
+        );
+        assert_eq!(
+            manager
+                .execute(&sender, "SNDPGMMSG", raw, &catalog, None)
+                .unwrap()
+                .tables[0]
+                .rows,
+            sent.tables[0].rows
+        );
+        for invalid_raw in [
+            format!("{raw} MSG(override)"),
+            format!("{raw} MSGTYPE(*INQ)"),
+            raw.replace(" MSGID(APP0001)", ""),
+            raw.replace("APP0001", "APP9999"),
+        ] {
+            assert!(
+                manager
+                    .execute(&sender, "SNDPGMMSG", &invalid_raw, &catalog, None)
+                    .is_err()
+            );
+        }
+        xattr::set(&path, object::L400_OWNER_ATTR, b"DAEMON").unwrap();
+        let uid = crate::identity::named_account("DAEMON").unwrap().unwrap().0;
+        xattr::set(
+            &path,
+            object::L400_OWNER_UID_ATTR,
+            uid.to_string().as_bytes(),
+        )
+        .unwrap();
+        crate::auth::set_object_authorities(
+            &path,
+            &[("*PUBLIC".into(), L400Authority::Exclude)].into(),
+        )
+        .unwrap();
+        assert!(
+            manager
+                .execute(&sender, "SNDPGMMSG", raw, &catalog, None)
+                .is_err()
+        );
+        crate::auth::set_object_authorities(
+            &path,
+            &[
+                (sender.context.identity.profile.clone(), L400Authority::Use),
+                ("*PUBLIC".into(), L400Authority::Exclude),
+            ]
+            .into(),
+        )
+        .unwrap();
+        assert_eq!(
+            manager
+                .execute(&sender, "SNDPGMMSG", raw, &catalog, None)
+                .unwrap()
+                .tables[0]
+                .rows,
+            sent.tables[0].rows
+        );
+        let manager_store = manager
+            .store()
+            .unwrap()
+            .get(number)
+            .unwrap()
+            .unwrap()
+            .clone();
+        assert_eq!(manager_store, original);
+        xattr::set(&path, object::L400_ID_ATTR, "b".repeat(32).as_bytes()).unwrap();
+        assert!(
+            manager
+                .execute(&sender, "SNDPGMMSG", raw, &catalog, None)
+                .is_err()
+        );
+        assert_eq!(
+            manager
+                .store()
+                .unwrap()
+                .queue("synthetic-inquiry-queue")
+                .unwrap(),
+            vec![&original]
+        );
+        drop(manager);
+        let manager = Manager::open(root.path()).unwrap();
+        assert_eq!(
+            manager.store().unwrap().get(number).unwrap(),
+            Some(&original)
+        );
     }
     #[test]
     fn append_only_typed_messages_are_visible_but_never_answered_or_waited() {

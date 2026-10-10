@@ -83,3 +83,8 @@ Catálogo MSGF WIP (2026-10-10): CRTMSGF privado, ADDMSGD inmutable y DSPMSGD
 autenticados, límites y journal del namespace; metadata35 y tipo compartido
 *MSGF. Transporte desde definición todavía pendiente. No bootstrap de QCPFMSG,
 migración real de autoridades ni gates aceptados. [D05F](architecture/D05F-message-files.md).
+
+Envío MSGF WIP: servicio y CL C resuelven definición autorizada actual y copian
+texto/tipo con procedencia durable en schema3. Retry compara catálogo/MSGID y
+no adopta reemplazos. Migra historia1/2 sin atribuir origen inventado. No
+sustitución, escape, recepción/retención ni nuevo gate aceptado. Ver D05F.

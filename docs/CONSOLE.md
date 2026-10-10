@@ -329,3 +329,8 @@ recorrido. Instalación, persistencia/reboot y full se prueban aparte.
 Los comandos CRTMSGF/ADDMSGD/DSPMSGD ofrecen prompting por metadata35 y ejecutan
 el catálogo estático autenticado por servicio. No hay pantalla dedicada MSGF;
 DSPMSG conserva su transporte literal. [Límites D05F](architecture/D05F-message-files.md).
+
+SNDPGMMSG por servicio admite MSGF/MSGID junto con TOMSGQ/KEY, excluyendo
+MSG/MSGTYPE (metadata36). El prompting describe ambas formas; DSPMSG mantiene
+sus siete columnas y operación actual, mientras el store conserva procedencia
+durable. [Contrato D05F](architecture/D05F-message-files.md).

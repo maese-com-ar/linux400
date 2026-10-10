@@ -152,3 +152,8 @@ Definiciones inmutables *INQ/*INFO/*DIAG, MSGID AAA0000, UTF-8 literal, máximo1
 entradas/2000 bytes codificados. Autoridad de biblioteca y objeto vigente en
 cada petición; creación privada y journal persistente. No envío desde MSGF,
 sustitución, escape, traducción ni lifecycle general. [Contrato D05F](architecture/D05F-message-files.md).
+
+SNDPGMMSG metadata36 admite TOMSGQ/KEY más MSGF/MSGID como alternativa exclusiva
+a MSG/MSGTYPE. Lookup autorizado actual, texto/tipo copiados y source durable
+schema3; retry no adopta catálogo reemplazado. KEYVAR CL C recibe número.
+Sin sustitución/escape/retención ni aceptación de gates; ver D05F.

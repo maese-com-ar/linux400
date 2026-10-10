@@ -3,6 +3,52 @@
 Revisión: 2026-10-10. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
 
+
+## F05 independiente: envío MSGF y procedencia durable — 2026-10-10
+
+Publicación autorizada del catálogo2cd86e2dc6561b2c0184cf130cd68f0cf6a2cfc2
+por push ordinario como acpaysa, mismo PR17 OPEN draft/main y cuatro ramas.
+CI38019640564 terminal failure: Tests+smoke success, live default TCG Sign On
++menú success; demo PostgreSQL falla antes de Sign On por initdb/postgres sin
+acceso a /dev/null. Anotaciones/metadata preservadas en
+output/validation/cloud-msgf-catalog-20261010. No403 ni cambio de credenciales,
+proxy, red o permisos. Publicación confirma este push, no acceso permanente.
+La nota inferior sobre entrega local quedó superada por este push verificado.
+
+Bloque dependiente: SNDPGMMSG TOMSGQ/KEY admite MSGF/MSGID como alternativa
+exclusiva a MSG/MSGTYPE. La cola y el catálogo se autorizan bajo el mismo lock
+con una sola identidad NSS vigente; cada retry consulta y autoriza nuevamente
+la definición. Tipo/texto se copian al mensaje. Store schema3 guarda Inline
+o Definition(file_id, message_id); requiere kind/source explícitos. Migración
+1/2 conserva número, secuencia, tipo, texto, reply y contexto, marca Inline
+sin inventar procedencia. ID de MSGF debe ser hexadecimal32, sin fallbackFS.
+Retry compara source además de tipo/texto/perfil: un reemplazo o forma literal
+no adopta historia aunque coincida el body. KEYVAR CL C recibe número; faltantes,
+mezcla o malformados dan CPF0006 sin fallback. Metadata36/protocolo1; tablas
+previas de7 columnas y NUMBER/STATE permanecen. Contrato actualizado D05F.
+
+Cierre local: fmt, Clippy estricto all-targets y build frozen agrupado pasan.
+700 tests l400/clc/os400-tui/common, cero fallos/ignorados,30 suites; cuatro
+nuevos sobre696 del catálogo: migración/source estricto, persistencia/retry
+frente a reemplazo, autoridad/revocación/reopen y forma CL. La sonda offline
+--message-files --msgf-send --program-probes pasa121checks en contenedor nuevo
+con peers reales0/1001/65534, CL compilado, inquiry/reply, retry/revocación MSGF
+y MSGQ, source durable y job original tras restart, QSYSOPR byte-idéntico.
+No datos reales, migración productiva ni calificación kernel/guest/full.
+Primeros Clippy fallaron por manual_range_patterns y comparación de Vec de
+referencias con Vec de valores en dos tests nuevos; corregidos antes de test.
+Logs conservados, sin deshabilitar ni relajar assertions.
+
+Recibos de source/CI y límites en output/validation/cloud-msgf-send-20261010.
+Fuente se publica en la misma WIP con CI exacta hasta estado terminal; el recibo
+terminal y SHA se entregan junto al bundle, sin presumir éxito ni aceptar gates.
+No merge/tag/release/deploy/promoción. Snapshot3 no tiene downgrade automático
+hacia2; Source histórico no requiere reabrir MSGF para leer/responder por cola
+actual autorizada. Sigue pendiente una vista operacional de procedencia.
+Sustitución/traducción, escape/MONMSG, recepción/ACK, retención/lifecycle MSGF y
+objetivo maestro F05–F13 siguen abiertos. /dev/null0903958fc5b96dea334bae93b3f7d9a0e45b7f5c9f221beae12e42a4bf0edecf
+continúa sin aplicar; sólo git apply --check. No se certifica demo PostgreSQL.
+
 ## F05 independiente: catálogo estático MSGF — 2026-10-10
 
 Partida real verificada:38d6c0288d699acf788f6bdc33eee4dd95330bcf, única worktree
