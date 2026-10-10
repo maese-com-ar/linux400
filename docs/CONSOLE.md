@@ -305,9 +305,11 @@ Después de Sign On, desde Selection or command:
 5. F12 y `DSPPFM FILE(QGPL/BATCHDB)`: ID1, VALUE42.
 
 BATCHPG es C compilado en guest por CRTPGM desde BATCHSRC; CALL utiliza su
-canal autenticado heredado para SQL, conserva UID0 del account existente y
-límite30s, sin shell arbitrario. La demo no representa batch no-root: esa
-propiedad se prueba por separado en cloud. Su servicio queda sólo hasta reboot;
+canal autenticado heredado para SQL, conserva la identidad QSECOFR/UID0 del
+submitter en el job y baja el worker nativo a `nobody`, sin grupos suplementarios,
+con no_new_privs y límite30s. La sonda exige ese descenso; no corre el C como
+root ni habilita shell arbitrario. Batch desde submitter no-root se prueba
+por separado en cloud. Su servicio queda sólo hasta reboot;
 logs y configuración privados en `/run/l400-live-demo`. Fallo de startup cierra
 la demo: no reconecta a DB externa ni cae a consola legacy como éxito.
 

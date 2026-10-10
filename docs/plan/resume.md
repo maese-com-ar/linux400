@@ -28,6 +28,10 @@ Fuente inicial e028ec2 publicada; CI38008407910 confirmó Tests+smoke y arranque
 live default Sign On/menú. Demo guest aún en curso; conservar resultado terminal
 y verificar también el SHA de esta corrección antes de cerrar el recorrido.
 Fuentes Rust iguales: reutilizar artefactos y evidencia696; fmt/Clippy pertinentes.
+Revisión CALL: identidad del submitter QSECOFR/UID0 se conserva en el job,
+pero el worker administrativo debe bajar a nobody (cuenta existente), grupos
+vacíos/no_new_privs. La expectativa inicial UID0 en C era incorrecta: se corrige
+la sonda, no el runtime ni sus límites/autoridades. Ver call.rs, sin cambios.
 Instalación/reboot/full permanecen independientes, sin gates aceptados.
 
 ## Cierre live real y límite de integración ISO — 2026-10-09

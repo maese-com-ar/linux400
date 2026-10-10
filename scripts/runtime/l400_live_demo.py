@@ -20,13 +20,18 @@ SOURCE = r'''
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <pwd.h>
+#include <sys/prctl.h>
 extern uint32_t l400_command_buffer(const unsigned char *,uint32_t);
 static int command(const char *s) {
  return l400_command_buffer((const unsigned char *)s,(uint32_t)strlen(s));
 }
 int main(void) {
- if (!getenv("L400_RUNTIME_FD") || getenv("L400_RUNTIME_SOCKET") || getuid()!=0) return 10;
- printf("LIVE-DEMO-NATIVE uid=%lu pid=%lu\n",(unsigned long)getuid(),(unsigned long)getpid());
+ struct passwd *account=getpwnam("nobody");
+ if (!getenv("L400_RUNTIME_FD") || getenv("L400_RUNTIME_SOCKET") || !account ||
+     account->pw_uid==0 || getuid()!=account->pw_uid || geteuid()!=account->pw_uid ||
+     getgroups(0,NULL)!=0 || prctl(PR_GET_NO_NEW_PRIVS,0,0,0,0)!=1) return 10;
+ printf("LIVE-DEMO-NATIVE uid=%lu pid=%lu nnp=1 groups=0\n",(unsigned long)getuid(),(unsigned long)getpid());
  fflush(stdout);
  if(command("RUNSQL SQL('UPDATE qgpl.batchdb SET value=41 WHERE id=1')")) return 11;
  if(command("RUNSQL SQL('SELECT pg_sleep(10)')")) return 12;

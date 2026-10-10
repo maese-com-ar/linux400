@@ -71,7 +71,10 @@ class DemoTests(unittest.TestCase):
         self.assertEqual(session.calls[-1],('CRTPGM','PGM(QGPL/BATCHPG)','SRCFILE(QGPL/BATCHSRC)','SRCMBR(BATCHDB)'))
         self.assertIn('REVISION(revision-1)',session.calls[-2])
         self.assertIn('L400_RUNTIME_FD',demo.SOURCE)
-        self.assertIn('getuid()!=0',demo.SOURCE)
+        self.assertIn('getuid()!=account->pw_uid',demo.SOURCE)
+        self.assertIn('getpwnam("nobody")',demo.SOURCE)
+        self.assertIn('getgroups(0,NULL)!=0',demo.SOURCE)
+        self.assertIn('PR_GET_NO_NEW_PRIVS',demo.SOURCE)
         self.assertIn('pg_sleep(10)',demo.SOURCE)
         self.assertNotIn('system(',demo.SOURCE)
 

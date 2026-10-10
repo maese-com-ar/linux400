@@ -208,8 +208,11 @@ def main():
                 send(b'\x1b[24~')
                 wait_for('menu-before-log', lambda output: stage_visible(output, 'menu'), 15)
                 send(f'DSPJOBLOG JOB({number})\r'.encode())
-                wait_for('native-postgres-log', lambda output: 'LIVE-DEMO-NATIVE uid=0 pid=' in visible_text(output)
+                wait_for('native-postgres-log', lambda output: bool(re.search(r'LIVE-DEMO-NATIVE uid=[1-9][0-9]* pid=[1-9][0-9]* nnp=1 groups=0', visible_text(output)))
                          and 'LIVE-DEMO-POSTGRES-OK' in visible_text(output), 30)
+                evidence['native_worker_uid'] = int(re.search(r'LIVE-DEMO-NATIVE uid=([0-9]+)', visible_text(serial)).group(1))
+                evidence['native_no_new_privs'] = True
+                evidence['native_supplementary_groups'] = 0
                 send(b'\x1b[24~')
                 wait_for('menu-before-data', lambda output: stage_visible(output, 'menu'), 15)
                 send(b'DSPPFM FILE(QGPL/BATCHDB)\r')
