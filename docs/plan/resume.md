@@ -1,6 +1,50 @@
 # Punto de reanudación
 
-Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
+Revisión: 2026-10-10. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
+
+## Bloqueo parcial confirmado de demo guest — 2026-10-10
+
+Fuente publicada adf9d6760b1626f021bdcce9d6ffd36c151f9eb8, PR17 draft/main,
+cuatro ramas sin promoción. CI38010042737 terminó failure: Tests+smoke pasan,
+BuildISO construye/publica artifact y observa Sign On/menú live default reales;
+demo detecta primera causa y falla antes de Sign On. initdb corre como postgres
+(cuenta de paquete bloqueada, no root) y sus shells no pueden abrir /dev/null:
+Permission denied. No PostgreSQL guest ni C/SBMJOB/WRKACTJOB/valor42 certificados.
+El modo exacto del dispositivo no fue impreso; 0660 es expectativa del mdev
+sin reglas, no un stat observado. No cambiar runtime/CALL a root para ocultarlo.
+
+Cierre local:13 unit Python pasan,4parserANSI/2PTY pasan, sintaxis C con
+-Wall/-Wextra/-Werror pasa, ejecutable real Sign On y fmt/Clippy pasan; Rust696
+se reutiliza al no cambiar sus fuentes. Native cloud46checks/10.411s y consola
+80/132 siguen separados del guest. e028ec2/38008407910 y ef05462/38009380684
+terminaron failure en demo (default/tests pass); primera causa se perdía en
+FileExistsError/pgdata. Sus annotations y el primer error adf9d67 se conservan.
+1dede63/38009629495 debe registrarse por estado terminal, sin presumir resultado.
+
+La delegación exige reportar antes de una decisión de seguridad fuera del diseño
+y no alterar seguridad/permisos. Se prepara propuesta NO APLICADA:
+output/validation/cloud-live-postgres-20261010/proposal/demo-null-policy.patch.
+Valida modo live opt-in/dev-degraded/UID0 y sólo dispositivo character root:root
+major1/minor3 abierto NOFOLLOW: permitiría null0660→0666 en devtmpfs efímero
+del guest, no host/installed/full ni otros dispositivos; modo inesperado falla.
+No cambia identidad, autoridades, CALL30s, cuentas, contraseñas o red. Cuatro
+tests offline de propuesta con syscalls mock y git apply --check pasan; no son
+chmod real ni aceptación del guest. Padre debe confirmar alcance/autorización
+del ajuste antes de aplicar. Si se autoriza, integrar tests, nueva VM limpia y
+probar todo el recorrido; no reusar fixture failed ni reenviar SBMJOB incierto.
+
+Después de guardar CI/annotations terminales de adf9d67, una consulta de
+38009629495 devolvió HTTP401 Bad credentials. No se hizo auth login, refresh,
+cambio de credenciales ni lectura por otra vía. Último push exitoso permanece
+adf9d67; estado terminal de1dede63 no confirmado. Padre debe restablecer la
+autorización GitHub del entorno cloud Linux400 para nuevas consultas/pushes.
+El error es actual de Linux400, distinto del bloqueo RENT descartado.
+
+Progreso y propuesta se conservan en commit/bundle locales; no nueva publicación
+documental mientras el padre decide. Publicación funcionó hasta adf9d67; luego401 bloquea acceso actual.
+No es el bloqueo RENT. Scope maestro F05–F13 intacto; instalación/reboot/full y
+gates pendientes. Evidencia metadata/annotations en carpeta anterior; no descargas
+ni rutas alternativas ante Forbidden histórico. Recuperar bundle con git clone.
 
 ## Demo PostgreSQL dentro del live — bloque en verificación 2026-10-10
 

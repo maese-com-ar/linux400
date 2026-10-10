@@ -60,3 +60,25 @@ en el perfil generado; la consola por defecto no conecta todavía ese servicio.
 La ISO no incluye una base PostgreSQL preparada ni este programa de muestra
 catalogado. Un ISO build exitoso no prueba esta integración dentro del guest.
 La prueba de Sign On/menu TCG es independiente y debe tener resultado terminal.
+
+## Estado de integración live opt-in (2026-10-10)
+
+GRUB agrega demo PostgreSQL efímera seleccionable (hotkey d) y mantiene live
+default. Fixture compartido sólo live/dev-degraded/QSECOFR UID0 en /run;
+PostgreSQL de paquete como postgres, sin TCP, admin peer y roles job SCRAM del
+runtime; sin credenciales operativas nuevas. Compiler config root-owned600 es
+asset /opt/l400/live-demo-toolchain.json, no se relaja trusted() ni permisos de
+/run. El C de demo exige worker nobody, grupos vacíos y no_new_privs; submitter
+sigue QSECOFR. CALL y compile conservan30s. Nunca modificar runtime a root para
+acomodar una expectativa de sonda.
+
+CI fuente adf9d67/38010042737: Tests+smoke y live default Sign On/menú success;
+demo failure antes de Sign On, initdb no puede abrir /dev/null como postgres.
+La marca failed conserva primer log redacted y prohíbe inicialización/replay.
+No SQL guest, ejecución C ni job activo aceptados. Fuente anterior e028/ef mostró
+sólo errores secundarios por reinicialización; evidencia conservada, no ocultada.
+Cambio propuesto para null0660→0666 sólo guest efímero exacto/guarded no aplicado;
+requiere decisión del padre por restricción de seguridad. Modo0660 esperado de
+mdev no fue stat observado. Resume describe patch,4tests mock y recuperación.
+Instalación/reboot/full permanecen separados; las46 comprobaciones cloud y las
+capturas80/132 anteriores no se transforman en evidencia guest.

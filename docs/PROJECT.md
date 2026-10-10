@@ -65,3 +65,10 @@ JOBD explícita y política capturada en scheduler v3. Dispatch/CALL revalidan
 NSS/autoridad/ID/SHA; procesos hijos observan CPU/AS acotados y deadline efectivo.
 No identidad desde definición ni adopción tras sustitución. Recursos agregados,
 cgroups/routing/classes por subsistema y políticas completas permanecen abiertos.
+
+Integración ISO WIP (2026-10-10): live default Sign On/menú TCG real success.
+Demo PostgreSQL opt-in empaquetada, pero initdb falla como postgres por acceso
+/dev/null; el recorrido C/SBMJOB/WRKACTJOB/SQL en guest no está aceptado. Ajuste
+null efímero propuesto, sin aplicar bajo restricción de seguridad. No identidad
+GitHub bloqueada ni cambios de runtime a root; ver checkpoint y D05E. Persistencia,
+instalación/reboot, perfil full y alcance maestro siguen pendientes.

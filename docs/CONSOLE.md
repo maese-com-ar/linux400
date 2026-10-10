@@ -287,6 +287,12 @@ La sesión cubre el error de BusyBox al consultar tamaño cero; el TUI inicializ
 
 ### Demo live PostgreSQL aislada (opt-in; WIP)
 
+Estado confirmado 2026-10-10: fuente adf9d67/CI38010042737 pasa live default,
+pero **la demo falla en initdb por Permission denied sobre /dev/null como
+postgres**. El recorrido siguiente es el objetivo reproducible pendiente,
+no una capacidad guest aceptada. Propuesta de acceso null efímero no aplicada;
+requiere decisión del padre bajo la restricción de seguridad. Véase resume.md.
+
 En GRUB elegir **Linux/400 Live PostgreSQL demo (ephemeral)** o hotkey `d`.
 No es el arranque default ni una instalación. Sólo perfiles dev/degraded,
 modo live y `l400.demo=postgres`; full/installed/install/rescue se rechazan.
