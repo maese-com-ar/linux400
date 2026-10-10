@@ -2,6 +2,36 @@
 
 Revisión: 2026-10-10. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Diagnóstico GitHub por ruta soportada, sólo lectura — 2026-10-10
+
+Tras401 del checkpoint b6ed0d8, la misma petición gh run view38009629495
+funcionó por proxy configurado, sin auth login, cambios de token/proxy ni otra
+ruta. Git ls-remote respondió cuatro ramas y WIP adf9d67. API identifica acpaysa
+(User), repo privado andrescastiglia/linux400 con pull=true/push=true,
+admin=false/maintain=false. Son respuestas de lectura autenticada y permisos
+anunciados: no se ejecutó push/dry-run ni se acredita escritura actual/permanente.
+401 no reproducido; no se determina si causa fue proxy, credencial o servidor.
+No se leyó/imprimió/copió valor, prefijo o hash de token; sólo presencia de GH_TOKEN.
+
+CI1dede63/38009629495 ahora terminal failure (Tests+smoke success, BuildISO/demo
+failure por ausencia de Sign On); PR17 continúa OPEN draft hacia main. Receipts
+secret-free en output/validation/cloud-github-read-diagnosis-20261010. No modifica
+el fallo confirmado adf9d67: initdb no puede abrir /dev/null como postgres.
+Padre ya solicitó autorización concreta a Andrés; patch0903958fc5b96dea334bae93b3f7d9a0e45b7f5c9f221beae12e42a4bf0edecf
+sigue sin aplicar, git apply --check pasa y fuente/runtime no cambian.
+
+Trabajo independiente permitido por F05/R05–R06: ampliar evidencia/pruebas de
+admisión concurrente, materialización acotada y recovery conservador de cursores,
+con revocación/reemplazo/NSS y sin replay de Interrupted; revisar contrato/pruebas
+de espera/cancelación DTAQ en servicio con fixtures sintéticos no-root. OBJID
+actual sólo acepta WAIT0: ampliarlo requiere revalidación mientras espera, no
+retirar el rechazo. FIFO consume, ACK incierto nunca se reenvía. No nueva feature
+iniciada: se conserva prioridad del recorrido guest hasta respuesta del padre.
+Destinos/retención de writer, nuevos tipos/Unicode DTAARA, CALL>30s, cgroups/full
+y instalación/reboot necesitan sus contratos/entornos; no inventarlos ni usar
+este análisis como aceptación de gates. Rust/artefactos iguales no se recompilan.
+Checkpoint previo y bundles conservados; actualización documental local solamente.
+
 ## Bloqueo parcial confirmado de demo guest — 2026-10-10
 
 Fuente publicada adf9d6760b1626f021bdcce9d6ffd36c151f9eb8, PR17 draft/main,
