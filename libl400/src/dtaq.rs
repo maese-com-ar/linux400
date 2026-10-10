@@ -292,6 +292,48 @@ mod tests {
     }
 
     #[test]
+    fn waiting_receive_observes_cross_thread_cancellation_without_consuming() {
+        let root = tempfile::tempdir().unwrap();
+        let library = create_library(root.path(), "QGPL").unwrap();
+        let queue = std::sync::Arc::new(crtdtaq(&library, "WAITCANCEL").unwrap());
+        let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (result_tx, result_rx) = std::sync::mpsc::channel();
+        let receiver = queue.clone();
+        let cancellation = flag.clone();
+        let thread = std::thread::spawn(move || {
+            crate::cancellation::scope(cancellation, || {
+                started_tx.send(()).unwrap();
+                result_tx.send(receiver.rcvdtaq(30)).unwrap();
+            });
+        });
+        started_rx.recv().unwrap();
+        assert!(matches!(
+            result_rx.recv_timeout(std::time::Duration::from_millis(50)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ));
+        // The queue is empty, so neither scheduling order can consume data.
+        flag.store(true, std::sync::atomic::Ordering::Release);
+        let result = result_rx.recv_timeout(std::time::Duration::from_secs(2));
+        thread.join().unwrap();
+        assert!(matches!(result.unwrap(), Err(DtaqError::Cancelled)));
+        queue.snddtaq(b"after cancellation").unwrap();
+        assert_eq!(queue.rcvdtaq(0).unwrap(), b"after cancellation");
+        assert!(matches!(queue.rcvdtaq(0), Err(DtaqError::Empty)));
+    }
+
+    #[test]
+    fn timed_out_receive_does_not_reserve_the_next_message() {
+        let root = tempfile::tempdir().unwrap();
+        let library = create_library(root.path(), "QGPL").unwrap();
+        let queue = crtdtaq(&library, "TIMEOUT").unwrap();
+        assert!(matches!(queue.rcvdtaq(1), Err(DtaqError::Timeout)));
+        queue.snddtaq(b"next").unwrap();
+        assert_eq!(queue.rcvdtaq(0).unwrap(), b"next");
+        assert!(matches!(queue.rcvdtaq(0), Err(DtaqError::Empty)));
+    }
+
+    #[test]
     fn crtdtaq_writes_data_format_version() {
         let root = tempfile::tempdir().expect("No se pudo crear directorio temporal");
         let lib = create_library(root.path(), "QUSRSYS").expect("create_library falló");

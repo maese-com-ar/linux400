@@ -257,6 +257,59 @@ fn tampered_position_origin_and_timezone_reject_without_rewrite() {
     }
 }
 #[test]
+fn competing_reviewed_controls_have_one_winner_and_survive_reopen() {
+    let (root, mut scheduler) = fixture(4);
+    let id = scheduler
+        .submit_cursor(template("2026-01-01T00:00:00", false, 2))
+        .unwrap();
+    let review = scheduler.review_cursor(id).unwrap();
+    let shared = std::sync::Arc::new(std::sync::Mutex::new(scheduler));
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+    let handles: Vec<_> = [Action::Hold, Action::Cancel]
+        .into_iter()
+        .map(|action| {
+            let shared = shared.clone();
+            let barrier = barrier.clone();
+            let token = review.token.clone();
+            std::thread::spawn(move || {
+                barrier.wait();
+                shared.lock().unwrap().control_cursor(id, &token, action)
+            })
+        })
+        .collect();
+    let results: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+    assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+    assert_eq!(results.iter().filter(|result| result.is_err()).count(), 1);
+    let scheduler = std::sync::Arc::try_unwrap(shared)
+        .ok()
+        .unwrap()
+        .into_inner()
+        .unwrap();
+    let persisted = scheduler.review_cursor(id).unwrap();
+    assert_ne!(persisted.token, review.token);
+    assert_eq!(persisted.members.len(), 2);
+    assert!(
+        persisted
+            .members
+            .iter()
+            .all(|job| matches!(job.state, JobState::Held | JobState::Cancelled))
+    );
+    drop(scheduler);
+    let mut reopened = Scheduler::open(&root.path().join("scheduler")).unwrap();
+    assert_eq!(reopened.review_cursor(id).unwrap().token, persisted.token);
+    assert!(
+        reopened
+            .control_cursor(id, &review.token, Action::Release)
+            .is_err()
+    );
+    assert_eq!(reopened.materialize_cursor(id, 32).unwrap().inserted, 0);
+    assert_eq!(
+        reopened.review_cursor(id).unwrap().members,
+        persisted.members
+    );
+}
+
+#[test]
 fn serialized_concurrent_materializers_fill_only_one_available_slot() {
     let (_r, mut s) = fixture(4);
     let id = s

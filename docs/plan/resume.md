@@ -2,6 +2,32 @@
 
 Revisión: 2026-10-10. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Revisión independiente F05: concurrencia y espera — 2026-10-10
+
+Tres pruebas nuevas cubren el contrato existente: cancelación DTAQ compartida
+entre threads mientras la respuesta sigue pendiente; timeout sin reservar el
+siguiente mensaje; y controles Hold/Cancel de cursor que compiten con el mismo
+token, con exactamente un ganador. El cursor se reabre desde disco: el token
+anterior permanece inválido, los miembros conservan su estado y no se materializan
+nuevas ocurrencias. No se agregan features ni se modifica el runtime; OBJID sigue
+restringido a WAIT(0), consumo/ACK incierto no adquiere garantía exactly-once.
+
+La primera ejecución de biblioteca pasó391 pruebas. La comprobación conjunta
+posterior agotó disco durante compilación de consola (os error28, no fallo de
+assertions). Se conservó el log y se eliminó sólo target/debug/incremental,
+caché regenerable de1.4GiB. La repetición volvió a agotar disco; se retiraron
+2165 objetos/archivos estáticos de caché y luego84 ejecutables con hash de
+target/debug/deps (manifiestos conservados). El intento serial intermedio falló
+al enlazar inquiry_store_probe con Bus error y disco lleno. No se retiraron
+fuentes, bundles, evidencia ni ejecutables nativos de uso. Verificación
+final: cargo fmt --all --check y Clippy l400 --all-targets pasan; cargo test
+-j1 -p l400 -p clc -p os400-tui --all-targets pasa681 pruebas, cero fallos e
+ignorados,29 suites. Las tres nuevas pasan en ese cierre. Recibos completos y
+manifiestos de limpieza en output/validation/cloud-f05-concurrency-review-20261010.
+No se acepta gate full ni demo PostgreSQL guest: sigue pendiente aprobación
+específica del patch /dev/null0903958fc5b96dea334bae93b3f7d9a0e45b7f5c9f221beae12e42a4bf0edecf,
+que continúa sin aplicar. Los fallos CI anteriores se conservan más abajo.
+
 ## Diagnóstico GitHub por ruta soportada, sólo lectura — 2026-10-10
 
 Tras401 del checkpoint b6ed0d8, la misma petición gh run view38009629495
