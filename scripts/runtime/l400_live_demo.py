@@ -8,6 +8,7 @@ import pwd
 import signal
 import re
 import socket
+import stat
 import struct
 import subprocess
 import sys
@@ -115,6 +116,25 @@ def redact(text):
     return re.sub(r"(?i)(password\s*(?:=|\s)\s*)(?:'[^']*'|\S+)", r"\1[redacted]", text)
 
 
+def prepare_demo_null():
+    """PROPOSAL ONLY: standard null access in an explicit disposable demo."""
+    validate_mode()
+    fd = os.open('/dev/null', os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+    try:
+        metadata = os.fstat(fd)
+        if (not stat.S_ISCHR(metadata.st_mode) or metadata.st_rdev != os.makedev(1, 3)
+                or metadata.st_uid != 0 or metadata.st_gid != 0):
+            raise RuntimeError('Unexpected null device; permissions unchanged')
+        mode = stat.S_IMODE(metadata.st_mode)
+        if mode == 0o666:
+            return
+        if mode != 0o660:
+            raise RuntimeError('Unexpected null permissions; no automatic policy change')
+        os.fchmod(fd, 0o666)
+    finally:
+        os.close(fd)
+
+
 def wait_postgres(pg, pg_bin):
     deadline = time.monotonic()+60
     while True:
@@ -129,6 +149,7 @@ def wait_postgres(pg, pg_bin):
 
 
 def serve():
+    prepare_demo_null()
     def stopped(signum, frame):
         raise SystemExit(128+signum)
     signal.signal(signal.SIGTERM, stopped)

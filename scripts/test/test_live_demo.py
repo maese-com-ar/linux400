@@ -4,6 +4,7 @@ import importlib.util
 import json
 from pathlib import Path
 import struct
+import stat
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -15,6 +16,62 @@ spec.loader.exec_module(demo)
 
 
 class DemoTests(unittest.TestCase):
+    def invoke(self, metadata, allowed=True):
+        with patch.object(demo,'validate_mode',side_effect=None if allowed else RuntimeError('not explicit live')) as validate, patch.object(demo.os,'open',return_value=9) as opened, patch.object(demo.os,'fstat',return_value=metadata), patch.object(demo.os,'fchmod') as change, patch.object(demo.os,'close') as closed:
+            error=None
+            try:demo.prepare_demo_null()
+            except RuntimeError as caught:error=caught
+            return error,validate,opened,change,closed
+
+    def metadata(self,mode=0o660,uid=0,gid=0,device=None,kind=stat.S_IFCHR):
+        return SimpleNamespace(st_mode=kind|mode,st_uid=uid,st_gid=gid,st_rdev=demo.os.makedev(1,3) if device is None else device)
+
+    def test_exact_null_transition_only(self):
+        error,validate,opened,change,closed=self.invoke(self.metadata())
+        self.assertIsNone(error);validate.assert_called_once()
+        self.assertTrue(opened.call_args.args[1] & demo.os.O_NOFOLLOW)
+        change.assert_called_once_with(9,0o666);closed.assert_called_once_with(9)
+
+    def test_existing_standard_mode_no_effect(self):
+        error,_,_,change,closed=self.invoke(self.metadata(mode=0o666))
+        self.assertIsNone(error);change.assert_not_called();closed.assert_called_once()
+
+    def test_other_devices_owners_groups_or_modes_never_changed(self):
+        for metadata in [self.metadata(kind=stat.S_IFREG),self.metadata(device=demo.os.makedev(1,5)),self.metadata(uid=101),self.metadata(gid=101),self.metadata(mode=0o600),self.metadata(mode=0o2660)]:
+            error,_,_,change,closed=self.invoke(metadata)
+            self.assertIsNotNone(error);change.assert_not_called();closed.assert_called_once()
+
+    def test_mode_guard_precedes_even_open(self):
+        error,_,opened,change,closed=self.invoke(self.metadata(),allowed=False)
+        self.assertIsNotNone(error);opened.assert_not_called();change.assert_not_called();closed.assert_not_called()
+
+    def test_descriptor_is_closed_on_stat_and_chmod_errors(self):
+        for stage in ('fstat', 'fchmod'):
+            with self.subTest(stage=stage), patch.object(demo, 'validate_mode'), \
+                 patch.object(demo.os, 'open', return_value=9), \
+                 patch.object(demo.os, 'fstat', return_value=self.metadata()) as inspected, \
+                 patch.object(demo.os, 'fchmod') as change, \
+                 patch.object(demo.os, 'close') as closed:
+                failed = inspected if stage == 'fstat' else change
+                failed.side_effect = OSError('device operation failed')
+                with self.assertRaisesRegex(OSError, 'device operation failed'):
+                    demo.prepare_demo_null()
+                closed.assert_called_once_with(9)
+                if stage == 'fstat':
+                    change.assert_not_called()
+
+    def test_null_guard_is_before_any_database_setup(self):
+        with patch.object(demo, 'prepare_demo_null', side_effect=RuntimeError('guard failed')), \
+             patch.object(demo.pwd, 'getpwnam') as account, \
+             patch.object(demo.subprocess, 'run') as run, \
+             patch.object(demo.subprocess, 'Popen') as spawn:
+            with self.assertRaisesRegex(RuntimeError, 'guard failed'):
+                demo.serve()
+            account.assert_not_called()
+            run.assert_not_called()
+            spawn.assert_not_called()
+
+
     def test_only_explicit_live_existing_root_dev_degraded(self):
         for profile in ('dev','degraded'):
             self.assertTrue(demo.allowed('quiet l400.demo=postgres', 'live\n', 'artifact_profile='+profile, 0))

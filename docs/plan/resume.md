@@ -5,6 +5,50 @@ Revisión: 2026-10-10. Objetivo vigente: completar todo el plan, agrupar la impl
 
 
 
+## Patch null autorizado y reanudación ISO/PostgreSQL — 2026-10-10
+
+Andrés autorizó explícitamente el2026-10-10T06:29:14.779407Z el cambio
+/dev/null0660→0666 únicamente en la máquina virtual efímera de prueba.
+Se aplica exactamente el patch revisado0903958fc5b96dea334bae93b3f7d9a0e45b7f5c9f221beae12e42a4bf0edecf,
+sin modificarlo ni ampliar su alcance. La afirmación de autorización pendiente
+en checkpoints anteriores queda superada sólo para este dispositivo/contexto.
+
+prepare_demo_null valida antes de abrir:UID0 existente, live explícito,
+l400.demo=postgres y perfil dev/degraded. Abre sólo /dev/null con NOFOLLOW,
+CLOEXEC/NONBLOCK, verifica mediante fstat carácter major1/minor3 root:root;
+0666 existente no cambia, únicamente0660 admite fchmod0666, otro modo/tipo/dueño
+falla. Cierra el fd incluso al fallar. Se ejecuta antes de configurar PG.
+No cambios en host/Oracle, mdev general, installed/full, otras rutas, cuentas,
+credenciales/red, privilegios de CALL, autoridades ni límites. El docstring
+"PROPOSAL ONLY" queda literal por aplicar exactamente el patch revisado;
+su autorización y condición efectiva son las indicadas aquí.
+
+Pruebas locales:19 demo Python (6 nuevas de dispositivo/errores/orden),4 del
+protocolo boot, py_compile,fmt,Clippy frozen y706 Rust/30 suites aprobadas;
+cero fallos/ignorados. Fuentes Rust inalteradas, artefactos nativos reutilizados;
+sin construcción Rust innecesaria. Tests del dispositivo mockean syscalls:
+no cambian /dev/null del cloud ni certifican boot. Cloud sin QEMU; la prueba
+real ISO SBMJOB→CALL autorizado no-root/NNP→PG aislado→WRKACTJOB/WRKJOB/log/valor42
+se retoma mediante el workflow existente offline TCG y su sonda sin cambios.
+Hasta su resultado terminal no se presume demo verde ni gates aceptados.
+
+Partida2e49b4762952e704da2ef7925522b7b5ab93361c, único worktree/WIP, PR17 OPEN
+draft hacia main y4refs remotas verificados. Lecturas actuales GitHub funcionan
+como acpaysa; no401 observado en ellas ni cambios de credenciales. El push se
+verifica realmente y la CI se sigue por SHA exacto. Evidencia en
+output/validation/cloud-live-null-authorized-20261010, recibo terminal en la
+entrega sin nuevo commit documental; bundle recuperable en
+/workspace/linux400-cloud-live-null-authorized-20261010.bundle (clone con
+-b wip/cloud-f05-writers-2026-10-08 a directorio nuevo,fsck y hashes).
+
+La metadata/sonda de CI conserva la primera causa si surge otro fallo después
+de initdb; no se debilitan pruebas, se reenvían jobs ni alteran más permisos.
+Modo inicial real del guest no había sido observado en CI anteriores:0660
+no se declara medido a partir de EACCES. El guard verifica sus precondiciones
+al ejecutarse; resultados reales y límites se informan con el recibo exacto.
+Conservar objetivo maestro completo F05–F13, decisiones D05H y pendientes;
+no certificación full/kernel/instalación/gates, merge/promoción/tag/release/deploy.
+
 ## Capacidad retenida y próximo contrato de mensajes — 2026-10-10
 
 Partida publicada9293fa7ed84097faf2a5cd4d37771cbca1ba3c04, PR17 OPEN draft
