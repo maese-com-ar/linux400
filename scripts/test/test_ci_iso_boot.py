@@ -148,6 +148,8 @@ def main():
                 deadline = time.monotonic()+timeout
                 next_refresh = time.monotonic()+1
                 while not predicate(serial):
+                    if args.postgres_demo and 'RuntimeError: Demo startup failed' in serial:
+                        raise RuntimeError('Guest demo startup failed; first cause preserved in serial evidence')
                     if refresh and time.monotonic() >= next_refresh:
                         send(b"\x1b[15~")  # F5: query actual observed state; never resubmit.
                         next_refresh = time.monotonic()+1

@@ -4,6 +4,8 @@ import importlib.util
 import json
 from pathlib import Path
 import struct
+import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -24,6 +26,14 @@ class DemoTests(unittest.TestCase):
                      ('l400.demo=postgres', 'live', 'artifact_profile=degraded', 1000),
                      ('evil-l400.demo=postgres', 'live', 'artifact_profile=dev', 0)):
             self.assertFalse(demo.allowed(*args))
+
+    def test_image_compiler_config_uses_existing_trusted_paths(self):
+        source=Path(__file__).resolve().parents[1]/'runtime/live-demo-toolchain.json'
+        config=json.loads(source.read_text())
+        self.assertEqual(config,{'library_directory':'/lib/l400','c':'/opt/l400/bin/c400c',
+                                 'cl':'/opt/l400/bin/clc','cobol':'/opt/l400/bin/cob400c'})
+        self.assertEqual(str(demo.TOOLCHAIN),'/opt/l400/live-demo-toolchain.json')
+        self.assertNotIn('password',config)
 
     def test_peer_identity_is_verified(self):
         with patch.object(demo.socket, 'socket'), patch.object(demo.Session, 'call', return_value={'session':{'uid':1000,'profile':'QSECOFR'}}):
@@ -84,6 +94,20 @@ class DemoTests(unittest.TestCase):
             self.assertNotIn('L400_RUNTIME_FD',env)
             self.assertNotIn('L400_RUNTIME_SOCKET',env)
             self.assertEqual(env['L400_ROOT'],'/run/l400-live-demo/objects')
+
+    def test_recorded_failure_cannot_restart_or_reinitialize(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base=Path(directory)
+            (base/'failed').write_text('first startup cause\n')
+            original=Path.lstat
+            def metadata(path,*args,**kwargs):
+                if path == base:
+                    return SimpleNamespace(st_uid=0,st_mode=0o40700)
+                return original(path,*args,**kwargs)
+            with patch.object(demo,'BASE',base), patch.object(Path,'lstat',metadata), patch.object(demo.subprocess,'Popen',side_effect=AssertionError('unsafe retry')) as spawn, patch.object(demo.sys,'stderr'):
+                with self.assertRaisesRegex(RuntimeError,'failed previously'): demo.console()
+                spawn.assert_not_called()
+                self.assertEqual((base/'failed').read_text(),'first startup cause\n')
 
     def test_database_waits_for_accepting_not_merely_socket_path(self):
         pg=Mock();pg.poll.return_value=None

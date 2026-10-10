@@ -310,7 +310,8 @@ submitter en el job y baja el worker nativo a `nobody`, sin grupos suplementario
 con no_new_privs y límite30s. La sonda exige ese descenso; no corre el C como
 root ni habilita shell arbitrario. Batch desde submitter no-root se prueba
 por separado en cloud. Su servicio queda sólo hasta reboot;
-logs y configuración privados en `/run/l400-live-demo`. Fallo de startup cierra
+logs y configuración DB privados en `/run/l400-live-demo`; configuración compiler
+root-owned600 en `/opt/l400/live-demo-toolchain.json`, sin credenciales. Fallo de startup cierra
 la demo: no reconecta a DB externa ni cae a consola legacy como éxito.
 
 CI ejecuta `python3 scripts/test/test_ci_iso_boot.py --postgres-demo --iso

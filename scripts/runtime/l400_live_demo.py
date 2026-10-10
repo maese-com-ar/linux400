@@ -14,6 +14,7 @@ import sys
 import time
 
 BASE = Path('/run/l400-live-demo')
+TOOLCHAIN = Path('/opt/l400/live-demo-toolchain.json')
 SOURCE = r'''
 #include <stdint.h>
 #include <string.h>
@@ -167,14 +168,11 @@ def serve():
                         '-X', '-v', 'ON_ERROR_STOP=1', '-c', 'CREATE DATABASE linux400'], check=True, timeout=30)
         config = BASE/'database.conf'
         config.write_text(f'host={BASE}/pgsocket user=postgres dbname=linux400\n')
-        toolchain = BASE/'toolchain.json'
-        toolchain.write_text(json.dumps({'library_directory':'/lib/l400', 'c':'/opt/l400/bin/c400c',
-                                        'cl':'/opt/l400/bin/clc', 'cobol':'/opt/l400/bin/cob400c'}))
         env = environment()
         subprocess.run(['/opt/l400/bin/l400-bootstrap', '--quiet'], env=env, check=True, timeout=60)
         runtime = subprocess.Popen(['/opt/l400/bin/l400-runtime', '--root', env['L400_ROOT'],
                                     '--socket', str(BASE/'runtime.sock'), '--database-config', str(config),
-                                    '--toolchain-config', str(toolchain)], env=env)
+                                    '--toolchain-config', str(TOOLCHAIN)], env=env)
         deadline = time.monotonic()+60
         while not (BASE/'runtime.sock').exists():
             if runtime.poll() is not None or time.monotonic()>deadline:
@@ -212,6 +210,9 @@ def console():
     with (BASE/'startup.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not (BASE/'ready').is_file():
+            if (BASE/'failed').is_file():
+                print((BASE/'failed').read_text(), file=sys.stderr)
+                raise RuntimeError('Demo startup failed previously; reboot for a fresh ephemeral fixture')
             with (BASE/'service.log').open('ab') as log:
                 process = subprocess.Popen([sys.executable, __file__, '--serve'], stdin=subprocess.DEVNULL,
                                            stdout=log, stderr=log, start_new_session=True)
@@ -221,7 +222,9 @@ def console():
                         if process.poll() is None:
                             process.terminate()
                             process.wait(timeout=30)
-                        print(redact((BASE/'service.log').read_text(errors='replace')[-8192:]), file=sys.stderr)
+                        detail = redact((BASE/'service.log').read_text(errors='replace')[-8192:])
+                        (BASE/'failed').write_text(detail)
+                        print(detail, file=sys.stderr)
                         raise RuntimeError('Demo startup failed; see /run/l400-live-demo/service.log')
                     time.sleep(.2)
     env = environment()

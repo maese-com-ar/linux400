@@ -17,17 +17,29 @@ Prueba nueva QEMU TCG de ISO selecciona demo por GRUB, autentica con el default
 público existente, envía SBMJOB CALL, observa WRKACTJOB/ACTIVE, job log nativo
 PostgreSQL y DSPPFM valor42. En este checkpoint todavía debe ejecutarse CI;
 no declarar éxito del recorrido antes de evidencia terminal del SHA publicado.
-Once unit tests Python cubren modo/perfil/identidad, framing, desconexión,
+Trece unit tests Python cubren modo/perfil/identidad, framing, desconexión,
 respuesta sobredimensionada/error sin replay, revisión source y entorno privado.
 Revisión de arranque frío agrega pg_isready acotado antes de CREATE DATABASE,
 subprocesos de preparación con timeout y F5 para consultar ACTIVE/Completed real;
 no cambia presupuestos ni presupone finalización por una espera fija. Framing
-verifica versión1/1MiB y frames vacíos sin replay. Local pasan11 unit nuevos,
+verifica versión1/1MiB y frames vacíos sin replay. Local pasan13 unit nuevos,
 4parserANSI,2PTY y ejecutable real Sign On; fmt/Clippy reutilizan Rust696.
 Fuente inicial e028ec2 publicada; CI38008407910 confirmó Tests+smoke y arranque
 live default Sign On/menú. Demo guest aún en curso; conservar resultado terminal
 y verificar también el SHA de esta corrección antes de cerrar el recorrido.
 Fuentes Rust iguales: reutilizar artefactos y evidencia696; fmt/Clippy pertinentes.
+CI inicial e028ec2/38008407910 terminó failure en demo Sign On, mientras
+Tests+smoke y live default pasaron. La annotation preservada sólo conserva
+FileExistsError/pgdata de los relanzamientos, no confirma primera causa. Se agrega
+marca failed privada con primer log redacted, sin reinicialización/replay; CI
+reconoce fallo startup y conserva el motivo temprano. No se descarga artifact
+ni se cambia ruta de acceso ante Forbidden histórico. Reboot sólo crea fixture
+nuevo; no es prueba de persistencia instalada.
+Configuración compiler se empaqueta root-owned/private600 en
+/opt/l400/live-demo-toolchain.json; sus ancestros siguen el contrato trusted de
+compile.rs. No se relaja ese contrato ni se cambian permisos de /run: DB, socket
+y objetos efímeros permanecen /run, el asset no contiene credenciales. Revisión
+se basa en montaje tmpfs de /run y validación real de ancestros del compilador.
 Revisión CALL: identidad del submitter QSECOFR/UID0 se conserva en el job,
 pero el worker administrativo debe bajar a nobody (cuenta existente), grupos
 vacíos/no_new_privs. La expectativa inicial UID0 en C era incorrecta: se corrige

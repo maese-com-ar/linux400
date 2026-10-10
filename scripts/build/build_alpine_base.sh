@@ -291,6 +291,8 @@ install_userspace() {
         "${ROOTFS_DIR}/var/lib/l400" \
         "${ROOTFS_DIR}/l400"
 
+    cp "${RUNTIME_DIR}/live-demo-toolchain.json" "${ROOTFS_DIR}/opt/l400/live-demo-toolchain.json"
+    chmod 600 "${ROOTFS_DIR}/opt/l400/live-demo-toolchain.json"
     cp "${USERSPACE_DIR}/profile" "${ROOTFS_DIR}/opt/l400/profile"
     cp "${RUNTIME_DIR}/l400_live_demo.py" "${ROOTFS_DIR}/usr/local/bin/l400-live-demo"
     chmod +x "${ROOTFS_DIR}/usr/local/bin/l400-live-demo"
