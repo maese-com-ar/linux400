@@ -29,6 +29,15 @@ if [ -f "${run_dir}/boot-mode" ]; then
     boot_mode="$(cat "${run_dir}/boot-mode" 2>/dev/null || true)"
 fi
 
+# Explicit opt-in; installation/rescue/full images never start this fixture.
+case " $(cat /proc/cmdline 2>/dev/null || true) " in
+    *" l400.demo=postgres "*)
+        if [ "${boot_mode}" = live ]; then
+            exec /usr/local/bin/l400-live-demo
+        fi
+        ;;
+esac
+
 if [ -z "${L400_SKIP_BOOTSTRAP:-}" ]; then
     bootstrap_bin="/usr/local/bin/l400-bootstrap"
     if [ ! -x "${bootstrap_bin}" ] && [ -x /opt/l400/bin/l400-bootstrap ]; then

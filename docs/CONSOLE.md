@@ -284,3 +284,35 @@ identidad cambiada o error vacían la vista y los borradores; un efecto sin ACK
 no se repite. Ver [contrato DTAQ](architecture/D05D-authenticated-data-queues.md).
 
 La sesión cubre el error de BusyBox al consultar tamaño cero; el TUI inicializa las dimensiones faltantes del terminal controlador a80×24 y conserva tamaños válidos. Las pruebas PTY no sustituyen el arranque live de la ISO.
+
+### Demo live PostgreSQL aislada (opt-in; WIP)
+
+En GRUB elegir **Linux/400 Live PostgreSQL demo (ephemeral)** o hotkey `d`.
+No es el arranque default ni una instalación. Sólo perfiles dev/degraded,
+modo live y `l400.demo=postgres`; full/installed/install/rescue se rechazan.
+La consola usa QSECOFR/l400 público ya existente; no se crean contraseñas
+operativas. Se prepara un PostgreSQL18 local, sin TCP, datos/socket privados
+bajo `/run/l400-live-demo`, descartados al apagar/reiniciar. Administrador peer
+por UID0/QSECOFR; roles de jobs SCRAM restringidos son los existentes del runtime.
+Ambas consolas comparten el runtime y los datos sintéticos. No conectar datos reales.
+
+Después de Sign On, desde Selection or command:
+
+1. `SBMJOB CMD(CALL PGM(QGPL/BATCHPG)) JOB(DBDEMO)`.
+2. F12 y `WRKACTJOB`: DBDEMO/QSECOFR ACTIVE durante unos10 segundos.
+3. F12 y `WRKJOB JOB(n)` con el número devuelto: Completed y PID real.
+4. F12 y `DSPJOBLOG JOB(n)`: LIVE-DEMO-NATIVE y LIVE-DEMO-POSTGRES-OK.
+5. F12 y `DSPPFM FILE(QGPL/BATCHDB)`: ID1, VALUE42.
+
+BATCHPG es C compilado en guest por CRTPGM desde BATCHSRC; CALL utiliza su
+canal autenticado heredado para SQL, conserva UID0 del account existente y
+límite30s, sin shell arbitrario. La demo no representa batch no-root: esa
+propiedad se prueba por separado en cloud. Su servicio queda sólo hasta reboot;
+logs y configuración privados en `/run/l400-live-demo`. Fallo de startup cierra
+la demo: no reconecta a DB externa ni cae a consola legacy como éxito.
+
+CI ejecuta `python3 scripts/test/test_ci_iso_boot.py --postgres-demo --iso
+output/linux400.iso --work-dir /tmp/unique-new-evidence` con QEMU TCG, OVMF,
+`-nic none`, ISO readonly y variables EFI nuevas. Guarda serial, pantallas y
+summary; esta prueba debe resultar success al SHA exacto antes de afirmar el
+recorrido. Instalación, persistencia/reboot y full se prueban aparte.

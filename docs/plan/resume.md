@@ -2,6 +2,26 @@
 
 Revisión: 2026-10-08. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Demo PostgreSQL dentro del live — bloque en verificación 2026-10-10
+
+Se agrega entrada GRUB explícita Live PostgreSQL demo (hotkey d); live default
+se conserva. Fixture efímero compartido por consolas en /run/l400-live-demo:
+PostgreSQL18 sin TCP, socket0700, administrador peer QSECOFR UID0 existente,
+roles por job SCRAM del runtime; no contraseñas operativas nuevas. Rechaza
+installed/install/rescue, falta de opt-in y profile full. No cambia cuentas
+operativas ni servicios persistentes. Runtime autenticado y toolchain se
+configuran sólo para esa sesión; sintéticos QGPL/BATCHDB y BATCHPG/C se preparan
+por endpoints autorizados, sin shell arbitrario. CALL30s permanece intacto.
+
+Prueba nueva QEMU TCG de ISO selecciona demo por GRUB, autentica con el default
+público existente, envía SBMJOB CALL, observa WRKACTJOB/ACTIVE, job log nativo
+PostgreSQL y DSPPFM valor42. En este checkpoint todavía debe ejecutarse CI;
+no declarar éxito del recorrido antes de evidencia terminal del SHA publicado.
+Siete unit tests Python cubren modo/perfil/identidad, framing, desconexión,
+respuesta sobredimensionada/error sin replay, revisión source y entorno privado.
+Fuentes Rust iguales: reutilizar artefactos y evidencia696; fmt/Clippy pertinentes.
+Instalación/reboot/full permanecen independientes, sin gates aceptados.
+
 ## Cierre live real y límite de integración ISO — 2026-10-09
 
 Fuente978fff837c001abbafd137d6afa1a578c4370876 publicada y verificada en PR17

@@ -175,6 +175,11 @@ EOF
         e2fsprogs
         dosfstools
         mtools
+        postgresql18
+        postgresql18-client
+        python3
+        gcc
+        musl-dev
     )
 
     echo ">> Instalando paquetes extra con apk del host..."
@@ -285,6 +290,10 @@ install_userspace() {
         "${ROOTFS_DIR}/etc" \
         "${ROOTFS_DIR}/var/lib/l400" \
         "${ROOTFS_DIR}/l400"
+
+    cp "${USERSPACE_DIR}/profile" "${ROOTFS_DIR}/opt/l400/profile"
+    cp "${RUNTIME_DIR}/l400_live_demo.py" "${ROOTFS_DIR}/usr/local/bin/l400-live-demo"
+    chmod +x "${ROOTFS_DIR}/usr/local/bin/l400-live-demo"
 
     cp "${USERSPACE_DIR}/bin/os400-tui" "${ROOTFS_DIR}/opt/l400/bin/"
     cp "${USERSPACE_DIR}/bin/l400-loader" "${ROOTFS_DIR}/opt/l400/bin/"

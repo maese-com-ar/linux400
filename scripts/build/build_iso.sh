@@ -157,9 +157,17 @@ write_grub_cfg() {
     cat > "${GRUB_DIR}/grub.cfg" <<'EOF'
 set default=0
 set timeout=5
+serial --unit=0 --speed=115200
+terminal_input console serial
+terminal_output console serial
 
 menuentry "Linux/400 Live" {
     linux /boot/vmlinuz quiet console=tty0 console=ttyS0,115200 l400.live=1
+    initrd /boot/initramfs.img
+}
+
+menuentry "Linux/400 Live PostgreSQL demo (ephemeral)" --hotkey=d {
+    linux /boot/vmlinuz quiet console=tty0 console=ttyS0,115200 l400.live=1 l400.demo=postgres
     initrd /boot/initramfs.img
 }
 

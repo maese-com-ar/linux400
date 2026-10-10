@@ -80,6 +80,9 @@ jobs:
       - name: Observe actual TUI on a zero-size controlling PTY
         run: python3 scripts/test/test_native_terminal.py --evidence "$RUNNER_TEMP/linux400-native-terminal.json"
 
+      - name: Live demo mode and framing unit tests
+        run: python3 scripts/test/test_live_demo.py
+
       - name: Runtime smoke scripts
         run: |
           bash scripts/test/test_objects_v1_demo.sh
@@ -289,4 +292,20 @@ jobs:
           path: |
             ${{ runner.temp }}/linux400-iso-live-check/summary.json
             ${{ runner.temp }}/linux400-iso-live-check/live.log
+          if-no-files-found: error
+
+      - name: Verify opt-in live PostgreSQL batch inside guest (offline TCG)
+        id: iso_postgres
+        timeout-minutes: 16
+        run: |
+          python3 scripts/test/test_ci_iso_boot.py --postgres-demo \
+            --iso "${{ github.workspace }}/output/${{ steps.iso_name.outputs.iso_name }}" \
+            --work-dir "${{ runner.temp }}/linux400-iso-postgres-check"
+
+      - name: Preserve guest PostgreSQL batch evidence
+        if: always() && steps.iso_postgres.outcome != 'skipped'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: iso-postgres-evidence-${{ github.sha }}
+          path: ${{ runner.temp }}/linux400-iso-postgres-check/
           if-no-files-found: error

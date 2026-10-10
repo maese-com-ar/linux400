@@ -110,6 +110,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--iso", type=Path, required=True)
     parser.add_argument("--work-dir", type=Path, required=True)
+    parser.add_argument("--postgres-demo", action="store_true", help="Select explicit ephemeral live demo and verify actual batch/SQL UI")
     args = parser.parse_args()
     if not shutil.which("qemu-system-x86_64"):
         raise RuntimeError("qemu-system-x86_64 is required")
@@ -134,33 +135,79 @@ def main():
                 "iso_sha256": iso_digest, "source_commit": os.environ.get("GITHUB_SHA", "local"),
                 "qemu_version": subprocess.check_output(["qemu-system-x86_64", "--version"], text=True).splitlines()[0],
                 "arguments": arguments, "checks": [], "status": "in_progress"}
+    evidence['postgres_demo'] = args.postgres_demo
     process = None
     serial = ""
+
     try:
         process = subprocess.Popen(arguments, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, bufsize=0)
         with (work / "live.log").open("wb") as log:
-            for stage in ["sign-on", "menu"]:
-                deadline = time.monotonic() + 360
-                while not stage_visible(serial, stage):
+            def wait_for(label, predicate, timeout=360):
+                nonlocal serial
+                deadline = time.monotonic()+timeout
+                while not predicate(serial):
                     if time.monotonic() >= deadline:
-                        raise TimeoutError(f"Actual guest {stage} did not appear before deadline")
-                    if select.select([process.stdout], [], [], 1)[0]:
+                        raise TimeoutError(f"Actual guest {label} did not appear before deadline")
+                    if select.select([process.stdout], [], [], .2)[0]:
                         data = os.read(process.stdout.fileno(), 65536)
                         if not data:
-                            raise RuntimeError(f"Guest exited before {stage}: {process.poll()}")
+                            raise RuntimeError(f"Guest exited before {label}: {process.poll()}")
                         log.write(data)
                         log.flush()
                         serial += data.decode("utf-8", errors="replace")
                         if len(serial) > 2 * 1024 * 1024:
                             raise RuntimeError("Serial evidence exceeds 2MiB bound")
-                evidence["checks"].append("observed actual guest " + stage)
-                print(f"::notice title=Offline ISO live boot::{stage} observed in offline TCG guest", flush=True)
-                if stage == "sign-on":
-                    # Public image defaults, verified in build_alpine_base.sh.
-                    # No private installed credentials are read or modified.
-                    process.stdin.write(b"QSECOFR\tl400\r")
-                    process.stdin.flush()
+                evidence["checks"].append("observed actual guest " + label)
+                (work/(label+'.txt')).write_text(visible_text(serial))
+                print(f"::notice title=Offline ISO live boot::{label} observed in offline TCG guest", flush=True)
+
+            def send(data):
+                process.stdin.write(data)
+                process.stdin.flush()
+
+            if args.postgres_demo:
+                evidence['scope'] = 'actual ISO opt-in live authenticated PostgreSQL batch; ephemeral dev/degraded; no installation/reboot/full/gate acceptance'
+                wait_for('demo-menu', lambda output: 'Live PostgreSQL demo' in output, 60)
+                send(b'd')  # GRUB's explicit demo hotkey, while default remains ordinary live.
+            wait_for('sign-on', lambda output: stage_visible(output, 'sign-on'), 600 if args.postgres_demo else 360)
+            send(b"QSECOFR\tl400\r")  # Existing public image defaults; no private credentials.
+            wait_for('menu', lambda output: stage_visible(output, 'menu'))
+            if args.postgres_demo:
+                send(b'SBMJOB CMD(CALL PGM(QGPL/BATCHPG)) JOB(DBDEMO)\r')
+                wait_for('submitted', lambda output: bool(re.search(r'CPF0000 Job [0-9]+ submitted durably', visible_text(output))), 60)
+                number = int(re.search(r'CPF0000 Job ([0-9]+) submitted durably', visible_text(serial)).group(1))
+                evidence['job_number'] = number
+                send(b'\x1b[24~')  # F12 back to main menu.
+                wait_for('menu-after-submit', lambda output: stage_visible(output, 'menu'), 15)
+                send(b'WRKACTJOB\r')
+                wait_for('active-job', lambda output: 'Work with Durable Jobs' in visible_text(output)
+                         and bool(re.search(r'DBDEMO\s+QSECOFR\s+ACTIVE', visible_text(output))), 15)
+                # Allow the unchanged 30s CALL budget to finish; never resubmit on uncertainty.
+                finish = time.monotonic()+12
+                while time.monotonic()<finish:
+                    if select.select([process.stdout], [], [], .2)[0]:
+                        data=os.read(process.stdout.fileno(),65536)
+                        if not data:
+                            raise RuntimeError('Guest exited during batch')
+                        log.write(data); log.flush()
+                        serial += data.decode('utf-8', errors='replace')
+                send(b'\x1b[24~')
+                wait_for('menu-after-job', lambda output: stage_visible(output, 'menu'), 15)
+                send(f'WRKJOB JOB({number})\r'.encode())
+                wait_for('completed-job', lambda output: 'Completed' in visible_text(output)
+                         and 'DBDEMO' in visible_text(output), 30)
+                send(b'\x1b[24~')
+                wait_for('menu-before-log', lambda output: stage_visible(output, 'menu'), 15)
+                send(f'DSPJOBLOG JOB({number})\r'.encode())
+                wait_for('native-postgres-log', lambda output: 'LIVE-DEMO-NATIVE uid=0 pid=' in visible_text(output)
+                         and 'LIVE-DEMO-POSTGRES-OK' in visible_text(output), 30)
+                send(b'\x1b[24~')
+                wait_for('menu-before-data', lambda output: stage_visible(output, 'menu'), 15)
+                send(b'DSPPFM FILE(QGPL/BATCHDB)\r')
+                wait_for('postgres-result', lambda output: 'DSPPFM' in visible_text(output)
+                         and 'QGPL/BATCHDB' in visible_text(output) and 'VALUE' in visible_text(output)
+                         and bool(re.search(r'\b42\b', visible_text(output))), 30)
         evidence["status"] = "passed"
     except Exception as error:
         evidence["status"] = "failed"
