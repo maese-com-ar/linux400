@@ -1,32 +1,34 @@
-# Branch-only smoke replacement of the already registered dispatch workflow.
+# Branch-only native-test proposal; requires Oracle child sandbox contract v1.
 # main still has the original protection workflow: NEVER dispatch without --ref.
-name: Oracle Linux400 coordinator smoke
-run-name: Oracle smoke ${{ github.run_id }} / ${{ github.run_attempt }}
+name: Oracle Linux400 native Rust contracts
+run-name: Oracle native contracts ${{ github.run_id }} / ${{ github.run_attempt }}
 
 on:
   workflow_dispatch:
     inputs:
       confirmation:
-        description: Global coordinator has reviewed this exact smoke and runner readiness
+        description: Coordinator reviewed this exact native-test job and sandbox readiness
         type: choice
         required: true
         default: not-ready
         options:
           - not-ready
-          - oracle-smoke-reviewed
+          - linux400-rust-native-reviewed
       expected_sha:
-        description: Exact reviewed infrastructure-only commit on the WIP branch
+        description: Exact reviewed CI-only commit on the WIP branch
         type: string
         required: true
 
-permissions: {}
+permissions:
+  contents: read # Proposed minimum for this private repo; coordination approval pending.
 # Repo-scoped serialization only; the external coordinator owns cross-repo admission.
 concurrency:
   group: oracle-linux400-coordinator-smoke
   cancel-in-progress: false
 
 jobs:
-  oracle-smoke:
+  oracle-rust-native:
+    name: Rust shared policy tests (ARM64 sandbox)
     if: >-
       github.event_name == 'workflow_dispatch' &&
       github.repository == 'andrescastiglia/linux400' &&
@@ -34,10 +36,10 @@ jobs:
       github.actor == 'andrescastiglia' &&
       github.triggering_actor == 'andrescastiglia' &&
       github.ref == 'refs/heads/wip/cloud-f05-writers-2026-10-08' &&
-      inputs.confirmation == 'oracle-smoke-reviewed' &&
+      inputs.confirmation == 'linux400-rust-native-reviewed' &&
       inputs.expected_sha != '' && github.sha == inputs.expected_sha
     runs-on: [oracle-linux400, infra-prepared]
-    timeout-minutes: 2
+    timeout-minutes: 5
     defaults:
       run:
         shell: bash --noprofile --norc -euo pipefail {0}
@@ -46,14 +48,14 @@ jobs:
       APPROVED_SHA: ${{ inputs.expected_sha }}
       COORDINATOR_CONFIRMATION: ${{ inputs.confirmation }}
     steps:
-      - name: Read-only runner and workflow identity
+      - name: Preflight and one bounded native-test sandbox
         run: |
           [[ "${GITHUB_EVENT_NAME:?}" == workflow_dispatch ]]
           [[ "${GITHUB_REPOSITORY:?}" == andrescastiglia/linux400 ]]
           [[ "${GITHUB_ACTOR:?}" == andrescastiglia ]]
           [[ "${GITHUB_TRIGGERING_ACTOR:?}" == andrescastiglia ]]
           [[ "${GITHUB_REF:?}" == refs/heads/wip/cloud-f05-writers-2026-10-08 ]]
-          [[ "${COORDINATOR_CONFIRMATION:?}" == oracle-smoke-reviewed ]]
+          [[ "${COORDINATOR_CONFIRMATION:?}" == linux400-rust-native-reviewed ]]
           [[ "${APPROVED_SHA:?}" =~ ^[0-9a-f]{40}$ ]]
           [[ "${GITHUB_SHA:?}" == "$APPROVED_SHA" ]]
           [[ "${GITHUB_WORKFLOW_SHA:?}" == "$APPROVED_SHA" ]]
@@ -64,5 +66,36 @@ jobs:
             "$GITHUB_REPOSITORY" "${GITHUB_RUN_ID:?}" "${GITHUB_RUN_ATTEMPT:?}" "${GITHUB_JOB:?}"
           printf 'sha=%s\nworkflow=%s\nrunner_arch=%s\nmachine=%s\n' \
             "$GITHUB_SHA" "${GITHUB_WORKFLOW_REF:?}" "$RUNNER_ARCH" "$machine"
-          printf 'product_target=x86_64-unknown-linux-musl\nqualification=runner-smoke-only\n'
+          printf 'product_target=x86_64-unknown-linux-musl\nqualification=native-test-preflight-only\n'
           printf 'No rootfs/ISO or product-architecture qualification is implied.\n'
+          [[ "${ORACLE_CI_SANDBOX_CONTRACT:?}" == linux400-rust-common-v1 ]]
+          [[ "${RUSTC_BIN:?}" == /* && -x "$RUSTC_BIN" ]]
+          [[ "$(id -u)" != 0 ]]
+      - name: Checkout approved private commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
+        with:
+          repository: andrescastiglia/linux400
+          ref: ${{ inputs.expected_sha }}
+          persist-credentials: false
+          fetch-depth: 1
+          fetch-tags: false
+          submodules: false
+          lfs: false
+          set-safe-directory: false
+      - name: Run four shared-policy tests inside verified CI user sandbox
+        run: |
+          scratch=$(mktemp -d "${RUNNER_TEMP:?}/linux400-policy-XXXXXX")
+          if result=$(env -u GITHUB_TOKEN -u GH_TOKEN -u ACTIONS_RUNTIME_TOKEN \
+            -u ACTIONS_CACHE_URL -u SSH_AUTH_SOCK \
+            bash scripts/ci/oracle_rust_native_contracts.sh \
+            "$GITHUB_WORKSPACE" "$APPROVED_SHA" "$scratch" 2>&1); then
+            test_status=0
+          else
+            test_status=$?
+          fi
+          printf '%s\n' "$result"
+          [[ "$test_status" == 0 ]] || exit "$test_status"
+          [[ "$result" == *"source_sha=$APPROVED_SHA"* ]]
+          [[ "$result" == *'native_test_target=aarch64-unknown-linux-'* ]]
+          [[ "$result" == *'qualification=shared-policy-unit-tests-only'* ]]
+          [[ "$result" == *'0 failed; 0 ignored; 0 measured; 0 filtered out'* ]]
