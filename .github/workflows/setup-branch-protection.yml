@@ -1,81 +1,68 @@
-name: Setup Branch Protection
+# Branch-only smoke replacement of the already registered dispatch workflow.
+# main still has the original protection workflow: NEVER dispatch without --ref.
+name: Oracle Linux400 coordinator smoke
+run-name: Oracle smoke ${{ github.run_id }} / ${{ github.run_attempt }}
 
 on:
   workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Global coordinator has reviewed this exact smoke and runner readiness
+        type: choice
+        required: true
+        default: not-ready
+        options:
+          - not-ready
+          - oracle-smoke-reviewed
+      expected_sha:
+        description: Exact reviewed infrastructure-only commit on the WIP branch
+        type: string
+        required: true
 
-permissions:
-  contents: read
+permissions: {}
+# Repo-scoped serialization only; the external coordinator owns cross-repo admission.
+concurrency:
+  group: oracle-linux400-coordinator-smoke
+  cancel-in-progress: false
 
 jobs:
-  protect:
-    name: Apply branch protection rules
-    runs-on: ubuntu-latest
-
+  oracle-smoke:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'andrescastiglia/linux400' &&
+      github.repository_owner == 'andrescastiglia' &&
+      github.actor == 'andrescastiglia' &&
+      github.triggering_actor == 'andrescastiglia' &&
+      github.ref == 'refs/heads/wip/cloud-f05-writers-2026-10-08' &&
+      inputs.confirmation == 'oracle-smoke-reviewed' &&
+      inputs.expected_sha != '' && github.sha == inputs.expected_sha
+    runs-on: [oracle-linux400, infra-prepared]
+    timeout-minutes: 2
+    defaults:
+      run:
+        shell: bash --noprofile --norc -euo pipefail {0}
+    env:
+      BASH_ENV: /dev/null
+      APPROVED_SHA: ${{ inputs.expected_sha }}
+      COORDINATOR_CONFIRMATION: ${{ inputs.confirmation }}
     steps:
-      - name: Protect main (no direct push, no deletion)
-        uses: actions/github-script@v9.0.0
-        with:
-          script: |
-            await github.rest.repos.updateBranchProtection({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              branch: 'main',
-              required_status_checks: {
-                strict: true,
-                contexts: ['Tests (l400)']
-              },
-              enforce_admins: false,
-              required_pull_request_reviews: {
-                dismiss_stale_reviews: false,
-                require_code_owner_reviews: false,
-                required_approving_review_count: 0
-              },
-              restrictions: null,
-              allow_force_pushes: false,
-              allow_deletions: false,
-              block_creations: false
-            });
-            core.info('✅ main: protegido');
-
-      - name: Protect testing (no direct push, no deletion)
-        uses: actions/github-script@v9.0.0
-        with:
-          script: |
-            await github.rest.repos.updateBranchProtection({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              branch: 'testing',
-              required_status_checks: {
-                strict: true,
-                contexts: ['Tests (l400)']
-              },
-              enforce_admins: false,
-              required_pull_request_reviews: {
-                dismiss_stale_reviews: false,
-                require_code_owner_reviews: false,
-                required_approving_review_count: 0
-              },
-              restrictions: null,
-              allow_force_pushes: false,
-              allow_deletions: false,
-              block_creations: false
-            });
-            core.info('✅ testing: protegido');
-
-      - name: Protect develop (push directo OK, no deletion, no force-push)
-        uses: actions/github-script@v9.0.0
-        with:
-          script: |
-            await github.rest.repos.updateBranchProtection({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              branch: 'develop',
-              required_status_checks: null,
-              enforce_admins: false,
-              required_pull_request_reviews: null,
-              restrictions: null,
-              allow_force_pushes: false,
-              allow_deletions: false,
-              block_creations: false
-            });
-            core.info('✅ develop: protegido');
+      - name: Read-only runner and workflow identity
+        run: |
+          [[ "${GITHUB_EVENT_NAME:?}" == workflow_dispatch ]]
+          [[ "${GITHUB_REPOSITORY:?}" == andrescastiglia/linux400 ]]
+          [[ "${GITHUB_ACTOR:?}" == andrescastiglia ]]
+          [[ "${GITHUB_TRIGGERING_ACTOR:?}" == andrescastiglia ]]
+          [[ "${GITHUB_REF:?}" == refs/heads/wip/cloud-f05-writers-2026-10-08 ]]
+          [[ "${COORDINATOR_CONFIRMATION:?}" == oracle-smoke-reviewed ]]
+          [[ "${APPROVED_SHA:?}" =~ ^[0-9a-f]{40}$ ]]
+          [[ "${GITHUB_SHA:?}" == "$APPROVED_SHA" ]]
+          [[ "${GITHUB_WORKFLOW_SHA:?}" == "$APPROVED_SHA" ]]
+          [[ "${RUNNER_OS:?}" == Linux && "${RUNNER_ARCH:?}" == ARM64 ]]
+          machine=$(uname -m)
+          [[ "$machine" == aarch64 || "$machine" == arm64 ]]
+          printf 'repo=%s\nrun=%s\nattempt=%s\njob=%s\n' \
+            "$GITHUB_REPOSITORY" "${GITHUB_RUN_ID:?}" "${GITHUB_RUN_ATTEMPT:?}" "${GITHUB_JOB:?}"
+          printf 'sha=%s\nworkflow=%s\nrunner_arch=%s\nmachine=%s\n' \
+            "$GITHUB_SHA" "${GITHUB_WORKFLOW_REF:?}" "$RUNNER_ARCH" "$machine"
+          printf 'product_target=x86_64-unknown-linux-musl\nqualification=runner-smoke-only\n'
+          printf 'No rootfs/ISO or product-architecture qualification is implied.\n'
