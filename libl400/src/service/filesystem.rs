@@ -521,6 +521,10 @@ pub(crate) fn rename_registered_output_queue(
     commit_using(root, "RNMOBJ", actions, Some(store))
 }
 
+fn copied_program_mode(source_mode: u32) -> u32 {
+    source_mode & 0o777
+}
+
 pub(crate) fn copy_program(root: &Path, source: &Path, destination: &Path) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let object = crate::object::describe_object(source).map_err(invalid)?;
@@ -546,7 +550,7 @@ pub(crate) fn copy_program(root: &Path, source: &Path, destination: &Path) -> io
         fs::copy(source, &target)?;
         fs::set_permissions(
             &target,
-            fs::Permissions::from_mode(metadata.permissions().mode() & 0o777),
+            fs::Permissions::from_mode(copied_program_mode(metadata.permissions().mode())),
         )?;
         crate::object::catalog_object(
             &target,
@@ -929,6 +933,19 @@ pub(crate) fn remove_source_member(root: &Path, path: &Path, command: &str) -> i
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn program_copy_mode_removes_special_bits_without_adding_permissions() {
+        for (source, expected) in [
+            (0o106755, 0o755),
+            (0o7777, 0o777),
+            (0o1760, 0o760),
+            (0o640, 0o640),
+            (0, 0),
+        ] {
+            assert_eq!(super::copied_program_mode(source), expected);
+        }
+    }
+
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 

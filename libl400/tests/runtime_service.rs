@@ -577,13 +577,53 @@ fn startup_completes_pending_metadata_before_accepting_commands() {
 
 #[test]
 fn program_copy_is_private_verified_and_has_independent_identity() {
+    program_copy_case(false);
+}
+
+#[test]
+fn program_copy_removes_setid_bits_when_source_creation_is_supported() {
+    program_copy_case(true);
+}
+
+fn program_copy_case(request_setid: bool) {
     use std::os::unix::fs::PermissionsExt;
     let mut runtime = Runtime::start();
     let source = runtime.root.join("QGPL/ORIGINAL");
     std::fs::write(&source, b"program payload\n").unwrap();
-    std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o6755)).unwrap();
+    std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o755)).unwrap();
     l400::object::catalog_object(&source, "*PGM", Some("ELF"), Some("Source description")).unwrap();
     l400::storage::write_toolchain_manifest(&source, "c400c", "test", Some("SOURCE.C")).unwrap();
+    if request_setid {
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!(std::fs::metadata(&source).unwrap().uid(), unsafe {
+            libc::geteuid()
+        });
+        match std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o6755)) {
+            Ok(()) => {
+                let actual = std::fs::metadata(&source).unwrap().mode() & 0o7777;
+                assert_eq!(actual & 0o777, 0o755);
+                if actual == 0o6755 {
+                    writeln!(
+                        std::io::stderr().lock(),
+                        "CPYOBJ_SETID_SOURCE=supported; real SUID+SGID stripping exercised"
+                    )
+                    .unwrap();
+                } else {
+                    writeln!(std::io::stderr().lock(),
+                        "CPYOBJ_SETID_SOURCE=limited mode={actual:o}; full SUID+SGID source not available; copy flow still exercised"
+                    ).unwrap();
+                }
+            }
+            Err(error) if error.raw_os_error() == Some(libc::EPERM) => {
+                assert_eq!(std::fs::metadata(&source).unwrap().mode() & 0o7777, 0o755);
+                writeln!(std::io::stderr().lock(),
+                    "CPYOBJ_SETID_SOURCE=unavailable EPERM; ordinary copy flow still exercised; real setid-source coverage not certified"
+                ).unwrap();
+            }
+            Err(error) => panic!("Unexpected setid fixture failure: {error}"),
+        }
+    }
+    let source_mode = std::fs::metadata(&source).unwrap().permissions().mode() & 0o7777;
     let mut client = runtime.connect();
     let response = call(&mut client, "CPYOBJ OBJ(QGPL/ORIGINAL) TOOBJ(QGPL/COPIED)");
     assert!(response.succeeded(), "{}", response.message);
@@ -595,6 +635,10 @@ fn program_copy_is_private_verified_and_has_independent_identity() {
     assert_eq!(
         std::fs::metadata(&copy).unwrap().permissions().mode() & 0o7777,
         0o755
+    );
+    assert_eq!(
+        std::fs::metadata(&source).unwrap().permissions().mode() & 0o7777,
+        source_mode
     );
     assert_ne!(
         xattr::get(&source, "user.l400.id").unwrap(),

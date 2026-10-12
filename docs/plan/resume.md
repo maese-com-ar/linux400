@@ -2,6 +2,33 @@
 
 Revisión: 2026-10-12. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## CPYOBJ: cobertura con RestrictSUIDSGID —2026-10-12
+
+Oracle0353504:3casos anteriores/lifecycle/fmt/ClippyARM/biblioteca534PASS; suite
+alcanzó605PASS/1FAIL. runtime_service fixture chmod6755 recibióEPERM bajo
+RestrictSUIDSGID=yes antes de CPYOBJ. Python/build/smokes/terminal no corridos;
+bind revertido/supervisorCLEAR/RENTReady informados, sin persistencia.
+
+Test general CPYOBJ usa fuente0755 y ejecuta todas las comprobaciones previas:
+bytes, destino0755, identidadindependiente/privacidad/manifest, rechazo de destino
+existente/DATA*NO/tampering, recuperación/auditoría y modo fuente inalterado.
+Caso separado intenta6755 con fuente propia; sóloEPERM esperado se clasifica como
+capacidad no disponible (modo0755 verificado), no se ignoran otros errores.
+CPYOBJ y mismas assertions se ejecutan aun en esa rama. Si kernel permite bits,
+se comprueba eliminación real de ambos; capacidad parcial se informa explícitamente.
+Receipt CPYOBJ_SETID_SOURCE se escribe directamente a stderr, visible aunque test
+harness capture output. PASS del flujo restringido no acredita fuenteSUIDreal allí.
+
+Normalización productiva mode&0777 extraída a función privada sin cambio semántico;
+unit test puro cubre suid/sgid/sticky/typebits y preservación de permisos ordinarios.
+Cloud: fmt/Clippy l400 all-targets estricto,1unit puro,2casos copia fuente real6755
+PASS. Harness reutilizado bajo filtro seccomp sólo por proceso (NoNewPrivs+EPERM
+chmod/fchmod/fchmodat/fchmodat2 con06000) ejecutó2casos PASS y receipt unavailable.
+No protección deshabilitada, mount/cuenta/permisos persistentes ni suite general
+repetida. Evidencia output/validation/cloud-cpyobj-setid-fixture-20261012.
+Oracle debe validar bajo su protección real y registrar esa limitación separada;
+no certificar copia de fuente privilegiada preexistente en entorno restringido.
+
 ## Fixture nativo portable para lifecycle —2026-10-12
 
 Oracle535ccc6: helper5PASS;29de32 fallos anteriores resueltos,3restantes por
