@@ -165,9 +165,7 @@ impl ProcessIdentity {
             return Err(invalid("PID must be positive"));
         }
         let stat = fs::read_to_string(format!("/proc/{pid}/stat"))?;
-        let boot_id = fs::read_to_string("/proc/sys/kernel/random/boot_id")?
-            .trim()
-            .to_string();
+        let boot_id = crate::boot_id::read()?.trim().to_string();
         Self::from_stat(pid, boot_id, &stat)
     }
 

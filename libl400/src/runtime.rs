@@ -517,7 +517,7 @@ fn process_instance(pid: u32) -> Result<String, RuntimeStatusError> {
     if pid == 0 {
         return Err(RuntimeStatusError::InvalidEntry("PID inválido".into()));
     }
-    let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
+    let boot = crate::boot_id::read()?;
     let namespace = std::fs::metadata("/proc/self/ns/pid")?.ino();
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"))?;
     let ticks = process_start_ticks(&stat)?;

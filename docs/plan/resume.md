@@ -2,6 +2,42 @@
 
 Revisión: 2026-10-12. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Mismo workspace recuperado; helper preservado —2026-10-12
+
+Tras error exec-server de capacidades, la misma sesión respondió a lectura pwd,
+HEAD/status/archivos/logs. Cambios sin commit intactos; sin crear otro entorno,
+descartar archivos ni repetir compilaciones. Commit local de rescate
+3b31ec2c1c6ac9056ec40fe1944033c64fe7d94e preserva helper, tres consumidores,
+cinco tests nuevos y diseño. Bundle linux400-private-boot-id-preserved-20261012
+recuperado mediante clone bare independiente, HEAD igual, fsck y bytes de helper
+idénticos. Logs verifican5 tests helper+8 consumidores y Clippy all-targets -Dwarnings.
+No cargo/rustc activo. La invocación final pendiente previa no aplicó la revisión
+extra de whitespace; se conserva exactamente la versión con validación verificada.
+
+Padre informó probe transitorio Oracle PASS: procfs auténtico, device/inode/hash
+iguales, readonly, copia/symlinks rechazados; fdinfo/mountinfo/procesos propios/
+PIDnamespace/ejecución sellada accesibles; resto/proc/sys oculto. Fue revertido,
+sin configuración persistente ni CI. Es evidencia recibida del host, no ejecución
+del helper alternativo en cloud ni aceptación de toda suite. Código aún local,
+remote conocido ed39a9ed; sin publicación/mount/cambio de privilegios. Siguiente:
+validar helper real en child con mecanismo aprobado y repetir fallos/gates nativos.
+
+## Helper privado boot_id preparado, no publicado —2026-10-12
+
+Host propone bind auténtico readonly a /run/oracle-ci-linux400/boot_id con
+ProcSubset=pid; aprobación/probe aún pendientes. Código local centraliza tres
+lectores, conserva ruta nativa y sólo admite alternativa anteENOENT y evidencia
+kernel del FD/mount. Rechaza copia/symlink/mountescribible/origennoexacto, parseaUUID
+acotado sin generar identidad. No usa UID0 del proc file como prueba: usernamespace
+puede mostrar65534. Antecesores no escribibles/CI-owned, fstatfs proc, fstatvfsro,
+fdinfo+mountinfo concordantes deben validarse dentro del child del host.
+[Diseño y prerrequisitos](../ci/private-boot-id-bind.md). Cinco tests nuevos focales,
+fmt/Clippy estricto y consumidores de identidad pasan en cloud; positivo bind es
+sólo parser de evidencia, no montaje real. Sin suite completa, cambios de mount,
+permisos, host/prod ni publicación. ARM/native/full pendientes. Evidencia
+output/validation/cloud-private-boot-id-helper-20261012. No publicar hasta validar
+mecanismo real y admisión del coordinador; no fallback a UUID inventado.
+
 ## Reparación de portabilidad ARM LAM —2026-10-12
 
 Oracle verificó transferencia del subconjunto e1ccecd/hash, preparó cachéCargo offline

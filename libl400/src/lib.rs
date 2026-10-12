@@ -3,6 +3,7 @@ pub mod auth;
 pub mod auth_granular;
 pub mod backup;
 mod bdb_native;
+mod boot_id;
 pub mod bootstrap;
 mod cancellation;
 pub mod cgroup;

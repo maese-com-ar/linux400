@@ -15,7 +15,7 @@ impl ProcessSample {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e),
         };
-        let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
+        let boot = crate::boot_id::read()?;
         let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
         let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
         if ticks <= 0 || page <= 0 {
