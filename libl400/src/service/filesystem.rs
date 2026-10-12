@@ -9,6 +9,7 @@ use std::path::{Component, Path, PathBuf};
 const PENDING: &str = ".catalog-pending";
 const AUDIT: &str = ".catalog-audit";
 const STAGE: &str = ".catalog-stage";
+const MAX_RECOVERY_BYTES: u64 = 1_048_576;
 pub(crate) const ID_ATTR: &str = crate::object::L400_ID_ATTR;
 fn invalid(message: impl std::fmt::Display) -> io::Error {
     io::Error::other(message.to_string())
@@ -39,6 +40,15 @@ impl Identity {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "action", deny_unknown_fields)]
 enum Action {
+    SpoolQueueRename {
+        path: PathBuf,
+        identity: Identity,
+        spool_identity: Identity,
+        previous: crate::spool::QueueRef,
+        next: crate::spool::QueueRef,
+        before_hash: String,
+        after_hash: String,
+    },
     Attributes {
         path: PathBuf,
         identity: Identity,
@@ -103,8 +113,49 @@ fn resolve(root: &Path, path: &Path) -> io::Result<PathBuf> {
     }
     Ok(result)
 }
+#[cfg(test)]
 fn apply(root: &Path, action: &Action) -> io::Result<()> {
+    apply_using(root, action, None)
+}
+fn apply_using(
+    root: &Path,
+    action: &Action,
+    live_spool: Option<&mut crate::spool::Store>,
+) -> io::Result<()> {
     match action {
+        Action::SpoolQueueRename {
+            path,
+            identity,
+            spool_identity,
+            previous,
+            next,
+            before_hash,
+            after_hash,
+        } => {
+            let object = resolve(root, path)?;
+            identity.check(&object)?;
+            if object_id(&object)? != previous.object_id
+                || crate::object::describe_object(&object)
+                    .map_err(invalid)?
+                    .objtype
+                    != "*OUTQ"
+                || object != root.join(&next.library).join(&next.name)
+            {
+                return Err(invalid("Catalog/spool rename object mismatch"));
+            }
+            let directory = resolve(root, Path::new(".spool"))?;
+            spool_identity.check(&directory)?;
+            match live_spool {
+                Some(store) => {
+                    if store.directory()? != directory {
+                        return Err(invalid("Spool root mismatch"));
+                    }
+                    store.recover_queue_rename(previous, next, before_hash, after_hash)
+                }
+                None => crate::spool::Store::open_for_catalog_recovery(&directory)?
+                    .recover_queue_rename(previous, next, before_hash, after_hash),
+            }
+        }
         Action::Attributes {
             path,
             identity,
@@ -167,6 +218,13 @@ fn apply(root: &Path, action: &Action) -> io::Result<()> {
     }
 }
 fn resume(root: &Path, operation: &mut Operation) -> io::Result<()> {
+    resume_using(root, operation, None)
+}
+fn resume_using(
+    root: &Path,
+    operation: &mut Operation,
+    mut live_spool: Option<&mut crate::spool::Store>,
+) -> io::Result<()> {
     if operation.version != 1
         || operation.next > operation.actions.len()
         || operation.id.len() != 32
@@ -176,7 +234,11 @@ fn resume(root: &Path, operation: &mut Operation) -> io::Result<()> {
     }
     let pending = root.join(PENDING).join(format!("{}.json", operation.id));
     while operation.next < operation.actions.len() {
-        apply(root, &operation.actions[operation.next])?;
+        apply_using(
+            root,
+            &operation.actions[operation.next],
+            live_spool.as_deref_mut(),
+        )?;
         operation.next += 1;
         crate::persistence::atomic_write(&pending, &serde_json::to_vec(operation)?, 0o600)?;
     }
@@ -189,6 +251,14 @@ fn resume(root: &Path, operation: &mut Operation) -> io::Result<()> {
     sync_directory(&root.join(PENDING))
 }
 fn commit(root: &Path, command: &str, actions: Vec<Action>) -> io::Result<()> {
+    commit_using(root, command, actions, None)
+}
+fn commit_using(
+    root: &Path,
+    command: &str,
+    actions: Vec<Action>,
+    live_spool: Option<&mut crate::spool::Store>,
+) -> io::Result<()> {
     if pending(root)? {
         return Err(invalid("Catalog recovery required; restart the service"));
     }
@@ -222,10 +292,27 @@ fn commit(root: &Path, command: &str, actions: Vec<Action>) -> io::Result<()> {
         &payload,
         0o600,
     )?;
-    resume(root, &mut operation)
+    resume_using(root, &mut operation, live_spool)
 }
 pub(crate) fn pending(root: &Path) -> io::Result<bool> {
     Ok(fs::read_dir(root.join(PENDING))?.next().is_some())
+}
+fn read_operation(path: &Path) -> io::Result<Operation> {
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file()
+        || metadata.nlink() != 1
+        || metadata.uid() != unsafe { libc::geteuid() }
+        || metadata.mode() & 0o077 != 0
+        || metadata.len() > MAX_RECOVERY_BYTES
+    {
+        return Err(invalid("Unsafe or oversized catalog recovery record"));
+    }
+    let bytes = crate::persistence::read_bounded(file, MAX_RECOVERY_BYTES)?;
+    serde_json::from_slice(&bytes).map_err(invalid)
 }
 pub(crate) fn recover(root: &Path) -> io::Result<()> {
     for directory in [PENDING, AUDIT, STAGE] {
@@ -241,14 +328,7 @@ pub(crate) fn recover(root: &Path) -> io::Result<()> {
         if !entry.file_type()?.is_file() {
             return Err(invalid("Unexpected catalog recovery entry"));
         }
-        let file = fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(entry.path())?;
-        if file.metadata()?.len() > 1_048_576 {
-            return Err(invalid("Catalog recovery record too large"));
-        }
-        let mut operation: Operation = serde_json::from_reader(file)?;
+        let mut operation = read_operation(&entry.path())?;
         if name != format!("{}.json", operation.id) {
             return Err(invalid("Catalog journal identity mismatch"));
         }
@@ -340,6 +420,22 @@ pub(crate) fn move_or_delete(
     path: &Path,
     destination: Option<&Path>,
 ) -> io::Result<()> {
+    let actions = movement_actions(root, path, destination)?;
+    commit(
+        root,
+        if destination.is_some() {
+            "RNMOBJ"
+        } else {
+            "DLTOBJ"
+        },
+        actions,
+    )
+}
+fn movement_actions(
+    root: &Path,
+    path: &Path,
+    destination: Option<&Path>,
+) -> io::Result<Vec<Action>> {
     let identity = Identity::read(path)?;
     let parent = path
         .parent()
@@ -364,8 +460,10 @@ pub(crate) fn move_or_delete(
         Some(path) => path.to_path_buf(),
         None => parent.join(format!(".l400-trash-{}", random_id()?)),
     };
-    if target.exists() {
-        return Err(invalid("Object destination already exists"));
+    match fs::symlink_metadata(&target) {
+        Ok(_) => return Err(invalid("Object destination already exists")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
     }
     actions.push(Action::Move {
         from: relative(root, path)?,
@@ -392,15 +490,35 @@ pub(crate) fn move_or_delete(
             identity,
         });
     }
-    commit(
-        root,
-        if destination.is_some() {
-            "RNMOBJ"
-        } else {
-            "DLTOBJ"
-        },
-        actions,
-    )
+    Ok(actions)
+}
+pub(crate) fn rename_registered_output_queue(
+    root: &Path,
+    path: &Path,
+    target: &Path,
+    store: &mut crate::spool::Store,
+    previous: &crate::spool::QueueRef,
+    next: &crate::spool::QueueRef,
+) -> io::Result<()> {
+    if store.directory()? != root.join(".spool")
+        || object_id(path)? != previous.object_id
+        || path != root.join(&previous.library).join(&previous.name)
+        || target != root.join(&next.library).join(&next.name)
+    {
+        return Err(invalid("Registered OUTQ catalog binding mismatch"));
+    }
+    let (before_hash, after_hash) = store.prepare_queue_rename(previous, next)?;
+    let mut actions = movement_actions(root, path, Some(target))?;
+    actions.push(Action::SpoolQueueRename {
+        path: relative(root, target)?,
+        identity: Identity::read(path)?,
+        spool_identity: Identity::read(&root.join(".spool"))?,
+        previous: previous.clone(),
+        next: next.clone(),
+        before_hash,
+        after_hash,
+    });
+    commit_using(root, "RNMOBJ", actions, Some(store))
 }
 
 pub(crate) fn copy_program(root: &Path, source: &Path, destination: &Path) -> io::Result<()> {
@@ -812,7 +930,98 @@ pub(crate) fn remove_source_member(root: &Path, path: &Path, command: &str) -> i
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn journal(root: &Path, actions: Vec<Action>) -> Operation {
+    use std::os::unix::fs::PermissionsExt;
+
+    fn pending_move() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let root = tempfile::tempdir().unwrap();
+        recover(root.path()).unwrap();
+        let source = root.path().join("BEFORE");
+        fs::write(&source, b"synthetic journal payload").unwrap();
+        let operation = journal(
+            root.path(),
+            vec![Action::Move {
+                from: "BEFORE".into(),
+                to: "AFTER".into(),
+                identity: Identity::read(&source).unwrap(),
+            }],
+        );
+        let record = root
+            .path()
+            .join(PENDING)
+            .join(format!("{}.json", operation.id));
+        (root, record, source)
+    }
+
+    #[test]
+    fn nonprivate_intent_is_rejected_before_effect_without_permission_repair() {
+        for mode in [0o644, 0o660, 0o604] {
+            let (root, record, source) = pending_move();
+            let bytes = fs::read(&record).unwrap();
+            fs::set_permissions(&record, fs::Permissions::from_mode(mode)).unwrap();
+            assert!(recover(root.path()).is_err());
+            assert!(source.exists());
+            assert!(!root.path().join("AFTER").exists());
+            assert_eq!(fs::read(&record).unwrap(), bytes);
+            assert_eq!(fs::metadata(&record).unwrap().mode() & 0o777, mode);
+            assert_eq!(fs::read_dir(root.path().join(AUDIT)).unwrap().count(), 0);
+            // Only the fixture deliberately restores the known original mode.
+            fs::set_permissions(&record, fs::Permissions::from_mode(0o600)).unwrap();
+            recover(root.path()).unwrap();
+            assert_eq!(
+                fs::read(root.path().join("AFTER")).unwrap(),
+                b"synthetic journal payload"
+            );
+        }
+    }
+
+    #[test]
+    fn aliased_intent_is_preserved_without_replaying_catalog_changes() {
+        let (root, record, source) = pending_move();
+        let alias = root.path().join("INTENT_ALIAS");
+        fs::hard_link(&record, &alias).unwrap();
+        let bytes = fs::read(&record).unwrap();
+        assert!(recover(root.path()).is_err());
+        assert!(source.exists());
+        assert!(!root.path().join("AFTER").exists());
+        assert_eq!(fs::read(&record).unwrap(), bytes);
+        assert_eq!(fs::read(&alias).unwrap(), bytes);
+        fs::remove_file(alias).unwrap();
+        recover(root.path()).unwrap();
+        assert_eq!(
+            fs::read(root.path().join("AFTER")).unwrap(),
+            b"synthetic journal payload"
+        );
+    }
+
+    #[test]
+    fn recovery_record_accepts_exact_byte_limit_but_rejects_extra_whitespace() {
+        let (root, record, source) = pending_move();
+        let mut bytes = fs::read(&record).unwrap();
+        bytes.resize(MAX_RECOVERY_BYTES as usize, b' ');
+        fs::write(&record, &bytes).unwrap();
+        assert_eq!(read_operation(&record).unwrap().version, 1);
+        bytes.push(b' ');
+        fs::write(&record, &bytes).unwrap();
+        assert!(recover(root.path()).is_err());
+        assert!(source.exists());
+        assert_eq!(fs::read(&record).unwrap(), bytes);
+    }
+
+    #[test]
+    fn descriptor_validation_rejects_fifo_without_waiting_for_a_writer() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("FIFO");
+        use std::os::unix::ffi::OsStrExt;
+        let name = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        assert!(read_operation(&path).is_err());
+        assert_eq!(
+            fs::metadata(path).unwrap().mode() & libc::S_IFMT,
+            libc::S_IFIFO
+        );
+    }
+
+    pub(super) fn journal(root: &Path, actions: Vec<Action>) -> Operation {
         let operation = Operation {
             version: 1,
             id: "0123456789abcdef0123456789abcdef".into(),
@@ -901,6 +1110,59 @@ mod tests {
         );
         assert!(!pending(root.path()).unwrap());
         assert_eq!(fs::read_dir(root.path().join(AUDIT)).unwrap().count(), 1);
+    }
+    #[test]
+    fn outq_rename_journal_recovers_before_or_after_move_without_adopting_other_target() {
+        for moved in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            recover(root.path()).unwrap();
+            fs::create_dir(root.path().join("QSYS")).unwrap();
+            let from = root.path().join("QSYS/OLDQ");
+            let to = root.path().join("QSYS/NEWQ");
+            fs::write(&from, []).unwrap();
+            xattr::set(&from, "user.l400.objtype", b"*OUTQ").unwrap();
+            xattr::set(&from, ID_ATTR, b"rename-outq-id").unwrap();
+            xattr::set(&from, "user.l400.auth", b"*PUBLIC:*EXCLUDE").unwrap();
+            let action = Action::Move {
+                from: "QSYS/OLDQ".into(),
+                to: "QSYS/NEWQ".into(),
+                identity: Identity::read(&from).unwrap(),
+            };
+            journal(root.path(), vec![action.clone()]);
+            if moved {
+                apply(root.path(), &action).unwrap();
+            }
+            recover(root.path()).unwrap();
+            recover(root.path()).unwrap();
+            assert!(!from.exists());
+            assert_eq!(object_id(&to).unwrap(), "rename-outq-id");
+            assert_eq!(
+                xattr::get(&to, "user.l400.auth").unwrap().unwrap(),
+                b"*PUBLIC:*EXCLUDE"
+            );
+            assert!(!pending(root.path()).unwrap());
+        }
+        let root = tempfile::tempdir().unwrap();
+        recover(root.path()).unwrap();
+        fs::create_dir(root.path().join("QSYS")).unwrap();
+        let from = root.path().join("QSYS/OLDQ");
+        let to = root.path().join("QSYS/NEWQ");
+        fs::write(&from, []).unwrap();
+        xattr::set(&from, "user.l400.objtype", b"*OUTQ").unwrap();
+        xattr::set(&from, ID_ATTR, b"original-outq").unwrap();
+        journal(
+            root.path(),
+            vec![Action::Move {
+                from: "QSYS/OLDQ".into(),
+                to: "QSYS/NEWQ".into(),
+                identity: Identity::read(&from).unwrap(),
+            }],
+        );
+        fs::write(&to, b"other target").unwrap();
+        assert!(recover(root.path()).is_err());
+        assert!(pending(root.path()).unwrap());
+        assert!(from.exists());
+        assert_eq!(fs::read(to).unwrap(), b"other target");
     }
     #[test]
     fn restart_finishes_partially_written_attributes() {
@@ -1020,6 +1282,7 @@ mod tests {
 
 #[cfg(test)]
 mod source_recovery_tests {
+    use super::tests::journal;
     use super::*;
     #[test]
     fn interrupted_member_removal_finishes_without_touching_other_members() {
@@ -1128,5 +1391,107 @@ mod source_recovery_tests {
             assert_eq!(fs::read_dir(root.path().join(STAGE)).unwrap().count(), 0);
             assert_eq!(fs::read_dir(root.path().join(AUDIT)).unwrap().count(), 1);
         }
+    }
+    #[test]
+    fn registered_outq_recovers_namespace_and_snapshot_at_each_uncheckpointed_boundary() {
+        // Parallel test process creation can inherit another fixture's flock
+        // until exec. Run the complete recovery assertions in their own process.
+        if crate::isolated_process_test(
+            "service::filesystem::source_recovery_tests::registered_outq_recovers_namespace_and_snapshot_at_each_uncheckpointed_boundary",
+        ) {
+            return;
+        }
+        for boundary in 0..=3 {
+            let root = tempfile::tempdir().unwrap();
+            recover(root.path()).unwrap();
+            fs::create_dir(root.path().join("QSYS")).unwrap();
+            let from = root.path().join("QSYS/OLDQ");
+            let to = root.path().join("QSYS/NEWQ");
+            fs::write(&from, []).unwrap();
+            xattr::set(&from, "user.l400.objtype", b"*OUTQ").unwrap();
+            xattr::set(&from, ID_ATTR, b"registered-id").unwrap();
+            let previous = crate::spool::QueueRef {
+                object_id: "registered-id".into(),
+                library: "QSYS".into(),
+                name: "OLDQ".into(),
+            };
+            let next = crate::spool::QueueRef {
+                name: "NEWQ".into(),
+                ..previous.clone()
+            };
+            let mut store = crate::spool::Store::open(&root.path().join(".spool")).unwrap();
+            store.hold_queue(previous.clone(), true).unwrap();
+            let (before_hash, after_hash) = store.prepare_queue_rename(&previous, &next).unwrap();
+            let mut actions = movement_actions(root.path(), &from, Some(&to)).unwrap();
+            actions.push(Action::SpoolQueueRename {
+                path: "QSYS/NEWQ".into(),
+                identity: Identity::read(&from).unwrap(),
+                spool_identity: Identity::read(&root.path().join(".spool")).unwrap(),
+                previous: previous.clone(),
+                next: next.clone(),
+                before_hash,
+                after_hash,
+            });
+            journal(root.path(), actions.clone());
+            for action in actions.iter().take(boundary) {
+                apply_using(root.path(), action, Some(&mut store)).unwrap();
+            }
+            drop(store);
+            recover(root.path()).unwrap();
+            recover(root.path()).unwrap();
+            assert!(!from.exists());
+            assert_eq!(object_id(&to).unwrap(), "registered-id");
+            assert!(!pending(root.path()).unwrap());
+            let store = crate::spool::Store::open(&root.path().join(".spool")).unwrap();
+            assert_eq!(
+                store.queue("registered-id").unwrap().unwrap().identity,
+                next
+            );
+            assert!(store.queue("registered-id").unwrap().unwrap().held);
+        }
+    }
+    #[test]
+    fn registered_outq_recovery_refuses_snapshot_interference_and_preserves_pending_intent() {
+        let root = tempfile::tempdir().unwrap();
+        recover(root.path()).unwrap();
+        fs::create_dir(root.path().join("QSYS")).unwrap();
+        let from = root.path().join("QSYS/OLDQ");
+        let to = root.path().join("QSYS/NEWQ");
+        fs::write(&from, []).unwrap();
+        xattr::set(&from, "user.l400.objtype", b"*OUTQ").unwrap();
+        xattr::set(&from, ID_ATTR, b"registered-id").unwrap();
+        let previous = crate::spool::QueueRef {
+            object_id: "registered-id".into(),
+            library: "QSYS".into(),
+            name: "OLDQ".into(),
+        };
+        let next = crate::spool::QueueRef {
+            name: "NEWQ".into(),
+            ..previous.clone()
+        };
+        let mut store = crate::spool::Store::open(&root.path().join(".spool")).unwrap();
+        store.hold_queue(previous.clone(), true).unwrap();
+        let (before_hash, after_hash) = store.prepare_queue_rename(&previous, &next).unwrap();
+        let mut actions = movement_actions(root.path(), &from, Some(&to)).unwrap();
+        actions.push(Action::SpoolQueueRename {
+            path: "QSYS/NEWQ".into(),
+            identity: Identity::read(&from).unwrap(),
+            spool_identity: Identity::read(&root.path().join(".spool")).unwrap(),
+            previous: previous.clone(),
+            next,
+            before_hash,
+            after_hash,
+        });
+        journal(root.path(), actions);
+        store.hold_queue(previous, false).unwrap();
+        let before = fs::read(root.path().join(".spool/state.json")).unwrap();
+        drop(store);
+        assert!(recover(root.path()).is_err());
+        assert!(pending(root.path()).unwrap());
+        assert_eq!(
+            fs::read(root.path().join(".spool/state.json")).unwrap(),
+            before
+        );
+        assert_eq!(object_id(&to).unwrap(), "registered-id");
     }
 }

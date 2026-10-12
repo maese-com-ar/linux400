@@ -17,10 +17,12 @@ class OracleSmokeTest(unittest.TestCase):
         cls.job = cls.document['jobs']['oracle-rust-native']
         cls.script = cls.job['steps'][0]['run']
 
-    def test_single_manual_owner_guarded_job_without_actions_or_token_permissions(self):
+    def test_explicit_manual_owner_guarded_profiles_with_read_only_permissions(self):
         self.assertEqual(set(self.document['on']), {'workflow_dispatch'})
         self.assertEqual(self.document['permissions'], {'contents':'read'})
-        self.assertEqual(set(self.document['jobs']), {'oracle-rust-native'})
+        self.assertEqual(set(self.document['jobs']), {'oracle-rust-native', 'oracle-native'})
+        self.assertIn("inputs.confirmation == 'linux400-arm64-native-reviewed'", self.document['jobs']['oracle-native']['if'])
+        self.assertNotIn('linux400-arm64-native-reviewed', self.job['if'])
         self.assertEqual(self.job['runs-on'], ['oracle-linux400', 'infra-prepared'])
         self.assertEqual(self.job['timeout-minutes'], '5')
         self.assertEqual(len(self.job['steps']), 3)

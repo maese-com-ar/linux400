@@ -74,7 +74,7 @@ impl RoutingRule {
         if !(1..=9999).contains(&self.sequence)
             || !(1..=20).contains(&self.cpu_seconds)
             || !(64..=2048).contains(&self.memory_mb)
-            || !(1..=30).contains(&self.elapsed_seconds)
+            || !(1..=crate::scheduler::execution::MAX_SECONDS).contains(&self.elapsed_seconds)
         {
             return Err(invalid("Invalid routing sequence or bounded class limits"));
         }

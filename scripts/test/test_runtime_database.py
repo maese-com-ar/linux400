@@ -80,7 +80,10 @@ def main():
     parser.add_argument("--authorities", action="store_true", help="Exercise data authorities through different kernel UIDs")
     parser.add_argument("--catalog", action="store_true", help="Exercise object catalog and lifecycle commands")
     parser.add_argument("--batch", action="store_true", help="Verify native SBMJOB -> PostgreSQL -> WRKACTJOB within 30s")
+    parser.add_argument("--long-batch", action="store_true", help="Opt-in45s host fixture, >30s native jobs and SQL cancellation")
     args = parser.parse_args()
+    if args.long_batch and not args.batch:
+        parser.error("--long-batch requires --batch")
     if args.evidence:
         args.evidence.unlink(missing_ok=True)
     binaries = args.bin_dir.resolve()
@@ -138,6 +141,9 @@ def main():
                                      'test "$(cat /proc/1/comm)" = postgres && pg_isready -h /probe -U postgres'],
                                     capture_output=True, timeout=10)
             return result.returncode == 0
+
+        if args.long_batch:
+            toolchain_arguments.extend(["--batch-execution-seconds", "45"])
 
         def start():
             nonlocal child
@@ -305,7 +311,15 @@ def main():
                     output = run(str(binaries / "examples/runtime_client_probe"), str(runtime_socket),
                                  "--batch-active", str(number), env=env)
                     return json.loads(output.stdout)
-                evidence["batch"] = exercise_batch(first, check, capture_batch)
+                def capture_completed(number):
+                    output=run(str(binaries/"examples/runtime_client_probe"),str(runtime_socket),"--batch-inactive",str(number),env=env)
+                    return json.loads(output.stdout)
+                evidence["batch"] = exercise_batch(first,check,capture_batch,capture_completed)
+                from runtime_batch_database_probe import exercise_lifecycle
+                evidence["batch_lifecycle"] = exercise_lifecycle(first,check,connect)
+                if args.long_batch:
+                    from runtime_batch_database_probe import exercise_long
+                    evidence["long_batch"] = exercise_long(first,check,connect,admin)
             if args.call:
                 from runtime_call_probe import exercise as exercise_call
                 exercise_call(first, second, check)
@@ -420,6 +434,9 @@ def main():
             # the shared catalog operation lock until PostgreSQL completes.
             for index, session in enumerate(cancelling):
                 session.call("CRTPF", f"FILE(QGPL/CANCEL{index})")
+            if args.long_batch:
+                from runtime_batch_database_probe import start_shutdown_batch
+                evidence["shutdown_batch_number"] = start_shutdown_batch(check,connect)
             for index, session in enumerate(cancelling):
                 # Separate transactional RRN allocators let both jobs reach
                 # pg_sleep concurrently without contending on the same member.
@@ -440,6 +457,12 @@ def main():
             runtime_log.write_text("")
             start()
             crash_job = connect()
+            if args.batch:
+                from runtime_batch_database_probe import verify_lifecycle_recovery
+                verify_lifecycle_recovery(crash_job,check,evidence["batch_lifecycle"])
+                if args.long_batch:
+                    from runtime_batch_database_probe import verify_long_recovery
+                    evidence["recovered_shutdown_batch"] = verify_long_recovery(crash_job,check,evidence["long_batch"],evidence["shutdown_batch_number"])
             if args.dds:
                 check("DDS field metadata and data survive runtime restart",
                       crash_job.call("DSPFFD", "FILE(QGPL/DDSDATA)", structured=True)["tables"][0]["rows"][1][8]=="Importe á" and

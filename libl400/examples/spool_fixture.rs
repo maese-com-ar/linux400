@@ -55,6 +55,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .map_err(io::Error::other)?;
             rights(L400Authority::Change).map_err(io::Error::other)?;
         }
+        "ownership-profiles" => {
+            for (name, uid) in [("COMPILEUSER", 1001), ("NOBODY", 65534), ("ROOT", 0)] {
+                let path = root.join("QSYS").join(name);
+                if l400::identity::user_name(uid)?
+                    .as_deref()
+                    .map(str::to_ascii_uppercase)
+                    .as_deref()
+                    != Some(name)
+                {
+                    return Err("Synthetic UID/name binding missing".into());
+                }
+                if !path.exists() {
+                    fs::write(&path, [])?;
+                }
+                xattr::set(&path, "user.l400.objtype", b"*USRPRF")?;
+                xattr::set(
+                    &path,
+                    auth::L400_PROFILE_UID_ATTR,
+                    uid.to_string().as_bytes(),
+                )?;
+                xattr::set(&path, object::L400_OWNER_ATTR, b"ROOT")?;
+                auth::set_object_authorities(
+                    &path,
+                    &[
+                        ("ROOT".into(), L400Authority::All),
+                        ("COMPILEUSER".into(), L400Authority::Change),
+                        ("NOBODY".into(), L400Authority::Change),
+                        ("*PUBLIC".into(), L400Authority::Exclude),
+                    ]
+                    .into(),
+                )
+                .map_err(io::Error::other)?;
+            }
+        }
         "revoke" => rights(L400Authority::Exclude).map_err(io::Error::other)?,
         "restore" => rights(L400Authority::Change).map_err(io::Error::other)?,
         "grant-library" => auth::set_object_authorities(

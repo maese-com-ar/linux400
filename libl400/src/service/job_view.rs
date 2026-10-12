@@ -16,6 +16,9 @@ pub struct JobView {
     pub command: String,
     pub process_id: Option<u32>,
     pub result: Option<String>,
+    pub observation: Option<String>,
+    pub sample: Option<crate::scheduler::ProcessSample>,
+    pub execution_seconds: Option<u64>,
 }
 
 impl JobView {
@@ -99,6 +102,78 @@ impl JobView {
                 {
                     return Err(invalid("Running job omitted worker identity"));
                 }
+                let extra = [
+                    "PROCESS_OBSERVATION",
+                    "PROCESS_STATE",
+                    "CPU_MS",
+                    "RSS_KIB",
+                    "VIRTUAL_KIB",
+                ];
+                let provided = extra
+                    .iter()
+                    .filter(|name| columns.contains_key(**name))
+                    .count();
+                if provided != 0 && provided != extra.len() {
+                    return Err(invalid("Incomplete process observation"));
+                }
+                let mut observation = None;
+                let mut sample = None;
+                if provided != 0 {
+                    let value = required("PROCESS_OBSERVATION")?;
+                    if !["CURRENT", "NOT_CURRENT", "UNAVAILABLE", "NOT_APPLICABLE"].contains(&value)
+                    {
+                        return Err(invalid("Unknown process observation"));
+                    }
+                    observation = Some(value.into());
+                    if value == "CURRENT" {
+                        if !matches!(
+                            state,
+                            JobState::Running | JobState::RunningHeld | JobState::Ending
+                        ) || process_id.is_none()
+                        {
+                            return Err(invalid("Measurement outside current process"));
+                        }
+                        let state = required("PROCESS_STATE")?;
+                        if state.len() != 1 || !b"RSDZTWtXxIKP".contains(&state.as_bytes()[0]) {
+                            return Err(invalid("Invalid Linux process state"));
+                        }
+                        let numeric = |name| -> io::Result<u64> {
+                            required(name)?
+                                .parse()
+                                .map_err(|_| invalid("Invalid process measurement"))
+                        };
+                        sample = Some(crate::scheduler::ProcessSample {
+                            state: state.into(),
+                            cpu_ms: numeric("CPU_MS")?,
+                            rss_kib: numeric("RSS_KIB")?,
+                            virtual_kib: numeric("VIRTUAL_KIB")?,
+                        });
+                    } else if extra[1..].iter().any(|name| row[columns[*name]].is_some()) {
+                        return Err(invalid("Non-current observation contains measurements"));
+                    }
+                }
+                let execution_seconds = if columns.contains_key("HOST_EXECUTION_SECONDS")
+                    || columns.contains_key("EFFECTIVE_EXECUTION_SECONDS")
+                {
+                    if !columns.contains_key("HOST_EXECUTION_SECONDS")
+                        || !columns.contains_key("EFFECTIVE_EXECUTION_SECONDS")
+                    {
+                        return Err(invalid("Incomplete batch execution budget"));
+                    }
+                    let host = required("HOST_EXECUTION_SECONDS")?
+                        .parse::<u64>()
+                        .map_err(|_| invalid("Invalid host budget"))?;
+                    crate::scheduler::execution::validate(host)?;
+                    let effective = required("EFFECTIVE_EXECUTION_SECONDS")?
+                        .parse::<u64>()
+                        .map_err(|_| invalid("Invalid effective budget"))?;
+                    if effective == 0 || effective > host {
+                        return Err(invalid("Invalid effective budget"));
+                    }
+                    Some(effective)
+                } else {
+                    None
+                };
                 Ok(Self {
                     number,
                     name: required("NAME")?.into(),
@@ -110,6 +185,9 @@ impl JobView {
                     command: required("COMMAND")?.into(),
                     process_id,
                     result: row[columns["RESULT"]].clone(),
+                    execution_seconds,
+                    observation,
+                    sample,
                 })
             })
             .collect()
@@ -165,6 +243,34 @@ mod tests {
         }
     }
     #[test]
+    fn captured_execution_budget_extension_is_finite_and_complete() {
+        let mut r = response(JobState::Running, Some("1234"));
+        r.tables[0].columns.extend([
+            "HOST_EXECUTION_SECONDS".into(),
+            "EFFECTIVE_EXECUTION_SECONDS".into(),
+        ]);
+        r.tables[0].rows[0].extend([Some("45".into()), Some("45".into())]);
+        assert_eq!(JobView::decode(&r).unwrap()[0].execution_seconds, Some(45));
+        for (host, effective) in [
+            ("0", "0"),
+            ("121", "30"),
+            ("45", "46"),
+            ("45", "0"),
+            ("bad", "30"),
+        ] {
+            let mut bad: Response =
+                serde_json::from_value(serde_json::to_value(&r).unwrap()).unwrap();
+            let length = bad.tables[0].rows[0].len();
+            bad.tables[0].rows[0][length - 2] = Some(host.into());
+            bad.tables[0].rows[0][length - 1] = Some(effective.into());
+            assert!(JobView::decode(&bad).is_err());
+        }
+        r.tables[0].columns.pop();
+        r.tables[0].rows[0].pop();
+        assert!(JobView::decode(&r).is_err());
+    }
+
+    #[test]
     fn pending_and_running_hold_remain_distinct_and_number_is_not_pid() {
         let pending = JobView::decode(&response(JobState::Held, None))
             .unwrap()
@@ -215,5 +321,56 @@ mod tests {
                 .to_string()
                 .contains("CPF0001")
         );
+    }
+    #[test]
+    fn process_observation_requires_complete_current_identity_and_never_fabricates_zero() {
+        let mut r = response(JobState::Running, Some("1234"));
+        r.tables[0].columns.extend(
+            [
+                "PROCESS_OBSERVATION",
+                "PROCESS_STATE",
+                "CPU_MS",
+                "RSS_KIB",
+                "VIRTUAL_KIB",
+            ]
+            .map(String::from),
+        );
+        r.tables[0].rows[0].extend([
+            Some("CURRENT".into()),
+            Some("S".into()),
+            Some("10".into()),
+            Some("40".into()),
+            Some("128".into()),
+        ]);
+        assert_eq!(
+            JobView::decode(&r).unwrap()[0]
+                .sample
+                .as_ref()
+                .unwrap()
+                .cpu_ms,
+            10
+        );
+        for change in 0..4 {
+            let mut bad = response(JobState::Running, Some("1234"));
+            bad.tables[0]
+                .columns
+                .extend(r.tables[0].columns[11..].iter().cloned());
+            bad.tables[0].rows[0].extend(r.tables[0].rows[0][11..].iter().cloned());
+            match change {
+                0 => bad.tables[0].rows[0][11] = Some("NOT_CURRENT".into()),
+                1 => bad.tables[0].rows[0][13] = Some("-1".into()),
+                2 => bad.tables[0].rows[0][12] = Some("bad".into()),
+                _ => {
+                    bad.tables[0].rows[0].pop();
+                    bad.tables[0].columns.pop();
+                }
+            }
+            assert!(JobView::decode(&bad).is_err());
+        }
+        r.tables[0].rows[0][11] = Some("UNAVAILABLE".into());
+        for v in &mut r.tables[0].rows[0][12..] {
+            *v = None;
+        }
+        assert!(JobView::decode(&r).unwrap()[0].sample.is_none());
     }
 }

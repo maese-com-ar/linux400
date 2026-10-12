@@ -1,4 +1,4 @@
-//! Bounded static message definitions. No parameter substitution or implicit send.
+//! Bounded immutable message definitions with explicit UTF-8 variables.
 use super::{CommandOutput, ResultTable};
 use crate::{
     auth::{L400Authority, L400Identity},
@@ -20,7 +20,13 @@ struct Definition {
     id: String,
     kind: String,
     text: String,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    parameters: usize,
 }
+fn is_zero(value: &usize) -> bool {
+    *value == 0
+}
+
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Catalog {
@@ -30,17 +36,24 @@ struct Catalog {
 impl Catalog {
     fn empty() -> Self {
         Self {
-            version: 1,
+            version: 2,
             definitions: vec![],
         }
     }
     fn validate(&self) -> Result<()> {
-        if self.version != 1 || self.definitions.len() > DEFINITION_LIMIT {
+        if !matches!(self.version, 1 | 2) || self.definitions.len() > DEFINITION_LIMIT {
             return Err(invalid("Invalid message catalog version or capacity"));
         }
         let mut ids = BTreeSet::new();
         for definition in &self.definitions {
             validate_id(&definition.id)?;
+            if self.version == 1 && definition.parameters != 0 {
+                return Err(invalid(
+                    "Message catalog version does not support variables",
+                ));
+            }
+            crate::message_parameters::validate_template(&definition.text, definition.parameters)
+                .map_err(invalid)?;
             if !ids.insert(&definition.id)
                 || !matches!(definition.kind.as_str(), "*INQ" | "*INFO" | "*DIAG")
                 || definition.text.is_empty()
@@ -67,13 +80,21 @@ impl Catalog {
         if bytes.len() > BYTE_LIMIT {
             return Err(invalid("Message catalog exceeds 2000 encoded bytes"));
         }
+        let header: serde_json::Value = serde_json::from_slice(bytes).map_err(invalid)?;
+        if header["version"] == 1
+            && header["definitions"]
+                .as_array()
+                .is_some_and(|d| d.iter().any(|d| d.get("parameters").is_some()))
+        {
+            return Err(invalid("Legacy message catalog cannot declare variables"));
+        }
         let catalog: Self = serde_json::from_slice(bytes).map_err(invalid)?;
         catalog.validate()?;
         Ok(catalog)
     }
     fn add(&mut self, definition: Definition) -> Result<()> {
         let mut proposed = Self {
-            version: self.version,
+            version: 2,
             definitions: self.definitions.clone(),
         };
         proposed.definitions.push(definition);
@@ -114,7 +135,7 @@ pub(super) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result
     let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
     let allowed: &[&str] = match command {
         "CRTMSGF" => &["MSGF", "TEXT"],
-        "ADDMSGD" => &["MSGF", "MSGID", "MSGTYPE", "MSG"],
+        "ADDMSGD" => &["MSGF", "MSGID", "MSGTYPE", "MSG", "PARMS"],
         "DSPMSGD" => &["MSGF", "MSGID"],
         _ => return Err(invalid("Unsupported message file command")),
     };
@@ -186,6 +207,14 @@ pub(super) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result
             id: required("MSGID")?,
             kind: required("MSGTYPE")?,
             text: required("MSG")?,
+            parameters: fields
+                .get("PARMS")
+                .map(|n| {
+                    n.parse::<usize>()
+                        .map_err(|_| invalid("PARMS must be a number from zero to eight"))
+                })
+                .transpose()?
+                .unwrap_or(0),
         })?;
         super::filesystem::attributes(
             &root,
@@ -202,7 +231,7 @@ pub(super) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result
         }
     }
     let table = ResultTable {
-        columns: ["MSGID", "MSGTYPE", "TEXT"]
+        columns: ["MSGID", "MSGTYPE", "TEXT", "PARMS"]
             .into_iter()
             .map(String::from)
             .collect(),
@@ -210,7 +239,14 @@ pub(super) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result
             .definitions
             .into_iter()
             .filter(|d| fields.get("MSGID").is_none_or(|id| id == &d.id))
-            .map(|d| vec![Some(d.id), Some(d.kind), Some(d.text)])
+            .map(|d| {
+                vec![
+                    Some(d.id),
+                    Some(d.kind),
+                    Some(d.text),
+                    Some(d.parameters.to_string()),
+                ]
+            })
             .collect(),
     };
     Ok(CommandOutput {
@@ -223,6 +259,7 @@ pub(super) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result
 pub(super) fn resolve(
     spec: &str,
     message_id: &str,
+    arguments: &[String],
 ) -> Result<(String, crate::messaging::Kind, String)> {
     validate_id(message_id)?;
     let root = object::resolve_l400_root();
@@ -268,7 +305,10 @@ pub(super) fn resolve(
         "*DIAG" => crate::messaging::Kind::Diagnostic,
         _ => return Err(invalid("Invalid message definition type")),
     };
-    Ok((id, kind, definition.text))
+    let text =
+        crate::message_parameters::expand(&definition.text, definition.parameters, arguments)
+            .map_err(invalid)?;
+    Ok((id, kind, text))
 }
 
 #[cfg(test)]
@@ -279,6 +319,38 @@ mod tests {
             id: id.into(),
             kind: "*INFO".into(),
             text: text.into(),
+            parameters: 0,
+        }
+    }
+    #[test]
+    fn legacy_literals_are_not_templates_and_upgrade_only_on_addition() {
+        let old = br#"{"version":1,"definitions":[{"id":"APP0001","kind":"*INFO","text":"literal {1} {{"}]}"#;
+        let mut catalog = Catalog::decode(old).unwrap();
+        assert_eq!(catalog.version, 1);
+        assert_eq!(
+            crate::message_parameters::expand(&catalog.definitions[0].text, 0, &[]).unwrap(),
+            "literal {1} {{"
+        );
+        let mut dynamic = definition("APP0002", "Pedido {1}");
+        dynamic.parameters = 1;
+        catalog.add(dynamic).unwrap();
+        assert_eq!(catalog.version, 2);
+        assert_eq!(
+            Catalog::decode(&catalog.encode().unwrap()).unwrap(),
+            catalog
+        );
+        assert!(Catalog::decode(br#"{"version":1,"definitions":[{"id":"APP0001","kind":"*INFO","text":"{1}","parameters":0}]}"#).is_err());
+    }
+    #[test]
+    fn invalid_variable_definition_preserves_catalog_and_bounds() {
+        let mut catalog = Catalog::empty();
+        catalog.add(definition("APP0001", "unchanged")).unwrap();
+        let before = catalog.encode().unwrap();
+        for (text, parameters) in [("{2}", 1), ("{1}", 2), ("{1}", 9)] {
+            let mut d = definition("APP0002", text);
+            d.parameters = parameters;
+            assert!(catalog.add(d).is_err());
+            assert_eq!(catalog.encode().unwrap(), before);
         }
     }
     #[test]
@@ -307,7 +379,7 @@ mod tests {
             assert_eq!(catalog.encode().unwrap(), original);
         }
         for bytes in [
-            b"{\"version\":2,\"definitions\":[]}".as_slice(),
+            b"{\"version\":3,\"definitions\":[]}".as_slice(),
             b"{\"version\":1,\"version\":1,\"definitions\":[]}",
             b"{\"version\":1,\"definitions\":[],\"unknown\":0}",
             b"{}",
@@ -405,7 +477,8 @@ mod tests {
                 vec![
                     Some("APP0001".into()),
                     Some("*INQ".into()),
-                    Some("Continue?".into())
+                    Some("Continue?".into()),
+                    Some("0".into())
                 ]
             );
             assert!(execute(None, "DSPMSGD", "MSGF(QGPL/MESSAGES) MSGID(APP0002)").is_err());

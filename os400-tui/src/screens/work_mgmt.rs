@@ -69,6 +69,9 @@ pub struct WorkManagement {
     child_open: bool,
     detail_open: bool,
     session: Option<SessionContext>,
+    query_command: String,
+    query_arguments: Vec<String>,
+    query_error: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,17 +82,66 @@ enum PendingJobAction {
 
 impl WorkManagement {
     pub fn new() -> Self {
-        Self::create(None)
+        Self::create(None, "WRKUSRJOB".into(), vec!["USER(*ALL)".into()], None)
     }
     pub fn with_session(session: SessionContext) -> Self {
-        Self::create(Some(session))
+        Self::create(
+            Some(session),
+            "WRKUSRJOB".into(),
+            vec!["USER(*ALL)".into()],
+            None,
+        )
+    }
+    pub fn with_command(raw: Option<&str>, session: SessionContext) -> Self {
+        let raw = raw.unwrap_or("WRKACTJOB");
+        let config = (|| -> Result<(String, Vec<String>), String> {
+            let tokens = l400::cl::tokenize(raw).map_err(|e| e.to_string())?;
+            let cmd = tokens
+                .first()
+                .ok_or("Job command required")?
+                .to_ascii_uppercase();
+            if !["WRKACTJOB", "WRKUSRJOB"].contains(&cmd.as_str()) {
+                return Err("Unsupported job view".into());
+            }
+            if tokens[1..]
+                .iter()
+                .any(|t| l400::cl::named_argument(t).ok().flatten().is_none())
+            {
+                return Err("Keyword job view parameters required".into());
+            }
+            let fields =
+                l400::cl::parse_fields(&tokens[1..].join(" ")).map_err(|e| e.to_string())?;
+            if cmd == "WRKACTJOB" {
+                if !fields.is_empty() {
+                    return Err("WRKACTJOB parameters unsupported in this subset".into());
+                }
+                return Ok((cmd, vec![]));
+            }
+            if fields.keys().any(|k| k != "USER") {
+                return Err("Unsupported WRKUSRJOB parameter".into());
+            }
+            let user = fields.get("USER").map(String::as_str).unwrap_or("*CURRENT");
+            if !["*CURRENT", "*ALL"].contains(&user) {
+                return Err("USER must be *CURRENT or *ALL".into());
+            }
+            Ok((cmd, vec![format!("USER({user})")]))
+        })();
+        match config {
+            Ok((cmd, args)) => Self::create(Some(session), cmd, args, None),
+            Err(e) => Self::create(Some(session), "WRKACTJOB".into(), vec![], Some(e)),
+        }
     }
     fn authenticated(&self) -> bool {
         self.session
             .as_ref()
             .is_some_and(SessionContext::uses_runtime)
     }
-    fn create(session: Option<SessionContext>) -> Self {
+    fn create(
+        session: Option<SessionContext>,
+        query_command: String,
+        query_arguments: Vec<String>,
+        query_error: Option<String>,
+    ) -> Self {
         let authenticated = session.as_ref().is_some_and(SessionContext::uses_runtime);
         let mut screen = Self {
             jobs: Vec::new(),
@@ -119,6 +171,9 @@ impl WorkManagement {
             child_open: false,
             detail_open: false,
             session,
+            query_command,
+            query_arguments,
+            query_error,
         };
         screen.refresh();
         screen
@@ -146,14 +201,34 @@ impl WorkManagement {
     }
 
     fn load_jobs(&self) -> Result<Vec<JobInfo>, String> {
+        if let Some(error) = &self.query_error {
+            return Err(error.clone());
+        }
         if self.authenticated() {
             let response = self
                 .session
                 .as_ref()
                 .unwrap()
-                .execute_runtime("WRKUSRJOB", &["USER(*ALL)".into()])?;
+                .execute_runtime(&self.query_command, &self.query_arguments)?;
             return l400::service::JobView::decode(&response)
-                .map(|jobs| jobs.into_iter().map(JobInfo::from_durable).collect())
+                .and_then(|jobs| {
+                    if self.query_command == "WRKACTJOB"
+                        && jobs.iter().any(|j| {
+                            !matches!(
+                                j.state,
+                                l400::scheduler::JobState::Starting
+                                    | l400::scheduler::JobState::Running
+                                    | l400::scheduler::JobState::RunningHeld
+                                    | l400::scheduler::JobState::Ending
+                            )
+                        })
+                    {
+                        return Err(std::io::Error::other(
+                            "Non-active job in WRKACTJOB response",
+                        ));
+                    }
+                    Ok(jobs.into_iter().map(JobInfo::from_durable).collect())
+                })
                 .map_err(|error| error.to_string());
         }
         list_jobs()
@@ -284,7 +359,8 @@ impl WorkManagement {
 
     fn show_detail(&mut self) {
         self.detail = self.selected_job().map(|job| {
-            if let Some(durable) = &job.durable { return format!("Job: {} Number: {} User: {} State: {:?} Queue: {} SBS: {}\nCommand: {}\nResult: {}", durable.name, durable.number, durable.user, durable.state, durable.queue, durable.subsystem, durable.command, durable.result.as_deref().unwrap_or("Pending")); }
+            if let Some(durable)=&job.durable {let mut text=format!("Job: {} Number: {} User: {} State: {:?} Queue: {} SBS: {}\nCommand: {}\nResult: {}\nProcess observation: {}",durable.name,durable.number,durable.user,durable.state,durable.queue,durable.subsystem,durable.command,durable.result.as_deref().unwrap_or("Pending"),durable.observation.as_deref().unwrap_or("Unavailable"));if let Some(seconds)=durable.execution_seconds{text.push_str(&format!(" (Linux budget: {seconds}s)"));}
+            if let Some(sample)=&durable.sample{text.push_str(&format!("\nLinux state: {} CPU ms(process): {}\nRSS KiB(estimate): {} Virtual KiB: {}",sample.state,sample.cpu_ms,sample.rss_kib,sample.virtual_kib));}return text;}
             format!(
                 "Job: {}  PID: {}  User: {}  Status: {}  SBS: {}\nCommand: {}\nLog: {}",
                 job.name, job.pid, job.user, job.status, job.subsystem, job.command, job.log_path
@@ -699,7 +775,11 @@ impl WorkManagement {
             area,
             "",
             if self.authenticated() {
-                "Work with Durable Jobs"
+                if self.query_command == "WRKACTJOB" {
+                    "Work with Active Jobs"
+                } else {
+                    "Work with User Jobs"
+                }
             } else {
                 "Work with Active Jobs"
             },
@@ -739,11 +819,12 @@ impl WorkManagement {
         self.table.render(frame, area);
 
         if let Some(detail) = &self.detail {
+            let height = if self.detail_open { 8 } else { 5 }.min(area.height);
             let popup = Rect::new(
                 area.x.saturating_add(2),
-                area.y.saturating_add(area.height.saturating_sub(5)),
+                area.y.saturating_add(area.height.saturating_sub(height)),
                 area.width.saturating_sub(4),
-                5.min(area.height),
+                height,
             );
             let block = Block::default()
                 .title(" Job detail ")
@@ -780,7 +861,7 @@ impl WorkManagement {
             ]
         };
         HelpBar::new()
-            .command("WRKACTJOB")
+            .command(&self.query_command)
             .actions(actions)
             .render(frame, area);
     }
@@ -1047,5 +1128,51 @@ mod tests {
                 .contains("CPF0001 authority denied")
         );
         assert_eq!(worker.join().unwrap()[0].command, "WRKUSRJOB");
+    }
+    #[test]
+    fn active_and_user_job_routes_preserve_query_and_completed_jobs_leave_active_panel() {
+        use crate::screens::job_test_support::{job, rows, server};
+        use l400::scheduler::JobState;
+        let (_root, session, worker) = server(vec![
+            rows(&[job(7, JobState::Running, Some(1234))]),
+            rows(&[]),
+        ]);
+        let mut screen = WorkManagement::with_command(Some("WRKACTJOB"), session);
+        assert_eq!(screen.jobs.len(), 1);
+        screen.refresh();
+        assert!(screen.jobs.is_empty());
+        for r in worker.join().unwrap() {
+            assert_eq!(r.command, "WRKACTJOB");
+            assert!(r.arguments.is_empty());
+        }
+        let (_root, session, worker) =
+            server(vec![rows(&[job(7, JobState::Completed, Some(1234))])]);
+        let screen = WorkManagement::with_command(Some("WRKUSRJOB USER(*CURRENT)"), session);
+        assert_eq!(screen.jobs.len(), 1);
+        let r = worker.join().unwrap();
+        assert_eq!(r[0].command, "WRKUSRJOB");
+        assert_eq!(r[0].arguments, ["USER(*CURRENT)"]);
+    }
+    #[test]
+    fn active_view_rejects_terminal_response_and_invalid_parameters_without_fallback() {
+        use crate::screens::job_test_support::{job, rows, server};
+        use l400::scheduler::JobState;
+        let (_root, session, worker) =
+            server(vec![rows(&[job(7, JobState::Completed, Some(1234))])]);
+        let screen = WorkManagement::with_command(Some("WRKACTJOB"), session);
+        assert!(screen.jobs.is_empty());
+        assert!(screen.detail.as_ref().unwrap().contains("Non-active"));
+        assert_eq!(worker.join().unwrap().len(), 1);
+        for raw in [
+            "WRKACTJOB USER(*ALL)",
+            "WRKUSRJOB USER(OTHER)",
+            "WRKUSRJOB USER(*ALL) USER(*CURRENT)",
+            "WRKJOB JOB(1)",
+        ] {
+            let session = crate::SessionContext::new(0);
+            let screen = WorkManagement::with_command(Some(raw), session);
+            assert!(screen.query_error.is_some());
+            assert!(screen.jobs.is_empty());
+        }
     }
 }

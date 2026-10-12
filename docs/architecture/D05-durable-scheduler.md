@@ -14,6 +14,13 @@ La ruta de directorio se proporciona explícitamente; no se toma de variables de
 
 El esquema es nuevo y separado del registry PID histórico: no se lo migra ni se lo sobrescribe. En esta primera base se conserva un snapshot completo por cambio. El límite explícito impide crecimiento ilimitado; retención, migraciones futuras, escala y backup consistente se deben diseñar antes de adopción operacional.
 
+La lectura del snapshot y del ledger de sesiones aplica el límite también al
+stream después de fstat: consume como máximo límite+1 y rechaza ese byte extra
+antes de parsear. Crecimiento concurrente o error de lectura no devuelve un
+snapshot parcial ni lo reescribe. TZif mantiene su límite1MiB con la misma
+comprobación sobre los bytes leídos; no cambia reglas de zona ni migraciones.
+Esto evita que un tamaño inicialmente válido implique lectura ilimitada.
+
 ## Identidad, orden y cupos
 
 Cada job recibe un número persistente monótono que nunca depende de su PID. Conserva nombre, cola, comando, contexto (UID/GID, grupos, perfil, biblioteca actual y library list), prioridad, estado y resultado. No hay reintentos ni resubmission implícitos. El número se asigna únicamente después de validar y persistir el cambio.
@@ -694,3 +701,13 @@ purga/retención ilimitada ni garantía de equidad/latencia de dispatch. Worker
 vuelve a comprobar originales y autoridad antes de CALL; revocar sólo *ALL puede
 detener generación mientras *USE aún permite miembros ya admitidos. No se acepta
 G05 completo, ISO ni full por pruebas de este subconjunto en userspace.
+
+## Continuación: barrera de fallos de workers D05O
+
+Panic consumido por tick o error de finalización deja latch de fallo del manager;
+otro tick no despacha. Join devuelve Result, une todo y clasifica admisiones
+sin resultado como Interrupted conservando identidad. Runtime propaga fallo de
+batch/connection y aún limpia spool; conexiones terminadas se unen y liberan
+cupo incluso con panic. Store poisoned exige reopen/recovery, sin replay ni
+RCVJOB automático. Autoridad/CONFIRM/identidad viva siguen vigentes. D05O y
+resume precisan evidencia, trabajo cloud y aceptación externa; G05 sigue abierto.

@@ -69,6 +69,7 @@ impl JobWaitView {
                 | "TIMEOUT"
                 | "ABORTED"
                 | "INTERRUPTED"
+                | "HISTORY_REMOVED"
         ) || active != (state == "WAITING")
             || message == Some(0)
             || state == "NO_WAIT" && (queue.is_some() || message.is_some())
@@ -89,6 +90,23 @@ impl JobWaitView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn removed_history_is_inactive_and_still_requires_bound_identity() {
+        let mut r = response();
+        r.tables[0].rows[0][4] = Some("HISTORY_REMOVED".into());
+        assert!(JobWaitView::decode(&r, 7).is_err());
+        r.tables[0].rows[0][5] = Some("NO".into());
+        let view = JobWaitView::decode(&r, 7).unwrap();
+        assert!(!view.active);
+        assert_eq!(view.state, "HISTORY_REMOVED");
+        for column in [1, 2, 3] {
+            let mut missing = response();
+            missing.tables[0].rows[0][4] = Some("HISTORY_REMOVED".into());
+            missing.tables[0].rows[0][5] = Some("NO".into());
+            missing.tables[0].rows[0][column] = None;
+            assert!(JobWaitView::decode(&missing, 7).is_err());
+        }
+    }
     fn response() -> Response {
         super::super::messages::wait_table(
             7,

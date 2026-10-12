@@ -1,6 +1,16 @@
 # Linux/400 — Estado del producto
 
-Revisión: 2026-10-09. Linux/400 dispone de una base de ejecución y desarrollo integrada. La distribución completa permanece en construcción conforme al [plan de implementación](plan/implementation_plan.md).
+Revisión: 2026-10-11. Linux/400 dispone de una base de ejecución y desarrollo integrada. La distribución completa permanece en construcción conforme al [plan de implementación](plan/implementation_plan.md).
+
+Continuación CL C: [D05X](architecture/D05X-cl-escape-propagation.md) implementa
+*ESCAPE* al nivel actual, con monitor del comando antes del programa y CPF exacto
+propagado al llamador si no se captura, sin reejecutar el comando. No incluye
+MSGF/colas de escape generales, LLVM ni aceptación operacional; ownership de
+writer permanece inmutable. [D05Y](architecture/D05Y-ibm-outq-ownership-rename.md) añade transferencia directa de propiedad de OUTQ y renombre de cola registrada vacía con recuperación conjunta; operación completa sigue pendiente.
+
+[D05Z](architecture/D05Z-keyed-data-queue-equality.md) añade DTAQ persistente por clave exacta (sled), read consumidor y peek no consumidor; [D05AA](architecture/D05AA-keyed-data-queue-console.md) añade vista dedicada EQ. [D05AB](architecture/D05AB-keyed-data-queue-orders.md) implementa las seis comparaciones con menor clave binaria calificante y FIFO entre iguales. [D05AC](architecture/D05AC-keyed-data-queue-operator-console.md) integra operadores en TUI y consolida aceptación cloud acotada. Colación IBM equivalente, ABI general y aceptación siguen pendientes.
+
+[D05AD](architecture/D05AD-active-job-process-observation.md) separa vista activa de historial y añade observaciones de CPU/memoria ligadas a identidad del proceso, probadas en batch PostgreSQL cloud. No enforcement agregado ni jobs largos.
 
 ## Capacidades disponibles
 
@@ -99,3 +109,75 @@ evicción automática. La validación de saturación y recuperación se amplía 
 nuevos endpoints. Sustitución, recepción/ACK y política de retención necesitan
 las decisiones enumeradas en [propuesta D05H](architecture/D05H-message-next-contract.md);
 la propuesta no está aprobada ni habilitada y no resuelve la demo PostgreSQL.
+
+Decisión de producto2026-10-10: UTF-8 en mensajes y prioridad de experiencia
+AS/400 coherente sin requisito binario/interoperabilidad IBM. D05I especifica
+variables explícitas conservando literales y autoridades. SSH directo a terminal
+del producto sin fallback shell queda como requisito posterior, sin configuración
+de accesos reales autorizada. ISO sigue pendiente por CDN; commits nuevos locales
+sin Actions/push, no gates aceptados.
+
+Entrada SSH del template: preflight anterior a perfiles/rescate, exec directo
+a la TUI y cierre en salida/fallo, sin shell fallback. Ocho tests PTY locales;
+no servidor SSH real ni configuración aplicada. Identidad/autorización runtime
+existentes. E2E SSH y gates permanecen pendientes.
+
+E2E SSH/TUI (2026-10-10): 23 comprobaciones en contenedor sin red externa,
+loopback22222 no publicado, UID1001/claves sintéticos descartados. Sign On
+y entrada usable80x24/132x27, F3, desconexión y SIGTERM cierran y restauran
+terminal sin shell. No servidor host/Oracle modificado, ISO/deployment ni login
+posterior de perfil/runtime certificados. Tres regresiones de dependencias y
+ocho de entrada pasan; artefactos Rust existentes reutilizados.
+
+ACK aprobado e implementado (2026-10-10): L400ACKMSG marca atendido con
+historial/actor/clave durables, sin consumo de reply ni liberación de capacidad.
+UI7 revisión distinta de6 respuesta; permisos de lectura/respuesta/confirmación
+se revalidan. SnapshotMSGQ6, metadata39; migración conserva registros previos.
+Pruebas Rust y sondas nativas documentadas en resume. Eliminación
+administrativa separada implementada según D05L: sólo atendidos, *ALL actual,
+decisiones acotadas sin payload y bloqueo de entrega viva. Libera slots vivos
+sin readmisión, TTL ni purga automática. D05M permite observación histórica inactiva
+de waits tras retirada; retención operacional completa sigue pendiente. WIP/gates abiertos, sin
+push/Actions; evidencia y alcance vigente en resume.
+
+Reconciliación F05 ampliada (D05N/D05O): joins de writers siguen supervisados,
+Running huérfano se interrumpe sin replay, fallo batch no desaparece al retirar
+handle y cierre propaga panic/finalización incierta. Conexiones se unen y su
+cupo se libera al fallar. Se conserva revisión/autoridad vigente, retención manual
+sin TTL inventado y alcance completo; evidencia/pendientes G05 en resume.
+
+Pasada acotada D05P: creación de thread fallida queda LaunchError sin ejecución,
+reserva/publicación batch se serializan y pérdida de log después del efecto
+bloquea supervisión/replay. Cuatro regresiones nuevas cierran ventanas de
+lanzamiento/binding/log y concurrencia; no certifican G05 ni destinos reales.
+Lista finita cloud/aceptación externa y evidencia en D05P/resume.
+
+D05Q añade historial durable y acotado de comandos por job/sesión batch:
+intención antes del despacho, resultado posterior y referencias a mensajes/spool,
+sin copiar argumentos o payload privado. DSPJOBLOG lo presenta durante ejecución
+y tras interrupción; fallo de historia bloquea/requiere revisión, no replay.
+Continúan pendientes el job log operacional completo, recepción/escape general,
+drivers/destinos reales y aceptación externa G05; evidencia vigente en resume.
+
+D05R añade RCVMSG no consumidor (llegada, no espera de reply), reautorización de
+cola/NSS y salidas CL C; ACK/reply/removal siguen separados. Writer sintético usa
+interfaz privada de driver con claim/actor y recibo exactos; mocks no activan
+ningún destino. Consumo/escape general, salida real y G05 permanecen pendientes.
+
+D05S integra WRKSPLF JOB y la pestaña Spool de WRKJOB: número, SessionId y origen
+históricos exactos con autoridad actual de job/OUTQ. Vista de metadatos, sin
+fallback. Recorrido nativo une job/log/spool y writer sintético con restart;
+job logs completos, consumo/escape general, full/destinos reales y G05 pendientes.
+
+D05AE agrega diagnóstico de causa de interrupción y pruebas de ciclo de vida batch,
+conservando límites actuales. Jobs largos no están habilitados: ver
+[contrato y pendientes](architecture/D05AE-bounded-call-lifecycle.md).
+
+D05AF separa ejecución batch durable y espera del cliente mediante presupuesto
+finito del host capturado en admisión, default30s intacto y opt-in de integración.
+ENDJOB *IMMED cancela también espera SQL del worker; CPU/RSS de proceso no se
+presentan como recursos agregados. [Contrato/limitaciones](architecture/D05AF-finite-batch-host-budget.md).
+
+D05AG permite TIMEOUT Linux explícito31..120 en CLS v3, con scheduler12 y
+reserva AS declarada. Defaults y clases v1/v2<=30 permanecen.
+[Contrato y límites](architecture/D05AG-classified-long-batch.md).

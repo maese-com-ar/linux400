@@ -1,5 +1,17 @@
 # Linux/400 command matrix
 
+Continuación 2026-10-11, metadata45: [D05Y](architecture/D05Y-ibm-outq-ownership-rename.md) incorpora CHGOBJOWN directo y RNMOBJ OBJTYPE(*OUTQ) NEWOBJ(...) para colas sintéticas vacías, incluidas registradas. Nivel partial: ACL legacy conservadora, mismo LIB, recuperación conjunta; sin destinos reales ni gate aceptado. L400RNMOUTQ conserva OBJID/CONFIRM revisados.
+
+Continuación metadata46: [D05Z](architecture/D05Z-keyed-data-queue-equality.md) añade CRTDTAQ SEQ(*KEYED)/KEYLEN, KEYHEX en send/read/display, EQ y PEEK explícito. Partial sled, sin conversión, comparaciones restantes/UI específica pendientes; no gate aceptado.
+
+Metadata47/D05AA: DSPDTAQ estructurado keyed distingue atributos sin selección y filas EQ con KEYLEN/KEYHEX/KEYORDER. Consola F8 selecciona clave y conserva el filtro revisado en efectos. NE/LT/LE/GT/GE continúan pendientes de regla de selección multi-key verificada.
+
+D05AB/metadata48: RCVDTAQ admite EQ/NE/LT/LE/GT/GE con menor clave binaria calificante, FIFO entre iguales y respuesta estructurada con clave elegida. Vista EQ preservada; ABI general/colación IBM y gates pendientes.
+
+Metadata49/D05AC: DSPDTAQ estructurado acepta seis operadores y filas con clave real para relacionales; TUI F8/Tab conserva umbral, confirma primera actual y valida recibo. Matriz cloud parcial, G05 completo abierto.
+
+Metadata50/D05AD: vistas de jobs incluyen observación de proceso verificada por PID/boot/start, CPU acumulada y RSS estimado; TUI conserva comando activo/histórico. No recursos agregados ni aceptación full.
+
 Fuente: `libl400/src/cmd.rs`, `libl400/src/bin/l400cmd.rs`, `libl400/src/ffi_commands.rs`, TUI y scripts de test al 2026-06-04.
 
 Niveles: L0 `planned`, L1 `stub-visible`, L2 `partial`, L3 `operational`, L4 `ibmi-shaped`, L5 `release-gated`.
@@ -157,3 +169,7 @@ SNDPGMMSG metadata36 admite TOMSGQ/KEY más MSGF/MSGID como alternativa exclusiv
 a MSG/MSGTYPE. Lookup autorizado actual, texto/tipo copiados y source durable
 schema3; retry no adopta catálogo reemplazado. KEYVAR CL C recibe número.
 Sin sustitución/escape/retención ni aceptación de gates; ver D05F.
+
+Metadata51 mantiene protocolo1 e incorpora presupuesto de ejecución Linux en tablas
+de jobs. Scheduler11 captura/migra límites del host; no añade parámetros IBM ni
+acepta campos de presupuesto en SBMJOB. Ver D05AF en arquitectura.

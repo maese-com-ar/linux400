@@ -16,6 +16,9 @@ pub(super) fn job(number: u64, state: JobState, pid: Option<u32>) -> l400::servi
         command: "CALL PGM(QGPL/P)".into(),
         process_id: pid,
         result: None,
+        observation: None,
+        sample: None,
+        execution_seconds: None,
     }
 }
 pub(super) fn status(code: &str, message: &str) -> Response {
@@ -75,6 +78,16 @@ pub(super) fn server(
     SessionContext,
     std::thread::JoinHandle<Vec<Request>>,
 ) {
+    server_with_optional_response(responses.into_iter().map(Some).collect())
+}
+
+pub(super) fn server_with_optional_response(
+    responses: Vec<Option<Response>>,
+) -> (
+    tempfile::TempDir,
+    SessionContext,
+    std::thread::JoinHandle<Vec<Request>>,
+) {
     let root = tempfile::tempdir().unwrap();
     let socket = root.path().join("runtime.sock");
     let listener = UnixListener::bind(&socket).unwrap();
@@ -100,6 +113,9 @@ pub(super) fn server(
         let mut requests = vec![];
         for response in responses {
             requests.push(read_frame(&mut stream).unwrap());
+            let Some(response) = response else {
+                break;
+            };
             write_frame(&mut stream, &response).unwrap();
         }
         requests

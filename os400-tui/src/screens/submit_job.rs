@@ -159,7 +159,7 @@ impl SubmitJob {
             tail
         );
         self.session.set_last_message(self.status.clone());
-        ScreenResult::goto(ScreenId::WorkManagement)
+        ScreenResult::with_data(ScreenId::WorkManagement, "WRKUSRJOB USER(*CURRENT)")
     }
 }
 

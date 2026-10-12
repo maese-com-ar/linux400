@@ -96,6 +96,7 @@ pub(super) fn validate(state: &Snapshot) -> io::Result<()> {
     for (id, cursor) in &state.cursors {
         let t = &cursor.template;
         t.zone.validate()?;
+        execution::validate(t.admission.host_execution_seconds)?;
         if *id == 0 || cursor.id != *id || !(1..=32).contains(&t.window) {
             return Err(invalid("Invalid cursor identity/window"));
         }
@@ -118,6 +119,7 @@ pub(super) fn validate(state: &Snapshot) -> io::Result<()> {
                 || job.command != a.command
                 || job.priority != a.priority
                 || job.policy != a.policy
+                || job.host_execution_seconds != a.host_execution_seconds
                 || job.binding != cursor.binding
             {
                 return Err(invalid("Cursor admission/ordinal changed"));
@@ -221,6 +223,7 @@ fn fill(
                 command: t.admission.command.clone(),
                 priority: t.admission.priority,
                 policy: t.admission.policy.clone(),
+                host_execution_seconds: t.admission.host_execution_seconds,
                 binding: c.binding.clone(),
                 occurrence: Some(occurrence.clone()),
                 series: None,

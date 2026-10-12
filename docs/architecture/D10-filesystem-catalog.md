@@ -47,7 +47,7 @@ La instancia del servicio coordina consultas, operaciones por registro y cambios
 
 La copia prepara y sincroniza el contenido antes de registrar su publicación. Conserva descripción, atributo, bits ordinarios de acceso y metadata del toolchain; retira bits setuid/setgid y no transfiere las concesiones del origen. `DATA(*NO)` sólo se admite para PF/LF PostgreSQL.
 
-La raíz, las intenciones, el área de preparación y la auditoría son privadas del servicio. Las rutas directas anteriores no utilizan este protocolo y no acreditan su contrato.
+La raíz, las intenciones, el área de preparación y la auditoría son privadas del servicio. Antes de replay, cada intención abierta exige archivo regular, dueño UID del servicio, enlace único y ausencia de permisos de grupo/otros. La apertura usa NOFOLLOW/NONBLOCK y el descriptor se comprueba antes de leer: una sustitución por FIFO no debe bloquear recovery. El límite existente de1MiB se comprueba también sobre la lectura (máximo límite+1) antes de parsear; no se acepta crecimiento posterior a fstat. Un rechazo conserva intención y catálogo sin reparar permisos ni realizar sus acciones. No cambia el schema ni adopta/reintenta jobs. Las rutas directas anteriores no utilizan este protocolo y no acreditan su contrato.
 
 ## Verificación y límites
 

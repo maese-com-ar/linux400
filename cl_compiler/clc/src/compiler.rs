@@ -201,7 +201,10 @@ fn inquiry_call(command: &crate::ast::Command) -> String {
                     || named_param(command, "MSGID").is_some() =>
             {
                 (
-                    &["MSGF", "MSGID", "TOMSGQ", "KEY", "KEYVAR"],
+                    &[
+                        "MSGF", "MSGID", "TOMSGQ", "KEY", "KEYVAR", "ARG1", "ARG2", "ARG3", "ARG4",
+                        "ARG5", "ARG6", "ARG7", "ARG8",
+                    ],
                     &["MSGF", "MSGID", "TOMSGQ", "KEY"],
                     &[("KEYVAR", 0)],
                 )
@@ -215,6 +218,20 @@ fn inquiry_call(command: &crate::ast::Command) -> String {
                 &["DTAARA", "POS", "LEN", "CLVAR"],
                 &["DTAARA", "CLVAR"],
                 &[("CLVAR", 4)],
+            ),
+            "RCVMSG" => (
+                &[
+                    "MSGQ", "MSGKEY", "RMV", "WAIT", "KEY", "MSGTYPE", "ATTENDED", "MSG", "RPY",
+                    "STATE", "KEYVAR", "DELIVERY",
+                ],
+                &["MSGQ"],
+                &[
+                    ("KEYVAR", 0),
+                    ("STATE", 1),
+                    ("MSG", 6),
+                    ("RPY", 7),
+                    ("DELIVERY", 9),
+                ],
             ),
             "L400WAITMSG" => (
                 &["MSGQ", "MSGKEY", "WAIT", "RPY", "STATE"],
@@ -317,6 +334,28 @@ fn generate_command_call(command: &crate::ast::Command) -> String {
         }
 
         "SNDPGMMSG" => {
+            if matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(k)|Value::StringLiteral(k)) if k.eq_ignore_ascii_case("*ESCAPE"))
+            {
+                let mut seen = BTreeSet::new();
+                let valid = command.parameters.iter().all(|p| matches!(p, Parameter::Named(k,_) if ["MSG","MSGTYPE","MSGID"].contains(&k.as_str()) && seen.insert(k))) && seen.contains(&"MSG".to_string());
+                let id = named_param(command, "MSGID")
+                    .map(value_to_string)
+                    .unwrap_or_else(|| "CPF9898".into())
+                    .to_ascii_uppercase();
+                if !valid
+                    || !valid_monitor_id(&id)
+                    || id == "CPF0000"
+                    || matches!(named_param(command, "MSGID"), Some(Value::Variable(_)))
+                {
+                    return "l400_set_status_cpf(\"CPF0006\");".into();
+                }
+                return format!(
+                    "l400_sndpgmmsg({}); l400_set_status_cpf({});",
+                    value_to_c_expr(&first_value(command, "MSG", "")),
+                    escape_c_string(&id)
+                );
+            }
+
             if named_param(command, "MSGF").is_some()
                 || named_param(command, "MSGID").is_some()
                 || named_param(command, "TOMSGQ").is_some()
@@ -530,8 +569,10 @@ fn condition_to_c(
 }
 
 fn generate_execution(command: &crate::ast::Command) -> String {
-    if matches!(command.name.as_str(), "L400WAITMSG" | "SNDRPY" | "DSPMSG")
-        || (command.name == "RTVDTAARA" && named_param(command, "CLVAR").is_some())
+    if matches!(
+        command.name.as_str(),
+        "RCVMSG" | "L400WAITMSG" | "SNDRPY" | "DSPMSG" | "L400ACKMSG" | "L400DLTMSG"
+    ) || (command.name == "RTVDTAARA" && named_param(command, "CLVAR").is_some())
     {
         return inquiry_call(command);
     }
@@ -555,13 +596,17 @@ fn generate_statement(
     indent: usize,
     out: &mut Vec<String>,
     numeric_variables: &BTreeSet<String>,
+    program_monitors: &[crate::ast::Statement],
+    failure_exit: &str,
 ) {
     let pad = "    ".repeat(indent);
     match statement {
         crate::ast::Statement::Command(command) => {
             let line = generate_execution(command);
             if !line.is_empty() {
-                out.push(format!("{pad}if (l400_last_cpf_code() != 0) return 1;"));
+                out.push(format!(
+                    "{pad}if (l400_last_cpf_code() != 0) {failure_exit};"
+                ));
                 out.push(format!("{pad}l400_clear_status();"));
                 out.push(format!("{pad}{line}"));
             }
@@ -575,16 +620,26 @@ fn generate_statement(
                 "{pad}if ({}) {{",
                 condition_to_c(condition, numeric_variables)
             ));
-            for statement in then_branch {
-                generate_statement(statement, indent + 1, out, numeric_variables);
-            }
+            generate_statements(
+                then_branch,
+                indent + 1,
+                out,
+                numeric_variables,
+                program_monitors,
+                failure_exit,
+            );
             if else_branch.is_empty() {
                 out.push(format!("{pad}}}"));
             } else {
                 out.push(format!("{pad}}} else {{"));
-                for statement in else_branch {
-                    generate_statement(statement, indent + 1, out, numeric_variables);
-                }
+                generate_statements(
+                    else_branch,
+                    indent + 1,
+                    out,
+                    numeric_variables,
+                    program_monitors,
+                    failure_exit,
+                );
                 out.push(format!("{pad}}}"));
             }
         }
@@ -617,11 +672,112 @@ fn generate_statement(
                 condition
             };
             out.push(format!("{pad}while ({test}) {{"));
-            for statement in body {
-                generate_statement(statement, indent + 1, out, numeric_variables);
-            }
+            generate_statements(
+                body,
+                indent + 1,
+                out,
+                numeric_variables,
+                program_monitors,
+                failure_exit,
+            );
             out.push(format!("{pad}}}"));
         }
+    }
+}
+
+// Command monitors are adjacent siblings. A program monitor is declared in the
+// initial PGM/DCL section and applies throughout nested control flow.
+fn generate_statements(
+    statements: &[crate::ast::Statement],
+    indent: usize,
+    out: &mut Vec<String>,
+    numeric: &BTreeSet<String>,
+    program: &[crate::ast::Statement],
+    failure_exit: &str,
+) {
+    let mut i = 0;
+    let pad = "    ".repeat(indent);
+    while i < statements.len() {
+        let compound_monitored = matches!(
+            statements[i],
+            crate::ast::Statement::If { .. } | crate::ast::Statement::While { .. }
+        ) && statements
+            .get(i + 1)
+            .is_some_and(|s| matches!(s, crate::ast::Statement::MonMsg { .. }));
+        let label = format!("l400_monitor_{}_{}", indent, out.len());
+        let nested_exit = format!("goto {label}");
+        generate_statement(
+            &statements[i],
+            indent,
+            out,
+            numeric,
+            if compound_monitored { &[] } else { program },
+            if compound_monitored {
+                &nested_exit
+            } else {
+                failure_exit
+            },
+        );
+        if compound_monitored {
+            out.push(format!("{pad}{label}:;"));
+        }
+        i += 1;
+        // One handler only: a handler failure propagates, never falls through
+        // to another monitor or repeats the original command.
+        if i < statements.len() && matches!(statements[i], crate::ast::Statement::MonMsg { .. }) {
+            out.push(format!("{pad}if (l400_last_cpf_code() != 0) {{"));
+            let mut first = true;
+            while i < statements.len() {
+                let crate::ast::Statement::MonMsg { msgid, exec } = &statements[i] else {
+                    break;
+                };
+                out.push(format!(
+                    "{pad}{}if (l400_status_matches_cpf({})) {{",
+                    if first { "" } else { "else " },
+                    escape_c_string(&msgid.to_ascii_uppercase())
+                ));
+                out.push(format!("{pad}    l400_clear_status();"));
+                if let Some(exec) = exec {
+                    out.push(format!("{pad}    {}", generate_execution(exec)));
+                }
+                out.push(format!("{pad}}}"));
+                first = false;
+                i += 1;
+            }
+            out.push(format!("{pad}else {{"));
+            generate_program_monitors(program, indent + 1, out);
+            out.push(format!(
+                "{pad}}}
+{pad}}}"
+            ));
+        } else {
+            generate_program_monitors(program, indent, out);
+        }
+        out.push(format!(
+            "{pad}if (l400_last_cpf_code() != 0) {failure_exit};"
+        ));
+    }
+}
+fn generate_program_monitors(
+    program: &[crate::ast::Statement],
+    indent: usize,
+    out: &mut Vec<String>,
+) {
+    let pad = "    ".repeat(indent);
+    for (index, statement) in program.iter().enumerate() {
+        let crate::ast::Statement::MonMsg { msgid, exec } = statement else {
+            continue;
+        };
+        out.push(format!(
+            "{pad}{}if (l400_status_matches_cpf({})) {{",
+            if index == 0 { "" } else { "else " },
+            escape_c_string(&msgid.to_ascii_uppercase())
+        ));
+        out.push(format!("{pad}    l400_clear_status();"));
+        if let Some(exec) = exec {
+            out.push(format!("{pad}    {}", generate_execution(exec)));
+        }
+        out.push(format!("{pad}}}"));
     }
 }
 
@@ -771,9 +927,34 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
         ));
     }
 
+    let mut program_monitors = Vec::new();
+    let mut executable = Vec::new();
+    let mut initial = true;
     for statement in &ast.statements {
-        generate_statement(statement, 1, &mut body, &numeric_variables);
+        match statement {
+            crate::ast::Statement::MonMsg { .. } if initial => {
+                program_monitors.push(statement.clone())
+            }
+            crate::ast::Statement::Command(c)
+                if initial && matches!(c.name.as_str(), "PGM" | "DCL") =>
+            {
+                executable.push(statement.clone())
+            }
+            _ => {
+                initial = false;
+                executable.push(statement.clone());
+            }
+        }
     }
+    generate_statements(
+        &executable,
+        1,
+        &mut body,
+        &numeric_variables,
+        &program_monitors,
+        "return l400_finish_program()",
+    );
+    generate_program_monitors(&program_monitors, 1, &mut body);
 
     let data_area_targets = data_area_destinations(ast).unwrap_or_default();
     let declarations = declared_variables
@@ -790,6 +971,7 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
          #include <string.h>\n\
          #include <stdlib.h>\n\
          extern void l400_sndpgmmsg(const char*);\n\
+         extern unsigned int l400_finish_program(void);\n\
          extern unsigned int l400_last_cpf_code(void);\n\
          extern _Bool l400_status_matches_cpf(const char*);\n\
          extern void l400_clear_status(void);\n\
@@ -825,7 +1007,7 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
          extern void l400_strsql(void);\n\
          extern void l400_wrkmbrpdm(const char*);\n\
          \n\
-         int main(int argc, char** argv) {{\n{}\n    {}\n    return l400_last_cpf_code() == 0 ? 0 : 1;\n}}\n",
+         int main(int argc, char** argv) {{\n{}\n    {}\n    return l400_finish_program();\n}}\n",
         declarations,
         body.join("\n    ")
     )
@@ -853,7 +1035,7 @@ impl Compiler {
         // 3. Generar código objeto
         #[cfg(feature = "llvm-backend")]
         {
-            if ast.commands.iter().any(|command|matches!(command.name.as_str(),"L400WAITMSG"|"SNDRPY"|"DSPMSG"|"MONMSG") || (command.name=="RTVDTAARA" && named_param(command,"CLVAR").is_some()) || (command.name=="SNDPGMMSG" && (named_param(command,"MSGF").is_some() || named_param(command,"MSGID").is_some() || named_param(command,"TOMSGQ").is_some() || matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind.eq_ignore_ascii_case("*INQ"))))) {
+            if ast.commands.iter().any(|command|matches!(command.name.as_str(),"RCVMSG"|"L400WAITMSG"|"SNDRPY"|"DSPMSG"|"L400ACKMSG"|"L400DLTMSG"|"MONMSG") || (command.name=="RTVDTAARA" && named_param(command,"CLVAR").is_some()) || (command.name=="SNDPGMMSG" && (named_param(command,"MSGF").is_some() || named_param(command,"MSGID").is_some() || named_param(command,"TOMSGQ").is_some() || matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind.eq_ignore_ascii_case("*INQ") || kind.eq_ignore_ascii_case("*ESCAPE"))))) {
                 return Err("Authenticated messages and MONMSG require the C backend; LLVM lowering is not implemented".into());
             }
             use crate::codegen::CodeGenerator;
@@ -919,11 +1101,124 @@ mod tests {
     }
 
     #[test]
+    fn escape_rejects_routing_and_invalid_id_without_output_effect() {
+        for extra in [
+            "TOMSGQ(QSYS/QSYSOPR)",
+            "MSGF(QGPL/F)",
+            "KEY(a)",
+            "MSGID(CPF0000)",
+            "MSGID(APP0001)",
+            "MSGID(&ID)",
+        ] {
+            let ast = crate::parser::parse_file(&format!(
+                "PGM\nSNDPGMMSG MSG('effect') MSGTYPE(*ESCAPE) {extra}\nENDPGM\n"
+            ))
+            .unwrap();
+            let code = generate_c_backend("escape.clp", &ast);
+            assert!(code.contains("CPF0006"), "{extra}");
+            assert!(!code.contains("l400_sndpgmmsg(\"effect\")"), "{extra}");
+        }
+    }
+    #[test]
+    fn native_escape_monitors_precedence_program_fallback_and_uncaught_stop() {
+        let dir = std::env::temp_dir().join(format!(
+            "l400-cl-escape-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let stub = r#"#include <stdio.h>
+#include <string.h>
+#include <stdbool.h>
+static char code[8];
+void l400_sndpgmmsg(const char*s){puts(s);}
+unsigned int l400_last_cpf_code(void){return code[0]?1:0;}
+void l400_clear_status(void){code[0]=0;}
+void l400_set_status_cpf(const char*s){snprintf(code,8,"%s",s);}
+bool l400_status_matches_cpf(const char*s){return code[0]&&(!strcmp(s,"CPF0000")||!strcmp(code,s));}
+unsigned int l400_finish_program(void){if(code[0]){printf("RETURN:%s\n",code);return 1;}return 0;}
+"#;
+        for (index, local, program, expected, success) in [
+            (0, "CPF12AB", "CPF0000", "LOCAL", true),
+            (1, "CPF0001", "CPF12AB", "PROGRAM", true),
+            (2, "CPF0001", "CPF0002", "RETURN:CPF12AB", false),
+            (3, "CPF0000", "CPF12AB", "LOCAL", true),
+            (4, "CPF0001", "CPF0002", "RETURN:CPF12AB", false),
+        ] {
+            let src = format!(
+                "PGM\nMONMSG MSGID({program}) EXEC(SNDPGMMSG MSG('PROGRAM'))\nSNDPGMMSG MSG('EFFECT') MSGTYPE(*ESCAPE) MSGID(CPF12AB)\nMONMSG MSGID({local}) EXEC(SNDPGMMSG MSG('LOCAL'))\nSNDPGMMSG MSG('AFTER')\nENDPGM\n"
+            );
+            let src = if index == 3 {
+                src.replace("SNDPGMMSG MSG('EFFECT') MSGTYPE(*ESCAPE) MSGID(CPF12AB)","IF COND('1' *EQ '1') THEN(DO)\nSNDPGMMSG MSG('EFFECT') MSGTYPE(*ESCAPE) MSGID(CPF12AB)\nSNDPGMMSG MSG('SKIPPED')\nENDDO")
+            } else if index == 4 {
+                src.replace("SNDPGMMSG MSG('EFFECT') MSGTYPE(*ESCAPE) MSGID(CPF12AB)","DOWHILE COND('1' *EQ '1')\nSNDPGMMSG MSG('EFFECT') MSGTYPE(*ESCAPE) MSGID(CPF12AB)\nSNDPGMMSG MSG('SKIPPED')\nENDDO")
+            } else {
+                src
+            };
+            let ast = crate::parser::parse_file(&src).unwrap();
+            let path = dir.join(format!("case{index}.c"));
+            std::fs::write(
+                &path,
+                format!("{}\n{}", generate_c_backend("test.clp", &ast), stub),
+            )
+            .unwrap();
+            let exe = dir.join(format!("case{index}"));
+            let built = std::process::Command::new("cc")
+                .args(["-Werror", "-o"])
+                .arg(&exe)
+                .arg(&path)
+                .output()
+                .unwrap();
+            assert!(
+                built.status.success(),
+                "{}",
+                String::from_utf8_lossy(&built.stderr)
+            );
+            let output = std::process::Command::new(&exe).output().unwrap();
+            let text = String::from_utf8(output.stdout).unwrap();
+            assert_eq!(output.status.success(), success, "{text}");
+            assert!(text.lines().any(|l| l == expected), "{text}");
+            assert_eq!(text.lines().filter(|l| *l == "EFFECT").count(), 1);
+            assert_eq!(text.lines().any(|l| l == "AFTER"), success);
+            assert!(!text.lines().any(|l| l == "SKIPPED"));
+            if expected == "LOCAL" {
+                assert!(!text.lines().any(|l| l == "PROGRAM"));
+            }
+            if expected == "PROGRAM" {
+                assert!(!text.lines().any(|l| l == "LOCAL"));
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn message_administration_uses_authenticated_keyword_bridge() {
+        for command in ["L400ACKMSG", "L400DLTMSG"] {
+            let ast = crate::parser::parse_file(&format!(
+                "PGM\n{command} MSGQ(QSYS/QSYSOPR) MSGKEY(42) KEY(operation)\nENDPGM\n"
+            ))
+            .unwrap();
+            let code = super::generate_c_backend("message-administration.clp", &ast);
+            assert!(code.contains(&format!("l400_command_keywords(\"{command}\"")));
+            assert!(code.contains("\"MSGKEY\""));
+            assert!(!code.contains("system("));
+        }
+    }
+    #[test]
+    fn definition_variables_compile_with_character_values_and_runtime_dispatch() {
+        let ast = crate::parser::parse_file("PGM\nDCL VAR(&NAME) TYPE(*CHAR) LEN(32) VALUE('José')\nSNDPGMMSG MSGF(QGPL/DEFS) MSGID(APP0003) ARG1(&NAME) ARG2('東京 {1}') TOMSGQ(QSYS/QSYSOPR) KEY(utf8)\nENDPGM\n").unwrap();
+        let code = generate_c_backend("utf8.clp", &ast);
+        assert!(code.contains("ARG1"));
+        assert!(code.contains("ARG2"));
+        assert!(code.contains("l400_command_keywords"));
+    }
+    #[test]
     fn sndpgmmsg_rejects_inquiry_escape_and_parameters_instead_of_ignoring_them() {
         let message = Parameter::Named("MSG".into(), Value::StringLiteral("Continue?".into()));
         for extra in [
             Parameter::Named("MSGTYPE".into(), Value::Keyword("*INQ".into())),
-            Parameter::Named("MSGTYPE".into(), Value::Keyword("*ESCAPE".into())),
             Parameter::Named("MSGTYPE".into(), Value::Variable("KIND".into())),
             Parameter::Named("TOMSGQ".into(), Value::StringLiteral("QSYS/QSYSOPR".into())),
             message.clone(),
@@ -1322,6 +1617,55 @@ mod tests {
         let code = generate_c_backend("demo.clp", &program);
         assert!(code.contains("strcmp(var_STATUS, \"A\") > 0"));
         assert!(!code.contains("atof(var_STATUS)"));
+    }
+    #[test]
+    fn receive_bridge_clears_distinct_outputs_and_never_uses_local_fallback() {
+        let ast=crate::parser::parse_file("PGM\nDCL VAR(&TEXT) TYPE(*CHAR) LEN(128)\nDCL VAR(&STATE) TYPE(*CHAR) LEN(32)\nRCVMSG MSGQ(QSYS/FIXMSG) RMV(*NO) WAIT(0) MSG(&TEXT) STATE(&STATE)\nENDPGM\n").unwrap();
+        let command = ast.commands.iter().find(|c| c.name == "RCVMSG").unwrap();
+        let code = generate_execution(command);
+        assert!(code.contains("l400_command_keywords_silent"));
+        assert!(code.contains("var_TEXT[0]=0"));
+        assert!(code.contains("var_STATE[0]=0"));
+        assert!(code.contains("l400_result_cstring(0,0,6"));
+        assert!(!code.contains("l400_runtime_configured"));
+        let mut alias = command.clone();
+        alias.parameters.push(Parameter::Named(
+            "RPY".into(),
+            Value::Variable("TEXT".into()),
+        ));
+        assert!(generate_execution(&alias).contains("CPF0006"));
+    }
+    #[test]
+    fn filtered_receive_forwards_selection_and_rejects_output_alias() {
+        let ast=crate::parser::parse_file("PGM\nDCL VAR(&TYPE) TYPE(*CHAR) LEN(32) VALUE('*INFO')\nDCL VAR(&TEXT) TYPE(*CHAR) LEN(128)\nRCVMSG MSGQ(QSYS/FIXMSG) MSGTYPE(&TYPE) ATTENDED(*NO) MSG(&TEXT)\nENDPGM\n").unwrap();
+        let command = ast.commands.iter().find(|c| c.name == "RCVMSG").unwrap();
+        let code = generate_execution(command);
+        assert!(
+            code.contains("MSGTYPE") && code.contains("ATTENDED") && code.contains("var_TEXT[0]=0")
+        );
+        assert!(!code.contains("This inquiry form is not implemented"));
+        let mut alias = command.clone();
+        alias.parameters.push(Parameter::Named(
+            "RPY".into(),
+            Value::Variable("TYPE".into()),
+        ));
+        assert!(generate_execution(&alias).contains("This inquiry form is not implemented"));
+    }
+    #[test]
+    fn consuming_receive_delivery_output_cannot_alias_selector() {
+        let ast=crate::parser::parse_file("PGM PARM(&NUMBER)\nDCL VAR(&NUMBER) TYPE(*CHAR) LEN(32)\nDCL VAR(&DELIVERY) TYPE(*CHAR) LEN(32)\nRCVMSG MSGQ(QSYS/FIXMSG) MSGKEY(&NUMBER) RMV(*YES) KEY(receipt) DELIVERY(&DELIVERY)\nENDPGM\n").unwrap();
+        let command = ast.commands.iter().find(|c| c.name == "RCVMSG").unwrap();
+        let code = generate_execution(command);
+        assert!(code.contains("var_DELIVERY[0]=0"));
+        assert!(code.contains("l400_result_cstring(0,0,9"));
+        assert!(!code.contains("This inquiry form is not implemented"));
+        assert!(code.contains("l400_command_keywords_silent"));
+        let mut alias = command.clone();
+        alias.parameters.push(Parameter::Named(
+            "MSG".into(),
+            Value::Variable("NUMBER".into()),
+        ));
+        assert!(generate_execution(&alias).contains("CPF0006"));
     }
     #[test]
     fn message_file_form_requires_exclusive_authenticated_transport() {

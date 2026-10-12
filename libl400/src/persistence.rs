@@ -1,12 +1,29 @@
 //! Durable replacement of small runtime state files.
 
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+
+/// Enforce the byte limit on the stream, even when a file grows after fstat.
+/// The extra byte detects overflow; partial data is never returned on failure.
+pub(crate) fn read_bounded(reader: impl Read, limit: u64) -> io::Result<Vec<u8>> {
+    let probe = limit
+        .checked_add(1)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Invalid read limit"))?;
+    let mut bytes = Vec::new();
+    reader.take(probe).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Persistent input exceeds byte limit",
+        ));
+    }
+    Ok(bytes)
+}
 
 struct PendingFile(PathBuf);
 
@@ -51,6 +68,74 @@ pub fn atomic_write(path: &Path, payload: &[u8], mode: u32) -> io::Result<()> {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn bounded_reader_accepts_exact_limit_and_empty_stream() {
+        assert_eq!(read_bounded(&b""[..], 0).unwrap(), b"");
+        assert_eq!(read_bounded(&b"{}  "[..], 4).unwrap(), b"{}  ");
+        assert_eq!(
+            read_bounded(&b"x"[..], 0).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
+    fn growing_file_after_metadata_check_is_rejected_without_rewrite() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("state");
+        fs::write(&path, b"{}").unwrap();
+        let file = fs::File::open(&path).unwrap();
+        assert!(file.metadata().unwrap().len() <= 8);
+        // Deterministic growth in the fstat -> read window, with valid JSON
+        // whitespace that a parser would otherwise accept beyond the limit.
+        OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .write_all(b"       ")
+            .unwrap();
+        assert_eq!(
+            read_bounded(file, 8).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"{}       ");
+    }
+
+    #[test]
+    fn oversized_stream_reads_only_one_detection_byte() {
+        struct Counted<'a>(&'a mut usize);
+        impl Read for Counted<'_> {
+            fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+                buffer.fill(b' ');
+                *self.0 += buffer.len();
+                Ok(buffer.len())
+            }
+        }
+        let mut read = 0;
+        assert_eq!(
+            read_bounded(Counted(&mut read), 64).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(read, 65);
+    }
+
+    #[test]
+    fn input_error_is_preserved_without_returning_a_partial_snapshot() {
+        struct Failed;
+        impl Read for Failed {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "read failed",
+                ))
+            }
+        }
+        let input = (&b"{}"[..]).chain(Failed);
+        assert_eq!(
+            read_bounded(input, 64).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+    }
 
     #[test]
     fn concurrent_replacements_are_whole_and_private() {

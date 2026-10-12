@@ -1,5 +1,7 @@
 # D05F — Catálogo estático de mensajes
 
+
+Actualización 2026-10-10: [D05I](D05I-utf8-message-variables.md) agrega variables UTF-8 explícitas, catálogo v2 y mensajes v4. El texto histórico de este contrato conserva su comportamiento literal cuando PARMS es cero.
 Prototipo F05/R06, 2026-10-10. Complementa D05B; no acepta G05 ni
 compatibilidad completa IBM. El servicio admite CRTMSGF MSGF(lib/name) TEXT,
 ADDMSGD MSGF MSGID MSGTYPE MSG y DSPMSGD MSGF con MSGID opcional.

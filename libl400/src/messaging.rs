@@ -11,6 +11,9 @@ use std::{
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
+mod retired;
+pub use retired::{Retired, RetiredReply};
+const MAX_RETIRED: usize = 4096;
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_RECORDS: usize = 4096;
 const QUEUE_CAPACITY: usize = 64;
@@ -54,6 +57,12 @@ pub struct Reply {
     pub key: String,
     pub text: String,
 }
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Acknowledgement {
+    pub actor: Actor,
+    pub key: String,
+}
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub enum Source {
@@ -63,12 +72,22 @@ pub enum Source {
         file_id: String,
         message_id: String,
     },
+    DefinitionArguments {
+        file_id: String,
+        message_id: String,
+        arguments: Vec<String>,
+    },
 }
 impl Source {
     fn validate(&self) -> io::Result<()> {
         if let Self::Definition {
             file_id,
             message_id,
+        }
+        | Self::DefinitionArguments {
+            file_id,
+            message_id,
+            ..
         } = self
             && (file_id.len() != 32
                 || !file_id
@@ -81,6 +100,9 @@ impl Source {
                 || !message_id.as_bytes()[3..].iter().all(u8::is_ascii_digit))
         {
             return Err(invalid("Invalid durable message definition source"));
+        }
+        if let Self::DefinitionArguments { arguments, .. } = self {
+            crate::message_parameters::validate_arguments(arguments).map_err(invalid)?;
         }
         Ok(())
     }
@@ -98,6 +120,8 @@ pub struct Inquiry {
     pub key: String,
     pub text: String,
     pub reply: Option<Reply>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acknowledgement: Option<Acknowledgement>,
 }
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Kind {
@@ -122,21 +146,26 @@ struct Snapshot {
     version: u32,
     next_number: u64,
     inquiries: Vec<Inquiry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    retired: Vec<Retired>,
 }
 impl Default for Snapshot {
     fn default() -> Self {
         Self {
-            version: 3,
+            version: 6,
             next_number: 1,
             inquiries: vec![],
+            retired: vec![],
         }
     }
 }
 impl Snapshot {
     fn validate(&self) -> io::Result<()> {
-        if !matches!(self.version, 1..=3)
+        if !matches!(self.version, 1..=6)
             || self.next_number == 0
             || self.inquiries.len() > MAX_RECORDS
+            || self.retired.len() > MAX_RETIRED
+            || (self.version < 6 && !self.retired.is_empty())
         {
             return Err(invalid("Invalid message snapshot version or capacity"));
         }
@@ -145,7 +174,8 @@ impl Snapshot {
         let mut queues = BTreeMap::<&str, usize>::new();
         for message in &self.inquiries {
             message.source.validate()?;
-            if (self.version < 3 && message.source != Source::Inline)
+            if (self.version < 4 && matches!(message.source, Source::DefinitionArguments { .. }))
+                || (self.version < 3 && message.source != Source::Inline)
                 || (self.version == 1 && message.kind != Kind::Inquiry)
                 || (message.kind != Kind::Inquiry && message.reply.is_some())
             {
@@ -167,11 +197,31 @@ impl Snapshot {
             if *count > QUEUE_CAPACITY {
                 return Err(invalid("Inquiry queue exceeds capacity"));
             }
+            if let Some(ack) = &message.acknowledgement {
+                if self.version < 5 || (message.kind == Kind::Inquiry && message.reply.is_none()) {
+                    return Err(invalid("Pending inquiries cannot be marked attended"));
+                }
+                ack.actor.validate()?;
+                token(&ack.key)?;
+            }
             if let Some(reply) = &message.reply {
                 reply.actor.validate()?;
                 token(&reply.key)?;
                 text(&reply.text, 2048)?;
             }
+        }
+        let live_numbers: BTreeSet<_> = self.inquiries.iter().map(|m| m.number).collect();
+        previous = 0;
+        for message in &self.retired {
+            message.validate()?;
+            if message.number <= previous
+                || message.number >= self.next_number
+                || live_numbers.contains(&message.number)
+                || !keys.insert((&message.queue_id, message.sender.uid, &message.key))
+            {
+                return Err(invalid("Duplicate or invalid retired message identity"));
+            }
+            previous = message.number;
         }
         Ok(())
     }
@@ -184,22 +234,33 @@ fn decode_snapshot(bytes: &[u8]) -> io::Result<Snapshot> {
     struct Header {
         version: u32,
         inquiries: Vec<KindHeader>,
+        #[serde(default, deserialize_with = "present")]
+        retired: bool,
     }
     #[derive(Deserialize)]
     struct KindHeader {
         kind: Option<Kind>,
         source: Option<Source>,
+        #[serde(default, deserialize_with = "present")]
+        acknowledgement: bool,
+    }
+    fn present<'de, D: serde::Deserializer<'de>>(decoder: D) -> Result<bool, D::Error> {
+        serde::de::IgnoredAny::deserialize(decoder).map(|_| true)
     }
     let header: Header = serde_json::from_slice(bytes).map_err(invalid)?;
-    if header.inquiries.len() > MAX_RECORDS
+    if (header.version < 6 && header.retired)
+        || (header.version < 5 && header.inquiries.iter().any(|m| m.acknowledgement))
+        || header.inquiries.len() > MAX_RECORDS
         || (header.version >= 2 && header.inquiries.iter().any(|m| m.kind.is_none()))
-        || (header.version == 3 && header.inquiries.iter().any(|m| m.source.is_none()))
+        || (header.version >= 3 && header.inquiries.iter().any(|m| m.source.is_none()))
     {
         return Err(invalid(
             "Message schema requires explicit kind/source within capacity",
         ));
     }
-    serde_json::from_slice(bytes).map_err(invalid)
+    let snapshot: Snapshot = serde_json::from_slice(bytes).map_err(invalid)?;
+    snapshot.validate()?;
+    Ok(snapshot)
 }
 pub struct Store {
     directory: PathBuf,
@@ -264,8 +325,8 @@ impl Store {
             state,
             poisoned: false,
         };
-        if !path.exists() || store.state.version < 3 {
-            store.state.version = 3;
+        if !path.exists() || store.state.version < 6 {
+            store.state.version = 6;
             store.install(store.state.clone())?;
         }
         Ok(store)
@@ -336,6 +397,14 @@ impl Store {
         sender.validate()?;
         token(key)?;
         text(body, 4096)?;
+        if self
+            .retired_submission(queue_id, &sender, key, body, kind, &source)?
+            .is_some()
+        {
+            return Err(invalid(
+                "Message history removed; previous submission remains recorded",
+            ));
+        }
         if let Some(existing) = self
             .state
             .inquiries
@@ -376,6 +445,7 @@ impl Store {
             key: key.into(),
             text: body.into(),
             reply: None,
+            acknowledgement: None,
         };
         let mut candidate = self.state.clone();
         candidate.next_number = next;
@@ -424,6 +494,128 @@ impl Store {
         self.install(candidate)?;
         Ok(result)
     }
+    pub fn acknowledge(
+        &mut self,
+        queue_id: &str,
+        number: u64,
+        actor: Actor,
+        key: &str,
+    ) -> io::Result<Inquiry> {
+        self.ready()?;
+        token(queue_id)?;
+        actor.validate()?;
+        token(key)?;
+        let index = self
+            .state
+            .inquiries
+            .iter()
+            .position(|m| m.number == number)
+            .ok_or_else(|| invalid("Message not found"))?;
+        let current = &self.state.inquiries[index];
+        if current.queue_id != queue_id {
+            return Err(invalid("Message destination changed"));
+        }
+        if current.kind == Kind::Inquiry && current.reply.is_none() {
+            return Err(invalid(
+                "Reply to the pending inquiry before confirming receipt",
+            ));
+        }
+        if let Some(ack) = &current.acknowledgement {
+            if ack.actor.uid == actor.uid && ack.actor.profile == actor.profile && ack.key == key {
+                return Ok(current.clone());
+            }
+            return Err(invalid(
+                "Message already attended; original confirmation is preserved",
+            ));
+        }
+        let mut candidate = self.state.clone();
+        candidate.version = 6;
+        candidate.inquiries[index].acknowledgement = Some(Acknowledgement {
+            actor,
+            key: key.into(),
+        });
+        let result = candidate.inquiries[index].clone();
+        self.install(candidate)?;
+        Ok(result)
+    }
+    pub fn retired(&self, number: u64) -> io::Result<Option<&Retired>> {
+        self.ready()?;
+        Ok(self.state.retired.iter().find(|m| m.number == number))
+    }
+    pub fn retired_submission(
+        &self,
+        queue_id: &str,
+        actor: &Actor,
+        key: &str,
+        body: &str,
+        kind: Kind,
+        source: &Source,
+    ) -> io::Result<Option<&Retired>> {
+        self.ready()?;
+        token(queue_id)?;
+        actor.validate()?;
+        token(key)?;
+        let hash = retired::submission_digest(body, kind, source)?;
+        if let Some(message) = self
+            .state
+            .retired
+            .iter()
+            .find(|m| m.queue_id == queue_id && m.sender.uid == actor.uid && m.key == key)
+        {
+            if message.sender.profile != actor.profile || message.submission_digest != hash {
+                return Err(invalid("Retired message submission conflict"));
+            }
+            return Ok(Some(message));
+        }
+        Ok(None)
+    }
+    pub fn retire(
+        &mut self,
+        queue_id: &str,
+        number: u64,
+        actor: Actor,
+        key: &str,
+    ) -> io::Result<Retired> {
+        self.ready()?;
+        token(queue_id)?;
+        actor.validate()?;
+        token(key)?;
+        if let Some(message) = self.retired(number)? {
+            if message.queue_id == queue_id
+                && message.removal.actor.uid == actor.uid
+                && message.removal.actor.profile == actor.profile
+                && message.removal.key == key
+            {
+                return Ok(message.clone());
+            }
+            return Err(invalid(
+                "Message already removed; original administrative decision is preserved",
+            ));
+        }
+        if self.state.retired.len() >= MAX_RETIRED {
+            return Err(invalid(
+                "Administrative history capacity reached; no automatic forgetting",
+            ));
+        }
+        let index = self
+            .state
+            .inquiries
+            .iter()
+            .position(|m| m.number == number)
+            .ok_or_else(|| invalid("Message not found"))?;
+        let current = &self.state.inquiries[index];
+        if current.queue_id != queue_id {
+            return Err(invalid("Message destination changed"));
+        }
+        let retired = Retired::from_message(current, actor, key)?;
+        let mut candidate = self.state.clone();
+        candidate.version = 6;
+        candidate.inquiries.remove(index);
+        candidate.retired.push(retired.clone());
+        candidate.retired.sort_by_key(|m| m.number);
+        self.install(candidate)?;
+        Ok(retired)
+    }
     pub fn get(&self, number: u64) -> io::Result<Option<&Inquiry>> {
         self.ready()?;
         Ok(self.state.inquiries.iter().find(|m| m.number == number))
@@ -443,6 +635,592 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn administrative_removal_discards_content_preserves_audit_and_retries_after_restart() {
+        let (root, mut store) = fixture();
+        for (index, kind) in [Kind::Informational, Kind::Diagnostic, Kind::Inquiry]
+            .into_iter()
+            .enumerate()
+        {
+            let original = store
+                .send_typed(
+                    "queue",
+                    actor(1001, "sender-original"),
+                    &format!("send-{index}"),
+                    "private-body-José",
+                    kind,
+                )
+                .unwrap();
+            if kind == Kind::Inquiry {
+                store
+                    .answer(
+                        original.number,
+                        actor(1002, "reply-original"),
+                        "reply",
+                        "private-reply-東京",
+                    )
+                    .unwrap();
+            }
+            store
+                .acknowledge("queue", original.number, actor(1002, "ack-original"), "ack")
+                .unwrap();
+            let removed = store
+                .retire(
+                    "queue",
+                    original.number,
+                    actor(1003, "admin-original"),
+                    "remove",
+                )
+                .unwrap();
+            assert_eq!(removed.removal.actor.job, "admin-original");
+            assert_eq!(removed.acknowledgement.actor.job, "ack-original");
+            assert!(store.get(original.number).unwrap().is_none());
+            assert_eq!(
+                store
+                    .retired_submission(
+                        "queue",
+                        &actor(1001, "new-job"),
+                        &format!("send-{index}"),
+                        "private-body-José",
+                        kind,
+                        &Source::Inline
+                    )
+                    .unwrap(),
+                Some(&removed)
+            );
+            assert!(
+                removed
+                    .acknowledges(&actor(1002, "new-job"), "ack")
+                    .unwrap()
+            );
+            if kind == Kind::Inquiry {
+                assert!(
+                    removed
+                        .replies(&actor(1002, "new-job"), "reply", "private-reply-東京")
+                        .unwrap()
+                );
+                assert!(
+                    !removed
+                        .replies(&actor(1002, "new-job"), "reply", "different")
+                        .unwrap()
+                );
+            }
+        }
+        let bytes = fs::read(root.path().join("messages/state.json")).unwrap();
+        let json = String::from_utf8(bytes).unwrap();
+        assert!(!json.contains("private-body-José") && !json.contains("private-reply-東京"));
+        drop(store);
+        let mut recovered = Store::open(&root.path().join("messages")).unwrap();
+        assert!(recovered.queue("queue").unwrap().is_empty());
+        for number in 1..=3 {
+            assert_eq!(
+                recovered
+                    .retire("queue", number, actor(1003, "restart"), "remove")
+                    .unwrap()
+                    .removal
+                    .actor
+                    .job,
+                "admin-original"
+            );
+        }
+    }
+    #[test]
+    fn retired_submission_hash_keeps_argument_vectors_distinct_and_never_readmits_key() {
+        let (root, mut store) = fixture();
+        let source = Source::DefinitionArguments {
+            file_id: "a".repeat(32),
+            message_id: "APP0001".into(),
+            arguments: vec!["a".into(), "bc".into()],
+        };
+        store
+            .send_sourced(
+                "queue",
+                actor(1001, "original"),
+                "send",
+                "abc",
+                Kind::Informational,
+                source.clone(),
+            )
+            .unwrap();
+        store
+            .acknowledge("queue", 1, actor(1002, "op"), "ack")
+            .unwrap();
+        store
+            .retire("queue", 1, actor(1003, "admin"), "remove")
+            .unwrap();
+        let changed = Source::DefinitionArguments {
+            file_id: "a".repeat(32),
+            message_id: "APP0001".into(),
+            arguments: vec!["ab".into(), "c".into()],
+        };
+        let before = fs::read(root.path().join("messages/state.json")).unwrap();
+        assert!(
+            store
+                .retired_submission(
+                    "queue",
+                    &actor(1001, "retry"),
+                    "send",
+                    "abc",
+                    Kind::Informational,
+                    &source
+                )
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            store
+                .retired_submission(
+                    "queue",
+                    &actor(1001, "retry"),
+                    "send",
+                    "abc",
+                    Kind::Informational,
+                    &changed
+                )
+                .is_err()
+        );
+        assert!(
+            store
+                .send_sourced(
+                    "queue",
+                    actor(1001, "retry"),
+                    "send",
+                    "abc",
+                    Kind::Informational,
+                    source
+                )
+                .is_err()
+        );
+        assert_eq!(
+            fs::read(root.path().join("messages/state.json")).unwrap(),
+            before
+        );
+    }
+    #[test]
+    fn removal_rejects_unattended_and_conflicting_actor_key_or_destination_without_effect() {
+        let (root, mut store) = fixture();
+        store
+            .send_typed(
+                "queue",
+                actor(1001, "sender"),
+                "send",
+                "Info",
+                Kind::Informational,
+            )
+            .unwrap();
+        let path = root.path().join("messages/state.json");
+        let before = fs::read(&path).unwrap();
+        assert!(
+            store
+                .retire("queue", 1, actor(1003, "admin"), "remove")
+                .is_err()
+        );
+        assert_eq!(fs::read(&path).unwrap(), before);
+        store
+            .acknowledge("queue", 1, actor(1002, "op"), "ack")
+            .unwrap();
+        assert!(
+            store
+                .retire("replacement", 1, actor(1003, "admin"), "remove")
+                .is_err()
+        );
+        store
+            .retire("queue", 1, actor(1003, "admin"), "remove")
+            .unwrap();
+        let before = fs::read(&path).unwrap();
+        for (queue, uid, key) in [
+            ("replacement", 1003, "remove"),
+            ("queue", 1004, "remove"),
+            ("queue", 1003, "different"),
+        ] {
+            assert!(store.retire(queue, 1, actor(uid, "new-job"), key).is_err());
+            assert_eq!(fs::read(&path).unwrap(), before);
+        }
+    }
+    #[test]
+    fn removal_releases_one_live_slot_without_reusing_number_or_forgetting_old_submission() {
+        let (_root, mut store) = fixture();
+        for index in 0..QUEUE_CAPACITY {
+            store
+                .send_typed(
+                    "queue",
+                    actor(1001, "sender"),
+                    &format!("send-{index}"),
+                    "Info",
+                    Kind::Informational,
+                )
+                .unwrap();
+        }
+        store
+            .acknowledge("queue", 1, actor(1002, "op"), "ack")
+            .unwrap();
+        store
+            .retire("queue", 1, actor(1003, "admin"), "remove")
+            .unwrap();
+        let new = store
+            .send_typed(
+                "queue",
+                actor(1001, "sender"),
+                "new",
+                "Info",
+                Kind::Informational,
+            )
+            .unwrap();
+        assert_eq!(new.number, QUEUE_CAPACITY as u64 + 1);
+        assert_eq!(store.queue("queue").unwrap().len(), QUEUE_CAPACITY);
+        assert!(
+            store
+                .retired_submission(
+                    "queue",
+                    &actor(1001, "retry"),
+                    "send-0",
+                    "Info",
+                    Kind::Informational,
+                    &Source::Inline
+                )
+                .unwrap()
+                .is_some()
+        );
+    }
+    #[test]
+    fn tombstone_capacity_rejects_removal_without_forgetting_or_poisoning() {
+        let (root, mut store) = fixture();
+        store
+            .send_typed(
+                "queue",
+                actor(1001, "sender"),
+                "base",
+                "Info",
+                Kind::Informational,
+            )
+            .unwrap();
+        store
+            .acknowledge("queue", 1, actor(1002, "op"), "ack")
+            .unwrap();
+        let template = Retired::from_message(
+            store.get(1).unwrap().unwrap(),
+            actor(1003, "admin"),
+            "remove",
+        )
+        .unwrap();
+        let mut candidate = store.state.clone();
+        candidate.inquiries[0].number = MAX_RETIRED as u64 + 1;
+        candidate.inquiries[0].key = "remaining".into();
+        candidate.next_number = MAX_RETIRED as u64 + 2;
+        candidate.retired = (0..MAX_RETIRED)
+            .map(|i| Retired {
+                number: i as u64 + 1,
+                key: format!("retired-{i}"),
+                ..template.clone()
+            })
+            .collect();
+        store.install(candidate).unwrap();
+        let before = fs::read(root.path().join("messages/state.json")).unwrap();
+        assert!(
+            store
+                .retire(
+                    "queue",
+                    MAX_RETIRED as u64 + 1,
+                    actor(1003, "admin"),
+                    "remove"
+                )
+                .is_err()
+        );
+        assert_eq!(
+            fs::read(root.path().join("messages/state.json")).unwrap(),
+            before
+        );
+        assert_eq!(store.queue("queue").unwrap().len(), 1);
+    }
+    #[test]
+    fn schema6_migrates_v5_and_rejects_duplicate_cross_state_identity_and_bad_digest() {
+        let (root, mut store) = fixture();
+        store
+            .send_typed(
+                "queue",
+                actor(1001, "sender"),
+                "send",
+                "Info",
+                Kind::Informational,
+            )
+            .unwrap();
+        store
+            .acknowledge("queue", 1, actor(1002, "op"), "ack")
+            .unwrap();
+        let path = root.path().join("messages/state.json");
+        let mut old: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        old["version"] = serde_json::json!(5);
+        drop(store);
+        crate::persistence::atomic_write(&path, &serde_json::to_vec(&old).unwrap(), 0o600).unwrap();
+        let mut store = Store::open(&root.path().join("messages")).unwrap();
+        assert_eq!(store.state.version, 6);
+        old["retired"] = serde_json::json!([]);
+        assert!(decode_snapshot(&serde_json::to_vec(&old).unwrap()).is_err());
+        let original = store.get(1).unwrap().unwrap().clone();
+        store
+            .retire("queue", 1, actor(1003, "admin"), "remove")
+            .unwrap();
+        let mut bad = store.state.clone();
+        bad.inquiries.push(original);
+        assert!(bad.validate().is_err());
+        let mut bad = store.state.clone();
+        bad.retired[0].submission_digest = "G".repeat(64);
+        assert!(bad.validate().is_err());
+        let mut bad = store.state.clone();
+        bad.next_number = 1;
+        assert!(bad.validate().is_err());
+    }
+    #[test]
+    fn uncertain_removal_recovery_deduplicates_administrative_decision() {
+        let (root, mut store) = fixture();
+        store
+            .send_typed(
+                "queue",
+                actor(1001, "sender"),
+                "send",
+                "private-payload",
+                Kind::Informational,
+            )
+            .unwrap();
+        store
+            .acknowledge("queue", 1, actor(1002, "op"), "ack")
+            .unwrap();
+        let retired = Retired::from_message(
+            store.get(1).unwrap().unwrap(),
+            actor(1003, "original-admin"),
+            "remove",
+        )
+        .unwrap();
+        let mut candidate = store.state.clone();
+        candidate.inquiries.clear();
+        candidate.retired.push(retired.clone());
+        assert!(
+            store
+                .install_with(candidate, |path, bytes| {
+                    crate::persistence::atomic_write(path, bytes, 0o600)?;
+                    Err(io::Error::other(
+                        "injected failure after retirement replacement",
+                    ))
+                })
+                .is_err()
+        );
+        assert!(store.retired(1).is_err());
+        assert!(
+            store
+                .retire("queue", 1, actor(1003, "retry"), "remove")
+                .is_err()
+        );
+        drop(store);
+        let mut recovered = Store::open(&root.path().join("messages")).unwrap();
+        assert_eq!(
+            recovered
+                .retire("queue", 1, actor(1003, "retry"), "remove")
+                .unwrap(),
+            retired
+        );
+    }
+    #[test]
+    fn receipt_confirmation_preserves_history_original_actor_and_retries_after_restart() {
+        let (root, mut store) = fixture();
+        for (index, kind) in [Kind::Informational, Kind::Diagnostic, Kind::Inquiry]
+            .into_iter()
+            .enumerate()
+        {
+            let key = format!("send-{index}");
+            let original = store
+                .send_typed("queue", actor(1001, "original"), &key, "José 東京", kind)
+                .unwrap();
+            if kind == Kind::Inquiry {
+                store
+                    .answer(
+                        original.number,
+                        actor(1002, "reply-original"),
+                        "reply",
+                        "Proceed ✓",
+                    )
+                    .unwrap();
+            }
+            let attended = store
+                .acknowledge("queue", original.number, actor(1002, "ack-original"), "ack")
+                .unwrap();
+            assert_eq!(attended.text, original.text);
+            assert_eq!(attended.sender, original.sender);
+            assert_eq!(attended.source, original.source);
+            assert_eq!(
+                store
+                    .acknowledge("queue", original.number, actor(1002, "new-session"), "ack")
+                    .unwrap(),
+                attended
+            );
+            assert_eq!(
+                store
+                    .send_typed("queue", actor(1001, "new-session"), &key, "José 東京", kind)
+                    .unwrap(),
+                attended
+            );
+            if kind == Kind::Inquiry {
+                assert_eq!(
+                    store
+                        .answer(
+                            original.number,
+                            actor(1002, "new-session"),
+                            "reply",
+                            "Proceed ✓"
+                        )
+                        .unwrap()
+                        .reply,
+                    attended.reply
+                );
+            }
+        }
+        drop(store);
+        let mut recovered = Store::open(&root.path().join("messages")).unwrap();
+        assert_eq!(recovered.queue("queue").unwrap().len(), 3);
+        for number in 1..=3 {
+            let message = recovered
+                .acknowledge("queue", number, actor(1002, "restart"), "ack")
+                .unwrap();
+            assert_eq!(message.acknowledgement.unwrap().actor.job, "ack-original");
+        }
+    }
+    #[test]
+    fn pending_wrong_destination_and_conflicting_confirmations_leave_bytes_unchanged() {
+        let (root, mut store) = fixture();
+        let message = store
+            .send("queue", actor(1001, "sender"), "send", "Pending")
+            .unwrap();
+        let path = root.path().join("messages/state.json");
+        let before = fs::read(&path).unwrap();
+        assert!(
+            store
+                .acknowledge("queue", message.number, actor(1002, "op"), "ack")
+                .is_err()
+        );
+        assert_eq!(fs::read(&path).unwrap(), before);
+        store
+            .answer(message.number, actor(1002, "op"), "reply", "Yes")
+            .unwrap();
+        store
+            .acknowledge("queue", message.number, actor(1002, "op"), "ack")
+            .unwrap();
+        let before = fs::read(&path).unwrap();
+        for (queue, uid, key) in [
+            ("replaced", 1002, "ack"),
+            ("queue", 1003, "ack"),
+            ("queue", 1002, "different"),
+            ("queue", 1002, ""),
+        ] {
+            assert!(
+                store
+                    .acknowledge(queue, message.number, actor(uid, "new"), key)
+                    .is_err()
+            );
+            assert_eq!(fs::read(&path).unwrap(), before);
+        }
+    }
+    #[test]
+    fn acknowledgement_schema_migrates_v4_but_rejects_downgrade_and_pending_forgery() {
+        let (root, mut store) = fixture();
+        store
+            .send("queue", actor(1001, "sender"), "send", "Pending")
+            .unwrap();
+        let path = root.path().join("messages/state.json");
+        let mut legacy: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        legacy["version"] = serde_json::json!(4);
+        let original = store.get(1).unwrap().unwrap().clone();
+        drop(store);
+        crate::persistence::atomic_write(&path, &serde_json::to_vec(&legacy).unwrap(), 0o600)
+            .unwrap();
+        let recovered = Store::open(&root.path().join("messages")).unwrap();
+        assert_eq!(recovered.state.version, 6);
+        assert_eq!(recovered.get(1).unwrap().unwrap(), &original);
+        legacy["inquiries"][0]["acknowledgement"] = serde_json::Value::Null;
+        assert!(decode_snapshot(&serde_json::to_vec(&legacy).unwrap()).is_err());
+        legacy["version"] = serde_json::json!(5);
+        legacy["inquiries"][0]["acknowledgement"] = serde_json::to_value(Acknowledgement {
+            actor: actor(1002, "op"),
+            key: "ack".into(),
+        })
+        .unwrap();
+        assert!(decode_snapshot(&serde_json::to_vec(&legacy).unwrap()).is_err());
+        legacy["inquiries"][0]["kind"] = serde_json::json!("Informational");
+        assert!(decode_snapshot(&serde_json::to_vec(&legacy).unwrap()).is_ok());
+        legacy["inquiries"][0]["acknowledgement"]["key"] = serde_json::json!("");
+        assert!(decode_snapshot(&serde_json::to_vec(&legacy).unwrap()).is_err());
+    }
+    #[test]
+    fn uncertain_acknowledgement_write_poison_blocks_retries_and_recovers_original_audit() {
+        let (root, mut store) = fixture();
+        store
+            .send_typed(
+                "queue",
+                actor(1001, "sender"),
+                "send",
+                "Info",
+                Kind::Informational,
+            )
+            .unwrap();
+        let mut candidate = store.state.clone();
+        candidate.inquiries[0].acknowledgement = Some(Acknowledgement {
+            actor: actor(1002, "first"),
+            key: "ack".into(),
+        });
+        assert!(
+            store
+                .install_with(candidate, |path, bytes| {
+                    crate::persistence::atomic_write(path, bytes, 0o600)?;
+                    Err(io::Error::other("injected uncertainty after replacement"))
+                })
+                .is_err()
+        );
+        assert!(
+            store
+                .acknowledge("queue", 1, actor(1002, "retry"), "ack")
+                .is_err()
+        );
+        drop(store);
+        let mut recovered = Store::open(&root.path().join("messages")).unwrap();
+        let message = recovered
+            .acknowledge("queue", 1, actor(1002, "retry"), "ack")
+            .unwrap();
+        assert_eq!(message.acknowledgement.unwrap().actor.job, "first");
+    }
+    #[test]
+    fn attended_history_still_counts_toward_capacity_without_eviction() {
+        let (root, mut store) = fixture();
+        for index in 0..QUEUE_CAPACITY {
+            store
+                .send_typed(
+                    "queue",
+                    actor(1001, "sender"),
+                    &format!("send-{index}"),
+                    "Info",
+                    Kind::Informational,
+                )
+                .unwrap();
+        }
+        store
+            .acknowledge("queue", 1, actor(1002, "op"), "ack")
+            .unwrap();
+        let before = fs::read(root.path().join("messages/state.json")).unwrap();
+        assert!(
+            store
+                .send_typed(
+                    "queue",
+                    actor(1001, "sender"),
+                    "overflow",
+                    "Info",
+                    Kind::Informational
+                )
+                .is_err()
+        );
+        assert_eq!(store.queue("queue").unwrap().len(), QUEUE_CAPACITY);
+        assert_eq!(
+            fs::read(root.path().join("messages/state.json")).unwrap(),
+            before
+        );
+    }
     fn actor(uid: u32, job: &str) -> Actor {
         Actor {
             uid,
@@ -543,7 +1321,7 @@ mod tests {
         crate::persistence::atomic_write(&path, &serde_json::to_vec(&legacy).unwrap(), 0o600)
             .unwrap();
         let store = Store::open(&root.path().join("messages")).unwrap();
-        assert_eq!(store.state.version, 3);
+        assert_eq!(store.state.version, 6);
         assert_eq!(store.state.next_number, original.next_number);
         assert_eq!(store.state.inquiries, original.inquiries);
         let mut damaged = serde_json::to_value(&store.state).unwrap();
@@ -668,7 +1446,7 @@ mod tests {
         crate::persistence::atomic_write(&path, &serde_json::to_vec(&legacy).unwrap(), 0o600)
             .unwrap();
         let recovered = Store::open(&root.path().join("messages")).unwrap();
-        assert_eq!(recovered.state.version, 3);
+        assert_eq!(recovered.state.version, 6);
         assert_eq!(recovered.get(original.number).unwrap(), Some(&original));
         let mut invalid_legacy = recovered.state.clone();
         invalid_legacy.version = 1;
@@ -778,6 +1556,7 @@ mod tests {
             key: "key".into(),
             text: "Continue?".into(),
             reply: None,
+            acknowledgement: None,
         });
         assert!(
             store
@@ -926,10 +1705,108 @@ mod tests {
         assert_eq!(store.queue("queue-A").unwrap().len(), QUEUE_CAPACITY);
     }
 
+    #[test]
+    fn parameter_source_retries_compare_arguments_and_survive_restart() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("messages");
+        let mut store = Store::open(&directory).unwrap();
+        let source = Source::DefinitionArguments {
+            file_id: "a".repeat(32),
+            message_id: "APP0001".into(),
+            arguments: vec!["a".into(), "bc".into()],
+        };
+        let sent = store
+            .send_sourced(
+                "queue",
+                actor(1000, "utf8-job"),
+                "utf8",
+                "abc",
+                Kind::Informational,
+                source.clone(),
+            )
+            .unwrap();
+        drop(store);
+        let mut store = Store::open(&directory).unwrap();
+        assert_eq!(store.get(sent.number).unwrap().unwrap().source, source);
+        assert_eq!(
+            store
+                .send_sourced(
+                    "queue",
+                    actor(1000, "utf8-job"),
+                    "utf8",
+                    "abc",
+                    Kind::Informational,
+                    source.clone()
+                )
+                .unwrap()
+                .number,
+            sent.number
+        );
+        let changed = Source::DefinitionArguments {
+            file_id: "a".repeat(32),
+            message_id: "APP0001".into(),
+            arguments: vec!["ab".into(), "c".into()],
+        };
+        let before = fs::read(directory.join("state.json")).unwrap();
+        assert!(
+            store
+                .send_sourced(
+                    "queue",
+                    actor(1000, "utf8-job"),
+                    "utf8",
+                    "abc",
+                    Kind::Informational,
+                    changed
+                )
+                .is_err()
+        );
+        assert_eq!(fs::read(directory.join("state.json")).unwrap(), before);
+        let mut legacy: serde_json::Value = serde_json::from_slice(&before).unwrap();
+        legacy["version"] = serde_json::json!(3);
+        assert!(decode_snapshot(&serde_json::to_vec(&legacy).unwrap()).is_err());
+        legacy["version"] = serde_json::json!(4);
+        legacy["inquiries"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("source");
+        assert!(decode_snapshot(&serde_json::to_vec(&legacy).unwrap()).is_err());
+    }
+
+    #[test]
+    fn version_three_static_source_migrates_without_reinterpreting_text() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("messages");
+        let mut store = Store::open(&directory).unwrap();
+        let sent = store
+            .send_sourced(
+                "queue",
+                actor(1000, "job"),
+                "literal",
+                "literal {1}",
+                Kind::Informational,
+                Source::Definition {
+                    file_id: "a".repeat(32),
+                    message_id: "APP0001".into(),
+                },
+            )
+            .unwrap();
+        drop(store);
+        let path = directory.join("state.json");
+        let mut legacy: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        legacy["version"] = serde_json::json!(3);
+        crate::persistence::atomic_write(&path, &serde_json::to_vec(&legacy).unwrap(), 0o600)
+            .unwrap();
+        let store = Store::open(&directory).unwrap();
+        assert_eq!(store.state.version, 6);
+        assert_eq!(store.get(sent.number).unwrap().unwrap(), &sent);
+    }
+
     fn retained_snapshot(body: &str) -> Snapshot {
         Snapshot {
             version: 3,
             next_number: MAX_RECORDS as u64 + 1,
+            retired: vec![],
             inquiries: (0..MAX_RECORDS)
                 .map(|index| Inquiry {
                     source: Source::Inline,
@@ -940,6 +1817,7 @@ mod tests {
                     key: format!("retained-{index}"),
                     text: body.into(),
                     reply: None,
+                    acknowledgement: None,
                 })
                 .collect(),
         }
@@ -1111,7 +1989,7 @@ mod tests {
         bad.next_number = 3;
         assert!(bad.validate().is_err());
         let mut bad = state.clone();
-        bad.version = 4;
+        bad.version = 7;
         assert!(bad.validate().is_err());
         let mut bad = state.clone();
         bad.next_number = 1;

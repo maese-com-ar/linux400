@@ -1,9 +1,1870 @@
 # Punto de reanudación
 
-Revisión: 2026-10-10. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
+Revisión: 2026-10-12. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
+
+## Publicación bloqueada por revisión automática —2026-10-12
+
+Actionlint1.7.7 pasó todos los workflows/propuesta con labels declaradas, y18 tests
+CI Oracle pasaron tras ajustar assertion de único job a dos opciones excluyentes.
+Autorización de publicación llegó por delegación del padre; auto-review rechazó
+crear el primer blob del workflow. Tras aportar autorización actual y repetir la
+misma acción una vez, volvió a rechazarla: considera evidencia delegada no confiable
+y exige autorización directa del usuario. Sin bypass/cambio de identidad/método ni
+más intentos. Ningún blob/commit/ref remoto creado; WIP/PR17 siguen e0695a8f.
+Candidato funcional+CI preservado local con historial completo y backups. Ajuste
+requerido: autorización directa verificable de publicación en este hilo; no cambio
+de credenciales/permisos/reglas. Evidencia y autorización/rechazos en
+output/validation/cloud-integrated-publication-20261012. No Actions ni push auto.
+
+## Revisión previa a publicación del lote —2026-10-12
+
+Padre autorizó publicar un único lote integrado en WIP/PR17 como andrescastiglia,
+sin force/nuevas ramas ni dispatch/activación push. Actionlint1.7.7 oficial con
+checksum de release verificado, labels oracle-linux400/infra-prepared declaradas:
+workflows actuales y propuesta fuera de .github pasaron validación de contextos.
+Los18 tests CI Oracle existentes/nuevos pasaron; assertion previa de único job
+actualizada a dos perfiles explícitos excluyentes, conservando guards/permiso
+read-only; fallo inicial/log preservado. Sin recompilación rutinaria. Diff completo contra e0695a8f revisado:
+127 archivos UTF-8 de fuentes/tests/documentación/workflow (incluye ajuste CI test); ningún backup/output,
+artefacto binario o patrón de credencial detectado. Tests PG usan contraseña UUID
+sintética en fixture temporal, no datos reales. Conexión Andrés verificada id2077232;
+PR17 abierto draft main, HEAD e0695a8f, únicas ramas develop/testing/main/WIP.
+Evidencia output/validation/cloud-integrated-publication-20261012. Publicación se
+verificará por parent/tree; objeto creado por conector puede tener SHA distinto.
+Sin aceptación de gates pendientes ni cambios de protecciones/permisos.
+
+## Candidato integrado y calificación manual —2026-10-12
+
+Remote e0695a8f leído vía fetch sin escritura e integrado en la única WIP local;
+merge conserva tree03f601f1163272489150592505dff6142f93c768 idéntico. Backlog
+funcional preservado. Nuevos cambios sólo CI: workflow_dispatch registrado
+setup-branch-protection conserva prueba mínima y añade oracle-native con elección
+explícita/expectedSHA/WIP; automático sigue fuera de .github y deshabilitado.
+Selector valida modo manual y push por rutas/blobs distintos; lease/admisión root
+previos a setup siguen externos. Driver verifica Cargo/rustc1.99 ARM real y fija
+RUSTC/PATH privados, caché offline, una construcción agrupada/smokes prebuilt.
+Nueve tests focalizados, YAML parse, sintaxis de todos los run blocks y Bash,
+diff-check pasaron; producto workflows byte-idénticos al remoto, ninguna fuente
+funcional cambiada ni suite repetida. Oracle ampliado aún no calificado; contrato
+incluye caché/smokes/recursos/evidencia y ruta de calificación directa desde bundle
+antes de publicación. No push/dispatch/permiso/reglas alterados.
+Evidencia output/validation/cloud-integrated-native-candidate-20261012.
+
+## Perfil automático nativo y selector puro —2026-10-12
+
+Pedido padre: separar calificación ARM ejecutable de adapters x86_64/ISO/full.
+Revisión linux400-auto-native-v1; propuesta fuera de .github, job oracle-native,
+contexto inequívoco Oracle ARM64 native checks (no product gates), sin activación.
+Selector puro validado para eventos/identidades/refs/blobs/revisión y vínculo
+SHA/run/attempt/job. Devuelve candidato, nunca autorización de runner; lease
+coordinador global previo a setup sigue obligatorio. Perfil exige sólo calificación
+arm64-native-ci; producto/PostgreSQL/ISO/boot/full permanecen pending y promoción
+false. No se retiran workflows ni sustituyen required contexts actuales.
+[Contrato concreto](../ci/oracle-automatic-contract.md). Siete tests focalizados,
+sintaxis Bash/Python y diff-check pasaron; no se repitió Rust/PG, fuentes funcionales
+intactas y evidencia D05AG previa preservada. Prueba del runner Oracle todavía
+pendiente; recursos/offline/fixtures y recuperación de outputs requieren calificar.
+Evidencia output/validation/cloud-oracle-auto-native-selector-20261012.
+
+## Continuación D05AG y propuesta CI automática —2026-10-12
+
+Partida f921a06b1b9985f79fbba98c7c8c2a95b06b0a5f, única worktree cloud
+wip/cloud-f05-writers-2026-10-08, checkout limpio al empezar, sin cargo/rustc
+concurrente. Remote leído con conexión Andrés: e0695a8faf3a2d1a90f69f1e4516d99e5caa69db,
+CI-only publicado; backlog funcional sigue local. Sin push/dispatch/permisos.
+Entorno volvió a estar disponible tras startup; helpers /tmp no persistieron.
+
+[Contrato D05AG](../architecture/D05AG-classified-long-batch.md): CLS v3 admite
+TIMEOUT Linux explícito31..120; defaults y v1/v2<=30 intactos, revisiones inmutables,
+scheduler12 migra1..11 y rechaza plazos extendidos en esquemas antiguos sin escribir.
+Host capturado sigue limitando efectivo; cola AS exige clase/reserva y libera sólo
+al confirmar salida. Metadata52 actualiza ayuda. No amplía CPU/memoria ni interpreta
+CPUTIME/MAXTMPSTG, no incorpora retención IBM ni acepta full/G05.
+
+Formato, Clippy all-targets seis crates estricto y **858 tests Rust/21 suites,
+0 fallos/ignorados** pasaron. Cuatro unit tests nuevos. Fallo inicial de fixture
+nuevo (intentó leer JSON de un ack textual) corregido leyendo objeto persistido;
+log preservado. Primer intento build usó paquete incorrecto para example: error
+antes de compilar, corregido a os400-tui, log preservado. Python syntax pasó.
+Build nativo y **103 verificaciones PostgreSQL reales pasaron** con fixture
+sintética descartable (imagen18.6 fijada/cached, red none, sin datos reales).
+CLS45s en cola AS128: reserva64 durante ambos jobs y0 tras salida; rechazo sin
+JOBD. COMPLETE terminó33.020s con DB52; CANCELSQL terminó31.756s, cancelación0.506s,
+consulta PG cancelada sin replay y DB51 preservado. Parada/reapertura conserva
+Interrupted con host/clase45, sin reejecutar. No certifica full ni guest/ISO.
+Evidencia output/validation/cloud-f05-classified-long-jobs-20261012.
+
+CI automático: [contrato/readiness](../ci/oracle-automatic-contract.md), propuesta
+push-only fuera de .github, refs exactas develop/testing/main/únicaWIP, un SHA final
+por lote y admisión root antes de runner setup, lease global único entre tres repos.
+Dos tests de contrato y bash syntax pasaron; fallo inicial de test lexical por
+substring “writers” corregido a sintaxis de permiso, sin modificar el contrato.
+Driver rechaza manifest/plataforma/adapters pendientes antes de compilar; ARM nativo
+no reemplaza producto x86_64-musl/ISO/boot/full. CI existente no retirado ni gates
+silenciados. Consulta protección main/testing/develop devolvió403: no bypass ni
+cambio de permisos; coordinador debe verificar contexts y calificar plataforma.
+
+Limpieza limitada a13 harnesses antiguos de examples sin tests, regenerables,
+no usados y con fingerprints test-example: liberó1,083,380,800bytes. Sources,
+historia, bundles, caches/toolchains y probes nativos actuales conservados. Último
+bundle f921 recuperado/fsck independiente antes; inventario/hashes en evidencia.
+
+Pendiente maestro íntegro: scheduler/colas/subsistemas, recuperación, mensajes con
+respuesta, data areas, spool/writers autenticados y demás gates. D05AG no acredita
+ISO/guest/full. Siguiente bloque independiente debe partir de evidencia cerrada y
+mantener compilación/pruebas agrupadas. Publicación sólo por autorización del padre.
+
+## CI nativa revisada: checkout privado estándar, sin helper nuevo —2026-10-12
+
+Pedido padre: operación autocontenida y mínima sobre runner aislado existente.
+Propuesta elimina /usr/local/libexec/oracle-ci-sandbox. Perfil linux400-rust-common-v1
+es contrato del runner, no binario. Child provee marker verificado y RUSTC_BIN real
+1.99.0; globallease/aislamiento/recurso0.5CPU2GiB y Node24 aún necesitan confirmación.
+Tres steps: preflight owner/ref/SHA/ARM/marker/UID, checkout exacto SHA del privado,
+entry Rust4. Checkout oficialv7.0.1 fijado3d3c42e5aac5ba805825da76410c181273ba90b1,
+persistcredentialsfalse, sin submodule/LFS/tags/safe-directoryglobal. Nueva propuesta
+contentsread de GITHUB_TOKEN explícita, mínimo para privado, no PAT/secreto/writes;
+no aplicada/publicada todavía. Tokens fuera del ambiente del entry.
+
+Comando host dentro de runner ya aislado: bash scripts/ci/oracle_rust_native_contracts.sh
+GITHUB_WORKSPACE APPROVED_SHA SCRATCH(privadoRUNNER_TEMP). No infra/scriptinstalador
+nuevo. Failurelogs conservados y exitpropagado, receipt vacío rechazado.7 tests
+workflow/2 entry pasan; fixture inicialreceiptantiguo falló y log se conserva.
+Rust4 cloudx86/1.99 anteriores reutilizados, no pruebaOracle/ARM/ISO/F05completo.
+CI-only0b875172fc38b4a4e7b40e5fa1743c1b682d8228 padre536181b,5paths,sinbacklog.
+[Contrato operativo completo](../ci/oracle-native-rust-contracts.md), evidencia
+cloud-oracle-native-ci-checkout-prep-20261012. No publish/dispatch/hostchanges ni
+Alpine downloads; snapshots anteriores son propuestas superadas, no readiness.
+
+## Contrato CI Oracle actualizado a Rust1.99.0 —2026-10-12
+
+Padre confirmó pins1.99.0 y provisioning minimal+clippy+rustfmt por usuario CI,
+homes/caches privados, sin paquetes host/Docker/sudo nuevos; CargoAPT1.93 descartado.
+Entry ahora exige release exacta1.99.0 y rechaza1.93 antes de compilar; no Cargo,
+no instalación desde job.6 tests workflow/2 entry (incluye versión antigua) pasan;
+4 tests Rust cloud1.99/x86 anteriores reutilizados porque fuente/flags no cambiaron.
+Disponibilidad ARM/std/linker y sandbox/checkoutprivado/helperlease aún no probados.
+
+CI-only actualizado95011f1a8678747cddb13f5e94c72870c74c55ab, padre536181b, mismos
+5paths sin backlog. No publish/dispatch ni targetISO cambiado. Contrato/plan en
+[CI nativa](../ci/oracle-native-rust-contracts.md); bloqueo exacto: child Oracle
+confirme provisioning terminado y perfil linux400-rust-common-v1, staging privado
+sin credenciales, límites0.5CPU/2GiB y lease global antes de allowlist/ejecución.
+Checkpoint anterior1.93 quedó superado; no acredita upgrade/provisioning por sí solo.
+
+## CI Oracle siguiente: Rust común nativo acotado —2026-10-12, preparado solamente
+
+Rama/worktree/autores conservados, local2b9dc85 al inicio; remoto536181b smoke
+publicado verificado por conexión andrescastiglia, main sin cambios. Padre informó
+3 smoke SUCCESS sin solapamiento; no equivalen a tests de aplicación. Preparado
+[perfil/plan](../ci/oracle-native-rust-contracts.md), job único oracle-rust-native,
+nombre Rust shared policy tests (ARM64 sandbox), workflow registrado259395659 mismo
+path, owner/rerunner/ref/SHA/confirmación linux400-rust-native-reviewed, labels sólo
+oracle-linux400+infra-prepared, permissions{},5min y grupo previo de concurrencia.
+Sin publicar/despachar ni Dockerhost/sudo/secrets/cache/artifacts/promo.
+
+Incremento: rustc --test del crate l400-ebpf-common sin Cargo/deps/workspace;
+4 tests de tipos/formato/overflow/precedencia/rechazo.6 tests workflow y2 entry
+pasaron (ARM/helper/compiler simulados y fallos propagan);4 Rust reales pasaron
+cloud x86_64 con stable1.99. ARM/Oracle no ejecutado ni certificado. Entry ARM exige
+compiler estable real absoluto/no rustup, sourceSHA limpio, scratch aparte y caps;
+no target producto cambiado. Cross x86_64-musl, userspace/C/Pg/kernel/ISO son perfiles
+posteriores explícitos, no sustituidos por tests ARM ni por smoke.
+
+Inventario nuevo padre Oracle: Rust1.93+compiladoresARM64 disponibles, Cargo ausente,
+usuarios0.5CPU/2GiB sin Docker/sudo/kubeconfig, supervisor CLEAR. Cargo no necesario
+ni instalado.1.93 soportaedition2024 pero ejecución real pendiente; excepción
+fechada v1 al usar instalado sin instalación, no latest/upgrade aceptado. Child
+Oracle gestiona upgrade estable fuera del job cuando autorizado. PG17/18 binarios
+no acreditan fixture; no Pg/Java/Android usados en este bloque.
+
+Contrato host propuesto, no existencia supuesta: /usr/local/libexec/oracle-ci-sandbox
+perfil linux400-rust-common-v1, lease global por repo/SHA/job/run/attempt, aggregate
+0.5CPU/2GiB/64PIDs/scratch256MiB/wall120s/log64KiB, aislamiento real FS/net/UID,
+source/toolchainRO. Helper owner-controlled sin fallback host. Repo privado: source
+staging por coordinador con acceso existente, no tokens/envACTIONS/SSH/socketDocker
+al sandbox; config.git mínima sin credenciales/hooks/alternates. No nuevo permiso
+contentsread: alternativa necesitaría autorización explícita. Child debe confirmar
+perfil/linker/compiler/source y adecuación dentro de política antes de CI-ready.
+
+Alpine no es dependencia de este job. Si sandbox/rootfs necesitan Alpine, elegir
+más reciente efectivamente descargable y registrarinput; observación3.24.2 Oct10
+no verifica disponibilidad actual. No repetirCDN403 sin nueva causa ni frenar este
+bloque porlatest. Producto permanece x86_64-musl, Rootfs/ISO/full no aceptados.
+
+Diff CI-only final en refs/archive/oracle-native-ci-infra-20261012, padre536181b,
+5 paths; no backlog funcional. Localcommit d8e45847491c3178c231275a5eb334a9b158087c,
+para publicación futura puede cambiar fecha/SHA preservando árbol; expected_sha
+siempre el realmente publicado y revisado, no literal en workflow. Evidencia
+output/validation/cloud-oracle-native-ci-prep-20261012 con contrato/patch/diff/logs;
+backup completo y recuperación independiente. No instalaciones, builds Cargo ni
+borrado; inputs/backups conservados. Plataformas pendientes no se maquillan.
+
+## Preparación smoke Oracle aislado —2026-10-12, sin publicar/ejecutar
+
+Entorno cloud reanudado, HEAD754094d limpio al inicio; autor/origin/única worktree
+verificados, .agents/skills ausente. GitHub read-only: main07226f9, develop9d4bc15,
+testingac330e0, WIP4659144 y PR17 OPEN/draft.33 commits funcionales locales intactos.
+[Plan/diff/activación](../ci/oracle-smoke-coordination.md). Se reutiliza workflow
+setup-branch-protection.yml ID259395659 ya con workflow_dispatch en main; versión
+WIP contiene sólo smoke owner-gated, sin checkout/actions/secrets/instalación/sudo/
+Docker/deploy/token permissions. Labels sólo oracle-linux400+infra-prepared,
+timeout2min, confirmación/SHA exacto, rejects forks/PR/otros actors/refs/default.
+Main conserva workflow original: nunca dispatch sin --ref WIP ni sobre main.
+
+Commit infra aislado d0f40355c0e6c9bb14f2f4c9098b6322ddd48d6f, padre único remoto
+46591442374890f51c1eccbec004c96b82fe042d, sólo3 paths (workflow/doc/test), en
+refs/archive/oracle-smoke-infra-20261012 local. No incluye backlog754094d. Subject
+[skip ci] sólo infra evita CI/ISO automático PR; no deshabilita tests ni acepta
+checks Pending/gates. No push/dispatch/rebase/reset/promoción/permisos. El coordinador
+debe revalidar remote tip, readiness/turno global y propietario antes de publicar
+únicamente aislado por fast-forward y activar conref/SHA explícitos. Nunca pushHEAD.
+
+5 tests locales pasaron: YAML/schema/gates, bash-n, shellARM simulado/rechazos;
+no build Rust/ISO ni Oracle. ARM64 de runner distinto de x86_64-musl del producto;
+no sustitución/certificación rootfs/ISO/full. Actionlint no disponible, motorGitHub
+no ejecutado. Runners API403 Resource not accessible by integration: no retry/bypass
+ni cambio de credenciales/permisos; confirmar registro/labels/online sigue al padre.
+Evidencia output/validation/cloud-oracle-smoke-prep-20261012, patch/diff/plan JSON,
+backup --all y recuperación independiente. Preservados todos los respaldos/inputs.
+
+## Batch durable >30s con presupuesto finito — D05AF,2026-10-12
+
+Partida c71d7241e4519795f8af87c2dc6e1c1a5bc31867, misma única worktree cloud
+wip/cloud-f05-writers-2026-10-08, autor/config conservados, sin otra escritura/
+compilador concurrente detectado. Aviso de desconexión contrastado con pwd/HEAD/log:
+executor siguió disponible; no cambio de entorno ni builds repetidos por el aviso.
+[Contrato D05AF](../architecture/D05AF-finite-batch-host-budget.md).
+
+`--batch-execution-seconds` configura techo finito de integración Linux1..120s,
+default30s intacto. Fixture opta45s; ningún despliegue ni default productivo cambia.
+No es parámetro IBM ni admitido en SBMJOB. Capturado en job/serie/template cursor,
+scheduler11 migra1..10 a30 cuando falta y rechaza smuggling de límite extendido en
+schema antiguo. Anti-drift de miembros, cambio de host no amplía admitidos, techo
+menor provoca LaunchError antes de Session DB/spawn. Clase explícita mantiene límite
+inferior1..30 y digest/routing intactos. >30s de este bloque sólo sin JOBD/CLS;
+colas con presupuesto lógico AS que exigen clase mantienen limitación vigente.
+
+Worker usa presupuesto capturado; CALL interactivo30s, cliente40s/5s, servidor300s
+y operaciones PostgreSQL30s/statement/lock propios no se confunden ni se amplían.
+Deadline CALL incluye hold y calls/DB anidados, no preparación de Session/DB; nested
+no amplía padre. CPU20s/AS2048MiB por proceso (o clase inferior), grupo/reaping,
+no-root/no_new_privs, salida/fds/requests/profundidad siguen. CPU/RSS publicados
+miden proceso, no PG ni árbol; no CPU agregado ni MAXTMPSTG implementado.
+
+ENDJOB *IMMED persiste Ending antes de flag propio y señales bajo lock Child;
+flag job se suma a daemon/deadline, interrumpe SQL/runtime real sin replay y mantiene
+efectos confirmados. *CNTRLD conserva comportamiento existente; no DELAY nuevo ni
+retención automática CPU/temporal. Metadata51/protocolo1: HOST_EXECUTION_SECONDS y
+EFFECTIVE_EXECUTION_SECONDS, decoder legacy/estricto y detalle F11/WRKJOB.
+
+**854 tests Rust/21 suites, formato, Clippy all-targets estricto seis crates, build
+nativo y sintaxis Python pasaron.** Nueve tests nuevos cubren límites/default CLI,
+clase inferior, migración/no smuggling, captura/anti-drift series/cursors, techo
+menor sin spawn, decoder y cancelación daemon/job con restauración. Dos logs Clippy
+iniciales conservados: formato newline, fixture semanal omitía campo y Response
+no tiene Clone; corregidos sin suppressions/cambios de traits para tests. Sin tests
+deshabilitados/ignorados. Primer recorrido PG94 pasó; se reforzó punto >30s para
+consultar WRKACTJOB directamente y se repitió sólo sonda con artefactos sin recompilar.
+
+**98 comprobaciones PostgreSQL finales pasaron** en imagen18.6 cacheada/pinned,
+--network none/socketprivado/SCRAM, datos/credenciales sintéticos descartados.
+Base SBMJOB→DB→consola volvió a42 en9.536s, PID58261/UID1000, capturas80x24/132x27
+activo/F11. Job5 COMPLETE conserva45s, remitente cerrado, WRKACTJOB Running/CURRENT
+tras30.5s del primer commit; Completed/Exit0 a33.026s conDB52. Job6 CANCELSQL sigue
+activo después30s, espera real PG5s; ENDJOB *IMMED termina Ended/Signal9 observado
+en0.507s, cancela query efectiva, conserva51 y no escribe53. Ambos desaparecen de
+WRKACTJOB; métricas históricas NULL. Reinicio conserva filas/logs byte-idénticos.
+Job7 activo al parar runtime queda Interrupted, conserva45s y no se reejecuta.
+No certifica SIGKILL arbitrario al daemon/descendientes ni full/cgroups/ISO/Oracle.
+
+Referencia primaria IBM Support nas8N1011183 leída: CPU en ms, almacenamiento
+auxiliar temporal distinto de RAM/RSS; retención por exceso corresponde a IBM i7.1
+PTF/APAR citado en D05AF, no todo OS/400. Otras páginas Docs remitidas por padre
+fallaron403 aquí: registrados, sin retry/bypass; semántica de espera/call/IPL con
+provenance de investigación del padre. Límites Linux propios claramente separados.
+
+Limpieza regenerable autorizada:10 salidas antiguas de Cargo con versiones actuales
+conservadas, **915,714,624 bytes** reales; free1.557→2.409GiB. Sin cargo/rustc activo,
+fuser sin uso, inode/mtime/single-link/hashes/perfiles/target/path/provenance copiados.
+Último bundle c71d724 SHA256/fsck/HEAD recuperado verificado antes de unlink. Inputs,
+fuentes, toolchains, Git y todos los respaldos conservados. PG temporalmente1.4GiB
+sin Cargo; al retirar fixture2.0GiB antes de respaldo. No andrex/otro equipo local,
+push/Actions/Oracle, merge/tag/release/deploy ni cambios de permisos/credenciales/red.
+
+Evidencia output/validation/cloud-f05-long-batch-20261012: logs/JSON finales,
+primer paso94, Clippy iniciales, captura, fuentes, cleanup y reproduce.sh. Respaldo:
+/workspace/linux400-cloud-f05-long-batch-20261012.bundle, .evidence.tar.gz y
+.SHA256SUMS, recuperación independiente/fsck/comparación desde4659144 en recovery.json.
+Recuperar `git clone --branch wip/cloud-f05-writers-2026-10-08 /workspace/linux400-cloud-f05-long-batch-20261012.bundle linux400-recovered`.
+
+Pendientes maestros: registro interactivo completo, presupuestos CPU/temporal y
+árbol/PG agregados, semántica de retención moderna según versión IBM, extender
+contrato de clase sin confundir parámetros, F05/R05/R06/R11 amplio, Oracle cuando
+coordinación habilite y distribución/ISO/full/G05 con evidencia/capacidades propias.
+Se verifica bloque acotado D05AF, no se aceptan gates maestros ni jobs ilimitados.
+
+## Causas de interrupción y ciclo batch acotado — cierre2026-10-12 UTC
+
+Partida af245076f5afb362b8761dde88eb70a17e3372ae, única worktree cloud
+wip/cloud-f05-writers-2026-10-08; checkout/config/autor conservados, sin otro
+compilador/escritura concurrente detectado. [D05AE](../architecture/D05AE-bounded-call-lifecycle.md).
+CALL tiene plazo elapsed30s o TIMEOUT1..30 de *CLS, independiente de timeoutcliente
+lectura40s/escritura5s e inactividadservidor300s. El batch ya tiene sesión worker
+independiente: cerrar remitente no cancela SBMJOB. Se separan diagnósticos de
+cancelación explícita, deadline elapsed y desconexión (prioridad en ese orden si
+coinciden), conservando predicado/CPF/estados/esquema y límites existentes.
+
+**845 tests Rust/21 suites unitarias, integración y doctests**, formato y Clippy
+all-targets estricto de seis crates pasaron. Seis tests nuevos: prioridad/restauración
+de causas y cuatro ciclos con procesos reales; deadline1s mata/reap, hold consume
+plazo vigente, ENDJOB *IMMED de retenido termina Ended, remitente desconectado y
+Session destruida no impiden Exit0, reapertura/tick conserva terminales sin replay.
+No se amplió presupuesto ni se quitó límite de CPU/memoria/grupo/runtime requests.
+
+Build nativo y **70 comprobaciones PostgreSQL** pasaron. Imagen18.6 cacheada/pinned,
+--network none, socketprivado/SCRAM, datos y credenciales sintéticos descartados.
+Recorrido original SBMJOB→DB→WRKACTJOB volvió a dar42, PID50791/UID1000,8.907s.
+Tres casos adicionales cierran remitente: clase1s Failed/Exit12 con efecto41,
+independiente Completed/Exit0 con42, ENDJOB de RunningHeld Ended/Signal9 con41.
+Terminales ausentes en WRKACTJOB, métricas NULL. Reinicio real conserva las tres
+filas y logs byte-idénticos, sin reejecución. Capturas activas/F11 a80x24/132x27 obtenidas con
+el probe y código TUI sin cambios. Oracle/ISO/full/G05 no ejecutados ni aceptados.
+
+Primera corrida Rust falló: dos JOBD de fixture carecían CURLIB (corregidos con
+CURLIB/INLLIBL), y prueba existente de recuperación OUTQ encontró flock heredado
+transitoriamente por fork/exec paralelo. La prueba completa se aisló con el helper
+existente, conservando fronteras/aserciones; producto no reintenta el lock. Primera
+sonda PG agotó historial del observador con polling25ms; corregida usando observadores
+independientes/polling200ms, sin ampliar límites ni retirar historia. Logs fallidos
+retenidos en evidencia junto al resultado final, no se deshabilitaron tests.
+
+Espacio llegó a591MiB tras Cargo. Autorización regenerable previa aplicada a22
+salidas antiguas de Cargo con versiones actuales conservadas: **2,022,968,528 bytes**
+unlinked,937MiB tras cuatro binarios y luego2.46GiB tras ejemplos de perfiles
+anteriores. Perfil/target/features/path/provenance, inode/mtime/single-link/fuser
+sin uso y hashes de versiones actuales documentados en cleanup.json; fingerprints
+copiados. Sin cargo/rustc activo; último bundle SHA256/fsck/HEAD independiente
+verificado antes de unlink. Se conservan inputs/toolchains/caches críticos/fuentes,
+Git y todos los respaldos. Native PG temporalmente1.4GiB sin Cargo, tras fixture2.1GiB.
+No push/Actions/Oracle, producción, andrex, credenciales/red/permisos persistentes.
+
+Evidencia output/validation/cloud-f05-job-lifecycle-20261011 (iniciado11, cerrado12),
+logs final/fallos, JSON, fuentes primarias, capturas, reproducción y cleanup. Respaldo:
+/workspace/linux400-cloud-f05-job-lifecycle-20261011.bundle, .evidence.tar.gz y
+.SHA256SUMS; clone independiente/fsck/comparación desde4659144 en recovery.json.
+Recuperar con `git clone --branch wip/cloud-f05-writers-2026-10-08 /workspace/linux400-cloud-f05-job-lifecycle-20261011.bundle linux400-recovered`.
+
+**Hueco previo a jobs largos:** no existe contrato aprobado de presupuesto elapsed
+prolongado (máximo/default, hold, deadline persistente al reiniciar, calls/steps y
+recursos agregados de descendientes/DB). *CLS, routing/revisiones y scheduler capturan
+1..30. Referencias IBM distinguen CPU de MAXRUN de scheduler; no justifican elegir
+un nuevo máximo Linux/400 ni atribuir30s a CALL IBM. Duración prolongada sigue
+pendiente de ese contrato; no se inventó parámetro ni ejecución elapsed ilimitada.
+Continúan pendientes registro interactivo completo, recursos agregados/enforcement,
+F05/R05/R06/R11 amplio, Oracle, ISO y full/G05 con sus capacidades y evidencia.
+
+## Trabajos activos y observación de recursos — 2026-10-11
+
+Partida db55cea19c4a23324f8dc528fb5c963452dc0050, única worktree cloud
+wip/cloud-f05-writers-2026-10-08; sin escritura concurrente detectada, configuración
+y autor conservados. Bloque [D05AD](../architecture/D05AD-active-job-process-observation.md).
+WRKACTJOB TUI ahora consulta realmente trabajos activos; WRKUSRJOB conserva el
+historial autorizado y la salida de SBMJOB abre USER(*CURRENT). F11/WRKJOB muestran
+CPU_MS, RSS_KIB estimada y VIRTUAL_KIB del proceso gestionado, verificando PID,
+boot ID y start ticks. CURRENT no implica ausencia de zombie ni agregación del job;
+valores desconocidos/históricos quedan NULL. Decoder valida extensión y estados.
+No cambian admisión, permisos ni límites de ejecución.
+
+Formato, Clippy estricto all-targets de seis crates y **839 tests Rust/32 suites**
+pasaron; build nativo y **51 comprobaciones PostgreSQL** pasaron. Fixture Docker
+postgres:18.6 de imagen cacheada y fijada por digest, --network none, socket privado,
+SCRAM y credenciales sintéticas efímeras. Job nativo número1 UID1000/PID41846:
+DB abierta por contrato job-local, resultado42, Running CURRENT (S, CPU0ms,
+RSS11156KiB, virtual21692KiB), Completed EXIT0 en9.024s, métricas históricas NULL.
+CPU0 es lectura cuantizada, no CPU PostgreSQL agregada. Panel activo desaparece y
+historial conserva el job; capturas activo/F11 a80x24 y132x27. Se verificaron además
+roles, rollback, aislamiento y límites SQL. PostgreSQL está disponible actualmente;
+el bloqueo histórico de descarga no describe esta ejecución. Oracle no se ejecutó.
+
+Evidencia: output/validation/cloud-f05-active-db-jobs-20261011, logs y JSON por
+comprobación, fuentes primarias, capturas y reproducción. Compiladores sin cambios
+se reutilizaron; runtime/lib/TUI probe se reconstruyeron juntos al cerrar el bloque.
+Sin limpieza adicional, margen aproximado1.9GiB antes del respaldo; durante fixture
+1.2GiB sin Cargo concurrente, recuperado al retirar fixture. No push/Actions,
+producción, andrex, cambios de credenciales/red/permisos ni nueva certificación.
+
+Respaldo previsto: /workspace/linux400-cloud-f05-active-db-jobs-20261011.bundle,
+.evidence.tar.gz y .SHA256SUMS; clone independiente --no-checkout, fsck --full y
+comparación byte a byte contra fuentes cambiadas desde4659144 documentados en
+recovery.json. Conservar todos los respaldos anteriores. Recuperación:
+`git clone --branch wip/cloud-f05-writers-2026-10-08 /workspace/linux400-cloud-f05-active-db-jobs-20261011.bundle linux400-recovered`.
+
+Pendientes: registro interactivo completo, recursos agregados/enforcement, política
+CALL prolongado (actual30s), cobertura amplia F05/R05/R06/R11, Oracle y distribución/
+ISO/full/G05 con capacidades y evidencia propias. Este bloque no acepta esos gates.
+Siguiente bloque: contratos persistentes de jobs/recuperación y ejecución larga,
+sin reducir el alcance maestro ni confundir observación con enforcement.
+
+## Operadores DTAQ integrados en TUI y matriz cloud — 2026-10-11
+
+Partidae9715c235a728ed06af1813a5bc1d80af2ebda1f, checkout limpio, única worktree
+cloud wip/cloud-f05-writers-2026-10-08, autor/config conservados. Sin compilador/
+escritura concurrente al inicio. Padre reafirmó autorización previa de limpieza
+regenerable Sentinel_f4a50bf75adc8191b6a4bdc3c799a71d, sin otra pregunta por el
+margen. Se conservaron todos los inputs y respaldos, no se usó andrex/otro host.
+
+Se revalidaron y eliminaron6 salidas obsoletas Oct10 en target/debug/deps:
+l400-030286f8480f7225, os400_tui-41dc815d8dd5c4ba, clc-a0409fa93d8efad3,
+sbmjob-c94c7e71527ff869, l400_dds-15746024998bdb94 y l400cmd-51e6349e7d951d3c.
+Un harness de test y5 binarios de compilación sustituídos por versiones actuales
+más nuevas y con inode distinto. Ruta/inode/tamaño/mtime/single-link/fuser sin uso,
+ausencia de compiler, último bundle SHA256/fsck/HEAD recuperado verificados antes
+de unlink; provenance de fingerprint copiada a evidencia. Fuentes e historia --all
+conservadas para regenerar; binarios actuales/caches/toolchains/inputs difíciles
+no se borraron. **560,021,504 bytes reales (534.08MiB)** recuperados, margen pasó
+de1.472 a1.994GiB. No otro borrado; todos los bundles/evidencias/recuperaciones
+previas se preservan. Lista exacta/counterparts y medición en cleanup.json.
+
+[D05AC](../architecture/D05AC-keyed-data-queue-operator-console.md) completa vista
+keyed de los seis operadores. F8 clave, Tab/Shift-Tab comparación; Enter consulta,
+F12 cancela sin efectos. F4/F5/refresco conservan clave y operador. DSPDTAQ
+estructurado KEYORDER incluye clave real por fila para relacionales. Orden por
+clave/secuencia, no secuencia global; decoder verifica predicado, longitud,
+schema/echo/orden/IDs únicos. Vista jointly bounded key+payload128KiB/1024;
+EQ/FIFO mantienen interfaces. Metadata49/protocolo1/formato2.
+
+F7 muestra candidata de vista, confirma primera calificante **actual**. No congela
+cola ni introduce pin de entrada: candidata puede cambiar antes de Enter, como
+prescribe selección existente. Recibo validado devuelve clave realmente consumida
+sin sobrescribir umbral. F6 envía a clave exacta del umbral; operador sólo consulta/
+receive. OBJID, permisos, ACK/table/search/operator/predicado/datos revalidados;
+error purga sin retry ni rollback supuesto. Ack legacyEQ sin tabla aún soportado;
+para relacional falta/contradicción es incierta. Colación u8 propia sigue sin
+prometer equivalenciaIBM. Fuentes/reglaD05AB se reutilizan, no nueva política.
+
+**833 pruebas Rust/32 suites**, siete nuevas frenteD05AB, cero fallos/ignoradas.
+Tanda completa832 pasó; se añadió prueba específica de send relacional a umbral
+sin enviar KEYORDER, revalidando sóloTUI. TUI final253 reemplaza252 previas:
+832-252+253=833, sin sumar repetición. Formato/Clippy estricto seis crates PASS,
+checks posteriores sólo TUI/ejemplos realmente cambiados. Pruebas de decoder
+multiclave/seqno-global, límites no consumidores, selección/umbral persistente,
+cancel/ACK incoherente sin replay y send al key exacto.
+
+**264 checks nativos PASS**, peer real1001/65534, Docker cached offline sintético:
+seis operadores víaF8/Tab en80×24/132×27, clave real antes/tras consumo,
+seleccionar otra fila no retarget; sólo secuencia primera removida y conteo
+restante, duplicados, repetirLE tras devolverAAA, candidata nueva inferior entre
+vista y Enter, revocación y ID sustituido durante confirmación, datos preservados,
+reinicio sin resurrección. EQUI/UTF8/corecomparaciones/MSGQ/QSYSOPR regresiones
+pasaron. Rendering TestBackend realRPC: no QA humana/IBM/SSH instalado/full.
+Artefactos sin cambios funcionales reutilizados; sonda sin recompilar.
+Evidencia output/validation/cloud-f05-keyed-tui-orders-20261011.
+
+Primera Clippy encontró Response.clone no soportado en fixture nueva: se
+reconstruye respuesta de test, sin añadir trait al protocolo ni allowances.
+Log inicial conservado. Ejemplos de pausa/reemplazo se extendieron tras tanda
+Rust y se verificaron con Clippy/build de ejemplos sólo; prueba extra de send
+revalidó TUI sólo. No tests deshabilitados ni assertions maquilladas; la negativa
+de operador inválido sigue BAD, valores implementados tienen cobertura positiva.
+Dependencias intactas y auditoría/excepciones anteriores1.99/LLVM22 conservadas.
+
+[Matriz cloud DTAQ](f05-dtaq-cloud-acceptance-20261011.md) consolida evidencia y
+límites. **No queda sólo aceptación externa G05**: ABI/tipos/colación/backends/
+quotas/transacciones/migración/backup/operación de DTAQ/data areas siguen; F05
+mantiene scheduler/recursos/registry, program queues/mensajería/logging/retención,
+spool/drivers/destinos/PRTF y gates previos/instalación/full/QA independiente.
+Ningún gate aceptado, criterioIBM y excepcionesUTF8/UX intactos, maestroF00–F13
+completo. Próximo trabajo debe tomarse del maestro, no inventar un nuevo bloqueo
+de producto; primero medir margen y preservar respaldo verificado.
+
+Respaldo nuevo /workspace/linux400-cloud-f05-keyed-tui-orders-20261011.bundle,
+evidence.tar.gz y SHA256SUMS; --all verificado, clone --no-checkout/fsck y
+comparación de todos los archivos cambiados desde4659144, mismoHEAD en recovery.json.
+Recuperar: git clone --branch wip/cloud-f05-writers-2026-10-08 <bundle>
+<directorio-nuevo>. Margen cerca2.0GiB antes del bundle, umbralbuild1.5GiB y
+reserva512MiB permanecen; revalidar antes de otro bloque. No push/Actions,
+merge/tag/release/deploy ni destinos reales; WIP. Escritura remota no supuesta
+corregida; presupuesto0/StopusageYes no eludido.
+
+## Selección multiclave DTAQ resuelta con evidencia IBM — 2026-10-11
+
+Partida14e48b052709bf433ec0a0a1c2627403cc43971e, checkout limpio y única
+worktree cloud wip/cloud-f05-writers-2026-10-08; sólo este entorno, autor/config
+conservados, sin escritura/build concurrente al inicio. CriterioIBM y alcance
+F00–F13 permanecen; no nueva decisión pendiente para las comparaciones.
+
+[D05AB](../architecture/D05AB-keyed-data-queue-orders.md) implementa EQ/NE/LT/LE/
+GT/GE: menor clave binaria que satisface operador, FIFO dentro de igual clave.
+LE/LT no seleccionan la inferior más cercana. KeyOrder público y KeyedEntry
+{key,sequence,data}; búsqueda de entrada inmutable y clave seleccionada devuelta.
+Respuesta estructurada RCVDTAQ distingue SEARCH_KEYHEX de KEYHEX elegida y
+retorna secuencia/datos hex exactos. Mensaje legacy conserva payloadUTF8lossy;
+ABI CL key-data mutable general todavía pendiente. Metadata48 enumera operadores,
+formato keyed2 y protocolo1 no cambian. Vista D05AA sigueEQ y está preservada.
+
+Evidencia primaria suministrada por padre tras investigación pública:
+QRCVDTAQ7.4, RECEIVE_DATA_QUEUE SQL y obj.pdf V5R4; enlaces exactos y procedencia
+en D05AB/primary-evidence.json. Regla ascendente/menor calificante, REMOVE*NO
+misma selección sin consumo, y key-data entrada/salida quedan verificadas en
+esa evidencia. Ejemplo GGG(1),XXX(2),AAA(3),GGG(4): repetir LE XXX produce
+AAA(3),GGG(1),GGG(4),XXX(2); restaurar umbral si se reutiliza clave devuelta.
+No se reintentaron endpoints403 ni se eludió acceso; no se afirma lectura nueva
+local de PDFs/páginas ni ejecución contra IBM real. Comparación del producto
+u8 lexicográfica sin signo: no equivalencia de colación IBM/EBCDIC/UTF8 probada.
+Este límite explícito permanece, no bloquea la adaptación autorizada.
+
+Mutex/lease, permisos actuales, cancelación, WAIT0–30, pinOBJID/WAIT0, flush/CAS
+y poison de handles previos se conservan. No replay, nueva persistencia/driver,
+exactly-once de aplicación ni garantía de equidad/power-loss. Relacionales hacen
+recorrido ascendenteO(n) sobre registros existentes; corrupciones encontradas
+fallan antes de consumo. EQ conserva prefix y API receive_keyed_eq previa.
+Formato/ABI/UI general, quotas/backends/operación continúan en plan.
+
+**826 pruebas Rust/32 suites PASS**, cinco nuevas respectoD05AA, cero fallos/
+ignoradas. Formato y Clippy estricto seis crates PASS. Pruebas de seis operadores
+con múltiples candidatas y duplicados, peek/read misma elección, ejemploLE
+completo y reapertura, umbral restaurado vs clave devuelta, bytes7f/80/ff como
+orden propio y8consumidores/100entradas sin duplicados/clave no coincidente
+intacta. Resultado estructurado conserva ambos keys. **182 checks nativos PASS**
+con UIDs reales1001/65534 en Docker cached offline: seis operadores/keys/sequences,
+peek no consume, read consume esa misma entrada, LE tras reinicio, y regresiones
+EQ UI/UTF8/cancel/revocación y MSGQ/QSYSOPR. Sonda sin recompilar.
+Evidencia output/validation/cloud-f05-keyed-orders-20261011.
+
+Fallo inicial Clippy: if anidado colapsable del pin; se corrigió sin allowance,
+log inicial conservado. No fallos de tests/nativa tras corrección, no deshabilitados
+ni assertions maquilladas. Tests anteriores de GE no soportado ahora usan BAD
+como valor inválido, conservando assertions negativas y añadiendo cobertura GE
+positiva. Builds agrupados por cambios reales; sin repetir aceptación sin razón.
+Dependencias sin cambios; auditoría/excepciones previas1.99/LLVM22 vigentes.
+
+Margen inicial1.6GiB y similar tras build/sonda; no nueva limpieza, no inputs,
+fuentes/Git, binarios útiles o respaldos previos borrados. Respaldo nuevo
+/workspace/linux400-cloud-f05-keyed-orders-20261011.bundle, evidence.tar.gz y
+SHA256SUMS; --all verificado, clone --no-checkout/fsck, HEAD idéntico y comparación
+de todos los archivos cambiados desde4659144 registrados en recovery.json.
+Recuperar: git clone --branch wip/cloud-f05-writers-2026-10-08 <bundle>
+<directorio-nuevo>. Revalidar espacio antes de siguiente build; umbral1.5GiB,
+reserva512MiB. No ampliar limpieza por cuenta propia contra instrucciones actuales.
+
+WIP, sin push/Actions, merge/tag/release/deploy ni destinos reales. G05/full y
+aceptación externa siguen abiertos. Bloque de selección anterior resuelto;
+colación equivalente/ABI mutable de programas, UI multiclave, waits operacionales,
+backends, retención/backups/power-loss y restantes F05–F13 no se reducen a esto.
+Trabajo independiente siguiente puede ampliar recorridos/ABI conforme a contratos
+ya definidos; primero medir margen, preservar respaldo completo. No nueva decisión
+de producto inventada ni promesa de compatibilidad que no está demostrada.
+
+## Consola keyed EQ y contraste primario de comparaciones — 2026-10-11
+
+Partida7047becbf8916ded7cae76d90c1b1ac178dc0254, checkout limpio y única
+worktree cloud wip/cloud-f05-writers-2026-10-08; sin escritura/build concurrente
+al inicio. Sólo cloud, autor y configuración conservados. Margen inicial1.8GiB;
+no nueva limpieza ni eliminación de inputs/respaldos. Respeta criterio IBM
+aprobado, UTF-8 y experiencia5250 sin exigir interoperabilidad.
+
+[D05AA](../architecture/D05AA-keyed-data-queue-console.md) añade vista dedicada
+keyed. DSPDTAQ estructurado sin KEYHEX da atributos sin leer entradas, no simula
+cola vacía. Schema keyed DTAQ/ID/COUNT/KEYLEN/KEYHEX/KEYORDER; COUNT es filas
+seleccionadas, hex vacío indica sin filtro, ordenEQ. FIFO conserva sus tablas.
+Decoder valida schema/tamaños/conteos/hex, longitud y EQ, y cruza echo del filtro
+con invocación; datos sin filtro o filtro diferente fallan y purgan caché.
+Metadata47 marca evolución; protocolo runtime1 permanece.
+
+F8 selecciona clave hex de longitud exacta, F12 cancela sin efectos; entradas
+inválidas/overflow no se convierten silenciosamente en un prefijo válido.
+Cambio de filtro descarta fila/modal/borrador y reconsulta. F4/F5 y refresco
+opcional conservan clave; F6 send y F7 receive llevan OBJID y KEYHEX revisados.
+Sin clave elegida no hay efectos. F7 confirma la entrada más antigua de esa
+clave, no fila seleccionada ni cabeza de otra clave. ACK incierto o revocación
+purga datos y no reejecuta. Ayuda dinámica/F8/F12/F21 visible80×24/132×27;
+claves largas se resumen explícitamente, bytes del RPC no se truncan.
+
+Fuentes oficiales accesibles nuevas: IBM/JTOpen-test, revisión
+90966901d5e4d6097ae6b3fb4ecd29fd8187fa34. DQKeyedReadTestcase SHA256
+96455ea78ccbccd7f0a89d28a7b09bfa0fc81fdbcf247c6f156e31fe5c2d3f86 y
+DQKeyedPeekTestcase SHA256
+99d156a9596c5e05ac01835b925d6184e7e2f42d8b8f89abe07aa3a6b26d71d8.
+Read Var016–030 verifica predicados NE/LT/LE/GT/GE contra una clave candidata;
+Peek mismos predicados sin consumo. Ningún Var de ambas suites incluye más de
+un dq.write: no resuelven elección entre varias claves distintas coincidentes.
+Sólo lectura de fuentes, ninguna ejecución contra IBM real. No se deduce orden
+menor/mayor/proximidad/admisión ni collation/arbitraje. Se conservaEQ; las otras
+comparaciones permanecen rechazadas antes de efectos, no se reduce objetivo.
+
+Búsqueda QRCVDTAQ identificó URL canónica qrcvdtaq.html y referencia SQL
+RECEIVE_DATA_QUEUE7.4; ambas lecturas devolvieron403. Se detuvo sin retry,
+credenciales/endpoint alternativo/proxy. Extractos indexados no resuelven orden.
+Referencias/limitaciones en D05AA; official-source.json registra pinned URLs y
+alcance. Locks RNMOBJ y JOBCTL/SPLCTL de OUTQ tampoco se infieren de DTAQ.
+Dependencias intactas; auditoría estable previa y excepciones1.99/LLVM22 siguen.
+
+Validación: **821 pruebas Rust/32 suites**, seis nuevas respectoD05Z, cero
+fallos/ignoradas. Tanda completa820 pasó; ajuste visual de ayuda y prueba nueva
+revalidó exclusivamenteTUI:248(221unit+27integration) sustituye247 anteriores,
+no se suman ejecuciones duplicadas. Formato y Clippy estricto seis crates PASS;
+tras ajuste sólo Clippy/tests TUI pertinentes. **103 checks nativos PASS**, UID
+real1001/65534 Docker cached offline, incluye UI de selección/read/send citado
+UTF-8/cancel/consume de cabeza aun seleccionando segunda fila, clave ajena
+intacta y revocación durante confirmación sin consumo. Capturas80×24/132×27.
+Regresiones MSGQ/reinicio/QSYSOPR preservadas. Artefactos actualizados sólo por
+cambios de fuente; sonda sin recompilar. Evidence output/validation/cloud-f05-keyed-ui-20261011.
+
+Primera Clippy detectó referencia redundante en format y test múltiplo manual:
+corregidos sin allowances, log inicial conservado. Después de tanda completa
+se compactó ayuda para no ocultar F12 en80columnas y se añadió assertion de
+ambos tamaños; sólo se repitió cobertura TUI afectada. Ningún test deshabilitado,
+assertion maquillada, fallback o resultado de gate inventado. Tanda Rust/nativa
+sin fallos tras correcciones. Margen1.7GiB antes del respaldo; no limpieza nueva.
+
+Respaldo /workspace/linux400-cloud-f05-keyed-ui-20261011.bundle,
+evidence.tar.gz y SHA256SUMS. --all verificado, clone --no-checkout/fsck y
+comparación de todos los archivos cambiados desde4659144, mismoHEAD; recovery.json.
+Recuperar: git clone --branch wip/cloud-f05-writers-2026-10-08 <bundle>
+<directorio-nuevo>. Todos los respaldos anteriores conservados. No push/Actions,
+merge/tag/release/deploy; WIP. Acceso de escritura remoto no supuesto corregido.
+
+Bloque concreto para comparaciones restantes: referencia primaria que determine
+qué clave elegir con varias candidatas y cómo compararlas/arbitrar esperadores;
+ni source cliente ni los tests de un candidato bastan. No requiere decisión de
+producto inventada; criterioIBM ya aprobado sigue vigente. Trabajo independiente
+posterior posible: otros recorridos/permiso/recuperación F05 ya contratados,
+medir primero margen (builds mínimo1.5GiB, reserva512MiB). MaestroF00–F13 y
+G05/full/aceptación externa, ABI/backends, retención/backup/power-loss siguen
+abiertos. UI acotada no equivale a R06 completo.
+
+## DTAQ keyed EQ y limpieza autorizada acotada — 2026-10-11
+
+Partida6d6bda68c61efcf07e6d08a5fd0a54a1dbbb5e62, árbol limpio y única worktree
+cloud wip/cloud-f05-writers-2026-10-08; AGENTS y configuración conservados.
+Andrés autorizó limpieza y continuación, Sentinel_f4a50bf75adc8191b6a4bdc3c799a71d
+22:02 UTC, sobre propuesta Sentinel_753776a591708191886d10389ede8c57. Se
+revalidó la lista exacta /tmp/linux400-space-proposal-20261011.json:29 .rlib
+locales Oct8–10, ruta/tamaño/mtime/inode/single-link, hashes actuales excluidos,
+fuser sin uso, sin compiladores activos. Último respaldo D05Y SHA256 y fsck
+verificados antes de borrar. No fuentes/Git, ejecutables, inputs offline,
+registries/toolchains/LLVM, bundles/evidencias o repos recuperados eliminados.
+
+428MiB libres antes. Los29 .rlib liberaron **1,155,809,280 bytes** reales,
+menos que1,330,311,168 bytes estimados por bloques por diferencias del
+filesystem overlay. Quedaron1,604,448,256 bytes,1.494GiB, debajo del mínimo
+propuesto1.5GiB. Dentro de ampliación indispensable/regenerable autorizada se
+identificaron14 .rmeta antiguos single-link correspondientes a la misma lista:
+se registró identidad y fuser, se conservaron hardlinks y hashes actuales.
+Liberaron14,708,736 bytes adicionales; margen1,619,136,512 bytes,1.508GiB.
+Total limpieza real **1,170,518,016 bytes (1.090GiB)**. Listas exactas y evidencia
+cleanup.json/cleanup-extension.json. No limpieza global, cargo clean, caches
+externas ni otros archivos. La construcción reemplazó normalmente sus propios
+artefactos y dejó cerca1.9GiB antes del bundle; no fue otra limpieza.
+
+[D05Z](../architecture/D05Z-keyed-data-queue-equality.md) añade keyed DTAQ nueva,
+sled, KEYLEN1–256 bytes y EQ binario exacto; no padding/truncado/conversión.
+Read consume una entrada; peek/vista bounded no consumen. Comandos CRTDTAQ
+SEQ(*KEYED) KEYLEN(...), SNDDTAQ KEYHEX(...), RCVDTAQ KEYHEX(...) KEYORDER(EQ)
+PEEK(*YES|*NO), DSPDTAQ KEYHEX(...); metadata46. Keyed usa formato2; FIFO sigue1,
+combinaciones desconocidas se rechazan. Library/objeto se reautorizan en cada
+intento; read/send requierenCHANGE, peekUSE; WAIT0–30, cancelación/pinOBJID
+previos conservados. Payload binario1–64512 en API; CLtextoUTF8 y frame previo.
+No destinos reales, cuentas Unix ni modificación de seguridad host.
+
+Sled guarda key fijo+secuencia; serialización compartida de admisión/flush y CAS
+de consumo; equivalentes siguen FIFO entre entradas admitidas, sin orden entre
+claves ni equidad de esperadores inventados. Lease sled para otro proceso,
+peers concurrentes usan servicio común. Flush precede respuesta; error incierto
+poison compartido niega efectos/lecturas y reopen de handles vivos. Recuperación
+explícita tras cierre conserva estado durable, sin resend/reinsert de consumo.
+No exactly-once de aplicación, ACK durable de receptor ni power-loss certificado.
+API FIFO no opera sobre keyed; BerkeleyDB keyed rechaza antes de crear, sin
+fallback. Binarios históricos ignoraban formato: no downgrade seguro prometido.
+Visor FIFO no conservaKEYHEX; UI/ABI binaria general permanece pendiente.
+
+Referencia primaria accesible: IBM/JTOpen KeyedDataQueue.java,
+commitc781d9dc1604475a764ceee04368c1b03c89a85f, SHA256 de fuente
+f177f9675a2073d8763d41ecb873d85c2f6772690ca3cf9d761e6babbe205ff1,
+API GitHub/archivo pinned leídos sin credenciales el2026-10-11. Sustenta EQ,
+read/peek, longitud y FIFO keyed. Comparaciones restantes declaradas delegan
+al servidor: orden entre claves, waiter scheduling y garantías ante IPL aún no
+verificados. IBM Docs APIs no accesible por web, sin elusión/reintento403.
+Tampoco se resolvieron locks RNMOBJ o JOBCTL/SPLCTL completos de OUTQ; JTOpen
+DTAQ no sustituye esas referencias. No se implementa comportamiento inventado.
+Dependencias sin cambios; auditoría previa/excepciones Rust1.99/LLVM22 siguen.
+
+Validación agrupada final: **815 pruebas Rust/32 suites**, seis nuevas respecto
+D05Y; cero fallos/ignoradas. Formato y Clippy estricto seis crates PASS.
+**86 checks nativos PASS**, peers reales1001/65534 Docker cached offline:
+key exacta, read/peek, denegaciones, revocación y reinicio; regresiones INQ/INFO/
+DIAG y QSYSOPR conservadas. Concurrencia unit8consumidores/100entradas sin
+repetición, claves ajenas intactas, payloadNUL, reapertura, límites, cancelación,
+layout cambiado y fallo inyectado después de flush con poison compartido.
+Shared library/runtime/session/bootstrap/fixture actual construidos; sin nueva
+compilación para la sonda. Evidencia output/validation/cloud-f05-keyed-eq-20261011.
+
+Fallo inicial conservado: prueba previa legacy_route de batch reabrió lease
+momentáneamente heredada por fork ajeno. Se aplicó aislamiento por proceso ya
+usado por otra prueba del mismo módulo; todas las assertions ejecutadas, sin
+retry de producto ni disable. Tanda completa repetida tras esa corrección.
+Intento build-native inicial nombró ejemplo inexistente msgq_fixture; Cargo
+rechazó antes de construir, se corrigió a message_fixture y se incluyó --lib
+para actualizar también el artefacto FFI. No maquillar logs ni resultados.
+
+Respaldo /workspace/linux400-cloud-f05-keyed-eq-20261011.bundle, evidence.tar.gz,
+SHA256SUMS del mismo prefijo. Bundle --all verificado, clone --no-checkout,
+fsck y comparación de todos los archivos cambiados desde4659144; HEAD idéntico
+registrado en recovery.json. Recuperar: git clone --branch
+wip/cloud-f05-writers-2026-10-08 <bundle> <directorio-nuevo>. Todos los respaldos
+previos conservados. No push/Actions; WIP, sin merge/tag/release/deploy.
+
+R06/F05 completo, comparaciones/orden restantes, UI keyed, backends/ABI generales,
+retención/backups/power-loss, permisos granulares y G05/full/aceptación externa
+siguen abiertos. Siguiente bloque independiente posible: vista keyed y pruebas
+de permisos/recuperación adicionales; primero medir margen antes de construcción.
+No ampliar comparaciones hasta verificar selección con fuente primaria. Maestro
+F00–F13 íntegro. Umbral de admisión de builds1.5GiB, reserva512MiB para no agotar
+margen; antes de bloques nuevos inventariar y conservar respaldo último verificado.
+
+## Criterio IBM: propiedad OUTQ y renombre registrado vacío — 2026-10-11
+
+Partida d40856e498c31a73f5860eb09317d29376286158, checkout limpio y única
+worktree cloud wip/cloud-f05-writers-2026-10-08. Entorno restaurado confirmado,
+autor Andrés conservado y ausencia de escritura/build concurrente al inicio.
+Sólo este cloud; no andrex/equipo local. El criterio aprobado de Andrés,
+«Siempre decidimos como lo hizo ibm con os/400», Sentinel_30417c1c1744819187b68b0ebcfe305f
+2026-10-11 21:06:20 UTC, resuelve la consulta de ownership/rename de D05W y
+la revisión F05, manteniendo las excepciones expresas UTF-8, experiencia5250
+sin shell ordinario y sin ABI IBM obligatoria. La pregunta intercalada sobre
+OUTQ fue respondida al padre; no canceló el desarrollo ni autorizó prioridades.
+
+[D05Y](../architecture/D05Y-ibm-outq-ownership-rename.md) implementa CHGOBJOWN
+para OUTQ sintética, directo sin aceptación, CUROWNAUT(*REVOKE) default y
+*SAME conserva *ALL privado del owner anterior. Terceros/grupos/público y
+actor original del writer se conservan; no chown/chmod ni impersonación.
+Perfiles *USRPRF deben corresponder a NSS/UID actuales, permisos objeto
+*OBJEXIST/perfilnuevo*ADD/perfilanterior*DLT mediante agregados legacy
+conservadores; no nueva ACL granular para OUTQ/USRPRF ni autoridad de root.
+Proyección original debe seguir canónica; rebinding falla antes de reotorgar.
+Owner/UID/ACL se recuperan mediante intent única de atributos.
+
+RNMOBJ OBJ(LIB/OUTQ) OBJTYPE(*OUTQ) NEWOBJ(nombre) admite cola registrada
+vacía, mismo LIB, destino inexistente, sin writer activo/incierto, claim,
+worker o join pendiente. Sólo tombstones Cancelled no cuentan como output;
+Delivered con contenido retenido sí bloquea. Held de cola y writer Stopped
+se conservan; no purge/detachment. L400RNMOUTQ mantiene revisión/confirmación.
+Journal conjunta ata inode/dispositivo/UUID y hashes de snapshots anterior/nuevo,
+roll-forward idempotente en cada frontera; cambia sólo nombre del binding.
+Recuperación especial no reconcilia Running de otras colas antes de comparar
+hashes: la apertura runtime posterior lo hace. Interferencia conserva pending
+bloqueando servicio. Poison/leases siguen cerrados. Metadata45 añade comando y
+prompting estándar. Writer es actor creador/job, no objeto transferible;
+JOBCTL/SPLCTL y operadores generales siguen abiertos.
+
+Fuentes oficiales: CHGOBJOWN7.5 ya verificado/transmitido por padre; extractos
+indexados IBM7.6 corroboran *SAME y OUTQ vacía/sin uso. DocsIBM y PDF oficial
+V6R1 SS1-13.pdf devolvieron403 (PDF también timeout anterior): no eludidos ni
+reintentados. Búsquedas posteriores ajenas no se usaron. Referencias y límite
+histórico en D05Y: no certifica paridad integral del OS/400 histórico ni locks
+full. Auditoría estable previa 2026-10-10 se conserva: no dependencias cambiadas
+ni reintento de CDN403; excepciones Rust1.99/LLVM22 en DEPENDENCIES vigentes.
+
+Validación agrupada final: **809 pruebas Rust/32 suites**, ocho nuevas respecto
+a D05X, cero fallos/ignoradas; formato y Clippy estricto PASS en seis crates.
+**158 checks nativos PASS** con UIDs reales1001/65534, Docker cached offline,
+destinos sintéticos: propiedad directa, *SAME/*REVOKE, acceso denegado, reinicio,
+renombre registrado preservando state excepto Queue.identity.name, writers y
+regresiones autenticadas. Pruebas unitarias negativas independientes de objeto,
+ambos perfiles, UID stale, rutas/params, catálogo ocupado, writer/impersonación,
+cola no vacía, lease, hash conflictivo y recuperación en las tres acciones.
+No se deshabilitaron tests ni se alteraron assertions para esconder un fallo.
+
+Fallos conservados: primera Clippy encontró helper journal de test inaccesible
+en otro módulo; se ajustó sólo visibilidad/import de fixture. Sonda inicial
+usó conexión cerrada por el reinicio previo; se crea un peer nuevo y se repite
+la sonda completa sin reconstrucción. Se agregaron prueba de revocación del
+writer y fixture nativa antes de la tanda final; builds adicionales motivados
+por cambios efectivos. Artefactos de fuentes sin cambios se reutilizaron.
+Evidencia/reproducción: output/validation/cloud-f05-ibm-outq-20261011.
+
+Espacio:890MiB al inicio,534MiB tras build/sonda, sin limpieza nueva ni borrado
+de respaldos. Todos los bundles/evidencias/recuperaciones anteriores siguen.
+Respaldo nuevo /workspace/linux400-cloud-f05-ibm-outq-20261011.bundle,
+evidence.tar.gz y SHA256SUMS del mismo prefijo. Recuperación independiente
+--no-checkout/fsck, HEAD y comparación de todos los archivos cambiados frente
+a4659144 (base publicada), evidencia recovery.json; califica fuentes Git,
+no binarios/full. Recuperar: git clone --branch wip/cloud-f05-writers-2026-10-08
+<bundle> <directorio-nuevo>.
+
+G05/aceptación externa/full siguen abiertos. Restricciones legacy más fuertes,
+perfiles/tipos generales, locks IBM completos, cross-library, destinos reales,
+retención/PRTF y resto F05–F13 siguen en plan. Spool aún ordena por número
+creciente, sin prioridades configurables: no nuevo bloque de prioridades.
+Siguiente avance independiente: consolidar pruebas de permisos/locks y ampliar
+contratos F05 conforme al maestro/criterio IBM, sin reducir alcance ni certificar
+dev como full. Sin push ni Actions (presupuesto0/StopusageYes); acceso remoto de
+escritura no supuesto corregido. WIP, sin merge/tag/release/deploy/publicación.
+Este bloque queda local y listo para revisión/publicación gestionada por padre.
+
+## Escape CL aprobado y propagación entre CALL — 2026-10-10
+
+Partida9f03f30cdbd32c604c2fccf15e87a6fbc7b00eb2, checkout limpio y única worktree
+cloud wip/cloud-f05-writers-2026-10-08; autor/configuración conservados, sin
+compilador o escritura Git concurrentes al inicio. Andrés aprobó «primero monitor
+del comando, después monitor del programa, propagación al llamador si ninguno
+captura»: reply Ok Sentinel_61f950e341508191bacc7c912644f247 a la propuesta
+Sentinel_9427d2e4f40c8191a41c94c4eefe1615. Esa decisión histórica pendiente queda
+resuelta para el contrato [D05X](../architecture/D05X-cl-escape-propagation.md).
+No autoriza transferencia de ownership ni rename de OUTQ registrada.
+
+CL C añade SNDPGMMSG MSG(...) MSGTYPE(*ESCAPE) MSGID(CPFxxxx), defaultCPF9898,
+al nivel actual. Rechaza routing/MSGF/KEY/ID variable o inválido antes del efecto.
+MONMSG en sección inicial PGM/DCL declara ámbito de programa; los adyacentes a
+comando/statement conservan ámbito local y orden. Primer local coincidente
+antes de programa; si ninguno captura, retorna el CPF exacto al CALL llamador.
+Captura limpia estado antes de handler, continúa sin reejecutar origen. Error
+no capturado abandona IF/bucle antes de comandos posteriores o nueva iteración;
+monitor exterior del bloque tiene precedencia sobre programa. Fallo de handler
+es un nuevo CPF, sin retry de handler/origen. LLVM rechaza este lowering.
+
+Cada ejecutable CL termina por l400_finish_program: no cero publica una sola
+L400RETURNCPF por descriptor privado heredado, sin reconnect/retry; standalone
+retorna fallo local. Broker valida versión/keyword/CPF exacto no cero, rechaza
+repetición y comandos posteriores, espera/reapea proceso y retorna error tipado.
+Sólo CALL clasifica ese tipo y conserva CPF alfanumérico entre niveles. Socket
+ordinario no publica ese retorno; no nuevo comando/metadata de usuario, actor,
+grant, consumo/ACK durable ni schema. Protocolo1/metadata44 permanecen.
+
+Validación final agrupada: **801 tests Rust/32 suites**, tres nuevos, cero fallos
+o ignorados; uno ejecuta cinco casos C generados, incluyendo IF y bucle. Formato
+y Clippy estricto de seis crates PASS. **142 checks nativos PASS**, UID real en
+Docker cached offline: leaf→mid→caller, captura exacta, fallback de programa,
+prioridad local sobre genérico, CPF12AB final sin captura, LEAF_EFFECT una vez,
+sin LEAF_AFTER/MID_AFTER, socket ordinario denegado y regresiones/reinicio MSGQ.
+Evidencia output/validation/cloud-f05-escape-20261010, incluidas reproducciones.
+
+Fallos iniciales conservados: fixture de test C usó tempfile no dependido por
+clc; se hizo autocontenida sin añadir dependencia. Test MONMSG sólo declarativo
+detectó que se había omitido emitir su comparación; se restauró generación sin
+cambiar la assertion. Sonda nativa detectó clasificación aplicada inicialmente
+al handler equivocado: CALL aún devolvía CPF0001; se corrigió exclusivamente
+CALL, se añadió frontera IF/bucle y se repitió el bloque pertinente. Ningún test
+deshabilitado ni resultado maquillado. Artefactos sin cambios reutilizados;
+reconstrucciones posteriores justificadas por esos fallos/cambios efectivos.
+
+671MiB libres antes de compilar; builds/pruebas finales dejaron996MiB antes del
+bundle mediante reemplazo normal de artefactos y cierre de fixtures temporales.
+No limpieza adicional de target ni eliminación de respaldos; todos los bundles,
+evidencias y repositorios de recuperación anteriores se conservan.
+Respaldo local: /workspace/linux400-cloud-f05-escape-20261010.bundle,
+evidence.tar.gz y SHA256SUMS del mismo prefijo; recuperación independiente
+--no-checkout/fsck, HEAD idéntico y comparación de archivos al cierre. Recuperar:
+git clone --branch wip/cloud-f05-writers-2026-10-08 <bundle> <directorio-nuevo>.
+
+G05 y aceptación externa siguen abiertos. Mensajería/MSGF/colas/destinos de escape
+generales, logs operacionales, retención, jobs/cgroups/full y demás F05–F13 no se
+reducen al subset CL C. Ownership inmutable y rename registrado sin decisión.
+Consolidación F05 anterior se conserva con continuación D05X explícita; no nuevos
+bloques. Sin push, Actions, destinos reales, cambio de credenciales/red/permisos,
+merge/tag/release/deploy. Presupuesto0/StopusageYes y CDN403 no eludidos.
+
+## Cierre solicitado y revisión de rename registrado — 2026-10-10
+
+Partida defe32103117cabd4f0c0f784da02862d8323eac, checkout limpio, única worktree
+cloud y rama wip/cloud-f05-writers-2026-10-08. Sin compilación/trabajo Git
+concurrente identificado; configuración origin HTTPS conservada y sin prueba de
+escritura remota. .agents/skills no existe en este checkout.
+
+Instrucción vigente: mantener ownership inmutable, no implementar transferencias;
+*ESCAPE* pendiente. La consulta anterior de transferencia no autoriza comportamiento.
+Se revisó rename registrado: D05C/D05W sólo admiten lifecycle sin registro y
+spool::ensure_queue prohíbe rebinding del mismo ID a otro nombre. Falta autorizar
+excepción explícita y definir elegibilidad: sólo sin Running/Interrupted/claim/
+supervisor/join pendiente, o también estados activos/inciertos y procedimiento
+para detener/reconciliar. No se eligió política ni implementó rename registrado.
+La transacción conjunta viable requiere intención catalog+Store recuperable,
+leases originales, comparación exacta y bloqueo de despacho ante incertidumbre;
+dos escrituras independientes no satisfacen el contrato. Detalle y matriz completa
+de seis trabajos F05/R05/R06/R11: [consolidación](f05-closure-20261010.md).
+
+Cierre documental, fuentes Rust/Python y comportamiento idénticos a defe321.
+Se reutilizan 798 tests Rust/32 suites, fmt/Clippy estricto y136 checks nativos
+del bloque D05W, sin atribuir ejecuciones nuevas. Se verifican diff/enlaces y
+bundle recuperado con HEAD idéntico, fsck y comparación de archivos.
+G05, A05/A06/A07, full/QA y F00–F13 siguen abiertos; no nuevos bloques.
+
+Espacio776MiB antes del respaldo. Sin otra limpieza; se preservan todos los
+rescates/artefactos útiles y el inventario de siete rlibs de la sección siguiente.
+Respaldo de este cierre: /workspace/linux400-cloud-f05-contract-review-20261010.bundle,
+evidence.tar.gz y SHA256SUMS de igual prefijo; git clone --branch
+wip/cloud-f05-writers-2026-10-08 <bundle> <directorio-nuevo>. No push ni Actions,
+destinos reales ni modificación de permisos/red/credenciales; CDN403 no eludido.
 
 
 
+
+## R11 rename conservador de OUTQ — 2026-10-10
+
+Partida227710b. D05W añade L400RNMOUTQ OUTQ(LIB/NOMBRE) NEWNAME(nombre)
+OBJID(id-revisado) CONFIRM(*YES), sólo dentro de misma biblioteca y sin registro
+durable. Reutiliza lifecycle D05C: peer/NSS/contexto/binding actuales, marker
+sintético, OUTQ *ALL, biblioteca *CHANGE, catálogo exclusivo, guard/cancelación/
+journal y mutex de spool. Mantiene owner/grants/ID por Move/Attributes del
+journal; no crea permiso de transferencia de writer. No overwrite, aliases,
+rutas, cambio de biblioteca ni retry que adopte otro objeto. Metadata44.
+
+Registro held, writer incluso Stopped, archivo incluso Cancelled/terminal y
+cualquier referencia durable bloquean rename. Snapshot no se purga ni desprende.
+Generic RNMOBJ/DLTOBJ mantienen denegación para OUTQ. Recuperación antes/después
+de Move completa el rename preservando identidad; destino ajeno mantiene error
+y journal pendiente, sin overwrite. No copia ni altera owner/autoridades.
+
+798 tests Rust/32 suites, cuatro nuevos, cero fallos/ignorados. Formato y Clippy
+estricto de seis crates PASS. 136 checks nativos PASS: UID real, denegaciones,
+ID revisado, confirmación, aislamiento de namespace/datos, snapshot sin mutación,
+rename/reinicio/reversión explícita con mismo ID, writer detenido conserva
+registro y bloquea rename. Sin recompilar artefactos sin cambios salvo los
+necesarios por dependencia de l400; binarios no afectados reutilizados.
+Evidencia output/validation/cloud-f05-outq-rename-20261010. Ningún gate aceptado.
+
+Ownership bloqueado por decisión de acceso aún no definida: D05C exige UID/
+perfil del dueño inmutable para controlar writer, no define facultad de
+transferencia. Consulta enviada: dueño actual propone y destinatario autenticado
+acepta, ambos con *ALL vigente de OUTQ, versus administrador puede transferir
+sin consentimiento. No se presume respuesta ni se añade endpoint de transferencia.
+Rename con registro sigue pendiente de transacción/recovery conjunta catálogo+
+Store y protección de referencias; D05W no reduce ese objetivo. *ESCAPE* sigue
+pendiente en chat principal. Drivers reales/retención/QA/full/F07/G05 abiertos;
+F00–F13 íntegro. Sin destinos reales, permisos de sistemas reales, push ni Actions.
+
+Espacio961MiB al empezar y881MiB tras pruebas nativas. Sin otra limpieza.
+La limpieza previa750896204 bytes (~716MiB) eliminó exclusivamente siete rlibs
+regenerables, todos de Oct8, nlink1, >36h, anteriores a fuentes actuales y sin
+cargo/rustc activo. En target/debug/deps:
+- libl400-3925ae359ce9652a.rlib
+- libl400-4a1d378d57b6fecc.rlib
+- libl400-4af994b47375ebb3.rlib
+- libl400-6725974c0e9df4d7.rlib
+- libl400-6c081fcf50f6a3a8.rlib
+- libl400-e1741a2f29a34174.rlib
+- libl400-e17cdc40bacc6952.rlib
+
+Hashes/tamaños/fechas en previous-cleanup-inventory.json, copia del inventario
+original. Se conservaron fuentes, Git/cambios, todos los bundles/archives y
+repositorios de recuperación, binarios utilizables, bibliotecas compartidas y
+pruebas. Los rlibs se regeneran desde las fuentes conservadas con Cargo al
+necesitar esa compilación; no se perdió un entregable único ni un respaldo.
+
+Commit local WIP y respaldo al cierre:
+/workspace/linux400-cloud-f05-outq-rename-20261010.bundle, evidence.tar.gz y
+SHA256SUMS de igual prefijo. Recuperación independiente --no-checkout/fsck y
+comparación de fuentes; checkout con git clone --branch
+wip/cloud-f05-writers-2026-10-08 <bundle> <directorio-nuevo>. Remoto4659144/
+presupuesto0/StopusageYes; CDN403 no eludido. Padre gestiona publicación.
+
+## Historial interactivo y selección retenida — 2026-10-10
+
+Partida20b57d0. Bloque agrupado D05U/V: historias privadas de sesiones
+interactivas fuera de QTEMP, con UID/perfil/SessionId y binding persistido del
+directorio. Intención antes de comando, resultado después, profundidad y refs
+SNDPGMMSG/L400SPOOL, sin argumentos/keys/cuerpo privado. Fallo previo impide
+efecto; fallo posterior bloquea más comandos de esa sesión; escritura incierta
+bloquea el manager, sin reapertura automática. Cierre normal registrado;
+OPEN tras crash no se presenta como activo ni se reproduce. Batch D05Q separado.
+L400DSPSESSIONLOG consulta sólo propio UID/perfil NSS actual, por secuencia y
+CLASS: resultados info/error, intenciones resueltas e intenciones aún pendientes.
+No confunde todas las intenciones históricas con pendientes actuales.
+
+RCVMSG *NO selecciona el retenido más antiguo coincidente con MSGTYPE y ATTENDED,
+o número explícito coincidente. Espera/reautoriza con UUID fijo y libera locks;
+no cursor, consumo ni cambio de snapshot. Filtros distintos de *ALL con *YES
+se rechazan; confirmación D05T conserva selector/decisión original. CL C envía
+filtros y rechaza alias entre inputs/outputs; metadata43. LLVM sin lowering.
+
+794 tests Rust/32 suites, nueve nuevos, cero fallos/ignorados. Formato y Clippy
+estricto de seis crates pasan. 144 checks nativos PASS con UID real, CL/C,
+correlación de número de mensaje, clasificación, filtro/atención, snapshot
+byte-identical, denegación a otro UID, cierre normal y SIGKILL sólo del daemon
+sintético/reinicio sin readopción ni cierre inventado. No nueva aceptación TUI.
+Evidencia output/validation/cloud-f05-interactive-history-20261010. Logs iniciales
+conservados: fixtures sin preparación de journal y token cero corregidas;
+reopen de cursor aislado con helper existente por flock heredado en fork
+paralelo, sin omitir aserciones. Pasadas nuevas sólo por correcciones o fuentes
+nuevas. Binarios no afectados reutilizados; inventario de hashes no equivale a
+certificar todos los artefactos.
+
+Espacio: partida500MiB. target/debug16GiB (deps11GiB/examples3.8GiB). Se retiraron
+sólo siete rlibs generados el Oct8, nlink1, >36h, anteriores a fuentes actuales,
+sin cargo/rustc activo: 750896204 bytes. Inventario con hashes en
+obsolete-artifact-cleanup.json. Se conservaron respaldos, binarios, fuentes y
+evidencias. Margen previo a construir1.2GiB; al verificar alrededor1.1GiB.
+
+Límites: 1024 sesiones retenidas, 1024 eventos/256KiB por sesión; capacidad agotada
+rechaza conexiones/comandos, sin rotación/TTL/purga automática. Binding del
+directorio impide traslado/readopción: restore portable requiere F09 aparte.
+Log operacional integral/eventos/severidad numérica y registro completo de jobs
+interactivos quedan pendientes; clasificación de resultado no es severidad IBM.
+Selección por tipo/atención avanza recepción general, pero cursor/otras
+selecciones siguen abiertos. *ESCAPE* consultado en chat principal permanece
+pendiente, sin presumir aprobación. Siguiente bloque independiente: R11
+ownership/lifecycle de writer y rename de OUTQ con referencias, con autoridad
+actual, ausencia de worker/claim, actor de sesión real y sin grants implícitos.
+No se implementó transferencia ni se habilitaron destinos reales en esta pasada.
+G05/full/QA, power-loss, destinos reales y F07/PRTF abiertos; F00–F13 íntegro.
+
+Commit local WIP y respaldo completo al cierre:
+/workspace/linux400-cloud-f05-interactive-history-20261010.bundle, evidence.tar.gz
+y SHA256SUMS de igual prefijo. Recuperación independiente --no-checkout/fsck y
+comparación de fuentes; checkout soportado con git clone --branch
+wip/cloud-f05-writers-2026-10-08 <bundle> <directorio-nuevo>. Sin push/Actions ni
+permisos/credenciales persistentes modificados. Remoto4659144/presupuesto0/
+StopusageYes; CDN403 no eludido. Padre gestiona autorización antes de publicación.
+
+## Consumo explícito con historial — 2026-10-10
+
+Partida e40be00. D05T añade RCVMSG RMV(*YES) con MSGKEY numérico y KEY:
+confirma atendido conservando cuerpo/respuesta/origen, no borra. READ más
+USE/DELETE y library USE con identidad NSS fresca única; serialización durable
+antes de devolver cuerpo. Inquiry pendiente requiere reply. Dos consumidores
+con keys distintas no pueden confirmar el mismo mensaje. Reintento exacto desde
+otra sesión/reopen recupera REPLAY sin reescribir actor histórico; después de
+retirada administrativa recupera REMOVED sin cuerpo ni recreación. *NO sigue
+lectura pura. CL C expone DELIVERY y prohíbe alias con inputs; metadata42.
+
+785 tests Rust/32 suites, cuatro nuevos, cero fallos/ignorados. Formato y Clippy
+estricto de seis crates PASS; 107 checks nativos PASS con UID real, CL consumidor,
+nueva sesión, INFO/DIAG, conflictos, snapshot byte-identical y reinicio.
+Evidencia output/validation/cloud-f05-receive-consume-20261010. Fallo inicial de
+aserción CL demasiado amplia conservado; corregido sin omitir pruebas. Build
+agrupado y reutilización de artefactos; se retiraron sólo cuatro archivos
+generados obsoletos del Oct8/9, inventario/tamaño en obsolete-artifact-cleanup.json.
+
+Pendientes D05P: log operacional/interactivo integral; selección/cursor general
+(no consumo implícito), severidad; escape con destino/nivel, precedencia/ámbito
+y propagación de monitores; ownership/lifecycle de writers/OUTQ con referencias.
+Consulta concreta enviada sobre contrato nuevo de escape: llamada actual,
+monitor de comando antes de programa, propagación si no capturado, frente a
+incluir destino al llamador. No se presume respuesta ni se implementa dependiente.
+R06 avanza; G05/full/QA, efectos reales y F07/PRTF siguen abiertos. F00–F13 íntegro.
+Sin TTL/purga automática, push/Actions, destinos reales ni cambios de seguridad.
+Último remoto4659144, presupuesto0/StopusageYes; CDN403 no eludido.
+
+Commit local WIP y respaldo completo al cerrar:
+/workspace/linux400-cloud-f05-receive-consume-20261010.bundle, evidence.tar.gz y
+SHA256SUMS de igual prefijo. Recuperación independiente --no-checkout/fsck y
+comparación de fuentes; recuperar checkout con git clone --branch
+wip/cloud-f05-writers-2026-10-08 <bundle> <directorio-nuevo>.
+
+## Spool por job/session y recorrido integrado — 2026-10-10
+
+Partida0cd9318. D05S añade WRKSPLF JOB(n) y reemplaza el placeholder Spool de
+WRKJOB por consulta autenticada. Selección por número+SessionId+UID/perfil
+históricos exactos; exige autoridad actual de JOBQ/SBSD/binding y OUTQ. Queued
+sin asociación no adopta spool; PID/nombre/otra sesión no identifican salida.
+Metadata41 y SpoolView conservan JOB en refresco/revalidación. UI cruza origen
+con WRKJOB, muestra sólo metadata y purga caché ante error/cambio, sin fallback.
+
+781 tests Rust/32 suites (tres nuevos y regresión existente ampliada), cero
+fallos/ignorados. Formato/Clippy estricto de seis crates pasan. 147 checks nativos
+PASS: dos CL batch de nombre SAME con keys distintas, INFO y spool de mismo
+executor autenticado1001, referencias de ambos comandos en log, UI80/132 sin
+payload, otro UID denegado, revocación de JOBQ purga vista y actor del writer
+sintético distinto del productor no cambia origen. Dos entregas y reinicio
+conservan Delivered/job/session. Build agrupado, artefactos sin cambio reutilizados.
+Evidencia output/validation/cloud-f05-job-spool-20261010. Clippy inicial conservado:
+borrow innecesario en una fixture corregido sin suppressions.
+
+### Estado concreto de la lista finita D05P
+
+1. Recorridos integrados/trazabilidad R05/R06/R11: D05Q/R/S añaden historia y
+   recepción y prueban cadena job/session/INFO/log/spool/writer/restart en fixtures
+   con UID real, más INQ/espera/reply existente. Avance verificable de A05/A06,
+   no aceptación completa: jobs interactivos, QA y demás casos maestros abiertos.
+2. Logs/mensajes: historial de comandos batch y RCVMSG no destructivo implementados.
+   Cloud pendiente: log operacional integral/eventos y selección/severidad,
+   cobertura interactiva, consumo/cursor/selección general de recepción y escape
+   con destino/nivel de llamada, ámbito/precedencia/propagación de monitores.
+3. Drivers/operaciones R11: interfaz privada, mocks y producción sintética exacta
+   probados; vista integrada por job implementada. Pendientes cloud de contratos
+   existentes: transferencia administrada de ownership de writer y lifecycle/
+   rename de OUTQ con referencias (hoy deliberadamente rechazados), además de
+   completar trazabilidad operativa. No habilitar drivers/destinos reales desde
+   mocks. Retención automática sigue sin decisión, sin TTL ni purga inventados.
+
+G05 sigue abierto: gates previos y aceptación QA/operacional, plataforma instalada
+full/aislamiento/recursos eBPF/ZFS/cgroups, power-loss/almacenamiento y revisión
+de efectos/descendientes reales, destinos autorizados y F07/PRTF/A07. Ningún
+conteo dev sustituye esa evidencia. Alcance F00–F13 íntegro. Pasada actual cierra
+tres bloques funcionales; no vuelve a abrir las cuatro inyecciones D05P.
+
+Commits anteriores locales d59c78d y0cd9318 con bundles independientes verificados.
+Respaldo completo actual al cierre:
+/workspace/linux400-cloud-f05-job-spool-20261010.bundle, evidence.tar.gz y
+SHA256SUMS de igual prefijo. Recuperación independiente --no-checkout/fsck,
+hashes de fuentes en recovery-source-hashes.json; checkout soportado con git clone
+--branch wip/cloud-f05-writers-2026-10-08 <bundle> <directorio-nuevo>.
+Sin push/Actions/destinos reales ni cambios de credenciales/permisos persistentes.
+Último remoto4659144, presupuesto0/StopusageYes; CDN oficial CONNECT403 sin elusión.
+ISO fiel y full no certificados. Padre gestiona autorización antes de publicación.
+
+## Recepción no destructiva y contrato de driver — 2026-10-10
+
+Partida d59c78d. D05R implementa RCVMSG autenticado: MSGKEY(*FIRST) o número
+positivo, RMV sólo *NO, WAIT0..30 para llegada (no reply). Devuelve un registro
+RECEIVED o EMPTY/TIMEOUT sin modificar history/ACK/reply/dedup. Reautoriza cada
+poll con NSS/cola actuales, fija queue ID, libera locks al esperar y cancela sin
+consumo. Registro retirado no reaparece. Metadata40 alimenta formulario/ayuda;
+CL C copia MSG/STATE/RPY/KEYVAR distintas, limpia salidas y nunca usa fallback;
+LLVM rechaza este lowering. Consumo/escape general siguen pendientes.
+
+OutputDriver privado recibe claim/Receipt, actor revalidado y contenido; sólo
+SyntheticDriver se selecciona. Autorización/claim/estados permanecen fuera del
+driver. Recibo incompatible o error posterior al efecto interrumpe, no replay.
+Mocks de memoria no son entrega real ni prueba persistente para reconciliación.
+No comandos de red/shell ni destinos/plugs/permisos nuevos.
+
+778 tests Rust/32 suites (siete nuevos), cero fallos/ignorados. Formato y Clippy
+estricto de seis crates pasan. 89 checks nativos PASS de mensajes/CL incluyendo
+recepción INFO/DIAG/INQ, negación y no fallback, store byte-idéntico y origen
+histórico tras reinicio. 173 checks nativos PASS de writers sintéticos,
+continuos/stop/recovery/autoridades/recibos exactos. Build agrupado; fixtures
+nativas independientes reutilizan artefactos sin cambios.
+Evidencia output/validation/cloud-f05-receive-driver-20261010. Logs iniciales
+conservados: Session es Send pero no Sync, cada reader mueve su propia sesión;
+dos fixtures de cambio de autoridad necesitaban entrar al contexto autenticado
+del emisor. Corregidas sin relajar guardas, suppressions ni tests deshabilitados.
+
+Siguiente independiente: selector durable JOB en WRKSPLF y vista Spool de WRKJOB,
+verificando número+sesión+origen/autoridad actual sin lectura local. Trazabilidad
+R05/R06/R11 y pendientes cloud/externos en D05P/Q/R. G05 sigue abierto; full,
+power-loss, QA, destinos reales y F07/PRTF no certificados. No TTL nuevo ni
+retención automática; no push/Actions ni elusión CDN403. Alcance maestro íntegro.
+
+WIP y respaldo completo al cierre:
+/workspace/linux400-cloud-f05-receive-driver-20261010.bundle, evidence.tar.gz y
+SHA256SUMS del mismo prefijo. Recuperación independiente --no-checkout y fsck;
+hashes en recovery-source-hashes.json. Recuperar checkout con git clone --branch
+wip/cloud-f05-writers-2026-10-08 <bundle> <directorio-nuevo>.
+Último remoto4659144, presupuesto0/StopusageYes; padre gestiona publicación.
+
+## Historial durable de comandos batch — 2026-10-10
+
+Partida bd748c5. D05Q agrega al resultado final legacy una secuencia durable
+por número/job y sesión vinculada: intención antes del despacho y resultado
+posterior, con profundidad de CALL y referencias devueltas por SNDPGMMSG/spool.
+No copia argumentos, keys ni payload de mensajes/spool; stdout final de programa
+se conserva y puede contener datos del propio programa. Lectura segura256KiB,
+schema1/identidad y máximo1024 eventos con espacio reservado para resultados;
+no truncado, replay ni retención automática. Fallo de historia bloquea batch y
+clasifica Interrupted, aun después de efecto nativo/salida0.
+
+DSPJOBLOG presenta texto/tabla desde la autoridad actual del job, durante ejecución
+y tras caída sin salida final; no inventa resultado de intención pendiente.
+Historial nuevo y output final son archivos separados, no transacción con efectos.
+Logs anteriores siguen legibles. La vista Log existente consume el texto del
+servicio; no usa fallback local. Requisitos/contrato/límites en D05Q.
+
+771 tests Rust/32 suites (seis nuevos), cero fallos/ignorados; formato y Clippy
+estricto de seis crates pasan. 134 checks nativos PASS de mensajes/sesiones/esperas,
+historial activo/final/restart y negación a otro UID. Regresión integrada sintética
+correlaciona INFO/spool, rechazo de envío, no payload privado y reopen inmutable;
+pruebas nativas de pérdida de historia antes/después del efecto. Compilaciones
+iniciales conservadas: tipo u64 del lector acotado y collapsible_if corregidos,
+sin suppressions. Build agrupado y artefactos sin cambio reutilizados.
+Evidencia output/validation/cloud-f05-command-history-20261010.
+
+Siguiente bloque cloud independiente: recepción no destructiva explicitando espera,
+autoridad actual y ausencia de consumo/ACK; contrato del driver sintético con
+mocks. Recepción/escape general, logs operacionales completos, jobs interactivos,
+QA/full/power-loss/destinos reales y G05 siguen pendientes conforme D05P.
+Alcance F00–F13 íntegro. No requiere una decisión nueva para leer sin consumir;
+el criterio de ACK con historial ya fue aprobado. TTL aún sin decisión.
+
+Sin push/Actions/destinos reales ni elusión de CDN403; último remoto4659144,
+presupuesto0/StopusageYes. Commit WIP local y respaldo completo al cerrar:
+/workspace/linux400-cloud-f05-command-history-20261010.bundle, evidence.tar.gz y
+SHA256SUMS del mismo prefijo. Clone independiente --no-checkout, fsck --full y
+hashes de fuentes en recovery-source-hashes.json; recuperación soportada: git clone
+--branch wip/cloud-f05-writers-2026-10-08 <bundle> <directorio-nuevo>.
+Padre gestiona autorización antes de publicación remota nueva.
+
+## Pasada acotada lanzamiento/binding/log/concurrencia — 2026-10-10
+
+Partida a1f430d, única WIP/worktree cloud comprobada. D05P cierra exactamente
+cuatro escenarios: EAGAIN antes del thread, fallo inicial de binding antes de
+CALL, log perdido después de efecto y ocho ticks con cupo uno antes de ejecución.
+Builder::spawn permite registrar Failed/LaunchError sin ejecutar; publicación
+serializada conserva reserva/handle frente a ticks y join. Log perdido activa
+barrera aunque Interrupted persistió. Reapertura no reintenta ni inventa binding;
+la fixture de efecto escribe una única línea en directorio sintético.
+
+765 tests Rust/32 suites pasan, cuatro regresiones nuevas, cero fallos/ignorados;
+formato y Clippy estricto de seis crates pasan. Logs iniciales se conservan:
+alias privado de dependencias para type_complexity, ajuste al contrato real de
+configure_queue y fixture de sessions.json creada como directorio porque el
+archivo inicial todavía no existe. No tests deshabilitados ni allow de Clippy.
+125 checks nativos PASS: mensajes autenticados, UI operador, sesiones batch y
+esperas correlacionadas; fixtures offline/UIDs actuales, ningún destino real ni
+aceptación full. Build agrupado y artefactos sin cambio reutilizados. Evidencia
+output/validation/cloud-f05-bounded-faults-20261010.
+
+Lista finita de cloud frente a aceptación externa en
+[D05P](../architecture/D05P-bounded-fault-pass.md): cloud conserva trazabilidad
+R05/R06/R11 y recorridos A05/A06 sintéticos, funcionalidades pendientes de job
+logs/mensajes de escape/recepción y contratos de drivers/operaciones R11 mediante
+mocks. G05 exige gates previos, QA operacional, plataforma instalada/full,
+aislación/recursos, durabilidad/power-loss y destinos reales autorizados;
+PRTF/A07 depende también de F07. Estas cuatro regresiones no aceptan G05.
+Retención automática aún sin decisión, sin TTL inventado. Pasada acotada cerrada;
+no se amplía fault injection para suplir aceptación externa.
+
+Sin push/Actions ni destinos reales; último remoto verificado 4659144,
+presupuesto 0/Stopusage Yes y CDN oficial CONNECT403 sin elusión. Alcance F00–F13
+íntegro, WIP. Bundle completo al cierre:
+/workspace/linux400-cloud-f05-bounded-faults-20261010.bundle y evidence.tar.gz /
+SHA256SUMS del mismo prefijo. Recuperar con clone --branch
+wip/cloud-f05-writers-2026-10-08 <bundle> <directorio-nuevo> y fsck --full;
+hashes de fuentes en recovery-source-hashes.json. El padre gestiona autorización
+explícita antes de publicación nueva.
+
+## Barreras de fallo batch/conexión y cierre verificable — 2026-10-10
+
+Partida dd38905, primer bloque D05N verificado, bundle recuperado/fsck y siete
+fuentes coincidentes. Única WIP/worktree cloud, sin operaciones remotas. D05O
+cierra pérdidas de fallo: panic consumido y finalización fallida dejan latch
+batch; tick verifica antes de scheduling y bajo scheduler mutex antes de claim.
+Error de finalización publica fallo antes de liberar ese mutex. Join devuelve
+Result, une todo y clasifica Starting/Running/RunningHeld/Ending residual como
+Interrupted conservando número/contexto/identidad; no interpreta PID ausente
+como éxito ni relanza. Store poisoned no se reabre automáticamente.
+
+Conexiones terminadas se unen, no se descartan; panic detiene runtime y contador
+de cupo se libera por Drop incluso al hacer unwind. Shutdown limpia conexiones,
+batch y spool y propaga fallo; no pierde error en join. Reopen/RCVJOB mantienen
+revisión explícita, *ALL actual, binding y rechazo de identidad viva. No auto ACK,
+TTL, destino real, signal por PID histórico ni configuración/permisos nuevos.
+
+761 tests Rust/32 suites, tres nuevos en este bloque y regresión de panic
+ampliada a segundo tick/join; cuatro fault injections anteriores, siete nuevos
+en esta continuación completa. Cero fallos/ignorados. Formato y Clippy estricto
+seis crates pasan. Compilaciones iniciales conservadas: un callsite de test
+necesitaba comprobar Result de join; módulo de tests se movió al final conforme
+Clippy. No suppressions, permisos relajados ni tests deshabilitados. Prueba
+real de proceso sintético cancela Child propio con state.json temporalmente
+reemplazado por directorio; join falla, store bloquea y reopen conserva original
+process ID/Interrupted y otro job Queued sin reejecutar. Conexión con panic libera
+cupo sin retirar otra conexión viva; admisión sin resultado conserva barrera.
+
+1125 checks nativos PASS con --writers --continuous --operator-ui
+--job-definitions --batch-identities --batch-lifecycle: UIDs/autoridad actuales,
+configuración/identidad/routing/resources/holds/fin/scheduling y restart, spool
+synthetic, prueba exacta y supervisión de writers. Prueba de contrato dev, no
+aceptación full/driver real. OpenSSH→TUI actual: 23 checks PASS, fixture offline,
+loopback y credenciales descartables; no host/Oracle/deploy. Build agrupado y
+artefactos reutilizados. Evidencia output/validation/cloud-batch-worker-failure-20261010.
+
+G05 continúa abierto. Trabajo cloud próximo: ampliar matriz de fallos entre
+lanzamiento/binding/log/efecto, concurrencia de varias colas/subsistemas, límites
+y casos de reconciliación desconocida; completar contratos/drivers con mocks,
+job logs/mensajes/retención operacional y recorridos integrados. Aceptación
+externa requiere plataforma instalada/full y QA de aislamiento/recursos,
+power-loss/almacenamiento real, destinos autorizados y A05–A07/PRTF completos.
+Revisión de efectos/descendientes desconocidos no se sustituye por tests. Tabla
+detallada de cloud versus aceptación externa en D05O. F00–F13 y alcance maestro
+íntegros; ningún gate aceptado. Política de retención automática aún sin decidir,
+no se inventa ni bloquea las demás correcciones.
+
+Último remoto verificado 4659144, cambios posteriores locales. NO push/Actions,
+presupuesto 0/Stopusage Yes; CDN oficial Alpine CONNECT403, sin buscar rutas de
+elusión ni reintentos. ISO fiel/boot instalado y perfil full no certificados.
+Backup completo al cerrar /workspace/linux400-cloud-batch-worker-failure-20261010.bundle,
+evidence.tar.gz/SHA256SUMS de igual prefijo. Recuperación independiente: clone
+--branch wip/cloud-f05-writers-2026-10-08 <bundle> <directorio-nuevo>, fsck --full
+y hashes en recovery-source-hashes.json. Conserva toda historia/avances previos.
+Mantener WIP; padre gestiona autorización antes de cualquier publicación nueva.
+
+## Reconciliación del supervisor de writers — 2026-10-10
+
+Partida 5ffe653dc288489b1ae076c25ad29d9eb4d1323c, árbol limpio y único
+worktree WIP cloud. D05N corrige divergencias sin adoptar workers ni repetir
+salidas. Controles reautorizan antes de unir handles terminados; Running sin
+supervisor se vuelve Interrupted, nunca start implícito. Un loop aún registrado
+bloquea reconcile/dispatch único; start idempotente exige durable Running y
+handle activo de la misma sesión.
+
+Shutdown conserva un registry transitorio durante join: STOPPING y sesión real
+siguen observables; comandos y otro join del ámbito no pueden aprovechar el
+handle retirado. Cuenta al límite 64. Tras join, Running residual se interrumpe
+también para shutdown de sesión; panic/error no se presenta como cierre exitoso.
+Claim permanece incierto hasta DELIVERED con prueba exacta o CANCEL explícito.
+Store poisoned no se reabre ni arregla solo; permisos/config real intactos.
+
+758 tests Rust/32 suites, cuatro fault injections nuevas, cero fallos/ignorados;
+formato y Clippy estricto seis crates pasan. Casos: vivo/divergente, huérfano y
+revocación, panic después de claim y join bloqueado con comandos concurrentes.
+181 checks nativos PASS, UIDs reales, synthetic OUTQ/output, UI, SIGKILL/reinicio,
+reautorización, prueba exacta y snapshots sin modificación ante rechazo.
+Evidencia output/validation/cloud-worker-reconciliation-20261010. No host,
+destinos reales, TTL, red externa, Actions/push, kernel/full ni producción.
+
+Siguiente bloque independiente: fallo sticky de worker batch, resultado perdido
+y cierre que no ignore panic/finalización incierta. Reconciliación integral/G05
+sigue abierta: en cloud pueden probarse faults, procesos/identidades, límites,
+revocación y recuperación aislados; aceptación externa requiere perfil full y
+plataforma instalada, power-loss/recursos/real drivers, recorridos A05–A07 y QA.
+No decisión de retención automática; no bloquea estas correcciones del plan.
+Actions presupuesto 0 y CDN oficial Alpine CONNECT403 permanecen, sin elusión.
+
+Backup completo al cerrar /workspace/linux400-cloud-worker-reconciliation-20261010.bundle,
+evidence.tar.gz/SHA256SUMS de igual prefijo; clone --branch
+wip/cloud-f05-writers-2026-10-08 <bundle> <directorio-nuevo> y fsck --full.
+Mantener WIP; último remoto verificado 4659144, ninguna publicación nueva.
+
+## Historia de esperas tras retirada — 2026-10-10
+
+Partida 553aff2137b03a0c9b24ef194d7df673e547c951, bloque anterior verificado,
+bundle recuperado/fsck y 17 fuentes coincidentes. Rama WIP cloud y único
+worktree; sin push/Actions ni configuración/credenciales/permisos reales nuevos.
+D05M resuelve el límite inmediato de D05L: L400DSPWAIT admite observación de
+referencia retirada tras verificar job, sesión histórica, biblioteca, MSGQ,
+queue ID y UID/perfil originales. Inquiry retirada exige reply previa; Waiting
+vivo con retirada falla cerrado. HISTORY_REMOVED/ACTIVE NO no entrega contenido
+ni convierte una sesión antigua en autorización. No se fabrica ANSWERED ni se
+readmite un job. El registro durable mantiene Timeout/Answered original.
+
+Cliente estricto exige identidad completa/inactividad. WRKJOB pestaña Wait
+explica ausencia de respuesta, conserva número/job/session y no envía acciones;
+F5 reautoriza. La espera directa L400WAITMSG continúa mostrando error claro
+cuando la reply retirada ya no puede entregarse. Sin cambio de esquema durable,
+metadata/ACL predeterminadas ni ampliación del perfil full.
+
+754 tests Rust/32 suites, tres nuevos en este bloque, cero fallos/ignorados;
+formato y Clippy estricto seis crates pasan. Regresión integrada crea espera
+real con timeout, responde después, ACK/retirada, reapertura/revocación y bytes
+idénticos de waits.json; decoder/UI prueban identidad, NO y geometría 80/132.
+Validación inicial de compilación conservada: fixture usaba clone de Response,
+tipo sin Clone; se construyó otra respuesta sintética, no se cambió API ni test.
+Build nativo agrupado, 317 comprobaciones PASS con --job-sessions --job-waits
+--retired-waits además de MSGF/UTF-8/CL/ACK/retirada/capacidad. Job real completado
+se observa sin payload, operador ajeno/sender revocado/queue ID nuevo denegados;
+reinicio conserva asociación y bytes del intento, no adopta sesión ni reejecuta.
+QSYSOPR metadata/modos byte-idénticos. OpenSSH→TUI actual: 23 checks PASS, entorno
+aislado/offline/loopback, sin deployment ni login posterior de perfil certificado.
+Evidencia output/validation/cloud-retired-wait-observation-20261010.
+
+F05 sigue actual: scheduler/colas/subsistemas/recovery, mensajes/DTAARA/DTAQ y
+spool/writers tienen subconjuntos probados. ACK, retirada manual y observación
+posterior quedan implementados; no son aceptación G05. Siguiente trabajo del
+plan: contrastar reconciliación efectiva de workers y recuperación con todos
+los contratos D05, completar retención operacional/destinos reales y los casos
+integrados aún faltantes. Job logs, escape/recepción de mensajes, descripciones/
+classes/recursos por perfil y operación completa permanecen en el alcance.
+La tabla F00–F13 del checkpoint siguiente sigue vigente: ningún gate aceptado,
+F04/F06–F10 parciales y F11–F13 pendientes de calificación/usuarios/release.
+No matriz/evidencia LCC verificada para declarar hitos de ese proyecto.
+
+Remoto último verificado 46591442374890f51c1eccbec004c96b82fe042d; todos los
+cambios posteriores locales y WIP, producción intacta. NO push/Actions mientras
+presupuesto 0/Stopusage Yes; no elusión ni cambios de billing/workflows.
+ISO fiel/boot E2E bloqueados por CDN oficial Alpine CONNECT403, sin mirrors,
+bypass ni reintentos. Fixtures dev no certifican root/kernel/perfil full.
+
+Backup completo al cerrar /workspace/linux400-cloud-retired-wait-observation-20261010.bundle,
+evidence.tar.gz/SHA256SUMS de igual prefijo. Recuperación independiente:
+git clone --branch wip/cloud-f05-writers-2026-10-08 <bundle> <directorio-nuevo>,
+git fsck --full, comprobar fuentes con recovery-source-hashes.json. Conserva
+historia y avances anteriores. El padre gestiona autorización antes de nueva
+publicación remota; no merge/tag/release/deploy/paquetes/permisos.
+
+## Retirada administrativa atendida — 2026-10-10
+
+Partida cd2af4358d22ac8236b6e3509f41f540cf85da30, única WIP/worktree cloud.
+Criterio aprobado de Andrés: confirmar conserva historial y eliminación
+administrativa separada; D05L fija implementación manual acotada, no purga real.
+L400DLTMSG requiere *ALL actual y *USE de biblioteca, mensaje atendido y ninguna
+entrega viva. Una sustitución atómica conserva números, auditoría de reply/ACK/
+retirada y huellas SHA256; retira texto, argumentos y reply en claro. El guard de
+entrega incluye esperas interactivas sin scheduler; varias referencias bloquean
+hasta la última liberación. No cambios de permisos fuera de fixtures sintéticas.
+
+Snapshot 6 migra 1..5 válidos y rechaza campos futuros, corrupción y colisiones
+entre mensajes vivos/retirados. Máximo 4096 decisiones retiradas independiente
+de 4096 vivos y 64/cola; máximo JSON 16 MiB intacto. No TTL, olvido de claves ni
+reutilización de números. Exactos retries send/reply/ACK conservan decisiones;
+envío retirado devuelve REMOVED y nunca readmite. Wait propio comunica respuesta
+no disponible. *ALL revocado, key/actor/queue ID cambiados y persistencia incierta
+fallan sin reparación ni éxito inventado. UI 4 revisión distinta de UI 7; F12
+cancela, envío único y refresh revocado visible. Metadata 39; CL C autenticado,
+LLVM rechazo explícito conservado.
+
+751 tests Rust/32 suites, 15 nuevos, cero fallos/ignorados. Formato y Clippy
+estricto seis crates pasan; build agrupado 9.92 s, sin builds por caso nativo.
+Validaciones de compilación iniciales conservadas: if anidado, imports/helper
+de test CL accidentalmente omitidos y captura compartida de Session !Sync.
+Correcciones reales, sin suppressions ni tests deshabilitados.
+268 comprobaciones nativas PASS: UID real, *ALL/revocación/reintentos, UI 80/132,
+CL envío→ACK→retirada, privacidad del snapshot, reinicio y cola llena sin
+readmisión. Primera sonda falló por omitir MSGTYPE obligatorio en el nuevo caso
+sintético; corregido sólo el fixture, mismos binarios reutilizados, evidencia
+225 checks anteriores conservada. QSYSOPR metadata/modos byte-idénticos.
+23 checks OpenSSH→TUI actual pasan nuevamente, aislados/offline/loopback; no
+host/Oracle/config real ni ISO/login posterior de perfil/producción certificados.
+Evidencia output/validation/cloud-administrative-message-removal-20261010.
+
+Límite pendiente inmediato: L400DSPWAIT exige todavía el mensaje vivo para
+observar un intento durable después de retirar contenido. No borra intentos ni
+los reactiva; consulta falla claramente. Siguiente bloque independiente: presentar
+esa historia sin payload ni autoridad heredada y probar recuperación/revocación.
+Retención operacional, reconciliación de workers y G05 completo siguen abiertos.
+
+Estado por etapas del plan, sin porcentajes ni gates aceptados:
+
+| Etapa | Evidencia implementada | Aceptación pendiente |
+| --- | --- | --- |
+| F00–F03 | Inventario, requisitos, arquitectura y contratos documentados. | Trazabilidad y aceptación integral G00–G03. |
+| F04 | Subconjuntos de objetos, sesiones, autoridades y comandos. | Perfiles/seguridad operacional, capacidades especiales y G04. |
+| F05 actual | Scheduler persistente y subconjuntos de colas/subsistemas, recuperación, mensajes, DTAARA/DTAQ y spool autenticado/writers. ACK y retirada manual probados. | Operación concurrente integral, destinos reales, retención completa y G05. |
+| F06 | PF/LF/SQL y pruebas transaccionales parciales. | Journal/migración/recuperación instalada y G06. |
+| F07–F08 | CL/C/COB parciales y consola de desarrollo. | RPG, DSPF/PRTF, debugger, aplicación multiusuario y administración integral. |
+| F09–F10 | Bases de backup/PTF/distribución. | Restore consistente, mantenimiento firmado, instalación/IPL/rescate. |
+| F11–F13 | Plan y criterios conservados. | Calificación integral, aceptación de usuarios y release. |
+
+Último remoto verificado 46591442374890f51c1eccbec004c96b82fe042d; cambios
+posteriores locales, no publicación nueva. Producción intacta, ningún gate
+F00–F13/full aceptado mediante fixtures dev. Actions presupuesto 0/Stopusage Yes:
+NO push/Actions ni cambios de billing/workflows para eludirlo. ISO fiel/boot E2E
+bloqueados por CDN oficial Alpine CONNECT403; no mirrors/bypass/reintentos.
+No matriz/evidencia LCC verificada en este entorno para declarar hitos de LCC.
+
+Backup completo al cerrar /workspace/linux400-cloud-administrative-message-removal-20261010.bundle,
+evidence.tar.gz/SHA256SUMS de igual prefijo. Recuperar con git clone --branch
+wip/cloud-f05-writers-2026-10-08 <bundle> <directorio-nuevo>; git fsck --full.
+Validar hashes de fuentes contra recovery-source-hashes.json. Mantener WIP;
+el padre gestiona autorización antes de cualquier publicación remota nueva.
+
+## Confirmación de recibido, historial conservado — 2026-10-10
+
+Partida c80778c preservada, único worktree y rama WIP cloud. Andrés aprobó el
+criterio recomendado el2026-10-10T15:14:16.343068+00:00 (Sentinel_664f1c82b80c8191a182a6bf49d67c76, «Ok»): atendido con historial y eliminación administrativa
+separada; código/tests sintéticos, no purga real ni automatismo/plazo inventado.
+
+L400ACKMSG exige USE+DELETE actuales y queue ID/número válidos; pendientes
+requieren respuesta previa. Acknowledgement atómico conserva actor/key/job
+originales, texto/source UTF-8, sender y reply. Retry porUID/perfil/key devuelve
+original sin adoptar job nuevo; otra clave/actor o identidad reemplazada falla.
+Revalida incluso en retry; core/store desconocen autoridad y servicio la impone.
+Snapshot5 migra v1..4 válidos, rechaza campo futuro viejo incluso null/ACK falso
+pendiente y conserva bloqueo/recovery tras persistencia incierta. Auditoría de
+ACK forma parte de la misma decisión durable, no log best-effort separado.
+
+DSPMSG mantiene STATE original y agregaATTENDED YES/NO; metadata38. UI7 Confirm
+receipt revisa/autoriza distinto de6 Reply, conserva historial y no elimina.
+No reconnect/resend tras incertidumbre; error de refresh tras éxito no se oculta.
+Historia atendida sigue contando64/cola,4096/16MiB. CL backend C usa el puente
+keyword autenticado; LLVM rechazo explícito conservado. D05K define contrato.
+
+736 tests Rust/32 suites,12 nuevos, cero fallos/ignorados al cerrar; formato y
+Clippy estricto seis crates pasan, build nativo agrupado. Primera validación
+falló en fixture ACL sin contexto autenticado; se añadió contexto, no permiso.
+Otra prueba UI incierta cerraba antes de registrarACK; fixture ahora registra
+una solicitud y cierra antes de responder, manteniendo aserción exactamente1.
+Resultados fallidos conservados. Sin tests deshabilitados ni compile loops:
+correcciones y comprobación final reutilizaron partes sin cambios.
+
+232 comprobaciones nativas pasan: CL devuelve número y confirma por bridge,
+operador realUID65534, revocación read/delete, cancel/revisión UI80/132, inquiry
+pendiente rechazada, UTF-8 y audit/retry tras restart, queue64 y snapshots
+sin evicción. QSYSOPR metadata/modos idénticos. SSH/TUI actualizada23 checks
+pasan en fixture offline, no hostconfig/credenciales persistentes ni ISO/full.
+Evidencia output/validation/cloud-message-receipt-20261010 con capturas y logs.
+
+Eliminación administrativa sigue separada y sin activar: próximo bloque técnico
+acotado debe definir/verificar tombstones, dedup y referencias vivas antes de
+liberar payload. No se pregunta de nuevo el criterio funcional ya aprobado.
+Retención operacional/F05/G05 y alcance maestro completos siguen pendientes.
+NO push/Actions, presupuesto0, CDN Alpine CONNECT403 sin bypass. Respaldo
+completo al cerrar /workspace/linux400-cloud-message-receipt-20261010.bundle,
+evidence.tar.gz/SHA256SUMS de igual prefijo; clone --branch
+wip/cloud-f05-writers-2026-10-08 <bundle> <directorio-nuevo>, fsck --full.
+
+## E2E SSH hacia TUI real, fixture efímera — 2026-10-10
+
+Partida3bbc286, árbol limpio y único worktree cloud, sin operación remota ni
+cambios de credenciales persistentes/host/Oracle. OpenSSH10.0p2 y TUI build
+actual se reutilizan. test_ssh_tui_e2e.py crea contenedor Ubuntu cacheado con
+network=none, sin publish ports ni capabilities nuevas; SSH sólo escucha en
+127.0.0.1:22222 dentro de él. Cuenta UID1001, key auth/host key y configuración
+exclusivamente sintéticas; StrictHostKeyChecking usa host key fijada del fixture,
+no toca known_hosts real. Staging no cambia modos de binarios originales.
+Contenedor, procesos y claves privadas se eliminan al terminar, incluso error.
+
+23 comprobaciones PASS con OpenSSH y os400-tui real: key auth; sin PTY y exec
+remoto denegados; único proceso TUI UID1001; Sign On y validación de usuario
+vacío; geometría80x24/132x27; F3 exit0, desconexión cliente137 y TUI SIGTERM255
+cierran SSH/restauran terminal cliente y no dejan TUI/shell fallback.
+No login posterior de perfil/menú contra runtime ni ISO/host deploy certificados;
+ningún gate F04/F05/full aceptado por esta fixture.
+
+3 unit tests nuevas del límite de dependencias, 8 tests de entrada existentes,
+Python/sh syntax y diff pasan. Formato/Clippy reutilizan fuentes Rust intactas;
+724 Rust/203 mensajes nativos previos siguen respaldados, no se repiten builds.
+Fallos iniciales preservados: glibc/loader del host no se pueden montar sobre
+imagen más nueva (sleep exigeGLIBC2.43); se conserva par libc/loader de imagen.
+Inspección /proc/exe se ejecuta como UID dueño, sin añadir SYS_PTRACE/permisos.
+Dos recorridos completos pasan, el último incorpora geometría explícita.
+Evidencia output/validation/cloud-ssh-real-tui-e2e-20261010, transcripts reales,
+server logs y hashes de artefactos; no claves privadas en evidencia.
+
+Recomendación [D05J](../architecture/D05J-ack-retention-recommendation.md): ACK
+no destructivo, historial conservado y eliminación administrativa separada;
+pendientes no se confirman, autoridad USE+DELETE, retry por identidad de cola/
+número, sin purga automática ni liberación de capacidad por ACK. Tombstones,
+referencias vivas y horizonte de dedup deben verificarse antes de liberar
+payload. Pregunta funcional enviada y aún sin respuesta: conservar historial
+(recomendado) versus borrar contenido al confirmar. Ningún ACK/retención
+activado por propuesta o por ausencia de respuesta.
+Siguiente: implementar ACK tras esa decisión, agrupando código/tests/vista.
+NO push/Actions (presupuesto0), ISO/CDN CONNECT403 pendiente sin bypass. Backup
+completo al cerrar: /workspace/linux400-cloud-ssh-real-tui-e2e-20261010.bundle,
+evidence.tar.gz/SHA256SUMS de igual prefijo; recuperación git clone --branch
+wip/cloud-f05-writers-2026-10-08 <bundle> <directorio-nuevo>, git fsck --full.
+
+## Entrada SSH directa al producto — 2026-10-10
+
+Partida632e7ad con bloque UTF-8 verificado y bundle independiente. Requisito
+explícito de Andrés2026-10-10T14:26:51.868Z, implementado únicamente en código
+de distribución: scripts/runtime/l400-session.sh reconoce sesión SSH antes de
+perfiles, bootstrap y rescate; requiere PTY stdin/stdout, rechaza argumentos
+remotos/SSH_ORIGINAL_COMMAND y recursión, y exec de la TUI conserva UID. Salida
+0 o fallo42 cierran; falta de TUI o terminal falla visiblemente, sin respawn ni
+fallback shell. L400_NO_TUI no evita esta entrada. Terminal sin tipo normaliza
+vt100; tamaño inicial cero se ajusta24x80.
+
+Política de mantenimiento: sólo funcionalidades del producto y autoridades
+runtime vigentes; SSH no concede root, otro perfil ni acceso de rescate. Shell
+administrativa externa/SSH exec/SFTP no quedan habilitados por este contrato y
+requieren decisión/autorización separada antes de cualquier configuración real.
+No se modifica sshd, accounts/shells, permisos ni Oracle/host. El flujo local de
+rescate preexistente queda fuera de este bloque y no es acceso alternativo SSH.
+
+Ocho regresiones PTY ejecutan el template con producto sintético: UID y argv,
+éxito/fallo sin respawn, argumentos y comandos sin ejecución, ausencia de PTY/
+producto con error visible, bypass environment, SSH_CLIENT y recursión. Sintaxis
+sh/Python y diff pasan; formato/Clippy reutilizan fuentes Rust sin cambios.
+Se conservan resultados previos724 Rust/203 mensajes nativos; no repetición
+innecesaria de compilación. No prueba sshd/OpenSSH, TUI real sobre transporte
+SSH ni integración ISO: E2E SSH pendiente, ningún gate aceptado.
+Evidencia output/validation/cloud-ssh-terminal-entry-20261010; commit/bundle
+locales, NO push/Actions. Bundle completo previsto/verificado al cerrar:
+/workspace/linux400-cloud-ssh-terminal-entry-20261010.bundle, con evidence.tar.gz
+y SHA256SUMS de igual prefijo. Recuperar con git clone --branch
+wip/cloud-f05-writers-2026-10-08 <bundle> <directorio-nuevo>; fsck --full.
+OpenSSH10.0p2/sshd disponibles en cloud, verificación sólo read-only; ningún
+servidor iniciado ni configuración aplicada. Siguiente trabajo independiente: validar integración
+SSH con fixture descartable offline cuando exista servidor autorizado/caché;
+ACK/retención siguen pendientes de decisión. ISO/CDN403 intactos.
+
+## Variables MSGF UTF-8 — 2026-10-10
+
+Partida local5bd252f, misma WIP cloud y único worktree; no trabajo concurrente
+ni cambios de credenciales/seguridad. Decisión explícita de Andrés
+2026-10-10T14:25:30.095058Z: UTF-8 y experiencia AS/400, sin requisito de
+compatibilidad binaria/interoperabilidad IBM. Se conserva el alcance maestro.
+
+D05I agrega PARMS(0..8) a ADDMSGD y ARG1..ARG8 a SNDPGMMSG MSGF/MSGID.
+Cero conserva literales anteriores, incluso llaves; variables positivas usan
+{1}..{8}, repetición y {{/}}. Argumentos nunca se vuelven a interpretar.
+Validación de aridad/gaps, caracteres, bytes y resultado ocurre antes de admitir;
+catálogo/cola y retries revalidan autoridad actual. Procedencia persiste vector
+exacto: distinto vector con mismo resultado no adopta una clave existente.
+CL backend C usa el canal autenticado existente; LLVM continúa rechazando
+explícitamente el modo MSGF no soportado. Ayuda/F4 metadata37; DSPMSGD muestra
+PARMS tras las tres columnas anteriores.
+
+Catálogo v2 conserva lectura literal v1 sin reescritura al consultar y migra
+al añadir; snapshot MSGQ v4 migra v1..3 válidos al abrir, conserva historia,
+IDs y respuestas y rechaza variables bajo v3 o campos/versiones inválidos.
+No downgrade, ACK, purga, nuevo permiso ni ampliación de límites de retención.
+
+Validación agrupada: 724 tests Rust/32 suites, cero fallos/ignorados, nueve
+regresiones nuevas. Primera ejecución conservada: tres fallos, dos expectativas
+actualizadas (versión futura/columna PARMS) y validación estructural al decode
+reforzada antes de migrar. Clippy estricto seis crates y formato pasan.
+Prueba nativa agrupada completada: 203 comprobaciones PASS con CL nativo,
+MSGF UTF-8, MONMSG, operador, revocación, reinicio y retención a capacidad64.
+Sin red, kernel/KVM ni datos reales; no certifica SSH, ISO ni perfil full.
+Intentos nativos iniciales conservados: fixture corregido para leer DSPMSG con
+el operador autorizado (no remitente) y respetar normalización CL de claves
+no entrecomilladas a mayúsculas; permisos y parser no se flexibilizaron.
+Evidencia: output/validation/cloud-utf8-message-variables-20261010.
+
+Siguiente requisito explícito de Andrés2026-10-10T14:26:51.868Z: SSH abre
+terminal del producto directamente, experiencia tipo5250 sin protocolo IBM;
+salida/fallo no ofrece bash/sh. Lanzador actual aún contiene fallback y no se
+certifica ese requisito. Diseñar/probar código y fixtures, con mantenimiento
+administrativo autorizado dentro del producto; no aplicar sshd, shells, cuentas,
+permisos, acceso alternativo ni cambios Oracle/host desde este trabajo.
+ACK/retención siguen pendientes de decisión en D05H. Gates F05/G05/full abiertos.
+
+Publicación bloqueada por decisión vigente: Actions presupuesto0/StopusageYes,
+NO push ni CI de pago hasta recuperación de minutos. CDN oficial Alpine sigue
+CONNECT403; no reintentos, espejos ni bypass. Tooling ISO usuario disponible,
+pero ISO fiel/boot E2E pendientes. Sólo commits locales y bundles recuperables.
+
+## Journal de catálogo privado antes de replay — 2026-10-10
+
+Partida7c2f6cd preservada con todos los commits locales. Revisión acotada de
+límites/recovery según D05/D10/D07; no búsqueda interminable ni ampliación de
+features. Árbol limpio inicialmente; WIP cloud, sin cambios de configuración.
+Autorización vigente sólo desarrollo/tests/commits cloud y bundles; NO push,
+Actions, merge/promociones/releases. ISO/CDN y versión Alpine intactos.
+
+Defecto demostrado con runtime nativo7c: intención JSON estructuralmente válida
+en .catalog-pending, modo0644 dentro de directorio privado, fue reproducida
+(rename BEFORE→AFTER) y auditada. Esto viola privacidad del registro antes de
+recovery, pero no demuestra inyección por cliente sin acceso al directorio.
+Baseline guardado sin compilar otro baseline ni manipular datos reales.
+
+read_operation abre NOFOLLOW/NONBLOCK y comprueba descriptor: regular, enlace
+único, UID del servicio, bits grupo/otros ausentes, máximo1MiB. Reutiliza lectura
+acotada post-fstat antes de parsear; rechaza sustitución por FIFO sin esperar
+un writer. Registros inseguros se conservan, sin reparar permisos ni aplicar
+sus acciones. No se promete transacción global entre todas las intenciones:
+registros válidos anteriores pueden haber progresado según replay existente.
+Schema1, límites de admisión, orden de acciones, identidad y recovery válidos
+no cambian. Configuración administrativa del compiler aplica además su límite
+65536 al stream antes de parsear; confianza/UID/NNP del worker intactos.
+
+4 regresiones unitarias nuevas: modos0644/0660/0604, hardlink de intención,
+frontera1MiB+whitespace JSON y FIFO en frontera de descriptor. Conservan bytes,
+namespace y permisos tras rechazo; fixture restablece condiciones originales
+explícitamente y recovery válido termina. No tests saltados, races probabilísticas
+ni nueva política de retención/ACK. Crecimiento post-fstat usa helper probado
+determinísticamente en el bloque anterior, sin duplicar su suite.
+
+Cierre:715 tests/32suites, cero fallos/ignorados;fmt/Clippy frozen6paquetes y
+build runtime/core/probe requeridos aprobados. Sonda nativa corregida negó la
+misma intención0644 con error específico, BEFORE conservado, AFTER/audit
+ausentes y modo intacto.110 verificaciones de catálogo/PostgreSQL/batch C real
+aprobadas: Completed en9.4277s, SQL42, vistas y crash/recovery/rollback.
+Fuentes y tests agrupados antes de construir, sin repetir sondas no afectadas.
+Imágenes cacheadas, red none y datos sintéticos; no root/kernel/full/ISO
+certificados por estas pruebas.
+
+Evidencia output/validation/cloud-journal-record-safety-20261010: baseline y
+fixed scripts/logs/result JSON separados, Rust y sonda real. Bundle completo
+/workspace/linux400-cloud-journal-record-safety-20261010.bundle, recuperación
+independiente con clone -b wip/cloud-f05-writers-2026-10-08 a directorio nuevo,
+fsck y hashes. Commit sólo local sin CI verde atribuida.
+
+Conclusión de esta revisión limitada: se cerró el defecto verificado; no se
+afirma ausencia de otros defectos ni que F05 esté terminado. Decisiones que
+siguen faltando para ampliar mensajes son D05H: formato/aridad de sustitución,
+ACK/consumo versus historial y horizonte de retención/dedup. Drivers/operación
+real y aceptación F05–F13 continúan pendientes. ISO4659144 y código posterior
+no probados dentro del guest por CONNECT403; no nuevos accesos denegados ni
+versiones arbitrarias, gastos, credenciales/permisos o controles de red.
+
+## Lecturas persistentes acotadas después de fstat — 2026-10-10
+
+Partida0b0f948, único worktree y WIP, árbol limpio inicialmente; remoto leído
+sigue4659144 en PR17, cuatro refs permanentes+WIP conservadas. Sin cambios de
+configuración ni trabajo concurrente. Autorización vigente: sólo commits cloud
+y respaldos locales, NO push/Actions hasta minutos disponibles.
+
+Se revisaron pendientes F05 del plan y contratos D05/D05C: scheduler/spool
+tienen límites claros y recovery conservador; mensajes ACK/retención/D05H y
+drivers reales no tienen decisiones adoptadas y no se amplían. Prioridad de
+corrección: el snapshot scheduler comprobaba16MiB con fstat pero leía luego
+sin límite. Sesiones/spool/recibos/TZif leían límite+1 sin rechazar siempre ese
+byte extra; JSON whitespace podía aceptarlo. Crecimiento tras fstat incumplía
+el contrato, sin que esto implique un bypass de identidad/autoridad.
+
+Helper privado persistence::read_bounded limita el stream a límite+1 y
+rechaza overflow antes de parsear; no devuelve bytes parciales ante error.
+Aplicado a scheduler/state, scheduler/sessions, spool/state, recibos sintéticos
+256KiB y TZif1MiB. Guardas previas de permisos/UID/enlaces/lease/identidad,
+schemas, migraciones, capacidades admitidas, comandos, grants y semántica de
+claim/recovery siguen iguales. Messaging ya comprobaba tamaño post-read y no
+se cambió. No chmod/reparación de archivos ni nuevas credenciales.
+
+4 unit tests nuevos: exact-limit/vacío, crecimiento determinista de archivo
+entre metadata y read (JSON válido con whitespace), stream sin fin consume
+sólo límite+1 y falla, error de I/O propagado sin resultado parcial. Archivo
+crecido se conserva byte-idéntico. No depende de race probabilística ni mocks
+de scheduler completo; prueba el helper utilizado por las cinco rutas.
+
+Cierre:fmt yClippy estricto frozen6paquetes,711 tests en32suites aprobados, cero
+fallos/ignorados. Build de core/runtime y probes requeridos aprobado; se agruparon
+fuentes y pruebas antes de construir.174 verificaciones reales de spool/writer
+autenticado/sintético con UID kernel, revocación, recuperación, receipt y no
+duplicación;46 de PostgreSQL aislado y batch C real, Completed en
+10.8165s, UID1000, PID502844, SQL VALUE42 y consola80/132.
+Runtime/PG crash/recovery/rollback aprobados. Imágenes cacheadas, red none,
+datos sintéticos; no impresión real, power-loss, perfil full ni gates aceptados.
+
+Se eliminaron22 binarios hash de ejemplos obsoletos regenerables (~1,67GB)
+antes del relink del core; manifest conserva lista/tamaños. Binarios estables,
+fuentes, evidencia, bundles y estado existente preservados. No pruebas
+deshabilitadas ni resultados ocultados; no rebuild de distribución/eBPF.
+
+Evidencia output/validation/cloud-bounded-persistence-20261010, bundle completo
+/workspace/linux400-cloud-bounded-persistence-20261010.bundle; recuperación
+independiente por clone -b wip/cloud-f05-writers-2026-10-08 a directorio nuevo,
+fsck y hashes. Pendientes: ISO4659144/código posterior sin prueba guest por
+CDN Alpine CONNECT403; no se reintentó ni eludió. Alpine latest3.24.2 observado
+en ruta oficial Docker sigue conservado. Objetivo F05–F13 íntegro, decisiones
+D05H y calificación operacional abiertas; sin push/CI/merge/promociones/releases.
+
+## Cache minirootfs sin publicación parcial — 2026-10-10
+
+Bloque de build independiente del acceso bloqueado: download_minrootfs antes
+podía publicar respuesta HTTP o payload incompleto y reusarlo como cache.
+Ahora usa temporal en el mismo directorio, curl --fail/HTTPS, elimina su
+temporal si falla curl/wget, valida gzip/tar antes de rename y valida cache
+existente antes de reutilizarlo. Cache inválido previo se conserva y falla con
+ruta explícita, sin refetch/fallback/retry automático. Validación de estructura
+no es firma/hash upstream ni prueba de contenido del rootfs, y no se declara
+como tal. No cambia endpoint, controles de red ni el bloqueo CONNECT403.
+
+6 tests Alpine aprobados (3 nuevos incluyen fallos HTTP/payload como subcasos),
+6 protocolo ISO y19 demo previos:31 tests Python pertinentes aprobados. bash-n,
+py_compile y diff-check aprobados. Fuentes Rust intactas; fmt/Clippy frozen
+aprobados en el bloque precedente se reutilizan. Ningún fallo/test ocultado;
+no compilación nueva, acceso CDN ni Actions. No full/gates aceptados.
+
+Commit local separado coherente; mismo bundle final completo
+/workspace/linux400-cloud-alpine-latest-20261010.bundle con recuperación
+independiente y hashes. Evidencia adicional alpine-tests-final.log. Último
+código remoto4659144 intacto, nuevos commits NO publicados hasta minutos
+Actions disponibles y autorización vigente de publicación. ISO sigue pendiente
+del acceso autorizado a CDN Alpine; imagen latest3.24.2/digest ya observados.
+
+## Retoma local: Alpine latest3.24.2 y preparación de sonda — 2026-10-10
+
+Instrucción vigente de Andrés12:59UTC, trasladada por el padre: continuar
+desarrollo/pruebas cloud y commits; NO push hasta que vuelvan minutos Actions.
+Supera el flujo anterior de publicación por bloque, también actualizado en
+AGENTS.md. PR17 draft sin merge/promociones/release; último código remoto
+4659144, checkpoints posteriores locales preservados. Partida024327b, único
+worktree/branch, árbol limpio y sin trabajo concurrente verificados.
+
+Ruta Docker Hub oficial ya permitida: único pull alpine:latest exitoso, digest
+sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6,
+configID320994c3b997e2ec6433f717f153e108023c5bec8fefa8d76b83451d16d05ea8.
+Ejecución --pull=never --network none leyó Alpine3.24.2. Sin login ni cambios
+de credenciales/red. Latest mutable observado hoy; no latest global perpetuo.
+
+Builder actualizado a ALPINE_RELEASE3.24.2 y branch3.24 derivado; mismatch
+release/repositorio y release inválida fallan antes de download. Override
+ALPINE_RELEASE explícito para otra release. Tests validan defaults/override/
+rechazo temprano. Sonda ISO admite firmware/ROM en directorios de usuario:
+--firmware-dir /workspace/.linux400-env/iso-tools/root/usr/share/OVMF
+--qemu-data-dir /workspace/.linux400-env/iso-tools/qemu-data. Defaults CI
+intactos; TCG, sin red, ISO/firmware readonly, EFIvars nuevos, límites y asserts
+no se debilitan. Tests verifican política y lookup default.
+
+Cierre:3 tests Alpine,6 protocolo ISO y19 live-demo aprobados; bash-n,
+py_compile,fmt yClippy frozen6paquetes aprobados. No fuentes Rust nuevas;
+707tests/32suites y46 verificaciones SQL nativas anteriores siguen siendo
+evidencia del mismo código Rust, sin repetir compilaciones innecesarias.
+No se llamó a Actions ni hubo push. D05H corrigió referencia histórica de
+autorización null pendiente; sus decisiones siguen abiertas.
+
+Bloqueo: el CDN oficial minirootfs/repositorios sigue con CONNECT403 observado;
+no se reintentó ni usó espejo para eludirlo. Base image disponible no demuestra
+paquetes PostgreSQL18/python/gcc disponibles, ni rootfs/ISO armados. No se
+generó raíz incompleta para fingir aceptación. Provisión normal como usuario
+sí fue posible para QEMU/OVMF/herramientas Debian; falta acceso autorizado al
+CDN Alpine para generar inputs fieles al repo. Permitir lectura oficial de
+dl-cdn.alpinelinux.org/alpine/v3.24/ sería ajuste específico, sin elevar ni
+alterar controles aquí.4659144 aún no verificado dentro de ISO; full/F05–F13
+no aceptados. Contratos D05H/ACK/retención sin decisiones no se implementan.
+
+Evidencia output/validation/cloud-alpine-latest-20261010, bundle completo
+/workspace/linux400-cloud-alpine-latest-20261010.bundle, recovery por clone -b
+wip/cloud-f05-writers-2026-10-08 a directorio nuevo y fsck/hashes. Mantener
+código WIP y respaldos locales hasta habilitación de publicación; no cuota
+pagada, nuevas ramas, tags, release/deploy ni cambios de permisos.
+
+## Dependencias ISO preparadas como usuario; Alpine bloqueado — 2026-10-10
+
+Por instrucción del padre se investigó e implementó preparación normal de
+herramientas, sin detenerse por ausencia inicial. Debian13 tiene procedimiento
+existente de APT_CONFIG de usuario, metadata firmada por Debian y descarga con
+checksum. Simulación resolvió42 paquetes; /usr/bin/apt-get download y dpkg-deb -x
+los prepararon en /workspace/.linux400-env/iso-tools/{packages,root}. No apt
+install, sudo, KVM, cambios de host/permisos/credenciales, Actions ni gasto.
+Versions ejecutadas: QEMU10.0.13, OVMF2025.02, GRUB2.12, xorriso1.5.6,
+squashfs4.6.1, cpio2.15. Manifest por paquete/checksum y logs conservados.
+
+QEMU TCG+q35+OVMF inicializó máquina/QMP correctamente, sin red y sin ISO;
+prelaunch comprobado y salida0 por quit. No ejecución de la aplicación ni gate.
+Primer intento faltaba ROM vgabios-stdvga.bin por ubicación Debian; se preserva
+fallo y se reunieron ROM de qemu/seabios/ipxe en directorio de usuario, usado
+con -L. No cambios de firmware/rom originales. No nueva compilación Rust.
+Entorno de herramientas local en iso-tools/env.sh; firmware/módulos/ROM deben
+referenciar sus directorios de usuario, no escribir /usr/share o /usr/lib.
+Sonda ISO actual presupone firmware en /usr/share/OVMF: su parametrización
+local sería adaptación de pruebas necesaria al retomar, sin cambiar default.
+
+Bloqueo real siguiente: consulta única al minirootfs oficial que usa
+scripts/build/build_alpine_base.sh recibió CONNECT HTTP403 Forbidden (envoy,
+curl56), https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/x86_64/alpine-minirootfs-3.23.0-x86_64.tar.gz.
+No reintento, endpoint alternativo, proxy, bypass ni cambio de fuentes/versiones.
+La distribución necesita también los repositorios oficiales v3.23/main y
+community del mismo CDN para PostgreSQL18/python/gcc. Sin Alpine cacheado, no
+puede generar rootfs/ISO fiel al script. Ajuste externo específico: permitir
+lectura HTTPS autorizada de dl-cdn.alpinelinux.org/alpine/v3.23/ (minirootfs y
+repositorios firmados) en este cloud. No requiere nueva elevación por lo probado
+hasta aquí; pasos restantes podrían revelar otras limitaciones y no se presume
+build viable ya cerrado. No construir rootfs puro incompleto ni certificar ISO.
+
+El código remoto4659144 sigue sin verificación ISO; native SQL46 aprobadas y
+null patch aplicado mantienen exactamente los límites del checkpoint anterior.
+Nueva evidencia de paquetes/versions/QMP y403 en
+output/validation/cloud-iso-local-capabilities-20261010; checkpoint sólo local,
+bundle /workspace/linux400-cloud-iso-user-tools-20261010.bundle recuperable.
+Sin push/rerun/workflow-bypass. Presupuesto Actions0StopusageYes permanece.
+
+## Cierre SQL cloud y límite ISO sin Actions — 2026-10-10
+
+El padre confirmó presupuesto Actions$0 con Stop usage Yes y voluntad del
+usuario de no pagar. No corresponde pedir aumento ni rerun; la anotación
+anterior es el recibo de bloqueo, no una solicitud de cambio de facturación.
+Se conservan todos los checkpoints sólo locales sin publicar ni modificar
+workflows para eludir cuota. Último código remoto4659144, PR17 draft; no
+nuevos features secundarios ni compilaciones por fuentes sin cambios.
+
+Sí se aplicó el patch /dev/null autorizado en ba2334e. CI38031548156 probó
+initdb exitoso, PostgreSQL18.6 ready en socket privado, CREATE DATABASE y runtime.
+El recorrido dentro de ISO quedó detenido en CRTPGM: ELF producido y EACCES en
+catalogación temporal, antes de SBMJOB/CALL/WRKACTJOB/valor42.4659144 corrigió
+esa duplicación según D07, pero su CI38033362496 no ejecutó por cuota; no se
+puede declarar ese recorrido corregido dentro de ISO con la evidencia actual.
+
+Camino local soportado intentado: test_ci_iso_boot.py --postgres-demo falló
+antes de boot con qemu-system-x86_64 is required. Auditoría cloud: no QEMU,
+OVMF_CODE_4M.fd/OVMF_VARS_4M.fd, xorriso, squashfs-tools, cpio, GRUB/isohybrid;
+sin ISO, rootfs ni initramfs construidos. Docker sólo cachea Ubuntu/PostgreSQL,
+no Alpine. No instalación, descarga, privilegios nuevos, cambio de permisos,
+Actions, host local/Oracle ni modificación de la sonda para sortear requisitos.
+No se lanzó build sin sus prerrequisitos; no se presenta un fixture como ISO.
+
+Camino nativo cloud existente, imagen PostgreSQL cacheada y red del contenedor
+none: test_runtime_database.py --batch aprobó46 verificaciones. CRTPGM compiló
+C real mediante servicio actual; SBMJOB→CALL ejecutó UID1000, PID real495505,
+WRKACTJOB Running y consola80/132; Completed en11,2046s (límite30s intacto),
+log BATCHDB-NATIVE/BATCHDB-POSTGRES-OK y PF VALUE42. Ya no aparece activo tras
+completar. Recuperación de runtime/PG, commit/rollback y cancelación aprobados.
+Se reutilizaron binarios707tests/Clippy/fmt; ninguna fuente cambió. No se
+certifica root→nobody combinado con C real dentro de guest ni full/G05.
+
+Evidencia output/validation/cloud-iso-local-capabilities-20261010:
+capabilities.json, boot-attempt.log, native-batch.json/log con tablas, capturas,
+PID/log y resultado reales. Bundle local completo y recibo verificable:
+/workspace/linux400-cloud-sql-local-checkpoint-20261010.bundle. Clone -b
+wip/cloud-f05-writers-2026-10-08 a directorio nuevo y fsck para recuperación.
+Pendiente concreto: provisionar herramientas/firmware/inputs de ISO mediante
+camino autorizado en este cloud, o esperar ejecución Actions disponible sin
+pago, antes de verificar el recorrido dentro de ISO. Objetivo F05–F13 intacto.
 
 ## Compilador entrega ELF; publicación autenticada del servicio — 2026-10-10
 
@@ -47,6 +1908,15 @@ terminal por SHA y recuperación independiente se entregan con el bundle
 /workspace/linux400-cloud-compiler-artifact-boundary-20261010.bundle.
 No se presume ISO+PG verde hasta recibo terminal. Si la cuota bloquea, conservar
 bundle y evidencia; no modificar gasto/permisos ni eludir respuestas403.
+
+Resultado remoto: código46591442374890f51c1eccbec004c96b82fe042d publicado
+normalmente. CI38033362496 terminó failure sin iniciar Tests+smoke;
+Build ISO skipped. Anotación oficial: pagos recientes fallidos o límite de gasto
+requiere aumento; el mensaje no distingue ambas causas. Necesita revisión del
+titular en Billing & plans, sin asumir que basta aumentar presupuesto. No se
+cambió facturación ni se lanzó rerun. No evidencia ISO para este SHA; pruebas
+cloud aprobadas no reemplazan esa validación. Este checkpoint terminal se guarda
+en commit sólo local, sin push que vuelva a consumir/disparar CI bloqueada.
 
 Sigue abierto el objetivo maestro F05–F13 y decisiones D05H, escape real,
 retención y calificación operacional. No gates full/kernel/instalación/G05,

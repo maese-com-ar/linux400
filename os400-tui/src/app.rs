@@ -349,9 +349,10 @@ impl App {
                     confirm,
                 ))
             }
-            ScreenId::WorkManagement => {
-                Box::new(WorkManagement::with_session(self.session.clone()))
-            }
+            ScreenId::WorkManagement => Box::new(WorkManagement::with_command(
+                data.as_deref(),
+                self.session.clone(),
+            )),
             ScreenId::WrkJob => Box::new(WrkJob::with_session(
                 data.as_deref()
                     .and_then(|value| value.parse::<u64>().ok())

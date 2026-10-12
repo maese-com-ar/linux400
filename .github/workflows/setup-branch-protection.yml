@@ -1,6 +1,6 @@
 # Branch-only native-test proposal; requires Oracle child sandbox contract v1.
 # main still has the original protection workflow: NEVER dispatch without --ref.
-name: Oracle Linux400 native Rust contracts
+name: Oracle Linux400 native qualification
 run-name: Oracle native contracts ${{ github.run_id }} / ${{ github.run_attempt }}
 
 on:
@@ -14,8 +14,9 @@ on:
         options:
           - not-ready
           - linux400-rust-native-reviewed
+          - linux400-arm64-native-reviewed
       expected_sha:
-        description: Exact reviewed CI-only commit on the WIP branch
+        description: Exact reviewed source commit on the WIP branch
         type: string
         required: true
 
@@ -99,3 +100,51 @@ jobs:
           [[ "$result" == *'native_test_target=aarch64-unknown-linux-'* ]]
           [[ "$result" == *'qualification=shared-policy-unit-tests-only'* ]]
           [[ "$result" == *'0 failed; 0 ignored; 0 measured; 0 filtered out'* ]]
+
+  oracle-native:
+    name: Oracle ARM64 native checks (no product gates)
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'andrescastiglia/linux400' &&
+      github.repository_owner == 'andrescastiglia' &&
+      github.actor == 'andrescastiglia' && github.triggering_actor == 'andrescastiglia' &&
+      github.ref == 'refs/heads/wip/cloud-f05-writers-2026-10-08' &&
+      inputs.confirmation == 'linux400-arm64-native-reviewed' &&
+      inputs.expected_sha != '' && github.sha == inputs.expected_sha
+    runs-on: [oracle-linux400, infra-prepared]
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash --noprofile --norc -euo pipefail {0}
+    env:
+      BASH_ENV: /dev/null
+      APPROVED_SHA: ${{ inputs.expected_sha }}
+    steps:
+      - name: Verify pre-setup coordinator admission contract
+        run: |
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
+          [[ "$GITHUB_SHA" == "$APPROVED_SHA" && "$GITHUB_WORKFLOW_SHA" == "$APPROVED_SHA" ]]
+          [[ "$APPROVED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == ARM64 ]]
+          [[ "${ORACLE_CI_SANDBOX_CONTRACT:?}" == linux400-auto-native-v1 ]]
+          [[ "${ORACLE_CI_ROOT_MANIFEST_REVISION:?}" == linux400-auto-native-v1 ]]
+          [[ "$(id -u)" != 0 ]]
+          printf 'source=%s run=%s attempt=%s job=%s\n' "$APPROVED_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB"
+      - name: Checkout exact manually approved source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: andrescastiglia/linux400
+          ref: ${{ inputs.expected_sha }}
+          persist-credentials: false
+          fetch-depth: 1
+          fetch-tags: false
+          submodules: false
+          lfs: false
+          set-safe-directory: false
+      - name: Grouped offline native qualification
+        run: |
+          scratch=$(mktemp -d "${RUNNER_TEMP:?}/linux400-native-XXXXXX")
+          printf 'native_evidence_dir=%s\n' "$scratch"
+          env -u GITHUB_TOKEN -u GH_TOKEN -u ACTIONS_RUNTIME_TOKEN \
+            -u ACTIONS_CACHE_URL -u SSH_AUTH_SOCK \
+            bash scripts/ci/oracle_auto_ci.sh "$GITHUB_WORKSPACE" "$APPROVED_SHA" "$scratch"

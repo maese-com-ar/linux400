@@ -1,0 +1,595 @@
+//! Lowest qualifying binary key then FIFO; no IBM collation or application exactly-once claim.
+use super::*;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, OnceLock, Weak},
+};
+pub(super) const KEY_LENGTH: &str = "user.l400.dtaq.keylen";
+/// Binary byte order of the product, not IBM/EBCDIC collation equivalence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyOrder {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+impl std::str::FromStr for KeyOrder {
+    type Err = DtaqError;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "EQ" => Ok(Self::Eq),
+            "NE" => Ok(Self::Ne),
+            "LT" => Ok(Self::Lt),
+            "LE" => Ok(Self::Le),
+            "GT" => Ok(Self::Gt),
+            "GE" => Ok(Self::Ge),
+            _ => Err(invalid("KEYORDER must be EQ/NE/LT/LE/GT/GE")),
+        }
+    }
+}
+impl KeyOrder {
+    pub fn matches(self, candidate: &[u8], search: &[u8]) -> bool {
+        match self {
+            Self::Eq => candidate == search,
+            Self::Ne => candidate != search,
+            Self::Lt => candidate < search,
+            Self::Le => candidate <= search,
+            Self::Gt => candidate > search,
+            Self::Ge => candidate >= search,
+        }
+    }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Eq => "EQ",
+            Self::Ne => "NE",
+            Self::Lt => "LT",
+            Self::Le => "LE",
+            Self::Gt => "GT",
+            Self::Ge => "GE",
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyedEntry {
+    pub key: Vec<u8>,
+    pub sequence: u64,
+    pub data: Vec<u8>,
+}
+type Health = Arc<Mutex<bool>>;
+pub(super) fn health(path: &Path) -> Health {
+    static LIVE: OnceLock<Mutex<HashMap<std::path::PathBuf, Weak<Mutex<bool>>>>> = OnceLock::new();
+    let mut live = LIVE
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    live.retain(|_, v| v.strong_count() != 0);
+    if let Some(existing) = live.get(path).and_then(Weak::upgrade) {
+        return existing;
+    }
+    let health = Arc::new(Mutex::new(false));
+    live.insert(path.into(), Arc::downgrade(&health));
+    health
+}
+pub(super) fn length(path: &Path) -> Result<Option<usize>, DtaqError> {
+    let value = crate::storage::read_u32_attr(path, KEY_LENGTH)?;
+    match value {
+        None => Ok(None),
+        Some(v) if (1..=256).contains(&v) => Ok(Some(v as usize)),
+        _ => Err(DtaqError::InvalidType("Invalid keyed DTAQ metadata".into())),
+    }
+}
+fn invalid(s: &str) -> DtaqError {
+    DtaqError::InvalidType(s.into())
+}
+impl DataQueue {
+    pub fn key_length(&self) -> Option<usize> {
+        self.key_length
+    }
+    fn keyed_tree(&self, key: &[u8]) -> Result<(&Db, &Tree), DtaqError> {
+        if self.key_length != Some(key.len()) {
+            return Err(invalid(
+                "Exact configured key length required; no padding or truncation",
+            ));
+        }
+        if length(&self.path)? != self.key_length {
+            return Err(invalid("DTAQ key layout changed; no implicit migration"));
+        }
+        match &self.storage {
+            DataQueueStorage::Sled { db, tree } => Ok((db, tree)),
+            _ => Err(invalid("Keyed backend unavailable")),
+        }
+    }
+    fn keyed_guard(&self) -> Result<std::sync::MutexGuard<'_, bool>, DtaqError> {
+        let guard = self
+            .keyed_health
+            .lock()
+            .map_err(|_| invalid("Keyed queue poisoned; explicit recovery required"))?;
+        if *guard {
+            return Err(invalid(
+                "Keyed persistence uncertain; no automatic retry/reopen",
+            ));
+        }
+        Ok(guard)
+    }
+    pub fn send_keyed(&self, key: &[u8], data: &[u8]) -> Result<(), DtaqError> {
+        self.send_keyed_using(key, data, |db| {
+            db.flush()?;
+            Ok(())
+        })
+    }
+    fn send_keyed_using(
+        &self,
+        key: &[u8],
+        data: &[u8],
+        flush: impl FnOnce(&Db) -> Result<(), DtaqError>,
+    ) -> Result<(), DtaqError> {
+        let (db, tree) = self.keyed_tree(key)?;
+        if data.is_empty() || data.len() > 64512 {
+            return Err(invalid("Keyed entry length must be 1..64512"));
+        }
+        let mut guard = self.keyed_guard()?;
+        require_queue_authority(
+            self.path
+                .parent()
+                .ok_or_else(|| invalid("Missing DTAQ library"))?,
+            crate::auth::L400Authority::Use,
+        )?;
+        require_queue_authority(&self.path, crate::auth::L400Authority::Change)?;
+        if crate::cancellation::requested() {
+            return Err(DtaqError::Cancelled);
+        }
+        let effect = (|| {
+            let id = db.generate_id()?;
+            let mut stored = key.to_vec();
+            stored.extend_from_slice(&id.to_be_bytes());
+            tree.insert(stored, data)?;
+            flush(db)?;
+            Ok(())
+        })();
+        if effect.is_err() {
+            *guard = true;
+        }
+        effect
+    }
+    /// Consumes one matching committed entry; an ACK failure must never replay.
+    pub fn receive_keyed_eq(
+        &self,
+        key: &[u8],
+        wait: i32,
+        peek: bool,
+    ) -> Result<Vec<u8>, DtaqError> {
+        self.receive_keyed(key, KeyOrder::Eq, wait, peek)
+            .map(|entry| entry.data)
+    }
+    /// Lowest qualifying binary key, FIFO within equal keys. Returns chosen key;
+    /// preserve the original search threshold to repeat the same query.
+    pub fn receive_keyed(
+        &self,
+        key: &[u8],
+        order: KeyOrder,
+        wait: i32,
+        peek: bool,
+    ) -> Result<KeyedEntry, DtaqError> {
+        self.keyed_tree(key)?;
+        if !(0..=30).contains(&wait) {
+            return Err(DtaqError::InvalidWait);
+        }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(wait as u64);
+        loop {
+            match self.try_keyed(key, order, peek) {
+                Err(DtaqError::Empty) if wait != 0 => {}
+                other => return other,
+            }
+            if std::time::Instant::now() >= deadline {
+                return Err(DtaqError::Timeout);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+    fn try_keyed(&self, key: &[u8], order: KeyOrder, peek: bool) -> Result<KeyedEntry, DtaqError> {
+        let (db, tree) = self.keyed_tree(key)?;
+        let mut guard = self.keyed_guard()?;
+        require_queue_authority(
+            self.path
+                .parent()
+                .ok_or_else(|| invalid("Missing DTAQ library"))?,
+            crate::auth::L400Authority::Use,
+        )?;
+        require_queue_authority(
+            &self.path,
+            if peek {
+                crate::auth::L400Authority::Use
+            } else {
+                crate::auth::L400Authority::Change
+            },
+        )?;
+        if crate::cancellation::requested() {
+            return Err(DtaqError::Cancelled);
+        }
+        loop {
+            let row = if order == KeyOrder::Eq {
+                tree.scan_prefix(key).next().transpose()?
+            } else {
+                let mut selected = None;
+                for row in tree.iter() {
+                    let (stored, data) = row?;
+                    self.keyed_sequence(key, &stored, &data)?;
+                    if order.matches(&stored[..key.len()], key) {
+                        selected = Some((stored, data));
+                        break;
+                    }
+                }
+                selected
+            };
+            let Some((stored, data)) = row else {
+                return Err(DtaqError::Empty);
+            };
+            let sequence = self.keyed_sequence(key, &stored, &data)?;
+            let entry = KeyedEntry {
+                key: stored[..key.len()].to_vec(),
+                sequence,
+                data: data.to_vec(),
+            };
+            if peek {
+                return Ok(entry);
+            }
+            match tree.compare_and_swap(&stored, Some(data.as_ref()), None as Option<&[u8]>) {
+                Ok(Ok(())) => {
+                    if let Err(e) = db.flush() {
+                        *guard = true;
+                        return Err(e.into());
+                    }
+                    return Ok(entry);
+                }
+                Ok(Err(_)) => continue,
+                Err(e) => {
+                    *guard = true;
+                    return Err(e.into());
+                }
+            }
+        }
+    }
+    fn keyed_sequence(&self, key: &[u8], stored: &[u8], data: &[u8]) -> Result<u64, DtaqError> {
+        if stored.len() != key.len() + 8 || data.is_empty() || data.len() > 64512 {
+            return Err(invalid("Corrupt keyed DTAQ entry"));
+        }
+        decode_queue_key(&stored[key.len()..])
+    }
+    /// Bounded, non-consuming view for one exact binary key.
+    pub fn read_keyed_eq_bounded(
+        &self,
+        key: &[u8],
+        entries: usize,
+        bytes: usize,
+    ) -> Result<Vec<(u64, Vec<u8>)>, DtaqError> {
+        self.read_keyed_bounded(key, KeyOrder::Eq, entries, bytes)
+            .map(|rows| rows.into_iter().map(|e| (e.sequence, e.data)).collect())
+    }
+    /// Ordered, bounded and non-consuming relational view; returns actual keys.
+    pub fn read_keyed_bounded(
+        &self,
+        key: &[u8],
+        order: KeyOrder,
+        entries: usize,
+        bytes: usize,
+    ) -> Result<Vec<KeyedEntry>, DtaqError> {
+        let (_, tree) = self.keyed_tree(key)?;
+        let _guard = self.keyed_guard()?;
+        require_queue_authority(
+            self.path
+                .parent()
+                .ok_or_else(|| invalid("Missing DTAQ library"))?,
+            crate::auth::L400Authority::Use,
+        )?;
+        require_queue_authority(&self.path, crate::auth::L400Authority::Use)?;
+        let mut result = Vec::new();
+        let mut total = 0usize;
+        let iterator = if order == KeyOrder::Eq {
+            tree.scan_prefix(key)
+        } else {
+            tree.iter()
+        };
+        for row in iterator {
+            let (stored, data) = row?;
+            let sequence = self.keyed_sequence(key, &stored, &data)?;
+            let actual = &stored[..key.len()];
+            if !order.matches(actual, key) {
+                continue;
+            }
+            total = total
+                .checked_add(data.len() + if order == KeyOrder::Eq { 0 } else { key.len() })
+                .filter(|n| *n <= bytes)
+                .ok_or(DtaqError::DisplayLimit)?;
+            if result.len() >= entries {
+                return Err(DtaqError::DisplayLimit);
+            }
+            result.push(KeyedEntry {
+                key: actual.to_vec(),
+                sequence,
+                data: data.to_vec(),
+            });
+        }
+        Ok(result)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn fixture() -> (tempfile::TempDir, DataQueue) {
+        let root = tempfile::tempdir().unwrap();
+        let lib = crate::object::create_library(root.path(), "QGPL").unwrap();
+        let q = crtdtaq_keyed(&lib, "KEYED", 2).unwrap();
+        (root, q)
+    }
+    #[test]
+    fn exact_binary_keys_peek_consume_fifo_and_survive_reopen() {
+        let (root, q) = fixture();
+        q.send_keyed(&[0, 255], b"one\0").unwrap();
+        q.send_keyed(&[1, 255], b"other").unwrap();
+        q.send_keyed(&[0, 255], b"two").unwrap();
+        assert_eq!(q.receive_keyed_eq(&[0, 255], 0, true).unwrap(), b"one\0");
+        assert_eq!(q.receive_keyed_eq(&[0, 255], 0, true).unwrap(), b"one\0");
+        assert_eq!(q.read_keyed_eq_bounded(&[0, 255], 10, 10).unwrap().len(), 2);
+        assert_eq!(q.receive_keyed_eq(&[0, 255], 0, false).unwrap(), b"one\0");
+        drop(q);
+        crate::storage::close_sled_under(root.path()).unwrap();
+        let q = DataQueue::open(&root.path().join("QGPL/KEYED")).unwrap();
+        assert_eq!(q.receive_keyed_eq(&[0, 255], 0, false).unwrap(), b"two");
+        assert!(matches!(
+            q.receive_keyed_eq(&[0, 255], 0, false),
+            Err(DtaqError::Empty)
+        ));
+        assert_eq!(q.receive_keyed_eq(&[1, 255], 0, false).unwrap(), b"other");
+    }
+    #[test]
+    fn concurrent_consumers_deliver_each_committed_entry_once_without_touching_other_keys() {
+        let (_root, q) = fixture();
+        for n in 0u32..100 {
+            q.send_keyed(b"AA", &n.to_be_bytes()).unwrap();
+        }
+        q.send_keyed(b"AB", b"retained").unwrap();
+        let q = Arc::new(q);
+        let threads: Vec<_> = (0..8)
+            .map(|_| {
+                let q = q.clone();
+                std::thread::spawn(move || {
+                    let mut got = Vec::new();
+                    loop {
+                        match q.receive_keyed_eq(b"AA", 0, false) {
+                            Ok(data) => got.push(u32::from_be_bytes(data.try_into().unwrap())),
+                            Err(DtaqError::Empty) => break,
+                            Err(e) => panic!("{e}"),
+                        }
+                    }
+                    got
+                })
+            })
+            .collect();
+        let mut all: Vec<_> = threads
+            .into_iter()
+            .flat_map(|t| t.join().unwrap())
+            .collect();
+        all.sort();
+        assert_eq!(all, (0u32..100).collect::<Vec<_>>());
+        assert_eq!(q.receive_keyed_eq(b"AB", 0, true).unwrap(), b"retained");
+    }
+    #[test]
+    fn invalid_layout_limits_and_cancellation_preserve_entries() {
+        let (_root, q) = fixture();
+        q.send_keyed(b"AA", b"retained").unwrap();
+        assert!(q.send_keyed(b"A", b"bad").is_err());
+        assert!(q.send_keyed(b"AA", b"").is_err());
+        assert!(q.send_keyed(b"AA", &vec![1; 64513]).is_err());
+        assert!(q.snddtaq(b"unkeyed").is_err());
+        assert!(q.rcvdtaq(0).is_err());
+        assert!(q.read_all().is_err());
+        assert!(q.receive_keyed_eq(b"AA", -1, false).is_err());
+        assert!(matches!(
+            q.read_keyed_eq_bounded(b"AA", 0, 100),
+            Err(DtaqError::DisplayLimit)
+        ));
+        assert!(matches!(
+            q.read_keyed_eq_bounded(b"AA", 10, 1),
+            Err(DtaqError::DisplayLimit)
+        ));
+        crate::cancellation::scope(Arc::new(std::sync::atomic::AtomicBool::new(true)), || {
+            assert!(matches!(
+                q.receive_keyed_eq(b"AA", 30, false),
+                Err(DtaqError::Cancelled)
+            ));
+        });
+        assert_eq!(q.receive_keyed_eq(b"AA", 0, true).unwrap(), b"retained");
+        xattr::set(&q.path, KEY_LENGTH, b"3").unwrap();
+        assert!(q.receive_keyed_eq(b"AA", 0, false).is_err());
+        xattr::set(&q.path, KEY_LENGTH, b"2").unwrap();
+        assert_eq!(q.receive_keyed_eq(b"AA", 0, false).unwrap(), b"retained");
+    }
+    #[test]
+    fn committed_send_with_uncertain_reply_poison_is_shared_and_explicit_reopen_never_resends() {
+        let (root, q) = fixture();
+        let peer = DataQueue::open(&q.path).unwrap();
+        assert!(
+            q.send_keyed_using(b"AA", b"once", |db| {
+                db.flush()?;
+                Err(invalid("injected after durable write"))
+            })
+            .is_err()
+        );
+        assert!(q.receive_keyed_eq(b"AA", 0, true).is_err());
+        assert!(peer.send_keyed(b"AA", b"retry").is_err());
+        let opened = DataQueue::open(&q.path).unwrap();
+        assert!(opened.receive_keyed_eq(b"AA", 0, false).is_err());
+        drop(opened);
+        drop(peer);
+        drop(q);
+        crate::storage::close_sled_under(root.path()).unwrap();
+        let q = DataQueue::open(&root.path().join("QGPL/KEYED")).unwrap();
+        assert_eq!(q.receive_keyed_eq(b"AA", 0, false).unwrap(), b"once");
+        assert!(matches!(
+            q.receive_keyed_eq(b"AA", 0, false),
+            Err(DtaqError::Empty)
+        ));
+    }
+    #[test]
+    fn waiting_equal_key_ignores_other_keys() {
+        let (_root, q) = fixture();
+        let q = Arc::new(q);
+        let waiting = q.clone();
+        let thread = std::thread::spawn(move || waiting.receive_keyed_eq(b"AA", 2, false));
+        q.send_keyed(b"AB", b"wrong").unwrap();
+        q.send_keyed(b"AA", b"right").unwrap();
+        assert_eq!(thread.join().unwrap().unwrap(), b"right");
+        assert_eq!(q.receive_keyed_eq(b"AB", 0, true).unwrap(), b"wrong");
+    }
+    fn ibm_example() -> (tempfile::TempDir, DataQueue) {
+        let root = tempfile::tempdir().unwrap();
+        let lib = crate::object::create_library(root.path(), "QGPL").unwrap();
+        let q = crtdtaq_keyed(&lib, "KEYED", 3).unwrap();
+        for (key, data) in [
+            (b"GGG", b"1"),
+            (b"XXX", b"2"),
+            (b"AAA", b"3"),
+            (b"GGG", b"4"),
+        ] {
+            q.send_keyed(key, data).unwrap();
+        }
+        (root, q)
+    }
+    #[test]
+    fn every_comparison_selects_lowest_qualifying_key_and_peek_does_not_consume() {
+        for (order, key, data) in [
+            (KeyOrder::Eq, b"GGG", b"1"),
+            (KeyOrder::Ne, b"AAA", b"3"),
+            (KeyOrder::Lt, b"AAA", b"3"),
+            (KeyOrder::Le, b"AAA", b"3"),
+            (KeyOrder::Gt, b"XXX", b"2"),
+            (KeyOrder::Ge, b"GGG", b"1"),
+        ] {
+            let (_root, q) = ibm_example();
+            let first = q.receive_keyed(b"GGG", order, 0, true).unwrap();
+            assert_eq!(first.key, key);
+            assert_eq!(first.data, data);
+            assert_eq!(q.receive_keyed(b"GGG", order, 0, true).unwrap(), first);
+            assert_eq!(q.receive_keyed(b"GGG", order, 0, false).unwrap(), first);
+        }
+    }
+    #[test]
+    fn ibm_le_example_survives_recovery_and_search_threshold_is_not_overwritten() {
+        let (root, q) = ibm_example();
+        let selected = q.receive_keyed(b"XXX", KeyOrder::Le, 0, false).unwrap();
+        assert_eq!(selected.key, b"AAA");
+        assert_eq!(selected.data, b"3");
+        assert!(matches!(
+            q.receive_keyed(&selected.key, KeyOrder::Le, 0, false),
+            Err(DtaqError::Empty)
+        ));
+        drop(q);
+        crate::storage::close_sled_under(root.path()).unwrap();
+        let q = DataQueue::open(&root.path().join("QGPL/KEYED")).unwrap();
+        for (key, data) in [(b"GGG", b"1"), (b"GGG", b"4"), (b"XXX", b"2")] {
+            let entry = q.receive_keyed(b"XXX", KeyOrder::Le, 0, false).unwrap();
+            assert_eq!(entry.key, key);
+            assert_eq!(entry.data, data);
+        }
+        assert!(matches!(
+            q.receive_keyed(b"XXX", KeyOrder::Le, 0, false),
+            Err(DtaqError::Empty)
+        ));
+    }
+    #[test]
+    fn binary_order_is_unsigned_and_strict_bounds_never_select_equal_key() {
+        let (_root, q) = fixture();
+        for (key, data) in [
+            ([0, 255], b"high"),
+            ([0, 128], b"mid!"),
+            ([0, 127], b"low!"),
+        ] {
+            q.send_keyed(&key, data).unwrap();
+        }
+        assert_eq!(
+            q.receive_keyed(&[0, 255], KeyOrder::Le, 0, true)
+                .unwrap()
+                .key,
+            [0, 127]
+        );
+        assert_eq!(
+            q.receive_keyed(&[0, 128], KeyOrder::Ge, 0, true)
+                .unwrap()
+                .key,
+            [0, 128]
+        );
+        assert_eq!(
+            q.receive_keyed(&[0, 128], KeyOrder::Gt, 0, true)
+                .unwrap()
+                .key,
+            [0, 255]
+        );
+        assert!(matches!(
+            q.receive_keyed(&[0, 127], KeyOrder::Lt, 0, false),
+            Err(DtaqError::Empty)
+        ));
+        assert!(matches!(
+            q.receive_keyed(&[0, 255], KeyOrder::Gt, 0, false),
+            Err(DtaqError::Empty)
+        ));
+    }
+    #[test]
+    fn concurrent_relational_consumers_preserve_distinct_entries_and_nonmatching_key() {
+        let (_root, q) = fixture();
+        for n in 0u32..100 {
+            q.send_keyed(&[0, (n % 10) as u8], &n.to_be_bytes())
+                .unwrap();
+        }
+        q.send_keyed(&[255, 255], b"retained").unwrap();
+        let q = Arc::new(q);
+        let threads: Vec<_> = (0..8)
+            .map(|_| {
+                let q = q.clone();
+                std::thread::spawn(move || {
+                    let mut values = Vec::new();
+                    loop {
+                        match q.receive_keyed(&[0, 9], KeyOrder::Le, 0, false) {
+                            Ok(e) => {
+                                assert!(e.key <= [0, 9].to_vec());
+                                values.push(u32::from_be_bytes(e.data.try_into().unwrap()));
+                            }
+                            Err(DtaqError::Empty) => break,
+                            Err(e) => panic!("{e}"),
+                        }
+                    }
+                    values
+                })
+            })
+            .collect();
+        let mut all: Vec<_> = threads
+            .into_iter()
+            .flat_map(|t| t.join().unwrap())
+            .collect();
+        all.sort();
+        assert_eq!(all, (0u32..100).collect::<Vec<_>>());
+        assert_eq!(
+            q.receive_keyed(&[255, 255], KeyOrder::Eq, 0, true)
+                .unwrap()
+                .data,
+            b"retained"
+        );
+    }
+    #[test]
+    fn relational_view_limits_are_joint_key_payload_and_never_consume() {
+        let (_root, q) = ibm_example();
+        assert!(matches!(
+            q.read_keyed_bounded(b"XXX", KeyOrder::Le, 3, 100),
+            Err(DtaqError::DisplayLimit)
+        ));
+        assert!(matches!(
+            q.read_keyed_bounded(b"XXX", KeyOrder::Le, 10, 3),
+            Err(DtaqError::DisplayLimit)
+        ));
+        assert_eq!(
+            q.receive_keyed(b"XXX", KeyOrder::Le, 0, true).unwrap().data,
+            b"3"
+        );
+    }
+}

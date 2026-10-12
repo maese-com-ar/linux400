@@ -13,12 +13,14 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 pub mod authority;
+mod interactive_log;
 mod messages;
 mod spool;
 #[derive(Clone)]
 struct Managers {
     batch: Arc<batch::Manager>,
     messages: Arc<messages::Manager>,
+    interactive_log: Arc<interactive_log::Manager>,
     shutdown: Arc<AtomicBool>,
 }
 mod batch;
@@ -275,6 +277,7 @@ pub struct Service {
     kernel_guard: Option<KernelGuard>,
     batch: Arc<batch::Manager>,
     messages: Arc<messages::Manager>,
+    interactive_log: Arc<interactive_log::Manager>,
     database: Option<Arc<crate::postgres::Database>>,
     toolchain: Option<Arc<compile::Toolchain>>,
 }
@@ -332,6 +335,7 @@ impl Service {
         }
         let batch = batch::Manager::open(&root)?;
         let messages = messages::Manager::open(&root)?;
+        let interactive_log = interactive_log::Manager::open(&root)?;
         let listener = UnixListener::bind(socket)?;
         fs::set_permissions(socket, fs::Permissions::from_mode(0o660))?;
         let socket_inode = fs::symlink_metadata(socket)?.ino();
@@ -344,6 +348,7 @@ impl Service {
             kernel_guard: None,
             batch,
             messages,
+            interactive_log,
             database: None,
             toolchain: None,
         })
@@ -355,6 +360,16 @@ impl Service {
         guard.check()?;
         service.kernel_guard = Some(guard);
         Ok(service)
+    }
+
+    /// Finite Linux preview host ceiling, configured before accepting sessions.
+    /// Default remains30s; captures admission, does not mutate existing jobs/classes.
+    pub fn with_batch_execution_seconds(mut self, seconds: u64) -> io::Result<Self> {
+        crate::scheduler::execution::validate(seconds)?;
+        let batch = Arc::get_mut(&mut self.batch)
+            .ok_or_else(|| invalid("Configure batch ceiling before sharing service"))?;
+        batch.host_execution_seconds = seconds;
+        Ok(self)
     }
 
     pub fn with_database(mut self, config: &Path) -> io::Result<Self> {
@@ -377,6 +392,10 @@ impl Service {
         let mut protection_error = None;
         let mut next_check = std::time::Instant::now();
         while !stop.load(Ordering::Relaxed) && !cancellation.load(Ordering::Acquire) {
+            if let Err(error) = reap_connections(&mut workers) {
+                protection_error = Some(error);
+                break;
+            }
             if std::time::Instant::now() >= next_check {
                 if let Some(guard) = &self.kernel_guard
                     && let Err(error) = guard.check()
@@ -419,6 +438,7 @@ impl Service {
                     let managers = Managers {
                         batch: self.batch.clone(),
                         messages: self.messages.clone(),
+                        interactive_log: self.interactive_log.clone(),
                         shutdown: cancellation.clone(),
                     };
                     let catalog_lock = catalog_lock.clone();
@@ -434,6 +454,7 @@ impl Service {
                     let kernel_guard = self.kernel_guard.clone();
                     let worker_cancellation = cancellation.clone();
                     let worker = std::thread::spawn(move || {
+                        let _capacity = ActiveConnection(active);
                         crate::cancellation::scope(worker_cancellation, || {
                             let _ = stream.try_clone().and_then(|monitor| {
                                 crate::cancellation::peer(monitor, || {
@@ -449,10 +470,8 @@ impl Service {
                                 })
                             });
                         });
-                        active.fetch_sub(1, Ordering::Relaxed);
                     });
                     workers.push((worker, shutdown));
-                    workers.retain(|(worker, _)| !worker.is_finished());
                 }
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
                     std::thread::sleep(Duration::from_millis(10))
@@ -476,15 +495,19 @@ impl Service {
             let _ = stream.shutdown(std::net::Shutdown::Both);
         }
         for (worker, _) in workers {
-            let _ = worker.join();
+            if worker.join().is_err() {
+                protection_error.get_or_insert_with(|| {
+                    invalid("Runtime connection worker panicked; recovery required")
+                });
+            }
         }
-        self.batch.join();
+        let batch_shutdown = self.batch.join();
         // Session Drop joins its writers before QTEMP cleanup. Check durable
         // settlement only after those joins, including handles drained there.
         let spool_shutdown = self.messages.stop_spool();
         match protection_error {
             Some(error) => Err(error),
-            None => spool_shutdown,
+            None => batch_shutdown.and(spool_shutdown),
         }
     }
 }
@@ -499,6 +522,31 @@ impl Drop for Service {
     }
 }
 
+struct ActiveConnection(Arc<AtomicUsize>);
+impl Drop for ActiveConnection {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+fn reap_connections(
+    workers: &mut Vec<(std::thread::JoinHandle<()>, UnixStream)>,
+) -> io::Result<()> {
+    let mut failure = None;
+    let mut index = 0;
+    while index < workers.len() {
+        if workers[index].0.is_finished() {
+            if workers.swap_remove(index).0.join().is_err() {
+                failure.get_or_insert_with(|| {
+                    invalid("Runtime connection worker panicked; recovery required")
+                });
+            }
+        } else {
+            index += 1;
+        }
+    }
+    failure.map_or(Ok(()), Err)
+}
+
 struct Session {
     job_id: String,
     context: crate::context::ExecutionContext,
@@ -510,8 +558,11 @@ struct Session {
     images: call::Images,
     batch: Option<Arc<batch::Manager>>,
     messages: Option<Arc<messages::Manager>>,
+    interactive_log: Option<Arc<interactive_log::Manager>>,
+    interactive_history_failed: bool,
     control: Option<Arc<batch::Control>>,
     batch_policy: Option<crate::scheduler::ExecutionPolicy>,
+    batch_host_execution_seconds: Option<u64>,
     batch_binding: Option<crate::scheduler::QueueBinding>,
     writer_channel: Option<UnixStream>,
     writer_shutdown: Option<Arc<AtomicBool>>,
@@ -538,8 +589,11 @@ impl Session {
             images: call::Images::default(),
             batch: self.batch.clone(),
             messages: None,
+            interactive_log: None,
+            interactive_history_failed: false,
             control: self.control.clone(),
             batch_policy: self.batch_policy.clone(),
+            batch_host_execution_seconds: self.batch_host_execution_seconds,
             batch_binding: self.batch_binding.clone(),
             writer_channel: Some(channel),
             writer_shutdown: self.writer_shutdown.clone(),
@@ -608,8 +662,11 @@ impl Session {
             images: call::Images::default(),
             batch: None,
             messages: None,
+            interactive_log: None,
+            interactive_history_failed: false,
             control: None,
             batch_policy: None,
+            batch_host_execution_seconds: None,
             batch_binding: None,
             writer_channel: None,
             writer_shutdown: None,
@@ -922,6 +979,26 @@ impl Session {
                 ..response
             };
         }
+        if command == "RCVDTAQ"
+            && request.structured
+            && crate::cl::parse_fields(&raw)
+                .ok()
+                .is_some_and(|f| f.contains_key("KEYHEX"))
+        {
+            let result = crate::context::with_context(&self.context, || {
+                crate::data_commands::receive_keyed_queue(&raw)
+            });
+            return Response {
+                session: Some(self.info()),
+                ..match result {
+                    Ok(output) => Response {
+                        tables: output.tables,
+                        ..Response::status("CPF0000", output.message)
+                    },
+                    Err(error) => Response::status(error.code, error.detail),
+                }
+            };
+        }
         if command == "DSPDTAQ" && request.structured {
             let result = crate::context::with_context(&self.context, || {
                 crate::data_commands::display_queue(&raw)
@@ -1080,40 +1157,53 @@ fn serve_connection(
     session.toolchain = toolchain;
     session.batch = Some(managers.batch);
     session.messages = Some(managers.messages);
+    if let Err(error) = managers.interactive_log.start(&session) {
+        let _ = write_frame(&mut stream, &Response::status("CPF9898", &error));
+        return Err(error);
+    }
+    session.interactive_log = Some(managers.interactive_log);
     session.writer_channel = Some(stream.try_clone()?);
     session.writer_catalog = Some(catalog_lock.clone());
     session.writer_shutdown = Some(managers.shutdown);
-    loop {
-        let request = match read_frame::<Request>(&mut stream) {
-            Ok(request) => request,
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset
-                ) =>
+    let result = (|| {
+        loop {
+            let request = match read_frame::<Request>(&mut stream) {
+                Ok(request) => request,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset
+                    ) =>
+                {
+                    return Ok(());
+                }
+                Err(error) => {
+                    let _ = write_frame(&mut stream, &Response::status("CPF0006", &error));
+                    return Err(error);
+                }
+            };
+            if let Some(guard) = &kernel_guard
+                && let Err(error) = guard.check()
             {
-                return Ok(());
-            }
-            Err(error) => {
-                let _ = write_frame(&mut stream, &Response::status("CPF0006", &error));
+                let _ = write_frame(&mut stream, &Response::status("CPF9898", &error));
                 return Err(error);
             }
-        };
-        if let Some(guard) = &kernel_guard
-            && let Err(error) = guard.check()
-        {
-            let _ = write_frame(&mut stream, &Response::status("CPF9898", &error));
-            return Err(error);
+            if crate::cancellation::requested() {
+                return Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
+                    "Service is stopping",
+                ));
+            }
+            let response =
+                execute_request(&mut session, request, &catalog_lock, kernel_guard.as_ref());
+            write_frame(&mut stream, &response)?;
         }
-        if crate::cancellation::requested() {
-            return Err(io::Error::new(
-                io::ErrorKind::Interrupted,
-                "Service is stopping",
-            ));
-        }
-        let response = execute_request(&mut session, request, &catalog_lock, kernel_guard.as_ref());
-        write_frame(&mut stream, &response)?;
-    }
+    })();
+    session.interactive_log.as_ref().unwrap().finish(
+        &session,
+        result.is_ok() && !session.interactive_history_failed,
+    )?;
+    result
 }
 
 // Authority changes arbitrate briefly with transient readers before executing once.
@@ -1152,6 +1242,76 @@ fn execute_request(
     catalog_lock: &std::sync::RwLock<()>,
     kernel_guard: Option<&KernelGuard>,
 ) -> Response {
+    if session.interactive_history_failed {
+        return Response::status(
+            "CPF9898",
+            "Interactive history uncertain; inspect from a new authenticated session before recovery",
+        );
+    }
+    let owner = session.batch.clone().filter(|_| session.control.is_some());
+    let interactive = session
+        .interactive_log
+        .clone()
+        .filter(|_| session.control.is_none());
+    let command = request.command.trim().to_ascii_uppercase();
+    let label = if !command.is_empty()
+        && command.len() <= 32
+        && command
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+    {
+        command.as_str()
+    } else {
+        "INVALID"
+    };
+    let intent = match owner
+        .as_ref()
+        .map(|owner| owner.command_event(session, label, None, None))
+        .or_else(|| {
+            interactive
+                .as_ref()
+                .map(|owner| owner.command_event(session, label, None, None))
+        })
+        .transpose()
+    {
+        Ok(intent) => intent,
+        Err(error) => {
+            session.interactive_history_failed = interactive.is_some();
+            return Response::status(
+                "CPF9898",
+                format!("Job history unavailable before execution: {error}"),
+            );
+        }
+    };
+    let response = execute_request_inner(session, request, catalog_lock, kernel_guard);
+    if let Some(owner) = owner
+        && let Err(error) = owner.command_event(session, label, intent, Some(&response))
+    {
+        return Response::status(
+            "CPF9898",
+            format!("Job result history uncertain; inspect effects before recovery: {error}"),
+        );
+    }
+    if let Some(owner) = interactive
+        && let Err(error) = owner.command_event(session, label, intent, Some(&response))
+    {
+        session.interactive_history_failed = true;
+        return Response::status(
+            "CPF9898",
+            format!(
+                "Interactive result history uncertain; inspect effects before recovery: {error}"
+            ),
+        );
+    }
+    response
+}
+
+fn execute_request_inner(
+    session: &mut Session,
+    request: Request,
+    catalog_lock: &std::sync::RwLock<()>,
+    kernel_guard: Option<&KernelGuard>,
+) -> Response {
     if request.version != PROTOCOL_VERSION {
         return Response::status("CPF9898", "Unsupported protocol version");
     }
@@ -1159,7 +1319,35 @@ fn execute_request(
         return Response::status("CPF9898", "Execution cancelled");
     }
     let command = request.command.trim().to_ascii_uppercase();
-    if messages::Manager::handles(&command) {
+    if command == "L400DSPSESSIONLOG" {
+        let result = (|| {
+            let _catalog = catalog_lock
+                .try_read()
+                .map_err(|_| invalid("Catalog busy; retry session log"))?;
+            if let Some(guard) = kernel_guard {
+                guard.check()?;
+            }
+            if filesystem::pending(&session.context.root)? {
+                return Err(invalid("Catalog recovery required"));
+            }
+            let raw = request.arguments.join(" ");
+            session
+                .interactive_log
+                .as_ref()
+                .ok_or_else(|| invalid("Interactive session log not configured"))?
+                .query(session, &raw)
+        })();
+        return Response {
+            session: Some(session.info()),
+            ..match result {
+                Ok(r) => r,
+                Err(e) => Response::status("CPF9898", e),
+            }
+        };
+    }
+    if messages::Manager::handles(&command)
+        || spool::Manager::handles_request(&command, &request.arguments.join(" "))
+    {
         let result = session
             .messages
             .as_ref()
@@ -1276,7 +1464,13 @@ fn execute_request(
             session: Some(session.info()),
             ..match result {
                 Ok(message) => Response::status("CPF0000", message),
-                Err(error) => Response::status("CPF0001", error),
+                Err(error) => {
+                    let code = error
+                        .get_ref()
+                        .and_then(|e| e.downcast_ref::<call::Escape>())
+                        .map_or("CPF0001", |e| e.code.as_str());
+                    Response::status(code, &error)
+                }
             }
         };
     }
@@ -1378,4 +1572,43 @@ fn execute_request(
         };
     }
     response
+}
+
+#[cfg(test)]
+mod connection_worker_tests {
+    use super::*;
+    #[test]
+    fn panic_is_joined_capacity_released_and_live_connections_preserved() {
+        let active = Arc::new(AtomicUsize::new(3));
+        let mut workers = Vec::new();
+        for panic in [false, true] {
+            let counter = active.clone();
+            let handle = std::thread::spawn(move || {
+                let _capacity = ActiveConnection(counter);
+                assert!(!panic, "synthetic connection panic");
+            });
+            workers.push((handle, UnixStream::pair().unwrap().0));
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let counter = active.clone();
+        workers.push((
+            std::thread::spawn(move || {
+                let _capacity = ActiveConnection(counter);
+                rx.recv().unwrap();
+            }),
+            UnixStream::pair().unwrap().0,
+        ));
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while !workers[..2].iter().all(|(handle, _)| handle.is_finished()) {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(reap_connections(&mut workers).is_err());
+        assert_eq!(workers.len(), 1);
+        assert_eq!(active.load(Ordering::Relaxed), 1);
+        tx.send(()).unwrap();
+        workers.pop().unwrap().0.join().unwrap();
+        assert_eq!(active.load(Ordering::Relaxed), 0);
+        reap_connections(&mut workers).unwrap();
+    }
 }

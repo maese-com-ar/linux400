@@ -44,14 +44,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         return Err("Explicit synthetic fixture marker required".into());
     }
-    if args[1] == "replace-uiq-id" {
-        let path = root.join("QGPL/UIQ");
+    if args[1] == "replace-uiq-id" || args[1] == "replace-tui-order-id" {
+        let path = root.join(if args[1] == "replace-uiq-id" {
+            "QGPL/UIQ"
+        } else {
+            "QGPL/TUILE"
+        });
         if object::describe_object(&path)?.objtype != "*DTAQ"
             || fs::symlink_metadata(&path)?.file_type().is_symlink()
         {
             return Err("Only explicit synthetic UIQ is permitted".into());
         }
-        xattr::set(&path, object::L400_ID_ATTR, b"synthetic-uiq-replaced")?;
+        xattr::set(
+            &path,
+            object::L400_ID_ATTR,
+            if args[1] == "replace-uiq-id" {
+                b"synthetic-uiq-replaced".as_slice()
+            } else {
+                b"synthetic-tui-le-replaced".as_slice()
+            },
+        )?;
         return Ok(());
     }
     if args[1] == "fingerprint-qsysopr" {
@@ -72,9 +84,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("{digest}");
         return Ok(());
     }
-    if matches!(args[1].as_str(), "seed-batch" | "seed-batch-waits") {
-        let programs: &[(&str, &str)] = if args[1] == "seed-batch" {
+    if matches!(
+        args[1].as_str(),
+        "seed-batch" | "seed-batch-waits" | "seed-batch-spool" | "seed-escape"
+    ) {
+        let programs: &[(&str, &str)] = if args[1] == "seed-escape" {
+            &[
+                ("ESCLEAF", "escape_leaf"),
+                ("ESCMID", "escape_mid"),
+                ("ESCCATCH", "escape_catch"),
+                ("ESCPROG", "escape_program"),
+                ("ESCPREC", "escape_precedence"),
+            ]
+        } else if args[1] == "seed-batch" {
             &[("BATCHINQ", "native_cl_batch")]
+        } else if args[1] == "seed-batch-spool" {
+            use std::io::Write;
+            use std::os::unix::fs::OpenOptionsExt;
+            let mut marker = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(root.join(".synthetic-spool-fixture"))?;
+            marker.write_all(b"linux400-test-only")?;
+            marker.sync_all()?;
+            &[("BATCHSPL", "native_cl_batch_spool")]
         } else {
             &[
                 ("WAITREVOKE", "native_cl_wait_revoke"),
@@ -232,12 +266,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         let index = match args[1].as_str() {
             "revoke-sender" | "restore-sender" => 0,
-            "revoke-operator" | "read-only-operator" | "restore-operator" => 1,
+            "revoke-operator" | "read-only-operator" | "restore-operator" | "admin-operator" => 1,
             _ => return Err("Unsupported fixture operation".into()),
         };
         let level = match args[1].as_str() {
             "read-only-operator" => L400Authority::Use,
             "restore-operator" => L400Authority::Change,
+            "admin-operator" => L400Authority::All,
             _ => L400Authority::Exclude,
         };
         doc["users"][index]["grant"] = serde_json::to_value(if args[1] == "restore-sender" {

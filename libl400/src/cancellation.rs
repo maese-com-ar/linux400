@@ -8,22 +8,42 @@ use std::{
 };
 
 thread_local! {
+    static JOB: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
     static CURRENT: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
     static DEADLINE: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
     static PEER: std::cell::Cell<Option<std::os::fd::RawFd>> = const { std::cell::Cell::new(None) };
 }
 
-pub(crate) fn requested() -> bool {
-    CURRENT.with(|current| {
+/// Observation priority is explicit cancellation, elapsed deadline, then peer loss.
+/// A reason describes this observation, not an assertion that other causes are absent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reason {
+    ExplicitCancellation,
+    ElapsedDeadline,
+    PeerDisconnected,
+}
+
+pub(crate) fn reason() -> Option<Reason> {
+    if CURRENT.with(|current| {
         current
             .borrow()
             .as_ref()
             .is_some_and(|flag| flag.load(Ordering::Acquire))
-    }) || DEADLINE.with(|deadline| {
+    }) || JOB.with(|job| {
+        job.borrow()
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Acquire))
+    }) {
+        return Some(Reason::ExplicitCancellation);
+    }
+    if DEADLINE.with(|deadline| {
         deadline
             .get()
             .is_some_and(|time| std::time::Instant::now() >= time)
-    }) || PEER.with(|peer| {
+    }) {
+        return Some(Reason::ElapsedDeadline);
+    }
+    if PEER.with(|peer| {
         peer.get().is_some_and(|fd| {
             let mut descriptor = libc::pollfd {
                 fd,
@@ -35,7 +55,14 @@ pub(crate) fn requested() -> bool {
             }
             descriptor.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0
         })
-    })
+    }) {
+        return Some(Reason::PeerDisconnected);
+    }
+    None
+}
+
+pub(crate) fn requested() -> bool {
+    reason().is_some()
 }
 
 /// The owned descriptor remains valid until its thread-local binding is restored.
@@ -77,6 +104,18 @@ pub(crate) fn cancel_current() {
     });
 }
 
+/// Independent executor cancellation augments daemon scope and outer deadlines.
+pub(crate) fn job_scope<T>(flag: Arc<AtomicBool>, operation: impl FnOnce() -> T) -> T {
+    struct Restore(Option<Arc<AtomicBool>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            JOB.with(|job| *job.borrow_mut() = self.0.take());
+        }
+    }
+    let _restore = Restore(JOB.with(|job| job.replace(Some(flag))));
+    operation()
+}
+
 pub(crate) fn scope<T>(flag: Arc<AtomicBool>, operation: impl FnOnce() -> T) -> T {
     struct Restore(Option<Arc<AtomicBool>>);
     impl Drop for Restore {
@@ -91,6 +130,65 @@ pub(crate) fn scope<T>(flag: Arc<AtomicBool>, operation: impl FnOnce() -> T) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn job_cancellation_augments_daemon_scope_without_extending_deadlines() {
+        let daemon = Arc::new(AtomicBool::new(false));
+        let job = Arc::new(AtomicBool::new(false));
+        scope(daemon.clone(), || {
+            job_scope(job.clone(), || {
+                assert!(!requested());
+                daemon.store(true, Ordering::Release);
+                assert!(requested());
+                daemon.store(false, Ordering::Release);
+                job.store(true, Ordering::Release);
+                assert_eq!(reason(), Some(Reason::ExplicitCancellation));
+                job.store(false, Ordering::Release);
+                deadline(std::time::Duration::ZERO, || {
+                    assert_eq!(reason(), Some(Reason::ElapsedDeadline))
+                });
+            })
+        });
+        assert!(!requested());
+        assert!(std::panic::catch_unwind(|| job_scope(job, || panic!("fixture unwind"))).is_err());
+        assert!(!requested());
+    }
+
+    #[test]
+    fn reasons_distinguish_deadline_peer_and_explicit_cancellation() {
+        let (monitor, client) = std::os::unix::net::UnixStream::pair().unwrap();
+        let flag = Arc::new(AtomicBool::new(false));
+        scope(flag.clone(), || {
+            peer(monitor, || {
+                assert_eq!(reason(), None);
+                drop(client);
+                assert_eq!(reason(), Some(Reason::PeerDisconnected));
+                deadline(std::time::Duration::ZERO, || {
+                    assert_eq!(reason(), Some(Reason::ElapsedDeadline));
+                    flag.store(true, Ordering::Release);
+                    assert_eq!(reason(), Some(Reason::ExplicitCancellation));
+                    flag.store(false, Ordering::Release);
+                });
+                assert_eq!(reason(), Some(Reason::PeerDisconnected));
+            })
+        });
+        assert_eq!(reason(), None);
+    }
+
+    #[test]
+    fn deadline_and_peer_bindings_restore_after_unwinding() {
+        let (monitor, _client) = std::os::unix::net::UnixStream::pair().unwrap();
+        assert!(
+            std::panic::catch_unwind(|| peer(monitor, || {
+                deadline(std::time::Duration::ZERO, || {
+                    assert_eq!(reason(), Some(Reason::ElapsedDeadline));
+                    panic!("fixture panic");
+                });
+            }))
+            .is_err()
+        );
+        assert_eq!(reason(), None);
+    }
+
     #[test]
     fn disconnect_cancels_only_the_bound_job_and_preserves_write_half_close() {
         let (monitor, client) = std::os::unix::net::UnixStream::pair().unwrap();

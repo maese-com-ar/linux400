@@ -68,3 +68,8 @@ Las medidas de ejecución utilizan los contratos Linux de [close_range](https://
 `test_service_compilation.py` utiliza los compiladores reales y las pantallas PDM/SEU. Comprueba errores, reemplazo, autoridades, integridad y persistencia. `test_compiler_identity.py` verifica por separado la frontera de credenciales mediante un compilador controlado dentro de un contenedor sin red.
 
 CALL conserva el job entre ejecutables conforme a [Llamadas a programas](D07-program-calls.md). Permanecen pendientes bibliotecas de inclusión desde miembros, listados persistentes, dependencias de compilación, enlace de módulos y service programs, RPG y depuración. La evidencia de esta función no cierra G07 ni la calificación de la distribución.
+
+La configuración administrativa del toolchain mantiene límite65536 bytes
+aplicado también al stream leído antes de parsear; whitespace JSON extra o
+crecimiento posterior a fstat no amplía el límite. Sus reglas de confianza y
+permisos no cambian.

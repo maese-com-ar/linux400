@@ -83,6 +83,11 @@ impl Grant {
             Operation::RemoveMessage => USE | DELETE,
             Operation::Change => CHANGE,
             Operation::Admin => ALL,
+            Operation::ObjectExist => EXIST,
+            Operation::ObjectManage => MANAGE,
+            Operation::ProfileAdd => ADD,
+            Operation::ProfileDelete => DELETE,
+            Operation::LibraryRename => UPDATE | EXECUTE,
         };
         self.rights & required == required
     }
@@ -114,6 +119,11 @@ pub enum Operation {
     SendMessage,
     ReplyMessage,
     RemoveMessage,
+    ObjectExist,
+    ObjectManage,
+    ProfileAdd,
+    ProfileDelete,
+    LibraryRename,
 }
 
 /// Preserve current Linux/400 precedence: owner; explicit private (including deny);

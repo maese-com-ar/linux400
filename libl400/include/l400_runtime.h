@@ -58,6 +58,9 @@ uint32_t l400_call_program(const char *program, uint32_t count,
                           const char *const *arguments);
 unsigned int l400_last_cpf_code(void);
 void l400_clear_status(void);
+/* Generated CL exit: returns 0 on success, 1 on failure; reports uncaught CPF
+ * once through an inherited private CALL channel, with no reconnect/retry. */
+unsigned int l400_finish_program(void);
 #ifdef __cplusplus
 }
 #endif

@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 36;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 52;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -26,10 +26,11 @@ impl CommandMetadata {
             | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" | "CRTDTAARA" | "CHGDTAARA" | "DSPDTAARA"
             | "CRTMSGF" | "ADDMSGD" | "DSPMSGD" | "RTVDTAARA" | "DSPOBJAUT" | "GRTOBJAUT"
             | "RVKOBJAUT" | "CHKOBJAUT" | "CRTCMD" | "STRSQL" | "DLTLIB" | "CRTOUTQ"
-            | "DLTOUTQ" | "DLTSPLF" | "CHGSPLFA" | "DSPFFD" | "CRTSRCPF" | "WRKMBRPDM"
-            | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM" | "OVRDBF"
-            | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCBLPGM" | "CALL"
-            | "SNDPGMMSG" | "DSPMSG" | "SNDRPY" | "L400WAITMSG" | "L400DSPGRANT" | "L400CRTWTR"
+            | "CHGOBJOWN" | "DLTOUTQ" | "L400RNMOUTQ" | "DLTSPLF" | "CHGSPLFA" | "DSPFFD"
+            | "CRTSRCPF" | "WRKMBRPDM" | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF"
+            | "CHGPFM" | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM"
+            | "CRTCBLPGM" | "CALL" | "SNDPGMMSG" | "RCVMSG" | "DSPMSG" | "SNDRPY"
+            | "L400ACKMSG" | "L400DLTMSG" | "L400WAITMSG" | "L400DSPGRANT" | "L400CRTWTR"
             | "WRKWTR" | "L400RUNWTR" | "L400STARTWTR" | "L400DSPDEF" | "L400DLTCLS"
             | "L400DLTJOBD" | "L400DSPLEG" | "L400RCVLEG" | "L400WRKSBS" | "L400DSPSBS"
             | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD" | "L400ADDJOBQE" | "L400RMVSBSD"
@@ -37,9 +38,9 @@ impl CommandMetadata {
             | "L400DSPSER" | "L400CTLSER" | "L400CHGBUD" | "L400DSPBUD" | "L400CRTRTG"
             | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS"
             | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR"
-            | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPWAIT" | "L400SPOOL" | "WRKSPLF"
-            | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL"
-            | "RLSSPOOL" => "L2",
+            | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPSESSIONLOG" | "L400DSPWAIT"
+            | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ"
+            | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -668,8 +669,66 @@ const RENAME_OBJ_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "NEWNAME",
         type_: "NAME",
+        required: false,
+        values: "legacy generic rename; OUTQ uses NEWOBJ",
+        default: "",
+    },
+    CommandParameter {
+        name: "OBJTYPE",
+        type_: "CHAR",
+        required: false,
+        values: "*OUTQ selects authenticated empty-queue rename",
+        default: "",
+    },
+    CommandParameter {
+        name: "NEWOBJ",
+        type_: "NAME",
+        required: false,
+        values: "required for *OUTQ; same-library new name",
+        default: "",
+    },
+    CommandParameter {
+        name: "OBJID",
+        type_: "CHAR",
+        required: false,
+        values: "optional reviewed OUTQ identity",
+        default: "",
+    },
+];
+const OWNER_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "OBJ",
+        type_: "QUAL",
         required: true,
-        values: "new object name",
+        values: "explicit LIB/OUTQ; synthetic fixture only",
+        default: "",
+    },
+    CommandParameter {
+        name: "OBJTYPE",
+        type_: "CHAR",
+        required: true,
+        values: "*OUTQ",
+        default: "",
+    },
+    CommandParameter {
+        name: "NEWOWN",
+        type_: "NAME",
+        required: true,
+        values: "cataloged current NSS user profile",
+        default: "",
+    },
+    CommandParameter {
+        name: "CUROWNAUT",
+        type_: "CHAR",
+        required: false,
+        values: "*REVOKE,*SAME",
+        default: "*REVOKE",
+    },
+    CommandParameter {
+        name: "OBJID",
+        type_: "CHAR",
+        required: false,
+        values: "optional reviewed queue identity",
         default: "",
     },
 ];
@@ -1236,7 +1295,25 @@ const DTAQ_REVIEW_ID: CommandParameter = CommandParameter {
     values: "reviewed stable queue ID; L400 extension",
     default: "",
 };
-const DTAQ_DISPLAY_PARAMS: &[CommandParameter] = &[DTAQ_PARAMS[0], DTAQ_CREATE_PARAMS[1]];
+const DTAQ_KEY: CommandParameter = CommandParameter {
+    name: "KEYHEX",
+    type_: "CHAR",
+    required: false,
+    values: "exact binary key, 1..256 bytes in hexadecimal; keyed queues require it",
+    default: "",
+};
+const DTAQ_DISPLAY_PARAMS: &[CommandParameter] = &[
+    DTAQ_PARAMS[0],
+    DTAQ_CREATE_PARAMS[1],
+    DTAQ_KEY,
+    CommandParameter {
+        name: "KEYORDER",
+        type_: "CHAR",
+        required: false,
+        values: "EQ,NE,LT,LE,GT,GE; ascending binary keys",
+        default: "",
+    },
+];
 const DTAQ_SEND_PARAMS: &[CommandParameter] = &[
     DTAQ_PARAMS[0],
     DTAQ_CREATE_PARAMS[1],
@@ -1245,6 +1322,7 @@ const DTAQ_SEND_PARAMS: &[CommandParameter] = &[
         ..DTAQ_PARAMS[1]
     },
     DTAQ_REVIEW_ID,
+    DTAQ_KEY,
 ];
 const DTAQ_CREATE_PARAMS: &[CommandParameter] = &[
     CommandParameter {
@@ -1260,6 +1338,20 @@ const DTAQ_CREATE_PARAMS: &[CommandParameter] = &[
         required: false,
         values: "library name",
         default: "*CURLIB",
+    },
+    CommandParameter {
+        name: "SEQ",
+        type_: "CHAR",
+        required: false,
+        values: "*FIFO,*KEYED (sled only)",
+        default: "*FIFO",
+    },
+    CommandParameter {
+        name: "KEYLEN",
+        type_: "INT",
+        required: false,
+        values: "required for *KEYED, 1..256 bytes; immutable",
+        default: "",
     },
 ];
 const DTAQ_RECEIVE_PARAMS: &[CommandParameter] = &[
@@ -1285,6 +1377,21 @@ const DTAQ_RECEIVE_PARAMS: &[CommandParameter] = &[
         default: "0",
     },
     DTAQ_REVIEW_ID,
+    DTAQ_KEY,
+    CommandParameter {
+        name: "KEYORDER",
+        type_: "CHAR",
+        required: false,
+        values: "EQ,NE,LT,LE,GT,GE; lowest qualifying binary key then FIFO",
+        default: "",
+    },
+    CommandParameter {
+        name: "PEEK",
+        type_: "CHAR",
+        required: false,
+        values: "*YES non-consuming exact-key view, *NO consume; extension",
+        default: "*NO",
+    },
 ];
 const LEGACY_RECOVERY_PARAMS: &[CommandParameter] = &[
     CommandParameter {
@@ -1647,6 +1754,13 @@ const SERVICE_SPLF_LIST_PARAMS: &[CommandParameter] = &[
         values: "positive durable spool number",
         default: "",
     },
+    CommandParameter {
+        name: "JOB",
+        type_: "DEC",
+        required: false,
+        values: "positive durable job number; current JOBQ/SBSD and OUTQ authorities apply",
+        default: "",
+    },
 ];
 const SERVICE_SPOOL_PARAMS: &[CommandParameter] = &[
     CommandParameter {
@@ -1716,6 +1830,24 @@ const OUTQ_DELETE_PARAMS: &[CommandParameter] = &[
         values: "*YES",
         default: "*NO",
     },
+];
+const OUTQ_RENAME_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "OUTQ",
+        type_: "QUAL",
+        required: true,
+        values: "explicit LIB/OUTQ; empty synthetic queue",
+        default: "",
+    },
+    CommandParameter {
+        name: "NEWNAME",
+        type_: "NAME",
+        required: true,
+        values: "new unqualified name in the same library",
+        default: "",
+    },
+    OUTQ_DELETE_PARAMS[1],
+    OUTQ_DELETE_PARAMS[2],
 ];
 const SPLF_PARAMS: &[CommandParameter] = &[
     CommandParameter {
@@ -2172,7 +2304,7 @@ const CLASS_CREATE_PARAMS: &[CommandParameter] = &[
         name: "TIMEOUT",
         type_: "INT",
         required: false,
-        values: "elapsed CALL deadline seconds 1..30",
+        values: "Linux elapsed CALL deadline seconds 1..120 (legacy class1/2 max30)",
         default: "30",
     },
 ];
@@ -2269,8 +2401,15 @@ const MESSAGE_FILE_ADD_PARAMS: &[CommandParameter] = &[
         name: "MSG",
         type_: "CHAR",
         required: true,
-        values: "1..1024 UTF-8 bytes; immutable static text",
+        values: "Message text; {1}..{8} with PARMS; double braces for literal braces",
         default: "",
+    },
+    CommandParameter {
+        name: "PARMS",
+        type_: "DEC",
+        required: false,
+        values: "0..8 declared text variables",
+        default: "0",
     },
 ];
 const MESSAGE_FILE_DISPLAY_PARAMS: &[CommandParameter] = &[
@@ -2423,7 +2562,115 @@ const INQUIRY_SEND_PARAMS: &[CommandParameter] = &[
         values: "AAA0000; requires MSGF",
         default: "",
     },
+    CommandParameter {
+        name: "ARG1",
+        type_: "CHAR",
+        required: false,
+        values: "Variable 1 text; supply in order for MSGF/MSGID",
+        default: "",
+    },
+    CommandParameter {
+        name: "ARG2",
+        type_: "CHAR",
+        required: false,
+        values: "Variable 2 text; supply in order for MSGF/MSGID",
+        default: "",
+    },
+    CommandParameter {
+        name: "ARG3",
+        type_: "CHAR",
+        required: false,
+        values: "Variable 3 text; supply in order for MSGF/MSGID",
+        default: "",
+    },
+    CommandParameter {
+        name: "ARG4",
+        type_: "CHAR",
+        required: false,
+        values: "Variable 4 text; supply in order for MSGF/MSGID",
+        default: "",
+    },
+    CommandParameter {
+        name: "ARG5",
+        type_: "CHAR",
+        required: false,
+        values: "Variable 5 text; supply in order for MSGF/MSGID",
+        default: "",
+    },
+    CommandParameter {
+        name: "ARG6",
+        type_: "CHAR",
+        required: false,
+        values: "Variable 6 text; supply in order for MSGF/MSGID",
+        default: "",
+    },
+    CommandParameter {
+        name: "ARG7",
+        type_: "CHAR",
+        required: false,
+        values: "Variable 7 text; supply in order for MSGF/MSGID",
+        default: "",
+    },
+    CommandParameter {
+        name: "ARG8",
+        type_: "CHAR",
+        required: false,
+        values: "Variable 8 text; supply in order for MSGF/MSGID",
+        default: "",
+    },
 ];
+const MESSAGE_RECEIVE_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "MSGTYPE",
+        type_: "CHAR",
+        required: false,
+        values: "*ALL|*INFO|*DIAG|*INQ",
+        default: "*ALL",
+    },
+    CommandParameter {
+        name: "ATTENDED",
+        type_: "CHAR",
+        required: false,
+        values: "*ALL|*YES|*NO",
+        default: "*ALL",
+    },
+    CommandParameter {
+        name: "MSGQ",
+        type_: "QUAL",
+        required: true,
+        values: "authorized *MSGQ",
+        default: "",
+    },
+    CommandParameter {
+        name: "MSGKEY",
+        type_: "CHAR",
+        required: false,
+        values: "*FIRST or positive durable number",
+        default: "*FIRST",
+    },
+    CommandParameter {
+        name: "RMV",
+        type_: "ENUM",
+        required: false,
+        values: "*NO|*YES",
+        default: "*NO",
+    },
+    CommandParameter {
+        name: "WAIT",
+        type_: "INT",
+        required: false,
+        values: "0..30 seconds for message arrival, not reply",
+        default: "0",
+    },
+    CommandParameter {
+        name: "KEY",
+        type_: "CHAR",
+        required: false,
+        values: "Required with RMV(*YES) and explicit MSGKEY; attended receipt key, no payload deletion",
+        default: "",
+    },
+];
+
 const INQUIRY_DISPLAY_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "MSGQ",
@@ -2467,6 +2714,29 @@ const INQUIRY_REPLY_PARAMS: &[CommandParameter] = &[
         type_: "CHAR",
         required: true,
         values: "1..128 ASCII idempotency key",
+        default: "",
+    },
+];
+const MESSAGE_ACK_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "MSGQ",
+        type_: "QUAL",
+        required: true,
+        values: "library/queue",
+        default: "",
+    },
+    CommandParameter {
+        name: "MSGKEY",
+        type_: "DEC",
+        required: true,
+        values: "durable number; inquiries need reply, deletion also needs attendance",
+        default: "",
+    },
+    CommandParameter {
+        name: "KEY",
+        type_: "CHAR",
+        required: true,
+        values: "1..128 ASCII operation key; preserve for retry",
         default: "",
     },
 ];
@@ -2527,6 +2797,34 @@ const AUTH_PLAN_PARAMS: &[CommandParameter] = &[
 
 pub const COMMAND_METADATA: &[CommandMetadata] = &[
     CommandMetadata {
+        name: "L400DSPSESSIONLOG",
+        text: "Read own durable interactive command observations; not effect receipts or numeric severity",
+        authority: "Current authenticated NSS UID/profile must match historical owner",
+        parameters: &[
+            CommandParameter {
+                name: "SESSION",
+                type_: "CHAR",
+                required: false,
+                values: "*CURRENT or exact authenticated session ID",
+                default: "*CURRENT",
+            },
+            CommandParameter {
+                name: "FROM",
+                type_: "UINT",
+                required: false,
+                values: "positive event sequence",
+                default: "1",
+            },
+            CommandParameter {
+                name: "CLASS",
+                type_: "CHAR",
+                required: false,
+                values: "*ALL|*INFO|*ERROR|*PENDING|*INTENT",
+                default: "*ALL",
+            },
+        ],
+    },
+    CommandMetadata {
         name: "L400DSPWAIT",
         text: "Inspect revalidated batch wait state without inquiry payload or action",
         authority: "Job visibility + current JOBQ/SBSD *USE + own MSGQ send or other-job MSGQ read",
@@ -2552,9 +2850,15 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "SNDPGMMSG",
-        text: "Send authenticated literal or MSGF definition; exclusive forms, explicit queue/key",
+        text: "Send a message or MSGF text with declared variables; explicit queue/key",
         authority: "*OBJOPR+*ADD",
         parameters: INQUIRY_SEND_PARAMS,
+    },
+    CommandMetadata {
+        name: "RCVMSG",
+        text: "Receive a message; explicit keyed terminal consumption marks attended and preserves history",
+        authority: "*OBJOPR+*READ + library *USE; RMV(*YES) also *USE+*DELETE",
+        parameters: MESSAGE_RECEIVE_PARAMS,
     },
     CommandMetadata {
         name: "DSPMSG",
@@ -2567,6 +2871,18 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         text: "Reply to authenticated inquiry",
         authority: "*USE+*ADD",
         parameters: INQUIRY_REPLY_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400DLTMSG",
+        text: "Administratively remove attended message/reply content; retain audit/dedup",
+        authority: "*ALL",
+        parameters: MESSAGE_ACK_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400ACKMSG",
+        text: "Confirm receipt; mark attended and preserve message/reply history",
+        authority: "*USE+*DELETE",
+        parameters: MESSAGE_ACK_PARAMS,
     },
     CommandMetadata {
         name: "L400WAITMSG",
@@ -2811,6 +3127,18 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         text: "Create journaled synthetic output queue",
         authority: "*CHANGE",
         parameters: OUTQ_CREATE_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400RNMOUTQ",
+        text: "Rename reviewed empty synthetic OUTQ within its library; preserve ownership and durable references",
+        authority: "OUTQ *ALL + library *CHANGE, current peer/NSS and synthetic fixture",
+        parameters: OUTQ_RENAME_PARAMS,
+    },
+    CommandMetadata {
+        name: "CHGOBJOWN",
+        text: "Transfer synthetic OUTQ ownership directly, IBM CUROWNAUT semantics; immutable writer actors",
+        authority: "object *OBJEXIST, new profile *ADD, old profile *DLT; legacy conservative aggregates",
+        parameters: OWNER_PARAMS,
     },
     CommandMetadata {
         name: "DLTOUTQ",
@@ -3123,7 +3451,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
                 name: "TIMEOUT",
                 type_: "UINT",
                 required: false,
-                values: "1..30, inherit if omitted",
+                values: "1..120 Linux seconds, inherit if omitted",
                 default: "",
             },
         ],
@@ -3662,6 +3990,8 @@ mod tests {
         "WRKOUTQ",
         "CRTOUTQ",
         "DLTOUTQ",
+        "L400RNMOUTQ",
+        "CHGOBJOWN",
         "DSPSPLF",
         "CHGSPLFA",
         "DLTSPLF",

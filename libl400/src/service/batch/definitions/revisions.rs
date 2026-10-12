@@ -79,7 +79,11 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
                 *value = input.parse().map_err(invalid)?;
             }
         }
-        c.version = 2;
+        c.version = if c.version == 3 || c.elapsed_seconds > 30 {
+            3
+        } else {
+            2
+        };
         c.previous = Some(previous);
         c.validate()?;
         serde_json::to_vec(&c)?
@@ -230,6 +234,40 @@ mod tests {
             ),
         )
     }
+    #[test]
+    fn immutable_revision_can_extend_elapsed_without_altering_old_class_or_lineage() {
+        let (_root, _manager, session) = super::super::super::tests::fixture();
+        setup(&session);
+        let original = read::<Class>(&session, "QGPL/BOUND", "*CLS").unwrap();
+        revise(
+            &session,
+            "QGPL/BOUND",
+            "QGPL/LONGCLS",
+            "*CLS",
+            "TIMEOUT(45)",
+        )
+        .unwrap();
+        let long = read::<Class>(&session, "QGPL/LONGCLS", "*CLS").unwrap();
+        assert_eq!(long.0.version, 3);
+        assert_eq!(long.0.elapsed_seconds, 45);
+        assert_eq!(long.0.previous.as_ref(), Some(&original.1));
+        assert_eq!(
+            read::<Class>(&session, "QGPL/BOUND", "*CLS").unwrap(),
+            original
+        );
+        revise(
+            &session,
+            "QGPL/LONGCLS",
+            "QGPL/SMALLCLS",
+            "*CLS",
+            "TIMEOUT(5)",
+        )
+        .unwrap();
+        let smaller = read::<Class>(&session, "QGPL/SMALLCLS", "*CLS").unwrap();
+        assert_eq!(smaller.0.version, 3);
+        assert_eq!(smaller.0.previous.as_ref(), Some(&long.1));
+    }
+
     #[test]
     fn revisions_capture_lineage_and_new_defaults_without_refreshing_admitted_jobs() {
         let (r, m, mut s) = super::super::super::tests::fixture();

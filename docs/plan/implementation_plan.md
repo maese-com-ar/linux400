@@ -6,7 +6,7 @@ Fecha de revisión: 2026-10-02. Estado: propuesta de línea base; los gates de e
 
 Construir una distribución Linux cuyo modo habitual de trabajar sea reconocible para un operador, administrador y programador de AS/400: ingreso al sistema, menús, comandos, bibliotecas, programas, archivos, base de datos, trabajos, mensajes, spool y mantenimiento integrados. La shell queda para desarrollo interno y rescate excepcional. La pantalla verde es una parte de esa experiencia; también deben coincidir sus reglas de operación y sus resultados.
 
-No se requiere ejecutar binarios IBM ni importar aplicaciones sin adaptación. Sí se requiere que una persona familiarizada con AS/400 pueda realizar el trabajo cotidiano con conceptos, nombres, navegación y secuencias conocidas, sin aprender administración Linux para completar los procedimientos soportados.
+Decisión explícita de Andrés (2026-10-10 14:25 UTC): no se exige compatibilidad binaria ni interoperabilidad IBM como requisito; se priorizan forma de trabajo, look and feel y UX coherentes. El usuario no debe necesitar conocer Linux ni ver sus detalles en flujos normales; los fallos se informan y el diagnóstico técnico queda disponible para administración autorizada. No se requiere ejecutar binarios IBM ni importar aplicaciones sin adaptación. Sí se requiere que una persona familiarizada con AS/400 pueda realizar el trabajo cotidiano con conceptos, nombres, navegación y secuencias conocidas, sin aprender administración Linux para completar los procedimientos soportados.
 
 El producto se considerará logrado cuando pueda instalarse en una máquina vacía y operar una aplicación de negocio multiusuario completa: desarrollarla en CL/RPG/COBOL/C y SQL dentro del ambiente, usar pantallas y reportes definidos por la aplicación, ejecutar cierres batch, administrar permisos, diagnosticar fallos, respaldar, recuperar, actualizar y reiniciar conservando la consistencia de los datos.
 
@@ -228,6 +228,7 @@ Las entradas y responsables de cada fase son los de la tabla anterior. Las prueb
 - Implementar el catálogo y bootstrap idempotente; bibliotecas del sistema/usuario, identidad por tipo, metadata, dependencias y operaciones de objetos.
 - Resolver `LIB/OBJ`, `*LIBL`, `*CURLIB`, `*ALL`, `*ALLUSR` y contexto heredado; implementar `QTEMP` aislado, su vida útil y limpieza al terminar el job.
 - Completar autenticación, credenciales, bloqueo/cambio de contraseña, grupos, perfiles iniciales, menú/programa inicial y cierre de sesión.
+- Template implementado, ocho fixtures PTY y E2E OpenSSH/TUI real offline (23 comprobaciones) verificados; login posterior de perfil/runtime, integración ISO y deployment SSH pendientes. Requisito explícito (Andrés, 2026-10-10 14:26 UTC): SSH entra directamente a la terminal del producto, con experiencia tipo5250 sin exigir interoperabilidad5250. Exit/fallo nunca devuelve bash/sh; cierra conexión o permanece en flujo del producto. Diseñar identidad/sesión y política de administración/mantenimiento explícita antes de aplicar configuración: no implica autorización de cambiar sshd, shells, permisos o accesos reales ni crear entradas alternativas.
 - Completar `CRT/CHG/DLT/DSP/WRKUSRPRF`, ownership, `GRTOBJAUT`, `RVKOBJAUT`, `DSPOBJAUT`, `CHKOBJAUT` y `*AUTL`; especificar `*ALLOBJ`, `*SECADM`, `*JOBCTL`, `*SPLCTL`, `*SAVSYS`, `*SERVICE`, `*AUDIT` y `*IOSYSCFG` con sus límites, sin tratarlas como sinónimos de root.
 - Implementar el evaluador único de autoridad; acceso por biblioteca, objeto y operación, precedencia de grants/denegaciones y autoridad adoptada sólo bajo contrato explícito y verificable.
 - Unificar invocación de comandos, metadata `*CMD`, validación, mensajes estructurados y auditoría. F4 y ayuda usan el mismo catálogo.
@@ -244,12 +245,21 @@ Las entradas y responsables de cada fase son los de la tabla anterior. Las prueb
 
 - Implementar scheduler persistente, jobs interactivos/batch y descripciones `*JOBD`, `*CLS`, `*SBSD`, `*JOBQ`; asociación de colas, prioridades, límites y cgroups según perfil.
 - Completar `SBMJOB`, `WRKACTJOB`, `WRKJOB`, `WRKUSRJOB`, `WRKJOBQ`, hold/release/end; control de subsistemas y planificación periódica con zona horaria y política de ejecuciones omitidas.
-- Preservar número/usuario/nombre de job, contexto, library list y recursos; distinguir proceso vivo, estado persistido y resultado final.
-- Implementar `*MSGF`/`*MSGQ`, `QSYSOPR`, historial, job logs, mensajes informativos/diagnósticos/de escape/inquiry y respuesta del operador.
-- Completar data areas y DTAQ: crear/cambiar/mostrar, FIFO y claves en el subconjunto aprobado, espera/cancelación, límites y semántica ante caída de emisor/receptor. Documentar si la recepción consume el mensaje; no prometer entrega exactamente una vez sin protocolo.
-- Completar `*OUTQ`, spool y writers; estados, ownership, routing, retención, hold/release, consulta y exportación/impresión. Capturar stdout no sustituye el contrato de reportes PRTF de F07.
+- D05AD separa WRKACTJOB activo de historial TUI y añade observación de proceso ligada a boot/start/PID, con recorrido PostgreSQL cloud real; recursos agregados/registry completo siguen pendientes. Preservar número/usuario/nombre de job, contexto, library list y recursos; distinguir proceso vivo, estado persistido y resultado final. D05N/D05O añaden supervisión de joins, barrera de fallo batch/conexión y clasificación conservadora de divergencias; D05P verifica cuatro ventanas acotadas de lanzamiento/binding/log/concurrencia y conserva una lista finita cloud/aceptación externa; no equivalen a reconciliación operacional/G05 completos.
+- Implementar `*MSGF`/`*MSGQ`, `QSYSOPR`, historial, job logs (D05Q añade secuencia durable de comandos batch y referencias a mensajes/spool; D05U extiende observaciones a sesiones interactivas autenticadas y consulta histórica propia; log operacional integral/eventos/severidad sigue pendiente), mensajes informativos/diagnósticos/de escape/inquiry y respuesta del operador. Confirmación no destructiva aprobada e implementada en D05K (atendido con historial); eliminación administrativa separada implementada en D05L con decisiones acotadas, dedup y referencias de entrega viva, sin automatismo ni plazo inventado. D05M permite observación histórica inactiva y reautorizada de waits tras retirada; retención operacional completa sigue pendiente. D05R añade recepción no destructiva con espera/reautorización y CL C; D05T añade consumo explícito por MSGKEY/KEY mediante confirmación con historial, reintento y retirada separados. D05V añade selección retenida por tipo/atención no consumidora. D05X añade escape CL C con precedencia aprobada y propagación CPF entre CALL; cursor/selecciones restantes, escape/MSGF/colas generales y retención operacional continúan pendientes. Esto no acepta G05 ni recorta el alcance restante.
+- D05Z añade DTAQ keyed sled con EQ, read/peek, persistencia y consumidores concurrentes; D05AA añade vista keyed conservando filtro e identidad; D05AB implementa las seis comparaciones y resultado con clave elegida; D05AC integra operadores en TUI y documenta matriz cloud; colación IBM equivalente, ABI y otros backends siguen pendientes. Completar data areas y DTAQ: crear/cambiar/mostrar, FIFO y claves en el subconjunto aprobado, espera/cancelación, límites y semántica ante caída de emisor/receptor. Documentar si la recepción consume el mensaje; no prometer entrega exactamente una vez sin protocolo.
+- Completar `*OUTQ`, spool y writers; estados, ownership, routing, retención, hold/release, consulta y exportación/impresión. D05S añade selector JOB durable y vista Spool de WRKJOB, correlacionados con sesión/productor. D05R fija interfaz privada de driver sintético con mocks y recibos exactos/inciertos; D05W añade rename journaled de OUTQ sin registro durable, preservando ownership y rechazando detachment. D05Y añade CHGOBJOWN directo para OUTQ sintética y renombre de registro vacío conservando referencias mediante journal conjunta; el actor de writer permanece inmutable. Ownership y lifecycle generales siguen pendientes; no habilita destinos reales. Capturar stdout no sustituye el contrato de reportes PRTF de F07.
 
 **Entregables:** gestor de trabajos, servicios de mensajes/DTAQ/data areas/spool, comandos y vistas operativas.
+
+Consolidación cloud 2026-10-10: [cobertura parcial, pendientes y decisión de
+rename registrado](f05-closure-20261010.md). Esa revisión es histórica: el criterio IBM aprobado 2026-10-11 y [D05Y](../architecture/D05Y-ibm-outq-ownership-rename.md) resuelven propiedad de OUTQ sintética y rename registrado vacío. El actor del writer permanece inmutable y la administración general sigue pendiente.
+La matriz no sustituye ninguna línea de trabajo o aceptación de este plan.
+
+Continuación aprobada: [D05X](../architecture/D05X-cl-escape-propagation.md)
+añade *ESCAPE* al nivel CL C actual, monitores de comando antes de programa y
+propagación CPF exacta entre CALL sin replay. Resuelve esa decisión de precedencia;
+MSGF/colas/destinos generales de escape y aceptación G05/A06 siguen abiertos.
 
 **G05:** una cola retenida no inicia jobs; sus límites se respetan con envíos concurrentes; hold/end producen el efecto diseñado sobre procesos. Reiniciar scheduler no pierde jobs pendientes ni duplica ejecuciones en curso. Job logs y spool sobreviven al fin del proceso. Un mensaje que requiere respuesta detiene y reanuda el flujo correcto.
 
@@ -514,3 +524,17 @@ Referencias consultadas para esta revisión; la trazabilidad detallada se comple
 | Respaldo operacional | [GO SAVE menu options — IBM i 7.6](https://www.ibm.com/docs/en/i/7.6?topic=command-go-save-menu-options) | R13; alcance y condiciones de los procedimientos de guardado. |
 | Instalación y actualización | [Installing, upgrading, or deleting IBM i and related software — 7.6, PDF](https://www.ibm.com/docs/en/ssw_ibm_i_76/pdf/sc415120.pdf) | R14/R15; ciclo de mantenimiento e instalación integrada. |
 | Correcciones/PTFs | [Recommended fixes — IBM Support](https://www.ibm.com/support/pages/ibm-i-support-recommended-fixes) | R14; inventario y organización del mantenimiento, no paquetes binarios para Linux/400. |
+
+Progreso F05/R05 D05AE (2026-10-11): causas de interrupción separadas, procesos
+acotados y recuperación terminal comprobados; timeout cliente/sesión distinguido
+respecto al runner. No se amplió TIMEOUT1..30. Falta definir presupuesto persistente
+para duración prolongada y su relación con hold, reinicio, steps y recursos agregados;
+ver [D05AE](../architecture/D05AE-bounded-call-lifecycle.md). Gates maestros siguen abiertos.
+
+F05/R05 D05AF (2026-10-12): presupuesto finito del host capturado para job/serie/
+cursor, default intacto y configuración optativa de integración; seguimiento desde
+otra sesión, cancelación inmediata de SQL y recuperación sin replay. La adaptación
+no mapea CPUTIME/MAXTMPSTG a límites Linux ni sustituye recursos agregados o su gate
+full. Clase explícita sigue reduciendo TIMEOUT; caminos con presupuesto lógico AS
+que requieren clase no se declaran habilitados para >30s. Ver
+[D05AF](../architecture/D05AF-finite-batch-host-budget.md) y evidencia en resume.

@@ -140,3 +140,23 @@ The secret-free provenance JSON is uploaded independently and digest/date are
 recorded as a public check notice; never upload Docker configuration.
 Login/pull/ISO outcomes and resolved Alpine digest remain pending exact-SHA CI.
 Official action: https://github.com/docker/login-action/releases/tag/v4.6.0
+
+## Alpine latest observado en cloud — 2026-10-10
+
+Docker Hub oficial, por ruta permitida, resolvió alpine:latest a
+sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6;
+configID sha256:320994c3b997e2ec6433f717f153e108023c5bec8fefa8d76b83451d16d05ea8.
+La ejecución offline de esa imagen leyó /etc/alpine-release=3.24.2. Latest es
+mutable; ésta es la observación fechada, no garantía de una versión futura.
+El builder default pasa a release3.24.2/repositorios3.24, coherentes y explícitos;
+ALPINE_RELEASE permite otra release y ALPINE_VERSION incompatible falla antes
+de red. Ya no mezcla latest3.24.2 con minirootfs/repositorios3.23.
+
+Sólo el base image está disponible por esta ruta. El CONNECT403 del CDN oficial
+de Alpine sigue vigente: no se cambió endpoint/red/credenciales ni se reintentó
+para eludirlo. No se descargó minirootfs ni se comprobó disponibilidad de
+postgresql18 u otros paquetes de3.24. La actualización de inputs no certifica
+rootfs, ISO ni compatibilidad completa. Herramientas Debian de usuario y QEMU
+TCG/OVMF están preparadas; sonda admite --firmware-dir y --qemu-data-dir sin
+cambiar defaults, límites, assertions ni perfil. Sin push hasta nuevos minutos
+Actions conforme instrucción vigente.

@@ -23,6 +23,7 @@ struct Inquiry {
     job: String,
     text: String,
     reply: String,
+    attended: bool,
 }
 impl Inquiry {
     fn same_origin(&self, other: &Self) -> bool {
@@ -41,6 +42,7 @@ impl Inquiry {
             "FROM_JOB",
             "TEXT",
             "REPLY",
+            "ATTENDED",
         ];
         if !response.succeeded() || response.tables.len() != 1 {
             return Err("Invalid inquiry result".into());
@@ -79,6 +81,11 @@ impl Inquiry {
                     job: get("FROM_JOB")?,
                     text: get("TEXT")?,
                     reply: get("REPLY")?,
+                    attended: match get("ATTENDED")?.as_str() {
+                        "YES" => true,
+                        "NO" => false,
+                        _ => return Err("Invalid attended state".into()),
+                    },
                 };
                 if inquiry.number == 0
                     || !numbers.insert(inquiry.number)
@@ -90,6 +97,7 @@ impl Inquiry {
                     )
                     || inquiry.text.len() > 4096
                     || inquiry.reply.len() > 2048
+                    || inquiry.state == "PENDING" && inquiry.attended
                     || inquiry.state != "ANSWERED" && !inquiry.reply.is_empty()
                     || inquiry.state == "ANSWERED" && inquiry.reply.trim().is_empty()
                     || inquiry
@@ -116,6 +124,8 @@ enum Modal {
     Detail(Inquiry),
     Reply(Inquiry),
     Confirm(Inquiry, String, String, ConfirmDialog),
+    ConfirmReceipt(Inquiry, String, ConfirmDialog),
+    ConfirmRemoval(Inquiry, String, ConfirmDialog),
 }
 
 pub struct MessageQueue {
@@ -131,6 +141,7 @@ pub struct MessageQueue {
     modal: Option<Modal>,
     scroll: u16,
     status: String,
+    fresh: bool,
 }
 impl MessageQueue {
     pub fn new(data: Option<&str>, session: SessionContext) -> Self {
@@ -149,7 +160,8 @@ impl MessageQueue {
             queued: VecDeque::new(),
             modal: None,
             scroll: 0,
-            status: "Specify one message queue. Authenticated runtime required.".into(),
+            status: "Specify one message queue.".into(),
+            fresh: false,
         };
         if let Some(data) = data {
             match screen.configure(data) {
@@ -213,6 +225,7 @@ impl MessageQueue {
         Inquiry::decode(&self.session.execute_runtime("DSPMSG", &args)?)
     }
     fn fail(&mut self, error: impl Into<String>) {
+        self.fresh = false;
         self.status = error.into();
         self.session.set_last_message(self.status.clone());
         self.rows.clear();
@@ -229,7 +242,11 @@ impl MessageQueue {
                     vec![
                         String::new(),
                         r.number.to_string(),
-                        r.state.clone(),
+                        if r.attended {
+                            "ATTENDED".into()
+                        } else {
+                            r.state.clone()
+                        },
                         r.profile.clone(),
                         r.text.replace(['\n', '\t'], " "),
                     ]
@@ -245,12 +262,16 @@ impl MessageQueue {
             .map(|r| r.number);
         match self.read(self.filter) {
             Ok(rows) => {
+                self.fresh = true;
                 self.rows = rows;
                 self.sync();
                 if let Some(index) = self.rows.iter().position(|r| Some(r.number) == selected) {
                     self.table.select(index);
                 }
-                self.status = format!("{} inquiries loaded. 5=Display 6=Reply", self.rows.len());
+                self.status = format!(
+                    "{} messages loaded. 4=Admin delete 5=Display 6=Reply 7=Confirm receipt",
+                    self.rows.len()
+                );
             }
             Err(error) => self.fail(error),
         }
@@ -267,9 +288,19 @@ impl MessageQueue {
             let result = self
                 .current(&selected)
                 .and_then(|row| match option.as_str() {
+                    "4" if row.attended => {
+                        let dialog = ConfirmDialog::new("Delete message history", format!("Queue {} number {}\nAdministratively remove message/reply content?\nThis cannot be undone here; confirmation alone keeps history.", self.queue, row.number));
+                        Ok(Modal::ConfirmRemoval(row, token("remove"), dialog))
+                    }
+                    "4" => Err("Confirm receipt before administrative deletion".into()),
                     "5" => Ok(Modal::Detail(row)),
                     "6" if row.state == "PENDING" => Ok(Modal::Reply(row)),
-                    "6" => Err("Inquiry already answered; refresh before another action".into()),
+                    "6" => Err("Only a pending inquiry accepts a reply; refresh before another action".into()),
+                    "7" if row.state != "PENDING" && !row.attended => {
+                        let dialog = ConfirmDialog::new("Confirm receipt", format!("Queue {} number {}\nMark attended and keep message/reply history?\nThis does not delete the message.", self.queue, row.number));
+                        Ok(Modal::ConfirmReceipt(row, token("ack"), dialog))
+                    }
+                    "7" => Err("Reply to pending inquiries first; already attended messages keep their history".into()),
                     _ => Err(format!("Unsupported inquiry option {option}")),
                 });
             match result {
@@ -289,7 +320,66 @@ impl MessageQueue {
         self.queued.clear();
         self.modal = None;
         self.reply_input.clear();
-        self.status = "Inquiry batch cancelled; no reply sent.".into();
+        self.status =
+            "Message actions cancelled; no reply sent; no confirmation sent; no deletion sent."
+                .into();
+    }
+    fn confirm_receipt(&mut self, selected: Inquiry, token: String) {
+        self.confirm_action(selected, token, false);
+    }
+    fn confirm_removal(&mut self, selected: Inquiry, token: String) {
+        self.confirm_action(selected, token, true);
+    }
+    fn confirm_action(&mut self, selected: Inquiry, token: String, removal: bool) {
+        let action = if removal { "Removal" } else { "Receipt" };
+        let result = (|| {
+            let current = self.current(&selected)?;
+            if current.state == "PENDING" || current.attended != removal {
+                return Err("Message cannot be confirmed; refresh before another action".into());
+            }
+            let response = self
+                .session
+                .execute_runtime(
+                    if removal { "L400DLTMSG" } else { "L400ACKMSG" },
+                    &[
+                        format!("MSGQ({})", l400::cl::quote_value(&self.queue)),
+                        format!("MSGKEY({})", selected.number),
+                        format!("KEY({})", l400::cl::quote_value(&token)),
+                    ],
+                )
+                .map_err(|e| format!("{action} not confirmed; no automatic retry. {e}"))?;
+            if response.tables.len() != 1
+                || response.tables[0].columns != ["NUMBER", "STATE"]
+                || response.tables[0].rows
+                    != [vec![
+                        Some(selected.number.to_string()),
+                        Some(if removal { "REMOVED" } else { "ATTENDED" }.into()),
+                    ]]
+            {
+                return Err(format!(
+                    "{action} result uncertain; refresh history before retrying"
+                ));
+            }
+            Ok::<(), String>(())
+        })();
+        match result {
+            Ok(()) => {
+                self.modal = None;
+                if removal && self.filter == Some(selected.number) {
+                    self.filter = None;
+                }
+                self.advance();
+                if self.fresh {
+                    self.status = if removal {
+                        "Message/reply history removed; original decisions remain recorded."
+                    } else {
+                        "Receipt confirmed; message and reply history preserved."
+                    }
+                    .into();
+                }
+            }
+            Err(error) => self.fail(error),
+        }
     }
     fn confirm_reply(&mut self, selected: Inquiry, text: String, token: String) {
         let result = (|| {
@@ -336,10 +426,11 @@ impl MessageQueue {
         }
     }
 }
-fn token() -> String {
+fn token(action: &str) -> String {
     static SEQUENCE: AtomicU64 = AtomicU64::new(0);
     format!(
-        "ui-reply-{}-{}-{}",
+        "ui-{}-{}-{}-{}",
+        action,
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -388,6 +479,12 @@ fn render_input(field: &InputField, frame: &mut Frame, area: ratatui::layout::Re
 impl Screen for MessageQueue {
     fn contextual_help(&self) -> Vec<String> {
         let mode = match &self.modal {
+            Some(Modal::ConfirmRemoval(..)) => {
+                "Administrative deletion removes content only after attendance and when no live wait needs delivery. It is irreversible here; confirming receipt keeps history. Enter submits once, F12 cancels."
+            }
+            Some(Modal::ConfirmReceipt(..)) => {
+                "Confirm receipt marks this message attended and keeps its history. Pending inquiries need a reply first. This is separate from administrative deletion."
+            }
             Some(Modal::Confirm(..)) => {
                 "Enter sends this exact reply after revalidating the inquiry. F12 cancels the entire batch."
             }
@@ -398,10 +495,10 @@ impl Screen for MessageQueue {
                 "Page Up/Down scrolls text. F5 revalidates and reloads. F12 continues, Esc cancels the batch."
             }
             None => {
-                "5=Display, 6=Reply. Enter processes options in row order. F5 reloads with current authority."
+                "4=Admin delete history, 5=Display, 6=Reply, 7=Confirm receipt (keep history). Enter processes options in row order. F5 reloads with current authority."
             }
         };
-        vec![mode.into(), "Read and reply authorities are separate; the service revalidates both. No local fallback or automatic retry after transport failure.".into(), "A new authenticated session may inspect a persisted answer after restart; this UI does not adopt or resume the sender job.".into()]
+        vec![mode.into(), "Read, reply and receipt-confirmation authorities are separate; the service revalidates each. No local fallback or automatic retry after transport failure.".into(), "A new authenticated session may inspect a persisted answer after restart; this UI does not adopt or resume the sender job.".into()]
     }
     fn activate(&mut self) -> ScreenResult {
         if !self.choosing_queue && self.modal.is_none() && !self.table.has_options() {
@@ -432,6 +529,22 @@ impl Screen for MessageQueue {
         }
         if let Some(modal) = self.modal.clone() {
             match modal {
+                Modal::ConfirmRemoval(row, token, mut dialog) => {
+                    dialog.handle_key(key);
+                    match dialog.result() {
+                        Some(true) => self.confirm_removal(row, token),
+                        Some(false) => self.cancel(),
+                        None => self.modal = Some(Modal::ConfirmRemoval(row, token, dialog)),
+                    }
+                }
+                Modal::ConfirmReceipt(row, token, mut dialog) => {
+                    dialog.handle_key(key);
+                    match dialog.result() {
+                        Some(true) => self.confirm_receipt(row, token),
+                        Some(false) => self.cancel(),
+                        None => self.modal = Some(Modal::ConfirmReceipt(row, token, dialog)),
+                    }
+                }
                 Modal::Confirm(row, text, token, mut dialog) => {
                     dialog.handle_key(key);
                     match dialog.result() {
@@ -457,7 +570,7 @@ impl Screen for MessageQueue {
                                     text.len()
                                 ),
                             );
-                            self.modal = Some(Modal::Confirm(row, text, token(), dialog));
+                            self.modal = Some(Modal::Confirm(row, text, token("reply"), dialog));
                         }
                     }
                     KeyCode::F(5) => match self.current(&row) {
@@ -522,7 +635,7 @@ impl Screen for MessageQueue {
                 Constraint::Length(2),
             ])
             .split(area);
-        classic::title(frame, parts[0], "DSPMSG", "Message queue inquiries");
+        classic::title(frame, parts[0], "DSPMSG", "Message queue");
         classic::line(
             frame,
             parts[0],
@@ -536,7 +649,7 @@ impl Screen for MessageQueue {
             parts[0],
             4,
             1,
-            "5=Display  6=Reply   Type options, press Enter",
+            "4=Admin delete  5=Display  6=Reply  7=Confirm receipt",
             STYLE_NORMAL,
         );
         if self.choosing_queue {
@@ -544,11 +657,22 @@ impl Screen for MessageQueue {
             render_input(&self.queue_input, frame, parts[1]);
         } else if let Some(modal) = &self.modal {
             let row = match modal {
-                Modal::Detail(r) | Modal::Reply(r) | Modal::Confirm(r, ..) => r,
+                Modal::Detail(r)
+                | Modal::Reply(r)
+                | Modal::Confirm(r, ..)
+                | Modal::ConfirmReceipt(r, ..)
+                | Modal::ConfirmRemoval(r, ..) => r,
             };
             let mut text = format!(
-                "Number: {}   {}   Sender: {} UID {}\nSource job: {}\n\n{}\n\nReply: {}",
-                row.number, row.state, row.profile, row.uid, row.job, row.text, row.reply
+                "Number: {}   {}   Sender: {} UID {}\nAttended: {}   Source job: {}\n\n{}\n\nReply: {}",
+                row.number,
+                row.state,
+                row.profile,
+                row.uid,
+                if row.attended { "YES" } else { "NO" },
+                row.job,
+                row.text,
+                row.reply
             );
             match modal {
                 Modal::Reply(_) => text.push_str(&format!(
@@ -577,7 +701,10 @@ impl Screen for MessageQueue {
                 self.reply_input.active = true;
                 render_input(&self.reply_input, frame, rect);
             }
-            if let Modal::Confirm(_, _, _, dialog) = modal {
+            if let Modal::Confirm(_, _, _, dialog)
+            | Modal::ConfirmReceipt(_, _, dialog)
+            | Modal::ConfirmRemoval(_, _, dialog) = modal
+            {
                 dialog.render(frame, area);
             }
         } else {
@@ -588,6 +715,16 @@ impl Screen for MessageQueue {
             parts[2],
         );
         let actions = match &self.modal {
+            Some(Modal::ConfirmRemoval(..)) => vec![
+                HelpAction::new("F1", "Help"),
+                HelpAction::new("Enter", "Delete history"),
+                HelpAction::new("F12", "Cancel batch"),
+            ],
+            Some(Modal::ConfirmReceipt(..)) => vec![
+                HelpAction::new("F1", "Help"),
+                HelpAction::new("Enter", "Confirm receipt"),
+                HelpAction::new("F12", "Cancel batch"),
+            ],
             Some(Modal::Confirm(..)) => vec![
                 HelpAction::new("F1", "Help"),
                 HelpAction::new("Enter", "Confirm reply"),
@@ -621,9 +758,284 @@ impl Screen for MessageQueue {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::screens::job_test_support::{server, status};
+    use crate::screens::job_test_support::{server, server_with_optional_response, status};
     use l400::service::{PROTOCOL_VERSION, ResultTable};
     use ratatui::{Terminal, backend::TestBackend};
+    #[test]
+    fn admin_delete_reviews_content_loss_and_sends_once_then_clears_deleted_filter() {
+        let mut message = row(1);
+        message.state = "INFO".into();
+        message.attended = true;
+        let mut removal = ack(1);
+        removal.tables[0].rows[0][1] = Some("REMOVED".into());
+        let (_root, session, worker) = server(vec![
+            rows(&[message.clone()]),
+            rows(&[message.clone()]),
+            rows(&[message]),
+            removal,
+            rows(&[]),
+        ]);
+        let mut screen = MessageQueue::new(Some("DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY(1)"), session);
+        select(&mut screen, '4');
+        assert!(matches!(screen.modal, Some(Modal::ConfirmRemoval(..))));
+        for (width, height) in [(80, 24), (132, 27)] {
+            let display = rendered(&mut screen, width, height);
+            assert!(display.contains("Delete message history"));
+            assert!(display.contains("cannot be undone"));
+        }
+        key(&mut screen, KeyCode::Enter);
+        assert!(screen.rows.is_empty() && screen.modal.is_none());
+        assert!(screen.filter.is_none());
+        assert!(screen.status.contains("history removed"));
+        let requests = worker.join().unwrap();
+        assert_eq!(
+            requests
+                .iter()
+                .filter(|r| r.command == "L400DLTMSG")
+                .count(),
+            1
+        );
+        assert!(
+            l400::cl::parse_fields(&requests[3].arguments.join(" ")).unwrap()["KEY"]
+                .starts_with("ui-remove-")
+        );
+        assert!(
+            !requests[4]
+                .arguments
+                .iter()
+                .any(|a| a.starts_with("MSGKEY"))
+        );
+    }
+    #[test]
+    fn unattended_and_cancelled_admin_delete_never_submit() {
+        for attended in [false, true] {
+            let mut message = row(1);
+            message.state = "INFO".into();
+            message.attended = attended;
+            let (_root, session, worker) = server(vec![rows(&[message.clone()]), rows(&[message])]);
+            let mut screen = MessageQueue::new(Some("DSPMSG MSGQ(QSYS/FIXMSG)"), session);
+            select(&mut screen, '4');
+            if attended {
+                key(&mut screen, KeyCode::F(12));
+                assert!(screen.status.contains("no deletion sent"));
+            } else {
+                assert!(screen.status.contains("Confirm receipt before"));
+            }
+            assert!(screen.modal.is_none());
+            assert!(
+                worker
+                    .join()
+                    .unwrap()
+                    .iter()
+                    .all(|r| r.command != "L400DLTMSG")
+            );
+        }
+    }
+    #[test]
+    fn denied_or_uncertain_admin_delete_drops_payload_and_never_retries() {
+        for response in [Some(status("CPF0001", "admin revoked")), None] {
+            let mut message = row(1);
+            message.state = "INFO".into();
+            message.attended = true;
+            let (_root, session, worker) = server_with_optional_response(vec![
+                Some(rows(&[message.clone()])),
+                Some(rows(&[message.clone()])),
+                Some(rows(&[message])),
+                response,
+            ]);
+            let mut screen = MessageQueue::new(Some("DSPMSG MSGQ(QSYS/FIXMSG)"), session);
+            select(&mut screen, '4');
+            key(&mut screen, KeyCode::Enter);
+            assert!(screen.rows.is_empty() && screen.modal.is_none() && screen.queued.is_empty());
+            assert!(screen.status.contains("no automatic retry"));
+            assert!(!rendered(&mut screen, 132, 27).contains("Inquiry 1"));
+            assert_eq!(
+                worker
+                    .join()
+                    .unwrap()
+                    .iter()
+                    .filter(|r| r.command == "L400DLTMSG")
+                    .count(),
+                1
+            );
+        }
+    }
+    #[test]
+    fn administrative_delete_revalidates_attendance_before_send() {
+        let mut original = row(1);
+        original.state = "INFO".into();
+        original.attended = true;
+        let mut changed = original.clone();
+        changed.attended = false;
+        let (_root, session, worker) = server(vec![
+            rows(&[original.clone()]),
+            rows(&[original]),
+            rows(&[changed]),
+        ]);
+        let mut screen = MessageQueue::new(Some("DSPMSG MSGQ(QSYS/FIXMSG)"), session);
+        select(&mut screen, '4');
+        key(&mut screen, KeyCode::Enter);
+        assert!(screen.rows.is_empty());
+        assert!(
+            worker
+                .join()
+                .unwrap()
+                .iter()
+                .all(|r| r.command != "L400DLTMSG")
+        );
+    }
+    #[test]
+    fn failed_refresh_after_delete_is_reported_instead_of_success() {
+        let mut message = row(1);
+        message.state = "INFO".into();
+        message.attended = true;
+        let mut removal = ack(1);
+        removal.tables[0].rows[0][1] = Some("REMOVED".into());
+        let (_root, session, worker) = server(vec![
+            rows(&[message.clone()]),
+            rows(&[message.clone()]),
+            rows(&[message]),
+            removal,
+            status("CPF0001", "read revoked"),
+        ]);
+        let mut screen = MessageQueue::new(Some("DSPMSG MSGQ(QSYS/FIXMSG)"), session);
+        select(&mut screen, '4');
+        key(&mut screen, KeyCode::Enter);
+        assert!(screen.rows.is_empty());
+        assert!(screen.status.contains("read revoked"));
+        assert!(!screen.status.contains("history removed"));
+        worker.join().unwrap();
+    }
+    #[test]
+    fn receipt_action_reviews_then_confirms_once_and_keeps_history_at_both_widths() {
+        let mut info = row(1);
+        info.state = "INFO".into();
+        let mut attended = info.clone();
+        attended.attended = true;
+        let mut confirmation = ack(1);
+        confirmation.tables[0].rows[0][1] = Some("ATTENDED".into());
+        let (_root, session, worker) = server(vec![
+            rows(&[info.clone()]),
+            rows(&[info.clone()]),
+            rows(&[info]),
+            confirmation,
+            rows(&[attended]),
+        ]);
+        let mut screen = MessageQueue::new(Some("DSPMSG MSGQ(QSYS/FIXMSG)"), session);
+        select(&mut screen, '7');
+        assert!(matches!(screen.modal, Some(Modal::ConfirmReceipt(..))));
+        for (width, height) in [(80, 24), (132, 27)] {
+            let display = rendered(&mut screen, width, height);
+            assert!(display.contains("Confirm receipt"));
+            assert!(display.contains("does not delete"));
+        }
+        key(&mut screen, KeyCode::Enter);
+        assert!(screen.rows[0].attended);
+        assert_eq!(screen.rows[0].text, "Inquiry 1");
+        assert!(screen.status.contains("history preserved"));
+        let requests = worker.join().unwrap();
+        assert_eq!(
+            requests
+                .iter()
+                .filter(|r| r.command == "L400ACKMSG")
+                .count(),
+            1
+        );
+        let fields = l400::cl::parse_fields(&requests[3].arguments.join(" ")).unwrap();
+        assert!(fields["KEY"].starts_with("ui-ack-"));
+        assert_eq!(fields.len(), 3);
+        assert!(!fields.contains_key("USER"));
+    }
+    #[test]
+    fn pending_and_cancelled_receipt_actions_never_send_a_command() {
+        for pending in [true, false] {
+            let mut message = row(1);
+            if !pending {
+                message.state = "INFO".into();
+            }
+            let (_root, session, worker) = server(vec![rows(&[message.clone()]), rows(&[message])]);
+            let mut screen = MessageQueue::new(Some("DSPMSG MSGQ(QSYS/FIXMSG)"), session);
+            select(&mut screen, '7');
+            if pending {
+                assert!(screen.modal.is_none());
+                assert!(screen.status.contains("pending inquiries"));
+            } else {
+                key(&mut screen, KeyCode::F(12));
+                assert!(screen.status.contains("no confirmation sent"));
+            }
+            assert!(
+                worker
+                    .join()
+                    .unwrap()
+                    .iter()
+                    .all(|r| r.command != "L400ACKMSG")
+            );
+        }
+    }
+    #[test]
+    fn revoked_or_uncertain_receipt_clears_details_without_retrying() {
+        for response in [Some(status("CPF0001", "confirm revoked")), None] {
+            let mut info = row(1);
+            info.state = "INFO".into();
+            let responses = vec![
+                Some(rows(&[info.clone()])),
+                Some(rows(&[info.clone()])),
+                Some(rows(&[info])),
+                response,
+            ];
+            let (_root, session, worker) = server_with_optional_response(responses);
+            let mut screen = MessageQueue::new(Some("DSPMSG MSGQ(QSYS/FIXMSG)"), session);
+            select(&mut screen, '7');
+            key(&mut screen, KeyCode::Enter);
+            assert!(screen.rows.is_empty() && screen.modal.is_none() && screen.queued.is_empty());
+            assert!(screen.status.contains("no automatic retry"));
+            assert!(!rendered(&mut screen, 80, 24).contains("Inquiry 1"));
+            assert_eq!(
+                worker
+                    .join()
+                    .unwrap()
+                    .iter()
+                    .filter(|r| r.command == "L400ACKMSG")
+                    .count(),
+                1
+            );
+        }
+    }
+    #[test]
+    fn post_confirmation_refresh_failure_is_not_hidden_by_success_status() {
+        let mut info = row(1);
+        info.state = "INFO".into();
+        let mut confirmation = ack(1);
+        confirmation.tables[0].rows[0][1] = Some("ATTENDED".into());
+        let (_root, session, worker) = server(vec![
+            rows(&[info.clone()]),
+            rows(&[info.clone()]),
+            rows(&[info]),
+            confirmation,
+            status("CPF0001", "read revoked"),
+        ]);
+        let mut screen = MessageQueue::new(Some("DSPMSG MSGQ(QSYS/FIXMSG)"), session);
+        select(&mut screen, '7');
+        key(&mut screen, KeyCode::Enter);
+        assert!(screen.rows.is_empty());
+        assert!(screen.status.contains("read revoked"));
+        assert!(!screen.status.contains("history preserved"));
+        worker.join().unwrap();
+    }
+    #[test]
+    fn attended_decoder_rejects_pending_forgery_and_missing_or_unknown_flags() {
+        let mut message = row(1);
+        message.attended = true;
+        assert!(Inquiry::decode(&rows(&[message.clone()])).is_err());
+        message.state = "INFO".into();
+        assert!(Inquiry::decode(&rows(&[message.clone()])).is_ok());
+        let mut response = rows(&[message]);
+        response.tables[0].rows[0][7] = Some("MAYBE".into());
+        assert!(Inquiry::decode(&response).is_err());
+        response.tables[0].columns.pop();
+        response.tables[0].rows[0].pop();
+        assert!(Inquiry::decode(&response).is_err());
+    }
     fn row(number: u64) -> Inquiry {
         Inquiry {
             number,
@@ -633,6 +1045,7 @@ mod tests {
             job: "original-job".into(),
             text: format!("Inquiry {number}"),
             reply: String::new(),
+            attended: false,
         }
     }
     fn rows(inquiries: &[Inquiry]) -> Response {
@@ -650,6 +1063,7 @@ mod tests {
                     "FROM_JOB",
                     "TEXT",
                     "REPLY",
+                    "ATTENDED",
                 ]
                 .into_iter()
                 .map(String::from)
@@ -665,6 +1079,7 @@ mod tests {
                             Some(r.job.clone()),
                             Some(r.text.clone()),
                             Some(r.reply.clone()),
+                            Some(if r.attended { "YES" } else { "NO" }.into()),
                         ]
                     })
                     .collect(),

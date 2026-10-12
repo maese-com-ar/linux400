@@ -22,6 +22,9 @@ struct Args {
     /// Administrator-owned compiler configuration for source member compilation.
     #[arg(long)]
     toolchain_config: Option<PathBuf>,
+    /// Finite Linux batch preview ceiling; default30, independent of client waits.
+    #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u64).range(1..=120))]
+    batch_execution_seconds: u64,
 }
 
 fn main() -> std::io::Result<()> {
@@ -44,6 +47,49 @@ fn main() -> std::io::Result<()> {
     if let Some(config) = &args.toolchain_config {
         service = service.with_toolchain(config)?;
     }
+    service = service.with_batch_execution_seconds(args.batch_execution_seconds)?;
     println!("Linux/400 runtime ready: {}", args.socket.display());
     service.run(&STOP)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn default_budget_and_finite_override_are_explicit_host_arguments() {
+        let default = Args::try_parse_from([
+            "runtime",
+            "--root",
+            "/tmp/test-root",
+            "--socket",
+            "/tmp/test.sock",
+        ])
+        .unwrap();
+        assert_eq!(default.batch_execution_seconds, 30);
+        for value in ["0", "121", "18446744073709551615"] {
+            assert!(
+                Args::try_parse_from([
+                    "runtime",
+                    "--root",
+                    "/tmp/test-root",
+                    "--socket",
+                    "/tmp/test.sock",
+                    "--batch-execution-seconds",
+                    value
+                ])
+                .is_err()
+            );
+        }
+        let override_ = Args::try_parse_from([
+            "runtime",
+            "--root",
+            "/tmp/test-root",
+            "--socket",
+            "/tmp/test.sock",
+            "--batch-execution-seconds",
+            "45",
+        ])
+        .unwrap();
+        assert_eq!(override_.batch_execution_seconds, 45);
+    }
 }

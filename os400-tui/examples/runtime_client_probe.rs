@@ -99,7 +99,9 @@ fn main() {
         let number = std::env::args().nth(3).unwrap().parse().unwrap();
         let job = durable_job(&session, number);
         assert_eq!(job.state, JobState::Running);
-        let mut screen = WorkManagement::with_session(session.clone());
+        assert_eq!(job.observation.as_deref(), Some("CURRENT"));
+        assert!(job.sample.as_ref().unwrap().virtual_kib > 0);
+        let mut screen = WorkManagement::with_command(Some("WRKACTJOB"), session.clone());
         let mut captures = vec![];
         for (width, height) in [(80, 24), (132, 27)] {
             let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
@@ -119,10 +121,63 @@ fn main() {
             );
             captures.push(serde_json::json!({"width":width,"height":height,"lines":lines}));
         }
+        key(&mut screen, KeyCode::F(11));
+        let mut detail_captures = vec![];
+        for (width, height) in [(80, 24), (132, 27)] {
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            terminal.draw(|f| screen.render(f)).unwrap();
+            let buffer = terminal.backend().buffer();
+            let lines = (0..height)
+                .map(|y| {
+                    (0..width)
+                        .map(|x| buffer[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>();
+            let text = lines.join("\n");
+            assert!(text.contains("CPU ms(process)") && text.contains("RSS KiB(estimate)"));
+            detail_captures.push(serde_json::json!({"width":width,"height":height,"lines":lines}));
+        }
         println!(
             "{}",
             serde_json::json!({"number":number,"state":"Running",
-            "uid":job.uid,"pid":job.process_id,"captures":captures})
+            "uid":job.uid,"pid":job.process_id,"cpu_ms":job.sample.as_ref().unwrap().cpu_ms,"rss_kib":job.sample.as_ref().unwrap().rss_kib,"captures":captures,"detail_captures":detail_captures})
+        );
+        return;
+    }
+
+    if std::env::args().nth(2).as_deref() == Some("--batch-inactive") {
+        let number = std::env::args().nth(3).unwrap().parse::<u64>().unwrap();
+        let job = durable_job(&session, number);
+        assert_eq!(job.state, JobState::Completed);
+        assert!(job.sample.is_none());
+        let mut screen = WorkManagement::with_command(Some("WRKACTJOB"), session.clone());
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|f| screen.render(f)).unwrap();
+        let text = (0..24)
+            .map(|y| {
+                (0..80)
+                    .map(|x| terminal.backend().buffer()[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(!text.contains(&job.name));
+        let mut history =
+            WorkManagement::with_command(Some("WRKUSRJOB USER(*CURRENT)"), session.clone());
+        terminal.draw(|f| history.render(f)).unwrap();
+        let text = (0..24)
+            .map(|y| {
+                (0..80)
+                    .map(|x| terminal.backend().buffer()[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(text.contains(&job.name));
+        println!(
+            "{}",
+            serde_json::json!({"result":"passed","number":number,"active_absent":true,"history_present":true})
         );
         return;
     }

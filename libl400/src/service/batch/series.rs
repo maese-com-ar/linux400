@@ -135,6 +135,7 @@ mod tests {
                     },
                     priority: 50,
                     policy: None,
+                    host_execution_seconds: crate::scheduler::execution::DEFAULT_SECONDS,
                 },
                 calendar::resolve_daily_bytes(
                     "2030-01-01T00:00:00",

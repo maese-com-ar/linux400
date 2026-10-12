@@ -16,6 +16,23 @@ struct Output {
     actor: Actor,
     content: String,
 }
+/// Trusted in-process interface only. An error is uncertain, never permission
+/// to retry. Runtime authorization and durable claims remain outside the driver.
+trait OutputDriver {
+    fn emit(&self, receipt: Receipt, actor: Actor, content: String) -> io::Result<Receipt>;
+}
+struct SyntheticDriver<'a>(&'a Manager);
+impl OutputDriver for SyntheticDriver<'_> {
+    fn emit(&self, receipt: Receipt, actor: Actor, content: String) -> io::Result<Receipt> {
+        self.0.write_output(receipt.clone(), actor, content)?;
+        Ok(receipt)
+    }
+}
+struct Dispatch<'a> {
+    label: &'a str,
+    guard: Option<&'a KernelGuard>,
+    single: bool,
+}
 impl Manager {
     pub(super) fn synthetic_fixture(&self) -> io::Result<()> {
         let file = fs::OpenOptions::new()
@@ -143,8 +160,7 @@ impl Manager {
         {
             return Err(invalid("Unsafe synthetic output receipt"));
         }
-        let mut bytes = vec![];
-        file.take(256 * 1024 + 1).read_to_end(&mut bytes)?;
+        let bytes = crate::persistence::read_bounded(file, 256 * 1024)?;
         let output: Output = serde_json::from_slice(&bytes).map_err(invalid)?;
         let f = store.file(claim.spool)?;
         if output.version != 1
@@ -181,6 +197,31 @@ impl Manager {
         single: bool,
         after_claim: impl FnOnce(),
     ) -> io::Result<()> {
+        self.dispatch_driver(
+            session,
+            store,
+            Dispatch {
+                label,
+                guard,
+                single,
+            },
+            after_claim,
+            &SyntheticDriver(self),
+        )
+    }
+    fn dispatch_driver(
+        &self,
+        session: &Session,
+        store: &mut spool::Store,
+        dispatch: Dispatch<'_>,
+        after_claim: impl FnOnce(),
+        driver: &impl OutputDriver,
+    ) -> io::Result<()> {
+        let Dispatch {
+            label,
+            guard,
+            single,
+        } = dispatch;
         let w = store
             .writers()?
             .iter()
@@ -215,7 +256,7 @@ impl Manager {
                 writer: label.into(),
                 claim,
             };
-            self.write_output(receipt.clone(), actor, file.content)?;
+            let receipt = driver.emit(receipt, actor, file.content)?;
             if single {
                 store.complete_and_stop(label, receipt)
             } else {
@@ -334,7 +375,17 @@ impl Manager {
                 },
             )?;
         } else if command == "L400RUNWTR" {
-            self.dispatch_with(session, store, required("WTR")?, guard, || {})?;
+            let label = required("WTR")?;
+            let w = store
+                .writers()?
+                .iter()
+                .find(|w| w.name == *label)
+                .cloned()
+                .ok_or_else(denied)?;
+            self.before_writer_effect(session, store, &w, guard)?;
+            self.reconcile_worker(store, label)?;
+            self.require_no_worker(label)?;
+            self.dispatch_with(session, store, label, guard, || {})?;
         } else if command == "L400STARTWTR" {
             let label = required("WTR")?;
             let w = store
@@ -354,6 +405,7 @@ impl Manager {
                 .cloned()
                 .ok_or_else(denied)?;
             self.before_writer_effect(session, store, &w, guard)?;
+            self.reconcile_worker(store, label)?;
             self.end_worker(label)?;
         } else if command == "L400RECONWTR" {
             let label = required("WTR")?;
@@ -376,6 +428,8 @@ impl Manager {
                     ));
                 }
             };
+            self.reconcile_worker(store, label)?;
+            self.require_no_worker(label)?;
             store.reconcile(label, receipt)?;
         }
         let mut rows = vec![];
@@ -392,17 +446,30 @@ impl Manager {
                     .lock()
                     .map_err(|_| invalid("Writer supervisor unavailable"))?;
                 let worker = workers.get(&w.name);
-                row.push(worker.map(|w| w.session.clone()));
-                row.push(worker.map(|w| {
-                    if w.handle.is_finished() {
-                        "FINISHED"
-                    } else if w.stop.load(std::sync::atomic::Ordering::Acquire) {
-                        "STOPPING"
-                    } else {
-                        "ACTIVE"
-                    }
-                    .into()
-                }));
+                let joining = self
+                    .joining
+                    .lock()
+                    .map_err(|_| invalid("Writer join registry unavailable"))?;
+                let joining_session = joining.get(&w.name);
+                row.push(
+                    worker
+                        .map(|w| w.session.clone())
+                        .or_else(|| joining_session.cloned()),
+                );
+                row.push(
+                    worker
+                        .map(|w| {
+                            if w.handle.is_finished() {
+                                "FINISHED"
+                            } else if w.stop.load(std::sync::atomic::Ordering::Acquire) {
+                                "STOPPING"
+                            } else {
+                                "ACTIVE"
+                            }
+                            .into()
+                        })
+                        .or_else(|| joining_session.map(|_| "STOPPING".into())),
+                );
                 rows.push(row);
             }
         }
@@ -464,6 +531,150 @@ fn writer_table(rows: Vec<Vec<Option<String>>>) -> Response {
 mod tests {
     use super::super::tests::{admit, fixture, rights, run};
     use super::*;
+    struct RecordingDriver {
+        effects: Mutex<Vec<(Receipt, Actor, String)>>,
+        outcome: u8,
+    }
+    impl OutputDriver for RecordingDriver {
+        fn emit(&self, mut receipt: Receipt, actor: Actor, content: String) -> io::Result<Receipt> {
+            self.effects
+                .lock()
+                .unwrap()
+                .push((receipt.clone(), actor, content));
+            match self.outcome {
+                0 => Ok(receipt),
+                1 => {
+                    receipt.writer = "OTHER".into();
+                    Ok(receipt)
+                }
+                2 => {
+                    receipt.claim.digest = "0".repeat(64);
+                    Ok(receipt)
+                }
+                _ => Err(io::Error::other(
+                    "Driver result unknown after synthetic effect",
+                )),
+            }
+        }
+    }
+    #[test]
+    fn driver_contract_requires_exact_receipt_and_never_retries_uncertain_effect() {
+        if crate::isolated_process_test(
+            "service::spool::writers::tests::driver_contract_requires_exact_receipt_and_never_retries_uncertain_effect",
+        ) {
+            return;
+        }
+        for outcome in 0..4 {
+            let (root, m, s, _, q) = fixture();
+            marker(root.path());
+            rights(&q, &s, L400Authority::All);
+            admit(&m, &s);
+            configure(&m, &s);
+            let driver = RecordingDriver {
+                effects: Mutex::new(vec![]),
+                outcome,
+            };
+            let mut lock = m.store.lock().unwrap();
+            let store = lock.as_mut().unwrap();
+            let result = m.dispatch_driver(
+                &s,
+                store,
+                Dispatch {
+                    label: "TESTWRITER",
+                    guard: None,
+                    single: true,
+                },
+                || {},
+                &driver,
+            );
+            assert_eq!(result.is_ok(), outcome == 0);
+            assert_eq!(
+                store.file(1).unwrap().state,
+                if outcome == 0 {
+                    State::Delivered
+                } else {
+                    State::Interrupted
+                }
+            );
+            let effects = driver.effects.lock().unwrap();
+            assert_eq!(effects.len(), 1);
+            assert_eq!(effects[0].1.session.as_str(), s.job_id);
+            assert_eq!(effects[0].2, "private synthetic report");
+            assert_eq!(
+                effects[0].0.claim.digest,
+                spool::digest(effects[0].2.as_bytes())
+            );
+            drop(effects);
+            let _ = m.dispatch_driver(
+                &s,
+                store,
+                Dispatch {
+                    label: "TESTWRITER",
+                    guard: None,
+                    single: true,
+                },
+                || {},
+                &driver,
+            );
+            assert_eq!(driver.effects.lock().unwrap().len(), 1);
+            assert!(!root.path().join(".spool/synthetic-output").exists());
+        }
+    }
+    #[test]
+    fn unauthorized_or_held_queue_does_not_invoke_injected_driver() {
+        if crate::isolated_process_test(
+            "service::spool::writers::tests::unauthorized_or_held_queue_does_not_invoke_injected_driver",
+        ) {
+            return;
+        }
+        let (root, m, s, _, q) = fixture();
+        marker(root.path());
+        rights(&q, &s, L400Authority::All);
+        admit(&m, &s);
+        configure(&m, &s);
+        run(&m, &s, "HLDOUTQ", "OUTQ(QSYS/FIXOUTQ)").unwrap();
+        let driver = RecordingDriver {
+            effects: Mutex::new(vec![]),
+            outcome: 0,
+        };
+        {
+            let mut lock = m.store.lock().unwrap();
+            let store = lock.as_mut().unwrap();
+            m.dispatch_driver(
+                &s,
+                store,
+                Dispatch {
+                    label: "TESTWRITER",
+                    guard: None,
+                    single: true,
+                },
+                || {},
+                &driver,
+            )
+            .unwrap();
+            assert!(driver.effects.lock().unwrap().is_empty());
+        }
+        run(&m, &s, "RLSOUTQ", "OUTQ(QSYS/FIXOUTQ)").unwrap();
+        rights(&q, &s, L400Authority::Exclude);
+        let mut lock = m.store.lock().unwrap();
+        let store = lock.as_mut().unwrap();
+        assert!(
+            m.dispatch_driver(
+                &s,
+                store,
+                Dispatch {
+                    label: "TESTWRITER",
+                    guard: None,
+                    single: true
+                },
+                || {},
+                &driver
+            )
+            .is_err()
+        );
+        assert!(driver.effects.lock().unwrap().is_empty());
+        assert_eq!(store.file(1).unwrap().state, State::Ready);
+    }
     fn marker(root: &Path) {
         let mut f = fs::OpenOptions::new()
             .write(true)

@@ -1,0 +1,39 @@
+# F05 — Matriz de DTAQ cloud, 2026-10-11
+
+WIP. Esta matriz consolida D05Z/D05AA/D05AB/D05AC y únicamente sus recorridos
+cloud con datos sintéticos; no aceptación G05 ni producto completo. La evidencia
+nativa usa peers Linux reales y rendering TestBackend, no certifica terminal,
+operador independiente, IBM remoto, sistema instalado o kernel full.
+
+| Recorrido | Evidencia cloud | Límite pendiente |
+| --- | --- | --- |
+| EQ/NE/LT/LE/GT/GE, menor calificante/FIFO iguales | Core unit y nativo D05AB; seis operadores vía F8 en D05AC | Colación IBM equivalente no demostrada; bytes propios definidos |
+| Peek/view no consumen; read retira sólo primera | Secuencia/clave pre-peek ausente después; conteo restante esperado, clave ajena intacta | ACK durable de aplicación/exactly-once no prometidos |
+| LE IBM y restaurar umbral | Ejemplo core, reinicio nativo, TUI repiteLE después de devolverAAA | ABI CL key-data mutable general pendiente; API/tabla distingue ambos keys |
+| Vista multiclave y orden | Clave real por fila, pares clave/secuencia, IDs de secuencia únicos, bounded sin consumir | Quotas globales/escala y otros backends pendientes |
+| Consulta/efectos preservan contexto | Echo de filtro, OBJID, umbral y operador capturados, send a clave exacta | No sustitución por fila seleccionada ni destino inferido |
+| Edición/cancel/recepción | Invalid hex, Tab/Shift-Tab, F12 sin efecto; Enter consume primera actual | Modal no congela productores/consumidores |
+| Candidata cambia antes de Enter | Nueva clave inferior: recibo informa seleccionada actual, umbral no se sobrescribe | No snapshot de selección garantizado entre pantalla y efecto |
+| Revocación/ID reemplazado | Pausa de confirmación, cambio real de grant/ID, denegación y datos intactos | Enforcement full/LSM y cuentas reales no calificados por fixture |
+| ACK/respuesta incoherente | Unit de schema, predicado/ID/umbral/PEEK incoherentes: purga sin replay | Recuperación de efecto desconocido operacional pendiente |
+| Recovery/concurrencia | Reapertura, 8consumidores/100entradas, reinicio tras efectos, sin resurrección | Power-loss, migración/restore y transacciones conjuntas no certificados |
+| UX80×24/132×27 | Capturas del selector/confirmación/resultado y recorridos auténticos | QA humana/SSH instalado y accesibilidad integral permanecen |
+
+Evidencia del cierre actual: output/validation/cloud-f05-keyed-tui-orders-20261011.
+Resultados exactos, limpieza regenerable y respaldo en resume.md. No se suman
+conteos históricos ni duplicados; D05AB/D05AA siguen disponibles como evidencia
+anterior. Contrato de selección y fuentes primarias en D05AB; no se reinterpretan
+las pruebas Java de un candidato como prueba de orden multiclave.
+
+## Lo que aún impide cerrar F05
+
+No queda solamente aceptación externa G05. El maestro continúa exigiendo:
+
+- Scheduler/job registry, recursos agregados/cgroups por perfil y políticas/recuperación operacionales completas.
+- Mensajería de programa/colas, logging/eventos/severidad, retención y contratos completos.
+- Data areas/tipos/ABI generales y DTAQ con backends/quotas/transacciones/migración/backup y operación instalados.
+- OUTQ/writers/routing/destinos reales/retención y reconciliación integrada; PRTF depende de F07.
+- Gates previos vigentes, instalación/full y QA/operadores independientes A05/A06/A07.
+
+Sólo los recorridos acotados de la tabla tienen evidencia cloud. No ensayar
+producción ni crear destino, permiso especial o política para fingir aceptación.

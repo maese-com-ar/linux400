@@ -1,3 +1,4 @@
+mod keyed;
 use crate::bdb_native::{BdbError, BdbHandle};
 use crate::object::{ObjectError, catalog_object};
 use crate::storage::{
@@ -6,6 +7,7 @@ use crate::storage::{
     write_u32_attr,
 };
 use crate::zfs::{ZfsError, get_objtype, validate_objtype};
+pub use keyed::{KeyOrder, KeyedEntry};
 use sled::{Db, Tree};
 use std::path::Path;
 use thiserror::Error;
@@ -50,6 +52,8 @@ pub struct DataQueue {
     pub backend: StorageBackend,
     path: std::path::PathBuf,
     storage: DataQueueStorage,
+    key_length: Option<usize>,
+    keyed_health: std::sync::Arc<std::sync::Mutex<bool>>,
 }
 
 fn require_queue_authority(
@@ -85,6 +89,25 @@ fn decode_queue_key(raw: &[u8]) -> Result<u64, DtaqError> {
 }
 
 pub fn crtdtaq(lib_path: &Path, name: &str) -> Result<DataQueue, DtaqError> {
+    create_queue(lib_path, name, None)
+}
+pub fn crtdtaq_keyed(
+    lib_path: &Path,
+    name: &str,
+    key_length: usize,
+) -> Result<DataQueue, DtaqError> {
+    if !(1..=256).contains(&key_length) {
+        return Err(DtaqError::InvalidType(
+            "Key length must be 1..256 bytes".into(),
+        ));
+    }
+    create_queue(lib_path, name, Some(key_length))
+}
+fn create_queue(
+    lib_path: &Path,
+    name: &str,
+    key_length: Option<usize>,
+) -> Result<DataQueue, DtaqError> {
     crate::object::validate_object_name(name)?;
     require_queue_authority(lib_path, crate::auth::L400Authority::Change)?;
     if get_objtype(lib_path)? != "*LIB" {
@@ -94,7 +117,7 @@ pub fn crtdtaq(lib_path: &Path, name: &str) -> Result<DataQueue, DtaqError> {
     }
 
     let target = lib_path.join(name);
-    if target.exists() {
+    if std::fs::symlink_metadata(&target).is_ok() {
         return Err(DtaqError::AlreadyExists);
     }
 
@@ -103,20 +126,34 @@ pub fn crtdtaq(lib_path: &Path, name: &str) -> Result<DataQueue, DtaqError> {
     }
 
     let backend = default_storage_backend();
+    if key_length.is_some() && backend != StorageBackend::Sled {
+        return Err(DtaqError::InvalidType(
+            "Keyed DTAQ requires sled; no backend fallback".into(),
+        ));
+    }
     let storage = match backend {
         StorageBackend::Sled => open_sled_dtaq(&target)?,
         StorageBackend::BerkeleyDb => open_bdb_dtaq(&target, true)?,
     };
 
+    if let Some(length) = key_length {
+        write_u32_attr(&target, keyed::KEY_LENGTH, length as u32)?;
+    }
     catalog_object(&target, "*DTAQ", Some("DTAQ"), Some("Data queue"))?;
     write_storage_backend(&target, backend)?;
     write_u32_attr(
         &target,
         L400_DATA_FORMAT_VERSION_ATTR,
-        L400_DATA_FORMAT_VERSION,
+        if key_length.is_some() {
+            2
+        } else {
+            L400_DATA_FORMAT_VERSION
+        },
     )?;
 
     Ok(DataQueue {
+        keyed_health: keyed::health(&target),
+        key_length,
         path: target,
         name: name.to_string(),
         backend,
@@ -130,13 +167,29 @@ impl DataQueue {
             return Err(DtaqError::InvalidType("expected *DTAQ".into()));
         }
         require_queue_authority(path, crate::auth::L400Authority::Use)?;
+        let key_length = keyed::length(path)?;
+        let format = crate::storage::read_u32_attr(path, L400_DATA_FORMAT_VERSION_ATTR)?;
+        if (key_length.is_some() && format != Some(2))
+            || (key_length.is_none() && format.is_some_and(|v| v != L400_DATA_FORMAT_VERSION))
+        {
+            return Err(DtaqError::InvalidType(
+                "Unsupported DTAQ storage layout; no reinterpretation".into(),
+            ));
+        }
         let backend = read_storage_backend(path)?.unwrap_or(default_storage_backend());
+        if key_length.is_some() && backend != StorageBackend::Sled {
+            return Err(DtaqError::InvalidType(
+                "Keyed DTAQ requires sled; no backend fallback".into(),
+            ));
+        }
         let storage = match backend {
             StorageBackend::Sled => open_sled_dtaq(path)?,
             StorageBackend::BerkeleyDb => open_bdb_dtaq(path, false)?,
         };
 
         Ok(DataQueue {
+            key_length,
+            keyed_health: keyed::health(path),
             path: path.to_path_buf(),
             name: path
                 .file_name()
@@ -149,6 +202,11 @@ impl DataQueue {
     }
 
     pub fn snddtaq(&self, buffer: &[u8]) -> Result<(), DtaqError> {
+        if self.key_length.is_some() {
+            return Err(DtaqError::InvalidType(
+                "Keyed DTAQ requires an exact key".into(),
+            ));
+        }
         require_queue_authority(&self.path, crate::auth::L400Authority::Change)?;
         match &self.storage {
             DataQueueStorage::Sled { db, tree } => {
@@ -168,6 +226,11 @@ impl DataQueue {
     }
 
     pub fn rcvdtaq(&self, wait_time: i32) -> Result<Vec<u8>, DtaqError> {
+        if self.key_length.is_some() {
+            return Err(DtaqError::InvalidType(
+                "Keyed DTAQ requires an exact key".into(),
+            ));
+        }
         require_queue_authority(&self.path, crate::auth::L400Authority::Change)?;
         if wait_time < 0 {
             return Err(DtaqError::InvalidWait);
@@ -220,6 +283,11 @@ impl DataQueue {
         entries: usize,
         bytes: usize,
     ) -> Result<Vec<(u64, Vec<u8>)>, DtaqError> {
+        if self.key_length.is_some() {
+            return Err(DtaqError::InvalidType(
+                "Keyed DTAQ display requires an exact key".into(),
+            ));
+        }
         require_queue_authority(&self.path, crate::auth::L400Authority::Use)?;
         let mut result = Vec::new();
         let mut total = 0usize;

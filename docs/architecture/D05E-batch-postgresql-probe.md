@@ -1,5 +1,7 @@
 # Recorrido batch nativo con PostgreSQL sintético
 
+Continuación [D05AD](D05AD-active-job-process-observation.md) corrige el panel para consultar WRKACTJOB y agrega mediciones/verificación al terminar. Las referencias siguientes al panel reutilizando WRKUSRJOB describen el checkpoint histórico.
+
 Validación cloud del 2026-10-09; no certifica ejecución de este recorrido dentro
 de la ISO, instalación, persistencia después de reboot ni perfil full.
 

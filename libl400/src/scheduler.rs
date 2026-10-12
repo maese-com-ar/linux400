@@ -5,10 +5,14 @@
 //! executor before exposing these operations as commands. A durable Starting
 //! claim precedes launch; uncertain attempts are never automatically retried.
 
+pub mod execution;
+mod process_observation;
+pub use process_observation::ProcessSample;
+
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read};
+use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
@@ -20,7 +24,7 @@ pub mod routing;
 mod sessions;
 pub use sessions::{SessionBinding, SessionId};
 
-const VERSION: u32 = 10;
+const VERSION: u32 = 12;
 const MAX_STATE_BYTES: u64 = 16 * 1024 * 1024;
 
 fn invalid(message: impl ToString) -> io::Error {
@@ -277,7 +281,7 @@ impl ExecutionPolicy {
         }
         if !(1..=20).contains(&self.cpu_seconds)
             || !(64..=2048).contains(&self.memory_mb)
-            || !(1..=30).contains(&self.elapsed_seconds)
+            || !(1..=crate::scheduler::execution::MAX_SECONDS).contains(&self.elapsed_seconds)
         {
             return Err(invalid("Class exceeds bounded runner policy"));
         }
@@ -297,6 +301,8 @@ pub struct ScheduledJob {
     pub priority: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub policy: Option<ExecutionPolicy>,
+    #[serde(default = "execution::default_seconds")]
+    pub host_execution_seconds: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binding: Option<QueueBinding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -398,6 +404,7 @@ impl Snapshot {
         for (number, job) in &self.jobs {
             name(&job.name)?;
             job.context.validate()?;
+            execution::validate(job.host_execution_seconds)?;
             if let Some(binding) = &job.binding {
                 binding.validate()?;
                 if self.catalog_queues.get(&job.queue) != Some(binding) {
@@ -507,7 +514,7 @@ impl Scheduler {
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(&path)
         {
-            Ok(mut file) => {
+            Ok(file) => {
                 let metadata = file.metadata()?;
                 if !metadata.is_file()
                     || metadata.nlink() != 1
@@ -517,15 +524,44 @@ impl Scheduler {
                 {
                     return Err(invalid("Unsafe or oversized scheduler state file"));
                 }
-                let mut bytes = Vec::new();
-                file.read_to_end(&mut bytes)?;
+                let bytes = crate::persistence::read_bounded(file, MAX_STATE_BYTES)?;
                 serde_json::from_slice::<Snapshot>(&bytes).map_err(invalid)?
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => Snapshot::default(),
             Err(error) => return Err(error),
         };
         let legacy_version = state.version;
-        let migrated = matches!(state.version, 1..=9);
+        let migrated = matches!(state.version, 1..=11);
+        if state.version < 12
+            && (state
+                .jobs
+                .values()
+                .any(|j| j.policy.as_ref().is_some_and(|p| p.elapsed_seconds > 30))
+                || state.cursors.values().any(|c| {
+                    c.template
+                        .admission
+                        .policy
+                        .as_ref()
+                        .is_some_and(|p| p.elapsed_seconds > 30)
+                }))
+        {
+            return Err(invalid(
+                "Legacy scheduler schema cannot contain extended class deadline",
+            ));
+        }
+        if state.version < 11
+            && (state
+                .jobs
+                .values()
+                .any(|j| j.host_execution_seconds != execution::DEFAULT_SECONDS)
+                || state.cursors.values().any(|c| {
+                    c.template.admission.host_execution_seconds != execution::DEFAULT_SECONDS
+                }))
+        {
+            return Err(invalid(
+                "Legacy schema cannot contain extended host execution budgets",
+            ));
+        }
         if state.version < 10
             && (!state.cursors.is_empty() || state.jobs.values().any(|j| j.cursor.is_some()))
         {
@@ -858,6 +894,7 @@ impl Scheduler {
                 context,
                 priority,
                 policy,
+                host_execution_seconds: execution::DEFAULT_SECONDS,
             },
             None,
         )
@@ -874,6 +911,7 @@ impl Scheduler {
             context,
             priority,
             policy,
+            host_execution_seconds,
         } = admission;
         self.change(|state| {
             resources::admission(state, &queue, policy.as_ref())?;
@@ -891,6 +929,7 @@ impl Scheduler {
                     context,
                     priority,
                     policy,
+                    host_execution_seconds,
                     binding: state.catalog_queues.get(&queue).cloned(),
                     occurrence,
                     series: None,

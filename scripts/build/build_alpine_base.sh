@@ -3,14 +3,20 @@
 
 set -euo pipefail
 
-ALPINE_VERSION="${ALPINE_VERSION:-3.23}"
+ALPINE_RELEASE="${ALPINE_RELEASE:-3.24.2}"
+ALPINE_VERSION="${ALPINE_VERSION:-${ALPINE_RELEASE%.*}}"
+if [[ ! "${ALPINE_RELEASE}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || \
+    [[ "${ALPINE_VERSION}" != "${ALPINE_RELEASE%.*}" ]]; then
+    echo "ERROR: ALPINE_VERSION must match the major.minor of ALPINE_RELEASE." >&2
+    exit 2
+fi
 ARCH="${ARCH:-x86_64}"
 L400_SRC_DIR="${L400_SRC_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
 OUTPUT_DIR="${OUTPUT_DIR:-${L400_SRC_DIR}/output}"
 ROOTFS_DIR="${ROOTFS_DIR:-${OUTPUT_DIR}/rootfs-build}"
 USERSPACE_DIR="${OUTPUT_DIR}/userspace"
 RUNTIME_DIR="${L400_SRC_DIR}/scripts/runtime"
-MINIROOT="alpine-minirootfs-${ALPINE_VERSION}.0-${ARCH}.tar.gz"
+MINIROOT="alpine-minirootfs-${ALPINE_RELEASE}-${ARCH}.tar.gz"
 MINIROOT_URL="https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION}/releases/${ARCH}/${MINIROOT}"
 COMMAND_BINARIES=(
     WRKSYSSTS
@@ -133,18 +139,37 @@ download_minrootfs() {
     mkdir -p "${OUTPUT_DIR}"
 
     if [ -f "${OUTPUT_DIR}/${MINIROOT}" ]; then
+        if ! tar -tzf "${OUTPUT_DIR}/${MINIROOT}" >/dev/null 2>&1; then
+            echo "ERROR: cached Alpine minirootfs is invalid; preserved ${OUTPUT_DIR}/${MINIROOT}." >&2
+            return 1
+        fi
         return 0
     fi
 
+    local temporary
+    temporary="$(mktemp "${OUTPUT_DIR}/.${MINIROOT}.XXXXXX")"
     echo ">> Descargando Alpine minirootfs..."
     if command -v curl >/dev/null 2>&1; then
-        curl -L -o "${OUTPUT_DIR}/${MINIROOT}" "${MINIROOT_URL}"
+        if ! curl --fail --location --proto '=https' --tlsv1.2 -o "${temporary}" "${MINIROOT_URL}"; then
+            rm -f "${temporary}"
+            return 1
+        fi
     elif command -v wget >/dev/null 2>&1; then
-        wget -O "${OUTPUT_DIR}/${MINIROOT}" "${MINIROOT_URL}"
+        if ! wget -O "${temporary}" "${MINIROOT_URL}"; then
+            rm -f "${temporary}"
+            return 1
+        fi
     else
+        rm -f "${temporary}"
         echo "ERROR: se requiere curl o wget para descargar Alpine." >&2
-        exit 1
+        return 1
     fi
+    if ! tar -tzf "${temporary}" >/dev/null 2>&1; then
+        rm -f "${temporary}"
+        echo "ERROR: downloaded Alpine minirootfs is not a valid gzip archive." >&2
+        return 1
+    fi
+    mv "${temporary}" "${OUTPUT_DIR}/${MINIROOT}"
 }
 
 ensure_userspace() {
@@ -429,4 +454,6 @@ main() {
     echo "Ubicación: ${ROOTFS_DIR}"
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi

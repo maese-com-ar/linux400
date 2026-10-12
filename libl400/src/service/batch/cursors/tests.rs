@@ -55,6 +55,7 @@ fn admit(m: &Manager, s: &Session) -> u64 {
                 },
                 priority: 50,
                 policy: None,
+                host_execution_seconds: crate::scheduler::execution::DEFAULT_SECONDS,
             },
             start_local: "2030-01-01T00:00:00".into(),
             zone: CapturedZone::from_bytes(
@@ -204,6 +205,11 @@ fn replaced_binding_stale_nss_stop_and_catalog_contention_never_advance_position
 }
 #[test]
 fn reviewed_controls_require_confirmation_and_revalidate_after_hold_and_restart() {
+    if isolated_reopen_test(
+        "reviewed_controls_require_confirmation_and_revalidate_after_hold_and_restart",
+    ) {
+        return;
+    }
     let (r, m, s) = super::super::tests::fixture();
     let id = admit(&m, &s);
     let token = m.store.lock().unwrap().review_cursor(id).unwrap().token;

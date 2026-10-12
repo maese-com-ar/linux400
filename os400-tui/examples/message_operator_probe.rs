@@ -28,11 +28,31 @@ fn main() {
     let mode = &args[2];
     let number = args[3].parse::<u64>().unwrap();
     let session = SessionContext::with_runtime(710020, args[1].clone().into());
-    if mode.starts_with("job-wait") {
+    if mode.starts_with("job-wait") || mode.starts_with("job-spool") {
         let mut screen = WrkJob::with_session(number, session);
         screen.handle_key(KeyEvent::from(KeyCode::F(11)));
+        if mode.starts_with("job-spool") {
+            screen.handle_key(KeyEvent::from(KeyCode::F(11)));
+            screen.handle_key(KeyEvent::from(KeyCode::F(11)));
+        }
         let display = render(&mut screen);
-        if mode == "job-wait-denied" {
+        if mode == "job-spool" || mode == "job-spool-revoked" {
+            assert!(display.contains(&format!("Spool {}", args[4])));
+            assert!(!display.contains("Synthetic batch report"));
+            if mode == "job-spool-revoked" {
+                println!("READY");
+                io::stdout().flush().unwrap();
+                let mut line = String::new();
+                io::stdin().read_line(&mut line).unwrap();
+                screen.handle_key(KeyEvent::from(KeyCode::F(5)));
+                let display = render(&mut screen);
+                assert!(display.contains("CPF0001"));
+                assert!(!display.contains(&format!("Spool {}", args[4])));
+            }
+        } else if mode == "job-spool-denied" {
+            assert!(display.contains("CPF0001"));
+            assert!(!display.contains("REPORT"));
+        } else if mode == "job-wait-denied" {
             assert!(display.contains("CPF0001"));
             assert!(!display.contains("QSYS/FIXMSG"));
         } else {
@@ -75,6 +95,56 @@ fn main() {
         let display = render(&mut screen);
         assert!(display.contains("CPF0001"));
         assert!(!display.contains("Continue native job?"));
+    } else if mode.starts_with("receipt") || mode.starts_with("removal") {
+        let removal = mode.starts_with("removal");
+        key(&mut screen, KeyCode::Char(if removal { '4' } else { '7' }));
+        key(&mut screen, KeyCode::Enter);
+        assert!(render(&mut screen).contains(if removal {
+            "Delete message history"
+        } else {
+            "Confirm receipt"
+        }));
+        for (width, height) in [(80, 24), (132, 27)] {
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            terminal.draw(|f| screen.render(f)).unwrap();
+            let b = terminal.backend().buffer();
+            let cells=(0..height).map(|y|(0..width).map(|x|{let c=&b[(x,y)];serde_json::json!({"text":c.symbol(),"fg":format!("{:?}",c.fg),"bg":format!("{:?}",c.bg),"underline":false})}).collect::<Vec<_>>()).collect::<Vec<_>>();
+            captures.push(serde_json::json!({"width":width,"height":height,"cells":cells}));
+        }
+        if mode == "receipt-revoked" || mode == "removal-revoked" {
+            println!("READY");
+            io::stdout().flush().unwrap();
+            let mut line = String::new();
+            io::stdin().read_line(&mut line).unwrap();
+        }
+        key(
+            &mut screen,
+            if mode == "receipt-cancel" || mode == "removal-cancel" {
+                KeyCode::F(12)
+            } else {
+                KeyCode::Enter
+            },
+        );
+        let display = render(&mut screen);
+        match mode.as_str() {
+            "receipt" => {
+                assert!(display.contains("ATTENDED"));
+                assert!(display.contains(&args[4]));
+            }
+            "receipt-cancel" => assert!(display.contains("no confirmation sent")),
+            "receipt-denied" => assert!(display.contains("Receipt not confirmed")),
+            "removal" => {
+                assert!(display.contains("history removed"));
+                assert!(!display.contains(&args[4]));
+            }
+            "removal-cancel" => assert!(display.contains("no deletion sent")),
+            "removal-denied" => assert!(display.contains("Removal not confirmed")),
+            "receipt-revoked" | "removal-revoked" => {
+                assert!(display.contains("CPF0001"));
+                assert!(!display.contains(&args[4]));
+            }
+            _ => panic!("unknown message administration mode"),
+        }
     } else if mode == "inspect" {
         key(&mut screen, KeyCode::Char('5'));
         key(&mut screen, KeyCode::Enter);

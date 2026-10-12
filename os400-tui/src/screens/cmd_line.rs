@@ -426,7 +426,9 @@ impl CommandLine {
                     format!("OPTION({}) CONFIRM({})", option, confirm),
                 ))
             }
-            "WRKACTJOB" => Some(ScreenResult::goto(ScreenId::WorkManagement)),
+            "WRKACTJOB" | "WRKUSRJOB" => {
+                Some(ScreenResult::with_data(ScreenId::WorkManagement, command))
+            }
             "WRKLIB" => Some(ScreenResult::goto(ScreenId::WrkLib)),
             "WRKOBJ" => Some(ScreenResult::goto(ScreenId::ObjectBrowser)),
             "WRKUSRPRF" => Some(ScreenResult::goto(ScreenId::UserProfiles)),

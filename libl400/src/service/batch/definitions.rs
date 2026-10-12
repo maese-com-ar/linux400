@@ -24,11 +24,17 @@ struct Class {
 }
 impl Class {
     fn validate(&self) -> io::Result<()> {
-        if !matches!(self.version, 1 | 2)
-            || (self.version == 2) != self.previous.is_some()
+        let elapsed_max = if self.version == 3 {
+            crate::scheduler::execution::MAX_SECONDS
+        } else {
+            30
+        };
+        if !matches!(self.version, 1..=3)
+            || (self.version == 1 && self.previous.is_some())
+            || (self.version == 2 && self.previous.is_none())
             || !(1..=20).contains(&self.cpu_seconds)
             || !(64..=2048).contains(&self.memory_mb)
-            || !(1..=30).contains(&self.elapsed_seconds)
+            || !(1..=elapsed_max).contains(&self.elapsed_seconds)
         {
             return Err(invalid("Unsupported class version or runner limits"));
         }
@@ -468,7 +474,7 @@ pub(in crate::service) fn command(session: &Session, request: &Request) -> io::R
     };
     let spec = required(key)?;
     let bytes = if cls {
-        let c = if create {
+        let mut c = if create {
             Class {
                 version: 1,
                 previous: None,
@@ -485,6 +491,9 @@ pub(in crate::service) fn command(session: &Session, request: &Request) -> io::R
         } else {
             read::<Class>(session, spec, "*CLS")?.0
         };
+        if create && c.elapsed_seconds > 30 {
+            c.version = 3;
+        }
         c.validate()?;
         serde_json::to_vec(&c)?
     } else {
@@ -578,6 +587,52 @@ mod tests {
         .unwrap();
     }
     #[test]
+    fn extended_class_requires_v3_and_preserves_legacy_and_default_limits() {
+        let mut c = Class {
+            version: 1,
+            cpu_seconds: 1,
+            memory_mb: 64,
+            elapsed_seconds: 30,
+            previous: None,
+        };
+        c.validate().unwrap();
+        c.elapsed_seconds = 31;
+        assert!(c.validate().is_err());
+        c.version = 2;
+        c.previous = Some(DefinitionRef {
+            spec: "QGPL/OLD".into(),
+            id: "old-id".into(),
+            digest: "a".repeat(64),
+        });
+        assert!(c.validate().is_err());
+        c.version = 3;
+        for seconds in [1, 30, 45, 120] {
+            c.elapsed_seconds = seconds;
+            c.validate().unwrap();
+        }
+        for seconds in [0, 121, u64::MAX] {
+            c.elapsed_seconds = seconds;
+            assert!(c.validate().is_err());
+        }
+        let (_root, _manager, session) = super::super::tests::fixture();
+        let normal = execute(&session, "L400CRTCLS", "CLS(QGPL/DEFAULT)").unwrap();
+        assert!(normal.succeeded());
+        let normal = read::<Class>(&session, "QGPL/DEFAULT", "*CLS").unwrap().0;
+        assert_eq!(normal.version, 1);
+        assert_eq!(normal.elapsed_seconds, 30);
+        let extended = execute(
+            &session,
+            "L400CRTCLS",
+            "CLS(QGPL/LONGCLS) CPUSEC(1) MEMMB(64) TIMEOUT(45)",
+        )
+        .unwrap();
+        assert!(extended.succeeded());
+        let extended = read::<Class>(&session, "QGPL/LONGCLS", "*CLS").unwrap().0;
+        assert_eq!(extended.version, 3);
+        assert!(extended.previous.is_none());
+    }
+
+    #[test]
     fn immutable_definitions_apply_defaults_and_pin_identity_content() {
         let (_r, m, s) = super::super::tests::fixture();
         setup(&s);
@@ -607,7 +662,7 @@ mod tests {
         for args in [
             "CLS(QGPL/BAD) CPUSEC(0)",
             "CLS(QGPL/BAD) MEMMB(2049)",
-            "CLS(QGPL/BAD) TIMEOUT(31)",
+            "CLS(QGPL/BAD) TIMEOUT(121)",
             "CLS(QTEMP/BAD)",
             "CLS(QGPL/BAD) USER(ROOT)",
             "CLS(QGPL/BAD) FOO",

@@ -33,7 +33,7 @@ El menú principal conserva la organización habitual de tareas. Las funciones e
 
 Referencia de presentación y operación: [entorno de usuario IBM i](https://www.ibm.com/docs/en/i/7.5.0?topic=strategy-setting-up-your-user-environment) y [pantallas con opciones y teclas](https://www.ibm.com/docs/en/i/7.6.0?topic=programs-removing-program-objects-from-debug-session).
 
-SBMJOB utiliza la conexión compartida cuando la consola tiene sesión autenticada. CMD admite actualmente CALL PGM(...); JOB y JOBQ son obligatorios y la identidad USER se presenta sin edición. El envío omite USER en el protocolo y conserva el contexto de la sesión. Tras admisión durable vuelve a la pantalla anterior y deja el número de job en el mensaje del servicio. Un CPF de rechazo mantiene el formulario; una pérdida de transporte no reconecta ni reenvía automáticamente y no cambia a la ruta local. En modo local, una salida CLI no cero también se informa como error. La pantalla de trabajos usa WRKUSRJOB USER(*ALL) para presentar pendientes, intentos e historial autorizados por el servicio; muestra Number y JobQ. Opciones 3/6/4/8 operan por número durable con la misma sesión: hold/release, confirmación de end y WRKJOB. La identidad capturada se revalida antes de cada control; un cambio de propietario o error cancela las opciones restantes. WRKJOB consulta metadata y DSPJOBLOG autenticados y conserva una caché sólo hasta la siguiente consulta; spool y call stack indican su límite pendiente. Errores CPF/transporte no habilitan consulta ni control local. La ruta local explícita conserva PID y no migra su registry.
+SBMJOB utiliza la conexión compartida cuando la consola tiene sesión autenticada. CMD admite actualmente CALL PGM(...); JOB y JOBQ son obligatorios y la identidad USER se presenta sin edición. El envío omite USER en el protocolo y conserva el contexto de la sesión. Tras admisión durable vuelve a la pantalla anterior y deja el número de job en el mensaje del servicio. Un CPF de rechazo mantiene el formulario; una pérdida de transporte no reconecta ni reenvía automáticamente y no cambia a la ruta local. En modo local, una salida CLI no cero también se informa como error. La pantalla de trabajos usa WRKUSRJOB USER(*ALL) para presentar pendientes, intentos e historial autorizados por el servicio; muestra Number y JobQ. Opciones 3/6/4/8 operan por número durable con la misma sesión: hold/release, confirmación de end y WRKJOB. La identidad capturada se revalida antes de cada control; un cambio de propietario o error cancela las opciones restantes. WRKJOB consulta metadata y DSPJOBLOG autenticados y conserva una caché sólo hasta la siguiente consulta; Spool consulta WRKSPLF JOB con número/sesión/origen exactos y autoridad vigente; call stack conserva su límite pendiente. Errores CPF/transporte no habilitan consulta ni control local. La ruta local explícita conserva PID y no migra su registry.
 
 Los comandos de data areas autenticadas ofrecen prompting del subconjunto D05A: CRTDTAARA TYPE(*CHAR) LEN(1..2000), CHGDTAARA VALUE y rangos POS/LEN, DSPDTAARA/RTVDTAARA. El contenido es ASCII imprimible fijo, preserva espacios y rechaza truncamiento/tipos restantes. Se ejecutan por sesión del servicio; no existe pantalla dedicada. CL compilado por backend C recupera mediante CLVAR con destino local *CHAR LEN literal y rechazo de truncamiento; no es un parámetro remoto ni certificación de la ABI tipada general. Ver [D05A](architecture/D05A-data-areas.md).
 
@@ -240,7 +240,7 @@ gap/ambigüedad no revisada rechaza la serie entera. WRKJOB y L400DSPSER muestra
 CADENCE al final de las columnas. F4 conserva REPEAT/COUNT vacíos para one-shot;
 los controles revisados siguen siendo pendientes y requieren autoridad actual.
 
-Núcleo interno de cursor durable (schema10): ventana/lote1..32 y ledger atómico,
+Núcleo interno de cursor durable (schema11; ledger incorporado en10): ventana/lote1..32 y ledger atómico,
 TZif capturado, bloqueo explícito y controles revisados, probados en userspace.
 El adaptador autenticado y tick siguen pendientes: COUNT indefinido y comandos
 operativos de cursor no están habilitados. La interfaz actual conserva metadata31
@@ -340,3 +340,120 @@ Los programas CL C con MONMSG aceptan identificadores CPF literales completos
 alfanumérico no captura otro error por conversión numérica. Filtros malformados
 o no CPF se rechazan al compilar; los patrones de familia y escape real
 siguen pendientes. [Límites D05G](architecture/D05G-cpf-monitors.md).
+
+## Orientación explícita de experiencia —2026-10-10
+
+Andrés prioriza forma de trabajo, look and feel y UX, sin exigir compatibilidad
+o interoperabilidad IBM/5250. Variables MSGF usan PARMS y ARG1..ARG8 textuales,
+{n} en el template, y errores de uso que indican qué corregir. Literales
+existentes permanecen iguales; el usuario ve texto expandido. Diagnóstico
+técnico debe estar disponible a administración autorizada, separado del flujo
+normal; no se esconden fallos ni se presentan capacidades inexistentes.
+
+Entrada SSH implementada en el template y comprobada con OpenSSH/TUI real
+en fixture offline descartable (no deployment/ISO certificado):
+entrada directa a terminal del producto, nunca bash/sh; exit/fallo cierra la
+conexión o permanece dentro del producto sin fallback a shell. Identidad SSH
+no permite adoptar otro UID/perfil ni saltar autoridades. Administración y
+mantenimiento necesitan política explícita dentro del producto; entradas de
+rescate externas requieren aprobación específica y no se crean implícitamente.
+No hay autorización aquí para configurar sshd, shells, cuentas, permisos o
+accesos reales de Oracle/host. Ocho pruebas PTY cloud verifican entrada, identidad, cierre y rechazos. El
+preflight SSH se ejecuta antes de perfiles/bootstrap/rescate y reemplaza el
+lanzador por la TUI; no reinicia al terminar. No cambia cuentas ni servidor.
+Ver [contrato SSH](architecture/ssh-terminal-entry.md).
+
+E2E23 verifica key auth sintética, Sign On/entrada coherente, UID1001,
+80x24/132x27, F3, desconexión y SIGTERM de TUI con cierre/restauración del
+cliente. No demuestra login posterior al runtime ni acceso de producción listo.
+
+Confirmar recibido (7) marca atendido conservando mensaje, respuesta y origen;
+no es Responder (6), no elimina ni libera capacidad. Sólo consultas respondidas
+o mensajes INFO/DIAG pueden confirmarse. Se revisa antes de enviar y se
+reautorizan lectura/confirmación; F12 cancela, fallos no reintentan solos.
+DSPMSG mantiene STATE original y añade ATTENDED(YES/NO); la tabla muestra
+ATTENDED con historial visible. La opción 4 «Delete history» es una acción
+administrativa separada con revisión explícita: sólo retira contenido ya atendido,
+requiere *ALL actual y no se ejecuta desde confirmar. Conserva números, auditoría
+y decisiones de reintento; no conserva texto/respuesta/argumentos retirados. Una
+espera viva impide la retirada. F12 cancela y la pantalla no reenvía ante
+incertidumbre; un refresh revocado borra la vista y muestra el error.
+
+L400DLTMSG MSGQ(...) MSGKEY(...) KEY(...) exige una clave durable para reintentos
+y devuelve REMOVED; SNDPGMMSG exacto posterior devuelve el número original
+con REMOVED, sin readmitir. ACK y reply exactos conservan sus decisiones previas.
+L400WAITMSG propio falla visiblemente si la respuesta fue retirada. El límite
+separado de 4096 decisiones retiradas no expira claves ni promete retención
+ilimitada. Contrato y límites pendientes: D05L; ningún gate F05/full aceptado.
+
+La pestaña Wait de WRKJOB muestra HISTORY_REMOVED/Active NO si el contenido
+fue retirado administrativamente. Mantiene identidad de job/sesión/cola/número
+y explica que no existe respuesta disponible. Es observación, no entrega ni
+reanudación; F5 reautoriza y una denegación limpia los datos anteriores. El
+intento durable mantiene su resultado original y no se adopta otra sesión.
+
+RCVMSG autenticado permite lectura no destructiva de *FIRST o número positivo,
+con WAIT0..30 para llegada y RMV(*NO). F4/ayuda usan metadata40. EMPTY/TIMEOUT
+no son respuestas de operador; lectura no confirma/consume ni elimina. CL C
+admite MSG/STATE/RPY/KEYVAR como salidas distintas y no usa fallback local.
+Contrato y límites en [D05R](architecture/D05R-nonconsuming-reception-driver-contract.md).
+DSPJOBLOG muestra también intenciones/resultados batch correlacionados de D05Q,
+incluida historia incompleta tras caída, sin inferir éxito de una intención.
+
+WRKSPLF JOB(n) selecciona spool por asociación durable y requiere autorización
+actual de JOBQ/SBSD y OUTQ. WRKJOB/Spool muestra sólo metadatos, sin payload ni
+fallback local; errores o fila de otro origen vacían la vista. Contrato D05S;
+metadata41 conserva F4/ayuda comunes. Delivered del driver sintético no acredita
+impresión/exportación real ni PRTF.
+
+Continuación 2026-10-11: ayuda/prompting metadata45 expone CHGOBJOWN y
+RNMOBJ OBJTYPE(*OUTQ) NEWOBJ(nombre); [D05Y](architecture/D05Y-ibm-outq-ownership-rename.md)
+define el subset sintético, revocación/retención de autoridad y renombre de cola
+registrada vacía. No añade un formulario de transferencia de writer ni cambia
+las confirmaciones individuales de las tandas existentes.
+
+Metadata46 incorpora SEQ/KEYLEN/KEYHEX/KEYORDER(EQ)/PEEK para DTAQ por clave
+[D05Z](architecture/D05Z-keyed-data-queue-equality.md). El visor FIFO existente
+no conserva KEYHEX entre acciones; operación keyed se limita a comandos de
+sesión hasta implementar su vista específica.
+
+D05AA/metadata47: DSPDTAQ abre atributos de cola keyed sin leer entradas; F8
+elige clave hex exacta, F4/F5 y envío/recepción la conservan. F7 confirma la
+entrada más antigua de esa clave, no la fila seleccionada. Sin filtro no hay
+efectos; entrada inválida, echo distinto, revocación y ACK fallido purgan o
+detienen la operación sin replay. Ayuda visible80×24/132×27.
+
+Metadata48/D05AB enumera seis operadores RCVDTAQ. Resultado estructurado
+distingue SEARCH_KEYHEX original de KEYHEX elegida; la vista D05AA permanece
+EQ y conserva sus recorridos. No equiparar bytes UTF-8 con colación IBM.
+
+D05AC/metadata49: F8 edita clave y Tab/Shift-Tab cambia comparación. Vista
+relacional muestra claves reales en orden clave/FIFO. F7 muestra candidata
+observada y confirma primera actual; recibo informa clave consumida sin
+sobrescribir umbral. F6 envía a la clave exacta del umbral, sin usar operador.
+Identidad, grant y ACK se revalidan; error purga sin replay.
+
+Metadata50/D05AD: WRKACTJOB usa consulta activa en lugar de WRKUSRJOB;
+WRKUSRJOB USER(*CURRENT|*ALL) conserva historial y SBMJOB vuelve al historial
+del usuario para ver queued. F11/WRKJOB muestran observación actual de proceso
+CPUms y RSS estimado, no cuotas/enforcement. No PID reutilizado ni cero ficticio.
+
+CALL distingue en el diagnóstico desconexión del llamador, vencimiento del plazo
+elapsed y cancelación explícita. SBMJOB permanece independiente de la conexión
+remitente. ENDJOB conserva intención durable y estado terminal después de reaping;
+los efectos DB ya confirmados permanecen visibles. No implica nuevos límites para
+jobs largos: [D05AE](architecture/D05AE-bounded-call-lifecycle.md).
+
+D05AF (metadata51) añade HOST_EXECUTION_SECONDS/EFFECTIVE_EXECUTION_SECONDS a
+WRKACTJOB/WRKUSRJOB/WRKJOB; F11 y detalle muestran presupuesto Linux capturado.
+`--batch-execution-seconds` pertenece al arranque del runtime, rango1..120/default30,
+no se acepta desde SBMJOB. Con clase se conserva el TIMEOUT inferior; sin clase un
+host explícito permite la ejecución prolongada acotada de integración. *IMMED
+cancela espera SQL además del grupo nativo; *CNTRLD conserva contrato vigente.
+Ver [D05AF](architecture/D05AF-finite-batch-host-budget.md).
+
+D05AG (metadata52): L400CRTCLS/L400REVCLS admiten TIMEOUT Linux1..120.
+31..120 requiere CLS v3 explícita; v1/v2 conservan máximo30/default30.
+El plazo efectivo sigue siendo mínimo(host capturado, clase); con presupuesto AS
+de cola/subsistema se exige clase y se reserva MEMMB.
+[Contrato](architecture/D05AG-classified-long-batch.md).

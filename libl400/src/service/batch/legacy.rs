@@ -338,6 +338,12 @@ mod tests {
     }
     #[test]
     fn legacy_route_rejects_bound_job_and_stale_nss_and_preserves_new_dispatch_identity() {
+        // Same reopen/fork isolation used by the existing legacy recovery test.
+        if crate::isolated_process_test(
+            "service::batch::legacy::tests::legacy_route_rejects_bound_job_and_stale_nss_and_preserves_new_dispatch_identity",
+        ) {
+            return;
+        }
         let (root, manager, mut owner, n) = fixture(None, false);
         let p = preview(&mut owner, n);
         let submitted = run(&mut owner, "SBMJOB", "CMD(CALL PGM(QGPL/TRUE)) JOB(NEW)");

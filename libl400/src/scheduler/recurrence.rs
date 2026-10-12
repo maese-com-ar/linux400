@@ -42,6 +42,7 @@ pub(super) fn validate(state: &Snapshot) -> io::Result<()> {
             || first.context != job.context
             || first.priority != job.priority
             || first.policy != job.policy
+            || first.host_execution_seconds != job.host_execution_seconds
             || first.binding != job.binding
         {
             return Err(invalid("Recurrence admission changed"));
@@ -258,6 +259,7 @@ impl Scheduler {
                         command: admission.command.clone(),
                         priority: admission.priority,
                         policy: admission.policy.clone(),
+                        host_execution_seconds: admission.host_execution_seconds,
                         binding: state.catalog_queues.get(&admission.queue).cloned(),
                         occurrence: Some(occurrence),
                         cursor: None,
@@ -304,7 +306,36 @@ mod tests {
             context: context(),
             priority: 50,
             policy: None,
+            host_execution_seconds: execution::DEFAULT_SECONDS,
         }
+    }
+    #[test]
+    fn finite_series_captures_same_host_limit_and_rejects_member_drift() {
+        let (_root, mut scheduler) = fixture(4);
+        let mut a = admission();
+        a.host_execution_seconds = 45;
+        let dates = daily(
+            "2030-01-01T00:00:00",
+            "Etc/UTC",
+            3,
+            Fold::Reject,
+            MissedPolicy::RunOnce,
+        );
+        let id = scheduler.submit_series(a, dates).unwrap();
+        assert!(
+            scheduler
+                .state
+                .jobs
+                .values()
+                .all(|j| j.host_execution_seconds == 45)
+        );
+        let mut corrupt = scheduler.state.clone();
+        corrupt
+            .jobs
+            .get_mut(&(id + 1))
+            .unwrap()
+            .host_execution_seconds = 30;
+        assert!(corrupt.validate().is_err());
     }
     fn controlled() -> (tempfile::TempDir, Scheduler, u64, i64) {
         let (r, mut s) = fixture(4);
@@ -728,7 +759,7 @@ mod tests {
         )
         .unwrap();
         let migrated = Scheduler::open(&r.path().join("scheduler")).unwrap();
-        assert_eq!(migrated.snapshot().unwrap().version, 10);
+        assert_eq!(migrated.snapshot().unwrap().version, super::VERSION);
         assert_eq!(migrated.snapshot().unwrap().jobs, legacy.jobs);
         assert_eq!(migrated.snapshot().unwrap().resources, legacy.resources);
     }

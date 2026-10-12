@@ -1,27 +1,26 @@
-# D05H — Próximo contrato de mensajes: propuesta pendiente
+# D05H — Variables UTF-8 y criterio ACK adoptados; retención operacional pendiente
 
-2026-10-10. Propuesta para F05/R06, no contrato aprobado ni función habilitada.
+2026-10-10. Decisión UTF-8 adoptada por Andrés el2026-10-10T14:25:30.095058Z; Criterio ACK aprobado2026-10-10T15:14:16.343068+00:00: atendido con historial; eliminación administrativa separada, sin automatismo ni plazo inventado.
 Fuentes accesibles: [D05B](D05B-inquiries.md), [D05F](D05F-message-files.md),
 [D03A](D03A-granular-authorities.md), messaging.rs y auth_granular.rs.
 No se reintenta ni elude el HTTP403 de IBM; no se atribuye compatibilidad IBM.
-La demo ISO+PostgreSQL sigue pendiente de la aprobación específica de /dev/null;
-esta propuesta no la resuelve ni cambia ese patch.
+La aprobación de /dev/null y aplicación en ba2334e superaron ese bloqueo
+inicial: PostgreSQL arrancó en la ISO. El recorrido completo sigue pendiente
+tras el fallo posterior de metadata temporal corregido en4659144, aún sin
+verificación ISO. Esta propuesta no adopta contratos ni modifica ese patch.
 
 | Requisito | Base vigente | Decisión que falta / propuesta mínima |
 | --- | --- | --- |
-| Sustitución MSGF | Texto literal inmutable, catálogo v1; schema3 copia tipo/texto y Source estable. | Elegir un subconjunto Linux400 explícito de parámetros *CHAR UTF-8 frente a MSGDTA binario compatible IBM. Recomiendo primero *CHAR UTF-8 acotado, parámetros declarados y separados, sin conversiones implícitas; definir aridad, longitudes y sintaxis/escape antes de codificar. |
+| Sustitución MSGF | Literales preservados; catálogo v2 y source durable v4. | Adoptado: *CHAR UTF-8 explícito, PARMS/ARG1..ARG8, templates numerados, sin requisito binario/interoperabilidad IBM. [Contrato D05I](D05I-utf8-message-variables.md). |
 | Recepción/ACK | DSPMSG y L400WAITMSG no consumen; Read exige OBJOPR+READ y RemoveMessage ya exige USE+DELETE. | Definir si ACK marca entrega/consumo conservando historial o elimina payload. Recomiendo separar lectura no destructiva y ACK revisado por queue ID+número; conservar una decisión durable/idempotente y negar ACK obsoleto. Definir pendientes/answered, waits y dedup antes del endpoint; no prometer exactly-once. |
 | Retención | Todos los estados ocupan64 registros/cola,4096 globales y16MiB JSON; no evicción/purge. No hay timestamps de mensaje. | Definir elegibilidad, duración/reloj, referencias vivas y horizonte de deduplicación. Recomiendo ninguna purga automática inicial; política explícita sobre terminales y tombstones antes de liberar capacidad. No deducir edad de mtime, número o UUID de job. |
 
-Recomiendo elegir **sustitución *CHAR UTF-8 explícita** como próximo contrato:
-no destruye historial ni necesita reloj/ACK. Si se adopta, detallar primero
-formato de definición versionado, delimitadores/escape,1–N parámetros tipados,
-límites de entrada y resultado (sin truncar), rechazo de campos dinámicos o
-sobrantes, migración del catálogo v1 y representación durable de argumentos.
-Retry debe comparar argumentos y origen además del texto expandido; de otro
-modo dos entradas diferentes que producen el mismo texto se confundirían.
-La expansión usa la definición ya autorizada bajo el mismo lock/identidad,
-no abre un catálogo desde el programa ni hace fallback literal.
+La primera decisión está resuelta: implementar variables UTF-8 con experiencia
+coherente del producto. Versiones, escape y almacenamiento son detalles técnicos
+resueltos en D05I; no se piden decisiones rutinarias al usuario. La expansión
+usa el catálogo ya autorizado bajo el mismo lock/identidad; retry compara
+argumentos y origen, no sólo el texto expandido. Literales antiguos no se
+interpretan como templates. No se persigue formato binario MSGDTA.
 
 Recepción/retención dependen de una decisión sobre historial versus eliminación:
 eliminar una inquiry y su key rompe retries existentes; conservar tombstones
@@ -48,3 +47,13 @@ exacta constan en [checkpoint](../plan/resume.md); F05–F13/gates siguen abiert
 
 Los *PGM CL ya compilados requieren recompilación para incorporar D05G/MONMSG;
 las pruebas nuevas de capacidad no modifican esa ABI ni su lowering.
+
+## Recomendación actual de ACK/retención
+
+[D05J](D05J-ack-retention-recommendation.md) concreta la recomendación: confirmar
+recibido conserva historial; eliminación administrativa explícita separada, sin
+purga automática inicial. Decisión funcional recibida: conservar historial. Implementación ACK y límites
+actuales en [D05K](D05K-attended-messages.md); eliminación administrativa requiere
+su contrato de dedup/referencias antes de activar código. No se supone aprobación
+por tiempo transcurrido ni se purgan datos reales.
+Aridad/JSON/locking/versiones no requieren decisión del usuario.

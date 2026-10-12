@@ -21,10 +21,11 @@ impl Manager {
             return Err(invalid("OUTQ lifecycle requires keyword parameters"));
         }
         let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
-        let allowed = if command == "CRTOUTQ" {
-            vec!["OUTQ", "TEXT"]
-        } else {
-            vec!["OUTQ", "OBJID", "CONFIRM"]
+        let allowed = match command {
+            "CRTOUTQ" => vec!["OUTQ", "TEXT"],
+            "RNMOBJ" => vec!["OBJ", "OBJTYPE", "NEWOBJ", "OBJID"],
+            "L400RNMOUTQ" => vec!["OUTQ", "OBJID", "NEWNAME", "CONFIRM"],
+            _ => vec!["OUTQ", "OBJID", "CONFIRM"],
         };
         if fields.keys().any(|k| !allowed.contains(&k.as_str())) {
             return Err(invalid(
@@ -37,7 +38,11 @@ impl Manager {
                 .filter(|v| !v.is_empty())
                 .ok_or_else(|| invalid(format!("{key} required")))
         };
-        let spec = required("OUTQ")?;
+        let standard = command == "RNMOBJ";
+        if standard && required("OBJTYPE")? != "*OUTQ" {
+            return Err(invalid("Only OUTQ uses spool rename"));
+        }
+        let spec = required(if standard { "OBJ" } else { "OUTQ" })?;
         let names: Vec<_> = spec.split('/').collect();
         if names.len() != 2
             || names
@@ -50,9 +55,16 @@ impl Manager {
         if text.len() > 256 || text.chars().any(char::is_control) {
             return Err(invalid("Invalid OUTQ text"));
         }
-        if command == "DLTOUTQ" && required("CONFIRM")? != "*YES" {
-            return Err(invalid("DLTOUTQ requires CONFIRM(*YES)"));
+        if command != "CRTOUTQ" && !standard && required("CONFIRM")? != "*YES" {
+            return Err(invalid("OUTQ lifecycle requires CONFIRM(*YES)"));
         }
+        let new_name = if command == "L400RNMOUTQ" || standard {
+            let name = required(if standard { "NEWOBJ" } else { "NEWNAME" })?;
+            object::validate_object_name(name).map_err(invalid)?;
+            Some(name)
+        } else {
+            None
+        };
         let _write = catalog
             .try_write()
             .map_err(|_| invalid("Catalog busy; retry OUTQ lifecycle"))?;
@@ -101,8 +113,8 @@ impl Manager {
             ));
         }
         let (q, _) = self.authorize(session, spec, L400Authority::All, None)?;
-        if required("OBJID")? != &q.object_id {
-            return Err(invalid("OUTQ identity changed; refresh before delete"));
+        if (!standard || fields.contains_key("OBJID")) && required("OBJID")? != &q.object_id {
+            return Err(invalid("OUTQ identity changed; refresh before lifecycle"));
         }
         let mut storage = self
             .store
@@ -114,6 +126,67 @@ impl Manager {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e),
             }
+        }
+        if let Some(name) = new_name {
+            let destination = library.join(name);
+            match fs::symlink_metadata(&destination) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+                Ok(_) => {
+                    return Err(invalid(
+                        "OUTQ rename destination exists; no overwrite or alias",
+                    ));
+                }
+            }
+            if let Some(store) = storage.as_mut()
+                && store.queue(&q.object_id)?.is_some()
+            {
+                let next = QueueRef {
+                    name: name.clone(),
+                    ..q.clone()
+                };
+                store.check_queue_rename(&q, &next)?;
+                let writer_names: Vec<_> = store
+                    .writers()?
+                    .iter()
+                    .filter(|w| w.queue == q.object_id)
+                    .map(|w| &w.name)
+                    .collect();
+                let workers = self
+                    .workers
+                    .lock()
+                    .map_err(|_| invalid("Writer registry unavailable"))?;
+                let joining = self
+                    .joining
+                    .lock()
+                    .map_err(|_| invalid("Writer join registry unavailable"))?;
+                if writer_names
+                    .iter()
+                    .any(|n| workers.contains_key(*n) || joining.contains_key(*n))
+                {
+                    return Err(invalid(
+                        "OUTQ writer is still in use; finish joining before rename",
+                    ));
+                }
+                crate::context::with_context(&ctx, || {
+                    super::super::filesystem::rename_registered_output_queue(
+                        &self.root,
+                        &path,
+                        &destination,
+                        store,
+                        &q,
+                        &next,
+                    )
+                })?;
+            } else {
+                crate::context::with_context(&ctx, || {
+                    super::super::filesystem::move_or_delete(&self.root, &path, Some(&destination))
+                })?;
+            }
+            return Ok(Response::status(
+                "CPF0000",
+                "Empty synthetic OUTQ renamed in same library; identity, owner, grants and history preserved",
+            ));
         }
         if let Some(store) = storage.as_ref()
             && store.queue(&q.object_id)?.is_some()
@@ -155,6 +228,144 @@ mod tests {
             .into(),
         )
         .unwrap();
+    }
+    #[test]
+    fn unregistered_rename_preserves_identity_ownership_grants_and_rejects_retry_collision() {
+        if crate::isolated_process_test(
+            "service::spool::lifecycle::tests::unregistered_rename_preserves_identity_ownership_grants_and_rejects_retry_collision",
+        ) {
+            return;
+        }
+        let (root, m, s, _, _) = fixture();
+        setup(root.path(), &s);
+        run(
+            &m,
+            &s,
+            "CRTOUTQ",
+            "OUTQ(QSYS/OLDQ) TEXT('synthetic rename')",
+        )
+        .unwrap();
+        let from = root.path().join("QSYS/OLDQ");
+        let to = root.path().join("QSYS/NEWQ");
+        let id = super::super::super::filesystem::object_id(&from).unwrap();
+        let attrs = xattr::list(&from)
+            .unwrap()
+            .map(|k| {
+                let v = xattr::get(&from, &k).unwrap();
+                (k, v)
+            })
+            .collect::<Vec<_>>();
+        let raw = format!("OUTQ(QSYS/OLDQ) NEWNAME(NEWQ) OBJID({id}) CONFIRM(*YES)");
+        run(&m, &s, "L400RNMOUTQ", &raw).unwrap();
+        assert!(!from.exists());
+        assert_eq!(super::super::super::filesystem::object_id(&to).unwrap(), id);
+        for (k, v) in attrs {
+            if k != crate::object::L400_CHANGED_ATTR {
+                assert_eq!(xattr::get(&to, &k).unwrap(), v);
+            }
+        }
+        assert!(run(&m, &s, "L400RNMOUTQ", &raw).is_err());
+        assert!(!root.path().join(".spool").exists());
+        assert!(
+            run(
+                &m,
+                &s,
+                "L400RNMOUTQ",
+                &format!("OUTQ(QSYS/NEWQ) NEWNAME(NEWQ) OBJID({id}) CONFIRM(*YES)")
+            )
+            .is_err()
+        );
+        super::super::super::filesystem::recover(root.path()).unwrap();
+        assert_eq!(super::super::super::filesystem::object_id(&to).unwrap(), id);
+    }
+    #[test]
+    fn rename_requires_review_confirmation_library_change_and_rejects_paths_or_aliases() {
+        if crate::isolated_process_test(
+            "service::spool::lifecycle::tests::rename_requires_review_confirmation_library_change_and_rejects_paths_or_aliases",
+        ) {
+            return;
+        }
+        let (root, m, s, other, q) = fixture();
+        setup(root.path(), &s);
+        auth::set_object_authorities(
+            &q,
+            &[
+                (s.context.identity.profile.clone(), L400Authority::All),
+                (other.context.identity.profile.clone(), L400Authority::All),
+                ("*PUBLIC".into(), L400Authority::Exclude),
+            ]
+            .into(),
+        )
+        .unwrap();
+        let id = super::super::super::filesystem::object_id(&q).unwrap();
+        let raw = format!("OUTQ(QSYS/FIXOUTQ) NEWNAME(NEWQ) OBJID({id}) CONFIRM(*YES)");
+        assert!(run(&m, &other, "L400RNMOUTQ", &raw).is_err());
+        for bad in [
+            raw.replace(&id, "stale"),
+            raw.replace("*YES", "*NO"),
+            raw.replace("NEWNAME(NEWQ)", "NEWNAME(QGPL/NEWQ)"),
+            format!("{raw} USER(ROOT)"),
+        ] {
+            assert!(run(&m, &s, "L400RNMOUTQ", &bad).is_err());
+        }
+        std::os::unix::fs::symlink("missing", root.path().join("QSYS/NEWQ")).unwrap();
+        assert!(run(&m, &s, "L400RNMOUTQ", &raw).is_err());
+        assert!(q.exists());
+        assert_eq!(super::super::super::filesystem::object_id(&q).unwrap(), id);
+        assert!(!root.path().join(".spool").exists());
+    }
+    #[test]
+    fn empty_registered_rename_preserves_hold_writer_and_cancelled_history() {
+        if crate::isolated_process_test(
+            "service::spool::lifecycle::tests::empty_registered_rename_preserves_hold_writer_and_cancelled_history",
+        ) {
+            return;
+        }
+        for registration in ["held", "writer", "terminal"] {
+            let (root, m, s, _, q) = fixture();
+            setup(root.path(), &s);
+            rights(&q, &s, L400Authority::All);
+            match registration {
+                "held" => {
+                    run(&m, &s, "HLDOUTQ", "OUTQ(QSYS/FIXOUTQ)").unwrap();
+                }
+                "writer" => {
+                    run(
+                        &m,
+                        &s,
+                        "L400CRTWTR",
+                        "OUTQ(QSYS/FIXOUTQ) WTR(STOPPED) DEST(SINK)",
+                    )
+                    .unwrap();
+                }
+                _ => {
+                    admit(&m, &s);
+                    run(&m, &s, "DLTSPLF", "SPLF(1) CONFIRM(*YES)").unwrap();
+                }
+            }
+            let id = super::super::super::filesystem::object_id(&q).unwrap();
+            let before = fs::read(root.path().join(".spool/state.json")).unwrap();
+            run(
+                &m,
+                &s,
+                "RNMOBJ",
+                "OBJ(QSYS/FIXOUTQ) OBJTYPE(*OUTQ) NEWOBJ(NEWQ)",
+            )
+            .unwrap();
+            assert!(!q.exists());
+            assert_eq!(
+                super::super::super::filesystem::object_id(&root.path().join("QSYS/NEWQ")).unwrap(),
+                id
+            );
+            let mut expected: serde_json::Value = serde_json::from_slice(&before).unwrap();
+            expected["queues"][0]["identity"]["name"] = "NEWQ".into();
+            let after: serde_json::Value =
+                serde_json::from_slice(&fs::read(root.path().join(".spool/state.json")).unwrap())
+                    .unwrap();
+            assert_eq!(expected, after);
+            assert!(run(&m, &s, "DSPOUTQ", "OUTQ(QSYS/NEWQ)").is_ok());
+            assert!(run(&m, &s, "DSPOUTQ", "OUTQ(QSYS/FIXOUTQ)").is_err());
+        }
     }
     #[test]
     fn create_delete_recreate_has_new_id_and_never_overwrites() {

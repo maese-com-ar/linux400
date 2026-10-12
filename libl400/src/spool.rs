@@ -6,8 +6,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
-    fs,
-    io::{self, Read},
+    fs, io,
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
@@ -169,6 +168,17 @@ pub struct Store {
 }
 impl Store {
     pub fn open(directory: &Path) -> io::Result<Self> {
+        Self::open_with(directory, true)
+    }
+    pub(crate) fn open_for_catalog_recovery(directory: &Path) -> io::Result<Self> {
+        if !directory.join("state.json").exists() {
+            return Err(invalid(
+                "Catalog rename requires original registered snapshot",
+            ));
+        }
+        Self::open_with(directory, false)
+    }
+    fn open_with(directory: &Path, reconcile: bool) -> io::Result<Self> {
         match fs::DirBuilder::new().mode(0o700).create(directory) {
             Ok(()) => {}
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
@@ -194,8 +204,7 @@ impl Store {
                 {
                     return Err(invalid("Unsafe spool snapshot"));
                 }
-                let mut b = vec![];
-                file.take(MAX_BYTES + 1).read_to_end(&mut b)?;
+                let b = crate::persistence::read_bounded(file, MAX_BYTES)?;
                 serde_json::from_slice(&b).map_err(invalid)?
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => Snapshot {
@@ -218,11 +227,12 @@ impl Store {
         };
         store.healthy()?;
         store.validate(&store.state)?;
-        if store
-            .state
-            .writers
-            .iter()
-            .any(|w| w.state == WriterState::Running)
+        if reconcile
+            && store
+                .state
+                .writers
+                .iter()
+                .any(|w| w.state == WriterState::Running)
         {
             store.change(|s| {
                 for w in &mut s.writers {
@@ -394,6 +404,116 @@ impl Store {
         }
         self.state = next;
         Ok(result)
+    }
+    pub(crate) fn directory(&self) -> io::Result<&Path> {
+        self.healthy()?;
+        Ok(&self.directory)
+    }
+    pub(crate) fn check_queue_rename(
+        &self,
+        previous: &QueueRef,
+        next: &QueueRef,
+    ) -> io::Result<()> {
+        self.healthy()?;
+        previous.validate()?;
+        next.validate()?;
+        if previous.object_id != next.object_id
+            || previous.library != next.library
+            || previous.name == next.name
+        {
+            return Err(invalid(
+                "OUTQ rename preserves ID/library and requires a different name",
+            ));
+        }
+        let q = self
+            .queue(&previous.object_id)?
+            .ok_or_else(|| invalid("Registered OUTQ required"))?;
+        if q.identity != *previous {
+            return Err(invalid("OUTQ binding changed before rename"));
+        }
+        if self
+            .state
+            .files
+            .iter()
+            .any(|f| f.queue == previous.object_id && f.state != State::Cancelled)
+        {
+            return Err(invalid("IBM RNMOBJ requires an empty output queue"));
+        }
+        if self.state.writers.iter().any(|w| {
+            w.queue == previous.object_id && (w.state != WriterState::Stopped || w.claim.is_some())
+        }) {
+            return Err(invalid("OUTQ is in use or has an uncertain writer/claim"));
+        }
+        Ok(())
+    }
+    pub(crate) fn prepare_queue_rename(
+        &self,
+        previous: &QueueRef,
+        next: &QueueRef,
+    ) -> io::Result<(String, String)> {
+        self.check_queue_rename(previous, next)?;
+        let mut candidate = self.state.clone();
+        candidate
+            .queues
+            .iter_mut()
+            .find(|q| q.identity.object_id == previous.object_id)
+            .unwrap()
+            .identity = next.clone();
+        self.validate(&candidate)?;
+        Ok((
+            digest(&serde_json::to_vec(&self.state)?),
+            digest(&serde_json::to_vec(&candidate)?),
+        ))
+    }
+    pub(crate) fn recover_queue_rename(
+        &mut self,
+        previous: &QueueRef,
+        next: &QueueRef,
+        before: &str,
+        after: &str,
+    ) -> io::Result<()> {
+        self.healthy()?;
+        if [before, after].iter().any(|v| {
+            v.len() != 64
+                || !v
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        }) {
+            return Err(invalid("Invalid catalog spool hash"));
+        }
+        let current = digest(&serde_json::to_vec(&self.state)?);
+        if current == after {
+            // Revalidate the operation even if snapshot replacement preceded checkpoint.
+            let mut original = self.state.clone();
+            let q = original
+                .queues
+                .iter_mut()
+                .find(|q| q.identity.object_id == previous.object_id)
+                .ok_or_else(|| invalid("Missing renamed queue"))?;
+            if q.identity != *next {
+                return Err(invalid("Renamed queue identity mismatch"));
+            }
+            q.identity = previous.clone();
+            if digest(&serde_json::to_vec(&original)?) != before {
+                return Err(invalid("Spool history changed during catalog recovery"));
+            }
+            let saved = std::mem::replace(&mut self.state, original);
+            let valid = self.check_queue_rename(previous, next);
+            self.state = saved;
+            return valid;
+        }
+        let prepared = self.prepare_queue_rename(previous, next)?;
+        if prepared != (before.to_string(), after.to_string()) {
+            return Err(invalid("Spool snapshot changed during catalog recovery"));
+        }
+        self.change(|s| {
+            s.queues
+                .iter_mut()
+                .find(|q| q.identity.object_id == previous.object_id)
+                .unwrap()
+                .identity = next.clone();
+            Ok(())
+        })
     }
     pub fn files(&self) -> io::Result<&[Spool]> {
         self.healthy()?;
@@ -1003,5 +1123,78 @@ mod tests {
         );
         assert_eq!(fs::read(r.path().join("spool/state.json")).unwrap(), bytes);
         assert!(Store::open(&r.path().join("spool")).is_err());
+    }
+    #[test]
+    fn registered_rename_requires_empty_stopped_queue_and_exact_history_hashes() {
+        let (r, mut s) = fixture();
+        let f = file(&mut s, "first");
+        let previous = queue(1);
+        let next = QueueRef {
+            name: "RENAMED".into(),
+            ..previous.clone()
+        };
+        let original = fs::read(r.path().join("spool/state.json")).unwrap();
+        assert!(s.prepare_queue_rename(&previous, &next).is_err());
+        s.cancel(f.number).unwrap();
+        writer(&mut s);
+        assert!(s.prepare_queue_rename(&previous, &next).is_err());
+        s.stop_idle_writer("W1").unwrap();
+        let (before, after) = s.prepare_queue_rename(&previous, &next).unwrap();
+        assert!(
+            s.recover_queue_rename(&previous, &next, &"0".repeat(64), &after)
+                .is_err()
+        );
+        s.recover_queue_rename(&previous, &next, &before, &after)
+            .unwrap();
+        s.recover_queue_rename(&previous, &next, &before, &after)
+            .unwrap();
+        assert_eq!(
+            s.queue(&previous.object_id).unwrap().unwrap().identity,
+            next
+        );
+        assert_eq!(s.file(f.number).unwrap().state, State::Cancelled);
+        assert!(Store::open_for_catalog_recovery(&r.path().join("spool")).is_err());
+        drop(s);
+        let mut s = Store::open_for_catalog_recovery(&r.path().join("spool")).unwrap();
+        s.recover_queue_rename(&previous, &next, &before, &after)
+            .unwrap();
+        assert_ne!(
+            fs::read(r.path().join("spool/state.json")).unwrap(),
+            original
+        );
+        s.hold_queue(next.clone(), true).unwrap();
+        assert!(
+            s.recover_queue_rename(&previous, &next, &before, &after)
+                .is_err()
+        );
+    }
+    #[test]
+    fn catalog_recovery_preserves_unrelated_running_writer_until_runtime_reconciliation() {
+        let (r, mut s) = fixture();
+        s.hold_queue(queue(1), false).unwrap();
+        let other = queue(2);
+        s.configure_writer_for_queue(
+            "OTHER",
+            other.clone(),
+            actor(7),
+            Destination::Synthetic {
+                name: "SINK".into(),
+            },
+        )
+        .unwrap();
+        s.start_writer("OTHER").unwrap();
+        let next = QueueRef {
+            name: "RENAMED".into(),
+            ..queue(1)
+        };
+        let (before, after) = s.prepare_queue_rename(&queue(1), &next).unwrap();
+        drop(s);
+        let mut s = Store::open_for_catalog_recovery(&r.path().join("spool")).unwrap();
+        s.recover_queue_rename(&queue(1), &next, &before, &after)
+            .unwrap();
+        assert_eq!(s.writers().unwrap()[0].state, WriterState::Running);
+        drop(s);
+        let s = Store::open(&r.path().join("spool")).unwrap();
+        assert_eq!(s.writers().unwrap()[0].state, WriterState::Interrupted);
     }
 }

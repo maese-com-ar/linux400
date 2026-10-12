@@ -3,6 +3,7 @@ mod calendar;
 mod cursors;
 pub(super) mod definitions;
 mod legacy;
+mod log;
 pub(super) mod objects;
 mod registry;
 mod resources;
@@ -41,6 +42,8 @@ pub(super) struct Control {
     store: Arc<Mutex<Scheduler>>,
     number: u64,
     launched: AtomicBool,
+    log_failed: AtomicBool,
+    cancellation: Arc<AtomicBool>,
 }
 #[derive(Default)]
 pub(super) struct Processes {
@@ -56,6 +59,8 @@ impl Control {
             store,
             number,
             launched: AtomicBool::new(false),
+            log_failed: AtomicBool::new(false),
+            cancellation: Arc::new(AtomicBool::new(false)),
         })
     }
     pub(super) fn current_binding(
@@ -187,6 +192,11 @@ impl Control {
         }
         // Persist intent first. A failed signal leaves ENDING, never a false Ended.
         locked(&self.store)?.mark_ending(self.number)?;
+        // Immediate intent is durable before cancelling nested runtime/SQL.
+        // Controlled termination retains its existing bounded signal behavior.
+        if immediate {
+            self.cancellation.store(true, Ordering::Release);
+        }
         for identity in processes.groups.values() {
             signal(identity.pid, libc::SIGCONT)?;
             signal(
@@ -258,11 +268,20 @@ fn catalog_identity(root: &Path, name: &str, kind: &str) -> io::Result<String> {
     String::from_utf8(id).map_err(invalid)
 }
 
+type WorkerServices = (
+    Option<Arc<crate::postgres::Database>>,
+    Option<Arc<compile::Toolchain>>,
+    Option<Arc<super::messages::Manager>>,
+);
+
 pub(super) struct Manager {
     store: Arc<Mutex<Scheduler>>,
     controls: Mutex<BTreeMap<u64, Arc<Control>>>,
     workers: Mutex<Vec<JoinHandle<()>>>,
+    worker_failed: AtomicBool,
     cursor_turn: AtomicU64,
+    pub(super) host_execution_seconds: u64,
+    logs: Mutex<()>,
     root: std::path::PathBuf,
 }
 impl Manager {
@@ -342,7 +361,10 @@ impl Manager {
             store: Arc::new(Mutex::new(store)),
             controls: Mutex::new(BTreeMap::new()),
             workers: Mutex::new(Vec::new()),
+            worker_failed: AtomicBool::new(false),
             cursor_turn: AtomicU64::new(0),
+            host_execution_seconds: crate::scheduler::execution::DEFAULT_SECONDS,
+            logs: Mutex::new(()),
             root: root.into(),
         }))
     }
@@ -564,6 +586,7 @@ impl Manager {
                 context,
                 priority,
                 policy: definition.map(|(_, p)| p),
+                host_execution_seconds: self.host_execution_seconds,
             };
             let number = match plan {
                 calendar::Plan::Cursor(c) => {
@@ -772,6 +795,13 @@ impl Manager {
                         "CADENCE",
                         "CURSOR_ID",
                         "CURSOR_ORDINAL",
+                        "PROCESS_OBSERVATION",
+                        "PROCESS_STATE",
+                        "CPU_MS",
+                        "RSS_KIB",
+                        "VIRTUAL_KIB",
+                        "HOST_EXECUTION_SECONDS",
+                        "EFFECTIVE_EXECUTION_SECONDS",
                     ]
                     .into_iter()
                     .map(str::to_string)
@@ -780,6 +810,22 @@ impl Manager {
                         .iter()
                         .zip(bindings)
                         .map(|(job, binding)| {
+                            let (observed, sample) = if matches!(
+                                job.state,
+                                JobState::Running | JobState::RunningHeld | JobState::Ending
+                            ) {
+                                match job
+                                    .process
+                                    .as_ref()
+                                    .map(crate::scheduler::ProcessSample::read)
+                                {
+                                    Some(Ok(Some(s))) => ("CURRENT", Some(s)),
+                                    Some(Ok(None)) => ("NOT_CURRENT", None),
+                                    _ => ("UNAVAILABLE", None),
+                                }
+                            } else {
+                                ("NOT_APPLICABLE", None)
+                            };
                             vec![
                                 Some(job.number.to_string()),
                                 Some(job.name.clone()),
@@ -811,6 +857,23 @@ impl Manager {
                                     .map(|c| c.keyword().into()),
                                 job.cursor.as_ref().map(|c| c.cursor.to_string()),
                                 job.cursor.as_ref().map(|c| c.ordinal.to_string()),
+                                Some(observed.into()),
+                                sample.as_ref().map(|s| s.state.clone()),
+                                sample.as_ref().map(|s| s.cpu_ms.to_string()),
+                                sample.as_ref().map(|s| s.rss_kib.to_string()),
+                                sample.as_ref().map(|s| s.virtual_kib.to_string()),
+                                Some(job.host_execution_seconds.to_string()),
+                                Some(
+                                    job.host_execution_seconds
+                                        .min(
+                                            job.policy
+                                                .as_ref()
+                                                .map_or(job.host_execution_seconds, |p| {
+                                                    p.elapsed_seconds
+                                                }),
+                                        )
+                                        .to_string(),
+                                ),
                             ]
                         })
                         .collect(),
@@ -856,19 +919,98 @@ impl Manager {
         if command == "DSPJOBLOG" {
             use std::io::Read;
             use std::os::unix::fs::OpenOptionsExt;
+            let events = if let Some(binding) = store.session_binding(number)? {
+                let _logs = locked(&self.logs)?;
+                log::events(&self.root, number, &binding.session)?
+            } else {
+                vec![]
+            };
             let file = fs::OpenOptions::new()
                 .read(true)
                 .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                .open(self.root.join(format!(".scheduler/logs/{number}.log")))?;
-            if !file.metadata()?.is_file() {
-                return Err(invalid("Invalid job log"));
-            }
+                .open(self.root.join(format!(".scheduler/logs/{number}.log")));
             let mut bytes = Vec::new();
-            file.take(256 * 1024 + 1).read_to_end(&mut bytes)?;
-            if bytes.len() > 256 * 1024 {
-                return Err(invalid("Job log exceeds response limit"));
+            match file {
+                Ok(file) => {
+                    if !file.metadata()?.is_file() {
+                        return Err(invalid("Invalid job log"));
+                    }
+                    file.take(256 * 1024 + 1).read_to_end(&mut bytes)?;
+                    if bytes.len() > 256 * 1024 {
+                        return Err(invalid("Job log exceeds response limit"));
+                    }
+                }
+                Err(error)
+                    if error.kind() == io::ErrorKind::NotFound
+                        && (!events.is_empty()
+                            || matches!(
+                                job.state,
+                                JobState::Starting
+                                    | JobState::Running
+                                    | JobState::RunningHeld
+                                    | JobState::Ending
+                            )) =>
+                {
+                    bytes.extend_from_slice(b"Final result not yet recorded")
+                }
+                Err(error) => return Err(error),
             }
-            return Ok(Response::status("CPF0000", String::from_utf8_lossy(&bytes)));
+            let history = events
+                .iter()
+                .map(|e| {
+                    format!(
+                        "{} req={} depth={} {} {}{}",
+                        e.sequence,
+                        e.request,
+                        e.depth,
+                        e.command,
+                        e.code.as_deref().unwrap_or("INTENT"),
+                        e.reference.map(|n| format!(" ref={n}")).unwrap_or_default()
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            return Ok(Response {
+                tables: vec![ResultTable {
+                    columns: [
+                        "SEQUENCE",
+                        "REQUEST",
+                        "COMMAND",
+                        "DEPTH",
+                        "CODE",
+                        "REFERENCE",
+                    ]
+                    .into_iter()
+                    .map(String::from)
+                    .collect(),
+                    rows: events
+                        .iter()
+                        .map(|e| {
+                            vec![
+                                Some(e.sequence.to_string()),
+                                Some(e.request.to_string()),
+                                Some(e.command.clone()),
+                                Some(e.depth.to_string()),
+                                e.code.clone(),
+                                e.reference.map(|n| n.to_string()),
+                            ]
+                        })
+                        .collect(),
+                }],
+                ..Response::status(
+                    "CPF0000",
+                    format!(
+                        "{}{}{}",
+                        String::from_utf8_lossy(&bytes),
+                        if history.is_empty() {
+                            ""
+                        } else {
+                            "\nCommand history:\n"
+                        },
+                        history
+                    ),
+                )
+            });
         }
         verify_binding(session, Self::job_binding(&job)?)?;
         if command == "RCVJOB" {
@@ -1031,6 +1173,28 @@ impl Manager {
         stop: Arc<AtomicBool>,
         messages: Option<Arc<super::messages::Manager>>,
     ) -> io::Result<()> {
+        self.tick_with_spawn(
+            (database, toolchain, messages),
+            catalog,
+            guard,
+            stop,
+            |work| {
+                std::thread::Builder::new()
+                    .name("l400-batch".into())
+                    .spawn(work)
+            },
+        )
+    }
+    fn tick_with_spawn(
+        self: &Arc<Self>,
+        services: WorkerServices,
+        catalog: Arc<RwLock<()>>,
+        guard: Option<KernelGuard>,
+        stop: Arc<AtomicBool>,
+        spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> io::Result<JoinHandle<()>>,
+    ) -> io::Result<()> {
+        let (database, toolchain, messages) = services;
+        self.require_worker_health()?;
         let mut workers = locked(&self.workers)?;
         let mut index = 0;
         while index < workers.len() {
@@ -1038,61 +1202,79 @@ impl Manager {
                 if workers.swap_remove(index).join().is_err() {
                     // Stop the owner; reopening classifies in-flight work as
                     // Interrupted instead of silently losing a worker panic.
+                    self.worker_failed.store(true, Ordering::Release);
                     return Err(invalid("Batch worker panicked; restart and reconcile jobs"));
                 }
             } else {
                 index += 1;
             }
         }
-        drop(workers);
+        // Keep publication serialized with other ticks and join: a durable
+        // Starting reservation must not become detached from its handle.
         self.materialize_cursors(&catalog, guard.as_ref(), &stop)?;
-        let job = match locked(&self.store)?.claim_next() {
+        let mut store = locked(&self.store)?;
+        self.require_worker_health()?;
+        let job = match store.claim_next() {
             Ok(job) => job,
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => None,
             Err(error) => return Err(error),
         };
+        drop(store);
         let Some(job) = job else {
             return Ok(());
         };
         let control = Control::new(self.store.clone(), job.number);
         locked(&self.controls)?.insert(job.number, control.clone());
+        let number = job.number;
         let owner = self.clone();
-        let worker = std::thread::spawn(move || {
-            let result = crate::cancellation::scope(stop.clone(), || -> io::Result<Response> {
-                let peer = PeerCredentials {
-                    pid: std::process::id() as i32,
-                    uid: job.context.uid,
-                    gid: job.context.gid,
-                };
-                let mut session = Session::create(&owner.root, peer, database)?;
-                if session.context.identity.profile != job.context.profile
-                    || session.context.identity.group_ids != job.context.supplementary_gids
-                {
-                    return Err(invalid(
-                        "Submitted account identity changed before dispatch",
-                    ));
-                }
-                session.context.current_library = job.context.current_library.clone();
-                session.context.library_list = job.context.library_list.clone();
-                session.batch_policy = job.policy.clone();
-                session.batch_binding = job.binding.clone();
-                session.toolchain = toolchain;
-                session.batch = Some(owner.clone());
-                session.messages = messages;
-                session.control = Some(control.clone());
-                owner.bind_worker(&session, &job, &catalog, guard.as_ref())?;
-                let tokens = crate::cl::tokenize(&job.command).map_err(invalid)?;
-                Ok(execute_request(
-                    &mut session,
-                    Request {
-                        version: PROTOCOL_VERSION,
-                        command: tokens[0].clone(),
-                        arguments: tokens[1..].to_vec(),
-                        structured: false,
+        let work = Box::new(move || {
+            let result = crate::cancellation::scope(stop.clone(), || {
+                crate::cancellation::job_scope(
+                    control.cancellation.clone(),
+                    || -> io::Result<Response> {
+                        crate::scheduler::execution::validate(job.host_execution_seconds)?;
+                        if job.host_execution_seconds > owner.host_execution_seconds {
+                            return Err(invalid(
+                                "Captured batch execution limit exceeds current host ceiling",
+                            ));
+                        }
+                        let peer = PeerCredentials {
+                            pid: std::process::id() as i32,
+                            uid: job.context.uid,
+                            gid: job.context.gid,
+                        };
+                        let mut session = Session::create(&owner.root, peer, database)?;
+                        if session.context.identity.profile != job.context.profile
+                            || session.context.identity.group_ids != job.context.supplementary_gids
+                        {
+                            return Err(invalid(
+                                "Submitted account identity changed before dispatch",
+                            ));
+                        }
+                        session.context.current_library = job.context.current_library.clone();
+                        session.context.library_list = job.context.library_list.clone();
+                        session.batch_policy = job.policy.clone();
+                        session.batch_host_execution_seconds = Some(job.host_execution_seconds);
+                        session.batch_binding = job.binding.clone();
+                        session.toolchain = toolchain;
+                        session.batch = Some(owner.clone());
+                        session.messages = messages;
+                        session.control = Some(control.clone());
+                        owner.bind_worker(&session, &job, &catalog, guard.as_ref())?;
+                        let tokens = crate::cl::tokenize(&job.command).map_err(invalid)?;
+                        Ok(execute_request(
+                            &mut session,
+                            Request {
+                                version: PROTOCOL_VERSION,
+                                command: tokens[0].clone(),
+                                arguments: tokens[1..].to_vec(),
+                                structured: false,
+                            },
+                            &catalog,
+                            guard.as_ref(),
+                        ))
                     },
-                    &catalog,
-                    guard.as_ref(),
-                ))
+                )
             });
             let message = match &result {
                 Ok(response) => format!("{} {}", response.code, response.message),
@@ -1105,35 +1287,166 @@ impl Manager {
                 message.as_bytes(),
                 0o600,
             );
+            if log.is_err() {
+                owner.worker_failed.store(true, Ordering::Release);
+            }
             let outcome = locked(&control.state).map(|processes| processes.outcome.clone());
-            let _ = locked(&owner.store).and_then(|mut store| {
-                let current = store.snapshot()?.jobs[&job.number].state;
-                if log.is_err() || stop.load(Ordering::Acquire) {
-                    store.interrupt(job.number)
-                } else if let Some(outcome) = outcome? {
-                    store.finish(job.number, outcome)
-                } else if current == JobState::Starting && !control.launched.load(Ordering::Acquire)
-                {
-                    store.finish(job.number, JobResult::LaunchError(message))
-                } else {
-                    store.interrupt(job.number)
+            let settlement = locked(&owner.store).and_then(|mut store| {
+                let result = (|| {
+                    let current = store.snapshot()?.jobs[&job.number].state;
+                    if log.is_err()
+                        || control.log_failed.load(Ordering::Acquire)
+                        || stop.load(Ordering::Acquire)
+                    {
+                        store.interrupt(job.number)
+                    } else if let Some(outcome) = outcome? {
+                        store.finish(job.number, outcome)
+                    } else if current == JobState::Starting
+                        && !control.launched.load(Ordering::Acquire)
+                    {
+                        store.finish(job.number, JobResult::LaunchError(message))
+                    } else {
+                        store.interrupt(job.number)
+                    }
+                })();
+                if result.is_err() {
+                    owner.worker_failed.store(true, Ordering::Release);
                 }
+                result
             });
+            if settlement.is_err() {
+                owner.worker_failed.store(true, Ordering::Release);
+            }
             if let Ok(mut controls) = owner.controls.lock() {
                 controls.remove(&job.number);
             }
         });
-        locked(&self.workers)?.push(worker);
+        let worker = match spawn(work) {
+            Ok(worker) => worker,
+            Err(error) => {
+                locked(&self.controls)?.remove(&number);
+                let message = format!("Worker thread creation failed before execution: {error}");
+                let log = crate::persistence::atomic_write(
+                    &self.root.join(format!(".scheduler/logs/{number}.log")),
+                    message.as_bytes(),
+                    0o600,
+                );
+                let mut store = locked(&self.store)?;
+                let result = if log.is_ok() {
+                    store.finish(number, JobResult::LaunchError(message))
+                } else {
+                    self.worker_failed.store(true, Ordering::Release);
+                    store.interrupt(number)
+                };
+                if result.is_err() {
+                    self.worker_failed.store(true, Ordering::Release);
+                }
+                result?;
+                return Err(error);
+            }
+        };
+        workers.push(worker);
         Ok(())
     }
-    pub(super) fn join(&self) {
-        if let Ok(mut workers) = self.workers.lock() {
-            for worker in workers.drain(..) {
-                let _ = worker.join();
+    pub(super) fn command_event(
+        &self,
+        session: &Session,
+        command: &str,
+        request: Option<u64>,
+        response: Option<&Response>,
+    ) -> io::Result<u64> {
+        let control = session
+            .control
+            .as_ref()
+            .ok_or_else(|| invalid("No owned executor for job history"))?;
+        let result = (|| {
+            self.require_worker_health()?;
+            let binding = {
+                let store = locked(&self.store)?;
+                let binding = store
+                    .session_binding(control.number)?
+                    .ok_or_else(|| invalid("Missing durable executor association"))?;
+                if binding.session.as_str() != session.job_id
+                    || binding.context.uid != session.peer.uid
+                    || binding.context.profile != session.context.identity.profile
+                {
+                    return Err(invalid("Job log session association changed"));
+                }
+                binding.session.clone()
+            };
+            let _logs = locked(&self.logs)?;
+            let reference = response
+                .filter(|r| r.succeeded())
+                .filter(|_| matches!(command, "SNDPGMMSG" | "L400SPOOL"))
+                .and_then(|r| r.tables.first())
+                .and_then(|t| {
+                    t.columns
+                        .iter()
+                        .position(|c| c == "NUMBER")
+                        .and_then(|index| t.rows.first()?.get(index)?.as_deref()?.parse().ok())
+                });
+            log::append(
+                &self.root,
+                control.number,
+                &binding,
+                log::Event {
+                    sequence: 0,
+                    request: request.unwrap_or(0),
+                    command: command.into(),
+                    depth: session.call_depth,
+                    code: response.map(|r| r.code.clone()),
+                    reference,
+                },
+            )
+        })();
+        if result.is_err() {
+            control.log_failed.store(true, Ordering::Release);
+            self.worker_failed.store(true, Ordering::Release);
+        }
+        result
+    }
+    fn require_worker_health(&self) -> io::Result<()> {
+        if self.worker_failed.load(Ordering::Acquire) {
+            return Err(invalid(
+                "Batch supervisor failed; restart and reconcile before dispatch",
+            ));
+        }
+        Ok(())
+    }
+    pub(super) fn join(&self) -> io::Result<()> {
+        let mut workers = locked(&self.workers)?;
+        for worker in workers.drain(..) {
+            if worker.join().is_err() {
+                self.worker_failed.store(true, Ordering::Release);
             }
         }
+        drop(workers);
+        let mut store = locked(&self.store)?;
+        let unsettled: Vec<_> = store
+            .snapshot()?
+            .jobs
+            .values()
+            .filter(|job| {
+                matches!(
+                    job.state,
+                    JobState::Starting
+                        | JobState::Running
+                        | JobState::RunningHeld
+                        | JobState::Ending
+                )
+            })
+            .map(|job| job.number)
+            .collect();
+        for number in unsettled {
+            self.worker_failed.store(true, Ordering::Release);
+            store.interrupt(number)?;
+        }
+        self.require_worker_health()
     }
 }
+
+#[cfg(test)]
+mod execution_lifecycle_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1173,7 +1486,7 @@ mod tests {
         .unwrap();
         (root, manager, session)
     }
-    fn request(
+    pub(super) fn request(
         manager: &Manager,
         session: &Session,
         command: &str,
@@ -1205,10 +1518,10 @@ mod tests {
             .parse()
             .unwrap()
     }
-    fn state(manager: &Manager, number: u64) -> JobState {
+    pub(super) fn state(manager: &Manager, number: u64) -> JobState {
         manager.store.lock().unwrap().snapshot().unwrap().jobs[&number].state
     }
-    fn wait(manager: &Manager, number: u64, expected: JobState) {
+    pub(super) fn wait(manager: &Manager, number: u64, expected: JobState) {
         let deadline = Instant::now() + Duration::from_secs(5);
         while state(manager, number) != expected {
             assert!(
@@ -1221,7 +1534,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(2));
         }
     }
-    fn tick(manager: &Arc<Manager>, stop: Arc<AtomicBool>) {
+    pub(super) fn tick(manager: &Arc<Manager>, stop: Arc<AtomicBool>) {
         manager
             .tick(None, None, Arc::new(RwLock::new(())), None, stop, None)
             .unwrap();
@@ -1263,7 +1576,7 @@ mod tests {
             );
             tick(&manager, Arc::new(AtomicBool::new(false)));
             wait(&manager, n, JobState::Failed);
-            manager.join();
+            manager.join().unwrap();
             let store = manager.store.lock().unwrap();
             let job = &store.snapshot().unwrap().jobs[&n];
             assert!(
@@ -1377,7 +1690,7 @@ mod tests {
         );
         tick(&manager, Arc::new(AtomicBool::new(false)));
         wait(&manager, n, JobState::Failed);
-        manager.join();
+        manager.join().unwrap();
         let store = manager.store.lock().unwrap();
         assert!(
             matches!(&store.snapshot().unwrap().jobs[&n].result, Some(JobResult::LaunchError(m)) if m.contains("Legacy job"))
@@ -1388,7 +1701,7 @@ mod tests {
         assert_eq!(fresh, n + 1);
         tick(&manager, Arc::new(AtomicBool::new(false)));
         wait(&manager, fresh, JobState::Completed);
-        manager.join();
+        manager.join().unwrap();
     }
 
     #[test]
@@ -1454,7 +1767,7 @@ mod tests {
         );
         tick(&m, Arc::new(AtomicBool::new(false)));
         wait(&m, number, JobState::Completed);
-        m.join();
+        m.join().unwrap();
         let p = root.path().join("QGPL/LIMITS");
         fs::copy("/usr/bin/prlimit", &p).unwrap();
         crate::catalog_object(&p, "*PGM", Some("C"), None).unwrap();
@@ -1470,7 +1783,7 @@ mod tests {
             .unwrap();
         tick(&m, Arc::new(AtomicBool::new(false)));
         wait(&m, n, JobState::Completed);
-        m.join();
+        m.join().unwrap();
         let log = fs::read_to_string(root.path().join(format!(".scheduler/logs/{n}.log"))).unwrap();
         assert!(log.contains("67108864"), "{log}");
         assert!(
@@ -1494,13 +1807,15 @@ mod tests {
             .unwrap();
         tick(&m, Arc::new(AtomicBool::new(false)));
         wait(&m, n, JobState::Failed);
-        m.join();
+        m.join().unwrap();
     }
     #[test]
     fn authenticated_submission_rejects_identity_parameters_and_unsupported_executor() {
         let (_root, manager, session) = fixture();
         for input in [
             "CMD(WRKSYSSTS)",
+            "CMD(CALL PGM(QGPL/TRUE)) HOST_EXECUTION_SECONDS(45)",
+            "CMD(CALL PGM(QGPL/TRUE)) TIMEOUT(45)",
             "CMD(CALL PGM(QGPL/TRUE)) USER(ROOT)",
             "CMD(CALL PGM(QGPL/TRUE)) JOBPTY(0)",
             "CMD(CALL PGM(QGPL/TRUE)) JOBQ(MISSING)",
@@ -1603,6 +1918,657 @@ mod tests {
         assert!(request(&manager, &session, "WRKUSRJOB", "USER(OTHER)").is_err());
     }
     #[test]
+    fn command_history_correlates_message_and_spool_without_private_payload_and_survives_reopen() {
+        if crate::isolated_process_test(
+            "service::batch::tests::command_history_correlates_message_and_spool_without_private_payload_and_survives_reopen",
+        ) {
+            return;
+        }
+        let (root, manager, mut session) = fixture();
+        let number = submit(&manager, &session, "TRUE");
+        let job = locked(&manager.store)
+            .unwrap()
+            .claim_next()
+            .unwrap()
+            .unwrap();
+        manager
+            .bind_worker(&session, &job, &RwLock::new(()), None)
+            .unwrap();
+        locked(&manager.store)
+            .unwrap()
+            .mark_started(number, ProcessIdentity::read(std::process::id()).unwrap())
+            .unwrap();
+        session.batch = Some(manager.clone());
+        session.control = Some(Control::new(manager.store.clone(), number));
+        session.messages = Some(super::super::messages::Manager::open(root.path()).unwrap());
+        let queue = root.path().join("QSYS/LOGMSG");
+        fs::write(&queue, []).unwrap();
+        crate::context::with_context(&session.context, || {
+            crate::catalog_object(&queue, "*MSGQ", Some("MSGQ"), None)
+        })
+        .unwrap();
+        let catalog = RwLock::new(());
+        let call = |session: &mut Session, command: &str, raw: &str| {
+            execute_request(
+                session,
+                Request {
+                    version: PROTOCOL_VERSION,
+                    command: command.into(),
+                    arguments: crate::cl::tokenize(raw).unwrap(),
+                    structured: true,
+                },
+                &catalog,
+                None,
+            )
+        };
+        let sent = call(
+            &mut session,
+            "SNDPGMMSG",
+            "TOMSGQ(QSYS/LOGMSG) MSGTYPE(*INFO) KEY(private-key) MSG('private message')",
+        );
+        assert!(sent.succeeded(), "{}", sent.message);
+        let outq = root.path().join("QSYS/LOGOUT");
+        fs::write(&outq, []).unwrap();
+        crate::context::with_context(&session.context, || {
+            crate::catalog_object(&outq, "*OUTQ", Some("OUTQ"), None)
+        })
+        .unwrap();
+        let spool = call(
+            &mut session,
+            "L400SPOOL",
+            "OUTQ(QSYS/LOGOUT) KEY(private-spool-key) TEXT('private spool')",
+        );
+        assert!(spool.succeeded(), "{}", spool.message);
+        let denied = call(
+            &mut session,
+            "SNDPGMMSG",
+            "TOMSGQ(QSYS/MISSING) MSGTYPE(*INFO) KEY(secret) MSG('secret')",
+        );
+        assert!(!denied.succeeded());
+        let id = crate::scheduler::SessionId::try_from(session.job_id.clone()).unwrap();
+        let rows = log::events(root.path(), number, &id).unwrap();
+        assert_eq!(rows.len(), 6);
+        assert_eq!(
+            rows[1].reference,
+            Some(sent.tables[0].rows[0][0].as_ref().unwrap().parse().unwrap())
+        );
+        assert_eq!(
+            rows[3].reference,
+            Some(
+                spool.tables[0].rows[0][0]
+                    .as_ref()
+                    .unwrap()
+                    .parse()
+                    .unwrap()
+            )
+        );
+        assert_eq!(rows[5].code.as_deref(), Some("CPF0001"));
+        let bytes = fs::read(
+            root.path()
+                .join(format!(".scheduler/logs/{number}.events.json")),
+        )
+        .unwrap();
+        assert!(
+            !String::from_utf8(bytes.clone())
+                .unwrap()
+                .contains("private")
+        );
+        assert!(!String::from_utf8(bytes.clone()).unwrap().contains("secret"));
+        locked(&manager.store).unwrap().interrupt(number).unwrap();
+        fs::write(
+            root.path().join(format!(".scheduler/logs/{number}.log")),
+            "Interrupted synthetic executor",
+        )
+        .unwrap();
+        let log = request(&manager, &session, "DSPJOBLOG", &format!("JOB({number})")).unwrap();
+        assert_eq!(log.tables[0].rows.len(), 6);
+        assert!(log.message.contains("SNDPGMMSG"));
+        session.batch = None;
+        session.control = None;
+        drop(manager);
+        let manager = Manager::open(root.path()).unwrap();
+        assert_eq!(
+            request(&manager, &session, "DSPJOBLOG", &format!("JOB({number})"))
+                .unwrap()
+                .tables[0]
+                .rows
+                .len(),
+            6
+        );
+        assert_eq!(
+            bytes,
+            fs::read(
+                root.path()
+                    .join(format!(".scheduler/logs/{number}.events.json"))
+            )
+            .unwrap()
+        );
+    }
+    #[test]
+    fn history_failure_before_dispatch_prevents_effect_and_sets_recovery_barrier() {
+        if crate::isolated_process_test(
+            "service::batch::tests::history_failure_before_dispatch_prevents_effect_and_sets_recovery_barrier",
+        ) {
+            return;
+        }
+        let (root, manager, session) = fixture();
+        let (number, effect) = effect_job(root.path(), &session, &manager);
+        fs::create_dir(
+            root.path()
+                .join(format!(".scheduler/logs/{number}.events.json")),
+        )
+        .unwrap();
+        tick(&manager, Arc::new(AtomicBool::new(false)));
+        assert!(manager.join().is_err());
+        assert_eq!(state(&manager, number), JobState::Interrupted);
+        assert!(!effect.exists());
+        assert!(manager.require_worker_health().is_err());
+    }
+    #[test]
+    fn history_failure_after_native_effect_interrupts_without_replay() {
+        if crate::isolated_process_test(
+            "service::batch::tests::history_failure_after_native_effect_interrupts_without_replay",
+        ) {
+            return;
+        }
+        let (root, manager, session) = fixture();
+        let (unused, _) = effect_job(root.path(), &session, &manager);
+        locked(&manager.store)
+            .unwrap()
+            .cancel_pending(unused)
+            .unwrap();
+        let number = locked(&manager.store)
+            .unwrap()
+            .snapshot()
+            .unwrap()
+            .next_number;
+        let effect = root.path().join("synthetic-history-effect.txt");
+        let history = root
+            .path()
+            .join(format!(".scheduler/logs/{number}.events.json"));
+        let script = format!(
+            "echo effect >> '{}'; mv '{}' '{}.saved'; mkdir '{}'",
+            effect.display(),
+            history.display(),
+            history.display(),
+            history.display()
+        );
+        request(
+            &manager,
+            &session,
+            "SBMJOB",
+            &format!(
+                "CMD(CALL PGM(QGPL/EFFECT) PARM('-c' {}))",
+                crate::cl::quote_value(&script)
+            ),
+        )
+        .unwrap();
+        tick(&manager, Arc::new(AtomicBool::new(false)));
+        assert!(manager.join().is_err());
+        assert_eq!(state(&manager, number), JobState::Interrupted);
+        assert_eq!(fs::read_to_string(&effect).unwrap(), "effect\n");
+        fs::remove_dir(&history).unwrap();
+        fs::rename(format!("{}.saved", history.display()), &history).unwrap();
+        drop(manager);
+        let manager = Manager::open(root.path()).unwrap();
+        let log = request(&manager, &session, "DSPJOBLOG", &format!("JOB({number})")).unwrap();
+        assert_eq!(log.tables[0].rows.len(), 1);
+        assert!(log.tables[0].rows[0][4].is_none());
+        assert_eq!(state(&manager, number), JobState::Interrupted);
+        assert_eq!(fs::read_to_string(&effect).unwrap(), "effect\n");
+    }
+    #[test]
+    fn job_spool_selection_requires_exact_session_and_current_durable_authority() {
+        if crate::isolated_process_test(
+            "service::batch::tests::job_spool_selection_requires_exact_session_and_current_durable_authority",
+        ) {
+            return;
+        }
+        let (root, manager, mut viewer) = fixture();
+        viewer.batch = Some(manager.clone());
+        let number = submit(&manager, &viewer, "TRUE");
+        let pending = submit(&manager, &viewer, "TRUE");
+        let job = locked(&manager.store)
+            .unwrap()
+            .claim_next()
+            .unwrap()
+            .unwrap();
+        let worker = Session::create(root.path(), viewer.peer, None).unwrap();
+        manager
+            .bind_worker(&worker, &job, &RwLock::new(()), None)
+            .unwrap();
+        let path = root.path().join("QSYS/JOBOUT");
+        fs::write(&path, []).unwrap();
+        crate::context::with_context(&viewer.context, || {
+            crate::catalog_object(&path, "*OUTQ", Some("OUTQ"), None)
+        })
+        .unwrap();
+        let q = crate::spool::QueueRef {
+            object_id: String::from_utf8(
+                xattr::get(&path, crate::object::L400_ID_ATTR)
+                    .unwrap()
+                    .unwrap(),
+            )
+            .unwrap(),
+            library: "QSYS".into(),
+            name: "JOBOUT".into(),
+        };
+        {
+            let mut store = crate::spool::Store::open(&root.path().join(".spool")).unwrap();
+            for (index, source_job, session) in [
+                (1, Some(number), worker.job_id.clone()),
+                (2, Some(number), viewer.job_id.clone()),
+                (3, Some(pending), viewer.job_id.clone()),
+                (4, None, viewer.job_id.clone()),
+            ] {
+                store
+                    .admit(
+                        q.clone(),
+                        crate::spool::Actor {
+                            uid: viewer.peer.uid,
+                            profile: viewer.context.identity.profile.clone(),
+                            session: crate::scheduler::SessionId::try_from(session).unwrap(),
+                            job: source_job,
+                        },
+                        &format!("test-{index}"),
+                        "REPORT",
+                        "private synthetic report",
+                        false,
+                    )
+                    .unwrap();
+            }
+        }
+        let read = |m: &super::super::spool::Manager, s: &Session, args: &str| {
+            m.execute(s, "WRKSPLF", args, &RwLock::new(()), None)
+        };
+        let spool = super::super::spool::Manager::new(root.path());
+        assert_eq!(read(&spool, &viewer, "").unwrap().tables[0].rows.len(), 4);
+        let selected = read(&spool, &viewer, &format!("JOB({number})")).unwrap();
+        assert_eq!(selected.tables[0].rows.len(), 1);
+        assert_eq!(selected.tables[0].rows[0][0].as_deref(), Some("1"));
+        assert_eq!(
+            selected.tables[0].rows[0][5].as_deref(),
+            Some(worker.job_id.as_str())
+        );
+        assert!(
+            read(&spool, &viewer, &format!("JOB({pending})"))
+                .unwrap()
+                .tables[0]
+                .rows
+                .is_empty()
+        );
+        for raw in ["JOB(0)", "JOB(999)", "JOB(root)"] {
+            assert!(read(&spool, &viewer, raw).is_err());
+        }
+        let mut other = Session::create(
+            root.path(),
+            PeerCredentials {
+                uid: 65534,
+                gid: 65534,
+                ..viewer.peer
+            },
+            None,
+        )
+        .unwrap();
+        other.batch = Some(manager.clone());
+        assert!(read(&spool, &other, &format!("JOB({number})")).is_err());
+        drop(spool);
+        viewer.batch = None;
+        other.batch = None;
+        drop(manager);
+        let manager = Manager::open(root.path()).unwrap();
+        viewer.batch = Some(manager.clone());
+        let spool = super::super::spool::Manager::new(root.path());
+        assert_eq!(
+            read(&spool, &viewer, &format!("JOB({number})"))
+                .unwrap()
+                .tables[0]
+                .rows,
+            selected.tables[0].rows
+        );
+        xattr::set(
+            root.path().join("QSYS/QBATCH"),
+            crate::object::L400_ID_ATTR,
+            b"replaced-job-queue",
+        )
+        .unwrap();
+        assert!(read(&spool, &viewer, &format!("JOB({number})")).is_err());
+    }
+    fn effect_job(root: &Path, session: &Session, manager: &Manager) -> (u64, std::path::PathBuf) {
+        let program = root.join("QGPL/EFFECT");
+        if !program.exists() {
+            fs::copy("/bin/sh", &program).unwrap();
+            crate::context::with_context(&session.context, || {
+                crate::catalog_object(&program, "*PGM", Some("C"), None).unwrap();
+                crate::storage::write_toolchain_manifest(
+                    &program,
+                    "c400c",
+                    env!("CARGO_PKG_VERSION"),
+                    None,
+                )
+                .unwrap();
+            });
+        }
+        let effect = root.join("synthetic-effects.txt");
+        let script = format!("echo effect >> '{}'", effect.display());
+        let response = request(
+            manager,
+            session,
+            "SBMJOB",
+            &format!(
+                "CMD(CALL PGM(QGPL/EFFECT) PARM('-c' {}))",
+                crate::cl::quote_value(&script)
+            ),
+        )
+        .unwrap();
+        (
+            response
+                .message
+                .split_whitespace()
+                .nth(1)
+                .unwrap()
+                .parse()
+                .unwrap(),
+            effect,
+        )
+    }
+    #[test]
+    fn thread_creation_failure_records_no_execution_and_never_requeues() {
+        if crate::isolated_process_test(
+            "service::batch::tests::thread_creation_failure_records_no_execution_and_never_requeues",
+        ) {
+            return;
+        }
+        let (root, manager, session) = fixture();
+        let (number, effect) = effect_job(root.path(), &session, &manager);
+        let pending = submit(&manager, &session, "TRUE");
+        let result = manager.tick_with_spawn(
+            (None, None, None),
+            Arc::new(RwLock::new(())),
+            None,
+            Arc::new(AtomicBool::new(false)),
+            |_work| Err(io::Error::from_raw_os_error(libc::EAGAIN)),
+        );
+        assert!(result.is_err());
+        assert_eq!(state(&manager, number), JobState::Failed);
+        assert!(manager.controls.lock().unwrap().is_empty());
+        assert!(manager.workers.lock().unwrap().is_empty());
+        assert!(!effect.exists());
+        let store = manager.store.lock().unwrap();
+        let job = &store.snapshot().unwrap().jobs[&number];
+        assert!(
+            matches!(&job.result, Some(JobResult::LaunchError(message)) if message.contains("thread creation failed"))
+        );
+        assert!(job.process.is_none());
+        assert!(store.session_binding(number).unwrap().is_none());
+        drop(store);
+        manager.join().unwrap();
+        drop(manager);
+        let manager = Manager::open(root.path()).unwrap();
+        assert_eq!(state(&manager, number), JobState::Failed);
+        assert_eq!(state(&manager, pending), JobState::Queued);
+        assert!(!effect.exists());
+    }
+    #[test]
+    fn uncertain_binding_blocks_call_and_preserves_missing_association_on_reopen() {
+        if crate::isolated_process_test(
+            "service::batch::tests::uncertain_binding_blocks_call_and_preserves_missing_association_on_reopen",
+        ) {
+            return;
+        }
+        let (root, manager, session) = fixture();
+        let (number, effect) = effect_job(root.path(), &session, &manager);
+        let pending = submit(&manager, &session, "TRUE");
+        let path = root.path().join(".scheduler/sessions.json");
+        assert!(!path.exists(), "Session bindings are created lazily");
+        fs::create_dir(&path).unwrap();
+        tick(&manager, Arc::new(AtomicBool::new(false)));
+        assert!(manager.join().is_err());
+        assert!(!effect.exists());
+        fs::remove_dir(&path).unwrap();
+        drop(manager);
+        let manager = Manager::open(root.path()).unwrap();
+        assert_eq!(state(&manager, number), JobState::Interrupted);
+        assert_eq!(state(&manager, pending), JobState::Queued);
+        assert!(
+            manager
+                .store
+                .lock()
+                .unwrap()
+                .session_binding(number)
+                .unwrap()
+                .is_none()
+        );
+        assert!(manager.store.lock().unwrap().claim_next().is_err());
+        assert!(!effect.exists());
+    }
+    #[test]
+    fn log_failure_after_effect_is_reported_and_never_replays_on_reopen() {
+        if crate::isolated_process_test(
+            "service::batch::tests::log_failure_after_effect_is_reported_and_never_replays_on_reopen",
+        ) {
+            return;
+        }
+        let (root, manager, session) = fixture();
+        let (number, effect) = effect_job(root.path(), &session, &manager);
+        let pending = submit(&manager, &session, "TRUE");
+        fs::create_dir(root.path().join(format!(".scheduler/logs/{number}.log"))).unwrap();
+        tick(&manager, Arc::new(AtomicBool::new(false)));
+        assert!(manager.join().is_err());
+        assert_eq!(fs::read_to_string(&effect).unwrap(), "effect\n");
+        assert_eq!(state(&manager, number), JobState::Interrupted);
+        assert!(manager.require_worker_health().is_err());
+        drop(manager);
+        let manager = Manager::open(root.path()).unwrap();
+        assert_eq!(state(&manager, number), JobState::Interrupted);
+        assert_eq!(state(&manager, pending), JobState::Queued);
+        assert!(manager.store.lock().unwrap().claim_next().is_err());
+        assert_eq!(fs::read_to_string(&effect).unwrap(), "effect\n");
+    }
+    #[test]
+    fn concurrent_ticks_reserve_one_slot_before_execution_and_publish_one_worker() {
+        if crate::isolated_process_test(
+            "service::batch::tests::concurrent_ticks_reserve_one_slot_before_execution_and_publish_one_worker",
+        ) {
+            return;
+        }
+        let (root, manager, session) = fixture();
+        let mut effect = None;
+        for _ in 0..8 {
+            effect = Some(effect_job(root.path(), &session, &manager).1);
+        }
+        manager
+            .store
+            .lock()
+            .unwrap()
+            .configure_queue(
+                "QBATCH",
+                JobQueue {
+                    subsystem: "QBATCHSBS".into(),
+                    held: false,
+                    max_active: 1,
+                },
+            )
+            .unwrap();
+        let start = Arc::new(std::sync::Barrier::new(8));
+        let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+        std::thread::scope(|scope| {
+            let mut ticks = Vec::new();
+            for _ in 0..8 {
+                let owner = manager.clone();
+                let start = start.clone();
+                let gate = gate.clone();
+                ticks.push(scope.spawn(move || {
+                    start.wait();
+                    owner
+                        .tick_with_spawn(
+                            (None, None, None),
+                            Arc::new(RwLock::new(())),
+                            None,
+                            Arc::new(AtomicBool::new(false)),
+                            move |work| {
+                                std::thread::Builder::new().spawn(move || {
+                                    let (lock, ready) = &*gate;
+                                    let mut released = lock.lock().unwrap();
+                                    while !*released {
+                                        released = ready.wait(released).unwrap();
+                                    }
+                                    drop(released);
+                                    work();
+                                })
+                            },
+                        )
+                        .unwrap();
+                }));
+            }
+            for tick in ticks {
+                tick.join().unwrap();
+            }
+        });
+        let store = manager.store.lock().unwrap();
+        assert_eq!(
+            store
+                .snapshot()
+                .unwrap()
+                .jobs
+                .values()
+                .filter(|job| job.state == JobState::Starting)
+                .count(),
+            1
+        );
+        assert_eq!(
+            store
+                .snapshot()
+                .unwrap()
+                .jobs
+                .values()
+                .filter(|job| job.state == JobState::Queued)
+                .count(),
+            7
+        );
+        drop(store);
+        assert_eq!(manager.workers.lock().unwrap().len(), 1);
+        assert!(!effect.as_ref().unwrap().exists());
+        *gate.0.lock().unwrap() = true;
+        gate.1.notify_all();
+        manager.join().unwrap();
+        assert_eq!(fs::read_to_string(effect.unwrap()).unwrap(), "effect\n");
+        let store = manager.store.lock().unwrap();
+        assert_eq!(
+            store
+                .snapshot()
+                .unwrap()
+                .jobs
+                .values()
+                .filter(|job| job.state == JobState::Completed)
+                .count(),
+            1
+        );
+        assert_eq!(
+            store
+                .snapshot()
+                .unwrap()
+                .jobs
+                .values()
+                .filter(|job| job.state == JobState::Queued)
+                .count(),
+            7
+        );
+    }
+    #[test]
+    fn shutdown_classifies_unsettled_admission_and_preserves_recovery_barrier() {
+        let (root, manager, session) = fixture();
+        let uncertain = submit(&manager, &session, "TRUE");
+        let pending = submit(&manager, &session, "TRUE");
+        assert_eq!(
+            manager
+                .store
+                .lock()
+                .unwrap()
+                .claim_next()
+                .unwrap()
+                .unwrap()
+                .number,
+            uncertain
+        );
+        assert!(manager.join().is_err());
+        assert_eq!(state(&manager, uncertain), JobState::Interrupted);
+        assert_eq!(state(&manager, pending), JobState::Queued);
+        assert!(manager.require_worker_health().is_err());
+        assert!(manager.join().is_err());
+        drop(manager);
+        let manager = Manager::open(root.path()).unwrap();
+        assert_eq!(state(&manager, uncertain), JobState::Interrupted);
+        assert_eq!(state(&manager, pending), JobState::Queued);
+        assert!(manager.store.lock().unwrap().claim_next().is_err());
+        let before = fs::read(root.path().join(".scheduler/state.json")).unwrap();
+        assert!(request(&manager, &session, "RCVJOB", &format!("JOB({uncertain})")).is_err());
+        assert_eq!(
+            fs::read(root.path().join(".scheduler/state.json")).unwrap(),
+            before
+        );
+    }
+    #[test]
+    fn uncertain_worker_finalization_surfaces_at_join_and_recovers_without_reexecution() {
+        if crate::isolated_process_test(
+            "service::batch::tests::uncertain_worker_finalization_surfaces_at_join_and_recovers_without_reexecution",
+        ) {
+            return;
+        }
+        let (root, manager, session) = fixture();
+        let response = request(
+            &manager,
+            &session,
+            "SBMJOB",
+            "CMD(CALL PGM(QGPL/SLEEP) PARM('5'))",
+        )
+        .unwrap();
+        let number = response
+            .message
+            .split_whitespace()
+            .nth(1)
+            .unwrap()
+            .parse::<u64>()
+            .unwrap();
+        let pending = submit(&manager, &session, "TRUE");
+        let stop = Arc::new(AtomicBool::new(false));
+        tick(&manager, stop.clone());
+        wait(&manager, number, JobState::Running);
+        let process = manager.store.lock().unwrap().snapshot().unwrap().jobs[&number]
+            .process
+            .clone()
+            .unwrap();
+        let path = root.path().join(".scheduler/state.json");
+        let saved = root.path().join(".scheduler/saved-state.json");
+        fs::rename(&path, &saved).unwrap();
+        fs::create_dir(&path).unwrap();
+        stop.store(true, Ordering::Release);
+        assert!(manager.join().is_err());
+        assert!(manager.require_worker_health().is_err());
+        assert!(!process.is_current().unwrap());
+        assert!(manager.store.lock().unwrap().snapshot().is_err());
+        fs::remove_dir(&path).unwrap();
+        fs::rename(&saved, &path).unwrap();
+        drop(manager);
+        let manager = Manager::open(root.path()).unwrap();
+        let store = manager.store.lock().unwrap();
+        assert_eq!(
+            store.snapshot().unwrap().jobs[&number].state,
+            JobState::Interrupted
+        );
+        assert_eq!(
+            store.snapshot().unwrap().jobs[&number].process.as_ref(),
+            Some(&process)
+        );
+        assert_eq!(
+            store.snapshot().unwrap().jobs[&pending].state,
+            JobState::Queued
+        );
+        drop(store);
+        assert!(manager.store.lock().unwrap().claim_next().is_err());
+        assert_eq!(state(&manager, number), JobState::Interrupted);
+    }
+    #[test]
     fn worker_panic_stops_dispatch_instead_of_silently_dropping_failure() {
         let (_root, manager, session) = fixture();
         let number = submit(&manager, &session, "TRUE");
@@ -1621,6 +2587,20 @@ mod tests {
         );
         assert!(result.unwrap_err().to_string().contains("panicked"));
         assert_eq!(state(&manager, number), JobState::Queued);
+        assert!(
+            manager
+                .tick(
+                    None,
+                    None,
+                    Arc::new(RwLock::new(())),
+                    None,
+                    Arc::new(AtomicBool::new(false)),
+                    None
+                )
+                .is_err()
+        );
+        assert_eq!(state(&manager, number), JobState::Queued);
+        assert!(manager.join().is_err());
     }
     #[test]
     fn held_queue_keeps_jobs_persistent_and_subsystem_stop_prevents_execution() {
@@ -1653,7 +2633,7 @@ mod tests {
         request(&manager, &session, "STRSBS", "SBS(QBATCHSBS)").unwrap();
         tick(&manager, Arc::new(AtomicBool::new(false)));
         wait(&manager, number, JobState::Completed);
-        manager.join();
+        manager.join().unwrap();
     }
     #[test]
     fn real_executor_preserves_result_log_and_cleans_independent_qtemp() {
@@ -1666,7 +2646,7 @@ mod tests {
         let number = submit(&manager, &session, "TRUE");
         tick(&manager, Arc::new(AtomicBool::new(false)));
         wait(&manager, number, JobState::Completed);
-        manager.join();
+        manager.join().unwrap();
         assert_eq!(fs::read_dir(root.path().join(".jobs")).unwrap().count(), 1);
         assert!(
             fs::read_to_string(root.path().join(format!(".scheduler/logs/{number}.log")))
@@ -1679,7 +2659,7 @@ mod tests {
         let number = submit(&manager, &session, "FALSE");
         tick(&manager, Arc::new(AtomicBool::new(false)));
         wait(&manager, number, JobState::Failed);
-        manager.join();
+        manager.join().unwrap();
         assert_eq!(
             manager.store.lock().unwrap().snapshot().unwrap().jobs[&number].result,
             Some(JobResult::Exit(1))
@@ -1719,7 +2699,7 @@ mod tests {
         )
         .unwrap();
         wait(&manager, number, JobState::Ended);
-        manager.join();
+        manager.join().unwrap();
         assert_eq!(
             manager.store.lock().unwrap().snapshot().unwrap().jobs[&number].result,
             Some(JobResult::Signal(libc::SIGKILL))
@@ -1751,7 +2731,7 @@ mod tests {
         tick(&manager, stop.clone());
         wait(&manager, number, JobState::Running);
         stop.store(true, Ordering::Release);
-        manager.join();
+        manager.join().unwrap();
         assert_eq!(state(&manager, number), JobState::Interrupted);
         drop(manager);
         let manager = Manager::open(root.path()).unwrap();
@@ -1783,7 +2763,7 @@ mod tests {
         crate::delete_object(&root.path().join("QSYS/QBATCH")).unwrap();
         tick(&manager, Arc::new(AtomicBool::new(false)));
         wait(&manager, number, JobState::Failed);
-        manager.join();
+        manager.join().unwrap();
         let store = manager.store.lock().unwrap();
         assert!(store.snapshot().unwrap().jobs[&number].process.is_none());
         assert!(store.session_binding(number).unwrap().is_none());
@@ -1808,7 +2788,7 @@ mod tests {
         assert_eq!(state(&manager, number), JobState::Queued);
         tick(&manager, Arc::new(AtomicBool::new(false)));
         wait(&manager, number, JobState::Completed);
-        manager.join();
+        manager.join().unwrap();
         assert!(request(&manager, &peer, "DSPJOBLOG", &format!("JOB({number})")).is_err());
         assert!(request(&manager, &peer, "WRKJOB", &format!("JOB({number})")).is_err());
         assert!(
@@ -1842,7 +2822,7 @@ mod tests {
         wait(&manager, first, JobState::Completed);
         tick(&manager, stop);
         wait(&manager, second, JobState::Completed);
-        manager.join();
+        manager.join().unwrap();
         let first_id = manager
             .store
             .lock()
@@ -1889,7 +2869,7 @@ mod tests {
         let number = submit(&manager, &session, "TRUE");
         tick(&manager, Arc::new(AtomicBool::new(false)));
         wait(&manager, number, JobState::Completed);
-        manager.join();
+        manager.join().unwrap();
         session.context.identity.profile = "FORGED".into();
         assert!(request(&manager, &session, "WRKJOB", &format!("JOB({number})")).is_err());
     }
@@ -1922,6 +2902,144 @@ mod tests {
                 .session_binding(number)
                 .unwrap()
                 .is_none()
+        );
+    }
+    #[test]
+    fn retired_wait_observation_survives_reopen_and_reauthorizes_without_payload() {
+        if crate::isolated_process_test(
+            "service::batch::tests::retired_wait_observation_survives_reopen_and_reauthorizes_without_payload",
+        ) {
+            return;
+        }
+        let (root, manager, mut caller) = fixture();
+        caller.batch = Some(manager.clone());
+        let path = root.path().join("QSYS/WAITMSG");
+        fs::write(&path, []).unwrap();
+        let grant = |authority| {
+            crate::context::with_context(&caller.context, || {
+                crate::auth::set_object_authorities(
+                    &path,
+                    &[
+                        (caller.context.identity.profile.clone(), authority),
+                        ("*PUBLIC".into(), crate::auth::L400Authority::Exclude),
+                    ]
+                    .into(),
+                )
+                .unwrap();
+            })
+        };
+        crate::context::with_context(&caller.context, || {
+            crate::catalog_object(&path, "*MSGQ", Some("MSGQ"), None).unwrap();
+            xattr::set(&path, crate::object::L400_OWNER_ATTR, b"DAEMON").unwrap();
+            xattr::set(&path, crate::object::L400_OWNER_UID_ATTR, b"1").unwrap();
+        });
+        grant(crate::auth::L400Authority::All);
+        let messages = super::super::messages::Manager::open(root.path()).unwrap();
+        let number = submit(&manager, &caller, "TRUE");
+        let job = manager.store.lock().unwrap().claim_next().unwrap().unwrap();
+        let owner = manager.clone();
+        let message_owner = messages.clone();
+        let peer = caller.peer;
+        let worker_root = root.path().to_owned();
+        let catalog = Arc::new(RwLock::new(()));
+        let worker_catalog = catalog.clone();
+        let worker = std::thread::spawn(move || {
+            let mut session = Session::create(&worker_root, peer, None).unwrap();
+            session.control = Some(Control::new(owner.store.clone(), number));
+            {
+                let mut store = owner.store.lock().unwrap();
+                store
+                    .bind_session(
+                        number,
+                        crate::scheduler::SessionId::try_from(session.job_id.clone()).unwrap(),
+                        &job.context,
+                    )
+                    .unwrap();
+                store
+                    .mark_started(number, ProcessIdentity::read(std::process::id()).unwrap())
+                    .unwrap();
+            }
+            let sent = message_owner.execute(&session, "SNDPGMMSG", "TOMSGQ(QSYS/WAITMSG) MSGTYPE(*INQ) KEY(retired-wait) MSG('synthetic private wait')", &worker_catalog, None).unwrap();
+            let key = sent.tables[0].rows[0][0].clone().unwrap();
+            let reply = message_owner
+                .execute(
+                    &session,
+                    "L400WAITMSG",
+                    &format!("MSGQ(QSYS/WAITMSG) MSGKEY({key}) WAIT(1)"),
+                    &worker_catalog,
+                    None,
+                )
+                .unwrap();
+            assert_eq!(reply.tables[0].rows[0][1].as_deref(), Some("TIMEOUT"));
+            key
+        });
+        let key = worker.join().unwrap();
+        let query = format!("JOB({number})");
+        let before = messages
+            .execute(&caller, "L400DSPWAIT", &query, &catalog, None)
+            .unwrap();
+        assert_eq!(
+            super::super::JobWaitView::decode(&before, number)
+                .unwrap()
+                .state,
+            "TIMEOUT"
+        );
+        for (command, fields) in [
+            (
+                "SNDRPY",
+                format!(
+                    "MSGQ(QSYS/WAITMSG) MSGKEY({key}) KEY(retired-reply) RPY('synthetic private response')"
+                ),
+            ),
+            (
+                "L400ACKMSG",
+                format!("MSGQ(QSYS/WAITMSG) MSGKEY({key}) KEY(retired-ack)"),
+            ),
+            (
+                "L400DLTMSG",
+                format!("MSGQ(QSYS/WAITMSG) MSGKEY({key}) KEY(retired-delete)"),
+            ),
+        ] {
+            messages
+                .execute(&caller, command, &fields, &catalog, None)
+                .unwrap();
+        }
+        let bytes = fs::read(root.path().join(".messages/waits.json")).unwrap();
+        assert!(
+            String::from_utf8(bytes.clone())
+                .unwrap()
+                .contains("Timeout")
+        );
+        drop(messages);
+        let messages = super::super::messages::Manager::open(root.path()).unwrap();
+        let result = messages
+            .execute(&caller, "L400DSPWAIT", &query, &catalog, None)
+            .unwrap();
+        let view = super::super::JobWaitView::decode(&result, number).unwrap();
+        assert_eq!(view.state, "HISTORY_REMOVED");
+        assert!(!view.active);
+        assert_eq!(view.message, Some(key.parse().unwrap()));
+        assert!(!result.message.contains("synthetic private"));
+        grant(crate::auth::L400Authority::Exclude);
+        assert!(
+            messages
+                .execute(&caller, "L400DSPWAIT", &query, &catalog, None)
+                .is_err()
+        );
+        grant(crate::auth::L400Authority::All);
+        assert_eq!(
+            serde_json::to_value(
+                messages
+                    .execute(&caller, "L400DSPWAIT", &query, &catalog, None)
+                    .unwrap()
+                    .tables
+            )
+            .unwrap(),
+            serde_json::to_value(result.tables).unwrap()
+        );
+        assert_eq!(
+            fs::read(root.path().join(".messages/waits.json")).unwrap(),
+            bytes
         );
     }
     #[test]

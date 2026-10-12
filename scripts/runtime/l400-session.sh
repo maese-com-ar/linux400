@@ -16,6 +16,39 @@ export L400_LIB_PATH="${L400_LIB_PATH:-/lib/l400}"
 export LIBRARY_PATH="/lib/l400${LIBRARY_PATH:+:$LIBRARY_PATH}"
 export LD_LIBRARY_PATH="/lib/l400${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
+# SSH is a product terminal entry, including when the local boot mode is rescue.
+# Do this before profiles/bootstrap or any local-console shell fallback.
+if [ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_ORIGINAL_COMMAND:-}" ]; then
+    if [ "$#" -ne 0 ] || [ -n "${SSH_ORIGINAL_COMMAND:-}" ]; then
+        echo "Linux/400: esta conexión sólo admite la terminal del producto." >&2
+        exit 1
+    fi
+    if [ ! -t 0 ] || [ ! -t 1 ]; then
+        echo "Linux/400: solicite una terminal interactiva para esta conexión." >&2
+        exit 1
+    fi
+    if [ -n "${L400_TUI_ACTIVE:-}" ]; then
+        echo "Linux/400: la sesión del producto ya está activa." >&2
+        exit 1
+    fi
+    if [ ! -x "${os400_tui_bin}" ] && [ -x /opt/l400/bin/os400-tui ]; then
+        os400_tui_bin="/opt/l400/bin/os400-tui"
+    fi
+    if [ ! -x "${os400_tui_bin}" ]; then
+        echo "Linux/400: no se pudo iniciar la terminal del producto." >&2
+        exit 1
+    fi
+    case "${TERM:-dumb}" in ""|dumb) export TERM=vt100 ;; esac
+    stty sane 2>/dev/null || true
+    case "$(stty size 2>/dev/null || true)" in
+        ""|"0 "*|*" 0") stty rows 24 cols 80 2>/dev/null || true ;;
+    esac
+    export L400_TUI_ACTIVE=1
+    # exec preserves the SSH UID and closes the connection on exit/failure.
+    # L400_NO_TUI and local rescue options cannot select a shell here.
+    exec "${os400_tui_bin}"
+fi
+
 if [ -f /etc/profile.d/l400-env.sh ]; then
     # Carga el entorno Linux/400 incluso cuando busybox login invoca este script como shell.
     . /etc/profile.d/l400-env.sh

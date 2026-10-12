@@ -174,10 +174,10 @@ fn command_fields(command: &str, raw: &str) -> Result<BTreeMap<String, String>> 
         "DSPPFM" | "ADDPFM" => &["FILE", "LIB", "MBR"],
         "WRTPFM" => &["FILE", "LIB", "MBR", "KEY", "DATA"],
         "CLRPFM" => &["FILE", "LIB", "MBR", "CONFIRM"],
-        "CRTDTAQ" => &["DTAQ", "LIB"],
-        "SNDDTAQ" => &["DTAQ", "LIB", "MSG", "OBJID"],
-        "RCVDTAQ" => &["DTAQ", "LIB", "WAIT", "OBJID"],
-        "DSPDTAQ" => &["DTAQ", "OBJ", "LIB"],
+        "CRTDTAQ" => &["DTAQ", "LIB", "SEQ", "KEYLEN"],
+        "SNDDTAQ" => &["DTAQ", "LIB", "MSG", "OBJID", "KEYHEX"],
+        "RCVDTAQ" => &["DTAQ", "LIB", "WAIT", "OBJID", "KEYHEX", "KEYORDER", "PEEK"],
+        "DSPDTAQ" => &["DTAQ", "OBJ", "LIB", "KEYHEX", "KEYORDER"],
         _ => return Err(invalid("Unknown data command")),
     };
     if let Some(key) = fields.keys().find(|key| !allowed.contains(&key.as_str())) {
@@ -192,6 +192,37 @@ fn command_fields(command: &str, raw: &str) -> Result<BTreeMap<String, String>> 
     Ok(fields)
 }
 
+fn exact_key(fields: &BTreeMap<String, String>) -> Result<Option<Vec<u8>>> {
+    fields
+        .get("KEYHEX")
+        .map(|raw| {
+            if raw.is_empty()
+                || raw.len() > 512
+                || raw.len() % 2 != 0
+                || !raw.bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                return Err(invalid("KEYHEX must encode 1..256 exact bytes"));
+            }
+            (0..raw.len())
+                .step_by(2)
+                .map(|n| u8::from_str_radix(&raw[n..n + 2], 16).map_err(invalid))
+                .collect()
+        })
+        .transpose()
+}
+fn queue_rows(
+    queue: &DataQueue,
+    key: Option<&[u8]>,
+    entries: usize,
+    bytes: usize,
+) -> Result<Vec<(u64, Vec<u8>)>> {
+    match key {
+        Some(k) => queue
+            .read_keyed_eq_bounded(k, entries, bytes)
+            .map_err(backend),
+        None => queue.read_all_bounded(entries, bytes).map_err(backend),
+    }
+}
 fn queue_identity(path: &Path) -> Result<String> {
     let id = crate::storage::read_string_attr(path, crate::object::L400_ID_ATTR)
         .map_err(backend)?
@@ -213,40 +244,90 @@ pub(crate) fn display_queue(raw: &str) -> Result<crate::service::CommandOutput> 
     existing(&path, "*DTAQ", None, L400Authority::Use)?;
     let identity = queue_identity(&path)?;
     let object = describe_object(&path).map_err(backend)?;
-    let rows = DataQueue::open(&path)
-        .map_err(backend)?
-        .read_all_bounded(1024, 128 * 1024)
-        .map_err(backend)?;
+    let queue = DataQueue::open(&path).map_err(backend)?;
+    let key = exact_key(&fields)?;
+    let order = fields
+        .get("KEYORDER")
+        .map(String::as_str)
+        .unwrap_or("EQ")
+        .parse::<crate::dtaq::KeyOrder>()
+        .map_err(invalid)?;
+    if queue.key_length().is_none() && fields.contains_key("KEYORDER") {
+        return Err(invalid("KEYORDER requires keyed DTAQ"));
+    }
+    let relational = queue.key_length().is_some() && order != crate::dtaq::KeyOrder::Eq;
+    let mut keys = Vec::new();
+    let rows = if queue.key_length().is_some() && key.is_none() {
+        Vec::new()
+    } else if relational {
+        queue
+            .read_keyed_bounded(key.as_deref().unwrap(), order, 1024, 128 * 1024)
+            .map_err(backend)?
+            .into_iter()
+            .map(|e| {
+                keys.push(e.key.iter().map(|b| format!("{b:02x}")).collect::<String>());
+                (e.sequence, e.data)
+            })
+            .collect()
+    } else {
+        queue_rows(&queue, key.as_deref(), 1024, 128 * 1024)?
+    };
     let mut message = "SEQUENCE MESSAGE\n".to_string();
     for (sequence, bytes) in &rows {
         message.push_str(&format!("{sequence} {}\n", String::from_utf8_lossy(bytes)));
     }
     use crate::service::ResultTable;
+    let mut columns: Vec<String> = ["DTAQ", "ID", "COUNT"].map(String::from).into();
+    let mut metadata = vec![
+        Some(format!(
+            "{}/{}",
+            object.library.unwrap_or_else(|| "QTEMP".into()),
+            object.name
+        )),
+        Some(identity),
+        Some(rows.len().to_string()),
+    ];
+    if let Some(length) = queue.key_length() {
+        columns.extend(["KEYLEN", "KEYHEX", "KEYORDER"].map(String::from));
+        metadata.extend([
+            Some(length.to_string()),
+            key.as_ref()
+                .map(|k| k.iter().map(|b| format!("{b:02x}")).collect())
+                .or(Some(String::new())),
+            Some(order.as_str().into()),
+        ]);
+        if key.is_none() {
+            message = "Select an exact key; no entries read.".into();
+        }
+    }
     Ok(crate::service::CommandOutput {
         message,
         tables: vec![
             ResultTable {
-                columns: ["DTAQ", "ID", "COUNT"].map(String::from).into(),
-                rows: vec![vec![
-                    Some(format!(
-                        "{}/{}",
-                        object.library.unwrap_or_else(|| "QTEMP".into()),
-                        object.name
-                    )),
-                    Some(identity),
-                    Some(rows.len().to_string()),
-                ]],
+                columns,
+                rows: vec![metadata],
             },
             ResultTable {
-                columns: ["SEQUENCE", "LENGTH", "DATA_HEX"].map(String::from).into(),
+                columns: if relational {
+                    ["KEYHEX", "SEQUENCE", "LENGTH", "DATA_HEX"]
+                        .map(String::from)
+                        .into()
+                } else {
+                    ["SEQUENCE", "LENGTH", "DATA_HEX"].map(String::from).into()
+                },
                 rows: rows
                     .into_iter()
-                    .map(|(sequence, bytes)| {
-                        vec![
+                    .enumerate()
+                    .map(|(index, (sequence, bytes))| {
+                        let mut row = vec![
                             Some(sequence.to_string()),
                             Some(bytes.len().to_string()),
                             Some(bytes.iter().map(|b| format!("{b:02x}")).collect()),
-                        ]
+                        ];
+                        if relational {
+                            row.insert(0, Some(keys[index].clone()));
+                        }
+                        row
                     })
                     .collect(),
             },
@@ -254,7 +335,96 @@ pub(crate) fn display_queue(raw: &str) -> Result<crate::service::CommandOutput> 
     })
 }
 
+pub(crate) fn receive_keyed_queue(raw: &str) -> Result<crate::service::CommandOutput> {
+    let fields = command_fields("RCVDTAQ", raw)?;
+    let path = object_path(&fields, "DTAQ")?;
+    let key = exact_key(&fields)?.ok_or_else(|| invalid("KEYHEX required"))?;
+    let order = fields
+        .get("KEYORDER")
+        .map(String::as_str)
+        .unwrap_or("EQ")
+        .parse::<crate::dtaq::KeyOrder>()
+        .map_err(invalid)?;
+    let peek = match fields.get("PEEK").map(String::as_str).unwrap_or("*NO") {
+        "*NO" => false,
+        "*YES" => true,
+        _ => return Err(invalid("PEEK must be *YES or *NO")),
+    };
+    existing(
+        &path,
+        "*DTAQ",
+        None,
+        if peek {
+            L400Authority::Use
+        } else {
+            L400Authority::Change
+        },
+    )?;
+    let wait = fields
+        .get("WAIT")
+        .map(String::as_str)
+        .unwrap_or("0")
+        .parse::<i32>()
+        .map_err(invalid)?;
+    if !(0..=30).contains(&wait) || (wait != 0 && crate::context::current().is_none()) {
+        return Err(invalid("WAIT0..30 requires shared service for nonzero"));
+    }
+    let identity = queue_identity(&path)?;
+    if let Some(id) = fields.get("OBJID")
+        && (id != &identity || wait != 0)
+    {
+        return Err(invalid("OBJID changed or reviewed wait is not zero"));
+    }
+    let object = describe_object(&path).map_err(backend)?;
+    let spec = format!(
+        "{}/{}",
+        object.library.unwrap_or_else(|| "QTEMP".into()),
+        object.name
+    );
+    let entry = DataQueue::open(&path)
+        .map_err(backend)?
+        .receive_keyed(&key, order, wait, peek)
+        .map_err(backend)?;
+    let hex = |b: &[u8]| b.iter().map(|v| format!("{v:02x}")).collect::<String>();
+    Ok(crate::service::CommandOutput {
+        message: String::from_utf8_lossy(&entry.data).into_owned(),
+        tables: vec![crate::service::ResultTable {
+            columns: [
+                "DTAQ",
+                "ID",
+                "KEYORDER",
+                "SEARCH_KEYHEX",
+                "KEYHEX",
+                "SEQUENCE",
+                "LENGTH",
+                "DATA_HEX",
+                "PEEK",
+            ]
+            .map(String::from)
+            .into(),
+            rows: vec![vec![
+                Some(spec),
+                Some(identity),
+                Some(order.as_str().into()),
+                Some(hex(&key)),
+                Some(hex(&entry.key)),
+                Some(entry.sequence.to_string()),
+                Some(entry.data.len().to_string()),
+                Some(hex(&entry.data)),
+                Some(if peek { "*YES" } else { "*NO" }.into()),
+            ]],
+        }],
+    })
+}
+
 pub fn execute(command: &str, raw: &str) -> Result<String> {
+    if command == "RCVDTAQ"
+        && crate::cl::parse_fields(raw)
+            .map_err(invalid)?
+            .contains_key("KEYHEX")
+    {
+        return receive_keyed_queue(raw).map(|output| output.message);
+    }
     let fields = command_fields(command, raw)?;
     let queue = matches!(command, "CRTDTAQ" | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ");
     let path = object_path(&fields, if queue { "DTAQ" } else { "FILE" })?;
@@ -351,7 +521,22 @@ pub fn execute(command: &str, raw: &str) -> Result<String> {
         }
         "CRTDTAQ" => {
             let (library, name) = creation_target(&path)?;
-            crate::dtaq::crtdtaq(library, name).map_err(backend)?;
+            match fields.get("SEQ").map(String::as_str).unwrap_or("*FIFO") {
+                "*KEYED" => {
+                    let length = required(&fields, "KEYLEN")?
+                        .parse::<usize>()
+                        .map_err(invalid)?;
+                    crate::dtaq::crtdtaq_keyed(library, name, length).map_err(backend)?;
+                }
+                "*FIFO" if !fields.contains_key("KEYLEN") => {
+                    crate::dtaq::crtdtaq(library, name).map_err(backend)?;
+                }
+                _ => {
+                    return Err(invalid(
+                        "Only *FIFO or *KEYED with KEYLEN supported; no layout conversion",
+                    ));
+                }
+            }
             Ok("Data queue created".into())
         }
         "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" => {
@@ -359,12 +544,25 @@ pub fn execute(command: &str, raw: &str) -> Result<String> {
                 &path,
                 "*DTAQ",
                 None,
-                if command == "DSPDTAQ" {
+                if command == "DSPDTAQ" || fields.get("PEEK").is_some_and(|v| v == "*YES") {
                     L400Authority::Use
                 } else {
                     L400Authority::Change
                 },
             )?;
+            let key = exact_key(&fields)?;
+            let peek = match fields.get("PEEK").map(String::as_str).unwrap_or("*NO") {
+                "*NO" => false,
+                "*YES" => true,
+                _ => return Err(invalid("PEEK must be *YES or *NO")),
+            };
+            if fields.get("KEYORDER").is_some_and(|v| v != "EQ")
+                || ((peek || fields.contains_key("KEYORDER")) && key.is_none())
+            {
+                return Err(invalid(
+                    "KEYORDER and PEEK require KEYHEX; FIFO calls do not select keys",
+                ));
+            }
             let wait = if command == "RCVDTAQ" {
                 let wait = fields
                     .get("WAIT")
@@ -398,17 +596,26 @@ pub fn execute(command: &str, raw: &str) -> Result<String> {
             let queue = DataQueue::open(&path).map_err(backend)?;
             match command {
                 "SNDDTAQ" => {
-                    queue
-                        .snddtaq(required(&fields, "MSG")?.as_bytes())
-                        .map_err(backend)?;
+                    let data = required(&fields, "MSG")?.as_bytes();
+                    if let Some(k) = key.as_deref() {
+                        queue.send_keyed(k, data).map_err(backend)?;
+                    } else {
+                        queue.snddtaq(data).map_err(backend)?;
+                    }
                     Ok("Message sent".into())
                 }
-                "RCVDTAQ" => Ok(
-                    String::from_utf8_lossy(&queue.rcvdtaq(wait).map_err(backend)?).into_owned(),
-                ),
+                "RCVDTAQ" => {
+                    let data = if let Some(k) = key.as_deref() {
+                        queue.receive_keyed_eq(k, wait, peek).map_err(backend)?
+                    } else {
+                        queue.rcvdtaq(wait).map_err(backend)?
+                    };
+                    Ok(String::from_utf8_lossy(&data).into_owned())
+                }
                 _ => {
                     let mut output = "SEQUENCE MESSAGE\n".to_string();
-                    for (sequence, message) in queue.read_all().map_err(backend)? {
+                    for (sequence, message) in queue_rows(&queue, key.as_deref(), 1024, 128 * 1024)?
+                    {
                         output.push_str(&format!(
                             "{sequence} {}\n",
                             String::from_utf8_lossy(&message)
@@ -523,6 +730,146 @@ mod tests {
         crate::context::with_context(&reader, || assert!(display_queue("DTAQ(QGPL/Q)").is_err()));
         crate::context::with_context(&owner, || {
             assert_eq!(execute("RCVDTAQ", "DTAQ(QGPL/Q)").unwrap(), "kept")
+        });
+    }
+    #[test]
+    fn keyed_command_contract_rejects_bad_keys_unsupported_comparisons_and_revoked_effects() {
+        let (root, context) = fixture();
+        crate::context::with_context(&context, || {
+            assert!(execute("CRTDTAQ", "DTAQ(QGPL/BAD) SEQ(*KEYED) KEYLEN(0)").is_err());
+            assert!(!root.path().join("QGPL/BAD").exists());
+            execute("CRTDTAQ", "DTAQ(QGPL/K) SEQ(*KEYED) KEYLEN(2)").unwrap();
+            execute("SNDDTAQ", "DTAQ(QGPL/K) KEYHEX(00ff) MSG('✓ exact')").unwrap();
+            for raw in [
+                "DTAQ(QGPL/K)",
+                "DTAQ(QGPL/K) KEYHEX(0)",
+                "DTAQ(QGPL/K) KEYHEX(ggff)",
+                "DTAQ(QGPL/K) KEYHEX(00ff) KEYORDER(BAD)",
+                "DTAQ(QGPL/K) KEYHEX(00ff) PEEK(*BAD)",
+            ] {
+                assert!(execute("RCVDTAQ", raw).is_err());
+            }
+            let view = display_queue("DTAQ(QGPL/K) KEYHEX(00ff)").unwrap();
+            assert_eq!(view.tables[0].rows[0][2].as_deref(), Some("1"));
+            assert_eq!(
+                execute("RCVDTAQ", "DTAQ(QGPL/K) KEYHEX(00ff) PEEK(*YES)").unwrap(),
+                "✓ exact"
+            );
+            let path = root.path().join("QGPL/K");
+            xattr::set(&path, crate::object::L400_OWNER_ATTR, b"SOMEOTHER").unwrap();
+            crate::auth::set_object_authorities(
+                &path,
+                &[("OWNER".into(), L400Authority::Use)].into(),
+            )
+            .unwrap();
+            assert!(execute("RCVDTAQ", "DTAQ(QGPL/K) KEYHEX(00ff)").is_err());
+            assert!(execute("SNDDTAQ", "DTAQ(QGPL/K) KEYHEX(00ff) MSG(no)").is_err());
+            assert_eq!(
+                execute("RCVDTAQ", "DTAQ(QGPL/K) KEYHEX(00ff) PEEK(*YES)").unwrap(),
+                "✓ exact"
+            );
+            crate::auth::set_object_authorities(
+                &path,
+                &[("OWNER".into(), L400Authority::Change)].into(),
+            )
+            .unwrap();
+            assert_eq!(
+                execute("RCVDTAQ", "DTAQ(QGPL/K) KEYHEX(00ff)").unwrap(),
+                "✓ exact"
+            );
+            assert!(execute("RCVDTAQ", "DTAQ(QGPL/K) KEYHEX(00ff)").is_err());
+        });
+    }
+    #[test]
+    fn keyed_structured_attributes_and_filter_echo_do_not_consume_or_expose_other_keys() {
+        let (_root, context) = fixture();
+        crate::context::with_context(&context, || {
+            execute("CRTDTAQ", "DTAQ(QGPL/KVIEW) SEQ(*KEYED) KEYLEN(2)").unwrap();
+            execute("SNDDTAQ", "DTAQ(QGPL/KVIEW) KEYHEX(00ff) MSG(private)").unwrap();
+            execute("SNDDTAQ", "DTAQ(QGPL/KVIEW) KEYHEX(01ff) MSG(other)").unwrap();
+            let attributes = display_queue("DTAQ(QGPL/KVIEW)").unwrap();
+            assert_eq!(
+                attributes.tables[0].columns,
+                ["DTAQ", "ID", "COUNT", "KEYLEN", "KEYHEX", "KEYORDER"]
+            );
+            assert!(attributes.tables[1].rows.is_empty());
+            assert_eq!(attributes.tables[0].rows[0][4].as_deref(), Some(""));
+            let filtered = display_queue("DTAQ(QGPL/KVIEW) KEYHEX(00FF)").unwrap();
+            assert_eq!(filtered.tables[0].rows[0][4].as_deref(), Some("00ff"));
+            assert_eq!(filtered.tables[1].rows.len(), 1);
+            assert_eq!(
+                execute("RCVDTAQ", "DTAQ(QGPL/KVIEW) KEYHEX(00ff)").unwrap(),
+                "private"
+            );
+            assert_eq!(
+                execute("RCVDTAQ", "DTAQ(QGPL/KVIEW) KEYHEX(01ff)").unwrap(),
+                "other"
+            );
+        });
+    }
+    #[test]
+    fn structured_relational_receive_returns_selected_key_and_original_search_without_consuming_peek()
+     {
+        let (_root, context) = fixture();
+        crate::context::with_context(&context, || {
+            execute("CRTDTAQ", "DTAQ(QGPL/ORDERED) SEQ(*KEYED) KEYLEN(3)").unwrap();
+            for (key, data) in [
+                ("474747", "1"),
+                ("585858", "2"),
+                ("414141", "3"),
+                ("474747", "4"),
+            ] {
+                execute(
+                    "SNDDTAQ",
+                    &format!("DTAQ(QGPL/ORDERED) KEYHEX({key}) MSG({data})"),
+                )
+                .unwrap();
+            }
+            let raw = "DTAQ(QGPL/ORDERED) KEYHEX(585858) KEYORDER(LE) PEEK(*YES)";
+            let first = receive_keyed_queue(raw).unwrap();
+            assert_eq!(first.tables[0].rows[0][3].as_deref(), Some("585858"));
+            assert_eq!(first.tables[0].rows[0][4].as_deref(), Some("414141"));
+            assert_eq!(first.message, "3");
+            assert_eq!(receive_keyed_queue(raw).unwrap().message, "3");
+            for expected in ["3", "1", "4", "2"] {
+                assert_eq!(
+                    execute("RCVDTAQ", "DTAQ(QGPL/ORDERED) KEYHEX(585858) KEYORDER(LE)").unwrap(),
+                    expected
+                );
+            }
+        });
+    }
+    #[test]
+    fn relational_display_returns_actual_keys_in_key_order_without_global_sequence_sort() {
+        let (_root, context) = fixture();
+        crate::context::with_context(&context, || {
+            execute("CRTDTAQ", "DTAQ(QGPL/MULTI) SEQ(*KEYED) KEYLEN(3)").unwrap();
+            for (k, d) in [
+                ("474747", "1"),
+                ("585858", "2"),
+                ("414141", "3"),
+                ("474747", "4"),
+            ] {
+                execute("SNDDTAQ", &format!("DTAQ(QGPL/MULTI) KEYHEX({k}) MSG({d})")).unwrap();
+            }
+            let view = display_queue("DTAQ(QGPL/MULTI) KEYHEX(585858) KEYORDER(LE)").unwrap();
+            assert_eq!(
+                view.tables[1].columns,
+                ["KEYHEX", "SEQUENCE", "LENGTH", "DATA_HEX"]
+            );
+            assert_eq!(view.tables[0].rows[0][4].as_deref(), Some("585858"));
+            let keys: Vec<_> = view.tables[1]
+                .rows
+                .iter()
+                .map(|r| r[0].as_deref().unwrap())
+                .collect();
+            assert_eq!(keys, ["414141", "474747", "474747", "585858"]);
+            for expected in ["3", "1", "4", "2"] {
+                assert_eq!(
+                    execute("RCVDTAQ", "DTAQ(QGPL/MULTI) KEYHEX(585858) KEYORDER(LE)").unwrap(),
+                    expected
+                );
+            }
         });
     }
 }

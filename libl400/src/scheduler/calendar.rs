@@ -488,9 +488,7 @@ fn read_zone_file(path: &Path, expected_uid: u32) -> io::Result<Vec<u8>> {
             m.len()
         )));
     }
-    let mut b = Vec::new();
-    f.take(1024 * 1024 + 1).read_to_end(&mut b)?;
-    Ok(b)
+    crate::persistence::read_bounded(f, 1024 * 1024)
 }
 
 /// Immutable original TZif data for a trusted durable cursor, never refreshed.
@@ -553,6 +551,8 @@ pub struct Admission {
     pub context: JobContext,
     pub priority: u8,
     pub policy: Option<ExecutionPolicy>,
+    #[serde(default = "execution::default_seconds")]
+    pub host_execution_seconds: u64,
 }
 #[cfg(test)]
 mod tests {
@@ -622,6 +622,7 @@ mod tests {
             context: context(),
             priority: 50,
             policy: None,
+            host_execution_seconds: execution::DEFAULT_SECONDS,
         }
     }
     #[test]
@@ -834,7 +835,7 @@ mod tests {
         )
         .unwrap();
         let s = Scheduler::open(&r.path().join("scheduler")).unwrap();
-        assert_eq!(s.snapshot().unwrap().version, 10);
+        assert_eq!(s.snapshot().unwrap().version, super::super::VERSION);
         assert_eq!(s.snapshot().unwrap().jobs[&n], state.jobs[&n]);
     }
 }
@@ -912,6 +913,7 @@ mod integration_tests {
                         context: context(),
                         priority: 50,
                         policy: Some(p.clone()),
+                        host_execution_seconds: execution::DEFAULT_SECONDS,
                     },
                     Some(o.clone()),
                 )

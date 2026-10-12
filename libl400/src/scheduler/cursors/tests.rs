@@ -20,6 +20,7 @@ fn template(local: &str, ny: bool, window: u16) -> Template {
             context: context(),
             priority: 50,
             policy: None,
+            host_execution_seconds: crate::scheduler::execution::DEFAULT_SECONDS,
         },
         start_local: local.into(),
         zone: CapturedZone::from_bytes(name, bytes).unwrap(),
@@ -363,7 +364,7 @@ fn v9_migration_preserves_weekly_cadence_without_inventing_cursors() {
     let path = r.path().join("scheduler/state.json");
     crate::persistence::atomic_write(&path, &serde_json::to_vec(&old).unwrap(), 0o600).unwrap();
     let s = Scheduler::open(&r.path().join("scheduler")).unwrap();
-    assert_eq!(s.state.version, 10);
+    assert_eq!(s.state.version, super::super::VERSION);
     assert!(s.state.cursors.is_empty());
     assert_eq!(s.state.jobs, jobs);
     let bytes = std::fs::read(&path).unwrap();
@@ -450,4 +451,37 @@ fn review_is_bound_to_private_store_identity_and_active_members() {
     let current = s.review_cursor(id).unwrap();
     assert!(!current.controllable());
     assert!(s.control_cursor(id, &current.token, Action::Hold).is_err());
+}
+
+#[test]
+fn host_limit_is_captured_for_future_cursor_members_and_cannot_drift() {
+    let (root, mut scheduler) = fixture(4);
+    let mut t = template("2026-01-01T00:00:00", false, 1);
+    t.admission.host_execution_seconds = 45;
+    let id = scheduler.submit_cursor(t).unwrap();
+    complete(&mut scheduler, id);
+    scheduler.materialize_cursor(id, 1).unwrap();
+    assert!(
+        scheduler
+            .review_cursor(id)
+            .unwrap()
+            .members
+            .iter()
+            .all(|j| j.host_execution_seconds == 45)
+    );
+    let mut corrupt = scheduler.state.clone();
+    corrupt.jobs.get_mut(&2).unwrap().host_execution_seconds = 30;
+    assert!(corrupt.validate().is_err());
+    drop(scheduler);
+    let scheduler = Scheduler::open(&root.path().join("scheduler")).unwrap();
+    assert_eq!(
+        scheduler
+            .review_cursor(id)
+            .unwrap()
+            .cursor
+            .template
+            .admission
+            .host_execution_seconds,
+        45
+    );
 }

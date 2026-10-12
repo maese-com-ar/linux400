@@ -86,3 +86,11 @@ WAITING/ACTIVE=YES requiere simultáneamente guard vivo, registro Waiting, job R
 WRKJOB añade pestaña Wait. Cada apertura/F5 consulta WRKJOB y L400DSPWAIT mediante la sesión compartida y verifica número y SessionId. Decoder estricto rechaza schema/NULL/números/estados inconsistentes, columnas de payload, paths y sesión cambiada. Render no hace RPC por frame. Error/revocación/transporte incierto vacía detalle y metadata anteriores; no reenvía envío/reply ni cae a archivos locales. F3/Esc cierran la vista, sin cancelar job o espera. Una pantalla inmóvil conserva la observación anterior; F5 vuelve a autorizar, sin promesa de revocación instantánea.
 
 Diez unit tests nuevos cubren persistencia/recovery, estados/islamiento/aliases/corrupción, fallo incierto después de reemplazo real, consulta de espera concurrente y revocación, rechazo de ANSWERED falsificado, entradas inválidas, decoder y purga de UI/sesión/transportes. La sonda `--job-waits` ejecuta batch CL por UID real 1001, owner append-only y administrador con lectura; verifica la UI, revocación de JOBQ/MSGQ, finalización, caída SIGKILL sólo del daemon descartable y recuperación INTERRUPTED con inquiry PENDING. Se revisan capturas 80×24/132×27. Cifras/evidencia en [resume](../plan/resume.md). No completa RCVMSG/MSGF/tipos/retención, reconciliación operacional ni full/gates.
+
+## Confirmación posterior — D05K
+
+L400ACKMSG marca INFO/DIAG o inquiry respondida como atendida, mantiene payload,
+reply y referencias. USE+DELETE vigente; DSPMSG conserva STATE y agregaATTENDED.
+Snapshot5/auditoría durable y UI7 distintos de6 reply según
+[D05K](D05K-attended-messages.md). Ningún ACK convierte una espera en falsa
+respuesta ni elimina historial/capacidad. Purga administrativa separada pendiente.

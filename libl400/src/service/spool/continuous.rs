@@ -19,32 +19,33 @@ impl Manager {
         name: &str,
         guard: Option<&KernelGuard>,
     ) -> io::Result<()> {
+        self.reconcile_worker(store, name)?;
         let mut workers = self
             .workers
             .lock()
             .map_err(|_| invalid("Writer supervisor unavailable"))?;
-        let finished: Vec<_> = workers
-            .iter()
-            .filter(|(_, w)| w.handle.is_finished())
-            .map(|(n, _)| n.clone())
-            .collect();
-        for name in finished {
-            workers
-                .remove(&name)
-                .unwrap()
-                .handle
-                .join()
-                .map_err(|_| invalid("Writer worker panicked; inspect/recover before restart"))??;
-        }
         if let Some(w) = workers.get(name) {
-            if w.session == session.job_id && !w.stop.load(Ordering::Acquire) {
+            if w.session == session.job_id
+                && !w.stop.load(Ordering::Acquire)
+                && !w.handle.is_finished()
+                && store.writers()?.iter().any(|writer| {
+                    writer.name == name && writer.state == spool::WriterState::Running
+                })
+            {
                 return Ok(());
             }
             return Err(invalid(
                 "Writer already supervised by a live session; stop first",
             ));
         }
-        if workers.len() >= 64 {
+        if workers.len()
+            + self
+                .joining
+                .lock()
+                .map_err(|_| invalid("Writer join registry unavailable"))?
+                .len()
+            >= 64
+        {
             return Err(invalid("Continuous writer capacity"));
         }
         let stop = Arc::new(AtomicBool::new(false));
@@ -77,6 +78,64 @@ impl Manager {
         );
         Ok(())
     }
+    // Caller holds the spool store and has revalidated the selected writer's
+    // current authority. A missing/finished owner never implies permission to
+    // replay a durable Running writer.
+    pub(super) fn reconcile_worker(&self, store: &mut spool::Store, name: &str) -> io::Result<()> {
+        let mut workers = self
+            .workers
+            .lock()
+            .map_err(|_| invalid("Writer supervisor unavailable"))?;
+        if self
+            .joining
+            .lock()
+            .map_err(|_| invalid("Writer join registry unavailable"))?
+            .contains_key(name)
+        {
+            return Err(invalid(
+                "Writer shutdown join pending; reconciliation is blocked",
+            ));
+        }
+        let failure = if workers.get(name).is_some_and(|w| w.handle.is_finished()) {
+            workers
+                .remove(name)
+                .unwrap()
+                .handle
+                .join()
+                .map_err(|_| invalid("Writer worker panicked; explicit reconciliation required"))
+                .and_then(|result| result)
+                .err()
+        } else {
+            None
+        };
+        if !workers.contains_key(name)
+            && store
+                .writers()?
+                .iter()
+                .any(|w| w.name == name && w.state == spool::WriterState::Running)
+        {
+            store.interrupt_writer(name)?;
+        }
+        failure.map_or(Ok(()), Err)
+    }
+    pub(super) fn require_no_worker(&self, name: &str) -> io::Result<()> {
+        if self
+            .workers
+            .lock()
+            .map_err(|_| invalid("Writer supervisor unavailable"))?
+            .contains_key(name)
+            || self
+                .joining
+                .lock()
+                .map_err(|_| invalid("Writer join registry unavailable"))?
+                .contains_key(name)
+        {
+            return Err(invalid(
+                "Writer still supervised; stop and join before reconciliation or single dispatch",
+            ));
+        }
+        Ok(())
+    }
     pub(super) fn end_worker(&self, name: &str) -> io::Result<()> {
         let workers = self
             .workers
@@ -92,23 +151,37 @@ impl Manager {
     pub(in crate::service) fn stop_workers(&self, session: Option<&str>) -> io::Result<()> {
         let handles = match self.workers.lock() {
             Ok(mut workers) => {
+                let mut joining = self
+                    .joining
+                    .lock()
+                    .map_err(|_| invalid("Writer join registry unavailable"))?;
+                if joining
+                    .values()
+                    .any(|owner| session.is_none_or(|s| owner == s))
+                {
+                    return Err(invalid("Writer shutdown join already pending"));
+                }
                 let names: Vec<_> = workers
                     .iter()
                     .filter(|(_, w)| session.is_none_or(|s| w.session == s))
                     .map(|(n, _)| n.clone())
                     .collect();
+                for name in &names {
+                    joining.insert(name.clone(), workers[name].session.clone());
+                }
                 names
                     .into_iter()
-                    .filter_map(|n| workers.remove(&n))
+                    .filter_map(|n| workers.remove(&n).map(|worker| (n, worker)))
                     .collect::<Vec<_>>()
             }
             Err(_) => return Err(invalid("Writer supervisor unavailable")),
         };
-        for w in &handles {
+        for (_, w) in &handles {
             w.stop.store(true, Ordering::Release);
         }
         let mut failure = None;
-        for w in handles {
+        let names: Vec<_> = handles.iter().map(|(name, _)| name.clone()).collect();
+        for (_, w) in handles {
             let result = w
                 .handle
                 .join()
@@ -118,23 +191,33 @@ impl Manager {
                 failure.get_or_insert(error);
             }
         }
-        if failure.is_none() {
-            let storage = self
-                .store
-                .lock()
-                .map_err(|_| invalid("Spool unavailable after worker join"))?;
-            if let Some(store) = storage.as_ref() {
-                let writers = store.writers()?;
-                if session.is_none()
-                    && writers
-                        .iter()
-                        .any(|w| w.state == spool::WriterState::Running)
-                {
-                    return Err(invalid(
-                        "Writer remains Running after supervisor shutdown; recovery required",
-                    ));
-                }
+        let mut storage = self
+            .store
+            .lock()
+            .map_err(|_| invalid("Spool unavailable after worker join"))?;
+        if let Some(store) = storage.as_mut() {
+            let unsettled: Vec<_> = store
+                .writers()?
+                .iter()
+                .filter(|w| {
+                    w.state == spool::WriterState::Running
+                        && (session.is_none() || names.contains(&w.name))
+                })
+                .map(|w| w.name.clone())
+                .collect();
+            for name in unsettled {
+                store.interrupt_writer(&name)?;
+                failure.get_or_insert_with(|| {
+                    invalid("Writer lost its supervisor; explicit reconciliation required")
+                });
             }
+        }
+        let mut joining = self
+            .joining
+            .lock()
+            .map_err(|_| invalid("Writer join registry unavailable"))?;
+        for name in names {
+            joining.remove(&name);
         }
         failure.map_or(Ok(()), Err)
     }
@@ -244,6 +327,216 @@ mod tests {
     }
     fn state(m: &Manager) -> spool::WriterState {
         m.store.lock().unwrap().as_ref().unwrap().writers().unwrap()[0].state
+    }
+    fn injected(
+        m: &Manager,
+        s: &Session,
+        panic_after_release: bool,
+    ) -> std::sync::mpsc::Sender<()> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            rx.recv().unwrap();
+            assert!(
+                !panic_after_release,
+                "synthetic writer crash after durable admission"
+            );
+            Ok(())
+        });
+        m.workers.lock().unwrap().insert(
+            "LOOP".into(),
+            Worker {
+                session: s.job_id.clone(),
+                stop: Arc::new(AtomicBool::new(false)),
+                handle,
+            },
+        );
+        tx
+    }
+    #[test]
+    fn live_divergence_never_reconciles_or_returns_false_idempotent_start() {
+        let (root, m, mut s, _, q) = fixture();
+        let _client = live(&mut s);
+        prepare(&m, &s, &q);
+        {
+            let mut storage = m.store.lock().unwrap();
+            let store = storage.as_mut().unwrap();
+            store.start_writer("LOOP").unwrap();
+            store.interrupt_writer("LOOP").unwrap();
+        }
+        let release = injected(&m, &s, false);
+        let before = std::fs::read(root.path().join(".spool/state.json")).unwrap();
+        for (command, fields) in [
+            ("L400STARTWTR", "WTR(LOOP)"),
+            ("L400RECONWTR", "WTR(LOOP) ACTION(CANCEL) CONFIRM(*YES)"),
+            ("L400RUNWTR", "WTR(LOOP)"),
+        ] {
+            assert!(run(&m, &s, command, fields).is_err());
+        }
+        assert_eq!(
+            std::fs::read(root.path().join(".spool/state.json")).unwrap(),
+            before
+        );
+        release.send(()).unwrap();
+        wait(|| m.workers.lock().unwrap()["LOOP"].handle.is_finished());
+        run(
+            &m,
+            &s,
+            "L400RECONWTR",
+            "WTR(LOOP) ACTION(CANCEL) CONFIRM(*YES)",
+        )
+        .unwrap();
+        assert_eq!(state(&m), spool::WriterState::Stopped);
+        assert!(m.workers.lock().unwrap().is_empty());
+        assert!(!root.path().join(".spool/synthetic-output").exists());
+    }
+    #[test]
+    fn orphan_running_revalidates_authority_then_interrupts_without_adoption() {
+        let (root, m, mut s, _, q) = fixture();
+        let _client = live(&mut s);
+        prepare(&m, &s, &q);
+        m.store
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .start_writer("LOOP")
+            .unwrap();
+        let before = std::fs::read(root.path().join(".spool/state.json")).unwrap();
+        rights(&q, &s, L400Authority::Change);
+        assert!(run(&m, &s, "L400STARTWTR", "WTR(LOOP)").is_err());
+        assert_eq!(
+            std::fs::read(root.path().join(".spool/state.json")).unwrap(),
+            before
+        );
+        rights(&q, &s, L400Authority::All);
+        assert!(run(&m, &s, "L400STARTWTR", "WTR(LOOP)").is_err());
+        assert_eq!(state(&m), spool::WriterState::Interrupted);
+        assert!(m.workers.lock().unwrap().is_empty());
+        drop(m);
+        let m = Manager::new(root.path());
+        run(&m, &s, "L400DSPWTR", "WTR(LOOP)").unwrap();
+        assert_eq!(state(&m), spool::WriterState::Interrupted);
+        run(
+            &m,
+            &s,
+            "L400RECONWTR",
+            "WTR(LOOP) ACTION(CANCEL) CONFIRM(*YES)",
+        )
+        .unwrap();
+        assert_eq!(state(&m), spool::WriterState::Stopped);
+        assert!(!root.path().join(".spool/synthetic-output").exists());
+    }
+    #[test]
+    fn panic_after_claim_is_durable_interruption_even_for_session_shutdown() {
+        let (root, m, mut s, _, q) = fixture();
+        let _client = live(&mut s);
+        prepare(&m, &s, &q);
+        run(
+            &m,
+            &s,
+            "L400SPOOL",
+            "OUTQ(QSYS/FIXOUTQ) KEY(K1) NAME(REPORT) TEXT('synthetic')",
+        )
+        .unwrap();
+        {
+            let mut storage = m.store.lock().unwrap();
+            let store = storage.as_mut().unwrap();
+            store.start_writer("LOOP").unwrap();
+            store.claim("LOOP").unwrap().unwrap();
+        }
+        let release = injected(&m, &s, true);
+        release.send(()).unwrap();
+        wait(|| m.workers.lock().unwrap()["LOOP"].handle.is_finished());
+        assert!(m.stop_workers(Some(&s.job_id)).is_err());
+        assert_eq!(state(&m), spool::WriterState::Interrupted);
+        assert_eq!(
+            m.store
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .file(1)
+                .unwrap()
+                .state,
+            State::Interrupted
+        );
+        assert!(m.joining.lock().unwrap().is_empty());
+        m.stop_workers(Some(&s.job_id)).unwrap();
+        assert!(
+            run(
+                &m,
+                &s,
+                "L400RECONWTR",
+                "WTR(LOOP) ACTION(DELIVERED) CONFIRM(*YES)"
+            )
+            .is_err()
+        );
+        run(
+            &m,
+            &s,
+            "L400RECONWTR",
+            "WTR(LOOP) ACTION(CANCEL) CONFIRM(*YES)",
+        )
+        .unwrap();
+        assert_eq!(
+            m.store
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .file(1)
+                .unwrap()
+                .state,
+            State::Cancelled
+        );
+        assert!(!root.path().join(".spool/synthetic-output").exists());
+    }
+    #[test]
+    fn join_in_progress_remains_supervised_and_blocks_commands_until_settlement() {
+        let (root, m, mut s, _, q) = fixture();
+        let _client = live(&mut s);
+        prepare(&m, &s, &q);
+        m.store
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .start_writer("LOOP")
+            .unwrap();
+        let release = injected(&m, &s, false);
+        let owner = m.clone();
+        let session = s.job_id.clone();
+        let joining = std::thread::spawn(move || owner.stop_workers(Some(&session)));
+        wait(|| m.joining.lock().unwrap().contains_key("LOOP"));
+        let before = std::fs::read(root.path().join(".spool/state.json")).unwrap();
+        let display = run(&m, &s, "L400DSPWTR", "WTR(LOOP)").unwrap();
+        let table = &display.tables[0];
+        let index = table.columns.iter().position(|c| c == "LOOP").unwrap();
+        assert_eq!(table.rows[0][index].as_deref(), Some("STOPPING"));
+        assert!(m.stop_workers(Some(&s.job_id)).is_err());
+        for (command, fields) in [
+            ("L400STARTWTR", "WTR(LOOP)"),
+            ("L400RUNWTR", "WTR(LOOP)"),
+            ("L400RECONWTR", "WTR(LOOP) ACTION(CANCEL) CONFIRM(*YES)"),
+        ] {
+            assert!(run(&m, &s, command, fields).is_err());
+        }
+        assert_eq!(
+            std::fs::read(root.path().join(".spool/state.json")).unwrap(),
+            before
+        );
+        release.send(()).unwrap();
+        assert!(joining.join().unwrap().is_err());
+        assert!(m.joining.lock().unwrap().is_empty());
+        assert_eq!(state(&m), spool::WriterState::Interrupted);
+        run(
+            &m,
+            &s,
+            "L400RECONWTR",
+            "WTR(LOOP) ACTION(CANCEL) CONFIRM(*YES)",
+        )
+        .unwrap();
+        assert!(!root.path().join(".spool/synthetic-output").exists());
     }
     #[test]
     fn continuous_delivers_later_admissions_once_and_repeat_start_is_idempotent() {

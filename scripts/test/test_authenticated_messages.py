@@ -26,15 +26,36 @@ def main():
     parser.add_argument("--program-probes", action="store_true")
     parser.add_argument("--message-files", action="store_true")
     parser.add_argument("--msgf-send", action="store_true")
+    parser.add_argument("--utf8-messages", action="store_true")
     parser.add_argument("--cpf-monitors", action="store_true")
+    parser.add_argument("--receipt-confirmation", action="store_true")
+    parser.add_argument("--administrative-removal", action="store_true")
+    parser.add_argument("--retired-waits", action="store_true")
     parser.add_argument("--retained-capacity", action="store_true")
     parser.add_argument("--data-area-programs", action="store_true")
     parser.add_argument("--data-queue-ui", action="store_true")
+    parser.add_argument("--keyed-data-queues", action="store_true")
+    parser.add_argument("--keyed-data-queue-ui", action="store_true")
+    parser.add_argument("--keyed-comparisons", action="store_true")
+    parser.add_argument("--keyed-tui-comparisons", action="store_true")
     parser.add_argument("--operator-ui", action="store_true")
     parser.add_argument("--authority-plans", action="store_true")
     parser.add_argument("--job-sessions", action="store_true")
     parser.add_argument("--job-waits", action="store_true")
+    parser.add_argument("--receive-messages", action="store_true")
+    parser.add_argument("--consume-messages", action="store_true")
+    parser.add_argument("--interactive-log", action="store_true")
+    parser.add_argument("--selection-messages", action="store_true")
+    parser.add_argument("--batch-spool", action="store_true")
     args = parser.parse_args()
+    if (args.keyed_comparisons or args.keyed_data_queue_ui or args.keyed_tui_comparisons) and not args.keyed_data_queues:
+        parser.error("keyed comparison/UI probes require --keyed-data-queues")
+    if args.retired_waits and not (args.administrative_removal and args.job_waits):
+        parser.error("--retired-waits requires --administrative-removal --job-waits")
+    if args.administrative_removal and not args.receipt_confirmation:
+        parser.error("--administrative-removal requires --receipt-confirmation")
+    if args.receipt_confirmation and not args.operator_ui:
+        parser.error("--receipt-confirmation requires --operator-ui")
     if args.cpf_monitors and not (args.msgf_send and args.program_probes):
         parser.error("--cpf-monitors requires --msgf-send --program-probes")
     if args.msgf_send and not (args.message_files and args.program_probes):
@@ -43,14 +64,24 @@ def main():
         parser.error("--data-area-programs requires --program-probes")
     if args.job_waits and not (args.job_sessions and args.operator_ui):
         parser.error("--job-waits requires --job-sessions and --operator-ui")
+    if args.batch_spool and not (args.job_sessions and args.operator_ui):
+        parser.error("--batch-spool requires --job-sessions and --operator-ui")
+    if args.selection_messages and not args.receive_messages:
+        parser.error("--selection-messages requires --receive-messages")
+    if args.consume_messages and not args.receive_messages:
+        parser.error("--consume-messages requires --receive-messages")
+    if args.receive_messages and not args.program_probes:
+        parser.error("--receive-messages requires --program-probes")
     if args.job_sessions and not args.program_probes:
         parser.error("--job-sessions requires --program-probes")
+    if args.utf8_messages and not (args.message_files and args.msgf_send):
+        parser.error("--utf8-messages requires --message-files and --msgf-send")
     program_owner = tempfile.TemporaryDirectory(prefix="linux400-program-probes-")
     program_dir = Path(program_owner.name)
     names = ["l400-runtime", "l400-session", "l400-bootstrap", "examples/message_fixture"]
     if args.operator_ui:
         names.append("examples/message_operator_probe")
-    if args.data_queue_ui:
+    if args.data_queue_ui or args.keyed_data_queue_ui or args.keyed_tui_comparisons:
         names.append("examples/dtaq_operator_probe")
     paths = [args.bin_dir / binary for binary in names]
     if args.program_probes:
@@ -72,6 +103,24 @@ ENDPGM
         large_source = program_dir / "large.clp"
         large_source.write_text(cl_source.read_text().replace("program-cl", "program-cl-large").replace("CL native inquiry", "CL native inquiry large"))
         subprocess.run([str(args.bin_dir / "clc"), "--input", str(large_source), "--output", str(program_dir / "native_cl_large")], env=environment, check=True, capture_output=True, text=True)
+        if args.receive_messages:
+            receive_source = program_dir / "receive.clp"
+            receive_source.write_text("PGM\nDCL VAR(&TEXT) TYPE(*CHAR) LEN(2048)\nDCL VAR(&STATE) TYPE(*CHAR) LEN(32)\nDCL VAR(&NUMBER) TYPE(*CHAR) LEN(32)\nRCVMSG MSGQ(QSYS/FIXMSG) MSGKEY(*FIRST) RMV(*NO) WAIT(0) MSG(&TEXT) STATE(&STATE) KEYVAR(&NUMBER)\nSNDPGMMSG MSG(&STATE)\nSNDPGMMSG MSG(&NUMBER)\nSNDPGMMSG MSG(&TEXT)\nENDPGM\n")
+            subprocess.run([str(args.bin_dir / "clc"), "--input", str(receive_source), "--output", str(program_dir / "native_cl_receive")], env=environment, check=True, capture_output=True, text=True)
+            names.append("native_cl_receive")
+            paths.append(program_dir / "native_cl_receive")
+        if args.selection_messages:
+            source = program_dir / "filter.clp"
+            source.write_text("PGM\nDCL VAR(&TEXT) TYPE(*CHAR) LEN(2048)\nDCL VAR(&NUMBER) TYPE(*CHAR) LEN(32)\nRCVMSG MSGQ(QSYS/FIXMSG) MSGTYPE(*DIAG) ATTENDED(*NO) MSG(&TEXT) KEYVAR(&NUMBER)\nSNDPGMMSG MSG(&NUMBER)\nSNDPGMMSG MSG(&TEXT)\nENDPGM\n")
+            subprocess.run([str(args.bin_dir / "clc"), "--input", str(source), "--output", str(program_dir / "native_cl_filter")], env=environment, check=True, capture_output=True, text=True)
+            names.append("native_cl_filter")
+            paths.append(program_dir / "native_cl_filter")
+        if args.consume_messages:
+            source = program_dir / "consume.clp"
+            source.write_text("PGM PARM(&NUMBER)\nDCL VAR(&NUMBER) TYPE(*CHAR) LEN(32)\nDCL VAR(&TEXT) TYPE(*CHAR) LEN(2048)\nDCL VAR(&DELIVERY) TYPE(*CHAR) LEN(32)\nRCVMSG MSGQ(QSYS/FIXMSG) MSGKEY(&NUMBER) RMV(*YES) KEY(native-cl-consume) MSG(&TEXT) DELIVERY(&DELIVERY)\nSNDPGMMSG MSG(&DELIVERY)\nSNDPGMMSG MSG(&TEXT)\nENDPGM\n")
+            subprocess.run([str(args.bin_dir / "clc"), "--input", str(source), "--output", str(program_dir / "native_cl_consume")], env=environment, check=True, capture_output=True, text=True)
+            names.append("native_cl_consume")
+            paths.append(program_dir / "native_cl_consume")
         c_source = program_dir / "inquiry.c"
         c_source.write_text(r'''#include "l400_runtime.h"
 #include <stdio.h>
@@ -97,6 +146,11 @@ int main(void) {
             subprocess.run([str(args.bin_dir / "clc"), "--input", str(batch_source), "--output", str(program_dir / "native_cl_batch")], env=environment, check=True, capture_output=True, text=True)
             names.append("native_cl_batch")
             paths.append(program_dir / "native_cl_batch")
+            if args.batch_spool:
+                source=program_dir / "batch-spool.clp"
+                source.write_text("PGM PARM(&KEY)\nDCL VAR(&KEY) TYPE(*CHAR) LEN(64)\nSNDPGMMSG TOMSGQ(QSYS/FIXMSG) MSGTYPE(*INFO) KEY(&KEY) MSG('Synthetic batch output ready')\nL400SPOOL OUTQ(QSYS/BATCHOUT) KEY(&KEY) NAME(REPORT) TEXT('Synthetic batch report')\nENDPGM\n")
+                subprocess.run([str(args.bin_dir / "clc"), "--input", str(source), "--output", str(program_dir / "native_cl_batch_spool")], env=environment, check=True, capture_output=True, text=True)
+                names.append("native_cl_batch_spool");paths.append(program_dir / "native_cl_batch_spool")
             if args.job_waits:
                 for suffix in ["revoke", "crash"]:
                     source=program_dir / ("wait-"+suffix+".clp")
@@ -120,6 +174,25 @@ int main(void) {
             subprocess.run([str(args.bin_dir / "clc"), "--input", str(msgf_source), "--output", str(program_dir / "native_cl_msgf")], env=environment, check=True, capture_output=True, text=True)
             names.append("native_cl_msgf")
             paths.append(program_dir / "native_cl_msgf")
+            if args.utf8_messages:
+                utf8_source = program_dir / "utf8.clp"
+                utf8_source.write_text("PGM\nDCL VAR(&NAME) TYPE(*CHAR) LEN(32) VALUE('José')\nSNDPGMMSG MSGF(QGPL/STATICMSG) MSGID(APP0003) TOMSGQ(QSYS/FIXMSG) KEY(program-cl-utf8) ARG1(&NAME) ARG2('東京')\nENDPGM\n")
+                subprocess.run([str(args.bin_dir / "clc"), "--input", str(utf8_source), "--output", str(program_dir / "native_cl_utf8")], env=environment, check=True, capture_output=True, text=True)
+                names.append("native_cl_utf8")
+                paths.append(program_dir / "native_cl_utf8")
+
+        if args.receipt_confirmation:
+            receipt_source = program_dir / "receipt.clp"
+            receipt_source.write_text("PGM\nDCL VAR(&NUMBER) TYPE(*CHAR)\nSNDPGMMSG MSG('CL receipt UTF8 José') MSGTYPE(*INFO) TOMSGQ(QSYS/FIXMSG) KEY(program-cl-receipt) KEYVAR(&NUMBER)\nL400ACKMSG MSGQ(QSYS/FIXMSG) MSGKEY(&NUMBER) KEY(program-cl-receipt-ack)\nENDPGM\n")
+            subprocess.run([str(args.bin_dir / "clc"), "--input", str(receipt_source), "--output", str(program_dir / "native_cl_receipt")], env=environment, check=True, capture_output=True, text=True)
+            names.append("native_cl_receipt")
+            paths.append(program_dir / "native_cl_receipt")
+        if args.administrative_removal:
+            removal_source = program_dir / "removal.clp"
+            removal_source.write_text("PGM\nDCL VAR(&NUMBER) TYPE(*CHAR)\nSNDPGMMSG MSG('CL removal synthetic payload') MSGTYPE(*INFO) TOMSGQ(QSYS/FIXMSG) KEY(program-cl-removal) KEYVAR(&NUMBER)\nL400ACKMSG MSGQ(QSYS/FIXMSG) MSGKEY(&NUMBER) KEY(program-cl-removal-ack)\nL400DLTMSG MSGQ(QSYS/FIXMSG) MSGKEY(&NUMBER) KEY(program-cl-removal-delete)\nENDPGM\n")
+            subprocess.run([str(args.bin_dir / "clc"), "--input", str(removal_source), "--output", str(program_dir / "native_cl_removal")], env=environment, check=True, capture_output=True, text=True)
+            names.append("native_cl_removal")
+            paths.append(program_dir / "native_cl_removal")
         if args.cpf_monitors:
             for binary, monitor in [("monitor_exact", "CPF0001"), ("monitor_wrong", "CPF12AB"), ("monitor_generic", "CPF0000")]:
                 source = program_dir / (binary + ".clp")
@@ -131,6 +204,19 @@ int main(void) {
             rejected = subprocess.run([str(args.bin_dir / "clc"), "--input", str(bad), "--output", str(program_dir / "invalid_monitor")], env=environment, capture_output=True, text=True)
             if rejected.returncode == 0 or (program_dir / "invalid_monitor").exists():
                 raise AssertionError("Malformed/non-CPF MONMSG compiled as generic monitor")
+        if args.cpf_monitors:
+            escape_sources = {
+                "escape_leaf": "SNDPGMMSG MSG('LEAF_EFFECT') MSGTYPE(*ESCAPE) MSGID(CPF12AB)\nSNDPGMMSG MSG('LEAF_AFTER')",
+                "escape_mid": "CALL PGM(QGPL/ESCLEAF)\nSNDPGMMSG MSG('MID_AFTER')",
+                "escape_catch": "CALL PGM(QGPL/ESCMID)\nMONMSG MSGID(CPF12AB) EXEC(SNDPGMMSG MSG('CALLER_CAUGHT'))\nSNDPGMMSG MSG('CALLER_AFTER')",
+                "escape_program": "MONMSG MSGID(CPF12AB) EXEC(SNDPGMMSG MSG('PROGRAM_CAUGHT'))\nCALL PGM(QGPL/ESCLEAF)\nMONMSG MSGID(CPF0001) EXEC(SNDPGMMSG MSG('WRONG_CAUGHT'))\nSNDPGMMSG MSG('PROGRAM_AFTER')",
+                "escape_precedence": "MONMSG MSGID(CPF0000) EXEC(SNDPGMMSG MSG('PROGRAM_CAUGHT'))\nCALL PGM(QGPL/ESCLEAF)\nMONMSG MSGID(CPF12AB) EXEC(SNDPGMMSG MSG('COMMAND_CAUGHT'))\nSNDPGMMSG MSG('COMMAND_AFTER')",
+            }
+            for binary, body in escape_sources.items():
+                source = program_dir / (binary + ".clp")
+                source.write_text("PGM\n"+body+"\nENDPGM\n")
+                subprocess.run([str(args.bin_dir / "clc"), "--input", str(source), "--output", str(program_dir / binary)], env=environment, check=True, capture_output=True, text=True)
+                names.append(binary); paths.append(program_dir / binary)
         names.extend(["native_cl", "native_c", "native_cl_large"])
         paths.extend([program_dir / "native_cl", program_dir / "native_c", program_dir / "native_cl_large"])
     fixture_owner, staged = stage_executables(paths)
@@ -182,7 +268,7 @@ int main(void) {
         process = subprocess.Popen(["docker", "exec", "-i", "--user", f"{uid}:{gid}",
             "-e", "L400_USER=ROOT", "-e", "USER=root", "-e", "L400_GROUPS=ROOT", name,
             "/opt/l400-session", "--socket", "/run/probe/runtime.sock", "--json",
-            *(["--structured"] if args.message_files else [])],
+            *(["--structured"] if args.message_files or args.keyed_comparisons or args.keyed_tui_comparisons else [])],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
         clients.append(process)
         handshake = response(process)
@@ -244,7 +330,7 @@ int main(void) {
     def finish_ui(process):
         stdout, stderr = process.communicate("confirm\n", timeout=15)
         clients.remove(process)
-        verify("native operator UI revalidation prevents stale reply", process.returncode == 0 and json.loads(stdout.strip())["result"] == "passed")
+        verify("native operator UI revalidation prevents stale message action", process.returncode == 0 and json.loads(stdout.strip())["result"] == "passed")
 
     def start():
         nonlocal daemon
@@ -281,9 +367,13 @@ int main(void) {
         original_qsysopr = fixture("fingerprint-qsysopr")
         if args.job_sessions:
             fixture("seed-batch")
+            if args.batch_spool:
+                fixture("seed-batch-spool")
             if args.job_waits:
                 fixture("seed-batch-waits")
         fixture("seed")
+        if args.cpf_monitors:
+            fixture("seed-escape")
         if args.authority_plans:
             fixture("seed-plan")
         start()
@@ -297,7 +387,7 @@ int main(void) {
             command(sender, "DSPMSGD MSGF(QGPL/STATICMSG)", False)
             command(administrator, "GRTOBJAUT OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF) USER(COMPILEUSER) AUT(*USE)")
             static_definition = row(command(sender, "DSPMSGD MSGF(QGPL/STATICMSG) MSGID(APP0001)"))
-            verify("MSGF returns exact static definition to authenticated non-root reader", static_definition == {"MSGID": "APP0001", "MSGTYPE": "*INQ", "TEXT": "Continue synthetic operation?"})
+            verify("MSGF returns exact static definition to authenticated non-root reader", static_definition == {"MSGID": "APP0001", "MSGTYPE": "*INQ", "TEXT": "Continue synthetic operation?", "PARMS": "0"})
             plain = run("docker", "exec", "--user", "1001:1001", name, "/opt/l400-session", "--socket", "/run/probe/runtime.sock", "--command", "DSPMSGD MSGF(QGPL/STATICMSG) MSGID(APP0001)")
             verify("MSGF plain command renders authorized definition", "APP0001" in plain.stdout and "Continue synthetic operation?" in plain.stdout)
             command(sender, "ADDMSGD MSGF(QGPL/STATICMSG) MSGID(APP0002) MSGTYPE(*INFO) MSG(denied)", False)
@@ -319,6 +409,18 @@ int main(void) {
                 verify("MSGF retry retains original message number", row(command(sender, msgf_raw)) == msgf_sent)
                 for invalid in [msgf_raw + " MSG(override)", msgf_raw + " MSGTYPE(*INQ)", msgf_raw.replace(" MSGID(APP0001)", ""), msgf_raw.replace("APP0001", "APP9999"), "SNDPGMMSG TOMSGQ(QSYS/FIXMSG) KEY(msgf-native) MSGTYPE(*INQ) MSG('Continue synthetic operation?')"]:
                     command(sender, invalid, False)
+                for pgm, marker in [("ESCCATCH","CALLER_CAUGHT"),("ESCPROG","PROGRAM_CAUGHT"),("ESCPREC","COMMAND_CAUGHT")]:
+                    result = command(sender, f"CALL PGM(QGPL/{pgm})")
+                    text = result["message"]
+                    verify("Escape "+pgm+" captures exact CPF and executes leaf once", text.count("LEAF_EFFECT") == 1 and marker in text and "LEAF_AFTER" not in text and "MID_AFTER" not in text)
+                    if pgm == "ESCPREC":
+                        verify("Command monitor precedes generic program monitor", "PROGRAM_CAUGHT" not in text)
+                    if pgm == "ESCPROG":
+                        verify("Program monitor follows unmatched command monitor", "WRONG_CAUGHT" not in text)
+                result = command(sender, "CALL PGM(QGPL/ESCMID)", False)
+                verify("Uncaught escape propagates exact alphanumeric CPF across two CALL levels", result["code"] == "CPF12AB" and result["message"].count("LEAF_EFFECT") == 1 and "MID_AFTER" not in result["message"])
+                command(sender, "L400RETURNCPF MSGID(CPF12AB)", False)
+                verify("Ordinary socket cannot publish private CALL return", command(sender, "CALL PGM(QGPL/ESCCATCH)")["code"] == "CPF0000")
                 command(administrator, "RVKOBJAUT OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF) USER(COMPILEUSER) AUT(*ALL)")
                 command(sender, msgf_raw, False)
                 command(administrator, "GRTOBJAUT OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF) USER(COMPILEUSER) AUT(*USE)")
@@ -331,7 +433,7 @@ int main(void) {
                 verify("CL MSGF send returns number and copies diagnostic type", cl_message["STATE"] == "DIAGNOSTIC" and cl_message["NUMBER"] in application.stdout and cl_message["FROM_UID"] == "1001")
                 snapshot = json.loads(run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout)
                 msgf_record = next(m for m in snapshot["inquiries"] if m["number"] == int(msgf_number))
-                verify("MSGF source persists explicit catalog and definition IDs", snapshot["version"] == 3 and msgf_record["source"]["Definition"]["message_id"] == "APP0001" and len(msgf_record["source"]["Definition"]["file_id"]) == 32)
+                verify("MSGF source persists explicit catalog and definition IDs", snapshot["version"] == 6 and msgf_record["source"]["Definition"]["message_id"] == "APP0001" and len(msgf_record["source"]["Definition"]["file_id"]) == 32)
             if args.cpf_monitors:
                 def monitor_program(binary):
                     return run("docker", "exec", "--user", "1001:1001", "-e", "L400_RUNTIME_SOCKET=/run/probe/runtime.sock", "-e", "L400_USER=ROOT", name, "/opt/"+binary, check=False)
@@ -348,6 +450,33 @@ int main(void) {
             static_catalog = command(sender, "DSPMSGD MSGF(QGPL/STATICMSG)")["tables"]
             verify("MSGF backing file remains private", run("docker", "exec", name, "stat", "-c", "%a", "/data/QGPL/STATICMSG").stdout.strip() == "600")
             static_id = row(command(administrator, "DSPOBJD OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF)"))["ID"]
+            if args.utf8_messages:
+                command(administrator, "ADDMSGD MSGF(QGPL/STATICMSG) MSGID(APP0003) MSGTYPE(*INFO) PARMS(2) MSG('Pedido {1}: {2}')")
+                definition = row(command(sender, "DSPMSGD MSGF(QGPL/STATICMSG) MSGID(APP0003)"))
+                verify("UTF8 definition exposes declared variables without changing static definitions", definition["PARMS"] == "2" and definition["TEXT"] == "Pedido {1}: {2}")
+                raw = "SNDPGMMSG MSGF(QGPL/STATICMSG) MSGID(APP0003) TOMSGQ(QSYS/FIXMSG) KEY(utf8-native) ARG1('José') ARG2('東京 {1}')"
+                utf8_sent = command(sender, raw)
+                verify("UTF8 retry preserves message number", command(sender, raw)["tables"] == utf8_sent["tables"])
+                for invalid in [raw.replace("ARG2('東京 {1}')", ""), raw.replace("ARG1('José')", ""), raw + " ARG3(extra)", raw.replace("ARG1('José')", "ARG1('Otro')"), raw + " MSG(override)", raw.replace("ARG1('José')", "ARG1('" + "é"*129 + "')")]:
+                    command(sender, invalid, False)
+                rendered = row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({row(utf8_sent)['NUMBER']})"))
+                verify("UTF8 expansion preserves non-ASCII text and never reinterprets argument braces", rendered["TEXT"] == "Pedido José: 東京 {1}")
+                snapshot = json.loads(run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout)
+                record = next(m for m in snapshot["inquiries"] if m["key"] == "utf8-native")
+                verify("UTF8 arguments persist with exact authorized provenance", record["source"]["DefinitionArguments"]["arguments"] == ["José", "東京 {1}"] and record["text"] == "Pedido José: 東京 {1}")
+                command(administrator, "RVKOBJAUT OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF) USER(COMPILEUSER) AUT(*ALL)")
+                command(sender, raw, False)
+                command(administrator, "GRTOBJAUT OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF) USER(COMPILEUSER) AUT(*USE)")
+                verify("UTF8 retry reauthorizes after grant restoration", command(sender, raw)["tables"] == utf8_sent["tables"])
+                if args.program_probes:
+                    result = run("docker", "exec", "--user", "1001:1001", "-e", "L400_RUNTIME_SOCKET=/run/probe/runtime.sock", name, "/opt/native_cl_utf8")
+                    verify("compiled CL sends declared UTF8 variables through authenticated runtime", result.returncode == 0)
+                    snapshot = json.loads(run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout)
+                    cl_record = next(m for m in snapshot["inquiries"] if m["key"] == "PROGRAM-CL-UTF8")
+                    rendered = row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({cl_record['number']})"))
+                    verify("compiled CL preserves character variable and UTF8 literal", rendered["TEXT"] == "Pedido José: 東京")
+
+            static_catalog = command(sender, "DSPMSGD MSGF(QGPL/STATICMSG)")["tables"]
             close(administrator)
         if args.authority_plans:
             baseline_plan = fixture("fingerprint-plan")
@@ -372,6 +501,114 @@ int main(void) {
             append_only = next(entry for entry in entries if entry["TYPE"] == "USER" and entry["PROFILE"] == "COMPILEUSER")
             verify("granular inspection does not round sender into USE", append_only["RIGHTS"] == "9" and append_only["PROJECTION"] == "*EXCLUDE")
             close(root_inspector)
+
+        if args.keyed_data_queues:
+            administrator, _ = client(0)
+            command(administrator, "CRTDTAQ DTAQ(QGPL/KEYEDEQ) SEQ(*KEYED) KEYLEN(2)")
+            command(administrator, "GRTOBJAUT OBJ(QGPL/KEYEDEQ) OBJTYPE(*DTAQ) USER(COMPILEUSER) AUT(*CHANGE)")
+            command(administrator, "GRTOBJAUT OBJ(QGPL/KEYEDEQ) OBJTYPE(*DTAQ) USER(NOBODY) AUT(*USE)")
+            command(sender, "SNDDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff) MSG('first ✓')")
+            command(sender, "SNDDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(01ff) MSG(other-key)")
+            command(sender, "SNDDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff) MSG(second)")
+            for source in ["RCVDTAQ DTAQ(QGPL/KEYEDEQ)", "RCVDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00) WAIT(0)", "RCVDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff) KEYORDER(BAD)"]:
+                command(sender, source, False)
+            peek = "RCVDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff) PEEK(*YES)"
+            verify("exact-key peek preserves first UTF8 entry across repeated real peers", command(operator, peek)["message"] == "first ✓" and command(sender, peek)["message"] == "first ✓")
+            command(operator, "RCVDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff)", False)
+            command(administrator, "GRTOBJAUT OBJ(QGPL/KEYEDEQ) OBJTYPE(*DTAQ) USER(COMPILEUSER) AUT(*USE)")
+            command(sender, "RCVDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff)", False)
+            command(sender, "SNDDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff) MSG(denied)", False)
+            command(administrator, "GRTOBJAUT OBJ(QGPL/KEYEDEQ) OBJTYPE(*DTAQ) USER(COMPILEUSER) AUT(*CHANGE)")
+            verify("equal-key read consumes the oldest matching entry", command(sender, "RCVDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff)")["message"] == "first ✓")
+            verify("different key remains untouched", command(sender, "RCVDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(01ff) PEEK(*YES)")["message"] == "other-key")
+            stop(); start(); sender, sender_session = client(1001); operator, _ = client(65534)
+            verify("keyed data survives restart without resurrecting consumed entry", command(sender, peek)["message"] == "second")
+            verify("remaining matching entry consumed once after restart", command(sender, "RCVDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff)")["message"] == "second")
+            command(sender, "RCVDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff)", False)
+            verify("other key still intact after restart and draining first key", command(operator, "RCVDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(01ff) PEEK(*YES)")["message"] == "other-key")
+            if args.keyed_comparisons:
+                administrator, _ = client(0)
+                for order,expected_key,expected_data in [("EQ","474747","1"),("NE","414141","3"),("LT","414141","3"),("LE","414141","3"),("GT","585858","2"),("GE","474747","1")]:
+                    queue="QGPL/ORDER"+order
+                    command(administrator,f"CRTDTAQ DTAQ({queue}) SEQ(*KEYED) KEYLEN(3)")
+                    command(administrator,f"GRTOBJAUT OBJ({queue}) OBJTYPE(*DTAQ) USER(COMPILEUSER) AUT(*CHANGE)")
+                    for key,data in [("474747","1"),("585858","2"),("414141","3"),("474747","4")]:command(sender,f"SNDDTAQ DTAQ({queue}) KEYHEX({key}) MSG({data})")
+                    raw=f"RCVDTAQ DTAQ({queue}) KEYHEX(474747) KEYORDER({order})"
+                    peek=command(sender,raw+" PEEK(*YES)");chosen=row(peek)
+                    verify(order+" selects lowest qualifying key with exact returned key",chosen["KEYHEX"]==expected_key and chosen["SEARCH_KEYHEX"]=="474747" and peek["message"]==expected_data)
+                    verify(order+" peek does not consume",row(command(sender,raw+" PEEK(*YES)"))["SEQUENCE"]==chosen["SEQUENCE"])
+                    verify(order+" read returns the same selected entry",row(command(sender,raw))["SEQUENCE"]==chosen["SEQUENCE"])
+                queue="QGPL/ORDERLE"
+                # LE GGG already consumed AAA; restart and restore original XXX threshold.
+                stop();start();sender,sender_session=client(1001);operator,_=client(65534)
+                for data,key in [("1","474747"),("4","474747"),("2","585858")]:
+                    got=command(sender,f"RCVDTAQ DTAQ({queue}) KEYHEX(585858) KEYORDER(LE)")
+                    verify("IBM LE XXX recovery order "+data,got["message"]==data and row(got)["KEYHEX"]==key)
+                command(sender,f"RCVDTAQ DTAQ({queue}) KEYHEX(585858) KEYORDER(LE)",False)
+
+            if args.keyed_tui_comparisons:
+                administrator,_=client(0)
+                for order,key,data in [("EQ","474747","1"),("NE","414141","3"),("LT","414141","3"),("LE","414141","3"),("GT","585858","2"),("GE","474747","1")]:
+                    queue="QGPL/TUI"+order
+                    command(administrator,f"CRTDTAQ DTAQ({queue}) SEQ(*KEYED) KEYLEN(3)")
+                    command(administrator,f"GRTOBJAUT OBJ({queue}) OBJTYPE(*DTAQ) USER(COMPILEUSER) AUT(*CHANGE)")
+                    for k,d in [("474747","1"),("585858","2"),("414141","3"),("474747","4")]:command(sender,f"SNDDTAQ DTAQ({queue}) KEYHEX({k}) MSG({d})")
+                    original=command(sender,f"RCVDTAQ DTAQ({queue}) KEYHEX(474747) KEYORDER({order}) PEEK(*YES)")
+                    probe=run("docker","exec","--user","1001:1001",name,"/opt/dtaq_operator_probe","/run/probe/runtime.sock","order-"+order,queue)
+                    report=json.loads(probe.stdout);verify("TUI operator "+order+" preserves search and displays consumed key",report["result"]=="passed")
+                    for index,screen in enumerate(report["captures"]):
+                        folder=args.evidence.parent/"display";folder.mkdir(exist_ok=True);(folder/f"operator-{order}-{index}-{screen['width']}x{screen['height']}.json").write_text(json.dumps(screen)+"\n")
+                    remaining=command(sender,f"DSPDTAQ DTAQ({queue}) KEYHEX(474747) KEYORDER({order})")
+                    columns=remaining["tables"][1]["columns"];sequence_index=columns.index("SEQUENCE");sequences=[r[sequence_index] for r in remaining["tables"][1]["rows"]]
+                    expected_remaining={"EQ":1,"NE":1,"LT":0,"LE":2,"GT":0,"GE":2}[order]
+                    verify("TUI "+order+" consumed only the current first match",row(original)["KEYHEX"]==key and original["message"]==data and row(original)["SEQUENCE"] not in sequences and len(sequences)==expected_remaining)
+                    # EQ/LE/GE retain duplicate GGG after consuming GGG/AAA, respectively.
+                    if order in ["EQ","GE"]:
+                        next_value=command(sender,f"RCVDTAQ DTAQ({queue}) KEYHEX(474747) KEYORDER({order}) PEEK(*YES)")
+                        verify("TUI "+order+" leaves next duplicate",next_value["message"]=="4")
+                    if order=="LE":
+                        # Run the same screen again: original GGG threshold must remain unchanged.
+                        again=run("docker","exec","--user","1001:1001",name,"/opt/dtaq_operator_probe","/run/probe/runtime.sock","order-LE",queue)
+                        verify("TUI LE repeats original threshold after returned AAA key",json.loads(again.stdout)["result"]=="passed")
+                        verify("TUI LE preserves duplicate order",command(sender,f"RCVDTAQ DTAQ({queue}) KEYHEX(474747) KEYORDER(LE) PEEK(*YES)")["message"]=="4")
+                def paused_order(mode,change):
+                    process=subprocess.Popen(["docker","exec","-i","--user","1001:1001",name,"/opt/dtaq_operator_probe","/run/probe/runtime.sock","order-LE-"+mode,"QGPL/TUILE"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+                    if not select.select([process.stdout],[],[],15)[0] or process.stdout.readline().strip()!="READY":raise RuntimeError("operator confirmation did not become ready")
+                    change();out,err=process.communicate("continue\n",timeout=15)
+                    if process.returncode:raise RuntimeError(out+err)
+                    report=json.loads(out);verify("TUI relational paused "+mode,report["result"]=="passed");return report
+                report=paused_order("paused",lambda:command(sender,"SNDDTAQ DTAQ(QGPL/TUILE) KEYHEX(000000) MSG(new-minimum)"))
+                verify("TUI reports current selected key after candidate changes and retains threshold",any("Consumed key 000000" in str(c["lines"]) and "LE=474747" in str(c["lines"]) for c in report["captures"]))
+                verify("new lower candidate consumed while prior candidate remains",command(sender,"RCVDTAQ DTAQ(QGPL/TUILE) KEYHEX(474747) KEYORDER(LE) PEEK(*YES)")["message"]=="4")
+                paused_order("denied",lambda:command(administrator,"GRTOBJAUT OBJ(QGPL/TUILE) OBJTYPE(*DTAQ) USER(COMPILEUSER) AUT(*USE)"))
+                verify("relational revocation leaves candidate intact",command(administrator,"RCVDTAQ DTAQ(QGPL/TUILE) KEYHEX(474747) KEYORDER(LE) PEEK(*YES)")["message"]=="4")
+                command(administrator,"GRTOBJAUT OBJ(QGPL/TUILE) OBJTYPE(*DTAQ) USER(COMPILEUSER) AUT(*CHANGE)")
+                paused_order("denied",lambda:fixture("replace-tui-order-id"))
+                verify("relational identity replacement rejects stale consume and preserves data",command(sender,"RCVDTAQ DTAQ(QGPL/TUILE) KEYHEX(474747) KEYORDER(LE) PEEK(*YES)")["message"]=="4")
+                stop();start();sender,sender_session=client(1001);operator,_=client(65534)
+                verify("relational TUI results persist after restart without replay",command(sender,"RCVDTAQ DTAQ(QGPL/TUILE) KEYHEX(474747) KEYORDER(LE) PEEK(*YES)")["message"]=="4")
+
+
+            if args.keyed_data_queue_ui:
+                administrator, _ = client(0)
+                command(sender,"SNDDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff) MSG(keyed-head)")
+                def keyed_ui(mode):
+                    out=run("docker","exec","--user","1001:1001",name,"/opt/dtaq_operator_probe","/run/probe/runtime.sock","keyed-"+mode)
+                    result=json.loads(out.stdout);verify("keyed UI "+mode,result["result"]=="passed")
+                    for screen in result["captures"]:
+                        path=args.evidence.parent/"display";path.mkdir(exist_ok=True);(path/f"keyed-{mode}-{screen['width']}x{screen['height']}.json").write_text(json.dumps(screen)+"\n")
+                for mode in ["invalid","read","receive-cancel"]:keyed_ui(mode)
+                verify("key selection view and cancelled consume leave head intact",command(sender,"RCVDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff) PEEK(*YES)")["message"]=="keyed-head")
+                keyed_ui("send");keyed_ui("receive")
+                verify("keyed UI consumes oldest matching entry rather than selected row",command(sender,"RCVDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff) PEEK(*YES)")["message"]=="native ' ✓")
+                verify("keyed UI never touches foreign key",command(operator,"RCVDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(01ff) PEEK(*YES)")["message"]=="other-key")
+                process=subprocess.Popen(["docker","exec","-i","--user","1001:1001",name,"/opt/dtaq_operator_probe","/run/probe/runtime.sock","keyed-receive-paused"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+                if not select.select([process.stdout],[],[],15)[0] or process.stdout.readline().strip()!="READY":raise RuntimeError("keyed review did not become ready")
+                command(administrator,"GRTOBJAUT OBJ(QGPL/KEYEDEQ) OBJTYPE(*DTAQ) USER(COMPILEUSER) AUT(*USE)")
+                out,err=process.communicate("continue\n",timeout=15);verify("keyed UI rejects revoked reviewed consume and purges cache",process.returncode==0 and json.loads(out)["result"]=="passed")
+                verify("revoked keyed UI preserved exact current head",command(operator,"RCVDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff) PEEK(*YES)")["message"]=="native ' ✓")
+                command(administrator,"GRTOBJAUT OBJ(QGPL/KEYEDEQ) OBJTYPE(*DTAQ) USER(COMPILEUSER) AUT(*CHANGE)")
+
 
         if args.data_queue_ui:
             administrator,_=client(0)
@@ -557,6 +794,8 @@ int main(void) {
                 verify("effective wait binds actual session and message without payload", effective["STATE"]=="WAITING" and effective["SESSION_ID"]==batch_session_id and effective["MSGKEY"]==batch_message["NUMBER"] and "TEXT" not in effective and "REPLY" not in effective)
                 command(operator, f"L400DSPWAIT JOB({batch_number})", False)
                 command(sender, f"L400DSPWAIT JOB({batch_number}) USER(ROOT)", False)
+                running_log = command(sender, f"DSPJOBLOG JOB({batch_number})")
+                verify("running batch job log records durable command intents before final output", "Command history:" in running_log["message"] and "L400WAITMSG INTENT" in running_log["message"] and "Final result not yet recorded" in running_log["message"])
                 ui("job-wait", batch_number, "WAITING", uid=1001)
                 paused_wait_ui=paused_ui("job-wait-revoked", batch_number, "WAITING", uid=1001)
             command(operator, f"WRKJOB JOB({batch_number})", False)
@@ -585,6 +824,10 @@ int main(void) {
             if args.job_waits:
                 terminal=wait_view(batch_number)
                 verify("answered wait is terminal and never stays active", terminal["STATE"]=="ANSWERED" and terminal["ACTIVE"]=="NO")
+                completed_log = command(sender, f"DSPJOBLOG JOB({batch_number})")
+                verify("completed job log links inquiry number and command outcomes without private arguments", f"ref={batch_message['NUMBER']}" in completed_log["message"] and "SNDPGMMSG CPF0000" in completed_log["message"] and "L400WAITMSG CPF0000" in completed_log["message"] and "Resume correlated batch" not in completed_log["message"].split("Command history:\n", 1)[1])
+                command(operator, f"DSPJOBLOG JOB({batch_number})", False)
+
                 revoked_job=int(command(sender,"SBMJOB CMD(CALL PGM(QGPL/WAITREVOKE)) JOB(WAITREV)")["message"].split()[1])
                 revoked_wait=await_active(revoked_job)
                 fixture("revoke-sender")
@@ -625,6 +868,71 @@ int main(void) {
         if args.job_waits:
             crashed_job=int(command(sender,"SBMJOB CMD(CALL PGM(QGPL/WAITCRASH)) JOB(WAITCRASH)")["message"].split()[1])
             crashed_wait=await_active(crashed_job)
+        batch_spool_history = []
+        if args.batch_spool:
+            administrator, _ = client(0)
+            command(administrator,"CRTOUTQ OUTQ(QSYS/BATCHOUT)")
+            command(administrator,"GRTOBJAUT OBJ(QSYS/BATCHOUT) OBJTYPE(*OUTQ) USER(*PUBLIC) AUT(*EXCLUDE)")
+            command(administrator,"GRTOBJAUT OBJ(QSYS/BATCHOUT) OBJTYPE(*OUTQ) USER(COMPILEUSER) AUT(*CHANGE)")
+            for key in ["first-job-spool", "second-job-spool"]:
+                job_number=int(command(sender,f"SBMJOB CMD(CALL PGM(QGPL/BATCHSPL) PARM('{key}')) JOB(SAME)")["message"].split()[1])
+                deadline=time.monotonic()+10
+                while True:
+                    job_row=row(command(sender,f"WRKJOB JOB({job_number})",record=False))
+                    if job_row["STATE"] in ["Completed","Failed","Interrupted"]:break
+                    if time.monotonic()>deadline:raise TimeoutError("Batch spool completion")
+                    time.sleep(0.02)
+                verify("batch output producer completes with durable session",job_row["STATE"]=="Completed" and bool(job_row["SESSION_ID"]))
+                scoped=command(sender,f"WRKSPLF JOB({job_number})")
+                verify("same named jobs select only exact number and executor session",len(scoped["tables"][0]["rows"])==1)
+                output=row(scoped)
+                verify("spool metadata correlates immutable job session and producer",output["JOB"]==str(job_number) and output["SESSION_ID"]==job_row["SESSION_ID"] and output["UID"]=="1001" and output["USER"]=="COMPILEUSER")
+                message_table=command(operator,"DSPMSG MSGQ(QSYS/FIXMSG)")["tables"][0]
+                correlated=[dict(zip(message_table["columns"],values)) for values in message_table["rows"] if dict(zip(message_table["columns"],values))["FROM_JOB"]==output["SESSION_ID"]]
+                verify("batch message and spool share exact authenticated executor origin",len(correlated)==1 and correlated[0]["FROM_UID"]==output["UID"] and correlated[0]["FROM_PROFILE"]==output["USER"] and correlated[0]["STATE"]=="INFO")
+                job_log=command(sender,f"DSPJOBLOG JOB({job_number})")
+                verify("native batch job log records spool reference without report payload",f"ref={output['NUMBER']}" in job_log["message"] and "L400SPOOL CPF0000" in job_log["message"] and "Synthetic batch report" not in job_log["message"])
+                verify("same batch log records message and spool command references",f"SNDPGMMSG CPF0000 ref={correlated[0]['NUMBER']}" in job_log["message"] and f"L400SPOOL CPF0000 ref={output['NUMBER']}" in job_log["message"])
+                ui("job-spool",job_number,output["NUMBER"],uid=1001)
+                batch_spool_history.append((job_number,output))
+            command(operator,f"WRKSPLF JOB({batch_spool_history[0][0]})",False)
+            ui("job-spool-denied",batch_spool_history[0][0],"",uid=65534)
+            paused=paused_ui("job-spool-revoked",batch_spool_history[0][0],batch_spool_history[0][1]["NUMBER"],uid=1001)
+            command(administrator,"GRTOBJAUT OBJ(QSYS/QBATCH) OBJTYPE(*JOBQ) USER(COMPILEUSER) AUT(*EXCLUDE)")
+            command(sender,f"WRKSPLF JOB({batch_spool_history[0][0]})",False)
+            finish_ui(paused)
+            command(administrator,"GRTOBJAUT OBJ(QSYS/QBATCH) OBJTYPE(*JOBQ) USER(COMPILEUSER) AUT(*USE)")
+            command(administrator,"L400CRTWTR OUTQ(QSYS/BATCHOUT) WTR(JOBWTR) DEST(JOBSINK)")
+            for job_number, output in batch_spool_history:
+                command(administrator,"L400RUNWTR WTR(JOBWTR)")
+                delivered=row(command(sender,f"WRKSPLF JOB({job_number})"))
+                verify("synthetic writer delivery preserves original batch association",delivered["STATE"]=="Delivered" and delivered["SESSION_ID"]==output["SESSION_ID"] and delivered["NUMBER"]==output["NUMBER"])
+            close(administrator)
+
+        if args.receive_messages:
+            snapshot_before_receive = run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout
+            first = row(command(operator, "RCVMSG MSGQ(QSYS/FIXMSG) MSGKEY(*FIRST) RMV(*NO) WAIT(0)"))
+            received = row(command(operator, f"RCVMSG MSGQ(QSYS/FIXMSG) MSGKEY({first['NUMBER']}) RMV(*NO) WAIT(0)"))
+            verify("non-consuming reception repeats same authorized message without ACK", received == first and received["DELIVERY"] == "RECEIVED")
+            command(sender, f"RCVMSG MSGQ(QSYS/FIXMSG) MSGKEY({first['NUMBER']})", False)
+            command(operator, "RCVMSG MSGQ(QSYS/FIXMSG) RMV(*YES)", False)
+            timed = row(command(operator, "RCVMSG MSGQ(QSYS/FIXMSG) MSGKEY(999999) WAIT(1)"))
+            verify("receive timeout does not imply reply or receipt", timed["STATE"] == "TIMEOUT" and timed["TEXT"] == "" and timed["ATTENDED"] == "NO")
+            application = run("docker", "exec", "--user", "65534:65534", "-e", "L400_RUNTIME_SOCKET=/run/probe/runtime.sock", name, "/opt/native_cl_receive")
+            verify("CL receive bridge returns current authorized message and state", first["TEXT"] in application.stdout and first["NUMBER"] in application.stdout and first["STATE"] in application.stdout)
+            denied_receive = run("docker", "exec", "--user", "1001:1001", "-e", "L400_RUNTIME_SOCKET=/run/probe/runtime.sock", name, "/opt/native_cl_receive", check=False)
+            verify("CL receive denial has no local fallback or private output", denied_receive.returncode != 0 and first["TEXT"] not in denied_receive.stdout)
+            verify("native reception leaves durable message store byte-identical", snapshot_before_receive == run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout)
+
+        if args.consume_messages:
+            native_number = row(command(sender, "SNDPGMMSG TOMSGQ(QSYS/FIXMSG) MSGTYPE(*INFO) KEY(native-consume-source) MSG('Synthetic CL consuming receive')"))["NUMBER"]
+            application = run("docker", "exec", "--user", "65534:65534", "-e", "L400_RUNTIME_SOCKET=/run/probe/runtime.sock", name, "/opt/native_cl_consume", native_number)
+            verify("native CL consuming bridge confirms and returns preserved body", "ATTENDED" in application.stdout and "Synthetic CL consuming receive" in application.stdout)
+            confirmed = run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout
+            application = run("docker", "exec", "--user", "65534:65534", "-e", "L400_RUNTIME_SOCKET=/run/probe/runtime.sock", name, "/opt/native_cl_consume", native_number)
+            verify("new authenticated CL session recovers explicit receipt", "REPLAY" in application.stdout and "Synthetic CL consuming receive" in application.stdout)
+            verify("native consuming replay leaves snapshot unchanged", confirmed == run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout)
+
         typed_messages = []
         for kind, state in [("*INFO", "INFO"), ("*DIAG", "DIAGNOSTIC")]:
             raw = f"SNDPGMMSG TOMSGQ(QSYS/FIXMSG) MSGTYPE({kind}) KEY(typed-{state}) MSG('Synthetic {state}')"
@@ -636,13 +944,59 @@ int main(void) {
             command(sender, f"L400WAITMSG MSGQ(QSYS/FIXMSG) MSGKEY({typed_number}) WAIT(0)", False)
             command(operator, f"SNDRPY MSGQ(QSYS/FIXMSG) MSGKEY({typed_number}) KEY(typed-reply) RPY('No')", False)
             typed_origin = row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({typed_number})"))["FROM_JOB"]
+            if args.receive_messages:
+                received_typed = row(command(operator, f"RCVMSG MSGQ(QSYS/FIXMSG) MSGKEY({typed_number})"))
+                verify(f"RCVMSG receives {kind} without treating it as inquiry reply", received_typed["TYPE"] == kind and received_typed["STATE"] == state and received_typed["REPLY"] == "" and received_typed["FROM_JOB"] == typed_origin)
+
+            if args.selection_messages:
+                before_filter = run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout
+                select_type = f"RCVMSG MSGQ(QSYS/FIXMSG) MSGTYPE({kind}) ATTENDED(*NO)"
+                selected = row(command(operator, select_type))
+                verify(f"{state} selection chooses oldest matching retained message without cursor", selected == row(command(operator, select_type)) and selected["TYPE"] == kind and selected["ATTENDED"] == "NO")
+                command(operator, f"RCVMSG MSGQ(QSYS/FIXMSG) MSGKEY({typed_number}) RMV(*YES) KEY(invalid-filter) MSGTYPE({kind})", False)
+                if kind == "*DIAG":
+                    application = run("docker", "exec", "--user", "65534:65534", "-e", "L400_RUNTIME_SOCKET=/run/probe/runtime.sock", name, "/opt/native_cl_filter")
+                    verify("native CL filtered selection forwards type and attendance without fallback", selected["NUMBER"] in application.stdout and selected["TEXT"] in application.stdout)
+                verify(f"{state} filtered selection and denied consumption leave store byte-identical", before_filter == run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout)
+            if args.consume_messages:
+                consume = f"RCVMSG MSGQ(QSYS/FIXMSG) MSGKEY({typed_number}) RMV(*YES) KEY(consume-{state})"
+                command(sender, consume, False)
+                attended = row(command(operator, consume))
+                verify(f"explicit {state} consumption preserves payload and origin", attended["ATTENDED"] == "YES" and attended["DELIVERY"] == "ATTENDED" and attended["TEXT"] == f"Synthetic {state}" and attended["FROM_JOB"] == typed_origin)
+                confirmed = run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout
+                verify(f"explicit {state} receipt retry is replay", row(command(operator, consume))["DELIVERY"] == "REPLAY")
+                command(operator, consume.replace(f"consume-{state}", f"conflict-{state}"), False)
+                verify(f"{state} receipt conflict and replay preserve snapshot", confirmed == run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout)
+                if args.selection_messages:
+                    retained = row(command(operator, f"RCVMSG MSGQ(QSYS/FIXMSG) MSGKEY({typed_number}) MSGTYPE({kind}) ATTENDED(*YES)"))
+                    absent = row(command(operator, f"RCVMSG MSGQ(QSYS/FIXMSG) MSGKEY({typed_number}) MSGTYPE({kind}) ATTENDED(*NO)"))
+                    verify(f"{state} attendance selection preserves confirmed history and excludes mismatched record", retained["ATTENDED"] == "YES" and retained["NUMBER"] == typed_number and absent["STATE"] == "EMPTY" and absent["TEXT"] == "")
+
             typed_messages.append((typed_number, state, typed_origin))
+        if args.interactive_log:
+            observed = command(sender, "L400DSPSESSIONLOG")
+            columns = observed["tables"][0]["columns"]
+            events = [dict(zip(columns, values)) for values in observed["tables"][0]["rows"]]
+            verify("interactive sequence binds successful send to durable message number", any(e["COMMAND"] == "SNDPGMMSG" and e["CODE"] == "CPF0000" and e["REFERENCE"] == number for e in events))
+            command(operator, f"L400DSPSESSIONLOG SESSION({sender_session['job_id']})", False)
+            failed = command(sender, "L400DSPSESSIONLOG CLASS(*ERROR)")["tables"][0]
+            verify("interactive error classification does not expose private response text", bool(failed["rows"]) and all(values[5] == "*ERROR" and values[4] != "CPF0000" for values in failed["rows"]) and "Continue native job?" not in json.dumps(failed))
+            pending = command(sender, "L400DSPSESSIONLOG CLASS(*PENDING)")["tables"][0]["rows"]
+            verify("pending log selection excludes resolved command intents", len(pending) == 1 and pending[0][2] == "L400DSPSESSIONLOG" and pending[0][4] is None)
+            verify("interactive positive sequence selection narrows history", command(sender, "L400DSPSESSIONLOG FROM(999999)")["tables"][0]["rows"] == [])
+            interactive_before = json.loads(run("docker", "exec", name, "cat", f"/data/.interactive-logs/{sender_session['job_id']}.json").stdout)
+            verify("interactive durable history omits request arguments and private message bodies", "native-one" not in json.dumps(interactive_before) and "Continue native job?" not in json.dumps(interactive_before))
         close(sender)
         close(operator)
-        if args.job_waits:
+        if args.interactive_log:
+            crash_reader, crash_session = client(1001)
+            command(crash_reader, "L400DSPSESSIONLOG")
+            crash_before = json.loads(run("docker", "exec", name, "cat", f"/data/.interactive-logs/{crash_session['job_id']}.json").stdout)
+            verify("live interactive history has no fabricated closure", crash_before["closure"] is None)
+        if args.job_waits or args.interactive_log:
             run("docker","exec",name,"sh","-c","kill -KILL $(cat /run/probe/runtime.pid)")
             daemon.communicate(timeout=15)
-            verify("discardable daemon crash terminates wait owner",daemon.returncode!=0)
+            verify("discardable daemon crash terminates runtime owner",daemon.returncode!=0)
             daemon=None
         else:
             stop()
@@ -650,6 +1004,16 @@ int main(void) {
         sender, restarted_session = client(1001)
         operator, _ = client(65534)
         verify("restart uses a fresh job identity", restarted_session["job_id"] != sender_session["job_id"])
+        if args.interactive_log:
+            recovered = command(sender, f"L400DSPSESSIONLOG SESSION({sender_session['job_id']})")
+            interactive_after = json.loads(run("docker", "exec", name, "cat", f"/data/.interactive-logs/{sender_session['job_id']}.json").stdout)
+            verify("interactive restart preserves exact history without adopting old session", interactive_after["events"] == interactive_before["events"] and interactive_after["session"] == sender_session["job_id"] and "closure=CLOSED" in recovered["message"])
+            command(operator, f"L400DSPSESSIONLOG SESSION({sender_session['job_id']})", False)
+            crashed = command(sender, f"L400DSPSESSIONLOG SESSION({crash_session['job_id']})")
+            crash_after = json.loads(run("docker", "exec", name, "cat", f"/data/.interactive-logs/{crash_session['job_id']}.json").stdout)
+            verify("crash retains open interactive observations without invented closure or replay", crash_after == crash_before and "closure=OPEN" in crashed["message"] and "does not prove liveness" in crashed["message"])
+            verify("unknown connection closure does not fabricate pending commands", command(sender, f"L400DSPSESSIONLOG SESSION({crash_session['job_id']}) CLASS(*PENDING)")["tables"][0]["rows"] == [])
+            close(crash_reader)
         if args.message_files:
             verify("MSGF definitions survive daemon restart", command(sender, "DSPMSGD MSGF(QGPL/STATICMSG)")["tables"] == static_catalog)
             administrator, _ = client(0)
@@ -669,10 +1033,18 @@ int main(void) {
         for typed_number, state, typed_origin in typed_messages:
             recovered_typed = row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({typed_number})"))
             verify(f"{state} survives daemon restart without reply", recovered_typed["STATE"] == state and recovered_typed["REPLY"] == "" and recovered_typed["FROM_JOB"] == typed_origin)
+            if args.receive_messages:
+                received_after_restart = row(command(operator, f"RCVMSG MSGQ(QSYS/FIXMSG) MSGKEY({typed_number})"))
+                verify(f"RCVMSG preserves historical {state} origin after restart", received_after_restart["STATE"] == state and received_after_restart["FROM_JOB"] == typed_origin and received_after_restart["ATTENDED"] == ("YES" if args.consume_messages else "NO"))
+
         if args.job_sessions:
             recovered_job = row(command(sender, f"WRKJOB JOB({batch_number})"))
             verify("daemon restart preserves historical executor session without adoption", recovered_job["STATE"] == "Completed" and recovered_job["SESSION_ID"] == batch_session_id and recovered_job["SESSION_ID"] != restarted_session["job_id"])
             if args.job_waits:
+                recovered_log = command(sender, f"DSPJOBLOG JOB({batch_number})")
+                verify("completed command history survives restart unchanged", recovered_log["message"] == completed_log["message"])
+                crashed_log = command(sender, f"DSPJOBLOG JOB({crashed_job})")
+                verify("crashed job retains unresolved wait intent without invented result", "L400WAITMSG INTENT" in crashed_log["message"] and "L400WAITMSG CPF0000" not in crashed_log["message"])
                 historical=wait_view(batch_number)
                 interrupted=wait_view(crashed_job)
                 verify("restart preserves completed wait without active adoption",historical["STATE"]=="ANSWERED" and historical["ACTIVE"]=="NO")
@@ -681,6 +1053,12 @@ int main(void) {
                 ui("job-wait",crashed_job,"INTERRUPTED",uid=1001)
                 ui("job-wait-denied",crashed_job,"INTERRUPTED",uid=65534)
 
+
+        if args.batch_spool:
+            for job_number, output in batch_spool_history:
+                recovered_output=row(command(sender,f"WRKSPLF JOB({job_number})"))
+                verify("restart retains delivered spool and original batch session",recovered_output["STATE"]=="Delivered" and recovered_output["SESSION_ID"]==output["SESSION_ID"] and recovered_output["NUMBER"]==output["NUMBER"])
+                ui("job-spool",job_number,output["NUMBER"],uid=1001)
 
         if args.authority_plans:
             loaded_plan = row(command(sender, "L400AUTPLAN OBJ(QSYS/PLANMSG) OP(DISPLAY) PLAN(native-plan)"))
@@ -696,6 +1074,11 @@ int main(void) {
             command(sender, "L400DSPGRANT OBJ(QSYS/PLANMSG)", False)
             verify("admin revocation is not repaired by plan inspection", fixture("fingerprint-plan") == revoked_plan_bytes)
 
+        if args.utf8_messages:
+            raw = "SNDPGMMSG MSGF(QGPL/STATICMSG) MSGID(APP0003) TOMSGQ(QSYS/FIXMSG) KEY(utf8-native) ARG1('José') ARG2('東京 {1}')"
+            verify("UTF8 restart retry preserves exact durable message", command(sender, raw)["tables"] == utf8_sent["tables"])
+            record = row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({row(utf8_sent)['NUMBER']})"))
+            verify("UTF8 rendered history survives runtime restart", record["TEXT"] == "Pedido José: 東京 {1}")
         retry = row(command(sender, source))
         verify("restart retry preserves inquiry number and answered state", retry["NUMBER"] == number and retry["STATE"] == "ANSWERED")
         recovered = row(command(sender, f"L400WAITMSG MSGQ(QSYS/FIXMSG) MSGKEY({number})"))
@@ -728,6 +1111,152 @@ int main(void) {
         root, _ = client(0)
         pending_after = row(command(root, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({second})"))
         verify("revocation preserves unanswered durable inquiry", pending_after["STATE"] == "PENDING")
+        if args.receipt_confirmation:
+            fixture("restore-sender")
+            fixture("restore-operator")
+            receipt_raw = f"L400ACKMSG MSGQ(QSYS/FIXMSG) MSGKEY({number}) KEY(native-receipt)"
+            pending_raw = f"L400ACKMSG MSGQ(QSYS/FIXMSG) MSGKEY({second}) KEY(pending-receipt)"
+            before = run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout
+            command(sender, receipt_raw, False)
+            command(operator, pending_raw, False)
+            verify("unauthorized and pending receipt attempts preserve snapshot", run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout == before)
+            confirmed = command(operator, receipt_raw)
+            verify("receipt returns explicit attended state", row(confirmed)["STATE"] == "ATTENDED")
+            verify("receipt retry preserves confirmation", command(operator, receipt_raw)["tables"] == confirmed["tables"])
+            command(operator, receipt_raw.replace("native-receipt", "conflicting-receipt"), False)
+            attended_history = row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({number})"))
+            verify("receipt preserves message response and source history", attended_history["ATTENDED"] == "YES" and attended_history["STATE"] == "ANSWERED" and attended_history["REPLY"] == "Proceed native job" and attended_history["FROM_JOB"] == sender_session["job_id"])
+            verify("sender still receives own reply after receipt", row(command(sender, f"L400WAITMSG MSGQ(QSYS/FIXMSG) MSGKEY({number})"))["REPLY"] == "Proceed native job")
+            before = run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout
+            fixture("read-only-operator")
+            command(operator, receipt_raw, False)
+            verify("receipt retry revalidates current delete authority", run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout == before)
+            fixture("restore-operator")
+            if args.program_probes:
+                native = run("docker", "exec", "--user", "65534:65534", "-e", "L400_RUNTIME_SOCKET=/run/probe/runtime.sock", name, "/opt/native_cl_receipt")
+                snapshot = json.loads(run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout)
+                native_message = next(m for m in snapshot["inquiries"] if m["key"] == "PROGRAM-CL-RECEIPT")
+                verify("compiled CL confirms its returned durable message through authenticated bridge", native.returncode == 0 and native_message["acknowledgement"]["actor"]["uid"] == 65534 and native_message["acknowledgement"]["key"] == "PROGRAM-CL-RECEIPT-ACK" and native_message["text"] == "CL receipt UTF8 José")
+            info = row(command(sender, "SNDPGMMSG TOMSGQ(QSYS/FIXMSG) MSGTYPE(*INFO) KEY(receipt-ui-info) MSG('Receipt UI UTF8 José')"))["NUMBER"]
+            ui("receipt-cancel", info, "Receipt UI UTF8 José")
+            verify("receipt cancellation leaves history unattended", row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({info})"))["ATTENDED"] == "NO")
+            fixture("read-only-operator")
+            ui("receipt-denied", info, "Receipt UI UTF8 José")
+            fixture("restore-operator")
+            paused = paused_ui("receipt-revoked", info, "Receipt UI UTF8 José")
+            fixture("revoke-operator")
+            finish_ui(paused)
+            fixture("restore-operator")
+            ui("receipt", info, "Receipt UI UTF8 José")
+            verify("native operator receipt preserves UTF8 body", row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({info})"))["ATTENDED"] == "YES")
+            snapshot = json.loads(run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout)
+            acknowledgement = next(m for m in snapshot["inquiries"] if m["number"] == int(number))["acknowledgement"]
+            verify("receipt audit persists original authenticated UID and key", acknowledgement["actor"]["uid"] == 65534 and acknowledgement["key"] == "native-receipt")
+            close(sender)
+            close(operator)
+            close(root)
+            stop()
+            start()
+            sender, _ = client(1001)
+            operator, _ = client(65534)
+            root, _ = client(0)
+            verify("receipt retry survives restart without adopting new actor job", command(operator, receipt_raw)["tables"] == confirmed["tables"] and row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({number})")) == attended_history)
+            after = json.loads(run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout)
+            verify("restart preserves original receipt audit", next(m for m in after["inquiries"] if m["number"] == int(number))["acknowledgement"] == acknowledgement)
+        if args.administrative_removal:
+            fixture("restore-operator")
+            private_body = "Synthetic removal UTF8 José private payload"
+            send_removed = f"SNDPGMMSG TOMSGQ(QSYS/FIXMSG) MSGTYPE(*INFO) KEY(removal-native-info) MSG('{private_body}')"
+            removed_number = row(command(sender, send_removed))["NUMBER"]
+            ack_removed = f"L400ACKMSG MSGQ(QSYS/FIXMSG) MSGKEY({removed_number}) KEY(removal-native-ack)"
+            remove_raw = f"L400DLTMSG MSGQ(QSYS/FIXMSG) MSGKEY({removed_number}) KEY(removal-native-delete)"
+            command(root, remove_raw, False)
+            command(operator, ack_removed)
+            before = run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout
+            command(operator, remove_raw, False)
+            ui("removal-cancel", removed_number, private_body)
+            ui("removal-denied", removed_number, private_body)
+            verify("unattended or unauthorized deletion and cancellation preserve history", run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout == before)
+            fixture("admin-operator")
+            paused = paused_ui("removal-revoked", removed_number, private_body)
+            fixture("revoke-operator")
+            finish_ui(paused)
+            verify("removal revalidates read and administrative authority", run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout == before)
+            fixture("admin-operator")
+            removed = command(operator, remove_raw)
+            verify("administrative removal returns explicit durable state", row(removed)["STATE"] == "REMOVED")
+            content = run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout
+            snapshot = json.loads(content)
+            tombstone = next(m for m in snapshot["retired"] if m["number"] == int(removed_number))
+            verify("removal replaces plaintext with original attendance and removal audit", private_body not in content and tombstone["acknowledgement"]["key"] == "removal-native-ack" and tombstone["removal"]["actor"]["uid"] == 65534 and tombstone["removal"]["key"] == "removal-native-delete")
+            verify("send retry cannot resurrect removed content", row(command(sender, send_removed)) == {"NUMBER": removed_number, "STATE": "REMOVED"})
+            command(sender, send_removed.replace(private_body, "Changed removed payload"), False)
+            verify("attendance retry retains its original decision", row(command(operator, ack_removed))["STATE"] == "ATTENDED")
+            command(operator, remove_raw.replace("removal-native-delete", "removal-conflict"), False)
+            fixture("restore-operator")
+            command(operator, remove_raw, False)
+            fixture("admin-operator")
+            ui_number = row(command(sender, "SNDPGMMSG TOMSGQ(QSYS/FIXMSG) MSGTYPE(*DIAG) KEY(removal-ui-diagnostic) MSG('Synthetic UI removal')"))["NUMBER"]
+            command(operator, f"L400ACKMSG MSGQ(QSYS/FIXMSG) MSGKEY({ui_number}) KEY(removal-ui-ack)")
+            ui("removal", ui_number, "Synthetic UI removal")
+            inquiry = row(command(sender, "SNDPGMMSG TOMSGQ(QSYS/FIXMSG) MSGTYPE(*INQ) KEY(removal-inquiry) MSG('Synthetic inquiry for removal')"))["NUMBER"]
+            reply_raw = f"SNDRPY MSGQ(QSYS/FIXMSG) MSGKEY({inquiry}) RPY('Synthetic removed reply') KEY(removal-reply)"
+            command(operator, reply_raw)
+            command(operator, f"L400ACKMSG MSGQ(QSYS/FIXMSG) MSGKEY({inquiry}) KEY(removal-inquiry-ack)")
+            command(operator, f"L400DLTMSG MSGQ(QSYS/FIXMSG) MSGKEY({inquiry}) KEY(removal-inquiry-delete)")
+            verify("exact reply retry retains decision without content resurrection", row(command(operator, reply_raw))["STATE"] == "ANSWERED")
+            command(operator, reply_raw.replace("Synthetic removed reply", "Changed removed reply"), False)
+            unavailable = command(sender, f"L400WAITMSG MSGQ(QSYS/FIXMSG) MSGKEY({inquiry})", False)
+            verify("removed reply fails visibly instead of fabricating delivery", "no longer available" in unavailable["message"])
+            close(sender)
+            close(operator)
+            close(root)
+            stop()
+            start()
+            sender, _ = client(1001)
+            operator, _ = client(65534)
+            root, _ = client(0)
+            verify("removal retry survives runtime restart", command(operator, remove_raw)["tables"] == removed["tables"])
+            after = json.loads(run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout)
+            verify("restart preserves original removal actor and key", next(m for m in after["retired"] if m["number"] == int(removed_number)) == tombstone)
+            if args.program_probes:
+                native = run("docker", "exec", "--user", "0:0", "-e", "L400_RUNTIME_SOCKET=/run/probe/runtime.sock", name, "/opt/native_cl_removal")
+                native_snapshot = json.loads(run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout)
+                native_decision = next(m for m in native_snapshot["retired"] if m["key"] == "PROGRAM-CL-REMOVAL")
+                verify("compiled CL sends confirms and removes using authenticated bridges", native.returncode == 0 and native_decision["removal"]["actor"]["uid"] == 0 and native_decision["removal"]["key"] == "PROGRAM-CL-REMOVAL-DELETE" and "CL removal synthetic payload" not in json.dumps(native_snapshot))
+            if args.retired_waits:
+                key = batch_message["NUMBER"]
+                command(operator, f"L400ACKMSG MSGQ(QSYS/FIXMSG) MSGKEY({key}) KEY(retired-batch-ack)")
+                command(operator, f"L400DLTMSG MSGQ(QSYS/FIXMSG) MSGKEY({key}) KEY(retired-batch-delete)")
+                durable_wait = run("docker", "exec", name, "cat", "/data/.messages/waits.json").stdout
+                observation = row(command(sender, f"L400DSPWAIT JOB({batch_number})"))
+                verify("retired batch wait exposes historical identity without active delivery or payload", observation["STATE"] == "HISTORY_REMOVED" and observation["ACTIVE"] == "NO" and observation["SESSION_ID"] == batch_session_id and observation["MSGKEY"] == key and "TEXT" not in observation and "REPLY" not in observation)
+                ui("job-wait", batch_number, "HISTORY_REMOVED", uid=1001)
+                command(operator, f"L400DSPWAIT JOB({batch_number})", False)
+                fixture("revoke-sender")
+                command(sender, f"L400DSPWAIT JOB({batch_number})", False)
+                ui("job-wait-denied", batch_number, "", uid=1001)
+                fixture("restore-sender")
+                verify("revoked history queries never modify attempts", run("docker", "exec", name, "cat", "/data/.messages/waits.json").stdout == durable_wait)
+                close(sender)
+                close(operator)
+                close(root)
+                stop()
+                start()
+                sender, _ = client(1001)
+                operator, _ = client(65534)
+                root, _ = client(0)
+                verify("runtime restart preserves removed wait observation without adopting a new session", row(command(sender, f"L400DSPWAIT JOB({batch_number})")) == observation and batch_job()["STATE"] == "Completed" and batch_job()["SESSION_ID"] == batch_session_id)
+                verify("observation and restart preserve durable terminal attempt exactly", run("docker", "exec", name, "cat", "/data/.messages/waits.json").stdout == durable_wait)
+                fixture("replace-queue-id")
+                command(sender, f"L400DSPWAIT JOB({batch_number})", False)
+                fixture("restore-queue-id")
+                verify("queue identity replacement never rebinds historical wait", run("docker", "exec", name, "cat", "/data/.messages/waits.json").stdout == durable_wait)
+
+            fixture("replace-queue-id")
+            command(operator, remove_raw, False)
+            fixture("restore-queue-id")
+            fixture("restore-operator")
         if args.retained_capacity:
             # Only the marked disposable ACL fixture is restored. No new
             # retention policy, consumption, purge or production grant exists.

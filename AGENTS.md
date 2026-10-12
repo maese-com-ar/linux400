@@ -39,9 +39,11 @@ approval if deletion would cause irreversible loss. Preserve local archival
 refs/bundles; they are not additional remote development branches. Do not bypass
 403 responses or alter credentials/security to publish.
 
-Current authorized workflow: ordinary verified pushes to the existing PR 17
-WIP branch, followed by terminal CI for the exact pushed SHA. Keep it draft;
-this authorization does not include merging or promoting it.
+Current authorized workflow (Andrés, 2026-10-10 12:59 UTC): continue cloud
+development, tests and coherent local commits with independently recoverable
+bundles. Do not push until Actions minutes return. Keep PR 17 draft and reuse
+its WIP branch when publication is authorized again; no merging or promotion.
+Do not evade the deliberate zero spending budget by reruns/workflow changes.
 
 ## Build Commands
 

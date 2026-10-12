@@ -655,7 +655,7 @@ mod tests {
         manager
             .tick(None, None, catalog.clone(), None, stop, None)
             .unwrap();
-        manager.join();
+        manager.join().unwrap();
         assert_eq!(
             manager.store.lock().unwrap().snapshot().unwrap().jobs[&n].state,
             crate::scheduler::JobState::Completed

@@ -99,6 +99,28 @@ impl WrkJob {
                         job.process_id
                             .map_or_else(|| "-".into(), |pid| pid.to_string())
                     ),
+                    format!(
+                        "Linux execution budget: {}",
+                        job.execution_seconds
+                            .map_or_else(|| "Unavailable".into(), |v| format!("{v}s (captured)"))
+                    ),
+                    format!(
+                        "Process observation: {}",
+                        job.observation.as_deref().unwrap_or("Unavailable")
+                    ),
+                    job.sample
+                        .as_ref()
+                        .map(|s| format!("Linux state: {} CPU ms(process): {}", s.state, s.cpu_ms))
+                        .unwrap_or_else(|| "No current process measurements".into()),
+                    job.sample
+                        .as_ref()
+                        .map(|s| {
+                            format!(
+                                "RSS KiB(estimate): {} Virtual KiB: {}",
+                                s.rss_kib, s.virtual_kib
+                            )
+                        })
+                        .unwrap_or_default(),
                     format!("Command    : {}", job.command),
                     format!(
                         "Result     : {}",
@@ -123,6 +145,11 @@ impl WrkJob {
                     }
                     vec![
                         format!("Wait state : {}", wait.state),
+                        if wait.state == "HISTORY_REMOVED" {
+                            "Message history removed; no reply content available.".into()
+                        } else {
+                            "Observation does not consume message history.".into()
+                        },
                         format!("Active     : {}", if wait.active { "YES" } else { "NO" }),
                         format!(
                             "Session    : {}",
@@ -142,7 +169,18 @@ impl WrkJob {
                     .lines()
                     .map(String::from)
                     .collect(),
-                JobTab::Spool => vec!["Authenticated spool listing is not available yet.".into()],
+                JobTab::Spool => {
+                    let table = &response_of_job.tables[0];
+                    let index = table
+                        .columns
+                        .iter()
+                        .position(|c| c == "SESSION_ID")
+                        .ok_or_else(|| "Runtime omitted job session association".to_string())?;
+                    let expected = table.rows[0][index].as_deref();
+                    let response =
+                        session.execute_runtime("WRKSPLF", &[format!("JOB({})", job.number)])?;
+                    super::spool::job_spool_lines(&response, &job, expected)?
+                }
                 JobTab::CallStack => vec!["Native process call stack is not captured yet.".into()],
             };
             self.durable = Some(job);
@@ -428,17 +466,18 @@ mod tests {
     fn wrong_identity_is_rejected_and_spool_does_not_scan_local_files() {
         let (_root, session, worker) = server(vec![
             rows(&[job(78, JobState::Queued, None)]),
-            rows(&[job(77, JobState::Queued, None)]),
+            with_binding(rows(&[job(77, JobState::Queued, None)])),
+            status("CPF0001", "Spool unavailable"),
         ]);
         let mut screen = WrkJob::with_session(77, session);
         assert!(screen.body_lines()[0].contains("another job identity"));
         screen.tab = JobTab::Spool;
         screen.refresh();
-        assert_eq!(
-            screen.body_lines(),
-            ["Authenticated spool listing is not available yet."]
-        );
-        assert_eq!(worker.join().unwrap().len(), 2);
+        assert!(screen.body_lines()[0].contains("CPF0001"));
+        let requests = worker.join().unwrap();
+        assert_eq!(requests.len(), 3);
+        assert_eq!(requests[2].command, "WRKSPLF");
+        assert_eq!(requests[2].arguments, ["JOB(77)"]);
     }
     fn with_binding(mut response: l400::service::Response) -> l400::service::Response {
         let table = &mut response.tables[0];
@@ -466,6 +505,42 @@ mod tests {
             }],
             ..status("CPF0000", "wait")
         }
+    }
+    #[test]
+    fn removed_wait_history_renders_without_delivery_or_retry() {
+        let j = job(77, JobState::Completed, None);
+        let (_root, session, worker) = server(vec![
+            with_binding(rows(std::slice::from_ref(&j))),
+            with_binding(rows(&[j])),
+            wait_response("HISTORY_REMOVED"),
+        ]);
+        let mut screen = WrkJob::with_session(77, session);
+        screen.next_tab();
+        let lines = screen.body_lines();
+        assert!(lines.iter().any(|l| l == "Wait state : HISTORY_REMOVED"));
+        assert!(lines.iter().any(|l| l == "Active     : NO"));
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("no reply content available"))
+        );
+        for (width, height) in [(80, 24), (132, 27)] {
+            let mut terminal =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+            terminal.draw(|frame| screen.render(frame)).unwrap();
+            let display = terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>();
+            assert!(display.contains("HISTORY_REMOVED"));
+            assert!(display.contains("no reply content available"));
+        }
+        let requests = worker.join().unwrap();
+        assert_eq!(requests.len(), 3);
+        assert_eq!(requests[2].command, "L400DSPWAIT");
     }
     #[test]
     fn wait_tab_revalidates_and_clears_cached_metadata_on_revocation() {

@@ -34,6 +34,7 @@ fn admission() -> calendar::Admission {
         context: context(),
         priority: 50,
         policy: None,
+        host_execution_seconds: crate::scheduler::execution::DEFAULT_SECONDS,
     }
 }
 #[test]
@@ -208,7 +209,7 @@ fn genuine_v8_daily_ledger_migrates_once_without_reinterpreting_admission_or_his
     drop(s);
     crate::persistence::atomic_write(&path, &serde_json::to_vec(&legacy).unwrap(), 0o600).unwrap();
     let s = Scheduler::open(&r.path().join("scheduler")).unwrap();
-    assert_eq!(s.state.version, 10);
+    assert_eq!(s.state.version, super::super::VERSION);
     assert_eq!(s.state.jobs, saved.jobs);
     assert_eq!(s.state.resources, saved.resources);
     assert_eq!(s.state.next_number, saved.next_number);

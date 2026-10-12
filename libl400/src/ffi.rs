@@ -92,6 +92,23 @@ pub unsafe extern "C" fn l400_set_status_cpf(code: *const c_char) {
     set_last_cpf(&code);
 }
 
+/// Finish a generated CL program. Report an uncaught CPF once over the private
+/// CALL channel; an ordinary client socket cannot publish a program return.
+#[unsafe(no_mangle)]
+pub extern "C" fn l400_finish_program() -> u32 {
+    if LAST_CPF_CODE.get() == 0 {
+        return 0;
+    }
+    if let Some(id) = LAST_CPF_ID.get() {
+        let code = String::from_utf8_lossy(&id).into_owned();
+        if std::env::var_os("L400_RUNTIME_FD").is_some() {
+            // No retry: a lost response must not cause a second return/effect.
+            let _ = execute_command("L400RETURNCPF", &[format!("MSGID({code})")]);
+        }
+    }
+    1
+}
+
 static COMMAND_SESSION: std::sync::OnceLock<
     std::sync::Mutex<Option<crate::service::RuntimeSession>>,
 > = std::sync::OnceLock::new();

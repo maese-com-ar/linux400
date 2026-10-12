@@ -1,5 +1,7 @@
 # D05C — Spool autenticado y writers sintéticos
 
+Continuación 2026-10-11: [D05Y](D05Y-ibm-outq-ownership-rename.md) añade CHGOBJOWN directo para OUTQ sintética y rename registrado vacío con recuperación conjunta. Distingue propietario de OUTQ de actor inmutable de writer; decisiones históricas pendientes quedan supersedidas dentro de ese subset.
+
 El servicio admite contenido UTF-8 inline mediante `L400SPOOL OUTQ(LIB/OUTQ)
 KEY(clave) NAME(nombre) TEXT('contenido')`. No importa archivos del spool local,
 stdout ni PRTF. `.spool/state.json` privado v1 conserva número monotónico, UID,
@@ -57,6 +59,11 @@ un worker continuo y drivers operacionales permanecen pendientes.
 
 Almacén valida propietario/permisos privados, enlace único, no symlink, lease,
 dev/inode, versión, monotonicidad, referencias, digests y receipts coherentes.
+Snapshot16MiB y recibos sintéticos256KiB se validan además después de la
+lectura acotada: límite+1 detecta crecimiento posterior a fstat; un byte extra
+se rechaza incluso si sólo es whitespace JSON válido. No devuelve contenido
+parcial ni altera el archivo ante error. La estructura/permisos/identidad siguen
+validándose por sus guardas anteriores; no es autenticación nueva.
 Commit atómico sincroniza archivo/directorio; error incierto en persistencia
 poisoned bloquea consultas/mutaciones hasta reapertura y validación. No importa
 snapshots de otro catálogo ni repara corrupción por inferencia.
@@ -174,3 +181,9 @@ Owner sigue exclusivamente del peer. Metadata F4 v19 describe este contrato de
 servicio; CLI local histórica no certifica autenticación ni lifecycle persistente.
 Recuperación de journal conserva ID publicado e historial sin replay. Fixtures
 nativos son descartables; no destinos, permisos o migraciones reales.
+
+Continuación D05N: reconcile/dispatch bloqueados mientras haya supervisor o
+join pendiente; start idempotente exige estado durable Running coherente.
+Shutdown conserva STOPPING/sesión hasta join y persiste Interrupted ante
+Running residual, incluso por sesión. Fault injections y evidencia en resume.
+No destinos reales, TTL ni G05 aceptado.

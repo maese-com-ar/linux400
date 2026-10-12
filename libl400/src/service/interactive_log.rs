@@ -1,0 +1,693 @@
+//! Bounded authenticated interactive command observations, never effect receipts.
+use super::*;
+use std::collections::{BTreeMap, BTreeSet};
+use std::os::unix::fs::OpenOptionsExt;
+use std::sync::Mutex;
+const MAX_EVENTS: usize = 1024;
+const MAX_SESSIONS: usize = 1024;
+const MAX_BYTES: u64 = 256 * 1024;
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Event {
+    sequence: u64,
+    request: u64,
+    command: String,
+    depth: usize,
+    code: Option<String>,
+    reference: Option<u64>,
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct History {
+    version: u32,
+    device: u64,
+    inode: u64,
+    session: crate::scheduler::SessionId,
+    uid: u32,
+    profile: String,
+    closure: Option<bool>,
+    events: Vec<Event>,
+}
+fn label(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 32
+        && s.bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+}
+impl History {
+    fn validate(&self, id: &str, device: u64, inode: u64) -> io::Result<()> {
+        if self.version != 1
+            || self.device != device
+            || self.inode != inode
+            || self.session.as_str() != id
+            || self.events.len() > MAX_EVENTS
+        {
+            return Err(invalid(
+                "Interactive history identity/version/capacity mismatch",
+            ));
+        }
+        crate::object::validate_object_name(&self.profile).map_err(invalid)?;
+        let mut pending = BTreeMap::new();
+        for (index, e) in self.events.iter().enumerate() {
+            if e.sequence != index as u64 + 1
+                || !label(&e.command)
+                || e.depth > 32
+                || e.reference == Some(0)
+            {
+                return Err(invalid("Invalid interactive history event"));
+            }
+            if let Some(code) = &e.code {
+                let start: &Event = pending
+                    .remove(&e.request)
+                    .ok_or_else(|| invalid("Orphan interactive result"))?;
+                if !label(code) || e.command != start.command || e.depth != start.depth {
+                    return Err(invalid("Interactive result differs from intent"));
+                }
+            } else if e.request != e.sequence
+                || e.reference.is_some()
+                || pending.insert(e.request, e).is_some()
+            {
+                return Err(invalid("Invalid interactive intent"));
+            }
+        }
+        Ok(())
+    }
+}
+struct State {
+    count: usize,
+    poisoned: bool,
+}
+pub(super) struct Manager {
+    directory: PathBuf,
+    device: u64,
+    inode: u64,
+    _lease: File,
+    state: Mutex<State>,
+}
+impl Manager {
+    pub(super) fn open(root: &Path) -> io::Result<Arc<Self>> {
+        let directory = root.join(".interactive-logs");
+        private_directory(&directory)?;
+        let metadata = fs::symlink_metadata(&directory)?;
+        let lease = lock_catalog_root(&directory)?;
+        let manager = Self {
+            directory,
+            device: metadata.dev(),
+            inode: metadata.ino(),
+            _lease: lease,
+            state: Mutex::new(State {
+                count: 0,
+                poisoned: false,
+            }),
+        };
+        let mut count = 0;
+        for entry in fs::read_dir(&manager.directory)? {
+            let entry = entry?;
+            if entry.file_name() == ".runtime.lock" {
+                continue;
+            }
+            let name = entry
+                .file_name()
+                .into_string()
+                .map_err(|_| invalid("Invalid interactive history filename"))?;
+            let id = name
+                .strip_suffix(".json")
+                .ok_or_else(|| invalid("Unexpected interactive history entry"))?;
+            crate::scheduler::SessionId::try_from(id.to_string()).map_err(invalid)?;
+            count += 1;
+            if count > MAX_SESSIONS {
+                return Err(invalid("Interactive history session capacity exceeded"));
+            }
+            manager.read(id)?;
+        }
+        manager
+            .state
+            .lock()
+            .map_err(|_| invalid("Interactive history lock unavailable"))?
+            .count = count;
+        Ok(Arc::new(manager))
+    }
+    fn healthy(&self, state: &State) -> io::Result<()> {
+        let m = fs::symlink_metadata(&self.directory)?;
+        if state.poisoned
+            || !m.is_dir()
+            || m.dev() != self.device
+            || m.ino() != self.inode
+            || m.uid() != unsafe { libc::geteuid() }
+            || m.mode() & 0o077 != 0
+        {
+            return Err(invalid(
+                "Interactive history unavailable/uncertain; explicit restart required",
+            ));
+        }
+        Ok(())
+    }
+    fn path(&self, id: &str) -> io::Result<PathBuf> {
+        crate::scheduler::SessionId::try_from(id.to_string()).map_err(invalid)?;
+        Ok(self.directory.join(format!("{id}.json")))
+    }
+    fn read(&self, id: &str) -> io::Result<History> {
+        let f = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(self.path(id)?)?;
+        let m = f.metadata()?;
+        if !m.is_file()
+            || m.nlink() != 1
+            || m.uid() != unsafe { libc::geteuid() }
+            || m.mode() & 0o077 != 0
+        {
+            return Err(invalid("Unsafe interactive history"));
+        }
+        let h: History = serde_json::from_slice(&crate::persistence::read_bounded(f, MAX_BYTES)?)
+            .map_err(invalid)?;
+        h.validate(id, self.device, self.inode)?;
+        Ok(h)
+    }
+    fn write(&self, state: &mut State, h: &History) -> io::Result<()> {
+        h.validate(h.session.as_str(), self.device, self.inode)?;
+        let bytes = serde_json::to_vec(h).map_err(invalid)?;
+        if bytes.len() as u64 > MAX_BYTES {
+            return Err(invalid("Interactive history byte capacity reached"));
+        }
+        if let Err(e) =
+            crate::persistence::atomic_write(&self.path(h.session.as_str())?, &bytes, 0o600)
+        {
+            state.poisoned = true;
+            return Err(e);
+        }
+        Ok(())
+    }
+    pub(super) fn start(&self, session: &Session) -> io::Result<()> {
+        let mut s = self
+            .state
+            .lock()
+            .map_err(|_| invalid("Interactive history lock unavailable"))?;
+        self.healthy(&s)?;
+        if s.count >= MAX_SESSIONS {
+            return Err(invalid(
+                "Interactive history session capacity reached; no automatic retention",
+            ));
+        }
+        match fs::symlink_metadata(self.path(&session.job_id)?) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+            Ok(_) => return Err(invalid("Interactive history already exists; no adoption")),
+        }
+        self.write(
+            &mut s,
+            &History {
+                version: 1,
+                device: self.device,
+                inode: self.inode,
+                session: crate::scheduler::SessionId::try_from(session.job_id.clone())
+                    .map_err(invalid)?,
+                uid: session.peer.uid,
+                profile: session.context.identity.profile.clone(),
+                closure: None,
+                events: vec![],
+            },
+        )?;
+        s.count += 1;
+        Ok(())
+    }
+    pub(super) fn command_event(
+        &self,
+        session: &Session,
+        command: &str,
+        request: Option<u64>,
+        response: Option<&Response>,
+    ) -> io::Result<u64> {
+        let mut s = self
+            .state
+            .lock()
+            .map_err(|_| invalid("Interactive history lock unavailable"))?;
+        self.healthy(&s)?;
+        let mut h = self.read(&session.job_id)?;
+        if h.uid != session.peer.uid
+            || h.profile != session.context.identity.profile
+            || h.closure.is_some()
+        {
+            return Err(invalid("Interactive log owner/session changed or closed"));
+        }
+        let pending = h.events.iter().filter(|e| e.code.is_none()).count() * 2 - h.events.len();
+        if h.events.len() + pending + if response.is_none() { 2 } else { 0 } > MAX_EVENTS {
+            return Err(invalid(
+                "Interactive history capacity reached; no command dispatched",
+            ));
+        }
+        let sequence = h.events.len() as u64 + 1;
+        let reference = response
+            .filter(|r| r.succeeded())
+            .filter(|_| matches!(command, "SNDPGMMSG" | "L400SPOOL"))
+            .and_then(|r| r.tables.first())
+            .and_then(|t| {
+                t.columns
+                    .iter()
+                    .position(|c| c == "NUMBER")
+                    .and_then(|i| t.rows.first()?.get(i)?.as_deref()?.parse().ok())
+            });
+        h.events.push(Event {
+            sequence,
+            request: request.unwrap_or(sequence),
+            command: command.into(),
+            depth: session.call_depth,
+            code: response.map(|r| r.code.clone()),
+            reference,
+        });
+        self.write(&mut s, &h)?;
+        Ok(sequence)
+    }
+    pub(super) fn finish(&self, session: &Session, clean: bool) -> io::Result<()> {
+        let mut s = self
+            .state
+            .lock()
+            .map_err(|_| invalid("Interactive history lock unavailable"))?;
+        self.healthy(&s)?;
+        let mut h = self.read(&session.job_id)?;
+        if h.uid != session.peer.uid
+            || h.profile != session.context.identity.profile
+            || h.closure.is_some()
+        {
+            return Err(invalid(
+                "Interactive closure does not match owner/open session",
+            ));
+        }
+        h.closure = Some(clean);
+        self.write(&mut s, &h)
+    }
+    pub(super) fn query(&self, session: &Session, raw: &str) -> io::Result<Response> {
+        let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
+        if fields
+            .keys()
+            .any(|k| !["SESSION", "FROM", "CLASS"].contains(&k.as_str()))
+        {
+            return Err(invalid("Unsupported session log parameter"));
+        }
+        let id = fields
+            .get("SESSION")
+            .filter(|s| s.as_str() != "*CURRENT")
+            .map_or(session.job_id.as_str(), String::as_str);
+        let from = fields
+            .get("FROM")
+            .map(|s| s.parse::<u64>().map_err(invalid))
+            .transpose()?
+            .unwrap_or(1);
+        if from == 0 {
+            return Err(invalid("FROM requires positive sequence"));
+        }
+        let class = fields.get("CLASS").map_or("*ALL", String::as_str);
+        if !["*ALL", "*INFO", "*ERROR", "*PENDING", "*INTENT"].contains(&class) {
+            return Err(invalid(
+                "CLASS is result classification, not IBM numeric severity",
+            ));
+        }
+        let identity = crate::identity::account_identity(session.peer.uid, session.peer.gid)?;
+        if identity.uid != session.context.identity.uid
+            || identity.profile != session.context.identity.profile
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Session log identity changed",
+            ));
+        }
+        let s = self
+            .state
+            .lock()
+            .map_err(|_| invalid("Interactive history lock unavailable"))?;
+        self.healthy(&s)?;
+        let h = self.read(id)?;
+        if h.uid != identity.uid || h.profile != identity.profile {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Session history belongs to another UID/profile",
+            ));
+        }
+        let resolved: BTreeSet<_> = h
+            .events
+            .iter()
+            .filter(|e| e.code.is_some())
+            .map(|e| e.request)
+            .collect();
+        let rows = h
+            .events
+            .iter()
+            .filter_map(|e| {
+                let level = match e.code.as_deref() {
+                    None if resolved.contains(&e.request) => "*INTENT",
+                    None => "*PENDING",
+                    Some("CPF0000") => "*INFO",
+                    _ => "*ERROR",
+                };
+                if e.sequence < from || (class != "*ALL" && class != level) {
+                    return None;
+                }
+                Some(vec![
+                    Some(e.sequence.to_string()),
+                    Some(e.request.to_string()),
+                    Some(e.command.clone()),
+                    Some(e.depth.to_string()),
+                    e.code.clone(),
+                    Some(level.into()),
+                    e.reference.map(|n| n.to_string()),
+                ])
+            })
+            .collect();
+        Ok(Response {
+            tables: vec![ResultTable {
+                columns: [
+                    "SEQUENCE",
+                    "REQUEST",
+                    "COMMAND",
+                    "DEPTH",
+                    "CODE",
+                    "CLASS",
+                    "REFERENCE",
+                ]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+                rows,
+            }],
+            ..Response::status(
+                "CPF0000",
+                format!(
+                    "Interactive session {} uid={} profile={} closure={} (OPEN does not prove liveness); command observations without payload",
+                    h.session.as_str(),
+                    h.uid,
+                    h.profile,
+                    match h.closure {
+                        None => "OPEN",
+                        Some(true) => "CLOSED",
+                        Some(false) => "FAILED",
+                    }
+                ),
+            )
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn fixture() -> (tempfile::TempDir, Arc<Manager>, Session) {
+        let root = tempfile::tempdir().unwrap();
+        crate::bootstrap_l400_root(root.path()).unwrap();
+        filesystem::recover(root.path()).unwrap();
+        private_directory(&root.path().join(".jobs")).unwrap();
+        let mut session = Session::create(
+            root.path(),
+            PeerCredentials {
+                pid: std::process::id() as i32,
+                uid: unsafe { libc::geteuid() },
+                gid: unsafe { libc::getegid() },
+            },
+            None,
+        )
+        .unwrap();
+        let manager = Manager::open(root.path()).unwrap();
+        manager.start(&session).unwrap();
+        session.interactive_log = Some(manager.clone());
+        (root, manager, session)
+    }
+    fn request(session: &mut Session, command: &str, raw: &str) -> Response {
+        execute_request(
+            session,
+            Request {
+                version: PROTOCOL_VERSION,
+                command: command.into(),
+                arguments: crate::cl::tokenize(raw).unwrap(),
+                structured: true,
+            },
+            &std::sync::RwLock::new(()),
+            None,
+        )
+    }
+    #[test]
+    fn interactive_commands_preserve_owner_nested_order_references_and_closure() {
+        if crate::isolated_process_test(
+            "service::interactive_log::tests::interactive_commands_preserve_owner_nested_order_references_and_closure",
+        ) {
+            return;
+        }
+        let (root, manager, mut session) = fixture();
+        let created = request(&mut session, "CRTLIB", "LIB(INTERACT)");
+        assert!(created.succeeded(), "{} {}", created.code, created.message);
+        let outer = manager.command_event(&session, "CALL", None, None).unwrap();
+        session.call_depth = 1;
+        let inner = manager
+            .command_event(&session, "L400SPOOL", None, None)
+            .unwrap();
+        let mut response = Response::status("CPF0000", "private payload/key must not be stored");
+        response.tables = vec![ResultTable {
+            columns: vec!["NUMBER".into()],
+            rows: vec![vec![Some("9".into())]],
+        }];
+        manager
+            .command_event(&session, "L400SPOOL", Some(inner), Some(&response))
+            .unwrap();
+        session.call_depth = 0;
+        manager
+            .command_event(
+                &session,
+                "CALL",
+                Some(outer),
+                Some(&Response::status("CPF0001", "private error")),
+            )
+            .unwrap();
+        let errors = manager.query(&session, "CLASS(*ERROR) FROM(3)").unwrap();
+        assert_eq!(errors.tables[0].rows.len(), 1);
+        assert_eq!(errors.tables[0].rows[0][4].as_deref(), Some("CPF0001"));
+        assert!(
+            manager.query(&session, "CLASS(*PENDING)").unwrap().tables[0]
+                .rows
+                .is_empty()
+        );
+        let id = session.job_id.clone();
+        let log = manager.path(&id).unwrap();
+        let bytes = fs::read(&log).unwrap();
+        assert!(!String::from_utf8_lossy(&bytes).contains("private"));
+        manager.finish(&session, true).unwrap();
+        session.interactive_log = None;
+        drop(manager);
+        let manager = Manager::open(root.path()).unwrap();
+        let current = Session::create(root.path(), session.peer, None).unwrap();
+        let history = manager.query(&current, &format!("SESSION({id})")).unwrap();
+        assert!(history.message.contains("closure=CLOSED"));
+        assert_eq!(history.tables[0].rows.len(), 6);
+        assert_eq!(history.tables[0].rows[4][6].as_deref(), Some("9"));
+        assert!(manager.start(&session).is_err());
+        assert!(manager.query(&current, "SESSION(../escape)").is_err());
+    }
+    #[test]
+    fn history_revalidates_identity_rejects_corruption_and_preserves_unresolved_intents() {
+        if crate::isolated_process_test(
+            "service::interactive_log::tests::history_revalidates_identity_rejects_corruption_and_preserves_unresolved_intents",
+        ) {
+            return;
+        }
+        let (root, manager, session) = fixture();
+        manager.command_event(&session, "CALL", None, None).unwrap();
+        let current = Session::create(
+            root.path(),
+            PeerCredentials {
+                pid: std::process::id() as i32,
+                uid: if session.peer.uid == 65534 { 0 } else { 65534 },
+                gid: if session.peer.uid == 65534 { 0 } else { 65534 },
+            },
+            None,
+        )
+        .unwrap();
+        assert!(
+            manager
+                .query(&current, &format!("SESSION({})", session.job_id))
+                .is_err()
+        );
+        let path = manager.path(&session.job_id).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let foreign = Manager::open(other.path()).unwrap();
+        fs::copy(&path, foreign.path(&session.job_id).unwrap()).unwrap();
+        assert!(foreign.read(&session.job_id).is_err());
+        drop(foreign);
+        assert!(Manager::open(other.path()).is_err());
+        fs::hard_link(&path, root.path().join("hardlink")).unwrap();
+        assert!(manager.query(&session, "").is_err());
+        fs::remove_file(root.path().join("hardlink")).unwrap();
+        let mut value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        value["events"][0]["request"] = 99.into();
+        fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+        assert!(manager.query(&session, "").is_err());
+        fs::write(&path, &bytes).unwrap();
+        assert_eq!(
+            manager.query(&session, "CLASS(*PENDING)").unwrap().tables[0]
+                .rows
+                .len(),
+            1
+        );
+        assert_eq!(bytes, fs::read(&path).unwrap());
+        let mut changed = Session::create(root.path(), session.peer, None).unwrap();
+        changed.context.identity.profile = "FORGED".into();
+        assert!(
+            manager
+                .query(&changed, &format!("SESSION({})", session.job_id))
+                .is_err()
+        );
+    }
+    #[test]
+    fn bounded_history_reserves_results_and_retains_every_session_without_rotation() {
+        if crate::isolated_process_test(
+            "service::interactive_log::tests::bounded_history_reserves_results_and_retains_every_session_without_rotation",
+        ) {
+            return;
+        }
+        let (root, manager, session) = fixture();
+        let mut h = manager.read(&session.job_id).unwrap();
+        for n in 0..511u64 {
+            let sequence = n * 2 + 1;
+            h.events.push(Event {
+                sequence,
+                request: sequence,
+                command: "CALL".into(),
+                depth: 0,
+                code: None,
+                reference: None,
+            });
+            h.events.push(Event {
+                sequence: sequence + 1,
+                request: sequence,
+                command: "CALL".into(),
+                depth: 0,
+                code: Some("CPF0000".into()),
+                reference: None,
+            });
+        }
+        manager
+            .write(&mut manager.state.lock().unwrap(), &h)
+            .unwrap();
+        let intent = manager.command_event(&session, "CALL", None, None).unwrap();
+        let before = fs::read(manager.path(&session.job_id).unwrap()).unwrap();
+        assert!(manager.command_event(&session, "CALL", None, None).is_err());
+        assert_eq!(
+            before,
+            fs::read(manager.path(&session.job_id).unwrap()).unwrap()
+        );
+        manager
+            .command_event(
+                &session,
+                "CALL",
+                Some(intent),
+                Some(&Response::status("CPF0000", "")),
+            )
+            .unwrap();
+        for n in 1..MAX_SESSIONS {
+            let id = format!("{n:032x}");
+            let history = History {
+                version: 1,
+                device: manager.device,
+                inode: manager.inode,
+                session: crate::scheduler::SessionId::try_from(id.clone()).unwrap(),
+                uid: session.peer.uid,
+                profile: session.context.identity.profile.clone(),
+                closure: Some(true),
+                events: vec![],
+            };
+            crate::persistence::atomic_write(
+                &manager.path(&id).unwrap(),
+                &serde_json::to_vec(&history).unwrap(),
+                0o600,
+            )
+            .unwrap();
+        }
+        drop(session);
+        drop(manager);
+        let manager = Manager::open(root.path()).unwrap();
+        let session = Session::create(
+            root.path(),
+            PeerCredentials {
+                pid: std::process::id() as i32,
+                uid: unsafe { libc::geteuid() },
+                gid: unsafe { libc::getegid() },
+            },
+            None,
+        )
+        .unwrap();
+        assert!(manager.start(&session).is_err());
+        assert_eq!(manager.state.lock().unwrap().count, MAX_SESSIONS);
+    }
+    #[test]
+    fn history_failure_before_execution_blocks_effect() {
+        if crate::isolated_process_test(
+            "service::interactive_log::tests::history_failure_before_execution_blocks_effect",
+        ) {
+            return;
+        }
+        let (root, manager, mut session) = fixture();
+        let path = manager.path(&session.job_id).unwrap();
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert_eq!(
+            request(&mut session, "CRTLIB", "LIB(BLOCKED)").code,
+            "CPF9898"
+        );
+        assert!(!root.path().join("BLOCKED").exists());
+        assert!(session.interactive_history_failed);
+    }
+    #[test]
+    fn failure_after_native_effect_never_replays_or_continues_session() {
+        if crate::isolated_process_test(
+            "service::interactive_log::tests::failure_after_native_effect_never_replays_or_continues_session",
+        ) {
+            return;
+        }
+        let (root, manager, mut session) = fixture();
+        let path = manager.path(&session.job_id).unwrap();
+        let program = root.path().join("QGPL/EFFECT");
+        fs::copy("/bin/sh", &program).unwrap();
+        crate::context::with_context(&session.context, || {
+            crate::catalog_object(&program, "*PGM", Some("C"), None).unwrap();
+            crate::storage::write_toolchain_manifest(
+                &program,
+                "c400c",
+                env!("CARGO_PKG_VERSION"),
+                None,
+            )
+            .unwrap();
+        });
+        let effect = root.path().join("synthetic-effect");
+        let script = format!(
+            "echo effect >> '{}'; mv '{}' '{}.saved'; mkdir '{}'",
+            effect.display(),
+            path.display(),
+            path.display(),
+            path.display()
+        );
+        let raw = format!(
+            "PGM(QGPL/EFFECT) PARM('-c' {})",
+            crate::cl::quote_value(&script)
+        );
+        let called = request(&mut session, "CALL", &raw);
+        assert_eq!(called.code, "CPF9898", "{}", called.message);
+        assert_eq!(fs::read_to_string(&effect).unwrap(), "effect\n");
+        fs::remove_dir(&path).unwrap();
+        fs::rename(format!("{}.saved", path.display()), &path).unwrap();
+        assert_eq!(request(&mut session, "CALL", &raw).code, "CPF9898");
+        assert_eq!(fs::read_to_string(&effect).unwrap(), "effect\n");
+        session.interactive_log = None;
+        drop(manager);
+        let manager = Manager::open(root.path()).unwrap();
+        assert_eq!(
+            manager.query(&session, "CLASS(*PENDING)").unwrap().tables[0]
+                .rows
+                .len(),
+            1
+        );
+        assert!(
+            manager
+                .query(&session, "")
+                .unwrap()
+                .message
+                .contains("closure=OPEN")
+        );
+    }
+}

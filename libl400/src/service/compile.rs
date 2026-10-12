@@ -70,7 +70,8 @@ impl Toolchain {
             ));
         }
         trusted(path, false)?;
-        let config: Self = serde_json::from_reader(file.take(65537)).map_err(invalid)?;
+        let bytes = crate::persistence::read_bounded(file, 65536).map_err(invalid)?;
+        let config: Self = serde_json::from_slice(&bytes).map_err(invalid)?;
         let canonical = Self {
             library_directory: trusted(&config.library_directory, true)?,
             c: config.c.map(|p| trusted(&p, false)).transpose()?,

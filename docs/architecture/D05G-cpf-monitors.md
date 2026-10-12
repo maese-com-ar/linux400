@@ -1,5 +1,11 @@
 # D05G — Identidad CPF exacta en MONMSG
 
+Continuación aprobada 2026-10-10: [D05X](D05X-cl-escape-propagation.md)
+implementa escape CL C, precedencia comando/programa y propagación al llamador.
+El cuerpo siguiente conserva la evidencia y frontera histórica de D05G;
+su decisión pendiente quedó superada para ese subconjunto, no para MSGF/colas
+de escape generales ni aceptación operacional.
+
 Prerrequisito F05/F03, 2026-10-10. Corrige el subconjunto existente de CL C;
 no implementa mensajes de escape ni acepta G05/A06.
 

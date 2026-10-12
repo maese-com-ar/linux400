@@ -3,8 +3,7 @@ use super::{JobContext, JobState, Snapshot, invalid};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
-    fs,
-    io::{self, Read},
+    fs, io,
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
@@ -77,9 +76,7 @@ impl Bindings {
                 {
                     return Err(invalid("Unsafe session bindings file"));
                 }
-                let mut bytes = vec![];
-                file.take(super::MAX_STATE_BYTES + 1)
-                    .read_to_end(&mut bytes)?;
+                let bytes = crate::persistence::read_bounded(file, super::MAX_STATE_BYTES)?;
                 serde_json::from_slice(&bytes).map_err(invalid)?
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => Record {

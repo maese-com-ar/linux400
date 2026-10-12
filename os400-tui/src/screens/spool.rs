@@ -136,10 +136,40 @@ enum Modal {
     Detail(Row, String),
     Confirm(Row, ConfirmDialog),
 }
+pub(super) fn job_spool_lines(
+    response: &Response,
+    job: &l400::service::JobView,
+    session: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let rows = Row::decode(response)?;
+    if rows.iter().any(|r| {
+        r.job != Some(job.number)
+            || r.uid != job.uid
+            || r.user != job.user
+            || session != Some(r.session.as_str())
+    }) {
+        return Err("Spool origin does not match durable job/session; refresh".into());
+    }
+    if rows.is_empty() {
+        return Ok(vec![
+            "No authorized spool for this durable job/session.".into(),
+        ]);
+    }
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            format!(
+                "Spool {} {} {} {} bytes OUTQ {}",
+                r.number, r.name, r.state, r.bytes, r.queue
+            )
+        })
+        .collect())
+}
 pub struct SpoolView {
     session: SessionContext,
     queue: Option<String>,
     filter: Option<u64>,
+    job_scope: Option<u64>,
     input: InputField,
     choosing: bool,
     rows: Vec<Row>,
@@ -155,6 +185,7 @@ impl SpoolView {
             session,
             queue: None,
             filter: None,
+            job_scope: None,
             input: InputField::new("OUTQ (empty=all authorized)", 255).uppercase(),
             choosing: false,
             rows: vec![],
@@ -176,7 +207,7 @@ impl SpoolView {
                 let fields = l400::cl::parse_fields(args).map_err(|e| e.to_string())?;
                 if fields
                     .keys()
-                    .any(|k| !matches!(k.as_str(), "OUTQ" | "SPLF"))
+                    .any(|k| !matches!(k.as_str(), "OUTQ" | "SPLF" | "JOB"))
                 {
                     return Err("Unsupported spool view parameter".into());
                 }
@@ -185,6 +216,15 @@ impl SpoolView {
                     .get("SPLF")
                     .map(|n| n.parse::<u64>().map_err(|e| e.to_string()))
                     .transpose()?;
+                s.job_scope = fields
+                    .get("JOB")
+                    .map(|n| n.parse::<u64>().map_err(|e| e.to_string()))
+                    .transpose()?;
+                if s.job_scope.is_some() && command != "WRKSPLF" || s.job_scope == Some(0) {
+                    return Err(
+                        "Positive durable JOB selector is available only for WRKSPLF".into(),
+                    );
+                }
                 if s.filter == Some(0) {
                     return Err("Positive durable SPLF required".into());
                 }
@@ -206,6 +246,9 @@ impl SpoolView {
         }
         if let Some(n) = self.filter {
             args.push(format!("SPLF({n})"));
+        }
+        if let Some(n) = self.job_scope {
+            args.push(format!("JOB({n})"));
         }
         args
     }
@@ -241,7 +284,16 @@ impl SpoolView {
             .session
             .execute_runtime("WRKSPLF", &self.args())
             .and_then(|r| Row::decode(&r))
-        {
+            .and_then(|rows| {
+                if self
+                    .job_scope
+                    .is_some_and(|n| rows.iter().any(|r| r.job != Some(n)))
+                {
+                    Err("Runtime returned spool from another job".into())
+                } else {
+                    Ok(rows)
+                }
+            }) {
             Ok(rows) => {
                 self.rows = rows;
                 self.update_table();
@@ -254,9 +306,11 @@ impl SpoolView {
         }
     }
     fn current(&self, row: &Row, mutation: bool) -> Result<Row, String> {
-        let response = self
-            .session
-            .execute_runtime("WRKSPLF", &[format!("SPLF({})", row.number)])?;
+        let mut args = vec![format!("SPLF({})", row.number)];
+        if let Some(n) = self.job_scope {
+            args.push(format!("JOB({n})"));
+        }
+        let response = self.session.execute_runtime("WRKSPLF", &args)?;
         let rows = Row::decode(&response)?;
         if rows.len() != 1 || !row.origin(&rows[0]) || mutation && row != &rows[0] {
             return Err("Spool changed/unavailable; refresh and review again".into());
@@ -510,6 +564,61 @@ mod tests {
     use super::super::job_test_support::{server, status};
     use super::*;
     use crossterm::event::KeyModifiers;
+    #[test]
+    fn job_spool_decoder_rejects_foreign_origin_and_missing_association() {
+        let job = l400::service::JobView {
+            number: 7,
+            name: "BATCH".into(),
+            user: "COMPILEUSER".into(),
+            uid: 1001,
+            state: l400::scheduler::JobState::Completed,
+            queue: "QBATCH".into(),
+            subsystem: "QBATCHSBS".into(),
+            command: "CALL PGM(TEST)".into(),
+            process_id: None,
+            result: Some("Exit(0)".into()),
+            observation: None,
+            sample: None,
+            execution_seconds: None,
+        };
+        let id = "11111111111111111111111111111111";
+        let mut response = rows(&[1]);
+        response.tables[0].rows[0][4] = Some("7".into());
+        assert!(
+            job_spool_lines(&response, &job, Some(id)).unwrap()[0].contains("Spool 1 REPORT Ready")
+        );
+        assert!(job_spool_lines(&response, &job, None).is_err());
+        for (column, value) in [
+            (4, "8"),
+            (5, "22222222222222222222222222222222"),
+            (2, "65534"),
+            (3, "NOBODY"),
+        ] {
+            let mut wrong = rows(&[1]);
+            wrong.tables[0].rows[0][4] = Some("7".into());
+            wrong.tables[0].rows[0][column] = Some(value.into());
+            assert!(job_spool_lines(&wrong, &job, Some(id)).is_err());
+        }
+        assert!(
+            job_spool_lines(&rows(&[]), &job, None).unwrap()[0].contains("No authorized spool")
+        );
+    }
+    #[test]
+    fn job_selector_is_preserved_on_refresh_and_foreign_job_purges_view() {
+        let mut first = rows(&[1]);
+        first.tables[0].rows[0][4] = Some("7".into());
+        let mut wrong = rows(&[1]);
+        wrong.tables[0].rows[0][4] = Some("8".into());
+        let (_root, session, worker) = server(vec![first, wrong]);
+        let mut screen = SpoolView::new(Some("WRKSPLF JOB(7)"), session);
+        assert_eq!(screen.rows.len(), 1);
+        screen.handle_key(KeyEvent::from(KeyCode::F(5)));
+        assert!(screen.rows.is_empty());
+        assert!(screen.status.contains("another job"));
+        let requests = worker.join().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(requests.iter().all(|r| r.arguments == ["JOB(7)"]));
+    }
     fn rows(numbers: &[u64]) -> Response {
         Response {
             tables: vec![l400::service::ResultTable {

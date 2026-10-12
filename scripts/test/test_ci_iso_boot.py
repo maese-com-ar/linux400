@@ -106,18 +106,34 @@ def stage_visible(serial, stage):
     return all(part in text for part in required)
 
 
+def guest_arguments(iso, firmware, variables, qemu_data_dir=None):
+    arguments = ["qemu-system-x86_64", "-accel", "tcg", "-m", "2048", "-smp", "2",
+                 "-machine", "q35", "-nic", "none", "-monitor", "none",
+                 "-drive", f"if=pflash,format=raw,readonly=on,file={firmware}",
+                 "-drive", f"if=pflash,format=raw,file={variables}",
+                 "-drive", f"if=ide,media=cdrom,format=raw,readonly=on,file={iso.resolve()}",
+                 "-boot", "order=d", "-serial", "stdio", "-display", "none", "-no-reboot"]
+    if qemu_data_dir is not None:
+        arguments += ["-L", str(qemu_data_dir.resolve())]
+    return arguments
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--iso", type=Path, required=True)
     parser.add_argument("--work-dir", type=Path, required=True)
     parser.add_argument("--postgres-demo", action="store_true", help="Select explicit ephemeral live demo and verify actual batch/SQL UI")
+    parser.add_argument("--firmware-dir", type=Path, default=Path("/usr/share/OVMF"), help="Directory of ordinary OVMF_CODE_4M.fd and OVMF_VARS_4M.fd")
+    parser.add_argument("--qemu-data-dir", type=Path, help="Optional user-extracted QEMU/SeaBIOS ROM directory")
     args = parser.parse_args()
     if not shutil.which("qemu-system-x86_64"):
         raise RuntimeError("qemu-system-x86_64 is required")
-    firmware = Path("/usr/share/OVMF/OVMF_CODE_4M.fd")
-    template = Path("/usr/share/OVMF/OVMF_VARS_4M.fd")
+    firmware = args.firmware_dir.resolve() / "OVMF_CODE_4M.fd"
+    template = args.firmware_dir.resolve() / "OVMF_VARS_4M.fd"
     if not firmware.is_file() or not template.is_file() or not args.iso.is_file():
         raise RuntimeError("Built ISO and ordinary OVMF firmware must exist")
+    if args.qemu_data_dir is not None and not args.qemu_data_dir.is_dir():
+        raise RuntimeError("QEMU data directory must exist")
     # No removal/reuse of someone else's evidence, guest state or disk.
     args.work_dir.mkdir(parents=True, exist_ok=False)
     work = args.work_dir.resolve()
@@ -125,12 +141,7 @@ def main():
     shutil.copyfile(template, variables)
     with args.iso.open("rb") as iso_stream:
         iso_digest = hashlib.file_digest(iso_stream, "sha256").hexdigest()
-    arguments = ["qemu-system-x86_64", "-accel", "tcg", "-m", "2048", "-smp", "2",
-                 "-machine", "q35", "-nic", "none", "-monitor", "none",
-                 "-drive", f"if=pflash,format=raw,readonly=on,file={firmware}",
-                 "-drive", f"if=pflash,format=raw,file={variables}",
-                 "-drive", f"if=ide,media=cdrom,format=raw,readonly=on,file={args.iso.resolve()}",
-                 "-boot", "order=d", "-serial", "stdio", "-display", "none", "-no-reboot"]
+    arguments = guest_arguments(args.iso, firmware, variables, args.qemu_data_dir)
     evidence = {"scope": "actual default live TUI and sign-on only; no installation/persistence/full/gate acceptance",
                 "iso_sha256": iso_digest, "source_commit": os.environ.get("GITHUB_SHA", "local"),
                 "qemu_version": subprocess.check_output(["qemu-system-x86_64", "--version"], text=True).splitlines()[0],

@@ -13,6 +13,7 @@ use std::{
     sync::{Arc, Mutex, RwLock},
     time::{Duration, Instant},
 };
+mod receive;
 mod waits;
 
 fn invalid(message: impl ToString) -> io::Error {
@@ -36,6 +37,7 @@ pub(super) struct Manager {
     waits: Mutex<waits::Store>,
     spool: Arc<super::spool::Manager>,
     authority_operations: super::authority::Operations,
+    deliveries: Mutex<BTreeMap<(String, u64), usize>>,
 }
 impl Manager {
     pub(super) fn open(root: &Path) -> io::Result<Arc<Self>> {
@@ -43,6 +45,7 @@ impl Manager {
         let waits = waits::Store::open(&root.join(".messages"))?;
         Ok(Arc::new(Self {
             store: Mutex::new(store),
+            deliveries: Mutex::new(BTreeMap::new()),
             waits: Mutex::new(waits),
             authority_operations: super::authority::Operations::new(root),
             spool: Arc::new(super::spool::Manager::new(root)),
@@ -57,9 +60,28 @@ impl Manager {
     pub(super) fn handles(command: &str) -> bool {
         matches!(
             command,
-            "SNDPGMMSG" | "DSPMSG" | "SNDRPY" | "L400WAITMSG" | "L400DSPWAIT"
+            "SNDPGMMSG"
+                | "RCVMSG"
+                | "DSPMSG"
+                | "SNDRPY"
+                | "L400ACKMSG"
+                | "L400DLTMSG"
+                | "L400WAITMSG"
+                | "L400DSPWAIT"
         ) || super::authority::Operations::handles(command)
             || super::spool::Manager::handles(command)
+    }
+    fn protect_delivery(&self, queue: &str, number: u64) -> io::Result<Delivery<'_>> {
+        let mut counts = self
+            .deliveries
+            .lock()
+            .map_err(|_| invalid("Message delivery state unavailable"))?;
+        let id = (queue.to_string(), number);
+        let count = counts.entry(id.clone()).or_default();
+        *count = count
+            .checked_add(1)
+            .ok_or_else(|| invalid("Message delivery capacity reached"))?;
+        Ok(Delivery { manager: self, id })
     }
     fn store(&self) -> io::Result<std::sync::MutexGuard<'_, Store>> {
         self.store
@@ -194,6 +216,25 @@ impl Manager {
             Some(&a.queue_id),
         )?;
         let store = self.store()?;
+        if let Some(retired) = store.retired(a.message)? {
+            if retired.queue_id != a.queue_id
+                || retired.sender.uid != a.uid
+                || retired.sender.profile != a.profile
+                || retired.kind != crate::messaging::Kind::Inquiry
+                || retired.reply.is_none()
+                || (live && a.state == waits::State::Waiting)
+            {
+                return Err(denied());
+            }
+            return Ok(wait_table(
+                number,
+                Some(a.session.as_str()),
+                Some(&a.queue),
+                Some(a.message),
+                "HISTORY_REMOVED",
+                false,
+            ));
+        }
         let message = store.get(a.message)?.ok_or_else(denied)?;
         if message.queue_id != a.queue_id
             || message.sender.uid != a.uid
@@ -243,8 +284,11 @@ impl Manager {
         catalog: &RwLock<()>,
         kernel: Option<&KernelGuard>,
     ) -> io::Result<Response> {
-        if super::spool::Manager::handles(command) {
+        if super::spool::Manager::handles_request(command, raw) {
             return self.spool.execute(session, command, raw, catalog, kernel);
+        }
+        if command == "RCVMSG" {
+            return self.receive(session, raw, catalog, kernel);
         }
         if command == "L400DSPWAIT" {
             return self.query_wait(session, raw, catalog, kernel);
@@ -284,9 +328,13 @@ impl Manager {
         }
         let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
         let allowed: &[&str] = match command {
-            "SNDPGMMSG" => &["MSG", "MSGTYPE", "TOMSGQ", "KEY", "MSGF", "MSGID"],
+            "SNDPGMMSG" => &[
+                "MSG", "MSGTYPE", "TOMSGQ", "KEY", "MSGF", "MSGID", "ARG1", "ARG2", "ARG3", "ARG4",
+                "ARG5", "ARG6", "ARG7", "ARG8",
+            ],
             "DSPMSG" => &["MSGQ", "MSGKEY"],
             "SNDRPY" => &["MSGQ", "MSGKEY", "RPY", "KEY"],
+            "L400ACKMSG" | "L400DLTMSG" => &["MSGQ", "MSGKEY", "KEY"],
             "L400WAITMSG" => &["MSGQ", "MSGKEY", "WAIT"],
             _ => return Err(invalid("Unsupported message command")),
         };
@@ -308,11 +356,32 @@ impl Manager {
         if number == Some(0) {
             return Err(invalid("MSGKEY must be a positive durable inquiry number"));
         }
-        if matches!(command, "L400WAITMSG" | "SNDRPY") && number.is_none() {
+        if matches!(
+            command,
+            "L400WAITMSG" | "SNDRPY" | "L400ACKMSG" | "L400DLTMSG"
+        ) && number.is_none()
+        {
             return Err(invalid("MSGKEY is required"));
         }
         let from_definition =
             command == "SNDPGMMSG" && (fields.contains_key("MSGF") || fields.contains_key("MSGID"));
+        let mut arguments = Vec::new();
+        let mut gap = false;
+        for index in 1..=8 {
+            if let Some(value) = fields.get(&format!("ARG{index}")) {
+                if gap {
+                    return Err(invalid(
+                        "Supply message variables in order, starting at ARG1",
+                    ));
+                }
+                arguments.push(value.clone());
+            } else {
+                gap = true;
+            }
+        }
+        if !arguments.is_empty() && !from_definition {
+            return Err(invalid("Message variables require MSGF and MSGID"));
+        }
         if from_definition && (fields.contains_key("MSG") || fields.contains_key("MSGTYPE")) {
             return Err(invalid("MSGF/MSGID cannot be mixed with MSG/MSGTYPE"));
         }
@@ -342,9 +411,12 @@ impl Manager {
         let operation = match command {
             "SNDPGMMSG" | "L400WAITMSG" => Operation::SendMessage,
             "SNDRPY" => Operation::ReplyMessage,
+            "L400ACKMSG" => Operation::RemoveMessage,
+            "L400DLTMSG" => Operation::Admin,
             _ => Operation::Read,
         };
         let mut expected_id = None;
+        let mut delivery = None;
         loop {
             if crate::cancellation::requested() {
                 return Err(io::Error::new(
@@ -383,15 +455,24 @@ impl Manager {
                                     super::message_file::resolve(
                                         required(&fields, "MSGF")?,
                                         required(&fields, "MSGID")?,
+                                        &arguments,
                                     )
                                     .map_err(invalid)
                                 })?;
                             (
                                 kind,
                                 body,
-                                crate::messaging::Source::Definition {
-                                    file_id,
-                                    message_id: required(&fields, "MSGID")?.into(),
+                                if arguments.is_empty() {
+                                    crate::messaging::Source::Definition {
+                                        file_id,
+                                        message_id: required(&fields, "MSGID")?.into(),
+                                    }
+                                } else {
+                                    crate::messaging::Source::DefinitionArguments {
+                                        file_id,
+                                        message_id: required(&fields, "MSGID")?.into(),
+                                        arguments: arguments.clone(),
+                                    }
                                 },
                             )
                         } else {
@@ -401,6 +482,19 @@ impl Manager {
                                 crate::messaging::Source::Inline,
                             )
                         };
+                        if let Some(retired) = store.retired_submission(
+                            &queue_id,
+                            &actor,
+                            required(&fields, "KEY")?,
+                            &body,
+                            kind,
+                            &source,
+                        )? {
+                            return Ok(table(
+                                &["NUMBER", "STATE"],
+                                vec![vec![retired.number.to_string(), "REMOVED".into()]],
+                            ));
+                        }
                         let inquiry = store.send_sourced(
                             &queue_id,
                             actor,
@@ -415,6 +509,24 @@ impl Manager {
                         ));
                     }
                     "SNDRPY" => {
+                        if let Some(retired) = store.retired(number.unwrap())? {
+                            if retired.queue_id != queue_id {
+                                return Err(denied());
+                            }
+                            if !retired.replies(
+                                &actor,
+                                required(&fields, "KEY")?,
+                                required(&fields, "RPY")?,
+                            )? {
+                                return Err(invalid(
+                                    "Removed message reply conflicts with its recorded decision",
+                                ));
+                            }
+                            return Ok(table(
+                                &["NUMBER", "STATE"],
+                                vec![vec![retired.number.to_string(), "ANSWERED".into()]],
+                            ));
+                        }
                         let message = store.get(number.unwrap())?.ok_or_else(denied)?;
                         if message.queue_id != queue_id {
                             return Err(denied());
@@ -428,6 +540,53 @@ impl Manager {
                         return Ok(table(
                             &["NUMBER", "STATE"],
                             vec![vec![inquiry.number.to_string(), "ANSWERED".into()]],
+                        ));
+                    }
+                    "L400DLTMSG" => {
+                        if self
+                            .deliveries
+                            .lock()
+                            .map_err(|_| invalid("Message delivery state unavailable"))?
+                            .get(&(queue_id.clone(), number.unwrap()))
+                            .is_some_and(|n| *n > 0)
+                        {
+                            return Err(invalid(
+                                "A live wait is delivering this message; retry after it finishes",
+                            ));
+                        }
+                        let retired = store.retire(
+                            &queue_id,
+                            number.unwrap(),
+                            actor,
+                            required(&fields, "KEY")?,
+                        )?;
+                        return Ok(table(
+                            &["NUMBER", "STATE"],
+                            vec![vec![retired.number.to_string(), "REMOVED".into()]],
+                        ));
+                    }
+                    "L400ACKMSG" => {
+                        if let Some(retired) = store.retired(number.unwrap())? {
+                            if retired.queue_id != queue_id {
+                                return Err(denied());
+                            }
+                            if !retired.acknowledges(&actor, required(&fields, "KEY")?)? {
+                                return Err(invalid("Original receipt confirmation is preserved"));
+                            }
+                            return Ok(table(
+                                &["NUMBER", "STATE"],
+                                vec![vec![retired.number.to_string(), "ATTENDED".into()]],
+                            ));
+                        }
+                        let message = store.acknowledge(
+                            &queue_id,
+                            number.unwrap(),
+                            actor,
+                            required(&fields, "KEY")?,
+                        )?;
+                        return Ok(table(
+                            &["NUMBER", "STATE"],
+                            vec![vec![message.number.to_string(), "ATTENDED".into()]],
                         ));
                     }
                     "DSPMSG" => {
@@ -444,6 +603,12 @@ impl Manager {
                                     m.sender.job.clone(),
                                     m.text.clone(),
                                     m.reply.as_ref().map(|r| r.text.clone()).unwrap_or_default(),
+                                    if m.acknowledgement.is_some() {
+                                        "YES"
+                                    } else {
+                                        "NO"
+                                    }
+                                    .into(),
                                 ]
                             })
                             .collect();
@@ -459,16 +624,36 @@ impl Manager {
                                 "FROM_JOB",
                                 "TEXT",
                                 "REPLY",
+                                "ATTENDED",
                             ],
                             rows,
                         ));
                     }
                     "L400WAITMSG" => {
+                        if let Some(retired) = store.retired(number.unwrap())? {
+                            if retired.queue_id != queue_id
+                                || retired.kind != Kind::Inquiry
+                                || retired.sender.uid != actor.uid
+                                || retired.sender.profile != actor.profile
+                            {
+                                return Err(denied());
+                            }
+                            return Err(invalid(
+                                "Message history was administratively removed; its reply is no longer available",
+                            ));
+                        }
                         let result = Self::own_reply(
                             store.get(number.unwrap())?.ok_or_else(denied)?,
                             &actor,
                             &queue_id,
                         )?;
+                        if result.is_none()
+                            && wait > 0
+                            && Instant::now() < end
+                            && delivery.is_none()
+                        {
+                            delivery = Some(self.protect_delivery(&queue_id, number.unwrap())?);
+                        }
                         if result.is_none()
                             && wait > 0
                             && Instant::now() < end
@@ -535,6 +720,22 @@ impl WaitLease<'_> {
         self.manager.waits()?.finish(self.id, state)
     }
 }
+struct Delivery<'a> {
+    manager: &'a Manager,
+    id: (String, u64),
+}
+impl Drop for Delivery<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut counts) = self.manager.deliveries.lock()
+            && let Some(count) = counts.get_mut(&self.id)
+        {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                counts.remove(&self.id);
+            }
+        }
+    }
+}
 impl Drop for WaitLease<'_> {
     fn drop(&mut self) {
         if !self.finished
@@ -593,7 +794,349 @@ fn table(columns: &[&str], rows: Vec<Vec<String>>) -> Response {
 mod tests {
     use super::*;
     use crate::auth_granular::Grant;
-    fn fixture() -> (
+    #[test]
+    fn administrative_removal_reauthorizes_and_retired_transport_preserves_prior_decisions() {
+        let (root, path, manager, sender, operator, catalog) = fixture();
+        crate::context::with_context(&sender.context, || {
+            let number = send(&manager, &sender, &catalog);
+            let reply =
+                format!("MSGQ(QSYS/FIXTURE) MSGKEY({number}) KEY(reply) RPY('private-reply')");
+            let receipt = format!("MSGQ(QSYS/FIXTURE) MSGKEY({number}) KEY(ack)");
+            let removal = format!("MSGQ(QSYS/FIXTURE) MSGKEY({number}) KEY(remove)");
+            manager
+                .execute(&operator, "SNDRPY", &reply, &catalog, None)
+                .unwrap();
+            manager
+                .execute(&operator, "L400ACKMSG", &receipt, &catalog, None)
+                .unwrap();
+            let state = root.path().join(".messages/state.json");
+            let before = std::fs::read(&state).unwrap();
+            assert!(
+                manager
+                    .execute(&operator, "L400DLTMSG", &removal, &catalog, None)
+                    .is_err()
+            );
+            assert_eq!(std::fs::read(&state).unwrap(), before);
+            super::super::authority::fixture_grant(
+                root.path(),
+                &path,
+                operator.peer.uid,
+                &operator.context.identity.profile,
+                Grant::legacy(L400Authority::All),
+            )
+            .unwrap();
+            let removed = manager
+                .execute(&operator, "L400DLTMSG", &removal, &catalog, None)
+                .unwrap();
+            assert_eq!(removed.tables[0].rows[0][1].as_deref(), Some("REMOVED"));
+            assert!(manager.store().unwrap().get(number).unwrap().is_none());
+            assert_eq!(
+                manager
+                    .execute(&operator, "L400ACKMSG", &receipt, &catalog, None)
+                    .unwrap()
+                    .tables[0]
+                    .rows[0][1]
+                    .as_deref(),
+                Some("ATTENDED")
+            );
+            assert_eq!(
+                manager
+                    .execute(&operator, "SNDRPY", &reply, &catalog, None)
+                    .unwrap()
+                    .tables[0]
+                    .rows[0][1]
+                    .as_deref(),
+                Some("ANSWERED")
+            );
+            let retry = manager
+                .execute(
+                    &sender,
+                    "SNDPGMMSG",
+                    "TOMSGQ(QSYS/FIXTURE) MSGTYPE(*INQ) KEY(request-one) MSG('Continue?')",
+                    &catalog,
+                    None,
+                )
+                .unwrap();
+            assert_eq!(
+                retry.tables[0].rows[0][0].as_deref(),
+                Some(number.to_string().as_str())
+            );
+            assert_eq!(retry.tables[0].rows[0][1].as_deref(), Some("REMOVED"));
+            assert!(
+                manager
+                    .execute(
+                        &sender,
+                        "L400WAITMSG",
+                        &format!("MSGQ(QSYS/FIXTURE) MSGKEY({number})"),
+                        &catalog,
+                        None
+                    )
+                    .unwrap_err()
+                    .to_string()
+                    .contains("no longer available")
+            );
+            let before = std::fs::read(&state).unwrap();
+            super::super::authority::fixture_grant(
+                root.path(),
+                &path,
+                operator.peer.uid,
+                &operator.context.identity.profile,
+                Grant::legacy(L400Authority::Change),
+            )
+            .unwrap();
+            assert!(
+                manager
+                    .execute(&operator, "L400DLTMSG", &removal, &catalog, None)
+                    .is_err()
+            );
+            assert_eq!(std::fs::read(&state).unwrap(), before);
+            super::super::authority::fixture_grant(
+                root.path(),
+                &path,
+                operator.peer.uid,
+                &operator.context.identity.profile,
+                Grant::legacy(L400Authority::All),
+            )
+            .unwrap();
+            assert_eq!(
+                manager
+                    .execute(&operator, "L400DLTMSG", &removal, &catalog, None)
+                    .unwrap()
+                    .tables[0]
+                    .rows,
+                removed.tables[0].rows
+            );
+            xattr::set(&path, object::L400_ID_ATTR, b"replacement").unwrap();
+            assert!(
+                manager
+                    .execute(&operator, "L400DLTMSG", &removal, &catalog, None)
+                    .is_err()
+            );
+            assert_eq!(std::fs::read(&state).unwrap(), before);
+        });
+    }
+    #[test]
+    fn all_live_delivery_guards_block_removal_until_last_guard_closes() {
+        let (root, path, manager, sender, operator, catalog) = fixture();
+        crate::context::with_context(&sender.context, || {
+            let number = send(&manager, &sender, &catalog);
+            manager
+                .execute(
+                    &operator,
+                    "SNDRPY",
+                    &format!("MSGQ(QSYS/FIXTURE) MSGKEY({number}) KEY(reply) RPY(Yes)"),
+                    &catalog,
+                    None,
+                )
+                .unwrap();
+            manager
+                .execute(
+                    &operator,
+                    "L400ACKMSG",
+                    &format!("MSGQ(QSYS/FIXTURE) MSGKEY({number}) KEY(ack)"),
+                    &catalog,
+                    None,
+                )
+                .unwrap();
+            super::super::authority::fixture_grant(
+                root.path(),
+                &path,
+                operator.peer.uid,
+                &operator.context.identity.profile,
+                Grant::legacy(L400Authority::All),
+            )
+            .unwrap();
+            let first = manager
+                .protect_delivery("synthetic-inquiry-queue", number)
+                .unwrap();
+            let second = manager
+                .protect_delivery("synthetic-inquiry-queue", number)
+                .unwrap();
+            let removal = format!("MSGQ(QSYS/FIXTURE) MSGKEY({number}) KEY(remove)");
+            let before = std::fs::read(root.path().join(".messages/state.json")).unwrap();
+            assert!(
+                manager
+                    .execute(&operator, "L400DLTMSG", &removal, &catalog, None)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("live wait")
+            );
+            drop(first);
+            assert!(
+                manager
+                    .execute(&operator, "L400DLTMSG", &removal, &catalog, None)
+                    .is_err()
+            );
+            assert_eq!(
+                std::fs::read(root.path().join(".messages/state.json")).unwrap(),
+                before
+            );
+            drop(second);
+            assert!(
+                manager
+                    .execute(&operator, "L400DLTMSG", &removal, &catalog, None)
+                    .is_ok()
+            );
+            assert!(manager.deliveries.lock().unwrap().is_empty());
+        });
+    }
+    #[test]
+    fn interactive_wait_without_scheduler_tracks_and_releases_live_delivery_reference() {
+        let (_root, _path, manager, sender, operator, catalog) = fixture();
+        assert!(sender.control.is_none());
+        let number = send(&manager, &sender, &catalog);
+        std::thread::scope(|scope| {
+            let waiting_manager = &manager;
+            let waiting_catalog = &catalog;
+            let waiter = scope.spawn(move || {
+                waiting_manager.execute(
+                    &sender,
+                    "L400WAITMSG",
+                    &format!("MSGQ(QSYS/FIXTURE) MSGKEY({number}) WAIT(10)"),
+                    waiting_catalog,
+                    None,
+                )
+            });
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !manager
+                .deliveries
+                .lock()
+                .unwrap()
+                .contains_key(&("synthetic-inquiry-queue".into(), number))
+            {
+                assert!(
+                    Instant::now() < deadline,
+                    "Interactive wait did not register delivery guard"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            manager
+                .execute(
+                    &operator,
+                    "SNDRPY",
+                    &format!("MSGQ(QSYS/FIXTURE) MSGKEY({number}) KEY(reply) RPY(Yes)"),
+                    &catalog,
+                    None,
+                )
+                .unwrap();
+            assert_eq!(
+                waiter.join().unwrap().unwrap().tables[0].rows[0][2].as_deref(),
+                Some("Yes")
+            );
+        });
+        assert!(manager.deliveries.lock().unwrap().is_empty());
+    }
+    #[test]
+    fn confirmation_requires_current_delete_authority_and_preserves_reply_and_audit() {
+        let (root, path, manager, sender, operator, catalog) = fixture();
+        crate::context::with_context(&sender.context, || {
+            let number = send(&manager, &sender, &catalog);
+            let raw = format!("MSGQ(QSYS/FIXTURE) MSGKEY({number}) KEY(receipt)");
+            let state = root.path().join(".messages/state.json");
+            let before = std::fs::read(&state).unwrap();
+            assert!(
+                manager
+                    .execute(&sender, "L400ACKMSG", &raw, &catalog, None)
+                    .is_err()
+            );
+            assert!(
+                manager
+                    .execute(&operator, "L400ACKMSG", &raw, &catalog, None)
+                    .is_err()
+            );
+            assert_eq!(std::fs::read(&state).unwrap(), before);
+            manager
+                .execute(
+                    &operator,
+                    "SNDRPY",
+                    &format!("MSGQ(QSYS/FIXTURE) MSGKEY({number}) KEY(reply) RPY('Proceed ✓')"),
+                    &catalog,
+                    None,
+                )
+                .unwrap();
+            let ack = manager
+                .execute(&operator, "L400ACKMSG", &raw, &catalog, None)
+                .unwrap();
+            assert_eq!(ack.tables[0].rows[0][1].as_deref(), Some("ATTENDED"));
+            let message = manager
+                .store()
+                .unwrap()
+                .get(number)
+                .unwrap()
+                .unwrap()
+                .clone();
+            assert_eq!(message.reply.unwrap().text, "Proceed ✓");
+            assert_eq!(message.acknowledgement.unwrap().actor.job, operator.job_id);
+            let history = manager
+                .execute(
+                    &operator,
+                    "DSPMSG",
+                    &format!("MSGQ(QSYS/FIXTURE) MSGKEY({number})"),
+                    &catalog,
+                    None,
+                )
+                .unwrap();
+            assert_eq!(history.tables[0].columns.last().unwrap(), "ATTENDED");
+            assert_eq!(
+                history.tables[0].rows[0].last().unwrap().as_deref(),
+                Some("YES")
+            );
+            let reply = manager
+                .execute(
+                    &sender,
+                    "L400WAITMSG",
+                    &format!("MSGQ(QSYS/FIXTURE) MSGKEY({number})"),
+                    &catalog,
+                    None,
+                )
+                .unwrap();
+            assert_eq!(reply.tables[0].rows[0][2].as_deref(), Some("Proceed ✓"));
+            let before = std::fs::read(&state).unwrap();
+            super::super::authority::fixture_grant(
+                root.path(),
+                &path,
+                operator.peer.uid,
+                &operator.context.identity.profile,
+                serde_json::from_str::<Grant>(r#"{"version":1,"rights":3}"#).unwrap(),
+            )
+            .unwrap();
+            assert!(
+                manager
+                    .execute(&operator, "L400ACKMSG", &raw, &catalog, None)
+                    .is_err()
+            );
+            assert!(
+                manager
+                    .execute(&operator, "DSPMSG", "MSGQ(QSYS/FIXTURE)", &catalog, None)
+                    .is_ok()
+            );
+            assert_eq!(std::fs::read(&state).unwrap(), before);
+            super::super::authority::fixture_grant(
+                root.path(),
+                &path,
+                operator.peer.uid,
+                &operator.context.identity.profile,
+                Grant::legacy(L400Authority::Change),
+            )
+            .unwrap();
+            assert_eq!(
+                manager
+                    .execute(&operator, "L400ACKMSG", &raw, &catalog, None)
+                    .unwrap()
+                    .tables[0]
+                    .rows,
+                ack.tables[0].rows
+            );
+            xattr::set(&path, object::L400_ID_ATTR, b"replacement-queue").unwrap();
+            assert!(
+                manager
+                    .execute(&operator, "L400ACKMSG", &raw, &catalog, None)
+                    .is_err()
+            );
+            assert_eq!(std::fs::read(&state).unwrap(), before);
+        });
+    }
+    pub(super) fn fixture() -> (
         tempfile::TempDir,
         PathBuf,
         Arc<Manager>,
@@ -690,7 +1233,7 @@ mod tests {
         let manager = Manager::open(root.path()).unwrap();
         (root, path, manager, sender, operator, catalog)
     }
-    fn send(manager: &Manager, sender: &Session, catalog: &RwLock<()>) -> u64 {
+    pub(super) fn send(manager: &Manager, sender: &Session, catalog: &RwLock<()>) -> u64 {
         let result = manager
             .execute(
                 sender,
@@ -706,6 +1249,51 @@ mod tests {
             .unwrap()
             .parse()
             .unwrap()
+    }
+    #[test]
+    fn utf8_variables_expand_under_authority_and_errors_never_change_queue() {
+        let (root, _queue, manager, sender, _operator, catalog) = fixture();
+        crate::context::with_context(&sender.context, || {
+            super::super::message_file::execute(None, "CRTMSGF", "MSGF(QSYS/VARIABLES)").unwrap();
+            super::super::message_file::execute(None, "ADDMSGD", "MSGF(QSYS/VARIABLES) MSGID(APP0001) MSGTYPE(*INFO) PARMS(2) MSG('Pedido {1}: {2}')").unwrap();
+        });
+        let raw = "TOMSGQ(QSYS/FIXTURE) KEY(utf8-service) MSGF(QSYS/VARIABLES) MSGID(APP0001) ARG1('José') ARG2('東京 {1}')";
+        let first = manager
+            .execute(&sender, "SNDPGMMSG", raw, &catalog, None)
+            .unwrap();
+        let number = first.tables[0].rows[0][0]
+            .as_ref()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert_eq!(
+            manager.store().unwrap().get(number).unwrap().unwrap().text,
+            "Pedido José: 東京 {1}"
+        );
+        assert_eq!(
+            manager
+                .execute(&sender, "SNDPGMMSG", raw, &catalog, None)
+                .unwrap()
+                .tables[0]
+                .rows,
+            first.tables[0].rows
+        );
+        let state = root.path().join(".messages/state.json");
+        let before = std::fs::read(&state).unwrap();
+        for invalid in [
+            raw.replace(" ARG1('José')", ""),
+            raw.replace(" ARG2('東京 {1}')", ""),
+            format!("{raw} ARG3(extra)"),
+            raw.replace("ARG1('José')", "ARG1('Otro')"),
+            format!("{raw} MSG(override)"),
+        ] {
+            assert!(
+                manager
+                    .execute(&sender, "SNDPGMMSG", &invalid, &catalog, None)
+                    .is_err()
+            );
+            assert_eq!(std::fs::read(&state).unwrap(), before);
+        }
     }
     #[test]
     fn definition_send_revalidates_authority_and_rejects_replaced_catalog_retry() {

@@ -2,6 +2,7 @@
 //! remote activation, real destination, automatic output or retention.
 mod continuous;
 mod lifecycle;
+mod ownership;
 mod writers;
 use super::{KernelGuard, Response, ResultTable, Session};
 use crate::{
@@ -29,6 +30,7 @@ pub(super) struct Manager {
     root: PathBuf,
     store: std::sync::Arc<Mutex<Option<spool::Store>>>,
     workers: std::sync::Arc<Mutex<std::collections::BTreeMap<String, continuous::Worker>>>,
+    joining: std::sync::Arc<Mutex<std::collections::BTreeMap<String, String>>>,
 }
 impl Manager {
     pub(super) fn new(root: &Path) -> Self {
@@ -36,12 +38,15 @@ impl Manager {
             root: root.into(),
             store: std::sync::Arc::new(Mutex::new(None)),
             workers: std::sync::Arc::new(Mutex::new(std::collections::BTreeMap::new())),
+            joining: std::sync::Arc::new(Mutex::new(std::collections::BTreeMap::new())),
         }
     }
     pub(super) fn handles(c: &str) -> bool {
         matches!(
             c,
-            "CRTOUTQ"
+            "CHGOBJOWN"
+                | "CRTOUTQ"
+                | "L400RNMOUTQ"
                 | "DLTOUTQ"
                 | "WRKWTR"
                 | "L400CRTWTR"
@@ -62,6 +67,13 @@ impl Manager {
                 | "HLDOUTQ"
                 | "RLSOUTQ"
         )
+    }
+    pub(super) fn handles_request(c: &str, raw: &str) -> bool {
+        Self::handles(c)
+            || (c == "RNMOBJ"
+                && crate::cl::parse_fields(raw)
+                    .ok()
+                    .is_some_and(|f| f.get("OBJTYPE").is_some_and(|v| v == "*OUTQ")))
     }
     fn authorize(
         &self,
@@ -166,7 +178,10 @@ impl Manager {
         catalog: &RwLock<()>,
         guard: Option<&KernelGuard>,
     ) -> io::Result<Response> {
-        if matches!(command, "CRTOUTQ" | "DLTOUTQ") {
+        if command == "CHGOBJOWN" {
+            return self.change_owner(session, raw, catalog, guard);
+        }
+        if matches!(command, "CRTOUTQ" | "DLTOUTQ" | "L400RNMOUTQ" | "RNMOBJ") {
             return self.queue_lifecycle(session, command, raw, catalog, guard);
         }
         let command = if command == "WRKWTR" {
@@ -198,7 +213,7 @@ impl Manager {
         let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
         let allowed: &[&str] = match command {
             "L400SPOOL" => &["OUTQ", "KEY", "NAME", "TEXT"],
-            "WRKSPLF" => &["OUTQ", "SPLF"],
+            "WRKSPLF" => &["OUTQ", "SPLF", "JOB"],
             "WRKOUTQ" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" => &["OUTQ"],
             "CHGSPLFA" => &["SPLF", "STATUS"],
             "DLTSPLF" => &["SPLF", "CONFIRM"],
@@ -279,6 +294,20 @@ impl Manager {
         } else {
             None
         };
+        let selected_job = fields
+            .get("JOB")
+            .map(|value| -> io::Result<_> {
+                let number = value.parse::<u64>().map_err(invalid)?;
+                if number == 0 {
+                    return Err(invalid("Positive durable JOB number required"));
+                }
+                session
+                    .batch
+                    .as_ref()
+                    .ok_or_else(|| invalid("Persistent scheduler required for JOB selector"))?
+                    .wait_target(session, number)
+            })
+            .transpose()?;
         let mut storage = self
             .store
             .lock()
@@ -337,6 +366,14 @@ impl Manager {
             let mut rows = vec![];
             for f in store.files()?.iter().filter(|f| {
                 f.state != State::Cancelled
+                    && selected_job.as_ref().is_none_or(|(job, binding)| {
+                        binding.as_ref().is_some_and(|binding| {
+                            f.source.job == Some(job.number)
+                                && f.source.session == binding.session
+                                && f.source.uid == job.context.uid
+                                && f.source.profile == job.context.profile
+                        })
+                    })
                     && n.is_none_or(|n| n == f.number)
                     && query_queue
                         .as_ref()

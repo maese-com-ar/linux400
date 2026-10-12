@@ -236,6 +236,41 @@ impl Drop for Process {
     }
 }
 
+#[derive(Debug)]
+pub(super) struct Escape {
+    pub code: String,
+    output: String,
+}
+impl std::fmt::Display for Escape {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Uncaught program escape {}:\n{}", self.code, self.output)
+    }
+}
+impl std::error::Error for Escape {}
+
+fn returned_cpf(request: &Request) -> io::Result<String> {
+    if request.version != super::PROTOCOL_VERSION || request.arguments.len() != 1 {
+        return Err(invalid("Invalid private program return"));
+    }
+    let tokens = crate::cl::tokenize(&request.arguments[0]).map_err(invalid)?;
+    if tokens.len() != 1
+        || crate::cl::named_argument(&tokens[0])
+            .map_err(invalid)?
+            .is_none()
+    {
+        return Err(invalid("Private return requires a single keyword"));
+    }
+    let fields = crate::cl::parse_fields(&request.arguments[0]).map_err(invalid)?;
+    let code = fields
+        .get("MSGID")
+        .filter(|c| crate::status::is_cpf_identifier(c) && *c != "CPF0000")
+        .ok_or_else(|| invalid("Program return requires nonzero exact CPF"))?;
+    if fields.len() != 1 {
+        return Err(invalid("Unknown program return field"));
+    }
+    Ok(code.clone())
+}
+
 pub(super) fn execute(
     session: &mut Session,
     arguments: &[String],
@@ -271,14 +306,22 @@ pub(super) fn execute(
         })
         .map_err(|error| invalid(format!("Program admission failed: {error}")))?
     };
+    let elapsed = match session.batch_host_execution_seconds {
+        Some(host) if session.control.is_some() => {
+            crate::scheduler::execution::effective(host, session.batch_policy.as_ref())?
+        }
+        _ if session.control.is_some() => {
+            return Err(invalid("Batch CALL omitted captured host budget"));
+        }
+        _ => session
+            .batch_policy
+            .as_ref()
+            .map_or(30, |p| p.elapsed_seconds),
+    };
     session.call_depth += 1;
     if let Some(job) = session.database.as_mut() {
         job.enter_call();
     }
-    let elapsed = session
-        .batch_policy
-        .as_ref()
-        .map_or(30, |p| p.elapsed_seconds);
     let result = crate::cancellation::deadline(Duration::from_secs(elapsed), || {
         run(session, executable, &program, &values, lock, guard)
     });
@@ -417,11 +460,21 @@ fn run(
     let mut buffer = Vec::new();
     let mut requests = 0;
     let mut connected = true;
+    let mut escape = None;
     let status = loop {
-        if crate::cancellation::requested() {
-            return Err(invalid(
-                "CALL cancelled or exceeded its time limit; check committed effects",
-            ));
+        if let Some(reason) = crate::cancellation::reason() {
+            let cause = match reason {
+                crate::cancellation::Reason::ExplicitCancellation => {
+                    "explicit cancellation requested"
+                }
+                crate::cancellation::Reason::ElapsedDeadline => {
+                    "elapsed execution deadline exceeded"
+                }
+                crate::cancellation::Reason::PeerDisconnected => "calling session disconnected",
+            };
+            return Err(invalid(format!(
+                "CALL stopped: {cause}; check committed effects"
+            )));
         }
         if let Some(guard) = guard {
             guard.check()?;
@@ -454,7 +507,21 @@ fn run(
                 if requests > 10000 {
                     return Err(invalid("CALL exceeded 10000 runtime requests"));
                 }
-                let response = execute_request(session, request, lock, guard);
+                let response = if request.command == "L400RETURNCPF" {
+                    match returned_cpf(&request) {
+                        Ok(code) if escape.is_none() => {
+                            escape = Some(code);
+                            super::Response::status("CPF0000", "Private program return recorded")
+                        }
+                        _ => {
+                            super::Response::status("CPF0006", "Invalid or repeated private return")
+                        }
+                    }
+                } else if escape.is_some() {
+                    super::Response::status("CPF0006", "Program already returned; command denied")
+                } else {
+                    execute_request(session, request, lock, guard)
+                };
                 broker.set_nonblocking(false)?;
                 write_frame(&mut broker, &response)?;
                 broker.set_nonblocking(true)?;
@@ -485,6 +552,9 @@ fn run(
     if truncated {
         output.push_str("\n[Program output truncated]");
     }
+    if let Some(code) = escape {
+        return Err(io::Error::other(Escape { code, output }));
+    }
     if !status.success() {
         return Err(invalid(format!("Program ended with {status}:\n{output}")));
     }
@@ -494,6 +564,41 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn private_return_requires_exact_nonzero_cpf_without_extra_fields() {
+        for code in ["CPF12AB", "CPF2204"] {
+            let r = Request {
+                version: super::super::PROTOCOL_VERSION,
+                command: "L400RETURNCPF".into(),
+                arguments: vec![format!("MSGID({code})")],
+                structured: false,
+            };
+            assert_eq!(returned_cpf(&r).unwrap(), code);
+        }
+        for raw in [
+            "MSGID(CPF0000)",
+            "MSGID(APP0001)",
+            "MSGID(CPF12AB) USER(ROOT)",
+            "MSGID(CPF12AB) extra",
+            "MSGID(CPF12AB) MSGID(CPF0001)",
+            "MSGID(cpf12ab)",
+        ] {
+            let r = Request {
+                version: 1,
+                command: "L400RETURNCPF".into(),
+                arguments: vec![raw.into()],
+                structured: false,
+            };
+            assert!(returned_cpf(&r).is_err(), "{raw}");
+        }
+        let r = Request {
+            version: 99,
+            command: "L400RETURNCPF".into(),
+            arguments: vec!["MSGID(CPF12AB)".into()],
+            structured: false,
+        };
+        assert!(returned_cpf(&r).is_err());
+    }
     #[test]
     fn failed_batch_registration_still_kills_and_reaps_owned_child() {
         use crate::scheduler::{JobContext, JobQueue, Scheduler, Subsystem};
