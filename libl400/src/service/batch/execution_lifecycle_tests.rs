@@ -273,3 +273,40 @@ fn extended_class_reserves_budget_captures_minimum_and_releases_after_real_exit(
     assert_eq!(usage.declared_as_mb, 0);
     assert_eq!(usage.unclassified, 0);
 }
+
+#[test]
+fn controlled_native_fixture_obeys_logical_names_under_sealed_execution() {
+    if crate::isolated_process_test(
+        "service::batch::execution_lifecycle_tests::controlled_native_fixture_obeys_logical_names_under_sealed_execution",
+    ) {
+        return;
+    }
+    let (_root, manager, session) = fixture();
+    for (command, expected_state, expected_exit) in [
+        ("CALL PGM(QGPL/TRUE)", JobState::Completed, 0),
+        ("CALL PGM(QGPL/FALSE)", JobState::Failed, 1),
+        ("CALL PGM(QGPL/SLEEP) PARM('0.05')", JobState::Completed, 0),
+        (
+            "CALL PGM(QGPL/SLEEP) PARM('not-a-duration')",
+            JobState::Failed,
+            65,
+        ),
+    ] {
+        let response = request(&manager, &session, "SBMJOB", &format!("CMD({command})")).unwrap();
+        let number = response
+            .message
+            .split_whitespace()
+            .nth(1)
+            .unwrap()
+            .parse()
+            .unwrap();
+        tick(&manager, Arc::new(AtomicBool::new(false)));
+        wait(&manager, number, expected_state);
+        manager.join().unwrap();
+        assert_eq!(
+            manager.store.lock().unwrap().snapshot().unwrap().jobs[&number].result,
+            Some(JobResult::Exit(expected_exit))
+        );
+        no_current_process(&manager, number);
+    }
+}

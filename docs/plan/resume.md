@@ -2,6 +2,28 @@
 
 Revisión: 2026-10-12. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Fixture nativo portable para lifecycle —2026-10-12
+
+Oracle535ccc6: helper5PASS;29de32 fallos anteriores resueltos,3restantes por
+Requested utility SLEEP does not match executable name /memfd:l400-program.
+Host/bin/sleep es uutils coreutils0.10.0 según reporte, sale1 en copia sellada.
+Bind revertido, supervisorCLEAR/prodReady; driver completo no iniciado.
+Runtime conserva imagen sellada+argv0 lógico*PGM, no garantiza ruta física para
+una utilidad multicall copiada. Se reemplaza fixtureSLEEP/TRUE/FALSE por ELF C
+controlado (cc C11 estricto, nanosleep conEINTR, límites/argumentos explícitos),
+compilado/cacheado una vez por proceso de test aislado. No depende de nombre de
+/proc/self/exe ni host coreutils; no se modifica runtime/argv0/sellado/políticas.
+
+Siete tests lifecycle pasan, incluidos los3fallidos y nueva cobertura de nombres
+lógicos TRUE/FALSE/SLEEP, exit0/1, duración inválida y reap. Test previo de sellado
+inmutable/rechazo de objeto cambiado/link pasó con harness reutilizado. Fmt y
+Clippy l400 all-targets -Dwarnings pasaron; sólo fixtures cfg(test) y documentación,
+no rebuild general ni gates omitidos. cc nativo ya es prerrequisito de linker y
+smokes C/CL del perfil; se documenta también para fixtures, sin instalar herramientas.
+Cloud x86 dispone GNU sleep, no reproduce exactamente uutils ARM; Oracle debe
+repetir casos/clippy bajo bind transitorio validado y cerrar los gates restantes.
+Evidencia output/validation/cloud-portable-batch-fixture-20261012.
+
 ## Mismo workspace recuperado; helper preservado —2026-10-12
 
 Tras error exec-server de capacidades, la misma sesión respondió a lectura pwd,

@@ -1452,17 +1452,51 @@ mod execution_lifecycle_tests;
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+    // Test-controlled native ELF, independent of host coreutils multicall dispatch.
+    // Each isolated test process compiles once; all objects share the same image.
+    fn portable_utility_image() -> &'static std::path::Path {
+        static IMAGE: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+        IMAGE.get_or_init(|| {
+            let dir = tempfile::tempdir().unwrap();
+            let source = dir.path().join("utility.c");
+            fs::write(&source, r#"
+#define _POSIX_C_SOURCE 200809L
+#include <errno.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+int main(int argc, char **argv) {
+    const char *name = strrchr(argv[0], '/');
+    name = name ? name + 1 : argv[0];
+    if (!strcmp(name, "TRUE")) return 0;
+    if (!strcmp(name, "FALSE")) return 1;
+    if (strcmp(name, "SLEEP") || argc != 2) return 64;
+    char *end = NULL;
+    errno = 0;
+    double seconds = strtod(argv[1], &end);
+    if (errno || end == argv[1] || *end || !isfinite(seconds) || seconds < 0 || seconds > 10) return 65;
+    struct timespec delay = {(time_t)seconds, (long)((seconds - (time_t)seconds) * 1000000000.0)};
+    while (nanosleep(&delay, &delay) != 0) if (errno != EINTR) return 70;
+    return 0;
+}
+"#).unwrap();
+            let built = std::process::Command::new("cc")
+                .args(["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror"])
+                .arg(&source).arg("-o").arg(dir.path().join("utility"))
+                .output().expect("Native C compiler required for controlled process fixtures");
+            assert!(built.status.success(), "fixture compiler failed: {}", String::from_utf8_lossy(&built.stderr));
+            dir
+        }).path()
+    }
     pub(super) fn fixture() -> (tempfile::TempDir, Arc<Manager>, Session) {
         let root = tempfile::tempdir().unwrap();
         crate::bootstrap_l400_root(root.path()).unwrap();
         super::super::private_directory(&root.path().join(".jobs")).unwrap();
-        for (name, binary) in [
-            ("SLEEP", "/bin/sleep"),
-            ("TRUE", "/bin/true"),
-            ("FALSE", "/bin/false"),
-        ] {
+        let image = portable_utility_image().join("utility");
+        for name in ["SLEEP", "TRUE", "FALSE"] {
             let path = root.path().join("QGPL").join(name);
-            fs::copy(binary, &path).unwrap();
+            fs::copy(&image, &path).unwrap();
             crate::catalog_object(&path, "*PGM", Some("C"), None).unwrap();
             crate::storage::write_toolchain_manifest(
                 &path,
