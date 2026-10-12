@@ -2,6 +2,55 @@
 
 Revisión: 2026-10-12. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Reparación de portabilidad ARM LAM —2026-10-12
+
+Oracle verificó transferencia del subconjunto e1ccecd/hash, preparó cachéCargo offline
+y formato pasó. Clippy ARM -Dwarnings detectó ARCH_SET_LAM/ARCH_LAM_U57_NOT_TRACKED
+sin uso; tests/build/smokes/terminal no ejecutados. Host preservó0.5CPU/2GiB,
+pico716MiB y supervisorCLEAR/prodReady informado; no aceptación native/full.
+Cloud checkout0302bbc limpio/únicaWIP, remote/PR17 e1ccecd draft sin escritores
+concurrentes, sólo targetx86_64 instalado. Constantes y helper arch_prctl limitados
+por cfg x86_64+Linux, sin allow warnings ni cambio de flags. Revisión de usos de
+asm/CPU/target_arch en crates userspace encontró sólo móduloLAM específico.
+
+También se corrige limpieza ARM del tag lógico existente16bits(bits48..63): TBI
+hardware sólo ignora byte superior; limpieza explícita ahora quita ambos bytes,
+conservando representación/modelo48bit existente y modo x86. Nuevo test puro de
+los cuatro modos y espacios0/1/0x1234/0x8000/0xffff cubre el fallo ARM sin fingir
+compilación/ejecución ARM. Seis tests LAM, fmt y Clippy estricto l400 pasaron.
+Crosscheck ARM no disponible sin stdtarget instalado; prueba real pendiente del
+host. No se amplían claims para direcciones52bit ni TBI/LAM/kernel reales.
+No se repitió suite completa ni se alteraron assertions/gates anteriores.
+Evidencia output/validation/cloud-arm-lam-cfg-20261012. Publicación y manifiesto
+actualizado se verifican por tree/parent; delta del subconjunto es sólo lam.rs.
+
+## Publicación verificada del lote integrado —2026-10-12
+
+Aprobación específica del usuario para subir lote al PR17/WIP como andrescastiglia,
+incluido CI. Tras rechazos automáticos previos, reintento del archivo de protocolo
+ISO aceptado; sus6 unit tests pasaron, payload idéntico/sin datos privados/credenciales.
+127 blobs verificados por SHA; árbol remoto666310fe9cd565dd834db1835c71c80b80bd4f34
+idéntico byte-a-byte al local probado b84547d7a55e001141815088ff585ed167683994.
+Conector creó objeto distinto e1ccecd53ed61ddb8a890f53b42ef5ccfcfb1e10 con único
+padre e0695a8faf3a2d1a90f69f1e4516d99e5caa69db, autor Andrés/identidad2077232.
+Ref actualizada sin force con expectedSHA; fetch verificó tree/parent y diff vacío.
+PR17 abierto draft contra main; develop/testing/main mantienen sus SHA previos.
+No dispatch, push automático, PR merge, tag/release/deploy ni cambios de permisos.
+Historial local íntegro unido a objeto remoto equivalente; este checkpoint sólo
+local/documental, no segundo lote publicado. Fuente funcional/evidencia reutilizada.
+
+Calificación manual debe usar SHA remoto e1ccecd53ed61ddb8a890f53b42ef5ccfcfb1e10,
+workflow setup-branch-protection.yml (ID259395659), job oracle-native, confirmation
+linux400-arm64-native-reviewed, expected_sha exacto, ref WIP. Perfil/revisión
+arm64-native-ci/linux400-auto-native-v1, labels oracle-linux400/infra-prepared.
+Blobs workflow6c3cae3bc611d11ac9ab28dc771f6569719de723,
+driver9749662f7f607c5e0aee910c19c0b1042ba2d467,
+selector679fc322209c6633c4a46b444122687225911785.
+Admisión root/global lease previos a setup siguen requisito externo. Caché/Cargo1.99
+ARM/offline/C/PTY/recursos/output-retention deben calificarse; no inferir suite ARM
+del pass mínimo anterior. Gates PG/producto/ISO/boot/full permanecen pendientes.
+Evidencia output/validation/cloud-integrated-publication-20261012.
+
 ## Publicación bloqueada por revisión automática —2026-10-12
 
 Actionlint1.7.7 pasó todos los workflows/propuesta con labels declaradas, y18 tests

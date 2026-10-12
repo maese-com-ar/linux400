@@ -22,13 +22,15 @@ pub enum MemoryTaggingMode {
 const LAM_MASK_48BIT: u64 = 0x0000_FFFF_FFFF_FFFF;
 const TBI_MASK: u64 = 0x00FF_FFFF_FFFF_FFFF;
 
+#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
 const ARCH_SET_LAM: u32 = 0x1025;
+#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
 const ARCH_LAM_U57_NOT_TRACKED: u64 = 1;
 
 static DETECTED_MODE: OnceLock<MemoryTaggingMode> = OnceLock::new();
 static LAM_ENABLED: OnceLock<bool> = OnceLock::new();
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
 #[inline]
 unsafe fn arch_prctl_call(code: u32, addr: u64) -> i32 {
     let ret: i32;
@@ -168,14 +170,20 @@ pub fn untag_pointer<T>(ptr: *const T) -> *const T {
     let addr = ptr as u64;
     let mode = detect_hardware_mode();
 
-    let mask = match mode {
-        MemoryTaggingMode::IntelLam48 => LAM_MASK_48BIT,
-        MemoryTaggingMode::ArmTbi => TBI_MASK,
-        MemoryTaggingMode::SoftwareMask => LAM_MASK_48BIT,
-        MemoryTaggingMode::Unsupported => LAM_MASK_48BIT,
-    };
+    let mask = address_mask(mode);
 
     (addr & mask) as *const T
+}
+
+// Logical space tags occupy bits48..63 on every platform. ARM TBI alone
+// ignores only the top byte; explicit untagging must also remove bits48..55.
+const fn address_mask(mode: MemoryTaggingMode) -> u64 {
+    match mode {
+        MemoryTaggingMode::ArmTbi => TBI_MASK & LAM_MASK_48BIT,
+        MemoryTaggingMode::IntelLam48
+        | MemoryTaggingMode::SoftwareMask
+        | MemoryTaggingMode::Unsupported => LAM_MASK_48BIT,
+    }
 }
 
 #[inline]
@@ -235,6 +243,22 @@ pub fn objtype_from_tag(tag: u16) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_platform_masks_roundtrip_existing_sixteen_bit_spaces() {
+        let original = 0x1234_5678_u64;
+        for mode in [
+            MemoryTaggingMode::IntelLam48,
+            MemoryTaggingMode::ArmTbi,
+            MemoryTaggingMode::SoftwareMask,
+            MemoryTaggingMode::Unsupported,
+        ] {
+            for space in [0, 1, 0x1234, 0x8000, u16::MAX] {
+                let tagged = tag_pointer(original as *const u8, space) as u64;
+                assert_eq!(tagged & address_mask(mode), original, "{mode:?} {space:#x}");
+            }
+        }
+    }
 
     #[test]
     fn test_software_mask_roundtrip() {
