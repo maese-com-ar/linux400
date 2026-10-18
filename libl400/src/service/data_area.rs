@@ -1,4 +1,5 @@
-//! Authenticated character/logical data areas, persisted by catalog journal.
+//! Authenticated typed data areas, persisted by catalog journal.
+mod decimal;
 use super::{CommandOutput, ResultTable};
 use crate::{
     auth::{L400Authority, L400Identity},
@@ -16,6 +17,7 @@ fn invalid(message: impl std::fmt::Display) -> Error {
 enum Kind {
     Character,
     Logical,
+    Decimal(decimal::Specification),
 }
 #[derive(Debug, PartialEq, Eq)]
 struct Area(Vec<u8>, Kind);
@@ -40,9 +42,13 @@ impl Area {
         match self.1 {
             Kind::Character => "*CHAR",
             Kind::Logical => "*LGL",
+            Kind::Decimal(_) => "*DEC",
         }
     }
     fn decode(bytes: &[u8]) -> Result<Self> {
+        if bytes.starts_with(b"L4A3") {
+            return decimal::Specification::decode(bytes);
+        }
         if bytes.starts_with(b"L4A2") {
             if bytes.len() != 8
                 || bytes[4] != b'L'
@@ -69,12 +75,21 @@ impl Area {
         let mut bytes = match self.1 {
             Kind::Character => b"L4A1".to_vec(),
             Kind::Logical => b"L4A2L".to_vec(),
+            Kind::Decimal(spec) => return spec.encode(&self.0),
         };
         bytes.extend_from_slice(&(self.0.len() as u16).to_be_bytes());
         bytes.extend_from_slice(&self.0);
         bytes
     }
     fn range(&self, fields: &BTreeMap<String, String>) -> Result<(usize, usize)> {
+        if matches!(self.1, Kind::Decimal(_)) {
+            if fields.contains_key("POS") || fields.contains_key("LEN") {
+                return Err(invalid(
+                    "Decimal data areas require the whole value; POS/LEN selection is unsupported",
+                ));
+            }
+            return Ok((0, self.0.len()));
+        }
         let position = fields
             .get("POS")
             .map(|v| v.parse::<usize>())
@@ -101,6 +116,13 @@ impl Area {
         Ok((start, length))
     }
     fn change(&mut self, start: usize, length: usize, value: &str) -> Result<()> {
+        if let Kind::Decimal(spec) = self.1 {
+            if start != 0 || length != self.0.len() {
+                return Err(invalid("Decimal change requires the complete value"));
+            }
+            self.0 = spec.normalize(value)?;
+            return Ok(());
+        }
         if self.1 == Kind::Logical {
             if start != 0 || length != 1 {
                 return Err(invalid(
@@ -167,21 +189,26 @@ pub(super) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result
         object::resolve_object_path(&root, spec, creating.then_some("*CURLIB")).map_err(invalid)?;
     if creating {
         library(&path, L400Authority::Change)?;
-        let length = fields
+        let raw_length = fields
             .get("LEN")
-            .ok_or_else(|| invalid("LEN is required"))?
-            .parse::<usize>()
-            .map_err(invalid)?;
+            .ok_or_else(|| invalid("LEN is required"))?;
         let area = match fields.get("TYPE").map(String::as_str) {
             Some("*CHAR") => Area::new(
-                length,
+                raw_length.parse().map_err(invalid)?,
                 fields.get("VALUE").map(String::as_str).unwrap_or(""),
             )?,
             Some("*LGL") => Area::logical(
-                length,
+                raw_length.parse().map_err(invalid)?,
                 fields.get("VALUE").map(String::as_str).unwrap_or("0"),
             )?,
-            _ => return Err(invalid("TYPE requires *CHAR or *LGL")),
+            Some("*DEC") => {
+                let spec = decimal::Specification::parse(raw_length)?;
+                Area(
+                    spec.normalize(fields.get("VALUE").map(String::as_str).unwrap_or("0"))?,
+                    Kind::Decimal(spec),
+                )
+            }
+            _ => return Err(invalid("TYPE requires *CHAR, *LGL or *DEC")),
         };
         let text = fields.get("TEXT").map(String::as_str).unwrap_or("");
         if text.len() > 256 || text.contains('\0') {
@@ -240,20 +267,35 @@ pub(super) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result
         return Ok("Data area changed".to_string().into());
     }
     let value = String::from_utf8(area.0[start..start + length].to_vec()).map_err(invalid)?;
+    let mut columns = vec!["TYPE", "LENGTH", "POS", "LEN", "VALUE"];
+    let size = match area.1 {
+        Kind::Decimal(spec) => usize::from(spec.precision),
+        _ => area.0.len(),
+    };
+    let selected = if matches!(area.1, Kind::Decimal(_)) {
+        size
+    } else {
+        length
+    };
+    let mut row = vec![
+        Some(area.type_name().into()),
+        Some(size.to_string()),
+        Some((start + 1).to_string()),
+        Some(selected.to_string()),
+        Some(value.clone()),
+    ];
+    if let Kind::Decimal(spec) = area.1 {
+        columns.extend(["PRECISION", "SCALE"]);
+        row.extend([
+            Some(spec.precision.to_string()),
+            Some(spec.scale.to_string()),
+        ]);
+    }
     Ok(CommandOutput {
-        message: value.clone(),
+        message: value,
         tables: vec![ResultTable {
-            columns: ["TYPE", "LENGTH", "POS", "LEN", "VALUE"]
-                .into_iter()
-                .map(String::from)
-                .collect(),
-            rows: vec![vec![
-                Some(area.type_name().into()),
-                Some(area.0.len().to_string()),
-                Some((start + 1).to_string()),
-                Some(length.to_string()),
-                Some(value),
-            ]],
+            columns: columns.into_iter().map(String::from).collect(),
+            rows: vec![row],
         }],
     })
 }
@@ -261,6 +303,136 @@ pub(super) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn decimal_command_roundtrip_metadata_and_lifecycle_remain_exact() {
+        let (root, context) = fixture();
+        crate::context::with_context(&context, || {
+            execute(
+                None,
+                "CRTDTAARA",
+                "DTAARA(QGPL/AMOUNT) TYPE(*DEC) LEN(18 2)",
+            )
+            .unwrap();
+            let initial = execute(None, "RTVDTAARA", "DTAARA(QGPL/AMOUNT)").unwrap();
+            assert_eq!(initial.message, "0.00");
+            assert_eq!(
+                initial.tables[0].columns,
+                [
+                    "TYPE",
+                    "LENGTH",
+                    "POS",
+                    "LEN",
+                    "VALUE",
+                    "PRECISION",
+                    "SCALE"
+                ]
+            );
+            assert_eq!(
+                initial.tables[0].rows[0],
+                ["*DEC", "18", "1", "18", "0.00", "18", "2"].map(|s| Some(s.into()))
+            );
+            execute(
+                None,
+                "CHGDTAARA",
+                "DTAARA(QGPL/AMOUNT) VALUE(-9007199254740992.03)",
+            )
+            .unwrap();
+            let path = root.path().join("QGPL/AMOUNT");
+            assert_eq!(
+                xattr::get(&path, VALUE_ATTR).unwrap().unwrap(),
+                [b"L4A3D\x12\x02\0\x14".as_slice(), b"-9007199254740992.03"].concat()
+            );
+            super::super::filesystem::recover(root.path()).unwrap();
+            super::super::catalog::execute(None, "RNMOBJ", "OBJ(QGPL/AMOUNT) NEWNAME(AMOUNT2)")
+                .unwrap();
+            assert_eq!(
+                execute(None, "DSPDTAARA", "DTAARA(QGPL/AMOUNT2)")
+                    .unwrap()
+                    .message,
+                "-9007199254740992.03"
+            );
+            execute(None, "CHGDTAARA", "DTAARA(QGPL/AMOUNT2) VALUE(+0001.2)").unwrap();
+            assert_eq!(
+                execute(None, "RTVDTAARA", "DTAARA(QGPL/AMOUNT2)")
+                    .unwrap()
+                    .message,
+                "1.20"
+            );
+            for (name, kind, length, value) in
+                [("CHAR", "*CHAR", "1", "0"), ("FLAG", "*LGL", "1", "0")]
+            {
+                execute(
+                    None,
+                    "CRTDTAARA",
+                    &format!("DTAARA(QGPL/{name}) TYPE({kind}) LEN({length}) VALUE({value})"),
+                )
+                .unwrap();
+                let read = execute(None, "RTVDTAARA", &format!("DTAARA(QGPL/{name})")).unwrap();
+                assert_eq!(read.tables[0].columns.len(), 5);
+                assert_eq!(read.tables[0].rows[0][0].as_deref(), Some(kind));
+            }
+            super::super::catalog::execute(None, "DLTOBJ", "OBJ(QGPL/AMOUNT2) CONFIRM(*YES)")
+                .unwrap();
+            assert!(!root.path().join("QGPL/AMOUNT2").exists());
+        });
+    }
+    #[test]
+    fn decimal_invalid_values_ranges_and_corruption_never_mutate_or_repair() {
+        let (root, context) = fixture();
+        crate::context::with_context(&context, || {
+            execute(
+                None,
+                "CRTDTAARA",
+                "DTAARA(QGPL/AMOUNT) TYPE(*DEC) LEN(4 2) VALUE(12.34)",
+            )
+            .unwrap();
+            let path = root.path().join("QGPL/AMOUNT");
+            let expected = xattr::get(&path, VALUE_ATTR).unwrap().unwrap();
+            for raw in [
+                "VALUE(100)",
+                "VALUE(0.001)",
+                "VALUE(0.000)",
+                "VALUE('')",
+                "VALUE(NaN)",
+                "VALUE(1e0)",
+                "VALUE(1) POS(1)",
+                "VALUE(1) LEN(4)",
+                "VALUE(1) TYPE(*CHAR)",
+                "VALUE(' 1')",
+            ] {
+                assert!(
+                    execute(None, "CHGDTAARA", &format!("DTAARA(QGPL/AMOUNT) {raw}")).is_err(),
+                    "{raw}"
+                );
+                assert_eq!(xattr::get(&path, VALUE_ATTR).unwrap().unwrap(), expected);
+            }
+            for raw in ["POS(1)", "LEN(4)", "POS(0)", "LEN(0)"] {
+                assert!(execute(None, "RTVDTAARA", &format!("DTAARA(QGPL/AMOUNT) {raw}")).is_err());
+            }
+            for raw in [
+                "LEN(4)",
+                "LEN(0 0)",
+                "LEN(64 0)",
+                "LEN(2 3)",
+                "LEN(4 2) VALUE(100)",
+            ] {
+                assert!(
+                    execute(
+                        None,
+                        "CRTDTAARA",
+                        &format!("DTAARA(QGPL/BAD) TYPE(*DEC) {raw}")
+                    )
+                    .is_err()
+                );
+                assert!(!root.path().join("QGPL/BAD").exists());
+            }
+            let corrupt = b"L4A3D\x04\x02\0\x05-0.00";
+            xattr::set(&path, VALUE_ATTR, corrupt).unwrap();
+            assert!(execute(None, "RTVDTAARA", "DTAARA(QGPL/AMOUNT)").is_err());
+            assert!(execute(None, "CHGDTAARA", "DTAARA(QGPL/AMOUNT) VALUE(0)").is_err());
+            assert_eq!(xattr::get(&path, VALUE_ATTR).unwrap().unwrap(), corrupt);
+        });
+    }
     #[test]
     fn logical_format_is_distinct_and_legacy_bytes_stay_character() {
         for value in ["0", "1"] {

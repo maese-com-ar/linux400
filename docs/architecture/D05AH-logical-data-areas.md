@@ -1,5 +1,8 @@
 # R06/F05: logical data areas
 
+Metadata59: [D05AK](D05AK-decimal-data-areas.md) now adds exact decimal areas;
+the logical and legacy character contracts below remain unchanged.
+
 Decision, 2026-10-18: extend the authenticated D05A service with a bounded
 Linux/400 logical flag. `CRTDTAARA DTAARA(lib/name) TYPE(*LGL) LEN(1)` creates
 false (`0`); VALUE may be exactly `0` or `1`. LEN remains explicit and must be 1.

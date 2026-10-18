@@ -83,6 +83,7 @@ def main():
     parser.add_argument("--journal-receivers", action="store_true", help="Sealed event copies and manual retention; requires --journal, no replay/backup claim")
     parser.add_argument("--batch", action="store_true", help="Verify native SBMJOB -> PostgreSQL -> WRKACTJOB within 30s")
     parser.add_argument("--long-batch", action="store_true", help="Opt-in45s host fixture, >30s native jobs and SQL cancellation")
+    parser.add_argument("--decimal-data-areas", action="store_true", help="Decimal area/PF namespace collision and independent filesystem journal versus SQL rollback")
     args = parser.parse_args()
     if args.journal_receivers and not args.journal:
         parser.error("--journal-receivers requires --journal")
@@ -216,6 +217,9 @@ def main():
                       "CREATE VIEW qgpl.migrated WITH(security_invoker=true) AS SELECT _rrn AS rrn,key,data FROM l400_data.pf_1 WHERE _member='PF_MEMBER'")
             start()
             first, second = connect(), connect()
+            if args.decimal_data_areas:
+                from decimal_data_area_probe import exercise_postgres
+                exercise_postgres(first, second, check)
             if args.journal_receivers:
                 first.call("CRTPF", "FILE(QGPL/JRNV6)")
                 first.write("QGPL/JRNV6", {"KEY": "V6", "DATA": "preserved before migration"})

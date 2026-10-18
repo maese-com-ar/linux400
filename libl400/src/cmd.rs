@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 58;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 59;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -2461,14 +2461,14 @@ const DATA_AREA_CREATE_PARAMS: &[CommandParameter] = &[
         name: "TYPE",
         type_: "CHAR",
         required: true,
-        values: "*CHAR,*LGL",
+        values: "*CHAR,*LGL,*DEC",
         default: "",
     },
     CommandParameter {
         name: "LEN",
         type_: "DEC",
         required: true,
-        values: "CHAR:1..2000; LGL:1",
+        values: "CHAR:1..2000; LGL:1; DEC:precision1..63 scale0..precision (both required)",
         default: "",
     },
     CommandParameter {

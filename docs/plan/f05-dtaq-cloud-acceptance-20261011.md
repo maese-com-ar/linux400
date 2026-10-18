@@ -30,6 +30,9 @@ conteos históricos ni duplicados; D05AB/D05AA siguen disponibles como evidencia
 anterior. Contrato de selección y fuentes primarias en D05AB; no se reinterpretan
 las pruebas Java de un candidato como prueba de orden multiclave.
 
+D05AK añade data areas decimales exactas y pruebas nativas/autoridades, sin
+cerrar ABI general, migración/backups ni aceptación instalada de esta matriz.
+
 ## Lo que aún impide cerrar F05
 
 No queda solamente aceptación externa G05. El maestro continúa exigiendo:

@@ -2,6 +2,74 @@
 
 Revisión: 2026-10-18. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## R06/F05: áreas decimales exactas —2026-10-18
+
+Parte de `8fba99f6c396ac469bd181cadaf47524a976c646`, árbol limpio
+`92b9463b64dd2b1b40f277b82de411cfc058b2e4`; checkpoint anterior de55947540
+bytes verificado con SHA256 20cee482c0c55d28c912a3ebbe18cfe5e02608ff623a9421a273ed8433945997.
+Se eligió otra brecha original R06/F05 explícitamente pendiente en D05AH:
+`*DEC` de data areas. Sin cambiar herramientas, mapas, infraestructura ni host.
+
+Metadata59: TYPE(*DEC) exige LEN(precisión escala), ambos explícitos, con dominio
+1..63/0..precisión ya empleado por PF/SQL. Valor textual exacto firmado, sin
+flotante, redondeo, exponente ni truncamiento. Normaliza signo/ceros iniciales,
+zero negativo y padding de fracción. Omitido inicia cero; dígitos significativos
+o fraccionarios excedentes fallan antes del efecto, incluso exceso cero. Cambio
+y lectura son completos: POS/LEN explícitos se rechazan para decimal. Son
+opciones conservadoras de Linux/400; páginas IBM CRTDTAARA/CHGDTAARA inaccesibles
+en la herramienta, sin inventar equivalencia. [Contrato D05AK](../architecture/D05AK-decimal-data-areas.md).
+
+Formato nuevo L4A3D con precisión/escala/longitud y texto canónico, máximo75bytes;
+CHAR L4A1 y LGL L4A2L no se convierten. Corrupción/no canónico se rechazan sin
+reparar. Metadata de resultado añade PRECISION/SCALE sólo a DEC, conserva VALUE
+en columna4; LENGTH/LEN son precisión, longitud ABI cuenta bytes reales. C/COBOL
+usan buffers existentes, CL recupera CHAR local acotado; no ABI numérica CL ni
+nativo packed nuevo. Journal/privacidad/autoridades/ciclo QTEMP reutilizan D05A.
+Lectura+cálculo+escritura no es incremento atómico; no CAS ni transacción SQL.
+
+Formato, build locked/offline, Clippy estricto,924 Rust y89 Python PASS. Seis
+unidades nuevas incluidas en924, con todos los pares precisión/escala, límites,
+valores mayores que2^53, signo/cero, entradas inválidas, payload corrupto/no
+canónico sin cambio, formatos previos, metadata, rename/delete y journal común.
+Integración C/COBOL/CL31 PASS: COBOL COMP-3 lee9007199254740992.03, suma0.01 y
+guarda9007199254740992.04 exactamente; C prueba tamaño/cache/CPF/metadata,
+CL literal LEN(18 2), creación/cambio, padding/overflow/MONMSG y sin runtime.
+Máximo63 dígitos, fracción de63 y texto negativo66bytes, default/negative zero,
+privacidad0600, reinicio real e identidad persistida.40 cambios concurrentes:
+25 confirmados y15 CPF3202 por catálogo ocupado, sin reintentos; resultado final
+completo perteneciente al conjunto confirmado. No se llama a esto CAS/contador.
+
+Los primeros tres intentos nativos se detuvieron en supuestos del fixture:
+petición no estructurada para leer tabla, CPF0006 supuesto donde data areas
+remotas conservan CPF0001, y nombre de campo de copybook inexistente. Corregidos
+a estructurado/CPF0001/L400-RESULT, sin cambiar esos contratos productivos.
+Todos los logs/JSON de fallos y la corrida final se conservan.
+
+Mensajes/autoridades913 PASS, incluida DEC con peers kernel0/1001/65534, USE sin
+CHANGE, revocación, ambiente forjado sin privilegios, QTEMP por job y reinicio.
+PostgreSQL focalizado39 PASS, con tres recorridos nuevos: colisión con PF
+rechazada sin efecto y cambio de área visible desde otro job durante BEGIN y
+tras ROLLBACK. Su journal de filesystem es independiente del SQL, sin falsa
+atomicidad conjunta. Terminal PTY80x24, peers ambiguos6 y RC precompilado con
+DDS67/smokes/rsync frío/upgrade PASS; BPF/QEMU/instalación omitidos.
+
+No se repitieron spool1122, FIFO nativo35/keyed24 ni PostgreSQL largo414 de8fba;
+quedan como evidencia anterior, no como corridas actuales. La matriz positiva
+PostgreSQL host→Docker bloqueada por mapas1000 0 1 sigue sin ejecutar en este
+bloque y no es reemplazada por peers del fixture en un solo namespace. ISO,
+Alpine/musl, ARM64 protegido, LLVM y nueva cobertura tampoco se ejecutaron.
+No se suman subconjuntos, repeticiones ni conteos históricos. Evidencia actual:
+`evidence/decimal-data-areas-20261018/VALIDATION.json`.
+
+Se preservan fuentes/índice original, nueve respaldos anteriores y checkpoint
+FIFO; historial original de54 commits ausentes sigue ausente. Paquete acumulativo
+nuevo y commit se conservan/restauran localmente, con comprobante fuera del árbol
+`decimal-data-areas-checkpoint-verification.json`. Sin nuevas herramientas,
+dependencias, uploads, GitHub, cambios de mapas/seguridad o infraestructura.
+Integración futura a develop; sin main/tag/release. ABI general, Unicode,
+locks de aplicación, transacciones entre objetos, migración/backups y aceptación
+operacional/F05–F13 permanecen abiertos.
+
 ## R06/F05: recepción FIFO binaria acotada y proyección CL —2026-10-18
 
 Parte de `1f5620e0b5ca66c371cd7d5703315d24f9eaf188`, árbol limpio

@@ -39,6 +39,7 @@ def main():
     parser.add_argument("--retained-capacity", action="store_true")
     parser.add_argument("--data-area-programs", action="store_true")
     parser.add_argument("--logical-data-areas", action="store_true", help="Typed LGL flags, real C/CL, authority and restart; requires --data-area-programs")
+    parser.add_argument("--decimal-data-areas", action="store_true", help="Exact DEC areas, real C/CL, grants and restart; requires --data-area-programs")
     parser.add_argument("--data-queue-ui", action="store_true")
     parser.add_argument("--keyed-data-queues", action="store_true")
     parser.add_argument("--keyed-data-queue-ui", action="store_true")
@@ -70,6 +71,8 @@ def main():
         parser.error("--data-area-programs requires --program-probes")
     if args.logical_data_areas and not args.data_area_programs:
         parser.error("--logical-data-areas requires --data-area-programs")
+    if args.decimal_data_areas and not args.data_area_programs:
+        parser.error("--decimal-data-areas requires --data-area-programs")
     if args.job_waits and not (args.job_sessions and args.operator_ui):
         parser.error("--job-waits requires --job-sessions and --operator-ui")
     if args.batch_spool and not (args.job_sessions and args.operator_ui):
@@ -169,6 +172,11 @@ int main(void) {
                     paths.append(program_dir / binary)
 
         if args.data_area_programs:
+            if args.decimal_data_areas:
+                from decimal_data_area_probe import prepare as prepare_decimal
+                for path in prepare_decimal(program_dir, args.bin_dir.resolve(), environment):
+                    names.append(path.name)
+                    paths.append(path)
             if args.logical_data_areas:
                 from logical_data_area_probe import prepare
                 for path in prepare(program_dir, args.bin_dir.resolve(), environment):
@@ -281,7 +289,7 @@ int main(void) {
         process = subprocess.Popen(["docker", "exec", "-i", "--user", f"{uid}:{gid}",
             "-e", "L400_USER=ROOT", "-e", "USER=root", "-e", "L400_GROUPS=ROOT", name,
             "/opt/l400-session", "--socket", "/run/probe/runtime.sock", "--json",
-            *(["--structured"] if args.message_files or args.keyed_data_queues or args.keyed_comparisons or args.keyed_tui_comparisons or args.logical_data_areas else [])],
+            *(["--structured"] if args.message_files or args.keyed_data_queues or args.keyed_comparisons or args.keyed_tui_comparisons or args.logical_data_areas or args.decimal_data_areas else [])],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
         clients.append(process)
         handshake = response(process)
@@ -765,6 +773,9 @@ int main(void) {
             command(administrator,"GRTOBJAUT OBJ(QGPL/AREAPROBE) OBJTYPE(*DTAARA) USER(COMPILEUSER) AUT(*USE)")
             if args.logical_data_areas:
                 logical_state = exercise_logical(administrator, client, command, close, verify, area_program, run, name)
+            if args.decimal_data_areas:
+                from decimal_data_area_probe import exercise_authorities as exercise_decimal
+                decimal_state = exercise_decimal(administrator, client, command, close, verify, area_program, run, name)
             close(administrator)
             close(sender)
             close(operator)
@@ -778,6 +789,9 @@ int main(void) {
             if args.logical_data_areas:
                 from logical_data_area_probe import verify_reopened as verify_logical_reopened
                 verify_logical_reopened(administrator, command, verify, area_program, logical_state)
+            if args.decimal_data_areas:
+                from decimal_data_area_probe import verify_reopened as verify_decimal_reopened
+                verify_decimal_reopened(administrator, command, verify, area_program, decimal_state)
             command(administrator,"DLTOBJ OBJ(QGPL/AREAPROBE) CONFIRM(*YES)")
             large_value="Z"*2000
             command(administrator,"CRTDTAARA DTAARA(QGPL/AREAPROBE) TYPE(*CHAR) LEN(2000) VALUE('"+large_value+"')")
