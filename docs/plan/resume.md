@@ -28,19 +28,26 @@ con cabecera legacy compatible, 16 páginas de 1024 eventos, reserva de resultad
 validación de identidad/digest y consultas de 128 filas con FROM. Sin borrado ni
 replay; [contrato y límites](../architecture/interactive-history-pages.md).
 La sonda spool compara metadata/scheduler con sus contratos fuente (53/12),
-conservando comparaciones completas de admissions y políticas al reiniciar.
+conservando comparaciones completas de admisiones y políticas al reiniciar.
 El cliente de mensajes espera 40s de transporte frente al presupuesto interactivo
 real de 30s, sin cambiar límites productivos. La sonda PostgreSQL registra
 explícitamente el tercer UID no representable, conserva todas las demás pruebas
 y devuelve aceptación parcial (exit2), nunca PASS completo.
 
-Calificación PostgreSQL ampliada terminada:400 comprobaciones PASS; resultado
-`partial`, exit2, únicamente por UID1 solicitado observado como65534. Incluye
-lectura secuencial/inversa1005, COBOL/C/CL, CALL, batch>30s, ENDJOB/SQLcancel,
+Calificación PostgreSQL ampliada terminada: 400 comprobaciones PASS; resultado
+`partial`, salida 2, únicamente por UID 1 solicitado y observado como 65534. Incluye
+lectura secuencial e inversa de 1005 registros, COBOL/C/CL, CALL, batch de más de 30s, ENDJOB/SQLcancel,
 shutdown/reinicio, rollback por caída y migración. No representa ISO ni
-autoridad con tres UID reales. Mensajes nativos completos siguen en curso.
-Build userspace,
-Clippy all-targets estricto, fmt, 885 tests Rust, 79 tests Python, nueve smokes y
+autoridad con tres UID reales. Mensajes nativos completos PASS: 723 comprobaciones, 1156 comandos, nueve
+cierres/reinicios del daemon, exit0. El hash de la sonda ejecutada coincide
+con el archivo final. Se conservan fallos previos de matriz: WAITCRASH ocupaba
+el cupo batch antes de spool; luego la sonda mezclaba el productor original
+con el lector nuevo tras un reinicio. Se corrigieron el orden y los IDs
+capturados, sin cambiar límites ni reasignar identidades. La paginación nativa
+verifica todas las secuencias 1..1103; la consulta del productor original y
+la reapertura del lector actual conservan historias separadas.
+
+Build userspace, Clippy all-targets estricto, fmt, 885 tests Rust, 79 tests Python, nueve smokes y
 1152 comprobaciones spool completas pasaron. Los siete tests focalizados del
 historial están incluidos en los 885, no se suman. Se preservaron los fallos
 iniciales de compilación, expectativas antiguas y ENOSPC. Sólo se retiraron
@@ -54,11 +61,12 @@ en commit local de archivo `1a2dcb096d50d03520514559b94429dfd6c69e94` y bundle
 completo. Un repositorio independiente restauró su árbol
 `ab5e1b1a304036b74619d53a822e3fecfe4d993d` y pasó fsck. Un segundo restore del
 patch sobre las fuentes descargadas de Drive obtuvo el mismo árbol. Las suites
-interrumpidas se repiten con logs separados, sin atribuir resultado final a las invocaciones interrumpidas.
+interrumpidas se repitieron con logs separados, sin atribuir resultado final
+a las invocaciones interrumpidas.
 
-GnuCOBOL3.2 del toolchain Cloud ejecuta las sondas COBOL/C/SQL; esto no prueba
+GnuCOBOL 3.2 del toolchain Cloud ejecuta las sondas COBOL/C/SQL; esto no prueba
 su presencia en la distribución. La lista de paquetes de
-`scripts/build/build_alpine_base.sh` incluye PostgreSQL18, Python3, gcc y musl-dev,
+`scripts/build/build_alpine_base.sh` incluye PostgreSQL 18, Python 3, gcc y musl-dev,
 pero todavía no GnuCOBOL. El recorrido ISO completo sigue pendiente.
 
 ISO instalada, persistencia/reinicio, ARM64 con protección real, BPF/ZFS/full y
@@ -67,6 +75,11 @@ no se cierra F05 por estos conteos. Tras este bloque la prioridad sigue siendo
 R07/F06 (journaling/commitment/recovery), sin incorporar alcance diferido a v2.
 La evidencia de esta sesión está en el directorio `evidence/` hermano del worktree
 linux400-implementation-20261018-g_29o3a4.
+Implementación local: `66670d687021b99464f315340d2fa5f09a9e8117`.
+El checkpoint final incluye bundle completo, evidencias y procedimiento de
+restore independiente; cualquier archivo nuevo en Drive requiere consulta
+previa según la instrucción vigente. El respaldo base ya verificado permanece
+privado y no fue reemplazado.
 
 ## Lote parcial: contexto DB durable del worker —2026-10-12
 
