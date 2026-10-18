@@ -941,6 +941,7 @@ impl Session {
                     | "DSPFD"
                     | "DSPDBR"
                     | "L400DSPJRN"
+                    | "L400JRNRCV"
                     | "WRTPFM"
                     | "ADDPFM"
                     | "CLRPFM"
@@ -1106,9 +1107,9 @@ impl Session {
                     Err(error) => Response::status(error.code, error.detail),
                 }
             }
-            "L400DSPJRN" => Response::status(
+            "L400DSPJRN" | "L400JRNRCV" => Response::status(
                 "CPF9898",
-                "L400DSPJRN requires the PostgreSQL runtime data service",
+                "Journal commands require the PostgreSQL runtime data service",
             ),
             _ => Response::status(
                 "CPF9898",

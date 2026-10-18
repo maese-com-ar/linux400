@@ -18,6 +18,7 @@ mod copy;
 mod descriptions;
 mod integrity;
 mod journal;
+mod journal_receivers;
 mod metadata;
 mod overrides;
 mod records;
@@ -26,7 +27,7 @@ pub(crate) use copy::CopyTarget;
 pub mod commands;
 mod connection;
 
-const CATALOG_VERSION: i32 = 6;
+const CATALOG_VERSION: i32 = 7;
 const OWNER_LOCK: i64 = 0x4c34303044415441;
 pub const FIRST_MEMBER: &str = "PF_MEMBER";
 
@@ -293,6 +294,9 @@ impl Database {
         }
         if version <= 5 {
             transaction.batch_execute(include_str!("catalog_v6.sql"))?;
+        }
+        if version <= 6 {
+            transaction.batch_execute(include_str!("catalog_v7.sql"))?;
         }
         transaction.commit()?;
         let database = Arc::new(Self {

@@ -86,3 +86,13 @@ revocation and restart tests. These use cached images and synthetic data only.
 `L400DSPJRN FILE(QGPL/PF) FROMSEQ(1) MAXENT(128)` requires current PF `*ALL`;
 images, receivers, retention, replay and recovery checkpoints remain outside this
 increment. See [D04A](../docs/architecture/D04A-journal-observation.md).
+
+Add `--journal-receivers` together with `--journal` to either PostgreSQL driver
+to test sealed event copies and manual retention. The host driver exercises a
+real v6 -> v7 migration, exact internal image copies, pending writers, duplicate
+names, stale deletion IDs, caps, atomic capture failure, rename/copy/deletion,
+runtime restart and disposable database crash. With `--call`, actual C/CL programs
+exercise the shared ABI. The same-domain driver checks distinct kernel UIDs,
+current authority/revocation and SQL table isolation. Source-journal purge,
+automatic retention, replay and consistent backup remain unimplemented;
+see [D04B](../docs/architecture/D04B-journal-receivers.md).

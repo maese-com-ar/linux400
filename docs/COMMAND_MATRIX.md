@@ -1,5 +1,10 @@
 # Linux/400 command matrix
 
+Metadata55/catalog7: `L400JRNRCV` crea, lista, consulta historial y retira por
+nombre/ID confirmado receivers sellados del PF. `L400DSPJRN RCVID(id)` consulta
+su metadata con *ALL actual. [Contrato](architecture/D04B-journal-receivers.md).
+Extensión L2/partial: no purga el journal fuente ni acredita replay/backup.
+
 Metadata54/R07: `L400DSPJRN FILE(lib/pf) FROMSEQ(1) MAXENT(128)` es extensión
 Linux/400 L2/partial: sólo metadata confirmada, PF permanente PostgreSQL y `*ALL`
 actual. [Contrato](architecture/D04A-journal-observation.md). No es `DSPJRN`
@@ -37,6 +42,7 @@ Referencias IBM i 7.6 usadas por las etiquetas de `ibm_source`:
 
 | Command | ibm_source | linux400_level | implemented_path | tui_path | test_gate | owner |
 | --- | --- | --- | --- | --- | --- | --- |
+| L400JRNRCV | Linux/400 extension | L2 partial | authenticated service -> sealed catalog event copies / explicit retention | generic command/F4 and structured tables | PostgreSQL/authority drivers `--journal --journal-receivers` | data/recovery |
 | L400DSPJRN | Linux/400 extension | L2 partial | authenticated service -> PostgreSQL committed metadata snapshot | generic command/F4 and structured result tables | `test_runtime_database.py --journal`, `test_runtime_authority_domain.py --journal` | data/recovery |
 | WRKSYSSTS | Interacting with the system | L3 operational | `l400cmd` -> `l400_wrksyssts` | System panel/status | `cargo test -p l400`, `test_release_rc.sh` | work-management |
 | WRKACTJOB | Work management | L3 operational | `l400cmd` -> `l400_wrkactjob_spec` | Jobs | `cargo test -p l400`, `cargo test -p os400-tui` | work-management |

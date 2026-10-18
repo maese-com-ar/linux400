@@ -2,6 +2,57 @@
 
 Revisión: 2026-10-18. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## R07/F06: receivers sellados y retención manual —2026-10-18
+
+Parte de `97f443b784d28b7b80ae311ddb0e60e426615fe2`, conservado junto con su tar
+local verificado de 55536574 bytes, SHA256
+cc754e3cff635bb99624136c47f10b232526654130bda264b248489ac2ad51bf.
+No hay nueva subida externa. El respaldo autorizado en Drive sigue en 4852bf0;
+los checkpoints UID, observación y receivers posteriores son locales.
+
+Metadata55/catalog7 añade `L400JRNRCV FILE(lib/pf) OP(CREATE|LIST|HISTORY|DELETE)`.
+La captura sellada copia atómicamente eventos confirmados e imágenes internas
+del journal del PF mediante snapshot repetible y autoridad actual *ALL. No
+reasigna ni elimina entradas del origen y no usa secuencias como watermark.
+`L400DSPJRN RCVID(id)` consulta metadata, sin imágenes ni traducción NSS histórica.
+Retención por defecto KEEP; retirar una copia exige nombre/ID revisados y
+CONFIRM(*YES), con manifest de eliminación en la misma transacción. No hay
+automatismo por edad. PF con receivers retenidos no se elimina; rename conserva
+el binding y nombres históricos de captura; CPYOBJ no hereda receivers.
+
+Límites:32 receivers activos/PF,4096 eventos y16MiB lógicos/captura, sin truncar
+ni desalojar. CREATE/DELETE exigen commitment control terminado. Migración v6→v7
+transaccional con tablas privadas e índice object/sequence, sin reescribir datos
+o journal existentes. Un fixture de esquema v6 real compara imágenes/actor y
+registros exactos tras migrar. [Contrato y límites](../architecture/D04B-journal-receivers.md).
+
+Build locked/offline, formato, Clippy estricto y894 tests Rust PASS. Python79,
+terminal real80x24, rechazo de peers ambiguos6 y matriz de autoridades con UIDs
+kernel0/1/1001/65534:68 PASS. Matriz inicial de datos88 PASS; los conteos de
+matrices repetidas y submatrices se solapan y no se suman.
+Regresión PostgreSQL completa:414 PASS y partial/exit2, con bloqueo explícito
+del recorrido positivo entre namespaces incompatibles. Incluye C/CL/COBOL, DDS,
+cursores1005 en ambos sentidos, batch largo, límites y retención; imágenes
+internas exactas, manifests y journal fuente sobreviven al reinicio del runtime
+y al crash del PostgreSQL descartable. No se cambian mapas para forzar el gate.
+El gate RC con artefactos precompilados PASS: DDS67, smokes, backup frío sled con
+rsync ELF3.5.0 ya cacheado y upgrade de metadata. eBPF build y QEMU instalado
+quedan omitidos; esto no demuestra backup PostgreSQL ni sistema instalado.
+
+Se conservaron dos fallos iniciales del fixture: DLTOBJ sin CONFIRM y RNMOBJ con
+NEWOBJ en vez del parámetro soportado NEWNAME. Se corrigieron las invocaciones,
+sin relajar seguridad. Evidencias y resultado de regresión completa en
+`evidence/journal-receivers-20261018/VALIDATION.json` del entorno guardado.
+
+Pendientes: objetos *JRN/*JRNRCV, binding activo/switch/rotación, retención del
+origen frente a commits en vuelo, políticas operacionales, identidad histórica,
+replay, puntos de recuperación y backup/restore consistente. Los receivers están
+en la misma base y contienen eventos, no una imagen completa del archivo.
+ISO/ARM64 real/full/QA siguen sin calificar. No se cambian namespaces, seguridad,
+infraestructura ni dependencias; sin GitHub o despliegue. Nuevo commit y tar se
+guardan/restauran sólo localmente; prueba final fuera del árbol en
+`journal-receivers-checkpoint-verification.json`. Se conservan todos los anteriores.
+
 ## R07/F06: observación del journal —2026-10-18
 
 Continuación local desde `4aa86e35f9f4594df9c092952862833a51220c49`, que contiene

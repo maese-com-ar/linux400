@@ -274,6 +274,10 @@ MSGF/colas/destinos generales de escape y aceptación G05/A06 siguen abiertos.
 - Implementar SQL interactivo y API para SQL embebido: DDL/DML, joins, constraints, parámetros, cursores y diagnósticos formales. Las autoridades son las mismas que para acceso por registro.
 - Implementar commitment control (`STRCMTCTL`, `COMMIT`, `ROLLBACK` y cierre), aislamiento, locks, conflictos/deadlocks y rollback por caída del job.
 - Implementar `*JRN`/`*JRNRCV` y administración del journal: vínculo a archivos, rotación, retención, replay y puntos de recuperación. El journal de datos no reemplaza la auditoría de seguridad.
+  D04A añade observación acotada; D04B añade receivers sellados por PF y retención
+  manual con nombre/ID revisados, sin purgar el origen. Objetos JRN/JRNRCV,
+  vínculo activo/rotación, retención segura del origen y recovery siguen abiertos;
+  estos incrementos no aceptan R07/G06 ni constituyen backup consistente.
 - Añadir migración desde formatos actuales y consultas/informes de integridad; no crear una copia SQL independiente de los PF.
 
 **Entregables:** base de datos y APIs productivas, DDS de datos, SQL, journal/commitment control, migrador y herramientas de diagnóstico.

@@ -3,7 +3,7 @@ use super::*;
 
 const MAX_ENTRIES: i64 = 128;
 
-fn positive(fields: &BTreeMap<String, String>, key: &str, default: i64) -> Result<i64> {
+pub(super) fn positive(fields: &BTreeMap<String, String>, key: &str, default: i64) -> Result<i64> {
     let Some(source) = fields.get(key) else {
         return Ok(default);
     };
@@ -34,6 +34,31 @@ fn metadata_text(row: &Row, column: &str, limit: usize) -> Result<String> {
         .ok_or_else(|| invalid(format!("Invalid journal metadata: {column}")))
 }
 
+pub(super) fn authorize(
+    tx: &mut ::postgres::Transaction<'_>,
+    file: &FileDefinition,
+    uid: u32,
+    groups: &[u32],
+) -> Result<FileDefinition> {
+    if file.library == "QTEMP" || file.base_id.is_some() {
+        return Err(invalid(
+            "Journal operations require a permanent PostgreSQL PF",
+        ));
+    }
+    let row = tx.query_opt(
+        "SELECT * FROM l400_catalog.objects WHERE scope='' AND library=$1 AND name=$2 AND objtype='*FILE'",
+        &[&file.library, &file.name],
+    )?.ok_or_else(|| invalid("Journal file binding no longer exists"))?;
+    let current = FileDefinition::from_row(&row)?;
+    authority::require(tx, &current, uid, groups, 3)?;
+    if current.id != file.id || current.base_id.is_some() {
+        return Err(invalid(
+            "Journal file identity changed; refresh the catalog",
+        ));
+    }
+    Ok(current)
+}
+
 impl Job {
     pub(super) fn journal_entries(
         &self,
@@ -41,9 +66,10 @@ impl Job {
         fields: &BTreeMap<String, String>,
     ) -> Result<CommandOutput> {
         let (from, max) = bounds(fields)?;
-        if file.library == "QTEMP" || file.base_id.is_some() {
-            return Err(invalid("L400DSPJRN requires a permanent PostgreSQL PF"));
-        }
+        let receiver = fields
+            .contains_key("RCVID")
+            .then(|| positive(fields, "RCVID", 0))
+            .transpose()?;
         let mut admin = self.database.admin()?;
         let groups = admin.principals.get(&self.uid).cloned().unwrap_or_default();
         let mut tx = admin
@@ -53,29 +79,42 @@ impl Job {
             .read_only(true)
             .start()?;
         tx.batch_execute("SET LOCAL search_path=pg_catalog; SET LOCAL statement_timeout=30000; SET LOCAL lock_timeout=2000")?;
-        let row = tx.query_opt(
-            "SELECT * FROM l400_catalog.objects WHERE scope='' AND library=$1 AND name=$2 AND objtype='*FILE'",
-            &[&file.library, &file.name],
-        )?.ok_or_else(|| invalid("Journal file binding no longer exists"))?;
-        let current = FileDefinition::from_row(&row)?;
-        authority::require(&mut tx, &current, self.uid, &groups, 3)?;
-        if current.id != file.id || current.base_id.is_some() {
-            return Err(invalid(
-                "Journal file identity changed; refresh the catalog",
-            ));
+        let current = authorize(&mut tx, file, self.uid, &groups)?;
+        if let Some(id) = receiver
+            && tx
+                .query_opt(
+                    "SELECT 1 FROM l400_catalog.journal_receivers WHERE id=$1 AND object_id=$2",
+                    &[&id, &current.id],
+                )?
+                .is_none()
+        {
+            return Err(invalid("Receiver not found for this PF"));
         }
         // CASE bounds variable-length fields before receiving them from PostgreSQL.
         // Never select record images through this administrative connection.
-        let entries = tx.query(
-            "SELECT sequence,object_id,rrn,
+        let source = if receiver.is_some() {
+            "journal_receiver_entries"
+        } else {
+            "journal"
+        };
+        let selector = if receiver.is_some() {
+            " AND receiver_id=$4"
+        } else {
+            ""
+        };
+        let query = format!("SELECT sequence,object_id,rrn,
              CASE WHEN octet_length(member) BETWEEN 1 AND 63 THEN member END AS member,
              CASE WHEN octet_length(actor) BETWEEN 1 AND 63 THEN actor END AS actor,
              CASE WHEN operation IN ('INSERT','UPDATE','DELETE') THEN operation END AS operation,
              transaction_id::text AS transaction_id,
              to_char(recorded_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS recorded_utc
-             FROM l400_catalog.journal WHERE object_id=$1 AND sequence >= $2 ORDER BY sequence LIMIT $3",
-            &[&current.id, &from, &(max + 1)],
-        )?;
+             FROM l400_catalog.{source} WHERE object_id=$1 AND sequence >= $2{selector} ORDER BY sequence LIMIT $3");
+        let limit = max + 1;
+        let mut parameters: Vec<&(dyn ToSql + Sync)> = vec![&current.id, &from, &limit];
+        if let Some(ref id) = receiver {
+            parameters.push(id);
+        }
+        let entries = tx.query(&query, &parameters)?;
         let more = entries.len() > max as usize;
         let mut last = from - 1;
         let mut rows = Vec::new();

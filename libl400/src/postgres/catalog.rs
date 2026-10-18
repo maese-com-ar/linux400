@@ -124,6 +124,17 @@ impl Job {
             "DLTOBJ" => {
                 if tx
                     .query_opt(
+                        "SELECT id FROM l400_catalog.journal_receivers WHERE object_id=$1 LIMIT 1",
+                        &[&id],
+                    )?
+                    .is_some()
+                {
+                    return Err(invalid(
+                        "File has retained journal receivers; remove reviewed receivers first",
+                    ));
+                }
+                if tx
+                    .query_opt(
                         "SELECT id FROM l400_catalog.objects WHERE base_id=$1 LIMIT 1",
                         &[&id],
                     )?

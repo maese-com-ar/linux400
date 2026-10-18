@@ -27,6 +27,12 @@ consulta metadata confirmada por PF PostgreSQL permanente con autoridad actual
 infiere identidades Unix históricas. Secuencia de asignación no equivale a orden
 de commit ni checkpoint. Administración JRN/JRNRCV y recovery siguen abiertos.
 
+Metadata55/catalog7: [receivers sellados](architecture/D04B-journal-receivers.md)
+por PF conservan eventos e imágenes internas mediante captura transaccional
+acotada. Retención manual exige nombre/ID revisados y confirmación, con historial
+durable y *ALL actual. El journal original permanece intacto. No implementa
+objetos *JRN/*JRNRCV, cambio activo de receiver, replay o backup consistente.
+
 | Área | Alcance implementado |
 | --- | --- |
 | Objetos | Bibliotecas, tipos xattr, identidad persistente, descripción, autoridades, copia, rename y eliminación recuperable. Catálogo común de consulta para objetos y PF/LF. |

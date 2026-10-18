@@ -80,9 +80,12 @@ def main():
     parser.add_argument("--authorities", action="store_true", help="Exercise data authorities through different kernel UIDs")
     parser.add_argument("--catalog", action="store_true", help="Exercise object catalog and lifecycle commands")
     parser.add_argument("--journal", action="store_true", help="Inspect committed journal metadata, transaction ordering and restart; not receiver/replay acceptance")
+    parser.add_argument("--journal-receivers", action="store_true", help="Sealed event copies and manual retention; requires --journal, no replay/backup claim")
     parser.add_argument("--batch", action="store_true", help="Verify native SBMJOB -> PostgreSQL -> WRKACTJOB within 30s")
     parser.add_argument("--long-batch", action="store_true", help="Opt-in45s host fixture, >30s native jobs and SQL cancellation")
     args = parser.parse_args()
+    if args.journal_receivers and not args.journal:
+        parser.error("--journal-receivers requires --journal")
     if args.long_batch and not args.batch:
         parser.error("--long-batch requires --batch")
     if args.evidence:
@@ -213,11 +216,28 @@ def main():
                       "CREATE VIEW qgpl.migrated WITH(security_invoker=true) AS SELECT _rrn AS rrn,key,data FROM l400_data.pf_1 WHERE _member='PF_MEMBER'")
             start()
             first, second = connect(), connect()
+            if args.journal_receivers:
+                first.call("CRTPF", "FILE(QGPL/JRNV6)")
+                first.write("QGPL/JRNV6", {"KEY": "V6", "DATA": "preserved before migration"})
+                legacy = admin("SELECT jsonb_agg(j ORDER BY sequence)::text FROM l400_catalog.journal j JOIN l400_catalog.objects o ON o.id=j.object_id WHERE o.name='JRNV6'")
+                first.close()
+                second.close()
+                child.terminate()
+                child.wait(timeout=40)
+                # Reconstruct an actual v6 schema before receiver creation.
+                admin("DROP TABLE l400_catalog.journal_receiver_entries,l400_catalog.journal_receivers,l400_catalog.journal_receiver_events; DROP INDEX l400_catalog.journal_object_sequence; UPDATE l400_catalog.version SET version=6")
+                runtime_log.write_text("")
+                start()
+                first, second = connect(), connect()
+                check("version-6 receiver migration preserves exact journal images actor and records",
+                      admin("SELECT version FROM l400_catalog.version") == "7" and
+                      admin("SELECT jsonb_agg(j ORDER BY sequence)::text FROM l400_catalog.journal j JOIN l400_catalog.objects o ON o.id=j.object_id WHERE o.name='JRNV6'") == legacy and
+                      "preserved before migration" in first.call("DSPPFM", "FILE(QGPL/JRNV6)")["message"])
             if args.authorities:
                 check("version-1 migration preserves typed file data", "preserved" in first.call("DSPPFM", "FILE(QGPL/MIGRATED)")["message"] and "preserved" in first.sql("SELECT * FROM qgpl.migrated"))
             if args.catalog and args.authorities:
                 # Reconstruct the exact v2 metadata shape to exercise the direct
-                # v2 -> v6 path, retaining data and a persisted private grant.
+                # v2 -> v7 path, retaining data and a persisted private grant.
                 first.close()
                 second.close()
                 child.terminate()
@@ -227,7 +247,7 @@ def main():
                 start()
                 first, second = connect(), connect()
                 first.call("CHKOBJAUT","OBJ(QGPL/MIGRATED)","OBJTYPE(*FILE)","USER(NOBODY)","AUT(*USE)")
-                check("version-2 migration preserves data and private authority", "preserved" in first.sql("SELECT * FROM qgpl.migrated") and admin("SELECT version FROM l400_catalog.version")=="6")
+                check("version-2 migration preserves data and private authority", "preserved" in first.sql("SELECT * FROM qgpl.migrated") and admin("SELECT version FROM l400_catalog.version")=="7")
                 if args.dds:
                     first.close()
                     second.close()
@@ -239,7 +259,7 @@ def main():
                     first, second = connect(), connect()
                     check("version-3 migration preserves data and private grants",
                           "preserved" in first.sql("SELECT * FROM qgpl.migrated") and
-                          admin("SELECT version FROM l400_catalog.version")=="6" and
+                          admin("SELECT version FROM l400_catalog.version")=="7" and
                           admin("SELECT count(*) FROM l400_catalog.authorities WHERE object_id=1 AND subject_id=65534")=="1")
             if args.dds and args.catalog and args.authorities:
                 first.call("CRTPF", "FILE(QGPL/MIGRKEY)", "FIELDS(ID:INT)", "KEY(ID)")
@@ -255,7 +275,7 @@ def main():
                 rows=first.call("DSPPFM", "FILE(QGPL/MIGRKEY)", structured=True)["tables"][0]["rows"]
                 check("version-4 migration preserves ascending order, data and grants",
                       [r[1] for r in rows]==["1","2"] and
-                      admin("SELECT version FROM l400_catalog.version")=="6" and
+                      admin("SELECT version FROM l400_catalog.version")=="7" and
                       admin("SELECT count(*) FROM l400_catalog.authorities WHERE object_id=1 AND subject_id=65534")=="1")
             if args.dds and args.catalog and args.authorities:
                 first.close()
@@ -268,7 +288,7 @@ def main():
                 first, second = connect(), connect()
                 check("version-5 migration preserves pre-temporal data and grants",
                       "preserved" in first.sql("SELECT * FROM qgpl.migrated") and
-                      admin("SELECT version FROM l400_catalog.version")=="6" and
+                      admin("SELECT version FROM l400_catalog.version")=="7" and
                       admin("SELECT count(*) FROM l400_catalog.authorities WHERE object_id=1 AND subject_id=65534")=="1")
             if authority_peers:
                 from runtime_authority_probe import exercise
@@ -366,6 +386,12 @@ def main():
                 if args.call:
                     from runtime_journal_probe import exercise_programs
                     exercise_programs(connect(), check)
+            if args.journal_receivers:
+                from runtime_journal_receiver_probe import exercise as exercise_receivers
+                receiver_state = exercise_receivers(connect(), connect, admin, check)
+                if args.call:
+                    from runtime_journal_receiver_probe import exercise_programs as exercise_receiver_programs
+                    exercise_receiver_programs(connect(), receiver_state, check)
 
             first.call("STRCMTCTL")
             first.call("CLRPFM", "FILE(QGPL/ACCOUNTS)", "MBR(SECOND)")
@@ -482,6 +508,9 @@ def main():
             runtime_log.write_text("")
             start()
             crash_job = connect()
+            if args.journal_receivers:
+                from runtime_journal_receiver_probe import verify_reopened as verify_receivers_reopened
+                verify_receivers_reopened(crash_job, receiver_state, admin, check)
             if args.journal:
                 from runtime_journal_probe import verify_reopened
                 verify_reopened(crash_job, journal_rows, check)
@@ -519,7 +548,7 @@ def main():
             if authority_peers:
                 crash_job.call("CHKOBJAUT", "OBJ(QGPL/SHARED)", "OBJTYPE(*FILE)", "USER(NOBODY)", "AUT(*USE)")
                 crash_job.call("CHKOBJAUT", "OBJ(QGPL/SHARED)", "OBJTYPE(*FILE)", "USER(NOBODY)", "AUT(*CHANGE)", succeeds=False)
-                check("catalog authorities survive runtime restart", admin("SELECT version FROM l400_catalog.version"), "6")
+                check("catalog authorities survive runtime restart", admin("SELECT version FROM l400_catalog.version"), "7")
                 exercise(crash_job, runtime_socket, binaries, admin, check, restarted=True, blocked=blocked)
             check("orderly shutdown rolls back an active job", "77.77" in crash_job.sql("SELECT bal FROM qgpl.accounts"))
             crash_job.call("CRTPF", "FILE(QTEMP/CRASH)")
@@ -546,6 +575,8 @@ def main():
             runtime_log.write_text("")
             start()
             durable = connect()
+            if args.journal_receivers:
+                verify_receivers_reopened(durable, receiver_state, admin, check, crash=True)
             if args.journal:
                 from runtime_journal_probe import inspect
                 check("journal metadata survives actual disposable PostgreSQL crash recovery",
@@ -561,7 +592,7 @@ def main():
                 admin("UPDATE l400_catalog.version SET version=999")
                 failed = subprocess.run([str(binaries / "l400-runtime"), "--root", str(root), "--socket", str(runtime_socket), "--database-config", str(config)], capture_output=True, text=True, timeout=15)
                 check("unknown catalog version rejected without migration", failed.returncode != 0 and "Unsupported catalog version" in failed.stderr and admin("SELECT version FROM l400_catalog.version") == "999")
-                admin("UPDATE l400_catalog.version SET version=6")
+                admin("UPDATE l400_catalog.version SET version=7")
                 runtime_log.write_text("")
                 start()
                 restored = connect()

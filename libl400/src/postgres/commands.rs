@@ -160,7 +160,10 @@ fn execute_record(
         ],
         "CRTLF" => &["FILE", "LIB", "SRCFILE", "SRCLIB", "KEY", "DDS", "SRCMBR"],
         "DSPFFD" => &["FILE", "LIB"],
-        "L400DSPJRN" => &["FILE", "LIB", "FROMSEQ", "MAXENT"],
+        "L400DSPJRN" => &["FILE", "LIB", "FROMSEQ", "MAXENT", "RCVID"],
+        "L400JRNRCV" => &[
+            "FILE", "LIB", "OP", "RCV", "RCVID", "CONFIRM", "FROMID", "MAXENT",
+        ],
         "DSPFD" => &["FILE", "LIB", "TYPE", "OUTPUT"],
         "DSPDBR" => &["FILE", "LIB", "MBR", "RCDFMT", "OUTPUT"],
         "WRTPFM" => &["FILE", "LIB", "MBR", "VALUES", "KEY", "DATA", "RRN"],
@@ -302,6 +305,10 @@ fn execute_record(
         return Ok(("Logical file created".into(), Vec::new()));
     }
     let definition = job.lookup(&library, &file)?;
+    if command == "L400JRNRCV" {
+        let output = job.journal_receivers(&definition, &fields)?;
+        return Ok((output.message, output.tables));
+    }
     if command == "L400DSPJRN" {
         let output = job.journal_entries(&definition, &fields)?;
         return Ok((output.message, output.tables));

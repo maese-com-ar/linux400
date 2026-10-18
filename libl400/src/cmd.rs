@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 54;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 55;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -39,8 +39,8 @@ impl CommandMetadata {
             | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS"
             | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR"
             | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPSESSIONLOG" | "L400DSPWAIT"
-            | "L400DSPJRN" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ"
-            | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" => "L2",
+            | "L400DSPJRN" | "L400JRNRCV" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF"
+            | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -2797,10 +2797,80 @@ const AUTH_PLAN_PARAMS: &[CommandParameter] = &[
 
 pub const COMMAND_METADATA: &[CommandMetadata] = &[
     CommandMetadata {
+        name: "L400JRNRCV",
+        text: "Create sealed PostgreSQL event copies or explicitly retire a reviewed receiver; source journal retained",
+        authority: "Permanent PF *ALL; CREATE/DELETE require ended commitment control; no replay or backup contract",
+        parameters: &[
+            CommandParameter {
+                name: "FILE",
+                type_: "CHAR",
+                required: true,
+                values: "permanent PostgreSQL PF",
+                default: "",
+            },
+            CommandParameter {
+                name: "LIB",
+                type_: "CHAR",
+                required: false,
+                values: "library, *CURLIB or *LIBL",
+                default: "*LIBL",
+            },
+            CommandParameter {
+                name: "OP",
+                type_: "CHAR",
+                required: true,
+                values: "CREATE,LIST,HISTORY,DELETE",
+                default: "",
+            },
+            CommandParameter {
+                name: "RCV",
+                type_: "NAME",
+                required: false,
+                values: "per-PF receiver name; required by CREATE/DELETE",
+                default: "",
+            },
+            CommandParameter {
+                name: "RCVID",
+                type_: "UINT",
+                required: false,
+                values: "exact reviewed receiver ID required by DELETE",
+                default: "",
+            },
+            CommandParameter {
+                name: "CONFIRM",
+                type_: "CHAR",
+                required: false,
+                values: "DELETE requires *YES",
+                default: "",
+            },
+            CommandParameter {
+                name: "FROMID",
+                type_: "UINT",
+                required: false,
+                values: "positive inclusive ID for LIST/HISTORY",
+                default: "",
+            },
+            CommandParameter {
+                name: "MAXENT",
+                type_: "UINT",
+                required: false,
+                values: "1..128 for LIST/HISTORY",
+                default: "",
+            },
+        ],
+    },
+    CommandMetadata {
         name: "L400DSPJRN",
         text: "Inspect committed PostgreSQL PF journal metadata; allocation sequence is not a recovery watermark",
         authority: "Current permanent PF *ALL; no record images or inferred historical Unix identity",
         parameters: &[
+            CommandParameter {
+                name: "RCVID",
+                type_: "UINT",
+                required: false,
+                values: "sealed receiver ID; omitted selects live committed journal",
+                default: "",
+            },
             CommandParameter {
                 name: "FILE",
                 type_: "CHAR",
