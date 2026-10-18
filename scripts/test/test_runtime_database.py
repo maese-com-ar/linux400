@@ -109,6 +109,18 @@ def main():
         evidence["blocked_checks"].append({"label": label, "reason": reason, **details})
         print("BLOCKED", label, reason, flush=True)
 
+    authority_peers = args.authorities
+    if args.authorities:
+        uid_map = Path("/proc/self/uid_map").read_text().split()
+        gid_map = Path("/proc/self/gid_map").read_text().split()
+        # This transport crosses Docker/host namespaces and requires identical,
+        # complete mappings. Never treat an overflow UID as a real NSS account.
+        if uid_map != ["0", "0", "4294967295"] or gid_map != ["0", "0", "4294967295"]:
+            authority_peers = False
+            blocked("cross-namespace authority peer matrix",
+                    "Receiver UID/GID mappings cannot certify the requested foreign peers; use test_runtime_authority_domain.py",
+                    uid_map=uid_map, gid_map=gid_map)
+
     with tempfile.TemporaryDirectory(prefix="l400-pg-") as temporary:
         directory = Path(temporary)
         root = directory / "root"
@@ -256,7 +268,7 @@ def main():
                       "preserved" in first.sql("SELECT * FROM qgpl.migrated") and
                       admin("SELECT version FROM l400_catalog.version")=="6" and
                       admin("SELECT count(*) FROM l400_catalog.authorities WHERE object_id=1 AND subject_id=65534")=="1")
-            if args.authorities:
+            if authority_peers:
                 from runtime_authority_probe import exercise
                 exercise(first, runtime_socket, binaries, admin, check, blocked=blocked)
             if args.catalog:
@@ -492,7 +504,7 @@ def main():
                       crash_job.call("DSPDBR", "FILE(QGPL/FDRENAMED)", structured=True)["tables"][0]["rows"]==[["QGPL","FDRENAMED","","QGPL","FDNEWLF","","*DATA"]])
                 check("catalog description survives runtime restart",dict(zip(table["columns"],table["rows"][0]))["TEXT"],"Catalog restart evidence")
                 check("copied data and LF remain usable after restart", "3 row(s)" in crash_job.sql("SELECT * FROM qgpl.copyfull") and "2.00" in crash_job.sql("SELECT * FROM qgpl.copylf2"))
-            if args.authorities:
+            if authority_peers:
                 crash_job.call("CHKOBJAUT", "OBJ(QGPL/SHARED)", "OBJTYPE(*FILE)", "USER(NOBODY)", "AUT(*USE)")
                 crash_job.call("CHKOBJAUT", "OBJ(QGPL/SHARED)", "OBJTYPE(*FILE)", "USER(NOBODY)", "AUT(*CHANGE)", succeeds=False)
                 check("catalog authorities survive runtime restart", admin("SELECT version FROM l400_catalog.version"), "6")

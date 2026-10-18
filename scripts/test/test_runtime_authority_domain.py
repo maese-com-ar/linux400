@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""Qualify PostgreSQL authorities with three real UIDs in one disposable domain.
+
+The host-to-container matrix remains separate: an unmapped UID is still blocked
+there. This fixture never substitutes a peer identity or changes host mappings.
+"""
+import argparse
+import json
+from pathlib import Path
+import select
+import subprocess
+import tempfile
+import uuid
+
+from runtime_authority_probe import IMAGE as RUNTIME_IMAGE, UnavailablePeerIdentity, exercise_authorities
+from runtime_binary_fixture import stage_executables
+from test_runtime_database import IMAGE, wait_until
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bin-dir", type=Path, default=Path("target/debug"))
+    parser.add_argument("--evidence", type=Path, required=True)
+    args = parser.parse_args()
+    binaries = args.bin_dir.resolve()
+    evidence = {"scope": "Synthetic PostgreSQL/filesystem authorities; real kernel UIDs in one container; not ISO/full or cross-namespace acceptance",
+                "checks": [], "peers": [], "result": "failed"}
+    name = "linux400-authority-domain-" + uuid.uuid4().hex
+    database_name = name + "-pg"
+    password = uuid.uuid4().hex  # Only the disposable, offline database fixture.
+    clients, exits = [], []
+    created, database_created, daemon, staged_owner, temporary = False, False, None, None, None
+
+    def run(*command, **kwargs):
+        result = subprocess.run(command, capture_output=True, text=True, timeout=45, **kwargs)
+        if result.returncode:
+            raise RuntimeError(result.stdout + result.stderr)
+        return result.stdout.strip()
+
+    def check(label, actual, expected=True):
+        if actual != expected:
+            raise AssertionError(f"{label}: expected {expected!r}, got {actual!r}")
+        evidence["checks"].append(label)
+        print("PASS", label, flush=True)
+
+    class NativeSession:
+        def __init__(self, uid, structured=True):
+            self.uid = uid
+            self.child = subprocess.Popen(["docker", "exec", "-i", "--user", f"{uid}:{uid}",
+                "-e", "L400_USER=ROOT", "-e", "L400_GROUPS=ROOT", "-e", "USER=root",
+                name, "/opt/l400-session", "--socket", "/run/probe/runtime.sock", "--json",
+                *(["--structured"] if structured else [])],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, bufsize=1)
+            clients.append(self)
+            handshake = self.receive()
+            if handshake["code"] != "CPF0000":
+                raise RuntimeError(handshake)
+            self.info = handshake["session"]
+            evidence["peers"].append({"requested_uid": uid, "observed_uid": self.info["uid"],
+                                      "profile": self.info["profile"], "job_id": self.info["job_id"]})
+            if self.info["uid"] != uid:
+                raise UnavailablePeerIdentity(uid, self.info["uid"])
+            expected = {0: "ROOT", 1: "DAEMON", 1001: "PROBEOWNER", 65534: "NOBODY"}[uid]
+            if self.info["profile"] != expected:
+                raise AssertionError(f"Kernel UID {uid} has unexpected NSS profile {self.info['profile']}")
+
+        def receive(self):
+            if not select.select([self.child.stdout], [], [], 40)[0]:
+                raise TimeoutError("Same-domain authority client response")
+            line = self.child.stdout.readline()
+            if not line:
+                raise RuntimeError("Authority client ended: " + self.child.stderr.read())
+            return json.loads(line)
+
+        def call(self, command, *arguments, succeeds=True, structured=False):
+            # The native client forwards the normal CL invocation grammar.
+            self.child.stdin.write(" ".join([command, *arguments]) + "\n")
+            self.child.stdin.flush()
+            response = self.receive()
+            if (response["code"] == "CPF0000") != succeeds:
+                raise AssertionError(f"{command} {arguments}: {response}")
+            return response
+
+        def sql(self, source):
+            return self.call("STRSQL", source)["message"]
+
+        def write(self, file, values):
+            literal = json.dumps(values).replace("'", "''")
+            return self.call("WRTPFM", f"FILE({file})", f"VALUES('{literal}')")
+
+        def close(self):
+            if self.child.poll() is None:
+                self.child.stdin.close()
+                self.child.stdin = None
+                self.child.communicate(timeout=10)
+
+    class Peer:
+        def __init__(self, uid=65534):
+            self.session = NativeSession(uid, structured=False)
+
+        def call(self, source, succeeds=True):
+            return self.session.call(source, succeeds=succeeds)["message"]
+
+        def close(self):
+            self.session.close()
+
+    def admin(sql):
+        return run("docker", "exec", "-e", f"PGPASSWORD={password}", database_name,
+                   "psql", "-h", "/probe", "-U", "postgres", "-d", "linux400",
+                   "-XqAt", "-v", "ON_ERROR_STOP=1", "-c", sql)
+
+    def start():
+        nonlocal daemon
+        daemon = subprocess.Popen(["docker", "exec", name, "sh", "-c",
+            "echo $$ > /run/probe/runtime.pid; exec /opt/l400-runtime --root /l400 "
+            "--socket /run/probe/runtime.sock --database-config /run/probe/database.conf"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if not select.select([daemon.stdout], [], [], 20)[0] or "runtime ready" not in daemon.stdout.readline():
+            raise RuntimeError("Same-domain runtime did not become ready")
+        # Only this disposable socket is exposed to the fixture's local UIDs.
+        run("docker", "exec", name, "chmod", "666", "/run/probe/runtime.sock")
+
+    def stop():
+        nonlocal daemon
+        if daemon is None:
+            return
+        run("docker", "exec", name, "sh", "-c", "kill -TERM $(cat /run/probe/runtime.pid)")
+        stdout, stderr = daemon.communicate(timeout=40)
+        exits.append({"returncode": daemon.returncode, "stdout": stdout, "stderr": stderr})
+        if daemon.returncode:
+            raise RuntimeError(stdout + stderr)
+        daemon = None
+
+    try:
+        # Never implicitly pull a provider image on an integration-test run.
+        run("docker", "image", "inspect", IMAGE, RUNTIME_IMAGE, "--format", "{{.Id}}")
+        staged_owner, staged = stage_executables([binaries / x for x in
+                                                   ["l400-runtime", "l400-session", "l400-bootstrap"]])
+        temporary = tempfile.TemporaryDirectory(prefix="l400-uid-domain-")
+        socket_dir = Path(temporary.name) / "pg"
+        socket_dir.mkdir(mode=0o777)
+        socket_dir.chmod(0o777)  # The enclosing temporary directory stays private.
+        run("docker", "create", "--name", database_name, "--network", "none",
+            "--label", "linux400.purpose=authority-domain-test",
+            "--mount", f"type=bind,source={socket_dir},target=/probe",
+            "-e", f"POSTGRES_PASSWORD={password}", "-e", "POSTGRES_DB=linux400",
+            "-e", "POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256",
+            IMAGE, "postgres", "-c", "unix_socket_directories=/var/run/postgresql,/probe",
+            "-c", "listen_addresses=")
+        database_created = True
+        run("docker", "start", database_name)
+
+        def ready():
+            # initdb starts a temporary server before the final PostgreSQL PID1.
+            return subprocess.run(["docker", "exec", database_name, "sh", "-c",
+                                   'test "$(cat /proc/1/comm)" = postgres && pg_isready -h /probe -U postgres'],
+                                  capture_output=True, timeout=10).returncode == 0
+
+        wait_until(ready, "same-domain PostgreSQL startup")
+        run("docker", "exec", database_name, "sh", "-c",
+            "printf '%s\\n' 'local all all scram-sha-256' > \"$PGDATA/pg_hba.conf\"")
+        admin("SELECT pg_reload_conf()")
+        check("same-domain database still requires password authentication",
+              admin("SELECT count(*) FROM pg_hba_file_rules WHERE auth_method <> 'scram-sha-256'"), "0")
+        evidence["postgres_image"] = run("docker", "inspect", "--format", "{{.Image}}", database_name)
+        command = ["docker", "create", "--name", name, "--network", "none",
+                   "--label", "linux400.purpose=authority-domain-test",
+                   "--tmpfs", "/l400:rw,mode=0700", "--tmpfs", "/run/probe:rw,mode=0755",
+                   "--mount", f"type=bind,source={socket_dir},target=/probe,readonly"]
+        for binary, source in staged.items():
+            command += ["--mount", f"type=bind,source={source},target=/opt/{binary},readonly"]
+        run(*command, RUNTIME_IMAGE, "sleep", "600")
+        created = True
+        run("docker", "start", name)
+        evidence["image"] = run("docker", "inspect", "--format", "{{.Image}}", name)
+        evidence["user_namespace"] = run("docker", "exec", name, "readlink", "/proc/self/ns/user")
+        evidence["uid_map"] = run("docker", "exec", name, "cat", "/proc/self/uid_map")
+        evidence["host_uid_map"] = Path("/proc/self/uid_map").read_text().strip()
+        check("fixture uses private PID namespace and no added capabilities",
+              run("docker", "inspect", "--format", "{{.HostConfig.PidMode}}|{{.HostConfig.Privileged}}|{{json .HostConfig.CapAdd}}", name),
+              "|false|null")
+        run("docker", "exec", name, "/opt/l400-bootstrap", "--root", "/l400", "--quiet")
+        run("docker", "exec", name, "useradd", "-u", "1001", "-M", "--no-log-init",
+            "--shell", "/usr/sbin/nologin", "probeowner")
+        config = f"host=/probe user=postgres dbname=linux400 password={password}"
+        run("docker", "exec", "-i", name, "sh", "-c", "umask 077; cat > /run/probe/database.conf", input=config)
+        start()
+        bootstrap_admin = NativeSession(0)
+        for library in ["QSYS", "QGPL"]:
+            bootstrap_admin.call("GRTOBJAUT", f"OBJ(QSYS/{library})", "OBJTYPE(*LIB)",
+                                 "USER(PROBEOWNER)", "AUT(*ALL)")
+        owner = NativeSession(1001)
+        first_job = owner.info["job_id"]
+        # All branches, including the third UID, are mandatory in this domain.
+        exercise_authorities(owner, Peer, admin, check)
+        check("owner and both public peers retain distinct kernel identities",
+              {p["observed_uid"] for p in evidence["peers"]}, {0, 1, 1001, 65534})
+        for uid in [1, 1001, 65534]:
+            result = subprocess.run(["docker", "exec", "--user", f"{uid}:{uid}", name,
+                                     "cat", "/run/probe/database.conf"], capture_output=True)
+            check(f"UID {uid} cannot read the private database credential", result.returncode != 0)
+        for client in clients:
+            client.close()
+        stop()
+        start()
+        owner = NativeSession(1001)
+        check("same-domain runtime restart creates a fresh owner job", owner.info["job_id"] != first_job)
+        exercise_authorities(owner, Peer, admin, check, restarted=True)
+        daemon_peer, nobody_peer = Peer(1), Peer(65534)
+        daemon_peer.call("DSPPFM FILE(QGPL/SHARED)", False)
+        nobody_peer.call("DSPPFM FILE(QGPL/SHARED)")
+        check("restart preserves revoked PUBLIC versus explicit NOBODY USE", True)
+        owner.call("GRTOBJAUT", "OBJ(QGPL/SHARED)", "OBJTYPE(*FILE)", "USER(*PUBLIC)", "AUT(*USE)")
+        daemon_peer.call("DSPPFM FILE(QGPL/SHARED)")
+        owner.call("GRTOBJAUT", "OBJ(QGPL/SHARED)", "OBJTYPE(*FILE)", "USER(NOBODY)", "AUT(*EXCLUDE)")
+        nobody_peer.call("DSPPFM FILE(QGPL/SHARED)", False)
+        daemon_peer.call("DSPPFM FILE(QGPL/SHARED)")
+        check("UID1 PUBLIC grant never overrides UID65534 explicit exclusion", True)
+        owner.call("RVKOBJAUT", "OBJ(QGPL/SHARED)", "OBJTYPE(*FILE)", "USER(*PUBLIC)", "AUT(*ALL)")
+        daemon_peer.call("DSPPFM FILE(QGPL/SHARED)", False)
+        check("current PUBLIC revocation reaches UID1 without reconnecting", True)
+        for client in clients:
+            client.close()
+        stop()
+        evidence["result"] = "passed"
+    except Exception as error:
+        evidence.update(error_type=type(error).__name__, error=str(error))
+        if database_created:
+            logs = subprocess.run(["docker", "logs", database_name], capture_output=True, text=True, timeout=10)
+            evidence["postgres_logs"] = logs.stdout + logs.stderr
+        raise
+    finally:
+        for client in clients:
+            client.close()
+        if created:
+            subprocess.run(["docker", "rm", "-f", "-v", name], capture_output=True, timeout=30)
+        if database_created:
+            subprocess.run(["docker", "rm", "-f", "-v", database_name], capture_output=True, timeout=30)
+        if daemon is not None:
+            stdout, stderr = daemon.communicate(timeout=15)
+            exits.append({"returncode": daemon.returncode, "stdout": stdout, "stderr": stderr})
+        if staged_owner is not None:
+            staged_owner.cleanup()
+        if temporary is not None:
+            temporary.cleanup()
+        evidence["daemon_exits"] = exits
+        args.evidence.parent.mkdir(parents=True, exist_ok=True)
+        args.evidence.write_text(json.dumps(evidence, indent=2) + "\n")
+    print(json.dumps({"result": evidence["result"], "checks": len(evidence["checks"])}))
+
+
+if __name__ == "__main__":
+    main()

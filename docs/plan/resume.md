@@ -2,6 +2,47 @@
 
 Revisión: 2026-10-18. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Admisión UID/GID antes de NSS —2026-10-18
+
+El respaldo del checkpoint 4852bf0 se subió al Drive personal autorizado, privado,
+y volvió a descargarse/restaurarse: 56062104 bytes, SHA256
+090015045b35a653398186aaa136598080be713c223bb4a7030716d91923e24c,
+466 entradas y árbol 17b58de9fdc760e03a31bf4d5f35ae2958b32c96, fsck PASS.
+Se conservaron el respaldo base y todos los cambios/evidencias locales.
+
+La investigación posterior identificó un problema real de admisión: un peer
+Docker UID 1 obtenía sesión NOBODY 65534 en el receptor Cloud restringido. La
+sonda nueva falla con el binario 4852 y registra esa sesión; con la corrección
+ambos peers externos se rechazan antes de NSS, sin job/historial. No se
+reinterpreta el overflow como una cuenta válida. Se verifican mapas UID/GID y,
+sólo en dominios restringidos, sysctls overflow auténticos; datos inaccesibles o
+ambiguos deniegan. El dominio completo admite NOBODY real sin requerir /proc/sys.
+No se cambian mapas, seguridad del host ni identidades persistidas históricas.
+[Contrato y alcance](../architecture/peer-namespace-admission.md).
+
+Seis casos unitarios nuevos, build offline, Clippy estricto y 891 tests Rust
+PASS. La sonda negativa real tiene 6 PASS; la matriz positiva PostgreSQL tiene
+54 PASS con ROOT 0, propietario 1001, DAEMON 1 y NOBODY65534 observados por kernel,
+revocación y reinicio incluidos. El contrato compartido se extrajo sin cambiar
+assertions (equivalencia AST verificada); la matriz host previa conservó 83 PASS
+parciales y el bloqueo conocido antes de aplicar el guard. Esa aceptación previa
+no demuestra una identidad extranjera inequívoca. La matriz host actual bloquea
+ese recorrido y continúa las migraciones y operaciones del propietario.
+Matrices completas con el guard nuevo: PostgreSQL 356 PASS, partial/exit2,
+con bloqueo explícito de la matriz positiva entre namespaces; mensajes 723 PASS;
+spool 1122 PASS (el contador incluye polling y varía con la duración). Python 79,
+nueve smokes y Sign On real 80x24 desde PTY sin tamaño también PASS. La compilación
+local sin símbolos debug reduce almacenamiento de artefactos; no cambia los
+límites productivos, manifests ni dependencias.
+
+Se preservan los intentos fallidos del fixture: faltaba el socket estándar de
+initdb; la imagen PostgreSQL es musl y requiere runtime/peers en Ubuntu; la
+primera adaptación devolvía formato estructurado a assertions de texto. Los
+fixtures usan imágenes ya cacheadas, sin paquetes nuevos ni infraestructura
+remota. Pruebas y recibo del respaldo: directorios evidence/uid-domain-20261018 y
+linux400-checkpoint-drive-f8yhjj07 del mismo entorno. F06/R07, ISO/ARM64/full y
+aceptación operacional siguen pendientes; sin publicación GitHub.
+
 ## Recuperación verificable y continuación Cloud —2026-10-18
 
 El árbol funcional recuperado `1f6957d584c9444663d1c87fc60b4d8453a95163`

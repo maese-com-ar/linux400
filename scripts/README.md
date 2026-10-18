@@ -62,3 +62,16 @@ El instalador exige selección de destino y confirmación explícita antes de mo
 Para medir una revisión de la consola, ejecutar las pruebas y la integración con perfiles nuevos. `scripts/test/report_tui_coverage.py` toma el log de pruebas, los ejemplos compilados y el directorio de perfiles. Selecciona los ejecutables de esa revisión; evita mezclar binarios históricos del directorio de Cargo.
 
 La sonda `test_compiler_identity.py` incluye batch autenticado sobre los mismos artefactos: programa permanente, cola retenida, UID real, desconexión de submitter, reinicio del daemon y log del ejecutor sin credenciales administrativas. Usa exclusivamente un contenedor descartable con fixtures controlados; no certifica el perfil full ni reemplaza la aceptación F05.
+
+
+### Kernel identity domains in authority tests
+
+`test_runtime_authority_domain.py` runs the shared PostgreSQL/filesystem authority
+contract with real distinct UID1, UID1001 and UID65534 in the runtime's container.
+`test_runtime_unmapped_peer.py` verifies rejection before session creation in the
+actual restricted Cloud receiver; it returns77 when that mapping is unavailable.
+Both require prebuilt userspace artifacts and cached Docker images. Neither pulls
+images, changes host mappings or qualifies an installed/full system. The main
+PostgreSQL driver explicitly reports partial/exit2 when its cross-namespace peer
+matrix cannot be certified, while retaining owner-only migration/data checks.
+See [peer namespace admission](../docs/architecture/peer-namespace-admission.md).

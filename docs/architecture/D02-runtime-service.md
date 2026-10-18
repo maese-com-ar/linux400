@@ -4,7 +4,7 @@ Estado: prototipo integrado y verificado. G02 permanece abierto.
 
 ## Decisión
 
-Un servicio local será dueño del almacenamiento y del contexto de ejecución. Los clientes transmitirán comandos por un socket Unix. El servicio obtendrá UID, GID y PID mediante `SO_PEERCRED`; resolverá perfiles y grupos en el sistema. La petición no admite campos de identidad, raíz de almacenamiento ni contexto suministrado por el cliente.
+Un servicio local será dueño del almacenamiento y del contexto de ejecución. Los clientes transmitirán comandos por un socket Unix. El servicio obtendrá UID, GID y PID mediante `SO_PEERCRED`; resolverá perfiles y grupos en el sistema. La petición no admite campos de identidad, raíz de almacenamiento ni contexto suministrado por el cliente. Antes de resolver NSS o crear una sesión se verifica que UID y GID sean inequívocos en el namespace receptor; una credencial traducida al overflow no se adopta como NOBODY. Véase [admisión entre namespaces](peer-namespace-admission.md).
 
 La [interfaz de sockets Unix de Linux](https://man7.org/linux/man-pages/man7/unix.7.html) entrega las credenciales vigentes al conectar. Estas credenciales identifican la conexión. No deben sustituirse por variables de entorno ni por nombres enviados en un mensaje.
 

@@ -46,4 +46,11 @@ PYTHONDONTWRITEBYTECODE=1 python3 scripts/test/test_runtime_database.py \
 
 La prueba utiliza PostgreSQL desechable y clientes con UID distintos. Comprueba lectura/escritura, precedencia de autoridades, LF, revocación con cursor y transacción abiertos, auditoría, migración y reinicio. El contenedor cliente comparte el espacio de PID del host para verificar las credenciales del servidor; sólo monta el ejecutable y el socket de servicio, sin red ni almacenamiento de datos.
 
+La matriz entre contenedor y host requiere mapas UID/GID completos para certificar
+identidades diferentes. Si no están disponibles, el driver conserva los controles
+del propietario y las migraciones, informa el bloqueo y retorna partial/exit2.
+`test_runtime_authority_domain.py` ejecuta el mismo contrato con propietario y
+peers en el dominio del runtime. `test_runtime_unmapped_peer.py` prueba rechazo
+real de credenciales ambiguas antes de NSS. Véase [admisión UID/GID](peer-namespace-admission.md).
+
 Quedan pendientes el catálogo general, la autoridad común de bibliotecas y archivos, la integración con manifest/eBPF, las autoridades especiales y adoptadas, y la administración de perfiles desde el entorno. La precedencia de autoridades utiliza el mismo evaluador en PostgreSQL y xattrs. Los grupos xattr ya se identifican por GID, separados de las entradas de usuario; sus vínculos de propietario y usuario conservan el formato por perfil. Su administración recuperable se describe en [D10](D10-filesystem-catalog.md). Este resultado no acredita G04 ni G06.

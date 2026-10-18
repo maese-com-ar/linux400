@@ -15,6 +15,7 @@ use std::time::Duration;
 pub mod authority;
 mod interactive_log;
 mod messages;
+mod peer_namespace;
 mod spool;
 #[derive(Clone)]
 struct Managers {
@@ -1147,7 +1148,11 @@ fn serve_connection(
     if let Some(guard) = &kernel_guard {
         guard.check()?;
     }
-    let mut session = match Session::create(root, peer_credentials(&stream)?, database) {
+    let admitted = peer_credentials(&stream).and_then(|peer| {
+        peer_namespace::verify(peer.uid, peer.gid)?;
+        Session::create(root, peer, database)
+    });
+    let mut session = match admitted {
         Ok(session) => session,
         Err(error) => {
             let _ = write_frame(&mut stream, &Response::status("CPF9898", &error));
