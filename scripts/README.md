@@ -37,6 +37,22 @@ cargo llvm-cov report --json --summary-only \
 
 La suite ejecuta compilación y CALL reales de CL/C/COBOL, PostgreSQL, autoridades entre UID, DDS y cursores. Las pruebas históricas de restauración por copia de archivos conservan su alcance; no certifican SAV/RST ni recuperación transaccional de PostgreSQL.
 
+Para verificar envío DATAHEX y buffers binarios C/COBOL sobre DTAQ keyed con
+herramientas ya disponibles:
+
+```sh
+python3 scripts/test/test_binary_data_queue_abi.py --bin-dir target/debug \
+  --evidence output/validation/binary-queue-abi.json
+```
+
+`--cobol-toolchain-root` permite reutilizar un GnuCOBOL privado. La sonda usa el
+UID actual, datos sintéticos, objetos con ID revisado y un reinicio real del
+runtime; no instala herramientas. La matriz `test_authenticated_messages.py
+--keyed-data-queues` añade las denegaciones/revocación con peers reales. El
+accessor hexadecimal lee el resultado guardado, nunca repite el receive por un
+buffer pequeño. FIFO binario consumidor y ABI CL general siguen pendientes;
+ver [D05AI](../docs/architecture/D05AI-binary-queue-abi.md).
+
 ## Distribución
 
 ```sh

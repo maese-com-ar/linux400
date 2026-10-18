@@ -2,6 +2,68 @@
 
 Revisión: 2026-10-18. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## R06/F05: DATAHEX y buffers binarios C/COBOL —2026-10-18
+
+Parte de `66942cd884719650836cf17260cd93c9694d9141`, con árbol limpio de partida
+y checkpoint conservado de55610036 bytes, SHA256
+80b9b3ce77c7a0e003438a396aeb6a4d4b5218cbd25f1a41e86dbb89e1b8c403.
+Se eligió otra brecha original ejecutable con herramientas cacheadas: la cola
+aceptaba bytes en core y devolvía DATA_HEX keyed, pero SNDDTAQ sólo enviaba MSG
+UTF-8 y faltaba extracción binaria nativa del resultado. No se intentó instalar
+apk ni sortear metadata Alpine; las pruebas instaladas siguen separadas.
+
+Metadata57 admite exactamente MSG o DATAHEX. Hex ASCII par, sin prefijo ni
+espacios dentro del valor parseado, de1–64512 bytes; error completo antes de
+enqueue. MSG legacy conserva su comportamiento. La función aditiva
+l400_result_hex_field decodifica un campo hex guardado en bytes exactos sin
+padding/NUL, conserva el tail y CPF, y devuelve longitud decodificada. Estados
+0..4 mantienen el contrato;5 identifica hex inválido sin escritura parcial.
+Copybook añade condición L400-HEX-INVALID, sin cambiar layout. El accessor nunca
+hace RPC ni recibe otra entrada: tras status3 se repite sólo extracción del
+resultado guardado. [Contrato D05AI](../architecture/D05AI-binary-queue-abi.md).
+
+Nueve tests Rust nuevos cubren todos los bytes, mezcla de case, tamaño exacto,
+query, buffers pequeños/invalidación, NULL/ausente/vacío, hex malformado, tail,
+CPF/TLS y máximo64512, input inválido/ambiguo sin enqueue y MSG/on-disk legacy.
+Build locked/offline, formato, Clippy estricto,910 Rust y89 Python PASS; los9
+nuevos están incluidos en910. Se conserva/corrige el primer gate Clippy por la
+iteración chunks_exact de Rust1.99, usando as_chunks sin silenciar warnings.
+
+Integración C/COBOL24 PASS con sesiones runtime reales del UID1000: C envía los
+256 valores de byte; C y COBOL consumen exactamente con consultas de tamaño y
+resize sólo sobre la respuesta guardada. Retorno5 en ambos lenguajes, CPF
+preservado, clave elegida frente al umbral, error que quita rows stale, límite
+64512 después de reiniciar, NUL máximo con peor expansión JSON y MSG/FIFO view
+legacy. No se afirma recepción FIFO binaria: RCVDTAQ FIFO sigue lossy UTF-8.
+Tipos/ABI CL mutable, cuotas globales, otros backends, migración/backups y
+operación general continúan pendientes; formatos1/2 y allowlist no cambian.
+
+Mensajes completos853 y spool/writers1119 PASS. Peers kernel0/1001/65534 prueban
+USE/CHANGE, datos exactos, revocación, OBJID distinto, input inválido sin efecto
+y persistencia ID/secuencia tras reinicio. El primer fixture esperaba denegar
+lectura tras retirar un grant, pero heredaba *PUBLIC *USE del catálogo común.
+Se configuró *PUBLIC *EXCLUDE sólo en BINAUTH sintética y se repitió íntegramente;
+la política productiva de creación no cambió. Fallo y respuesta inicial quedan
+conservados. Compilación por servicio24, modos C/CL/COBOL36 y staging nativo de12
+binarios/copybook PASS; se mantiene el alcance glibc privado de D07A.
+
+PostgreSQL completo414 PASS, partial/exit2 por matriz positiva entre namespaces
+con mapas reales `1000 0 1`; el recorrido bloqueado no se cuenta como PASS.
+Terminal PTY real80x24, rechazo de peers ambiguos6 y gate RC precompilado PASS,
+con DDS67/smokes/rsync frío/upgrade. BPF build y QEMU omitidos. Los conteos de
+corridas repetidas, subconjuntos y RC no se suman. Evidencia del entorno guardado:
+`evidence/binary-queue-abi-20261018/VALIDATION.json` y logs de todos los intentos.
+
+Sin nuevas herramientas/dependencias, uploads, GitHub, infraestructura o cambios
+de seguridad del host/mapas. No se atribuye replay, exactly-once de aplicación,
+backup crosshost, migración de identidad ni aceptación F05/full a estas pruebas.
+Alpine/musl/chroot real, ISO con autenticación/C/batch/PG/instalación/persistencia/
+reboot, ARM64 protegido y QA humana permanecen no ejecutados. El maestro F05–F13
+sigue abierto y no se reduce por esos bloqueos. Nuevo commit y respaldo de
+fuentes se conservan/restauran localmente; comprobante fuera del árbol en
+`binary-queue-abi-checkpoint-verification.json`. Todos los paquetes anteriores
+se conservan, incluida la copia externa aprobada4e78. Integración futura develop.
+
 ## R09/R13/R15: herramientas obligatorias del rootfs —2026-10-18
 
 Parte de `4e78d195bf887c0948f5d589a53784c027ad5f4b`. Su checkpoint *LGL de

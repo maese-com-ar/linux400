@@ -1,4 +1,4 @@
-      *> Linux/400 ABI: UTF-8 fields, unsigned native 32-bit lengths/status.
+      *> Linux/400 ABI: UTF-8 text or explicit HEX->bytes; u32 lengths/status.
       *> CALL STATIC: BY VALUE SIZE 4 lengths, BY REFERENCE character data.
        01 L400-COMMAND             PIC X(4096).
        01 L400-COMMAND-LENGTH      USAGE BINARY-LONG UNSIGNED.
@@ -13,3 +13,4 @@
           88 L400-NOT-FOUND        VALUE 2.
           88 L400-BUFFER-SMALL     VALUE 3.
           88 L400-BUFFER-INVALID   VALUE 4.
+          88 L400-HEX-INVALID      VALUE 5.

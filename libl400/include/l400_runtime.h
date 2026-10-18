@@ -33,6 +33,16 @@ uint32_t l400_command_buffer(const unsigned char *source, uint32_t length);
 uint32_t l400_result_field(uint32_t table, uint32_t row, uint32_t column,
                            unsigned char *buffer, uint32_t capacity,
                            uint32_t *length);
+/* Explicit hexadecimal field decoder (for example DATA_HEX / KEYHEX).
+ * Copies raw bytes including NUL, without padding or a terminator; trailing
+ * destination bytes are unchanged. length counts decoded bytes. Status 5 means
+ * malformed hex (no prefixes/whitespace/odd digits); 0..4 match result_field.
+ * Invalid encoding, NULL/absent and small buffers leave the destination intact.
+ * No partial copy, CPF change, command execution, receive or automatic retry.
+ * Pointer/overlap rules match result_field. Empty hex is a valid empty value. */
+uint32_t l400_result_hex_field(uint32_t table, uint32_t row, uint32_t column,
+                              unsigned char *buffer, uint32_t capacity,
+                              uint32_t *length);
 uint32_t l400_result_message(unsigned char *buffer, uint32_t capacity,
                              uint32_t *length);
 /* C-string variant: NUL terminator, no padding. Same statuses and CPF preservation;

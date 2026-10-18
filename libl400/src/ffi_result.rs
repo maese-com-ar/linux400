@@ -83,6 +83,66 @@ pub unsafe extern "C" fn l400_result_field(
     })
 }
 
+/// Decode an explicitly hexadecimal result field into exact bytes, without
+/// padding or a terminator. Status 5 means malformed hexadecimal; statuses 0..4
+/// match the text ABI. A failed decode never partially changes the destination.
+/// The result is cached per thread; this function never reexecutes a command.
+///
+/// # Safety
+/// Same pointer requirements as `l400_result_field`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn l400_result_hex_field(
+    table: u32,
+    row: u32,
+    column: u32,
+    buffer: *mut u8,
+    capacity: u32,
+    length: *mut u32,
+) -> u32 {
+    if length.is_null() || (capacity != 0 && buffer.is_null()) {
+        return 4;
+    }
+    unsafe { length.write(0) };
+    RESULT.with(|last| {
+        let result = last.borrow();
+        let Some(value) = result
+            .as_ref()
+            .and_then(|r| r.tables.get(table as usize))
+            .and_then(|t| t.rows.get(row as usize))
+            .and_then(|r| r.get(column as usize))
+        else {
+            return 2;
+        };
+        let Some(value) = value.as_ref() else {
+            return 1;
+        };
+        if value.len() % 2 != 0 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return 5;
+        }
+        let Ok(required) = u32::try_from(value.len() / 2) else {
+            return 4;
+        };
+        unsafe { length.write(required) };
+        if required > capacity {
+            return 3;
+        }
+        let nibble = |byte: u8| match byte {
+            b'0'..=b'9' => byte - b'0',
+            b'a'..=b'f' => byte - b'a' + 10,
+            b'A'..=b'F' => byte - b'A' + 10,
+            _ => unreachable!("hexadecimal was validated before copying"),
+        };
+        for (index, pair) in value.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+            unsafe {
+                buffer
+                    .add(index)
+                    .write((nibble(pair[0]) << 4) | nibble(pair[1]))
+            };
+        }
+        0
+    })
+}
+
 /// Copy a result field as a NUL-terminated UTF-8 C string, without space padding.
 /// Status codes match `l400_result_field`; length excludes the terminator.
 /// Insufficient capacity includes the required terminator and never truncates.
@@ -165,6 +225,172 @@ pub unsafe extern "C" fn l400_result_message(
 mod tests {
     use super::*;
     use crate::service::ResultTable;
+
+    fn hex_result(value: Option<String>) {
+        store(Response {
+            version: 1,
+            code: "CPF0000".into(),
+            message: String::new(),
+            session: None,
+            tables: vec![ResultTable {
+                columns: vec!["DATA_HEX".into()],
+                rows: vec![vec![value]],
+            }],
+        });
+    }
+
+    #[test]
+    fn hex_preserves_all_bytes_and_trailing_destination_without_cpf_change() {
+        let data: Vec<u8> = (0..=255).collect();
+        let encoded: String = data
+            .iter()
+            .enumerate()
+            .map(|(i, b)| {
+                if i % 2 == 0 {
+                    format!("{b:02x}")
+                } else {
+                    format!("{b:02X}")
+                }
+            })
+            .collect();
+        hex_result(Some(encoded));
+        crate::ffi::set_last_cpf("CPF3202");
+        let mut buffer = [0xa5; 260];
+        let mut length = 99;
+        for _ in 0..2 {
+            assert_eq!(
+                unsafe { l400_result_hex_field(0, 0, 0, buffer.as_mut_ptr(), 260, &mut length) },
+                0
+            );
+            assert_eq!(length, 256);
+            assert_eq!(&buffer[..256], data);
+            assert_eq!(&buffer[256..], [0xa5; 4]);
+        }
+        assert_eq!(crate::ffi::l400_last_cpf_code(), 3202);
+        crate::ffi::clear_last_cpf();
+    }
+
+    #[test]
+    fn hex_size_query_and_small_buffer_leave_complete_destination_unchanged() {
+        hex_result(Some("00ff0180".into()));
+        let mut buffer = [0xa5; 8];
+        let mut length = 99;
+        assert_eq!(
+            unsafe { l400_result_hex_field(0, 0, 0, std::ptr::null_mut(), 0, &mut length) },
+            3
+        );
+        assert_eq!(length, 4);
+        assert_eq!(
+            unsafe { l400_result_hex_field(0, 0, 0, buffer.as_mut_ptr(), 3, &mut length) },
+            3
+        );
+        assert_eq!(length, 4);
+        assert_eq!(buffer, [0xa5; 8]);
+        assert_eq!(
+            unsafe { l400_result_hex_field(0, 0, 0, buffer.as_mut_ptr(), 4, &mut length) },
+            0
+        );
+        assert_eq!(buffer, [0, 255, 1, 128, 0xa5, 0xa5, 0xa5, 0xa5]);
+    }
+
+    #[test]
+    fn hex_invalid_encoding_never_writes_even_a_valid_prefix() {
+        for value in [
+            "0", "00ff0", "00fg", "0x00", "00 ff", " 00", "00\n", "00\0", "éé", "00🦀",
+        ] {
+            hex_result(Some(value.into()));
+            let mut buffer = [0xa5; 16];
+            let mut length = 99;
+            assert_eq!(
+                unsafe { l400_result_hex_field(0, 0, 0, buffer.as_mut_ptr(), 16, &mut length) },
+                5,
+                "{value:?}"
+            );
+            assert_eq!(length, 0);
+            assert_eq!(buffer, [0xa5; 16]);
+        }
+    }
+
+    #[test]
+    fn hex_empty_null_absent_and_invalid_buffers_are_distinct() {
+        let mut buffer = [0xa5; 4];
+        let mut length = 99;
+        hex_result(Some(String::new()));
+        assert_eq!(
+            unsafe { l400_result_hex_field(0, 0, 0, std::ptr::null_mut(), 0, &mut length) },
+            0
+        );
+        assert_eq!(length, 0);
+        assert_eq!(
+            unsafe { l400_result_hex_field(0, 0, 0, buffer.as_mut_ptr(), 4, &mut length) },
+            0
+        );
+        assert_eq!(buffer, [0xa5; 4]);
+        hex_result(None);
+        assert_eq!(
+            unsafe { l400_result_hex_field(0, 0, 0, buffer.as_mut_ptr(), 4, &mut length) },
+            1
+        );
+        assert_eq!(
+            unsafe { l400_result_hex_field(0, 1, 0, buffer.as_mut_ptr(), 4, &mut length) },
+            2
+        );
+        length = 99;
+        assert_eq!(
+            unsafe { l400_result_hex_field(0, 0, 0, std::ptr::null_mut(), 4, &mut length) },
+            4
+        );
+        assert_eq!(length, 99);
+        assert_eq!(
+            unsafe { l400_result_hex_field(0, 0, 0, buffer.as_mut_ptr(), 4, std::ptr::null_mut()) },
+            4
+        );
+        assert_eq!(buffer, [0xa5; 4]);
+    }
+
+    #[test]
+    fn hex_cached_results_are_thread_local_and_error_removes_stale_rows() {
+        hex_result(Some("00ff".into()));
+        std::thread::spawn(|| {
+            let mut buffer = [0xa5; 2];
+            let mut length = 9;
+            assert_eq!(
+                unsafe { l400_result_hex_field(0, 0, 0, buffer.as_mut_ptr(), 2, &mut length) },
+                2
+            );
+            hex_result(Some("abcd".into()));
+        })
+        .join()
+        .unwrap();
+        let mut buffer = [0xa5; 2];
+        let mut length = 9;
+        assert_eq!(
+            unsafe { l400_result_hex_field(0, 0, 0, buffer.as_mut_ptr(), 2, &mut length) },
+            0
+        );
+        assert_eq!(buffer, [0, 255]);
+        store_error("denied".into());
+        assert_eq!(
+            unsafe { l400_result_hex_field(0, 0, 0, buffer.as_mut_ptr(), 2, &mut length) },
+            2
+        );
+        assert_eq!(length, 0);
+        assert_eq!(buffer, [0, 255]);
+    }
+
+    #[test]
+    fn hex_decodes_a_complete_maximum_keyed_payload_without_padding() {
+        hex_result(Some("a5".repeat(64512)));
+        let mut buffer = vec![0xff; 64513];
+        let mut length = 0;
+        assert_eq!(
+            unsafe { l400_result_hex_field(0, 0, 0, buffer.as_mut_ptr(), 64512, &mut length) },
+            0
+        );
+        assert_eq!(length, 64512);
+        assert!(buffer[..64512].iter().all(|b| *b == 0xa5));
+        assert_eq!(buffer[64512], 0xff);
+    }
 
     #[test]
     fn fields_preserve_exact_text_null_empty_and_buffer_boundaries() {

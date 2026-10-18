@@ -281,7 +281,7 @@ int main(void) {
         process = subprocess.Popen(["docker", "exec", "-i", "--user", f"{uid}:{gid}",
             "-e", "L400_USER=ROOT", "-e", "USER=root", "-e", "L400_GROUPS=ROOT", name,
             "/opt/l400-session", "--socket", "/run/probe/runtime.sock", "--json",
-            *(["--structured"] if args.message_files or args.keyed_comparisons or args.keyed_tui_comparisons or args.logical_data_areas else [])],
+            *(["--structured"] if args.message_files or args.keyed_data_queues or args.keyed_comparisons or args.keyed_tui_comparisons or args.logical_data_areas else [])],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
         clients.append(process)
         handshake = response(process)
@@ -520,6 +520,8 @@ int main(void) {
             command(administrator, "CRTDTAQ DTAQ(QGPL/KEYEDEQ) SEQ(*KEYED) KEYLEN(2)")
             command(administrator, "GRTOBJAUT OBJ(QGPL/KEYEDEQ) OBJTYPE(*DTAQ) USER(COMPILEUSER) AUT(*CHANGE)")
             command(administrator, "GRTOBJAUT OBJ(QGPL/KEYEDEQ) OBJTYPE(*DTAQ) USER(NOBODY) AUT(*USE)")
+            from binary_data_queue_probe import exercise_authorities, verify_reopened
+            binary_queue_state = exercise_authorities(administrator, sender, operator, command, verify)
             command(sender, "SNDDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff) MSG('first ✓')")
             command(sender, "SNDDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(01ff) MSG(other-key)")
             command(sender, "SNDDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff) MSG(second)")
@@ -535,6 +537,7 @@ int main(void) {
             verify("equal-key read consumes the oldest matching entry", command(sender, "RCVDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff)")["message"] == "first ✓")
             verify("different key remains untouched", command(sender, "RCVDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(01ff) PEEK(*YES)")["message"] == "other-key")
             stop(); start(); sender, sender_session = client(1001); operator, _ = client(65534)
+            verify_reopened(sender, operator, command, verify, binary_queue_state)
             verify("keyed data survives restart without resurrecting consumed entry", command(sender, peek)["message"] == "second")
             verify("remaining matching entry consumed once after restart", command(sender, "RCVDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff)")["message"] == "second")
             command(sender, "RCVDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff)", False)

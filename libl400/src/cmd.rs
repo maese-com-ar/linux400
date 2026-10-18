@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 56;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 57;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -1318,8 +1318,15 @@ const DTAQ_SEND_PARAMS: &[CommandParameter] = &[
     DTAQ_PARAMS[0],
     DTAQ_CREATE_PARAMS[1],
     CommandParameter {
-        required: true,
+        values: "UTF-8 text; exactly one of MSG or DATAHEX",
         ..DTAQ_PARAMS[1]
+    },
+    CommandParameter {
+        name: "DATAHEX",
+        type_: "CHAR",
+        required: false,
+        values: "1..64512 binary bytes in hexadecimal; exclusive with MSG",
+        default: "",
     },
     DTAQ_REVIEW_ID,
     DTAQ_KEY,

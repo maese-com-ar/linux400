@@ -175,7 +175,7 @@ fn command_fields(command: &str, raw: &str) -> Result<BTreeMap<String, String>> 
         "WRTPFM" => &["FILE", "LIB", "MBR", "KEY", "DATA"],
         "CLRPFM" => &["FILE", "LIB", "MBR", "CONFIRM"],
         "CRTDTAQ" => &["DTAQ", "LIB", "SEQ", "KEYLEN"],
-        "SNDDTAQ" => &["DTAQ", "LIB", "MSG", "OBJID", "KEYHEX"],
+        "SNDDTAQ" => &["DTAQ", "LIB", "MSG", "DATAHEX", "OBJID", "KEYHEX"],
         "RCVDTAQ" => &["DTAQ", "LIB", "WAIT", "OBJID", "KEYHEX", "KEYORDER", "PEEK"],
         "DSPDTAQ" => &["DTAQ", "OBJ", "LIB", "KEYHEX", "KEYORDER"],
         _ => return Err(invalid("Unknown data command")),
@@ -209,6 +209,29 @@ fn exact_key(fields: &BTreeMap<String, String>) -> Result<Option<Vec<u8>>> {
                 .collect()
         })
         .transpose()
+}
+
+fn queue_payload(fields: &BTreeMap<String, String>) -> Result<std::borrow::Cow<'_, [u8]>> {
+    match (fields.get("MSG"), fields.get("DATAHEX")) {
+        (Some(_), None) => Ok(std::borrow::Cow::Borrowed(
+            required(fields, "MSG")?.as_bytes(),
+        )),
+        (None, Some(raw)) => {
+            if raw.is_empty()
+                || raw.len() > 2 * 64512
+                || raw.len() % 2 != 0
+                || !raw.bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                return Err(invalid("DATAHEX must encode 1..64512 exact bytes"));
+            }
+            (0..raw.len())
+                .step_by(2)
+                .map(|n| u8::from_str_radix(&raw[n..n + 2], 16).map_err(invalid))
+                .collect::<Result<Vec<_>>>()
+                .map(std::borrow::Cow::Owned)
+        }
+        _ => Err(invalid("Specify exactly one of MSG or DATAHEX")),
+    }
 }
 fn queue_rows(
     queue: &DataQueue,
@@ -593,10 +616,15 @@ pub fn execute(command: &str, raw: &str) -> Result<String> {
                     return Err(invalid("Reviewed OBJID receive supports WAIT(0) only"));
                 }
             }
+            let payload = (command == "SNDDTAQ")
+                .then(|| queue_payload(&fields))
+                .transpose()?;
             let queue = DataQueue::open(&path).map_err(backend)?;
             match command {
                 "SNDDTAQ" => {
-                    let data = required(&fields, "MSG")?.as_bytes();
+                    let data = payload
+                        .as_deref()
+                        .ok_or_else(|| invalid("Missing payload"))?;
                     if let Some(k) = key.as_deref() {
                         queue.send_keyed(k, data).map_err(backend)?;
                     } else {
@@ -652,6 +680,95 @@ mod tests {
             execute("CRTDTAQ", "DTAQ(QGPL/Q)").unwrap();
         });
         (root, context)
+    }
+
+    #[test]
+    fn binary_send_preserves_all_bytes_for_keyed_and_fifo_without_layout_changes() {
+        let (root, context) = fixture();
+        crate::context::with_context(&context, || {
+            execute("CRTDTAQ", "DTAQ(QGPL/BINARY) SEQ(*KEYED) KEYLEN(1)").unwrap();
+            let bytes: Vec<u8> = (0..=255).collect();
+            let hex: String = bytes.iter().map(|b| format!("{b:02X}")).collect();
+            execute(
+                "SNDDTAQ",
+                &format!("DTAQ(QGPL/BINARY) KEYHEX(01) DATAHEX({hex})"),
+            )
+            .unwrap();
+            let received = receive_keyed_queue("DTAQ(QGPL/BINARY) KEYHEX(01) PEEK(*YES)").unwrap();
+            assert_eq!(received.tables[0].rows[0][7], Some(hex.to_lowercase()));
+            assert_eq!(received.tables[0].rows[0][6], Some("256".into()));
+            execute("SNDDTAQ", &format!("DTAQ(QGPL/Q) DATAHEX({hex})")).unwrap();
+            let queue = DataQueue::open(&root.path().join("QGPL/Q")).unwrap();
+            assert_eq!(queue.read_all().unwrap()[0].1, bytes);
+            assert_eq!(queue.rcvdtaq(0).unwrap(), bytes);
+            assert_eq!(
+                crate::storage::read_u32_attr(
+                    &root.path().join("QGPL/Q"),
+                    crate::storage::L400_DATA_FORMAT_VERSION_ATTR
+                )
+                .unwrap(),
+                Some(crate::storage::L400_DATA_FORMAT_VERSION)
+            );
+        });
+    }
+
+    #[test]
+    fn binary_send_invalid_or_ambiguous_fields_never_enqueue() {
+        let (root, context) = fixture();
+        crate::context::with_context(&context, || {
+            execute("SNDDTAQ", "DTAQ(QGPL/Q) MSG(kept)").unwrap();
+            let queue = DataQueue::open(&root.path().join("QGPL/Q")).unwrap();
+            let before = queue.read_all().unwrap();
+            for value in [
+                "DATAHEX('')",
+                "DATAHEX(0)",
+                "DATAHEX(0g)",
+                "DATAHEX(0x00)",
+                "DATAHEX(' 00')",
+                "DATAHEX('00 ')",
+                "MSG(text) DATAHEX(00)",
+                "",
+            ] {
+                assert!(
+                    execute("SNDDTAQ", &format!("DTAQ(QGPL/Q) {value}")).is_err(),
+                    "{value}"
+                );
+                assert_eq!(queue.read_all().unwrap(), before);
+            }
+            assert!(
+                execute(
+                    "SNDDTAQ",
+                    &format!("DTAQ(QGPL/Q) DATAHEX({})", "00".repeat(64513))
+                )
+                .is_err()
+            );
+            assert_eq!(queue.read_all().unwrap(), before);
+        });
+    }
+
+    #[test]
+    fn binary_send_maximum_and_legacy_text_reopen_without_conversion() {
+        let (root, context) = fixture();
+        crate::context::with_context(&context, || {
+            execute("CRTDTAQ", "DTAQ(QGPL/BINARY) SEQ(*KEYED) KEYLEN(1)").unwrap();
+            let hex = "a5".repeat(64512);
+            execute(
+                "SNDDTAQ",
+                &format!("DTAQ(QGPL/BINARY) KEYHEX(01) DATAHEX({hex})"),
+            )
+            .unwrap();
+            execute("SNDDTAQ", "DTAQ(QGPL/BINARY) KEYHEX(01) MSG('✓ legacy')").unwrap();
+            let queue = DataQueue::open(&root.path().join("QGPL/BINARY")).unwrap();
+            assert_eq!(
+                queue.receive_keyed_eq(&[1], 0, false).unwrap(),
+                vec![0xa5; 64512]
+            );
+            assert_eq!(
+                queue.receive_keyed_eq(&[1], 0, false).unwrap(),
+                "✓ legacy".as_bytes()
+            );
+            assert!(queue.receive_keyed_eq(&[1], 0, false).is_err());
+        });
     }
     #[test]
     fn structured_display_preserves_binary_identity_and_non_consuming_empty_queue() {

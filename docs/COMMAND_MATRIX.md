@@ -1,5 +1,10 @@
 # Linux/400 command matrix
 
+Metadata57/D05AI: SNDDTAQ admite exactamente uno de MSG o DATAHEX, este último
+1–64512 bytes binarios. C/COBOL extrae DATA_HEX/KEYHEX mediante
+l400_result_hex_field desde el resultado guardado, sin nuevo receive ni retry.
+Recibo keyed exacto; FIFO conserva recepción legacy lossy. [Contrato](architecture/D05AI-binary-queue-abi.md).
+
 Metadata55/catalog7: `L400JRNRCV` crea, lista, consulta historial y retira por
 nombre/ID confirmado receivers sellados del PF. `L400DSPJRN RCVID(id)` consulta
 su metadata con *ALL actual. [Contrato](architecture/D04B-journal-receivers.md).
@@ -22,7 +27,7 @@ Metadata49/D05AC: DSPDTAQ estructurado acepta seis operadores y filas con clave 
 
 Metadata50/D05AD: vistas de jobs incluyen observación de proceso verificada por PID/boot/start, CPU acumulada y RSS estimado; TUI conserva comando activo/histórico. No recursos agregados ni aceptación full.
 
-Fuente: `libl400/src/cmd.rs`, `libl400/src/bin/l400cmd.rs`, `libl400/src/ffi_commands.rs`, TUI y scripts de test al 2026-06-04.
+Fuente: `libl400/src/cmd.rs`, `libl400/src/bin/l400cmd.rs`, `libl400/src/ffi_commands.rs`, TUI y scripts de test; continuaciones verificadas en `docs/plan/resume.md` hasta2026-10-18.
 
 Niveles: L0 `planned`, L1 `stub-visible`, L2 `partial`, L3 `operational`, L4 `ibmi-shaped`, L5 `release-gated`.
 
@@ -108,8 +113,8 @@ Referencias IBM i 7.6 usadas por las etiquetas de `ibm_source`:
 | ADDPFM | Database files | L2 partial | Adds a named member to the current PF backend | PF gap | `libl400/tests/command_contract.rs`; integration qualification pending | database |
 | WRTPFM | Database files | L2 partial | Writes KEY/DATA to an existing PF member with validation and Change authority | PF gap | `libl400/tests/command_contract.rs`; integration qualification pending | database |
 | CRTDTAQ | Data queues | L2 partial | Creates a queue in an authorized library through the current backend | DTAQ viewer depends on existing objects | `libl400/tests/command_contract.rs`; integration qualification pending | data-queue |
-| SNDDTAQ | Data queues | L2 partial | Authenticated service persists with Change authority; optional OBJID rejects replaced reviewed target | F6 send draft/Enter once/F12 cancel, same peer | `test_authenticated_messages.py --data-queue-ui`, unit tests; operational qualification pending | data-queue |
-| RCVDTAQ | Data queues | L2 partial | Authenticated FIFO receive; reviewed OBJID supports WAIT(0) only, authority/identity revalidated | F7 confirms current FIFO head, failed ACK has no replay | `test_authenticated_messages.py --data-queue-ui`, unit tests; keyed queues/lifecycle/full pending | data-queue |
+| SNDDTAQ | Data queues | L2 partial | Authenticated Change authority; exactly one MSG or DATAHEX; optional OBJID pins reviewed target | F6 text draft/Enter once/F12 cancel; explicit DATAHEX binary input through commands | `test_authenticated_messages.py --keyed-data-queues`, `test_binary_data_queue_abi.py`; operational qualification pending | data-queue |
+| RCVDTAQ | Data queues | L2 partial | FIFO legacy text and keyed exact DATA_HEX receipt; reviewed OBJID supports WAIT(0), authority/identity revalidated | F7 confirms current head/match; cached binary extraction does not replay receive | `test_authenticated_messages.py --data-queue-ui --keyed-data-queues`, `test_binary_data_queue_abi.py`; general ABI/lifecycle/full pending | data-queue |
 | DSPDTAQ | Data queues | L2 partial | Non-consuming authenticated binary structured display, 1024 entries/128KiB payload bound | Same-session viewer, cache purged on errors, F4/F5/F21 | `test_authenticated_messages.py --data-queue-ui`, strict decoder/bounded reader unit tests; operational qualification pending | data-queue |
 
 ## Known phase-0 gaps
