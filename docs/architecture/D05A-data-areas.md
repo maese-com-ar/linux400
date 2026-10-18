@@ -2,6 +2,10 @@
 
 Estado: parcial F05, sin aceptación G05. El servicio comparte namespace y autoridades D01/D02/D03 y el journal de filesystem existente. No cambia el alcance maestro.
 
+Extensión 2026-10-18: [D05AH](D05AH-logical-data-areas.md) añade flags `*LGL`
+0/1 con `LEN(1)` explícito y cambios de valor completo. El contrato y formato
+`*CHAR` inicial documentados abajo se conservan; no se convierten datos existentes.
+
 ## Contrato implementado
 
 `CRTDTAARA DTAARA(lib/name) TYPE(*CHAR) LEN(1..2000) VALUE(text) TEXT(text)` crea un objeto `*DTAARA` privado, propietario autenticado, PUBLIC EXCLUDE. TYPE y LEN son obligatorios; VALUE omitido inicializa espacios. El payload ocupa longitud fija en bytes, admite ASCII imprimible y preserva espacios finales. No se admite truncamiento, Unicode/control/NUL ni tipos numéricos: fallan explícitamente. Bibliotecas/QTEMP y resolución de nombres usan contexto del servicio; el cliente no suministra identidad. Una colisión con cualquier objeto o archivo PostgreSQL rechaza creación.

@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 55;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 56;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -2440,14 +2440,14 @@ const DATA_AREA_CREATE_PARAMS: &[CommandParameter] = &[
         name: "TYPE",
         type_: "CHAR",
         required: true,
-        values: "*CHAR",
+        values: "*CHAR,*LGL",
         default: "",
     },
     CommandParameter {
         name: "LEN",
         type_: "DEC",
         required: true,
-        values: "1..2000",
+        values: "CHAR:1..2000; LGL:1",
         default: "",
     },
     CommandParameter {
@@ -3015,7 +3015,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "CRTDTAARA",
-        text: "Create authenticated character data area",
+        text: "Create authenticated character or logical data area",
         authority: "*CHANGE",
         parameters: DATA_AREA_CREATE_PARAMS,
     },

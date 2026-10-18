@@ -38,6 +38,7 @@ def main():
     parser.add_argument("--retired-waits", action="store_true")
     parser.add_argument("--retained-capacity", action="store_true")
     parser.add_argument("--data-area-programs", action="store_true")
+    parser.add_argument("--logical-data-areas", action="store_true", help="Typed LGL flags, real C/CL, authority and restart; requires --data-area-programs")
     parser.add_argument("--data-queue-ui", action="store_true")
     parser.add_argument("--keyed-data-queues", action="store_true")
     parser.add_argument("--keyed-data-queue-ui", action="store_true")
@@ -67,6 +68,8 @@ def main():
         parser.error("--msgf-send requires --message-files --program-probes")
     if args.data_area_programs and not args.program_probes:
         parser.error("--data-area-programs requires --program-probes")
+    if args.logical_data_areas and not args.data_area_programs:
+        parser.error("--logical-data-areas requires --data-area-programs")
     if args.job_waits and not (args.job_sessions and args.operator_ui):
         parser.error("--job-waits requires --job-sessions and --operator-ui")
     if args.batch_spool and not (args.job_sessions and args.operator_ui):
@@ -166,6 +169,11 @@ int main(void) {
                     paths.append(program_dir / binary)
 
         if args.data_area_programs:
+            if args.logical_data_areas:
+                from logical_data_area_probe import prepare
+                for path in prepare(program_dir, args.bin_dir.resolve(), environment):
+                    names.append(path.name)
+                    paths.append(path)
             for binary, length, selection in [("area_exact",8,"POS(3) LEN(4)"),("area_large",2000,""),("area_small",3,""),("area_dynamic",3,"LEN(&N)")]:
                 source = program_dir / (binary + ".clp")
                 source.write_text(f"PGM\nDCL VAR(&DATA) TYPE(*CHAR) LEN({length}) VALUE('OLD')\nDCL VAR(&N) TYPE(*DEC) VALUE(8)\nRTVDTAARA DTAARA(QGPL/AREAPROBE) {selection} CLVAR(&DATA)\nMONMSG MSGID(CPF0000) EXEC(SNDPGMMSG MSG('READ_FAILED'))\nSNDPGMMSG MSG(&DATA)\nENDPGM\n")
@@ -273,7 +281,7 @@ int main(void) {
         process = subprocess.Popen(["docker", "exec", "-i", "--user", f"{uid}:{gid}",
             "-e", "L400_USER=ROOT", "-e", "USER=root", "-e", "L400_GROUPS=ROOT", name,
             "/opt/l400-session", "--socket", "/run/probe/runtime.sock", "--json",
-            *(["--structured"] if args.message_files or args.keyed_comparisons or args.keyed_tui_comparisons else [])],
+            *(["--structured"] if args.message_files or args.keyed_comparisons or args.keyed_tui_comparisons or args.logical_data_areas else [])],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
         clients.append(process)
         handshake = response(process)
@@ -727,6 +735,10 @@ int main(void) {
             administrator, _ = client(0)
             command(administrator,"CRTDTAARA DTAARA(QGPL/AREAPROBE) TYPE(*CHAR) LEN(8) VALUE(ABCX)")
             command(administrator,"GRTOBJAUT OBJ(QGPL/AREAPROBE) OBJTYPE(*DTAARA) USER(COMPILEUSER) AUT(*USE)")
+            if args.logical_data_areas:
+                from logical_data_area_probe import exercise as exercise_logical
+                # The program adapter is defined below and the logical run is
+                # placed immediately before the already-required restart.
             def area_program(binary, uid=1001, configured=True):
                 arguments=["docker","exec","--user",f"{uid}:{uid}","-e","L400_USER=ROOT", "-e","L400_GROUPS=ROOT"]
                 if configured:
@@ -745,6 +757,8 @@ int main(void) {
             result=area_program("area_exact")
             verify("CL data area revoked USE blocks retrieval", "READ_FAILED" in result.stdout and "CX" not in result.stdout)
             command(administrator,"GRTOBJAUT OBJ(QGPL/AREAPROBE) OBJTYPE(*DTAARA) USER(COMPILEUSER) AUT(*USE)")
+            if args.logical_data_areas:
+                logical_state = exercise_logical(administrator, client, command, close, verify, area_program, run, name)
             close(administrator)
             close(sender)
             close(operator)
@@ -755,6 +769,9 @@ int main(void) {
             administrator, _ = client(0)
             result=area_program("area_exact")
             verify("CL data area result survives actual runtime restart without consumption",result.returncode==0 and "CX      \n" in result.stdout)
+            if args.logical_data_areas:
+                from logical_data_area_probe import verify_reopened as verify_logical_reopened
+                verify_logical_reopened(administrator, command, verify, area_program, logical_state)
             command(administrator,"DLTOBJ OBJ(QGPL/AREAPROBE) CONFIRM(*YES)")
             large_value="Z"*2000
             command(administrator,"CRTDTAARA DTAARA(QGPL/AREAPROBE) TYPE(*CHAR) LEN(2000) VALUE('"+large_value+"')")

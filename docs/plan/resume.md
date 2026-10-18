@@ -2,6 +2,53 @@
 
 Revisión: 2026-10-18. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## R06/F05: áreas lógicas y bridge C/CL —2026-10-18
+
+Parte de `f013e728663736aab87d20e96f23a2c0b92145d9`, conservado con su
+checkpoint de 55776269 bytes, SHA256
+6897cd5e584c066bf862b3e8c5b44a6f3bbd7a7f4647cf149f599f87e41058a2.
+La reconexión de las04:52 encontró el mismo host/boot y preservó el WIP en otro
+tar completo restaurado, sin reemplazar el entorno. Todos los respaldos previos
+siguen intactos. Drive4852bf0 no incluye los incrementos locales posteriores.
+
+Metadata56 amplía CRTDTAARA con TYPE(*LGL), LEN(1) obligatorio y VALUE exacto0/1,
+con default0. CHGDTAARA cambia sólo el valor completo; DSPDTAARA/RTVDTAARA
+identifican *LGL y devuelven texto en la ABI común. Formato L4A2 tipado estricto,
+sin conversión ni reescritura del L4A1 CHAR existente; un lector anterior rechaza
+L4A2. Se mantienen journal, locks, autoridades vigentes, revocación y QTEMP por
+job. No cambia el tipo de objeto *DTAARA ni la política kernel.
+[Contrato D05AH](../architecture/D05AH-logical-data-areas.md).
+
+C nativo comprueba tipo, cambio, buffer exacto de un byte y rechazo sin mutación.
+CL compilado recupera en CHAR1 y compara '0'/'1'; denegación limpia el destino y
+no produce un valor falso o stale. Pruebas con UIDs kernel reales, grants/revoke,
+entorno falsificado, QTEMP aislado, payload corrupto, colisión, rename/borrado y
+reinicio real del runtime. Corrupción y reparación del fixture sólo manipulan
+el objeto sintético privado; el servicio rechaza leer/cambiar y no lo repara.
+
+Build locked/offline, formato y Clippy estricto PASS. Cuatro pruebas nuevas,
+901 tests Rust y79 Python PASS; terminal PTY, rechazo de peers ambiguos6,
+mensajes completos821 y spool/writers1112 PASS. Gate RC precompilado PASS,
+con DDS67, smokes, backup frío sled mediante rsync real y upgrade de metadata;
+eBPF build y QEMU instalado omitidos. Conteos repetidos o de submatrices se
+solapan y no se suman. Evidencia en `evidence/logical-data-areas-20261018` del
+entorno guardado. Regresión PostgreSQL completa:414 PASS, partial/exit2 por la
+matriz positiva entre namespaces, que el mapa UID/GID real `1000 0 1` impide
+certificar. Incluye C/CL/COBOL, cursores1005, batch largo, cancelación SQL,
+journal/receivers y crash/reinicio; el recorrido bloqueado no se cuenta como PASS.
+
+Pendientes: tipos numéricos/Unicode, CL DCL *LGL y ABI booleana nativa, locks de
+aplicación, transacciones entre objetos/SQL, backup de sistema, identidad entre
+boots/hosts y aceptación operacional. IBM docs no disponibles mediante la
+herramienta de lectura: este contrato Linux/400 con LEN explícito no certifica
+compatibilidad IBM completa. No califica ARM64 RestrictSUIDSGID real, ISO con
+autenticación/C/batch/PostgreSQL/instalación/persistencia/reinicio, BPF/ZFS/full ni
+QA humana. Sin cambios de seguridad del host, infraestructura o dependencias;
+sin GitHub, uploads, tags o releases. El cierre local incluye commit y tar
+acumulativo restaurado; comprobante externo al árbol en
+`logical-data-areas-checkpoint-verification.json`. El cierre comprende únicamente
+este incremento de áreas *LGL.
+
 ## R07: backup lógico del componente PostgreSQL —2026-10-18
 
 Parte de `2dfbcb1b2fe5e80a3529dd0cbed7296ef5a97a04`; se conserva su tar de

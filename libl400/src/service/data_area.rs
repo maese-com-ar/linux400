@@ -1,4 +1,4 @@
-//! Authenticated fixed-length character data areas, persisted by catalog journal.
+//! Authenticated character/logical data areas, persisted by catalog journal.
 use super::{CommandOutput, ResultTable};
 use crate::{
     auth::{L400Authority, L400Identity},
@@ -13,17 +13,46 @@ fn invalid(message: impl std::fmt::Display) -> Error {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-struct Area(Vec<u8>);
+enum Kind {
+    Character,
+    Logical,
+}
+#[derive(Debug, PartialEq, Eq)]
+struct Area(Vec<u8>, Kind);
 impl Area {
     fn new(length: usize, value: &str) -> Result<Self> {
         if !(1..=LIMIT).contains(&length) {
             return Err(invalid("LEN must be 1..2000"));
         }
-        let mut area = Self(vec![b' '; length]);
+        let mut area = Self(vec![b' '; length], Kind::Character);
         area.change(0, length, value)?;
         Ok(area)
     }
+    fn logical(length: usize, value: &str) -> Result<Self> {
+        if length != 1 {
+            return Err(invalid("TYPE(*LGL) requires LEN(1)"));
+        }
+        let mut area = Self(vec![b'0'], Kind::Logical);
+        area.change(0, 1, value)?;
+        Ok(area)
+    }
+    fn type_name(&self) -> &'static str {
+        match self.1 {
+            Kind::Character => "*CHAR",
+            Kind::Logical => "*LGL",
+        }
+    }
     fn decode(bytes: &[u8]) -> Result<Self> {
+        if bytes.starts_with(b"L4A2") {
+            if bytes.len() != 8
+                || bytes[4] != b'L'
+                || bytes[5..7] != [0, 1]
+                || !matches!(bytes[7], b'0' | b'1')
+            {
+                return Err(invalid("Corrupt or unsupported typed data area"));
+            }
+            return Ok(Self(vec![bytes[7]], Kind::Logical));
+        }
         if !bytes.starts_with(b"L4A1") || bytes.len() < 6 {
             return Err(invalid("Invalid data area format"));
         }
@@ -34,10 +63,13 @@ impl Area {
         {
             return Err(invalid("Corrupt data area value"));
         }
-        Ok(Self(bytes[6..].to_vec()))
+        Ok(Self(bytes[6..].to_vec(), Kind::Character))
     }
     fn encode(&self) -> Vec<u8> {
-        let mut bytes = b"L4A1".to_vec();
+        let mut bytes = match self.1 {
+            Kind::Character => b"L4A1".to_vec(),
+            Kind::Logical => b"L4A2L".to_vec(),
+        };
         bytes.extend_from_slice(&(self.0.len() as u16).to_be_bytes());
         bytes.extend_from_slice(&self.0);
         bytes
@@ -69,6 +101,18 @@ impl Area {
         Ok((start, length))
     }
     fn change(&mut self, start: usize, length: usize, value: &str) -> Result<()> {
+        if self.1 == Kind::Logical {
+            if start != 0 || length != 1 {
+                return Err(invalid(
+                    "Logical data areas require the complete POS(1) LEN(1) range",
+                ));
+            }
+            if !matches!(value, "0" | "1") {
+                return Err(invalid("Logical VALUE must be exactly 0 or 1"));
+            }
+            self.0[0] = value.as_bytes()[0];
+            return Ok(());
+        }
         if value.len() > length || !value.bytes().all(|b| (32..=126).contains(&b)) {
             return Err(invalid(
                 "VALUE requires printable ASCII and must fit the selected range",
@@ -123,18 +167,22 @@ pub(super) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result
         object::resolve_object_path(&root, spec, creating.then_some("*CURLIB")).map_err(invalid)?;
     if creating {
         library(&path, L400Authority::Change)?;
-        if fields.get("TYPE").map(String::as_str) != Some("*CHAR") {
-            return Err(invalid("Only TYPE(*CHAR) is implemented"));
-        }
         let length = fields
             .get("LEN")
             .ok_or_else(|| invalid("LEN is required"))?
             .parse::<usize>()
             .map_err(invalid)?;
-        let area = Area::new(
-            length,
-            fields.get("VALUE").map(String::as_str).unwrap_or(""),
-        )?;
+        let area = match fields.get("TYPE").map(String::as_str) {
+            Some("*CHAR") => Area::new(
+                length,
+                fields.get("VALUE").map(String::as_str).unwrap_or(""),
+            )?,
+            Some("*LGL") => Area::logical(
+                length,
+                fields.get("VALUE").map(String::as_str).unwrap_or("0"),
+            )?,
+            _ => return Err(invalid("TYPE requires *CHAR or *LGL")),
+        };
         let text = fields.get("TEXT").map(String::as_str).unwrap_or("");
         if text.len() > 256 || text.contains('\0') {
             return Err(invalid("Invalid data area text"));
@@ -200,7 +248,7 @@ pub(super) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result
                 .map(String::from)
                 .collect(),
             rows: vec![vec![
-                Some("*CHAR".into()),
+                Some(area.type_name().into()),
                 Some(area.0.len().to_string()),
                 Some((start + 1).to_string()),
                 Some(length.to_string()),
@@ -213,6 +261,119 @@ pub(super) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn logical_format_is_distinct_and_legacy_bytes_stay_character() {
+        for value in ["0", "1"] {
+            let area = Area::logical(1, value).unwrap();
+            assert_eq!(
+                area.encode(),
+                [b"L4A2L\0\x01".as_slice(), value.as_bytes()].concat()
+            );
+            assert_eq!(Area::decode(&area.encode()).unwrap(), area);
+            assert_eq!(area.type_name(), "*LGL");
+            let character = Area::new(1, value).unwrap();
+            assert_eq!(
+                character.encode(),
+                [b"L4A1\0\x01".as_slice(), value.as_bytes()].concat()
+            );
+            assert_eq!(
+                Area::decode(&character.encode()).unwrap().type_name(),
+                "*CHAR"
+            );
+        }
+        let original = Area::logical(1, "0").unwrap().encode();
+        for end in 0..original.len() {
+            assert!(Area::decode(&original[..end]).is_err());
+        }
+        for index in [4, 5, 6, 7] {
+            let mut bad = original.clone();
+            bad[index] = b'X';
+            assert!(Area::decode(&bad).is_err());
+        }
+        let mut bad = original;
+        bad.push(b'0');
+        assert!(Area::decode(&bad).is_err());
+    }
+    #[test]
+    fn logical_change_is_exact_whole_value_and_invalid_input_never_mutates() {
+        for length in [0, 2, 2000, usize::MAX] {
+            assert!(Area::logical(length, "0").is_err());
+        }
+        let mut area = Area::logical(1, "0").unwrap();
+        area.change(0, 1, "1").unwrap();
+        let expected = area.encode();
+        for value in [
+            "", "01", "TRUE", "FALSE", "*ON", "*OFF", " 1", "1 ", "2", "-1", "á", "\0",
+        ] {
+            assert!(area.change(0, 1, value).is_err(), "{value:?}");
+            assert_eq!(area.encode(), expected);
+        }
+        for (start, length) in [(0, 0), (0, 2), (1, 1), (usize::MAX, 1)] {
+            assert!(area.change(start, length, "0").is_err());
+        }
+        assert_eq!(area.encode(), expected);
+        assert_eq!(area.range(&BTreeMap::new()).unwrap(), (0, 1));
+        assert!(area.range(&[("POS".into(), "2".into())].into()).is_err());
+    }
+    #[test]
+    fn logical_persistence_and_catalog_lifecycle_preserve_type_and_false_default() {
+        let (root, context) = fixture();
+        crate::context::with_context(&context, || {
+            execute(None, "CRTDTAARA", "DTAARA(QGPL/FLAG) TYPE(*LGL) LEN(1)").unwrap();
+            let data = execute(None, "DSPDTAARA", "DTAARA(QGPL/FLAG)").unwrap();
+            assert_eq!(
+                data.tables[0].rows[0],
+                vec![
+                    Some("*LGL".into()),
+                    Some("1".into()),
+                    Some("1".into()),
+                    Some("1".into()),
+                    Some("0".into())
+                ]
+            );
+            execute(None, "CHGDTAARA", "DTAARA(QGPL/FLAG) VALUE(1)").unwrap();
+            super::super::filesystem::recover(root.path()).unwrap();
+            super::super::catalog::execute(None, "RNMOBJ", "OBJ(QGPL/FLAG) NEWNAME(FLAG2)")
+                .unwrap();
+            assert_eq!(
+                execute(None, "RTVDTAARA", "DTAARA(QGPL/FLAG2)")
+                    .unwrap()
+                    .message,
+                "1"
+            );
+            let path = root.path().join("QGPL/FLAG2");
+            let original = xattr::get(&path, VALUE_ATTR).unwrap().unwrap();
+            for request in [
+                "DTAARA(QGPL/FLAG2) VALUE(01)",
+                "DTAARA(QGPL/FLAG2) POS(2) VALUE(0)",
+                "DTAARA(QGPL/FLAG2) LEN(2) VALUE(0)",
+            ] {
+                assert!(execute(None, "CHGDTAARA", request).is_err());
+                assert_eq!(xattr::get(&path, VALUE_ATTR).unwrap().unwrap(), original);
+            }
+            super::super::catalog::execute(None, "DLTOBJ", "OBJ(QGPL/FLAG2) CONFIRM(*YES)")
+                .unwrap();
+            assert!(!path.exists());
+        });
+    }
+    #[test]
+    fn malformed_logical_payload_cannot_be_repaired_by_a_change_command() {
+        let (root, context) = fixture();
+        crate::context::with_context(&context, || {
+            execute(
+                None,
+                "CRTDTAARA",
+                "DTAARA(QGPL/FLAG) TYPE(*LGL) LEN(1) VALUE(1)",
+            )
+            .unwrap();
+            let path = root.path().join("QGPL/FLAG");
+            let bad = b"L4A2L\0\x01X";
+            xattr::set(&path, VALUE_ATTR, bad).unwrap();
+            assert!(execute(None, "DSPDTAARA", "DTAARA(QGPL/FLAG)").is_err());
+            assert!(execute(None, "CHGDTAARA", "DTAARA(QGPL/FLAG) VALUE(0)").is_err());
+            assert_eq!(xattr::get(&path, VALUE_ATTR).unwrap().unwrap(), bad);
+        });
+    }
     #[test]
     fn fixed_length_roundtrip_and_range_padding() {
         let mut area = Area::new(8, "ABC").unwrap();
