@@ -1,10 +1,12 @@
 """Offline release/repository coherence; no download or rootfs acceptance."""
 import os
+import json
 from pathlib import Path
 import subprocess
 import tempfile
 import tarfile
 import unittest
+import sys
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'build/build_alpine_base.sh'
 
@@ -100,6 +102,78 @@ sys.exit(22 if os.environ['MODE']=='http-error' else 0)
             self.assertIn('cached Alpine minirootfs is invalid',result.stderr)
             self.assertEqual(cached.read_bytes(),b'previous interrupted download')
             self.assertFalse((root/'request').exists())
+
+    def packaging(self, root, action, path=None, **extra):
+        environment = dict(os.environ, L400_SRC_DIR=str(root/'source'),
+                           OUTPUT_DIR=str(root/'output'), ROOTFS_DIR=str(root/'rootfs'))
+        for key in ('ALPINE_RELEASE', 'ALPINE_VERSION'):
+            environment.pop(key, None)
+        if path is not None:
+            environment['PATH'] = str(path)
+        environment.update(extra)
+        return subprocess.run(['/bin/bash', '-c', 'source "$1"; '+action, 'packaging', str(SCRIPT)],
+                              env=environment, capture_output=True, text=True, timeout=10)
+
+    def test_missing_apk_fails_before_touching_previous_rootfs_or_building(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);(root/'tools').mkdir();(root/'rootfs').mkdir()
+            marker=root/'rootfs/previous';marker.write_text('preserve')
+            result=self.packaging(root,'main',root/'tools')
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn('apk is required',result.stderr)
+            self.assertNotIn('Rootfs Linux/400 listo',result.stdout)
+            self.assertEqual(marker.read_text(),'preserve')
+            self.assertFalse((root/'output').exists())
+
+    def apk(self, root, fail_update=False):
+        tools=root/'tools';tools.mkdir()
+        (root/'rootfs/etc/apk').mkdir(parents=True)
+        executable=tools/'apk'
+        executable.write_text(f'#!{sys.executable}\nimport sys,json,os\n'
+            'with open(os.environ["APK_REQUESTS"],"a") as stream: stream.write(json.dumps(sys.argv[1:])+"\\n")\n'
+            f'sys.exit(23 if {fail_update!r} and "update" in sys.argv else 0)\n')
+        executable.chmod(0o700)
+        return self.packaging(root,'status=0; maybe_install_extra_packages || status=$?; exit "$status"',
+                              str(tools)+os.pathsep+os.environ['PATH'],APK_REQUESTS=str(root/'requests'))
+
+    def test_required_package_request_targets_rootfs_and_includes_cobol_runtime(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);result=self.apk(root)
+            self.assertEqual(result.returncode,0,result.stderr)
+            requests=[json.loads(line) for line in (root/'requests').read_text().splitlines()]
+            self.assertEqual(len(requests),2)
+            for request in requests:
+                self.assertEqual(request[:2],['--root',str(root/'rootfs')])
+            self.assertEqual(requests[0][-1],'update')
+            for package in ['gnucobol','gcc','musl-dev','postgresql18-client','python3']:
+                self.assertIn(package,requests[1])
+            repositories=(root/'rootfs/etc/apk/repositories').read_text()
+            self.assertIn('/v3.24/community',repositories)
+            self.assertNotIn('/edge/',repositories)
+
+    def test_failed_apk_update_does_not_continue_to_add_or_report_ready(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);result=self.apk(root,True)
+            self.assertEqual(result.returncode,23)
+            self.assertEqual(len((root/'requests').read_text().splitlines()),1)
+            self.assertNotIn('Rootfs Linux/400 listo',result.stdout)
+
+    def test_old_userspace_missing_backup_tool_cannot_replace_previous_rootfs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);(root/'rootfs').mkdir();marker=root/'rootfs/previous';marker.write_text('preserve')
+            userspace=root/'output/userspace'
+            for subdirectory in ['bin','lib','include']:(userspace/subdirectory).mkdir(parents=True)
+            for name in ['os400-tui','l400-loader','c400c','cob400c','l400-dds','clc','l400cmd',
+                         'l400-runtime','l400-session','sbmjob','l400-bootstrap']:
+                p=userspace/'bin'/name;p.write_text('#!/bin/sh\nexit 0\n');p.chmod(0o700)
+            for name in ['lib/libl400.a','include/l400_runtime.h','include/l400-runtime.cpy','profile']:
+                (userspace/name).write_text('synthetic fixture')
+            build=root/'source/scripts/build/build_userspace.sh';build.parent.mkdir(parents=True)
+            build.write_text('#!/bin/sh\nexit 0\n');build.chmod(0o700)
+            result=self.packaging(root,'ensure_userspace')
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn('required userspace artifacts are missing',result.stderr)
+            self.assertEqual(marker.read_text(),'preserve')
 
 
 if __name__ == '__main__':

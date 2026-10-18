@@ -40,6 +40,12 @@ credenciales de jobs. Formato inicial limitado al mismo namespace/boot y NSS
 sin cambios; no incluye filesystem, migración de identidad, backup de sistema
 o replay. La calificación instalada y los objetivos G09/RPO/RTO siguen abiertos.
 
+[D07A](architecture/D07A-distribution-toolchain.md) hace obligatorias las
+herramientas del rootfs, incorpora GnuCOBOL y pg-backup y añade comprobación
+nativa C/COBOL antes de declarar la construcción lista. Staging y herramientas
+nativas Cloud están probados; instalación Alpine/chroot e ISO permanecen sin
+calificar. La ausencia de apk produce fallo antes de reemplazar el rootfs.
+
 | Área | Alcance implementado |
 | --- | --- |
 | Objetos | Bibliotecas, tipos xattr, identidad persistente, descripción, autoridades, copia, rename y eliminación recuperable. Catálogo común de consulta para objetos y PF/LF. |

@@ -160,3 +160,19 @@ rootfs, ISO ni compatibilidad completa. Herramientas Debian de usuario y QEMU
 TCG/OVMF están preparadas; sonda admite --firmware-dir y --qemu-data-dir sin
 cambiar defaults, límites, assertions ni perfil. Sin push hasta nuevos minutos
 Actions conforme instrucción vigente.
+
+## GnuCOBOL y contrato del rootfs —2026-10-18
+
+[GNU oficial](https://gnucobol.sourceforge.io/) sigue publicando3.2 como release
+actual. Las sondas nativas usan el GnuCOBOL3.2 ya cacheado, sin nueva instalación.
+[Metadata Alpine edge](https://pkgs.alpinelinux.org/package/edge/community/x86_64/gnucobol)
+reporta gnucobol3.2-r0 y gcc/gmp-dev/musl-dev/libcob4; sólo confirma nombre y
+contrato de ese canal. Las páginas v3.24/x86_64 y aarch64 no fueron accesibles:
+no se presume disponibilidad ni se cambia la rama estable seleccionada.
+D07A incorpora gnucobol al pedido obligatorio y exige compilación C/COBOL real
+con los artefactos instalados antes de anunciar rootfs listo. En Cloud se
+verifican artefactos glibc privados y staging, no paquetes Alpine/musl. Apk falta
+en el host y el preflight falla antes de descarga/build/reemplazo. No se instala
+apk, agrega emulación o usa edge/mirrors para sortear bloqueos. El CONNECT403
+anterior permanece histórico; no acredita una cuota actual. Sin pulls, GitHub
+ni cambios de dependencias Cargo, herramientas de host o infraestructura.

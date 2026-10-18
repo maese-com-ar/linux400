@@ -18,6 +18,10 @@ USERSPACE_DIR="${OUTPUT_DIR}/userspace"
 RUNTIME_DIR="${L400_SRC_DIR}/scripts/runtime"
 MINIROOT="alpine-minirootfs-${ALPINE_RELEASE}-${ARCH}.tar.gz"
 MINIROOT_URL="https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION}/releases/${ARCH}/${MINIROOT}"
+ROOTFS_USERSPACE_BINARIES=(
+    os400-tui l400-loader c400c cob400c l400-dds clc l400cmd
+    l400-runtime l400-session sbmjob l400-bootstrap l400-pg-backup
+)
 COMMAND_BINARIES=(
     WRKSYSSTS
     WRKACTJOB
@@ -100,6 +104,16 @@ COMMAND_BINARIES=(
     DSPDTAQ
 )
 
+require_rootfs_builder() {
+    local tool
+    for tool in apk chroot; do
+        if ! command -v "${tool}" >/dev/null 2>&1; then
+            echo "ERROR: ${tool} is required; an incomplete rootfs will not be published." >&2
+            return 1
+        fi
+    done
+}
+
 copy_binary_with_runtime() {
     local binary="$1"
     local resolved=""
@@ -172,11 +186,24 @@ download_minrootfs() {
     mv "${temporary}" "${OUTPUT_DIR}/${MINIROOT}"
 }
 
+userspace_inputs_available() {
+    local binary
+    for binary in "${ROOTFS_USERSPACE_BINARIES[@]}"; do
+        [ -x "${USERSPACE_DIR}/bin/${binary}" ] || return 1
+    done
+    [ -s "${USERSPACE_DIR}/profile" ] && \
+        [ -f "${USERSPACE_DIR}/lib/libl400.a" ] && \
+        [ -f "${USERSPACE_DIR}/include/l400_runtime.h" ] && \
+        [ -f "${USERSPACE_DIR}/include/l400-runtime.cpy" ]
+}
+
 ensure_userspace() {
-    if [ ! -x "${USERSPACE_DIR}/bin/os400-tui" ] || \
-        [ ! -x "${USERSPACE_DIR}/bin/l400-bootstrap" ] || \
-        [ ! -x "${USERSPACE_DIR}/bin/sbmjob" ]; then
-        "${L400_SRC_DIR}/scripts/build/build_userspace.sh"
+    if ! userspace_inputs_available; then
+        "${L400_SRC_DIR}/scripts/build/build_userspace.sh" || return $?
+    fi
+    if ! userspace_inputs_available; then
+        echo "ERROR: required userspace artifacts are missing; previous rootfs is preserved." >&2
+        return 1
     fi
 }
 
@@ -187,8 +214,8 @@ https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION}/community
 EOF
 
     if ! command -v apk >/dev/null 2>&1; then
-        echo "WARNING: apk no está disponible en el host; el rootfs se arma con minirootfs puro."
-        return 0
+        echo "ERROR: apk is required to install the distribution runtime and toolchain." >&2
+        return 1
     fi
 
     local packages=(
@@ -205,10 +232,11 @@ EOF
         python3
         gcc
         musl-dev
+        gnucobol
     )
 
     echo ">> Instalando paquetes extra con apk del host..."
-    apk --root "${ROOTFS_DIR}" --arch "${ARCH}" update
+    apk --root "${ROOTFS_DIR}" --arch "${ARCH}" update || return $?
     apk --root "${ROOTFS_DIR}" --arch "${ARCH}" add "${packages[@]}"
 }
 
@@ -302,6 +330,7 @@ ensure_default_user() {
 
 install_userspace() {
     echo ">> Instalando userspace Linux/400..."
+    local binary
 
     mkdir -p \
         "${ROOTFS_DIR}/opt/l400/bin" \
@@ -310,6 +339,7 @@ install_userspace() {
         "${ROOTFS_DIR}/lib/l400" \
         "${ROOTFS_DIR}/usr/local/bin" \
         "${ROOTFS_DIR}/usr/include" \
+        "${ROOTFS_DIR}/usr/share/gnucobol/copy" \
         "${ROOTFS_DIR}/usr/local/sbin" \
         "${ROOTFS_DIR}/etc/profile.d" \
         "${ROOTFS_DIR}/etc" \
@@ -322,19 +352,12 @@ install_userspace() {
     cp "${RUNTIME_DIR}/l400_live_demo.py" "${ROOTFS_DIR}/usr/local/bin/l400-live-demo"
     chmod +x "${ROOTFS_DIR}/usr/local/bin/l400-live-demo"
 
-    cp "${USERSPACE_DIR}/bin/os400-tui" "${ROOTFS_DIR}/opt/l400/bin/"
-    cp "${USERSPACE_DIR}/bin/l400-loader" "${ROOTFS_DIR}/opt/l400/bin/"
-    cp "${USERSPACE_DIR}/bin/c400c" "${ROOTFS_DIR}/opt/l400/bin/"
-    cp "${USERSPACE_DIR}/bin/cob400c" "${ROOTFS_DIR}/opt/l400/bin/"
-    cp "${USERSPACE_DIR}/bin/l400-dds" "${ROOTFS_DIR}/opt/l400/bin/"
-    cp "${USERSPACE_DIR}/bin/clc" "${ROOTFS_DIR}/opt/l400/bin/"
-    cp "${USERSPACE_DIR}/bin/l400cmd" "${ROOTFS_DIR}/opt/l400/bin/"
-    cp "${USERSPACE_DIR}/bin/l400-runtime" "${ROOTFS_DIR}/opt/l400/bin/"
-    cp "${USERSPACE_DIR}/bin/l400-session" "${ROOTFS_DIR}/opt/l400/bin/"
+    for binary in "${ROOTFS_USERSPACE_BINARIES[@]}"; do
+        cp "${USERSPACE_DIR}/bin/${binary}" "${ROOTFS_DIR}/opt/l400/bin/"
+    done
     cp "${USERSPACE_DIR}/include/l400_runtime.h" "${ROOTFS_DIR}/usr/include/"
     cp "${USERSPACE_DIR}/include/l400-runtime.cpy" "${ROOTFS_DIR}/usr/include/"
-    cp "${USERSPACE_DIR}/bin/sbmjob" "${ROOTFS_DIR}/opt/l400/bin/"
-    cp "${USERSPACE_DIR}/bin/l400-bootstrap" "${ROOTFS_DIR}/opt/l400/bin/"
+    cp "${USERSPACE_DIR}/include/l400-runtime.cpy" "${ROOTFS_DIR}/usr/share/gnucobol/copy/"
     cp "${USERSPACE_DIR}/lib/libl400.a" "${ROOTFS_DIR}/lib/l400/"
     if [ -f "${USERSPACE_DIR}/lib/libl400.so" ]; then
         cp "${USERSPACE_DIR}/lib/libl400.so" "${ROOTFS_DIR}/lib/l400/"
@@ -372,11 +395,19 @@ install_userspace() {
     ln -sf /opt/l400/bin/l400cmd "${ROOTFS_DIR}/usr/local/bin/l400cmd"
     ln -sf /opt/l400/bin/sbmjob "${ROOTFS_DIR}/usr/local/bin/sbmjob"
     ln -sf /opt/l400/bin/l400-bootstrap "${ROOTFS_DIR}/usr/local/bin/l400-bootstrap"
+    ln -sf /opt/l400/bin/l400-pg-backup "${ROOTFS_DIR}/usr/local/bin/l400-pg-backup"
 
     for command_name in "${COMMAND_BINARIES[@]}"; do
         ln -sf /opt/l400/bin/l400cmd "${ROOTFS_DIR}/opt/l400/bin/${command_name}"
         ln -sf /opt/l400/bin/${command_name} "${ROOTFS_DIR}/usr/local/bin/${command_name}"
     done
+}
+
+validate_distribution_toolchain() {
+    echo ">> Verificando compilación C/COBOL dentro del rootfs..."
+    chroot "${ROOTFS_DIR}" /usr/bin/python3 \
+        /opt/l400/scripts/runtime/l400_toolchain_check.py \
+        --evidence /opt/l400/toolchain-validation.json
 }
 
 configure_shell_environment() {
@@ -433,8 +464,10 @@ main() {
     echo "Versión Alpine: ${ALPINE_VERSION}"
     echo "Arquitectura   : ${ARCH}"
 
-    ensure_userspace
-    download_minrootfs
+    # Fail before downloads, userspace builds or replacing an earlier rootfs.
+    require_rootfs_builder || return $?
+    ensure_userspace || return $?
+    download_minrootfs || return $?
 
     rm -rf "${ROOTFS_DIR}"
     mkdir -p "${ROOTFS_DIR}"
@@ -442,13 +475,14 @@ main() {
     echo ">> Extrayendo rootfs base..."
     tar -xzf "${OUTPUT_DIR}/${MINIROOT}" -C "${ROOTFS_DIR}"
 
-    maybe_install_extra_packages
+    maybe_install_extra_packages || return $?
     install_host_disk_tools_fallback
     install_host_mtools_fallback
     ensure_default_user
     install_userspace
     configure_shell_environment
     configure_console_login
+    validate_distribution_toolchain || return $?
 
     echo "=== Rootfs Linux/400 listo ==="
     echo "Ubicación: ${ROOTFS_DIR}"

@@ -2,6 +2,64 @@
 
 Revisión: 2026-10-18. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## R09/R13/R15: herramientas obligatorias del rootfs —2026-10-18
+
+Parte de `4e78d195bf887c0948f5d589a53784c027ad5f4b`. Su checkpoint *LGL de
+55895786 bytes, SHA256
+b09f83a9e51c15c62ce6a7fef4793d335ba6d3d7899cc260201f3780bd21c55d,
+se subió una sola vez a Mi unidad de acastiglia@gmail.com, privado/shared=false,
+ID `1l6tm2XQy9SwD7HSTiYx5u6qeWdFRdtEB`. Descarga idéntica y restore independiente
+de483 entradas/tree429120c1, fsck PASS. Biblioteca falló con HTTP401 antes de
+transmitir; el coordinador aclaró/autorizó el destino Drive por su conexión
+oficial existente. No se repararon credenciales ni se eludieron permisos.
+El mismo entorno guardado volvió en otro host/boot; archivo y Git conservaron
+SHA/estado. El nuevo payload de desarrollo sólo tiene respaldo local, sin upload.
+
+Auditoría: R05 conserva JOBPTY; RUNPTY/aging y recursos agregados no se deducen
+de esa prioridad. Retención operacional, ABI/tipos/DTAQ, writers, identidad entre
+boots/hosts y recovery siguen abiertos. Se eligió una brecha independiente con
+contrato suficiente: el rootfs omitía GnuCOBOL, continuaba sin apk y no copiaba
+l400-pg-backup aunque userspace lo empaquetaba. No se inventó una política de
+retención, remapeo o replay para avanzar. [Contrato D07A](../architecture/D07A-distribution-toolchain.md).
+
+El builder exige apk/chroot e inputs userspace completos antes de descargar o
+reemplazar el rootfs anterior. Instala gnucobol en la rama estable seleccionada,
+sin fallback edge; error de update/add se propaga. Incluye l400-pg-backup y su
+alias, y el copybook en /usr/include y /usr/share/gnucobol/copy. Antes de anunciar
+rootfs listo ejecuta, dentro de chroot, la sonda Python instalada C/COBOL: versiones
+ejecutables, header/archivo/copybook, buffers ABI sin transporte y llamadas C,
+libcob indexado con decimal9007199254740992.03 exacto tras reabrir/reescribir.
+Artefactos temporales privados como caller, deadlines finitos y reporte privado
+atómico que reemplaza PASS antiguo ante un fallo. No publica objetos ni inicia
+runtime/PostgreSQL o servicios; no cambia cuentas, mapas o seguridad del host.
+
+Validación Cloud: build locked/offline, formato, Clippy estricto,901 Rust y89
+Python PASS. Los10 unit nuevos están incluidos en89; fixtures de apk son
+sintéticos, no instalación de paquetes. Staging real de12 binarios copiados y
+hashes, alias pg-backup, copybook nativo y cinco controles de C/COBOL PASS con
+GnuCOBOL3.2 privado/glibc y UID1000. Retirar cob400c del fixture falla y reemplaza
+el PASS por reporte failed/0600; se conserva/restaura el binario. Compilación
+por servicio24 y modos C/CL/COBOL36 PASS; terminal PTY y peers ambiguos6 PASS.
+RC precompilado PASS, DDS67/smokes/rsync frío/upgrade; BPF y QEMU omitidos.
+Conteos repetidos o submatrices no se suman. Rust/runtime, DB y scheduler no
+cambiaron: mensajes821, spool1112 y PG414 partial siguen como evidencia del
+checkpoint4e78, no se presentan como corridas nuevas de este bloque.
+
+El preflight nativo real rechazó apk ausente antes de crear output o tocar el
+rootfs fixture anterior. No se instaló apk ni se añadieron privilegios. Las páginas
+oficiales Alpine3.24 x86_64/aarch64 no estuvieron accesibles; metadata edge sólo
+confirma el nombre/versión3.2-r0, no disponibilidad estable. GNU publica3.2 como
+release actual; no se atribuye el antiguo CONNECT403 a cuota vigente. No se
+hicieron pulls ni descargas de paquetes. No ejecutado: instalación Alpine/musl y
+chroot real del rootfs completo, ISO/auth/C/batch/PG/instalación/persistencia/reboot,
+ARM64 protegido, BPF/ZFS/full y QA humana. No se cierra G07/G10/F05–F13.
+
+Evidencia en `evidence/distribution-toolchain-20261018`, con código de sondas y
+límites; nuevo commit y respaldo acumulativo se restauran localmente. Comprobante
+externo al árbol: `distribution-toolchain-checkpoint-verification.json`.
+Todos los respaldos previos se conservan; sin GitHub, tags/releases, infraestructura
+o despliegue. Integración futura a develop.
+
 ## R06/F05: áreas lógicas y bridge C/CL —2026-10-18
 
 Parte de `f013e728663736aab87d20e96f23a2c0b92145d9`, conservado con su
