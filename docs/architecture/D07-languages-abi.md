@@ -40,7 +40,7 @@ Las operaciones integradas utilizan los PF/LF y SQL del servicio, con sus autori
 
 La interfaz de [cursores de registros](D04-record-cursors.md) permite lectura secuencial, posicionamiento por clave y modificación con bloqueo desde la misma API de buffers. El programa COBOL de prueba utiliza CHAIN para leer un registro escrito por C en su QTEMP. El mapeo automático de las sentencias de archivo del lenguaje permanece pendiente.
 
-Permanecen pendientes los adaptadores de registros y FILE STATUS, SQL embebido, DSPF/PRTF, parámetros por referencia, módulos y programas de servicio, depuración y listados de desarrollo. La compilación desde PDM/SEU utiliza el servicio. RPG requiere su frontend y corpus de aceptación. No se considera cerrado R09 por compilar un programa COBOL.
+Permanecen pendientes los adaptadores de registros y FILE STATUS, SQL embebido, DSPF/PRTF, parámetros por referencia, módulos y programas de servicio, depuración y listados IBM. [D07C](D07C-compiler-listings.md) conserva un listado Linux/400 acotado en spool y verifica recompilación CL; no cierra esos requisitos generales. La compilación desde PDM/SEU utiliza el servicio. RPG requiere su frontend y corpus de aceptación. No se considera cerrado R09 por compilar un programa COBOL.
 
 Las definiciones iniciales PF/LF y su consulta de campos se describen en [DDS](D07-dds.md); la edición y compilación desde miembros, en [Fuentes](D07-source-members.md). No generan todavía declaraciones de archivo de los lenguajes.
 

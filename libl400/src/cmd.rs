@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 60;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 61;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -785,6 +785,20 @@ const CLPGM_PARAMS: &[CommandParameter] = &[
         values: "program description",
         default: "",
     },
+    CommandParameter {
+        name: "OUTPUT",
+        type_: "CHAR",
+        required: false,
+        values: "*NONE,*PRINT (held compiler result listing)",
+        default: "*NONE",
+    },
+    CommandParameter {
+        name: "OUTQ",
+        type_: "NAME",
+        required: false,
+        values: "LIB/OUTQ required with OUTPUT(*PRINT)",
+        default: "",
+    },
 ];
 const CBLPGM_PARAMS: &[CommandParameter] = &[
     CLPGM_PARAMS[0],
@@ -792,6 +806,8 @@ const CBLPGM_PARAMS: &[CommandParameter] = &[
     CLPGM_PARAMS[2],
     CLPGM_PARAMS[3],
     CLPGM_PARAMS[4],
+    CLPGM_PARAMS[5],
+    CLPGM_PARAMS[6],
     CommandParameter {
         name: "SRCFMT",
         type_: "CHAR",

@@ -12,7 +12,7 @@ Este inventario no posterga obligaciones originales ni incorpora ampliaciones v2
 | R05/F05 | Scheduler durable, JOBPTY, presupuestos de admisión, JOBD/CLS, routing, calendarios y observación | RUNPTY/aging, recursos/cgroups efectivos, registry/logs y reconciliación operacionales | Desarrollo local aún posible; enforcement requiere delegación/perfil/plataforma apropiados. Reservar AS no mide RSS ni certifica cgroups |
 | R06/F05 | Mensajes/inquiries/receipts, áreas CHAR/LGL/DEC y DTAQ FIFO/keyed; espera binaria cooperativa | Escape/selecciones generales, retención operacional, ABI general, otros backends, cuotas y migración/backups | Retención/recovery necesitan política explícita; texto/keyed legado no queda certificado por el modo binario |
 | R07/F06 | PF/LF/SQL compartidos, miembros, locks, tipos exactos, DDS, DSPFD/DSPFFD/DSPDBR, integridad y receivers sellados | JRN/JRNRCV operacionales, vínculo activo/rotación/replay/recovery y migración completas | Implementación pendiente; no convertir secuencias o receivers sellados en un checkpoint/replay inventado |
-| R08/R09/F07 | Fuentes/compilación catalogadas, C/CL/GnuCOBOL y CALL con contexto/cursores/transacción | CL tipado completo, RPG, SQL embebido, módulos/SRVPGM/binding, ABI por referencia, listados/depuración | Frontend/ABI/subconjunto de esos circuitos por especificar; no instalar LLVM ni otro compilador. Fallo numérico CL ya reproducible con backend C disponible |
+| R08/R09/F07 | Fuentes/compilación catalogadas, C/CL/GnuCOBOL y CALL con contexto/cursores/transacción | CL tipado completo, RPG, SQL embebido, módulos/SRVPGM/binding, ABI por referencia, depuración/listados IBM (listado retenido Linux/400: D07C) | Frontend/ABI/subconjunto de esos circuitos por especificar; no instalar LLVM ni otro compilador. Fallo numérico CL ya reproducible con backend C disponible |
 | R10/R11 | Spool/OUTQ y writers sintéticos autenticados | DDS DSPF/PRTF, formatos por programa, paginación/totales, destinos reales y retención | Faltan ABI de pantalla/reporte y contratos de destino/retención. Capturar stdout o una TUI fija no cumple esos requisitos |
 | R13/R14 | Backup lógico PG del mismo dominio vivo, restore en destino vacío y checksum/provenance | Save/restore coordinado FS/servicios/DB, otra máquina, PTF firmado y rescate integrados | Quiesce/checkpoint y remapeo necesitan diseño explícito; no ampliar dominios/credenciales ni confundir checksum con firma de confianza |
 | R15/F10–F13 | Scripts/rootfs/preflight y chequeo nativo C/GnuCOBOL; perfiles parciales | ISO con autenticación/C/batch/PG, instalación/persistencia/reboot, ARM64 protegido y aceptación independiente | apk ausente en entorno calificado; Alpine/musl/metadata estable sin calificar. Sign-on previo no certifica el circuito; no alterar host ni fingir hardware/enforcement |
@@ -30,3 +30,9 @@ aceptación que sí son originales. Ningún gate cambia de estado por este inven
 
 El próximo incremento debe elegir otro circuito verificable con contrato suficiente;
 si falta, registrar la decisión/bloqueo concreto en vez de fabricar equivalencia.
+
+Siguiente circuito R08/F07: [D07C](../architecture/D07C-compiler-listings.md)
+propone e implementa listados de compilación retenidos sobre el spool existente,
+con fuente/diagnósticos y resultado independiente de publicación. El requisito
+de recompilar CL para D07B queda incluido en su regresión de servicio. Es una
+porción verificable, sin declarar completos lenguajes o listados IBM.

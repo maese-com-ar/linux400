@@ -54,6 +54,13 @@ impl Manager {
     pub(super) fn stop_spool(&self) -> io::Result<()> {
         self.spool.stop_workers(None)
     }
+    pub(super) fn prepare_compilation_listing(
+        &self,
+        session: &Session,
+        queue: &str,
+    ) -> io::Result<super::spool::CompilationListing> {
+        self.spool.prepare_compilation_listing(session, queue)
+    }
     pub(super) fn stop_spool_session(&self, session: &str) {
         let _ = self.spool.stop_workers(Some(session));
     }

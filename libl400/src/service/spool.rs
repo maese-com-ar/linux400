@@ -32,6 +32,45 @@ pub(super) struct Manager {
     workers: std::sync::Arc<Mutex<std::collections::BTreeMap<String, continuous::Worker>>>,
     joining: std::sync::Arc<Mutex<std::collections::BTreeMap<String, String>>>,
 }
+// Prepared only inside the caller's catalog write guard. Content stays immutable
+// and held; this is a compiler result, never a publication receipt or writer job.
+pub(super) struct CompilationListing {
+    manager: Manager,
+    queue: QueueRef,
+    actor: Actor,
+    key: String,
+}
+impl CompilationListing {
+    pub(super) fn admit(&self, session: &Session, content: &str) -> io::Result<String> {
+        self.manager.authorize(
+            session,
+            &self.queue.spec(),
+            L400Authority::Change,
+            Some(&self.queue),
+        )?;
+        let mut storage = self
+            .manager
+            .store
+            .lock()
+            .map_err(|_| invalid("Spool storage unavailable"))?;
+        let store = storage
+            .as_mut()
+            .ok_or_else(|| invalid("Spool storage unavailable"))?;
+        let file = store.admit(
+            self.queue.clone(),
+            self.actor.clone(),
+            &self.key,
+            "L4COMPILE",
+            content,
+            true,
+        )?;
+        Ok(format!(
+            "Compiler listing: SPLF({}) OUTQ({}) [held; program publication not certified]",
+            file.number,
+            self.queue.spec()
+        ))
+    }
+}
 impl Manager {
     pub(super) fn new(root: &Path) -> Self {
         Self {
@@ -40,6 +79,35 @@ impl Manager {
             workers: std::sync::Arc::new(Mutex::new(std::collections::BTreeMap::new())),
             joining: std::sync::Arc::new(Mutex::new(std::collections::BTreeMap::new())),
         }
+    }
+    pub(super) fn prepare_compilation_listing(
+        &self,
+        session: &Session,
+        spec: &str,
+    ) -> io::Result<CompilationListing> {
+        use std::io::Read;
+        if session.context.root != self.root {
+            return Err(denied());
+        }
+        let (queue, _) = self.authorize(session, spec, L400Authority::Change, None)?;
+        let actor = self.actor(session, &session.context.identity)?;
+        let mut random = [0u8; 16];
+        std::fs::File::open("/dev/urandom")?.read_exact(&mut random)?;
+        let key = random.iter().map(|b| format!("{b:02x}")).collect();
+        let mut storage = self
+            .store
+            .lock()
+            .map_err(|_| invalid("Spool storage unavailable"))?;
+        if storage.is_none() {
+            *storage = Some(spool::Store::open(&self.root.join(".spool"))?);
+        }
+        storage.as_ref().unwrap().files()?;
+        Ok(CompilationListing {
+            manager: self.clone(),
+            queue,
+            actor,
+            key,
+        })
     }
     pub(super) fn handles(c: &str) -> bool {
         matches!(
@@ -580,6 +648,33 @@ mod tests {
             "OUTQ(QSYS/FIXOUTQ) KEY(first) NAME(REPORT) TEXT('private synthetic report')",
         )
         .unwrap()
+    }
+    #[test]
+    fn compiler_listing_revalidates_authority_identity_and_private_read() {
+        let (_root, manager, owner, other, queue) = fixture();
+        let listing = manager
+            .prepare_compilation_listing(&owner, "QSYS/FIXOUTQ")
+            .unwrap();
+        rights(&queue, &owner, L400Authority::Use);
+        assert!(
+            manager
+                .prepare_compilation_listing(&owner, "QSYS/FIXOUTQ")
+                .is_err()
+        );
+        assert!(listing.admit(&owner, "private compiler source").is_err());
+        rights(&queue, &owner, L400Authority::Change);
+        xattr::set(&queue, object::L400_ID_ATTR, b"replacement-queue").unwrap();
+        assert!(listing.admit(&owner, "private compiler source").is_err());
+        xattr::set(&queue, object::L400_ID_ATTR, b"synthetic-spool-queue").unwrap();
+        let reference = listing.admit(&owner, "private compiler source").unwrap();
+        assert!(reference.contains("SPLF(1)"));
+        let read = run(&manager, &owner, "DSPSPLF", "SPLF(1)").unwrap();
+        assert_eq!(
+            read.tables[0].rows[0][1].as_deref(),
+            Some("private compiler source")
+        );
+        assert_eq!(read.tables[0].rows[0][3].as_deref(), Some("Held"));
+        assert!(run(&manager, &other, "DSPSPLF", "SPLF(1)").is_err());
     }
     #[test]
     fn lazy_read_and_strict_admission_preserve_authenticated_origin() {

@@ -17,6 +17,7 @@ use std::{
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
+mod listing;
 
 const MAX_PROGRAM: u64 = 128 * 1024 * 1024;
 const MAX_DIAGNOSTICS: u64 = 128 * 1024;
@@ -92,13 +93,16 @@ impl Toolchain {
 
     pub(super) fn execute(
         &self,
-        job: Option<&crate::postgres::Job>,
-        peer: PeerCredentials,
+        session: &super::Session,
         command: &str,
         raw: &str,
     ) -> io::Result<String> {
+        let job = session.database.as_ref();
+        let peer = session.peer;
         let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
-        let allowed = ["PGM", "SRCFILE", "SRCMBR", "REPLACE", "TEXT", "SRCFMT"];
+        let allowed = [
+            "PGM", "SRCFILE", "SRCMBR", "REPLACE", "TEXT", "SRCFMT", "OUTPUT", "OUTQ",
+        ];
         if fields.keys().any(|k| !allowed.contains(&k.as_str())) {
             return Err(invalid("Unsupported compilation parameter"));
         }
@@ -193,16 +197,59 @@ impl Toolchain {
         let source_file = required("SRCFILE")?;
         let member = required("SRCMBR")?;
         let source = super::source::read(source_file, member).map_err(invalid)?;
-        let (program, diagnostics) = self.run(
+        let listing = match fields
+            .get("OUTPUT")
+            .map_or("*NONE", String::as_str)
+            .to_ascii_uppercase()
+            .as_str()
+        {
+            "*NONE" if !fields.contains_key("OUTQ") => None,
+            "*PRINT" => Some(
+                session
+                    .messages
+                    .as_ref()
+                    .ok_or_else(|| invalid("Spool manager unavailable"))?
+                    .prepare_compilation_listing(session, required("OUTQ")?)?,
+            ),
+            _ => {
+                return Err(invalid(
+                    "OUTPUT requires *NONE or *PRINT with explicit OUTQ; OUTQ requires *PRINT",
+                ));
+            }
+        };
+        let outcome = self.run(
             tool,
             extension,
             &source,
             &format,
             peer,
             Duration::from_secs(30),
-        )?;
+        );
         if crate::cancellation::requested() {
             return Err(invalid("Compilation cancelled"));
+        }
+        let listing_reference = if let Some(listing) = listing {
+            let content = listing::render(
+                command,
+                required("PGM")?,
+                source_file,
+                member,
+                &source,
+                &format,
+                &outcome,
+            );
+            listing.admit(session, &content).map_err(|error| invalid(format!(
+                "Compiler listing admission failed: {error}; program publication was not attempted; listing persistence may be uncertain"
+            )))?
+        } else {
+            String::new()
+        };
+        let (program, diagnostics) =
+            outcome.map_err(|error| invalid(format!("{error}\n{listing_reference}")))?;
+        if crate::cancellation::requested() {
+            return Err(invalid(format!(
+                "Compilation cancelled before publication\n{listing_reference}"
+            )));
         }
         super::filesystem::publish_program(
             &root,
@@ -216,11 +263,17 @@ impl Toolchain {
                 source: &format!("{source_file}({member})"),
                 command,
             },
-        )?;
+        )
+        .map_err(|error| {
+            invalid(format!(
+                "Program publication failed: {error}\n{listing_reference}"
+            ))
+        })?;
         Ok(format!(
-            "Program created: {}\n{}",
+            "Program created: {}\n{}\n{}",
             required("PGM")?,
-            diagnostics
+            diagnostics,
+            listing_reference
         ))
     }
 

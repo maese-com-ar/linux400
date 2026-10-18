@@ -821,7 +821,7 @@ impl Session {
                 self.toolchain
                     .as_ref()
                     .ok_or_else(|| io::Error::other("Service toolchain is not configured"))?
-                    .execute(self.database.as_ref(), self.peer, &command, &raw)
+                    .execute(self, &command, &raw)
             });
             return Response {
                 session: Some(self.info()),

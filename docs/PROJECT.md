@@ -25,6 +25,13 @@ CPF0006/monitores antes de cualquier rama ante datos inválidos. Requiere
 recompilar programas; no cambia DCL/ABI general. El [contraste del backlog](plan/backlog-review-20261018.md)
 separa capacidades existentes, brechas originales y límites de entorno/diseño.
 
+[D07C](architecture/D07C-compiler-listings.md), metadata61: la compilación
+catalogada C/CL/COBOL admite listados explícitos retenidos en OUTQ, con fuente y
+diagnósticos acotados, hashes y resultado del compilador separado de publicación.
+La integración debe recompilar los *PGM CL desde SRC con clc actualizado; el
+fixture verifica reemplazo, ambas correcciones numéricas y CALL tras reiniciar.
+D07/F07, ABI general y aceptación instalada permanecen abiertos.
+
 ## Capacidades disponibles
 
 [D05AJ](architecture/D05AJ-fifo-binary-receive.md), metadata58, añade recepción

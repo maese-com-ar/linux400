@@ -2,6 +2,78 @@
 
 Revisión: 2026-10-18. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## R08/F07: listados de compilación y recompilación CL —2026-10-18
+
+Base verificada `bddf9896a6273d62703c1a280ce12f4f21ab1074`, árbol limpio
+`c1153b34cf770604dcb7ba6d7a38a25cef573cd9`,506 entradas. Su paquete de55957607bytes,
+SHA256 5fdd994c113aa094e4a4b0beabec1a8e52340c40ee8e21dcda7c6cd121b9200e,
+y los doce paquetes anteriores se preservan. Fuentes original/reconstruida e
+índice staged de once archivos permanecen intactos; no se recuperan los54 commits
+originales ausentes. Trabajo exclusivo del worktree Cloud actual, sin consultas
+remotas, uploads, herramientas nuevas ni cambios de host/seguridad/mapas/GitHub.
+
+**Diseño:** se eligió la brecha original de listados de R08/F07. El contrato
+conservador [D07C](../architecture/D07C-compiler-listings.md) conserva fuente y
+diagnósticos en spool, con resultados de compilador y publicación separados.
+No declara listados IBM, debugger, dependencias, RPG, SQL embebido, módulos,
+PRTF, retención o aceptación instalada. No requiere una nueva decisión de
+producto o plataforma para la porción implementada.
+
+**Implementación:** metadata61 añade OUTPUT(*NONE|*PRINT) a CRTPGM/CRTCLPGM/
+CRTCBLPGM. *PRINT exige OUTQ explícita existente y CHANGE; listado L4COMPILE
+inmutable y HELD, producer derivado del peer/sesión/job y autoridades actuales
+revalidadas con ID de cola. Reutiliza store/lease/checksum privado, sin writer o
+destino automático. Contiene hash de fuente completa y ELF validado, vista de
+fuente24KiB/diagnósticos36KiB, truncamiento UTF-8 y controles saneados, total menor
+a64KiB. Se admite antes de publicar; si falla admisión, no se intenta publicar.
+No hay reserva de capacidad ni transacción conjunta. Un fallo de persistencia
+puede dejar listado incierto; ARTIFACT_READY nunca certifica publicación.
+Cancelación antes de admitir no promete listado. DLTSPLF conserva cancelación
+lógica y no libera capacidad; retención/GC operativo siguen pendientes.
+
+**Validación:** formato, build locked/offline, Clippy -D warnings,933 Rust (tres
+nuevas unidades) y89 Python PASS. Compilación por servicio53 comprobaciones PASS,
+que incluyen las24 anteriores y29 del circuito nuevo; no se suman dos veces.
+C/CL/COBOL reales producen seis listados de éxito/error con fuente/hash/ELF,
+retención e identidad del productor verificadas; todos persisten byte a byte
+tras reiniciar. Fallo real de escritura en .spool del fixture privado, UID1000,
+impide publicar. Unidades comprueban límites/control/UTF-8 y revocación/ID de
+cola/lectura privada; sus identidades sintéticas no certifican peers remotos.
+Spool completo1124 checks (incluye polls), modos de artefacto36, terminal80x24,
+rechazo de peers ambiguos6 y RC/DDS67/smokes/backup frío/upgrade PASS. No sumar
+Rust repetido por RC ni polls como casos nuevos. Nuevas sondas de compilación
+son del peer real UID1000; spool general conserva su matriz real0/1001/65534.
+
+**Integración obligatoria:** recompilar los *PGM CL desde SRC con clc actualizado,
+antes de acreditar D07B. El fixture actualiza un miembro y REPLACE(*YES) reemplaza
+su *PGM, verifica otra generación, CALL en mismo job, fracción grande y1.00=1,
+efecto sobre área LGL y CALL correcto después de reiniciar. Actualizar sólo clc
+no cambia binarios existentes. Los600 casos Decimal de D07B son evidencia anterior,
+no se vuelven a contar ni se repite esa matriz sin cambios al comparador.
+
+Dos corridas iniciales fallaron por supuestos de fixture: CRTOUTQ requería su
+marcador sintético; se reutilizó QUSRSYS/QPRINT del bootstrap sin marcador. Un
+comando CL desconocido se despacha legítimamente en runtime y no es error de
+sintaxis; se cambió la fuente negativa a IF COND sin cierre. Logs/explicación
+conservados en INITIAL-FIXTURES.json; no hubo cambio de producto por esos fallos.
+La corrida final es toolchain-v3; no quedan FAIL de este circuito.
+
+Evidencia nueva `evidence/compiler-listings-20261018/VALIDATION.json`, con argv,
+fechas, logs/hash, regresión de recompilación y restricciones. Checkpoint local
+`linux400-compiler-listings-checkpoint-20261018.tar.gz`; su manifest y
+`compiler-listings-checkpoint-verification.json` verifican restauración Git
+independiente, modos/blobs/SHA256, fsck y hashes de los trece paquetes previos.
+No hubo upload. Integración futura sigue siendo develop y PR17 draft reutilizado;
+no se cambió base remota, main/testing, tags, releases ni Actions.
+
+No ejecutado de nuevo: mensajes927, PG focalizado39/largo414, espera FIFO40 ni
+matriz Decimal600 previos, porque no cambió su implementación. Siguen abiertos
+la matriz PG positiva host→Docker (mapas reales1000 0 1), ISO/instalación/
+persistencia/reboot, Alpine/musl/apk y ARM64 protegido. RC omite BPF sin linker y
+QEMU por RUN_E2E_INSTALL=0; no se alteró plataforma para convertirlos en PASS.
+Persisten las brechas del [inventario](backlog-review-20261018.md): recursos y
+operación, journal/replay, lenguajes/ABI, DSPF/PRTF, backup coordinado y PTF firmado.
+
 ## R09/F07: condiciones numéricas CL exactas e inventario —2026-10-18
 
 Parte de `e0f4dd8e289414d7364579fde5e0d51195d9c5c3`, árbol limpio

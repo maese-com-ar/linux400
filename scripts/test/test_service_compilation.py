@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shlex
 import subprocess
@@ -156,6 +157,107 @@ def main():
             session.call("CHKOBJINT", "OBJ(QGPL/NATIVEC)")
             check("compiled program survives restart with valid manifest", run(str(program)).returncode == 43)
             check("no pending publication journal", not list((root / ".catalog-pending").iterdir()))
+            # R08 listing contract: held immutable compiler result, not a
+            # publication receipt. Reuse this fixture instead of a second suite.
+            # Reuse the bootstrapped queue: this does not activate a writer
+            # or require the synthetic queue-lifecycle fixture marker.
+            listing_options = ("OUTPUT(*PRINT)", "OUTQ(QUSRSYS/QPRINT)")
+            listings = {}
+
+            def listing(response, label, text, result, target=None):
+                match = re.search(r"Compiler listing: SPLF\((\d+)\)", response["message"])
+                check(label + " returns durable spool number", match is not None)
+                number = match.group(1)
+                row = session.call("DSPSPLF", f"SPLF({number})", structured=True)["tables"][0]["rows"][0]
+                content = row[1]
+                check(label + " has held bounded source and diagnostics snapshot",
+                      row[3] == "Held" and len(content.encode()) <= 65536 and
+                      f"SOURCE_SHA256={hashlib.sha256(text.encode()).hexdigest()}" in content and
+                      f"COMPILER_RESULT={result}" in content and
+                      "PROGRAM_PUBLICATION=NOT_CERTIFIED" in content and text in content and
+                      hashlib.sha256(content.encode()).hexdigest() == row[2])
+                if target:
+                    check(label + " artifact digest matches published generation",
+                          "ARTIFACT_SHA256=" + hashlib.sha256(target.read_bytes()).hexdigest() in content)
+                listings[number] = row
+                return content
+
+            listed_c = "int main(void) { return 44; }"
+            source("LISTC", listed_c, "C")
+            result = compile("CRTPGM", "LISTC", "NATIVEC", "REPLACE(*YES)", *listing_options)
+            listing(result, "C success listing", listed_c, "ARTIFACT_READY", program)
+            check("listed C generation executes", run(str(program)).returncode == 44)
+            original = program.read_bytes()
+            bad_c = "int main( broken"
+            source("LISTC", bad_c, "C", new=False)
+            failed = compile("CRTPGM", "LISTC", "NATIVEC", "REPLACE(*YES)", *listing_options, succeeds=False)
+            content = listing(failed, "C failure listing", bad_c, "ERROR")
+            check("failed compiler diagnostic persists and prior program stays intact", "error" in content.lower() and program.read_bytes() == original)
+            for options in [("OUTPUT(*PRINT)",), ("OUTQ(QUSRSYS/QPRINT)",),
+                            ("OUTPUT(*NONE)", "OUTQ(QUSRSYS/QPRINT)"), ("OUTPUT(*BOGUS)",),
+                            ("OUTPUT(*PRINT)", "OUTQ(QGPL/SOURCES)")]:
+                compile("CRTPGM", "HELLOC", "BADLIST", *options, succeeds=False)
+                check("invalid listing request has no program publication: " + repr(options), not (root / "QGPL/BADLIST").exists())
+
+            # Mandatory integration regression: an existing cataloged CL *PGM
+            # must be recompiled from its SRC member with this compiler. A new
+            # compiler executable alone cannot change an old program's code.
+            session.call("CRTDTAARA", "DTAARA(QGPL/RECOMPILE)", "TYPE(*LGL)", "LEN(1)")
+            cl_source = "PGM\nDCL VAR(&A) TYPE(*DEC) VALUE(9007199254740992.03)\nDCL VAR(&B) TYPE(*DEC) VALUE(1.00)\nIF COND(&A *LE 9007199254740992.02) THEN(SNDPGMMSG MSG('BAD_ORDER') MSGTYPE(*ESCAPE))\nIF COND(&B *NE 1) THEN(SNDPGMMSG MSG('BAD_EQUAL') MSGTYPE(*ESCAPE))\nCHGDTAARA DTAARA(QGPL/RECOMPILE) VALUE(1)\nENDPGM\n"
+            source("HELLOCL", cl_source, "CLP", new=False)
+            old_cl = hashlib.sha256((root / "QGPL/NATIVECL").read_bytes()).hexdigest()
+            result = compile("CRTCLPGM", "HELLOCL", "NATIVECL", "REPLACE(*YES)", *listing_options)
+            listing(result, "recompiled CL listing", cl_source, "ARTIFACT_READY", root / "QGPL/NATIVECL")
+            called = session.call("CALL", "PGM(QGPL/NATIVECL)")
+            check("recompiled cataloged CL verifies exact fractional order and numeric equality in caller job",
+                  old_cl != hashlib.sha256((root / "QGPL/NATIVECL").read_bytes()).hexdigest() and
+                  called["session"]["job_id"] == session.info["job_id"] and
+                  session.call("RTVDTAARA", "DTAARA(QGPL/RECOMPILE)")["message"] == "1")
+            bad_cl = "PGM\nIF COND(\nENDPGM\n"
+            source("BADCL", bad_cl, "CLP")
+            failed = compile("CRTCLPGM", "BADCL", "BADCL", *listing_options, succeeds=False)
+            listing(failed, "CL failure listing", bad_cl, "ERROR")
+
+            cbl_source = 'identification division.\nprogram-id. listedcbl.\nprocedure division.\n display "LISTED-COBOL-OK"\n stop run.\n'
+            source("LISTCBL", cbl_source, "CBL")
+            result = compile("CRTCBLPGM", "LISTCBL", "LISTCBL", *listing_options)
+            listing(result, "COBOL success listing", cbl_source, "ARTIFACT_READY", root / "QGPL/LISTCBL")
+            check("listed COBOL generation executes", "LISTED-COBOL-OK" in run(str(root / "QGPL/LISTCBL"), env={**os.environ, **cobol_env}).stdout)
+            bad_cbl = "identification division.\nthis is not COBOL.\n"
+            source("BADCBL", bad_cbl, "CBL")
+            failed = compile("CRTCBLPGM", "BADCBL", "BADCBL", *listing_options, succeeds=False)
+            listing(failed, "COBOL failure listing", bad_cbl, "ERROR")
+            rows = session.call("WRKSPLF", "OUTQ(QUSRSYS/QPRINT)", structured=True)["tables"][0]["rows"]
+            check("all six listings bind authenticated producer and remain held",
+                  len(rows) == 6 and all(row[1] == "L4COMPILE" and row[2] == str(os.getuid()) and
+                  row[5] == session.info["job_id"] and row[8] == "Held" for row in rows))
+            spool = root / ".spool"
+            check("compiler listing storage is private", spool.stat().st_mode & 0o777 == 0o700 and
+                  (spool / "state.json").stat().st_mode & 0o777 == 0o600)
+            stop()
+            start()
+            check("all compiler listings survive service restart byte for byte", all(
+                session.call("DSPSPLF", f"SPLF({number})", structured=True)["tables"][0]["rows"][0] == row
+                for number, row in listings.items()))
+            session.call("CHGDTAARA", "DTAARA(QGPL/RECOMPILE)", "VALUE(0)")
+            session.call("CALL", "PGM(QGPL/NATIVECL)")
+            check("recompiled numeric CL generation survives restart", session.call("RTVDTAARA", "DTAARA(QGPL/RECOMPILE)")["message"] == "1")
+            # Restrict only the disposable fixture's directory. No host/daemon
+            # security settings change. Real non-root UID proves write denial.
+            if os.geteuid() != 0:
+                source("LISTC", listed_c, "C", new=False)
+                spool.chmod(0o500)
+                try:
+                    failed = compile("CRTPGM", "LISTC", "NOADMIT", *listing_options, succeeds=False)
+                    check("real spool persistence failure prevents program publication",
+                          "listing admission failed" in failed["message"].lower() and not (root / "QGPL/NOADMIT").exists())
+                finally:
+                    spool.chmod(0o700)
+            else:
+                evidence["not_executed"] = ["non-root fixture spool persistence denial"]
+            evidence["compiler_listings"] = listings
+            evidence["numeric_recompilation_required"] = True
+
             evidence["artifacts"] = {name: hashlib.sha256((toolchain / name).read_bytes()).hexdigest()
                                      for name in ["clc", "c400c", "cob400c", "libl400.a"]}
             evidence["service_sha256"] = hashlib.sha256((binaries / "l400-runtime").read_bytes()).hexdigest()
