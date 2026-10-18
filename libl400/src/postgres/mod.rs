@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 mod authority;
+pub mod backup;
 mod catalog;
 mod copy;
 mod descriptions;
@@ -216,44 +217,49 @@ pub struct Database {
     administration: Mutex<Administration>,
 }
 
+fn load_config(path: &Path) -> Result<tokio_postgres::Config> {
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file()
+        || metadata.uid() != unsafe { libc::geteuid() }
+        || metadata.mode() & 0o077 != 0
+    {
+        return Err(invalid(
+            "Database configuration must be private and owned by the service",
+        ));
+    }
+    let mut source = String::new();
+    file.take(65537).read_to_string(&mut source)?;
+    if source.len() > 65536 {
+        return Err(invalid("Database configuration too large"));
+    }
+    let mut config: tokio_postgres::Config = source
+        .trim()
+        .parse()
+        .map_err(|_| invalid("Invalid PostgreSQL connection configuration"))?;
+    if config.get_hosts().is_empty()
+        || config
+            .get_hosts()
+            .iter()
+            .any(|host| !matches!(host, ::postgres::config::Host::Unix(_)))
+        || config.get_user().is_none()
+        || config.get_dbname().is_none()
+    {
+        return Err(invalid(
+            "An explicit local Unix socket, database and administrator are required",
+        ));
+    }
+    config.connect_timeout(Duration::from_secs(5));
+    config.options("-c statement_timeout=5000 -c lock_timeout=2000");
+    Ok(config)
+}
+
 impl Database {
     pub fn from_config_file(path: &Path) -> Result<Arc<Self>> {
-        let file = std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(path)?;
-        let metadata = file.metadata()?;
-        if !metadata.is_file()
-            || metadata.uid() != unsafe { libc::geteuid() }
-            || metadata.mode() & 0o077 != 0
-        {
-            return Err(invalid(
-                "Database configuration must be private and owned by the service",
-            ));
-        }
-        let mut source = String::new();
-        file.take(65537).read_to_string(&mut source)?;
-        if source.len() > 65536 {
-            return Err(invalid("Database configuration too large"));
-        }
-        let mut config: tokio_postgres::Config = source
-            .trim()
-            .parse()
-            .map_err(|_| invalid("Invalid PostgreSQL connection configuration"))?;
-        if config.get_hosts().is_empty()
-            || config
-                .get_hosts()
-                .iter()
-                .any(|host| !matches!(host, ::postgres::config::Host::Unix(_)))
-            || config.get_user().is_none()
-            || config.get_dbname().is_none()
-        {
-            return Err(invalid(
-                "An explicit local Unix socket, database and administrator are required",
-            ));
-        }
-        config.connect_timeout(Duration::from_secs(5));
-        config.options("-c statement_timeout=5000 -c lock_timeout=2000");
+        let config = load_config(path)?;
         let mut client = ::postgres::Config::from(config.clone()).connect(NoTls)?;
         let locked: bool = client
             .query_one("SELECT pg_try_advisory_lock($1)", &[&OWNER_LOCK])?

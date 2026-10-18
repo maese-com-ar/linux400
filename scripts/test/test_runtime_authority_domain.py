@@ -23,9 +23,12 @@ def main():
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--journal", action="store_true", help="Exercise cross-UID committed journal observation and persisted authority")
     parser.add_argument("--journal-receivers", action="store_true", help="Sealed receiver capture/retention authority; requires --journal")
+    parser.add_argument("--postgres-backup", action="store_true", help="Actual same-domain PostgreSQL component snapshot/restore; requires --journal-receivers")
     args = parser.parse_args()
     if args.journal_receivers and not args.journal:
         parser.error("--journal-receivers requires --journal")
+    if args.postgres_backup and not args.journal_receivers:
+        parser.error("--postgres-backup requires --journal-receivers")
     binaries = args.bin_dir.resolve()
     evidence = {"scope": "Synthetic PostgreSQL/filesystem authorities; real kernel UIDs in one container; not ISO/full or cross-namespace acceptance",
                 "checks": [], "peers": [], "result": "failed"}
@@ -48,11 +51,11 @@ def main():
         print("PASS", label, flush=True)
 
     class NativeSession:
-        def __init__(self, uid, structured=True):
+        def __init__(self, uid, structured=True, socket="/run/probe/runtime.sock"):
             self.uid = uid
             self.child = subprocess.Popen(["docker", "exec", "-i", "--user", f"{uid}:{uid}",
                 "-e", "L400_USER=ROOT", "-e", "L400_GROUPS=ROOT", "-e", "USER=root",
-                name, "/opt/l400-session", "--socket", "/run/probe/runtime.sock", "--json",
+                name, "/opt/l400-session", "--socket", socket, "--json",
                 *(["--structured"] if structured else [])],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 text=True, bufsize=1)
@@ -140,7 +143,7 @@ def main():
         # Never implicitly pull a provider image on an integration-test run.
         run("docker", "image", "inspect", IMAGE, RUNTIME_IMAGE, "--format", "{{.Id}}")
         staged_owner, staged = stage_executables([binaries / x for x in
-                                                   ["l400-runtime", "l400-session", "l400-bootstrap"]])
+                                                   ["l400-runtime", "l400-session", "l400-bootstrap", *(["l400-pg-backup"] if args.postgres_backup else [])]])
         temporary = tempfile.TemporaryDirectory(prefix="l400-uid-domain-")
         socket_dir = Path(temporary.name) / "pg"
         socket_dir.mkdir(mode=0o777)
@@ -168,10 +171,15 @@ def main():
         check("same-domain database still requires password authentication",
               admin("SELECT count(*) FROM pg_hba_file_rules WHERE auth_method <> 'scram-sha-256'"), "0")
         evidence["postgres_image"] = run("docker", "inspect", "--format", "{{.Image}}", database_name)
+        if args.postgres_backup:
+            from postgresql_backup_probe import stage_tools
+            pgtools = stage_tools(database_name, Path(temporary.name) / "pgtools")
         command = ["docker", "create", "--name", name, "--network", "none",
                    "--label", "linux400.purpose=authority-domain-test",
                    "--tmpfs", "/l400:rw,mode=0700", "--tmpfs", "/run/probe:rw,mode=0755",
                    "--mount", f"type=bind,source={socket_dir},target=/probe,readonly"]
+        if args.postgres_backup:
+            command += ["--mount", f"type=bind,source={pgtools},target=/opt/pgtools,readonly"]
         for binary, source in staged.items():
             command += ["--mount", f"type=bind,source={source},target=/opt/{binary},readonly"]
         run(*command, RUNTIME_IMAGE, "sleep", "600")
@@ -204,6 +212,10 @@ def main():
         if args.journal_receivers:
             from runtime_journal_receiver_probe import exercise_authorities as exercise_receiver_authorities
             receiver_state = exercise_receiver_authorities(owner, NativeSession, admin, check)
+        if args.postgres_backup:
+            from postgresql_backup_probe import exercise as exercise_postgres_backup
+            evidence["postgres_backup"] = exercise_postgres_backup(owner, NativeSession, name, database_name, password, run, admin, check,
+                args.evidence.parent / (args.evidence.stem + "-synthetic-package"))
         check("owner and both public peers retain distinct kernel identities",
               {p["observed_uid"] for p in evidence["peers"]}, {0, 1, 1001, 65534})
         for uid in [1, 1001, 65534]:

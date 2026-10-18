@@ -2,6 +2,62 @@
 
 Revisión: 2026-10-18. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## R07: backup lógico del componente PostgreSQL —2026-10-18
+
+Parte de `2dfbcb1b2fe5e80a3529dd0cbed7296ef5a97a04`; se conserva su tar de
+55579408 bytes, SHA256
+44ae5c5292605867ec476c7f0e6e8289a8d22e88cc0306f1cdd7b064a66d6693,
+junto con todos los anteriores. El checkpoint nuevo permanece local, sin
+GitHub, despliegue ni upload. Drive4852bf0 no incluye estos incrementos R07.
+
+`l400-pg-backup capture|verify|restore` implementa un snapshot lógico de toda la
+base configurada, con pg_dump/pg_restore18 reales, manifest versionado, SHA256,
+inventario estructural y digests/filas por tabla. Captura exporta un snapshot RR
+y lo comparte con dump e inventario: el commit tardío de dos PF no aparece a
+medias ni mezcla estados. Publicación privada/fsync/no-replace, sin retención
+automática. Restore verifica antes de escribir, exige una base vacía aislada y
+lease de runtime libre, usa una transacción pg_restore y compara contenido,
+estructura y seguridad de secuencias antes de calificar el destino.
+
+No traslada contraseñas/roles de jobs ni aplica ACL SQL antiguas; el runtime
+reproyecta autoridades desde el catálogo en roles de la base nueva. Textos de
+actores históricos no se remapean. QTEMP se copia privadamente y se retira por
+startup normal, sin adoptar sesiones. Formato1 soporta catálogo7 y major18,
+con el mismo namespace/boot, mapas y observaciones NSS; identidad entre boots o
+hosts se rechaza. Filesystem, autoridades de bibliotecas y servicios externos
+a PostgreSQL deben recuperarse por separado. [Contrato D04C](../architecture/D04C-postgresql-backup.md).
+
+Build offline, formato, Clippy estricto y897 tests Rust PASS; Python79, terminal
+real80x24, rechazo de peers ambiguos6 y gate RC precompilado PASS, con eBPF/QEMU
+omitidos. Matriz de backup/autoridades94 PASS: dump real bajo transacción en
+vuelo, checksum/versión/identidad inválidos, destinos ocupados/vivos, reapertura
+real, UIDs0/1/1001/65534, denegaciones y autoridad vigente, IDs/RRN sin reuso,
+decimal exacto, temporales, miembros y LF. Paquete sintético y pruebas se
+conservan en `evidence/postgresql-backup-20261018`; no se suman conteos repetidos.
+Regresión PostgreSQL completa:414 PASS, partial/exit2 por el mismo recorrido
+positivo entre namespaces incompatibles. Manifest y dump tienen checksums
+separados comprobados antes de cambios; el paquete sintético final con18 tablas
+y465 definiciones se conservó y se restauró realmente. Metadatos de replicación,
+servidores externos o privilegios por defecto ajenos al alcance se rechazan.
+
+Fallos conservados/corregidos: API de hex en sha2-0.11; casts explícitos para
+atributos internos PG; interpretación de respuesta estructurada en el fixture;
+permisos de tempdir ahora0700 al crear; root nuevo del fixture privado; creación
+de un objeto nuevo por ROOT bajo la autoridad de biblioteca existente, sin
+inventar ACL de filesystem restaurada. Docker cp del paquete falló con exit1
+sin diagnóstico stderr disponible; se preservó el destino vacío y se recogieron
+bytes idénticos en archivos nuevos privados, verificando SHA y sin traducir
+propietarios extranjeros o modificar namespaces. Herramientas musl reales se
+extraen de la imagen cacheada a un fixture privado, sin instalación de host.
+
+Pendientes: checkpoint coordinado con filesystem/servicios, recuperación entre
+boots/hosts, remapeo controlado, firma/cifrado, restore selectivo, WAL/PITR,
+replay, dataset/hardware/RPO/RTO de G09 y aceptación instalada/power-loss. Este
+backup consistente del componente no es SAVSYS ni backup consistente de todo
+Linux/400. El respaldo acumulado de fuentes se restaura independientemente;
+su comprobante queda en `postgresql-backup-checkpoint-verification.json` fuera
+del árbol Git. No se tocaron datos reales o seguridad/infraestructura del host.
+
 ## R07/F06: receivers sellados y retención manual —2026-10-18
 
 Parte de `97f443b784d28b7b80ae311ddb0e60e426615fe2`, conservado junto con su tar

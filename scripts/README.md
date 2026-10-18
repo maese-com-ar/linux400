@@ -96,3 +96,37 @@ exercise the shared ABI. The same-domain driver checks distinct kernel UIDs,
 current authority/revocation and SQL table isolation. Source-journal purge,
 automatic retention, replay and consistent backup remain unimplemented;
 see [D04B](../docs/architecture/D04B-journal-receivers.md).
+
+### PostgreSQL component backup
+
+`l400-pg-backup` captures the entire configured database using an exported
+repeatable-read snapshot and a matching PostgreSQL18 `pg_dump`. It writes a
+private, versioned, checksum-protected package without replacing existing output.
+`restore` accepts an existing empty isolated database and verifies its schema,
+table contents and sequence safety before reporting success. It does not create
+databases, users, roles/password backups, filesystem checkpoints or replay.
+
+```sh
+mkdir -m700 /private/path/backups
+l400-pg-backup capture --config /private/source.conf \
+  --output /private/path/backups/snapshot --pg-dump /path/to/pg_dump
+l400-pg-backup verify --input /private/path/backups/snapshot
+l400-pg-backup restore --config /private/empty-target.conf \
+  --input /private/path/backups/snapshot --pg-restore /path/to/pg_restore
+```
+
+The package/config must remain private. This first format requires the same
+live Unix namespace/boot, UID/GID maps and unchanged NSS observations. Library
+xattrs and other filesystem state must be supplied separately; startup removes
+stale QTEMP and creates fresh sessions from current authority. A target failing
+final validation remains unqualified and must stay isolated for inspection.
+See [D04C](../docs/architecture/D04C-postgresql-backup.md).
+
+`test_runtime_authority_domain.py --journal --journal-receivers --postgres-backup`
+tests actual pg_dump/pg_restore with a pending cross-file transaction, archive
+corruption, identity mismatch, occupied/live targets, private files, fresh runtime
+sessions, actual distinct UIDs and authority reconstruction. PostgreSQL tools
+and their musl loader/libraries are copied from the cached test image into a
+private fixture and executed directly, without installing host packages or
+changing host loaders/security. Synthetic packets are preserved with checksums.
+These results qualify the PostgreSQL component, not an installed system backup.

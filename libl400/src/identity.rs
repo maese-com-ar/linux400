@@ -39,7 +39,7 @@ pub fn user_name(uid: u32) -> io::Result<Option<String>> {
     }
 }
 
-fn group_name(gid: u32) -> io::Result<Option<String>> {
+pub(crate) fn group_name(gid: u32) -> io::Result<Option<String>> {
     let mut size = 4096;
     loop {
         let mut entry: libc::group = unsafe { std::mem::zeroed() };

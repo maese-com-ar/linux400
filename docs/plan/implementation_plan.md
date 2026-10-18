@@ -278,6 +278,10 @@ MSGF/colas/destinos generales de escape y aceptación G05/A06 siguen abiertos.
   manual con nombre/ID revisados, sin purgar el origen. Objetos JRN/JRNRCV,
   vínculo activo/rotación, retención segura del origen y recovery siguen abiertos;
   estos incrementos no aceptan R07/G06 ni constituyen backup consistente.
+  D04C añade backup lógico consistente sólo del componente PostgreSQL y restore
+  verificado en base vacía del mismo dominio vivo de identidad. Filesystem,
+  servicios, identidad entre boots/hosts y replay siguen pendientes; G09 permanece
+  abierto y no se aceptan RPO/RTO por el fixture pequeño.
 - Añadir migración desde formatos actuales y consultas/informes de integridad; no crear una copia SQL independiente de los PF.
 
 **Entregables:** base de datos y APIs productivas, DDS de datos, SQL, journal/commitment control, migrador y herramientas de diagnóstico.

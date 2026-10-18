@@ -11,6 +11,12 @@ receivers sellados de eventos, consulta por ID y retención manual autenticada.
 Conserva el journal de origen y sus transacciones; rotación activa, retención de
 origen, *JRN/*JRNRCV, replay y backup/restore consistentes siguen pendientes.
 
+[D04C](D04C-postgresql-backup.md) implementa el subconjunto PostgreSQL: snapshot
+único bajo actividad, checksums/inventario y restore en base vacía aislada,
+seguido de reapertura del runtime y reconstrucción de autoridades. Su dominio
+de identidad sigue siendo el mismo namespace/boot/NSS; no acredita checkpoint
+coordinado con filesystem o servicios ni recuperación por replay.
+
 ## Arquitectura
 
 El servicio de ejecución utiliza una conexión PostgreSQL por job. SQL y las operaciones por registro comparten tablas, bloqueos y transacciones. Una conexión administrativa separada mantiene el catálogo y ejecuta DDL; los comandos SQL del usuario nunca utilizan esa conexión.

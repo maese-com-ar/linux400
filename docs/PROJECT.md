@@ -33,6 +33,13 @@ acotada. Retención manual exige nombre/ID revisados y confirmación, con histor
 durable y *ALL actual. El journal original permanece intacto. No implementa
 objetos *JRN/*JRNRCV, cambio activo de receiver, replay o backup consistente.
 
+[D04C](architecture/D04C-postgresql-backup.md) añade backup lógico consistente
+del componente PostgreSQL mediante snapshot exportado y restauración verificada
+en una base vacía aislada. Reconstruye permisos desde el catálogo, sin trasladar
+credenciales de jobs. Formato inicial limitado al mismo namespace/boot y NSS
+sin cambios; no incluye filesystem, migración de identidad, backup de sistema
+o replay. La calificación instalada y los objetivos G09/RPO/RTO siguen abiertos.
+
 | Área | Alcance implementado |
 | --- | --- |
 | Objetos | Bibliotecas, tipos xattr, identidad persistente, descripción, autoridades, copia, rename y eliminación recuperable. Catálogo común de consulta para objetos y PF/LF. |
