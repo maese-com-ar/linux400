@@ -8,7 +8,14 @@ from runtime_binary_fixture import stage_executables
 IMAGE = "ubuntu@sha256:3595d7fc4286a33fad0fd853a4063e654287a9c3787437d7937c94ca3f7a804e"
 
 
-def exercise(owner, socket, binaries, admin, check, restarted=False):
+class UnavailablePeerIdentity(RuntimeError):
+    """A requested kernel UID is not representable at the service boundary."""
+    def __init__(self, expected, observed):
+        self.expected, self.observed = expected, observed
+        super().__init__(f"Kernel peer UID {expected} unavailable: service observes {observed}")
+
+
+def exercise(owner, socket, binaries, admin, check, restarted=False, blocked=None):
     name = "linux400-authority-" + uuid.uuid4().hex
     created = False
     clients = []
@@ -26,7 +33,11 @@ def exercise(owner, socket, binaries, admin, check, restarted=False):
                 text=True, bufsize=1)
             clients.append(self)
             response = self.receive()
-            assert response["session"]["uid"] == uid, response
+            assert response["code"] == "CPF0000", response
+            observed = response["session"]["uid"]
+            if observed != uid:
+                self.close()
+                raise UnavailablePeerIdentity(uid, observed)
 
         def receive(self):
             if not select.select([self.child.stdout], [], [], 40)[0]:
@@ -246,8 +257,16 @@ def exercise(owner, socket, binaries, admin, check, restarted=False):
         peer.call("WRTPFM FILE(QGPL/SHARED) KEY(D) DATA(group)")
         check("private authority overrides groups and revoke restores group access", True)
         grant("USER(*PUBLIC)", "*USE")
-        public = Peer(1)
-        check("PUBLIC authority grants a different UID access", "group" in public.call("DSPPFM FILE(QGPL/SHARED)"))
+        try:
+            public = Peer(1)
+        except UnavailablePeerIdentity as error:
+            if blocked is None:
+                raise
+            blocked("PUBLIC authority with a third distinct kernel UID",
+                    str(error), expected_uid=error.expected, observed_uid=error.observed)
+            public = None
+        if public is not None:
+            check("PUBLIC authority grants a different UID access", "group" in public.call("DSPPFM FILE(QGPL/SHARED)"))
         grant("USER(NOBODY)", "*EXCLUDE")
         peer.close()
         peer = Peer()
@@ -261,7 +280,8 @@ def exercise(owner, socket, binaries, admin, check, restarted=False):
         check("logical file descriptions require base authority after revocation", True)
         peer.call("CPYOBJ OBJ(QGPL/SHAREDLF) TOOBJ(PRIVATEUSER/DENIEDLF)",False)
         check("explicit EXCLUDE overrides PUBLIC and groups including LF base reads", True)
-        public.call("DSPPFM FILE(QGPL/SHARED)")
+        if public is not None:
+            public.call("DSPPFM FILE(QGPL/SHARED)")
         owner.call("CHKOBJAUT", "OBJ(QGPL/SHARED)", "OBJTYPE(*FILE)", "USER(NOBODY)", "AUT(*USE)", succeeds=False)
         owner.call("CHKOBJAUT", "OBJ(QGPL/SHARED)", "OBJTYPE(*FILE)", "USER(DAEMON)", "AUT(*USE)")
         display = owner.call("DSPOBJAUT", "OBJ(QGPL/SHARED)", "OBJTYPE(*FILE)", structured=True)

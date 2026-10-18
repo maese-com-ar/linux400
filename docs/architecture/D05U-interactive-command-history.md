@@ -22,11 +22,13 @@ esa sesión. Error de escritura marca el manager incierto y exige reinicio
 explícito; no reapertura automática. No se certifica pérdida de energía.
 
 `.interactive-logs` es privada del servicio, fijada por device/inode, con lease
-exclusiva. Archivos schema1 privados, sin symlink/hardlink, lectura acotada y
+exclusiva. Cabecera schema1 legacy o schema2 con páginas inmutables privadas,
+sin symlink/hardlink, lectura acotada y
 validación de identidad/pares y binding persistido device/inode del directorio.
 Trasladar/copiar el archivo a otro catálogo no permite adoptar historia;
-restore portable/quarantena de logs requiere calificación separada de F09. Límites: 1024 sesiones conservadas, 1024 eventos y
-256KiB por sesión. Cada intención reserva su resultado; capacidad agotada
+restore portable/quarantena de logs requiere calificación separada de F09.
+Límites: 1024 sesiones conservadas, 16 páginas por sesión, 1024 eventos y
+256KiB por página. Cada intención reserva su resultado; capacidad agotada
 rechaza nuevo trabajo sin rotar ni borrar. El límite global de sesiones impide
 nuevas conexiones al alcanzarse: retención/admin/lifecycle operacional completos
 siguen abiertos; no hay TTL, purga automática ni gate de producción aceptado.
@@ -40,7 +42,10 @@ no severidad numérica IBM. *INTENT identifica intención con resultado registra
 *PENDING sólo intenciones cuyo request aún no tiene resultado. Consulta de la propia sesión contiene su intención
 actual; el resultado se registra después de producir la tabla. Consulta
 histórica no modifica la historia seleccionada, aunque registra la consulta en
-la sesión lectora. FROM exige secuencia positiva; no cursor persistente.
+la sesión lectora. FROM exige secuencia positiva; no cursor persistente. Cada
+respuesta devuelve hasta 128 filas y anuncia next FROM cuando quedan coincidencias;
+se continúa desde la última secuencia devuelta más uno. Detalle de publicación,
+interrupciones y compatibilidad en [páginas del historial](interactive-history-pages.md).
 Metadata43 añade prompting/ayuda y autoridad exacta. No fallback local.
 
 R05 avanza con sesiones interactivas y trazabilidad/reinicio verificables.

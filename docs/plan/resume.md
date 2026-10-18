@@ -1,6 +1,72 @@
 # Punto de reanudación
 
-Revisión: 2026-10-12. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
+Revisión: 2026-10-18. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
+
+## Recuperación verificable y continuación Cloud —2026-10-18
+
+El árbol funcional recuperado `1f6957d584c9444663d1c87fc60b4d8453a95163`
+quedó respaldado fuera del workspace. Se volvió a descargar el archivo de
+53915839 bytes, SHA-256
+`97bdfcb5cf4877772e533ac48795ec94336f7f6089ba312a7ce8406a76de9412`,
+y se restauraron/verificaron sus 464 archivos y el mismo árbol Git. Es una
+recuperación de fuentes; no recupera los 54 commits originales ausentes.
+
+La nueva implementación parte del commit local de recuperación
+`a7d006abdab1f505e9a41c5683c3d57187d36f45`, árbol exacto anterior y padre
+publicado `6611f90374488a14b4a68c64152713241dc65040`. El repositorio original
+permanece en `64ebd917fa0c9b46b78a5af0751c3e4dc38691c8`, limpio e intacto.
+Se trabaja en un worktree detached separado; no se crearon ramas remotas ni
+se publicaron refs, PR, Actions, tags o releases. El destino vigente de una
+integración futura es **develop**. El PR17 aún tiene base main y no fue modificado. El `origin/develop`
+verificado `9d4bc15345dc9cb973305532b9b30f129db8af7a` ya es ancestro
+de `6611f903` y del árbol recuperado; no requiere reset ni merge artificial.
+Las otras puntas verificadas son testing `ac330e029b297bd69efc23c33f6cfe6bd9bd7a2f`
+y main `07226f9723f18c8327e992be8f1ae3f6d02a1912`.
+
+Correcciones nuevas: historial interactivo segmentado, privado e inmutable,
+con cabecera legacy compatible, 16 páginas de 1024 eventos, reserva de resultado,
+validación de identidad/digest y consultas de 128 filas con FROM. Sin borrado ni
+replay; [contrato y límites](../architecture/interactive-history-pages.md).
+La sonda spool compara metadata/scheduler con sus contratos fuente (53/12),
+conservando comparaciones completas de admissions y políticas al reiniciar.
+El cliente de mensajes espera 40s de transporte frente al presupuesto interactivo
+real de 30s, sin cambiar límites productivos. La sonda PostgreSQL registra
+explícitamente el tercer UID no representable, conserva todas las demás pruebas
+y devuelve aceptación parcial (exit2), nunca PASS completo.
+
+Calificación PostgreSQL ampliada terminada:400 comprobaciones PASS; resultado
+`partial`, exit2, únicamente por UID1 solicitado observado como65534. Incluye
+lectura secuencial/inversa1005, COBOL/C/CL, CALL, batch>30s, ENDJOB/SQLcancel,
+shutdown/reinicio, rollback por caída y migración. No representa ISO ni
+autoridad con tres UID reales. Mensajes nativos completos siguen en curso.
+Build userspace,
+Clippy all-targets estricto, fmt, 885 tests Rust, 79 tests Python, nueve smokes y
+1152 comprobaciones spool completas pasaron. Los siete tests focalizados del
+historial están incluidos en los 885, no se suman. Se preservaron los fallos
+iniciales de compilación, expectativas antiguas y ENOSPC. Sólo se retiraron
+intermedios y tests compilados regenerables de la nueva copia; fuentes, binarios
+nativos, árbol original, respaldo y evidencias siguen conservados.
+
+Después de una desconexión del ejecutor se recuperó acceso al mismo entorno,
+sin reemplazo solicitado ni reset. El tar base conservó SHA/tamaño y sus 464
+entradas se reverificaron. Los diez archivos nuevos/modificados se preservaron
+en commit local de archivo `1a2dcb096d50d03520514559b94429dfd6c69e94` y bundle
+completo. Un repositorio independiente restauró su árbol
+`ab5e1b1a304036b74619d53a822e3fecfe4d993d` y pasó fsck. Un segundo restore del
+patch sobre las fuentes descargadas de Drive obtuvo el mismo árbol. Las suites
+interrumpidas se repiten con logs separados, sin atribuir resultado final a las invocaciones interrumpidas.
+
+GnuCOBOL3.2 del toolchain Cloud ejecuta las sondas COBOL/C/SQL; esto no prueba
+su presencia en la distribución. La lista de paquetes de
+`scripts/build/build_alpine_base.sh` incluye PostgreSQL18, Python3, gcc y musl-dev,
+pero todavía no GnuCOBOL. El recorrido ISO completo sigue pendiente.
+
+ISO instalada, persistencia/reinicio, ARM64 con protección real, BPF/ZFS/full y
+QA humana siguen sin ejecutarse en este lote. R01–R15 y F06–F13 siguen abiertos;
+no se cierra F05 por estos conteos. Tras este bloque la prioridad sigue siendo
+R07/F06 (journaling/commitment/recovery), sin incorporar alcance diferido a v2.
+La evidencia de esta sesión está en el directorio `evidence/` hermano del worktree
+linux400-implementation-20261018-g_29o3a4.
 
 ## Lote parcial: contexto DB durable del worker —2026-10-12
 

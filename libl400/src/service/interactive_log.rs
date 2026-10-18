@@ -3,7 +3,12 @@ use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::OpenOptionsExt;
 use std::sync::Mutex;
+mod pages;
+use pages::PageRef;
 const MAX_EVENTS: usize = 1024;
+const MAX_PAGES: usize = 16;
+const MAX_HISTORY_EVENTS: usize = MAX_EVENTS * MAX_PAGES;
+const QUERY_ROWS: usize = 128;
 const MAX_SESSIONS: usize = 1024;
 const MAX_BYTES: u64 = 256 * 1024;
 #[derive(Clone, Serialize, Deserialize)]
@@ -16,7 +21,7 @@ struct Event {
     code: Option<String>,
     reference: Option<u64>,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct History {
     version: u32,
@@ -26,6 +31,8 @@ struct History {
     uid: u32,
     profile: String,
     closure: Option<bool>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pages: Vec<PageRef>,
     events: Vec<Event>,
 }
 fn label(s: &str) -> bool {
@@ -36,11 +43,13 @@ fn label(s: &str) -> bool {
 }
 impl History {
     fn validate(&self, id: &str, device: u64, inode: u64) -> io::Result<()> {
-        if self.version != 1
+        if !matches!(self.version, 1 | 2)
             || self.device != device
             || self.inode != inode
             || self.session.as_str() != id
-            || self.events.len() > MAX_EVENTS
+            || self.events.len() > MAX_HISTORY_EVENTS
+            || self.pages.len() >= MAX_PAGES
+            || (self.version == 1 && !self.pages.is_empty())
         {
             return Err(invalid(
                 "Interactive history identity/version/capacity mismatch",
@@ -101,6 +110,7 @@ impl Manager {
             }),
         };
         let mut count = 0;
+        let mut archived = vec![];
         for entry in fs::read_dir(&manager.directory)? {
             let entry = entry?;
             if entry.file_name() == ".runtime.lock" {
@@ -113,12 +123,30 @@ impl Manager {
             let id = name
                 .strip_suffix(".json")
                 .ok_or_else(|| invalid("Unexpected interactive history entry"))?;
+            if let Some((session, page)) = id.split_once(".page-") {
+                crate::scheduler::SessionId::try_from(session.to_string()).map_err(invalid)?;
+                let page = page.parse::<usize>().map_err(invalid)?;
+                if page >= MAX_PAGES - 1 || id != format!("{session}.page-{page:04}") {
+                    return Err(invalid("Invalid interactive history page filename"));
+                }
+                archived.push((session.to_string(), page));
+                if archived.len() > MAX_SESSIONS * (MAX_PAGES - 1) {
+                    return Err(invalid("Interactive history page capacity exceeded"));
+                }
+                continue;
+            }
             crate::scheduler::SessionId::try_from(id.to_string()).map_err(invalid)?;
             count += 1;
             if count > MAX_SESSIONS {
                 return Err(invalid("Interactive history session capacity exceeded"));
             }
             manager.read(id)?;
+        }
+        for (id, page) in archived {
+            let history = manager.read(&id)?;
+            // An interrupted rollover may leave one exact copy of the old full
+            // active page. It remains inert until a later manifest references it.
+            pages::verify_entry(&manager, &history, page)?;
         }
         manager
             .state
@@ -159,14 +187,38 @@ impl Manager {
         {
             return Err(invalid("Unsafe interactive history"));
         }
-        let h: History = serde_json::from_slice(&crate::persistence::read_bounded(f, MAX_BYTES)?)
-            .map_err(invalid)?;
+        let mut h: History =
+            serde_json::from_slice(&crate::persistence::read_bounded(f, MAX_BYTES)?)
+                .map_err(invalid)?;
+        if h.events.len() > MAX_EVENTS || h.pages.len() >= MAX_PAGES {
+            return Err(invalid("Interactive history active page exceeds capacity"));
+        }
+        let mut events = Vec::new();
+        for (index, reference) in h.pages.iter().enumerate() {
+            events.extend(pages::read(&self.directory, &h, index, reference)?);
+        }
+        events.append(&mut h.events);
+        h.events = events;
         h.validate(id, self.device, self.inode)?;
         Ok(h)
     }
     fn write(&self, state: &mut State, h: &History) -> io::Result<()> {
         h.validate(h.session.as_str(), self.device, self.inode)?;
-        let bytes = serde_json::to_vec(h).map_err(invalid)?;
+        let mut header = h.clone();
+        header.pages.clear();
+        let archived = h.events.len().saturating_sub(1) / MAX_EVENTS;
+        for index in 0..archived {
+            match pages::publish(&self.directory, h, index) {
+                Ok(reference) => header.pages.push(reference),
+                Err(error) => {
+                    state.poisoned = true;
+                    return Err(error);
+                }
+            }
+        }
+        header.version = if archived == 0 { 1 } else { 2 };
+        header.events = h.events[archived * MAX_EVENTS..].to_vec();
+        let bytes = serde_json::to_vec(&header).map_err(invalid)?;
         if bytes.len() as u64 > MAX_BYTES {
             return Err(invalid("Interactive history byte capacity reached"));
         }
@@ -205,6 +257,7 @@ impl Manager {
                 uid: session.peer.uid,
                 profile: session.context.identity.profile.clone(),
                 closure: None,
+                pages: vec![],
                 events: vec![],
             },
         )?;
@@ -231,7 +284,7 @@ impl Manager {
             return Err(invalid("Interactive log owner/session changed or closed"));
         }
         let pending = h.events.iter().filter(|e| e.code.is_none()).count() * 2 - h.events.len();
-        if h.events.len() + pending + if response.is_none() { 2 } else { 0 } > MAX_EVENTS {
+        if h.events.len() + pending + if response.is_none() { 2 } else { 0 } > MAX_HISTORY_EVENTS {
             return Err(invalid(
                 "Interactive history capacity reached; no command dispatched",
             ));
@@ -329,7 +382,7 @@ impl Manager {
             .filter(|e| e.code.is_some())
             .map(|e| e.request)
             .collect();
-        let rows = h
+        let mut rows: Vec<_> = h
             .events
             .iter()
             .filter_map(|e| {
@@ -352,7 +405,19 @@ impl Manager {
                     e.reference.map(|n| n.to_string()),
                 ])
             })
+            .take(QUERY_ROWS + 1)
             .collect();
+        let more = rows.len() > QUERY_ROWS;
+        rows.truncate(QUERY_ROWS);
+        let next = if more {
+            rows.last()
+                .and_then(|row| row[0].as_deref()?.parse::<u64>().ok())
+                .map(|n| format!("; next FROM({})", n + 1))
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let returned = rows.len();
         Ok(Response {
             tables: vec![ResultTable {
                 columns: [
@@ -372,7 +437,7 @@ impl Manager {
             ..Response::status(
                 "CPF0000",
                 format!(
-                    "Interactive session {} uid={} profile={} closure={} (OPEN does not prove liveness); command observations without payload",
+                    "Interactive session {} uid={} profile={} closure={} (OPEN does not prove liveness); command observations without payload; returned {returned}, page limit {QUERY_ROWS}{next}",
                     h.session.as_str(),
                     h.uid,
                     h.profile,
@@ -543,7 +608,7 @@ mod tests {
         }
         let (root, manager, session) = fixture();
         let mut h = manager.read(&session.job_id).unwrap();
-        for n in 0..511u64 {
+        for n in 0..(MAX_HISTORY_EVENTS as u64 / 2 - 1) {
             let sequence = n * 2 + 1;
             h.events.push(Event {
                 sequence,
@@ -590,6 +655,7 @@ mod tests {
                 uid: session.peer.uid,
                 profile: session.context.identity.profile.clone(),
                 closure: Some(true),
+                pages: vec![],
                 events: vec![],
             };
             crate::persistence::atomic_write(
@@ -614,6 +680,157 @@ mod tests {
         .unwrap();
         assert!(manager.start(&session).is_err());
         assert_eq!(manager.state.lock().unwrap().count, MAX_SESSIONS);
+    }
+
+    fn completed(h: &mut History, commands: usize) {
+        for n in 0..commands as u64 {
+            let sequence = n * 2 + 1;
+            h.events.push(Event {
+                sequence,
+                request: sequence,
+                command: "L400RCD".into(),
+                depth: 0,
+                code: None,
+                reference: None,
+            });
+            h.events.push(Event {
+                sequence: sequence + 1,
+                request: sequence,
+                command: "L400RCD".into(),
+                depth: 0,
+                code: Some("CPF0000".into()),
+                reference: None,
+            });
+        }
+    }
+
+    #[test]
+    fn legacy_rollover_preserves_nested_intents_and_paginates_every_observation() {
+        if crate::isolated_process_test(
+            "service::interactive_log::tests::legacy_rollover_preserves_nested_intents_and_paginates_every_observation",
+        ) {
+            return;
+        }
+        let (root, manager, session) = fixture();
+        let mut h = manager.read(&session.job_id).unwrap();
+        completed(&mut h, MAX_EVENTS / 2 - 1);
+        manager
+            .write(&mut manager.state.lock().unwrap(), &h)
+            .unwrap();
+        let header = manager.path(&session.job_id).unwrap();
+        let legacy: serde_json::Value =
+            serde_json::from_slice(&fs::read(&header).unwrap()).unwrap();
+        assert_eq!(legacy["version"], 1);
+        assert!(legacy.get("pages").is_none());
+        let outer = manager.command_event(&session, "CALL", None, None).unwrap();
+        let inner = manager
+            .command_event(&session, "L400RCD", None, None)
+            .unwrap();
+        manager
+            .command_event(
+                &session,
+                "L400RCD",
+                Some(inner),
+                Some(&Response::status("CPF0000", "private body")),
+            )
+            .unwrap();
+        manager
+            .command_event(
+                &session,
+                "CALL",
+                Some(outer),
+                Some(&Response::status("CPF0001", "private error")),
+            )
+            .unwrap();
+        let logical = manager.read(&session.job_id).unwrap();
+        assert_eq!(logical.events.len(), MAX_EVENTS + 2);
+        assert_eq!(logical.pages.len(), 1);
+        let bytes = fs::read(&header).unwrap();
+        let disk: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(disk["version"], 2);
+        assert_eq!(disk["events"].as_array().unwrap().len(), 2);
+        let mut from = 1;
+        let mut sequences = vec![];
+        loop {
+            let response = manager.query(&session, &format!("FROM({from})")).unwrap();
+            assert!(response.tables[0].rows.len() <= QUERY_ROWS);
+            if response.tables[0].rows.is_empty() {
+                break;
+            }
+            for row in &response.tables[0].rows {
+                sequences.push(row[0].as_deref().unwrap().parse::<u64>().unwrap());
+            }
+            from = sequences.last().unwrap() + 1;
+        }
+        assert_eq!(sequences, (1..=(MAX_EVENTS + 2) as u64).collect::<Vec<_>>());
+        assert_eq!(
+            manager.query(&session, "CLASS(*PENDING)").unwrap().tables[0]
+                .rows
+                .len(),
+            0
+        );
+        assert_eq!(fs::read(&header).unwrap(), bytes);
+        assert!(!String::from_utf8(bytes).unwrap().contains("private"));
+        let expected = serde_json::to_value(&logical).unwrap();
+        let id = session.job_id.clone();
+        drop(session);
+        drop(manager);
+        let reopened = Manager::open(root.path()).unwrap();
+        assert_eq!(
+            serde_json::to_value(reopened.read(&id).unwrap()).unwrap(),
+            expected
+        );
+    }
+
+    #[test]
+    fn interrupted_rollover_is_inert_and_archives_are_never_replaced_or_adopted() {
+        if crate::isolated_process_test(
+            "service::interactive_log::tests::interrupted_rollover_is_inert_and_archives_are_never_replaced_or_adopted",
+        ) {
+            return;
+        }
+        let (root, manager, mut session) = fixture();
+        let mut h = manager.read(&session.job_id).unwrap();
+        completed(&mut h, MAX_EVENTS / 2);
+        manager
+            .write(&mut manager.state.lock().unwrap(), &h)
+            .unwrap();
+        let header = manager.path(&session.job_id).unwrap();
+        let committed = fs::read(&header).unwrap();
+        // Simulate a crash after immutable-page publication, before the header.
+        pages::publish(&manager.directory, &h, 0).unwrap();
+        let archive = manager
+            .directory
+            .join(format!("{}.page-0000.json", session.job_id));
+        let archived = fs::read(&archive).unwrap();
+        assert_eq!(
+            manager.read(&session.job_id).unwrap().events.len(),
+            MAX_EVENTS
+        );
+        let id = session.job_id.clone();
+        session.interactive_log = None;
+        drop(manager);
+        let reopened = Manager::open(root.path()).unwrap();
+        assert_eq!(fs::read(&header).unwrap(), committed);
+        // Retain the original trusted Session object; never forge/adopt a new
+        // connection's identity to resume an old history.
+        reopened
+            .command_event(&session, "CALL", None, None)
+            .unwrap();
+        assert_eq!(fs::read(&archive).unwrap(), archived);
+        assert_eq!(reopened.read(&id).unwrap().events.len(), MAX_EVENTS + 1);
+        let alias = root.path().join("archive-hardlink");
+        fs::hard_link(&archive, &alias).unwrap();
+        assert!(reopened.read(&id).is_err());
+        fs::remove_file(alias).unwrap();
+        let mut tampered = archived.clone();
+        tampered[0] = b'!';
+        fs::write(&archive, &tampered).unwrap();
+        assert!(reopened.read(&id).is_err());
+        assert!(pages::publish(&reopened.directory, &h, 0).is_err());
+        assert_eq!(fs::read(&archive).unwrap(), tampered);
+        drop(reopened);
+        assert!(Manager::open(root.path()).is_err());
     }
     #[test]
     fn history_failure_before_execution_blocks_effect() {

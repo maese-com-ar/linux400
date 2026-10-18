@@ -16,6 +16,11 @@ import tempfile
 import uuid
 from runtime_binary_fixture import stage_executables
 
+# Interactive CALL has a 30s execution budget; native admission/sealing and
+# nested brokers also need time to return a response. Match the other native
+# integration client's 40s transport budget, without changing runtime limits.
+RESPONSE_TIMEOUT_SECONDS = 40
+
 IMAGE = "ubuntu@sha256:3595d7fc4286a33fad0fd853a4063e654287a9c3787437d7937c94ca3f7a804e"
 
 
@@ -251,8 +256,8 @@ int main(void) {
         print("PASS", label, flush=True)
 
     def response(client):
-        if not select.select([client.stdout], [], [], 12)[0]:
-            raise TimeoutError("message client response")
+        if not select.select([client.stdout], [], [], RESPONSE_TIMEOUT_SECONDS)[0]:
+            raise TimeoutError(f"message client response after {RESPONSE_TIMEOUT_SECONDS}s")
         line = client.stdout.readline()
         if not line:
             raise RuntimeError("message client ended: " + client.stderr.read())
@@ -717,6 +722,7 @@ int main(void) {
             verify("CL inquiry without authenticated transport fails without local body", missing.returncode != 0 and "CL native inquiry" not in missing.stdout)
             denied_app = run("docker", "exec", "--user", "1:1", "-e", "L400_RUNTIME_SOCKET=/run/probe/runtime.sock", name, "/opt/native_cl", check=False)
             verify("CL inquiry from excluded UID fails without local body", denied_app.returncode != 0 and "CL native inquiry" not in denied_app.stdout)
+        history_session = sender_session
         if args.data_area_programs:
             administrator, _ = client(0)
             command(administrator,"CRTDTAARA DTAARA(QGPL/AREAPROBE) TYPE(*CHAR) LEN(8) VALUE(ABCX)")
@@ -744,7 +750,7 @@ int main(void) {
             close(operator)
             stop()
             start()
-            sender, _ = client(1001)
+            sender, history_session = client(1001)
             operator, _ = client(65534)
             administrator, _ = client(0)
             result=area_program("area_exact")
@@ -865,9 +871,6 @@ int main(void) {
             fixture("restore-queue-id")
             verify("queue identity replacement preserves unanswered inquiry", row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({replaced_number})"))["STATE"] == "PENDING")
         crashed_job=None
-        if args.job_waits:
-            crashed_job=int(command(sender,"SBMJOB CMD(CALL PGM(QGPL/WAITCRASH)) JOB(WAITCRASH)")["message"].split()[1])
-            crashed_wait=await_active(crashed_job)
         batch_spool_history = []
         if args.batch_spool:
             administrator, _ = client(0)
@@ -973,18 +976,47 @@ int main(void) {
                     verify(f"{state} attendance selection preserves confirmed history and excludes mismatched record", retained["ATTENDED"] == "YES" and retained["NUMBER"] == typed_number and absent["STATE"] == "EMPTY" and absent["TEXT"] == "")
 
             typed_messages.append((typed_number, state, typed_origin))
+        if args.job_waits:
+            # This unanswered job occupies the fixture's single batch slot.
+            # Start it after the spool producers and immediately before crash
+            # qualification, preserving the real queue admission limits.
+            crashed_job=int(command(sender,"SBMJOB CMD(CALL PGM(QGPL/WAITCRASH)) JOB(WAITCRASH)")["message"].split()[1])
+            crashed_wait=await_active(crashed_job)
         if args.interactive_log:
-            observed = command(sender, "L400DSPSESSIONLOG")
-            columns = observed["tables"][0]["columns"]
-            events = [dict(zip(columns, values)) for values in observed["tables"][0]["rows"]]
-            verify("interactive sequence binds successful send to durable message number", any(e["COMMAND"] == "SNDPGMMSG" and e["CODE"] == "CPF0000" and e["REFERENCE"] == number for e in events))
+            def history_events(session_id, through=None):
+                events, cursor = [], 1
+                while through is None or cursor <= through:
+                    table = command(sender, f"L400DSPSESSIONLOG SESSION({session_id}) FROM({cursor})", record=False)["tables"][0]
+                    values = table["rows"]
+                    if not values:
+                        if through is not None:
+                            raise AssertionError("Missing interactive history page")
+                        break
+                    if len(values) > 128:
+                        raise AssertionError("Oversized interactive history page")
+                    events.extend(dict(zip(table["columns"], item)) for item in values if through is None or int(item[0]) <= through)
+                    next_cursor = int(values[-1][0]) + 1
+                    if next_cursor <= cursor:
+                        raise AssertionError("Interactive history page made no progress")
+                    cursor = next_cursor
+                return events
+
+            pending = command(sender, "L400DSPSESSIONLOG CLASS(*PENDING)")["tables"][0]["rows"]
+            verify("pending log selection excludes resolved command intents", len(pending) == 1 and pending[0][2] == "L400DSPSESSIONLOG" and pending[0][4] is None)
+            # Pin the authenticated observation's sequence. Reading our own log
+            # adds observations, so chasing EOF would also chase these queries.
+            through = int(pending[0][0])
+            events = history_events(history_session["job_id"], through)
+            verify("native paginated history preserves every sequence through the selected observation", [int(event["SEQUENCE"]) for event in events] == list(range(1, through + 1)))
+            # The data-area probe may have restarted the service. Keep the
+            # original message producer distinct from the current reader job.
+            producer_events = events if history_session["job_id"] == sender_session["job_id"] else history_events(sender_session["job_id"])
+            verify("interactive sequence binds successful send to durable message number", any(e["COMMAND"] == "SNDPGMMSG" and e["CODE"] == "CPF0000" and e["REFERENCE"] == number for e in producer_events))
             command(operator, f"L400DSPSESSIONLOG SESSION({sender_session['job_id']})", False)
             failed = command(sender, "L400DSPSESSIONLOG CLASS(*ERROR)")["tables"][0]
             verify("interactive error classification does not expose private response text", bool(failed["rows"]) and all(values[5] == "*ERROR" and values[4] != "CPF0000" for values in failed["rows"]) and "Continue native job?" not in json.dumps(failed))
-            pending = command(sender, "L400DSPSESSIONLOG CLASS(*PENDING)")["tables"][0]["rows"]
-            verify("pending log selection excludes resolved command intents", len(pending) == 1 and pending[0][2] == "L400DSPSESSIONLOG" and pending[0][4] is None)
             verify("interactive positive sequence selection narrows history", command(sender, "L400DSPSESSIONLOG FROM(999999)")["tables"][0]["rows"] == [])
-            interactive_before = json.loads(run("docker", "exec", name, "cat", f"/data/.interactive-logs/{sender_session['job_id']}.json").stdout)
+            interactive_before = json.loads(run("docker", "exec", name, "cat", f"/data/.interactive-logs/{history_session['job_id']}.json").stdout)
             verify("interactive durable history omits request arguments and private message bodies", "native-one" not in json.dumps(interactive_before) and "Continue native job?" not in json.dumps(interactive_before))
         close(sender)
         close(operator)
@@ -1003,11 +1035,11 @@ int main(void) {
         start()
         sender, restarted_session = client(1001)
         operator, _ = client(65534)
-        verify("restart uses a fresh job identity", restarted_session["job_id"] != sender_session["job_id"])
+        verify("restart uses a fresh job identity", restarted_session["job_id"] != history_session["job_id"])
         if args.interactive_log:
-            recovered = command(sender, f"L400DSPSESSIONLOG SESSION({sender_session['job_id']})")
-            interactive_after = json.loads(run("docker", "exec", name, "cat", f"/data/.interactive-logs/{sender_session['job_id']}.json").stdout)
-            verify("interactive restart preserves exact history without adopting old session", interactive_after["events"] == interactive_before["events"] and interactive_after["session"] == sender_session["job_id"] and "closure=CLOSED" in recovered["message"])
+            recovered = command(sender, f"L400DSPSESSIONLOG SESSION({history_session['job_id']})")
+            interactive_after = json.loads(run("docker", "exec", name, "cat", f"/data/.interactive-logs/{history_session['job_id']}.json").stdout)
+            verify("interactive restart preserves exact history without adopting old session", interactive_after["events"] == interactive_before["events"] and interactive_after.get("pages", []) == interactive_before.get("pages", []) and interactive_after["session"] == history_session["job_id"] and "closure=CLOSED" in recovered["message"])
             command(operator, f"L400DSPSESSIONLOG SESSION({sender_session['job_id']})", False)
             crashed = command(sender, f"L400DSPSESSIONLOG SESSION({crash_session['job_id']})")
             crash_after = json.loads(run("docker", "exec", name, "cat", f"/data/.interactive-logs/{crash_session['job_id']}.json").stdout)
@@ -1332,4 +1364,13 @@ int main(void) {
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except subprocess.CalledProcessError as error:
+        # Preparation precedes the runtime evidence block. Preserve compiler
+        # diagnostics in the controller log instead of losing captured output.
+        if error.stdout:
+            print(error.stdout, file=sys.stderr)
+        if error.stderr:
+            print(error.stderr, file=sys.stderr)
+        raise

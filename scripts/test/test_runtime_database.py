@@ -94,7 +94,7 @@ def main():
     if args.batch and not (binaries / "examples/runtime_client_probe").is_file():
         parser.error("Build the native runtime_client_probe before --batch")
     container = "linux400-runtime-db-" + uuid.uuid4().hex
-    evidence = {"scope": "D02/D04 service integration; not full G06 acceptance", "checks": []}
+    evidence = {"scope": "D02/D04 service integration; not full G06 acceptance", "checks": [], "blocked_checks": []}
     created = False
     child = None
     sessions = []
@@ -104,6 +104,10 @@ def main():
             raise AssertionError(f"{label}: expected {expected!r}, got {actual!r}")
         evidence["checks"].append(label)
         print("PASS", label, flush=True)
+
+    def blocked(label, reason, **details):
+        evidence["blocked_checks"].append({"label": label, "reason": reason, **details})
+        print("BLOCKED", label, reason, flush=True)
 
     with tempfile.TemporaryDirectory(prefix="l400-pg-") as temporary:
         directory = Path(temporary)
@@ -254,7 +258,7 @@ def main():
                       admin("SELECT count(*) FROM l400_catalog.authorities WHERE object_id=1 AND subject_id=65534")=="1")
             if args.authorities:
                 from runtime_authority_probe import exercise
-                exercise(first, runtime_socket, binaries, admin, check)
+                exercise(first, runtime_socket, binaries, admin, check, blocked=blocked)
             if args.catalog:
                 from runtime_catalog_probe import exercise as exercise_catalog
                 exercise_catalog(first, second, admin, check)
@@ -492,7 +496,7 @@ def main():
                 crash_job.call("CHKOBJAUT", "OBJ(QGPL/SHARED)", "OBJTYPE(*FILE)", "USER(NOBODY)", "AUT(*USE)")
                 crash_job.call("CHKOBJAUT", "OBJ(QGPL/SHARED)", "OBJTYPE(*FILE)", "USER(NOBODY)", "AUT(*CHANGE)", succeeds=False)
                 check("catalog authorities survive runtime restart", admin("SELECT version FROM l400_catalog.version"), "6")
-                exercise(crash_job, runtime_socket, binaries, admin, check, restarted=True)
+                exercise(crash_job, runtime_socket, binaries, admin, check, restarted=True, blocked=blocked)
             check("orderly shutdown rolls back an active job", "77.77" in crash_job.sql("SELECT bal FROM qgpl.accounts"))
             crash_job.call("CRTPF", "FILE(QTEMP/CRASH)")
             crash_job.call("STRCMTCTL")
@@ -534,7 +538,10 @@ def main():
                 start()
                 restored = connect()
                 check("authority catalog reopens after rejected version", "preserved" in restored.sql("SELECT * FROM qgpl.migrated"))
-            evidence["result"] = "passed"
+            evidence["result"] = "partial" if evidence["blocked_checks"] else "passed"
+        except Exception as error:
+            evidence.update(result="failed", error_type=type(error).__name__)
+            raise
         finally:
             for session in sessions:
                 session.close()
@@ -553,10 +560,12 @@ def main():
                 run("docker", "rm", "-f", "-v", container)
             if runtime_log.exists() and evidence.get("result") != "passed":
                 print(runtime_log.read_text())
-        if args.evidence:
-            args.evidence.parent.mkdir(parents=True, exist_ok=True)
-            args.evidence.write_text(json.dumps(evidence, indent=2) + "\n")
+            if args.evidence:
+                args.evidence.parent.mkdir(parents=True, exist_ok=True)
+                args.evidence.write_text(json.dumps(evidence, indent=2) + "\n")
     print(json.dumps(evidence, indent=2))
+    if evidence.get("result") == "partial":
+        raise SystemExit(2)  # Never report a full gate PASS with an unavailable UID.
 
 
 if __name__ == "__main__":

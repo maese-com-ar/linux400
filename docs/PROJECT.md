@@ -1,6 +1,6 @@
 # Linux/400 — Estado del producto
 
-Revisión: 2026-10-11. Linux/400 dispone de una base de ejecución y desarrollo integrada. La distribución completa permanece en construcción conforme al [plan de implementación](plan/implementation_plan.md).
+Revisión: 2026-10-18. Linux/400 dispone de una base de ejecución y desarrollo integrada. La distribución completa permanece en construcción conforme al [plan de implementación](plan/implementation_plan.md).
 
 Continuación CL C: [D05X](architecture/D05X-cl-escape-propagation.md) implementa
 *ESCAPE* al nivel actual, con monitor del comando antes del programa y CPF exacto
@@ -11,6 +11,13 @@ writer permanece inmutable. [D05Y](architecture/D05Y-ibm-outq-ownership-rename.m
 [D05Z](architecture/D05Z-keyed-data-queue-equality.md) añade DTAQ persistente por clave exacta (sled), read consumidor y peek no consumidor; [D05AA](architecture/D05AA-keyed-data-queue-console.md) añade vista dedicada EQ. [D05AB](architecture/D05AB-keyed-data-queue-orders.md) implementa las seis comparaciones con menor clave binaria calificante y FIFO entre iguales. [D05AC](architecture/D05AC-keyed-data-queue-operator-console.md) integra operadores en TUI y consolida aceptación cloud acotada. Colación IBM equivalente, ABI general y aceptación siguen pendientes.
 
 [D05AD](architecture/D05AD-active-job-process-observation.md) separa vista activa de historial y añade observaciones de CPU/memoria ligadas a identidad del proceso, probadas en batch PostgreSQL cloud. No enforcement agregado ni jobs largos.
+
+Continuación Cloud 2026-10-18: recuperación de fuentes respaldada y restaurada
+independientemente. El historial interactivo utiliza páginas privadas inmutables,
+con secuencias globales y consultas FROM acotadas; conserva compatibilidad legacy
+y rechaza capacidad agotada antes del efecto. Ver [contrato](architecture/interactive-history-pages.md)
+y [checkpoint](plan/resume.md). Esto no implementa retención operacional ni
+certifica journaling/recuperación de efectos o aceptación ISO.
 
 ## Capacidades disponibles
 
