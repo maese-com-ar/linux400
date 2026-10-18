@@ -1,6 +1,10 @@
 # R06/F05: bounded FIFO binary receipt and CL projection
 
 Decision,2026-10-18, from1f5620e0b5ca66c371cd7d5703315d24f9eaf188.
+Metadata60 supersedes the WAIT0-only limitation through
+[D05AL](D05AL-fifo-binary-waits.md), retaining explicit OBJID at WAIT0 and the
+receipt/storage/cached-buffer contract below.
+
 The original data-queue/ABI requirement did not prescribe an encoding, empty
 payload semantics or general CL binary variable layout. This increment chooses
 an explicit conservative extension, preserving successful legacy text calls.

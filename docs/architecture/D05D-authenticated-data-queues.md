@@ -1,5 +1,9 @@
 # DTAQ: vista autenticada y efectos revisados
 
+Metadata60: [D05AL](D05AL-fifo-binary-waits.md) adds cooperative binary FIFO
+WAIT0..30 with per-attempt authority/identity checks and catalog release. The
+reviewed OBJID UI path below remains WAIT0-only.
+
 Bloque WIP F05. No completa colas operacionales, mensajería keyed, migración de
 ACLs ni perfil full. La consola DSPDTAQ usa exclusivamente SessionContext y el
 servicio autenticado; no abre sled del cliente ni vuelve a almacenamiento local

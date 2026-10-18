@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 59;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 60;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -1387,7 +1387,7 @@ const DTAQ_RECEIVE_PARAMS: &[CommandParameter] = &[
         name: "RCVFMT",
         type_: "CHAR",
         required: false,
-        values: "*HEX explicit FIFO binary receipt; WAIT(0), no KEYHEX/KEYORDER/PEEK",
+        values: "*HEX explicit FIFO binary receipt; WAIT0..30, OBJID only WAIT0, no KEYHEX/KEYORDER/PEEK",
         default: "",
     },
     CommandParameter {

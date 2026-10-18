@@ -10,7 +10,7 @@ fn literal(value: &Value) -> Option<String> {
     (!matches!(value, Value::Variable(_) | Value::List(_))).then(|| value_to_string(value))
 }
 fn targets(command: &crate::ast::Command) -> Result<(String, String), String> {
-    let invalid = "RCVDTAQ HEXVAR/LENVAR require distinct outputs, RCVFMT(*HEX), literal WAIT(0), and unique FIFO keywords";
+    let invalid = "RCVDTAQ HEXVAR/LENVAR require distinct outputs, RCVFMT(*HEX), literal WAIT(0..30), and unique FIFO keywords";
     let (Some(Value::Variable(hex)), Some(Value::Variable(length))) = (
         named_param(command, "HEXVAR"),
         named_param(command, "LENVAR"),
@@ -27,7 +27,7 @@ fn targets(command: &crate::ast::Command) -> Result<(String, String), String> {
             && !matches!(value,Value::List(_))
     }) && seen.contains("DTAQ") && hex != length
         && named_param(command,"RCVFMT").and_then(literal).as_deref() == Some("*HEX")
-        && named_param(command,"WAIT").is_none_or(|v| literal(v).as_deref() == Some("0"));
+        && named_param(command,"WAIT").is_none_or(|v| literal(v).and_then(|s|s.parse::<i32>().ok()).is_some_and(|n|(0..=30).contains(&n)));
     if !valid {
         return Err(invalid.into());
     }
@@ -173,6 +173,30 @@ mod tests {
         assert!(code.contains("\"-1\""));
     }
     #[test]
+    fn binary_wait_is_literal_bounded_and_forwarded_without_replay() {
+        for wait in ["0", "1", "30"] {
+            let ast = parse_file(&source(&format!(
+                "RCVDTAQ DTAQ(QGPL/Q) RCVFMT(*HEX) HEXVAR(&HEX) LENVAR(&N) WAIT({wait})"
+            )))
+            .unwrap();
+            assert!(destinations(&ast).is_ok());
+            let generated = generate_c_backend("wait.clp", &ast);
+            assert_eq!(
+                generated
+                    .matches("l400_command_keywords_silent(\"RCVDTAQ\"")
+                    .count(),
+                1
+            );
+        }
+        for wait in ["-1", "31", "&N", "*NOMAX"] {
+            let ast = parse_file(&source(&format!(
+                "RCVDTAQ DTAQ(QGPL/Q) RCVFMT(*HEX) HEXVAR(&HEX) LENVAR(&N) WAIT({wait})"
+            )))
+            .unwrap();
+            assert!(destinations(&ast).is_err());
+        }
+    }
+    #[test]
     fn invalid_projection_never_compiles() {
         for call in [
             "RCVDTAQ DTAQ(QGPL/Q) RCVFMT(*HEX) HEXVAR(&HEX)",
@@ -180,7 +204,7 @@ mod tests {
             "RCVDTAQ DTAQ(&HEX) RCVFMT(*HEX) HEXVAR(&HEX) LENVAR(&N)",
             "RCVDTAQ DTAQ(QGPL/Q) RCVFMT(*HEX) HEXVAR(&HEX) LENVAR(&N) MAXLEN(1001)",
             "RCVDTAQ DTAQ(QGPL/Q) RCVFMT(*HEX) HEXVAR(&HEX) LENVAR(&N) MAXLEN(&N)",
-            "RCVDTAQ DTAQ(QGPL/Q) RCVFMT(*HEX) HEXVAR(&HEX) LENVAR(&N) WAIT(1)",
+            "RCVDTAQ DTAQ(QGPL/Q) RCVFMT(*HEX) HEXVAR(&HEX) LENVAR(&N) WAIT(31)",
             "RCVDTAQ DTAQ(QGPL/Q) RCVFMT(*HEX) HEXVAR(&HEX) LENVAR(&N) PEEK(*NO)",
             "RCVDTAQ DTAQ(QGPL/Q) HEXVAR(&HEX) LENVAR(&N)",
             "RCVDTAQ DTAQ(QGPL/Q) RCVFMT(*HEX) HEXVAR(&HEX) LENVAR(&N) HEXVAR(&HEX)",

@@ -362,59 +362,119 @@ pub(crate) fn display_queue(raw: &str) -> Result<crate::service::CommandOutput> 
     })
 }
 
+/// Prepared under the service catalog read lock. Poll returns None only for
+/// definite Empty, never for a backend/mutation/flush failure.
+pub(crate) struct FifoReceive {
+    path: PathBuf,
+    spec: String,
+    identity: String,
+    maximum: usize,
+    pub(crate) wait: i32,
+}
+impl FifoReceive {
+    pub(crate) fn prepare(raw: &str) -> Result<Self> {
+        let fields = command_fields("RCVDTAQ", raw)?;
+        if fields.get("RCVFMT").map(String::as_str) != Some("*HEX")
+            || ["KEYHEX", "KEYORDER", "PEEK"]
+                .iter()
+                .any(|k| fields.contains_key(*k))
+        {
+            return Err(invalid("Binary FIFO requires RCVFMT(*HEX), no key or peek"));
+        }
+        let wait = fields
+            .get("WAIT")
+            .map(String::as_str)
+            .unwrap_or("0")
+            .parse::<i32>()
+            .ok()
+            .filter(|n| (0..=30).contains(n))
+            .ok_or_else(|| invalid("WAIT must be0..30"))?;
+        let maximum = fields
+            .get("MAXLEN")
+            .map(String::as_str)
+            .unwrap_or("64512")
+            .parse::<usize>()
+            .ok()
+            .filter(|n| *n <= 64512)
+            .ok_or_else(|| invalid("MAXLEN must be0..64512"))?;
+        let path = object_path(&fields, "DTAQ")?;
+        existing(&path, "*DTAQ", None, L400Authority::Change)?;
+        let identity = queue_identity(&path)?;
+        if fields
+            .get("OBJID")
+            .is_some_and(|id| id != &identity || wait != 0)
+        {
+            return Err(invalid("OBJID changed or reviewed wait is not zero"));
+        }
+        let object = describe_object(&path).map_err(backend)?;
+        let spec = format!(
+            "{}/{}",
+            object.library.unwrap_or_else(|| "QTEMP".into()),
+            object.name
+        );
+        // Reject unsupported layout/backend before treating an empty queue as
+        // waitable. An unavailable backend never becomes a timeout.
+        let queue = DataQueue::open(&path).map_err(backend)?;
+        if queue.backend != crate::storage::StorageBackend::Sled || queue.key_length().is_some() {
+            return Err(invalid(
+                "Binary FIFO requires a sled FIFO queue; no fallback",
+            ));
+        }
+        Ok(Self {
+            path,
+            spec,
+            identity,
+            maximum,
+            wait,
+        })
+    }
+    pub(crate) fn poll(&self) -> Result<Option<crate::service::CommandOutput>> {
+        existing(&self.path, "*DTAQ", None, L400Authority::Change)?;
+        if queue_identity(&self.path)? != self.identity {
+            return Err(invalid(
+                "Queue identity changed while waiting; no replacement receive",
+            ));
+        }
+        let entry = match DataQueue::open(&self.path)
+            .map_err(backend)?
+            .receive_fifo_bounded(self.maximum)
+        {
+            Ok(entry) => entry,
+            Err(crate::dtaq::DtaqError::Empty) => return Ok(None),
+            Err(crate::dtaq::DtaqError::Cancelled) => {
+                return Err(error("CPF9898", "FIFO receive cancelled before mutation"));
+            }
+            Err(error) => return Err(backend(error)),
+        };
+        let hex: String = entry.data.iter().map(|v| format!("{v:02x}")).collect();
+        Ok(Some(crate::service::CommandOutput {
+            message: hex.clone(),
+            tables: vec![crate::service::ResultTable {
+                columns: ["DTAQ", "ID", "SEQUENCE", "LENGTH", "DATA_HEX", "MAXLEN"]
+                    .map(String::from)
+                    .into(),
+                rows: vec![vec![
+                    Some(self.spec.clone()),
+                    Some(self.identity.clone()),
+                    Some(entry.sequence.to_string()),
+                    Some(entry.data.len().to_string()),
+                    Some(hex),
+                    Some(self.maximum.to_string()),
+                ]],
+            }],
+        }))
+    }
+}
 pub(crate) fn receive_fifo_queue(raw: &str) -> Result<crate::service::CommandOutput> {
-    let fields = command_fields("RCVDTAQ", raw)?;
-    if fields.get("RCVFMT").map(String::as_str) != Some("*HEX")
-        || ["KEYHEX", "KEYORDER", "PEEK"]
-            .iter()
-            .any(|k| fields.contains_key(*k))
-        || fields.get("WAIT").is_some_and(|v| v != "0")
-    {
+    let request = FifoReceive::prepare(raw)?;
+    if request.wait != 0 {
         return Err(invalid(
-            "Binary FIFO requires RCVFMT(*HEX), WAIT(0), no key or peek",
+            "Binary FIFO WAIT other than0 requires the shared service",
         ));
     }
-    let maximum = fields
-        .get("MAXLEN")
-        .map(String::as_str)
-        .unwrap_or("64512")
-        .parse::<usize>()
-        .ok()
-        .filter(|n| *n <= 64512)
-        .ok_or_else(|| invalid("MAXLEN must be 0..64512"))?;
-    let path = object_path(&fields, "DTAQ")?;
-    existing(&path, "*DTAQ", None, L400Authority::Change)?;
-    let identity = queue_identity(&path)?;
-    if fields.get("OBJID").is_some_and(|id| id != &identity) {
-        return Err(invalid("Queue identity changed; review before an effect"));
-    }
-    let object = describe_object(&path).map_err(backend)?;
-    let spec = format!(
-        "{}/{}",
-        object.library.unwrap_or_else(|| "QTEMP".into()),
-        object.name
-    );
-    let entry = DataQueue::open(&path)
-        .map_err(backend)?
-        .receive_fifo_bounded(maximum)
-        .map_err(backend)?;
-    let hex: String = entry.data.iter().map(|v| format!("{v:02x}")).collect();
-    Ok(crate::service::CommandOutput {
-        message: hex.clone(),
-        tables: vec![crate::service::ResultTable {
-            columns: ["DTAQ", "ID", "SEQUENCE", "LENGTH", "DATA_HEX", "MAXLEN"]
-                .map(String::from)
-                .into(),
-            rows: vec![vec![
-                Some(spec),
-                Some(identity),
-                Some(entry.sequence.to_string()),
-                Some(entry.data.len().to_string()),
-                Some(hex),
-                Some(maximum.to_string()),
-            ]],
-        }],
-    })
+    request
+        .poll()?
+        .ok_or_else(|| backend(crate::dtaq::DtaqError::Empty))
 }
 
 pub(crate) fn receive_keyed_queue(raw: &str) -> Result<crate::service::CommandOutput> {
@@ -747,6 +807,69 @@ mod tests {
     }
 
     #[test]
+    fn binary_wait_plan_revalidates_rights_and_identity_and_only_empty_is_pending() {
+        let (root, context) = fixture();
+        let path = root.path().join("QGPL/Q");
+        crate::context::with_context(&context, || {
+            crate::auth::set_object_authorities(
+                &path,
+                &[
+                    ("*PUBLIC".into(), L400Authority::Exclude),
+                    ("READER".into(), L400Authority::Change),
+                ]
+                .into(),
+            )
+            .unwrap();
+        });
+        let mut reader = context.clone();
+        reader.identity.profile = "READER".into();
+        reader.identity.uid = 2002;
+        reader.identity.owner = "2002".into();
+        let plan = crate::context::with_context(&reader, || {
+            FifoReceive::prepare("DTAQ(QGPL/Q) RCVFMT(*HEX) MAXLEN(1) WAIT(2)").unwrap()
+        });
+        crate::context::with_context(&reader, || assert!(plan.poll().unwrap().is_none()));
+        let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        crate::context::with_context(&reader, || {
+            crate::cancellation::scope(cancelled, || {
+                assert_eq!(plan.poll().err().unwrap().code, "CPF9898")
+            })
+        });
+        crate::auth::set_object_authorities(
+            &path,
+            &[("*PUBLIC".into(), L400Authority::Exclude)].into(),
+        )
+        .unwrap();
+        crate::context::with_context(&context, || {
+            execute("SNDDTAQ", "DTAQ(QGPL/Q) DATAHEX(00ff)").unwrap()
+        });
+        crate::context::with_context(&reader, || {
+            assert_eq!(plan.poll().err().unwrap().code, "CPF2204")
+        });
+        crate::auth::set_object_authorities(
+            &path,
+            &[
+                ("*PUBLIC".into(), L400Authority::Exclude),
+                ("READER".into(), L400Authority::Change),
+            ]
+            .into(),
+        )
+        .unwrap();
+        // Oversized head is an error, never None (otherwise wait would silently retry it).
+        crate::context::with_context(&reader, || assert!(plan.poll().is_err()));
+        xattr::set(&path, crate::object::L400_ID_ATTR, b"replacement").unwrap();
+        crate::context::with_context(&reader, || {
+            assert_eq!(plan.poll().err().unwrap().code, "CPF0006")
+        });
+        crate::context::with_context(&context, || {
+            assert_eq!(
+                DataQueue::open(&path).unwrap().rcvdtaq(0).unwrap(),
+                [0, 255]
+            )
+        });
+    }
+
+    #[test]
     fn fifo_binary_receipt_distinguishes_empty_and_preserves_oversized_head() {
         let (_root, context) = fixture();
         crate::context::with_context(&context, || {
@@ -760,7 +883,7 @@ mod tests {
                 "RCVFMT(*HEX) MAXLEN(64513)",
                 "RCVFMT(*TEXT)",
                 "MAXLEN(3)",
-                "RCVFMT(*HEX) WAIT(1)",
+                "RCVFMT(*HEX) WAIT(31)",
                 "RCVFMT(*HEX) KEYHEX(01)",
                 "RCVFMT(*HEX) KEYORDER(EQ)",
                 "RCVFMT(*HEX) PEEK(*NO)",

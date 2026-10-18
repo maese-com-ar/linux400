@@ -532,6 +532,8 @@ int main(void) {
             binary_queue_state = exercise_authorities(administrator, sender, operator, command, verify)
             from fifo_binary_probe import exercise_fifo_authorities, verify_fifo_reopened
             fifo_binary_state = exercise_fifo_authorities(administrator, sender, operator, command, verify)
+            from fifo_wait_probe import exercise_authorities as exercise_fifo_wait
+            exercise_fifo_wait(administrator, sender, operator, command, verify, response)
             command(sender, "SNDDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff) MSG('first ✓')")
             command(sender, "SNDDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(01ff) MSG(other-key)")
             command(sender, "SNDDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff) MSG(second)")

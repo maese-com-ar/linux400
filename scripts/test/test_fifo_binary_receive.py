@@ -241,7 +241,7 @@ def main():
                 run([unavailable], dict(environment, L400_ROOT=str(root)))
                 check("CL without configured runtime fails without local queue fallback", count() == "1" and row(receive())["DATA_HEX"] == "ff")
 
-                for spec in ["RCVFMT(*TEXT)", "MAXLEN(1)", "RCVFMT(*HEX) MAXLEN(-1)", "RCVFMT(*HEX) MAXLEN(64513)", "RCVFMT(*HEX) WAIT(1)", "RCVFMT(*HEX) PEEK(*NO)", "RCVFMT(*HEX) KEYHEX(01)", "RCVFMT(*HEX) KEYORDER(EQ)", "RCVFMT(*HEX) OBJID(wrong)"]:
+                for spec in ["RCVFMT(*TEXT)", "MAXLEN(1)", "RCVFMT(*HEX) MAXLEN(-1)", "RCVFMT(*HEX) MAXLEN(64513)", "RCVFMT(*HEX) WAIT(31)", "RCVFMT(*HEX) PEEK(*NO)", "RCVFMT(*HEX) KEYHEX(01)", "RCVFMT(*HEX) KEYORDER(EQ)", "RCVFMT(*HEX) OBJID(wrong)"]:
                     send("00ff")
                     failed = session.call("RCVDTAQ", "DTAQ(QGPL/FIFOABI)", spec, succeeds=False, structured=True)
                     check("invalid receive contract has no effect: " + spec, failed["code"] == "CPF0006" and not failed.get("tables") and count() == "1" and row(receive())["DATA_HEX"] == "00ff")

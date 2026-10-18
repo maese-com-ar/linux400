@@ -26,6 +26,7 @@ struct Managers {
 }
 mod batch;
 mod data_area;
+mod data_queue_wait;
 mod job_view;
 mod message_file;
 pub use job_view::JobView;
@@ -1336,6 +1337,9 @@ fn execute_request_inner(
         return Response::status("CPF9898", "Execution cancelled");
     }
     let command = request.command.trim().to_ascii_uppercase();
+    if data_queue_wait::handles(&request) {
+        return data_queue_wait::execute(session, &request, catalog_lock, kernel_guard);
+    }
     if command == "L400DSPSESSIONLOG" {
         let result = (|| {
             let _catalog = catalog_lock

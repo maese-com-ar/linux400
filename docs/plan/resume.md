@@ -2,6 +2,77 @@
 
 Revisión: 2026-10-18. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## R06/F05: espera FIFO binaria cooperativa —2026-10-18
+
+Parte de `eb81695151b89221b901b0be5b19e343d8867245`, árbol limpio
+`35bf185b31ea3529c7ddb38dfb7d5a971b7bbf1f`; checkpoint de55870874 bytes
+verificado, SHA256 ba96228108716a3ac7870e2d856df34753363cdb8973b1692245fb0df28338fd.
+Requisito elegido: espera/cancelación DTAQ original R06/F05 aplicada al recibo
+FIFO binario, que D05AJ limitaba a WAIT0. Sin nuevo hardware ni herramientas.
+
+Metadata60 añade WAIT0..30 por servicio, usando el dominio finito ya existente.
+Captura path/ID inicial; cada intento revalida biblioteca USE, objeto CHANGE,
+identidad/tipo/layout, kernel y recovery pendiente bajo lock compartido breve.
+Sólo Empty tipado permite repetir; libera catálogo/cola antes de dormir10ms.
+Revocación obtiene write lock durante vacío y la espera aborta sin consumo.
+Busy devuelve CPF3202 sin retry, timeout CPF0001 sin rows; oversize/corrupción/
+backend/flush nunca se convierten en vacío. OBJID explícito conserva WAIT0.
+Ninguna recepción se redirige a otro ID/path; no se reserva una futura entrada.
+[Contrato D05AL](../architecture/D05AL-fifo-binary-waits.md).
+
+Reutiliza cancelación cooperativa por daemon/job/deadline CALL/peer completo;
+half-close de escritura permite la respuesta final. Se normalizó CPF9898 cuando
+la cancelación se observa en core antes de mutar, además del loop, cerrando una
+ventana de código distinto. La espera de cola no es plazo duro para I/O ni una
+promesa de fairness. Después de la última comprobación/removal sigue existiendo
+la carrera de ACK perdido; no dedup/exactly-once ni replay/reinserción automática.
+No añade registro durable de waits ni adopción al reiniciar. Texto/keyed legado
+y sus límites de lock/revocación no quedan certificados por esta extensión.
+
+CL HEXVAR/LENVAR admite WAIT literal0..30 con el límite/capacidad anteriores y
+blanks/-1/MONMSG en error. Direct adapter no permite espera nozero, evitando un
+loop largo bajo el lock genérico. El esquema de seis columnas y formatos1/2 no
+cambia. Espera unbounded/dinámica en esta proyección y LLVM siguen rechazados.
+
+Formato, build locked/offline, Clippy estricto,926 Rust y89 Python PASS, con dos
+unidades nuevas incluidas. Prueban Empty/error tipados, revocación actual, ID
+cambiado, cancelación core CPF y límites/forward CL sin replay. Primer intento
+unitario no compiló por unwrap_err sobre CommandOutput sin Debug; se corrigió
+la aserción sin modificar el tipo productivo. Evidencia inicial conservada.
+
+Integración nueva40 PASS: productor demorado, NUL/noUTF8/vacío, timeout sin
+consumidor huérfano, bounds inválidos/OBJID, cabeza grande sin skip/retry,
+cuatro consumidores únicos, C/COBOL/CL y resize sólo del cache. CALL CL catalogado
+espera por canal heredado, consume y vuelve con el mismo job del llamador.
+Desconexión WAIT30 limpia QTEMP real antes de futuro envío; half-close recibe
+su respuesta; cambio de ID aborta; apagado cancela y reinicio no adopta/repite.
+Regresión FIFO binaria35 PASS conserva máximo64512, errores/capacidades/CL,
+repetición del cache, recibos malformados y ACK perdido sin replay.
+
+Mensajes/autoridades927 PASS con UIDs kernel0/1001/65534: USE no consume, revoca
+CHANGE durante wait pendiente sin esperar timeout, futuro payload intacto y
+consumo sólo tras grant restaurado. Incluye regresiones mensajes/áreas LGL/DEC,
+keyed y operación autenticada del fixture. Terminal PTY80x24, peers ambiguos6
+y RC precompilado/DDS67/smokes/rsync frío/upgrade PASS; BPF/QEMU omitidos.
+Se repitieron gates afectados tras normalizar CPF de cancelación; primeras
+corridas PASS y finales se conservan, sin sumar repeticiones. Evidencia:
+`evidence/fifo-binary-waits-20261018/VALIDATION.json`.
+
+No se repitieron PostgreSQL focalizado39 de eb816 ni spool1122/PG largo414 de
+8fba: sus fuentes no cambiaron y no se declaran corridas actuales. Matriz PG
+positiva host→Docker con mapas1000 0 1 sigue bloqueada/no ejecutada en este
+bloque. ISO, Alpine/musl, ARM64 protegido, LLVM y nueva cobertura no ejecutados.
+Registro operacional, recursos/cgroups, retención, ABI general, migración/backups
+F05–F13 permanecen abiertos; no se reduce el plan por este circuito parcial.
+
+Fuentes/índice original y once paquetes anteriores se conservan, incluidos diez
+respaldos previos y el checkpoint DEC. Historial original de54 commits ausentes
+sigue ausente; ésta es historia reconstruida nueva. Commit/paquete acumulativo
+nuevo se restauran localmente, con prueba fuera del árbol en
+`fifo-binary-waits-checkpoint-verification.json`. Sin uploads, GitHub, dependencias
+nuevas, cambios de seguridad/mapas o infraestructura. Integración futura develop;
+sin promoción a main, tag o release.
+
 ## R06/F05: áreas decimales exactas —2026-10-18
 
 Parte de `8fba99f6c396ac469bd181cadaf47524a976c646`, árbol limpio

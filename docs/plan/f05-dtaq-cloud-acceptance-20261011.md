@@ -33,6 +33,10 @@ las pruebas Java de un candidato como prueba de orden multiclave.
 D05AK añade data areas decimales exactas y pruebas nativas/autoridades, sin
 cerrar ABI general, migración/backups ni aceptación instalada de esta matriz.
 
+D05AL completa espera FIFO binaria finita por servicio y programas C/COBOL/CL,
+con revocación viva, cancelación y catálogo libre entre vacíos. No acredita
+registro operacional de waits, fairness o exactly-once.
+
 ## Lo que aún impide cerrar F05
 
 No queda solamente aceptación externa G05. El maestro continúa exigiendo:
