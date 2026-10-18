@@ -2,6 +2,10 @@
 
 Estado: integración inicial de COBOL mediante GnuCOBOL. D07 y G02 permanecen abiertos.
 
+[D07B](D07B-cl-numeric-conditions.md) corrige la comparación numérica del
+backend C de CL, sin cambiar la ABI de resultados o parámetros. La representación
+numérica tipada general sigue pendiente.
+
 ## Compilación COBOL
 
 `cob400c` utiliza GnuCOBOL para generar un ejecutable nativo enlazado con `libl400.a`. Admite fuentes libres y fijas, copybooks y fuentes u objetos adicionales. Ejecuta el compilador con la identidad del usuario. Publica el resultado como `*PGM`, atributo `ELF`, con manifiesto de toolchain y checksum. El manifiesto identifica al constructor; no constituye una firma de confianza.

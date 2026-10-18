@@ -19,6 +19,12 @@ y rechaza capacidad agotada antes del efecto. Ver [contrato](architecture/intera
 y [checkpoint](plan/resume.md). Esto no implementa retención operacional ni
 certifica journaling/recuperación de efectos o aceptación ISO.
 
+[D07B](architecture/D07B-cl-numeric-conditions.md) corrige condiciones numéricas
+CL del backend C: igualdad y orden exactos sobre operandos almacenados, con
+CPF0006/monitores antes de cualquier rama ante datos inválidos. Requiere
+recompilar programas; no cambia DCL/ABI general. El [contraste del backlog](plan/backlog-review-20261018.md)
+separa capacidades existentes, brechas originales y límites de entorno/diseño.
+
 ## Capacidades disponibles
 
 [D05AJ](architecture/D05AJ-fifo-binary-receive.md), metadata58, añade recepción

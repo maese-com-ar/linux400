@@ -2,6 +2,77 @@
 
 Revisión: 2026-10-18. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## R09/F07: condiciones numéricas CL exactas e inventario —2026-10-18
+
+Parte de `e0f4dd8e289414d7364579fde5e0d51195d9c5c3`, árbol limpio
+`08f1062c178b08ecf9e3a6f82e0b7f1a9edaad5e`; checkpoint de56135498bytes,
+SHA256 5bd687038e96b3adfd951e37dc9b2975c5f2ccd6d4344f952945b552149fe014.
+Se contrastó el backlog R01–R15 con código/contratos antes de elegir otro
+circuito. DSPFD/DSPDBR, PF/LF, transacciones y CALL ya están implementados;
+no se recrearon. [Inventario](backlog-review-20261018.md) distingue desarrollo,
+decisiones faltantes y gates de entorno, sin reducir alcance a ampliaciones v2.
+
+Se eligió un defecto funcional del mínimo CL de R09/F07: orden numérico con
+atof e igualdad con strcmp toman ramas equivocadas. Dos programas compilados
+de la base fallaron con9007199254740992.03 frente a9007199254740992.02 y1.00
+frente a1; fuentes, salida, exit y hashes en BASELINE-FAILURES.json. No se
+eligió una nueva sentencia aritmética ni una mejora visual opcional.
+
+El backend C ahora compara exactamente dígitos/signo/posición decimal para las
+seis relaciones numéricas. Conserva clasificación de operandos y ruta CHAR
+léxica; no rediseña coerción. Ceros/signos/padding/fracción y exponentes finitos
+existentes se comparan sin convertir el valor a double, sin expansión del
+exponente. Helper privado generado, sin ABI/headers/protocolo nuevos; límites
+explícitos de millón de dígitos/exponente absoluto. Inválidos/no finitos fallan
+CPF0006 antes de ambas ramas o cuerpo de bucle, con monitores/propagación
+existentes sin retry. [Contrato D07B](../architecture/D07B-cl-numeric-conditions.md).
+
+Los programas deben recompilarse; los binarios existentes no cambian. DCL/CHGVAR,
+LEN/precisión, parámetros/copia y representación actual permanecen pendientes de
+ABI general; la comparación no repara un operando ya truncado. Se conserva el
+modelo pre-test de los bucles del backend; no se certifica compatibilidad IBM.
+Guard de rechazo LLVM añadido en fuente; feature/herramienta no ejecutados.
+
+Formato/build locked-offline/Clippy estricto,930 Rust (cuatro nuevos) y89 Python
+PASS. Las unidades compilan/ejecutan C generado: valores exactos y rama positiva,
+igualdad/negativo/cero/exponente, ambos branches inválidos omitidos, programas/
+monitores de comando, WHILE/UNTIL y CPF sin efectos posteriores. Primer fixture
+usó ELSE CMD no admitido y no enlazó sus stubs; se corrigió a THEN(DO)/ELSE/ENDDO
+existente, sin ampliar parser. Resultado inicial y corrección conservados.
+
+Integración nativa19 PASS, con600 resultados booleanos contrastados con Decimal
+independiente de Python. Matriz determinista guarda FLAG de cada comparación y
+verifica tanto true como false (300 de cada), incluso63+digits/exponentes fuera
+de double, padding y CHAR intacto. Se reforzó la primera matriz que comprobaba
+sólo la relación complementaria para verificar explícitamente cada resultado;
+ambas corridas se conservan, sólo la final acredita esos600 casos. Programas
+catalogados por CALL leen área decimal exacta, deciden bien y escriben flag en
+el job del llamador; error CPF0006 impide rama/escritura posterior y MONMSG
+realiza sólo su efecto solicitado.
+
+Mensajes/autoridades927, compilación por servicio24, modos C/CL/COBOL36, terminal
+PTY80x24, peers ambiguos6 y RC precompilado/DDS67/smokes/rsync frío/upgrade PASS.
+BPF/QEMU/instalación omitidos. Repeticiones/subconjuntos no se suman. Evidencia:
+`evidence/cl-numeric-conditions-20261018/VALIDATION.json` con fallos baseline,
+oráculo, logs, hashes y reproducción. No se repitieron PG largo/focalizado,
+spool ni sondas nativas anteriores sin cambio de implementación: quedan como
+historia, no corridas actuales. Matriz positiva PG entre namespaces sigue
+bloqueada por mapas1000 0 1; no se reinterpreta el fixture local como ese PASS.
+
+Restantes originales: cgroups/RUNPTY/aging y operación/retención; journal activo/
+replay y backup coordinado/crosshost; CL/ABI general, RPG/SQL embebido/módulos;
+DSPF/PRTF y destinos reales; PTF firmado/rescate e ISO/instalación/ARM64 protegido.
+Hay implementación aún viable en Cloud por circuitos con contrato suficiente;
+otras piezas requieren decisiones de ABI/retención/quiesce/identidad o plataforma.
+ISO/Alpine-musl/ARM64/LLVM/nueva cobertura no ejecutados. G05–G13 no se cierran.
+
+Se conservan fuentes/índice original y doce paquetes anteriores, incluidos once
+respaldos y checkpoint FIFO wait.54 commits originales ausentes siguen ausentes;
+ésta es historia reconstruida. Commit y paquete acumulativo nuevo se restauran
+localmente, con prueba fuera del árbol en `cl-numeric-conditions-checkpoint-verification.json`.
+Sin nuevas herramientas/dependencias, uploads, GitHub, cambios de seguridad,
+mapas o infraestructura. Integración futura develop; sin main/tag/release.
+
 ## R06/F05: espera FIFO binaria cooperativa —2026-10-18
 
 Parte de `eb81695151b89221b901b0be5b19e343d8867245`, árbol limpio

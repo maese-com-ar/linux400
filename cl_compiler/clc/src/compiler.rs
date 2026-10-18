@@ -1,4 +1,5 @@
 mod fifo;
+mod numeric;
 use crate::ast::{Parameter, Value};
 use crate::parser::parse_file;
 use std::collections::BTreeSet;
@@ -538,34 +539,51 @@ fn validate_monitors(statements: &[crate::ast::Statement]) -> Result<(), String>
     Ok(())
 }
 
+fn numeric_condition(condition: &crate::ast::Condition, numeric: &BTreeSet<String>) -> bool {
+    value_is_numeric(&condition.left, numeric) && value_is_numeric(&condition.right, numeric)
+}
+
+fn has_numeric_conditions(
+    statements: &[crate::ast::Statement],
+    numeric: &BTreeSet<String>,
+) -> bool {
+    statements.iter().any(|statement| match statement {
+        crate::ast::Statement::If {
+            condition,
+            then_branch,
+            else_branch,
+        } => {
+            numeric_condition(condition, numeric)
+                || has_numeric_conditions(then_branch, numeric)
+                || has_numeric_conditions(else_branch, numeric)
+        }
+        crate::ast::Statement::While {
+            condition, body, ..
+        } => numeric_condition(condition, numeric) || has_numeric_conditions(body, numeric),
+        _ => false,
+    })
+}
+
 fn condition_to_c(
     condition: &crate::ast::Condition,
     numeric_variables: &BTreeSet<String>,
 ) -> String {
     let left = value_to_c_expr(&condition.left);
     let right = value_to_c_expr(&condition.right);
-    let numeric_compare = value_is_numeric(&condition.left, numeric_variables)
-        && value_is_numeric(&condition.right, numeric_variables);
-    match condition.operator.as_str() {
-        "*EQ" | "=" | "EQ" => format!("strcmp({left}, {right}) == 0"),
-        "*NE" | "<>" | "NE" => format!("strcmp({left}, {right}) != 0"),
-        "*GT" | ">" | "GT" if numeric_compare => {
-            format!("atof({left}) > atof({right})")
-        }
-        "*LT" | "<" | "LT" if numeric_compare => {
-            format!("atof({left}) < atof({right})")
-        }
-        "*GE" | ">=" | "GE" if numeric_compare => {
-            format!("atof({left}) >= atof({right})")
-        }
-        "*LE" | "<=" | "LE" if numeric_compare => {
-            format!("atof({left}) <= atof({right})")
-        }
-        "*GT" | ">" | "GT" => format!("strcmp({left}, {right}) > 0"),
-        "*LT" | "<" | "LT" => format!("strcmp({left}, {right}) < 0"),
-        "*GE" | ">=" | "GE" => format!("strcmp({left}, {right}) >= 0"),
-        "*LE" | "<=" | "LE" => format!("strcmp({left}, {right}) <= 0"),
-        _ => "0".to_string(),
+    let numeric_compare = numeric_condition(condition, numeric_variables);
+    let (comparison, operation) = match condition.operator.as_str() {
+        "*EQ" | "=" | "EQ" => ("==", 0),
+        "*NE" | "<>" | "NE" => ("!=", 1),
+        "*GT" | ">" | "GT" => (">", 2),
+        "*LT" | "<" | "LT" => ("<", 3),
+        "*GE" | ">=" | "GE" => (">=", 4),
+        "*LE" | "<=" | "LE" => ("<=", 5),
+        _ => return "0".into(),
+    };
+    if numeric_compare {
+        format!("l400_cl_numeric_test({left}, {right}, {operation})")
+    } else {
+        format!("strcmp({left}, {right}) {comparison} 0")
     }
 }
 
@@ -620,10 +638,22 @@ fn generate_statement(
             then_branch,
             else_branch,
         } => {
-            out.push(format!(
-                "{pad}if ({}) {{",
-                condition_to_c(condition, numeric_variables)
-            ));
+            let exact = numeric_condition(condition, numeric_variables);
+            if exact {
+                out.push(format!("{pad}{{ int l400_condition=0;"));
+                out.push(format!(
+                    "{pad}if (l400_last_cpf_code()==0) l400_condition={};",
+                    condition_to_c(condition, numeric_variables)
+                ));
+                out.push(format!(
+                    "{pad}if (l400_last_cpf_code()==0) {{ if (l400_condition) {{"
+                ));
+            } else {
+                out.push(format!(
+                    "{pad}if ({}) {{",
+                    condition_to_c(condition, numeric_variables)
+                ));
+            }
             generate_statements(
                 then_branch,
                 indent + 1,
@@ -645,6 +675,9 @@ fn generate_statement(
                     failure_exit,
                 );
                 out.push(format!("{pad}}}"));
+            }
+            if exact {
+                out.push(format!("{pad}}} }}"));
             }
         }
         crate::ast::Statement::MonMsg { msgid, exec } => {
@@ -669,13 +702,28 @@ fn generate_statement(
             body,
             until,
         } => {
-            let condition = condition_to_c(condition, numeric_variables);
-            let test = if *until {
-                format!("!({condition})")
+            let exact = numeric_condition(condition, numeric_variables);
+            let expression = condition_to_c(condition, numeric_variables);
+            if exact {
+                let test = if *until {
+                    "l400_condition"
+                } else {
+                    "!l400_condition"
+                };
+                out.push(format!("{pad}while (1) {{"));
+                out.push(format!("{pad}    if(l400_last_cpf_code()!=0) break;"));
+                out.push(format!("{pad}    int l400_condition={expression};"));
+                out.push(format!(
+                    "{pad}    if(l400_last_cpf_code()!=0 || {test}) break;"
+                ));
             } else {
-                condition
-            };
-            out.push(format!("{pad}while ({test}) {{"));
+                let test = if *until {
+                    format!("!({expression})")
+                } else {
+                    expression
+                };
+                out.push(format!("{pad}while ({test}) {{"));
+            }
             generate_statements(
                 body,
                 indent + 1,
@@ -1012,7 +1060,13 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
          extern void l400_strsql(void);\n\
          extern void l400_wrkmbrpdm(const char*);\n\
          \n\
+         {}\n\
          int main(int argc, char** argv) {{\n{}\n    {}\n    return l400_finish_program();\n}}\n",
+        if has_numeric_conditions(&ast.statements, &numeric_variables) {
+            numeric::C_SOURCE
+        } else {
+            ""
+        },
         declarations,
         body.join("\n    ")
     )
@@ -1041,6 +1095,9 @@ impl Compiler {
         // 3. Generar código objeto
         #[cfg(feature = "llvm-backend")]
         {
+            if has_numeric_conditions(&ast.statements, &collect_numeric_variables(&ast)) {
+                return Err("Exact numeric conditions require the C backend; LLVM lowering is not implemented".into());
+            }
             if ast.commands.iter().any(|command|fifo::projection(command) || matches!(command.name.as_str(),"RCVMSG"|"L400WAITMSG"|"SNDRPY"|"DSPMSG"|"L400ACKMSG"|"L400DLTMSG"|"MONMSG") || (command.name=="RTVDTAARA" && named_param(command,"CLVAR").is_some()) || (command.name=="SNDPGMMSG" && (named_param(command,"MSGF").is_some() || named_param(command,"MSGID").is_some() || named_param(command,"TOMSGQ").is_some() || matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind.eq_ignore_ascii_case("*INQ") || kind.eq_ignore_ascii_case("*ESCAPE"))))) {
                 return Err("Authenticated messages and MONMSG require the C backend; LLVM lowering is not implemented".into());
             }
@@ -1550,7 +1607,7 @@ unsigned int l400_finish_program(void){if(code[0]){printf("RETURN:%s\n",code);re
 
         let code = generate_c_backend("demo.clp", &program);
         assert!(code.contains("snprintf(var_COUNT"));
-        assert!(code.contains("while (atof(var_COUNT) < atof(\"3\"))"));
+        assert!(code.contains("l400_cl_numeric_test(var_COUNT, \"3\", 3)"));
         assert!(code.contains("l400_wrksplf();"));
         assert!(code.contains("l400_dspsplf(\"FILE='LAST'\");"));
         assert!(code.contains("system(\"l400cmd SBMJOB 'CMD(WRKSYSSTS)'\");"));
