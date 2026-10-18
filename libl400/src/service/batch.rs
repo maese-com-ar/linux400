@@ -764,7 +764,7 @@ impl Manager {
                     }
                     Ok(store
                         .session_binding(job.number)?
-                        .map(|b| b.session.as_str().to_string()))
+                        .map(|b| (b.session.as_str().to_string(), b.database_context)))
                 })
                 .collect::<io::Result<Vec<_>>>()?;
             return Ok(Response {
@@ -802,6 +802,7 @@ impl Manager {
                         "VIRTUAL_KIB",
                         "HOST_EXECUTION_SECONDS",
                         "EFFECTIVE_EXECUTION_SECONDS",
+                        "DATABASE_CONTEXT",
                     ]
                     .into_iter()
                     .map(str::to_string)
@@ -838,7 +839,7 @@ impl Manager {
                                 Some(snapshot.queues[&job.queue].subsystem.clone()),
                                 Some(job.command.clone()),
                                 Some(format!("{:?}", job.state)),
-                                binding,
+                                binding.as_ref().map(|b| b.0.clone()),
                                 job.occurrence.as_ref().map(|o| o.due_utc.to_string()),
                                 job.occurrence.as_ref().map(|o| o.local.clone()),
                                 job.occurrence.as_ref().map(|o| o.timezone.clone()),
@@ -873,6 +874,14 @@ impl Manager {
                                                 }),
                                         )
                                         .to_string(),
+                                ),
+                                Some(
+                                    match binding.and_then(|b| b.1) {
+                                        Some(true) => "POSTGRESQL",
+                                        Some(false) => "NONE",
+                                        None => "UNKNOWN",
+                                    }
+                                    .into(),
                                 ),
                             ]
                         })
@@ -1157,10 +1166,11 @@ impl Manager {
         definitions::verify(session)?;
         // Persist before any CALL effect, under the same authority/catalog read.
         // Recovery never regenerates/rebinds this association from PID/name.
-        locked(&self.store)?.bind_session(
+        locked(&self.store)?.bind_session_database(
             job.number,
             crate::scheduler::SessionId::try_from(session.job_id.clone())?,
             &job.context,
+            session.database.is_some(),
         )
     }
 

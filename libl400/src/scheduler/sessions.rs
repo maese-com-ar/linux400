@@ -43,6 +43,8 @@ pub struct SessionBinding {
     pub session: SessionId,
     pub queue: String,
     pub context: JobContext,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub database_context: Option<bool>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -80,7 +82,7 @@ impl Bindings {
                 serde_json::from_slice(&bytes).map_err(invalid)?
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => Record {
-                version: 1,
+                version: 2,
                 device: metadata.dev(),
                 inode: metadata.ino(),
                 bindings: vec![],
@@ -114,7 +116,8 @@ impl Bindings {
         Ok(())
     }
     fn validate(&self, record: &Record, state: &Snapshot) -> io::Result<()> {
-        if record.version != 1
+        if !matches!(record.version, 1 | 2)
+            || (record.version == 1 && record.bindings.iter().any(|b| b.database_context.is_some()))
             || record.device != self.record.device
             || record.inode != self.record.inode
             || record.bindings.len() > state.jobs.len()
@@ -167,6 +170,29 @@ impl Bindings {
         context: &JobContext,
         write: impl FnOnce(&Path, &[u8]) -> io::Result<()>,
     ) -> io::Result<()> {
+        self.bind_database_with(state, number, id, context, None, write)
+    }
+    pub(super) fn bind_database(
+        &mut self,
+        state: &Snapshot,
+        number: u64,
+        id: SessionId,
+        context: &JobContext,
+        database: bool,
+    ) -> io::Result<()> {
+        self.bind_database_with(state, number, id, context, Some(database), |path, bytes| {
+            crate::persistence::atomic_write(path, bytes, 0o600)
+        })
+    }
+    fn bind_database_with(
+        &mut self,
+        state: &Snapshot,
+        number: u64,
+        id: SessionId,
+        context: &JobContext,
+        database_context: Option<bool>,
+        write: impl FnOnce(&Path, &[u8]) -> io::Result<()>,
+    ) -> io::Result<()> {
         self.healthy()?;
         self.validate(&self.record, state)?;
         let job = state
@@ -179,7 +205,7 @@ impl Bindings {
             ));
         }
         if let Some(previous) = self.get(number)? {
-            return if previous.session == id {
+            return if previous.session == id && previous.database_context == database_context {
                 Ok(())
             } else {
                 Err(invalid(
@@ -193,11 +219,13 @@ impl Bindings {
             ));
         }
         let mut next = self.record.clone();
+        next.version = 2;
         next.bindings.push(SessionBinding {
             number,
             session: id,
             queue: job.queue.clone(),
             context: context.clone(),
+            database_context,
         });
         self.validate(&next, state)?;
         let bytes = serde_json::to_vec(&next).map_err(invalid)?;
@@ -363,6 +391,66 @@ mod tests {
             "123",
         ] {
             assert!(SessionId::try_from(value.to_string()).is_err());
+        }
+    }
+    #[test]
+    fn database_context_is_immutable_recovered_and_legacy_stays_unknown() {
+        for database in [false, true] {
+            let (root, mut scheduler) = fixture(1);
+            let n = submit(&mut scheduler, 50);
+            let job = scheduler.claim_next().unwrap().unwrap();
+            scheduler
+                .bind_session_database(n, id(1), &job.context, database)
+                .unwrap();
+            assert_eq!(
+                scheduler
+                    .session_binding(n)
+                    .unwrap()
+                    .unwrap()
+                    .database_context,
+                Some(database)
+            );
+            assert!(
+                scheduler
+                    .bind_session_database(n, id(1), &job.context, !database)
+                    .is_err()
+            );
+            drop(scheduler);
+            let path = root.path().join("scheduler/sessions.json");
+            let bytes = fs::read(&path).unwrap();
+            let mut record: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            record["version"] = 1.into();
+            fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
+            let legacy_smuggle = fs::read(&path).unwrap();
+            assert!(crate::scheduler::Scheduler::open(&root.path().join("scheduler")).is_err());
+            assert_eq!(fs::read(&path).unwrap(), legacy_smuggle);
+            fs::write(&path, &bytes).unwrap();
+            let reopened =
+                crate::scheduler::Scheduler::open(&root.path().join("scheduler")).unwrap();
+            assert_eq!(
+                reopened
+                    .session_binding(n)
+                    .unwrap()
+                    .unwrap()
+                    .database_context,
+                Some(database)
+            );
+            drop(reopened);
+            record["bindings"][0]
+                .as_object_mut()
+                .unwrap()
+                .remove("database_context");
+            fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
+            let reopened =
+                crate::scheduler::Scheduler::open(&root.path().join("scheduler")).unwrap();
+            assert_eq!(
+                reopened
+                    .session_binding(n)
+                    .unwrap()
+                    .unwrap()
+                    .database_context,
+                None
+            );
         }
     }
 }

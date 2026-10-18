@@ -665,6 +665,19 @@ impl Scheduler {
         self.sessions.bind(&self.state, number, id, context)
     }
 
+    /// Captured session preparation result, never a database-health or authority grant.
+    pub fn bind_session_database(
+        &mut self,
+        number: u64,
+        id: SessionId,
+        context: &JobContext,
+        database: bool,
+    ) -> io::Result<()> {
+        self.healthy()?;
+        self.sessions
+            .bind_database(&self.state, number, id, context, database)
+    }
+
     /// Trusted core only: service must authenticate rights and pinned namespace.
     pub fn set_resource_budget(
         &mut self,

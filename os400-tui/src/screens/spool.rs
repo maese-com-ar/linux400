@@ -580,6 +580,7 @@ mod tests {
             observation: None,
             sample: None,
             execution_seconds: None,
+            database_context: None,
         };
         let id = "11111111111111111111111111111111";
         let mut response = rows(&[1]);

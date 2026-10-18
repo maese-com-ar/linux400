@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 52;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 53;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {

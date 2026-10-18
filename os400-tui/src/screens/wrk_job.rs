@@ -121,6 +121,14 @@ impl WrkJob {
                             )
                         })
                         .unwrap_or_default(),
+                    format!(
+                        "Database   : {} (at job start)",
+                        match job.database_context {
+                            Some(true) => "PostgreSQL",
+                            Some(false) => "None",
+                            None => "Unknown",
+                        }
+                    ),
                     format!("Command    : {}", job.command),
                     format!(
                         "Result     : {}",

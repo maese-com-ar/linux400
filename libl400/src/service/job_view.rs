@@ -19,6 +19,7 @@ pub struct JobView {
     pub observation: Option<String>,
     pub sample: Option<crate::scheduler::ProcessSample>,
     pub execution_seconds: Option<u64>,
+    pub database_context: Option<bool>,
 }
 
 impl JobView {
@@ -174,6 +175,30 @@ impl JobView {
                 } else {
                     None
                 };
+                let database_context = if columns.contains_key("DATABASE_CONTEXT") {
+                    match required("DATABASE_CONTEXT")? {
+                        "POSTGRESQL" => Some(true),
+                        "NONE" => Some(false),
+                        "UNKNOWN" => None,
+                        _ => return Err(invalid("Invalid captured database context")),
+                    }
+                } else {
+                    None
+                };
+                if database_context.is_some() {
+                    if matches!(
+                        state,
+                        JobState::Queued | JobState::Held | JobState::Cancelled
+                    ) {
+                        return Err(invalid("Database context precedes worker admission"));
+                    }
+                    if !columns.contains_key("SESSION_ID") {
+                        return Err(invalid("Database context lacks worker session column"));
+                    }
+                    let session = required("SESSION_ID")?;
+                    crate::scheduler::SessionId::try_from(session.to_string())
+                        .map_err(|_| invalid("Database context lacks a valid worker session"))?;
+                }
                 Ok(Self {
                     number,
                     name: required("NAME")?.into(),
@@ -186,6 +211,7 @@ impl JobView {
                     process_id,
                     result: row[columns["RESULT"]].clone(),
                     execution_seconds,
+                    database_context,
                     observation,
                     sample,
                 })
@@ -372,5 +398,32 @@ mod tests {
             *v = None;
         }
         assert!(JobView::decode(&r).unwrap()[0].sample.is_none());
+    }
+    #[test]
+    fn captured_database_context_requires_worker_identity_and_accepts_legacy_unknown() {
+        let legacy = response(JobState::Running, Some("12"));
+        assert_eq!(JobView::decode(&legacy).unwrap()[0].database_context, None);
+        let mut current = response(JobState::Running, Some("12"));
+        current.tables[0]
+            .columns
+            .extend(["SESSION_ID".into(), "DATABASE_CONTEXT".into()]);
+        current.tables[0].rows[0].extend([Some("1".repeat(32)), Some("POSTGRESQL".into())]);
+        assert_eq!(
+            JobView::decode(&current).unwrap()[0].database_context,
+            Some(true)
+        );
+        *current.tables[0].rows[0].last_mut().unwrap() = Some("NONE".into());
+        assert_eq!(
+            JobView::decode(&current).unwrap()[0].database_context,
+            Some(false)
+        );
+        *current.tables[0].rows[0].last_mut().unwrap() = Some("ONLINE".into());
+        assert!(JobView::decode(&current).is_err());
+        *current.tables[0].rows[0].last_mut().unwrap() = Some("POSTGRESQL".into());
+        let session_index = current.tables[0].columns.len() - 2;
+        current.tables[0].rows[0][session_index] = None;
+        assert!(JobView::decode(&current).is_err());
+        *current.tables[0].rows[0].last_mut().unwrap() = Some("UNKNOWN".into());
+        assert_eq!(JobView::decode(&current).unwrap()[0].database_context, None);
     }
 }

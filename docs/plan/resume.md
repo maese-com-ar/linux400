@@ -2,6 +2,30 @@
 
 Revisión: 2026-10-12. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Lote parcial: contexto DB durable del worker —2026-10-12
+
+Flow job/DB/proceso/WRKACTJOB ya existente; se añade DATABASE_CONTEXT capturado de
+Session.database real antes de CALL. Binding sessions2 conserva lectura legacy1
+como UNKNOWN, rechaza marcador nuevo en v1, y no reescribe/revincula historia para
+inferir conexión. Contexto immutable: POSTGRESQL/NONE/UNKNOWN; no credenciales,
+health actual, decisión de autoridad ni reconexión/replay. Scheduler12 permanece;
+metadata53/protocolo1 y WRKJOB muestran contexto al inicio. Actor/cola/subsistema
+revalidan visibilidad antes de proyectar. Legacy decoder conservado.
+
+Fmt/Clippy all-targets l400+TUI,19tests focalizados (bindings6,vista6,worker1,TUI6)
+y106verificaciones PostgreSQL reales con fixture Docker offline privada pasaron.
+Sonda captura DB_POSTGRESQL de job clasificado mayor30s, remitente desconectado,
+ENDJOB/SQLcancel/recuperación sin replay; esto no certifica guest/ISO/full/ARM.
+Fallo inicial de nuevo test por Response sinClone corregido, log preservado.
+Oracle informó subset6611 calificación nativa parcial PASS con605resultados previos
+más259Rust/53Python/build/smokes/TUI; no todos a mismoSHA ni árbol completo. Bind
+transitorio revertido; persistencia/preSetup y PGreal/privilegedcopy/ZFSBPF/ISO no
+aceptados allí. Evidencia output/validation/cloud-job-database-context-20261012.
+13 clones bare temporales verificados contra bundles preservados se regeneran:
+liberaron720568313bytes sin fuentes/cambios únicos/toolchains/caches borrados.
+Lote local aún no publicado, documentación/gates maestros conservados; preservar
+remotamente antes cambiar entorno, no depender sólo del bundle local.
+
 ## CPYOBJ: cobertura con RestrictSUIDSGID —2026-10-12
 
 Oracle0353504:3casos anteriores/lifecycle/fmt/ClippyARM/biblioteca534PASS; suite

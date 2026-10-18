@@ -457,3 +457,7 @@ D05AG (metadata52): L400CRTCLS/L400REVCLS admiten TIMEOUT Linux1..120.
 El plazo efectivo sigue siendo mínimo(host capturado, clase); con presupuesto AS
 de cola/subsistema se exige clase y se reserva MEMMB.
 [Contrato](architecture/D05AG-classified-long-batch.md).
+
+Metadata53: WRKJOB muestra Database (at job start), POSTGRESQL/NONE/UNKNOWN.
+Es captura de la sesión propia del worker, nunca health actual ni credenciales;
+legacy/sin binding permanece desconocido.

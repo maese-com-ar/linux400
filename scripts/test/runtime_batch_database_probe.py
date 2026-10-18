@@ -84,6 +84,7 @@ int main(void) {
     if completed_capture:
         completed=completed_capture(number)
         check('actual active panel excludes completed job while user history retains it',completed['active_absent'] and completed['history_present'])
+    check('actual PostgreSQL worker session context is captured',active['DATABASE_CONTEXT'],'POSTGRESQL')
     return {'number': number, 'elapsed_seconds': elapsed, 'active_job': active,
             'console': console, 'completed_job': history, 'job_log': log, 'database_result': table,
             'scope': 'native cloud service integration; not execution inside ISO; CALL limit unchanged'}
@@ -209,6 +210,7 @@ int main(int argc,char **argv) {
         number=int(submitter.call('SBMJOB',f"CMD(CALL PGM(QGPL/LONGPG) PARM('{mode}'))",'JOB(LONGJOB)','JOBD(QGPL/LONGDESC)')['message'].split()[1])
         submitter.close()
         active=wait(observer,number,['Running'])
+        check(f'{mode} captures its actual PostgreSQL session',active['DATABASE_CONTEXT'],'POSTGRESQL')
         check(f'{mode} captures finite host budget',active['HOST_EXECUTION_SECONDS'],'45')
         check(f'{mode} effective budget independent of client socket',active['EFFECTIVE_EXECUTION_SECONDS'],'45')
         budget=observer.call('L400DSPBUD',*budget_args,structured=True)['tables'][0]
