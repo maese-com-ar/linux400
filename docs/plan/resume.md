@@ -2,6 +2,79 @@
 
 Revisión: 2026-10-18. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## R08/F07: headers/copybooks desde miembros SRC —2026-10-18
+
+Base verificada `0714c71a9d1e226fb040af380e99dda93420c358`, árbol limpio
+`074573476e587f94efbd6010c224b6d6e0216ea6`,508 entradas. Checkpoint de55765971bytes,
+SHA256 d6a74a1a5093eee939a6e4ee89f3786f014f9fead53fa23ae184f943a84036d1.
+Se preserva ese paquete y los trece anteriores, fuentes original/reconstruida,
+las once entradas staged y las referencias archivales. No se recuperan54 commits
+originales ausentes. Integración futura a develop; sin acciones GitHub/uploads,
+instalaciones, cambios de infraestructura, seguridad, identidad o mapas del host.
+
+**Requisito y diseño:** [D07D](../architecture/D07D-cataloged-compile-inputs.md)
+avanza la brecha original de compilación integrada desde fuentes de R08/F07.
+JOBPTY ya estaba implementado; no se presenta este trabajo como RUNPTY/aging.
+Se eligen inputs SRC explícitos para C/COBOL, con snapshots autorizados e hashes
+históricos, sin grafo completo, rebuild automático, módulos o equivalencia IBM.
+
+**Implementación:** metadata62, INCSRCFILE(LIB/SRC) e INCSRCMBR(1..8 miembros)
+seleccionados juntos. USE actual de biblioteca/SRC, vínculo simple, sin symlink,
+lectura previa acotada64KiB/miembro (512KiB de includes); nombres normalizados
+del catálogo, incluidas extensiones, duplicados/rutas/wildcards rechazados. Bajo
+el guard del catálogo se copian a includes/ privado del worker y pasan por -I,
+sin ruta de catálogo o descriptor SRC. CLS/identidad/entorno/límites del worker
+no cambian. CRTCLPGM rechaza includes. Manifiesto máximo2048bytes se valida antes
+de lanzar; identifica fuente principal y miembros por referencia/ID/SHA256.
+Se conserva con publicación y listado retenido existente; no es firma ni cierre
+de todas las dependencias. El compilador puede seguir leyendo archivos del
+sistema permitidos por su identidad Unix: esto no añade sandbox hermético.
+
+**PASS:** formato/build locked-offline/Clippy estricto,935 Rust (dos unidades
+nuevas) y89 Python. Compilación por servicio86 comprobaciones incluye53 previas
+más33 nuevas, sin sumar dos veces. Headers C anidados, miembro no seleccionado
+ausente del snapshot/search, fallo sin includes y generación anterior intacta;
+cambio de header no recompila solo y rebuild explícito cambia46→49. Ocho inputs
+a64KiB reales compilan; manifiesto excesivo, parámetros, inexistencia, tipo,
+links y CL no admitido se rechazan. COBOL COPY usa COMP-3 y distingue .03/.04
+fuera del rango exacto de double; cambio de copybook se observa sólo al recompilar.
+Hashes/IDs/listados y programas persisten tras reiniciar. La regresión previa
+recompila CL y verifica las dos correcciones numéricas y CALL tras reinicio.
+Modos de artefacto36, terminal80x24, rechazo de peers ambiguos6 y RC/DDS67/smokes/
+backup frío/upgrade PASS. Rust repetido por RC no se suma otra vez.
+
+**FAIL iniciales corregidos:** la primera refactorización cambió el retorno SRC
+compartido con DDS; se preservó read→String y se añadió read_for_compilation.
+Dos llamadas unitarias conservaban firmas previas. La prueba de nombres suponía
+que A.h era inválido; el catálogo admite extensiones y ahora prueba A.H aceptado.
+No hubo fallo de los86 checks finales. INITIAL-VALIDATION.json conserva lo observado.
+
+**Bloqueo de validación:** PostgreSQL/DDS focalizado terminó exit1 antes de
+cualquier caso (cero checks): initdb registró FATAL could not create directory
+base/4: No space left on device en su volumen local. No es evidencia de cuota
+externa, fallo DDS o restricción UID; no se modifica Docker/almacenamiento ni se
+borran paquetes. Su integración queda NO EJECUTADA por ese bloqueo. El consumidor
+DDS sí compila en build y está cubierto por unidades/RC de alcance propio.
+
+No se repitieron suites de spool1124/mensajes927, PG largo414/focalizado39,
+espera FIFO40 ni oráculo600 sin cambio en esos circuitos. Se conservan como
+historia. ISO/instalación/Alpine/musl/apk, ARM64 protegido, LLVM y matriz positiva
+PG entre namespaces1000 0 1 siguen sin calificar. RC omite BPF sin linker y QEMU
+con RUN_E2E_INSTALL=0. El test nuevo usa peer/worker UID1000; no califica fchown
+root/otro UID, Linux rootfs instalado o enforcement.
+
+Evidencia `evidence/cataloged-compile-inputs-20261018/VALIDATION.json`; paquete
+local `linux400-cataloged-compile-inputs-checkpoint-20261018.tar.gz` y verificación
+independiente `cataloged-compile-inputs-checkpoint-verification.json`, con manifest
+por blob/modo/SHA256, Git fsck y hashes de los catorce paquetes previos. Sin upload.
+
+Quedan dependencias completas/depuración/binding y las demás brechas originales
+del inventario, incluida operación/recursos, ABI/lenguajes, journaling/recovery,
+DSPF/PRTF, backup coordinado/PTF e ISO. **Sí hay otro circuito local viable:**
+RTVDTAARA decimal hacia variables CL tipadas con validación de precisión y
+rechazo de truncamiento, previa definición conservadora y pruebas del contrato.
+No depende de instalar herramientas ni modificar la plataforma.
+
 ## R08/F07: listados de compilación y recompilación CL —2026-10-18
 
 Base verificada `bddf9896a6273d62703c1a280ce12f4f21ab1074`, árbol limpio

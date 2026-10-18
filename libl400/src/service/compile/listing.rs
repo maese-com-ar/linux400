@@ -23,8 +23,8 @@ fn section(output: &mut String, title: &str, text: &str, limit: usize) {
 pub(super) fn render(
     command: &str,
     program: &str,
-    source_file: &str,
-    member: &str,
+    source_reference: &str,
+    inputs: Option<&str>,
     source: &str,
     format: &str,
     outcome: &io::Result<(Vec<u8>, String)>,
@@ -38,10 +38,14 @@ pub(super) fn render(
         Err(error) => ("ERROR", "NONE".into(), error.to_string()),
     };
     let mut output = format!(
-        "LINUX400_COMPILER_LISTING_V1\nCOMMAND={command}\nPGM={program}\nSOURCE={source_file}({member})\nSRCFMT={format}\nSOURCE_BYTES={}\nSOURCE_SHA256={}\nCOMPILER_RESULT={result}\nARTIFACT_SHA256={artifact}\nPROGRAM_PUBLICATION=NOT_CERTIFIED\nSource and diagnostics below are bounded snapshots. No IBM listing compatibility.\n",
+        "LINUX400_COMPILER_LISTING_V1\nCOMMAND={command}\nPGM={program}\nSOURCE={source_reference}\nSRCFMT={format}\nSOURCE_BYTES={}\nSOURCE_SHA256={}\nCOMPILER_RESULT={result}\nARTIFACT_SHA256={artifact}\nPROGRAM_PUBLICATION=NOT_CERTIFIED\nSource and diagnostics below are bounded snapshots. No IBM listing compatibility.\n",
         source.len(),
         crate::spool::digest(source.as_bytes()),
     );
+    if let Some(inputs) = inputs {
+        output.push_str("DECLARED_INPUT_SNAPSHOTS\n");
+        output.push_str(inputs);
+    }
     section(&mut output, "--- SOURCE ---", source, 24 * 1024);
     section(&mut output, "--- DIAGNOSTICS ---", &diagnostics, 36 * 1024);
     output
@@ -55,7 +59,13 @@ mod tests {
         let source = "é\u{1b}\n".repeat(30000);
         let outcome = Err(io::Error::other("例\u{7}".repeat(70000)));
         let result = render(
-            "CRTPGM", "QGPL/P", "QGPL/S", "M", &source, "*FREE", &outcome,
+            "CRTPGM",
+            "QGPL/P",
+            "QGPL/S(M)",
+            None,
+            &source,
+            "*FREE",
+            &outcome,
         );
         assert!(result.len() < 65536);
         assert_eq!(result.matches("[Section truncated]").count(), 2);
@@ -75,8 +85,8 @@ mod tests {
         let result = render(
             "CRTCLPGM",
             "QGPL/P",
-            "QGPL/S",
-            "M",
+            "QGPL/S(M)",
+            None,
             "PGM\nENDPGM",
             "*FREE",
             &Ok((vec![1, 2, 3], "warning".into())),

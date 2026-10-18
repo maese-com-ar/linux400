@@ -133,10 +133,33 @@ fn validate_content(value: &str) -> Result<()> {
         Ok(())
     }
 }
+pub(crate) struct CompilationMember {
+    pub name: String,
+    pub reference: String,
+    pub file_id: String,
+    pub content: String,
+}
 pub(crate) fn read(spec: &str, member: &str) -> Result<String> {
+    read_for_compilation(spec, member).map(|source| source.content)
+}
+pub(crate) fn read_for_compilation(spec: &str, member: &str) -> Result<CompilationMember> {
     let file = target(spec, false)?;
     authorize(&file, L400Authority::Use)?;
-    Ok(snapshot(&file, member)?.content)
+    let name = component(member)?;
+    Ok(CompilationMember {
+        reference: format!(
+            "{}/{}({name})",
+            file.parent()
+                .unwrap()
+                .file_name()
+                .unwrap()
+                .to_string_lossy(),
+            file.file_name().unwrap().to_string_lossy()
+        ),
+        name,
+        file_id: super::filesystem::object_id(&file).map_err(invalid)?,
+        content: snapshot(&file, member)?.content,
+    })
 }
 fn output(columns: &[&str], rows: Vec<Vec<Option<String>>>) -> CommandOutput {
     let table = ResultTable {

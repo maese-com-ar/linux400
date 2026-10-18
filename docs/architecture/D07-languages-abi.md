@@ -49,3 +49,5 @@ Las definiciones iniciales PF/LF y su consulta de campos se describen en [DDS](D
 `test_runtime_database.py --cobol` compila y ejecuta COBOL y C reales contra el servicio PostgreSQL. Comprueba un importe superior al rango entero exacto de un double, lectura de resultados, NULL, buffer insuficiente, commit, rollback por error, limpieza al terminar, formatos de fuente y fallos de compilación. Se ejecuta junto con `--clients --authorities --catalog` para conservar la regresión existente.
 
 La elección de GnuCOBOL reutiliza su compilador y su interfaz de llamadas C documentada en el [manual oficial](https://gnucobol.sourceforge.io/doc/gnucobol.html). La integración de objetos, sesiones y autoridades corresponde a Linux/400.
+
+[D07D](D07D-cataloged-compile-inputs.md) integra COPY de COBOL y headers C desde miembros SRC seleccionados, con fingerprints y límites explícitos. No resuelve módulos, dependencia incremental o ABI general.

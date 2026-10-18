@@ -32,6 +32,11 @@ La integración debe recompilar los *PGM CL desde SRC con clc actualizado; el
 fixture verifica reemplazo, ambas correcciones numéricas y CALL tras reiniciar.
 D07/F07, ABI general y aceptación instalada permanecen abiertos.
 
+[D07D](architecture/D07D-cataloged-compile-inputs.md), metadata62: C/COBOL
+pueden compilar con1..8 miembros SRC seleccionados como headers/copybooks,
+con snapshots autorizados y fingerprints históricos en programa/listado. No
+implementa un grafo completo, rebuild automático o sandbox hermético del worker.
+
 ## Capacidades disponibles
 
 [D05AJ](architecture/D05AJ-fifo-binary-receive.md), metadata58, añade recepción

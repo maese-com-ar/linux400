@@ -17,6 +17,7 @@ use std::{
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
+mod inputs;
 mod listing;
 
 const MAX_PROGRAM: u64 = 128 * 1024 * 1024;
@@ -101,7 +102,16 @@ impl Toolchain {
         let peer = session.peer;
         let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
         let allowed = [
-            "PGM", "SRCFILE", "SRCMBR", "REPLACE", "TEXT", "SRCFMT", "OUTPUT", "OUTQ",
+            "PGM",
+            "SRCFILE",
+            "SRCMBR",
+            "REPLACE",
+            "TEXT",
+            "SRCFMT",
+            "OUTPUT",
+            "OUTQ",
+            "INCSRCFILE",
+            "INCSRCMBR",
         ];
         if fields.keys().any(|k| !allowed.contains(&k.as_str())) {
             return Err(invalid("Unsupported compilation parameter"));
@@ -196,7 +206,9 @@ impl Toolchain {
         }
         let source_file = required("SRCFILE")?;
         let member = required("SRCMBR")?;
-        let source = super::source::read(source_file, member).map_err(invalid)?;
+        let source = super::source::read_for_compilation(source_file, member).map_err(invalid)?;
+        let includes = inputs::read(&fields, command)?;
+        let input_manifest = inputs::manifest(&source, &includes)?;
         let listing = match fields
             .get("OUTPUT")
             .map_or("*NONE", String::as_str)
@@ -220,7 +232,7 @@ impl Toolchain {
         let outcome = self.run(
             tool,
             extension,
-            &source,
+            (&source.content, &includes),
             &format,
             peer,
             Duration::from_secs(30),
@@ -232,9 +244,9 @@ impl Toolchain {
             let content = listing::render(
                 command,
                 required("PGM")?,
-                source_file,
-                member,
-                &source,
+                &source.reference,
+                input_manifest.as_deref(),
+                &source.content,
                 &format,
                 &outcome,
             );
@@ -262,6 +274,7 @@ impl Toolchain {
                 compiler,
                 source: &format!("{source_file}({member})"),
                 command,
+                inputs: input_manifest.as_deref(),
             },
         )
         .map_err(|error| {
@@ -281,11 +294,12 @@ impl Toolchain {
         &self,
         tool: &Path,
         extension: &str,
-        source: &str,
+        sources: (&str, &[super::source::CompilationMember]),
         format: &str,
         peer: PeerCredentials,
         timeout: Duration,
     ) -> io::Result<(Vec<u8>, String)> {
+        let (source, includes) = sources;
         let daemon_uid = unsafe { libc::geteuid() };
         if daemon_uid != 0 && peer.uid != daemon_uid {
             return Err(invalid(
@@ -328,6 +342,26 @@ impl Toolchain {
             }
         }
         drop(input);
+        if !includes.is_empty() {
+            let path = work.join("includes");
+            fs::create_dir(&path)?;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
+            let folder = File::open(&path)?;
+            for member in includes {
+                let mut file = fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(path.join(&member.name))?;
+                file.write_all(member.content.as_bytes())?;
+                if daemon_uid == 0 && unsafe { libc::fchown(file.as_raw_fd(), uid, gid) } != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+            }
+            if daemon_uid == 0 && unsafe { libc::fchown(folder.as_raw_fd(), uid, gid) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
         let log_path = outer.path().join("diagnostics");
         let log = fs::OpenOptions::new()
             .write(true)
@@ -349,6 +383,9 @@ impl Toolchain {
             .stdout(log.try_clone()?)
             .stderr(log)
             .process_group(0);
+        if !includes.is_empty() {
+            process.args(["--include", "includes"]);
+        }
         if extension == "cob" {
             process.args([
                 "--source-format",
@@ -514,7 +551,7 @@ mod tests {
             .run(
                 &tool,
                 "c",
-                "contents",
+                ("contents", &[]),
                 "*FREE",
                 peer,
                 Duration::from_secs(5),
@@ -538,7 +575,7 @@ mod tests {
             let (_directory, tool, config, peer) = fixture(script);
             assert!(
                 config
-                    .run(&tool, "c", "", "*FREE", peer, Duration::from_secs(5))
+                    .run(&tool, "c", ("", &[]), "*FREE", peer, Duration::from_secs(5))
                     .is_err(),
                 "{script}"
             );
@@ -551,7 +588,14 @@ mod tests {
         let start = Instant::now();
         assert!(
             config
-                .run(&tool, "c", "", "*FREE", peer, Duration::from_millis(100))
+                .run(
+                    &tool,
+                    "c",
+                    ("", &[]),
+                    "*FREE",
+                    peer,
+                    Duration::from_millis(100)
+                )
                 .unwrap_err()
                 .to_string()
                 .contains("time limit")
@@ -562,7 +606,7 @@ mod tests {
             || {
                 assert!(
                     config
-                        .run(&tool, "c", "", "*FREE", peer, Duration::from_secs(5))
+                        .run(&tool, "c", ("", &[]), "*FREE", peer, Duration::from_secs(5))
                         .is_err()
                 );
             },
@@ -570,7 +614,7 @@ mod tests {
         let (_directory, tool, config, peer) =
             fixture("head -c 200000 /dev/zero; cp /bin/true program");
         let (_, diagnostics) = config
-            .run(&tool, "c", "", "*FREE", peer, Duration::from_secs(5))
+            .run(&tool, "c", ("", &[]), "*FREE", peer, Duration::from_secs(5))
             .unwrap();
         assert!(diagnostics.ends_with("[Diagnostics truncated]"));
         assert!(diagnostics.len() < 132000);

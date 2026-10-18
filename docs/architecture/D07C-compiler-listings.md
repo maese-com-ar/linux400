@@ -100,3 +100,5 @@ python3 scripts/test/test_authenticated_spool.py --bin-dir target/debug --eviden
 No instala herramientas ni califica Alpine/musl/ISO, impresión real, ARM64
 protegido o enforcement. Evidencia fechada y resultados finales en resume.md y
 `evidence/compiler-listings-20261018/VALIDATION.json` del checkpoint local.
+
+D07D añade fingerprints opcionales de inputs SRC declarados al listado, hasta2048bytes adicionales, conservando su límite total64KiB y la distinción entre compilación/publicación.

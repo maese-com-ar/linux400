@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 61;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 62;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -799,6 +799,20 @@ const CLPGM_PARAMS: &[CommandParameter] = &[
         values: "LIB/OUTQ required with OUTPUT(*PRINT)",
         default: "",
     },
+    CommandParameter {
+        name: "INCSRCFILE",
+        type_: "NAME",
+        required: false,
+        values: "LIB/SRCFILE; C/COBOL only",
+        default: "",
+    },
+    CommandParameter {
+        name: "INCSRCMBR",
+        type_: "CHAR",
+        required: false,
+        values: "1..8 explicit member names; requires INCSRCFILE",
+        default: "",
+    },
 ];
 const CBLPGM_PARAMS: &[CommandParameter] = &[
     CLPGM_PARAMS[0],
@@ -808,6 +822,8 @@ const CBLPGM_PARAMS: &[CommandParameter] = &[
     CLPGM_PARAMS[4],
     CLPGM_PARAMS[5],
     CLPGM_PARAMS[6],
+    CLPGM_PARAMS[7],
+    CLPGM_PARAMS[8],
     CommandParameter {
         name: "SRCFMT",
         type_: "CHAR",

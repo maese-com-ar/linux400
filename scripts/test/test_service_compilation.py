@@ -81,12 +81,12 @@ def main():
                 time.sleep(0.01)
             session = Session(socket)
 
-        def source(member, text, kind, new=True):
+        def source(member, text, kind, new=True, file="QGPL/SOURCES"):
             if new:
-                session.call("ADDPFM", "FILE(QGPL/SOURCES)", f"MBR({member})", f"SRCTYPE({kind})")
-            document = session.call("L400SRC", "OP(READ)", "FILE(QGPL/SOURCES)", f"MBR({member})", structured=True)
+                session.call("ADDPFM", f"FILE({file})", f"MBR({member})", f"SRCTYPE({kind})")
+            document = session.call("L400SRC", "OP(READ)", f"FILE({file})", f"MBR({member})", structured=True)
             revision = document["tables"][0]["rows"][0][1]
-            session.call("L400SRC", "OP(WRITE)", "FILE(QGPL/SOURCES)", f"MBR({member})",
+            session.call("L400SRC", "OP(WRITE)", f"FILE({file})", f"MBR({member})",
                          f"CONTENT({quote(text)})", f"REVISION({revision})")
 
         def compile(command, member, target, *options, succeeds=True):
@@ -242,6 +242,114 @@ def main():
             session.call("CHGDTAARA", "DTAARA(QGPL/RECOMPILE)", "VALUE(0)")
             session.call("CALL", "PGM(QGPL/NATIVECL)")
             check("recompiled numeric CL generation survives restart", session.call("RTVDTAARA", "DTAARA(QGPL/RECOMPILE)")["message"] == "1")
+            # R08 selected cataloged inputs: use the same runtime/toolchains.
+            # No native path or wildcard can be supplied to the service.
+            session.call("CRTSRCPF", "FILE(QGPL/COPYBOOKS)")
+            include_file = "QGPL/COPYBOOKS"
+            include_options = (f"INCSRCFILE({include_file})", "INCSRCMBR(AMOUNTH NESTEDH)")
+            headers = {"AMOUNTH": '#include "NESTEDH"\n#define VALUE (BASE + 1)\n',
+                       "NESTEDH": "#define BASE 45\n", "SECRET": "#define VALUE 99\n"}
+            for name, text in headers.items():
+                source(name, text, "C", file=include_file)
+            c_include_source = '#include "AMOUNTH"\nint main(void) { return VALUE; }\n'
+            source("INCMAIN", c_include_source, "C")
+            compile("CRTPGM", "INCMAIN", "INCMAIN", succeeds=False)
+            check("cataloged header is unavailable without explicit selected inputs", not (root / "QGPL/INCMAIN").exists())
+
+            def fingerprints(target, main_name, main_text, selected):
+                fields = dict(line.split("=", 1) for line in os.getxattr(target, "user.l400.toolchain.manifest").decode().splitlines())
+                expected = [(f"QGPL/SOURCES({main_name})", root / "QGPL/SOURCES", main_text)] + [
+                    (f"{include_file}({name})", root / include_file, text) for name, text in selected.items()]
+                check(target.name + " records all declared input references IDs and exact hashes",
+                      fields["inputs_version"] == "1" and int(fields["input_count"]) == len(expected) and all(
+                      fields[f"input_{i}_source"] == reference and fields[f"input_{i}_file_id"] == os.getxattr(file, "user.l400.id").decode() and
+                      fields[f"input_{i}_sha256"] == hashlib.sha256(text.encode()).hexdigest()
+                      for i, (reference, file, text) in enumerate(expected)))
+                session.call("CHKOBJINT", f"OBJ(QGPL/{target.name})")
+                return fields
+
+            result = compile("CRTPGM", "INCMAIN", "INCMAIN", *include_options, *listing_options)
+            listing_text = listing(result, "selected C headers listing", c_include_source, "ARTIFACT_READY", root / "QGPL/INCMAIN")
+            selected = {name: headers[name] for name in ("AMOUNTH", "NESTEDH")}
+            fields = fingerprints(root / "QGPL/INCMAIN", "INCMAIN", c_include_source, selected)
+            check("nested selected C headers compile and run", run(str(root / "QGPL/INCMAIN")).returncode == 46)
+            check("listing and program share declared input fingerprints", all(f"{key}={value}\n" in listing_text for key, value in fields.items() if key.startswith("input_") or key == "inputs_version"))
+            generation = (root / "QGPL/INCMAIN").read_bytes()
+            source("INCMAIN", '#include "SECRET"\nint main(void) { return VALUE; }\n', "C", new=False)
+            compile("CRTPGM", "INCMAIN", "INCMAIN", "REPLACE(*YES)", *include_options, succeeds=False)
+            check("unselected member is absent from include search snapshot and prior generation survives", (root / "QGPL/INCMAIN").read_bytes() == generation)
+            source("INCMAIN", c_include_source, "C", new=False)
+            headers["NESTEDH"] = "#define BASE 48\n"
+            source("NESTEDH", headers["NESTEDH"], "C", new=False, file=include_file)
+            check("editing declared input does not silently rebuild an existing program", run(str(root / "QGPL/INCMAIN")).returncode == 46)
+            compile("CRTPGM", "INCMAIN", "INCMAIN", "REPLACE(*YES)", *include_options)
+            fingerprints(root / "QGPL/INCMAIN", "INCMAIN", c_include_source, {name: headers[name] for name in ("AMOUNTH", "NESTEDH")})
+            check("explicit C rebuild imports updated nested member", run(str(root / "QGPL/INCMAIN")).returncode == 49)
+            invalid_inputs = [("INCSRCFILE(QGPL/COPYBOOKS)",), ("INCSRCMBR(AMOUNTH)",),
+                ("INCSRCFILE(QGPL/COPYBOOKS)", "INCSRCMBR(AMOUNTH amounth)"),
+                ("INCSRCFILE(QGPL/COPYBOOKS)", "INCSRCMBR(A B C D E F G H I)"),
+                ("INCSRCFILE(QGPL/COPYBOOKS)", "INCSRCMBR(../SECRET)"),
+                ("INCSRCFILE(QGPL/COPYBOOKS)", "INCSRCMBR(*ALL)"),
+                ("INCSRCFILE(QGPL/COPYBOOKS)", "INCSRCMBR(ABSENT)"),
+                ("INCSRCFILE(QGPL/INCMAIN)", "INCSRCMBR(AMOUNTH)")]
+            for options in invalid_inputs:
+                compile("CRTPGM", "INCMAIN", "BADINPUT", *options, succeeds=False)
+                check("invalid declared inputs reject before publication: " + repr(options), not (root / "QGPL/BADINPUT").exists())
+            compile("CRTCLPGM", "HELLOCL", "BADINPUT", *include_options, succeeds=False)
+            check("CL includes are explicitly unsupported", not (root / "QGPL/BADINPUT").exists())
+            outside = directory / "not-a-member"
+            outside.write_text("#define VALUE 90\n")
+            linked = root / "QGPL/COPYBOOKS/LINKED"
+            linked.symlink_to(outside)
+            compile("CRTPGM", "INCMAIN", "BADINPUT", f"INCSRCFILE({include_file})", "INCSRCMBR(LINKED)", succeeds=False)
+            check("symlink member is not followed", not (root / "QGPL/BADINPUT").exists())
+            linked.unlink()
+            os.link(outside, linked)
+            compile("CRTPGM", "INCMAIN", "BADINPUT", f"INCSRCFILE({include_file})", "INCSRCMBR(LINKED)", succeeds=False)
+            check("hardlinked member is not imported", not (root / "QGPL/BADINPUT").exists())
+            linked.unlink()
+
+            maximum = {}
+            for index in range(1, 9):
+                name = f"I{index}"
+                prefix = f"#define {name} {index}\n/*"
+                text = prefix + "x" * (65536 - len(prefix) - 2) + "*/"
+                maximum[name] = text
+                source(name, text, "C", file=include_file)
+            max_source = "".join(f'#include "{name}"\n' for name in maximum) + "int main(void) { return " + " + ".join(maximum) + "; }\n"
+            source("MAXINPUT", max_source, "C")
+            compile("CRTPGM", "MAXINPUT", "MAXINPUT", f"INCSRCFILE({include_file})", "INCSRCMBR(" + " ".join(maximum) + ")")
+            fingerprints(root / "QGPL/MAXINPUT", "MAXINPUT", max_source, maximum)
+            check("eight full64KiB selected members compile at documented maximum", sum(len(text.encode()) for text in maximum.values()) == 512 * 1024 and run(str(root / "QGPL/MAXINPUT")).returncode == 36)
+
+            long_names = ["LONG" + str(i) + "X" * 195 for i in range(8)]
+            for name in long_names:
+                source(name, "/* selected but excessive provenance */", "C", file=include_file)
+            rejected = compile("CRTPGM", "INCMAIN", "BADINPUT", f"INCSRCFILE({include_file})", "INCSRCMBR(" + " ".join(long_names) + ")", succeeds=False)
+            check("oversized declared-input manifest rejects before worker publication", "2048" in rejected["message"] and not (root / "QGPL/BADINPUT").exists())
+
+            copybook = "01 WS-AMOUNT PIC 9(18)V99 COMP-3 VALUE 9007199254740992.03.\n"
+            source("CBAMOUNT", copybook, "CBL", file=include_file)
+            cob_include_source = 'identification division.\nprogram-id. copytest.\ndata division.\nworking-storage section.\ncopy "CBAMOUNT".\nprocedure division.\n if WS-AMOUNT not = 9007199254740992.03\n  move 12 to RETURN-CODE\n  goback\n end-if\n display "COPY-EXACT-OK"\n goback.\n'
+            source("COPYTEST", cob_include_source, "CBL")
+            cob_options = (f"INCSRCFILE({include_file})", "INCSRCMBR(CBAMOUNT)")
+            result = compile("CRTCBLPGM", "COPYTEST", "COPYTEST", *cob_options, *listing_options)
+            listing(result, "selected COBOL copybook listing", cob_include_source, "ARTIFACT_READY", root / "QGPL/COPYTEST")
+            fingerprints(root / "QGPL/COPYTEST", "COPYTEST", cob_include_source, {"CBAMOUNT": copybook})
+            result = run(str(root / "QGPL/COPYTEST"), env={**os.environ, **cobol_env})
+            check("selected COBOL COPY computes exact packed decimal value", result.returncode == 0 and "COPY-EXACT-OK" in result.stdout)
+            copybook = copybook.replace(".03", ".04")
+            source("CBAMOUNT", copybook, "CBL", new=False, file=include_file)
+            compile("CRTCBLPGM", "COPYTEST", "COPYTEST", "REPLACE(*YES)", *cob_options)
+            fingerprints(root / "QGPL/COPYTEST", "COPYTEST", cob_include_source, {"CBAMOUNT": copybook})
+            check("explicit COBOL rebuild observes changed copybook without float rounding", run(str(root / "QGPL/COPYTEST"), env={**os.environ, **cobol_env}).returncode == 12)
+            snapshots = {name: (root / ("QGPL/" + name)).read_bytes() for name in ("INCMAIN", "MAXINPUT", "COPYTEST")}
+            manifests = {name: os.getxattr(root / ("QGPL/" + name), "user.l400.toolchain.manifest") for name in snapshots}
+            stop()
+            start()
+            check("declared-input programs and provenance survive restart", all((root / ("QGPL/" + name)).read_bytes() == data and os.getxattr(root / ("QGPL/" + name), "user.l400.toolchain.manifest") == manifests[name] for name, data in snapshots.items()))
+            evidence["declared_inputs"] = {"maximum_members": 8, "maximum_include_bytes_executed": 512 * 1024, "c_exit_after_rebuild": 49, "cobol_exit_after_rebuild": 12, "full_dependency_graph": False}
+
             # Restrict only the disposable fixture's directory. No host/daemon
             # security settings change. Real non-root UID proves write denial.
             if os.geteuid() != 0:

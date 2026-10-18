@@ -34,6 +34,9 @@ struct Args {
     /// Archivo destino en ZFS
     #[arg(short, long)]
     output: String,
+    /// Additional C header search directories.
+    #[arg(short = 'I', long)]
+    include: Vec<std::path::PathBuf>,
 }
 
 fn main() {
@@ -68,15 +71,23 @@ fn main() {
 
     let lib_path = resolve_l400_lib_path();
 
-    let compile_status = Command::new(c_compiler)
+    let mut command = Command::new(c_compiler);
+    command
         .arg(&args.input)
         .arg("-o")
         .arg(&args.output)
         .arg(format!("-L{}", lib_path))
         .arg(format!("-Wl,-rpath,{}", lib_path))
         .arg("-ll400")
-        .args(["-lm", "-ldl", "-lpthread"])
-        .status();
+        .args(["-lm", "-ldl", "-lpthread"]);
+    for include in &args.include {
+        let include = include.canonicalize().unwrap_or_else(|error| {
+            eprintln!("Invalid include directory: {error}");
+            std::process::exit(1);
+        });
+        command.arg("-I").arg(include);
+    }
+    let compile_status = command.status();
 
     match compile_status {
         Ok(status) if status.success() => {

@@ -603,6 +603,7 @@ pub(super) struct ProgramMetadata<'a> {
     pub compiler: &'a str,
     pub source: &'a str,
     pub command: &'a str,
+    pub inputs: Option<&'a str>,
 }
 
 /// Import bytes, never worker xattrs. A replacement preserves the existing
@@ -661,6 +662,13 @@ pub(super) fn publish_program(
             Some(metadata.source),
         )
         .map_err(invalid)?;
+        if let Some(inputs) = metadata.inputs {
+            let key = crate::storage::L400_TOOLCHAIN_MANIFEST_ATTR;
+            let mut manifest =
+                xattr::get(&target, key)?.ok_or_else(|| invalid("Missing toolchain manifest"))?;
+            manifest.extend_from_slice(inputs.as_bytes());
+            xattr::set(&target, key, &manifest)?;
+        }
         file.set_permissions(fs::Permissions::from_mode(0o700))?;
         file.sync_all()?;
         sync_directory(&stage)?;

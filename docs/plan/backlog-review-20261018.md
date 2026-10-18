@@ -36,3 +36,11 @@ propone e implementa listados de compilación retenidos sobre el spool existente
 con fuente/diagnósticos y resultado independiente de publicación. El requisito
 de recompilar CL para D07B queda incluido en su regresión de servicio. Es una
 porción verificable, sin declarar completos lenguajes o listados IBM.
+
+R08/F07, continuación D07D: selección de headers C/copybooks COBOL desde miembros
+SRC con snapshots autorizados y fingerprints históricos. Se ejecutan cambios
+reales de header/COPY y reconstrucción explícita, sin declarar cerrados grafo
+completo, debug/binding/ABI o sandbox del compilador. JOBPTY ya estaba
+implementado; RUNPTY/aging no se sustituyen por esta mejora de toolchain.
+Otro circuito local viable es RTVDTAARA decimal hacia CL tipado sin truncamiento
+silencioso, con diseño/validación acotados y sin instalaciones.
