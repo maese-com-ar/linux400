@@ -21,6 +21,14 @@ certifica journaling/recuperación de efectos o aceptación ISO.
 
 ## Capacidades disponibles
 
+[D05AJ](architecture/D05AJ-fifo-binary-receive.md), metadata58, añade recepción
+FIFO binaria explícita RCVFMT(*HEX) con MAXLEN comprobado antes de consumir,
+entrada vacía diferenciada de cola vacía y proyección CL acotada HEXVAR/LENVAR.
+C/COBOL extraen bytes del recibo guardado sin recibir otra entrada. Envío y
+recepción serializan secuencia/efecto; pérdida de respuesta sigue siendo incierta,
+sin deduplicación ni promesa de exactly-once. Formatos1/2 y texto legacy siguen
+vigentes; ABI CL general, otros backends y aceptación instalada permanecen abiertos.
+
 R07/F06, metadata54: [L400DSPJRN](architecture/D04A-journal-observation.md)
 consulta metadata confirmada por PF PostgreSQL permanente con autoridad actual
 `*ALL`, límites explícitos y snapshot por llamada. No devuelve imágenes ni

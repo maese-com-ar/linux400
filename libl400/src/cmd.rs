@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 57;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 58;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -1325,7 +1325,7 @@ const DTAQ_SEND_PARAMS: &[CommandParameter] = &[
         name: "DATAHEX",
         type_: "CHAR",
         required: false,
-        values: "1..64512 binary bytes in hexadecimal; exclusive with MSG",
+        values: "0..64512 FIFO, 1..64512 keyed binary bytes; exclusive with MSG",
         default: "",
     },
     DTAQ_REVIEW_ID,
@@ -1382,6 +1382,20 @@ const DTAQ_RECEIVE_PARAMS: &[CommandParameter] = &[
         required: false,
         values: "seconds",
         default: "0",
+    },
+    CommandParameter {
+        name: "RCVFMT",
+        type_: "CHAR",
+        required: false,
+        values: "*HEX explicit FIFO binary receipt; WAIT(0), no KEYHEX/KEYORDER/PEEK",
+        default: "",
+    },
+    CommandParameter {
+        name: "MAXLEN",
+        type_: "DEC",
+        required: false,
+        values: "0..64512 bytes with RCVFMT(*HEX); oversized head preserved",
+        default: "",
     },
     DTAQ_REVIEW_ID,
     DTAQ_KEY,

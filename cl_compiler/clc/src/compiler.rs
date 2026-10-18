@@ -1,3 +1,4 @@
+mod fifo;
 use crate::ast::{Parameter, Value};
 use crate::parser::parse_file;
 use std::collections::BTreeSet;
@@ -569,6 +570,9 @@ fn condition_to_c(
 }
 
 fn generate_execution(command: &crate::ast::Command) -> String {
+    if fifo::projection(command) {
+        return fifo::call(command);
+    }
     if matches!(
         command.name.as_str(),
         "RCVMSG" | "L400WAITMSG" | "SNDRPY" | "DSPMSG" | "L400ACKMSG" | "L400DLTMSG"
@@ -956,7 +960,8 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
     );
     generate_program_monitors(&program_monitors, 1, &mut body);
 
-    let data_area_targets = data_area_destinations(ast).unwrap_or_default();
+    let mut data_area_targets = data_area_destinations(ast).unwrap_or_default();
+    data_area_targets.extend(fifo::destinations(ast).unwrap_or_default());
     let declarations = declared_variables
         .iter()
         .map(|var| {
@@ -1024,6 +1029,7 @@ impl Compiler {
             parse_file(&source_code).map_err(|e| format!("Error de Análisis Sintáctico: {}", e))?;
 
         data_area_destinations(&ast)?;
+        fifo::destinations(&ast)?;
 
         println!(
             "AST procesado exitosamente: {} comandos",
@@ -1035,7 +1041,7 @@ impl Compiler {
         // 3. Generar código objeto
         #[cfg(feature = "llvm-backend")]
         {
-            if ast.commands.iter().any(|command|matches!(command.name.as_str(),"RCVMSG"|"L400WAITMSG"|"SNDRPY"|"DSPMSG"|"L400ACKMSG"|"L400DLTMSG"|"MONMSG") || (command.name=="RTVDTAARA" && named_param(command,"CLVAR").is_some()) || (command.name=="SNDPGMMSG" && (named_param(command,"MSGF").is_some() || named_param(command,"MSGID").is_some() || named_param(command,"TOMSGQ").is_some() || matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind.eq_ignore_ascii_case("*INQ") || kind.eq_ignore_ascii_case("*ESCAPE"))))) {
+            if ast.commands.iter().any(|command|fifo::projection(command) || matches!(command.name.as_str(),"RCVMSG"|"L400WAITMSG"|"SNDRPY"|"DSPMSG"|"L400ACKMSG"|"L400DLTMSG"|"MONMSG") || (command.name=="RTVDTAARA" && named_param(command,"CLVAR").is_some()) || (command.name=="SNDPGMMSG" && (named_param(command,"MSGF").is_some() || named_param(command,"MSGID").is_some() || named_param(command,"TOMSGQ").is_some() || matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind.eq_ignore_ascii_case("*INQ") || kind.eq_ignore_ascii_case("*ESCAPE"))))) {
                 return Err("Authenticated messages and MONMSG require the C backend; LLVM lowering is not implemented".into());
             }
             use crate::codegen::CodeGenerator;

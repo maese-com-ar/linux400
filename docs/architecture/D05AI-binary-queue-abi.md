@@ -3,6 +3,10 @@
 Decision, 2026-10-18, from66942cd884719650836cf17260cd93c9694d9141. Extend the
 existing binary/keyed contract, without changing queue storage or legacy text.
 
+Metadata58 supersedes only its FIFO empty-send/receive limitation with
+[D05AJ](D05AJ-fifo-binary-receive.md); keyed semantics and cached accessor ABI
+remain as specified below. The following describes the metadata57 checkpoint.
+
 Metadata57: SNDDTAQ accepts exactly one of MSG(text) and DATAHEX(hex). DATAHEX
 must be nonempty ASCII hex, even length, encoding1..64512 bytes; upper/lowercase
 digits are accepted. Prefixes, whitespace, invalid digits, odd lengths, both

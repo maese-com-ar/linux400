@@ -101,14 +101,14 @@ impl DataQueue {
             _ => Err(invalid("Keyed backend unavailable")),
         }
     }
-    fn keyed_guard(&self) -> Result<std::sync::MutexGuard<'_, bool>, DtaqError> {
+    pub(super) fn queue_guard(&self) -> Result<std::sync::MutexGuard<'_, bool>, DtaqError> {
         let guard = self
-            .keyed_health
+            .health
             .lock()
-            .map_err(|_| invalid("Keyed queue poisoned; explicit recovery required"))?;
+            .map_err(|_| invalid("Queue poisoned; explicit recovery required"))?;
         if *guard {
             return Err(invalid(
-                "Keyed persistence uncertain; no automatic retry/reopen",
+                "Queue persistence uncertain; no automatic retry/reopen",
             ));
         }
         Ok(guard)
@@ -129,7 +129,7 @@ impl DataQueue {
         if data.is_empty() || data.len() > 64512 {
             return Err(invalid("Keyed entry length must be 1..64512"));
         }
-        let mut guard = self.keyed_guard()?;
+        let mut guard = self.queue_guard()?;
         require_queue_authority(
             self.path
                 .parent()
@@ -190,7 +190,7 @@ impl DataQueue {
     }
     fn try_keyed(&self, key: &[u8], order: KeyOrder, peek: bool) -> Result<KeyedEntry, DtaqError> {
         let (db, tree) = self.keyed_tree(key)?;
-        let mut guard = self.keyed_guard()?;
+        let mut guard = self.queue_guard()?;
         require_queue_authority(
             self.path
                 .parent()
@@ -276,7 +276,7 @@ impl DataQueue {
         bytes: usize,
     ) -> Result<Vec<KeyedEntry>, DtaqError> {
         let (_, tree) = self.keyed_tree(key)?;
-        let _guard = self.keyed_guard()?;
+        let _guard = self.queue_guard()?;
         require_queue_authority(
             self.path
                 .parent()

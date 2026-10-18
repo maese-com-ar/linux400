@@ -1,3 +1,4 @@
+mod fifo;
 mod keyed;
 use crate::bdb_native::{BdbError, BdbHandle};
 use crate::object::{ObjectError, catalog_object};
@@ -7,6 +8,7 @@ use crate::storage::{
     write_u32_attr,
 };
 use crate::zfs::{ZfsError, get_objtype, validate_objtype};
+pub use fifo::FifoEntry;
 pub use keyed::{KeyOrder, KeyedEntry};
 use sled::{Db, Tree};
 use std::path::Path;
@@ -36,6 +38,8 @@ pub enum DtaqError {
     Cancelled,
     #[error("Queue display exceeds explicit entry/byte limits; no partial result")]
     DisplayLimit,
+    #[error("FIFO head exceeds MAXLEN; entry preserved")]
+    ReceiveLimit,
     #[error("Queue Empty")]
     Empty,
     #[error("Storage Error: {0}")]
@@ -53,7 +57,7 @@ pub struct DataQueue {
     path: std::path::PathBuf,
     storage: DataQueueStorage,
     key_length: Option<usize>,
-    keyed_health: std::sync::Arc<std::sync::Mutex<bool>>,
+    health: std::sync::Arc<std::sync::Mutex<bool>>,
 }
 
 fn require_queue_authority(
@@ -152,7 +156,7 @@ fn create_queue(
     )?;
 
     Ok(DataQueue {
-        keyed_health: keyed::health(&target),
+        health: keyed::health(&target),
         key_length,
         path: target,
         name: name.to_string(),
@@ -189,7 +193,7 @@ impl DataQueue {
 
         Ok(DataQueue {
             key_length,
-            keyed_health: keyed::health(path),
+            health: keyed::health(path),
             path: path.to_path_buf(),
             name: path
                 .file_name()
@@ -202,27 +206,7 @@ impl DataQueue {
     }
 
     pub fn snddtaq(&self, buffer: &[u8]) -> Result<(), DtaqError> {
-        if self.key_length.is_some() {
-            return Err(DtaqError::InvalidType(
-                "Keyed DTAQ requires an exact key".into(),
-            ));
-        }
-        require_queue_authority(&self.path, crate::auth::L400Authority::Change)?;
-        match &self.storage {
-            DataQueueStorage::Sled { db, tree } => {
-                let id = db.generate_id()?;
-                tree.insert(id.to_be_bytes(), buffer)?;
-                db.flush()?;
-            }
-            DataQueueStorage::BerkeleyDb { db } => {
-                let next_id = match db.last_key()? {
-                    Some(raw) => decode_queue_key(&raw)? + 1,
-                    None => 1,
-                };
-                db.put(&next_id.to_be_bytes(), buffer)?;
-            }
-        }
-        Ok(())
+        self.send_fifo(buffer)
     }
 
     pub fn rcvdtaq(&self, wait_time: i32) -> Result<Vec<u8>, DtaqError> {
@@ -254,22 +238,11 @@ impl DataQueue {
     }
 
     fn try_pop_min(&self) -> Result<Vec<u8>, DtaqError> {
-        if crate::cancellation::requested() {
-            return Err(DtaqError::Cancelled);
-        }
-        match &self.storage {
-            DataQueueStorage::Sled { db, tree } => match tree.pop_min()? {
-                Some((_k, v)) => {
-                    db.flush()?;
-                    Ok(v.to_vec())
-                }
-                None => Err(DtaqError::Empty),
-            },
-            DataQueueStorage::BerkeleyDb { db } => match db.pop_first()? {
-                Some(value) => Ok(value),
-                None => Err(DtaqError::Empty),
-            },
-        }
+        self.pop_fifo(usize::MAX, false, |db, _entry| {
+            db.flush()?;
+            Ok(())
+        })
+        .map(|entry| entry.data)
     }
 
     pub fn read_all(&self) -> Result<Vec<(u64, Vec<u8>)>, DtaqError> {
@@ -289,6 +262,7 @@ impl DataQueue {
             ));
         }
         require_queue_authority(&self.path, crate::auth::L400Authority::Use)?;
+        let _guard = self.queue_guard()?;
         let mut result = Vec::new();
         let mut total = 0usize;
         let mut push = |key: &[u8], value: &[u8]| -> Result<(), DtaqError> {

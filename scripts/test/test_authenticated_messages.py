@@ -522,6 +522,8 @@ int main(void) {
             command(administrator, "GRTOBJAUT OBJ(QGPL/KEYEDEQ) OBJTYPE(*DTAQ) USER(NOBODY) AUT(*USE)")
             from binary_data_queue_probe import exercise_authorities, verify_reopened
             binary_queue_state = exercise_authorities(administrator, sender, operator, command, verify)
+            from fifo_binary_probe import exercise_fifo_authorities, verify_fifo_reopened
+            fifo_binary_state = exercise_fifo_authorities(administrator, sender, operator, command, verify)
             command(sender, "SNDDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff) MSG('first ✓')")
             command(sender, "SNDDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(01ff) MSG(other-key)")
             command(sender, "SNDDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff) MSG(second)")
@@ -538,6 +540,7 @@ int main(void) {
             verify("different key remains untouched", command(sender, "RCVDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(01ff) PEEK(*YES)")["message"] == "other-key")
             stop(); start(); sender, sender_session = client(1001); operator, _ = client(65534)
             verify_reopened(sender, operator, command, verify, binary_queue_state)
+            verify_fifo_reopened(sender, operator, command, verify, fifo_binary_state)
             verify("keyed data survives restart without resurrecting consumed entry", command(sender, peek)["message"] == "second")
             verify("remaining matching entry consumed once after restart", command(sender, "RCVDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff)")["message"] == "second")
             command(sender, "RCVDTAQ DTAQ(QGPL/KEYEDEQ) KEYHEX(00ff)", False)

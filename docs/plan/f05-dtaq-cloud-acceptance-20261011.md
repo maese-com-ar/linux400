@@ -5,8 +5,13 @@ cloud con datos sintéticos; no aceptación G05 ni producto completo. La evidenc
 nativa usa peers Linux reales y rendering TestBackend, no certifica terminal,
 operador independiente, IBM remoto, sistema instalado o kernel full.
 
+Continuación2026-10-18: [D05AJ](../architecture/D05AJ-fifo-binary-receive.md)
+añade recibo FIFO binario acotado y proyección hexadecimal CL. La matriz no
+certifica ABI general, exactamente una entrega ni aceptación instalada.
+
 | Recorrido | Evidencia cloud | Límite pendiente |
 | --- | --- | --- |
+| FIFO binario vacío/NUL/noUTF8 y límite | Core/C/COBOL/CL, MAXLEN antes del efecto, resize del cache, respuesta perdida sin replay | Sled/WAIT0; pérdida de ACK incierta, sin deduplicación ni ABI CL general |
 | EQ/NE/LT/LE/GT/GE, menor calificante/FIFO iguales | Core unit y nativo D05AB; seis operadores vía F8 en D05AC | Colación IBM equivalente no demostrada; bytes propios definidos |
 | Peek/view no consumen; read retira sólo primera | Secuencia/clave pre-peek ausente después; conteo restante esperado, clave ajena intacta | ACK durable de aplicación/exactly-once no prometidos |
 | LE IBM y restaurar umbral | Ejemplo core, reinicio nativo, TUI repiteLE después de devolverAAA | ABI CL key-data mutable general pendiente; API/tabla distingue ambos keys |

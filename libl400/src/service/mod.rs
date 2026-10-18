@@ -983,13 +983,19 @@ impl Session {
             };
         }
         if command == "RCVDTAQ"
-            && request.structured
-            && crate::cl::parse_fields(&raw)
-                .ok()
-                .is_some_and(|f| f.contains_key("KEYHEX"))
+            && crate::cl::parse_fields(&raw).ok().is_some_and(|f| {
+                f.contains_key("RCVFMT")
+                    || f.contains_key("MAXLEN")
+                    || (request.structured && f.contains_key("KEYHEX"))
+            })
         {
             let result = crate::context::with_context(&self.context, || {
-                crate::data_commands::receive_keyed_queue(&raw)
+                let fields = crate::cl::parse_fields(&raw).unwrap_or_default();
+                if fields.contains_key("RCVFMT") || fields.contains_key("MAXLEN") {
+                    crate::data_commands::receive_fifo_queue(&raw)
+                } else {
+                    crate::data_commands::receive_keyed_queue(&raw)
+                }
             });
             return Response {
                 session: Some(self.info()),

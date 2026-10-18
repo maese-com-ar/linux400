@@ -176,7 +176,9 @@ fn command_fields(command: &str, raw: &str) -> Result<BTreeMap<String, String>> 
         "CLRPFM" => &["FILE", "LIB", "MBR", "CONFIRM"],
         "CRTDTAQ" => &["DTAQ", "LIB", "SEQ", "KEYLEN"],
         "SNDDTAQ" => &["DTAQ", "LIB", "MSG", "DATAHEX", "OBJID", "KEYHEX"],
-        "RCVDTAQ" => &["DTAQ", "LIB", "WAIT", "OBJID", "KEYHEX", "KEYORDER", "PEEK"],
+        "RCVDTAQ" => &[
+            "DTAQ", "LIB", "WAIT", "OBJID", "KEYHEX", "KEYORDER", "PEEK", "RCVFMT", "MAXLEN",
+        ],
         "DSPDTAQ" => &["DTAQ", "OBJ", "LIB", "KEYHEX", "KEYORDER"],
         _ => return Err(invalid("Unknown data command")),
     };
@@ -217,12 +219,14 @@ fn queue_payload(fields: &BTreeMap<String, String>) -> Result<std::borrow::Cow<'
             required(fields, "MSG")?.as_bytes(),
         )),
         (None, Some(raw)) => {
-            if raw.is_empty()
+            if (raw.is_empty() && fields.contains_key("KEYHEX"))
                 || raw.len() > 2 * 64512
                 || raw.len() % 2 != 0
                 || !raw.bytes().all(|b| b.is_ascii_hexdigit())
             {
-                return Err(invalid("DATAHEX must encode 1..64512 exact bytes"));
+                return Err(invalid(
+                    "DATAHEX must encode 0..64512 exact bytes (keyed requires nonempty)",
+                ));
             }
             (0..raw.len())
                 .step_by(2)
@@ -358,8 +362,66 @@ pub(crate) fn display_queue(raw: &str) -> Result<crate::service::CommandOutput> 
     })
 }
 
+pub(crate) fn receive_fifo_queue(raw: &str) -> Result<crate::service::CommandOutput> {
+    let fields = command_fields("RCVDTAQ", raw)?;
+    if fields.get("RCVFMT").map(String::as_str) != Some("*HEX")
+        || ["KEYHEX", "KEYORDER", "PEEK"]
+            .iter()
+            .any(|k| fields.contains_key(*k))
+        || fields.get("WAIT").is_some_and(|v| v != "0")
+    {
+        return Err(invalid(
+            "Binary FIFO requires RCVFMT(*HEX), WAIT(0), no key or peek",
+        ));
+    }
+    let maximum = fields
+        .get("MAXLEN")
+        .map(String::as_str)
+        .unwrap_or("64512")
+        .parse::<usize>()
+        .ok()
+        .filter(|n| *n <= 64512)
+        .ok_or_else(|| invalid("MAXLEN must be 0..64512"))?;
+    let path = object_path(&fields, "DTAQ")?;
+    existing(&path, "*DTAQ", None, L400Authority::Change)?;
+    let identity = queue_identity(&path)?;
+    if fields.get("OBJID").is_some_and(|id| id != &identity) {
+        return Err(invalid("Queue identity changed; review before an effect"));
+    }
+    let object = describe_object(&path).map_err(backend)?;
+    let spec = format!(
+        "{}/{}",
+        object.library.unwrap_or_else(|| "QTEMP".into()),
+        object.name
+    );
+    let entry = DataQueue::open(&path)
+        .map_err(backend)?
+        .receive_fifo_bounded(maximum)
+        .map_err(backend)?;
+    let hex: String = entry.data.iter().map(|v| format!("{v:02x}")).collect();
+    Ok(crate::service::CommandOutput {
+        message: hex.clone(),
+        tables: vec![crate::service::ResultTable {
+            columns: ["DTAQ", "ID", "SEQUENCE", "LENGTH", "DATA_HEX", "MAXLEN"]
+                .map(String::from)
+                .into(),
+            rows: vec![vec![
+                Some(spec),
+                Some(identity),
+                Some(entry.sequence.to_string()),
+                Some(entry.data.len().to_string()),
+                Some(hex),
+                Some(maximum.to_string()),
+            ]],
+        }],
+    })
+}
+
 pub(crate) fn receive_keyed_queue(raw: &str) -> Result<crate::service::CommandOutput> {
     let fields = command_fields("RCVDTAQ", raw)?;
+    if fields.contains_key("RCVFMT") || fields.contains_key("MAXLEN") {
+        return Err(invalid("RCVFMT/MAXLEN require binary FIFO receive"));
+    }
     let path = object_path(&fields, "DTAQ")?;
     let key = exact_key(&fields)?.ok_or_else(|| invalid("KEYHEX required"))?;
     let order = fields
@@ -441,12 +503,14 @@ pub(crate) fn receive_keyed_queue(raw: &str) -> Result<crate::service::CommandOu
 }
 
 pub fn execute(command: &str, raw: &str) -> Result<String> {
-    if command == "RCVDTAQ"
-        && crate::cl::parse_fields(raw)
-            .map_err(invalid)?
-            .contains_key("KEYHEX")
-    {
-        return receive_keyed_queue(raw).map(|output| output.message);
+    if command == "RCVDTAQ" {
+        let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
+        if fields.contains_key("RCVFMT") || fields.contains_key("MAXLEN") {
+            return receive_fifo_queue(raw).map(|output| output.message);
+        }
+        if fields.contains_key("KEYHEX") {
+            return receive_keyed_queue(raw).map(|output| output.message);
+        }
     }
     let fields = command_fields(command, raw)?;
     let queue = matches!(command, "CRTDTAQ" | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ");
@@ -683,6 +747,53 @@ mod tests {
     }
 
     #[test]
+    fn fifo_binary_receipt_distinguishes_empty_and_preserves_oversized_head() {
+        let (_root, context) = fixture();
+        crate::context::with_context(&context, || {
+            execute("SNDDTAQ", "DTAQ(QGPL/Q) DATAHEX('')").unwrap();
+            execute("SNDDTAQ", "DTAQ(QGPL/Q) DATAHEX(00fF80)").unwrap();
+            let first = receive_fifo_queue("DTAQ(QGPL/Q) RCVFMT(*HEX) MAXLEN(0)").unwrap();
+            assert_eq!(first.message, "");
+            assert_eq!(first.tables[0].rows[0][3], Some("0".into()));
+            for spec in [
+                "RCVFMT(*HEX) MAXLEN(2)",
+                "RCVFMT(*HEX) MAXLEN(64513)",
+                "RCVFMT(*TEXT)",
+                "MAXLEN(3)",
+                "RCVFMT(*HEX) WAIT(1)",
+                "RCVFMT(*HEX) KEYHEX(01)",
+                "RCVFMT(*HEX) KEYORDER(EQ)",
+                "RCVFMT(*HEX) PEEK(*NO)",
+                "RCVFMT(*HEX) OBJID(wrong)",
+                "RCVFMT(*HEX) MAXLEN(-1)",
+            ] {
+                assert!(
+                    execute("RCVDTAQ", &format!("DTAQ(QGPL/Q) {spec}")).is_err(),
+                    "{spec}"
+                );
+            }
+            let result = receive_fifo_queue("DTAQ(QGPL/Q) RCVFMT(*HEX) MAXLEN(3)").unwrap();
+            assert_eq!(result.message, "00ff80");
+            assert_eq!(
+                result.tables[0].rows[0][3..],
+                [Some("3".into()), Some("00ff80".into()), Some("3".into())]
+            );
+            assert!(receive_fifo_queue("DTAQ(QGPL/Q) RCVFMT(*HEX)").is_err());
+            execute("CRTDTAQ", "DTAQ(QGPL/KEYED) SEQ(*KEYED) KEYLEN(1)").unwrap();
+            assert!(execute("SNDDTAQ", "DTAQ(QGPL/KEYED) KEYHEX(01) DATAHEX('')").is_err());
+            execute("SNDDTAQ", "DTAQ(QGPL/KEYED) KEYHEX(01) DATAHEX(ff)").unwrap();
+            assert!(receive_fifo_queue("DTAQ(QGPL/KEYED) RCVFMT(*HEX)").is_err());
+            assert_eq!(
+                receive_keyed_queue("DTAQ(QGPL/KEYED) KEYHEX(01)")
+                    .unwrap()
+                    .tables[0]
+                    .rows[0][7],
+                Some("ff".into())
+            );
+        });
+    }
+
+    #[test]
     fn binary_send_preserves_all_bytes_for_keyed_and_fifo_without_layout_changes() {
         let (root, context) = fixture();
         crate::context::with_context(&context, || {
@@ -720,7 +831,6 @@ mod tests {
             let queue = DataQueue::open(&root.path().join("QGPL/Q")).unwrap();
             let before = queue.read_all().unwrap();
             for value in [
-                "DATAHEX('')",
                 "DATAHEX(0)",
                 "DATAHEX(0g)",
                 "DATAHEX(0x00)",

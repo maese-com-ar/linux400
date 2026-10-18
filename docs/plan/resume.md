@@ -2,6 +2,78 @@
 
 Revisión: 2026-10-18. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## R06/F05: recepción FIFO binaria acotada y proyección CL —2026-10-18
+
+Parte de `1f5620e0b5ca66c371cd7d5703315d24f9eaf188`, árbol limpio
+`efb2149fdc97ab2a3d1faea498f202d50c68afe6`; paquete anterior verificado de
+55938977 bytes, SHA256 aa8c784b908875918853311d32eb3d35ee015a28d189afed7864702c8e715d2a.
+Se continuó sólo la brecha original FIFO/ABI, con herramientas cacheadas.
+
+Metadata58 añade RCVFMT(*HEX) FIFO/sled/WAIT0 y MAXLEN0..64512 antes del efecto.
+Una cabeza mayor no se consume ni se salta. DATAHEX vacío se admite sólo para
+FIFO; recibo exitoso de longitud0 se diferencia de cola vacía/CPF0001. Formatos
+1/2, keyed y texto legacy conservan sus contratos. La respuesta aporta identidad,
+secuencia, longitud, hex exacto y límite; C/COBOL extraen columna4 del cache.
+Envío y recepción comparten bloqueo para que asignación/inserción de secuencia
+no se inviertan entre productores. No hay reintento tras mutación/flush incierto;
+los handles vivos se detienen, sin convertir ese flag en recovery durable.
+
+CL C añade HEXVAR *CHAR local LEN1..2000 y LENVAR *DEC local entero LEN4..18.
+Ambos son obligatorios/distintos y no pueden ser parámetros ni alias de input.
+El límite omitido deriva de floor(capacidadHEX/2), máximo1000 bytes; explícito
+sólo literal dentro de capacidad. Resultado completo validado antes de asignar;
+éxito paddeado/longitud real, error blanks/-1, CPF y MONMSG. Sin runtime falla
+CPF9898 sin fallback local. Es una proyección hexadecimal acotada sobre la
+representación actual, no un ABI CL binario/booleano/general nuevo. Decisiones
+no prescriptas en el maestro se documentan en [D05AJ](../architecture/D05AJ-fifo-binary-receive.md).
+
+Build locked/offline, formato, Clippy estricto,918 Rust (ocho nuevos) y89 Python
+PASS. Las unidades prueban límites/vacío/NUL/noUTF8, key/head corruptos sin
+consumo, compatibilidad legacy y fallo inyectado después de flush. Concurrencia
+registra recibos bajo bloqueo, prueba FIFO/IDs únicos y productores/consumidores
+simultáneos; sólo Empty definitivo se reintenta. La primera prueba CL suponía
+que un duplicado llegaría a semántica pero el parser ya lo rechaza; se corrigió
+el fixture. Un primer build detectó un callback de test aún con firma anterior;
+se corrigió antes del gate completo. No se ocultan esos intentos.
+
+Integración nueva C/COBOL/CL35 y regresión keyed24 PASS. Todos los bytes, vacío,
+NUL64512, buffers pequeños/relectura del cache, límites CL/odd/zero/exactos,
+MONMSG, no runtime, reinicio, concurrencia y texto legacy. Un proxy Unix privado
+descartó un recibo real confirmado: la sesión C terminó, sin reconectar/repetir
+ni consumir la segunda entrada. Cuatro recibos malformados fallaron en CL sin
+asignación parcial ni segundo receive. La respuesta perdida sigue siendo
+incierta para la aplicación; reenviar en otra sesión es otra operación, sin
+ACK/token durable ni promesa exactly-once. Primer fixture nativo corregido para
+aceptar que errores omiten tables, sin cambio del producto por ese hallazgo.
+
+Mensajes/autoridades883 PASS con UIDs kernel0/1001/65534, *PUBLIC EXCLUDE sólo
+en la cola sintética, USE/CHANGE, revocación, identidad y reinicio FIFO binario.
+Compilación por servicio24, modos nativos36, terminal PTY80x24, peers ambiguos6
+y RC precompilado/DDS67/smokes/rsync frío/upgrade PASS; BPF/QEMU omitidos.
+La primera regresión spool fue interrumpida con SIGINT al agotar espacio por
+fixtures concurrentes; sólo su contenedor temporal fue limpiado. Su evidencia
+se conserva y la repetición final se ejecuta en serie.
+
+PostgreSQL completo414 PASS, resultado partial/exit2 por una única matriz
+positiva host→Docker no certificable con mapas reales1000 0 1; no se cuenta ese
+recorrido como aprobado. La prueba positiva FIFO de peers0/1001/65534 de mensajes
+ocurre con runtime y clientes en un mismo namespace; no reemplaza esa matriz.
+Spool/writers completo1122 PASS en repetición en serie; la corrida
+interrumpida no se suma ni se declara aprobada. Sin fallos pendientes de las
+pruebas locales ejecutables; los intentos fallidos/corregidos y el bloqueo
+PostgreSQL se conservan por separado.
+
+Evidencia del entorno guardado: `evidence/fifo-binary-receive-20261018/VALIDATION.json`.
+Fuentes originales, índice11 staged de reconstrucción y todos los paquetes
+previos se conservan. Historial original de54 commits ausentes sigue ausente;
+este trabajo es historia reconstruida nueva. Sin herramientas/dependencias
+nuevas, uploads, GitHub, cambios de seguridad/mapas o infraestructura operativa.
+ABI general, cuotas/otros backends, migración/backups, ISO instalado/reboot,
+Alpine/musl, ARM64 protegido y gates F05–F13 siguen abiertos. No se midió nueva
+cobertura. Integración futura a develop, sin promoción, tag ni release.
+Commit/paquete acumulativo nuevo se verifican/restauran localmente; comprobante
+fuera del árbol en `fifo-binary-receive-checkpoint-verification.json`.
+
 ## R06/F05: DATAHEX y buffers binarios C/COBOL —2026-10-18
 
 Parte de `66942cd884719650836cf17260cd93c9694d9141`, con árbol limpio de partida
