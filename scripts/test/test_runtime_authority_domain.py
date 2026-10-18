@@ -21,6 +21,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin-dir", type=Path, default=Path("target/debug"))
     parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--journal", action="store_true", help="Exercise cross-UID committed journal observation and persisted authority")
     args = parser.parse_args()
     binaries = args.bin_dir.resolve()
     evidence = {"scope": "Synthetic PostgreSQL/filesystem authorities; real kernel UIDs in one container; not ISO/full or cross-namespace acceptance",
@@ -194,6 +195,9 @@ def main():
         first_job = owner.info["job_id"]
         # All branches, including the third UID, are mandatory in this domain.
         exercise_authorities(owner, Peer, admin, check)
+        if args.journal:
+            from runtime_journal_probe import exercise_authorities as exercise_journal_authorities
+            journal_rows = exercise_journal_authorities(owner, NativeSession, check)
         check("owner and both public peers retain distinct kernel identities",
               {p["observed_uid"] for p in evidence["peers"]}, {0, 1, 1001, 65534})
         for uid in [1, 1001, 65534]:
@@ -207,6 +211,9 @@ def main():
         owner = NativeSession(1001)
         check("same-domain runtime restart creates a fresh owner job", owner.info["job_id"] != first_job)
         exercise_authorities(owner, Peer, admin, check, restarted=True)
+        if args.journal:
+            from runtime_journal_probe import verify_authorities_reopened
+            verify_authorities_reopened(owner, NativeSession, journal_rows, check)
         daemon_peer, nobody_peer = Peer(1), Peer(65534)
         daemon_peer.call("DSPPFM FILE(QGPL/SHARED)", False)
         nobody_peer.call("DSPPFM FILE(QGPL/SHARED)")

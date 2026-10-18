@@ -2,6 +2,56 @@
 
 Revisión: 2026-10-18. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## R07/F06: observación del journal —2026-10-18
+
+Continuación local desde `4aa86e35f9f4594df9c092952862833a51220c49`, que contiene
+el arreglo UID/GID descrito abajo. Ese commit tiene respaldo local completo
+`linux400-uid-admission-checkpoint-20261018.tar.gz`: 55752745 bytes, SHA256
+76483d5646513611abef65a34c9bb7dcdb5b35aa8b7815546a9562b03bda0348,
+470 entradas restauradas y fsck PASS. El respaldo externo autorizado sigue siendo
+el checkpoint 4852bf0; no incluye estas correcciones posteriores.
+
+Metadata54 añade `L400DSPJRN FILE(lib/pf) FROMSEQ(1) MAXENT(128)` por servicio,
+CLI y bridge común C/CL. Consulta solamente metadata confirmada de PF permanente
+PostgreSQL, con `*ALL` actual y binding revalidado dentro del mismo snapshot
+administrativo de sólo lectura. Límites de filas, tamaño y tiempo; no consulta
+imágenes. LF/QTEMP, datos malformados y falta de servicio PostgreSQL fallan
+explícitamente. La conexión SQL del job y su RLS no cambian.
+
+La secuencia asignada puede confirmar después de una mayor: la prueba real
+mantiene abierta la primera transacción mientras confirma la segunda. FROMSEQ
+permite inspección acotada, nunca actúa como watermark o checkpoint de recovery.
+Los roles SQL históricos se conservan como texto exacto después de eliminarlos;
+no se les atribuye identidad Unix. [Contrato y pendientes](../architecture/D04A-journal-observation.md).
+
+Build locked/offline, Clippy estricto, formato y 892 tests Rust PASS; Python79,
+nueve smokes y Sign On real 80x24 desde PTY sin tamaño PASS. Matriz positiva de
+autoridades: 61 PASS con UIDs kernel0/1/1001/65534, incluye USE/CHANGE/ALL,
+reducción/exclusión/revocación activas y reinicio del journal. Submatriz PostgreSQL
+con journal y CALL: 81 PASS, incluidos programas C/CL reales, commit/rollback,
+paginación, rol eliminado, corrupción y crash/reinicio del PostgreSQL descartable.
+La primera prueba de permisos asumió erróneamente que la reducción conservaría
+el backend SQL; se corrigió el fixture, manteniendo la terminación de seguridad.
+También se conserva una invocación Python fallida por PYTHONPATH ausente y la
+invocación corregida con los 79 PASS. Evidencia: `evidence/journal-observation-20261018`.
+
+Matriz PostgreSQL completa: 379 PASS, resultado partial/exit2 porque los mapas
+reales Cloud `1000 0 1` impiden certificar el peer positivo entre namespaces.
+Se conservan los recorridos del propietario y migraciones: C/CL/COBOL, DDS,
+cursores1005 en ambos sentidos, batch >30s con presupuesto45s, cancelación SQL,
+shutdown y recuperación. Los 81 PASS de la submatriz se solapan con estos
+controles; no se suman como si fueran cobertura independiente.
+
+Receivers, binding a *JRN/*JRNRCV, rotación/retención, identidad histórica,
+replay/checkpoints y backup/restore consistentes siguen abiertos. Tampoco se
+certifican ARM64 real, ISO/instalación/reinicio instalado, BPF/ZFS/full ni QA
+humana. No se modifican seguridad del host, infraestructura, dependencias,
+GitHub o PR; integración futura a develop. Todos los respaldos anteriores se
+conservan. El nuevo checkpoint de este bloque se guarda y restaura sólo localmente;
+su manifest, SHA y resultado se registran fuera del árbol en
+`journal-observation-checkpoint-verification.json`. No hay autorización para
+subir un archivo nuevo distinto del checkpoint 4852bf0 ya subido.
+
 ## Admisión UID/GID antes de NSS —2026-10-18
 
 El respaldo del checkpoint 4852bf0 se subió al Drive personal autorizado, privado,

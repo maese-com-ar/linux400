@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 53;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 54;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -39,8 +39,8 @@ impl CommandMetadata {
             | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS"
             | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR"
             | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPSESSIONLOG" | "L400DSPWAIT"
-            | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ"
-            | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" => "L2",
+            | "L400DSPJRN" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ"
+            | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -2796,6 +2796,41 @@ const AUTH_PLAN_PARAMS: &[CommandParameter] = &[
 ];
 
 pub const COMMAND_METADATA: &[CommandMetadata] = &[
+    CommandMetadata {
+        name: "L400DSPJRN",
+        text: "Inspect committed PostgreSQL PF journal metadata; allocation sequence is not a recovery watermark",
+        authority: "Current permanent PF *ALL; no record images or inferred historical Unix identity",
+        parameters: &[
+            CommandParameter {
+                name: "FILE",
+                type_: "CHAR",
+                required: true,
+                values: "permanent PostgreSQL PF; qualified or library list",
+                default: "",
+            },
+            CommandParameter {
+                name: "LIB",
+                type_: "CHAR",
+                required: false,
+                values: "library, *CURLIB or *LIBL",
+                default: "*LIBL",
+            },
+            CommandParameter {
+                name: "FROMSEQ",
+                type_: "UINT",
+                required: false,
+                values: "1..9223372036854775807 inclusive allocation sequence",
+                default: "1",
+            },
+            CommandParameter {
+                name: "MAXENT",
+                type_: "UINT",
+                required: false,
+                values: "1..128",
+                default: "128",
+            },
+        ],
+    },
     CommandMetadata {
         name: "L400DSPSESSIONLOG",
         text: "Read own durable interactive command observations; not effect receipts or numeric severity",

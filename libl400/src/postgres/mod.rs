@@ -17,6 +17,7 @@ mod catalog;
 mod copy;
 mod descriptions;
 mod integrity;
+mod journal;
 mod metadata;
 mod overrides;
 mod records;

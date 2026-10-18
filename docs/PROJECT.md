@@ -21,6 +21,12 @@ certifica journaling/recuperación de efectos o aceptación ISO.
 
 ## Capacidades disponibles
 
+R07/F06, metadata54: [L400DSPJRN](architecture/D04A-journal-observation.md)
+consulta metadata confirmada por PF PostgreSQL permanente con autoridad actual
+`*ALL`, límites explícitos y snapshot por llamada. No devuelve imágenes ni
+infiere identidades Unix históricas. Secuencia de asignación no equivale a orden
+de commit ni checkpoint. Administración JRN/JRNRCV y recovery siguen abiertos.
+
 | Área | Alcance implementado |
 | --- | --- |
 | Objetos | Bibliotecas, tipos xattr, identidad persistente, descripción, autoridades, copia, rename y eliminación recuperable. Catálogo común de consulta para objetos y PF/LF. |

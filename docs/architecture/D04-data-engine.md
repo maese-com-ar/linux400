@@ -2,6 +2,10 @@
 
 Estado: integración PostgreSQL disponible mediante configuración explícita. G02 y G06 permanecen abiertos.
 
+R07/F06, metadata54: [observación administrativa](D04A-journal-observation.md)
+con `L400DSPJRN`, limitada a metadata confirmada de PF permanente y autoridad
+actual `*ALL`. No cambia RLS de SQL ni implementa receivers o recuperación.
+
 ## Arquitectura
 
 El servicio de ejecución utiliza una conexión PostgreSQL por job. SQL y las operaciones por registro comparten tablas, bloqueos y transacciones. Una conexión administrativa separada mantiene el catálogo y ejecuta DDL; los comandos SQL del usuario nunca utilizan esa conexión.

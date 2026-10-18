@@ -75,3 +75,14 @@ images, changes host mappings or qualifies an installed/full system. The main
 PostgreSQL driver explicitly reports partial/exit2 when its cross-namespace peer
 matrix cannot be certified, while retaining owner-only migration/data checks.
 See [peer namespace admission](../docs/architecture/peer-namespace-admission.md).
+
+### Committed PostgreSQL journal metadata
+
+`test_runtime_database.py --journal` verifies committed observations, rollback,
+bounded pages, late commits at earlier allocation sequences, dropped actor roles,
+corrupt metadata rejection and runtime restart. Add `--journal` to
+`test_runtime_authority_domain.py` for real cross-UID USE/CHANGE/ALL, active
+revocation and restart tests. These use cached images and synthetic data only.
+`L400DSPJRN FILE(QGPL/PF) FROMSEQ(1) MAXENT(128)` requires current PF `*ALL`;
+images, receivers, retention, replay and recovery checkpoints remain outside this
+increment. See [D04A](../docs/architecture/D04A-journal-observation.md).

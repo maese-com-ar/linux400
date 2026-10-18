@@ -1,5 +1,10 @@
 # Linux/400 command matrix
 
+Metadata54/R07: `L400DSPJRN FILE(lib/pf) FROMSEQ(1) MAXENT(128)` es extensión
+Linux/400 L2/partial: sólo metadata confirmada, PF permanente PostgreSQL y `*ALL`
+actual. [Contrato](architecture/D04A-journal-observation.md). No es `DSPJRN`
+IBM ni administración de receivers/retención/replay/checkpoints.
+
 Continuación 2026-10-11, metadata45: [D05Y](architecture/D05Y-ibm-outq-ownership-rename.md) incorpora CHGOBJOWN directo y RNMOBJ OBJTYPE(*OUTQ) NEWOBJ(...) para colas sintéticas vacías, incluidas registradas. Nivel partial: ACL legacy conservadora, mismo LIB, recuperación conjunta; sin destinos reales ni gate aceptado. L400RNMOUTQ conserva OBJID/CONFIRM revisados.
 
 Continuación metadata46: [D05Z](architecture/D05Z-keyed-data-queue-equality.md) añade CRTDTAQ SEQ(*KEYED)/KEYLEN, KEYHEX en send/read/display, EQ y PEEK explícito. Partial sled, sin conversión, comparaciones restantes/UI específica pendientes; no gate aceptado.
@@ -32,6 +37,7 @@ Referencias IBM i 7.6 usadas por las etiquetas de `ibm_source`:
 
 | Command | ibm_source | linux400_level | implemented_path | tui_path | test_gate | owner |
 | --- | --- | --- | --- | --- | --- | --- |
+| L400DSPJRN | Linux/400 extension | L2 partial | authenticated service -> PostgreSQL committed metadata snapshot | generic command/F4 and structured result tables | `test_runtime_database.py --journal`, `test_runtime_authority_domain.py --journal` | data/recovery |
 | WRKSYSSTS | Interacting with the system | L3 operational | `l400cmd` -> `l400_wrksyssts` | System panel/status | `cargo test -p l400`, `test_release_rc.sh` | work-management |
 | WRKACTJOB | Work management | L3 operational | `l400cmd` -> `l400_wrkactjob_spec` | Jobs | `cargo test -p l400`, `cargo test -p os400-tui` | work-management |
 | WRKJOB | Work management | L3 operational | `l400cmd` -> `l400_wrkjob` | Job detail | `cargo test -p l400` | work-management |

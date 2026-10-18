@@ -940,6 +940,7 @@ impl Session {
                     | "DSPFFD"
                     | "DSPFD"
                     | "DSPDBR"
+                    | "L400DSPJRN"
                     | "WRTPFM"
                     | "ADDPFM"
                     | "CLRPFM"
@@ -1105,6 +1106,10 @@ impl Session {
                     Err(error) => Response::status(error.code, error.detail),
                 }
             }
+            "L400DSPJRN" => Response::status(
+                "CPF9898",
+                "L400DSPJRN requires the PostgreSQL runtime data service",
+            ),
             _ => Response::status(
                 "CPF9898",
                 "Command not yet available through the runtime service",

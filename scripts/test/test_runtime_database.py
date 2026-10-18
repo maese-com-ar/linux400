@@ -79,6 +79,7 @@ def main():
     parser.add_argument("--toolchain-bin-dir", type=Path, help="Native toolchain artifacts when service/TUI binaries are instrumented")
     parser.add_argument("--authorities", action="store_true", help="Exercise data authorities through different kernel UIDs")
     parser.add_argument("--catalog", action="store_true", help="Exercise object catalog and lifecycle commands")
+    parser.add_argument("--journal", action="store_true", help="Inspect committed journal metadata, transaction ordering and restart; not receiver/replay acceptance")
     parser.add_argument("--batch", action="store_true", help="Verify native SBMJOB -> PostgreSQL -> WRKACTJOB within 30s")
     parser.add_argument("--long-batch", action="store_true", help="Opt-in45s host fixture, >30s native jobs and SQL cancellation")
     args = parser.parse_args()
@@ -179,6 +180,7 @@ def main():
             return session
 
         try:
+            run("docker", "image", "inspect", IMAGE, "--format", "{{.Id}}")
             run("docker", "create", "--name", container, "--network", "none",
                 "--label", "linux400.purpose=runtime-database-test", "--mount",
                 f"type=bind,source={socket_dir},target=/probe",
@@ -358,6 +360,13 @@ def main():
             first.call("ADDPFM", "FILE(QGPL/ACCOUNTS)", "MBR(SECOND)")
             first.write("QGPL/ACCOUNTS", {"ID": "A", "TEAM": "OTHER", "BAL": "33.33"}, "MBR(SECOND)")
             check("member isolation", "33.33" not in first.sql("SELECT bal FROM qgpl.accounts"))
+            if args.journal:
+                from runtime_journal_probe import exercise as exercise_journal
+                journal_rows = exercise_journal(connect(), connect, admin, check)
+                if args.call:
+                    from runtime_journal_probe import exercise_programs
+                    exercise_programs(connect(), check)
+
             first.call("STRCMTCTL")
             first.call("CLRPFM", "FILE(QGPL/ACCOUNTS)", "MBR(SECOND)")
             check("clear member affects only selected member", "33.33" not in first.call("DSPPFM", "FILE(QGPL/ACCOUNTS)", "MBR(SECOND)")["message"] and "10.10" in first.sql("SELECT bal FROM qgpl.accounts"))
@@ -473,6 +482,9 @@ def main():
             runtime_log.write_text("")
             start()
             crash_job = connect()
+            if args.journal:
+                from runtime_journal_probe import verify_reopened
+                verify_reopened(crash_job, journal_rows, check)
             if args.batch:
                 from runtime_batch_database_probe import verify_lifecycle_recovery
                 verify_lifecycle_recovery(crash_job,check,evidence["batch_lifecycle"])
@@ -534,6 +546,10 @@ def main():
             runtime_log.write_text("")
             start()
             durable = connect()
+            if args.journal:
+                from runtime_journal_probe import inspect
+                check("journal metadata survives actual disposable PostgreSQL crash recovery",
+                      inspect(durable)[0]["rows"], journal_rows)
             check("database crash recovers the committed record", "77.77" in durable.sql("SELECT bal FROM qgpl.accounts"))
             check("database crash recovers the committed SQL write", "COMMITTED" in durable.sql("SELECT * FROM qgpl.entries"))
             check("uncommitted record absent from recovered journal", admin("SELECT count(*) FROM l400_catalog.journal WHERE after_image->>'bal'='44.44'"), "0")
