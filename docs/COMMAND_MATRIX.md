@@ -1,5 +1,11 @@
 # Linux/400 command matrix
 
+Metadata70/D05AX/D08B: WRKUSRJOB USER(*CURRENT|*ALL|perfil) selecciona por UID NSS
+actual sin conceder autoridad, integra catálogo/F4/CLI/CL/TUI. DSPCMD/WRKCMD por
+servicio consultan readonly el catálogo QSYS compilado vigente con autoridad
+actual y metadata estricta; no ejecución ni comandos dinámicos. La etiqueta AUTH
+filtra requisito declarado, no grants. [Contrato](architecture/D05AX-named-user-jobs.md).
+
 Metadata68/D05AU: RCVDTAQ keyed admite RCVFMT(*HEX)/MAXLEN0..64512 con comprobación
 antes de peek/retiro, sin skip de entrada grande. Waits keyed legacy/binarios
 liberan catálogo entre polls y refrescan binding NSS/permisos/ID; recibo legacy9

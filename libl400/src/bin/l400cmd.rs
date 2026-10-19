@@ -11,6 +11,7 @@ use l400::ffi_commands;
 const COMMAND_BINARIES: &[&str] = &[
     "WRKSYSSTS",
     "WRKACTJOB",
+    "WRKUSRJOB",
     "WRKJOB",
     "WRKJOBQ",
     "HLDJOB",
@@ -163,7 +164,7 @@ impl Invocation {
 
 fn dispatch(command: &str, args: &[String]) -> ExitCode {
     match command {
-        "CRTSRCPF" | "CPYSRCF" | "CHGPFM" | "RMVM" | "CRTCBLPGM" => {
+        "CRTSRCPF" | "CPYSRCF" | "CHGPFM" | "RMVM" | "CRTCBLPGM" | "WRKUSRJOB" => {
             eprintln!("CPF9898 This command requires L400_RUNTIME_SOCKET");
             ExitCode::from(1)
         }

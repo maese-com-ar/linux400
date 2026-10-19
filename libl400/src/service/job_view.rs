@@ -4,6 +4,39 @@ use crate::scheduler::JobState;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
+/// A user selector filters visibility; it never grants job authority.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum JobUserFilter {
+    Current,
+    All,
+    Profile(String),
+}
+impl std::str::FromStr for JobUserFilter {
+    type Err = io::Error;
+    fn from_str(value: &str) -> io::Result<Self> {
+        let value = value.to_ascii_uppercase();
+        match value.as_str() {
+            "*CURRENT" => Ok(Self::Current),
+            "*ALL" => Ok(Self::All),
+            _ => {
+                crate::object::validate_object_name(&value).map_err(|_| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "Invalid USER profile selector")
+                })?;
+                Ok(Self::Profile(value))
+            }
+        }
+    }
+}
+impl std::fmt::Display for JobUserFilter {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Current => "*CURRENT",
+            Self::All => "*ALL",
+            Self::Profile(profile) => profile,
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JobPriorityView {
     pub base: u8,
@@ -584,4 +617,22 @@ mod tests {
         r.tables[0].rows.clear();
         assert!(JobView::decode(&r).is_err());
     }
+}
+#[test]
+fn user_filters_share_canonical_profile_validation_and_reject_ambiguous_selectors() {
+    for (text, expected) in [
+        ("*current", "*CURRENT"),
+        ("*all", "*ALL"),
+        ("agent", "AGENT"),
+        ("a_b-1", "A_B-1"),
+    ] {
+        assert_eq!(text.parse::<JobUserFilter>().unwrap().to_string(), expected);
+    }
+    for text in [
+        "", "*PUBLIC", "*UNKNOWN", "../root", "a/b", " agent", "a b", "a\nb", "a\0b",
+    ] {
+        assert!(text.parse::<JobUserFilter>().is_err(), "{text:?}");
+    }
+    assert!("a".repeat(255).parse::<JobUserFilter>().is_ok());
+    assert!("a".repeat(256).parse::<JobUserFilter>().is_err());
 }

@@ -983,6 +983,19 @@ mod tests {
     }
 
     #[test]
+    fn user_job_prompt_accepts_named_profile_and_keeps_current_default() {
+        let mut command = CommandLine::new();
+        command.command = "WRKUSRJOB".into();
+        command.start_prompt();
+        assert_eq!(command.prompt_command.as_deref(), Some("WRKUSRJOB"));
+        assert_eq!(command.prompt_fields.len(), 1);
+        assert_eq!(command.prompt_fields[0].value, "*CURRENT");
+        command.prompt_fields[0].value = "AGENT".into();
+        assert!(command.finish_prompt());
+        assert_eq!(command.command, "WRKUSRJOB USER(AGENT)");
+    }
+
+    #[test]
     fn f4_prompt_validation_cpf_error_for_required_field() {
         let mut cmd = CommandLine::new();
         cmd.command = "CALL".to_string();

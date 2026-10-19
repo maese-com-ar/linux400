@@ -491,10 +491,23 @@ impl Manager {
         if command == "ENDJOB" && !["*CNTRLD", "*IMMED"].contains(&option) {
             return Err(invalid("Invalid ENDJOB OPTION"));
         }
-        let user = fields.get("USER").map_or("*CURRENT", String::as_str);
-        if command == "WRKUSRJOB" && !["*CURRENT", "*ALL"].contains(&user) {
-            return Err(invalid("WRKUSRJOB currently supports USER(*CURRENT|*ALL)"));
-        }
+        let user_uid = if command == "WRKUSRJOB" {
+            match fields
+                .get("USER")
+                .map_or("*CURRENT", String::as_str)
+                .parse::<super::JobUserFilter>()?
+            {
+                super::JobUserFilter::Current => Some(session.peer.uid),
+                super::JobUserFilter::All => None,
+                super::JobUserFilter::Profile(profile) => Some(
+                    crate::identity::named_account(&profile)?
+                        .ok_or_else(|| invalid("USER account unavailable in current NSS"))?
+                        .0,
+                ),
+            }
+        } else {
+            None
+        };
         let mut store = locked(&self.store)?;
         if matches!(command.as_str(), "L400DSPCUR" | "L400CTLCUR") {
             return cursors::command(session, &mut store, &command, &fields);
@@ -721,8 +734,7 @@ impl Manager {
                     number.is_none_or(|number| number == job.number)
                         && admin(job)
                         && (command != "WRKUSRJOB"
-                            || user == "*ALL"
-                            || job.context.uid == session.context.identity.uid)
+                            || user_uid.is_none_or(|uid| job.context.uid == uid))
                         && (command != "WRKACTJOB"
                             || matches!(
                                 job.state,
@@ -1965,6 +1977,11 @@ int main(int argc, char **argv) {
         };
         assert_eq!(rows("WRKUSRJOB", "").len(), 1);
         assert_eq!(rows("WRKUSRJOB", "")[0][0], Some(own.to_string()));
+        let named_user = format!(
+            "USER({})",
+            session.context.identity.profile.to_ascii_lowercase()
+        );
+        assert_eq!(rows("WRKUSRJOB", &named_user)[0][0], Some(own.to_string()));
         assert_eq!(rows("WRKUSRJOB", "USER(*ALL)").len(), 2);
         assert!(rows("WRKACTJOB", "").is_empty());
         {
@@ -1982,6 +1999,74 @@ int main(int argc, char **argv) {
         assert_eq!(rows("WRKUSRJOB", "")[0][0], Some(own.to_string()));
         assert_eq!(rows("WRKJOB", &format!("JOB({other})")).len(), 1);
         assert!(request(&manager, &session, "WRKUSRJOB", "USER(OTHER)").is_err());
+    }
+
+    #[test]
+    fn named_user_selection_uses_current_nss_uid_without_granting_job_authority() {
+        let (root, manager, session) = fixture();
+        let own = submit(&manager, &session, "TRUE");
+        let (profile, uid) = ["ROOT", "NOBODY"]
+            .into_iter()
+            .find_map(|name| {
+                crate::identity::named_account(name)
+                    .unwrap()
+                    .filter(|(uid, _)| *uid != session.peer.uid)
+                    .map(|(uid, _)| (name, uid))
+            })
+            .expect("Fixture requires another existing NSS account, never creates one");
+        let foreign = {
+            let mut store = manager.store.lock().unwrap();
+            let mut context = store.snapshot().unwrap().jobs[&own].context.clone();
+            context.uid = uid;
+            context.profile = "HISTORICAL".into();
+            store
+                .submit("FOREIGN", "QBATCH", "CALL PGM(QGPL/TRUE)", context, 50)
+                .unwrap()
+        };
+        let response =
+            request(&manager, &session, "WRKUSRJOB", &format!("USER({profile})")).unwrap();
+        assert_eq!(response.tables[0].rows.len(), 1);
+        assert_eq!(response.tables[0].rows[0][0], Some(foreign.to_string()));
+        let before = fs::read(root.path().join(".scheduler/state.json")).unwrap();
+        for args in [
+            "USER(*INVALID)",
+            "USER(../ROOT)",
+            "USER(ABSENTACCOUNTL400FIXTURE)",
+            "USER(*ALL) USER(*CURRENT)",
+            "USER(*ALL) PID(1)",
+        ] {
+            assert!(
+                request(&manager, &session, "WRKUSRJOB", args).is_err(),
+                "{args}"
+            );
+        }
+        assert_eq!(
+            before,
+            fs::read(root.path().join(".scheduler/state.json")).unwrap()
+        );
+        // A stale queue identity removes foreign-job visibility even when a
+        // current NSS selector resolves that UID. No foreign process is run.
+        xattr::set(
+            root.path().join("QSYS/QBATCH"),
+            crate::object::L400_ID_ATTR,
+            b"ffffffffffffffffffffffffffffffff",
+        )
+        .unwrap();
+        assert!(
+            request(&manager, &session, "WRKUSRJOB", &format!("USER({profile})"))
+                .unwrap()
+                .tables[0]
+                .rows
+                .is_empty()
+        );
+        assert_eq!(
+            request(&manager, &session, "WRKUSRJOB", "USER(*CURRENT)")
+                .unwrap()
+                .tables[0]
+                .rows
+                .len(),
+            1
+        );
     }
     #[test]
     fn command_history_correlates_message_and_spool_without_private_payload_and_survives_reopen() {

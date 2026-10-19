@@ -120,10 +120,12 @@ impl WorkManagement {
             if fields.keys().any(|k| k != "USER") {
                 return Err("Unsupported WRKUSRJOB parameter".into());
             }
-            let user = fields.get("USER").map(String::as_str).unwrap_or("*CURRENT");
-            if !["*CURRENT", "*ALL"].contains(&user) {
-                return Err("USER must be *CURRENT or *ALL".into());
-            }
+            let user = fields
+                .get("USER")
+                .map(String::as_str)
+                .unwrap_or("*CURRENT")
+                .parse::<l400::service::JobUserFilter>()
+                .map_err(|e| e.to_string())?;
             Ok((cmd, vec![format!("USER({user})")]))
         })();
         match config {
@@ -1166,7 +1168,7 @@ mod tests {
         assert_eq!(worker.join().unwrap().len(), 1);
         for raw in [
             "WRKACTJOB USER(*ALL)",
-            "WRKUSRJOB USER(OTHER)",
+            "WRKUSRJOB USER(*UNKNOWN)",
             "WRKUSRJOB USER(*ALL) USER(*CURRENT)",
             "WRKJOB JOB(1)",
         ] {
@@ -1174,6 +1176,25 @@ mod tests {
             let screen = WorkManagement::with_command(Some(raw), session);
             assert!(screen.query_error.is_some());
             assert!(screen.jobs.is_empty());
+        }
+    }
+
+    #[test]
+    fn named_user_route_and_refresh_preserve_shared_canonical_selector() {
+        use crate::screens::job_test_support::{job, rows, server};
+        use l400::scheduler::JobState;
+        let (_root, session, worker) = server(vec![
+            rows(&[job(7, JobState::Completed, Some(1234))]),
+            rows(&[]),
+        ]);
+        let mut screen = WorkManagement::with_command(Some("WRKUSRJOB USER(agent)"), session);
+        assert!(screen.query_error.is_none());
+        assert_eq!(screen.jobs.len(), 1);
+        screen.refresh();
+        assert!(screen.jobs.is_empty());
+        for request in worker.join().unwrap() {
+            assert_eq!(request.command, "WRKUSRJOB");
+            assert_eq!(request.arguments, ["USER(AGENT)"]);
         }
     }
 }

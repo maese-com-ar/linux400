@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 69;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 70;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -41,7 +41,7 @@ impl CommandMetadata {
             | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN"
             | "L400DSPSESSIONLOG" | "L400DSPWAIT" | "L400DSPJRN" | "L400JRNRCV" | "L400SPOOL"
             | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ"
-            | "HLDSPOOL" | "RLSSPOOL" => "L2",
+            | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -69,6 +69,7 @@ impl CommandMetadata {
             "WRKCMD" => &["WRKCMD CMD(WRK*)", "WRKCMD AUTH(*ALL)"],
             "CALL" => &["CALL PGM(QGPL/HELLO)"],
             "SBMJOB" => &["SBMJOB CMD(WRKSYSSTS) JOB(MYSTS) JOBQ(QBATCH)"],
+            "WRKUSRJOB" => &["WRKUSRJOB USER(*CURRENT)", "WRKUSRJOB USER(*ALL)"],
             "PWRDWNSYS" => &["PWRDWNSYS OPTION(*RESTART) CONFIRM(*YES)"],
             "CRTPF" => &["CRTPF FILE(QGPL/CUST) RCDLEN(80)"],
             "STRSQL" => &["STRSQL SELECT * FROM QGPL/CUST"],
@@ -197,6 +198,13 @@ const DSPDBR_PARAMS: &[CommandParameter] = &[
 ];
 
 const NO_PARAMS: &[CommandParameter] = &[];
+const USER_JOB_PARAMS: &[CommandParameter] = &[CommandParameter {
+    name: "USER",
+    type_: "NAME",
+    required: false,
+    values: "*CURRENT or *ALL or current NSS account profile; existing job authority applies",
+    default: "*CURRENT",
+}];
 const JOB_FILTER_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "SBS",
@@ -3230,6 +3238,12 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         parameters: JOB_FILTER_PARAMS,
     },
     CommandMetadata {
+        name: "WRKUSRJOB",
+        text: "Work with authorized durable user jobs; authenticated runtime required",
+        authority: "own job or current JOBQ *ALL; selection grants no authority",
+        parameters: USER_JOB_PARAMS,
+    },
+    CommandMetadata {
         name: "WRKJOB",
         text: "Work with job detail",
         authority: "*USE",
@@ -4256,6 +4270,7 @@ mod tests {
     const DISPATCHED_COMMANDS: &[&str] = &[
         "WRKSYSSTS",
         "WRKACTJOB",
+        "WRKUSRJOB",
         "WRKJOB",
         "WRKJOBQ",
         "L400WRKSBS",

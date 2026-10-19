@@ -7,6 +7,13 @@ los gates heredados UID/mensajes usaron Docker pese a la restricción de esta fa
 Se preservan sus resultados y se corrigen las afirmaciones de «sin contenedores»;
 la validación actual excluye esos drivers. No aceptación instalada/full.
 
+[D05AX/D08B](architecture/D05AX-named-user-jobs.md), metadata70, integra jobs por
+perfil NSS con UID actual y autoridad previa intacta, catálogo/F4/CLI/CL/TUI.
+DSPCMD/WRKCMD ya consultan definiciones QSYS compiladas por servicio con autoridad
+actual y metadata estricta, sin reparación/ejecución. Comandos dinámicos, metadata
+por contexto y aceptación operacional permanecen pendientes. [Continuación
+F05–F13 viable en Cloud](plan/cloud-local-f05-f13-continuation-20261019.md).
+
 [D05AW](architecture/D05AW-classified-long-local.md) revalida el batch largo
 existente: C autenticado de35s, observación real tras30s, RUNPTY99/nice19,
 desconexión/hold/release, deadline de clase y reinicios con menor techo sin replay.

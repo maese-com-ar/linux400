@@ -25,11 +25,12 @@ struct Managers {
     shutdown: Arc<AtomicBool>,
 }
 mod batch;
+mod command_catalog;
 mod data_area;
 mod data_queue_wait;
 mod job_view;
 mod message_file;
-pub use job_view::{JobPriorityView, JobView};
+pub use job_view::{JobPriorityView, JobUserFilter, JobView};
 mod job_wait_view;
 pub use job_wait_view::JobWaitView;
 mod call;
@@ -1080,6 +1081,10 @@ impl Session {
             }
         }
         let response = match command.as_str() {
+            "DSPCMD" | "WRKCMD" => match command_catalog::command(self, &request) {
+                Ok(response) => response,
+                Err(error) => Response::status("CPF0001", error),
+            },
             "GRTOBJAUT" | "RVKOBJAUT" | "DSPOBJAUT" | "CHKOBJAUT" => {
                 match crate::context::with_context(&self.context, || {
                     catalog::filesystem_authority(&command, &raw)

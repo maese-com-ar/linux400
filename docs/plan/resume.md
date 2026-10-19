@@ -8,6 +8,41 @@ esas corridas son incorrectas; archivos originales preservados. Ver [incidente y
 continuación local](cloud-validation-scope-correction-20261019.md). Usar sólo
 run-local-gates.py; sonda UID Docker y matriz927 quedan fuera de esta fase.
 
+## Continuación original: jobs por perfil y catálogo autenticado —2026-10-19
+
+Basebd45189d96d6668a754d79c24726602fbf28f3e4, árbol
+12133d56fe12972815de8734ec16edc55c41ee41,586 entradas. Se conserva checkpoint
+restaurado linux400-ptf-barrier-incremental-20261019.tar.gz,502108 bytes,
+SHA25685ef283810b39d3f0122948ca7dc7eea687020f50fe53b3ccf77b9e1d15f8280
+y fullbase55825619 bytes, SHAd6607191586e503615f3b6ff3fd15f9ae8e7b6b61f8e38c9ad9fe833b8a8a397.
+45 archives/41 checkpoints, fuentes paralelas/once staged/reserva256MiB
+preservados;54 commits históricos originales aún ausentes. Batch35s/restauración
+ya acreditados no se repiten. [Mapa F05–F13 y viabilidad actual](cloud-local-f05-f13-continuation-20261019.md).
+
+[D05AX/D08B](../architecture/D05AX-named-user-jobs.md), metadata70:
+WRKUSRJOB USER(perfil) filtra UID NSS actual sin ampliar autoridad; selector
+compartido backend/TUI, catálogo/F4/CLI/CL/bootstrap y aliases empaquetados.
+Historial por UID, current/all intactos y ningún nombre de entorno sustituye peer.
+Fallo nativo descubrió DSPCMD/WRKCMD CPF9898 en servicio: implementados readonly
+para QSYS compilado, con autoridad actual y schema/atributos/ID/tipo estrictos,
+params/ejemplos tipados y filtros exactos/prefijo/level/status/etiqueta AUTH.
+Sin reparación/ejecución; catálogo dinámico y metadata por contexto aún pendientes.
+
+PASS:1046 Rust (646lib/74clc/9creador),90 Python,29 checks nativos con UID actual,
+C/CL desde SRC, jobs queued/terminal, catálogo completo/CLI/CPF, fallos sin mutar
+jobs y restart; formato/build/Clippy/terminal80x24 y RC local. Siete unidades
+nuevas dentro del total (cinco lib/dos UI); registry foreign de unit es sintético,
+otro nombre NSS nativo no ejecuta una UID ajena. FAILs iniciales preservados:
+lifetime temporal del fixture, borrow Request y catálogo runtime faltante.
+Correcciones y enmienda D08B explícitas; reruns parciales no se suman.
+
+Sin deps/lock/protocolo/storage nuevos; UID Docker NO EJECUTADO, runner revisado.
+Sin nuevo contenedor/instalación/host/seguridad/credenciales/infraestructura/
+uploads/GitHub/release. PostgreSQL vigente; Db2 sólo posibilidad futura.
+PG actual/ISO/full/ARM64 protegido/cgroups/otra UID real/reboot/Oracle y cuotas
+actuales siguen sin calificar. No main/tag/release. Continuar próximos requisitos
+independientes F05–F13 después del checkpoint, sin detenerse por bloque.
+
 ## PTF: barrera anterior a efectos —2026-10-19
 
 Base1390b16bdb12e3fd504e961d92fdd14138d905bf, árbol
