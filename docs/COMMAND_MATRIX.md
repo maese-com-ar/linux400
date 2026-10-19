@@ -1,5 +1,10 @@
 # Linux/400 command matrix
 
+Metadata68/D05AU: RCVDTAQ keyed admite RCVFMT(*HEX)/MAXLEN0..64512 con comprobación
+antes de peek/retiro, sin skip de entrada grande. Waits keyed legacy/binarios
+liberan catálogo entre polls y refrescan binding NSS/permisos/ID; recibo legacy9
+campos intacto, binario agrega MAXLEN. [Contrato](architecture/D05AU-keyed-bounded-receive.md).
+
 Metadata57/D05AI: SNDDTAQ admite exactamente uno de MSG o DATAHEX, este último
 1–64512 bytes binarios. C/COBOL extrae DATA_HEX/KEYHEX mediante
 l400_result_hex_field desde el resultado guardado, sin nuevo receive ni retry.

@@ -217,7 +217,7 @@ impl DataQueue {
         }
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(wait as u64);
         loop {
-            match self.try_keyed(key, order, peek) {
+            match self.receive_keyed_bounded(key, order, 64512, peek) {
                 Err(DtaqError::Empty) if wait != 0 => {}
                 other => return other,
             }
@@ -227,7 +227,18 @@ impl DataQueue {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
     }
-    fn try_keyed(&self, key: &[u8], order: KeyOrder, peek: bool) -> Result<KeyedEntry, DtaqError> {
+    /// Nonblocking: bound the selected entry before peek/removal, without
+    /// skipping it. A limit error is definite no-effect, not a poisoned queue.
+    pub fn receive_keyed_bounded(
+        &self,
+        key: &[u8],
+        order: KeyOrder,
+        maximum: usize,
+        peek: bool,
+    ) -> Result<KeyedEntry, DtaqError> {
+        if maximum > 64512 {
+            return Err(invalid("MAXLEN must be 0..64512"));
+        }
         let (db, tree) = self.keyed_tree(key)?;
         let mut guard = self.queue_guard()?;
         require_queue_authority(
@@ -266,6 +277,9 @@ impl DataQueue {
                 return Err(DtaqError::Empty);
             };
             let sequence = self.keyed_sequence(key, &stored, &data)?;
+            if data.len() > maximum {
+                return Err(DtaqError::ReceiveLimit);
+            }
             let entry = KeyedEntry {
                 key: stored[..key.len()].to_vec(),
                 sequence,
@@ -361,6 +375,127 @@ mod tests {
         let lib = crate::object::create_library(root.path(), "QGPL").unwrap();
         let q = crtdtaq_keyed(&lib, "KEYED", 2).unwrap();
         (root, q)
+    }
+    #[test]
+    fn bounded_selection_preserves_oversize_candidate_without_skipping_for_all_orders() {
+        for (order, search) in [
+            (KeyOrder::Eq, b"BB"),
+            (KeyOrder::Ne, b"ZZ"),
+            (KeyOrder::Lt, b"ZZ"),
+            (KeyOrder::Le, b"BB"),
+            (KeyOrder::Gt, b"AA"),
+            (KeyOrder::Ge, b"BB"),
+        ] {
+            let (_root, q) = fixture();
+            q.send_keyed(b"BB", b"large").unwrap();
+            q.send_keyed(b"BB", b"x").unwrap();
+            q.send_keyed(b"CC", b"y").unwrap();
+            assert!(matches!(
+                q.receive_keyed_bounded(search, order, 1, false),
+                Err(DtaqError::ReceiveLimit)
+            ));
+            assert!(matches!(
+                q.receive_keyed_bounded(search, order, 1, true),
+                Err(DtaqError::ReceiveLimit)
+            ));
+            let first = q.receive_keyed_bounded(search, order, 5, true).unwrap();
+            assert_eq!(first.key, b"BB");
+            assert_eq!(first.data, b"large");
+            assert_eq!(
+                q.receive_keyed_bounded(search, order, 5, false).unwrap(),
+                first
+            );
+            assert_eq!(
+                q.receive_keyed_bounded(b"BB", KeyOrder::Eq, 1, false)
+                    .unwrap()
+                    .data,
+                b"x"
+            );
+            assert_eq!(
+                q.receive_keyed_bounded(b"CC", KeyOrder::Eq, 1, false)
+                    .unwrap()
+                    .data,
+                b"y"
+            );
+        }
+    }
+    #[test]
+    fn bounded_keyed_zero_max_nonmatching_payload_and_cancellation_are_definite_no_effect() {
+        let (_root, q) = fixture();
+        q.send_keyed(b"AA", b"not-selected-large").unwrap();
+        q.send_keyed(b"BB", &[0, 255]).unwrap();
+        assert!(
+            q.receive_keyed_bounded(b"BB", KeyOrder::Eq, 64513, false)
+                .is_err()
+        );
+        assert!(matches!(
+            q.receive_keyed_bounded(b"BB", KeyOrder::Ge, 0, false),
+            Err(DtaqError::ReceiveLimit)
+        ));
+        crate::cancellation::scope(Arc::new(std::sync::atomic::AtomicBool::new(true)), || {
+            assert!(matches!(
+                q.receive_keyed_bounded(b"BB", KeyOrder::Ge, 2, false),
+                Err(DtaqError::Cancelled)
+            ))
+        });
+        assert_eq!(
+            q.receive_keyed_bounded(b"BB", KeyOrder::Ge, 2, false)
+                .unwrap()
+                .data,
+            [0, 255]
+        );
+        let maximum = vec![255; 64512];
+        q.send_keyed(b"CC", &maximum).unwrap();
+        assert!(matches!(
+            q.receive_keyed_bounded(b"CC", KeyOrder::Eq, 64511, false),
+            Err(DtaqError::ReceiveLimit)
+        ));
+        assert_eq!(
+            q.receive_keyed_bounded(b"CC", KeyOrder::Eq, 64512, false)
+                .unwrap()
+                .data,
+            maximum
+        );
+        assert_eq!(
+            q.receive_keyed_eq(b"AA", 0, false).unwrap(),
+            b"not-selected-large"
+        );
+    }
+    #[test]
+    fn bounded_competing_consumers_never_skip_or_duplicate_selected_entries() {
+        let (_root, q) = fixture();
+        for n in 0u32..100 {
+            q.send_keyed(b"AA", &n.to_be_bytes()).unwrap();
+        }
+        q.send_keyed(b"BB", b"other").unwrap();
+        let q = Arc::new(q);
+        let workers: Vec<_> = (0..8)
+            .map(|_| {
+                let q = q.clone();
+                std::thread::spawn(move || {
+                    let mut received = vec![];
+                    loop {
+                        match q.receive_keyed_bounded(b"AA", KeyOrder::Eq, 1, false) {
+                            Err(DtaqError::ReceiveLimit) | Err(DtaqError::Empty) => {}
+                            other => panic!("unexpected validation result {other:?}"),
+                        }
+                        match q.receive_keyed_bounded(b"AA", KeyOrder::Eq, 4, false) {
+                            Ok(e) => received.push(u32::from_be_bytes(e.data.try_into().unwrap())),
+                            Err(DtaqError::Empty) => break,
+                            other => panic!("unexpected receive {other:?}"),
+                        }
+                    }
+                    received
+                })
+            })
+            .collect();
+        let mut received: Vec<_> = workers
+            .into_iter()
+            .flat_map(|w| w.join().unwrap())
+            .collect();
+        received.sort_unstable();
+        assert_eq!(received, (0..100).collect::<Vec<_>>());
+        assert_eq!(q.receive_keyed_eq(b"BB", 0, false).unwrap(), b"other");
     }
     #[test]
     fn exact_binary_keys_peek_consume_fifo_and_survive_reopen() {

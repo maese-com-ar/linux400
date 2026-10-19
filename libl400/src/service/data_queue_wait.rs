@@ -1,11 +1,28 @@
-//! Cooperative binary FIFO wait: release catalog between definite empty polls.
+//! Cooperative FIFO/keyed wait: reauthorize and release catalog between empty polls.
 use super::*;
+
+fn checked_identity(
+    expected: &crate::auth::L400Identity,
+    fresh: crate::auth::L400Identity,
+) -> io::Result<crate::auth::L400Identity> {
+    if fresh.uid != expected.uid || fresh.profile != expected.profile || fresh.profile.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Identity changed while receiving",
+        ));
+    }
+    Ok(fresh)
+}
 
 pub(super) fn handles(request: &Request) -> bool {
     request.command.trim().eq_ignore_ascii_case("RCVDTAQ")
         && crate::cl::parse_fields(&request.arguments.join(" "))
             .ok()
-            .is_some_and(|fields| fields.contains_key("RCVFMT") || fields.contains_key("MAXLEN"))
+            .is_some_and(|fields| {
+                fields.contains_key("RCVFMT")
+                    || fields.contains_key("MAXLEN")
+                    || fields.contains_key("KEYHEX")
+            })
 }
 
 pub(super) fn execute(
@@ -19,38 +36,50 @@ pub(super) fn execute(
         let mut deadline = None;
         loop {
             if crate::cancellation::requested() {
-                return Err(("CPF9898", "FIFO wait cancelled before receive".into()));
+                return Err(("CPF9898", "Queue wait cancelled before receive".into()));
             }
             if deadline.is_some_and(|end| std::time::Instant::now() >= end) {
                 return Err(("CPF0001", "Queue wait timed out; no entry consumed".into()));
             }
-            let wait = {
+            let (output, wait) = {
                 let _locked = catalog
                     .try_read()
-                    .map_err(|_| ("CPF3202", "Catalog busy; FIFO attempt not executed".into()))?;
+                    .map_err(|_| ("CPF3202", "Catalog busy; queue attempt not executed".into()))?;
                 if let Some(guard) = kernel {
                     guard.check().map_err(|e| ("CPF9898", e.to_string()))?;
                 }
                 if filesystem::pending(&session.context.root).unwrap_or(true) {
                     return Err((
                         "CPF9898",
-                        "Catalog recovery required before FIFO attempt".into(),
+                        "Catalog recovery required before queue attempt".into(),
                     ));
                 }
-                if plan.is_none() {
-                    let prepared =
-                        crate::data_commands::FifoReceive::prepare(&request.arguments.join(" "))
-                            .map_err(|e| (e.code, e.detail))?;
-                    deadline =
-                        Some(std::time::Instant::now() + Duration::from_secs(prepared.wait as u64));
-                    plan = Some(prepared);
-                }
-                let current = plan.as_ref().unwrap();
-                if let Some(output) = current.poll().map_err(|e| (e.code, e.detail))? {
-                    return Ok(output);
-                }
-                current.wait
-            }; // No queue/catalog guard is retained during sleep.
+                let fresh = crate::identity::account_identity(session.peer.uid, session.peer.gid)
+                    .map_err(|e| ("CPF2204", e.to_string()))?;
+                let mut context = session.context.clone();
+                context.identity = checked_identity(&session.context.identity, fresh)
+                    .map_err(|e| ("CPF2204", e.to_string()))?;
+                crate::context::with_context(&context, || {
+                    if plan.is_none() {
+                        let prepared = crate::data_commands::QueueReceive::prepare(
+                            &request.arguments.join(" "),
+                        )
+                        .map_err(|e| (e.code, e.detail))?;
+                        deadline = Some(
+                            std::time::Instant::now() + Duration::from_secs(prepared.wait() as u64),
+                        );
+                        plan = Some(prepared);
+                    }
+                    let current = plan.as_ref().unwrap();
+                    current
+                        .poll()
+                        .map(|output| (output, current.wait()))
+                        .map_err(|e| (e.code, e.detail))
+                })
+            }?; // No queue/catalog guard is retained during sleep.
+            if let Some(output) = output {
+                return Ok(output);
+            }
             if wait == 0 {
                 return Err(("CPF0001", "Queue Empty".into()));
             }
@@ -75,10 +104,39 @@ pub(super) fn execute(
             session: Some(session.info()),
             ..Response::status(
                 "CPF9898",
-                "FIFO result exceeds frame limit; inspect effects before another receive",
+                "Queue result exceeds frame limit; inspect effects before another receive",
             )
         }
     } else {
         response
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn fresh_groups_replace_observations_but_uid_and_profile_cannot_change() {
+        let old = crate::auth::L400Identity {
+            uid: 42,
+            profile: "ALICE".into(),
+            owner: "ALICE".into(),
+            groups: vec!["OLD".into()],
+            group_ids: vec![7],
+        };
+        let mut fresh = old.clone();
+        fresh.groups = vec!["CURRENT".into()];
+        fresh.group_ids = vec![8];
+        assert_eq!(
+            checked_identity(&old, fresh.clone()).unwrap().group_ids,
+            vec![8]
+        );
+        fresh.uid = 43;
+        assert!(checked_identity(&old, fresh.clone()).is_err());
+        fresh.uid = 42;
+        fresh.profile = "OTHER".into();
+        assert!(checked_identity(&old, fresh.clone()).is_err());
+        fresh.profile.clear();
+        assert!(checked_identity(&old, fresh).is_err());
     }
 }

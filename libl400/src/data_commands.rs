@@ -477,99 +477,215 @@ pub(crate) fn receive_fifo_queue(raw: &str) -> Result<crate::service::CommandOut
         .ok_or_else(|| backend(crate::dtaq::DtaqError::Empty))
 }
 
-pub(crate) fn receive_keyed_queue(raw: &str) -> Result<crate::service::CommandOutput> {
-    let fields = command_fields("RCVDTAQ", raw)?;
-    if fields.contains_key("RCVFMT") || fields.contains_key("MAXLEN") {
-        return Err(invalid("RCVFMT/MAXLEN require binary FIFO receive"));
+pub(crate) struct KeyedReceive {
+    path: PathBuf,
+    spec: String,
+    identity: String,
+    key: Vec<u8>,
+    order: crate::dtaq::KeyOrder,
+    peek: bool,
+    binary: bool,
+    maximum: usize,
+    wait: i32,
+}
+impl KeyedReceive {
+    pub(crate) fn prepare(raw: &str) -> Result<Self> {
+        let fields = command_fields("RCVDTAQ", raw)?;
+        let binary = match fields.get("RCVFMT").map(String::as_str) {
+            None if !fields.contains_key("MAXLEN") => false,
+            Some("*HEX") => true,
+            _ => {
+                return Err(invalid(
+                    "MAXLEN requires RCVFMT(*HEX); no other keyed format supported",
+                ));
+            }
+        };
+        let maximum = fields
+            .get("MAXLEN")
+            .map(String::as_str)
+            .unwrap_or("64512")
+            .parse::<usize>()
+            .ok()
+            .filter(|n| *n <= 64512)
+            .ok_or_else(|| invalid("MAXLEN must be0..64512"))?;
+        let path = object_path(&fields, "DTAQ")?;
+        let key = exact_key(&fields)?.ok_or_else(|| invalid("KEYHEX required"))?;
+        let order = fields
+            .get("KEYORDER")
+            .map(String::as_str)
+            .unwrap_or("EQ")
+            .parse::<crate::dtaq::KeyOrder>()
+            .map_err(invalid)?;
+        let peek = match fields.get("PEEK").map(String::as_str).unwrap_or("*NO") {
+            "*NO" => false,
+            "*YES" => true,
+            _ => return Err(invalid("PEEK must be *YES or *NO")),
+        };
+        existing(
+            &path,
+            "*DTAQ",
+            None,
+            if peek {
+                L400Authority::Use
+            } else {
+                L400Authority::Change
+            },
+        )?;
+        let wait = fields
+            .get("WAIT")
+            .map(String::as_str)
+            .unwrap_or("0")
+            .parse::<i32>()
+            .map_err(invalid)?;
+        if !(0..=30).contains(&wait) {
+            return Err(invalid("WAIT must be0..30"));
+        }
+        let identity = queue_identity(&path)?;
+        if let Some(id) = fields.get("OBJID")
+            && (id != &identity || wait != 0)
+        {
+            return Err(invalid("OBJID changed or reviewed wait is not zero"));
+        }
+        let object = describe_object(&path).map_err(backend)?;
+        let spec = format!(
+            "{}/{}",
+            object.library.unwrap_or_else(|| "QTEMP".into()),
+            object.name
+        );
+        let queue = DataQueue::open(&path).map_err(backend)?;
+        if queue.backend != crate::storage::StorageBackend::Sled
+            || queue.key_length() != Some(key.len())
+        {
+            return Err(invalid(
+                "Exact configured key length and sled keyed queue required; no fallback",
+            ));
+        }
+        Ok(Self {
+            path,
+            spec,
+            identity,
+            key,
+            order,
+            peek,
+            binary,
+            maximum,
+            wait,
+        })
     }
-    let path = object_path(&fields, "DTAQ")?;
-    let key = exact_key(&fields)?.ok_or_else(|| invalid("KEYHEX required"))?;
-    let order = fields
-        .get("KEYORDER")
-        .map(String::as_str)
-        .unwrap_or("EQ")
-        .parse::<crate::dtaq::KeyOrder>()
-        .map_err(invalid)?;
-    let peek = match fields.get("PEEK").map(String::as_str).unwrap_or("*NO") {
-        "*NO" => false,
-        "*YES" => true,
-        _ => return Err(invalid("PEEK must be *YES or *NO")),
-    };
-    existing(
-        &path,
-        "*DTAQ",
-        None,
-        if peek {
-            L400Authority::Use
+    pub(crate) fn poll(&self) -> Result<Option<crate::service::CommandOutput>> {
+        existing(
+            &self.path,
+            "*DTAQ",
+            None,
+            if self.peek {
+                L400Authority::Use
+            } else {
+                L400Authority::Change
+            },
+        )?;
+        if queue_identity(&self.path)? != self.identity {
+            return Err(invalid(
+                "Queue identity changed while waiting; no replacement receive",
+            ));
+        }
+        let entry = match DataQueue::open(&self.path)
+            .map_err(backend)?
+            .receive_keyed_bounded(&self.key, self.order, self.maximum, self.peek)
+        {
+            Ok(entry) => entry,
+            Err(crate::dtaq::DtaqError::Empty) => return Ok(None),
+            Err(crate::dtaq::DtaqError::Cancelled) => {
+                return Err(error("CPF9898", "Queue receive cancelled before mutation"));
+            }
+            Err(e) => return Err(backend(e)),
+        };
+        let hex = |b: &[u8]| b.iter().map(|v| format!("{v:02x}")).collect::<String>();
+        let mut columns: Vec<String> = [
+            "DTAQ",
+            "ID",
+            "KEYORDER",
+            "SEARCH_KEYHEX",
+            "KEYHEX",
+            "SEQUENCE",
+            "LENGTH",
+            "DATA_HEX",
+            "PEEK",
+        ]
+        .map(String::from)
+        .into();
+        let mut row = vec![
+            Some(self.spec.clone()),
+            Some(self.identity.clone()),
+            Some(self.order.as_str().into()),
+            Some(hex(&self.key)),
+            Some(hex(&entry.key)),
+            Some(entry.sequence.to_string()),
+            Some(entry.data.len().to_string()),
+            Some(hex(&entry.data)),
+            Some(if self.peek { "*YES" } else { "*NO" }.into()),
+        ];
+        if self.binary {
+            columns.push("MAXLEN".into());
+            row.push(Some(self.maximum.to_string()));
+        }
+        Ok(Some(crate::service::CommandOutput {
+            message: if self.binary {
+                hex(&entry.data)
+            } else {
+                String::from_utf8_lossy(&entry.data).into_owned()
+            },
+            tables: vec![crate::service::ResultTable {
+                columns,
+                rows: vec![row],
+            }],
+        }))
+    }
+}
+pub(crate) enum QueueReceive {
+    Fifo(FifoReceive),
+    Keyed(KeyedReceive),
+}
+impl QueueReceive {
+    pub(crate) fn prepare(raw: &str) -> Result<Self> {
+        if command_fields("RCVDTAQ", raw)?.contains_key("KEYHEX") {
+            KeyedReceive::prepare(raw).map(Self::Keyed)
         } else {
-            L400Authority::Change
-        },
-    )?;
-    let wait = fields
-        .get("WAIT")
-        .map(String::as_str)
-        .unwrap_or("0")
-        .parse::<i32>()
-        .map_err(invalid)?;
-    if !(0..=30).contains(&wait) || (wait != 0 && crate::context::current().is_none()) {
-        return Err(invalid("WAIT0..30 requires shared service for nonzero"));
+            FifoReceive::prepare(raw).map(Self::Fifo)
+        }
     }
-    let identity = queue_identity(&path)?;
-    if let Some(id) = fields.get("OBJID")
-        && (id != &identity || wait != 0)
-    {
-        return Err(invalid("OBJID changed or reviewed wait is not zero"));
+    pub(crate) fn wait(&self) -> i32 {
+        match self {
+            Self::Fifo(q) => q.wait,
+            Self::Keyed(q) => q.wait,
+        }
     }
-    let object = describe_object(&path).map_err(backend)?;
-    let spec = format!(
-        "{}/{}",
-        object.library.unwrap_or_else(|| "QTEMP".into()),
-        object.name
-    );
-    let entry = DataQueue::open(&path)
-        .map_err(backend)?
-        .receive_keyed(&key, order, wait, peek)
-        .map_err(backend)?;
-    let hex = |b: &[u8]| b.iter().map(|v| format!("{v:02x}")).collect::<String>();
-    Ok(crate::service::CommandOutput {
-        message: String::from_utf8_lossy(&entry.data).into_owned(),
-        tables: vec![crate::service::ResultTable {
-            columns: [
-                "DTAQ",
-                "ID",
-                "KEYORDER",
-                "SEARCH_KEYHEX",
-                "KEYHEX",
-                "SEQUENCE",
-                "LENGTH",
-                "DATA_HEX",
-                "PEEK",
-            ]
-            .map(String::from)
-            .into(),
-            rows: vec![vec![
-                Some(spec),
-                Some(identity),
-                Some(order.as_str().into()),
-                Some(hex(&key)),
-                Some(hex(&entry.key)),
-                Some(entry.sequence.to_string()),
-                Some(entry.data.len().to_string()),
-                Some(hex(&entry.data)),
-                Some(if peek { "*YES" } else { "*NO" }.into()),
-            ]],
-        }],
-    })
+    pub(crate) fn poll(&self) -> Result<Option<crate::service::CommandOutput>> {
+        match self {
+            Self::Fifo(q) => q.poll(),
+            Self::Keyed(q) => q.poll(),
+        }
+    }
+}
+pub(crate) fn receive_keyed_queue(raw: &str) -> Result<crate::service::CommandOutput> {
+    let request = KeyedReceive::prepare(raw)?;
+    if request.wait != 0 {
+        return Err(invalid(
+            "Keyed WAIT other than0 requires the shared service",
+        ));
+    }
+    request
+        .poll()?
+        .ok_or_else(|| backend(crate::dtaq::DtaqError::Empty))
 }
 
 pub fn execute(command: &str, raw: &str) -> Result<String> {
     if command == "RCVDTAQ" {
         let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
-        if fields.contains_key("RCVFMT") || fields.contains_key("MAXLEN") {
-            return receive_fifo_queue(raw).map(|output| output.message);
-        }
         if fields.contains_key("KEYHEX") {
             return receive_keyed_queue(raw).map(|output| output.message);
+        }
+        if fields.contains_key("RCVFMT") || fields.contains_key("MAXLEN") {
+            return receive_fifo_queue(raw).map(|output| output.message);
         }
     }
     let fields = command_fields(command, raw)?;
@@ -806,6 +922,82 @@ mod tests {
         (root, context)
     }
 
+    #[test]
+    fn keyed_binary_plan_bounds_before_effect_and_preserves_legacy_receipt() {
+        let (_root, context) = fixture();
+        crate::context::with_context(&context, || {
+            execute("CRTDTAQ", "DTAQ(QGPL/BND) SEQ(*KEYED) KEYLEN(2)").unwrap();
+            execute("SNDDTAQ", "DTAQ(QGPL/BND) KEYHEX(00ff) DATAHEX(00ff80)").unwrap();
+            for suffix in [
+                "MAXLEN(2)",
+                "RCVFMT(*TEXT)",
+                "RCVFMT(*HEX) MAXLEN(-1)",
+                "RCVFMT(*HEX) MAXLEN(64513)",
+                "RCVFMT(*HEX) WAIT(31)",
+            ] {
+                assert!(
+                    KeyedReceive::prepare(&format!("DTAQ(QGPL/BND) KEYHEX(00ff) {suffix}"))
+                        .is_err()
+                );
+            }
+            let too_small =
+                KeyedReceive::prepare("DTAQ(QGPL/BND) KEYHEX(00ff) RCVFMT(*HEX) MAXLEN(2) WAIT(2)")
+                    .unwrap();
+            assert_eq!(too_small.poll().err().unwrap().code, "CPF0001");
+            let peek = receive_keyed_queue(
+                "DTAQ(QGPL/BND) KEYHEX(00ff) RCVFMT(*HEX) MAXLEN(3) PEEK(*YES)",
+            )
+            .unwrap();
+            assert_eq!(peek.message, "00ff80");
+            assert_eq!(peek.tables[0].columns.len(), 10);
+            assert_eq!(peek.tables[0].rows[0][9].as_deref(), Some("3"));
+            let legacy = receive_keyed_queue("DTAQ(QGPL/BND) KEYHEX(00ff) PEEK(*YES)").unwrap();
+            assert_eq!(legacy.tables[0].columns.len(), 9);
+            assert_eq!(legacy.tables[0].rows[0][7].as_deref(), Some("00ff80"));
+            assert_eq!(legacy.message, String::from_utf8_lossy(&[0, 255, 128]));
+            let output =
+                receive_keyed_queue("DTAQ(QGPL/BND) KEYHEX(00ff) RCVFMT(*HEX) MAXLEN(3)").unwrap();
+            assert_eq!(output.message, "00ff80");
+            assert!(too_small.poll().unwrap().is_none());
+            assert!(receive_keyed_queue("DTAQ(QGPL/BND) KEYHEX(00ff) WAIT(1)").is_err());
+        });
+    }
+    #[test]
+    fn keyed_prepared_wait_reauthorizes_and_never_adopts_replacement_identity() {
+        let (root, context) = fixture();
+        crate::context::with_context(&context, || {
+            execute("CRTDTAQ", "DTAQ(QGPL/BND) SEQ(*KEYED) KEYLEN(2)").unwrap();
+            let plan = KeyedReceive::prepare(
+                "DTAQ(QGPL/BND) KEYHEX(0100) KEYORDER(GE) RCVFMT(*HEX) MAXLEN(3) WAIT(2)",
+            )
+            .unwrap();
+            assert!(plan.poll().unwrap().is_none());
+            execute("SNDDTAQ", "DTAQ(QGPL/BND) KEYHEX(0101) DATAHEX(00ff80)").unwrap();
+            let path = root.path().join("QGPL/BND");
+            let id = xattr::get(&path, crate::object::L400_ID_ATTR)
+                .unwrap()
+                .unwrap();
+            xattr::set(&path, crate::object::L400_ID_ATTR, b"synthetic-replacement").unwrap();
+            assert!(plan.poll().is_err());
+            xattr::set(&path, crate::object::L400_ID_ATTR, &id).unwrap();
+            xattr::set(&path, crate::object::L400_OWNER_ATTR, b"OTHER").unwrap();
+            crate::auth::set_object_authorities(
+                &path,
+                &[(context.identity.profile.clone(), L400Authority::Use)].into(),
+            )
+            .unwrap();
+            assert_eq!(plan.poll().err().unwrap().code, "CPF2204");
+            crate::auth::set_object_authorities(
+                &path,
+                &[(context.identity.profile.clone(), L400Authority::Change)].into(),
+            )
+            .unwrap();
+            let output = plan.poll().unwrap().unwrap();
+            assert_eq!(output.tables[0].rows[0][4].as_deref(), Some("0101"));
+            assert_eq!(output.tables[0].rows[0][7].as_deref(), Some("00ff80"));
+            assert!(plan.poll().unwrap().is_none());
+        });
+    }
     #[test]
     fn binary_wait_plan_revalidates_rights_and_identity_and_only_empty_is_pending() {
         let (root, context) = fixture();

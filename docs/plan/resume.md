@@ -2,6 +2,44 @@
 
 Revisión: 2026-10-19. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Keyed MAXLEN/HEX y espera cooperativa —2026-10-19
+
+Base766fbb31554ac6c9150623467a6367010db470b1, árbol
+781626ecdb39dbe8e72bf5db5813244cbb492932,562 entradas. Delta previo378713bytes,
+SHA25606c8f9c3703340a19d411e7bb3f67878c4c86dcd7bbeb0ec255bc4829b3f261e,
+restaurado con fsck/blobs/modos/SHA256. Preservados37 archivos/33 checkpoints,
+fuentes paralelas/once staged/reserva256MiB;54 commits originales aún ausentes.
+
+[D05AU](../architecture/D05AU-keyed-bounded-receive.md), metadata68: keyed acepta
+RCVFMT(*HEX)/MAXLEN0..64512 y valida la entrada seleccionada antes de peek/retiro,
+sin skip ni poison por límite. Seis comparadores/menor clave/FIFO ties intactos;
+legacy9 columnas/texto conserva contrato, binario agrega MAXLEN/hex completo.
+Todos los keyed waits del servicio liberan catálogo entre polls. FIFO/keyed
+refrescan NSS/grupos y binding UID/perfil, permisos e ID por intento; cancelación,
+reemplazo, fallas/backend no se convierten en timeout o retry. Sólo Empty permite
+seguir esperando. OBJID revisado WAIT0 y PEEK USE/consumo CHANGE se conservan.
+
+PASS:1017 Rust (637 lib,65 clc; seis unidades nuevas),90 Python,43 checks nativos
+actual UID: seis órdenes/límites,64512 NUL por CLI, C/COBOL/caché, CL desde SRC/CALL,
+wait/delayed/timeout, disconnect/apagado, catálogo mientras espera legacy, cuatro
+consumidores y restart sin replay. Regresiones keyed ABI24/FIFO35/waits40 y
+formato/build/Clippy/terminal80x24/UID negativos6/RC/DDS67/smokes/backup frío/
+upgrade PASS; repeticiones/fixtures puros no se suman como hardware/multiusuario.
+Fallo inicial del fixture CL por source PF ausente, corregido con CRTSRCPF;
+39/41 anteriores no se suman a43. No nueva proyección CL keyed de salida aún.
+
+Aviso de desconexión16:24: executor c741dac757dc disponible observado16:25,
+head/checkpoint previo íntegros, original core terminó16:24:20 y no se repitió;
+nativo nuevo aún no había iniciado. Evidencia EXECUTOR-RECONNECTION-1624.json;
+no afirmar recuperación del proveedor ni cambiar entorno.
+
+Sin formato persistente/ABI/protocolo/tipos/deps/host/red/GitHub nuevos. PG actual
+NO EJECUTADO por ausencia de herramientas/instancia bajo restricción vigente;
+ARM64 protegido/BPF/ZFS/cgroups/full/UID ajena real/ISO/install/disco/reboot/Oracle/
+cuotas actuales sin certificar. Develop futuro/PR17 sin mutación; sin main/tag/
+release. Continuar alcance original, incluida proyección CL keyed y ABI general;
+F05/F06–F13 abiertos, sin trasladar requisitos obligatorios a v2.
+
 ## DTAQ: salud incierta entre llamadas —2026-10-19
 
 Base2ada9e0248109aa18176b88c6a823b9e41003116, árbol

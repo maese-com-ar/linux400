@@ -2,6 +2,11 @@
 
 Revisión: 2026-10-19. Linux/400 dispone de una base de ejecución y desarrollo integrada. La distribución completa permanece en construcción conforme al [plan de implementación](plan/implementation_plan.md).
 
+[D05AU](architecture/D05AU-keyed-bounded-receive.md), metadata68, añade recibo
+keyed HEX/MAXLEN antes del efecto y espera cooperativa con NSS/permisos/ID por
+poll. Legacy conserva formato; C/COBOL/CL, cancelación, catálogo/restart verificados.
+No nueva proyección de salidas CL keyed, ABI general ni aceptación instalada.
+
 [D05AT](architecture/D05AT-dtaq-health-lifetime.md) conserva el bloqueo por
 persistencia incierta de DTAQ entre requests aunque se descarte el último handle.
 Cierre quiescente controla la frontera de recuperación y rechaza usuarios vivos;

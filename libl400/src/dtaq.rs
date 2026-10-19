@@ -39,7 +39,7 @@ pub enum DtaqError {
     Cancelled,
     #[error("Queue display exceeds explicit entry/byte limits; no partial result")]
     DisplayLimit,
-    #[error("FIFO head exceeds MAXLEN; entry preserved")]
+    #[error("Selected queue entry exceeds MAXLEN; entry preserved")]
     ReceiveLimit,
     #[error("Queue Empty")]
     Empty,
