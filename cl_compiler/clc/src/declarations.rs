@@ -91,8 +91,13 @@ pub fn normalize(command: &mut Command) -> Result<(), String> {
     }
     for key in ["VALUE", "VAL"] {
         if let Some(value @ Value::List(_)) = named(command, key) {
-            crate::expressions::parse(value)
-                .map_err(|message| format!("{} {key}: {message}", command.name))?;
+            if crate::logical_values::candidate(value) {
+                crate::logical_values::parse(value)
+                    .map_err(|message| format!("{} {key}: {message}", command.name))?;
+            } else {
+                crate::expressions::parse(value)
+                    .map_err(|message| format!("{} {key}: {message}", command.name))?;
+            }
         }
     }
     if command.name == "DCL" {
@@ -303,6 +308,19 @@ pub fn validate(commands: &[Command], formals: &[String]) -> Result<(), (usize, 
         }
     }
     for (index, command) in commands.iter().enumerate() {
+        if let Some(value) = crate::logical_values::value(command) {
+            if !matches!(named(command,"VAR"), Some(Value::Variable(name)) if logical.contains(name))
+            {
+                return Err((
+                    index,
+                    "Logical VALUE requires an explicit TYPE(*LGL) target".into(),
+                ));
+            }
+            let condition =
+                crate::logical_values::parse(value).map_err(|message| (index, message))?;
+            crate::conditions::validate_logical_types(&condition, &logical)
+                .map_err(|message| (index, message))?;
+        }
         if matches!(command.name.as_str(), "IF" | "DOWHILE" | "DOUNTIL")
             && let Some(value) = named(command, "COND")
         {

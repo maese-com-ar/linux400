@@ -4,6 +4,7 @@ pub mod compiler;
 pub mod conditions;
 pub mod declarations;
 pub mod expressions;
+pub mod logical_values;
 pub mod parser;
 
 use clap::Parser;

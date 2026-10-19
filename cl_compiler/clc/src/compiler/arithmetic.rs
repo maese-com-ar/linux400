@@ -4,7 +4,7 @@ use crate::expressions::Expression;
 pub(super) const C_SOURCE: &str = include_str!("arithmetic.c");
 
 fn command_uses(command: &Command) -> bool {
-    matches!(command.name.as_str(),"DCL"|"CHGVAR") && command.parameters.iter().any(|parameter|matches!(parameter,Parameter::Named(key,Value::List(_)) if key=="VALUE" || key=="VAL"))
+    crate::logical_values::value(command).is_none() && matches!(command.name.as_str(),"DCL"|"CHGVAR") && command.parameters.iter().any(|parameter|matches!(parameter,Parameter::Named(key,Value::List(_)) if key=="VALUE" || key=="VAL"))
 }
 fn statements_use(statements: &[Statement]) -> bool {
     statements.iter().any(|statement| match statement {

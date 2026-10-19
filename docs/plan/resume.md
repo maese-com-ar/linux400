@@ -2,6 +2,37 @@
 
 Revisión: 2026-10-19. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## CL: VALUE lógico —2026-10-19
+
+Based21bf49b9374fa6177d3cccbeab16f75bbb35298, árbol
+c4d694c15cb5917bdd080e1533daa6a6792f77c9,567 entradas. Delta previo476530bytes,
+SHA256768ec8b0c25e345111058aa75748a3752e096610dfa9006fcafe08e6e4f52b23,
+restaurado fsck/blobs/modos/SHA256. Preservados39 archivos/35 checkpoints,
+fuentes paralelas/once staged/reserva256MiB;54 commits originales aún ausentes.
+
+[D07N](../architecture/D07N-cl-logical-values.md): DCL VALUE y CHGVAR VALUE/VAL
+lógicos usan gramática COND y destino explícito *LGL. Resultado temporal0/1 se
+copia sólo sin CPF; comparaciones exactas/CHAR, NOT/AND/OR, shortcircuit, límites,
+defaults/parámetros/autorreferencia y monitores conservan semántica. EXEC del
+handler recibe tipos numéricos del programa. LLVM rechaza ruta nueva. Metadata68,
+protocolo/schema/deps/ABI pública y catálogo104/S06/S08 permanecen sin cambios.
+
+PASS:1026 Rust (637 lib,74 clc;6 unidades nuevas),90 Python,30 checks nativos
+actual UID con96 decisiones de asignación contra oráculo Python; exactitud,
+errores sin mutación/shortcircuit/defaults/entry/handlers, errores situados previos
+a artifacts, SRC/CALL/CPF/reemplazo/restart. Regresiones y gates en VALIDATION.json.
+Fallos iniciales retenidos: nombre de argumento del contexto numérico y dos
+fixtures (sustitución global/monitor inicial global); corregidos sin cambiar la
+semántica existente. Corridas enfocadas/parciales no se suman como casos nuevos.
+
+Sin host/seguridad/instalación/contenedores/credenciales/red/GitHub/uploads/main/
+tag/release. PG actual/ISO local continúan NO EJECUTADO por inputs ausentes bajo
+restricción vigente; cuotas desconocidas, no atribución de fallo a cuota.
+Develop futuro/PR17 draft intactos. ARM64 protegido/full/BPF/ZFS/cgroups/UID ajena
+real/ISO/install/persist/reboot/Oracle siguen sin calificación. Continuar alcance
+original F05/F06–F13, ABI/lenguajes/recursos/políticas/registros/retención/recovery/
+migración/backups integrados, sin cierre por lote ni trasladar obligaciones a v2.
+
 ## CL: proyección de salida keyed —2026-10-19
 
 Based057264c93863c6b7d36eef989a0d80d7bd375d6, árbol

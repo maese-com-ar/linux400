@@ -71,6 +71,11 @@ de área lógica que conserva valor ante error. Controles no implementados ya no
 descartan ramas silenciosamente. ABI/lenguajes generales y aceptación instalada
 siguen abiertos; el catálogo histórico104 se conserva con enmiendas explícitas.
 
+[D07N](architecture/D07N-cl-logical-values.md) extiende las expresiones lógicas
+a DCL/CHGVAR VALUE/VAL con destino *LGL, evaluación exacta/cortocircuito y copia
+del resultado sólo sin CPF. Los handlers conservan contexto numérico y errores
+sin mutación; SRC/CALL/restart verificados. ABI/lenguajes generales siguen abiertos.
+
 Continuación Cloud 2026-10-18: recuperación de fuentes respaldada y restaurada
 independientemente. El historial interactivo utiliza páginas privadas inmutables,
 con secuencias globales y consultas FROM acotadas; conserva compatibilidad legacy

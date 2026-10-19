@@ -1,5 +1,9 @@
 # D07L — Escalares lógicos y condiciones tipadas de CL C
 
+Continuación posterior: [D07N](D07N-cl-logical-values.md) implementa las
+expresiones lógicas VALUE para destinos *LGL. Las limitaciones siguientes
+describen la base de D07L; no vuelven a declarar ausente esa extensión.
+
 Continuación original F05/F07/R06/R09, base91f8666d3633c36567ff8a36520e75ada11513d4.
 DCL TYPE(*LGL), con LEN omitido o literal1, crea almacenamiento privado string[2]
 para exactamente ASCII0/1. No trim, alias *ON/*OFF/*TRUE/*FALSE, signo,01,1.0 ni

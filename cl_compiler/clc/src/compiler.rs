@@ -675,6 +675,31 @@ fn generate_execution(command: &crate::ast::Command) -> String {
     }
 }
 
+fn generate_typed_execution(
+    command: &crate::ast::Command,
+    numeric_variables: &BTreeSet<String>,
+) -> String {
+    let Some(value) = crate::logical_values::value(command) else {
+        return generate_execution(command);
+    };
+    let Some(Value::Variable(variable)) = named_param(command, "VAR") else {
+        return "l400_set_status_cpf(\"CPF0006\");".into();
+    };
+    let Ok(condition) = crate::logical_values::parse(value) else {
+        return "l400_set_status_cpf(\"CPF0006\");".into();
+    };
+    let id = sanitize_c_identifier(variable);
+    let expression = condition_to_c(&condition, numeric_variables);
+    let assignment = format!(
+        "{{ int l400_logical_value=({expression}); if(l400_last_cpf_code()==0) l400_cl_assign_typed(var_{id},sizeof(var_{id}),l400_logical_value ? \"1\" : \"0\",l400_kind_{id},l400_width_{id},l400_scale_{id}); }}"
+    );
+    if command.name == "DCL" {
+        format!("if(l400_parameter_{id}==0 || argc<=l400_parameter_{id}) {assignment}")
+    } else {
+        assignment
+    }
+}
+
 fn generate_statement(
     statement: &crate::ast::Statement,
     indent: usize,
@@ -686,7 +711,7 @@ fn generate_statement(
     let pad = "    ".repeat(indent);
     match statement {
         crate::ast::Statement::Command(command) => {
-            let line = generate_execution(command);
+            let line = generate_typed_execution(command, numeric_variables);
             if !line.is_empty() {
                 out.push(format!(
                     "{pad}if (l400_last_cpf_code() != 0) {failure_exit};"
@@ -755,7 +780,10 @@ fn generate_statement(
             }
             out.push(format!("{pad}    l400_clear_status();"));
             if let Some(exec) = exec {
-                out.push(format!("{pad}    {}", generate_execution(exec)));
+                out.push(format!(
+                    "{pad}    {}",
+                    generate_typed_execution(exec, numeric_variables)
+                ));
             }
             out.push(format!("{pad}}}"));
         }
@@ -852,20 +880,23 @@ fn generate_statements(
                 ));
                 out.push(format!("{pad}    l400_clear_status();"));
                 if let Some(exec) = exec {
-                    out.push(format!("{pad}    {}", generate_execution(exec)));
+                    out.push(format!(
+                        "{pad}    {}",
+                        generate_typed_execution(exec, numeric)
+                    ));
                 }
                 out.push(format!("{pad}}}"));
                 first = false;
                 i += 1;
             }
             out.push(format!("{pad}else {{"));
-            generate_program_monitors(program, indent + 1, out);
+            generate_program_monitors(program, indent + 1, out, numeric);
             out.push(format!(
                 "{pad}}}
 {pad}}}"
             ));
         } else {
-            generate_program_monitors(program, indent, out);
+            generate_program_monitors(program, indent, out, numeric);
         }
         out.push(format!(
             "{pad}if (l400_last_cpf_code() != 0) {failure_exit};"
@@ -876,6 +907,7 @@ fn generate_program_monitors(
     program: &[crate::ast::Statement],
     indent: usize,
     out: &mut Vec<String>,
+    numeric_variables: &BTreeSet<String>,
 ) {
     let pad = "    ".repeat(indent);
     for (index, statement) in program.iter().enumerate() {
@@ -889,9 +921,84 @@ fn generate_program_monitors(
         ));
         out.push(format!("{pad}    l400_clear_status();"));
         if let Some(exec) = exec {
-            out.push(format!("{pad}    {}", generate_execution(exec)));
+            out.push(format!(
+                "{pad}    {}",
+                generate_typed_execution(exec, numeric_variables)
+            ));
         }
         out.push(format!("{pad}}}"));
+    }
+}
+
+#[cfg(test)]
+mod logical_value_tests {
+    use super::assignment::tests::program;
+
+    #[test]
+    fn logical_assignment_uses_exact_numeric_and_lexical_character_comparisons() {
+        let source = "PGM\nDCL VAR(&A) TYPE(*DEC) LEN(20 2) VALUE(9007199254740992.03)\nDCL VAR(&B) TYPE(*DEC) LEN(20 2) VALUE(9007199254740992.02)\nDCL VAR(&C) TYPE(*CHAR) LEN(2) VALUE('10')\nDCL VAR(&D) TYPE(*CHAR) LEN(2) VALUE('2')\nDCL VAR(&F) TYPE(*LGL) VALUE(&A *GT &B *AND &C *LT &D)\nSNDPGMMSG MSG('BEGIN')\nSNDPGMMSG MSG(&F)\nSNDPGMMSG MSG('END')\nENDPGM";
+        let (ok, output) = program(source, &[]);
+        assert!(ok && output.contains("BEGIN\n1\nEND"), "{output}");
+    }
+
+    #[test]
+    fn errors_under_not_or_preserve_old_value_and_short_circuit_skips_uninitialized_flags() {
+        for (expression, expected, caught) in [
+            ("*NOT &U", "1", true),
+            ("*NOT &U *OR &F", "1", true),
+            ("&U *OR &F", "1", true),
+            ("&F *OR &U", "1", false),
+            ("*NOT &F *AND &U", "0", false),
+        ] {
+            let source = format!(
+                "PGM\nDCL VAR(&F) TYPE(*LGL) VALUE(1)\nIF COND(1 *EQ 0) THEN(DO)\nDCL VAR(&U) TYPE(*LGL)\nENDDO\nCHGVAR VAR(&F) VALUE({expression})\nMONMSG MSGID(CPF0006) EXEC(SNDPGMMSG MSG('CAUGHT'))\nSNDPGMMSG MSG('BEGIN')\nSNDPGMMSG MSG(&F)\nSNDPGMMSG MSG('END')\nENDPGM"
+            );
+            let (ok, output) = program(&source, &[]);
+            assert!(
+                ok && output.contains(&format!("BEGIN\n{expected}\nEND")),
+                "{expression}: {output}"
+            );
+            assert_eq!(
+                output.matches("CAUGHT").count(),
+                usize::from(caught),
+                "{output}"
+            );
+        }
+    }
+
+    #[test]
+    fn supplied_logical_parameter_skips_default_and_self_alias_stages_before_commit() {
+        let source = "PGM PARM(&F)\nDCL VAR(&F) TYPE(*LGL) VALUE(*NOT &F)\nMONMSG MSGID(CPF0006) EXEC(SNDPGMMSG MSG('CAUGHT'))\nCHGVAR VAR(&F) VAL(*NOT &F)\nSNDPGMMSG MSG('BEGIN')\nSNDPGMMSG MSG(&F)\nSNDPGMMSG MSG('END')\nENDPGM";
+        let (ok, output) = program(source, &["1"]);
+        assert!(
+            ok && output.contains("BEGIN\n0\nEND") && !output.contains("CAUGHT"),
+            "{output}"
+        );
+        let absent_source =
+            source.replace("MONMSG MSGID(CPF0006) EXEC(SNDPGMMSG MSG('CAUGHT'))\n", "");
+        let (ok, output) = program(&absent_source, &[]);
+        assert!(
+            !ok && !output.contains("CAUGHT") && !output.contains("BEGIN"),
+            "{output}"
+        );
+    }
+
+    #[test]
+    fn adjacent_and_program_monitor_exec_retain_numeric_type_context() {
+        for monitor in ["adjacent", "program"] {
+            let declarations = "PGM\nDCL VAR(&A) TYPE(*DEC) LEN(4 2) VALUE(1.00)\nDCL VAR(&B) TYPE(*DEC) LEN(4 2) VALUE(1)\nDCL VAR(&F) TYPE(*LGL) VALUE(0)\n";
+            let handler = "MONMSG MSGID(CPF0006) EXEC(CHGVAR VAR(&F) VALUE(&A *EQ &B))\n";
+            let source = format!(
+                "{declarations}{}CHGVAR VAR(&A) VALUE(bad)\n{}SNDPGMMSG MSG('BEGIN')\nSNDPGMMSG MSG(&F)\nSNDPGMMSG MSG('END')\nENDPGM",
+                if monitor == "program" { handler } else { "" },
+                if monitor == "adjacent" { handler } else { "" }
+            );
+            let (ok, output) = program(&source, &[]);
+            assert!(
+                ok && output.contains("BEGIN\n1\nEND"),
+                "{monitor}: {output}"
+            );
+        }
     }
 }
 
@@ -1102,7 +1209,7 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
         &program_monitors,
         "return l400_finish_program()",
     );
-    generate_program_monitors(&program_monitors, 1, &mut body);
+    generate_program_monitors(&program_monitors, 1, &mut body, &numeric_variables);
 
     let mut data_area_targets = data_area_destinations(ast).unwrap_or_default();
     data_area_targets.extend(fifo::destinations(ast).unwrap_or_default());
@@ -1124,7 +1231,10 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
     let helpers = format!(
         "{}\n{}\n{}\n{}",
         assignment::C_SOURCE,
-        if has_numeric_conditions(&ast.statements, &numeric_variables) || arithmetic::used(ast) {
+        if has_numeric_conditions(&ast.statements, &numeric_variables)
+            || arithmetic::used(ast)
+            || crate::logical_values::used(ast)
+        {
             numeric::C_SOURCE
         } else {
             ""
@@ -1215,6 +1325,11 @@ impl Compiler {
         // 3. Generar código objeto
         #[cfg(feature = "llvm-backend")]
         {
+            if crate::logical_values::used(&ast) {
+                return Err(
+                    "Logical VALUE requires the C backend; LLVM lowering is not implemented".into(),
+                );
+            }
             if arithmetic::used(&ast) {
                 return Err("Assignment arithmetic requires the C backend; LLVM lowering is not implemented".into());
             }
