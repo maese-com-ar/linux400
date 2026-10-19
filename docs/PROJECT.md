@@ -30,6 +30,12 @@ verifican stale/retry/restart. No política temporal/automática ni cierre de F0
 persistente privado, creación journaled por CLI/CL, colas aisladas y reinicio con
 IDs/historia conservados. Administración restante de colas sigue pendiente.
 
+[D05AR](architecture/D05AR-unreferenced-message-queue-deletion.md), metadata67:
+DLTMSGQ revisado exige cola sin referencias, *ALL/*CHANGE actuales e ID exacto.
+Readback de persistencia incierta bloquea el store hasta reopen y evita
+sobrescribir historia desconocida. Native CLI/CL/race/restart verificados;
+rename con referencias y administración operacional completa permanecen abiertos.
+
 Continuación Cloud 2026-10-18: recuperación de fuentes respaldada y restaurada
 independientemente. El historial interactivo utiliza páginas privadas inmutables,
 con secuencias globales y consultas FROM acotadas; conserva compatibilidad legacy

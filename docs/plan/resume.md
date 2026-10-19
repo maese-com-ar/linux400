@@ -2,6 +2,33 @@
 
 Revisión: 2026-10-19. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## DLTMSGQ conservador y barrera de persistencia —2026-10-19
+
+Base064e2002eee129d13eb8ca9a4614a21e2bec751d, árbol
+2fb5b216aaefcea4776a24c77a8633a9add275b0,548 entradas. Incremental previo325505bytes,
+SHA256d14c2972249c98cd928ce099da75bccd567bd523b0236ba83d1dc8c66319c026, restaurado
+con fsck y548 blobs/modos/SHA256. Preservados31 archivos/27 checkpoints anteriores,
+fuentes paralelas/once staged/reserva256MiB;54 commits originales aún ausentes.
+
+[D05AR](../architecture/D05AR-unreferenced-message-queue-deletion.md) añade borrado
+revisado sólo de MSGQ persistente sin historia/waits/deliveries, con *ALL cola y
+*CHANGE biblioteca actuales, ID/confirmación y journal existente. No purga,
+rename ni olvido. Preflight bounded/privado compara disco/memoria y activa poison
+ante incertidumbre: no escribe sobre historia desconocida ni levanta barrera al
+restaurar bytes; requiere reopen explícito. Metadata67 y CL C autenticado.
+
+PASS:990 Rust (616 lib,59 clc),89 Python,25 nativos CLI/CL, negativos de review/
+historia/tombstones/retención, carrera sin huérfanos, barrera postdivergencia y
+restart/dedup. Formato/build/Clippy/terminal80x24/UID negativos6 y RC/DDS67/smokes/
+backup frío/upgrade. Fixture de grants de biblioteca corregido sin cambiar checks
+productivos; intentos anteriores conservados. No sumarlos a cifras finales.
+
+Sin nuevas instalaciones/dependencias/credenciales/contenedores/host/uploads/
+GitHub. ARM64 protegido/BPF/ZFS/full/UID ajena real/ISO/PG/install/disco/reboot y
+cuotas actuales NO EJECUTADO. Develop futuro, PR17 draft intacto, sin main/tag/
+release. Continuar *LGL escalar CL y resto del alcance original; ningún cierre
+por lote/checkpoint ni equivalencia G05/ISO por tests Rust.
+
 ## CRTMSGQ privado por servicio y CL —2026-10-19
 
 Base90cba42803ef51eae19e5b89bbd64cc063b78517, árbol

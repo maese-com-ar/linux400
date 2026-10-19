@@ -206,6 +206,55 @@ impl Store {
         a.state = state;
         self.publish(next)
     }
+    pub(super) fn has_queue_references(&mut self, queue_id: &str) -> io::Result<bool> {
+        let result = self
+            .healthy()
+            .and_then(|()| self.persisted_queue_references(queue_id));
+        if result.is_err() {
+            self.poisoned = true;
+            self.active.clear();
+        }
+        result
+    }
+    fn persisted_queue_references(&self, queue_id: &str) -> io::Result<bool> {
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(self.directory.join("waits.json"));
+        let file = match file {
+            Ok(file) => Some(file),
+            Err(e)
+                if e.kind() == io::ErrorKind::NotFound
+                    && self.state.attempts.is_empty()
+                    && self.state.next == 1 =>
+            {
+                None
+            }
+            Err(e) => return Err(e),
+        };
+        if let Some(file) = file {
+            let m = file.metadata()?;
+            if !m.is_file()
+                || m.nlink() != 1
+                || m.uid() != unsafe { libc::geteuid() }
+                || m.mode() & 0o077 != 0
+                || m.len() > 4 * 1024 * 1024
+            {
+                return Err(invalid("Unsafe wait registry; no queue removal"));
+            }
+            let bytes = crate::persistence::read_bounded(file, 4 * 1024 * 1024)?;
+            let persisted: Snapshot = serde_json::from_slice(&bytes).map_err(invalid)?;
+            self.validate(&persisted)?;
+            if serde_json::to_vec(&persisted).map_err(invalid)?
+                != serde_json::to_vec(&self.state).map_err(invalid)?
+            {
+                return Err(invalid(
+                    "Wait registry changed outside open store; no queue removal",
+                ));
+            }
+        }
+        Ok(self.state.attempts.iter().any(|a| a.queue_id == queue_id))
+    }
     pub(super) fn latest(
         &self,
         job: u64,
@@ -242,6 +291,46 @@ mod tests {
             queue_id: "fixture-queue".into(),
             message: job,
             state: State::Waiting,
+        }
+    }
+    #[test]
+    fn destruction_preflight_retains_terminal_waits_and_rejects_missing_changed_or_unsafe_registry()
+    {
+        let (r, mut s) = fixture();
+        assert!(!s.has_queue_references("unused").unwrap());
+        let id = s.begin(attempt(7)).unwrap();
+        s.finish(id, State::Timeout).unwrap();
+        assert!(s.has_queue_references("fixture-queue").unwrap());
+        assert!(!s.has_queue_references("unused").unwrap());
+        let path = r.path().join("waits.json");
+        let bytes = fs::read(&path).unwrap();
+        for bad in 0..5 {
+            match bad {
+                0 => fs::write(&path, b"corrupt").unwrap(),
+                1 => {
+                    let mut changed = s.state.clone();
+                    changed.next += 1;
+                    fs::write(&path, serde_json::to_vec(&changed).unwrap()).unwrap();
+                }
+                2 => fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap(),
+                3 => fs::remove_file(&path).unwrap(),
+                _ => fs::set_permissions(r.path(), fs::Permissions::from_mode(0o755)).unwrap(),
+            }
+            assert!(s.has_queue_references("unused").is_err());
+            assert!(s.begin(attempt(8)).is_err());
+            if bad == 2 {
+                assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o644);
+            }
+            if bad == 4 {
+                assert_eq!(fs::metadata(r.path()).unwrap().mode() & 0o777, 0o755);
+            }
+            fs::set_permissions(r.path(), fs::Permissions::from_mode(0o700)).unwrap();
+            fs::write(&path, &bytes).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+            assert!(s.has_queue_references("unused").is_err());
+            drop(s);
+            s = Store::open(r.path()).unwrap();
+            assert!(s.has_queue_references("fixture-queue").unwrap());
         }
     }
     #[test]

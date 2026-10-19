@@ -11,6 +11,7 @@ use std::{
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
+mod queue_references;
 mod retention;
 mod retired;
 pub use retention::{RetentionDecision, RetentionPlan};

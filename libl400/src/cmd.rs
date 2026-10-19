@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 66;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 67;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -24,23 +24,24 @@ impl CommandMetadata {
             | "DSPAUD" => "L1",
             "CRTPF" | "CRTLF" | "DSPPFM" | "CLRPFM" | "ADDPFM" | "WRTPFM" | "CRTDTAQ"
             | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" | "CRTDTAARA" | "CHGDTAARA" | "DSPDTAARA"
-            | "CRTMSGF" | "CRTMSGQ" | "ADDMSGD" | "DSPMSGD" | "RTVDTAARA" | "DSPOBJAUT"
-            | "GRTOBJAUT" | "RVKOBJAUT" | "CHKOBJAUT" | "CRTCMD" | "STRSQL" | "DLTLIB"
-            | "CRTOUTQ" | "CHGOBJOWN" | "DLTOUTQ" | "L400RNMOUTQ" | "DLTSPLF" | "CHGSPLFA"
-            | "DSPFFD" | "CRTSRCPF" | "WRKMBRPDM" | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM"
-            | "CPYSRCF" | "CHGPFM" | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR"
-            | "CRTPGM" | "CRTCBLPGM" | "CALL" | "SNDPGMMSG" | "RCVMSG" | "DSPMSG" | "SNDRPY"
-            | "L400ACKMSG" | "L400DLTMSG" | "L400RTNMSG" | "L400WAITMSG" | "L400DSPGRANT"
-            | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR" | "L400STARTWTR" | "L400DSPDEF"
-            | "L400DLTCLS" | "L400DLTJOBD" | "L400DSPLEG" | "L400RCVLEG" | "L400WRKSBS"
-            | "L400DSPSBS" | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD" | "L400ADDJOBQE"
-            | "L400RMVSBSD" | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ" | "L400DSPCUR"
-            | "L400CTLCUR" | "L400DSPSER" | "L400CTLSER" | "L400CHGBUD" | "L400DSPBUD"
-            | "L400CRTRTG" | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD"
-            | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR"
-            | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPSESSIONLOG"
-            | "L400DSPWAIT" | "L400DSPJRN" | "L400JRNRCV" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ"
-            | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" => "L2",
+            | "CRTMSGF" | "CRTMSGQ" | "DLTMSGQ" | "ADDMSGD" | "DSPMSGD" | "RTVDTAARA"
+            | "DSPOBJAUT" | "GRTOBJAUT" | "RVKOBJAUT" | "CHKOBJAUT" | "CRTCMD" | "STRSQL"
+            | "DLTLIB" | "CRTOUTQ" | "CHGOBJOWN" | "DLTOUTQ" | "L400RNMOUTQ" | "DLTSPLF"
+            | "CHGSPLFA" | "DSPFFD" | "CRTSRCPF" | "WRKMBRPDM" | "DLTMBR" | "CPYMBR"
+            | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM" | "OVRDBF" | "DLTOVR" | "DSPOVR"
+            | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCBLPGM" | "CALL" | "SNDPGMMSG" | "RCVMSG"
+            | "DSPMSG" | "SNDRPY" | "L400ACKMSG" | "L400DLTMSG" | "L400RTNMSG" | "L400WAITMSG"
+            | "L400DSPGRANT" | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR" | "L400STARTWTR"
+            | "L400DSPDEF" | "L400DLTCLS" | "L400DLTJOBD" | "L400DSPLEG" | "L400RCVLEG"
+            | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD"
+            | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ"
+            | "L400DSPCUR" | "L400CTLCUR" | "L400DSPSER" | "L400CTLSER" | "L400CHGBUD"
+            | "L400DSPBUD" | "L400CRTRTG" | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS"
+            | "L400REVJOBD" | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD"
+            | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN"
+            | "L400DSPSESSIONLOG" | "L400DSPWAIT" | "L400DSPJRN" | "L400JRNRCV" | "L400SPOOL"
+            | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ"
+            | "HLDSPOOL" | "RLSSPOOL" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -3043,6 +3044,34 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         text: "Reply to authenticated inquiry",
         authority: "*USE+*ADD",
         parameters: INQUIRY_REPLY_PARAMS,
+    },
+    CommandMetadata {
+        name: "DLTMSGQ",
+        text: "Delete a reviewed persistent MSGQ only without history or wait references",
+        authority: "MSGQ *ALL + library *CHANGE",
+        parameters: &[
+            CommandParameter {
+                name: "MSGQ",
+                type_: "QUAL",
+                required: true,
+                values: "persistent message queue",
+                default: "",
+            },
+            CommandParameter {
+                name: "OBJID",
+                type_: "CHAR",
+                required: true,
+                values: "exact reviewed queue ID",
+                default: "",
+            },
+            CommandParameter {
+                name: "CONFIRM",
+                type_: "CHAR",
+                required: true,
+                values: "*YES",
+                default: "*NO",
+            },
+        ],
     },
     CommandMetadata {
         name: "CRTMSGQ",

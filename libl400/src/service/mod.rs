@@ -841,6 +841,20 @@ impl Session {
                 _ => return Response::status("CPF0006", "RUNSQL requires SQL(statement)"),
             }
         }
+        if command == "DLTMSGQ" {
+            let result = self
+                .messages
+                .as_ref()
+                .ok_or_else(|| io::Error::other("Message manager unavailable"))
+                .and_then(|manager| manager.delete_queue(self, &raw));
+            return Response {
+                session: Some(self.info()),
+                ..match result {
+                    Ok(response) => response,
+                    Err(error) => Response::status("CPF0001", error),
+                }
+            };
+        }
         if command == "CRTMSGQ" {
             let result = message_queue::create(self, &raw);
             return Response {
@@ -1529,6 +1543,7 @@ fn execute_request_inner(
             | "CRTDTAARA"
             | "CRTMSGF"
             | "CRTMSGQ"
+            | "DLTMSGQ"
             | "ADDMSGD"
             | "CHGDTAARA"
             | "CHGOBJD"
