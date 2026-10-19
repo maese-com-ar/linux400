@@ -8,6 +8,42 @@ esas corridas son incorrectas; archivos originales preservados. Ver [incidente y
 continuación local](cloud-validation-scope-correction-20261019.md). Usar sólo
 run-local-gates.py; sonda UID Docker y matriz927 quedan fuera de esta fase.
 
+## PTF: barrera anterior a efectos —2026-10-19
+
+Base1390b16bdb12e3fd504e961d92fdd14138d905bf, árbol
+f4df5e441305676d00a07c03464382c8814aa56e,583 entradas. Delta previo562503bytes,
+SHA256bcd22367dd2b540f2ef1cfcecff4688189e866f1e35c891a7c53393e0af2e034,
+restaurado fsck/blobs/modos/SHA256. Preservados44 archivos/40 checkpoints,
+fuentes paralelas/once staged/reserva256MiB;54 commits originales aún ausentes.
+
+[D13C](../architecture/D13C-ptf-before-effects.md) corrige las APIs PTF heredadas:
+ID opaco ASCII1..128, confirmación explícita en efectos y rechazo sin archivos/
+helpers/scripts/auditoría cuando faltan firma confiable, inventario y recuperación.
+Se elimina el camino con ID como path, scripts previos a integridad, copy errors
+ignorados y rollback que emitía éxito sin restaurar. Apply/rollback/check no
+están disponibles; no se finge mantenimiento completo ni se traslada a v2.
+Inspector D13B sin firma tampoco autoriza. Readonly history/list sin cambios.
+
+PASS:1039 Rust (641 lib,74 clc,9 creador),90 Python,23 checks/65 llamadas
+nativas a consumidor enlazado real, sin helpers ni mutación de fixture privado;
+formato/build/Clippy/terminal80x24 y RC local. Total baja1042→1039 porque los
+siete tests PTF anteriores sin aserciones funcionales se reemplazan por cuatro
+pruebas de validación/confirmación/barrera. No se perdió aceptación real de
+apply/rollback: no existía. Fuente/auditoría original conservadas; no baseline
+inseguro ejecutado. No deps/lock/protocolo/metadata nueva. UID Docker NO EJECUTADO.
+
+Cuotas: inventario local verifica uso GitHub Actions/cache/artifacts, Docker Hub,
+Oracle runner y fuentes Alpine/kernel/Rust; MEGA y Drive no consumidos en esta
+fase. Cero consultas remotas bajo restricción vigente, cuotas actuales DESCONOCIDAS
+y no suficientes por presunción. Ref origin/* es sólo caché: develop9d4bc153...,
+PR176611f903..., testingac330e02..., main07226f97...; falta fetch y conciliación
+actual contra develop. PR17 draft/permanentes intactos, sin push/main/tag/release.
+
+Sin nuevo contenedor/instalación/host/seguridad/claves/credenciales/red/GitHub/
+upload. PG actual/ISO/ARM64 protegido/full/cgroups/otra UID real/persistencia/
+reboot/Oracle no aceptados. Firmas/trust/revocación/inventario/recuperación PTF y
+resto original F05/F06–F13 permanecen abiertos. Ver corrección de alcance arriba.
+
 ## PTF: integridad readonly del staging —2026-10-19
 
 Base33a471a0e41c86c104609316edf65f6fcbf88295, árbol

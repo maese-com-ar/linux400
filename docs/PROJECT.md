@@ -21,6 +21,11 @@ Firma/trust/apply/rollback/recovery y mantenimiento instalado siguen pendientes.
 de staging canónico: inventario/hashes/headers/CRC, sin extracción ni efectos.
 Éxito sigue siendo sin firma y sin autorización de aplicación; los consumidores
 operacionales heredados y su verificación antes de efectos permanecen pendientes.
+[D13C](architecture/D13C-ptf-before-effects.md) elimina el camino inseguro de las
+APIs PTF heredadas: apply/rollback/check retornan error antes de archivos/scripts
+cuando faltan confianza e inventario recuperable. Se conservan las firmas API;
+confirmar o verificar integridad sin firma no habilita instalación. Mantenimiento
+operacional sigue pendiente, con consumidor nativo y canarios sin efectos.
 
 [D05AU](architecture/D05AU-keyed-bounded-receive.md), metadata68, añade recibo
 keyed HEX/MAXLEN antes del efecto y espera cooperativa con NSS/permisos/ID por

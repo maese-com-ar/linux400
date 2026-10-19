@@ -14,6 +14,13 @@ Salida válida sigue indicando firma no verificada y aplicación no autorizada.
 No verifica paquetes firmados ni convierte los prototipos runtime/server en
 consumidores seguros. El checksum no vincula criptográficamente origen o modos.
 
+[D13C](architecture/D13C-ptf-before-effects.md) retira la aplicación insegura del
+prototipo de biblioteca: `apply_ptf`, `rollback_ptf` y `check_ptf` validan el ID
+y retornan error explícito antes de archivos/prechecks/scripts hasta disponer de
+confianza firmada, inventario y recuperación. No hay apply/rollback habilitado;
+CONFIRM(*YES) o integridad D13B no sustituyen esos requisitos. El servidor HTTP
+prototipo continúa sin calificar y no debe interpretarse como distribución segura.
+
 ## Staging construido y probado
 
 ```
