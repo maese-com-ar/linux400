@@ -374,13 +374,26 @@ fn value_to_list(value: &Value) -> Vec<Value> {
 fn parse_condition(command: &Command) -> Result<Condition, ParseError> {
     let values = named_param(command, "COND")
         .map(value_to_list)
-        .ok_or_else(|| ParseError::new("IF requires COND(...)"))?;
+        .ok_or_else(|| ParseError::new(format!("{} requires COND(...)", command.name)))?;
     if values.len() != 3 {
         return Err(ParseError::new("COND requires: left operator right"));
     }
+    if matches!(&values[1], Value::Variable(_) | Value::List(_)) {
+        return Err(ParseError::new(format!(
+            "{} COND requires a literal relational operator; dynamic operators are not supported",
+            command.name
+        )));
+    }
+    let operator = value_to_plain(&values[1]).to_uppercase();
+    if RelationalOperator::parse(&operator).is_none() {
+        return Err(ParseError::new(format!(
+            "Unsupported relational operator {operator} in {} COND; expected EQ/NE/GT/LT/GE/LE or their existing aliases",
+            command.name
+        )));
+    }
     Ok(Condition {
         left: values[0].clone(),
-        operator: value_to_plain(&values[1]).to_uppercase(),
+        operator,
         right: values[2].clone(),
     })
 }
@@ -403,6 +416,53 @@ fn command_from_value(value: &Value) -> Result<Option<Command>, ParseError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unsupported_and_dynamic_conditions_report_the_actual_source_location() {
+        for command in ["IF", "DOWHILE", "DOUNTIL"] {
+            for operator in ["*BOGUS", "*AND", "!=", "==", "&EQ", "'bogus'"] {
+                let tail = if command == "IF" { " THEN(DO)" } else { "" };
+                let source = format!(
+                    "PGM\nDCL VAR(&EQ) TYPE(*CHAR) VALUE('*NE')\n{command} COND(1 {operator} 1){tail}\nENDDO\nENDPGM\n"
+                );
+                let error = parse_file(&source).unwrap_err();
+                assert_eq!(
+                    (error.cpf(), error.line(), error.column()),
+                    ("CPF0006", Some(3), Some(1))
+                );
+                assert!(error.to_string().contains(command), "{error}");
+                assert!(error.to_string().contains("operator"), "{error}");
+            }
+        }
+        let error = parse_file("PGM\nDOWHILE COND(1 *EQ 1)\nIF COND(1 *UNKNOWN 1) THEN(SNDPGMMSG MSG('bad'))\nENDDO\nENDPGM\n").unwrap_err();
+        assert_eq!(error.line(), Some(3));
+        for command in ["IF", "DOWHILE", "DOUNTIL"] {
+            let error = parse_file(&format!("PGM\n{command}\nENDPGM\n")).unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("{command} requires COND")),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn existing_relational_aliases_and_variable_operands_are_preserved() {
+        for operator in [
+            "*EQ", "EQ", "=", "*NE", "NE", "<>", "*GT", "GT", ">", "*LT", "LT", "<", "*GE", "GE",
+            ">=", "*LE", "LE", "<=", "'eq'",
+        ] {
+            let command = parse_command_line(&format!(
+                "IF COND(&A {operator} &B) THEN(SNDPGMMSG MSG('ok'))"
+            ))
+            .unwrap();
+            let condition = parse_condition(&command).unwrap();
+            assert_eq!(condition.left, Value::Variable("A".into()));
+            assert_eq!(condition.right, Value::Variable("B".into()));
+            assert!(RelationalOperator::parse(&condition.operator).is_some());
+        }
+    }
 
     #[test]
     fn comments_and_nested_commands_preserve_literal_case() {

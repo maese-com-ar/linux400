@@ -63,3 +63,10 @@ al aplicar DCL. Los suministrados conservan sus bytes, incluidos vacíos; los
 ausentes mantienen los defaults anteriores. Firmas ambiguas ya no desplazan
 la asociación de posiciones. No cierra tipos generales, coerción/referencias
 o ABI completa; es otra corrección del contrato CALL existente sin contenedor.
+
+R04/R09/F07, continuación D07G: el requisito explícito de diagnóstico de
+elementos no soportados se aplica a operadores relacionales. Se reproducen
+ramas/bucles alterados por el fallback falso y &EQ interpretado como EQ estático.
+El parser rechaza esos casos con CPF0006/ubicación antes de artefactos; aliases
+conocidos y programa previo tras recompilación fallida quedan verificados.
+No se añaden operadores, expresiones compuestas ni ampliaciones v2.

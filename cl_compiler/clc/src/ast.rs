@@ -51,3 +51,27 @@ pub struct Condition {
     pub operator: String,
     pub right: Value,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RelationalOperator {
+    Eq,
+    Ne,
+    Gt,
+    Lt,
+    Ge,
+    Le,
+}
+
+impl RelationalOperator {
+    pub fn parse(operator: &str) -> Option<Self> {
+        match operator {
+            "*EQ" | "=" | "EQ" => Some(Self::Eq),
+            "*NE" | "<>" | "NE" => Some(Self::Ne),
+            "*GT" | ">" | "GT" => Some(Self::Gt),
+            "*LT" | "<" | "LT" => Some(Self::Lt),
+            "*GE" | ">=" | "GE" => Some(Self::Ge),
+            "*LE" | "<=" | "LE" => Some(Self::Le),
+            _ => None,
+        }
+    }
+}

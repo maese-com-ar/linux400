@@ -6,6 +6,7 @@ from decimal import Decimal
 import hashlib
 import json
 import os
+import operator
 from pathlib import Path
 import random
 import subprocess
@@ -80,6 +81,42 @@ def main():
             report["oracle_cases"] = expected
             result = run([compile("oracle", source)])
             check("all600 comparisons match Python Decimal, including63+digits and extreme finite exponents", len(expected) == 600 and "NUMERIC_ORACLE_OK" in result.stdout)
+            aliases = [("EQ", ["*EQ", "EQ", "="], operator.eq, 0, 1),
+                       ("NE", ["*NE", "NE", "<>"], operator.ne, 1, 0),
+                       ("GT", ["*GT", "GT", ">"], operator.gt, 1, 0),
+                       ("LT", ["*LT", "LT", "<"], operator.lt, -1, 0),
+                       ("GE", ["*GE", "GE", ">="], operator.ge, 0, -1),
+                       ("LE", ["*LE", "LE", "<="], operator.le, 0, 1)]
+            statements = ["PGM", "DCL VAR(&A) TYPE(*DEC)", "DCL VAR(&B) TYPE(*DEC)", "DCL VAR(&C) TYPE(*CHAR)", "DCL VAR(&D) TYPE(*CHAR)", "DCL VAR(&FLAG) TYPE(*CHAR)"]
+            report["relational_alias_cases"] = []
+            loops = ["PGM", "DCL VAR(&A) TYPE(*DEC)"]
+            report["relational_loop_cases"] = []
+            for family, spellings, comparison, true_value, false_value in aliases:
+                for spelling in spellings:
+                    for numeric, values in [(True, [(1, 1), (1, 2), (2, 1)]), (False, [("a", "a"), ("10", "2"), ("2", "10")])]:
+                        left, right = ("A", "B") if numeric else ("C", "D")
+                        for a, b in values:
+                            truth = comparison(a, b)
+                            statements += [f"CHGVAR VAR(&{left}) VALUE('{a}')", f"CHGVAR VAR(&{right}) VALUE('{b}')", "CHGVAR VAR(&FLAG) VALUE(0)", f"IF COND(&{left} {spelling} &{right}) THEN(CHGVAR VAR(&FLAG) VALUE(1))", f"IF COND(&FLAG *NE '{int(truth)}') THEN(SNDPGMMSG MSG('BAD_ALIAS') MSGTYPE(*ESCAPE))"]
+                            report["relational_alias_cases"].append({"operator": spelling, "numeric": numeric, "left": a, "right": b, "expected": truth})
+                    for command, start, finish in [("DOWHILE", true_value, false_value), ("DOUNTIL", false_value, true_value)]:
+                        loops += [f"CHGVAR VAR(&A) VALUE({start})", f"{command} COND(&A {spelling} 0)", f"CHGVAR VAR(&A) VALUE({finish})", "ENDDO", f"IF COND(&A *NE {finish}) THEN(SNDPGMMSG MSG('BAD_ALIAS_LOOP') MSGTYPE(*ESCAPE))"]
+                        report["relational_loop_cases"].append({"command": command, "operator": spelling, "start": start, "finish": finish})
+            statements += ["SNDPGMMSG MSG('ALIASES_OK')", "ENDPGM"]
+            loops += ["SNDPGMMSG MSG('LOOPS_OK')", "ENDPGM"]
+            check("all18 relational spellings retain108 numeric and lexical truth values", len(report["relational_alias_cases"]) == 108 and "ALIASES_OK" in run([compile("aliases", "\n".join(statements) + "\n")]).stdout)
+            check("all18 spellings retain36 terminating WHILE and UNTIL paths", len(report["relational_loop_cases"]) == 36 and "LOOPS_OK" in run([compile("alias-loops", "\n".join(loops) + "\n")]).stdout)
+            for command in ["IF", "DOWHILE", "DOUNTIL"]:
+                for spelling in ["*BOGUS", "*AND", "!=", "==", "&EQ", "'bogus'"]:
+                    tail = " THEN(DO)" if command == "IF" else ""
+                    source = f"PGM\nDCL VAR(&EQ) TYPE(*CHAR) VALUE('*NE')\n{command} COND(1 {spelling} 1){tail}\nSNDPGMMSG MSG('UNSUPPORTED_BODY')\nENDDO\nENDPGM\n"
+                    name = f"invalid-operator-{len(report['checks'])}"
+                    path, output = directory / (name + ".clp"), directory / name
+                    path.write_text(source)
+                    output.write_bytes(b"PREVIOUS_ARTIFACT")
+                    failed = run([binaries / "clc", "--input", path, "--output", output], succeeds=False)
+                    diagnostic = failed.stdout + failed.stderr
+                    check(command + " rejects relational operator before replacing artifact: " + spelling, "CPF0006 line=3 column=1" in diagnostic and "operator" in diagnostic and output.read_bytes() == b"PREVIOUS_ARTIFACT" and not Path(str(output) + ".tmp.c").exists())
             char = "PGM\nDCL VAR(&A) TYPE(*CHAR) VALUE(2)\nIF COND(&A *LT '10') THEN(SNDPGMMSG MSG('BAD_CHAR') MSGTYPE(*ESCAPE))\nCHGVAR VAR(&A) VALUE('01')\nIF COND(&A *EQ '1') THEN(SNDPGMMSG MSG('BAD_CHAR_EQ') MSGTYPE(*ESCAPE))\nENDPGM\n"
             check("explicit CHAR operands retain lexical order and equality", run([compile("character", char)]).returncode == 0)
             for kind, initial, target in [("DOWHILE", "1", "0"), ("DOUNTIL", "0", "1")]:
@@ -97,8 +134,12 @@ def main():
             root, endpoint, log_path = directory / "root", directory / "runtime.sock", directory / "runtime.log"
             run([binaries / "l400-bootstrap", "--root", root, "--quiet"])
             root.chmod(0o700)
+            toolchain = directory / "toolchain.json"
+            toolchain.write_text(json.dumps({"library_directory": str(binaries), "cl": str(binaries / "clc")}))
+            toolchain.chmod(0o600)
+            runtime_arguments = [str(binaries / "l400-runtime"), "--root", str(root), "--socket", str(endpoint), "--toolchain-config", str(toolchain)]
             with log_path.open("w") as log:
-                child = subprocess.Popen([str(binaries / "l400-runtime"), "--root", str(root), "--socket", str(endpoint)], env=environment, stdout=log, stderr=log)
+                child = subprocess.Popen(runtime_arguments, env=environment, stdout=log, stderr=log)
             def close_runtime():
                 nonlocal session, child
                 if session:
@@ -135,6 +176,45 @@ def main():
             compile("monitored", source, root / "QGPL/NUMMON", env)
             session.call("CALL", "PGM(QGPL/NUMMON)")
             check("local numeric-condition monitor handles one error and performs only its requested write", session.call("RTVDTAARA", "DTAARA(QGPL/NUMFLAG)")["message"] == "1")
+
+            session.call("CRTSRCPF", "FILE(QGPL/CONDSRC)")
+            session.call("ADDPFM", "FILE(QGPL/CONDSRC)", "MBR(SAFE)", "SRCTYPE(CLP)")
+            def save_source(text):
+                revision = session.call("L400SRC", "OP(READ)", "FILE(QGPL/CONDSRC)", "MBR(SAFE)", structured=True)["tables"][0]["rows"][0][1]
+                quoted = "'" + text.replace("'", "''") + "'"
+                session.call("L400SRC", "OP(WRITE)", "FILE(QGPL/CONDSRC)", "MBR(SAFE)", f"CONTENT({quoted})", f"REVISION({revision})")
+            good = "PGM\nIF COND(1 *EQ 1) THEN(CHGDTAARA DTAARA(QGPL/NUMFLAG) VALUE(1))\nENDPGM\n"
+            save_source(good)
+            session.call("CRTCLPGM", "PGM(QGPL/CONDSAFE)", "SRCFILE(QGPL/CONDSRC)", "SRCMBR(SAFE)")
+            previous = root / "QGPL/CONDSAFE"
+            identity, checksum = os.getxattr(previous, "user.l400.id"), hashlib.sha256(previous.read_bytes()).hexdigest()
+            session.call("CHGDTAARA", "DTAARA(QGPL/NUMFLAG)", "VALUE(0)")
+            called = session.call("CALL", "PGM(QGPL/CONDSAFE)")
+            check("known condition compiles from SRC and CALL retains caller job", called["session"]["job_id"] == session.info["job_id"] and session.call("RTVDTAARA", "DTAARA(QGPL/NUMFLAG)")["message"] == "1")
+            for command, spelling in [("IF", "*BOGUS"), ("DOWHILE", "*BOGUS"), ("DOUNTIL", "*BOGUS"), ("IF", "&EQ")]:
+                tail = " THEN(DO)" if command == "IF" else ""
+                bad = f"PGM\nDCL VAR(&EQ) TYPE(*CHAR) VALUE('*NE')\n{command} COND(1 {spelling} 1){tail}\nCHGDTAARA DTAARA(QGPL/NUMFLAG) VALUE(1)\nENDDO\nENDPGM\n"
+                save_source(bad)
+                session.call("CHGDTAARA", "DTAARA(QGPL/NUMFLAG)", "VALUE(0)")
+                failed = session.call("CRTCLPGM", "PGM(QGPL/CONDSAFE)", "SRCFILE(QGPL/CONDSRC)", "SRCMBR(SAFE)", "REPLACE(*YES)", succeeds=False)
+                check("service rejects invalid " + command + " " + spelling + " with located diagnostic and unchanged program", "CPF0006 line=3 column=1" in failed["message"] and hashlib.sha256(previous.read_bytes()).hexdigest() == checksum and os.getxattr(previous, "user.l400.id") == identity and session.call("RTVDTAARA", "DTAARA(QGPL/NUMFLAG)")["message"] == "0")
+                session.call("CALL", "PGM(QGPL/CONDSAFE)")
+                check("previous generation remains callable after failed " + command + " " + spelling, session.call("RTVDTAARA", "DTAARA(QGPL/NUMFLAG)")["message"] == "1")
+            close_runtime()
+            with log_path.open("a") as log:
+                child = subprocess.Popen(runtime_arguments, env=environment, stdout=log, stderr=log)
+            deadline = time.monotonic() + 10
+            while True:
+                if child.poll() is not None or time.monotonic() >= deadline:
+                    raise RuntimeError(log_path.read_text())
+                try:
+                    session = Session(endpoint)
+                    break
+                except (FileNotFoundError, ConnectionRefusedError):
+                    time.sleep(0.01)
+            session.call("CHGDTAARA", "DTAARA(QGPL/NUMFLAG)", "VALUE(0)")
+            session.call("CALL", "PGM(QGPL/CONDSAFE)")
+            check("runtime restart preserves the prior compiled generation despite invalid newer SRC", hashlib.sha256(previous.read_bytes()).hexdigest() == checksum and session.call("RTVDTAARA", "DTAARA(QGPL/NUMFLAG)")["message"] == "1")
             report["sources_sha256"] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in directory.glob("*.clp")}
             report["result"] = "passed"
     except Exception as error:

@@ -62,6 +62,10 @@ LEN enforcement to other assignments or change the general ABI above.
 actual C storage capacity and makes self-assignment safe. It preserves numeric
 text before comparison without adding general precision/scale enforcement.
 
+[D07G](D07G-cl-relational-validation.md) rejects unsupported/dynamic relational
+operators before code generation with a located CPF0006. All six comparisons
+and their18 existing spellings retain the numeric and lexical semantics above.
+
 ## Verification
 
 Four new Rust units compile and run generated C: exact fraction/equality/sign/

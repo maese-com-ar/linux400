@@ -2,6 +2,64 @@
 
 Revisión: 2026-10-19. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## R04/R09/F07: operadores de condiciones CL validados —2026-10-19
+
+Base25fdf90c30b8f826549b1605bf20d65a7718ede9, árbol
+9020d62072d8655df4137ea725de2168f5b5e486,518 entradas, limpio al iniciar. Su
+checkpoint55955037bytes, SHA256
+1ae8c0b4e120c89568a27b4e143f539d55cd831eb9a1e0b785ad1255e15bcd09,
+y los diecisiete anteriores permanecen intactos. Se verifican22 archivos de
+respaldo, fuentes paralelas, once entradas staged y referencia archival. Los54
+commits originales ausentes siguen ausentes. PostgreSQL vigente, Db2 opcional.
+Sin instalaciones, nuevos contenedores, borrado, uploads, GitHub o cambios del host.
+
+**Requisito/circuito:** sección2.2 del maestro exige diagnosticar elementos no
+soportados con ubicación y explicación, además de condiciones/bucles CL útiles.
+Cuatro binarios de la base demuestran IF desconocido ejecutando ELSE, DOWHILE
+desconocido saltando cuerpo, DOUNTIL desconocido ejecutándolo y &EQ interpretado
+como EQ estático. BASELINE-FAILURES.json preserva fuentes, salidas y hash del clc.
+Es corrección del frontend existente, sin sintaxis/operadores inventados.
+
+**Implementación:** [D07G](../architecture/D07G-cl-relational-validation.md)
+exige operador relacional literal conocido en IF/DOWHILE/DOUNTIL, también anidado.
+Rechaza desconocidos/dinámicos con CPF0006, línea real y columna1 de sentencia,
+antes de emitir C o artefactos. COND ausente identifica el control correcto.
+Parser y C comparten RelationalOperator; desaparece el fallback silencioso a0.
+Se conservan las seis comparaciones,18 spellings y aliases literales entre
+comillas/case previos, operandos variables, comparación numérica exacta y CHAR
+lexical. No cambia metadata62, protocolo, ABI pública, AST textual, objetos o
+transporte de parámetros. Recompilar CL desde SRC con clc actualizado; LLVM no
+fue ejecutado ni se certifica el lowering válido de ese backend.
+
+**PASS:** fmt/build locked-offline/Clippy estricto,946 Rust (tres unidades nuevas,
+50 clc incluidas),89 Python, terminal80x24 y rechazo de peers6. Sonda nativa49
+(19 anteriores más30 nuevas), con oráculo600,108 decisiones de aliases,36 bucles
+terminantes y18 fuentes inválidas que preservan artefactos. No se suman los
+casos internos como otros744 checks. Compilación SRC real/CALL del mismo job;
+cuatro reemplazos inválidos conservan checksum/ID y no ejecutan efectos. La
+generación anterior sigue callable tras cada fallo y reinicio real del runtime
+aun con SRC posterior inválido. RC/DDS67/smokes/backup frío/upgrade PASS; sus
+repeticiones no se suman. BPF sin linker y QEMU con RUN_E2E_INSTALL=0 se omiten.
+No hubo fallos en las corridas de validación; los cuatro FAIL de la base quedan
+separados de los PASS finales.
+
+**Capacidad:**665,8MiB libres iniciales frente a577MiB requeridos: compilación
+256MiB, archivo65MiB y reserva256MiB. Temporales/paquete/restauración600MiB en
+/tmp separado con5571,6MiB disponibles. Ejecución serial, mínimo observado
+465432576bytes (443,9MiB), siempre sobre la reserva. No se borran paquetes,
+fuentes o cachés ni se reducen límites para continuar.
+
+Evidencia evidence/cl-condition-validation-20261019/VALIDATION.json; paquete
+linux400-cl-condition-validation-checkpoint-20261019.tar.gz y restauración
+cl-condition-validation-checkpoint-verification.json con manifest de blobs,
+modos/SHA256, árbol, fsck y preservación de dieciocho checkpoints previos.
+
+No se ejecuta PostgreSQL ni se repiten decimal52/parámetros49/spool/mensajes/FIFO
+completos sin cambios en sus circuitos. Su cobertura histórica permanece separada.
+ISO/Alpine/musl/rootfs/instalación/persistencia/reboot, ARM64 protegido, cobertura
+nueva, matriz PG entre namespaces, tipos/ABI/lenguajes generales y las demás
+brechas del inventario siguen abiertas. PGDATA previo en RAM no prueba disco.
+
 ## R09/F07: binding de parámetros frente a DCL —2026-10-19
 
 Base bd4778e57786652734e937929ca68a8b6f5c56c4, árbol

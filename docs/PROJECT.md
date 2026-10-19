@@ -57,6 +57,11 @@ argumentos suministrados. Preserva texto/decimales exactos/vacíos y defaults de
 los ausentes; rechaza firmas ambiguas antes de artefactos. ABI tipada general
 y validación de todos los valores de entrada permanecen pendientes.
 
+[D07G](architecture/D07G-cl-relational-validation.md) rechaza operadores
+relacionales desconocidos/dinámicos en IF/WHILE/UNTIL con diagnóstico ubicado.
+Evita tratarlos como falso o como un operador estático; conserva las seis
+comparaciones y18 spellings previos. Una recompilación inválida conserva el *PGM.
+
 ## Capacidades disponibles
 
 [D05AJ](architecture/D05AJ-fifo-binary-receive.md), metadata58, añade recepción

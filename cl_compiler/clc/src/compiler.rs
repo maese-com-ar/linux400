@@ -3,7 +3,7 @@ mod data_area;
 mod fifo;
 mod numeric;
 mod parameters;
-use crate::ast::{Parameter, Value};
+use crate::ast::{Parameter, RelationalOperator, Value};
 use crate::parser::parse_file;
 use std::collections::BTreeSet;
 use std::fs;
@@ -582,14 +582,15 @@ fn condition_to_c(
     let left = value_to_c_expr(&condition.left);
     let right = value_to_c_expr(&condition.right);
     let numeric_compare = numeric_condition(condition, numeric_variables);
-    let (comparison, operation) = match condition.operator.as_str() {
-        "*EQ" | "=" | "EQ" => ("==", 0),
-        "*NE" | "<>" | "NE" => ("!=", 1),
-        "*GT" | ">" | "GT" => (">", 2),
-        "*LT" | "<" | "LT" => ("<", 3),
-        "*GE" | ">=" | "GE" => (">=", 4),
-        "*LE" | "<=" | "LE" => ("<=", 5),
-        _ => return "0".into(),
+    let (comparison, operation) = match RelationalOperator::parse(&condition.operator)
+        .expect("CL relational operators are validated by the parser")
+    {
+        RelationalOperator::Eq => ("==", 0),
+        RelationalOperator::Ne => ("!=", 1),
+        RelationalOperator::Gt => (">", 2),
+        RelationalOperator::Lt => ("<", 3),
+        RelationalOperator::Ge => (">=", 4),
+        RelationalOperator::Le => ("<=", 5),
     };
     if numeric_compare {
         format!("l400_cl_numeric_test({left}, {right}, {operation})")
@@ -1200,6 +1201,55 @@ impl Compiler {
 mod tests {
     use super::*;
     use crate::ast::{Command, Condition, Parameter, Program, Statement, Value};
+
+    #[test]
+    fn all_relational_aliases_keep_numeric_and_character_truth_values() {
+        let mut source = "PGM\nDCL VAR(&A) TYPE(*DEC)\nDCL VAR(&B) TYPE(*DEC)\nDCL VAR(&C) TYPE(*CHAR)\nDCL VAR(&D) TYPE(*CHAR)\nDCL VAR(&FLAG) TYPE(*CHAR)\n".to_string();
+        for (aliases, numeric, character) in [
+            (
+                ["*EQ", "EQ", "="],
+                [(2, 2, true), (2, 3, false)],
+                [("a", "a", true), ("a", "b", false)],
+            ),
+            (
+                ["*NE", "NE", "<>"],
+                [(2, 3, true), (2, 2, false)],
+                [("a", "b", true), ("a", "a", false)],
+            ),
+            (
+                ["*GT", "GT", ">"],
+                [(3, 2, true), (2, 3, false)],
+                [("2", "10", true), ("10", "2", false)],
+            ),
+            (
+                ["*LT", "LT", "<"],
+                [(2, 3, true), (3, 2, false)],
+                [("10", "2", true), ("2", "10", false)],
+            ),
+            (
+                ["*GE", "GE", ">="],
+                [(2, 2, true), (1, 2, false)],
+                [("a", "a", true), ("a", "b", false)],
+            ),
+            (
+                ["*LE", "LE", "<="],
+                [(2, 2, true), (3, 2, false)],
+                [("a", "a", true), ("b", "a", false)],
+            ),
+        ] {
+            for operator in aliases {
+                for (a, b, expected) in numeric {
+                    source.push_str(&format!("CHGVAR VAR(&A) VALUE({a})\nCHGVAR VAR(&B) VALUE({b})\nCHGVAR VAR(&FLAG) VALUE(0)\nIF COND(&A {operator} &B) THEN(CHGVAR VAR(&FLAG) VALUE(1))\nIF COND(&FLAG *NE '{value}') THEN(SNDPGMMSG MSG('BAD_NUMERIC_ALIAS') MSGTYPE(*ESCAPE))\n",value=u8::from(expected)));
+                }
+                for (a, b, expected) in character {
+                    source.push_str(&format!("CHGVAR VAR(&C) VALUE('{a}')\nCHGVAR VAR(&D) VALUE('{b}')\nCHGVAR VAR(&FLAG) VALUE(0)\nIF COND(&C {operator} &D) THEN(CHGVAR VAR(&FLAG) VALUE(1))\nIF COND(&FLAG *NE '{value}') THEN(SNDPGMMSG MSG('BAD_CHARACTER_ALIAS') MSGTYPE(*ESCAPE))\n",value=u8::from(expected)));
+                }
+            }
+        }
+        source.push_str("ENDPGM\n");
+        let (success, text) = assignment::tests::program(&source, &[]);
+        assert!(success, "{text}");
+    }
 
     fn program_from_commands(commands: Vec<Command>) -> Program {
         Program {

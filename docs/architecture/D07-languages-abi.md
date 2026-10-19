@@ -14,6 +14,10 @@ permite autocopia. No amplía el tamaño de variables ni completa la ABI tipada.
 la inicialización DCL del backend C, distingue ausente de vacío y rechaza firmas
 ambiguas. Sigue siendo transporte textual, sin coerción ni referencia general.
 
+[D07G](D07G-cl-relational-validation.md) diagnostica operadores relacionales
+desconocidos o dinámicos con CPF0006 y ubicación, antes de emitir artefactos.
+Preserva comparaciones/aliases existentes, sin ampliar expresiones o ABI.
+
 ## Compilación COBOL
 
 `cob400c` utiliza GnuCOBOL para generar un ejecutable nativo enlazado con `libl400.a`. Admite fuentes libres y fijas, copybooks y fuentes u objetos adicionales. Ejecuta el compilador con la identidad del usuario. Publica el resultado como `*PGM`, atributo `ELF`, con manifiesto de toolchain y checksum. El manifiesto identifica al constructor; no constituye una firma de confianza.
