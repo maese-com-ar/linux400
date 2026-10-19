@@ -1,5 +1,9 @@
 # D07I — Declaraciones escalares CL del backend C
 
+Continuación: [D07K](D07K-cl-exact-arithmetic.md) implementa aritmética VALUE y
+registra la enmienda0.2-S06. Los rechazos de expresiones no implementadas descritos
+abajo conservan el alcance histórico del incremento D07I y su catálogo original.
+
 Implementación desde ae4db37fa7fde25b1a07176176b04290f0aa457d. Desarrolla las
 declaraciones del requisito original R04/R09/F07 y el contrato v0.1 preparado
 el 19/10. El catálogo original de 104 casos se conserva, sin cambiar sus estados

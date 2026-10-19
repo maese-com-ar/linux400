@@ -87,11 +87,9 @@ pub fn normalize(command: &mut Command) -> Result<(), String> {
         return Err("CHGVAR VALUE and VAL are mutually exclusive".into());
     }
     for key in ["VALUE", "VAL"] {
-        if matches!(named(command, key), Some(Value::List(_))) {
-            return Err(format!(
-                "{} {key} requires a simple scalar value; expressions are not implemented",
-                command.name
-            ));
+        if let Some(value @ Value::List(_)) = named(command, key) {
+            crate::expressions::parse(value)
+                .map_err(|message| format!("{} {key}: {message}", command.name))?;
         }
     }
     if command.name == "DCL" {

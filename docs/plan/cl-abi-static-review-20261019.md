@@ -7,6 +7,9 @@ documental ya fue realizado y no es el estado actual de esas declaraciones.
 Posteriormente [D07J](../architecture/D07J-cl-logical-conditions.md) implementa
 grupos/NOT/AND/OR con precedencia, cortocircuito y CPF; la aritmética VALUE y los
 otros circuitos generales de esta inspección siguen abiertos.
+Luego [D07K](../architecture/D07K-cl-exact-arithmetic.md) incorpora aritmética
+VALUE exacta. Las filas de la base inspeccionada no representan esa falta como
+si siguiera completa después de dichos incrementos.
 
 Base inspeccionada: f4ac40156371951870b62bd84e1ba96a6191638f, árbol
 30aafdd984a2197db0c7a855b46092857f348bd8,519 entradas; worktree limpio al iniciar.

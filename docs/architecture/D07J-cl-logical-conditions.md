@@ -1,5 +1,8 @@
 # D07J — Composición lógica de condiciones CL
 
+Continuación: [D07K](D07K-cl-exact-arithmetic.md) incorpora aritmética VALUE.
+Las exclusiones siguientes describen el alcance propio de D07J.
+
 Desarrollo del requisito original R04/R09/F07 desde
 2ff6ca429b8c21db636eca61520f1c0769493601. El contrato v0.1 previo a código se
 conserva en evidence/cl-boolean-conditions-20261019 del entorno, separado de sus

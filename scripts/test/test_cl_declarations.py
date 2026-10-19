@@ -33,6 +33,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin-dir", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--arithmetic", action="store_true", help="Apply explicit v0.2 S06 amendment: supported addition now succeeds")
     args = parser.parse_args()
     if args.evidence.exists():
         parser.error("Preserve existing evidence; choose a new path")
@@ -49,6 +50,7 @@ def main():
         "catalog_sha256": hashlib.sha256(catalog_path.read_bytes()).hexdigest(),
         "cases": {name: {"status": "NO_EJECUTADO", "observations": []} for name in cases},
         "commands": [], "sources": {},
+        "amendment": {"version": "0.2-S06", "case": "S06", "expected": "VALUE(&A + 1) succeeds, yielding1 from initial0; historical v0.1 rejection retained in original catalog"} if args.arithmetic else None,
     }
     child = session = None
     current_case = None
@@ -136,7 +138,10 @@ def main():
             invalid("S03", "SNDPGMMSG MSG(&NOEXISTE)")
             invalid("S04", "DCL VAR(&A)\nCHGVAR VAR(&A) VALUE(1) VAL(2)", 3)
             invalid("S05", "DCL VAR(&A) TYPE(*CHAR) LEN(4) STG(*AUTO)")
-            invalid("S06", "DCL VAR(&A) TYPE(*DEC) LEN(4 2)\nCHGVAR VAR(&A) VALUE(&A + 1)", 3)
+            if args.arithmetic:
+                scalar("S06", "TYPE(*DEC) LEN(4 2)", "1", "0", statement="CHGVAR VAR(&A) VALUE(&A + 1)")
+            else:
+                invalid("S06", "DCL VAR(&A) TYPE(*DEC) LEN(4 2)\nCHGVAR VAR(&A) VALUE(&A + 1)", 3)
             invalid("S08", "DCL VAR(&A) TYPE(*LGL)")
             invalid("S12", "DCL VAR(&A) TYPE(&DYNAMIC) LEN(4)")
             invalid("S13", "DCL VAR(&A) TYPE(*DECIMAL) LEN(4 2)")

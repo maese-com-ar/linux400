@@ -313,6 +313,7 @@ fn parse_command_line(line: &str) -> Result<Command, ParseError> {
                     ["IF", "DOWHILE", "DOUNTIL"]
                         .iter()
                         .any(|control| name.eq_ignore_ascii_case(control)),
+                    name.eq_ignore_ascii_case("DCL") || name.eq_ignore_ascii_case("CHGVAR"),
                 )
             })
             .collect::<Result<_, _>>()?,
@@ -329,12 +330,15 @@ fn parse_command_line(line: &str) -> Result<Command, ParseError> {
     Ok(command)
 }
 
-fn parse_parameter(token: &str, control: bool) -> Result<Parameter, ParseError> {
+fn parse_parameter(token: &str, control: bool, assignment: bool) -> Result<Parameter, ParseError> {
     if let Some((key, raw)) =
         l400::cl::named_argument(token).map_err(|error| ParseError::new(error.message))?
     {
+        let arithmetic = assignment && ["VALUE", "VAL"].contains(&key.as_str());
         let values = if control && key.eq_ignore_ascii_case("COND") {
             crate::conditions::values(&raw).map_err(ParseError::new)?
+        } else if arithmetic {
+            grouped_values(&raw, "VALUE").map_err(ParseError::new)?
         } else {
             l400::cl::tokenize(&raw)
                 .map_err(|error| ParseError::new(error.message))?
@@ -342,7 +346,11 @@ fn parse_parameter(token: &str, control: bool) -> Result<Parameter, ParseError> 
                 .map(|value| parse_value_token(value))
                 .collect::<Vec<_>>()
         };
-        let value = if values.len() == 1 && !(control && key.eq_ignore_ascii_case("COND")) {
+        let grouped_arithmetic = arithmetic && matches!(values.first(), Some(Value::List(_)));
+        let value = if values.len() == 1
+            && !(control && key.eq_ignore_ascii_case("COND"))
+            && !grouped_arithmetic
+        {
             values.into_iter().next().unwrap()
         } else {
             Value::List(values)
@@ -351,6 +359,35 @@ fn parse_parameter(token: &str, control: bool) -> Result<Parameter, ParseError> 
     } else {
         Ok(Parameter::Positional(parse_value_token(token)))
     }
+}
+
+pub(crate) fn grouped_values(raw: &str, label: &str) -> Result<Vec<Value>, String> {
+    fn nested(
+        raw: &str,
+        label: &str,
+        depth: usize,
+        remaining: &mut usize,
+    ) -> Result<Vec<Value>, String> {
+        if depth > 32 {
+            return Err(format!("{label} exceeds 32 group/unary levels"));
+        }
+        l400::cl::tokenize(raw)
+            .map_err(|e| e.message)?
+            .into_iter()
+            .map(|token| {
+                *remaining = remaining
+                    .checked_sub(1)
+                    .ok_or_else(|| format!("{label} exceeds 256 tokens"))?;
+                if let Some(inner) = token.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
+                    Ok(Value::List(nested(inner, label, depth + 1, remaining)?))
+                } else {
+                    Ok(parse_value_token(&token))
+                }
+            })
+            .collect()
+    }
+    let mut remaining = 256;
+    nested(raw, label, 0, &mut remaining)
 }
 
 pub(crate) fn parse_value_token(token: &str) -> Value {

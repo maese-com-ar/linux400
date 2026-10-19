@@ -72,12 +72,17 @@ escalares explícitas en el backend C: capacidad UTF-8 para CHAR, precisión/esc
 DEC y rangos INT exactos, entrada/asignación con CPF0006 sin copia parcial,
 símbolos y diagnósticos ubicados. Conserva formas legacy sin LEN y contratos
 de recibos particulares. Los104 casos v0.1 tienen ejecución propia; la ABI
-in/out, aritmética VALUE y los demás circuitos generales siguen abiertos.
+in/out y los demás circuitos generales siguen abiertos.
 
 [D07J](architecture/D07J-cl-logical-conditions.md) implementa composición de
 condiciones con grupos, *NOT/*AND/*OR, precedencia y cortocircuito. Conserva CPF
 antes de ramas/cuerpos si falla una comparación ejecutada y diagnostica símbolos
-anidados o gramática inválida antes de artefactos. La aritmética VALUE sigue abierta.
+anidados o gramática inválida antes de artefactos.
+
+[D07K](architecture/D07K-cl-exact-arithmetic.md) implementa expresiones VALUE/VAL
+con suma/resta/producto/división exactos, grupos y signos, sin redondeo/truncamiento.
+Conserva destino/CPF y default omitido; registra la enmienda S06 al catálogo previo.
+Referencia/salida/registros, otros lenguajes y los demás circuitos originales siguen abiertos.
 
 ## Capacidades disponibles
 

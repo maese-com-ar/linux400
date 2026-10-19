@@ -2,28 +2,9 @@
 use crate::ast::{Condition, RelationalOperator, Statement, Value};
 
 const MAX_DEPTH: usize = 32;
-const MAX_TOKENS: usize = 256;
 
 pub fn values(raw: &str) -> Result<Vec<Value>, String> {
-    fn nested(raw: &str, depth: usize, remaining: &mut usize) -> Result<Vec<Value>, String> {
-        if depth > MAX_DEPTH {
-            return Err("COND exceeds 32 group/unary levels".into());
-        }
-        l400::cl::tokenize(raw)
-            .map_err(|e| e.message)?
-            .into_iter()
-            .map(|token| {
-                *remaining = remaining.checked_sub(1).ok_or("COND exceeds 256 tokens")?;
-                if let Some(inner) = token.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
-                    Ok(Value::List(nested(inner, depth + 1, remaining)?))
-                } else {
-                    Ok(crate::parser::parse_value_token(&token))
-                }
-            })
-            .collect()
-    }
-    let mut remaining = MAX_TOKENS;
-    nested(raw, 0, &mut remaining)
+    crate::parser::grouped_values(raw, "COND")
 }
 
 fn logical(value: &Value, operator: &str) -> bool {

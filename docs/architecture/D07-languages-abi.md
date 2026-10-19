@@ -11,6 +11,10 @@ los incrementos previos siguientes conservan su alcance histórico.
 [D07J](D07J-cl-logical-conditions.md) añade grupos y *NOT/*AND/*OR al backend C,
 con cortocircuito y CPF preservado. No implementa aritmética ni cambia la ABI.
 
+[D07K](D07K-cl-exact-arithmetic.md) incorpora VALUE/VAL aritmético exacto en C,
+con dominio acotado, precedencia, grupos/unarios y preservación de destino/CPF.
+La ABI de referencia y los adapters generales continúan pendientes.
+
 [D07B](D07B-cl-numeric-conditions.md) corrige la comparación numérica del
 backend C de CL, sin cambiar la ABI de resultados o parámetros. La representación
 numérica tipada general sigue pendiente.

@@ -2,6 +2,56 @@
 
 Revisión: 2026-10-19. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Expresiones aritméticas CL exactas —2026-10-19
+
+Base446eafd93b3857bbae07b60d9b6739a94f11255c, árbol
+4d309e1947f91d53987ca64d3fca6569cda28491,529 entradas. Delta lógico233937bytes,
+SHA256b9e839f8f41197f4464bd27019b6b41c964ff3fe89b053a72a69ea2197f3badb,
+restaurado sobre fullbaseae4db37 con fsck y529 blobs/modos/SHA256 verificados.
+Se preservan26 archivos/22 checkpoints, fuentes paralelas y once staged;
+54 commits originales ausentes siguen ausentes. Sin nuevas dependencias,
+instalaciones, contenedores, credenciales, uploads, GitHub o cambios del host.
+PostgreSQL actual, Db2 opcional; integración futura exclusivamente a develop.
+
+[D07K](../architecture/D07K-cl-exact-arithmetic.md) incorpora VALUE/VAL con
+suma/resta/producto/división exactos, signos/grupos/precedencia, sin redondear ni
+truncar. Coeficientes acotados y texto canónico explícito; conserva copia simple,
+destino ante fallo, CPF/monitores y default omitido. Unidades de expresión
+evalúan hojas antes del siguiente subárbol y comprueban estado por nodo. Parser
+común acota256 tokens/32 niveles; LLVM rechaza el lowering no implementado.
+ABI/metadata62 y formatos no cambian. Contrato previo y aclaración crudo1023bytes
+están conservados antes de la aceptación; no se expande1e1000000.
+
+PASS:957 Rust (59 clc, cuatro unidades nuevas),89 Python, terminal80x24 y peers
+negativos6; build locked/offline y Clippy estricto. Helper privado1075 casos de
+Fraction, repetidos con AddressSanitizer/UBSan: ambos PASS, con stub de estado,
+sin confundirlos con aceptación runtime ni contarlos dos veces. Sonda nativa26
+checks con148 operaciones, precedencia/unarios, once destinos, defaults, loops,
+once rechazos de gramática/símbolos/límites y tres límites válidos. SRC/CALL suma
+un centavo por encima de2^53 en el mismo job; división por cero evita escritura,
+caller MONMSG, reemplazo inválido con ELF/ID intactos y reinicio privado probados.
+
+Regresiones:104 declaraciones con enmienda0.2-S06 explícita,37 lógica y49
+numéricas con sus oráculos internos; RC/DDS67/smokes/backup frío/upgrade PASS,
+sin duplicar conteos. El catálogo v0.1 original queda byte-idéntico: S06 ahora
+ejecuta suma válida y produce1, no se presenta como rechazo. Se ejecuta el driver
+con --arithmetic y la enmienda aparece en su evidencia. FAIL inicial de sonda:
+sentinel `kept` no citado se normalizaba a KEPT; se cita para comprobar bytes
+esperados. Se conserva el fallo y la posterior corrida26 PASS. Sin FAIL final.
+
+Reserva256MiB preservada, mínimo2967867392bytes. Presupuesto previo256MiB build,
+16MiB delta y1GiB /tmp; no fue necesario limpiar más cachés. Evidencia
+evidence/cl-arithmetic-20261019/VALIDATION.json; delta acumulativo
+linux400-cl-arithmetic-incremental-20261019.tar.gz requiere fullbaseae4db37 y
+registra restauración completa en cl-arithmetic-incremental-verification.json.
+No requiere los dos deltas anteriores para recuperar fuentes, pero se preservan.
+
+Continúa verificación original de RUNPTY/prioridades/aging y demás circuitos
+independientes. ABI referencia/salida/registros, RPG/COBOL/SQL integrado, módulos,
+DSPF/PRTF y requisitos operacionales siguen abiertos. No aceptación de producto,
+ISO/rootfs/instalación/full/ARM64, PostgreSQL nuevo, matriz positiva de UID,
+persistencia/disco/reboot o cuotas externas; BPF y QEMU se omiten por RC.
+
 ## Condiciones lógicas CL con cortocircuito —2026-10-19
 
 Base2ff6ca429b8c21db636eca61520f1c0769493601, árbol

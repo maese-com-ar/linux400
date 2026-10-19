@@ -1,3 +1,4 @@
+mod arithmetic;
 mod assignment;
 mod data_area;
 mod fifo;
@@ -106,6 +107,9 @@ fn first_value(command: &crate::ast::Command, key: &str, fallback: &str) -> crat
 }
 
 fn generate_assignment(variable: &str, value: &crate::ast::Value) -> String {
+    if matches!(value, Value::List(_)) {
+        return arithmetic::assignment(variable, value);
+    }
     let id = sanitize_c_identifier(variable);
     format!(
         "l400_cl_assign_typed(var_{id}, sizeof(var_{id}), {}, l400_kind_{id}, l400_width_{id}, l400_scale_{id});",
@@ -1088,9 +1092,9 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
         + &data_area::metadata(ast);
 
     let helpers = format!(
-        "{}\n{}\n{}",
+        "{}\n{}\n{}\n{}",
         assignment::C_SOURCE,
-        if has_numeric_conditions(&ast.statements, &numeric_variables) {
+        if has_numeric_conditions(&ast.statements, &numeric_variables) || arithmetic::used(ast) {
             numeric::C_SOURCE
         } else {
             ""
@@ -1099,7 +1103,12 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
             ""
         } else {
             data_area::C_SOURCE
-        }
+        },
+        if arithmetic::used(ast) {
+            arithmetic::C_SOURCE
+        } else {
+            ""
+        },
     );
 
     format!(
@@ -1175,6 +1184,9 @@ impl Compiler {
         // 3. Generar código objeto
         #[cfg(feature = "llvm-backend")]
         {
+            if arithmetic::used(&ast) {
+                return Err("Assignment arithmetic requires the C backend; LLVM lowering is not implemented".into());
+            }
             if crate::conditions::has_composition(&ast.statements) {
                 return Err("Logical condition composition requires the C backend; LLVM lowering is not implemented".into());
             }

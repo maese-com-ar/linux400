@@ -3,6 +3,7 @@ pub mod codegen;
 pub mod compiler;
 pub mod conditions;
 pub mod declarations;
+pub mod expressions;
 pub mod parser;
 
 use clap::Parser;
