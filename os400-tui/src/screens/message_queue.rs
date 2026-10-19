@@ -255,6 +255,26 @@ impl MessageQueue {
         }
         Ok(rows)
     }
+    fn prompt(&mut self) -> ScreenResult {
+        if self.table.has_options() {
+            self.status = "Review or cancel row options before opening F4 parameters.".into();
+            return ScreenResult::none();
+        }
+        let mut args = vec!["DSPMSG".to_string()];
+        let queue = if self.choosing_queue {
+            self.queue_input.value.trim()
+        } else {
+            self.queue.as_str()
+        };
+        if !queue.is_empty() {
+            args.push(format!("MSGQ({})", l400::cl::quote_value(queue)));
+        }
+        if let Some(number) = self.filter {
+            args.push(format!("MSGKEY({number})"));
+        }
+        args.extend(self.selection.arguments());
+        ScreenResult::with_data(super::ScreenId::CommandPrompt, args.join(" "))
+    }
     fn fail(&mut self, error: impl Into<String>) {
         self.fresh = false;
         self.status = error.into();
@@ -527,7 +547,7 @@ impl Screen for MessageQueue {
                 "Page Up/Down scrolls text. F5 revalidates and reloads. F12 continues, Esc cancels the batch."
             }
             None => {
-                "4=Admin delete history, 5=Display, 6=Reply, 7=Confirm receipt (keep history). Enter processes options in row order. F5 preserves type/attendance/minimum severity and reloads with current authority."
+                "4=Admin delete history, 5=Display, 6=Reply, 7=Confirm receipt (keep history). Enter processes options in row order. F4 edits queue/number/selection after row options are cleared. F5 preserves type/attendance/minimum severity and reloads with current authority."
             }
         };
         vec![mode.into(), "Read, reply and receipt-confirmation authorities are separate; the service revalidates each. No local fallback or automatic retry after transport failure.".into(), "A new authenticated session may inspect a persisted answer after restart; this UI does not adopt or resume the sender job.".into()]
@@ -542,6 +562,7 @@ impl Screen for MessageQueue {
         if self.choosing_queue {
             match key.code {
                 KeyCode::F(3) | KeyCode::F(12) | KeyCode::Esc => return ScreenResult::back(),
+                KeyCode::F(4) => return self.prompt(),
                 KeyCode::Enter => {
                     let cmd = format!(
                         "DSPMSG MSGQ({})",
@@ -647,6 +668,7 @@ impl Screen for MessageQueue {
                 self.advance();
             }
             KeyCode::F(3) | KeyCode::F(12) | KeyCode::Esc => return ScreenResult::back(),
+            KeyCode::F(4) => return self.prompt(),
             KeyCode::F(5) => self.refresh(),
             KeyCode::Up => self.table.select_prev(),
             KeyCode::Down => self.table.select_next(),
@@ -785,9 +807,23 @@ impl Screen for MessageQueue {
                 HelpAction::new("F12", "Continue"),
                 HelpAction::new("Esc", "Cancel batch"),
             ],
+            None if self.choosing_queue => vec![
+                HelpAction::new("F1", "Help"),
+                HelpAction::new("F3", "Back"),
+                HelpAction::new("F4", "Parameters"),
+                HelpAction::new("F12", "Cancel"),
+            ],
+            None if self.table.has_options() => vec![
+                HelpAction::new("F1", "Help"),
+                HelpAction::new("Enter", "Review options"),
+                HelpAction::new("F3", "Back"),
+                HelpAction::new("F5", "Refresh"),
+                HelpAction::new("F12", "Cancel"),
+            ],
             None => vec![
                 HelpAction::new("F1", "Help"),
                 HelpAction::new("F3", "Back"),
+                HelpAction::new("F4", "Parameters"),
                 HelpAction::new("F5", "Refresh"),
                 HelpAction::new("F12", "Cancel"),
             ],
@@ -802,6 +838,84 @@ mod tests {
     use crate::screens::job_test_support::{server, server_with_optional_response, status};
     use l400::service::{PROTOCOL_VERSION, ResultTable};
     use ratatui::{Terminal, backend::TestBackend};
+    #[test]
+    fn operator_prompt_preserves_exact_queue_key_and_selection_without_reading_again() {
+        let mut message = row(1);
+        message.state = "INFO".into();
+        message.severity = 40;
+        let (_root, session, worker) = server(vec![rows(&[message])]);
+        let mut screen = MessageQueue::new(
+            Some("DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY(1) MSGTYPE(*INFO) ATTENDED(*NO) SEV(40)"),
+            session,
+        );
+        let prompt = screen.handle_key(KeyEvent::from(KeyCode::F(4)));
+        assert_eq!(prompt.next, Some(super::super::ScreenId::CommandPrompt));
+        let data = prompt.data.unwrap();
+        let tokens = l400::cl::tokenize(&data).unwrap();
+        let fields = l400::cl::parse_fields(&tokens[1..].join(" ")).unwrap();
+        assert_eq!(fields.len(), 5);
+        for (key, value) in [
+            ("MSGQ", "QSYS/FIXMSG"),
+            ("MSGKEY", "1"),
+            ("MSGTYPE", "*INFO"),
+            ("ATTENDED", "*NO"),
+            ("SEV", "40"),
+        ] {
+            assert_eq!(fields[key], value);
+        }
+        assert!(screen.rows.len() == 1 && screen.modal.is_none());
+        assert_eq!(worker.join().unwrap().len(), 1);
+    }
+    #[test]
+    fn operator_prompt_entry_preserves_partial_input_without_an_implicit_destination() {
+        let mut screen = MessageQueue::new(None, SessionContext::new(91));
+        let empty = screen.handle_key(KeyEvent::from(KeyCode::F(4)));
+        assert_eq!(empty.data.as_deref(), Some("DSPMSG"));
+        screen.queue_input.value = "QGPL/PARTIAL".into();
+        let prompt = screen.handle_key(KeyEvent::from(KeyCode::F(4)));
+        let tokens = l400::cl::tokenize(&prompt.data.unwrap()).unwrap();
+        assert_eq!(
+            l400::cl::parse_fields(&tokens[1..].join(" ")).unwrap()["MSGQ"],
+            "QGPL/PARTIAL"
+        );
+        assert!(screen.choosing_queue && screen.rows.is_empty());
+        let help = rendered(&mut screen, 80, 24);
+        assert!(help.contains("Parameters") && !help.contains("Refresh"));
+    }
+    #[test]
+    fn operator_prompt_blocks_pending_options_and_does_not_leave_an_active_modal() {
+        let message = row(1);
+        let (_root, session, worker) = server(vec![
+            rows(std::slice::from_ref(&message)),
+            rows(std::slice::from_ref(&message)),
+            rows(&[message]),
+        ]);
+        let mut screen = MessageQueue::new(Some("DSPMSG MSGQ(QSYS/FIXMSG)"), session);
+        key(&mut screen, KeyCode::Char('5'));
+        assert!(!rendered(&mut screen, 132, 27).contains("Parameters"));
+        assert!(
+            screen
+                .handle_key(KeyEvent::from(KeyCode::F(4)))
+                .next
+                .is_none()
+        );
+        assert!(screen.status.contains("row options") && screen.table.has_options());
+        key(&mut screen, KeyCode::Enter);
+        assert!(matches!(screen.modal, Some(Modal::Detail(_))));
+        assert!(
+            screen
+                .handle_key(KeyEvent::from(KeyCode::F(4)))
+                .next
+                .is_none()
+        );
+        assert!(matches!(screen.modal, Some(Modal::Detail(_))));
+        key(&mut screen, KeyCode::F(12));
+        assert_eq!(
+            screen.handle_key(KeyEvent::from(KeyCode::F(4))).next,
+            Some(super::super::ScreenId::CommandPrompt)
+        );
+        assert_eq!(worker.join().unwrap().len(), 3);
+    }
     #[test]
     fn selection_survives_refresh_detail_and_filters_are_not_sent_to_effects() {
         let mut message = row(1);

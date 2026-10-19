@@ -477,3 +477,17 @@ RMV(*YES) exige número/KEY explícitos y criterios neutros; un filtro no neutro
 se rechaza antes de confirmar incluso un recibo retirado. No hay nuevos outputs
 ni cambio del ABI C de recepción. F4 obtiene criterios/defaults de metadata75.
 [Contrato y límites](architecture/D05BD-message-selection.md).
+
+## F4 desde la cola de mensajes
+
+F4 en la lista conserva cola, número opcional, tipo, atención y severidad mínima
+en el formulario compartido. Desde la entrada de cola conserva lo ya escrito;
+si está vacía, exige elegir destino sin asumir QSYSOPR. F12/Esc vuelve a la misma
+pantalla, cuya lista se revalida con la sesión actual. Enter abre la consulta con
+los criterios editados; borrar MSGKEY sólo ocurre por edición explícita.
+
+Primero revisar o cancelar opciones por fila pendientes: F4 no abandona una
+selección ni interrumpe un detalle/reply/confirmación. La ayuda inferior muestra
+la tecla donde es válida. Abrir formulario usa metadata compilada local; la
+consulta ejecutada exige autoridad actual del runtime y no tiene fallback a
+archivos locales cuando falla el servicio. [Contrato D08F](architecture/D08F-message-operator-prompt.md).

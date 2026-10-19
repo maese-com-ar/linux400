@@ -1,6 +1,41 @@
 # Punto de reanudación
 
 
+## 2026-10-19 — D08F: F4 directo de operador en mensajes
+
+Partida698af172b137f0b8af4ce04581992ad480469402. [Contrato](../architecture/D08F-message-operator-prompt.md)
+congelado antes de fuentes. F4 exporta cola/número/selección actual al prompt
+compartido; entrada vacía no inventa destino. Opciones por fila pendientes
+bloquean salida sin perderlas y modales mantienen su manejo. Ayuda inferior
+muestra tecla donde corresponde; entrada de cola no anuncia F5 inoperante.
+Cancelación restaura instancia en App, activate reautoriza misma sesión. Enter
+consulta criterios editados; sólo borrar campo MSGKEY quita selección exacta.
+Abrir formulario usa metadata compilada, no autentica por sí solo catálogo
+remoto. Lecturas enviadas conservan autoridad actual y errores sin fallback.
+
+PASS1107 Rust distintos (694lib/76clc/9creator dentro total),90Python,
+fmt/build/Clippy/terminal80x24 y RC. Cuatro nuevas unidades UI/App dentro total;
+native11 (7 live-main +1 dead-main +3 fixture/historia) verifica80/132,
+F12/retorno/SEV99→40/MSGKEY explícito, consulta40/99 y canary local no leído con
+servicio caído. Bytes de mensajes idénticos. Regresión selección23 PASS. Tests
+RC/focused y predicados no se suman. Gates previos severidad/backup/catálogo de
+698af17 mantienen su revisión de fuente y no se cuentan como nuevo native aquí.
+
+Fallos conservados: primer compile focalizado no tests por helper privado y
+Response no Clone; compartir helpers sólo cfg(test) entre App/screens y crear
+respuestas separadas. Clippy inicial detectó dos clones de slices en fixture;
+corregidos sin allows ni relajar lint. No API de producción ampliada, metadata75,
+formatos9/1/3, CABI, permisos, scheduler, dependencias/lock sin cambio.
+Evidencia formal `evidence/message-operator-prompt-20261019/VALIDATION.json`;
+checkpoint incremental nuevo restaurado y registrado separadamente.
+
+No contenedores nuevos/instalaciones/host/seguridad/credenciales/red/GitHub/
+cuotas/upload/main/tag/release. PG actual, ISO instalada/ARM64/full/cgroups/
+foreignUID/Oracle NOT_EXECUTED. Cuotas y upstream UNKNOWN en esta fase; PR17 draft
+para develop conservado. F05–F13 originales permanecen abiertos, sin demover a
+v2; PostgreSQL actual/Db2 futuro. Continuar trabajo local independiente.
+
+
 ## 2026-10-19 — D05BD: selección compartida de mensajes
 
 Partida a57bc62d9f10706e6b8c79ec16638410c88beac6. [Contrato](../architecture/D05BD-message-selection.md)

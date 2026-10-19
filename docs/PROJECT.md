@@ -7,6 +7,13 @@ los gates heredados UID/mensajes usaron Docker pese a la restricción de esta fa
 Se preservan sus resultados y se corrigen las afirmaciones de «sin contenedores»;
 la validación actual excluye esos drivers. No aceptación instalada/full.
 
+[D08F](architecture/D08F-message-operator-prompt.md) conecta F4 de DSPMSG al
+prompt compartido, conserva cola/número/criterios y sesión, bloquea opciones
+pendientes y mantiene modales/confirmaciones. Cancelar restaura pantalla y
+revalida; entrada de cola no inventa destino ni anuncia F5 inoperante. Sin nuevo
+parser/metadata/ABI/formatos.1107 Rust/90Python y native11/selección23, RC
+local/terminal PASS; no aceptación instalada ni F08 integral.
+
 [D05BD](architecture/D05BD-message-selection.md), metadata75, añade selección
 compartida por tipo/atención/severidad mínima inclusiva en DSPMSG y RCVMSG no
 consumidor. La TUI conserva criterios al refrescar y revalidar acciones; confirma

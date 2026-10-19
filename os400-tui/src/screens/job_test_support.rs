@@ -23,7 +23,7 @@ pub(super) fn job(number: u64, state: JobState, pid: Option<u32>) -> l400::servi
         priority: None,
     }
 }
-pub(super) fn status(code: &str, message: &str) -> Response {
+pub(crate) fn status(code: &str, message: &str) -> Response {
     Response {
         version: PROTOCOL_VERSION,
         code: code.into(),
@@ -73,7 +73,7 @@ pub(super) fn rows(jobs: &[l400::service::JobView]) -> Response {
         ..status("CPF0000", "jobs")
     }
 }
-pub(super) fn server(
+pub(crate) fn server(
     responses: Vec<Response>,
 ) -> (
     tempfile::TempDir,

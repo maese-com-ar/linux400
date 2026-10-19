@@ -8,7 +8,7 @@ pub mod dsp_policy;
 pub mod dtaq_viewer;
 pub mod install_summary;
 #[cfg(test)]
-mod job_test_support;
+pub(crate) mod job_test_support;
 pub mod main_menu;
 pub mod message_queue;
 pub mod object_authority;

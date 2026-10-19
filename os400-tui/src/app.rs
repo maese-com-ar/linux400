@@ -557,6 +557,74 @@ fn parse_member_spec(spec: Option<&str>, session: &SessionContext) -> (String, S
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn message_operator_prompt_cancel_restores_instance_and_revalidates_same_session() {
+        use crate::screens::job_test_support::{server, status};
+        use crossterm::event::KeyCode;
+        use l400::service::ResultTable;
+        let response = || l400::service::Response {
+            tables: vec![ResultTable {
+                columns: [
+                    "NUMBER",
+                    "STATE",
+                    "FROM_UID",
+                    "FROM_PROFILE",
+                    "FROM_JOB",
+                    "TEXT",
+                    "REPLY",
+                    "ATTENDED",
+                    "SEV",
+                ]
+                .map(String::from)
+                .to_vec(),
+                rows: vec![
+                    vec![
+                        "1",
+                        "INFO",
+                        "1000",
+                        "SYNTHETIC",
+                        "job-fixture",
+                        "message-fixture",
+                        "",
+                        "NO",
+                        "40",
+                    ]
+                    .into_iter()
+                    .map(|s| Some(s.into()))
+                    .collect(),
+                ],
+            }],
+            ..status("CPF0000", "messages")
+        };
+        let (_root, session, worker) = server(vec![response(), response()]);
+        let query = "DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY(1) MSGTYPE(*INFO) ATTENDED(*NO) SEV(40)";
+        let mut app = App::new();
+        app.session = session.clone();
+        app.current_screen = Box::new(crate::screens::message_queue::MessageQueue::new(
+            Some(query),
+            session.clone(),
+        ));
+        app.current_screen_id = ScreenId::MessageQueue;
+        app.current_screen_data = Some(query.into());
+        let job = session.snapshot().runtime_job_id;
+        app.handle_key(KeyEvent::from(KeyCode::F(4)));
+        assert_eq!(app.current_screen_id, ScreenId::CommandPrompt);
+        assert_eq!(app.nav_depth(), 1);
+        app.handle_key(KeyEvent::from(KeyCode::F(12)));
+        assert_eq!(app.current_screen_id, ScreenId::MessageQueue);
+        assert_eq!(app.nav_depth(), 0);
+        assert_eq!(app.current_screen_data.as_deref(), Some(query));
+        assert_eq!(session.snapshot().runtime_job_id, job);
+        let requests = worker.join().unwrap();
+        assert_eq!(requests.len(), 2);
+        for request in requests {
+            assert_eq!(request.command, "DSPMSG");
+            let fields = l400::cl::parse_fields(&request.arguments.join(" ")).unwrap();
+            assert_eq!(fields["SEV"], "40");
+            assert_eq!(fields["MSGKEY"], "1");
+            assert_eq!(fields["ATTENDED"], "*NO");
+        }
+    }
 
     #[test]
     fn back_navigation_restores_the_existing_screen() {
