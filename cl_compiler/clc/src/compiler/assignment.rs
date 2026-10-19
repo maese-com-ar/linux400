@@ -58,10 +58,15 @@ static inline int l400_cl_assign_typed(char *output,size_t capacity,const char *
     if(kind==1)valid=valid && length<=width && l400_cl_utf8(value,length);
     else if(kind==2)valid=valid && l400_cl_decimal_value(value,width,scale);
     else if(kind==3)valid=valid && l400_cl_integer_value(value,width);
+    else if(kind==4)valid=valid && width==1 && scale==0 && length==1 && (value[0]=='0' || value[0]=='1');
     else if(kind!=0)valid=0;
     if(!valid) {l400_set_status_cpf("CPF0006");return 0;}
     memmove(output,value,length+1);
     return 1;
+}
+static inline int l400_cl_logical_test(const char *value) {
+    if(!value || (value[0]!='0' && value[0]!='1') || value[1]!=0) {l400_set_status_cpf("CPF0006");return 0;}
+    return value[0]=='1';
 }
 static inline int l400_cl_assign(char *output,size_t capacity,const char *value) {
     return l400_cl_assign_typed(output,capacity,value,0,0,0);
@@ -208,5 +213,67 @@ int main(void) {{
                 "{text}"
             );
         }
+    }
+    fn logical_program(source: &str, arguments: &[&str]) -> (bool, String) {
+        let (ok, text) = program(source, arguments);
+        let mut text = text
+            .lines()
+            .filter(|line| !line.is_empty() && !line.starts_with("[clc] "))
+            .collect::<Vec<_>>()
+            .join("\n");
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        (ok, text)
+    }
+    #[test]
+    fn logical_scalars_validate_exact_domain_before_body_and_skip_supplied_defaults() {
+        let source = "PGM PARM(&F)\nDCL VAR(&F) TYPE(*LGL)\nSNDPGMMSG MSG(&F)\nENDPGM\n";
+        for value in ["0", "1"] {
+            let (ok, text) = logical_program(source, &[value]);
+            assert!(ok && text.trim() == value, "{text}");
+        }
+        let (ok, text) = logical_program(source, &[]);
+        assert!(ok && text.trim() == "0", "{text}");
+        for value in [
+            "", "2", "01", "+1", "-0", "1.0", "true", "*ON", " 1", "1 ", "é",
+        ] {
+            let (ok, text) = logical_program(source, &[value]);
+            assert!(!ok && text == "RETURN:CPF0006\n", "{value:?}: {text}");
+        }
+        let invalid_default = source.replace("TYPE(*LGL)", "TYPE(*LGL) LEN(1) VALUE('2')");
+        let (ok, text) = logical_program(&invalid_default, &["1"]);
+        assert!(ok && text.trim() == "1", "{text}");
+        let (ok, text) = logical_program(&invalid_default, &[]);
+        assert!(!ok && text.contains("RETURN:CPF0006"), "{text}");
+    }
+    #[test]
+    fn logical_assignment_failure_is_atomic_and_arithmetic_result_obeys_domain() {
+        let source = "PGM\nDCL VAR(&F) TYPE(*LGL) VALUE(1)\nCHGVAR VAR(&F) VALUE('2')\nMONMSG MSGID(CPF0006) EXEC(SNDPGMMSG MSG(&F))\nCHGVAR VAR(&F) VALUE(&F - 1)\nSNDPGMMSG MSG(&F)\nCHGVAR VAR(&F) VALUE(1 + 1)\nMONMSG MSGID(CPF0006) EXEC(SNDPGMMSG MSG(&F))\nENDPGM\n";
+        let (ok, text) = logical_program(source, &[]);
+        assert!(ok && text == "1\n0\n0\n", "{text}");
+    }
+    #[test]
+    fn logical_conditions_short_circuit_and_uninitialized_error_never_selects_a_branch() {
+        for (value, operator, expected) in [("0", "*AND", "NO"), ("1", "*OR", "YES")] {
+            let source = format!(
+                "PGM\nDCL VAR(&F) TYPE(*LGL) VALUE({value})\nIF COND(1 *EQ 0) THEN(DO)\nDCL VAR(&U) TYPE(*LGL)\nENDDO\nIF COND(&F {operator} &U) THEN(DO)\nSNDPGMMSG MSG('YES')\nELSE\nSNDPGMMSG MSG('NO')\nENDDO\nENDPGM\n"
+            );
+            let (ok, text) = logical_program(&source, &[]);
+            assert!(ok && text.trim() == expected, "{text}");
+        }
+        for condition in ["&U", "*NOT &U", "&U *OR (1 *EQ 1)"] {
+            let source = format!(
+                "PGM\nIF COND(1 *EQ 0) THEN(DO)\nDCL VAR(&U) TYPE(*LGL)\nENDDO\nIF COND({condition}) THEN(DO)\nSNDPGMMSG MSG('WRONG')\nELSE\nSNDPGMMSG MSG('ALSO_WRONG')\nENDDO\nENDPGM\n"
+            );
+            let (ok, text) = logical_program(&source, &[]);
+            assert!(!ok && text == "RETURN:CPF0006\n", "{text}");
+        }
+    }
+    #[test]
+    fn logical_bare_conditions_preserve_pretest_loops_and_truth_composition() {
+        let source = "PGM\nDCL VAR(&F) TYPE(*LGL) VALUE(1)\nDOWHILE COND(&F)\nSNDPGMMSG MSG('ONCE')\nCHGVAR VAR(&F) VALUE(0)\nENDDO\nDOUNTIL COND(*NOT &F)\nSNDPGMMSG MSG('NEVER')\nENDDO\nIF COND(*NOT &F *AND (1 *EQ 1)) THEN(SNDPGMMSG MSG('TRUE'))\nENDPGM\n";
+        let (ok, text) = logical_program(source, &[]);
+        assert!(ok && text == "ONCE\nTRUE\n", "{text}");
     }
 }

@@ -54,6 +54,15 @@ impl Parser<'_> {
             self.at += 1;
             return parse_at(values, depth + 1);
         }
+        if let Some(Value::Variable(name)) = self.values.get(self.at)
+            && self
+                .values
+                .get(self.at + 1)
+                .is_none_or(|next| logical(next, "*AND") || logical(next, "*OR"))
+        {
+            self.at += 1;
+            return Ok(Condition::Logical(name.clone()));
+        }
         let Some(values) = self.values.get(self.at..self.at + 3) else {
             return Err("COND requires: left operator right, or a parenthesized condition".into());
         };
@@ -108,6 +117,23 @@ pub fn parse(value: &Value) -> Result<Condition, String> {
     match value {
         Value::List(values) => parse_at(values, 0),
         value => parse_at(std::slice::from_ref(value), 0),
+    }
+}
+
+pub fn validate_logical_types(
+    condition: &Condition,
+    logical: &std::collections::BTreeSet<String>,
+) -> Result<(), String> {
+    match condition {
+        Condition::Logical(name) if !logical.contains(name) => Err(format!(
+            "Bare COND operand &{name} requires an explicit TYPE(*LGL) declaration"
+        )),
+        Condition::And(left, right) | Condition::Or(left, right) => {
+            validate_logical_types(left, logical)?;
+            validate_logical_types(right, logical)
+        }
+        Condition::Not(inner) => validate_logical_types(inner, logical),
+        _ => Ok(()),
     }
 }
 

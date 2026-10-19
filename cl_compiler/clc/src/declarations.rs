@@ -8,12 +8,14 @@ pub enum Spec {
     Character(usize),
     Decimal(usize, usize),
     Integer(usize),
+    Logical,
 }
 
 impl Spec {
     pub fn capacity(self) -> usize {
         match self {
             Self::Character(n) => n + 1,
+            Self::Logical => 2,
             _ => 1024,
         }
     }
@@ -23,6 +25,7 @@ impl Spec {
             Self::Character(n) => (1, n, 0),
             Self::Decimal(p, s) => (2, p, s),
             Self::Integer(n) => (3, n, 0),
+            Self::Logical => (4, 1, 0),
         }
     }
 }
@@ -99,9 +102,11 @@ pub fn normalize(command: &mut Command) -> Result<(), String> {
             {
                 let kind = match value {
                     Value::Keyword(v) | Value::StringLiteral(v) => v.to_ascii_uppercase(),
-                    _ => return Err("DCL TYPE requires a literal *CHAR, *DEC, or *INT".into()),
+                    _ => {
+                        return Err("DCL TYPE requires a literal *CHAR, *DEC, *INT, or *LGL".into());
+                    }
                 };
-                if !["*CHAR", "*DEC", "*INT"].contains(&kind.as_str()) {
+                if !["*CHAR", "*DEC", "*INT", "*LGL"].contains(&kind.as_str()) {
                     return Err(format!("DCL TYPE({kind}) is not implemented"));
                 }
                 *value = Value::Keyword(kind);
@@ -112,6 +117,12 @@ pub fn normalize(command: &mut Command) -> Result<(), String> {
 }
 
 pub fn specification(command: &Command, fifo_length: bool) -> Result<Spec, String> {
+    if matches!(named(command,"TYPE"),Some(Value::Keyword(kind)) if kind=="*LGL") {
+        if named(command, "LEN").is_some_and(|v| integer(v) != Some(1)) {
+            return Err("DCL *LGL requires omitted LEN or literal LEN(1)".into());
+        }
+        return Ok(Spec::Logical);
+    }
     let Some(length) = named(command, "LEN") else {
         return Ok(Spec::Legacy);
     };
@@ -184,6 +195,7 @@ pub fn validate(commands: &[Command], formals: &[String]) -> Result<(), (usize, 
     let mut names = BTreeSet::new();
     let mut storage = BTreeMap::new();
     let mut declarations = BTreeSet::new();
+    let mut logical = BTreeSet::new();
     let pgm_index = commands.iter().position(|c| c.name == "PGM").unwrap_or(0);
     let programs: Vec<_> = commands
         .iter()
@@ -252,8 +264,11 @@ pub fn validate(commands: &[Command], formals: &[String]) -> Result<(), (usize, 
         }
         storage.insert(id, name.clone());
         names.insert(name.clone());
-        specification(command, fifo.contains(name) && !formals.contains(name))
+        let spec = specification(command, fifo.contains(name) && !formals.contains(name))
             .map_err(|message| (index, message))?;
+        if spec == Spec::Logical {
+            logical.insert(name.clone());
+        }
     }
     fn variables(value: &Value, result: &mut Vec<String>) {
         match value {
@@ -286,5 +301,109 @@ pub fn validate(commands: &[Command], formals: &[String]) -> Result<(), (usize, 
             }
         }
     }
+    for (index, command) in commands.iter().enumerate() {
+        if matches!(command.name.as_str(), "IF" | "DOWHILE" | "DOUNTIL")
+            && let Some(value) = named(command, "COND")
+        {
+            let condition = crate::conditions::parse(value).map_err(|message| (index, message))?;
+            crate::conditions::validate_logical_types(&condition, &logical)
+                .map_err(|message| (index, message))?;
+        }
+        let outputs: &[&str] = match command.name.as_str() {
+            "RCVMSG" => &["KEYVAR", "STATE", "MSG", "RPY", "DELIVERY"],
+            "L400WAITMSG" => &["RPY", "STATE"],
+            "SNDPGMMSG" => &["KEYVAR"],
+            "RCVDTAQ" => &["HEXVAR", "LENVAR"],
+            _ => &[],
+        };
+        for key in outputs {
+            if let Some(Value::Variable(name)) = named(command, key)
+                && logical.contains(name)
+            {
+                return Err((
+                    index,
+                    format!(
+                        "{} {key} cannot write an untyped receipt into *LGL &{name}",
+                        command.name
+                    ),
+                ));
+            }
+        }
+    }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn logical_spec_types_conditions_and_receipt_destinations_are_strict_before_artifacts() {
+        for len in ["", "LEN(1)"] {
+            let ast = crate::parser::parse_file(&format!(
+                "PGM\nDCL VAR(&F) TYPE(*LGL) {len}\nIF COND(&F) THEN(SNDPGMMSG MSG(&F))\nENDPGM\n"
+            ))
+            .unwrap();
+            assert_eq!(specs(&ast)["F"], Spec::Logical);
+        }
+        for (condition, accepted) in [
+            (format!("{}&F", "*NOT ".repeat(32)), true),
+            (format!("{}&F", "*NOT ".repeat(33)), false),
+            (format!("*NOT {}", vec!["&F"; 128].join(" *OR ")), true),
+            (vec!["&F"; 129].join(" *OR "), false),
+        ] {
+            let source = format!(
+                "PGM\nDCL VAR(&F) TYPE(*LGL)\nIF COND({condition}) THEN(SNDPGMMSG MSG(ok))\nENDPGM\n"
+            );
+            assert_eq!(crate::parser::parse_file(&source).is_ok(), accepted);
+        }
+        for len in ["LEN(0)", "LEN(2)", "LEN(1 0)", "LEN(&F)"] {
+            let e =
+                crate::parser::parse_file(&format!("PGM\nDCL VAR(&F) TYPE(*LGL) {len}\nENDPGM\n"))
+                    .unwrap_err();
+            assert_eq!(e.cpf(), "CPF0006");
+            assert_eq!(e.line(), Some(2));
+        }
+        for kind in ["*CHAR", "*DEC", "*INT"] {
+            assert!(crate::parser::parse_file(&format!("PGM\nDCL VAR(&F) TYPE({kind})\nIF COND(&F) THEN(SNDPGMMSG MSG('bad'))\nENDPGM\n")).is_err());
+        }
+        for (command, key) in [
+            ("RCVMSG", "MSG"),
+            ("RCVMSG", "RPY"),
+            ("RCVMSG", "STATE"),
+            ("RCVMSG", "DELIVERY"),
+            ("RCVMSG", "KEYVAR"),
+            ("L400WAITMSG", "RPY"),
+            ("L400WAITMSG", "STATE"),
+            ("SNDPGMMSG", "KEYVAR"),
+            ("RCVDTAQ", "HEXVAR"),
+            ("RCVDTAQ", "LENVAR"),
+        ] {
+            let e = crate::parser::parse_file(&format!(
+                "PGM\nDCL VAR(&F) TYPE(*LGL)\n{command} {key}(&F)\nENDPGM\n"
+            ))
+            .unwrap_err();
+            assert_eq!(e.cpf(), "CPF0006");
+            assert_eq!(e.line(), Some(3));
+        }
+    }
+    #[test]
+    fn unsupported_control_parameters_never_discard_a_branch_silently() {
+        for command in [
+            "IF COND(1 *EQ 1) THEN(SNDPGMMSG MSG('ok')) ELSE(SNDPGMMSG MSG('discarded'))",
+            "IF COND(1 *EQ 1) THEN(DO) EXTRA(x)",
+            "DOWHILE COND(1 *EQ 1) EXTRA(x)",
+            "DO PARM(x)",
+            "ENDPGM EXTRA(x)",
+            "ELSE CMD(SNDPGMMSG MSG(ignored))",
+            "ENDDO EXTRA(x)",
+        ] {
+            let e = crate::parser::parse_file(&format!("PGM\n{command}\nENDPGM\n")).unwrap_err();
+            assert_eq!(
+                (e.cpf(), e.line(), e.column()),
+                ("CPF0006", Some(2), Some(1)),
+                "{command}"
+            );
+            assert!(e.to_string().contains("unsupported control parameter"));
+        }
+    }
 }

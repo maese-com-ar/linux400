@@ -327,6 +327,23 @@ fn parse_command_line(line: &str) -> Result<Command, ParseError> {
         )));
     }
     crate::declarations::normalize(&mut command).map_err(ParseError::new)?;
+    let control: Option<&[&str]> = match command.name.as_str() {
+        "IF" => Some(&["COND", "THEN"]),
+        "DOWHILE" | "DOUNTIL" => Some(&["COND"]),
+        "DO" | "ENDPGM" | "ELSE" | "ENDDO" => Some(&[]),
+        _ => None,
+    };
+    if let Some(allowed) = control
+        && command
+            .parameters
+            .iter()
+            .any(|p| !matches!(p,Parameter::Named(key,_) if allowed.contains(&key.as_str())))
+    {
+        return Err(ParseError::new(format!(
+            "{} has an unsupported control parameter",
+            command.name
+        )));
+    }
     Ok(command)
 }
 

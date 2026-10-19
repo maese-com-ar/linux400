@@ -34,6 +34,7 @@ def main():
     parser.add_argument("--bin-dir", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--arithmetic", action="store_true", help="Apply explicit v0.2 S06 amendment: supported addition now succeeds")
+    parser.add_argument("--logical", action="store_true", help="Apply explicit v0.3 S08 amendment: scalar LGL default0 succeeds")
     args = parser.parse_args()
     if args.evidence.exists():
         parser.error("Preserve existing evidence; choose a new path")
@@ -50,6 +51,7 @@ def main():
         "catalog_sha256": hashlib.sha256(catalog_path.read_bytes()).hexdigest(),
         "cases": {name: {"status": "NO_EJECUTADO", "observations": []} for name in cases},
         "commands": [], "sources": {},
+        "logical_amendment": {"version": "0.3-S08", "case": "S08", "expected": "DCL TYPE(*LGL) default0 succeeds; original v0.1 catalog retained"} if args.logical else None,
         "amendment": {"version": "0.2-S06", "case": "S06", "expected": "VALUE(&A + 1) succeeds, yielding1 from initial0; historical v0.1 rejection retained in original catalog"} if args.arithmetic else None,
     }
     child = session = None
@@ -142,7 +144,11 @@ def main():
                 scalar("S06", "TYPE(*DEC) LEN(4 2)", "1", "0", statement="CHGVAR VAR(&A) VALUE(&A + 1)")
             else:
                 invalid("S06", "DCL VAR(&A) TYPE(*DEC) LEN(4 2)\nCHGVAR VAR(&A) VALUE(&A + 1)", 3)
-            invalid("S08", "DCL VAR(&A) TYPE(*LGL)")
+            if args.logical:
+                result = native("S08", "PGM\nDCL VAR(&A) TYPE(*LGL)\nSNDPGMMSG MSG('VALUE_BEGIN')\nSNDPGMMSG MSG(&A)\nSNDPGMMSG MSG('VALUE_END')\nENDPGM\n")
+                check("S08", "explicit v0.3 amendment: scalar logical default0", output_value(result["stdout"]) == "0")
+            else:
+                invalid("S08", "DCL VAR(&A) TYPE(*LGL)")
             invalid("S12", "DCL VAR(&A) TYPE(&DYNAMIC) LEN(4)")
             invalid("S13", "DCL VAR(&A) TYPE(*DECIMAL) LEN(4 2)")
             invalid("S15", "DCL VAR(&A) LEN(4)")

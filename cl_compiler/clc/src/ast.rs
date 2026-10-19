@@ -47,6 +47,7 @@ pub enum Statement {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Condition {
+    Logical(String),
     Relational {
         left: Value,
         operator: String,

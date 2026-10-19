@@ -36,6 +36,12 @@ Readback de persistencia incierta bloquea el store hasta reopen y evita
 sobrescribir historia desconocida. Native CLI/CL/race/restart verificados;
 rename con referencias y administración operacional completa permanecen abiertos.
 
+[D07L](architecture/D07L-cl-logical-scalars.md) añade *LGL escalar CL C con dominio
+exacto0/1, condiciones bare tipadas, asignaciones/entry protegidos y recibo completo
+de área lógica que conserva valor ante error. Controles no implementados ya no
+descartan ramas silenciosamente. ABI/lenguajes generales y aceptación instalada
+siguen abiertos; el catálogo histórico104 se conserva con enmiendas explícitas.
+
 Continuación Cloud 2026-10-18: recuperación de fuentes respaldada y restaurada
 independientemente. El historial interactivo utiliza páginas privadas inmutables,
 con secuencias globales y consultas FROM acotadas; conserva compatibilidad legacy

@@ -1,4 +1,4 @@
-//! Conservative typed decimal receipt. No general CL numeric storage ABI.
+//! Typed logical/decimal area receipts, without a general public CL storage ABI.
 use super::*;
 
 pub(super) fn specification(declaration: &crate::ast::Command) -> Result<(usize, usize), String> {
@@ -58,6 +58,17 @@ static int l400_cl_area_field(unsigned int column,char *buffer,unsigned int capa
     unsigned int used=0;
     return l400_result_cstring(0,0,column,(unsigned char*)buffer,capacity,&used)==0
         && used<capacity && buffer[used]==0 && memchr(buffer,0,used)==NULL;
+}
+static inline void l400_cl_logical_area_value(char *output,size_t capacity) {
+    char kind[8]={0},length[4]={0},position[4]={0},selected[4]={0},value[2]={0};
+    int valid=output && capacity>=2 && l400_cl_area_field(0,kind,sizeof(kind)) && strcmp(kind,"*LGL")==0
+        && l400_cl_area_field(1,length,sizeof(length)) && strcmp(length,"1")==0
+        && l400_cl_area_field(2,position,sizeof(position)) && strcmp(position,"1")==0
+        && l400_cl_area_field(3,selected,sizeof(selected)) && strcmp(selected,"1")==0
+        && l400_cl_area_field(4,value,sizeof(value))
+        && (value[0]=='0' || value[0]=='1') && value[1]==0;
+    if(!valid) {l400_set_status_cpf("CPF0006");return;}
+    memcpy(output,value,2);
 }
 static void l400_cl_decimal_area_value(char *output,size_t capacity,unsigned int precision,unsigned int scale) {
     char kind[8]={0},length[4]={0},position[4]={0},selected[4]={0},value[67]={0},p[4]={0},s[4]={0};
@@ -177,6 +188,18 @@ int main(void){
  char maximum[67]="-0.";memset(maximum+3,'9',63);maximum[66]=0;
  fields[1]="63";fields[3]="63";fields[4]=maximum;fields[5]="63";fields[6]="63";
  cpf=0;l400_cl_decimal_area_value(out,sizeof(out),63,63);assert(cpf==0&&strlen(out)==66&&strcmp(out,maximum)==0);
+ fields[0]="*LGL";fields[1]="1";fields[2]="1";fields[3]="1";fields[4]="1";fields[5]=NULL;fields[6]=NULL;
+ struct {char flag[2];char canary[5];} logical={"0","SAFE"};
+ cpf=0;l400_cl_logical_area_value(logical.flag,sizeof(logical.flag));assert(cpf==0&&!strcmp(logical.flag,"1")&&!strcmp(logical.canary,"SAFE"));
+ const char *logical_bad[]={"","2","01","+1","-0","true"," 1","1 ","1.0"};
+ for(unsigned int i=0;i<sizeof(logical_bad)/sizeof(logical_bad[0]);i++){fields[4]=logical_bad[i];cpf=0;l400_cl_logical_area_value(logical.flag,2);assert(cpf==6&&!strcmp(logical.flag,"1")&&!strcmp(logical.canary,"SAFE"));}
+ fields[4]="0";
+ for(unsigned int i=0;i<5;i++){const char *saved=fields[i];fields[i]=NULL;cpf=0;l400_cl_logical_area_value(logical.flag,2);assert(cpf==6&&!strcmp(logical.flag,"1"));fields[i]=saved;}
+ const char *logical_wrong[]={"*CHAR","01","2","0","x"};
+ for(unsigned int i=0;i<5;i++){const char *saved=fields[i];fields[i]=logical_wrong[i];cpf=0;l400_cl_logical_area_value(logical.flag,2);assert(cpf==6&&!strcmp(logical.flag,"1"));fields[i]=saved;}
+ for(unsigned int cap=0;cap<2;cap++){cpf=0;l400_cl_logical_area_value(logical.flag,cap);assert(cpf==6&&!strcmp(logical.flag,"1"));}
+ cpf=0;l400_cl_logical_area_value(NULL,2);assert(cpf==6);
+ cpf=0;l400_cl_logical_area_value(logical.flag,2);assert(cpf==0&&!strcmp(logical.flag,"0")&&!strcmp(logical.canary,"SAFE"));
  return 0;
 }
 "#;

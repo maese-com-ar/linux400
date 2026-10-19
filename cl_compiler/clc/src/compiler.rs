@@ -284,7 +284,10 @@ fn inquiry_call(command: &crate::ast::Command) -> String {
     let mut code = String::from("{ ");
     for (name, _) in outputs {
         if let Some(Value::Variable(var)) = named_param(command, name) {
-            code.push_str(&format!("var_{}[0]=0; ", sanitize_c_identifier(var)));
+            code.push_str(&format!(
+                "if(l400_kind_{0}!=4) var_{0}[0]=0; ",
+                sanitize_c_identifier(var)
+            ));
         }
     }
     code.push_str(&runtime_command_call(&forwarded).replacen(
@@ -296,7 +299,7 @@ fn inquiry_call(command: &crate::ast::Command) -> String {
         if let Some(Value::Variable(var)) = named_param(command, name) {
             let var = sanitize_c_identifier(var);
             if command.name == "RTVDTAARA" {
-                code.push_str(&format!(" if(l400_last_cpf_code()==0 && l400_da_{var}_precision!=0) {{ l400_cl_decimal_area_value(var_{var},sizeof(var_{var}),l400_da_{var}_precision,l400_da_{var}_scale); }} else if(l400_last_cpf_code()==0) {{ unsigned int length=0; if(l400_result_cstring(0,0,{column},(unsigned char*)var_{var},sizeof(var_{var}),&length)!=0) {{ var_{var}[0]=0; l400_set_status_cpf(\"CPF0006\"); }} }}"));
+                code.push_str(&format!(" if(l400_last_cpf_code()==0 && l400_kind_{var}==4) {{ l400_cl_logical_area_value(var_{var},sizeof(var_{var})); }} else if(l400_last_cpf_code()==0 && l400_da_{var}_precision!=0) {{ l400_cl_decimal_area_value(var_{var},sizeof(var_{var}),l400_da_{var}_precision,l400_da_{var}_scale); }} else if(l400_last_cpf_code()==0) {{ unsigned int length=0; if(l400_result_cstring(0,0,{column},(unsigned char*)var_{var},sizeof(var_{var}),&length)!=0) {{ var_{var}[0]=0; l400_set_status_cpf(\"CPF0006\"); }} }}"));
             } else {
                 code.push_str(&format!(" if(l400_last_cpf_code()==0) {{ unsigned int length=0; if(l400_result_cstring(0,0,{column},(unsigned char*)var_{var},sizeof(var_{var}),&length)!=0) {{ var_{var}[0]=0; l400_set_status_cpf(\"CPF0006\"); }} }}"));
             }
@@ -306,7 +309,7 @@ fn inquiry_call(command: &crate::ast::Command) -> String {
         && let Some(Value::Variable(var)) = named_param(command, "CLVAR")
     {
         let var = sanitize_c_identifier(var);
-        code.push_str(&format!(" if(l400_last_cpf_code()==0 && l400_da_{var}_precision==0) {{ size_t used=strlen(var_{var}); memset(var_{var}+used,' ',sizeof(var_{var})-1-used); var_{var}[sizeof(var_{var})-1]=0; }}"));
+        code.push_str(&format!(" if(l400_last_cpf_code()==0 && l400_da_{var}_precision==0 && l400_kind_{var}!=4) {{ size_t used=strlen(var_{var}); memset(var_{var}+used,' ',sizeof(var_{var})-1-used); var_{var}[sizeof(var_{var})-1]=0; }}"));
     }
     code.push_str(" }");
     code
@@ -326,7 +329,11 @@ fn generate_command_call(command: &crate::ast::Command) -> String {
                 .unwrap_or_else(|| {
                     if named_param(command, "TYPE")
                         .map(value_to_string)
-                        .is_some_and(|value| value.contains("*DEC") || value.contains("*INT"))
+                        .is_some_and(|value| {
+                            value.contains("*DEC")
+                                || value.contains("*INT")
+                                || value.contains("*LGL")
+                        })
                     {
                         generate_assignment(var, &crate::ast::Value::StringLiteral("0".to_string()))
                     } else {
@@ -558,6 +565,7 @@ fn validate_monitors(statements: &[crate::ast::Statement]) -> Result<(), String>
 fn numeric_condition(condition: &crate::ast::Condition, numeric: &BTreeSet<String>) -> bool {
     use crate::ast::Condition;
     match condition {
+        Condition::Logical(_) => false,
         Condition::Relational { left, right, .. } => {
             value_is_numeric(left, numeric) && value_is_numeric(right, numeric)
         }
@@ -595,6 +603,9 @@ fn condition_to_c(
 ) -> String {
     use crate::ast::Condition;
     let (left, operator, right) = match condition {
+        Condition::Logical(name) => {
+            return format!("l400_cl_logical_test(var_{})", sanitize_c_identifier(name));
+        }
         Condition::And(left, right) => {
             return format!(
                 "(({}) && l400_last_cpf_code()==0 && ({}))",
@@ -951,8 +962,8 @@ fn collect_numeric_variables_from_statement(
     }
 }
 
-/// Only retrieval destinations opt into fixed character capacity. Other historical
-/// CL declarations retain their current representation until the full typed ABI.
+/// Receipt-specific constraints supplement the private scalar declaration specs.
+/// Preserve CHAR/DEC behavior and require whole typed logical/decimal receipts.
 fn data_area_destinations(
     ast: &crate::ast::Program,
 ) -> Result<std::collections::BTreeMap<String, usize>, String> {
@@ -962,7 +973,9 @@ fn data_area_destinations(
             continue;
         }
         let Some(Value::Variable(target)) = named_param(command, "CLVAR") else {
-            return Err("RTVDTAARA CLVAR requires a declared local *CHAR or *DEC variable".into());
+            return Err(
+                "RTVDTAARA CLVAR requires a declared local *CHAR, *DEC or *LGL variable".into(),
+            );
         };
         let target = sanitize_c_identifier(target);
         let declarations: Vec<_> = ast.commands.iter().filter(|c| c.name == "DCL" && matches!(named_param(c,"VAR"),Some(Value::Variable(v)) if sanitize_c_identifier(v)==target)).collect();
@@ -977,6 +990,18 @@ fn data_area_destinations(
             ));
         }
         let declaration = declarations[0];
+        if matches!(named_param(declaration,"TYPE"),Some(Value::Keyword(kind)) if kind=="*LGL") {
+            if named_param(command, "POS").is_some() || named_param(command, "LEN").is_some() {
+                return Err(
+                    "Logical RTVDTAARA requires the whole area; POS/LEN are not accepted".into(),
+                );
+            }
+            if inquiry_call(command).contains("This inquiry form is not implemented") {
+                return Err("Logical RTVDTAARA requires unique keywords and a destination distinct from inputs".into());
+            }
+            targets.insert(target, 1);
+            continue;
+        }
         if matches!(named_param(declaration,"TYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind=="*DEC")
         {
             data_area::specification(declaration)?;
@@ -999,7 +1024,7 @@ fn data_area_destinations(
         if !matches!(named_param(declaration,"TYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind=="*CHAR")
         {
             return Err(format!(
-                "RTVDTAARA CLVAR &{target} requires TYPE(*CHAR) or TYPE(*DEC) LEN(precision scale)"
+                "RTVDTAARA CLVAR &{target} requires TYPE(*CHAR), TYPE(*LGL) or TYPE(*DEC) LEN(precision scale)"
             ));
         }
         let length = named_param(declaration, "LEN")

@@ -2,6 +2,35 @@
 
 Revisión: 2026-10-19. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## *LGL escalar, condición bare y recibo tipado CL —2026-10-19
+
+Base91f8666d3633c36567ff8a36520e75ada11513d4, árbol
+7ddaff0fc0acd5405061606eb0aa859f5f07692f,552 entradas. Delta previo395859bytes,
+SHA256512b1b4ac6d04bf7dcdf3125ff23dbf093845631474aed95f40b0c4542e8c69e, restaurado
+con fsck y552 blobs/modos/SHA256. Preservados32 archivos/28 checkpoints anteriores,
+fuentes paralelas/once staged/reserva256MiB;54 commits originales aún ausentes.
+
+[D07L](../architecture/D07L-cl-logical-scalars.md) añade TYPE(*LGL), LEN omitido/1,
+string[2] privado y dominio exacto0/1. Default léxico0, entradas/CHGVAR/defaults/
+aritmética protegidos; bare COND requiere tipo lógico y mantiene shortcircuit/CPF/
+pretest. RTVDTAARA lógico local valida metadata/tipo y preserva flag ante error;
+CHAR('1') no se convierte. Salidas no tipadas no aceptan destino lógico. Controles
+con keywords ignorados (ELSE inline, etc.) ahora fallan con posición; bloques
+ELSE vigentes se conservan. No bitpacking ni ABI general/LLVM calificado.
+
+PASS:996 Rust (616 lib,65 clc),89 Python,59 checks nativos y96 decisiones de verdad;
+104 con enmiendas explícitas0.2-S06 y0.3-S08,37 lógicos/49 numéricos/26 aritméticos
+anteriores, helpers privados normal+ASan/UBSan sin stderr, formato/build/Clippy/
+terminal80x24/UID negativos6/RC/DDS67/smokes/backup frío/upgrade. Catálogos originales
+inmutables; repeticiones/stubs no se suman como nativos o plataforma. Fallos de
+fixtures/banner/acoplamiento de helper y validación real ELSE preservados.
+
+Sin metadata/schema/ABI/protocolo/tipos/deps nuevos. No instalaciones, credenciales,
+contenedores, host, uploads o GitHub. ARM64 protegido/BPF/ZFS/full/UID ajena real/
+ISO/PG/install/disco/reboot y cuotas actuales NO EJECUTADO. Develop futuro, PR17
+draft intacto, sin main/tag/release. Continuar backups/migración de writers y
+resto del alcance original, sin detenerse por este checkpoint.
+
 ## DLTMSGQ conservador y barrera de persistencia —2026-10-19
 
 Base064e2002eee129d13eb8ca9a4614a21e2bec751d, árbol
