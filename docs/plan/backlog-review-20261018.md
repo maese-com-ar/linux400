@@ -57,3 +57,9 @@ capacidad real del almacenamiento C y CPF0006 antes de copiar; no equivale a
 LEN/tipos generales ni ABI por referencia. Es otro defecto verificable del
 circuito existente, con pruebas locales sin contenedor PostgreSQL. RUNPTY/aging,
 recursos y retención siguen pendientes de contrato/calificación propios.
+
+R09/F07, continuación D07F: se reproduce y corrige la pérdida de argumentos
+al aplicar DCL. Los suministrados conservan sus bytes, incluidos vacíos; los
+ausentes mantienen los defaults anteriores. Firmas ambiguas ya no desplazan
+la asociación de posiciones. No cierra tipos generales, coerción/referencias
+o ABI completa; es otra corrección del contrato CALL existente sin contenedor.

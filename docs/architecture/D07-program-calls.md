@@ -37,6 +37,11 @@ NUL) con CPF0006, antes de inicializadores/cuerpo. El llamador puede tratarlo
 con MONMSG de CALL. No cambia la interfaz de argumentos nativos C/COBOL ni
 implementa paso por referencia.
 
+[D07F](D07F-cl-parameter-binding.md) preserva los argumentos CL suministrados
+durante DCL, incluidos vacíos explícitos. Sólo los ausentes reciben los defaults
+anteriores. Firmas ambiguas se rechazan antes de generar artefactos; no hay
+conversión ni validación tipada general añadida al transporte textual.
+
 La salida de programa se devuelve al terminar, con un máximo de 128 KiB antes de la conversión a texto y una indicación de truncamiento. Un código de salida no cero o una señal se informan como error. Esta captura no sustituye mensajes de programa, job logs, DSPF ni spool PRTF.
 
 La desconexión completa del cliente, la pérdida de protección requerida o la parada del servicio cancelan la ejecución y terminan su grupo de procesos. El cierre de escritura del cliente permite recibir una respuesta final. Los cambios ya confirmados no se revierten. La cancelación de una consulta puede cerrar la conexión de datos y exige tratar el job como terminado para esa conexión.

@@ -10,7 +10,7 @@ static inline int l400_cl_assign(char *output,size_t capacity,const char *value)
 "#;
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::{generate_c_backend, parse_file};
     use std::os::unix::fs::DirBuilderExt;
 
@@ -60,7 +60,7 @@ unsigned int l400_finish_program(void){if(cpf[0]){printf("RETURN:%s\n",cpf);retu
         )
     }
 
-    fn program(source: &str, arguments: &[&str]) -> (bool, String) {
+    pub(in crate::compiler) fn program(source: &str, arguments: &[&str]) -> (bool, String) {
         // The standalone generated program does not use argc/argv without PGM
         // parameters; exercise strict C diagnostics without hiding other warnings.
         let code = generate_c_backend("assignment.clp", &parse_file(source).unwrap()).replace(

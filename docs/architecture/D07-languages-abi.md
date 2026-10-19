@@ -10,6 +10,10 @@ numérica tipada general sigue pendiente.
 y argumentos del backend C, conserva el destino ante overflow con CPF0006 y
 permite autocopia. No amplía el tamaño de variables ni completa la ABI tipada.
 
+[D07F](D07F-cl-parameter-binding.md) conserva argumentos suministrados durante
+la inicialización DCL del backend C, distingue ausente de vacío y rechaza firmas
+ambiguas. Sigue siendo transporte textual, sin coerción ni referencia general.
+
 ## Compilación COBOL
 
 `cob400c` utiliza GnuCOBOL para generar un ejecutable nativo enlazado con `libl400.a`. Admite fuentes libres y fijas, copybooks y fuentes u objetos adicionales. Ejecuta el compilador con la identidad del usuario. Publica el resultado como `*PGM`, atributo `ELF`, con manifiesto de toolchain y checksum. El manifiesto identifica al constructor; no constituye una firma de confianza.

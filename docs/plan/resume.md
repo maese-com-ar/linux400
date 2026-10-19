@@ -2,6 +2,69 @@
 
 Revisión: 2026-10-19. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## R09/F07: binding de parámetros frente a DCL —2026-10-19
+
+Base bd4778e57786652734e937929ca68a8b6f5c56c4, árbol
+068b87f0c9c84be872d57f87f2d8057e0f875ef0,516 entradas, limpio al iniciar. Su
+checkpoint de55932708bytes, SHA256
+deeb20701d239d2c93d44a72fa24e18f832a9c713f58cb91d1eb461148c4a942,
+y los dieciséis anteriores permanecen preservados. Se verifican21 archivos
+previos por SHA256, fuentes paralelas, índice staged de once archivos y ref
+archival. No se recuperan54 commits originales ausentes. PostgreSQL vigente,
+Db2 opcional según D04D. Sin contenedores nuevos, instalaciones, uploads,
+GitHub, cambios del host/seguridad ni borrado de fuentes/cachés/respaldos.
+
+**Brecha reproducida:** tres binarios de la base perdían argumentos ya copiados
+de argv al ejecutar DCL: *DEC sin VALUE lo reemplazaba por0, un VALUE explícito
+sobrescribía el texto y también se perdía un vacío suministrado. La evidencia
+BASELINE-FAILURES.json conserva fuentes, argumentos, salidas y hash del clc base.
+Se corrige el contrato existente de CALL/R09/F07, sin ampliar funcionalidades.
+
+**Implementación:** [D07F](../architecture/D07F-cl-parameter-binding.md) asigna
+un índice constante a cada parámetro en el C generado. DCL sólo aplica default
+si es local o ese argumento está ausente según argc. Los suministrados conservan
+sus bytes, incluidos vacíos, espacios, apóstrofos, UTF-8 y decimales exactos.
+Un inicializador local ve el argumento recibido; CHGVAR del cuerpo sigue activo.
+Los defaults ausentes son los anteriores y siguen sujetos a D07E. Se rechazan
+PGM múltiples, entradas no variables, duplicados/aliases y declaraciones de
+parámetro ambiguas antes de tocar el artefacto. No cambia metadata62, protocolo,
+límites, ABI pública, tamaño de buffers o formato persistido. Recompilar CL
+desde SRC con clc actualizado. Tipos/LEN/precisión/escala generales, coerción,
+referencias y LLVM siguen pendientes; datos numéricos inválidos se rechazan
+al usarlos en condiciones, no por una supuesta nueva validación de entrada.
+
+**PASS:** fmt/build locked-offline/Clippy estricto,943 Rust (tres unidades nuevas,
+47 clc incluidas),89 Python, terminal80x24 y rechazo de peers6. Sonda nativa49
+(24 anteriores más25 nuevas) con binarios y runtime privado: defaults/ausentes/
+vacíos, declaración en otro orden, copia local, CHGVAR, decimal mayor que2^53,
+UTF-8, nueve firmas inválidas sin reemplazar artefacto, CALL catalogado/anidado,
+CPF correcto ante texto numérico inválido y reinicio real del runtime.
+Regresión numérica19 incluye600 comparaciones; no se suman como otros600 checks.
+Decimal52 y RC/DDS67/smokes/backup frío/upgrade PASS; las repeticiones internas
+de RC no se suman. BPF sin linker/QEMU con RUN_E2E_INSTALL=0 permanecen omitidos.
+
+**FAIL inicial corregido:** una unidad nueva hacía unwrap de una fuente con
+PARM duplicado que el parser ya rechazaba con CPF0006. Se admite ese rechazo
+temprano en el test. focused-runs.json conserva el fallo y focused-v2-runs.json
+el PASS; no se oculta ni se interpreta como un fallo de binding final.
+
+**Capacidad:**720,3MiB disponibles al iniciar; reserva256MiB, pico de compilación
+256MiB más checkpoint65MiB y temporales600MiB en /tmp independiente. Ejecución
+serial, mínimo observado522555392bytes (498,3MiB), siempre sobre la reserva.
+No hay contenedor PG nuevo ni prueba de persistencia/disco en este incremento.
+
+Evidencia evidence/cl-parameter-binding-20261019/VALIDATION.json. Paquete
+linux400-cl-parameter-binding-checkpoint-20261019.tar.gz y restauración
+cl-parameter-binding-checkpoint-verification.json con manifest, blobs/modos,
+SHA256/fsck, árbol y preservación de diecisiete checkpoints previos.
+
+ISO/Alpine/musl/rootfs/instalación/persistencia/reboot, ARM64 protegido, nueva
+cobertura y matriz positiva PG entre namespaces siguen sin calificar. No se
+repiten PostgreSQL, spool/mensajes completos ni FIFO sin cambios. Permanecen
+las demás brechas originales del inventario: tipos/ABI/lenguajes, RUNPTY/aging,
+recursos y retención, journal/replay, backup/PTF y DSPF/PRTF. La corrida PG previa
+en RAM sigue acreditando únicamente su alcance de recuperación de proceso.
+
 ## R09/F07: asignaciones CL y argumentos sin truncamiento —2026-10-19
 
 Base b892336ae7be8fa66c0c463ef5cb9af320e47ddc, árbol

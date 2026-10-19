@@ -52,6 +52,11 @@ truncamiento silencioso en DCL/CHGVAR/argumentos del backend C de CL. Exceso de
 capacidad devuelve CPF0006, sin valor parcial ni efectos posteriores del
 programa. Sigue pendiente la ABI general; el transporte CALL no amplía buffers CL.
 
+[D07F](architecture/D07F-cl-parameter-binding.md) impide que DCL sobrescriba
+argumentos suministrados. Preserva texto/decimales exactos/vacíos y defaults de
+los ausentes; rechaza firmas ambiguas antes de artefactos. ABI tipada general
+y validación de todos los valores de entrada permanecen pendientes.
+
 ## Capacidades disponibles
 
 [D05AJ](architecture/D05AJ-fifo-binary-receive.md), metadata58, añade recepción

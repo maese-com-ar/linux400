@@ -80,3 +80,7 @@ serial sobre caché; sin otro contenedor, instalaciones, uploads, llamadas
 GitHub, cambios de host o borrado de fuentes/cachés/respaldos preservados.
 No se vuelve a ejecutar PGDATA en RAM ni se lo presenta como durabilidad en
 disco. ISO/ARM64 protegido y el resto de las brechas originales siguen abiertos.
+
+Continuación [D07F](D07F-cl-parameter-binding.md): los argumentos suministrados
+ya no son sobrescritos por DCL; ausentes y vacíos se distinguen. Se conserva el
+alcance de capacidad de este contrato, sin completar tipos/ABI generales.

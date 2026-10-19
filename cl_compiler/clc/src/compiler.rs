@@ -2,6 +2,7 @@ mod assignment;
 mod data_area;
 mod fifo;
 mod numeric;
+mod parameters;
 use crate::ast::{Parameter, Value};
 use crate::parser::parse_file;
 use std::collections::BTreeSet;
@@ -317,7 +318,7 @@ fn generate_command_call(command: &crate::ast::Command) -> String {
             let Some(crate::ast::Value::Variable(var)) = named_param(command, "VAR") else {
                 return "l400_sndpgmmsg(\"[clc] DCL requiere VAR(&NOMBRE)\");".to_string();
             };
-            named_param(command, "VALUE")
+            let initializer = named_param(command, "VALUE")
                 .map(|value| generate_assignment(var, value))
                 .unwrap_or_else(|| {
                     if named_param(command, "TYPE")
@@ -328,7 +329,11 @@ fn generate_command_call(command: &crate::ast::Command) -> String {
                     } else {
                         format!("/* DCL &{} */", sanitize_c_identifier(var))
                     }
-                })
+                });
+            let var = sanitize_c_identifier(var);
+            format!(
+                "if (l400_parameter_{var} == 0 || argc <= l400_parameter_{var}) {{ {initializer} }}"
+            )
         }
         "CHGVAR" => {
             let Some(crate::ast::Value::Variable(var)) = named_param(command, "VAR") else {
@@ -1041,7 +1046,8 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
         .iter()
         .map(|var| {
             let capacity = data_area_targets.get(var).map_or(1024, |length| length + 1);
-            format!("    char var_{var}[{capacity}] = \"\";")
+            let index = parameters::index(ast, var);
+            format!("    char var_{var}[{capacity}] = \"\";\n    enum {{ l400_parameter_{var} = {index} }};")
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -1121,6 +1127,7 @@ impl Compiler {
         let ast =
             parse_file(&source_code).map_err(|e| format!("Error de Análisis Sintáctico: {}", e))?;
 
+        parameters::validate(&ast)?;
         data_area_destinations(&ast)?;
         fifo::destinations(&ast)?;
 

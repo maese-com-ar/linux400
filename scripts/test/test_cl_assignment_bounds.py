@@ -76,6 +76,33 @@ def main():
                 check("oversized argument rejected before body: " + name, "BODY" not in run([arguments, *values], success=False).stdout)
             check("missing and empty arguments retain existing empty-string behavior", run([arguments]).returncode == 0 and run([arguments, "", ""]).returncode == 0)
 
+            for name, declaration, value, expected in [
+                ("decimal-default", "TYPE(*DEC)", "9007199254740992.03", "9007199254740992.03"),
+                ("decimal-value", "TYPE(*DEC) LEN(18 2) VALUE(99)", "-9007199254740992.03", "-9007199254740992.03"),
+                ("integer-value", "TYPE(*INT) VALUE(9)", "7", "7"),
+                ("character-value", "TYPE(*CHAR) VALUE('fallback')", "José's 東京  ", quote("José's 東京  ")),
+                ("empty-value", "TYPE(*CHAR) VALUE('fallback')", "", "''"),
+                ("unused-default", f"TYPE(*CHAR) VALUE({quote(long)})", "supplied", "'supplied'"),
+            ]:
+                source = f"PGM PARM(&A)\nDCL VAR(&A) {declaration}\nIF COND(&A *NE {expected}) THEN(SNDPGMMSG MSG('LOST_ARGUMENT') MSGTYPE(*ESCAPE))\nCHGVAR VAR(&A) VALUE(5)\nIF COND(&A *NE 5) THEN(SNDPGMMSG MSG('BODY_ASSIGNMENT_SKIPPED') MSGTYPE(*ESCAPE))\nENDPGM\n"
+                check("supplied parameter survives DCL and later CHGVAR still applies: " + name, run([compile_program(name, source), value]).returncode == 0)
+            for index, (values, number, text) in enumerate([([], "9", "fallback"), (["7"], "7", "fallback"), (["7", ""], "7", ""), (["7", "provided"], "7", "provided")]):
+                source = f"PGM PARM(&A &B)\nDCL VAR(&B) TYPE(*CHAR) VALUE('fallback')\nDCL VAR(&A) TYPE(*DEC) VALUE(9)\nDCL VAR(&COPY) TYPE(*CHAR) VALUE(&B)\nIF COND(&A *NE {number}) THEN(SNDPGMMSG MSG('BAD_NUMBER') MSGTYPE(*ESCAPE))\nIF COND(&B *NE {quote(text)}) THEN(SNDPGMMSG MSG('BAD_TEXT') MSGTYPE(*ESCAPE))\nIF COND(&COPY *NE {quote(text)}) THEN(SNDPGMMSG MSG('BAD_LOCAL_COPY') MSGTYPE(*ESCAPE))\nENDPGM\n"
+                check("absent/default/empty binding is positional and local DCL sees the bound input: " + str(index), run([compile_program("binding-" + str(index), source), *values]).returncode == 0)
+            for index, source in enumerate([
+                "PGM PARM(&A &A)", "PGM PARM(&A-B &A_B)",
+                "PGM PARM(&A 'ignored' &B)", "PGM PARM('ignored')",
+                "PGM PARM(&A) PARM(&B)", "PGM PARM(&A)\nPGM PARM(&B)",
+                "PGM PARM(&A)\nDCL VAR(&A) TYPE(*CHAR)\nDCL VAR(&A) TYPE(*DEC)",
+                "PGM PARM(&A-B)\nDCL VAR(&A_B) TYPE(*CHAR)",
+                "PGM PARM(&A)\nDCL VAR(&A) TYPE(*CHAR) TYPE(*DEC)",
+            ]):
+                path, output = directory / f"invalid-bind-{index}.clp", directory / f"invalid-bind-{index}"
+                path.write_text(source + "\nENDPGM\n")
+                output.write_bytes(b"PREVIOUS_ARTIFACT")
+                run([binaries / "clc", "--input", path, "--output", output], success=False)
+                check("ambiguous signature fails before replacing an existing artifact: " + str(index), output.read_bytes() == b"PREVIOUS_ARTIFACT" and not Path(str(output) + ".tmp.c").exists())
+
             root, endpoint, log_path = directory / "root", directory / "runtime.sock", directory / "runtime.log"
             run([binaries / "l400-bootstrap", "--root", root, "--quiet"])
             root.chmod(0o700)
@@ -150,11 +177,37 @@ def main():
                 session.call("CHGDTAARA", "DTAARA(QGPL/MONFLAG)", "VALUE(0)")
                 session.call("CALL", "PGM(QGPL/ASSIGNFIX)")
                 check("fixed receipt buffer keeps padding on self-copy and rejects longer variable without partial overwrite", flag("MONFLAG") == "1")
+
+                label = "José's 東京  "
+                supplied = f"PGM PARM(&A &LABEL)\nDCL VAR(&LABEL) TYPE(*CHAR) VALUE('fallback')\nDCL VAR(&A) TYPE(*DEC) LEN(18 2) VALUE(0)\nDCL VAR(&COPY) TYPE(*CHAR) VALUE(&LABEL)\nIF COND(&A *NE 9007199254740992.03) THEN(SNDPGMMSG MSG('LOST_NUMBER') MSGTYPE(*ESCAPE))\nIF COND(&COPY *NE {quote(label)}) THEN(SNDPGMMSG MSG('LOST_LABEL') MSGTYPE(*ESCAPE))\nCHGDTAARA DTAARA(QGPL/BODYFLAG) VALUE(1)\nENDPGM\n"
+                cataloged("PARAM", "PARAMGOOD", supplied)
+                session.call("CHGDTAARA", "DTAARA(QGPL/BODYFLAG)", "VALUE(0)")
+                called = session.call("CALL", "PGM(QGPL/PARAMGOOD)", f"PARM(9007199254740992.03 {quote(label)})")
+                check("cataloged typed parameters preserve exact numeric and UTF8 text in the caller job", flag("BODYFLAG") == "1" and called["session"]["job_id"] == session.info["job_id"])
+                cataloged("EMPTY", "PARAMEMPTY", supplied.replace(quote(label), "''"))
+                session.call("CHGDTAARA", "DTAARA(QGPL/BODYFLAG)", "VALUE(0)")
+                session.call("CALL", "PGM(QGPL/PARAMEMPTY)", "PARM(9007199254740992.03 '')")
+                check("CALL preserves explicitly empty parameter despite a nonempty DCL default", flag("BODYFLAG") == "1")
+                defaulted = supplied.replace("9007199254740992.03", "0").replace(quote(label), "'fallback'")
+                cataloged("DEFAULT", "PARAMDEF", defaulted)
+                session.call("CHGDTAARA", "DTAARA(QGPL/BODYFLAG)", "VALUE(0)")
+                session.call("CALL", "PGM(QGPL/PARAMDEF)")
+                check("omitted CALL arguments keep existing numeric and character defaults", flag("BODYFLAG") == "1")
+                session.call("CHGDTAARA", "DTAARA(QGPL/BODYFLAG)", "VALUE(0)")
+                failed = session.call("CALL", "PGM(QGPL/PARAMGOOD)", f"PARM(bad {quote(label)})", succeeds=False)
+                check("invalid supplied numeric text reaches existing numeric validation and fails before effects", failed["code"] == "CPF0006" and flag("BODYFLAG") == "0")
+                forward = "PGM PARM(&N &T)\nDCL VAR(&N) TYPE(*DEC) VALUE(0)\nDCL VAR(&T) TYPE(*CHAR) VALUE('fallback')\nCALL PGM(QGPL/PARAMGOOD) PARM(&N &T)\nENDPGM\n"
+                cataloged("FORWARD", "PARAMFWD", forward)
+                session.call("CALL", "PGM(QGPL/PARAMFWD)", f"PARM(9007199254740992.03 {quote(label)})")
+                check("nested CL CALL forwards supplied parameters without applying either program default", flag("BODYFLAG") == "1")
                 stop()
                 start()
                 session.call("CHGDTAARA", "DTAARA(QGPL/MONFLAG)", "VALUE(0)")
                 session.call("CALL", "PGM(QGPL/ASSIGNFIX)")
                 check("cataloged bounded-copy program works after actual runtime restart", flag("MONFLAG") == "1")
+                session.call("CHGDTAARA", "DTAARA(QGPL/BODYFLAG)", "VALUE(0)")
+                session.call("CALL", "PGM(QGPL/PARAMFWD)", f"PARM(9007199254740992.03 {quote(label)})")
+                check("cataloged parameter binding remains correct after actual runtime restart", flag("BODYFLAG") == "1")
             finally:
                 stop()
                 report["runtime_log"] = log_path.read_text(errors="replace") if log_path.exists() else ""
