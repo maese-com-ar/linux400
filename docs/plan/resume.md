@@ -8,6 +8,31 @@ esas corridas son incorrectas; archivos originales preservados. Ver [incidente y
 continuación local](cloud-validation-scope-correction-20261019.md). Usar sólo
 run-local-gates.py; sonda UID Docker y matriz927 quedan fuera de esta fase.
 
+## Batch largo existente: revalidación local —2026-10-19
+
+Base9213acccc446119f3e49fb2375bb76c050a71ce6, árbol
+8712e9dd543991b1c88aa5d2cb62798579c81018,578 entradas. Delta previo504860bytes,
+SHA256a43cfb45c45af3acff64adaa720775a8c9f42971e657c290726650365e9334bb,
+restaurado fsck/blobs/modos/SHA256. Preservados42 archivos/38 checkpoints,
+fuentes paralelas/once staged/reserva256MiB;54 commits originales aún ausentes.
+
+[D05AW](../architecture/D05AW-classified-long-local.md):15 checks PASS de C/DTAQ
+en runtime privado con UID actual, host45/class40, CPUSEC2/MEMMB128/RUNPTY99.
+Ejecución real35s sigue Running/CURRENT tras31s, desconexión y hold/release
+conservan identidad/nice19. Deadline1s reap sin END; reinicio host30 rechaza
+Queued capturado45/40 antes de spawn; segundo reinicio preserva terminales/IDs,
+sin replay. Sin cambio de runtime. Primer fixture falló después de10 PASS al
+esperar AS reservado en Queued: aclarado Starting/RunningHeld, sin cambio de
+política. FAIL y rerun íntegro preservados; no sumar corridas parciales.
+
+Binarios idénticos al core previo1039 Rust/90 Python; se referencia su evidencia,
+sin reconstrucción/repetición injustificada. Sonda Docker NO EJECUTADA, runner
+local revisado. Sin nuevo contenedor/instalación/host/seguridad/credenciales/red/
+GitHub/upload/main/tag/release. Cuotas/remotos desconocidos, PR17 draft intacto,
+integración futura develop. PG actual/ISO/ARM64 protegido/full/cgroups/otra UID
+real/persistencia/reboot/Oracle no aceptados. Continuar los pendientes originales
+F05/F06–F13 después del respaldo, sin cierre por lote.
+
 ## PTF: construcción privada para revisión —2026-10-19
 
 Base44f014e300219c4b4d769974d75da4e21ed54ac9, árbol

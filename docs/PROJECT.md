@@ -7,6 +7,12 @@ los gates heredados UID/mensajes usaron Docker pese a la restricción de esta fa
 Se preservan sus resultados y se corrigen las afirmaciones de «sin contenedores»;
 la validación actual excluye esos drivers. No aceptación instalada/full.
 
+[D05AW](architecture/D05AW-classified-long-local.md) revalida el batch largo
+existente: C autenticado de35s, observación real tras30s, RUNPTY99/nice19,
+desconexión/hold/release, deadline de clase y reinicios con menor techo sin replay.
+Quince checks locales; reserva AS declarada desde Starting. Sin cambio de runtime,
+PostgreSQL actual ni aceptación instalada/recursos agregados.
+
 [D13A](architecture/D13A-ptf-package-construction.md) corrige construcción PTF:
 destinos/modos exactos, fuentes completas, staging privado, checksums y archive
 reproducible sin clobber. Native CLI verificado; produce staging sin firma.

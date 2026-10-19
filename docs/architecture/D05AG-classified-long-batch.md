@@ -17,8 +17,9 @@ sigue siendo mínimo entre host capturado y clase. Subir TIMEOUT no amplía el t
 del host ni el presupuesto capturado de jobs/series ya admitidos. Metadata52
 actualiza ayuda contextual; protocolo runtime1 sigue intacto.
 
-La cola con presupuesto AS exige clase explícita, reserva MEMMB en admisión y
-libera al confirmar salida real. Recuperación conserva política/reserva sin replay
+La cola con presupuesto AS exige clase explícita en admisión y reserva MEMMB al
+claim durable Starting; Queued/Held no consumen reserva activa. Libera al confirmar
+salida real. Recuperación conserva política/reserva sin replay
 automático de activos. Autorización, routing y revalidación de identidad permanecen.
 
 Cuatro tests nuevos cubren versiones/defaults, revisión inmutable, recuperación y
