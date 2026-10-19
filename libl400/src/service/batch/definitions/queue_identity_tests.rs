@@ -34,6 +34,7 @@ fn legacy(s: &Session) -> ExecutionPolicy {
         memory_mb: c.memory_mb,
         elapsed_seconds: c.elapsed_seconds,
         run_priority: None,
+        aging_step: None,
         routing: None,
     }
 }

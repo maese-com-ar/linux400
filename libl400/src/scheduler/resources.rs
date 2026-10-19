@@ -213,6 +213,7 @@ mod tests {
             memory_mb: mb,
             elapsed_seconds: 1,
             run_priority: None,
+            aging_step: None,
             routing: None,
         }
     }

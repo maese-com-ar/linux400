@@ -258,6 +258,7 @@ impl Scheduler {
                         context: admission.context.clone(),
                         command: admission.command.clone(),
                         priority: admission.priority,
+                        dispatch_age: super::aging::initial(admission.policy.as_ref()),
                         policy: admission.policy.clone(),
                         host_execution_seconds: admission.host_execution_seconds,
                         binding: state.catalog_queues.get(&admission.queue).cloned(),
@@ -809,6 +810,7 @@ mod tests {
             memory_mb: 64,
             elapsed_seconds: 1,
             run_priority: None,
+            aging_step: None,
             routing: None,
         });
         let first = s.submit_series(a, o).unwrap();

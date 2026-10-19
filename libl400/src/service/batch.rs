@@ -803,6 +803,12 @@ impl Manager {
                         "HOST_EXECUTION_SECONDS",
                         "EFFECTIVE_EXECUTION_SECONDS",
                         "DATABASE_CONTEXT",
+                        "JOBPTY",
+                        "EFFECTIVE_JOBPTY",
+                        "AGESTEP",
+                        "AGECREDIT",
+                        "RUNPTY",
+                        "NICE_TARGET",
                     ]
                     .into_iter()
                     .map(str::to_string)
@@ -883,6 +889,22 @@ impl Manager {
                                     }
                                     .into(),
                                 ),
+                                Some(job.priority.to_string()),
+                                Some(crate::scheduler::aging::effective(job).to_string()),
+                                job.policy
+                                    .as_ref()
+                                    .and_then(|p| p.aging_step)
+                                    .map(|v| v.to_string()),
+                                job.dispatch_age.map(|v| v.to_string()),
+                                job.policy
+                                    .as_ref()
+                                    .and_then(|p| p.run_priority)
+                                    .map(|v| v.to_string()),
+                                job.policy.as_ref().and_then(|p| p.run_priority).map(|p| {
+                                    crate::scheduler::priority::linux_nice(p)
+                                        .expect("validated priority")
+                                        .to_string()
+                                }),
                             ]
                         })
                         .collect(),

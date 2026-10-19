@@ -93,6 +93,7 @@ mod tests {
             memory_mb: 64,
             elapsed_seconds: 5,
             run_priority: Some(99),
+            aging_step: None,
             routing: None,
         }
     }
@@ -147,7 +148,7 @@ mod tests {
         crate::persistence::atomic_write(&path, &serde_json::to_vec(&legacy).unwrap(), 0o600)
             .unwrap();
         let store = Scheduler::open(&root.path().join("scheduler")).unwrap();
-        assert_eq!(store.snapshot().unwrap().version, 13);
+        assert_eq!(store.snapshot().unwrap().version, super::super::VERSION);
         assert_eq!(
             store.snapshot().unwrap().jobs[&number]
                 .policy

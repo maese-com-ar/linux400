@@ -5,6 +5,7 @@
 //! executor before exposing these operations as commands. A durable Starting
 //! claim precedes launch; uncertain attempts are never automatically retried.
 
+pub mod aging;
 pub mod execution;
 pub mod priority;
 mod process_observation;
@@ -25,7 +26,7 @@ pub mod routing;
 mod sessions;
 pub use sessions::{SessionBinding, SessionId};
 
-const VERSION: u32 = 13;
+const VERSION: u32 = 14;
 const MAX_STATE_BYTES: u64 = 16 * 1024 * 1024;
 
 fn invalid(message: impl ToString) -> io::Error {
@@ -271,6 +272,8 @@ pub struct ExecutionPolicy {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_priority: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aging_step: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routing: Option<routing::RoutingAdmission>,
 }
 impl ExecutionPolicy {
@@ -278,6 +281,7 @@ impl ExecutionPolicy {
         self.jobd.validate()?;
         self.class.validate()?;
         priority::validate(self.run_priority)?;
+        aging::validate_step(self.aging_step)?;
         if let Some(routing) = &self.routing {
             routing.validate()?;
         }
@@ -301,6 +305,8 @@ pub struct ScheduledJob {
     pub command: String,
     /// Smaller numbers run first. Equal priorities preserve submission order.
     pub priority: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dispatch_age: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub policy: Option<ExecutionPolicy>,
     #[serde(default = "execution::default_seconds")]
@@ -407,6 +413,7 @@ impl Snapshot {
             name(&job.name)?;
             job.context.validate()?;
             execution::validate(job.host_execution_seconds)?;
+            aging::validate_job(job)?;
             if let Some(binding) = &job.binding {
                 binding.validate()?;
                 if self.catalog_queues.get(&job.queue) != Some(binding) {
@@ -533,7 +540,21 @@ impl Scheduler {
             Err(error) => return Err(error),
         };
         let legacy_version = state.version;
-        let migrated = matches!(state.version, 1..=12);
+        let migrated = matches!(state.version, 1..=13);
+        if state.version < 14
+            && (state
+                .jobs
+                .values()
+                .any(|j| j.dispatch_age.is_some() || aging::step(j.policy.as_ref()).is_some())
+                || state
+                    .cursors
+                    .values()
+                    .any(|c| aging::step(c.template.admission.policy.as_ref()).is_some()))
+        {
+            return Err(invalid(
+                "Legacy scheduler schema cannot contain dispatch aging",
+            ));
+        }
         if state.version < 13
             && (state
                 .jobs
@@ -960,6 +981,7 @@ impl Scheduler {
                     command,
                     context,
                     priority,
+                    dispatch_age: aging::initial(policy.as_ref()),
                     policy,
                     host_execution_seconds,
                     binding: state.catalog_queues.get(&queue).cloned(),
@@ -1046,12 +1068,19 @@ impl Scheduler {
                         .count()
                         < subsystem.max_active as usize
             })
-            .min_by_key(|job| (job.priority, job.number))
-            .map(|job| job.number);
-        let Some(number) = eligible else {
+            .map(|job| job.number)
+            .collect::<Vec<_>>();
+        let number = eligible.iter().copied().min_by_key(|id| {
+            let job = &self.state.jobs[id];
+            (aging::effective(job), job.number)
+        });
+        let Some(number) = number else {
             return Ok(None);
         };
         self.change(|state| {
+            for id in eligible.into_iter().filter(|id| *id != number) {
+                aging::lost_opportunity(state.jobs.get_mut(&id).expect("validated job"));
+            }
             let job = state.jobs.get_mut(&number).expect("validated job");
             job.state = JobState::Starting;
             Ok(Some(job.clone()))
@@ -1278,6 +1307,7 @@ mod tests {
             memory_mb: 64,
             elapsed_seconds: 1,
             run_priority: None,
+            aging_step: None,
             routing: None,
         };
         let before = scheduler.snapshot().unwrap().next_number;

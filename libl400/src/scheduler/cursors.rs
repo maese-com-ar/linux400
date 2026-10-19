@@ -222,6 +222,7 @@ fn fill(
                 context: t.admission.context.clone(),
                 command: t.admission.command.clone(),
                 priority: t.admission.priority,
+                dispatch_age: super::aging::initial(t.admission.policy.as_ref()),
                 policy: t.admission.policy.clone(),
                 host_execution_seconds: t.admission.host_execution_seconds,
                 binding: c.binding.clone(),

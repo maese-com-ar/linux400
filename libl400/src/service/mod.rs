@@ -29,7 +29,7 @@ mod data_area;
 mod data_queue_wait;
 mod job_view;
 mod message_file;
-pub use job_view::JobView;
+pub use job_view::{JobPriorityView, JobView};
 mod job_wait_view;
 pub use job_wait_view::JobWaitView;
 mod call;

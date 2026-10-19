@@ -56,6 +56,8 @@ pub(super) struct JobDefinition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     queue_id: Option<String>,
     pub priority: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    aging_step: Option<u16>,
     current_library: String,
     library_list: Vec<String>,
     class: DefinitionRef,
@@ -148,8 +150,10 @@ fn read<T: DeserializeOwned>(
     Ok((value, r))
 }
 fn shape(d: &JobDefinition) -> io::Result<()> {
-    if !matches!(d.version, 1..=3)
-        || (d.version == 3) != d.previous.is_some()
+    crate::scheduler::aging::validate_step(d.aging_step)?;
+    if !matches!(d.version, 1..=4)
+        || (d.version == 4) != d.aging_step.is_some()
+        || (d.version < 4 && (d.version == 3) != d.previous.is_some())
         || (d.version == 1) != d.queue_id.is_none()
         || d.queue_id.as_ref().is_some_and(|id| !valid_queue_id(id))
         || !(1..=99).contains(&d.priority)
@@ -258,6 +262,7 @@ fn load(
         memory_mb: c.memory_mb,
         elapsed_seconds: c.elapsed_seconds,
         run_priority: c.run_priority,
+        aging_step: d.aging_step,
         routing: None,
     };
     p.validate()?;
@@ -464,7 +469,9 @@ pub(in crate::service) fn command(session: &Session, request: &Request) -> io::R
     let key = if cls { "CLS" } else { "JOBD" };
     let allowed: &[&str] = match cmd.as_str() {
         "L400CRTCLS" => &["CLS", "CPUSEC", "MEMMB", "TIMEOUT", "RUNPTY"],
-        "L400CRTJOBD" => &["JOBD", "CLS", "JOBQ", "JOBPTY", "CURLIB", "INLLIBL"],
+        "L400CRTJOBD" => &[
+            "JOBD", "CLS", "JOBQ", "JOBPTY", "CURLIB", "INLLIBL", "AGESTEP",
+        ],
         _ => &[key],
     };
     if f.keys().any(|k| !allowed.contains(&k.as_str())) {
@@ -516,8 +523,14 @@ pub(in crate::service) fn command(session: &Session, request: &Request) -> io::R
             let queue = f.get("JOBQ").cloned().unwrap_or("QBATCH".into());
             super::Manager::authority(session, &queue, "*JOBQ", L400Authority::Use)?;
             let queue_id = Some(queue_identity(&session.context.root, &queue)?);
+            let aging_step = f
+                .get("AGESTEP")
+                .map(|s| crate::scheduler::aging::parse(s))
+                .transpose()?
+                .flatten();
             JobDefinition {
-                version: 2,
+                version: if aging_step.is_some() { 4 } else { 2 },
+                aging_step,
                 previous: None,
                 queue,
                 queue_id,

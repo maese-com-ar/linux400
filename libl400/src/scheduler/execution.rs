@@ -45,6 +45,7 @@ mod tests {
             memory_mb: 64,
             elapsed_seconds: 5,
             run_priority: None,
+            aging_step: None,
             routing: None,
         };
         assert_eq!(effective(45, Some(&p)).unwrap(), 5);
@@ -165,6 +166,7 @@ mod tests {
                     memory_mb: 64,
                     elapsed_seconds: 45,
                     run_priority: None,
+                    aging_step: None,
                     routing: None,
                 }),
                 host_execution_seconds: 45,

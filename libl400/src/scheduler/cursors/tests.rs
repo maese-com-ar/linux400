@@ -53,6 +53,7 @@ fn legacy_cursor_template_cannot_smuggle_runtime_priority() {
         memory_mb: 64,
         elapsed_seconds: 5,
         run_priority: Some(99),
+        aging_step: None,
         routing: None,
     });
     let id = s.submit_cursor(t).unwrap();
@@ -92,6 +93,59 @@ fn legacy_cursor_template_cannot_smuggle_runtime_priority() {
         s.state.jobs[&id].policy.as_ref().unwrap().run_priority,
         Some(99)
     );
+}
+#[test]
+fn legacy_cursor_template_cannot_smuggle_dispatch_aging() {
+    let (r, mut s) = fixture(4);
+    let mut t = template("2026-01-01T00:00:00", false, 1);
+    let reference = DefinitionRef {
+        spec: "QGPL/BOUND".into(),
+        id: "id".into(),
+        digest: "a".repeat(64),
+    };
+    t.admission.policy = Some(ExecutionPolicy {
+        jobd: reference.clone(),
+        class: reference,
+        cpu_seconds: 1,
+        memory_mb: 64,
+        elapsed_seconds: 5,
+        run_priority: None,
+        aging_step: Some(2),
+        routing: None,
+    });
+    let id = s.submit_cursor(t).unwrap();
+    let path = r.path().join("scheduler/state.json");
+    let original = std::fs::read(&path).unwrap();
+    drop(s);
+    let mut v: serde_json::Value = serde_json::from_slice(&original).unwrap();
+    v["version"] = 13.into();
+    for job in v["jobs"].as_object_mut().unwrap().values_mut() {
+        job.as_object_mut().unwrap().remove("dispatch_age");
+        job["policy"].as_object_mut().unwrap().remove("aging_step");
+    }
+    let bad = serde_json::to_vec(&v).unwrap();
+    crate::persistence::atomic_write(&path, &bad, 0o600).unwrap();
+    assert!(
+        Scheduler::open(&r.path().join("scheduler"))
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("Legacy scheduler schema cannot contain dispatch aging")
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), bad);
+    crate::persistence::atomic_write(&path, &original, 0o600).unwrap();
+    let s = Scheduler::open(&r.path().join("scheduler")).unwrap();
+    assert_eq!(
+        s.state.cursors[&id]
+            .template
+            .admission
+            .policy
+            .as_ref()
+            .unwrap()
+            .aging_step,
+        Some(2)
+    );
+    assert_eq!(s.state.jobs[&id].dispatch_age, Some(0));
 }
 #[test]
 fn initial_window_rejects_invalid_bound_and_gap_atomically() {
@@ -455,6 +509,7 @@ fn both_current_budgets_are_rechecked_without_changing_captured_policy() {
         memory_mb: 128,
         elapsed_seconds: 1,
         run_priority: None,
+        aging_step: None,
         routing: None,
     });
     let id = s.submit_cursor(t).unwrap();

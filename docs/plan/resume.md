@@ -2,6 +2,38 @@
 
 Revisión: 2026-10-19. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Aging de despacho persistente y vista autenticada —2026-10-19
+
+Base43a7f924661f99a47a16fec3aaee88542c4aa986, árbol
+6ec4306dc4ad845c089f0c2442e38715392302d2,538 entradas limpias. Incremental previo
+293279bytes, SHA25655668dfbfd74d2f2dc080bc4b4074d62f58003d9693fbae3195498a37fcc43d0,
+restaurado sobre fullbaseae4db37 con fsck y538 blobs/modos/SHA256. Preservados
+28 archivos/24 checkpoints anteriores, fuentes paralelas y once staged;54 commits
+originales ausentes siguen ausentes. Reserva256MiB preservada, sin más limpieza.
+
+[D05AO](../architecture/D05AO-dispatch-aging.md) implementa AGESTEP de JOBD por
+claims elegibles perdidos: crédito durable junto a Starting, prioridad efectiva
+acotada y FIFO; JOBPTY base/RUNPTY conservados. Held/colas/SBS/slots/calendario/
+recursos filtrados antes de ganar crédito. No reloj de cliente ni cambios del
+host; garantía condicional por oportunidades, sin equivalencia temporal IBM.
+JOBD4/scheduler14/metadata64, migración legacy sin antigüedad inventada, políticas
+inmutables y rutas conservando step de JOBD. Vista autenticada y TUI muestran
+base/efectiva/crédito/step y nice target, rechazan grupos parciales y purgan caché.
+
+PASS:974 tests Rust distintos (973 full + una nueva unidad TUI posterior),89
+Python,36 checks C/DTAQ nativos de aging,30 RUNPTY, build/formato/Clippy, terminal
+80x24, UID negativos6 y RC/DDS67/smokes/backup frío/upgrade. No se suman otra vez
+256 tests TUI ni RC. Orden real FIRST,SECOND,OLD,THIRD; held sin crédito y restart
+con crédito parcial preservado; revisiones/clear/routing/pins y rechazo de payload
+adulterado antes de C. Primeros fallos de fixture Clone y lint conservados.
+
+NO EJECUTADO: ARM64 protegido/CPYOBJ/RestrictSUIDSGID, BPF/ZFS, otra UID positiva,
+ISO/rootfs instalado/C/batch/PG/install/disco/reboot, nueva instancia PG o cuotas
+externas. Sin instalaciones, dependencias, credenciales, contenedores, uploads,
+GitHub ni seguridad del host. Develop es destino futuro, PR17 draft intacto;
+ningún main/tag/release. El checkpoint no cierra el encargo: continuar recursos,
+políticas/registros/retención, ABI/lenguajes, recovery/backups y aceptación original.
+
 ## RUNPTY de clase, ejecución y routing —2026-10-19
 
 Base7e0b5772c468cdfd12aba84427822f219bc56e99, árbol

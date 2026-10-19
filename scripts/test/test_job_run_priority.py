@@ -214,7 +214,7 @@ def main():
             for value in ["0", "100", "bad"]:
                 failed = call("L400CRTCLS", "CLS(QGPL/BAD)", f"RUNPTY({value})", success=False)
                 check("invalid RUNPTY leaves no class and preserves existing CPF envelope: " + value, failed["code"] == "CPF9898" and not (root / "QGPL/BAD").exists())
-            check("scheduler snapshot explicitly versions runtime priority", state()["version"] == 13)
+            check("scheduler snapshot explicitly versions runtime priority", state()["version"] >= 13)
             stop()
             # Only this new disposable daemon is deprioritized; parent/host are untouched.
             start(5)

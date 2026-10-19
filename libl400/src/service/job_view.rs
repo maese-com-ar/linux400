@@ -5,6 +5,31 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JobPriorityView {
+    pub base: u8,
+    pub effective: u8,
+    pub aging_step: Option<u16>,
+    pub credit: Option<u32>,
+    pub run_priority: Option<u8>,
+    pub nice_target: Option<i32>,
+}
+impl JobPriorityView {
+    pub fn detail_lines(&self) -> Vec<String> {
+        vec![
+            format!("JOBPTY base: {} Effective: {}", self.base, self.effective),
+            self.aging_step.zip(self.credit).map_or_else(
+                || "Dispatch aging: Disabled".into(),
+                |(step, credit)| format!("Aging: {credit} lost dispatches; {step}/point"),
+            ),
+            self.run_priority.zip(self.nice_target).map_or_else(
+                || "RUNPTY: Inherited".into(),
+                |(p, nice)| format!("RUNPTY: {p} Linux nice target: {nice}"),
+            ),
+        ]
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JobView {
     pub number: u64,
     pub name: String,
@@ -20,6 +45,7 @@ pub struct JobView {
     pub sample: Option<crate::scheduler::ProcessSample>,
     pub execution_seconds: Option<u64>,
     pub database_context: Option<bool>,
+    pub priority: Option<JobPriorityView>,
 }
 
 impl JobView {
@@ -57,6 +83,21 @@ impl JobView {
             if !columns.contains_key(column) {
                 return Err(invalid("Incomplete durable job table"));
             }
+        }
+        let priority_columns = [
+            "JOBPTY",
+            "EFFECTIVE_JOBPTY",
+            "AGESTEP",
+            "AGECREDIT",
+            "RUNPTY",
+            "NICE_TARGET",
+        ];
+        let present = priority_columns
+            .iter()
+            .filter(|c| columns.contains_key(**c))
+            .count();
+        if present != 0 && present != priority_columns.len() {
+            return Err(invalid("Incomplete dispatch priority group"));
         }
         let mut numbers = BTreeSet::new();
         table
@@ -199,6 +240,59 @@ impl JobView {
                     crate::scheduler::SessionId::try_from(session.to_string())
                         .map_err(|_| invalid("Database context lacks a valid worker session"))?;
                 }
+                let priority = if present == 0 {
+                    None
+                } else {
+                    if present != priority_columns.len() {
+                        return Err(invalid("Incomplete dispatch priority group"));
+                    }
+                    let numeric = |key| -> io::Result<Option<u32>> {
+                        row[columns[key]]
+                            .as_deref()
+                            .map(|v| v.parse().map_err(|_| invalid("Invalid priority number")))
+                            .transpose()
+                    };
+                    let base =
+                        u8::try_from(numeric("JOBPTY")?.ok_or_else(|| invalid("Missing JOBPTY"))?)
+                            .map_err(|_| invalid("Invalid JOBPTY"))?;
+                    let effective = u8::try_from(
+                        numeric("EFFECTIVE_JOBPTY")?
+                            .ok_or_else(|| invalid("Missing effective JOBPTY"))?,
+                    )
+                    .map_err(|_| invalid("Invalid effective JOBPTY"))?;
+                    let aging_step = numeric("AGESTEP")?
+                        .map(u16::try_from)
+                        .transpose()
+                        .map_err(|_| invalid("Invalid AGESTEP"))?;
+                    let credit = numeric("AGECREDIT")?;
+                    if crate::scheduler::aging::effective_priority(base, aging_step, credit)?
+                        != effective
+                    {
+                        return Err(invalid("Inconsistent effective JOBPTY"));
+                    }
+                    let run_priority = numeric("RUNPTY")?
+                        .map(u8::try_from)
+                        .transpose()
+                        .map_err(|_| invalid("Invalid RUNPTY"))?;
+                    let nice_target = numeric("NICE_TARGET")?
+                        .map(i32::try_from)
+                        .transpose()
+                        .map_err(|_| invalid("Invalid nice target"))?;
+                    let expected = run_priority
+                        .map(crate::scheduler::priority::linux_nice)
+                        .transpose()?;
+                    if expected != nice_target {
+                        return Err(invalid("Inconsistent nice target"));
+                    }
+                    Some(JobPriorityView {
+                        base,
+                        effective,
+                        aging_step,
+                        credit,
+                        run_priority,
+                        nice_target,
+                    })
+                };
                 Ok(Self {
                     number,
                     name: required("NAME")?.into(),
@@ -212,6 +306,7 @@ impl JobView {
                     result: row[columns["RESULT"]].clone(),
                     execution_seconds,
                     database_context,
+                    priority,
                     observation,
                     sample,
                 })
@@ -425,5 +520,68 @@ mod tests {
         assert!(JobView::decode(&current).is_err());
         *current.tables[0].rows[0].last_mut().unwrap() = Some("UNKNOWN".into());
         assert_eq!(JobView::decode(&current).unwrap()[0].database_context, None);
+    }
+    #[test]
+    fn priorities_require_complete_consistent_typed_group_and_accept_legacy_absence() {
+        let mut r = response(JobState::Queued, None);
+        assert!(JobView::decode(&r).unwrap()[0].priority.is_none());
+        let names = [
+            "JOBPTY",
+            "EFFECTIVE_JOBPTY",
+            "AGESTEP",
+            "AGECREDIT",
+            "RUNPTY",
+            "NICE_TARGET",
+        ];
+        r.tables[0].columns.extend(names.map(String::from));
+        let legacy = r.tables[0].rows[0].clone();
+        r.tables[0].rows[0].extend([
+            Some("3".into()),
+            Some("1".into()),
+            Some("1".into()),
+            Some("2".into()),
+            Some("99".into()),
+            Some("19".into()),
+        ]);
+        let v = JobView::decode(&r).unwrap().remove(0).priority.unwrap();
+        assert_eq!((v.base, v.effective, v.credit), (3, 1, Some(2)));
+        assert_eq!(
+            v.detail_lines(),
+            [
+                "JOBPTY base: 3 Effective: 1",
+                "Aging: 2 lost dispatches; 1/point",
+                "RUNPTY: 99 Linux nice target: 19"
+            ]
+        );
+        let valid = serde_json::to_vec(&r).unwrap();
+        for (index, value) in [
+            (0, "0"),
+            (0, "100"),
+            (1, "2"),
+            (2, "0"),
+            (2, "1001"),
+            (3, "3"),
+            (4, "0"),
+            (4, "100"),
+            (5, "18"),
+            (5, "-1"),
+        ] {
+            r = serde_json::from_slice(&valid).unwrap();
+            r.tables[0].rows[0][legacy.len() + index] = Some(value.into());
+            assert!(JobView::decode(&r).is_err(), "{index}: {value}");
+        }
+        for index in 0..6 {
+            r = serde_json::from_slice(&valid).unwrap();
+            r.tables[0].rows[0][legacy.len() + index] = None;
+            assert!(JobView::decode(&r).is_err());
+        }
+        r = serde_json::from_slice(&valid).unwrap();
+        r.tables[0].rows[0] = legacy.clone();
+        r.tables[0].rows[0].extend([Some("3".into()), Some("3".into()), None, None, None, None]);
+        let v = JobView::decode(&r).unwrap().remove(0).priority.unwrap();
+        assert_eq!(v.detail_lines()[1], "Dispatch aging: Disabled");
+        r.tables[0].columns.pop();
+        r.tables[0].rows.clear();
+        assert!(JobView::decode(&r).is_err());
     }
 }

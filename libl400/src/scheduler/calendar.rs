@@ -892,6 +892,7 @@ mod integration_tests {
             memory_mb: 64,
             elapsed_seconds: 1,
             run_priority: None,
+            aging_step: None,
             routing: None,
         };
         let o = fixture_resolve(

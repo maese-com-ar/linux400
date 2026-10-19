@@ -87,54 +87,64 @@ impl WrkJob {
             }
             let job = jobs.remove(0);
             let lines = match self.tab {
-                JobTab::Detail => vec![
-                    format!("Number     : {}", job.number),
-                    format!("Name       : {}", job.name),
-                    format!("User       : {}", job.user),
-                    format!("State      : {:?}", job.state),
-                    format!("Queue      : {}", job.queue),
-                    format!("Subsystem  : {}", job.subsystem),
-                    format!(
-                        "Worker PID : {}",
-                        job.process_id
-                            .map_or_else(|| "-".into(), |pid| pid.to_string())
-                    ),
-                    format!(
-                        "Linux execution budget: {}",
-                        job.execution_seconds
-                            .map_or_else(|| "Unavailable".into(), |v| format!("{v}s (captured)"))
-                    ),
-                    format!(
-                        "Process observation: {}",
-                        job.observation.as_deref().unwrap_or("Unavailable")
-                    ),
-                    job.sample
-                        .as_ref()
-                        .map(|s| format!("Linux state: {} CPU ms(process): {}", s.state, s.cpu_ms))
-                        .unwrap_or_else(|| "No current process measurements".into()),
-                    job.sample
-                        .as_ref()
-                        .map(|s| {
-                            format!(
-                                "RSS KiB(estimate): {} Virtual KiB: {}",
-                                s.rss_kib, s.virtual_kib
+                JobTab::Detail => {
+                    let mut lines = vec![
+                        format!("Number     : {}", job.number),
+                        format!("Name       : {}", job.name),
+                        format!("User       : {}", job.user),
+                        format!("State      : {:?}", job.state),
+                        format!("Queue      : {}", job.queue),
+                        format!("Subsystem  : {}", job.subsystem),
+                        format!(
+                            "Worker PID : {}",
+                            job.process_id
+                                .map_or_else(|| "-".into(), |pid| pid.to_string())
+                        ),
+                        format!(
+                            "Linux execution budget: {}",
+                            job.execution_seconds.map_or_else(
+                                || "Unavailable".into(),
+                                |v| format!("{v}s (captured)")
                             )
-                        })
-                        .unwrap_or_default(),
-                    format!(
-                        "Database   : {} (at job start)",
-                        match job.database_context {
-                            Some(true) => "PostgreSQL",
-                            Some(false) => "None",
-                            None => "Unknown",
-                        }
-                    ),
-                    format!("Command    : {}", job.command),
-                    format!(
-                        "Result     : {}",
-                        job.result.as_deref().unwrap_or("Pending")
-                    ),
-                ],
+                        ),
+                        format!(
+                            "Process observation: {}",
+                            job.observation.as_deref().unwrap_or("Unavailable")
+                        ),
+                        job.sample
+                            .as_ref()
+                            .map(|s| {
+                                format!("Linux state: {} CPU ms(process): {}", s.state, s.cpu_ms)
+                            })
+                            .unwrap_or_else(|| "No current process measurements".into()),
+                        job.sample
+                            .as_ref()
+                            .map(|s| {
+                                format!(
+                                    "RSS KiB(estimate): {} Virtual KiB: {}",
+                                    s.rss_kib, s.virtual_kib
+                                )
+                            })
+                            .unwrap_or_default(),
+                        format!(
+                            "Database   : {} (at job start)",
+                            match job.database_context {
+                                Some(true) => "PostgreSQL",
+                                Some(false) => "None",
+                                None => "Unknown",
+                            }
+                        ),
+                        format!("Command    : {}", job.command),
+                        format!(
+                            "Result     : {}",
+                            job.result.as_deref().unwrap_or("Pending")
+                        ),
+                    ];
+                    if let Some(priority) = &job.priority {
+                        lines.splice(7..7, priority.detail_lines());
+                    }
+                    lines
+                }
                 JobTab::Wait => {
                     let response = session
                         .execute_runtime("L400DSPWAIT", &[format!("JOB({})", job.number)])?;
@@ -453,6 +463,59 @@ mod tests {
                 .all(|request| request.arguments == ["JOB(77)"])
         );
         assert_eq!(requests[2].command, "DSPJOBLOG");
+    }
+
+    #[test]
+    fn dispatch_aging_detail_renders_80x24_and_partial_refresh_purges_old_credit() {
+        let view = job(77, JobState::Queued, None);
+        let mut response = rows(&[view]);
+        response.tables[0].columns.extend(
+            [
+                "JOBPTY",
+                "EFFECTIVE_JOBPTY",
+                "AGESTEP",
+                "AGECREDIT",
+                "RUNPTY",
+                "NICE_TARGET",
+            ]
+            .map(String::from),
+        );
+        response.tables[0].rows[0].extend(["3", "1", "1", "2", "99", "19"].map(|v| Some(v.into())));
+        let mut bad: l400::service::Response =
+            serde_json::from_slice(&serde_json::to_vec(&response).unwrap()).unwrap();
+        bad.tables[0].columns.pop();
+        bad.tables[0].rows[0].pop();
+        let (_root, session, worker) = server(vec![response, bad]);
+        let mut screen = WrkJob::with_session(77, session);
+        for (width, height) in [(80, 24), (132, 27)] {
+            let mut terminal =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+            terminal.draw(|frame| screen.render(frame)).unwrap();
+            let text = terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<String>();
+            for expected in [
+                "JOBPTY base: 3 Effective: 1",
+                "Aging: 2 lost dispatches; 1/point",
+                "RUNPTY: 99 Linux nice target: 19",
+            ] {
+                assert!(text.contains(expected), "{expected}");
+            }
+        }
+        screen.refresh();
+        assert!(screen.durable.is_none());
+        assert!(
+            screen
+                .body_lines()
+                .iter()
+                .any(|l| l.contains("Incomplete dispatch priority group"))
+        );
+        assert!(!screen.body_lines().iter().any(|l| l.contains("Aging: 2")));
+        assert_eq!(worker.join().unwrap().len(), 2);
     }
 
     #[test]

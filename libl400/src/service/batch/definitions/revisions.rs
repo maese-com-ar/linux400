@@ -39,6 +39,7 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
             "JOBPTY",
             "CURLIB",
             "INLLIBL",
+            "AGESTEP",
         ]
     };
     if f.keys().any(|k| !allowed.contains(&k.as_str())) {
@@ -128,7 +129,10 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
         if let Some(list) = f.get("INLLIBL") {
             d.library_list = list.split_whitespace().map(String::from).collect();
         }
-        d.version = 3;
+        if let Some(value) = f.get("AGESTEP") {
+            d.aging_step = crate::scheduler::aging::parse(value)?;
+        }
+        d.version = if d.aging_step.is_some() { 4 } else { 3 };
         d.previous = Some(previous);
         libraries(session, &d)?;
         let (c, class) = read::<Class>(session, &d.class.spec, "*CLS")?;
@@ -238,6 +242,65 @@ mod tests {
                 r.id, r.digest
             ),
         )
+    }
+    #[test]
+    fn dispatch_aging_revision_is_explicit_bounded_and_immutable() {
+        let (_root, _manager, s) = super::super::super::tests::fixture();
+        execute(&s, "L400CRTCLS", "CLS(QGPL/AGECLS)").unwrap();
+        execute(
+            &s,
+            "L400CRTJOBD",
+            "JOBD(QGPL/AGEBASE) CLS(QGPL/AGECLS) CURLIB(QGPL) INLLIBL(QGPL QSYS) AGESTEP(1000)",
+        )
+        .unwrap();
+        let original = read::<JobDefinition>(&s, "QGPL/AGEBASE", "*JOBD").unwrap();
+        assert_eq!((original.0.version, original.0.aging_step), (4, Some(1000)));
+        revise(&s, "QGPL/AGEBASE", "QGPL/AGEKEEP", "*JOBD", "").unwrap();
+        let keep = read::<JobDefinition>(&s, "QGPL/AGEKEEP", "*JOBD")
+            .unwrap()
+            .0;
+        assert_eq!(
+            (keep.version, keep.aging_step, keep.previous),
+            (4, Some(1000), Some(original.1.clone()))
+        );
+        revise(
+            &s,
+            "QGPL/AGEKEEP",
+            "QGPL/AGECLEAR",
+            "*JOBD",
+            "AGESTEP(*NONE)",
+        )
+        .unwrap();
+        let clear = read::<JobDefinition>(&s, "QGPL/AGECLEAR", "*JOBD")
+            .unwrap()
+            .0;
+        assert_eq!((clear.version, clear.aging_step), (3, None));
+        assert!(clear.previous.is_some());
+        revise(&s, "QGPL/AGECLEAR", "QGPL/AGEONE", "*JOBD", "AGESTEP(1)").unwrap();
+        assert_eq!(
+            read::<JobDefinition>(&s, "QGPL/AGEONE", "*JOBD")
+                .unwrap()
+                .0
+                .aging_step,
+            Some(1)
+        );
+        assert_eq!(
+            read::<JobDefinition>(&s, "QGPL/AGEBASE", "*JOBD").unwrap(),
+            original
+        );
+        for version in [1, 2, 3, 5] {
+            let mut d = original.0.clone();
+            d.version = version;
+            assert!(shape(&d).is_err());
+        }
+        let mut d = original.0.clone();
+        d.queue_id = None;
+        assert!(shape(&d).is_err());
+        for step in [0, 1001] {
+            let mut d = original.0.clone();
+            d.aging_step = Some(step);
+            assert!(shape(&d).is_err());
+        }
     }
     #[test]
     fn run_priority_revision_preserves_source_inherits_omission_and_clears_explicitly() {

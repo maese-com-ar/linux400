@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 63;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 64;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -2418,6 +2418,13 @@ const JOBD_CREATE_PARAMS: &[CommandParameter] = &[
         values: "unique authorized persistent libraries; no QTEMP",
         default: "",
     },
+    CommandParameter {
+        name: "AGESTEP",
+        type_: "CHAR",
+        required: false,
+        values: "eligible dispatches per priority point: 1..1000 or *NONE",
+        default: "*NONE",
+    },
 ];
 const MESSAGE_FILE_CREATE_PARAMS: &[CommandParameter] = &[
     CommandParameter {
@@ -3722,6 +3729,13 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
                 type_: "LIST",
                 required: false,
                 values: "unique persistent initial library list",
+                default: "",
+            },
+            CommandParameter {
+                name: "AGESTEP",
+                type_: "CHAR",
+                required: false,
+                values: "eligible dispatches per priority point: 1..1000 or *NONE; omitted keeps source",
                 default: "",
             },
         ],

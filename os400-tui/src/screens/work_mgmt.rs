@@ -360,6 +360,7 @@ impl WorkManagement {
     fn show_detail(&mut self) {
         self.detail = self.selected_job().map(|job| {
             if let Some(durable)=&job.durable {let mut text=format!("Job: {} Number: {} User: {} State: {:?} Queue: {} SBS: {}\nCommand: {}\nResult: {}\nProcess observation: {}",durable.name,durable.number,durable.user,durable.state,durable.queue,durable.subsystem,durable.command,durable.result.as_deref().unwrap_or("Pending"),durable.observation.as_deref().unwrap_or("Unavailable"));if let Some(seconds)=durable.execution_seconds{text.push_str(&format!(" (Linux budget: {seconds}s)"));}
+            if let Some(priority)=&durable.priority{text.push('\n');text.push_str(&priority.detail_lines().join("\n"));}
             if let Some(sample)=&durable.sample{text.push_str(&format!("\nLinux state: {} CPU ms(process): {}\nRSS KiB(estimate): {} Virtual KiB: {}",sample.state,sample.cpu_ms,sample.rss_kib,sample.virtual_kib));}return text;}
             format!(
                 "Job: {}  PID: {}  User: {}  Status: {}  SBS: {}\nCommand: {}\nLog: {}",

@@ -15,8 +15,12 @@ writer permanece inmutable. [D05Y](architecture/D05Y-ibm-outq-ownership-rename.m
 [D05AN](architecture/D05AN-runtime-priority.md), metadata63/scheduler13: RUNPTY
 optativo de CLS se captura en JOBD/routing y se aplica al hijo como nice0..19,
 sin elevar prioridad heredada ni cambiar el daemon. Revisiones/clear conservan
-pins y lineage. JOBPTY/FIFO/holds se verificaron con jobs reales; aging y recursos
-agregados siguen abiertos. No aceptación instalada/full.
+pins y lineage. JOBPTY/FIFO/holds se verificaron con jobs reales.
+[D05AO](architecture/D05AO-dispatch-aging.md), metadata64/scheduler14: AGESTEP de
+JOBD mejora prioridad efectiva por oportunidades elegibles perdidas, con crédito
+persistente, captura inmutable y vista/TUI tipada. C/DTAQ confirman orden, holds,
+restart y RUNPTY preservado. Recursos agregados y operación completa siguen
+abiertos. No aceptación instalada/full.
 
 Continuación Cloud 2026-10-18: recuperación de fuentes respaldada y restaurada
 independientemente. El historial interactivo utiliza páginas privadas inmutables,

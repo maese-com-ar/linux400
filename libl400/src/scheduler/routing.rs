@@ -161,6 +161,7 @@ pub fn capture(
         memory_mb: rule.memory_mb,
         elapsed_seconds: rule.elapsed_seconds,
         run_priority: rule.run_priority,
+        aging_step: base.aging_step,
         routing: Some(admission),
     };
     policy.validate()?;
@@ -225,6 +226,7 @@ mod tests {
             memory_mb: 64,
             elapsed_seconds: 1,
             run_priority: None,
+            aging_step: None,
             routing: None,
         }
     }
@@ -296,16 +298,19 @@ mod tests {
     fn winning_class_priority_replaces_base_even_when_inherited_and_cannot_refresh() {
         let mut original = base();
         original.run_priority = Some(99);
+        original.aging_step = Some(1000);
         let mut selected = rule(1, "*ANY");
         selected.run_priority = Some(1);
         let captured = capture(&original, &selected, &binding(), "DATA").unwrap();
         assert_eq!(captured.run_priority, Some(1));
+        assert_eq!(captured.aging_step, Some(1000));
         verify_admission(&captured, &selected, &binding(), |_| Ok(())).unwrap();
         selected.run_priority = Some(50);
         assert!(verify_admission(&captured, &selected, &binding(), |_| Ok(())).is_err());
         selected.run_priority = None;
         let inherited = capture(&original, &selected, &binding(), "DATA").unwrap();
         assert_eq!(inherited.run_priority, None);
+        assert_eq!(inherited.aging_step, Some(1000));
         assert_eq!(original.run_priority, Some(99));
     }
 

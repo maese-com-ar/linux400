@@ -20,6 +20,7 @@ pub(super) fn job(number: u64, state: JobState, pid: Option<u32>) -> l400::servi
         sample: None,
         execution_seconds: None,
         database_context: None,
+        priority: None,
     }
 }
 pub(super) fn status(code: &str, message: &str) -> Response {
