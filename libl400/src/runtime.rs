@@ -25,6 +25,8 @@ pub struct RuntimeSessionState {
     pub last_message: Option<String>,
 }
 
+pub mod support;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoaderStatus {
     pub mode: String,

@@ -2,6 +2,38 @@
 
 Revisión: 2026-10-19. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Diagnóstico de soporte ligado al loader —2026-10-19
+
+Base5280687eba7f7a03903c8f3ee27897b83b733f94, árbol
+645563b6681d65614c44cfd1d8923408c3a83595,558 entradas. Delta previo384362bytes,
+SHA2563eafc59d36d9be822158959ad4d5227c08b7e62dbdffef9eb1fa2f1ccc82e9aa,
+restaurado con fsck/blobs/modos/SHA256. Preservados34 archivos/30 checkpoints,
+fuentes paralelas/once staged/reserva256MiB;54 commits originales aún ausentes.
+
+[D08A](../architecture/D08A-trusted-support-diagnostics.md) corrige soporte que
+comparaba phase3-v1/hooks históricos y confiaba en bytes sin vigencia. El nuevo
+`l400-loader --status-report` readonly usa contrato compartido, confianza root0,
+proceso vivo y binding exacto de catálogo. Fallback de metadata privado del UID
+actual se marca no confiable: no habilita enforcement ni effective full, incluso
+con declaración full/sin gaps. La shell consulta una vez el helper y no vuelve
+al archivo crudo si falta/falla. Cgroup presente no se presenta como enforcement
+de jobs integrado. Output regenerable usa temporal propio/rename y rechaza
+symlink/hardlink/destino ajeno; consulta ZFS sin temporal predecible.
+
+PASS:1006 Rust (626 lib,65 clc),90 Python,22 checks nativos readonly actual UID,
+smoke dev/degraded/phase3 antiguo perdido, formato/build/Clippy/terminal80x24/
+peers negativos6 y RC/DDS67/smokes/backup frío/upgrade. Tres unidades puras/negativas
+y fixtures con testigo de proceso no poseen enlaces BPF: no son protección real.
+La repetición anterior21 checks no se suma. CPYOBJ/setid x86 local vuelve a pasar
+en regresión; no equivale al caso ARM64 protegido. No failing gates finales.
+
+Sin metadata/schema operativo/ABI/protocolo/tipos/deps nuevos. No instalaciones,
+credenciales/contenedores/host/red/uploads/GitHub. Full, cgroups efectivos,
+ARM64 protegido/UID ajena real/BPF/ZFS/ISO/PG/install/disco/reboot/Oracle y cuotas
+actuales NO EJECUTADO aquí; no deducir cuota cero/suficiente ni aceptación ISO.
+PR17 sin mutación y develop futuro; sin main/tag/release. Continuar pruebas y
+implementación independientes del alcance original; F05/F06–F13 abiertos.
+
 ## Backup quiescente de spool/writers —2026-10-19
 
 Base83c3b0362f61cb0880962d229582db49b5619923, árbol

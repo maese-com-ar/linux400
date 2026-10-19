@@ -6,6 +6,7 @@ pub mod policy;
 
 /// Kernel policy contract; attachment does not certify the installed platform.
 pub const L400_POLICY_VERSION: &str = "v2.5";
+pub const L400_POLICY_HOOKS: &str = "file_open,bprm_creds_from_file,inode_setxattr,inode_removexattr,inode_unlink,inode_rmdir,inode_rename,path_link,path_mkdir,inode_create,inode_symlink,inode_mknod,inode_post_removexattr";
 pub const POLICY_CONFIG_WORDS: usize = 10;
 pub const POLICY_KNOWN_GAPS: &str = "namespace-registry-lifecycle-unqualified,namespace-unreadable-native-restricted,retained-handles-unprotected,service-integration-unqualified";
 

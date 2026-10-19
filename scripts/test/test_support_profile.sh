@@ -2,6 +2,9 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+source "${ROOT_DIR}/scripts/test/common.sh"
+l400_prepare_test_artifacts
+export PATH="${L400_TEST_BIN_DIR}:${PATH}"
 TMP_RUN="$(mktemp -d)"
 trap 'rm -rf "$TMP_RUN"' EXIT
 
@@ -86,9 +89,12 @@ EOF
 PHASE3_OUTPUT="$(L400_RUN_DIR="${PHASE3_RUN}" sh "${ROOT_DIR}/scripts/runtime/l400-support-report.sh" --write)"
 printf '%s\n' "${PHASE3_OUTPUT}"
 grep -q '^loader_mode=full$' <<<"${PHASE3_OUTPUT}"
-grep -q '^loader_hooks_ok=yes$' <<<"${PHASE3_OUTPUT}"
-grep -q '^loader_policy_ok=yes$' <<<"${PHASE3_OUTPUT}"
+grep -q '^loader_hooks_ok=no$' <<<"${PHASE3_OUTPUT}"
+grep -q '^loader_policy_ok=no$' <<<"${PHASE3_OUTPUT}"
 assert_non_empty_field "${PHASE3_OUTPUT}" "loader_ebpf_version"
-grep -q '^loader_known_gaps=none$' <<<"${PHASE3_OUTPUT}"
-grep -q '^phase3_enforcement_ready=yes$' <<<"${PHASE3_OUTPUT}"
-grep -q '^phase3_enforcement_ready=yes$' "${PHASE3_RUN}/support-profile"
+grep -q '^loader_known_gaps=loader-unavailable,kernel-enforcement-unconfirmed$' <<<"${PHASE3_OUTPUT}"
+grep -q '^phase3_enforcement_ready=no$' <<<"${PHASE3_OUTPUT}"
+grep -q '^phase3_enforcement_ready=no$' "${PHASE3_RUN}/support-profile"
+grep -q '^loader_phase=lost$' <<<"${PHASE3_OUTPUT}"
+grep -q '^loader_full_permitted=no$' <<<"${PHASE3_OUTPUT}"
+grep -q '^required_for_full=no$' <<<"${PHASE3_OUTPUT}"

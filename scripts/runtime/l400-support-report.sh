@@ -25,44 +25,40 @@ while [ "$#" -gt 0 ]; do
     shift
 done
 
-read_status_field() {
-    local file="$1"
-    local key="$2"
-    [ -f "${file}" ] || return 1
-    grep "^${key}=" "${file}" 2>/dev/null | tail -n 1 | cut -d= -f2-
+helper="$(command -v l400-loader || true)"
+if [ -z "${helper}" ] && [ -x /opt/l400/bin/l400-loader ]; then
+    helper=/opt/l400/bin/l400-loader
+fi
+status_report=""
+if [ -n "${helper}" ]; then
+    # Exactly one read-only invocation. Never fall back to trusting raw bytes.
+    status_report="$("${helper}" --status-report --catalog-root "${l400_root}" 2>/dev/null || true)"
+fi
+status_field() {
+    printf '%s\n' "${status_report}" | awk -v key="$1" '
+        index($0,key "=")==1 {seen++; value=substr($0,length(key)+2)}
+        END {if (seen==1) print value; else exit 1}'
 }
-
-bool_value() {
-    case "${1:-}" in
-        1|yes|true|TRUE|YES) echo "yes" ;;
-        0|no|false|FALSE|NO) echo "no" ;;
-        *) echo "unknown" ;;
-    esac
-}
-
-yes_no() {
-    if [ "${1}" -eq 0 ]; then
-        echo "yes"
-    else
-        echo "no"
-    fi
-}
-
-loader_status="${run_dir}/loader-status"
-loader_mode="$(read_status_field "${loader_status}" mode || true)"
-loader_phase="$(read_status_field "${loader_status}" phase || true)"
-loader_protection_raw="$(read_status_field "${loader_status}" protection_active || true)"
-loader_protection="$(bool_value "${loader_protection_raw}")"
-loader_hooks="$(read_status_field "${loader_status}" attached_hooks || true)"
-loader_policy_version="$(read_status_field "${loader_status}" policy_version || true)"
-loader_runtime_version="$(read_status_field "${loader_status}" runtime_version || true)"
-loader_ebpf_version="$(read_status_field "${loader_status}" ebpf_version || true)"
-loader_effective_mode="$(read_status_field "${loader_status}" effective_mode || true)"
-loader_known_gaps="$(read_status_field "${loader_status}" known_gaps || true)"
-loader_error="$(read_status_field "${loader_status}" last_error || true)"
+if [ "$(status_field support_status_format || true)" != 1 ]; then
+    status_report=""
+fi
+loader_mode="$(status_field loader_mode || true)"
+loader_phase="$(status_field loader_phase || true)"
+loader_protection="$(status_field loader_protection_active || true)"
+loader_hooks="$(status_field loader_hooks || true)"
+loader_policy_version="$(status_field loader_policy_version || true)"
+loader_runtime_version="$(status_field loader_runtime_version || true)"
+loader_ebpf_version="$(status_field loader_ebpf_version || true)"
+loader_effective_mode="$(status_field loader_effective_mode || true)"
+loader_known_gaps="$(status_field loader_known_gaps || true)"
+loader_error="$(status_field loader_error || true)"
+loader_status_trusted="$(status_field loader_status_trusted || true)"
+loader_status_error="$(status_field loader_status_error || true)"
+loader_catalog_ok="$(status_field loader_catalog_ok || true)"
+loader_full_permitted="$(status_field loader_full_permitted || true)"
+expected_policy_version="$(status_field expected_policy_version || true)"
+expected_hooks="$(status_field expected_hooks || true)"
 boot_mode="$(cat "${run_dir}/boot-mode" 2>/dev/null || true)"
-expected_hooks="file_open,bprm_creds_from_file,bprm_check_security"
-expected_policy_version="phase3-v1"
 
 kernel_release="$(uname -r)"
 arch="$(uname -m)"
@@ -138,9 +134,7 @@ fi
 
 if [ "${zfs_tools}" = "yes" ] && [ "${l400_root_exists}" = "yes" ]; then
     zfs_dataset="${l400_root_source}"
-    if [ -n "${zfs_dataset}" ] && zfs get -H -o value xattr "${zfs_dataset}" >/tmp/l400-zfs-xattr.$$ 2>/dev/null; then
-        zfs_xattr_value="$(cat /tmp/l400-zfs-xattr.$$ 2>/dev/null || true)"
-        rm -f /tmp/l400-zfs-xattr.$$
+    if [ -n "${zfs_dataset}" ] && zfs_xattr_value="$(zfs get -H -o value xattr "${zfs_dataset}" 2>/dev/null)"; then
         if [ "${zfs_xattr_value}" = "sa" ]; then
             zfs_xattr_sa="yes"
         else
@@ -149,20 +143,12 @@ if [ "${zfs_tools}" = "yes" ] && [ "${l400_root_exists}" = "yes" ]; then
     fi
 fi
 
-loader_hooks_ok="no"
-if [ "${loader_hooks:-}" = "${expected_hooks}" ]; then
-    loader_hooks_ok="yes"
-fi
-
-loader_policy_ok="no"
-if [ "${loader_policy_version:-}" = "${expected_policy_version}" ]; then
-    loader_policy_ok="yes"
-fi
-
-phase3_enforcement_ready="no"
-if [ "${loader_protection}" = "yes" ] && [ "${loader_hooks_ok}" = "yes" ] && [ "${loader_policy_ok}" = "yes" ]; then
-    phase3_enforcement_ready="yes"
-fi
+loader_hooks_ok="$(status_field loader_hooks_ok || true)"
+loader_policy_ok="$(status_field loader_policy_ok || true)"
+phase3_enforcement_ready="$(status_field loader_enforcement_ready || true)"
+loader_hooks_ok="${loader_hooks_ok:-no}"
+loader_policy_ok="${loader_policy_ok:-no}"
+phase3_enforcement_ready="${phase3_enforcement_ready:-no}"
 
 required_for_full="yes"
 [ "${cgroup_v2}" = "yes" ] || required_for_full="no"
@@ -170,6 +156,7 @@ required_for_full="yes"
 [ "${bpf_lsm}" = "yes" ] || required_for_full="no"
 [ "${zfs_xattr_sa}" = "yes" ] || required_for_full="no"
 [ "${phase3_enforcement_ready}" = "yes" ] || required_for_full="no"
+[ "${loader_full_permitted}" = "yes" ] || required_for_full="no"
 
 effective_mode="degraded"
 case "${loader_mode}" in
@@ -200,7 +187,13 @@ arch=${arch}
 boot_mode=${boot_mode:-unknown}
 loader_mode=${loader_mode:-unknown}
 loader_phase=${loader_phase:-unknown}
-loader_protection_active=${loader_protection}
+loader_protection_active=${loader_protection:-no}
+loader_status_trusted=${loader_status_trusted:-no}
+loader_status_error=${loader_status_error:-helper-unavailable-or-incompatible}
+loader_catalog_ok=${loader_catalog_ok:-no}
+loader_full_permitted=${loader_full_permitted:-no}
+expected_policy_version=${expected_policy_version:-unknown}
+expected_hooks=${expected_hooks:-unknown}
 loader_hooks=${loader_hooks:-unknown}
 loader_policy_version=${loader_policy_version:-unknown}
 loader_runtime_version=${loader_runtime_version:-unknown}
@@ -213,6 +206,7 @@ phase3_enforcement_ready=${phase3_enforcement_ready}
 bpf_lsm=${bpf_lsm}
 btf_vmlinux=${btf_vmlinux}
 cgroup_v2=${cgroup_v2}
+job_cgroup_enforcement=not_integrated
 lam_tbi=${lam_tbi}
 zfs_tools=${zfs_tools}
 zfs_dataset=${zfs_dataset:-unknown}
@@ -229,8 +223,31 @@ loader_error=${loader_error:-none}
 "
 
 if [ "${write_output}" = "1" ]; then
-    mkdir -p "$(dirname "${output_path}")"
-    printf '%s' "${report}" > "${output_path}"
+    support_parent="$(dirname "${output_path}")"
+    mkdir -p "${support_parent}"
+    support_uid="$(id -u)"
+    support_owner="$(stat -c %u "${support_parent}")"
+    support_mode="$(stat -c %a "${support_parent}")"
+    if [ -L "${support_parent}" ] || [ "$((0${support_mode} & 022))" -ne 0 ] ||
+       { [ "${support_owner}" != "${support_uid}" ] && [ "${support_owner}" != 0 ]; }; then
+        echo "ERROR: unsafe support profile directory" >&2
+        exit 1
+    fi
+    if [ -e "${output_path}" ] || [ -L "${output_path}" ]; then
+        if [ -L "${output_path}" ] || [ ! -f "${output_path}" ] ||
+           [ "$(stat -c %h "${output_path}")" != 1 ] ||
+           [ "$(stat -c %u "${output_path}")" != "${support_uid}" ]; then
+            echo "ERROR: unsafe existing support profile" >&2
+            exit 1
+        fi
+    fi
+    support_tmp="$(mktemp "${support_parent}/.support-profile-XXXXXX")"
+    trap 'rm -f "${support_tmp}"' EXIT
+    trap 'exit 1' HUP INT TERM
+    printf '%s' "${report}" > "${support_tmp}"
+    chmod 0644 "${support_tmp}"
+    mv -fT "${support_tmp}" "${output_path}"
+    trap - EXIT HUP INT TERM
 fi
 
 printf '%s' "${report}"

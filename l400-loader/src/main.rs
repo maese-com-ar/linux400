@@ -37,6 +37,9 @@ struct Args {
     /// Read the effective status without attaching or changing the policy.
     #[arg(long, conflicts_with_all=["once","service_uid"])]
     status: bool,
+    /// Read bounded support diagnostics; never attach or change policy.
+    #[arg(long, conflicts_with_all=["once","status"])]
+    status_report: bool,
 }
 struct LoaderRuntime {
     mode: LoaderMode,
@@ -45,7 +48,7 @@ struct LoaderRuntime {
     service_uid: Option<u32>,
     catalog_identity: Option<(u64, u64)>,
 }
-const HOOKS: &str = "file_open,bprm_creds_from_file,inode_setxattr,inode_removexattr,inode_unlink,inode_rmdir,inode_rename,path_link,path_mkdir,inode_create,inode_symlink,inode_mknod,inode_post_removexattr";
+const HOOKS: &str = l400_ebpf_common::L400_POLICY_HOOKS;
 impl LoaderMode {
     fn as_str(self) -> &'static str {
         match self {
@@ -268,6 +271,13 @@ fn log_stats(runtime: &mut LoaderRuntime) -> Result<()> {
 async fn main() -> Result<()> {
     env_logger::init();
     let args = Args::parse();
+    if args.status_report {
+        print!(
+            "{}",
+            l400::runtime::support::report(&args.catalog_root, &l400::loader_status_path())
+        );
+        return Ok(());
+    }
     if args.status {
         let status = read_loader_status()?;
         println!(

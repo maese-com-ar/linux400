@@ -2,6 +2,12 @@
 
 Revisión: 2026-10-19. Linux/400 dispone de una base de ejecución y desarrollo integrada. La distribución completa permanece en construcción conforme al [plan de implementación](plan/implementation_plan.md).
 
+[D08A](architecture/D08A-trusted-support-diagnostics.md) corrige el diagnóstico
+de soporte obsoleto: consulta readonly del loader con política/hooks actuales,
+confianza root0, proceso vivo y catálogo exacto. Metadata sin confianza no
+habilita enforcement/full. Cgroup presente se distingue de recursos de jobs no
+integrados. Pruebas readonly/negativas/smokes verificadas; no certificación full.
+
 [D05AS](architecture/D05AS-quiescent-spool-backup.md) añade backup quiescente del
 componente spool/writers y restore explícito fresco con SHA256, catálogo e
 identidad/autoridades/NSS iguales. Conserva historia/counters/actores/recibos,
