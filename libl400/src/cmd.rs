@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 65;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 66;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -24,12 +24,12 @@ impl CommandMetadata {
             | "DSPAUD" => "L1",
             "CRTPF" | "CRTLF" | "DSPPFM" | "CLRPFM" | "ADDPFM" | "WRTPFM" | "CRTDTAQ"
             | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" | "CRTDTAARA" | "CHGDTAARA" | "DSPDTAARA"
-            | "CRTMSGF" | "ADDMSGD" | "DSPMSGD" | "RTVDTAARA" | "DSPOBJAUT" | "GRTOBJAUT"
-            | "RVKOBJAUT" | "CHKOBJAUT" | "CRTCMD" | "STRSQL" | "DLTLIB" | "CRTOUTQ"
-            | "CHGOBJOWN" | "DLTOUTQ" | "L400RNMOUTQ" | "DLTSPLF" | "CHGSPLFA" | "DSPFFD"
-            | "CRTSRCPF" | "WRKMBRPDM" | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF"
-            | "CHGPFM" | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM"
-            | "CRTCBLPGM" | "CALL" | "SNDPGMMSG" | "RCVMSG" | "DSPMSG" | "SNDRPY"
+            | "CRTMSGF" | "CRTMSGQ" | "ADDMSGD" | "DSPMSGD" | "RTVDTAARA" | "DSPOBJAUT"
+            | "GRTOBJAUT" | "RVKOBJAUT" | "CHKOBJAUT" | "CRTCMD" | "STRSQL" | "DLTLIB"
+            | "CRTOUTQ" | "CHGOBJOWN" | "DLTOUTQ" | "L400RNMOUTQ" | "DLTSPLF" | "CHGSPLFA"
+            | "DSPFFD" | "CRTSRCPF" | "WRKMBRPDM" | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM"
+            | "CPYSRCF" | "CHGPFM" | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR"
+            | "CRTPGM" | "CRTCBLPGM" | "CALL" | "SNDPGMMSG" | "RCVMSG" | "DSPMSG" | "SNDRPY"
             | "L400ACKMSG" | "L400DLTMSG" | "L400RTNMSG" | "L400WAITMSG" | "L400DSPGRANT"
             | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR" | "L400STARTWTR" | "L400DSPDEF"
             | "L400DLTCLS" | "L400DLTJOBD" | "L400DSPLEG" | "L400RCVLEG" | "L400WRKSBS"
@@ -3043,6 +3043,27 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         text: "Reply to authenticated inquiry",
         authority: "*USE+*ADD",
         parameters: INQUIRY_REPLY_PARAMS,
+    },
+    CommandMetadata {
+        name: "CRTMSGQ",
+        text: "Create a private persistent authenticated message queue",
+        authority: "Persistent library *CHANGE",
+        parameters: &[
+            CommandParameter {
+                name: "MSGQ",
+                type_: "QUAL",
+                required: true,
+                values: "persistent LIB/MSGQ or current library",
+                default: "",
+            },
+            CommandParameter {
+                name: "TEXT",
+                type_: "CHAR",
+                required: false,
+                values: "0..256 UTF-8 bytes",
+                default: "",
+            },
+        ],
     },
     CommandMetadata {
         name: "L400RTNMSG",

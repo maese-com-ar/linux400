@@ -2,6 +2,34 @@
 
 Revisión: 2026-10-19. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## CRTMSGQ privado por servicio y CL —2026-10-19
+
+Base90cba42803ef51eae19e5b89bbd64cc063b78517, árbol
+7f2397aa7fb0fd505faf6b4bf808a6a49fcc1973,545 entradas. Incremental previo280233bytes,
+SHA256b868de45c923d6d5d97f6efc46577629cc7b4c2e64e964910c22036f44e1ec81, restaurado
+con fsck y545 blobs/modos/SHA256. Preservados30 archivos/26 checkpoints anteriores,
+fuentes paralelas/once staged, reserva256MiB;54 commits originales aún ausentes.
+
+[D05AQ](../architecture/D05AQ-message-queue-creation.md) implementa CRTMSGQ de
+biblioteca persistente actual/específica, ID nuevo, modo0600, público *EXCLUDE,
+owner peer, NSS/autoridad *CHANGE actuales y journal existente bajo lock exclusivo.
+Sin overwrite ni mensajes nuevos; tabla ID y metadata66. CL C crea por bridge
+real autenticado; LLVM rechazo explícito. *CURLIB/OBJ se resuelve dentro del comando.
+
+PASS:984 Rust (610 lib,59 clc),89 Python,23 checks nativos con dos colas nuevas,
+KEY igual aislada, consulta/reply/ACK/retención, CL UTF-8, creación concurrente
+(una publicación y CPF3202 para competidor), restart/IDs/dedup; formato/build/
+Clippy/terminal80x24/UID negativos6 y RC/DDS67/smokes/backup frío/upgrade. Recovery
+MSGQ/JOBQ/SBSD extendido antes/después de movimiento/removal, sin replay de registro.
+Fallos iniciales de resolución explícita y fixture OBJTYPE preservados.
+
+Rama de colisión PF configuradaPG no ejecutada en instancia nueva; ninguna
+sustitución por mock. No certificar ARM64 protegido/BPF/ZFS/full, UID ajena real,
+ISO instalada/PG/install/disco/persistencia/reboot ni cuotas actuales. Sin nuevos
+paquetes/dependencias/credenciales/contenedores/host/uploads/GitHub; develop futuro,
+PR17 draft intacto, sin main/tag/release. Continuar administración segura de colas,
+recursos/políticas/registros/retención y demás plan original, sin cierre por lote.
+
 ## Retención revisada de mensajes por cantidad —2026-10-19
 
 Baseccd3e0bcff58a08f65f17c4c6bc2b20754c540e0, árbol

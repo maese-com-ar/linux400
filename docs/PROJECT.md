@@ -26,7 +26,9 @@ abiertos. No aceptación instalada/full.
 retención explícita KEEP de historial atendido con plan/confirmación, retiro de
 lote atómico, entregas protegidas y ledger/dedup sin expiración. CLI/CL nativos
 verifican stale/retry/restart. No política temporal/automática ni cierre de F05;
-CRTMSGQ de servicio aún pendiente al cierre de este avance.
+[D05AQ](architecture/D05AQ-message-queue-creation.md), metadata66, añade CRTMSGQ
+persistente privado, creación journaled por CLI/CL, colas aisladas y reinicio con
+IDs/historia conservados. Administración restante de colas sigue pendiente.
 
 Continuación Cloud 2026-10-18: recuperación de fuentes respaldada y restaurada
 independientemente. El historial interactivo utiliza páginas privadas inmutables,

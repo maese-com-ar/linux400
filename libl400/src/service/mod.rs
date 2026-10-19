@@ -38,6 +38,7 @@ mod compile;
 mod filesystem;
 pub(crate) mod integrity;
 mod kernel_guard;
+mod message_queue;
 mod root_lock;
 pub(crate) mod source;
 use kernel_guard::KernelGuard;
@@ -840,6 +841,16 @@ impl Session {
                 _ => return Response::status("CPF0006", "RUNSQL requires SQL(statement)"),
             }
         }
+        if command == "CRTMSGQ" {
+            let result = message_queue::create(self, &raw);
+            return Response {
+                session: Some(self.info()),
+                ..match result {
+                    Ok(response) => response,
+                    Err(error) => Response::status("CPF0001", error),
+                }
+            };
+        }
         if data_area::handles(&command) || message_file::handles(&command) {
             let result = crate::context::with_context(&self.context, || {
                 if message_file::handles(&command) {
@@ -1517,6 +1528,7 @@ fn execute_request_inner(
             | "CRTDTAQ"
             | "CRTDTAARA"
             | "CRTMSGF"
+            | "CRTMSGQ"
             | "ADDMSGD"
             | "CHGDTAARA"
             | "CHGOBJD"
