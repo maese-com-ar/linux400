@@ -18,6 +18,20 @@ mod receive;
 mod retention;
 mod waits;
 
+pub(super) fn inspect_wait_archive(
+    bytes: &[u8],
+    binding: (u64, u64),
+) -> io::Result<crate::service::MessageWaitArchiveInfo> {
+    waits::inspect_backup(bytes, binding)
+}
+pub(super) fn rebind_wait_archive(
+    bytes: &[u8],
+    source: (u64, u64),
+    target: (u64, u64),
+) -> io::Result<Vec<u8>> {
+    waits::rebind_backup(bytes, source, target)
+}
+
 fn invalid(message: impl ToString) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.to_string())
 }

@@ -7,6 +7,13 @@ los gates heredados UID/mensajes usaron Docker pese a la restricción de esta fa
 Se preservan sus resultados y se corrigen las afirmaciones de «sin contenedores»;
 la validación actual excluye esos drivers. No aceptación instalada/full.
 
+[D05BC](architecture/D05BC-quiescent-message-backup.md) agrega captura/verificación/
+restore quiescente del componente de mensajes y esperas, con UID/NSS/catálogo/
+autoridad actuales, límites y destino ausente. Preserva bytes/digests/números;
+restore explícito actualiza el vínculo físico de esperas sin relanzar nada.
+Backups coordinados de sistema/PG/jobs/MSGF, migración de dominio e instalación
+siguen pendientes; resultados locales se registran en el checkpoint.
+
 [D05BB](architecture/D05BB-explicit-message-severity.md), metadata74, agrega SEV0..99
 explícita a mensajes inline y definiciones MSGF, conserva nivel en reply/ACK/retiro
 y liga reintentos/digests. Formatos mensajes9/MSGF3 con lectura/migración de

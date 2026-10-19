@@ -8,6 +8,35 @@ esas corridas son incorrectas; archivos originales preservados. Ver [incidente y
 continuación local](cloud-validation-scope-correction-20261019.md). Usar sólo
 run-local-gates.py; sonda UID Docker y matriz927 quedan fuera de esta fase.
 
+## Backup quiescente del componente mensajes/esperas —2026-10-19
+
+Base4990c76a6ca62f807de0da35028bd98319ef720b, árbol
+eb2afb2a99b042aaeb29b2eb609053d39767e9eb,618 entradas. Delta previo
+linux400-message-severity-incremental-20261019.tar.gz,854164 bytes,
+SHA360cba0923f228964644245eae2210d78628bdbdf6183b78b7afbb4907e7e47d,
+restaurado618blobs/modos/hashes/fsck.53 archivos/49 checkpoints/bd45189/fuentes
+paralelas/reserva256MiB preservados;54 commits originales siguen ausentes.
+
+[D05BC](../architecture/D05BC-quiescent-message-backup.md): nueva CLI/library
+capture/verify/restore de .messages, Root+Store leases, QSYS y MSGQ/library *ALL
+actuales, dominio/NSS/catálogo referenciados, files privados/bounds y no clobber.
+No Store.open/repair al capturar/verificar. Mensajes raw sin cambio; restore fresco
+rebind sólo device/inode de esperas al nuevo directorio, con rutina pura común,
+y normal open continúa interrumpiendo Waiting sin adoptar/repetir procesos.
+No cambios mensajes9/esperas1/MSGF3/metadata74/CABI/protocolo/deps/lock.
+Core final1096Rust (690lib/75clc/9creador),90Python, fmt/build/Clippy/terminal/RC
+PASS;29checks nuevos y32severidad, empaquetado/helper C/COBOL cacheado PASS.
+Fallos iniciales Python87PASS/3FAIL: fixture instalado omitía nuevaCLI; corregido
+sin quitar negativos. Límites del verifier y prueba raw8 reforzados antes del
+core final; no sumar reruns ni glibc a aceptación Alpine/ISO.
+
+Nueve unidades nuevas más recorrido actual de batch CL/timeout, cierre/captura/
+verify/restauración/inicio/query/recibo/allocator. Fallo inicial compile del guard
+pending por import OpenOptionsExt, corregido y conservado. Ver VALIDATION.json
+para resultados finales y separación de fixtures. No pruebas Docker, PG actual,
+ISO instalada/power-loss/ARM64/full/cgroups/otraUID/Oracle aceptadas. No repetir
+batch35s acreditado; continuar originales F05–F13 tras commit/respaldo.
+
 ## Severidad explícita de mensajes y compatibilidad histórica —2026-10-19
 
 Base3905bc85740b739d27d7923e6fd14a28fdb3c401, árbol

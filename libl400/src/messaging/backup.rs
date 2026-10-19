@@ -1,0 +1,1101 @@
+//! Quiescent message component snapshots. No database/system checkpoint, user
+//! remapping, application replay or source-repair side effects.
+use super::{Snapshot, decode_snapshot};
+use crate::{
+    component_backup::{CatalogEntry, ProfileBindings},
+    postgres::backup::Identity,
+};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ffi::CString,
+    fs::{self, File, OpenOptions},
+    io::{self, Write},
+    os::{
+        fd::{AsRawFd, FromRawFd},
+        unix::{
+            ffi::OsStrExt,
+            fs::{MetadataExt, OpenOptionsExt},
+        },
+    },
+    path::{Path, PathBuf},
+};
+use xattr::FileExt;
+const MAX_PACKAGE: u64 = 48 * 1024 * 1024;
+const MAX_ATTRIBUTES: usize = 1024 * 1024;
+const WAIT_BYTES: u64 = 4 * 1024 * 1024;
+fn invalid(s: impl ToString) -> io::Error {
+    io::Error::other(s.to_string())
+}
+fn digest(b: &[u8]) -> String {
+    Sha256::digest(b)
+        .iter()
+        .map(|n| format!("{n:02x}"))
+        .collect()
+}
+fn valid_digest(s: &str) -> bool {
+    s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+fn platform() -> String {
+    format!(
+        "{}-{}-{}-{}",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        usize::BITS,
+        env!("CARGO_PKG_VERSION")
+    )
+}
+fn fd_path(f: &File) -> PathBuf {
+    format!("/proc/self/fd/{}", f.as_raw_fd()).into()
+}
+fn child(parent: &File, name: &str, directory: bool) -> io::Result<File> {
+    let name = CString::new(name).map_err(invalid)?;
+    let fd = unsafe {
+        libc::openat(
+            parent.as_raw_fd(),
+            name.as_ptr(),
+            libc::O_RDONLY
+                | libc::O_NOFOLLOW
+                | libc::O_NONBLOCK
+                | libc::O_CLOEXEC
+                | if directory { libc::O_DIRECTORY } else { 0 },
+        )
+    };
+    if fd < 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(unsafe { File::from_raw_fd(fd) })
+    }
+}
+fn private_dir(path: &Path) -> io::Result<File> {
+    let f = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)?;
+    let m = f.metadata()?;
+    if m.uid() != unsafe { libc::geteuid() }
+        || m.gid() != unsafe { libc::getegid() }
+        || m.mode() & 0o7777 != 0o700
+    {
+        return Err(invalid(
+            "Private operator-owned mode0700 root/directory required",
+        ));
+    }
+    Ok(f)
+}
+#[derive(PartialEq, Eq)]
+struct Stamp {
+    device: u64,
+    inode: u64,
+    size: u64,
+    mode: u32,
+    uid: u32,
+    gid: u32,
+    links: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
+}
+fn stamp(m: &fs::Metadata) -> Stamp {
+    Stamp {
+        device: m.dev(),
+        inode: m.ino(),
+        size: m.len(),
+        mode: m.mode(),
+        uid: m.uid(),
+        gid: m.gid(),
+        links: m.nlink(),
+        modified: (m.mtime(), m.mtime_nsec()),
+        changed: (m.ctime(), m.ctime_nsec()),
+    }
+}
+fn binding(f: &File) -> io::Result<(u64, u64)> {
+    let m = f.metadata()?;
+    Ok((m.dev(), m.ino()))
+}
+fn same_dir(f: &File, path: &Path) -> io::Result<()> {
+    let m = fs::symlink_metadata(path)?;
+    let before = f.metadata()?;
+    if !m.is_dir()
+        || m.dev() != before.dev()
+        || m.ino() != before.ino()
+        || m.mode() != before.mode()
+        || m.uid() != before.uid()
+        || m.gid() != before.gid()
+    {
+        Err(invalid("Component/root directory changed"))
+    } else {
+        Ok(())
+    }
+}
+fn internal(dir: &File, name: &str, limit: u64) -> io::Result<Vec<u8>> {
+    let f = child(dir, name, false)?;
+    let m = f.metadata()?;
+    if !m.is_file()
+        || m.nlink() != 1
+        || m.uid() != unsafe { libc::geteuid() }
+        || m.gid() != unsafe { libc::getegid() }
+        || m.mode() & 0o7777 != 0o600
+        || m.len() > limit
+        || f.list_xattr()?.next().is_some()
+    {
+        return Err(invalid(
+            "Unsafe/oversized internal message file or unsupported xattrs",
+        ));
+    }
+    let bytes = crate::persistence::read_bounded(f.try_clone()?, limit)?;
+    if stamp(&m) != stamp(&f.metadata()?)
+        || stamp(&m) != stamp(&fs::symlink_metadata(fd_path(dir).join(name))?)
+    {
+        return Err(invalid("Message source file changed during read"));
+    }
+    Ok(bytes)
+}
+fn inventory(dir: &File) -> io::Result<BTreeSet<String>> {
+    let names = fs::read_dir(fd_path(dir))?
+        .map(|e| {
+            e?.file_name()
+                .into_string()
+                .map_err(|_| invalid("Unsupported message filename"))
+        })
+        .collect::<io::Result<BTreeSet<_>>>()?;
+    if !names.contains("state.json")
+        || !names.contains(".runtime.lock")
+        || names
+            .iter()
+            .any(|n| !["state.json", "waits.json", ".runtime.lock"].contains(&n.as_str()))
+    {
+        return Err(invalid("Unknown or incomplete message component inventory"));
+    }
+    Ok(names)
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Package {
+    format: u32,
+    platform: String,
+    identity: Identity,
+    profile_bindings: ProfileBindings,
+    catalog: Vec<CatalogEntry>,
+    source_device: u64,
+    source_inode: u64,
+    state: String,
+    waits: Option<String>,
+}
+struct Data {
+    state: Snapshot,
+    waits: Option<crate::service::MessageWaitArchiveInfo>,
+}
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct Summary {
+    pub sha256: String,
+    pub schema: u32,
+    pub messages: usize,
+    pub retired: usize,
+    pub retention_decisions: usize,
+    pub wait_attempts: usize,
+    pub stored_waiting: usize,
+}
+fn summary(data: &Data, sha256: String) -> Summary {
+    Summary {
+        sha256,
+        schema: data.state.version,
+        messages: data.state.inquiries.len(),
+        retired: data.state.retired.len(),
+        retention_decisions: data.state.retention.len(),
+        wait_attempts: data.waits.as_ref().map_or(0, |w| w.attempts.len()),
+        stored_waiting: data.waits.as_ref().map_or(0, |w| {
+            w.attempts.iter().filter(|a| a.state == "Waiting").count()
+        }),
+    }
+}
+fn data(state: &str, waits: Option<&str>, source: (u64, u64)) -> io::Result<Data> {
+    if state.len() as u64 > super::MAX_BYTES
+        || waits.is_some_and(|s| s.len() as u64 > WAIT_BYTES)
+        || source.1 == 0
+    {
+        return Err(invalid("Message component byte/anchor capacity exceeded"));
+    }
+    let state =
+        decode_snapshot(state.as_bytes()).map_err(|_| invalid("Invalid message snapshot"))?;
+    let waits = waits
+        .map(|s| {
+            crate::service::inspect_message_wait_archive(s.as_bytes(), source)
+                .map_err(|_| invalid("Invalid message wait snapshot"))
+        })
+        .transpose()?;
+    if let Some(w) = &waits {
+        for attempt in &w.attempts {
+            let queue = state
+                .inquiries
+                .iter()
+                .find(|m| m.number == attempt.message)
+                .map(|m| &m.queue_id)
+                .or_else(|| {
+                    state
+                        .retired
+                        .iter()
+                        .find(|m| m.number == attempt.message)
+                        .map(|m| &m.queue_id)
+                });
+            if queue != Some(&attempt.queue_id) {
+                return Err(invalid(
+                    "Wait message/queue reference is absent or inconsistent",
+                ));
+            }
+        }
+    }
+    Ok(Data { state, waits })
+}
+fn queues(d: &Data) -> BTreeSet<String> {
+    d.state
+        .inquiries
+        .iter()
+        .map(|m| m.queue_id.clone())
+        .chain(d.state.retired.iter().map(|m| m.queue_id.clone()))
+        .chain(d.state.retention.iter().map(|m| m.queue_id.clone()))
+        .chain(
+            d.waits
+                .iter()
+                .flat_map(|w| w.attempts.iter().map(|a| a.queue_id.clone())),
+        )
+        .collect()
+}
+fn actor_observations(d: &Data) -> io::Result<(Vec<u32>, BTreeSet<String>)> {
+    let mut uids = BTreeSet::new();
+    let mut profiles = BTreeSet::new();
+    let mut add = |a: &super::Actor| {
+        uids.insert(a.uid);
+        profiles.insert(a.profile.clone());
+    };
+    for m in &d.state.inquiries {
+        add(&m.sender);
+        if let Some(r) = &m.reply {
+            add(&r.actor);
+        }
+        if let Some(a) = &m.acknowledgement {
+            add(&a.actor);
+        }
+    }
+    for m in &d.state.retired {
+        add(&m.sender);
+        if let Some(r) = &m.reply {
+            add(&r.actor);
+        }
+        add(&m.acknowledgement.actor);
+        add(&m.removal.actor);
+    }
+    for m in &d.state.retention {
+        add(&m.actor);
+    }
+    for w in d.waits.iter().flat_map(|w| &w.attempts) {
+        uids.insert(w.uid);
+        profiles.insert(w.profile.clone());
+    }
+    if uids.len() > 4096 || profiles.len() > 4096 {
+        return Err(invalid("Message identity capacity exceeds4096"));
+    }
+    Ok((uids.into_iter().collect(), profiles))
+}
+fn observations(d: &Data, c: &[CatalogEntry]) -> io::Result<(Identity, ProfileBindings)> {
+    let (uids, profiles) = actor_observations(d)?;
+    let (identity, mut bindings) = crate::component_backup::observed_identity(c, &uids)?;
+    for profile in profiles {
+        if !bindings.iter().any(|(p, _)| p == &profile) {
+            let account = crate::identity::named_account(&profile)?;
+            bindings.push((profile, account));
+        }
+    }
+    bindings.sort();
+    if bindings.len() > 4096 {
+        return Err(invalid("Profile observation capacity exceeded"));
+    }
+    Ok((identity, bindings))
+}
+fn attributes(f: &File, total: &mut usize) -> io::Result<BTreeMap<String, Vec<u8>>> {
+    let mut attributes = BTreeMap::new();
+    for name in f.list_xattr()? {
+        let name = name
+            .into_string()
+            .map_err(|_| invalid("Non-UTF8 catalog xattr"))?;
+        let value = f
+            .get_xattr(&name)?
+            .ok_or_else(|| invalid("Catalog attribute changed"))?;
+        *total += name.len() + value.len();
+        if name.is_empty()
+            || name.len() > 255
+            || name.contains('\0')
+            || value.len() > 65536
+            || *total > MAX_ATTRIBUTES
+            || attributes.len() >= 128
+        {
+            return Err(invalid("Component catalog attributes exceed capacity"));
+        }
+        attributes.insert(name, value);
+    }
+    Ok(attributes)
+}
+fn entry(f: &File, path: String, directory: bool, total: &mut usize) -> io::Result<CatalogEntry> {
+    let m = f.metadata()?;
+    if m.is_dir() != directory || (!directory && (!m.is_file() || m.nlink() != 1)) {
+        return Err(invalid("Unsafe referenced catalog object"));
+    }
+    let attrs = attributes(f, total)?;
+    let expected = if directory {
+        b"*LIB".as_slice()
+    } else {
+        b"*MSGQ".as_slice()
+    };
+    if attrs.get("user.l400.objtype").map(Vec::as_slice) != Some(expected) {
+        return Err(invalid("Referenced catalog type changed"));
+    }
+    let content = if directory {
+        None
+    } else {
+        Some(digest(&crate::persistence::read_bounded(
+            f.try_clone()?,
+            65536,
+        )?))
+    };
+    if stamp(&m) != stamp(&f.metadata()?) {
+        return Err(invalid("Catalog entry changed during capture"));
+    }
+    Ok(CatalogEntry {
+        path,
+        directory,
+        uid: m.uid(),
+        gid: m.gid(),
+        mode: m.mode() & 0o7777,
+        attributes: attrs,
+        content,
+    })
+}
+fn authority(root: &Path, paths: &[String]) -> io::Result<()> {
+    let identity =
+        crate::identity::account_identity(unsafe { libc::geteuid() }, unsafe { libc::getegid() })?;
+    let context = crate::context::ExecutionContext {
+        identity,
+        root: root.into(),
+        qtemp: root.join(".unused-offline-qtemp"),
+        current_library: "QGPL".into(),
+        library_list: vec!["QSYS".into(), "QGPL".into()],
+    };
+    crate::context::with_context(&context, || {
+        for path in paths {
+            if !crate::auth::check_authority_for_identity(
+                &root.join(path),
+                &context.identity,
+                crate::auth::L400Authority::All,
+            )
+            .map_err(invalid)?
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "Current *ALL required for QSYS and every referenced MSGQ/library",
+                ));
+            }
+        }
+        Ok(())
+    })
+}
+fn catalog(root: &Path, d: &Data) -> io::Result<Vec<CatalogEntry>> {
+    let root_fd = private_dir(root)?;
+    let needed = queues(d);
+    if needed.len() > 4096 {
+        return Err(invalid("Message queue reference capacity exceeded"));
+    }
+    let mut found = BTreeMap::<String, (String, File)>::new();
+    let mut libraries = BTreeMap::new();
+    let mut objects = 0;
+    for dir in fs::read_dir(fd_path(&root_fd))? {
+        let dir = dir?;
+        let name = dir
+            .file_name()
+            .into_string()
+            .map_err(|_| invalid("Non-UTF8 root entry"))?;
+        if name.starts_with('.') || crate::object::validate_object_name(&name).is_err() {
+            continue;
+        }
+        if dir.file_type()?.is_symlink() {
+            return Err(invalid("Symbolic catalog library is unsupported"));
+        }
+        if !dir.file_type()?.is_dir() {
+            continue;
+        }
+        if libraries.len() >= 128 {
+            return Err(invalid("Namespace library scan exceeds128"));
+        }
+        let library = child(&root_fd, &name, true)?;
+        if library.get_xattr("user.l400.objtype")?.as_deref() != Some(b"*LIB") {
+            return Err(invalid("Unexpected catalog library type"));
+        }
+        for leaf in fs::read_dir(fd_path(&library))? {
+            let leaf = leaf?;
+            let object = leaf
+                .file_name()
+                .into_string()
+                .map_err(|_| invalid("Non-UTF8 object entry"))?;
+            if object.starts_with('.') || crate::object::validate_object_name(&object).is_err() {
+                continue;
+            }
+            objects += 1;
+            if objects > 16384 {
+                return Err(invalid("Namespace object scan exceeds16384"));
+            }
+            let f = child(&library, &object, false)?;
+            if f.get_xattr("user.l400.objtype")?.as_deref() != Some(b"*MSGQ") {
+                continue;
+            }
+            let id = String::from_utf8(
+                f.get_xattr(crate::object::L400_ID_ATTR)?
+                    .ok_or_else(|| invalid("MSGQ identity absent"))?,
+            )
+            .map_err(invalid)?;
+            if needed.contains(&id) && found.insert(id, (format!("{name}/{object}"), f)).is_some() {
+                return Err(invalid("Ambiguous duplicate referenced MSGQ identity"));
+            }
+        }
+        libraries.insert(name, library);
+    }
+    if found.len() != needed.len() {
+        return Err(invalid(
+            "Referenced message queue catalog identity is absent",
+        ));
+    }
+    let mut paths = BTreeMap::from([("QSYS".to_string(), true)]);
+    for (path, _) in found.values() {
+        paths.insert(path.split('/').next().unwrap().into(), true);
+        paths.insert(path.clone(), false);
+    }
+    let mut total = 0;
+    let mut result = vec![];
+    for (path, directory) in paths {
+        let f = if directory {
+            libraries
+                .get(&path)
+                .ok_or_else(|| invalid("Referenced library absent"))?
+        } else {
+            &found.values().find(|(p, _)| p == &path).unwrap().1
+        };
+        result.push(entry(f, path, directory, &mut total)?);
+    }
+    authority(
+        root,
+        &result.iter().map(|c| c.path.clone()).collect::<Vec<_>>(),
+    )?;
+    Ok(result)
+}
+fn validate_package(p: &Package) -> io::Result<Data> {
+    if p.format != 1 || p.platform != platform() {
+        return Err(invalid("Unsupported message component format/platform"));
+    }
+    let d = data(
+        &p.state,
+        p.waits.as_deref(),
+        (p.source_device, p.source_inode),
+    )?;
+    let needed = queues(&d);
+    if needed.len() > 4096 || p.catalog.len() > 4096 + 128 || p.profile_bindings.len() > 4096 {
+        return Err(invalid(
+            "Package reference/catalog/profile capacity exceeded",
+        ));
+    }
+    let mut objects = BTreeSet::new();
+    let mut libs = BTreeSet::new();
+    let mut names = BTreeSet::new();
+    let mut required = BTreeSet::from(["QSYS".to_string()]);
+    let mut total = 0;
+    for c in &p.catalog {
+        if !names.insert(c.path.clone()) || c.mode & !0o7777 != 0 || c.attributes.len() > 128 {
+            return Err(invalid("Invalid/duplicate message catalog inventory"));
+        }
+        let parts = c.path.split('/').collect::<Vec<_>>();
+        if parts.len() != if c.directory { 1 } else { 2 }
+            || parts
+                .iter()
+                .any(|n| crate::object::validate_object_name(n).is_err())
+        {
+            return Err(invalid("Unsafe catalog path"));
+        }
+        for (k, v) in &c.attributes {
+            total += k.len() + v.len();
+            if k.is_empty()
+                || k.len() > 255
+                || k.contains('\0')
+                || v.len() > 65536
+                || total > MAX_ATTRIBUTES
+            {
+                return Err(invalid("Invalid catalog attribute capacity"));
+            }
+        }
+        if c.directory {
+            if c.attributes.get("user.l400.objtype").map(Vec::as_slice) != Some(b"*LIB")
+                || c.content.is_some()
+            {
+                return Err(invalid("Invalid library observation"));
+            }
+            libs.insert(c.path.clone());
+        } else {
+            let id = String::from_utf8(
+                c.attributes
+                    .get(crate::object::L400_ID_ATTR)
+                    .ok_or_else(|| invalid("Queue identity absent"))?
+                    .clone(),
+            )
+            .map_err(invalid)?;
+            if c.attributes.get("user.l400.objtype").map(Vec::as_slice) != Some(b"*MSGQ")
+                || !needed.contains(&id)
+                || !objects.insert(id)
+                || !c.content.as_deref().is_some_and(valid_digest)
+            {
+                return Err(invalid("Queue type/identity/content proof differs"));
+            }
+            required.insert(parts[0].into());
+        }
+    }
+    if objects != needed || libs != required || libs.len() > 128 {
+        return Err(invalid("Incomplete referenced message catalog"));
+    }
+    let (identity, profiles) = observations(&d, &p.catalog)?;
+    if identity != p.identity || profiles != p.profile_bindings {
+        return Err(invalid(
+            "Current boot/namespace/NSS identity domain differs; no remapping",
+        ));
+    }
+    Ok(d)
+}
+fn read_package(input: &Path, expected: &str) -> io::Result<(Package, Data, Summary)> {
+    if !valid_digest(expected) {
+        return Err(invalid("Exact reviewed lowercase SHA256 required"));
+    }
+    let parent = input
+        .parent()
+        .ok_or_else(|| invalid("Input parent required"))?;
+    let dir = private_dir(parent)?;
+    let bytes = internal(
+        &dir,
+        input
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| invalid("UTF8 input name required"))?,
+        MAX_PACKAGE,
+    )?;
+    if digest(&bytes) != expected {
+        return Err(invalid("Message package digest mismatch"));
+    }
+    let p: Package = serde_json::from_slice(&bytes).map_err(invalid)?;
+    let d = validate_package(&p)?;
+    let result = summary(&d, expected.into());
+    Ok((p, d, result))
+}
+fn publish(parent: &File, source: &Path, name: &std::ffi::OsStr) -> io::Result<()> {
+    let source = CString::new(source.as_os_str().as_bytes()).map_err(invalid)?;
+    let name = CString::new(name.as_bytes()).map_err(invalid)?;
+    if unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            source.as_ptr(),
+            parent.as_raw_fd(),
+            name.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    } != 0
+    {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+/// Captures data without opening/migrating the live message/wait stores.
+pub fn capture(root: &Path, output: &Path) -> io::Result<Summary> {
+    let root_dir = private_dir(root)?;
+    authority(root, &["QSYS".into()])?;
+    let _root_lease = crate::service::lock_catalog_root(root)?;
+    crate::service::require_component_catalog_ready(root)?;
+    same_dir(&root_dir, root)?;
+    let path = root.join(".messages");
+    let dir = private_dir(&path)?;
+    let existing_lock = child(&dir, ".runtime.lock", false)?;
+    let lock_metadata = existing_lock.metadata()?;
+    if !lock_metadata.is_file()
+        || lock_metadata.nlink() != 1
+        || lock_metadata.uid() != unsafe { libc::geteuid() }
+        || lock_metadata.mode() & 0o077 != 0
+    {
+        return Err(invalid("Existing safe message component lock required"));
+    }
+    let _component_lease = crate::service::lock_catalog_root(&path)?;
+    same_dir(&dir, &path)?;
+    if dir.list_xattr()?.next().is_some() {
+        return Err(invalid("Internal message directory xattrs unsupported"));
+    }
+    let names = inventory(&dir)?;
+    let state =
+        String::from_utf8(internal(&dir, "state.json", super::MAX_BYTES)?).map_err(invalid)?;
+    let waits = if names.contains("waits.json") {
+        Some(String::from_utf8(internal(&dir, "waits.json", WAIT_BYTES)?).map_err(invalid)?)
+    } else {
+        None
+    };
+    let source = binding(&dir)?;
+    let d = data(&state, waits.as_deref(), source)?;
+    let c = catalog(root, &d)?;
+    let (identity, profiles) = observations(&d, &c)?;
+    let p = Package {
+        format: 1,
+        platform: platform(),
+        identity,
+        profile_bindings: profiles,
+        catalog: c,
+        source_device: source.0,
+        source_inode: source.1,
+        state,
+        waits,
+    };
+    validate_package(&p)?;
+    let bytes = serde_json::to_vec(&p).map_err(invalid)?;
+    if bytes.len() as u64 > MAX_PACKAGE {
+        return Err(invalid("Message package exceeds48MiB"));
+    }
+    let parent = output
+        .parent()
+        .ok_or_else(|| invalid("Backup parent required"))?;
+    let parent_dir = private_dir(parent)?;
+    if binding(&parent_dir)? == source {
+        return Err(invalid("Backup output cannot be inside message component"));
+    }
+    let mut stage = tempfile::NamedTempFile::new_in(parent)?;
+    stage.write_all(&bytes)?;
+    stage.as_file().sync_all()?;
+    same_dir(&root_dir, root)?;
+    same_dir(&dir, &path)?;
+    if inventory(&dir)? != names
+        || internal(&dir, "state.json", super::MAX_BYTES)? != p.state.as_bytes()
+        || p.waits
+            .as_deref()
+            .map(|_| internal(&dir, "waits.json", WAIT_BYTES))
+            .transpose()?
+            .as_deref()
+            != p.waits.as_deref().map(str::as_bytes)
+        || catalog(root, &d)? != p.catalog
+    {
+        return Err(invalid("Message source/catalog changed before publication"));
+    }
+    validate_package(&p)?;
+    crate::service::require_component_catalog_ready(root)?;
+    publish(
+        &parent_dir,
+        stage.path(),
+        output
+            .file_name()
+            .ok_or_else(|| invalid("Output filename required"))?,
+    )?;
+    parent_dir.sync_all().map_err(|e| {
+        invalid(format!(
+            "Backup published; parent sync uncertain, inspect output: {e}"
+        ))
+    })?;
+    Ok(summary(&d, digest(&bytes)))
+}
+pub fn verify(input: &Path, expected: &str) -> io::Result<Summary> {
+    read_package(input, expected).map(|(_, _, result)| result)
+}
+/// Fresh restore alone rebinds the physical wait-registry anchor. Normal opens
+/// retain strict binding and their existing interrupted-wait recovery behavior.
+pub fn restore(root: &Path, input: &Path, expected: &str) -> io::Result<Summary> {
+    let (p, d, result) = read_package(input, expected)?;
+    let root_dir = private_dir(root)?;
+    authority(root, &["QSYS".into()])?;
+    let _root_lease = crate::service::lock_catalog_root(root)?;
+    crate::service::require_component_catalog_ready(root)?;
+    same_dir(&root_dir, root)?;
+    let target = root.join(".messages");
+    match fs::symlink_metadata(&target) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        _ => {
+            return Err(invalid(
+                "Restore requires absent .messages; never overwrite/adopt history",
+            ));
+        }
+    }
+    if catalog(root, &d)? != p.catalog {
+        return Err(invalid(
+            "Restore requires independently restored identical MSGQ/library catalog",
+        ));
+    }
+    let stage = tempfile::Builder::new()
+        .prefix(".messages-restore-")
+        .tempdir_in(root)?;
+    let stage_dir = private_dir(stage.path())?;
+    let _lease = crate::service::lock_catalog_root(stage.path())?;
+    let target_binding = binding(&stage_dir)?;
+    let wait_bytes = p
+        .waits
+        .as_deref()
+        .map(|b| {
+            crate::service::rebind_message_wait_archive(
+                b.as_bytes(),
+                (p.source_device, p.source_inode),
+                target_binding,
+            )
+        })
+        .transpose()?;
+    for (name, bytes) in [
+        ("state.json", Some(p.state.as_bytes())),
+        ("waits.json", wait_bytes.as_deref()),
+    ] {
+        if let Some(bytes) = bytes {
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+                .open(stage.path().join(name))?;
+            file.write_all(bytes)?;
+            file.sync_all()?;
+        }
+    }
+    if internal(&stage_dir, "state.json", super::MAX_BYTES)? != p.state.as_bytes() {
+        return Err(invalid("Staged message bytes differ"));
+    }
+    if let Some(bytes) = &wait_bytes {
+        let observed = crate::service::inspect_message_wait_archive(bytes, target_binding)?;
+        if d.waits.as_ref() != Some(&observed) {
+            return Err(invalid("Wait rebind changed historical attempts/counter"));
+        }
+    }
+    stage_dir.sync_all()?;
+    same_dir(&root_dir, root)?;
+    if catalog(root, &d)? != p.catalog {
+        return Err(invalid("Catalog changed before restore publication"));
+    }
+    validate_package(&p)?;
+    crate::service::require_component_catalog_ready(root)?;
+    publish(&root_dir, stage.path(), std::ffi::OsStr::new(".messages"))?;
+    root_dir.sync_all().map_err(|e| {
+        invalid(format!(
+            "Restored .messages published; root sync uncertain, inspect target: {e}"
+        ))
+    })?;
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        context::ExecutionContext,
+        messaging::{Actor, Kind, MessageData, Source, Store},
+    };
+    use std::os::unix::fs::PermissionsExt;
+    fn fixture() -> (tempfile::TempDir, Actor, String) {
+        let root = tempfile::tempdir().unwrap();
+        let identity = crate::identity::account_identity(unsafe { libc::geteuid() }, unsafe {
+            libc::getegid()
+        })
+        .unwrap();
+        let actor = Actor {
+            uid: identity.uid,
+            profile: identity.profile.clone(),
+            job: "00000000000000000000000000000001".into(),
+        };
+        let context = ExecutionContext {
+            identity,
+            root: root.path().into(),
+            qtemp: root.path().join("QTEMP"),
+            current_library: "QGPL".into(),
+            library_list: vec!["QSYS".into(), "QGPL".into()],
+        };
+        crate::context::with_context(&context, || {
+            crate::bootstrap_l400_root(root.path()).unwrap();
+            let path = root.path().join("QGPL/MAIL");
+            fs::write(&path, b"queue").unwrap();
+            crate::object::catalog_object(&path, "*MSGQ", None, None).unwrap();
+        });
+        let id = String::from_utf8(
+            xattr::get(root.path().join("QGPL/MAIL"), crate::object::L400_ID_ATTR)
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
+        let mut store = Store::open(&root.path().join(".messages")).unwrap();
+        let retired = store
+            .send_classified(
+                &id,
+                actor.clone(),
+                "retired-key",
+                "retired-secret",
+                MessageData {
+                    kind: Kind::Informational,
+                    source: Source::Inline,
+                    severity: 99,
+                },
+            )
+            .unwrap();
+        store
+            .acknowledge(&id, retired.number, actor.clone(), "ack")
+            .unwrap();
+        store
+            .retire(&id, retired.number, actor.clone(), "remove")
+            .unwrap();
+        store
+            .send_classified(
+                &id,
+                actor.clone(),
+                "live-key",
+                "live-secret",
+                MessageData {
+                    kind: Kind::Inquiry,
+                    source: Source::Inline,
+                    severity: 40,
+                },
+            )
+            .unwrap();
+        drop(store);
+        (root, actor, id)
+    }
+    fn wait_image(root: &Path, actor: &Actor, id: &str) -> Vec<u8> {
+        let m = root.join(".messages").metadata().unwrap();
+        serde_json::to_vec(&serde_json::json!({"version":1,"device":m.dev(),"inode":m.ino(),"next":2,"attempts":[{"id":1,"job":1,"session":"00000000000000000000000000000001","uid":actor.uid,"profile":actor.profile,"queue":"QGPL/MAIL","queue_id":id,"message":2,"state":"Waiting"}]})).unwrap()
+    }
+    fn private_write(path: &Path, bytes: &[u8]) {
+        fs::write(path, bytes).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    #[test]
+    fn cold_component_preserves_raw_severity_keys_retired_hash_and_allocator_without_replay() {
+        let (root, actor, id) = fixture();
+        let component = root.path().join(".messages");
+        let original = fs::read(component.join("state.json")).unwrap();
+        let output = root.path().join("backup.json");
+        let result = capture(root.path(), &output).unwrap();
+        assert_eq!((result.schema, result.messages, result.retired), (9, 1, 1));
+        assert_eq!(verify(&output, &result.sha256).unwrap(), result);
+        assert_eq!(fs::read(component.join("state.json")).unwrap(), original);
+        let text = serde_json::to_string(&result).unwrap();
+        assert!(!text.contains("secret") && !text.contains("retired-key"));
+        fs::rename(&component, root.path().join(".messages-preserved")).unwrap();
+        assert_eq!(
+            restore(root.path(), &output, &result.sha256).unwrap(),
+            result
+        );
+        assert_eq!(fs::read(component.join("state.json")).unwrap(), original);
+        let mut store = Store::open(&component).unwrap();
+        assert_eq!(store.get(2).unwrap().unwrap().severity, 40);
+        let retired = store.retired(1).unwrap().unwrap().clone();
+        assert_eq!(retired.severity, 99);
+        assert_eq!(
+            store
+                .retired_classified_submission(
+                    &id,
+                    &actor,
+                    "retired-key",
+                    "retired-secret",
+                    &MessageData {
+                        kind: Kind::Informational,
+                        source: Source::Inline,
+                        severity: 99
+                    }
+                )
+                .unwrap()
+                .unwrap(),
+            &retired
+        );
+        assert_eq!(store.send(&id, actor, "new", "new body").unwrap().number, 3);
+    }
+    #[test]
+    fn legacy_raw8_capture_verify_restore_never_upgrade_source_and_keep_native_zero_receipt() {
+        let (root, _, _) = fixture();
+        let bytes = include_bytes!("../../tests/fixtures/message-severity-legacy8.json");
+        let legacy: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+        xattr::set(
+            root.path().join("QGPL/MAIL"),
+            crate::object::L400_ID_ATTR,
+            legacy["inquiries"][0]["queue_id"]
+                .as_str()
+                .unwrap()
+                .as_bytes(),
+        )
+        .unwrap();
+        let dir = root.path().join(".messages");
+        private_write(&dir.join("state.json"), bytes);
+        let output = root.path().join("legacy.json");
+        let result = capture(root.path(), &output).unwrap();
+        assert_eq!(result.schema, 8);
+        assert_eq!(fs::read(dir.join("state.json")).unwrap(), bytes);
+        assert_eq!(verify(&output, &result.sha256).unwrap(), result);
+        fs::rename(&dir, root.path().join(".legacy-preserved")).unwrap();
+        restore(root.path(), &output, &result.sha256).unwrap();
+        assert_eq!(fs::read(dir.join("state.json")).unwrap(), bytes);
+        let store = Store::open(&dir).unwrap();
+        assert_eq!(store.state.version, 9);
+        assert_eq!(
+            store.retired(1).unwrap().unwrap().submission_digest,
+            "77cd8d9929cd916729dcda0b522c2afe1734436d6eec696a895eda5ca427e1a0"
+        );
+        assert_eq!(store.get(2).unwrap().unwrap().severity, 0);
+    }
+    #[test]
+    fn explicit_fresh_wait_rebind_changes_only_physical_anchor_and_leaves_source_untouched() {
+        let (root, actor, id) = fixture();
+        let component = root.path().join(".messages");
+        let bytes = wait_image(root.path(), &actor, &id);
+        private_write(&component.join("waits.json"), &bytes);
+        let output = root.path().join("backup.json");
+        let result = capture(root.path(), &output).unwrap();
+        assert_eq!((result.wait_attempts, result.stored_waiting), (1, 1));
+        assert_eq!(fs::read(component.join("waits.json")).unwrap(), bytes);
+        let original = component.metadata().unwrap();
+        fs::rename(&component, root.path().join(".messages-preserved")).unwrap();
+        restore(root.path(), &output, &result.sha256).unwrap();
+        let restored = component.metadata().unwrap();
+        assert_ne!(original.ino(), restored.ino());
+        let mut before: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let mut after: serde_json::Value =
+            serde_json::from_slice(&fs::read(component.join("waits.json")).unwrap()).unwrap();
+        assert_eq!(after["device"], restored.dev());
+        assert_eq!(after["inode"], restored.ino());
+        before.as_object_mut().unwrap().remove("device");
+        before.as_object_mut().unwrap().remove("inode");
+        after.as_object_mut().unwrap().remove("device");
+        after.as_object_mut().unwrap().remove("inode");
+        assert_eq!(before, after);
+    }
+    #[test]
+    fn root_and_component_leases_block_capture_and_existing_destination_is_never_overwritten() {
+        let (root, _, _) = fixture();
+        let output = root.path().join("backup.json");
+        let root_lease = crate::service::lock_catalog_root(root.path()).unwrap();
+        assert!(capture(root.path(), &output).is_err());
+        assert!(!output.exists());
+        drop(root_lease);
+        let store = Store::open(&root.path().join(".messages")).unwrap();
+        assert!(capture(root.path(), &output).is_err());
+        assert!(!output.exists());
+        drop(store);
+        private_write(&output, b"do not replace");
+        assert!(capture(root.path(), &output).is_err());
+        assert_eq!(fs::read(&output).unwrap(), b"do not replace");
+        let good = root.path().join("good.json");
+        let result = capture(root.path(), &good).unwrap();
+        let before = fs::read(root.path().join(".messages/state.json")).unwrap();
+        assert!(restore(root.path(), &good, &result.sha256).is_err());
+        assert_eq!(
+            fs::read(root.path().join(".messages/state.json")).unwrap(),
+            before
+        );
+    }
+    #[test]
+    fn inconsistent_wait_reference_missing_queue_and_current_denial_do_not_publish_or_repair() {
+        let (root, actor, id) = fixture();
+        let component = root.path().join(".messages");
+        let pending = root.path().join(".catalog-pending");
+        fs::create_dir_all(&pending).unwrap();
+        private_write(&pending.join("intent.json"), b"pending");
+        let blocked_output = root.path().join("blocked.json");
+        assert!(capture(root.path(), &blocked_output).is_err());
+        assert_eq!(fs::read(pending.join("intent.json")).unwrap(), b"pending");
+        assert!(!blocked_output.exists());
+        fs::remove_file(pending.join("intent.json")).unwrap();
+        let mut wait: serde_json::Value =
+            serde_json::from_slice(&wait_image(root.path(), &actor, &id)).unwrap();
+        wait["attempts"][0]["message"] = serde_json::json!(999);
+        let bytes = serde_json::to_vec(&wait).unwrap();
+        private_write(&component.join("waits.json"), &bytes);
+        let output = root.path().join("backup.json");
+        assert!(capture(root.path(), &output).is_err());
+        assert!(!output.exists());
+        assert_eq!(fs::read(component.join("waits.json")).unwrap(), bytes);
+        fs::remove_file(component.join("waits.json")).unwrap();
+        let queue = root.path().join("QGPL/MAIL");
+        let original = xattr::get(&queue, crate::object::L400_ID_ATTR)
+            .unwrap()
+            .unwrap();
+        xattr::set(&queue, crate::object::L400_ID_ATTR, b"replaced").unwrap();
+        assert!(capture(root.path(), &output).is_err());
+        xattr::set(&queue, crate::object::L400_ID_ATTR, &original).unwrap();
+        xattr::set(&queue, crate::object::L400_OWNER_ATTR, b"OTHER").unwrap();
+        crate::auth::grant_object_authority(
+            &queue,
+            &actor.profile,
+            crate::auth::L400Authority::Exclude,
+        )
+        .unwrap();
+        crate::auth::grant_object_authority(&queue, "*PUBLIC", crate::auth::L400Authority::Exclude)
+            .unwrap();
+        assert_eq!(
+            capture(root.path(), &output).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert!(!output.exists());
+    }
+    #[test]
+    fn package_tampering_wrong_digest_and_unsafe_input_never_create_target() {
+        let (root, _, _) = fixture();
+        let output = root.path().join("backup.json");
+        let result = capture(root.path(), &output).unwrap();
+        let original = fs::read(&output).unwrap();
+        assert!(verify(&output, &"0".repeat(64)).is_err());
+        for kind in 0..5 {
+            let mut p: serde_json::Value = serde_json::from_slice(&original).unwrap();
+            match kind {
+                0 => p["format"] = serde_json::json!(2),
+                1 => p["identity"]["boot"] = serde_json::json!("wrong-boot"),
+                2 => p["catalog"][0]["path"] = serde_json::json!("../escape"),
+                3 => {
+                    let mut state: serde_json::Value =
+                        serde_json::from_str(p["state"].as_str().unwrap()).unwrap();
+                    state["inquiries"][0]["severity"] = serde_json::json!(100);
+                    p["state"] = serde_json::json!(serde_json::to_string(&state).unwrap());
+                }
+                _ => p["unknown"] = serde_json::json!(1),
+            }
+            let bytes = serde_json::to_vec(&p).unwrap();
+            private_write(&output, &bytes);
+            assert!(verify(&output, &digest(&bytes)).is_err());
+        }
+        private_write(&output, &original);
+        let alias = root.path().join("alias.json");
+        fs::hard_link(&output, &alias).unwrap();
+        assert!(verify(&output, &result.sha256).is_err());
+        fs::remove_file(alias).unwrap();
+        fs::set_permissions(&output, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(verify(&output, &result.sha256).is_err());
+    }
+    #[test]
+    fn unsafe_internal_files_unknown_inventory_and_size_limits_fail_closed() {
+        let (root, _, _) = fixture();
+        let dir = root.path().join(".messages");
+        let output = root.path().join("backup.json");
+        let state = dir.join("state.json");
+        let original = fs::read(&state).unwrap();
+        private_write(&dir.join("unexpected"), b"preserve");
+        assert!(capture(root.path(), &output).is_err());
+        fs::remove_file(dir.join("unexpected")).unwrap();
+        fs::set_permissions(&state, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(capture(root.path(), &output).is_err());
+        fs::set_permissions(&state, fs::Permissions::from_mode(0o600)).unwrap();
+        xattr::set(&state, "user.unhandled", b"preserve").unwrap();
+        assert!(capture(root.path(), &output).is_err());
+        xattr::remove(&state, "user.unhandled").unwrap();
+        fs::rename(&state, root.path().join(".state-preserved")).unwrap();
+        let name = CString::new(state.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        assert!(capture(root.path(), &output).is_err());
+        fs::remove_file(&state).unwrap();
+        private_write(&state, &original);
+        let huge = root.path().join("huge.json");
+        let f = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&huge)
+            .unwrap();
+        f.set_len(MAX_PACKAGE + 1).unwrap();
+        assert!(verify(&huge, &"0".repeat(64)).is_err());
+        assert!(!output.exists());
+        assert_eq!(fs::read(&state).unwrap(), original);
+    }
+}

@@ -48,6 +48,62 @@ mod session_client;
 pub use root_lock::lock_catalog_root;
 pub use session_client::{CommandOutput, ResultTable, RuntimeSession};
 
+// Narrow read-only adapter for offline message component archives. The persistence
+// types and live wait store remain private to the authenticated service.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MessageWaitArchiveEntry {
+    pub id: u64,
+    pub job: u64,
+    pub session: String,
+    pub uid: u32,
+    pub profile: String,
+    pub queue: String,
+    pub queue_id: String,
+    pub message: u64,
+    pub state: String,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MessageWaitArchiveInfo {
+    pub next: u64,
+    pub attempts: Vec<MessageWaitArchiveEntry>,
+}
+pub(crate) fn inspect_message_wait_archive(
+    bytes: &[u8],
+    binding: (u64, u64),
+) -> io::Result<MessageWaitArchiveInfo> {
+    messages::inspect_wait_archive(bytes, binding)
+}
+pub(crate) fn rebind_message_wait_archive(
+    bytes: &[u8],
+    source: (u64, u64),
+    target: (u64, u64),
+) -> io::Result<Vec<u8>> {
+    messages::rebind_wait_archive(bytes, source, target)
+}
+
+pub(crate) fn require_component_catalog_ready(root: &Path) -> io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let path = root.join(".catalog-pending");
+    let dir = match fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(&path)
+    {
+        Ok(dir) => dir,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    if fs::read_dir(format!("/proc/self/fd/{}", dir.as_raw_fd()))?
+        .next()
+        .is_some()
+    {
+        return Err(io::Error::other(
+            "Catalog recovery is pending; component backup never repairs it",
+        ));
+    }
+    Ok(())
+}
+
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const MAX_FRAME: usize = 1024 * 1024;
 const MAX_CLIENTS: usize = 128;
