@@ -2,6 +2,11 @@
 
 Fecha de revisión: 2026-10-02. Estado: propuesta de línea base; los gates de este plan aún no están certificados.
 
+Decisión2026-10-19: [D04D](../architecture/D04D-db2-optional.md) mantiene
+PostgreSQL como backend actual. Db2 Community es una posibilidad futura
+opcional; su propuesta histórica no añade un requisito ni una migración al
+alcance obligatorio de este plan.
+
 ## 1. Objetivo y criterio de producto terminado
 
 Construir una distribución Linux cuyo modo habitual de trabajar sea reconocible para un operador, administrador y programador de AS/400: ingreso al sistema, menús, comandos, bibliotecas, programas, archivos, base de datos, trabajos, mensajes, spool y mantenimiento integrados. La shell queda para desarrollo interno y rescate excepcional. La pantalla verde es una parte de esa experiencia; también deben coincidir sus reglas de operación y sus resultados.

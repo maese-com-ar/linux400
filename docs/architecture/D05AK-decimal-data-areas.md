@@ -71,6 +71,11 @@ The COBOL probe uses GnuCOBOL COMP-3 arithmetic in one writer, adds0.01 above
 2^53 and writes the exact canonical result back through the shared grammar.
 General typed CL/parameter/reference ABI and LLVM remain outside this block.
 
+Continuation2026-10-19: [D05AM](D05AM-cl-decimal-receipt.md) also permits a local
+CL DEC destination with identical explicit precision/scale and whole-area
+retrieval. It validates the cached receipt before exact textual assignment;
+the general storage/parameter/reference ABI remains unchanged.
+
 Tests cover every supported precision/scale boundary, signed values, negative
 zero, invalid input without effect, stable CHAR/LGL, corrupt storage, rename/
 delete, real C/COBOL/CL, buffer resize/cache/CPF, maximum text length, QTEMP,

@@ -179,3 +179,26 @@ def exercise_postgres(first, second, check):
     check("decimal filesystem area change is independently visible during SQL transaction", second.call("RTVDTAARA", "DTAARA(QGPL/DECINDEP)")["message"] == "9007199254740992.04")
     first.sql("ROLLBACK")
     check("SQL rollback never pretends to roll back independent decimal area journal", first.call("RTVDTAARA", "DTAARA(QGPL/DECINDEP)")["message"] == "9007199254740992.04")
+
+    # Same typed receipt while a cataloged CL CALL shares its caller's SQL job.
+    first.call("CRTPF", "FILE(QGPL/DECTYPE)")
+    first.call("CRTSRCPF", "FILE(QGPL/DECTYPESRC)")
+    source = "PGM\nDCL VAR(&AMOUNT) TYPE(*DEC) LEN(18 2)\nRTVDTAARA DTAARA(QGPL/DECINDEP) CLVAR(&AMOUNT)\nIF COND(&AMOUNT *NE 9007199254740992.04) THEN(SNDPGMMSG MSG('BAD_RECEIPT') MSGTYPE(*ESCAPE))\nRUNSQL SQL('INSERT INTO qgpl.dectype(key,data) VALUES(''TYPED'',''EXACT'')')\nENDPGM\n"
+    def compile_member(member, program, text):
+        first.call("ADDPFM", "FILE(QGPL/DECTYPESRC)", f"MBR({member})", "SRCTYPE(CLP)")
+        revision = first.call("L400SRC", "OP(READ)", "FILE(QGPL/DECTYPESRC)", f"MBR({member})", structured=True)["tables"][0]["rows"][0][1]
+        quoted = "'" + text.replace("'", "''") + "'"
+        first.call("L400SRC", "OP(WRITE)", "FILE(QGPL/DECTYPESRC)", f"MBR({member})", f"CONTENT({quoted})", f"REVISION({revision})")
+        first.call("CRTCLPGM", f"PGM(QGPL/{program})", "SRCFILE(QGPL/DECTYPESRC)", f"SRCMBR({member})")
+    compile_member("GOOD", "DECTYPED", source)
+    compile_member("BAD", "DECTYPBAD", source.replace("LEN(18 2)", "LEN(20 2)"))
+    def count(peer):
+        return int(peer.call("STRSQL", "SELECT count(*) FROM qgpl.dectype", structured=True)["tables"][0]["rows"][0][0])
+    first.call("STRCMTCTL")
+    called = first.call("CALL", "PGM(QGPL/DECTYPED)")
+    check("typed decimal CALL retains caller job and writes inside its SQL transaction", called["session"]["job_id"] == first.info["job_id"] and "EXACT" in first.sql("SELECT data FROM qgpl.dectype"))
+    check("typed receipt never creates a separate autocommit SQL session", count(second) == 0)
+    first.call("ROLLBACK")
+    check("caller rollback removes typed CL SQL effect while decimal area remains independent", count(second) == 0 and first.call("RTVDTAARA", "DTAARA(QGPL/DECINDEP)")["message"] == "9007199254740992.04")
+    failed = first.call("CALL", "PGM(QGPL/DECTYPBAD)", succeeds=False)
+    check("typed receipt mismatch propagates CPF0006 before PostgreSQL write", failed["code"] == "CPF0006" and count(second) == 0)

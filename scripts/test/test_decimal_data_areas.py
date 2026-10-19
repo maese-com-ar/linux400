@@ -57,11 +57,14 @@ def main():
             root, endpoint, log_path = directory / "root", directory / "runtime.sock", directory / "runtime.log"
             run([binaries / "l400-bootstrap", "--root", root, "--quiet"])
             root.chmod(0o700)
+            toolchain_config = directory / "toolchain.json"
+            toolchain_config.write_text(json.dumps({"library_directory": str(binaries), "cl": str(binaries / "clc")}))
+            toolchain_config.chmod(0o600)
 
             def start():
                 nonlocal child, session
                 with log_path.open("a") as log:
-                    child = subprocess.Popen([str(binaries / "l400-runtime"), "--root", str(root), "--socket", str(endpoint)], env=environment, stdout=log, stderr=log)
+                    child = subprocess.Popen([str(binaries / "l400-runtime"), "--root", str(root), "--socket", str(endpoint), "--toolchain-config", str(toolchain_config)], env=environment, stdout=log, stderr=log)
                 deadline = time.monotonic() + 10
                 while True:
                     if child.poll() is not None or time.monotonic() > deadline:
@@ -129,6 +132,47 @@ def main():
                 run([compile_cl("cl-max", cl_source(66, maximum, area="QGPL/DECFRAC"))], native)
                 check("CL retrieves the maximum66-byte canonical decimal without truncating", True)
 
+                # Typed subset: exact DEC descriptor match, whole value, no
+                # implicit casting, padding, rounding or truncation.
+                def typed_source(area, precision, scale, expected):
+                    return f"PGM\nDCL VAR(&V) TYPE(*DEC) LEN({precision} {scale}) VALUE(0)\nRTVDTAARA DTAARA({area}) CLVAR(&V)\nIF COND(&V *NE {expected}) THEN(SNDPGMMSG MSG('BAD_TYPED_VALUE') MSGTYPE(*ESCAPE))\nENDPGM\n"
+                for area, precision, scale, expected in [("DECAMT",18,2,initial["VALUE"]),("DECMAX",63,0,"-"+"9"*63),("DECFRAC",63,63,maximum),("DECZERO",1,1,"0.0"),("DECDEFAULT",4,2,"0.00")]:
+                    run([compile_cl("typed-"+area,typed_source("QGPL/"+area,precision,scale,expected))],native)
+                    check("typed DEC receipt preserves exact value and descriptor: "+area,read(area)["VALUE"]==expected)
+                session.call("CRTDTAARA","DTAARA(QGPL/TYPEDFLAG)","TYPE(*LGL)","LEN(1)")
+                session.call("CRTDTAARA","DTAARA(QGPL/EMPTYFLAG)","TYPE(*LGL)","LEN(1)")
+                session.call("CRTDTAARA","DTAARA(QGPL/TEXTDEC)","TYPE(*CHAR)","LEN(4)","VALUE(1.00)")
+                for name, area, precision, scale, cpf in [("precision","QGPL/DECAMT",20,2,"CPF0006"),("scale","QGPL/DECAMT",18,3,"CPF0006"),("character","QGPL/TEXTDEC",4,2,"CPF0006"),("logical","QGPL/TYPEDFLAG",1,0,"CPF0006"),("missing","QGPL/ABSENTDEC",18,2,"CPF0001")]:
+                    for flag in ["TYPEDFLAG","EMPTYFLAG"]:session.call("CHGDTAARA",f"DTAARA(QGPL/{flag})","VALUE(0)")
+                    source = f"PGM\nDCL VAR(&V) TYPE(*DEC) LEN({precision} {scale}) VALUE(123)\nRTVDTAARA DTAARA({area}) CLVAR(&V)\nMONMSG MSGID({cpf}) EXEC(CHGDTAARA DTAARA(QGPL/TYPEDFLAG) VALUE(1))\nIF COND(&V *EQ 0) THEN(SNDPGMMSG MSG('STALE_DECIMAL') MSGTYPE(*ESCAPE))\nMONMSG MSGID(CPF0006) EXEC(CHGDTAARA DTAARA(QGPL/EMPTYFLAG) VALUE(1))\nENDPGM\n"
+                    run([compile_cl("typed-bad-"+name,source)],native)
+                    check("typed "+name+" error preserves CPF and clears numeric output before monitor",session.call("RTVDTAARA","DTAARA(QGPL/TYPEDFLAG)")["message"]=="1" and session.call("RTVDTAARA","DTAARA(QGPL/EMPTYFLAG)")["message"]=="1")
+                unconfigured="PGM\nDCL VAR(&V) TYPE(*DEC) LEN(18 2) VALUE(123)\nRTVDTAARA DTAARA(QGPL/DECAMT) CLVAR(&V)\nMONMSG MSGID(CPF9898) EXEC(SNDPGMMSG MSG('NO_LOCAL_FALLBACK'))\nENDPGM\n"
+                check("typed retrieval without configured runtime has no local fallback", "NO_LOCAL_FALLBACK" in run([compile_cl("typed-no-runtime",unconfigured)],dict(environment,L400_ROOT=str(root))).stdout)
+                good=typed_source("QGPL/DECAMT",18,2,initial["VALUE"]).replace("ENDPGM","CHGDTAARA DTAARA(QGPL/TYPEDFLAG) VALUE(1)\nENDPGM")
+                session.call("CRTSRCPF","FILE(QGPL/DECLSRC)")
+                def cataloged(member, program, text):
+                    session.call("ADDPFM","FILE(QGPL/DECLSRC)",f"MBR({member})","SRCTYPE(CLP)")
+                    revision=session.call("L400SRC","OP(READ)","FILE(QGPL/DECLSRC)",f"MBR({member})",structured=True)["tables"][0]["rows"][0][1]
+                    quoted="'"+text.replace("'","''")+"'"
+                    session.call("L400SRC","OP(WRITE)","FILE(QGPL/DECLSRC)",f"MBR({member})",f"CONTENT({quoted})",f"REVISION({revision})")
+                    session.call("CRTCLPGM",f"PGM(QGPL/{program})","SRCFILE(QGPL/DECLSRC)",f"SRCMBR({member})")
+                cataloged("TYPED","TYPEDRTV",good)
+                session.call("CHGDTAARA","DTAARA(QGPL/TYPEDFLAG)","VALUE(0)")
+                called=session.call("CALL","PGM(QGPL/TYPEDRTV)")
+                check("cataloged typed CL compiles from SRC and CALL keeps caller job and exact branch",called["session"]["job_id"]==session.info["job_id"] and session.call("RTVDTAARA","DTAARA(QGPL/TYPEDFLAG)")["message"]=="1")
+                bad=good.replace("LEN(18 2)","LEN(20 2)")
+                cataloged("BAD","TYPEDBAD",bad)
+                session.call("CHGDTAARA","DTAARA(QGPL/TYPEDFLAG)","VALUE(0)")
+                failed=session.call("CALL","PGM(QGPL/TYPEDBAD)",succeeds=False)
+                check("unhandled typed CPF0006 propagates from CALL and prevents later write",failed["code"]=="CPF0006" and session.call("RTVDTAARA","DTAARA(QGPL/TYPEDFLAG)")["message"]=="0")
+                for index, change in enumerate([("LEN(18 2)","LEN(18)"),("LEN(18 2)","LEN(0 0)"),("LEN(18 2)","LEN(64 0)"),("LEN(18 2)","LEN(2 3)"),("CLVAR(&V)","POS(1) CLVAR(&V)"),("CLVAR(&V)","LEN(18) CLVAR(&V)"),("PGM\n","PGM PARM(&V)\n")]):
+                    path=directory/f"typed-invalid-{index}.clp";binary=directory/f"typed-invalid-{index}"
+                    path.write_text(typed_source("QGPL/DECAMT",18,2,initial["VALUE"]).replace(*change))
+                    rejected=subprocess.run([str(binaries/"clc"),"--input",str(path),"--output",str(binary)],env=environment,capture_output=True,text=True,timeout=40)
+                    check("invalid typed destination rejected before artifact: "+str(change),rejected.returncode!=0 and not binary.exists())
+                evidence["typed_receipt_contract"]={"descriptor":"exact precision/scale identity","precision_domain":[1,63],"whole_area_only":True,"general_typed_abi":False}
+
                 attribute = "user.l400.data_area"
                 area_path = root / "QGPL/DECAMT"
                 before = os.getxattr(area_path, attribute)
@@ -149,6 +193,10 @@ def main():
                 stop()
                 start()
                 check("actual runtime restart preserves exact decimal identity payload precision and scale", read() == initial and os.getxattr(area_path, attribute) == before and os.getxattr(area_path, "user.l400.id") == identity)
+
+                session.call("CHGDTAARA","DTAARA(QGPL/TYPEDFLAG)","VALUE(0)")
+                session.call("CALL","PGM(QGPL/TYPEDRTV)")
+                check("cataloged typed decimal receipt remains correct after runtime restart",session.call("RTVDTAARA","DTAARA(QGPL/TYPEDFLAG)")["message"]=="1")
 
                 def writer(number):
                     peer = Session(endpoint)

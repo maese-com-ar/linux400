@@ -10,6 +10,11 @@ Extensión metadata59: [D05AK](D05AK-decimal-data-areas.md) incorpora `*DEC`
 con precisión/escala explícitas y valor completo exacto. Las restricciones
 numéricas del contrato inicial siguiente corresponden al subconjunto CHAR.
 
+Extensión2026-10-19: [D05AM](D05AM-cl-decimal-receipt.md) permite CLVAR local
+*DEC con precisión/escala idénticas y lectura completa, sin conversión implícita.
+La sección de recuperación siguiente conserva el contrato CHAR inicial; la ABI
+CL tipada general sigue pendiente.
+
 ## Contrato implementado
 
 `CRTDTAARA DTAARA(lib/name) TYPE(*CHAR) LEN(1..2000) VALUE(text) TEXT(text)` crea un objeto `*DTAARA` privado, propietario autenticado, PUBLIC EXCLUDE. TYPE y LEN son obligatorios; VALUE omitido inicializa espacios. El payload ocupa longitud fija en bytes, admite ASCII imprimible y preserva espacios finales. No se admite truncamiento, Unicode/control/NUL ni tipos numéricos: fallan explícitamente. Bibliotecas/QTEMP y resolución de nombres usan contexto del servicio; el cliente no suministra identidad. Una colisión con cualquier objeto o archivo PostgreSQL rechaza creación.

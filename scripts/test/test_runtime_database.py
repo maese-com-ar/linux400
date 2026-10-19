@@ -75,6 +75,7 @@ def main():
     parser.add_argument("--cobol", action="store_true", help="Exercise real GnuCOBOL/C programs; requires cobc and cob400c")
     parser.add_argument("--records", action="store_true", help="Exercise job-local record cursors and locking")
     parser.add_argument("--dds", action="store_true", help="Compile real DDS definitions and verify catalog migration")
+    parser.add_argument("--pg-tmpfs-mb", type=int, choices=[128, 256, 512, 1024], help="Explicit disposable RAM PGDATA; tests postmaster crash, never container/power/disk durability")
     parser.add_argument("--call", action="store_true", help="Compile and invoke native programs in the calling job")
     parser.add_argument("--toolchain-bin-dir", type=Path, help="Native toolchain artifacts when service/TUI binaries are instrumented")
     parser.add_argument("--authorities", action="store_true", help="Exercise data authorities through different kernel UIDs")
@@ -140,7 +141,7 @@ def main():
         config.chmod(0o600)
         runtime_log = directory / "runtime.log"
         toolchain_arguments = []
-        if args.call or args.batch:
+        if args.call or args.batch or args.decimal_data_areas:
             compiler_config = directory / "toolchain.json"
             cobol_wrapper = directory / "cobol-wrapper"
             compiler_env = {key: os.environ[key] for key in ["COBC", "COB_CONFIG_DIR", "COB_COPY_DIR", "COB_CFLAGS", "COB_LIBS", "LD_LIBRARY_PATH"] if key in os.environ}
@@ -157,9 +158,15 @@ def main():
                        "psql", "-h", "/probe", "-U", "postgres", "-d", "linux400", "-XqAt",
                        "-v", "ON_ERROR_STOP=1", "-c", sql).stdout.strip()
 
+        crashed_postmaster = None
         def ready():
-            result = subprocess.run(["docker", "exec", container, "sh", "-c",
-                                     'test "$(cat /proc/1/comm)" = postgres && pg_isready -h /probe -U postgres'],
+            if args.pg_tmpfs_mb:
+                probe = 'pid=$(cat /tmp/l400-pg-child 2>/dev/null) && test -n "$pid" && test "$(cat /proc/$pid/comm 2>/dev/null)" = postgres && pg_isready -h /probe -U postgres'
+                if crashed_postmaster:
+                    probe = f'test "$(cat /tmp/l400-pg-child 2>/dev/null)" != "{crashed_postmaster}" && ' + probe
+            else:
+                probe = 'test "$(cat /proc/1/comm)" = postgres && pg_isready -h /probe -U postgres'
+            result = subprocess.run(["docker", "exec", container, "sh", "-c", probe],
                                     capture_output=True, timeout=10)
             return result.returncode == 0
 
@@ -185,12 +192,21 @@ def main():
 
         try:
             run("docker", "image", "inspect", IMAGE, "--format", "{{.Id}}")
+            storage_arguments = []
+            server_arguments = ["postgres", "-c", "unix_socket_directories=/var/run/postgresql,/probe", "-c", "listen_addresses="]
+            if args.pg_tmpfs_mb:
+                storage_arguments = ["--tmpfs", f"/var/lib/postgresql:rw,size={args.pg_tmpfs_mb}m", "--entrypoint", "sh"]
+                # Keep this NEW container alive while the real postmaster dies;
+                # Docker unmounts a container tmpfs when that container stops.
+                supervisor = 'while :; do docker-entrypoint.sh postgres -c unix_socket_directories=/var/run/postgresql,/probe -c listen_addresses= & child=$!; printf "%s\\n" "$child" > /tmp/l400-pg-child; wait "$child"; sleep 0.1; done'
+                server_arguments = ["-c", supervisor]
+                evidence["pg_storage"] = {"kind": "container tmpfs", "size_mb": args.pg_tmpfs_mb, "crash_scope": "real postmaster SIGKILL with container kept alive", "disk_container_restart_and_power_durability_qualified": False}
             run("docker", "create", "--name", container, "--network", "none",
                 "--label", "linux400.purpose=runtime-database-test", "--mount",
                 f"type=bind,source={socket_dir},target=/probe",
                 "-e", f"POSTGRES_PASSWORD={password}", "-e", "POSTGRES_DB=linux400", 
                 "-e", "POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256",
-                IMAGE, "postgres", "-c", "unix_socket_directories=/var/run/postgresql,/probe", "-c", "listen_addresses=")
+                *storage_arguments, IMAGE, *server_arguments)
             created = True
             run("docker", "start", container)
             wait_until(ready, "PostgreSQL startup")
@@ -570,12 +586,23 @@ def main():
             check("committed second file survives", "COMMITTED" in recovered.sql("SELECT * FROM qgpl.entries"))
             recovered.call("STRCMTCTL")
             recovered.write("QGPL/ACCOUNTS", {"BAL": "44.44"}, "RRN(1)")
-            run("docker", "kill", "--signal", "KILL", container)
+            if args.pg_tmpfs_mb:
+                crashed_postmaster = run("docker", "exec", container, "cat", "/tmp/l400-pg-child").stdout.strip()
+                if not crashed_postmaster.isdecimal() or int(crashed_postmaster) <= 1:
+                    raise RuntimeError("Invalid synthetic postmaster identity; do not signal")
+                run("docker", "exec", container, "sh", "-c", f'test "$(cat /proc/{crashed_postmaster}/comm)" = postgres && kill -KILL {crashed_postmaster}')
+            else:
+                run("docker", "kill", "--signal", "KILL", container)
             child.kill()
             child.wait(timeout=10)
             recovered.close()
-            run("docker", "start", container)
+            if not args.pg_tmpfs_mb:
+                run("docker", "start", container)
             wait_until(ready, "database crash recovery")
+            if args.pg_tmpfs_mb:
+                evidence["pg_storage"]["postmaster_before_crash"] = crashed_postmaster
+                evidence["pg_storage"]["postmaster_after_crash"] = run("docker", "exec", container, "cat", "/tmp/l400-pg-child").stdout.strip()
+                check("tmpfs fixture recovers a new real postmaster without stopping its container", evidence["pg_storage"]["postmaster_after_crash"] != crashed_postmaster)
             runtime_log.write_text("")
             start()
             durable = connect()

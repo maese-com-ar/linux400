@@ -54,6 +54,10 @@ that an earlier assignment or parameter copy already truncated. General typed
 CL/parameter/reference ABI remains an original open requirement. This does not
 certify IBM source compatibility or close F07/G07.
 
+Continuation2026-10-19: [D05AM](D05AM-cl-decimal-receipt.md) constrains one typed
+RTVDTAARA receipt to identical explicit precision/scale. It does not extend
+LEN enforcement to other assignments or change the general ABI above.
+
 ## Verification
 
 Four new Rust units compile and run generated C: exact fraction/equality/sign/

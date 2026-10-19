@@ -1,3 +1,4 @@
+mod data_area;
 mod fifo;
 mod numeric;
 use crate::ast::{Parameter, Value};
@@ -291,14 +292,18 @@ fn inquiry_call(command: &crate::ast::Command) -> String {
     for (name, column) in outputs {
         if let Some(Value::Variable(var)) = named_param(command, name) {
             let var = sanitize_c_identifier(var);
-            code.push_str(&format!(" if(l400_last_cpf_code()==0) {{ unsigned int length=0; if(l400_result_cstring(0,0,{column},(unsigned char*)var_{var},sizeof(var_{var}),&length)!=0) {{ var_{var}[0]=0; l400_set_status_cpf(\"CPF0006\"); }} }}"));
+            if command.name == "RTVDTAARA" {
+                code.push_str(&format!(" if(l400_last_cpf_code()==0 && l400_da_{var}_precision!=0) {{ l400_cl_decimal_area_value(var_{var},sizeof(var_{var}),l400_da_{var}_precision,l400_da_{var}_scale); }} else if(l400_last_cpf_code()==0) {{ unsigned int length=0; if(l400_result_cstring(0,0,{column},(unsigned char*)var_{var},sizeof(var_{var}),&length)!=0) {{ var_{var}[0]=0; l400_set_status_cpf(\"CPF0006\"); }} }}"));
+            } else {
+                code.push_str(&format!(" if(l400_last_cpf_code()==0) {{ unsigned int length=0; if(l400_result_cstring(0,0,{column},(unsigned char*)var_{var},sizeof(var_{var}),&length)!=0) {{ var_{var}[0]=0; l400_set_status_cpf(\"CPF0006\"); }} }}"));
+            }
         }
     }
     if command.name == "RTVDTAARA"
         && let Some(Value::Variable(var)) = named_param(command, "CLVAR")
     {
         let var = sanitize_c_identifier(var);
-        code.push_str(&format!(" if(l400_last_cpf_code()==0) {{ size_t used=strlen(var_{var}); memset(var_{var}+used,' ',sizeof(var_{var})-1-used); var_{var}[sizeof(var_{var})-1]=0; }}"));
+        code.push_str(&format!(" if(l400_last_cpf_code()==0 && l400_da_{var}_precision==0) {{ size_t used=strlen(var_{var}); memset(var_{var}+used,' ',sizeof(var_{var})-1-used); var_{var}[sizeof(var_{var})-1]=0; }}"));
     }
     code.push_str(" }");
     code
@@ -915,7 +920,7 @@ fn data_area_destinations(
             continue;
         }
         let Some(Value::Variable(target)) = named_param(command, "CLVAR") else {
-            return Err("RTVDTAARA CLVAR requires a declared *CHAR variable".into());
+            return Err("RTVDTAARA CLVAR requires a declared local *CHAR or *DEC variable".into());
         };
         let target = sanitize_c_identifier(target);
         let declarations: Vec<_> = ast.commands.iter().filter(|c| c.name == "DCL" && matches!(named_param(c,"VAR"),Some(Value::Variable(v)) if sanitize_c_identifier(v)==target)).collect();
@@ -930,9 +935,30 @@ fn data_area_destinations(
             ));
         }
         let declaration = declarations[0];
+        if matches!(named_param(declaration,"TYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind=="*DEC")
+        {
+            data_area::specification(declaration)?;
+            if named_param(command, "POS").is_some() || named_param(command, "LEN").is_some() {
+                return Err(
+                    "Decimal RTVDTAARA requires the whole area; POS/LEN are not accepted".into(),
+                );
+            }
+            if inquiry_call(command).contains("This inquiry form is not implemented") {
+                return Err(
+                    "RTVDTAARA requires unique keywords and a destination distinct from inputs"
+                        .into(),
+                );
+            }
+            // Retain the historical numeric-text storage; precision constrains
+            // this receipt, not every DCL/CHGVAR operation or a public ABI.
+            targets.insert(target, 1023);
+            continue;
+        }
         if !matches!(named_param(declaration,"TYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind=="*CHAR")
         {
-            return Err(format!("RTVDTAARA CLVAR &{target} requires TYPE(*CHAR)"));
+            return Err(format!(
+                "RTVDTAARA CLVAR &{target} requires TYPE(*CHAR) or TYPE(*DEC) LEN(precision scale)"
+            ));
         }
         let length = named_param(declaration, "LEN")
             .filter(|v| !matches!(v, Value::Variable(_) | Value::List(_)))
@@ -1017,7 +1043,22 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
             format!("    char var_{var}[{capacity}] = \"\";")
         })
         .collect::<Vec<_>>()
-        .join("\n");
+        .join("\n")
+        + &data_area::metadata(ast);
+
+    let helpers = format!(
+        "{}\n{}",
+        if has_numeric_conditions(&ast.statements, &numeric_variables) {
+            numeric::C_SOURCE
+        } else {
+            ""
+        },
+        if data_area::metadata(ast).is_empty() {
+            ""
+        } else {
+            data_area::C_SOURCE
+        }
+    );
 
     format!(
         "#include <stdio.h>\n\
@@ -1062,11 +1103,7 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
          \n\
          {}\n\
          int main(int argc, char** argv) {{\n{}\n    {}\n    return l400_finish_program();\n}}\n",
-        if has_numeric_conditions(&ast.statements, &numeric_variables) {
-            numeric::C_SOURCE
-        } else {
-            ""
-        },
+        helpers,
         declarations,
         body.join("\n    ")
     )

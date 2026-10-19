@@ -1,6 +1,6 @@
 # Linux/400 — Estado del producto
 
-Revisión: 2026-10-18. Linux/400 dispone de una base de ejecución y desarrollo integrada. La distribución completa permanece en construcción conforme al [plan de implementación](plan/implementation_plan.md).
+Revisión: 2026-10-19. Linux/400 dispone de una base de ejecución y desarrollo integrada. La distribución completa permanece en construcción conforme al [plan de implementación](plan/implementation_plan.md).
 
 Continuación CL C: [D05X](architecture/D05X-cl-escape-propagation.md) implementa
 *ESCAPE* al nivel actual, con monitor del comando antes del programa y CPF exacto
@@ -36,6 +36,16 @@ D07/F07, ABI general y aceptación instalada permanecen abiertos.
 pueden compilar con1..8 miembros SRC seleccionados como headers/copybooks,
 con snapshots autorizados y fingerprints históricos en programa/listado. No
 implementa un grafo completo, rebuild automático o sandbox hermético del worker.
+
+Decisión19/10: [D04D](architecture/D04D-db2-optional.md) confirma PostgreSQL
+como arquitectura actual; Db2 Community es una opción futura. No hay ruta
+ARM64 nativa verificada para la propuesta; no se declara incompatibilidad absoluta.
+
+[D05AM](architecture/D05AM-cl-decimal-receipt.md) añade RTVDTAARA hacia CL
+local *DEC con precisión/escala explícitas idénticas, valor completo y CPF antes
+de cualquier copia parcial. No amplía el resto del almacenamiento o ABI CL.
+PostgreSQL/DDS110 PASS en RAM califica caída real del proceso PostgreSQL, sin
+acreditar persistencia en disco/reinicio del contenedor ni aceptación ISO.
 
 ## Capacidades disponibles
 

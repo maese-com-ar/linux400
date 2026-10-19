@@ -42,5 +42,11 @@ SRC con snapshots autorizados y fingerprints históricos. Se ejecutan cambios
 reales de header/COPY y reconstrucción explícita, sin declarar cerrados grafo
 completo, debug/binding/ABI o sandbox del compilador. JOBPTY ya estaba
 implementado; RUNPTY/aging no se sustituyen por esta mejora de toolchain.
-Otro circuito local viable es RTVDTAARA decimal hacia CL tipado sin truncamiento
-silencioso, con diseño/validación acotados y sin instalaciones.
+R06/F05 y R09/F07, continuación2026-10-19: [D05AM](../architecture/D05AM-cl-decimal-receipt.md)
+implementa RTVDTAARA hacia CL local *DEC con descriptores idénticos, lectura
+completa y rechazo sin valor stale. Es una porción de tipos CL; DCL/CHGVAR,
+parámetros/referencias y ABI general permanecen pendientes. PostgreSQL/DDS110
+PASS en RAM levanta el bloqueo anterior para esos casos funcionales y caída
+del postmaster; no acredita durabilidad en disco ni la matriz entre namespaces.
+La decisión [D04D](../architecture/D04D-db2-optional.md) mantiene PostgreSQL;
+Db2 Community queda como posibilidad opcional fuera del backlog obligatorio.

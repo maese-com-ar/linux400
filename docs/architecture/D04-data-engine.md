@@ -2,6 +2,10 @@
 
 Estado: integración PostgreSQL disponible mediante configuración explícita. G02 y G06 permanecen abiertos.
 
+Decisión vigente: [D04D](D04D-db2-optional.md) mantiene PostgreSQL y deja Db2
+Community como posibilidad futura, sin migración/desacople en curso y sin
+afirmar incompatibilidad absoluta con ARM64.
+
 R07/F06, metadata54: [observación administrativa](D04A-journal-observation.md)
 con `L400DSPJRN`, limitada a metadata confirmada de PF permanente y autoridad
 actual `*ALL`. No cambia RLS de SQL ni implementa receivers o recuperación.

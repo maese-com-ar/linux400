@@ -1,6 +1,77 @@
 # Punto de reanudación
 
-Revisión: 2026-10-18. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
+Revisión: 2026-10-19. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
+
+## R06/F05 y R09/F07: recepción decimal tipada en CL —2026-10-19
+
+Decisión vigente: [D04D](../architecture/D04D-db2-optional.md) mantiene
+PostgreSQL. Db2 Community queda como feature posible, sin desacople ni migración
+en curso. No hay ruta ARM64 nativa verificada para la propuesta, lo que no
+demuestra incompatibilidad absoluta. Se conserva la propuesta histórica de
+13834bytes, SHA2560877fc6154feceb93f98d4613d2f512820642d24dd54e78fdb4e79c7e4d18683,
+fuera de Git, con su estado de ejecución reemplazado por esta decisión.
+
+Base d0ac25d0b0129ba5bec95375e553a5b749b6d646, árbol
+7d2578e5669677fe44b6b53fe0df46a326b63e6b,510 entradas. Se preserva su checkpoint
+55710988bytes, SHA2563c6743360b0b13dfea7781ad0aea057cc41fe0bdbf9ccb3272d723bbe4e23959,
+los catorce anteriores y los demás respaldos. Fuentes original/reconstruida,
+once entradas staged y referencias archivales conservadas;54 commits originales
+ausentes siguen ausentes. Integración futura a develop, PR17 draft preservado.
+No hubo instalaciones, uploads, llamadas GitHub, credenciales ni cambios del host.
+
+**Implementado:** [D05AM](../architecture/D05AM-cl-decimal-receipt.md) permite
+RTVDTAARA CLVAR local *DEC LEN(p s), p1..63 y s0..p explícitos, con precisión y
+escala idénticas a las del área. Sólo lectura completa, sin POS/LEN, alias,
+parámetros de salida ni conversión implícita. Un único RPC autenticado, siete
+campos del recibo cacheado validados antes de copiar texto canónico exacto.
+CPF0006 ante descriptor/recibo inválido, destino vacío sin valor stale; CPF del
+runtime y MONMSG/CALL conservados. CHAR mantiene padding y capacidad anteriores.
+Metadata62, ABI pública C/COBOL, formato en disco y almacenamiento numérico CL
+histórico1024bytes no cambian. DCL/CHGVAR y parámetros/ABI generales siguen abiertos.
+Recompilar los *PGM CL desde SRC con clc actualizado para adoptar la mejora.
+
+**PASS:** fmt/build locked-offline/Clippy estricto,937 Rust (dos nuevas unidades),
+89 Python, terminal80x24 y rechazo de peers ambiguos6. Revisión final del
+compilador41 es subconjunto de937. Nativo decimal52 (31 previas más21 nuevas)
+con C/GnuCOBOL/CL reales: límites63/0 y63/63, precisión mayor que double,
+descriptor/tipo/transporte/inexistencia, destino vacío, monitores, compilación
+catalogada, CALL y reinicio del runtime. RC/DDS67/smokes/backup frío/upgrade PASS;
+sus suites internas repetidas no se suman.
+
+**PostgreSQL/DDS110 PASS:** PG18.6, datos sintéticos en tmpfs de512MiB y
+supervisor dentro del contenedor temporal. CL conserva contexto/transacción
+del llamador, SQL propio aislado y ROLLBACK sin revertir el área independiente;
+un descriptor incorrecto falla antes de INSERT. Recuperación tras SIGKILL del
+postmaster real, PID7→417, manteniendo el contenedor vivo. Esto levanta el bloqueo
+funcional previo para esos casos. No acredita disco, reinicio del contenedor,
+pérdida de energía ni matriz positiva PG entre namespaces. La opción de prueba
+--pg-tmpfs-mb es explícita; el modo persistente por defecto permanece.
+
+**FAIL de fixtures conservados:** primer intento con bind PGDATA sin permiso,
+cero checks; segundo con tmpfs perdido al matar/reiniciar el contenedor. El
+tercero corrige el ciclo de vida sin alterar seguridad o mapas. No se suman
+casos parciales fallidos ni se atribuye el fallo a cuotas externas. Los archivos
+postgres-runs.json, postgres-v2-runs.json y postgres-v3-runs.json distinguen cada uno.
+
+**Capacidad:** verificación inicial881,8MiB, reserva256MiB, ejecución serial.
+Estimación inicial de capa PG510MiB corregida antes del intento final a600MiB;
+el mínimo real fue285,4MiB (299282432bytes), sobre la reserva. Sólo se limpiaron
+los contenedores nuevos propios del fixture. La caché antigua removida antes
+tenía aprobación expresa y evidencia separada; no se hizo limpieza adicional.
+
+Evidencia evidence/cl-decimal-receipt-20261019/VALIDATION.json. Nuevo paquete
+local linux400-cl-decimal-receipt-checkpoint-20261019.tar.gz y prueba independiente
+cl-decimal-receipt-checkpoint-verification.json registran commit, árbol, blobs,
+modos, SHA256, fsck, restauración y hashes de los quince checkpoints previos.
+
+**No ejecutado/no certificado:** nueva cobertura, LLVM, BPF sin linker/QEMU
+omitidos por RC, ISO/Alpine/musl/rootfs/instalación/persistencia/reboot y protección
+ARM64 CPYOBJ/RestrictSUIDSGID. No se repiten suites históricas de spool1124,
+mensajes927, PG largo414, espera FIFO40 ni oráculo600 sin cambio en esos circuitos.
+El resto del backlog original sigue abierto: ABI/lenguajes, recursos/RUNPTY/
+aging, retención operacional, journal/replay, backup coordinado/PTF y DSPF/PRTF.
+El siguiente incremento exige contrato y presupuesto suficientes; este avance
+no cierra F05–F13 ni autoriza cambios de plataforma o alcance diferido a v2.
 
 ## R08/F07: headers/copybooks desde miembros SRC —2026-10-18
 
