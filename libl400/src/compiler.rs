@@ -2,6 +2,90 @@
 //! assigns final catalog metadata itself; temporary compiler xattrs are untrusted.
 use std::ffi::OsStr;
 
+pub const MAX_NATIVE_MODULE: usize = 16 * 1024 * 1024;
+pub const MAX_NATIVE_MODULES: usize = 8;
+pub const MAX_MODULE_INPUT_BYTES: usize = 64 * 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeArtifact {
+    Program,
+    Module,
+}
+
+/// Native ELF header sanity only. The linker/loader must validate the rest;
+/// neither this predicate nor a constructor manifest certifies an ABI/signature.
+pub fn native_elf(bytes: &[u8], kind: NativeArtifact) -> bool {
+    let machine = if cfg!(target_arch = "x86_64") {
+        62
+    } else if cfg!(target_arch = "aarch64") {
+        183
+    } else {
+        return false;
+    };
+    bytes.len() >= 64
+        && &bytes[..7] == b"\x7fELF\x02\x01\x01"
+        && u16::from_le_bytes([bytes[18], bytes[19]]) == machine
+        && u32::from_le_bytes(bytes[20..24].try_into().unwrap()) == 1
+        && u16::from_le_bytes([bytes[52], bytes[53]]) == 64
+        && match kind {
+            NativeArtifact::Program => {
+                matches!(u16::from_le_bytes([bytes[16], bytes[17]]), 2 | 3)
+            }
+            NativeArtifact::Module => u16::from_le_bytes([bytes[16], bytes[17]]) == 1,
+        }
+}
+
+/// Read a bounded native relocatable without importing file metadata or following
+/// its final symlink. The caller separately supplies catalog authority, if any.
+pub fn read_native_module(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    use std::{
+        fs::OpenOptions,
+        io::Read,
+        os::unix::fs::{MetadataExt, OpenOptionsExt},
+    };
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)?;
+    let before = file.metadata()?;
+    if !before.is_file()
+        || before.nlink() != 1
+        || before.mode() & 0o6000 != 0
+        || before.len() > MAX_NATIVE_MODULE as u64
+    {
+        return Err(std::io::Error::other(
+            "Module must be a bounded regular single-link non-setid file",
+        ));
+    }
+    let mut bytes = Vec::new();
+    (&file)
+        .take(MAX_NATIVE_MODULE as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    let after = file.metadata()?;
+    let stable = |m: &std::fs::Metadata| {
+        (
+            m.len(),
+            m.mode(),
+            m.nlink(),
+            m.uid(),
+            m.gid(),
+            m.mtime(),
+            m.mtime_nsec(),
+            m.ctime(),
+            m.ctime_nsec(),
+        )
+    };
+    if bytes.len() != before.len() as usize
+        || stable(&before) != stable(&after)
+        || !native_elf(&bytes, NativeArtifact::Module)
+    {
+        return Err(std::io::Error::other(
+            "Module changed or is not a supported native ELF relocatable",
+        ));
+    }
+    Ok(bytes)
+}
+
 pub const ARTIFACT_ONLY_ENV: &str = "L400_TOOLCHAIN_ARTIFACT_ONLY";
 
 fn requested(value: Option<&OsStr>) -> bool {
@@ -30,6 +114,38 @@ mod tests {
             Some("1 "),
         ] {
             assert!(!requested(value.map(OsStr::new)));
+        }
+    }
+
+    #[test]
+    fn module_and_program_headers_are_distinct_native_contracts() {
+        let mut module = [0u8; 64];
+        module[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+        module[16..18].copy_from_slice(&1u16.to_le_bytes());
+        module[18..20].copy_from_slice(
+            &(if cfg!(target_arch = "aarch64") {
+                183u16
+            } else {
+                62u16
+            })
+            .to_le_bytes(),
+        );
+        module[20..24].copy_from_slice(&1u32.to_le_bytes());
+        module[52..54].copy_from_slice(&64u16.to_le_bytes());
+        assert!(native_elf(&module, NativeArtifact::Module));
+        assert!(!native_elf(&module, NativeArtifact::Program));
+        for length in 0..64 {
+            assert!(!native_elf(&module[..length], NativeArtifact::Module));
+        }
+        for (offset, bad) in [(4, 1), (5, 2), (6, 2), (16, 2), (18, 0), (20, 0), (52, 0)] {
+            let mut changed = module;
+            changed[offset] = bad;
+            assert!(!native_elf(&changed, NativeArtifact::Module), "{offset}");
+        }
+        for kind in [2u16, 3] {
+            module[16..18].copy_from_slice(&kind.to_le_bytes());
+            assert!(native_elf(&module, NativeArtifact::Program));
+            assert!(!native_elf(&module, NativeArtifact::Module));
         }
     }
 }

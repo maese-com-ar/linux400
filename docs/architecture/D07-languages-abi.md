@@ -51,6 +51,19 @@ rechazar destino existente y reutiliza AST preparado; la fachada de compilación
 de objeto no cambia. `CRTCLPGM REPLACE(*YES)` sigue la publicación controlada del
 servicio. CLI directo no deja objetos vecinos ni reemplaza implícitamente un PGM.
 
+## Módulos C nativos
+
+[D07Q](D07Q-native-c-modules.md) agrega `c400c --module` para ELF relocatable
+`*MODULE/C`, no ejecutable, y `--link` repetido para enlace estático con un main C.
+Las entradas se copian antes de compilar, con límites16MiB/cada una,8/64MiB
+agregados, tipo nativo y fingerprints de bytes ordenados en manifiesto directo.
+No importa autoridad de los archivos ni habilita CALL de módulos; el servicio
+autenticado aún no ofrece CRTCMOD ni binding catalogado. Contrato comúnv2.6
+incorpora el tipo al final del allowlist; kernel/ARM64 instalados no calificados.
+Reemplazar o borrar el módulo original requiere reconstruir para cambiar el PGM.
+Service programs, firmas de exports y ABI por referencia permanecen originales
+pendientes; este subconjunto no cierra R08/R09 ni F07.
+
 ## Compilación COBOL
 
 `cob400c` utiliza GnuCOBOL para generar un ejecutable nativo enlazado con `libl400.a`. Admite fuentes libres y fijas, copybooks y fuentes u objetos adicionales. Ejecuta el compilador con la identidad del usuario. Publica el resultado como `*PGM`, atributo `ELF`, con manifiesto de toolchain y checksum. El manifiesto identifica al constructor; no constituye una firma de confianza.

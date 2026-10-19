@@ -57,7 +57,7 @@ def main():
             check('current configured host45 is reported instead of default30', values['BATCH_ADMISSION_HOST_SECONDS'] == '45' and values['BATCH_CAPTURED_HOST_SECONDS'] == 'NOT_A_BATCH_JOB')
             check('interactive next CALL reports exact existing default budgets', {k: values[k] for k in ['CALL_ELAPSED_SECONDS', 'CALL_CPU_SECONDS', 'CALL_ADDRESS_BYTES', 'CALL_FILE_BYTES', 'CALL_OPEN_FILES']} == {'CALL_ELAPSED_SECONDS': '30', 'CALL_CPU_SECONDS': '20', 'CALL_ADDRESS_BYTES': '2147483648', 'CALL_FILE_BYTES': '8388608', 'CALL_OPEN_FILES': '128'})
             check('absent kernel guard stays unconfigured and reported loader facts unknown', values['KERNEL_GUARD'] == 'NOT_CONFIGURED' and values['LOADER_REPORTED_POLICY'] == values['LOADER_REPORTED_PROFILE'] == values['LOADER_REPORTED_GAPS'] == 'UNKNOWN')
-            check('expected policy comes from current sharedv2.5 constants and is labelled expected', values['EXPECTED_KERNEL_POLICY'] == 'v2.5' and len(values['EXPECTED_KERNEL_HOOKS'].split(',')) == 13 and values['AGGREGATE_BUDGET_KIND'] == 'DECLARED_CLASS_AS_ONLY')
+            check('expected policy comes from current sharedv2.6 constants and is labelled expected', values['EXPECTED_KERNEL_POLICY'] == 'v2.6' and len(values['EXPECTED_KERNEL_HOOKS'].split(',')) == 13 and values['AGGREGATE_BUDGET_KIND'] == 'DECLARED_CLASS_AS_ONLY')
             for fields in [('SCOPE(*ALL)',), ('SCOPE(*RUNTIME)', 'SCOPE(*RUNTIME)'), ('USER(*ALL)',), ('STATUS(/tmp/fake)',)]:
                 bad = call('DSPPOLICY', *fields, success=False)
                 check('unsupported policy query has no result or side effect: ' + ' '.join(fields), bad['code'] != 'CPF0000' and not bad.get('tables') and runtime.state() == initial_state)

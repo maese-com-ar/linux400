@@ -1,7 +1,14 @@
 use clap::Parser;
+use l400::compiler::{self, NativeArtifact};
 use l400::{catalog_object, write_toolchain_manifest};
 use std::process::Command;
-use std::{fs, io::Read, os::unix::fs::MetadataExt, path::Path};
+use std::{
+    collections::BTreeSet,
+    fs,
+    io::Read,
+    os::unix::fs::{MetadataExt, PermissionsExt},
+    path::{Path, PathBuf},
+};
 
 fn resolve_l400_lib_path() -> String {
     if let Ok(path) = std::env::var("L400_LIB_PATH") {
@@ -37,6 +44,52 @@ struct Args {
     /// Additional C header search directories.
     #[arg(short = 'I', long)]
     include: Vec<std::path::PathBuf>,
+    /// Emit a non-executable native relocatable *MODULE instead of a program.
+    #[arg(long, conflicts_with = "link")]
+    module: bool,
+    /// Snapshot an explicit native relocatable for static program binding (max 8).
+    #[arg(long)]
+    link: Vec<PathBuf>,
+}
+
+fn snapshot_modules(
+    paths: &[PathBuf],
+    private: &Path,
+) -> Result<(Vec<PathBuf>, String), Box<dyn std::error::Error>> {
+    if paths.len() > compiler::MAX_NATIVE_MODULES {
+        return Err("At most 8 explicit modules may be bound".into());
+    }
+    let mut names = BTreeSet::new();
+    let mut total = 0usize;
+    let mut snapshots = Vec::new();
+    let mut manifest = if paths.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "binding_version=1\nbinding_mode=static\nmodule_count={}\n",
+            paths.len()
+        )
+    };
+    for (index, path) in paths.iter().enumerate() {
+        if !names.insert(path.canonicalize()?) {
+            return Err("Duplicate module input".into());
+        }
+        let bytes = compiler::read_native_module(path)?;
+        total += bytes.len();
+        if total > compiler::MAX_MODULE_INPUT_BYTES {
+            return Err("Module inputs exceed 64MiB".into());
+        }
+        let copy = private.join(format!("module-{index}.o"));
+        fs::write(&copy, &bytes)?;
+        fs::set_permissions(&copy, fs::Permissions::from_mode(0o600))?;
+        manifest.push_str(&format!(
+            "module_{index}_sha256={}\nmodule_{index}_size={}\n",
+            l400::storage::file_checksum(&copy)?,
+            bytes.len()
+        ));
+        snapshots.push(copy);
+    }
+    Ok((snapshots, manifest))
 }
 
 fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
@@ -64,6 +117,7 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         .prefix(".c400c-")
         .tempdir_in(parent)?;
     let executable = temporary.path().join("program");
+    let (modules, binding) = snapshot_modules(&args.link, temporary.path())?;
     if !args.output.starts_with("/l400/") {
         println!(
             "  [WARN] La ruta destino '{}' no está bajo /l400/. ZFS y LSM podrían ignorarla.",
@@ -86,17 +140,19 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     };
     println!("   Usando compilador: {}", c_compiler);
 
-    let lib_path = resolve_l400_lib_path();
-
     let mut command = Command::new(c_compiler);
-    command
-        .arg(&input)
-        .arg("-o")
-        .arg(&executable)
-        .arg(format!("-L{}", lib_path))
-        .arg(format!("-Wl,-rpath,{}", lib_path))
-        .arg("-ll400")
-        .args(["-lm", "-ldl", "-lpthread"]);
+    command.arg(&input).arg("-o").arg(&executable);
+    if args.module {
+        command.args(["-c", "-fPIC"]);
+    } else {
+        let lib_path = resolve_l400_lib_path();
+        command
+            .args(&modules)
+            .arg(format!("-L{}", lib_path))
+            .arg(format!("-Wl,-rpath,{}", lib_path))
+            .arg("-ll400")
+            .args(["-lm", "-ldl", "-lpthread"]);
+    }
     for include in &args.include {
         let include = include.canonicalize()?;
         command.arg("-I").arg(include);
@@ -109,10 +165,20 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         return Err("Invalid compiler output; output was not published".into());
     }
     let mut file = fs::File::open(&executable)?;
-    let mut magic = [0; 4];
-    file.read_exact(&mut magic)?;
-    if magic != *b"\x7fELF" {
-        return Err("Compiler output is not ELF; output was not published".into());
+    let mut header = [0; 64];
+    file.read_exact(&mut header)?;
+    let kind = if args.module {
+        NativeArtifact::Module
+    } else {
+        NativeArtifact::Program
+    };
+    if !compiler::native_elf(&header, kind) {
+        return Err(
+            "Compiler output has an unsupported native ELF kind; output was not published".into(),
+        );
+    }
+    if args.module {
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
     }
     println!("   [OK] Artefacto nativo ELF generado exitosamente.");
     let artifact_only = l400::compiler::artifact_only_requested();
@@ -120,9 +186,13 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         println!(">> (2) Integración Single-Level Storage (zfs xattr)...");
         catalog_object(
             &executable,
-            "*PGM",
+            if args.module { "*MODULE" } else { "*PGM" },
             Some("C"),
-            Some("C/400 compiled program"),
+            Some(if args.module {
+                "C/400 relocatable module"
+            } else {
+                "C/400 compiled program"
+            }),
         )?;
         write_toolchain_manifest(
             &executable,
@@ -130,6 +200,12 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
             env!("CARGO_PKG_VERSION"),
             input.to_str(),
         )?;
+        if !binding.is_empty() {
+            let key = l400::storage::L400_TOOLCHAIN_MANIFEST_ATTR;
+            let mut manifest = xattr_manifest(&executable)?;
+            manifest.push_str(&binding);
+            l400::storage::write_string_attr(&executable, key, &manifest)?;
+        }
     }
     file.sync_all()?;
     fs::hard_link(&executable, output_path)?;
@@ -138,11 +214,18 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     }
     if artifact_only {
         println!("   [OK] ELF artifact emitted; authenticated service owns catalog publication.");
+    } else if args.module {
+        println!("   [OK] Tipificación completada (*MODULE asignado).");
     } else {
         println!("   [OK] Tipificación ZFS completada (*PGM asignado).");
     }
     println!("=== Creación Completada ===");
     Ok(())
+}
+
+fn xattr_manifest(path: &Path) -> Result<String, Box<dyn std::error::Error>> {
+    l400::storage::read_string_attr(path, l400::storage::L400_TOOLCHAIN_MANIFEST_ATTR)?
+        .ok_or_else(|| "Missing constructor manifest".into())
 }
 
 fn main() {

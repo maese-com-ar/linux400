@@ -7,6 +7,13 @@ los gates heredados UID/mensajes usaron Docker pese a la restricción de esta fa
 Se preservan sus resultados y se corrigen las afirmaciones de «sin contenedores»;
 la validación actual excluye esos drivers. No aceptación instalada/full.
 
+[D07Q](architecture/D07Q-native-c-modules.md) implementa módulos C relocatables
+y enlace estático explícito con snapshots privados y fingerprints ordenados.
+Nuevo tipo *MODULE no ejecutable; política compartidav2.6, sin prueba kernel real.
+1114 Rust/90Python, native29/regC18/soporte33/RC/helper cache5 PASS. Primer FAIL
+de orden de manifiesto corregido y conservado; CRTCMOD/binding autenticado,
+service programs/ABI general/aceptación instalada siguen pendientes originales.
+
 [D07P](architecture/D07P-cl-output-publication.md) resuelve el mismo FAIL real
 al enlazar CL. El AST se valida una sola vez conservando diagnóstico situado;
 CLI usa intermedios privados, destino nuevo y metadata completa antes de publicar.

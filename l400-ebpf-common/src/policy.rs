@@ -232,6 +232,11 @@ mod tests {
         for (i, t) in crate::VALID_OBJ_TYPES.iter().enumerate() {
             assert_eq!(object_type(t.name.as_bytes()), Some(i));
         }
+        assert_eq!(object_type(b"*MODULE"), Some(19));
+        assert!(
+            crate::STAT_OBJTYPE_BASE + crate::VALID_OBJ_TYPES.len() as u32
+                <= crate::STAT_METADATA_DENIED
+        );
         for bad in [b"*PGMX".as_slice(), b"*FIL", b"*FILE\0", b"", b"*LIBRARY"] {
             assert_eq!(object_type(bad), None);
         }

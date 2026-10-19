@@ -1,6 +1,31 @@
 # Punto de reanudación
 
 
+## Continuación D07Q — Módulos C y snapshots estáticos, 2026-10-19
+
+Base40d41b7. Productor real `c400c --module` ET_REL64 little-endian nativo,
+*MODULE/C y modo0600, no CALL; `--link`1..8 con snapshots16MiB/64MiB y
+fingerprints de bytes antes del linker. Nuevo tipo al final del allowlist y
+contrato políticav2.6, sin cambio de hooks/host/kernel real. Metadata75/lock
+d976c613a3c52013916869b1716302a2c02edacced71c2437544f925b25500c7 sin cambio.
+PASS1114 Rust (695lib/76CL/9creator dentro; una unidad nueva de header),90Python,
+fmt/build/Clippy/terminal; native29, regresión C18, soporte readonly33/smoke,
+RC y helper cacheado C/GnuCOBOL5. Primer native3PASS/1FAIL fue error real de orden
+append antes del manifiesto base; publicación se detuvo sin salida, corregido y
+conservado. Primer RC también falló por texto stdout PGM cambiado; se restauró
+la frase legacy, sin cambiar el smoke. Final producer build/fmt/Clippy y native-v3/
+Creg-v2/RC-v2 pasan; core no se repitió porque biblioteca no cambió. Padre/historia/
+archivos/reserva preservados. Evidencia evidence/c-native-modules-20261019.
+
+El enlace probado es standalone de artefactos sin autoridad, no CRTCMOD/binding
+autenticado todavía; ese es próximo alcance original F07. ELF header es sanity,
+no firma/ABI completa. Módulos/SRVPGM/signatures/byref, RPG/adapters/SQL/DSPF/PRTF,
+F05–F13, PG actual/ISO/ARM64/full/UIDajeno/Oracle siguen abiertos. No infra,
+instalación, red/GitHub/cuotas/upload/host/credenciales/main/tag/release; remoto
+y cuotas UNKNOWN. PostgreSQL actual; Db2 futuro. Fuente de corrección de alcance
+Cloud sigue vigente y no se repitió35s batch ni restauraciones ya terminadas.
+
+
 ## 2026-10-19 — D07P: salida CL preservada ante fallo de enlace
 
 Partida d42a8ec6e266ed2493a113ac0651eb90d0b72bc4. [Contrato](../architecture/D07P-cl-output-publication.md)

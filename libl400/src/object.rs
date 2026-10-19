@@ -125,6 +125,7 @@ fn object_default_attribute(objtype: &str) -> Option<&'static str> {
     match objtype {
         "*LIB" => Some("LIB"),
         "*PGM" => Some("ELF"),
+        "*MODULE" => Some("C"),
         "*FILE" => Some("FILE"),
         "*DTAQ" => Some("DTAQ"),
         "*DTAARA" => Some("DTAARA"),
