@@ -3753,13 +3753,24 @@ pub extern "C" fn l400_dsppolicy() {
     );
 }
 
-/// DSPAUD - Display Audit (stub)
+/// Default authenticated catalog-history query. No ambient QHST fallback.
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dspaudit() {
+    if crate::ffi::l400_runtime_configured() {
+        unsafe {
+            crate::ffi::l400_command_keywords(
+                c"DSPAUD".as_ptr(),
+                0,
+                std::ptr::null(),
+                std::ptr::null(),
+            );
+        }
+        return;
+    }
     emit_status(
         "CPF9898",
         None,
-        "DSPAUD backend unavailable / not implemented",
+        "DSPAUD requires an authenticated runtime service",
     );
 }
 

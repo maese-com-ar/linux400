@@ -18,30 +18,31 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 71;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 72;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
         match self.name {
-            "GO" | "SIGNOFF" | "STRPDM" | "STRSEU" | "PWRDWNSYS" | "WRKUSRPRF" | "DSPPOLICY"
-            | "DSPAUD" => "L1",
-            "CRTPF" | "CRTLF" | "DSPPFM" | "CLRPFM" | "ADDPFM" | "WRTPFM" | "CRTDTAQ"
-            | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" | "CRTDTAARA" | "CHGDTAARA" | "DSPDTAARA"
-            | "CRTMSGF" | "CRTMSGQ" | "DLTMSGQ" | "ADDMSGD" | "DSPMSGD" | "RTVDTAARA"
-            | "DSPOBJAUT" | "GRTOBJAUT" | "RVKOBJAUT" | "CHKOBJAUT" | "CRTCMD" | "STRSQL"
-            | "DLTLIB" | "CRTOUTQ" | "CHGOBJOWN" | "DLTOUTQ" | "L400RNMOUTQ" | "DLTSPLF"
-            | "CHGSPLFA" | "DSPFFD" | "CRTSRCPF" | "WRKMBRPDM" | "DLTMBR" | "CPYMBR"
-            | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM" | "OVRDBF" | "DLTOVR" | "DSPOVR"
-            | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCBLPGM" | "CALL" | "SNDPGMMSG" | "RCVMSG"
-            | "DSPMSG" | "SNDRPY" | "L400ACKMSG" | "L400DLTMSG" | "L400RTNMSG" | "L400WAITMSG"
-            | "L400DSPGRANT" | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR" | "L400STARTWTR"
-            | "L400DSPDEF" | "L400DLTCLS" | "L400DLTJOBD" | "L400DSPLEG" | "L400RCVLEG"
-            | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD"
-            | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ"
-            | "L400DSPCUR" | "L400CTLCUR" | "L400DSPSER" | "L400CTLSER" | "L400CHGBUD"
-            | "L400DSPBUD" | "L400CRTRTG" | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS"
-            | "L400REVJOBD" | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD"
-            | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN"
+            "GO" | "SIGNOFF" | "STRPDM" | "STRSEU" | "PWRDWNSYS" | "WRKUSRPRF" | "DSPPOLICY" => {
+                "L1"
+            }
+            "DSPAUD" | "CRTPF" | "CRTLF" | "DSPPFM" | "CLRPFM" | "ADDPFM" | "WRTPFM"
+            | "CRTDTAQ" | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" | "CRTDTAARA" | "CHGDTAARA"
+            | "DSPDTAARA" | "CRTMSGF" | "CRTMSGQ" | "DLTMSGQ" | "ADDMSGD" | "DSPMSGD"
+            | "RTVDTAARA" | "DSPOBJAUT" | "GRTOBJAUT" | "RVKOBJAUT" | "CHKOBJAUT" | "CRTCMD"
+            | "STRSQL" | "DLTLIB" | "CRTOUTQ" | "CHGOBJOWN" | "DLTOUTQ" | "L400RNMOUTQ"
+            | "DLTSPLF" | "CHGSPLFA" | "DSPFFD" | "CRTSRCPF" | "WRKMBRPDM" | "DLTMBR"
+            | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM" | "OVRDBF" | "DLTOVR"
+            | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCBLPGM" | "CALL" | "SNDPGMMSG"
+            | "RCVMSG" | "DSPMSG" | "SNDRPY" | "L400ACKMSG" | "L400DLTMSG" | "L400RTNMSG"
+            | "L400WAITMSG" | "L400DSPGRANT" | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR"
+            | "L400STARTWTR" | "L400DSPDEF" | "L400DLTCLS" | "L400DLTJOBD" | "L400DSPLEG"
+            | "L400RCVLEG" | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD" | "L400CRTJOBQ"
+            | "L400ADDSBSD" | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE" | "L400DLTSBSD"
+            | "L400DLTJOBQ" | "L400DSPCUR" | "L400CTLCUR" | "L400DSPSER" | "L400CTLSER"
+            | "L400CHGBUD" | "L400DSPBUD" | "L400CRTRTG" | "L400DSPRTG" | "L400DLTRTG"
+            | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD"
+            | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN"
             | "L400DSPSESSIONLOG" | "L400DSPWAIT" | "L400DSPJRN" | "L400JRNRCV" | "L400SPOOL"
             | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ"
             | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ"
@@ -70,6 +71,10 @@ impl CommandMetadata {
         match self.name {
             "WRKOBJ" => &["WRKOBJ OBJ(QSYS/WRK*) OBJTYPE(*CMD)"],
             "DSPCMD" => &["DSPCMD CMD(WRKOBJ)"],
+            "DSPAUD" => &[
+                "DSPAUD SCOPE(*CATALOG) USER(*CURRENT) LIMIT(20)",
+                "DSPAUD SCOPE(*CATALOG) USER(*ALL) CMD(CHGOBJD)",
+            ],
             "WRKCMD" => &["WRKCMD CMD(WRK*)", "WRKCMD AUTH(*ALL)"],
             "CALL" => &["CALL PGM(QGPL/HELLO)"],
             "SBMJOB" => &["SBMJOB CMD(WRKSYSSTS) JOB(MYSTS) JOBQ(QBATCH)"],
@@ -201,6 +206,43 @@ const DSPDBR_PARAMS: &[CommandParameter] = &[
     DSPFD_PARAMS[2],
 ];
 
+const AUDIT_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "SCOPE",
+        type_: "CHAR",
+        required: false,
+        values: "*CATALOG completed namespace changes; authenticated runtime required",
+        default: "*CATALOG",
+    },
+    CommandParameter {
+        name: "USER",
+        type_: "CHAR",
+        required: false,
+        values: "*CURRENT,*ALL; selection grants no authority",
+        default: "*CURRENT",
+    },
+    CommandParameter {
+        name: "CMD",
+        type_: "NAME",
+        required: false,
+        values: "*ALL or exact recorded command label",
+        default: "*ALL",
+    },
+    CommandParameter {
+        name: "LIMIT",
+        type_: "DEC",
+        required: false,
+        values: "1..64 returned completed records",
+        default: "20",
+    },
+    CommandParameter {
+        name: "BEFORE",
+        type_: "CHAR",
+        required: false,
+        values: "exclusive epoch_seconds:operation_id cursor from previous page",
+        default: "",
+    },
+];
 const NO_PARAMS: &[CommandParameter] = &[];
 const USER_JOB_PARAMS: &[CommandParameter] = &[CommandParameter {
     name: "USER",
@@ -3959,9 +4001,9 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "DSPAUD",
-        text: "Display audit log",
-        authority: "*USE",
-        parameters: NO_PARAMS,
+        text: "Display completed catalog changes through authenticated runtime",
+        authority: "own actor UID; USER(*ALL) requires current QSYS *ALL",
+        parameters: AUDIT_PARAMS,
     },
     CommandMetadata {
         name: "CRTLIB",

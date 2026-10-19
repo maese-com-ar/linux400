@@ -1,4 +1,5 @@
 //! Durable namespace and xattr changes. Only the daemon accesses this journal.
+pub(super) mod audit_view;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::{self, File};

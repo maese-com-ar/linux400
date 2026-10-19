@@ -1081,6 +1081,10 @@ impl Session {
             }
         }
         let response = match command.as_str() {
+            "DSPAUD" => match filesystem::audit_view::command(self, &request) {
+                Ok(response) => response,
+                Err(error) => Response::status("CPF0001", error),
+            },
             "DSPCMD" | "WRKCMD" => match command_catalog::command(self, &request) {
                 Ok(response) => response,
                 Err(error) => Response::status("CPF0001", error),

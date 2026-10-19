@@ -142,7 +142,7 @@ fn selector(value: &str, listing: bool) -> io::Result<(String, bool)> {
     crate::object::validate_object_name(name).map_err(io::Error::other)?;
     Ok((name.into(), prefix))
 }
-pub(super) fn command(session: &Session, request: &Request) -> io::Result<Response> {
+fn fresh_identity(session: &Session) -> io::Result<()> {
     let fresh = crate::identity::account_identity(session.peer.uid, session.peer.gid)?;
     if fresh.uid != session.context.identity.uid
         || fresh.profile != session.context.identity.profile
@@ -154,6 +154,16 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
             "Authenticated catalog identity changed; open a fresh session",
         ));
     }
+    Ok(())
+}
+pub(super) fn authorize_compiled(session: &Session, name: &str) -> io::Result<()> {
+    fresh_identity(session)?;
+    let metadata =
+        crate::cmd::command_metadata(name).ok_or_else(|| invalid("Unknown compiled command"))?;
+    definition(session, metadata).map(|_| ())
+}
+pub(super) fn command(session: &Session, request: &Request) -> io::Result<Response> {
+    fresh_identity(session)?;
     crate::cl::validate_arguments(&request.arguments).map_err(io::Error::other)?;
     let fields = crate::cl::parse_fields(&request.arguments.join(" ")).map_err(io::Error::other)?;
     let listing = request.command.eq_ignore_ascii_case("WRKCMD");

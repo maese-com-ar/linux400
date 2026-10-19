@@ -172,6 +172,18 @@ impl AdminCommandView {
                     continue;
                 }
             };
+            if self.session.uses_runtime() {
+                match self.session.execute_runtime(&tokens[0], &tokens[1..]) {
+                    Ok(response) => self.lines.extend(
+                        format!("{} {}", response.code, response.message)
+                            .lines()
+                            .map(str::to_string),
+                    ),
+                    Err(error) => self.lines.push(error),
+                }
+                self.lines.push(String::new());
+                continue;
+            }
             match Command::new("l400cmd")
                 .args(tokens)
                 .env("L400_USER", &state.user_profile)
@@ -218,9 +230,7 @@ impl AdminCommandView {
             AdminViewKind::UserProfiles => {
                 "Options: 2=Create QPGMR2 4=Disable QPGMR2 5=Display QPGMR.".to_string()
             }
-            AdminViewKind::PolicyAudit => {
-                "Options: 1=Denied 2=User changes 0=All F5=Refresh.".to_string()
-            }
+            AdminViewKind::PolicyAudit => "F4=Prompt query  F5=Refresh  PgUp/PgDn=Roll".to_string(),
             AdminViewKind::SpoolOutq => {
                 "Options: 5=Display first spool 0=List F5=Refresh.".to_string()
             }
@@ -481,6 +491,21 @@ impl AdminCommandView {
 
 impl Screen for AdminCommandView {
     fn contextual_help(&self) -> Vec<String> {
+        if self.kind == AdminViewKind::PolicyAudit
+            && self
+                .commands
+                .first()
+                .is_some_and(|c| c.starts_with("DSPAUD"))
+        {
+            return vec![
+                "DSPAUD - Completed catalog changes".into(),
+                "SCOPE(*CATALOG) displays completed namespace changes for your authenticated UID."
+                    .into(),
+                "USER(*ALL) requires QSYS *ALL. CMD filters an exact command label.".into(),
+                "F4 prompts LIMIT and exclusive BEFORE cursor; F5 repeats the current query."
+                    .into(),
+            ];
+        }
         if self.kind != AdminViewKind::SpoolOutq {
             return vec![
                 self.title.clone(),
@@ -763,7 +788,10 @@ impl Screen for AdminCommandView {
 
         match key.code {
             KeyCode::F(3) | KeyCode::F(12) => ScreenResult::goto(ScreenId::MainMenu),
-            KeyCode::F(4) => ScreenResult::goto(ScreenId::CommandLine),
+            KeyCode::F(4) => ScreenResult::with_data(
+                ScreenId::CommandPrompt,
+                self.commands.first().cloned().unwrap_or_default(),
+            ),
             KeyCode::F(5) => {
                 self.refresh();
                 ScreenResult::none()
@@ -834,12 +862,24 @@ impl Screen for AdminCommandView {
                 self.refresh();
                 ScreenResult::none()
             }
-            KeyCode::Char('1') if self.kind == AdminViewKind::PolicyAudit => {
+            KeyCode::Char('1')
+                if self.kind == AdminViewKind::PolicyAudit
+                    && !self
+                        .commands
+                        .first()
+                        .is_some_and(|c| c.starts_with("DSPAUD")) =>
+            {
                 self.line_filter = Some("AUTH_DENIED".to_string());
                 self.refresh();
                 ScreenResult::none()
             }
-            KeyCode::Char('2') if self.kind == AdminViewKind::PolicyAudit => {
+            KeyCode::Char('2')
+                if self.kind == AdminViewKind::PolicyAudit
+                    && !self
+                        .commands
+                        .first()
+                        .is_some_and(|c| c.starts_with("DSPAUD")) =>
+            {
                 self.line_filter = Some("USRPRF_CHANGE".to_string());
                 self.refresh();
                 ScreenResult::none()
@@ -962,7 +1002,11 @@ impl AdminCommandView {
         let command = match self.kind {
             AdminViewKind::ObjectDetail => "DSPOBJD",
             AdminViewKind::UserProfiles => "WRKUSRPRF",
-            AdminViewKind::PolicyAudit => "DSPPOLICY",
+            AdminViewKind::PolicyAudit => self
+                .commands
+                .first()
+                .and_then(|c| c.split_whitespace().next())
+                .unwrap_or("DSPAUD"),
             AdminViewKind::SpoolOutq => "WRKSPLF",
         };
         let mut actions = vec![
@@ -973,7 +1017,7 @@ impl AdminCommandView {
         if self.kind == AdminViewKind::SpoolOutq {
             actions.push(HelpAction::new("F6-F9", "Filters"));
             actions.push(HelpAction::new("Enter", "Submit options"));
-        } else {
+        } else if self.kind != AdminViewKind::PolicyAudit {
             actions.push(HelpAction::new("2/3/4/5/8", "Options"));
         }
         actions.push(HelpAction::new("PgUp/PgDn", "Roll"));
@@ -1112,6 +1156,25 @@ mod tests {
                 },
             }
         }
+    }
+
+    #[test]
+    fn audit_prompt_keeps_filters_and_scope_help() {
+        use crate::screens::{Screen, ScreenId};
+        let mut view = super::AdminCommandView::policy_audit(
+            Some("DSPAUD CMD(CHGOBJD) LIMIT(1) BEFORE(42:ABCDEF00000000000000000000000000)"),
+            crate::session::SessionContext::new(1),
+        );
+        let prompt = view.handle_key(crossterm::event::KeyEvent::from(
+            crossterm::event::KeyCode::F(4),
+        ));
+        assert_eq!(prompt.next, Some(ScreenId::CommandPrompt));
+        assert!(prompt.data.unwrap().contains("BEFORE(42:ABCDEF"));
+        assert!(
+            view.contextual_help()
+                .join(" ")
+                .contains("authenticated UID")
+        );
     }
 
     #[test]

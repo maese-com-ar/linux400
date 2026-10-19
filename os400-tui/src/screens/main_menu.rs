@@ -198,7 +198,7 @@ impl MainMenu {
             "DSPMSG" => ScreenResult::goto(ScreenId::MessageQueue),
             "DSPLOG" => ScreenResult::goto(ScreenId::DspLog),
             "DSPPOLICY" => ScreenResult::goto(ScreenId::DspPolicy),
-            "DSPAUD" => ScreenResult::goto(ScreenId::PolicyAudit),
+            "DSPAUD" => ScreenResult::with_data(ScreenId::PolicyAudit, "DSPAUD"),
             "DSPOBJD" => ScreenResult::with_data(ScreenId::ObjectDetail, command),
             "DSPOBJAUT" => ScreenResult::with_data(ScreenId::ObjectAuthority, command),
             "WRKPTF" => ScreenResult::goto(ScreenId::PtfMaintenance),
@@ -315,6 +315,12 @@ mod tests {
     use super::*;
     fn key(code: KeyCode) -> KeyEvent {
         KeyEvent::from(code)
+    }
+    #[test]
+    fn audit_menu_preserves_explicit_scope_in_view() {
+        let result = MainMenu::new().route_command("DSPAUD");
+        assert_eq!(result.next, Some(ScreenId::PolicyAudit));
+        assert_eq!(result.data.as_deref(), Some("DSPAUD"));
     }
     #[test]
     fn selection_requires_enter() {

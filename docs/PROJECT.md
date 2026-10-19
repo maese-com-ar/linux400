@@ -7,6 +7,13 @@ los gates heredados UID/mensajes usaron Docker pese a la restricción de esta fa
 Se preservan sus resultados y se corrigen las afirmaciones de «sin contenedores»;
 la validación actual excluye esos drivers. No aceptación instalada/full.
 
+[D08D](architecture/D08D-authenticated-catalog-history.md), metadata72, implementa
+DSPAUD SCOPE(*CATALOG) sobre cambios completados del namespace: UID autenticado,
+ALL con QSYS*ALL actual, filtros/páginas, proyección lógica sin valores privados y
+rechazo íntegro de corrupción. CLI/CL/C y vista TUI ligada a la misma sesión con
+F4/F5 verificados. No auditoría de denegaciones/usuarios, journal de datos,
+retención/inmutabilidad ni F05/F08 integral; continúan los pendientes originales.
+
 [D05BA](architecture/D05BA-durable-primary-batch-output.md) conserva stdout/stderr
 del CALL batch principal en un archivo síncrono privado ligado al job/sesión antes
 del spawn. DSPJOBLOG consulta salida activa/interrumpida y mantiene resultado

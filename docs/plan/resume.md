@@ -8,6 +8,35 @@ esas corridas son incorrectas; archivos originales preservados. Ver [incidente y
 continuación local](cloud-validation-scope-correction-20261019.md). Usar sólo
 run-local-gates.py; sonda UID Docker y matriz927 quedan fuera de esta fase.
 
+## DSPAUD de catálogo completado y consola autenticada —2026-10-19
+
+Base d7e17d671f22c01da783ed728b97c8a1ffc3c8fa, árbol
+7c321dc7ca6ba9ea74cf50c441a41444262c3a4d,604 entradas. Delta anterior
+linux400-batch-durable-stdout-incremental-20261019.tar.gz,683097 bytes,
+SHA4c4ba6f92fe8ee89b12191661cc4d17db57621e8bff2a7490448a14287439d10,
+restaurado604blobs/modos/hashes/fsck.50 archivos/46 checkpoints/bd45189/fuentes
+paralelas y reserva256MiB preservados;54 commits originales siguen ausentes.
+
+[D08D](../architecture/D08D-authenticated-catalog-history.md), metadata72:
+DSPAUD SCOPE(*CATALOG) consulta sólo Operationv1 completadas. Identidad NSS fresca,
+CMD QSYS estricto/*USE y ALL con QSYS*ALL, filtro UID real, CMD exacto y cursor
+exclusivo. Metadatos lógicos sin xattrs/valores/paths internos ni reparación/replay.
+Límites de archivos/bytes/filas/proyección y rechazo completo de corrupción.
+TUI usa sesión ligada en vistas administrativas, falla sin fallbackCLI ambiental;
+menú audit explícito, F4 conserva parámetros y F5 refresca. C void default, CLI/CL
+por runtime; sin config error explícito. Sin cambioABI/protocolo/storage/deps/lock.
+
+31 checks nativos con cambios reales propios, CLI/CL/C/TUI132/80, paginación,
+secretos ausentes, schema/corrupción/aliases, restart y objetivo eliminado PASS.
+Foreign actor sólo metadato sintético, sin proceso otraUID. Siete unidades lector
+y dos navegación, incluidas capacidades/FIFO y frame; validación final en VALIDATION.json. Fixtures de catálogo/jobs
+migran únicamente esperado71→72 con enmienda explícita y originales preservados.
+Core1072Rust (668lib/74clc/9creador),90Python, fmt/build/Clippy/terminal yRC PASS.
+Regresiones catálogo/usuario29 ymetadata/jobs44 PASS; no sumar focused/RC/reruns.
+Auditoría integral de seguridad/denegaciones/usuarios, retención/recursos/logs,
+PG actual/ISO/full/ARM64/cgroups/otraUID/Oracle siguen pendientes. Sin red/GitHub,
+cuotas actuales desconocidas. Continuar originales F05–F13, sin final por bloque.
+
 ## Salida batch durable anterior al fin de CALL —2026-10-19
 
 Base80b0be230064361e27b22ff6cfe5fb3a86574485, árbol
