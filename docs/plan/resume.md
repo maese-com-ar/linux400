@@ -8,6 +8,37 @@ esas corridas son incorrectas; archivos originales preservados. Ver [incidente y
 continuación local](cloud-validation-scope-correction-20261019.md). Usar sólo
 run-local-gates.py; sonda UID Docker y matriz927 quedan fuera de esta fase.
 
+## PTF: construcción privada para revisión —2026-10-19
+
+Base44f014e300219c4b4d769974d75da4e21ed54ac9, árbol
+0f89d33cb392e29915159bcbf440015e7c17a2e0,574 entradas. Delta previo762280bytes,
+SHA25644c1eddcfa1284ed9599eb54c79962e60face0f36f5b1d7a9a2b6e3b519d2e6e,
+restaurado fsck/blobs/modos/SHA256. Preservados41 archivos/37 checkpoints,
+fuentes paralelas/once staged/reserva256MiB;54 commits originales aún ausentes.
+
+[D13A](../architecture/D13A-ptf-package-construction.md), R14/F09: el creador PTF
+honra destinos/modos, rechaza fuentes/paths/flags ambiguos y produce staging
+privado, checksums completos/tar reproducible y output explícito sin clobber.
+Reproducción dentro de TMPDIR privado confirmó dos defectos anteriores: borrado
+del sentinel y destino ignorado. El nuevo CLI los corrige sin instalación/apply.
+Metadata/release date no inventadas, archivo sin firma marcado explícitamente.
+
+PASS:1039 Rust (644 lib,74 clc,6 unidades nuevas creador),90 Python,37 checks
+nativos sobre bytes/TOML/modos/checksums, conservación, unsafe sources/FIFO,
+output/parent, reproducibilidad/concurrencia,128/129, límites sparse y limpieza;
+formato/build/Clippy/terminal80x24/RC local. UID Docker NO EJECUTADO. Fixture de
+nombre tar/check de by_ref y revisión de metadata posterior retenidos; reruns por
+correcciones no se suman. Dos dependencias directas ya cacheadas, mismas versiones
+y fuentes: lock pasa4c5fbbd... a0c0a37ea... sólo por aristas libc/tempfile.
+
+No firma/trust/key lifecycle, apply/rollback/recovery o servidor calificados;
+siguen pendientes originales. Sin claves/credenciales generadas ni nuevo
+contenedor/instalación/host/seguridad/red/GitHub/upload/main/tag/release en este
+incremento. Restricción y corrección de gates anteriores permanecen arriba.
+Develop futuro/PR17 draft intactos; cuotas desconocidas. PG actual/ISO/ARM64
+protegido/full/BPF/ZFS/cgroups/otraUID real/persistencia/reboot/Oracle sin aceptar.
+Continuar F05/F06–F13 original tras respaldo, sin cierre por lote.
+
 ## Mensajes: fecha de ACK y corte explícito —2026-10-19
 
 Base9dca202e8cb97ded665ebdda7491019851c55acc, árbol

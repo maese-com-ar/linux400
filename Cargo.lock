@@ -1222,8 +1222,10 @@ name = "l400-ptf-create"
 version = "0.2.0"
 dependencies = [
  "flate2",
+ "libc",
  "sha2 0.11.0",
  "tar",
+ "tempfile",
 ]
 
 [[package]]
