@@ -3746,10 +3746,21 @@ pub extern "C" fn l400_chkobjint(spec: *const c_char) {
 /// DSPPOLICY - Display Policy (stub)
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dsppolicy() {
+    if crate::ffi::l400_runtime_configured() {
+        unsafe {
+            crate::ffi::l400_command_keywords(
+                c"DSPPOLICY".as_ptr(),
+                0,
+                std::ptr::null(),
+                std::ptr::null(),
+            );
+        }
+        return;
+    }
     emit_status(
         "CPF9898",
         None,
-        "DSPPOLICY backend unavailable / not implemented",
+        "DSPPOLICY requires an authenticated runtime service",
     );
 }
 

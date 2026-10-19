@@ -7,6 +7,13 @@ los gates heredados UID/mensajes usaron Docker pese a la restricción de esta fa
 Se preservan sus resultados y se corrigen las afirmaciones de «sin contenedores»;
 la validación actual excluye esos drivers. No aceptación instalada/full.
 
+[D08E](architecture/D08E-authenticated-runtime-policy.md), metadata73, implementa
+DSPPOLICY SCOPE(*RUNTIME): configuración actual del servicio y límites CALL
+compartidos con el código que los aplica, guard ligado al runtime y loader facts
+UNKNOWN si no está configurado. La pantalla elimina confianza ambiental y
+expectedv1.0 obsoleto, conserva sesión/F4/F5 y errores sin fallback. Sin políticas
+nuevas ni aceptación agregada/cgroups/full; el resto original sigue abierto.
+
 [D08D](architecture/D08D-authenticated-catalog-history.md), metadata72, implementa
 DSPAUD SCOPE(*CATALOG) sobre cambios completados del namespace: UID autenticado,
 ALL con QSYS*ALL actual, filtros/páginas, proyección lógica sin valores privados y

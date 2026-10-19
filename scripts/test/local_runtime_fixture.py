@@ -9,8 +9,9 @@ from test_runtime_database import Session
 
 
 class PrivateRuntime:
-    def __init__(self, binaries):
+    def __init__(self, binaries, batch_execution_seconds=None):
         self.binaries = Path(binaries).resolve()
+        self.batch_execution_seconds = batch_execution_seconds
         self.env = dict(os.environ)
         for key in ["L400_RUNTIME_SOCKET", "L400_RUNTIME_FD", "L400_ROOT", "L400_RUN_DIR", "L400_SPOOL_DIR"]:
             self.env.pop(key, None)
@@ -41,7 +42,10 @@ class PrivateRuntime:
         if self.child is not None:
             raise RuntimeError("Private runtime already started")
         with self.log.open("a") as stream:
-            self.child = subprocess.Popen([str(self.binaries / "l400-runtime"), "--root", str(self.root), "--socket", str(self.endpoint), "--toolchain-config", str(self.config)], env=self.env, stdout=stream, stderr=stream)
+            arguments = [str(self.binaries / "l400-runtime"), "--root", str(self.root), "--socket", str(self.endpoint), "--toolchain-config", str(self.config)]
+            if self.batch_execution_seconds is not None:
+                arguments.extend(["--batch-execution-seconds", str(self.batch_execution_seconds)])
+            self.child = subprocess.Popen(arguments, env=self.env, stdout=stream, stderr=stream)
         deadline = time.monotonic() + 10
         while self.session is None:
             if self.child.poll() is not None or time.monotonic() > deadline:

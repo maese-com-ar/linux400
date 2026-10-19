@@ -376,7 +376,10 @@ impl App {
                 self.session.clone(),
             )),
             ScreenId::DspLog => Box::new(DspLog::new()),
-            ScreenId::DspPolicy => Box::new(DspPolicy::new()),
+            ScreenId::DspPolicy => Box::new(DspPolicy::with_command(
+                data.as_deref(),
+                self.session.clone(),
+            )),
             ScreenId::DspPfm => Box::new(DspPfm::new(data.as_deref(), self.session.clone())),
             ScreenId::CommandLine => Box::new(CommandLine::with_command(
                 self.session.clone(),

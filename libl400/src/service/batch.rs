@@ -1332,6 +1332,7 @@ impl Manager {
                         }
                         session.context.current_library = job.context.current_library.clone();
                         session.context.library_list = job.context.library_list.clone();
+                        session.kernel_guard = guard.clone();
                         session.batch_policy = job.policy.clone();
                         session.batch_host_execution_seconds = Some(job.host_execution_seconds);
                         session.batch_binding = job.binding.clone();

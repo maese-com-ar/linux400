@@ -40,6 +40,7 @@ mod filesystem;
 pub(crate) mod integrity;
 mod kernel_guard;
 mod message_queue;
+mod policy_view;
 mod root_lock;
 pub(crate) mod source;
 use kernel_guard::KernelGuard;
@@ -567,6 +568,7 @@ struct Session {
     control: Option<Arc<batch::Control>>,
     batch_policy: Option<crate::scheduler::ExecutionPolicy>,
     batch_host_execution_seconds: Option<u64>,
+    kernel_guard: Option<KernelGuard>,
     batch_binding: Option<crate::scheduler::QueueBinding>,
     writer_channel: Option<UnixStream>,
     writer_shutdown: Option<Arc<AtomicBool>>,
@@ -598,6 +600,7 @@ impl Session {
             control: self.control.clone(),
             batch_policy: self.batch_policy.clone(),
             batch_host_execution_seconds: self.batch_host_execution_seconds,
+            kernel_guard: self.kernel_guard.clone(),
             batch_binding: self.batch_binding.clone(),
             writer_channel: Some(channel),
             writer_shutdown: self.writer_shutdown.clone(),
@@ -671,6 +674,7 @@ impl Session {
             control: None,
             batch_policy: None,
             batch_host_execution_seconds: None,
+            kernel_guard: None,
             batch_binding: None,
             writer_channel: None,
             writer_shutdown: None,
@@ -1081,6 +1085,10 @@ impl Session {
             }
         }
         let response = match command.as_str() {
+            "DSPPOLICY" => match policy_view::command(self, &request) {
+                Ok(response) => response,
+                Err(error) => Response::status("CPF0001", error),
+            },
             "DSPAUD" => match filesystem::audit_view::command(self, &request) {
                 Ok(response) => response,
                 Err(error) => Response::status("CPF0001", error),
@@ -1207,6 +1215,7 @@ fn serve_connection(
         }
     };
     session.toolchain = toolchain;
+    session.kernel_guard = kernel_guard.clone();
     session.batch = Some(managers.batch);
     session.messages = Some(managers.messages);
     if let Err(error) = managers.interactive_log.start(&session) {

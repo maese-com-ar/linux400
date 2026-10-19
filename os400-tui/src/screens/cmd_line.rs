@@ -435,7 +435,7 @@ impl CommandLine {
             "DSPMSG" => Some(ScreenResult::with_data(ScreenId::MessageQueue, command)),
             "DSPDTAQ" => Some(ScreenResult::with_data(ScreenId::DataQueueViewer, command)),
             "DSPLOG" => Some(ScreenResult::goto(ScreenId::DspLog)),
-            "DSPPOLICY" => Some(ScreenResult::goto(ScreenId::DspPolicy)),
+            "DSPPOLICY" => Some(ScreenResult::with_data(ScreenId::DspPolicy, command)),
             "DSPAUD" => Some(ScreenResult::with_data(ScreenId::PolicyAudit, command)),
             "DSPCMD" | "WRKCMD" => Some(ScreenResult::with_data(ScreenId::SystemPanel, command)),
             "DSPPFM" => Some(ScreenResult::with_data(ScreenId::DspPfm, command)),

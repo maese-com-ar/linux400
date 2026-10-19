@@ -20,6 +20,34 @@ use std::{
 
 const MAX_PROGRAM: u64 = 128 * 1024 * 1024;
 const MAX_OUTPUT: u64 = 128 * 1024;
+pub(super) const DEFAULT_CPU_SECONDS: u64 = 20;
+pub(super) const DEFAULT_AS_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+pub(super) const CHILD_FILE_BYTES: u64 = 8 * 1024 * 1024;
+pub(super) const CHILD_OPEN_FILES: u64 = 128;
+pub(super) fn elapsed_seconds(session: &Session) -> io::Result<u64> {
+    match session.batch_host_execution_seconds {
+        Some(host) if session.control.is_some() => {
+            crate::scheduler::execution::effective(host, session.batch_policy.as_ref())
+        }
+        _ if session.control.is_some() => Err(invalid("Batch CALL omitted captured host budget")),
+        _ => Ok(session
+            .batch_policy
+            .as_ref()
+            .map_or(30, |p| p.elapsed_seconds)),
+    }
+}
+pub(super) fn cpu_seconds(session: &Session) -> u64 {
+    session
+        .batch_policy
+        .as_ref()
+        .map_or(DEFAULT_CPU_SECONDS, |p| p.cpu_seconds)
+}
+pub(super) fn address_bytes(session: &Session) -> u64 {
+    session
+        .batch_policy
+        .as_ref()
+        .map_or(DEFAULT_AS_BYTES, |p| p.memory_mb * 1024 * 1024)
+}
 #[derive(PartialEq)]
 struct ImageKey {
     device: u64,
@@ -306,18 +334,7 @@ pub(super) fn execute(
         })
         .map_err(|error| invalid(format!("Program admission failed: {error}")))?
     };
-    let elapsed = match session.batch_host_execution_seconds {
-        Some(host) if session.control.is_some() => {
-            crate::scheduler::execution::effective(host, session.batch_policy.as_ref())?
-        }
-        _ if session.control.is_some() => {
-            return Err(invalid("Batch CALL omitted captured host budget"));
-        }
-        _ => session
-            .batch_policy
-            .as_ref()
-            .map_or(30, |p| p.elapsed_seconds),
-    };
+    let elapsed = elapsed_seconds(session)?;
     session.call_depth += 1;
     if let Some(job) = session.database.as_mut() {
         job.enter_call();
@@ -398,11 +415,8 @@ fn run(
         .stdout(output.try_clone()?)
         .stderr(output)
         .process_group(0);
-    let cpu_limit = session.batch_policy.as_ref().map_or(20, |p| p.cpu_seconds);
-    let memory_limit = session
-        .batch_policy
-        .as_ref()
-        .map_or(2 * 1024 * 1024 * 1024, |p| p.memory_mb * 1024 * 1024);
+    let cpu_limit = cpu_seconds(session);
+    let memory_limit = address_bytes(session);
     let parent_pid = std::process::id();
     let run_nice = session
         .batch_policy
@@ -432,8 +446,8 @@ fn run(
                 (libc::RLIMIT_CORE, 0),
                 (libc::RLIMIT_CPU, cpu_limit),
                 (libc::RLIMIT_AS, memory_limit),
-                (libc::RLIMIT_FSIZE, 8 * 1024 * 1024),
-                (libc::RLIMIT_NOFILE, 128),
+                (libc::RLIMIT_FSIZE, CHILD_FILE_BYTES),
+                (libc::RLIMIT_NOFILE, CHILD_OPEN_FILES),
             ] {
                 let limit = libc::rlimit {
                     rlim_cur: maximum,

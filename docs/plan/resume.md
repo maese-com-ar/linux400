@@ -8,6 +8,36 @@ esas corridas son incorrectas; archivos originales preservados. Ver [incidente y
 continuación local](cloud-validation-scope-correction-20261019.md). Usar sólo
 run-local-gates.py; sonda UID Docker y matriz927 quedan fuera de esta fase.
 
+## Política runtime autenticada y límites CALL observables —2026-10-19
+
+Base87abe01d17731f9a7edfc9e76984acfda3acec45, árbol
+ aecd8855292d043945e9df82cefd7a562bd742ba,608 entradas. Delta previo
+linux400-catalog-audit-view-incremental-20261019.tar.gz,749458 bytes,
+SHAe9c2fa5f844f71b5ae65f146591893d4f159ea090324fb0ecb74b39b2ed77f33,
+restaurado608blobs/modos/hashes/fsck.51 archivos/47 checkpoints/bd45189/fuentes
+paralelas/reserva256MiB preservados;54 commits originales siguen ausentes.
+
+[D08E](../architecture/D08E-authenticated-runtime-policy.md), metadata73:
+DSPPOLICY SCOPE(*RUNTIME), manager real, NSS/definición QSYS/*USE actuales;
+configuración host batch vs captura/job y límites CALL compartidos sin variar
+valores ni efectos. Guard del servidor propagado a sesiones/workers/writers;
+current/check conservan validación/cancelación. No guard→NOT_CONFIGURED/UNKNOWN,
+expectativas versión/hooks desde constantes; sin leer status ambiental.
+TUI anterior confiaba en ambiente y expectedv1.0: ahora vista ligada a sesión,
+F4/F5/ayuda y parámetros consistentes, sin QHST/static type-list ni fallbackCLI.
+
+Cinco unidades nuevas y test TUI reemplazado; primer compile falló por fixture
+privado de otro módulo y se corrigió con fixture independiente. Evidencia nativa
+actual de límites C default/clase, CLS CPU3/AS256/time5/RUNPTY99, host45/captura45,
+CLI/CL/C/TUI132/80, fake loader full ignorado, stale metadata yrestart en
+VALIDATION.json:1077Rust (673lib/74clc/9creador),90Python, fmt/build/Clippy,
+terminal yRC PASS;21checks nativos,31audit/29catálogo/44jobs/30prioridad/36aging.
+No repetir batch35s ni sumar reruns/fixtures sintéticos como
+full, guard real o otra UID. Actualización de fixtures esperado72→73 explícita.
+Pendientes originales F05–F13, políticas agregadas/retención, PG actual, ISO,
+ARM64 protegido/cgroups/guard root0/Oracle siguen abiertos. Cuotas desconocidas,
+sin red/GitHub/uploads/main/tag/release; continuar desarrollo tras respaldo.
+
 ## DSPAUD de catálogo completado y consola autenticada —2026-10-19
 
 Base d7e17d671f22c01da783ed728b97c8a1ffc3c8fa, árbol

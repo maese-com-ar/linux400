@@ -197,7 +197,7 @@ impl MainMenu {
             "WRKSPLF" | "WRKOUTQ" => ScreenResult::with_data(ScreenId::SpoolOutq, command),
             "DSPMSG" => ScreenResult::goto(ScreenId::MessageQueue),
             "DSPLOG" => ScreenResult::goto(ScreenId::DspLog),
-            "DSPPOLICY" => ScreenResult::goto(ScreenId::DspPolicy),
+            "DSPPOLICY" => ScreenResult::with_data(ScreenId::DspPolicy, command),
             "DSPAUD" => ScreenResult::with_data(ScreenId::PolicyAudit, "DSPAUD"),
             "DSPOBJD" => ScreenResult::with_data(ScreenId::ObjectDetail, command),
             "DSPOBJAUT" => ScreenResult::with_data(ScreenId::ObjectAuthority, command),

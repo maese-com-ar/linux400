@@ -52,20 +52,64 @@ impl KernelGuard {
         Ok(())
     }
 
-    pub fn check(&self) -> io::Result<()> {
+    pub fn current(&self) -> io::Result<LoaderStatus> {
         let result = read_trusted_loader_status(&self.status)
             .map_err(io::Error::other)
-            .and_then(|status| self.validate(&status));
+            .and_then(|status| {
+                self.validate(&status)?;
+                Ok(status)
+            });
         if result.is_err() {
             crate::cancellation::cancel_current();
         }
         result
+    }
+
+    pub fn check(&self) -> io::Result<()> {
+        self.current().map(|_| ())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn writer_snapshot_preserves_bound_guard_and_missing_status_never_becomes_a_report() {
+        use super::super::{PeerCredentials, Session};
+        use std::os::unix::net::UnixStream;
+        use std::sync::{Arc, atomic::AtomicBool};
+        let root = tempfile::tempdir().unwrap();
+        crate::bootstrap_l400_root(root.path()).unwrap();
+        super::super::private_directory(&root.path().join(".jobs")).unwrap();
+        let mut session = Session::create(
+            root.path(),
+            PeerCredentials {
+                pid: std::process::id() as i32,
+                uid: unsafe { libc::geteuid() },
+                gid: unsafe { libc::getegid() },
+            },
+            None,
+        )
+        .unwrap();
+        let (channel, _peer) = UnixStream::pair().unwrap();
+        session.writer_channel = Some(channel);
+        let status = root.path().join("missing-loader-status");
+        session.kernel_guard = Some(KernelGuard {
+            status: status.clone(),
+            device: 123,
+            inode: 456,
+            uid: 789,
+            instance: "synthetic-not-a-live-loader".into(),
+        });
+        let snapshot = session
+            .writer_snapshot(Arc::new(AtomicBool::new(false)))
+            .unwrap();
+        let guard = snapshot.kernel_guard.as_ref().unwrap();
+        assert_eq!(guard.status, status);
+        assert_eq!(guard.instance, "synthetic-not-a-live-loader");
+        assert!(guard.current().is_err());
+        assert!(!status.exists());
+    }
     #[test]
     fn previous_policy_cannot_certify_routing_type_and_historical_indexes_stay_fixed() {
         let guard = KernelGuard {

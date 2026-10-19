@@ -495,6 +495,22 @@ impl Screen for AdminCommandView {
             && self
                 .commands
                 .first()
+                .is_some_and(|c| c.starts_with("DSPPOLICY"))
+        {
+            return vec![
+                "DSPPOLICY - Configured runtime policy".into(),
+                "SCOPE(*RUNTIME) shows configured service and CALL child limits.".into(),
+                "Application reservations do not certify aggregate kernel resource enforcement."
+                    .into(),
+                "Loader status is used only when bound and trusted by this runtime.".into(),
+                "F4 prompts the current query; F5 refreshes the same authenticated session.".into(),
+            ];
+        }
+
+        if self.kind == AdminViewKind::PolicyAudit
+            && self
+                .commands
+                .first()
                 .is_some_and(|c| c.starts_with("DSPAUD"))
         {
             return vec![

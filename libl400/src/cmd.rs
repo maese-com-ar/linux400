@@ -18,35 +18,33 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 72;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 73;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
         match self.name {
-            "GO" | "SIGNOFF" | "STRPDM" | "STRSEU" | "PWRDWNSYS" | "WRKUSRPRF" | "DSPPOLICY" => {
-                "L1"
-            }
-            "DSPAUD" | "CRTPF" | "CRTLF" | "DSPPFM" | "CLRPFM" | "ADDPFM" | "WRTPFM"
-            | "CRTDTAQ" | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" | "CRTDTAARA" | "CHGDTAARA"
-            | "DSPDTAARA" | "CRTMSGF" | "CRTMSGQ" | "DLTMSGQ" | "ADDMSGD" | "DSPMSGD"
-            | "RTVDTAARA" | "DSPOBJAUT" | "GRTOBJAUT" | "RVKOBJAUT" | "CHKOBJAUT" | "CRTCMD"
-            | "STRSQL" | "DLTLIB" | "CRTOUTQ" | "CHGOBJOWN" | "DLTOUTQ" | "L400RNMOUTQ"
-            | "DLTSPLF" | "CHGSPLFA" | "DSPFFD" | "CRTSRCPF" | "WRKMBRPDM" | "DLTMBR"
-            | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM" | "OVRDBF" | "DLTOVR"
-            | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCBLPGM" | "CALL" | "SNDPGMMSG"
-            | "RCVMSG" | "DSPMSG" | "SNDRPY" | "L400ACKMSG" | "L400DLTMSG" | "L400RTNMSG"
-            | "L400WAITMSG" | "L400DSPGRANT" | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR"
-            | "L400STARTWTR" | "L400DSPDEF" | "L400DLTCLS" | "L400DLTJOBD" | "L400DSPLEG"
-            | "L400RCVLEG" | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD" | "L400CRTJOBQ"
-            | "L400ADDSBSD" | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE" | "L400DLTSBSD"
-            | "L400DLTJOBQ" | "L400DSPCUR" | "L400CTLCUR" | "L400DSPSER" | "L400CTLSER"
-            | "L400CHGBUD" | "L400DSPBUD" | "L400CRTRTG" | "L400DSPRTG" | "L400DLTRTG"
-            | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD"
-            | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN"
-            | "L400DSPSESSIONLOG" | "L400DSPWAIT" | "L400DSPJRN" | "L400JRNRCV" | "L400SPOOL"
-            | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ"
-            | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ"
-            | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG" => "L2",
+            "GO" | "SIGNOFF" | "STRPDM" | "STRSEU" | "PWRDWNSYS" | "WRKUSRPRF" => "L1",
+            "DSPPOLICY" | "DSPAUD" | "CRTPF" | "CRTLF" | "DSPPFM" | "CLRPFM" | "ADDPFM"
+            | "WRTPFM" | "CRTDTAQ" | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" | "CRTDTAARA"
+            | "CHGDTAARA" | "DSPDTAARA" | "CRTMSGF" | "CRTMSGQ" | "DLTMSGQ" | "ADDMSGD"
+            | "DSPMSGD" | "RTVDTAARA" | "DSPOBJAUT" | "GRTOBJAUT" | "RVKOBJAUT" | "CHKOBJAUT"
+            | "CRTCMD" | "STRSQL" | "DLTLIB" | "CRTOUTQ" | "CHGOBJOWN" | "DLTOUTQ"
+            | "L400RNMOUTQ" | "DLTSPLF" | "CHGSPLFA" | "DSPFFD" | "CRTSRCPF" | "WRKMBRPDM"
+            | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM" | "OVRDBF"
+            | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCBLPGM" | "CALL"
+            | "SNDPGMMSG" | "RCVMSG" | "DSPMSG" | "SNDRPY" | "L400ACKMSG" | "L400DLTMSG"
+            | "L400RTNMSG" | "L400WAITMSG" | "L400DSPGRANT" | "L400CRTWTR" | "WRKWTR"
+            | "L400RUNWTR" | "L400STARTWTR" | "L400DSPDEF" | "L400DLTCLS" | "L400DLTJOBD"
+            | "L400DSPLEG" | "L400RCVLEG" | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD"
+            | "L400CRTJOBQ" | "L400ADDSBSD" | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE"
+            | "L400DLTSBSD" | "L400DLTJOBQ" | "L400DSPCUR" | "L400CTLCUR" | "L400DSPSER"
+            | "L400CTLSER" | "L400CHGBUD" | "L400DSPBUD" | "L400CRTRTG" | "L400DSPRTG"
+            | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS" | "L400DSPCLS"
+            | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR"
+            | "L400AUTPLAN" | "L400DSPSESSIONLOG" | "L400DSPWAIT" | "L400DSPJRN" | "L400JRNRCV"
+            | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ"
+            | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ"
+            | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -71,6 +69,7 @@ impl CommandMetadata {
         match self.name {
             "WRKOBJ" => &["WRKOBJ OBJ(QSYS/WRK*) OBJTYPE(*CMD)"],
             "DSPCMD" => &["DSPCMD CMD(WRKOBJ)"],
+            "DSPPOLICY" => &["DSPPOLICY SCOPE(*RUNTIME)"],
             "DSPAUD" => &[
                 "DSPAUD SCOPE(*CATALOG) USER(*CURRENT) LIMIT(20)",
                 "DSPAUD SCOPE(*CATALOG) USER(*ALL) CMD(CHGOBJD)",
@@ -206,6 +205,13 @@ const DSPDBR_PARAMS: &[CommandParameter] = &[
     DSPFD_PARAMS[2],
 ];
 
+const POLICY_PARAMS: &[CommandParameter] = &[CommandParameter {
+    name: "SCOPE",
+    type_: "CHAR",
+    required: false,
+    values: "*RUNTIME configured service and CALL child policy; authenticated runtime required",
+    default: "*RUNTIME",
+}];
 const AUDIT_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "SCOPE",
@@ -3995,9 +4001,9 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "DSPPOLICY",
-        text: "Display security policy",
-        authority: "*USE",
-        parameters: NO_PARAMS,
+        text: "Display configured runtime and CALL child policy",
+        authority: "current QSYS/DSPPOLICY *USE",
+        parameters: POLICY_PARAMS,
     },
     CommandMetadata {
         name: "DSPAUD",
