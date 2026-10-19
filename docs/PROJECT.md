@@ -22,6 +22,12 @@ persistente, captura inmutable y vista/TUI tipada. C/DTAQ confirman orden, holds
 restart y RUNPTY preservado. Recursos agregados y operación completa siguen
 abiertos. No aceptación instalada/full.
 
+[D05AP](architecture/D05AP-reviewed-message-retention.md), metadata65/mensajes7:
+retención explícita KEEP de historial atendido con plan/confirmación, retiro de
+lote atómico, entregas protegidas y ledger/dedup sin expiración. CLI/CL nativos
+verifican stale/retry/restart. No política temporal/automática ni cierre de F05;
+CRTMSGQ de servicio aún pendiente al cierre de este avance.
+
 Continuación Cloud 2026-10-18: recuperación de fuentes respaldada y restaurada
 independientemente. El historial interactivo utiliza páginas privadas inmutables,
 con secuencias globales y consultas FROM acotadas; conserva compatibilidad legacy

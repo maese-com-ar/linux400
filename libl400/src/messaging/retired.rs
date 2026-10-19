@@ -4,14 +4,14 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io;
 
-fn digest(value: &impl Serialize) -> io::Result<String> {
+pub(super) fn digest(value: &impl Serialize) -> io::Result<String> {
     let bytes = serde_json::to_vec(value).map_err(invalid)?;
     Ok(Sha256::digest(bytes)
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect())
 }
-fn valid_digest(value: &str) -> bool {
+pub(super) fn valid_digest(value: &str) -> bool {
     value.len() == 64
         && value
             .bytes()

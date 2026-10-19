@@ -11,7 +11,9 @@ use std::{
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
+mod retention;
 mod retired;
+pub use retention::{RetentionDecision, RetentionPlan};
 pub use retired::{Retired, RetiredReply};
 const MAX_RETIRED: usize = 4096;
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
@@ -148,20 +150,24 @@ struct Snapshot {
     inquiries: Vec<Inquiry>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     retired: Vec<Retired>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    retention: Vec<RetentionDecision>,
 }
 impl Default for Snapshot {
     fn default() -> Self {
         Self {
-            version: 6,
+            version: 7,
             next_number: 1,
             inquiries: vec![],
             retired: vec![],
+            retention: vec![],
         }
     }
 }
 impl Snapshot {
     fn validate(&self) -> io::Result<()> {
-        if !matches!(self.version, 1..=6)
+        retention::validate(self)?;
+        if !matches!(self.version, 1..=7)
             || self.next_number == 0
             || self.inquiries.len() > MAX_RECORDS
             || self.retired.len() > MAX_RETIRED
@@ -236,6 +242,8 @@ fn decode_snapshot(bytes: &[u8]) -> io::Result<Snapshot> {
         inquiries: Vec<KindHeader>,
         #[serde(default, deserialize_with = "present")]
         retired: bool,
+        #[serde(default, deserialize_with = "present")]
+        retention: bool,
     }
     #[derive(Deserialize)]
     struct KindHeader {
@@ -248,7 +256,8 @@ fn decode_snapshot(bytes: &[u8]) -> io::Result<Snapshot> {
         serde::de::IgnoredAny::deserialize(decoder).map(|_| true)
     }
     let header: Header = serde_json::from_slice(bytes).map_err(invalid)?;
-    if (header.version < 6 && header.retired)
+    if (header.version < 7 && header.retention)
+        || (header.version < 6 && header.retired)
         || (header.version < 5 && header.inquiries.iter().any(|m| m.acknowledgement))
         || header.inquiries.len() > MAX_RECORDS
         || (header.version >= 2 && header.inquiries.iter().any(|m| m.kind.is_none()))
@@ -325,8 +334,8 @@ impl Store {
             state,
             poisoned: false,
         };
-        if !path.exists() || store.state.version < 6 {
-            store.state.version = 6;
+        if !path.exists() || store.state.version < 7 {
+            store.state.version = 7;
             store.install(store.state.clone())?;
         }
         Ok(store)
@@ -529,7 +538,7 @@ impl Store {
             ));
         }
         let mut candidate = self.state.clone();
-        candidate.version = 6;
+        candidate.version = 7;
         candidate.inquiries[index].acknowledgement = Some(Acknowledgement {
             actor,
             key: key.into(),
@@ -609,7 +618,7 @@ impl Store {
         }
         let retired = Retired::from_message(current, actor, key)?;
         let mut candidate = self.state.clone();
-        candidate.version = 6;
+        candidate.version = 7;
         candidate.inquiries.remove(index);
         candidate.retired.push(retired.clone());
         candidate.retired.sort_by_key(|m| m.number);
@@ -953,7 +962,7 @@ mod tests {
         drop(store);
         crate::persistence::atomic_write(&path, &serde_json::to_vec(&old).unwrap(), 0o600).unwrap();
         let mut store = Store::open(&root.path().join("messages")).unwrap();
-        assert_eq!(store.state.version, 6);
+        assert_eq!(store.state.version, 7);
         old["retired"] = serde_json::json!([]);
         assert!(decode_snapshot(&serde_json::to_vec(&old).unwrap()).is_err());
         let original = store.get(1).unwrap().unwrap().clone();
@@ -1133,7 +1142,7 @@ mod tests {
         crate::persistence::atomic_write(&path, &serde_json::to_vec(&legacy).unwrap(), 0o600)
             .unwrap();
         let recovered = Store::open(&root.path().join("messages")).unwrap();
-        assert_eq!(recovered.state.version, 6);
+        assert_eq!(recovered.state.version, 7);
         assert_eq!(recovered.get(1).unwrap().unwrap(), &original);
         legacy["inquiries"][0]["acknowledgement"] = serde_json::Value::Null;
         assert!(decode_snapshot(&serde_json::to_vec(&legacy).unwrap()).is_err());
@@ -1321,7 +1330,7 @@ mod tests {
         crate::persistence::atomic_write(&path, &serde_json::to_vec(&legacy).unwrap(), 0o600)
             .unwrap();
         let store = Store::open(&root.path().join("messages")).unwrap();
-        assert_eq!(store.state.version, 6);
+        assert_eq!(store.state.version, 7);
         assert_eq!(store.state.next_number, original.next_number);
         assert_eq!(store.state.inquiries, original.inquiries);
         let mut damaged = serde_json::to_value(&store.state).unwrap();
@@ -1446,7 +1455,7 @@ mod tests {
         crate::persistence::atomic_write(&path, &serde_json::to_vec(&legacy).unwrap(), 0o600)
             .unwrap();
         let recovered = Store::open(&root.path().join("messages")).unwrap();
-        assert_eq!(recovered.state.version, 6);
+        assert_eq!(recovered.state.version, 7);
         assert_eq!(recovered.get(original.number).unwrap(), Some(&original));
         let mut invalid_legacy = recovered.state.clone();
         invalid_legacy.version = 1;
@@ -1798,7 +1807,7 @@ mod tests {
         crate::persistence::atomic_write(&path, &serde_json::to_vec(&legacy).unwrap(), 0o600)
             .unwrap();
         let store = Store::open(&directory).unwrap();
-        assert_eq!(store.state.version, 6);
+        assert_eq!(store.state.version, 7);
         assert_eq!(store.get(sent.number).unwrap().unwrap(), &sent);
     }
 
@@ -1807,6 +1816,7 @@ mod tests {
             version: 3,
             next_number: MAX_RECORDS as u64 + 1,
             retired: vec![],
+            retention: vec![],
             inquiries: (0..MAX_RECORDS)
                 .map(|index| Inquiry {
                     source: Source::Inline,
@@ -1989,7 +1999,7 @@ mod tests {
         bad.next_number = 3;
         assert!(bad.validate().is_err());
         let mut bad = state.clone();
-        bad.version = 7;
+        bad.version = 8;
         assert!(bad.validate().is_err());
         let mut bad = state.clone();
         bad.next_number = 1;

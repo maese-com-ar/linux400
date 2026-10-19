@@ -2,6 +2,36 @@
 
 Revisión: 2026-10-19. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Retención revisada de mensajes por cantidad —2026-10-19
+
+Baseccd3e0bcff58a08f65f17c4c6bc2b20754c540e0, árbol
+fdec150829c9a2b55b53b08889508a0232ef7599,541 entradas. Incremental previo347944bytes,
+SHA256184f25dd909f8ac20e799bcc36b0421b5b92325516fc7dd153702a2670e8e69c, restaurado
+con fsck y541 blobs/modos/SHA256 sobre fullbaseae4db37. Preservados29 archivos/
+25 checkpoints anteriores, fuentes paralelas y once staged;54 commits originales
+ausentes siguen ausentes. Reserva256MiB mantenida sin limpieza adicional.
+
+[D05AP](../architecture/D05AP-reviewed-message-retention.md) implementa KEEP(0..64)
+explícito sobre historial atendido más reciente por secuencia; no edad ni purga
+programada. Plan/confirmación bajo *ALL actual/ID/digest y entregas vivas; lote,
+tombstones y retiro en una escritura atómica; dedup/horizonte conservados. Retry
+exacto reautorizado conserva actor original, sin resurrección. Snapshot7 estricto,
+legacy migrado sin inventar historia; ACK/retiro individual ya no fijan schema6.
+Metadata65, comando CLI/prompt/F4 y CL C plan/apply, LLVM rechazo explícito.
+
+PASS:981 Rust distintos (607 lib,59 clc),89 Python,26 checks nativos actuales,
+formato/Clippy/build/terminal80x24/UID negativos6 y RC/DDS67/smokes/backup frío/
+upgrade. Core fixture de capacidad/fallos, grants/ID/lease, nativo UID real con
+QSYSOPR de root descartable. Retención periódica/por edad y operación integral
+siguen abiertas; no pantalla masiva dedicada. Primeros errores de fixture/schema/
+diagnóstico preservados. CRTMSGQ resultó ausente por servicio: siguiente trabajo
+independiente, no se fabricó creación ni se atribuye a cuota.
+
+Sin instalaciones/dependencias/credenciales/contenedores/host/uploads/GitHub.
+ARM64 protegido, BPF/ZFS/full, ISO instalada/PG/persistencia/reboot/otraUID real y
+cuotas actuales NO EJECUTADO. Integración futura develop, PR17 draft intacto,
+ningún main/tag/release. Continuar alcance original después de commit/checkpoint.
+
 ## Aging de despacho persistente y vista autenticada —2026-10-19
 
 Base43a7f924661f99a47a16fec3aaee88542c4aa986, árbol

@@ -14,6 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 mod receive;
+mod retention;
 mod waits;
 
 fn invalid(message: impl ToString) -> io::Error {
@@ -73,6 +74,7 @@ impl Manager {
                 | "SNDRPY"
                 | "L400ACKMSG"
                 | "L400DLTMSG"
+                | "L400RTNMSG"
                 | "L400WAITMSG"
                 | "L400DSPWAIT"
         ) || super::authority::Operations::handles(command)
@@ -342,6 +344,7 @@ impl Manager {
             "DSPMSG" => &["MSGQ", "MSGKEY"],
             "SNDRPY" => &["MSGQ", "MSGKEY", "RPY", "KEY"],
             "L400ACKMSG" | "L400DLTMSG" => &["MSGQ", "MSGKEY", "KEY"],
+            "L400RTNMSG" => &["MSGQ", "OP", "KEEP", "OBJID", "PLAN", "KEY", "CONFIRM"],
             "L400WAITMSG" => &["MSGQ", "MSGKEY", "WAIT"],
             _ => return Err(invalid("Unsupported message command")),
         };
@@ -419,7 +422,7 @@ impl Manager {
             "SNDPGMMSG" | "L400WAITMSG" => Operation::SendMessage,
             "SNDRPY" => Operation::ReplyMessage,
             "L400ACKMSG" => Operation::RemoveMessage,
-            "L400DLTMSG" => Operation::Admin,
+            "L400DLTMSG" | "L400RTNMSG" => Operation::Admin,
             _ => Operation::Read,
         };
         let mut expected_id = None;
@@ -548,6 +551,9 @@ impl Manager {
                             &["NUMBER", "STATE"],
                             vec![vec![inquiry.number.to_string(), "ANSWERED".into()]],
                         ));
+                    }
+                    "L400RTNMSG" => {
+                        return self.retention(&mut store, &queue_id, actor, &fields);
                     }
                     "L400DLTMSG" => {
                         if self

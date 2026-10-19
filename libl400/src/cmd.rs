@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 64;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 65;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -30,17 +30,17 @@ impl CommandMetadata {
             | "CRTSRCPF" | "WRKMBRPDM" | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF"
             | "CHGPFM" | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM"
             | "CRTCBLPGM" | "CALL" | "SNDPGMMSG" | "RCVMSG" | "DSPMSG" | "SNDRPY"
-            | "L400ACKMSG" | "L400DLTMSG" | "L400WAITMSG" | "L400DSPGRANT" | "L400CRTWTR"
-            | "WRKWTR" | "L400RUNWTR" | "L400STARTWTR" | "L400DSPDEF" | "L400DLTCLS"
-            | "L400DLTJOBD" | "L400DSPLEG" | "L400RCVLEG" | "L400WRKSBS" | "L400DSPSBS"
-            | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD" | "L400ADDJOBQE" | "L400RMVSBSD"
-            | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ" | "L400DSPCUR" | "L400CTLCUR"
-            | "L400DSPSER" | "L400CTLSER" | "L400CHGBUD" | "L400DSPBUD" | "L400CRTRTG"
-            | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS"
-            | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR"
-            | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPSESSIONLOG" | "L400DSPWAIT"
-            | "L400DSPJRN" | "L400JRNRCV" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF"
-            | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" => "L2",
+            | "L400ACKMSG" | "L400DLTMSG" | "L400RTNMSG" | "L400WAITMSG" | "L400DSPGRANT"
+            | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR" | "L400STARTWTR" | "L400DSPDEF"
+            | "L400DLTCLS" | "L400DLTJOBD" | "L400DSPLEG" | "L400RCVLEG" | "L400WRKSBS"
+            | "L400DSPSBS" | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD" | "L400ADDJOBQE"
+            | "L400RMVSBSD" | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ" | "L400DSPCUR"
+            | "L400CTLCUR" | "L400DSPSER" | "L400CTLSER" | "L400CHGBUD" | "L400DSPBUD"
+            | "L400CRTRTG" | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD"
+            | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR"
+            | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPSESSIONLOG"
+            | "L400DSPWAIT" | "L400DSPJRN" | "L400JRNRCV" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ"
+            | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -3043,6 +3043,62 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         text: "Reply to authenticated inquiry",
         authority: "*USE+*ADD",
         parameters: INQUIRY_REPLY_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400RTNMSG",
+        text: "Review/apply cardinality retention of attended history; preserve dedup",
+        authority: "*ALL queue + *USE library",
+        parameters: &[
+            CommandParameter {
+                name: "MSGQ",
+                type_: "QUAL",
+                required: true,
+                values: "authorized message queue",
+                default: "",
+            },
+            CommandParameter {
+                name: "OP",
+                type_: "CHAR",
+                required: true,
+                values: "*PLAN or *APPLY",
+                default: "",
+            },
+            CommandParameter {
+                name: "KEEP",
+                type_: "UINT",
+                required: true,
+                values: "0..64 newest attended messages",
+                default: "",
+            },
+            CommandParameter {
+                name: "OBJID",
+                type_: "CHAR",
+                required: true,
+                values: "reviewed persistent queue ID",
+                default: "",
+            },
+            CommandParameter {
+                name: "PLAN",
+                type_: "CHAR",
+                required: false,
+                values: "exact plan SHA256 required for apply",
+                default: "",
+            },
+            CommandParameter {
+                name: "KEY",
+                type_: "CHAR",
+                required: false,
+                values: "idempotency key required for apply",
+                default: "",
+            },
+            CommandParameter {
+                name: "CONFIRM",
+                type_: "CHAR",
+                required: false,
+                values: "*YES required for apply",
+                default: "",
+            },
+        ],
     },
     CommandMetadata {
         name: "L400DLTMSG",
