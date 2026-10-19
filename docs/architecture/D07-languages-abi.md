@@ -45,6 +45,12 @@ aparece durante compilación. El servicio CRTPGM conserva `REPLACE(*YES)` con
 staging propio; la reconstrucción directa debe elegir otra ruta. Esta diferencia
 de CLI evita sobrescritura implícita. Sin módulos ni ABI por referencia nueva.
 
+[D07P](D07P-cl-output-publication.md) aplica staging privado y destino nuevo a
+`clc`, incluyendo objeto/C generado. Conserva la validación situada antes de
+rechazar destino existente y reutiliza AST preparado; la fachada de compilación
+de objeto no cambia. `CRTCLPGM REPLACE(*YES)` sigue la publicación controlada del
+servicio. CLI directo no deja objetos vecinos ni reemplaza implícitamente un PGM.
+
 ## Compilación COBOL
 
 `cob400c` utiliza GnuCOBOL para generar un ejecutable nativo enlazado con `libl400.a`. Admite fuentes libres y fijas, copybooks y fuentes u objetos adicionales. Ejecuta el compilador con la identidad del usuario. Publica el resultado como `*PGM`, atributo `ELF`, con manifiesto de toolchain y checksum. El manifiesto identifica al constructor; no constituye una firma de confianza.

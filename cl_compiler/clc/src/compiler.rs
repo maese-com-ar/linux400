@@ -1301,7 +1301,7 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
 }
 
 impl Compiler {
-    pub fn compile(source_path: &str, output_path: &str) -> Result<(), String> {
+    pub(crate) fn prepare_source(source_path: &str) -> Result<crate::ast::Program, String> {
         // 1. Leer fuente CL
         let source_code = fs::read_to_string(source_path)
             .map_err(|e| format!("Error leyendo el archivo fuente: {}", e))?;
@@ -1315,34 +1315,46 @@ impl Compiler {
         fifo::destinations(&ast)?;
         keyed::destinations(&ast)?;
 
+        validate_monitors(&ast.statements)?;
+        Ok(ast)
+    }
+
+    pub fn compile(source_path: &str, output_path: &str) -> Result<(), String> {
+        let ast = Self::prepare_source(source_path)?;
+        Self::emit_prepared(source_path, &ast, output_path)
+    }
+
+    pub(crate) fn emit_prepared(
+        source_path: &str,
+        ast: &crate::ast::Program,
+        output_path: &str,
+    ) -> Result<(), String> {
         println!(
             "AST procesado exitosamente: {} comandos",
             ast.commands.len()
         );
 
-        validate_monitors(&ast.statements)?;
-
         // 3. Generar código objeto
         #[cfg(feature = "llvm-backend")]
         {
-            if crate::logical_values::used(&ast) {
+            if crate::logical_values::used(ast) {
                 return Err(
                     "Logical VALUE requires the C backend; LLVM lowering is not implemented".into(),
                 );
             }
-            if arithmetic::used(&ast) {
+            if arithmetic::used(ast) {
                 return Err("Assignment arithmetic requires the C backend; LLVM lowering is not implemented".into());
             }
             if crate::conditions::has_composition(&ast.statements) {
                 return Err("Logical condition composition requires the C backend; LLVM lowering is not implemented".into());
             }
-            if crate::declarations::specs(&ast)
+            if crate::declarations::specs(ast)
                 .values()
                 .any(|spec| *spec != crate::declarations::Spec::Legacy)
             {
                 return Err("Explicit scalar declaration bounds require the C backend; LLVM lowering is not implemented".into());
             }
-            if has_numeric_conditions(&ast.statements, &collect_numeric_variables(&ast)) {
+            if has_numeric_conditions(&ast.statements, &collect_numeric_variables(ast)) {
                 return Err("Exact numeric conditions require the C backend; LLVM lowering is not implemented".into());
             }
             if ast.commands.iter().any(|command|fifo::projection(command) || keyed::projection(command) || matches!(command.name.as_str(),"RCVMSG"|"L400WAITMSG"|"SNDRPY"|"DSPMSG"|"L400ACKMSG"|"L400DLTMSG"|"L400RTNMSG"|"CRTMSGQ"|"DLTMSGQ"|"MONMSG") || (command.name=="RTVDTAARA" && named_param(command,"CLVAR").is_some()) || (command.name=="SNDPGMMSG" && (named_param(command,"MSGF").is_some() || named_param(command,"MSGID").is_some() || named_param(command,"TOMSGQ").is_some() || matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind.eq_ignore_ascii_case("*INQ") || kind.eq_ignore_ascii_case("*ESCAPE"))))) {
@@ -1352,7 +1364,7 @@ impl Compiler {
             use inkwell::context::Context;
             let context = Context::create();
             let codegen = CodeGenerator::new(&context, "cl_module");
-            codegen.generate_program(&ast)?;
+            codegen.generate_program(ast)?;
             codegen.emit_object_file(output_path)?;
         }
 
@@ -1361,7 +1373,7 @@ impl Compiler {
             // Sin backend LLVM: emitir código C nativo
             println!(">> Emitiendo código nativo vía backend C.");
             use std::io::Write;
-            let c_code = generate_c_backend(source_path, &ast);
+            let c_code = generate_c_backend(source_path, ast);
             let c_file = format!("{}.tmp.c", output_path);
             let mut f = fs::File::create(&c_file)
                 .map_err(|e| format!("Error creando archivo C temporal: {}", e))?;
@@ -1371,7 +1383,7 @@ impl Compiler {
             let c_compiler = if std::process::Command::new("clang")
                 .arg("--version")
                 .output()
-                .is_ok()
+                .is_ok_and(|output| output.status.success())
             {
                 "clang"
             } else {

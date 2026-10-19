@@ -7,6 +7,13 @@ los gates heredados UID/mensajes usaron Docker pese a la restricción de esta fa
 Se preservan sus resultados y se corrigen las afirmaciones de «sin contenedores»;
 la validación actual excluye esos drivers. No aceptación instalada/full.
 
+[D07P](architecture/D07P-cl-output-publication.md) resuelve el mismo FAIL real
+al enlazar CL. El AST se valida una sola vez conservando diagnóstico situado;
+CLI usa intermedios privados, destino nuevo y metadata completa antes de publicar.
+No altera lenguaje ni CRTCLPGM REPLACE.1113 Rust/90Python/native22/lógicos59 y
+RC/helper cache5 PASS. CLI ya no escribe sidecars vecinos. Sin aceptación LLVM/
+instalada/full; sólo edge tempfile cacheado, versiones sin cambio.
+
 [D07O](architecture/D07O-c400-output-publication.md) corrige un FAIL real de
 c400c: un fallo de enlace eliminaba el ejecutable anterior. Ahora construye en
 privado y publica sin reemplazo, con metadata completa y sync; CRTPGM del

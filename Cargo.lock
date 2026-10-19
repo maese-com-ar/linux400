@@ -425,6 +425,7 @@ dependencies = [
  "inkwell",
  "l400",
  "llvm-sys",
+ "tempfile",
 ]
 
 [[package]]

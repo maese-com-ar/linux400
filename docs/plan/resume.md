@@ -1,13 +1,58 @@
 # Punto de reanudación
 
 
+## 2026-10-19 — D07P: salida CL preservada ante fallo de enlace
+
+Partida d42a8ec6e266ed2493a113ac0651eb90d0b72bc4. [Contrato](../architecture/D07P-cl-output-publication.md)
+tras FAIL real: CL usable ejecuta ORIGINAL-CL; linker real con biblioteca runtime
+sintética incompleta retorna1, elimina ejecutable y cambia objeto vecino. No
+biblioteca instalada alterada; fuente/ELF/logs/hashes preservados en baseline.
+
+clc prepara/valida AST una sola vez antes de política de salida, conserva CPF0006
+situado (línea/columna) y fachada Compiler::compile. Emite objeto/C/ELF en privado
+0700 del mismo filesystem, protege cualquier target existente y sidecars del
+llamador, completa metadata/manifest/marker constructor previo cuando corresponde,
+fsync/hardlink sin reemplazo/sync parent. Error postsync conserva target y explica
+incertidumbre. No firma de confianza ni rollback inventados. Lenguaje/tipos/
+outputs/monitores/ABI/metadata75/formatos9/1/3 sin cambios; LLVM no ejecutado.
+
+Compatibilidad: CLI exige destino nuevo y no deja objetos/C vecinos; servicio
+CRTCLPGM REPLACE(*YES) conserva camino de reemplazo controlado. Native confirma
+failed REPLACE preserva ELF/xattrs/programa usable y successful REPLACE funciona.
+La refactorización no relee la fuente al emitir ni cambia banner de source_path.
+
+PASS1113 Rust (694lib/76clc/9creator dentro total, sin tests espejo nuevos),
+90Python/fmt/build/Clippy/terminal80x24/RC,22 native publicación,59 native lógicos/
+diagnósticos/recepción tipada y5 helper C/GnuCOBOL/ABI glibc cacheado. Cuenta
+separada de predicados/reruns/RC. Native22 incluye preexistentes/aliases/directorio,
+sidecars intactos, fallos sintácticos situados con previo PGM, fallo linker real
+con lib incompleta privada, carrera CC real, productores finales sintéticos
+calificados y reemplazo autenticado. Todo este incremento PASS, baseline FAIL
+previo no oculto. Evidencia formal `evidence/cl-output-publication-20261019/VALIDATION.json`;
+checkpoint y restauración independiente nuevos se registran separadamente.
+
+Sólo edge clc→tempfile3.27 ya cacheado/fijado; inventario paquetes/versiones/
+sources/checksums idéntico. Cargo.lock SHA d976c613a3c52013916869b1716302a2c02edacced71c2437544f925b25500c7,
+--locked --offline PASS. Auditoría oficial remota NOT_EXECUTED; no upgrade ni
+cuota suficiente supuestos. Aclaración de redacción anterior: regular/unlink
+significa archivo regular con un link, nunca eliminación de destino publicado.
+
+Disponibilidad local revalidada23:09: sin tools/procesos PostgreSQL, QEMU/ISO o
+/dev/kvm en namespace consultado; GnuCOBOL sólo cacheglibc. No instalar/arrancar
+infra ni eludir restricciones; no aceptación PG actual/ISO/full/ARM64/foreignUID/
+Oracle/reboot/powerloss. Nada de red/GitHub/cuotas/upload/host/seguridad/credenciales/
+contenedores nuevos/main/tag/release. PR17 draft/develop conservado, upstream y
+cuotas UNKNOWN bajo fase vigente. PostgreSQL actual/Db2 futuro, originales
+F05–F13 completos abiertos y sin v2. Continuar componentes independientes.
+
+
 ## 2026-10-19 — D07O: fallo de enlace C/400 ya no destruye salida
 
 Partida f6b0b690153af13b38796680cedc3298694f5433. [Contrato](../architecture/D07O-c400-output-publication.md)
 congelado tras baseline real: programa C usable retorna7; nuevo enlace con
 símbolo irresuelto retorna1 y elimina destino anterior. ELF/fuentes/hashes/logs
 conservados. c400c ahora exige destino nuevo, construye en0700 privado del mismo
-filesystem, valida productor regular/unlink/no SUIDSGID y sanity ELF magic,
+filesystem, valida archivo regular con un único enlace y sin SUID/SGID y sanity ELF magic,
 cataloga/manifiesta antes de publicar salvo artifact-only exact1, fsync archivo,
 hardlink atómico sin reemplazo y sync parent. Error de sync tras publicar conserva
 destino y explicita incertidumbre. No nuevos permisos/ABI/protocolo/metadata.
