@@ -1,5 +1,9 @@
 # R04/R09/F07: condiciones CL con operadores explícitos
 
+Continuación: [D07J](D07J-cl-logical-conditions.md) incorpora composición lógica.
+*AND sigue sin ser un operador relacional; entre comparaciones sí cumple su
+contrato lógico nuevo. Esta descripción conserva el alcance histórico de D07G.
+
 Corrección2026-10-19 desde25fdf90c30b8f826549b1605bf20d65a7718ede9.
 El mínimo de lenguajes del plan maestro, sección2.2, exige diagnosticar elementos
 no soportados con ubicación y explicación. Antes de esta corrección, un operador

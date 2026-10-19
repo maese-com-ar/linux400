@@ -307,7 +307,14 @@ fn parse_command_line(line: &str) -> Result<Command, ParseError> {
         name: name.to_uppercase(),
         parameters: args
             .iter()
-            .map(|token| parse_parameter(token))
+            .map(|token| {
+                parse_parameter(
+                    token,
+                    ["IF", "DOWHILE", "DOUNTIL"]
+                        .iter()
+                        .any(|control| name.eq_ignore_ascii_case(control)),
+                )
+            })
             .collect::<Result<_, _>>()?,
     };
     if matches!(command.name.as_str(), "DCL" | "CHGVAR")
@@ -322,16 +329,20 @@ fn parse_command_line(line: &str) -> Result<Command, ParseError> {
     Ok(command)
 }
 
-fn parse_parameter(token: &str) -> Result<Parameter, ParseError> {
+fn parse_parameter(token: &str, control: bool) -> Result<Parameter, ParseError> {
     if let Some((key, raw)) =
         l400::cl::named_argument(token).map_err(|error| ParseError::new(error.message))?
     {
-        let values = l400::cl::tokenize(&raw)
-            .map_err(|error| ParseError::new(error.message))?
-            .iter()
-            .map(|value| parse_value_token(value))
-            .collect::<Vec<_>>();
-        let value = if values.len() == 1 {
+        let values = if control && key.eq_ignore_ascii_case("COND") {
+            crate::conditions::values(&raw).map_err(ParseError::new)?
+        } else {
+            l400::cl::tokenize(&raw)
+                .map_err(|error| ParseError::new(error.message))?
+                .iter()
+                .map(|value| parse_value_token(value))
+                .collect::<Vec<_>>()
+        };
+        let value = if values.len() == 1 && !(control && key.eq_ignore_ascii_case("COND")) {
             values.into_iter().next().unwrap()
         } else {
             Value::List(values)
@@ -342,7 +353,7 @@ fn parse_parameter(token: &str) -> Result<Parameter, ParseError> {
     }
 }
 
-fn parse_value_token(token: &str) -> Value {
+pub(crate) fn parse_value_token(token: &str) -> Value {
     let token = token.trim();
     if token.starts_with('\'') && token.ends_with('\'') && token.len() >= 2 {
         Value::StringLiteral(l400::cl::decode_value(token))
@@ -401,30 +412,10 @@ fn value_to_list(value: &Value) -> Vec<Value> {
 }
 
 fn parse_condition(command: &Command) -> Result<Condition, ParseError> {
-    let values = named_param(command, "COND")
-        .map(value_to_list)
+    let value = named_param(command, "COND")
         .ok_or_else(|| ParseError::new(format!("{} requires COND(...)", command.name)))?;
-    if values.len() != 3 {
-        return Err(ParseError::new("COND requires: left operator right"));
-    }
-    if matches!(&values[1], Value::Variable(_) | Value::List(_)) {
-        return Err(ParseError::new(format!(
-            "{} COND requires a literal relational operator; dynamic operators are not supported",
-            command.name
-        )));
-    }
-    let operator = value_to_plain(&values[1]).to_uppercase();
-    if RelationalOperator::parse(&operator).is_none() {
-        return Err(ParseError::new(format!(
-            "Unsupported relational operator {operator} in {} COND; expected EQ/NE/GT/LT/GE/LE or their existing aliases",
-            command.name
-        )));
-    }
-    Ok(Condition {
-        left: values[0].clone(),
-        operator,
-        right: values[2].clone(),
-    })
+    crate::conditions::parse(value)
+        .map_err(|message| ParseError::new(format!("{} {message}", command.name)))
 }
 
 fn command_uses_do(command: &Command, key: &str) -> bool {
@@ -543,9 +534,17 @@ mod tests {
             ))
             .unwrap();
             let condition = parse_condition(&command).unwrap();
-            assert_eq!(condition.left, Value::Variable("A".into()));
-            assert_eq!(condition.right, Value::Variable("B".into()));
-            assert!(RelationalOperator::parse(&condition.operator).is_some());
+            let Condition::Relational {
+                left,
+                right,
+                operator,
+            } = condition
+            else {
+                panic!("expected comparison")
+            };
+            assert_eq!(left, Value::Variable("A".into()));
+            assert_eq!(right, Value::Variable("B".into()));
+            assert!(RelationalOperator::parse(&operator).is_some());
         }
     }
 

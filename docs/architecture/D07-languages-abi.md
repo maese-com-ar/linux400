@@ -8,6 +8,9 @@ No cambia el transporte textual ni la ABI pública; la referencia/salida,
 estructuras y adapters de lenguajes continúan pendientes. Las descripciones de
 los incrementos previos siguientes conservan su alcance histórico.
 
+[D07J](D07J-cl-logical-conditions.md) añade grupos y *NOT/*AND/*OR al backend C,
+con cortocircuito y CPF preservado. No implementa aritmética ni cambia la ABI.
+
 [D07B](D07B-cl-numeric-conditions.md) corrige la comparación numérica del
 backend C de CL, sin cambiar la ABI de resultados o parámetros. La representación
 numérica tipada general sigue pendiente.

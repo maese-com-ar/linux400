@@ -552,7 +552,16 @@ fn validate_monitors(statements: &[crate::ast::Statement]) -> Result<(), String>
 }
 
 fn numeric_condition(condition: &crate::ast::Condition, numeric: &BTreeSet<String>) -> bool {
-    value_is_numeric(&condition.left, numeric) && value_is_numeric(&condition.right, numeric)
+    use crate::ast::Condition;
+    match condition {
+        Condition::Relational { left, right, .. } => {
+            value_is_numeric(left, numeric) && value_is_numeric(right, numeric)
+        }
+        Condition::And(left, right) | Condition::Or(left, right) => {
+            numeric_condition(left, numeric) || numeric_condition(right, numeric)
+        }
+        Condition::Not(inner) => numeric_condition(inner, numeric),
+    }
 }
 
 fn has_numeric_conditions(
@@ -580,10 +589,31 @@ fn condition_to_c(
     condition: &crate::ast::Condition,
     numeric_variables: &BTreeSet<String>,
 ) -> String {
-    let left = value_to_c_expr(&condition.left);
-    let right = value_to_c_expr(&condition.right);
+    use crate::ast::Condition;
+    let (left, operator, right) = match condition {
+        Condition::And(left, right) => {
+            return format!(
+                "(({}) && l400_last_cpf_code()==0 && ({}))",
+                condition_to_c(left, numeric_variables),
+                condition_to_c(right, numeric_variables)
+            );
+        }
+        Condition::Or(left, right) => {
+            return format!(
+                "(({}) || (l400_last_cpf_code()==0 && ({})))",
+                condition_to_c(left, numeric_variables),
+                condition_to_c(right, numeric_variables)
+            );
+        }
+        Condition::Not(inner) => return format!("!({})", condition_to_c(inner, numeric_variables)),
+        Condition::Relational {
+            left,
+            operator,
+            right,
+        } => (value_to_c_expr(left), operator, value_to_c_expr(right)),
+    };
     let numeric_compare = numeric_condition(condition, numeric_variables);
-    let (comparison, operation) = match RelationalOperator::parse(&condition.operator)
+    let (comparison, operation) = match RelationalOperator::parse(operator)
         .expect("CL relational operators are validated by the parser")
     {
         RelationalOperator::Eq => ("==", 0),
@@ -1145,6 +1175,9 @@ impl Compiler {
         // 3. Generar código objeto
         #[cfg(feature = "llvm-backend")]
         {
+            if crate::conditions::has_composition(&ast.statements) {
+                return Err("Logical condition composition requires the C backend; LLVM lowering is not implemented".into());
+            }
             if crate::declarations::specs(&ast)
                 .values()
                 .any(|spec| *spec != crate::declarations::Spec::Legacy)
@@ -1548,7 +1581,7 @@ unsigned int l400_finish_program(void){if(code[0]){printf("RETURN:%s\n",code);re
             assert!(validate_monitors(std::slice::from_ref(&bad)).is_err());
             assert!(
                 validate_monitors(&[Statement::While {
-                    condition: Condition {
+                    condition: Condition::Relational {
                         left: Value::StringLiteral("1".into()),
                         operator: "*EQ".into(),
                         right: Value::StringLiteral("1".into())
@@ -1621,7 +1654,7 @@ unsigned int l400_finish_program(void){if(code[0]){printf("RETURN:%s\n",code);re
                     ],
                 }),
                 Statement::If {
-                    condition: Condition {
+                    condition: Condition::Relational {
                         left: Value::Variable("TARGET".to_string()),
                         operator: "*EQ".to_string(),
                         right: Value::StringLiteral("DEMO".to_string()),
@@ -1675,7 +1708,7 @@ unsigned int l400_finish_program(void){if(code[0]){printf("RETURN:%s\n",code);re
                     ],
                 }),
                 Statement::While {
-                    condition: Condition {
+                    condition: Condition::Relational {
                         left: Value::Variable("COUNT".to_string()),
                         operator: "*LT".to_string(),
                         right: Value::Identifier("3".to_string()),
@@ -1765,7 +1798,7 @@ unsigned int l400_finish_program(void){if(code[0]){printf("RETURN:%s\n",code);re
                     ],
                 }),
                 Statement::If {
-                    condition: Condition {
+                    condition: Condition::Relational {
                         left: Value::Variable("STATUS".to_string()),
                         operator: "*GT".to_string(),
                         right: Value::StringLiteral("A".to_string()),
@@ -1983,5 +2016,35 @@ unsigned int l400_finish_program(void){if(code[0]){printf("RETURN:%s\n",code);re
         // Retrieval without CLVAR retains the structured command contract.
         let ast = parse_file("PGM\nRTVDTAARA DTAARA(QGPL/A)\nENDPGM\n").unwrap();
         assert!(data_area_destinations(&ast).unwrap().is_empty());
+    }
+}
+#[test]
+fn logical_short_circuit_and_not_preserve_executed_numeric_error() {
+    for (condition, marker, caught) in [
+        ("1 *EQ 0 *AND &N *GT 0", "FALSE_BRANCH", false),
+        ("1 *EQ 1 *OR &N *GT 0", "TRUE_BRANCH", false),
+        ("*NOT (1 *EQ 0 *AND &N *GT 0)", "TRUE_BRANCH", false),
+        ("&N *GT 0 *OR 1 *EQ 1", "", true),
+        ("*NOT (&N *GT 0)", "", true),
+        ("1 *EQ 0 *OR &N *GT 0", "", true),
+    ] {
+        let source = format!(
+            "PGM\nDCL VAR(&N) TYPE(*DEC) VALUE(bad)\nIF COND({condition}) THEN(DO)\nSNDPGMMSG MSG('TRUE_BRANCH')\nELSE\nSNDPGMMSG MSG('FALSE_BRANCH')\nENDDO\nMONMSG MSGID(CPF0006) EXEC(SNDPGMMSG MSG('CAUGHT_ONCE'))\nENDPGM\n"
+        );
+        let (success, output) = assignment::tests::program(&source, &[]);
+        assert!(success, "{condition}: {output}");
+        assert_eq!(
+            output.contains("CAUGHT_ONCE"),
+            caught,
+            "{condition}: {output}"
+        );
+        if caught {
+            assert!(
+                !output.contains("TRUE_BRANCH") && !output.contains("FALSE_BRANCH"),
+                "{output}"
+            );
+        } else {
+            assert!(output.contains(marker), "{condition}: {output}");
+        }
     }
 }

@@ -46,10 +46,15 @@ pub enum Statement {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Condition {
-    pub left: Value,
-    pub operator: String,
-    pub right: Value,
+pub enum Condition {
+    Relational {
+        left: Value,
+        operator: String,
+        right: Value,
+    },
+    And(Box<Condition>, Box<Condition>),
+    Or(Box<Condition>, Box<Condition>),
+    Not(Box<Condition>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

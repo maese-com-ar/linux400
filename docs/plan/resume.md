@@ -2,6 +2,57 @@
 
 Revisión: 2026-10-19. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Condiciones lógicas CL con cortocircuito —2026-10-19
+
+Base2ff6ca429b8c21db636eca61520f1c0769493601, árbol
+58f72f63c1966af50986f371771bc899774286f9,526 entradas. Checkpoint de declaraciones
+incremental870334bytes, SHA256
+048148dfdcdef8cc7a4905aea402d245db0e7560c4c932168da9f6df3fddd325,
+restaurado sobre el fullbaseae4db37 con fsck y526 blobs/modos/SHA256 verificados.
+Se preservan25 archivos/21 checkpoints, fuentes paralelas, once staged y ref
+archival. Los54 commits originales ausentes siguen ausentes. PostgreSQL actual,
+Db2 opcional. Sin instalaciones, nuevos contenedores, uploads, GitHub o cambios
+de host/seguridad; integración futura exclusivamente a develop.
+
+[D07J](../architecture/D07J-cl-logical-conditions.md) implementa grupos,
+*NOT/*AND/*OR, precedencia y evaluación izquierda a derecha con cortocircuito.
+Compara mediante D07B y conserva CPF antes de subárboles/ramas/cuerpos posteriores,
+también bajo NOT. Mantiene semántica pre-test de DOWHILE/DOUNTIL. Símbolos anidados,
+gramática y límites256 tokens/32 niveles se validan antes de artefactos. El
+contrato v0.1 quedó guardado antes de código; no cambia ABI/metadata62. LLVM
+rechaza composición no implementada y no se ejecuta aquí.
+
+PASS:953 Rust (55 clc, tres unidades nuevas),89 Python, terminal80x24, peers
+negativos6. Sonda nueva37 checks con128 decisiones de verdad independientes,
+cortocircuito/CPF/NOT, loops, quince rechazos que preservan artefacto y cuatro
+límites válidos. SRC/CALL autenticado, job, monitor exterior, ELF/ID anterior y
+reinicio privado incluidos. Regresiones104 declaraciones y49 numéricas, con600
+comparaciones exactas,108 decisiones de aliases y36 loops; no se suman esos
+casos internos ni repeticiones como pruebas adicionales. RC/DDS67/smokes/backup
+frío/upgrade PASS; BPF sin linker y QEMU omitidos.
+
+FAIL iniciales conservados: adaptación Rust usó bindings movidos como referencias;
+se corrige. Una aserción detectó pérdida del nombre del control en el diagnóstico;
+se conserva IF/DOWHILE/DOUNTIL y pasa la corrida posterior. Sin FAIL final.
+Reserva256MiB preservada; presupuesto256MiB build +16MiB delta y1GiB /tmp.
+
+Aviso de desconexión12:41UTC: antes de relanzar se comprueba executor real,
+mismo host c741dac757dc/UID1000, HEAD2ff6ca4 y procesos originales19117/19120.
+Fuentes y25 archivos se revalidan; la suite original104 termina PASS en124,927s,
+sin duplicar ni reiniciar. RECONNECTION-1241.json y
+POST-CONNECTION-SUITE-COMPLETION.json distinguen acceso observado de recuperación
+del proveedor, que no se afirma. No se cambia de entorno ni se presupone pérdida.
+
+Evidencia evidence/cl-boolean-conditions-20261019/VALIDATION.json. Checkpoint
+acumulativo `linux400-cl-boolean-incremental-20261019.tar.gz` requiere sólo el
+fullbaseae4db37, incluye ambos commits y conserva el delta de declaraciones.
+No es standalone; cl-boolean-incremental-verification.json registra restauración
+independiente y manifest completo. Se reutiliza evidencia anterior por hashes.
+
+Continúan aritmética VALUE, ABI de referencia/salida/registros, lenguajes y demás
+circuitos originales. No se declara gate de producto ni ISO/full/ARM64 instalado,
+matriz positiva de UID o persistencia/disco/reboot aceptados.
+
 ## Declaraciones escalares CL ejecutadas —2026-10-19
 
 Baseae4db37fa7fde25b1a07176176b04290f0aa457d, árbol
