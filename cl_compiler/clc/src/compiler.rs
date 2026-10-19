@@ -11,7 +11,17 @@ use std::fs;
 pub struct Compiler;
 
 fn escape_c_string(input: &str) -> String {
-    format!("{input:?}")
+    let mut output = String::from("\"");
+    for byte in input.bytes() {
+        match byte {
+            b'"' => output.push_str("\\\""),
+            b'\\' => output.push_str("\\\\"),
+            32..=126 => output.push(char::from(byte)),
+            _ => output.push_str(&format!("\\{byte:03o}")),
+        }
+    }
+    output.push('"');
+    output
 }
 
 fn value_to_string(value: &crate::ast::Value) -> String {
@@ -77,19 +87,7 @@ fn positional(command: &crate::ast::Command, index: usize) -> Option<String> {
 }
 
 fn sanitize_c_identifier(input: &str) -> String {
-    let mut output = String::new();
-    for ch in input.chars() {
-        if ch.is_ascii_alphanumeric() || ch == '_' {
-            output.push(ch.to_ascii_uppercase());
-        } else {
-            output.push('_');
-        }
-    }
-    if output.is_empty() {
-        "VAR".to_string()
-    } else {
-        output
-    }
+    crate::declarations::storage_name(input)
 }
 
 fn first_value(command: &crate::ast::Command, key: &str, fallback: &str) -> crate::ast::Value {
@@ -108,10 +106,9 @@ fn first_value(command: &crate::ast::Command, key: &str, fallback: &str) -> crat
 }
 
 fn generate_assignment(variable: &str, value: &crate::ast::Value) -> String {
+    let id = sanitize_c_identifier(variable);
     format!(
-        "l400_cl_assign(var_{}, sizeof(var_{}), {});",
-        sanitize_c_identifier(variable),
-        sanitize_c_identifier(variable),
+        "l400_cl_assign_typed(var_{id}, sizeof(var_{id}), {}, l400_kind_{id}, l400_width_{id}, l400_scale_{id});",
         value_to_c_expr(value)
     )
 }
@@ -999,20 +996,19 @@ fn data_area_destinations(
 fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
     let mut body = Vec::new();
     body.push(format!(
-        "l400_sndpgmmsg(\"[clc] Ejecutando programa CL compilado desde {}\");",
-        source_path.replace('"', "\\\"")
+        "l400_sndpgmmsg({});",
+        escape_c_string(&format!(
+            "[clc] Ejecutando programa CL compilado desde {source_path}"
+        ))
     ));
 
     let declared_variables = collect_declared_variables(ast);
     let numeric_variables = collect_numeric_variables(ast);
     for (index, parameter) in ast.parameters.iter().enumerate() {
         let var = sanitize_c_identifier(parameter);
+        let position = index + 1;
         body.push(format!(
-            "if (argc > {} && !l400_cl_assign(var_{}, sizeof(var_{}), argv[{}])) return l400_finish_program();",
-            index + 1,
-            var,
-            var,
-            index + 1
+            "if (argc > {position} && !l400_cl_assign_typed(var_{var}, sizeof(var_{var}), argv[{position}], l400_kind_{var}, l400_width_{var}, l400_scale_{var})) return l400_finish_program();"
         ));
     }
 
@@ -1047,12 +1043,15 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
 
     let mut data_area_targets = data_area_destinations(ast).unwrap_or_default();
     data_area_targets.extend(fifo::destinations(ast).unwrap_or_default());
+    let scalar_specs = crate::declarations::specs(ast);
     let declarations = declared_variables
         .iter()
         .map(|var| {
-            let capacity = data_area_targets.get(var).map_or(1024, |length| length + 1);
+            let spec = scalar_specs.get(var).copied().unwrap_or(crate::declarations::Spec::Legacy);
+            let capacity = data_area_targets.get(var).map_or(spec.capacity(), |length| length + 1);
             let index = parameters::index(ast, var);
-            format!("    char var_{var}[{capacity}] = \"\";\n    enum {{ l400_parameter_{var} = {index} }};")
+            let (kind, width, scale) = spec.tags();
+            format!("    char var_{var}[{capacity}] = \"\";\n    enum {{ l400_parameter_{var} = {index}, l400_kind_{var} = {kind}, l400_width_{var} = {width}, l400_scale_{var} = {scale} }};")
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -1146,6 +1145,12 @@ impl Compiler {
         // 3. Generar código objeto
         #[cfg(feature = "llvm-backend")]
         {
+            if crate::declarations::specs(&ast)
+                .values()
+                .any(|spec| *spec != crate::declarations::Spec::Legacy)
+            {
+                return Err("Explicit scalar declaration bounds require the C backend; LLVM lowering is not implemented".into());
+            }
             if has_numeric_conditions(&ast.statements, &collect_numeric_variables(&ast)) {
                 return Err("Exact numeric conditions require the C backend; LLVM lowering is not implemented".into());
             }
@@ -1274,7 +1279,7 @@ mod tests {
             "MSGID(&ID)",
         ] {
             let ast = crate::parser::parse_file(&format!(
-                "PGM\nSNDPGMMSG MSG('effect') MSGTYPE(*ESCAPE) {extra}\nENDPGM\n"
+                "PGM\nDCL VAR(&ID) TYPE(*CHAR)\nSNDPGMMSG MSG('effect') MSGTYPE(*ESCAPE) {extra}\nENDPGM\n"
             ))
             .unwrap();
             let code = generate_c_backend("escape.clp", &ast);
@@ -1706,7 +1711,7 @@ unsigned int l400_finish_program(void){if(code[0]){printf("RETURN:%s\n",code);re
         };
 
         let code = generate_c_backend("demo.clp", &program);
-        assert!(code.contains("l400_cl_assign(var_COUNT"));
+        assert!(code.contains("l400_cl_assign_typed(var_COUNT"));
         assert!(code.contains("l400_cl_numeric_test(var_COUNT, \"3\", 3)"));
         assert!(code.contains("l400_wrksplf();"));
         assert!(code.contains("l400_dspsplf(\"FILE='LAST'\");"));
@@ -1959,8 +1964,8 @@ unsigned int l400_finish_program(void){if(code[0]){printf("RETURN:%s\n",code);re
             match parse_file(&format!("PGM\n{source}\nENDPGM\n")) {
                 Ok(ast) => assert!(data_area_destinations(&ast).is_err(), "{source}"),
                 Err(error) => {
-                    assert!(source.contains("CLVAR(&V) CLVAR(&V)"));
-                    assert!(error.to_string().contains("duplicate parameter CLVAR"));
+                    assert_eq!(error.cpf(), "CPF0006");
+                    assert!(error.line().is_some());
                 }
             }
         }

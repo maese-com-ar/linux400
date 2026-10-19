@@ -67,6 +67,13 @@ implementados, contratos técnicos pendientes y calificación de plataforma.
 [D07H](architecture/D07H-cl-variable-targets.md) cierra el rechazo de targets
 DCL/CHGVAR inválidos antes de artefactos, sin cambiar tipos, LEN o ABI general.
 
+[D07I](architecture/D07I-cl-scalar-declarations.md) implementa declaraciones
+escalares explícitas en el backend C: capacidad UTF-8 para CHAR, precisión/escala
+DEC y rangos INT exactos, entrada/asignación con CPF0006 sin copia parcial,
+símbolos y diagnósticos ubicados. Conserva formas legacy sin LEN y contratos
+de recibos particulares. Los104 casos v0.1 tienen ejecución propia; la ABI
+in/out, expresiones y los demás circuitos generales siguen abiertos.
+
 ## Capacidades disponibles
 
 [D05AJ](architecture/D05AJ-fifo-binary-receive.md), metadata58, añade recepción

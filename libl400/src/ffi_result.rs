@@ -393,6 +393,63 @@ mod tests {
     }
 
     #[test]
+    fn declaration_contract_v07_cached_capacity_keeps_cpf_and_bytes() {
+        store(Response {
+            version: 1,
+            code: "CPF0000".into(),
+            message: String::new(),
+            session: None,
+            tables: vec![ResultTable {
+                columns: vec!["VALUE".into()],
+                rows: vec![vec![Some("existing value".into())]],
+            }],
+        });
+        crate::ffi::set_last_cpf("CPF2204");
+        let mut buffer = [b'?'; 16];
+        let mut length = 0;
+        for _ in 0..2 {
+            assert_eq!(
+                unsafe { l400_result_field(0, 0, 0, buffer.as_mut_ptr(), 3, &mut length) },
+                3
+            );
+            assert_eq!(length, 14);
+            assert_eq!(buffer, [b'?'; 16]);
+            assert_eq!(crate::ffi::l400_last_cpf_code(), 2204);
+        }
+        // These accessors read the injected thread-local response; no runtime exists.
+        crate::ffi::clear_last_cpf();
+    }
+
+    #[test]
+    fn declaration_contract_v08_null_absent_and_empty_are_distinct() {
+        store(Response {
+            version: 1,
+            code: "CPF0000".into(),
+            message: String::new(),
+            session: None,
+            tables: vec![ResultTable {
+                columns: vec!["NULL".into(), "EMPTY".into()],
+                rows: vec![vec![None, Some(String::new())]],
+            }],
+        });
+        crate::ffi::set_last_cpf("CPF2204");
+        let mut buffer = [b'?'; 4];
+        let mut length = 99;
+        for (column, status, expected) in [(0, 1, [b'?'; 4]), (2, 2, [b'?'; 4]), (1, 0, [b' '; 4])]
+        {
+            buffer.fill(b'?');
+            assert_eq!(
+                unsafe { l400_result_field(0, 0, column, buffer.as_mut_ptr(), 4, &mut length) },
+                status
+            );
+            assert_eq!(length, 0);
+            assert_eq!(buffer, expected);
+            assert_eq!(crate::ffi::l400_last_cpf_code(), 2204);
+        }
+        crate::ffi::clear_last_cpf();
+    }
+
+    #[test]
     fn fields_preserve_exact_text_null_empty_and_buffer_boundaries() {
         store(Response {
             version: 1,

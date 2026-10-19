@@ -144,7 +144,7 @@ def main():
                 session.call("CRTDTAARA","DTAARA(QGPL/TEXTDEC)","TYPE(*CHAR)","LEN(4)","VALUE(1.00)")
                 for name, area, precision, scale, cpf in [("precision","QGPL/DECAMT",20,2,"CPF0006"),("scale","QGPL/DECAMT",18,3,"CPF0006"),("character","QGPL/TEXTDEC",4,2,"CPF0006"),("logical","QGPL/TYPEDFLAG",1,0,"CPF0006"),("missing","QGPL/ABSENTDEC",18,2,"CPF0001")]:
                     for flag in ["TYPEDFLAG","EMPTYFLAG"]:session.call("CHGDTAARA",f"DTAARA(QGPL/{flag})","VALUE(0)")
-                    source = f"PGM\nDCL VAR(&V) TYPE(*DEC) LEN({precision} {scale}) VALUE(123)\nRTVDTAARA DTAARA({area}) CLVAR(&V)\nMONMSG MSGID({cpf}) EXEC(CHGDTAARA DTAARA(QGPL/TYPEDFLAG) VALUE(1))\nIF COND(&V *EQ 0) THEN(SNDPGMMSG MSG('STALE_DECIMAL') MSGTYPE(*ESCAPE))\nMONMSG MSGID(CPF0006) EXEC(CHGDTAARA DTAARA(QGPL/EMPTYFLAG) VALUE(1))\nENDPGM\n"
+                    source = f"PGM\nDCL VAR(&V) TYPE(*DEC) LEN({precision} {scale}) VALUE(1)\nRTVDTAARA DTAARA({area}) CLVAR(&V)\nMONMSG MSGID({cpf}) EXEC(CHGDTAARA DTAARA(QGPL/TYPEDFLAG) VALUE(1))\nIF COND(&V *EQ 0) THEN(SNDPGMMSG MSG('STALE_DECIMAL') MSGTYPE(*ESCAPE))\nMONMSG MSGID(CPF0006) EXEC(CHGDTAARA DTAARA(QGPL/EMPTYFLAG) VALUE(1))\nENDPGM\n"
                     run([compile_cl("typed-bad-"+name,source)],native)
                     check("typed "+name+" error preserves CPF and clears numeric output before monitor",session.call("RTVDTAARA","DTAARA(QGPL/TYPEDFLAG)")["message"]=="1" and session.call("RTVDTAARA","DTAARA(QGPL/EMPTYFLAG)")["message"]=="1")
                 unconfigured="PGM\nDCL VAR(&V) TYPE(*DEC) LEN(18 2) VALUE(123)\nRTVDTAARA DTAARA(QGPL/DECAMT) CLVAR(&V)\nMONMSG MSGID(CPF9898) EXEC(SNDPGMMSG MSG('NO_LOCAL_FALLBACK'))\nENDPGM\n"

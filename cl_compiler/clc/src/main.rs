@@ -1,6 +1,7 @@
 pub mod ast;
 pub mod codegen;
 pub mod compiler;
+pub mod declarations;
 pub mod parser;
 
 use clap::Parser;

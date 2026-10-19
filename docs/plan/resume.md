@@ -2,6 +2,63 @@
 
 Revisión: 2026-10-19. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Declaraciones escalares CL ejecutadas —2026-10-19
+
+Baseae4db37fa7fde25b1a07176176b04290f0aa457d, árbol
+8b60e3bcaa272b665ed54e2914dfbf4e8c2f8b70,521 entradas; entorno linux400 reanudado.
+Se preservan fuentes paralelas, once entradas staged, ref archival, veinte
+checkpoints y24 archivos previos con sus hashes;54 commits originales ausentes
+siguen ausentes. PostgreSQL actual, Db2 opcional. Sin instalaciones, nuevos
+contenedores, credenciales, uploads, GitHub, cambios de host o seguridad.
+
+La autorización posterior permite limpiar cachés propias cerradas regenerables.
+Se retiran7780 archivos IR/.o/.lock de
+`linux400-github-recovery-qw6p9v9t/build-target/debug/incremental`, bajo lock Cargo,
+sin lectores/mmaps; quedan19 metadata.rmeta, incluidas las hardlinkadas. Inventario
+por archivo con SHA256 e inode en evidence/capacity-recovery-20261019. Recuperación
+real2623545344bytes: libres pasan de583426048 a3206971392. Fuentes/DB/historial/
+respaldos y target activo intactos. No hay rechazo de aprobación.
+
+[D07I](../architecture/D07I-cl-scalar-declarations.md) implementa CHAR LEN en
+bytes UTF-8, DEC(p,s), INT(2/4/8), símbolos, entrada y asignación exacta sin
+truncamiento. Conserva defaults/ausentes/vacíos, legacy sin LEN y recibos D05AM/
+D05AJ. Resuelve explícitamente O01/O02/O04 del contrato v0.1; no reescribe el
+catálogo original ni cambia metadata62/ABI pública. LLVM rechaza estos límites
+si se solicita; su backend no se ejecuta. Las expresiones compuestas VALUE se
+diagnostican mientras ese evaluador siga pendiente.
+
+PASS nuevo:104 IDs del catálogo,950 Rust (52 clc incluidas),89 Python,
+terminal80x24 y peers negativos6. Regresiones independientes: asignaciones/CALL70,
+decimal52, FIFO35 y wait40; mensajes locales3 (lectura1200bytes, filtro UTF-8
+2000bytes y consumo1200bytes). SRC/CALL anidado, reemplazo rechazado con ELF/ID
+intactos, reinicio privado y transporte CPF9898 con una conexión incluidos en104.
+RC/DDS67/smokes/backup frío/upgrade PASS, sin sumar pruebas repetidas.
+
+FAIL iniciales conservados: seis aserciones/fixtures afectados por diagnóstico
+temprano; una adaptación de test usó campos privados; lector de la sonda omitía
+el prefijo SNDPGMMSG; sentinel123 excedía DEC(4,2). Corregidos y con corrida PASS
+posterior. No se flexibilizan límites para hacer pasar los fixtures.
+
+La reserva256MiB se mantiene: mínimo observado2973515776bytes. El presupuesto
+inicial de temporales se corrigió a3,5GiB al observar al menos2,8GiB en /tmp de
+8,8GiB durante104; el helper ahora retira artefactos sintéticos cerrados por
+programa, conservando fuente/hash/salidas. Dos regresiones nativas se solaparon;
+no se afirma ejecución totalmente serial. Ningún proceso ajeno fue terminado.
+
+Evidencia evidence/cl-declarations-implementation-20261019/VALIDATION.json.
+Checkpoint incremental `linux400-cl-declarations-incremental-20261019.tar.gz`
+requiere el fullbase `linux400-cl-variable-targets-checkpoint-20261019.tar.gz`
+SHA256d6607191586e503615f3b6ff3fd15f9ae8e7b6b61f8e38c9ad9fe833b8a8a397.
+Manifest completo y restauración independiente de la cadena con fsck/blobs/modos
+en cl-declarations-incremental-verification.json; no duplica el historial full.
+
+Continúa el desarrollo original: composición lógica CL con contrato de gramática,
+precedencia, cortocircuito y CPF, además de los circuitos ABI/lenguajes restantes.
+ISO/instalación/rootfs/ARM64 protegido, enforcement full, matriz de UID y
+persistencia/reboot siguen sin ejecutarse aquí. BPF sin linker y QEMU omitidos
+por RC. No se revalida cuota externa ni se publica: PR17 draft preservado,
+integración futura exclusivamente a develop. No se infiere cuota de fallos viejos.
+
 ## Revisión estática CL/ABI y targets de variables —2026-10-19
 
 Basef4ac40156371951870b62bd84e1ba96a6191638f, árbol

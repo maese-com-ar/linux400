@@ -81,9 +81,9 @@ def cl_source(capacity, expected_hex=None, expected_error=None, maximum=None):
         checks += [f"IF COND(&N *NE {len(expected_hex)//2}) THEN(SNDPGMMSG MSG('length') MSGTYPE(*ESCAPE))",
                    f"IF COND(&HEX *NE '{expected_hex.ljust(capacity)}') THEN(SNDPGMMSG MSG('bytes') MSGTYPE(*ESCAPE))"]
     return f"""PGM
-DCL VAR(&HEX) TYPE(*CHAR) LEN({capacity}) VALUE('stale')
+DCL VAR(&HEX) TYPE(*CHAR) LEN({capacity}) VALUE('{'stale'[:capacity]}')
 DCL VAR(&N) TYPE(*DEC) LEN(5) VALUE(99)
-DCL VAR(&CAUGHT) TYPE(*DEC) LEN(1) VALUE(0)
+DCL VAR(&CAUGHT) TYPE(*DEC) LEN(1 0) VALUE(0)
 {receive}
 {chr(10).join(checks)}
 ENDPGM

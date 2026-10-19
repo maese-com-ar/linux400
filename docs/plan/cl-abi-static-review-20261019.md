@@ -1,5 +1,10 @@
 # Inventario estático CL/ABI —2026-10-19
 
+Continuación posterior: [D07I](../architecture/D07I-cl-scalar-declarations.md)
+implementa el contrato de declaraciones generales y ejecuta104 casos. La tabla
+inferior sigue describiendo la base f4ac401 inspeccionada; su próximo paso
+documental ya fue realizado y no es el estado actual de esas declaraciones.
+
 Base inspeccionada: f4ac40156371951870b62bd84e1ba96a6191638f, árbol
 30aafdd984a2197db0c7a855b46092857f348bd8,519 entradas; worktree limpio al iniciar.
 Alcance: requisitos originales R04/R08/R09/R10 y sección2.2 del maestro. La

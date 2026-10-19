@@ -222,7 +222,10 @@ mod tests {
         ] {
             let text = source("RCVDTAQ DTAQ(QGPL/Q) RCVFMT(*HEX) HEXVAR(&HEX) LENVAR(&N)")
                 .replace(from_to.0, from_to.1);
-            assert!(destinations(&parse_file(&text).unwrap()).is_err());
+            match parse_file(&text) {
+                Ok(ast) => assert!(destinations(&ast).is_err()),
+                Err(error) => assert_eq!(error.cpf(), "CPF0006"),
+            }
         }
     }
 }

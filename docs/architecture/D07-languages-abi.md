@@ -2,6 +2,12 @@
 
 Estado: integración inicial de COBOL mediante GnuCOBOL. D07 y G02 permanecen abiertos.
 
+[D07I](D07I-cl-scalar-declarations.md) añade al backend C de CL capacidad
+CHAR/UTF-8, DEC(p,s), INT(2/4/8), validación de asignaciones/entrada y símbolos.
+No cambia el transporte textual ni la ABI pública; la referencia/salida,
+estructuras y adapters de lenguajes continúan pendientes. Las descripciones de
+los incrementos previos siguientes conservan su alcance histórico.
+
 [D07B](D07B-cl-numeric-conditions.md) corrige la comparación numérica del
 backend C de CL, sin cambiar la ABI de resultados o parámetros. La representación
 numérica tipada general sigue pendiente.

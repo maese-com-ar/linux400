@@ -92,6 +92,14 @@ impl Frame {
 }
 
 pub fn parse_file(source: &str) -> Result<Program, ParseError> {
+    if let Some(offset) = source.find('\0') {
+        return Err(
+            ParseError::new("NUL is not representable in CL text source").with_location(
+                source[..offset].bytes().filter(|b| *b == b'\n').count() + 1,
+                1,
+            ),
+        );
+    }
     let source = l400::cl::strip_comments(source).map_err(|error| {
         let prefix = &source[..error.offset];
         let line = prefix.bytes().filter(|ch| *ch == b'\n').count() + 1;
@@ -106,6 +114,7 @@ pub fn parse_file(source: &str) -> Result<Program, ParseError> {
     })?;
     let mut frames = vec![Frame::Root(Vec::new())];
     let mut commands = Vec::new();
+    let mut locations = Vec::new();
     let mut parameters = Vec::new();
 
     for (line_index, raw_line) in source.lines().enumerate() {
@@ -201,16 +210,19 @@ pub fn parse_file(source: &str) -> Result<Program, ParseError> {
                     else_branch: Vec::new(),
                 });
                 commands.push(inline);
+                locations.push(line_number);
             } else {
                 return Err(ParseError::new("IF requires THEN(DO) or THEN(command)")
                     .with_location(line_number, 1));
             }
             commands.push(command);
+            locations.push(line_number);
             continue;
         }
         if command.name == "DO" {
             frames.push(Frame::Do(Vec::new()));
             commands.push(command);
+            locations.push(line_number);
             continue;
         }
         if command.name == "DOWHILE" || command.name == "DOUNTIL" {
@@ -222,6 +234,7 @@ pub fn parse_file(source: &str) -> Result<Program, ParseError> {
                 until: command.name == "DOUNTIL",
             });
             commands.push(command);
+            locations.push(line_number);
             continue;
         }
 
@@ -241,8 +254,10 @@ pub fn parse_file(source: &str) -> Result<Program, ParseError> {
             });
             if let Some(exec) = exec {
                 commands.push(exec);
+                locations.push(line_number);
             }
             commands.push(command);
+            locations.push(line_number);
             continue;
         }
 
@@ -262,6 +277,7 @@ pub fn parse_file(source: &str) -> Result<Program, ParseError> {
             .unwrap()
             .push(Statement::Command(command.clone()));
         commands.push(command);
+        locations.push(line_number);
     }
 
     if frames.len() != 1 {
@@ -271,6 +287,9 @@ pub fn parse_file(source: &str) -> Result<Program, ParseError> {
         Frame::Root(statements) => statements,
         _ => unreachable!(),
     };
+    crate::declarations::validate(&commands, &parameters).map_err(|(index, message)| {
+        ParseError::new(message).with_location(locations.get(index).copied().unwrap_or(1), 1)
+    })?;
     Ok(Program {
         commands,
         statements,
@@ -284,7 +303,7 @@ fn parse_command_line(line: &str) -> Result<Command, ParseError> {
         .split_first()
         .ok_or_else(|| ParseError::new("expected CL command name"))?;
     l400::cl::validate_arguments(args).map_err(|error| ParseError::new(error.message))?;
-    let command = Command {
+    let mut command = Command {
         name: name.to_uppercase(),
         parameters: args
             .iter()
@@ -299,6 +318,7 @@ fn parse_command_line(line: &str) -> Result<Command, ParseError> {
             command.name
         )));
     }
+    crate::declarations::normalize(&mut command).map_err(ParseError::new)?;
     Ok(command)
 }
 
@@ -532,7 +552,7 @@ mod tests {
     #[test]
     fn comments_and_nested_commands_preserve_literal_case() {
         let program = parse_file(
-            "PGM\nIF COND(&A *EQ 'x') THEN(SNDPGMMSG MSG('O''Brien /* keep */'))\nENDPGM",
+            "PGM PARM(&A)\nIF COND(&A *EQ 'x') THEN(SNDPGMMSG MSG('O''Brien /* keep */'))\nENDPGM",
         )
         .unwrap();
         let nested = program

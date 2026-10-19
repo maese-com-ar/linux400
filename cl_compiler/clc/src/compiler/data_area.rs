@@ -127,11 +127,13 @@ mod tests {
             source.replace("PGM\n", "PGM PARM(&V)\n"),
             source.replace("DTAARA(QGPL/A)", "DTAARA(&V)"),
         ] {
-            let ast = parse_file(&changed).unwrap();
-            assert!(
-                crate::compiler::data_area_destinations(&ast).is_err(),
-                "{changed}"
-            );
+            match parse_file(&changed) {
+                Ok(ast) => assert!(
+                    crate::compiler::data_area_destinations(&ast).is_err(),
+                    "{changed}"
+                ),
+                Err(error) => assert_eq!(error.cpf(), "CPF0006"),
+            }
         }
     }
     #[test]

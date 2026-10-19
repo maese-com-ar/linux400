@@ -1,11 +1,70 @@
 //! Bounded text copies for the C backend's current storage, not a typed ABI.
 pub(super) const C_SOURCE: &str = r#"
-static inline int l400_cl_assign(char *output,size_t capacity,const char *value) {
+static inline int l400_cl_utf8(const char *value,size_t length) {
+    size_t i=0;
+    while(i<length) {
+        unsigned char lead=(unsigned char)value[i++];
+        if(lead<128) continue;
+        unsigned int cp=0;size_t extra=0;
+        if(lead>=0xc2 && lead<=0xdf) {cp=lead&31;extra=1;}
+        else if(lead>=0xe0 && lead<=0xef) {cp=lead&15;extra=2;}
+        else if(lead>=0xf0 && lead<=0xf4) {cp=lead&7;extra=3;}
+        else return 0;
+        if(extra>length-i) return 0;
+        for(size_t j=0;j<extra;j++) {
+            unsigned char next=(unsigned char)value[i++];
+            if((next&0xc0)!=0x80) return 0;
+            cp=(cp<<6)|(next&63);
+        }
+        if((extra==1 && cp<128) || (extra==2 && cp<2048) || (extra==3 && cp<65536)
+            || cp>0x10ffff || (cp>=0xd800 && cp<=0xdfff)) return 0;
+    }
+    return 1;
+}
+static inline int l400_cl_decimal_value(const char *value,unsigned int precision,unsigned int scale) {
+    if(precision<1 || precision>63 || scale>precision) return 0;
+    const char *p=value;if(*p=='+' || *p=='-')p++;
+    const char *integer=p;
+    while(*p>='0' && *p<='9')p++;
+    if(p==integer) return 0;
+    const char *significant=integer;
+    while(significant<p && *significant=='0')significant++;
+    if((size_t)(p-significant)>precision-scale) return 0;
+    if(*p=='.') {
+        const char *fraction=++p;
+        while(*p>='0' && *p<='9')p++;
+        if(p==fraction || (size_t)(p-fraction)>scale) return 0;
+    }
+    return *p==0;
+}
+static inline int l400_cl_integer_value(const char *value,unsigned int width) {
+    const char *p=value;int negative=*p=='-';if(*p=='+' || *p=='-')p++;
+    const char *first=p;
+    while(*p>='0' && *p<='9')p++;
+    if(first==p || *p!=0) return 0;
+    while(first<p && *first=='0')first++;
+    const char *limit;
+    if(width==2)limit=negative?"32768":"32767";
+    else if(width==4)limit=negative?"2147483648":"2147483647";
+    else if(width==8)limit=negative?"9223372036854775808":"9223372036854775807";
+    else return 0;
+    size_t digits=(size_t)(p-first),maximum=strlen(limit);
+    return digits<maximum || (digits==maximum && memcmp(first,limit,digits)<=0);
+}
+static inline int l400_cl_assign_typed(char *output,size_t capacity,const char *value,unsigned int kind,unsigned int width,unsigned int scale) {
     if(!output || !value || !capacity) {l400_set_status_cpf("CPF0006");return 0;}
     size_t length=strlen(value);
-    if(length>=capacity) {l400_set_status_cpf("CPF0006");return 0;}
+    int valid=length<capacity;
+    if(kind==1)valid=valid && length<=width && l400_cl_utf8(value,length);
+    else if(kind==2)valid=valid && l400_cl_decimal_value(value,width,scale);
+    else if(kind==3)valid=valid && l400_cl_integer_value(value,width);
+    else if(kind!=0)valid=0;
+    if(!valid) {l400_set_status_cpf("CPF0006");return 0;}
     memmove(output,value,length+1);
     return 1;
+}
+static inline int l400_cl_assign(char *output,size_t capacity,const char *value) {
+    return l400_cl_assign_typed(output,capacity,value,0,0,0);
 }
 "#;
 

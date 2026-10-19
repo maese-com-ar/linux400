@@ -103,7 +103,7 @@ IF COND(&CAUGHT *NE 1) THEN(SNDPGMMSG MSG('missing error') MSGTYPE(*ESCAPE))
 IF COND(&VALUE *NE '') THEN(SNDPGMMSG MSG('stale decimal') MSGTYPE(*ESCAPE))"""
     else:
         checks = f"IF COND(&VALUE *NE '{expected.ljust(capacity)}') THEN(SNDPGMMSG MSG('inexact decimal') MSGTYPE(*ESCAPE))"
-    return f"PGM\nDCL VAR(&VALUE) TYPE(*CHAR) LEN({capacity}) VALUE('stale')\nDCL VAR(&CAUGHT) TYPE(*DEC) LEN(1) VALUE(0)\n{receive}\n{checks}\nENDPGM\n"
+    return f"PGM\nDCL VAR(&VALUE) TYPE(*CHAR) LEN({capacity}) VALUE('stale')\nDCL VAR(&CAUGHT) TYPE(*DEC) LEN(1 0) VALUE(0)\n{receive}\n{checks}\nENDPGM\n"
 
 
 def prepare(directory, binaries, environment):

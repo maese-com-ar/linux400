@@ -116,19 +116,19 @@ ENDPGM
         subprocess.run([str(args.bin_dir / "clc"), "--input", str(large_source), "--output", str(program_dir / "native_cl_large")], env=environment, check=True, capture_output=True, text=True)
         if args.receive_messages:
             receive_source = program_dir / "receive.clp"
-            receive_source.write_text("PGM\nDCL VAR(&TEXT) TYPE(*CHAR) LEN(2048)\nDCL VAR(&STATE) TYPE(*CHAR) LEN(32)\nDCL VAR(&NUMBER) TYPE(*CHAR) LEN(32)\nRCVMSG MSGQ(QSYS/FIXMSG) MSGKEY(*FIRST) RMV(*NO) WAIT(0) MSG(&TEXT) STATE(&STATE) KEYVAR(&NUMBER)\nSNDPGMMSG MSG(&STATE)\nSNDPGMMSG MSG(&NUMBER)\nSNDPGMMSG MSG(&TEXT)\nENDPGM\n")
+            receive_source.write_text("PGM\nDCL VAR(&TEXT) TYPE(*CHAR) LEN(2000)\nDCL VAR(&STATE) TYPE(*CHAR) LEN(32)\nDCL VAR(&NUMBER) TYPE(*CHAR) LEN(32)\nRCVMSG MSGQ(QSYS/FIXMSG) MSGKEY(*FIRST) RMV(*NO) WAIT(0) MSG(&TEXT) STATE(&STATE) KEYVAR(&NUMBER)\nSNDPGMMSG MSG(&STATE)\nSNDPGMMSG MSG(&NUMBER)\nSNDPGMMSG MSG(&TEXT)\nENDPGM\n")
             subprocess.run([str(args.bin_dir / "clc"), "--input", str(receive_source), "--output", str(program_dir / "native_cl_receive")], env=environment, check=True, capture_output=True, text=True)
             names.append("native_cl_receive")
             paths.append(program_dir / "native_cl_receive")
         if args.selection_messages:
             source = program_dir / "filter.clp"
-            source.write_text("PGM\nDCL VAR(&TEXT) TYPE(*CHAR) LEN(2048)\nDCL VAR(&NUMBER) TYPE(*CHAR) LEN(32)\nRCVMSG MSGQ(QSYS/FIXMSG) MSGTYPE(*DIAG) ATTENDED(*NO) MSG(&TEXT) KEYVAR(&NUMBER)\nSNDPGMMSG MSG(&NUMBER)\nSNDPGMMSG MSG(&TEXT)\nENDPGM\n")
+            source.write_text("PGM\nDCL VAR(&TEXT) TYPE(*CHAR) LEN(2000)\nDCL VAR(&NUMBER) TYPE(*CHAR) LEN(32)\nRCVMSG MSGQ(QSYS/FIXMSG) MSGTYPE(*DIAG) ATTENDED(*NO) MSG(&TEXT) KEYVAR(&NUMBER)\nSNDPGMMSG MSG(&NUMBER)\nSNDPGMMSG MSG(&TEXT)\nENDPGM\n")
             subprocess.run([str(args.bin_dir / "clc"), "--input", str(source), "--output", str(program_dir / "native_cl_filter")], env=environment, check=True, capture_output=True, text=True)
             names.append("native_cl_filter")
             paths.append(program_dir / "native_cl_filter")
         if args.consume_messages:
             source = program_dir / "consume.clp"
-            source.write_text("PGM PARM(&NUMBER)\nDCL VAR(&NUMBER) TYPE(*CHAR) LEN(32)\nDCL VAR(&TEXT) TYPE(*CHAR) LEN(2048)\nDCL VAR(&DELIVERY) TYPE(*CHAR) LEN(32)\nRCVMSG MSGQ(QSYS/FIXMSG) MSGKEY(&NUMBER) RMV(*YES) KEY(native-cl-consume) MSG(&TEXT) DELIVERY(&DELIVERY)\nSNDPGMMSG MSG(&DELIVERY)\nSNDPGMMSG MSG(&TEXT)\nENDPGM\n")
+            source.write_text("PGM PARM(&NUMBER)\nDCL VAR(&NUMBER) TYPE(*CHAR) LEN(32)\nDCL VAR(&TEXT) TYPE(*CHAR) LEN(2000)\nDCL VAR(&DELIVERY) TYPE(*CHAR) LEN(32)\nRCVMSG MSGQ(QSYS/FIXMSG) MSGKEY(&NUMBER) RMV(*YES) KEY(native-cl-consume) MSG(&TEXT) DELIVERY(&DELIVERY)\nSNDPGMMSG MSG(&DELIVERY)\nSNDPGMMSG MSG(&TEXT)\nENDPGM\n")
             subprocess.run([str(args.bin_dir / "clc"), "--input", str(source), "--output", str(program_dir / "native_cl_consume")], env=environment, check=True, capture_output=True, text=True)
             names.append("native_cl_consume")
             paths.append(program_dir / "native_cl_consume")
