@@ -171,10 +171,14 @@ def main():
             effect = peek("01")
             check("retained durable effect reviewed before own runtime crash", effect["DATA_HEX"] == "aa" and count("01") == 1)
             output_path = Path(os.readlink(f"/proc/{tracked['pid']}/fd/1"))
-            parent = output_path.parent
+            expected_output = runtime.root / ".scheduler/logs" / f"{first}.{binding(first)['session']}.native-output"
+            info = output_path.lstat()
+            flags = int(dict(line.split(":", 1) for line in Path(f"/proc/{tracked['pid']}/fdinfo/1").read_text().splitlines())["flags"], 8)
+            check("primary C stdout is the private bound synchronous durable job file", output_path == expected_output and stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_mode & 0o777 == 0o600 and info.st_nlink == 1 and flags & os.O_DSYNC and flags & os.O_APPEND)
+            parent = Path(os.readlink(f"/proc/{tracked['pid']}/cwd")).parent
             meta = parent.lstat()
-            if parent.parent != Path("/tmp") or not parent.name.startswith("l400-call-") or not stat.S_ISDIR(meta.st_mode) or meta.st_uid != os.getuid() or output_path.name != "output":
-                raise AssertionError("Tracked stdout path is not the fixture's private CALL output")
+            if parent.parent != Path("/tmp") or not parent.name.startswith("l400-call-") or not stat.S_ISDIR(meta.st_mode) or meta.st_uid != os.getuid():
+                raise AssertionError("Tracked working directory is not the fixture's private CALL work")
             call_temporary = {"path": parent, "device": meta.st_dev, "inode": meta.st_ino}
             def output_text():
                 with output_path.open("rb") as stream:
@@ -185,9 +189,10 @@ def main():
             until(lambda: "OWNED_RECOVERY_BEGIN" in output_text(), "tracked C post-effect stdout")
             raw_output = output_text()
             report["observations"]["private_native_output_before_crash"] = {"path": str(output_path), "text": raw_output, "sha256": hashlib.sha256(raw_output.encode()).hexdigest()}
-            check("tracked native output confirms post-effect live C loop without claiming DSPJOBLOG stdout", f"uid={os.getuid()} pid={tracked['pid']}" in raw_output and "mode=CRASH" in raw_output and "OWNED_RECOVERY_END" not in raw_output)
+            check("durable native output confirms post-effect live C loop", f"uid={os.getuid()} pid={tracked['pid']}" in raw_output and "mode=CRASH" in raw_output and "OWNED_RECOVERY_END" not in raw_output)
             log = runtime.call("DSPJOBLOG", f"JOB({first})")["message"]
             check("durable live job history records actual CALL and successful DTAQ command", "CALL INTENT" in log and "SNDDTAQ CPF0000" in log)
+            check("DSPJOBLOG shows live native bytes before CALL returns without final settlement", raw_output.strip() in log and "job ACTIVE" in log and "OWNED_RECOVERY_END" not in log)
             before = state()
             original_binding = binding(first)
             report["observations"]["initial_binding"] = original_binding
@@ -208,6 +213,9 @@ def main():
             report["observations"]["after_restart"] = recovered
             check("restart preserves attempt number and identity as Interrupted without invented exit", recovered["number"] == initial["number"] and recovered["process"] == initial["process"] and recovered["state"] == "Interrupted" and recovered["result"] == "Interrupted")
             check("original binding remains pinned across daemon crash", binding(first) == original_binding and recovered["binding"] == before["jobs"][first]["binding"])
+            interrupted_log = runtime.call("DSPJOBLOG", f"JOB({first})")["message"]
+            check("native stdout survives actual daemon SIGKILL and restart with Interrupted state", raw_output.strip() in interrupted_log and "job INTERRUPTED" in interrupted_log and "OWNED_RECOVERY_END" not in interrupted_log and output_path.stat().st_ino == info.st_ino)
+            report["observations"]["native_output_after_crash"] = {"text": output_text(), "inode": output_path.stat().st_ino, "mode": output_path.stat().st_mode & 0o777}
             check("unreconciled attempt blocks queued dispatch and never replays initial effect", job(second)["state"] == "Queued" and count("01") == 1 and count("02") == 0)
             stable = state()
             runtime.call("RCVJOB", f"JOB({first})", success=False)
@@ -227,10 +235,28 @@ def main():
             check("already acknowledged attempt is not silently reconciled or replayed again", state() == terminal)
             history = runtime.call("DSPJOBLOG", f"JOB({first})")["message"]
             check("interrupted durable command history remains inspectable without inferred completion", "CALL INTENT" in history and "SNDDTAQ CPF0000" in history and "OWNED_RECOVERY_END" not in history)
-            report["known_gaps"] = [{"test": "F05 live native stdout preserved in durable job log across abrupt daemon death", "status": "FAIL" if "OWNED_RECOVERY_BEGIN" not in history else "PASS", "observed_history": history, "raw_native_output_evidence": report["observations"]["private_native_output_before_crash"], "next_required_work": "Implement durable batch stdout before effects can be lost; this RCVJOB test does not close that original requirement"}]
+            check("acknowledged interrupted log retains raw stdout and recorded result", raw_output.strip() in history and "InterruptedAcknowledged" in history and "Final result not yet recorded" not in history)
+            report["resolved_original_gaps"] = [{"test": "F05 primary native batch stdout in DSPJOBLOG across abrupt daemon death", "status": "PASS", "prior_FAIL": "evidence/rcvjob-positive-local-20261019/rcvjob-native-v2.json", "scope": "Single primary CALL stream, actual same-UID SIGKILL fixture; no powerloss/security-audit/general retention claim"}]
             runtime.stop()
             runtime.start()
             check("second restart preserves acknowledgment terminal result and no replay", job(first) == expected and job(second)["result"] == {"Exit": 0} and count("01") == 1 and count("02") == 1)
+            runtime.compile_member("OUTLEAF", '#include <stdio.h>\nint main(void){puts("DURABLE_LEAF");return 0;}\n', "C")
+            runtime.compile_member("OUTPARENT", "PGM\nCALL PGM(QGPL/OUTLEAF)\nSNDPGMMSG MSG('DURABLE_PARENT_DONE')\nENDPGM\n")
+            nested = runtime.call("SBMJOB", "CMD(CALL PGM(QGPL/OUTPARENT))", "JOB(NESTEDOUT)")["message"].split()[1]
+            until(lambda: job(nested)["state"] == "Completed", "nested C/CL stdout completion", seconds=15)
+            shown = runtime.call("DSPJOBLOG", f"JOB({nested})")["message"]
+            check("normal nested C/CL final output has no duplicate native stream", shown.count("DURABLE_LEAF") == 1 and shown.count("DURABLE_PARENT_DONE") == 1 and "CALL CPF0000" in shown)
+            nested_files = list((runtime.root / ".scheduler/logs").glob(f"{nested}.*.native-output"))
+            check("nested CALLs create one primary durable file per batch attempt", len(nested_files) == 1 and nested_files[0].read_text().count("DURABLE_LEAF") == 1)
+            large = '#include <stdio.h>\n#include <string.h>\nint main(void){char b[4096];memset(b,120,sizeof(b));for(int i=0;i<50;i++)if(fwrite(b,1,sizeof(b),stdout)!=sizeof(b))return 2;puts("DURABLE_LIMIT_END");return 0;}\n'
+            runtime.compile_member("OUTLIMIT", large, "C")
+            limited = runtime.call("SBMJOB", "CMD(CALL PGM(QGPL/OUTLIMIT))", "JOB(BOUNDEDOUT)")["message"].split()[1]
+            until(lambda: job(limited)["state"] == "Completed", "bounded native stdout completion", seconds=15)
+            shown = runtime.call("DSPJOBLOG", f"JOB({limited})")["message"]
+            check("completed output view keeps existing 128KiB prefix and explicit truncation", "[Program output truncated]" in shown and "DURABLE_LIMIT_END" not in shown and len(shown.encode()) < 256 * 1024)
+            raw_large = next((runtime.root / ".scheduler/logs").glob(f"{limited}.*.native-output"))
+            check("bounded child file preserves bytes beyond response prefix without changing FSIZE policy", raw_large.stat().st_size > 200 * 1024 and raw_large.stat().st_size < 8 * 1024 * 1024 and raw_large.read_bytes().endswith(b"DURABLE_LIMIT_END\n"))
+            report["observations"]["normal_output_jobs"] = {"nested": nested, "limited": limited, "large_bytes": raw_large.stat().st_size}
             report["observations"]["numbers"] = {"interrupted": first, "pending": second}
             report["observations"]["reviewed_effect"] = effect
             report["result"] = "PASS"
@@ -254,12 +280,11 @@ def main():
                 else:
                     if (meta.st_dev, meta.st_ino, meta.st_uid) != (call_temporary["device"], call_temporary["inode"], os.getuid()) or not stat.S_ISDIR(meta.st_mode):
                         raise AssertionError("Owned temporary CALL identity changed; cleanup refused")
-                    raw = (parent / "output").read_bytes()
-                    if len(raw) > 4096:
-                        raise AssertionError("Synthetic output capacity changed; cleanup refused")
-                    report["observations"]["closed_native_output"] = {"text": raw.decode(), "sha256": hashlib.sha256(raw).hexdigest(), "actual_daemon_crash": daemon_crashed}
+                    if (parent / "output").exists():
+                        raise AssertionError("Primary batch unexpectedly left temporary stdout; cleanup refused")
+                    report["observations"]["closed_native_output"] = {"evidence": "native_output_after_crash", "actual_daemon_crash": daemon_crashed, "stdout_path": "Bound durable job file; only temporary work directory is cleaned here"}
                     shutil.rmtree(parent)
-                    report["observations"]["call_temp_cleanup"] = "Exactly tracked closed synthetic CALL directory removed after output/hash preserved"
+                    report["observations"]["call_temp_cleanup"] = "Exactly tracked closed synthetic CALL work directory removed; stdout preserved in job/evidence"
             except Exception as error:
                 report["call_temp_cleanup_error"] = repr(error)
                 report["result"] = "FAIL"

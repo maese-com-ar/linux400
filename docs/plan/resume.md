@@ -8,6 +8,36 @@ esas corridas son incorrectas; archivos originales preservados. Ver [incidente y
 continuación local](cloud-validation-scope-correction-20261019.md). Usar sólo
 run-local-gates.py; sonda UID Docker y matriz927 quedan fuera de esta fase.
 
+## Salida batch durable anterior al fin de CALL —2026-10-19
+
+Base80b0be230064361e27b22ff6cfe5fb3a86574485, árbol
+b42169f3278b1faeaa54a5e5fda3cf344e1422d9,602 entradas. Delta anterior
+linux400-rcvjob-positive-incremental-20261019.tar.gz,486216 bytes,
+SHAb22bb7605d331b1bea3cbc88045fe63eaa8ccfd7b9e31eae1882dabde45f1e36,
+restaurado602blobs/modos/SHA/fsck;49 archivos/45 checkpoints/bd45189/fuentes paralelas
+reserva256MiB intactos.54 commits históricos originales siguen ausentes.
+
+[D05BA](../architecture/D05BA-durable-primary-batch-output.md) atiende el FAIL
+stdout de D05AZ: un archivo principal privado por job/binding, O_DSYNC/append,
+creación exclusiva+fsync antes de spawn; falla sin nuevo hijo ni truncado/adopción.
+DSPJOBLOG conserva stdout activo/interrumpido, estado/resultado reales,128KiB y
+saneado. Nested/interactive y log final conservan comportamiento previo sin
+stream duplicado; hard FSIZE8MiB igual. No schema/metadata/ABI/deps/lock nuevos.
+
+Cuatro unidades nuevas y regresión CALL pasan;28 checks nativos C/CL/SRC con
+SIGKILL/reap propios, stdout visible antes/después de caída, ACK/restart sin replay,
+nested sin duplicados y200KiB con truncado explícito. FAILs iniciales preservados:
+borrow en unidad, comillas del source Python/C y label RUNNING vs ACTIVE existente.
+Core1063Rust (661lib/74clc/9creador)/90Python, formato/build/Clippy/terminal PASS;
+cuatro unidades nuevas dentro del total. Gates/RC/hashes en VALIDATION.json;
+RC/prioridad30/aging36 PASS con hashes nativos iguales; no se suman reruns ni batch35s.
+
+No política global de recursos/retención ni logs completos, backup coordinado de
+jobs, power-loss/PG/ISO/full/ARM64/cgroups/otraUID/Oracle aceptados. PG vigente y
+Db2 futuro; sin contenedores/install/host/seguridad/credenciales/infra/red/GitHub/
+uploads/main/tag/release. Cuotas actuales desconocidas. Continuar F05–F13 sin
+parar por checkpoint ni trasladar obligaciones a v2.
+
 ## Reconciliación nativa positiva; stdout pendiente —2026-10-19
 
 Base197459f38e94b03be29cd805f179fe130afe3b87, árbol

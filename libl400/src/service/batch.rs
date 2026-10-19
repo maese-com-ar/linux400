@@ -5,6 +5,7 @@ pub(super) mod definitions;
 mod legacy;
 mod log;
 pub(super) mod objects;
+mod output;
 mod registry;
 mod resources;
 mod series;
@@ -998,18 +999,37 @@ impl Manager {
                         b"Cancelled before execution; no program output was produced",
                     )
                 }
-                Err(error)
-                    if error.kind() == io::ErrorKind::NotFound
-                        && (!events.is_empty()
-                            || matches!(
-                                job.state,
-                                JobState::Starting
-                                    | JobState::Running
-                                    | JobState::RunningHeld
-                                    | JobState::Ending
-                            )) =>
-                {
-                    bytes.extend_from_slice(b"Final result not yet recorded")
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    let native = store
+                        .session_binding(number)?
+                        .map(|binding| output::read(&self.root, number, &binding.session))
+                        .transpose()?
+                        .flatten();
+                    if let Some(native) = native {
+                        let result = job.result.as_ref().map_or_else(
+                            || "not yet recorded".into(),
+                            |value| format!("{value:?}"),
+                        );
+                        bytes.extend_from_slice(
+                            format!(
+                                "Native program output (job {}; result {}):\n{}",
+                                job.state, result, native
+                            )
+                            .as_bytes(),
+                        );
+                    } else if !events.is_empty()
+                        || matches!(
+                            job.state,
+                            JobState::Starting
+                                | JobState::Running
+                                | JobState::RunningHeld
+                                | JobState::Ending
+                        )
+                    {
+                        bytes.extend_from_slice(b"Final result not yet recorded");
+                    } else {
+                        return Err(error);
+                    }
                 }
                 Err(error) => return Err(error),
             }

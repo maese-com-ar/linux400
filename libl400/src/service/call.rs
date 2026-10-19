@@ -364,12 +364,21 @@ fn run(
     if daemon_uid == 0 && unsafe { libc::fchown(File::open(&work)?.as_raw_fd(), uid, gid) } != 0 {
         return Err(io::Error::last_os_error());
     }
-    let output_path = outer.path().join("output");
-    let output = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&output_path)?;
+    let (output_path, output) = if session.control.is_some() && session.call_depth == 1 {
+        session
+            .batch
+            .as_ref()
+            .ok_or_else(|| invalid("Owned batch output manager unavailable"))?
+            .native_output(session)?
+    } else {
+        let path = outer.path().join("output");
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)?;
+        (path, file)
+    };
     let (mut broker, endpoint) = UnixStream::pair()?;
     broker.set_nonblocking(true)?;
     broker.set_write_timeout(Some(Duration::from_millis(250)))?;
