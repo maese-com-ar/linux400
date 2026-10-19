@@ -201,3 +201,9 @@ Sin sustitución/escape/retención ni aceptación de gates; ver D05F.
 Metadata51 mantiene protocolo1 e incorpora presupuesto de ejecución Linux en tablas
 de jobs. Scheduler11 captura/migra límites del host; no añade parámetros IBM ni
 acepta campos de presupuesto en SBMJOB. Ver D05AF en arquitectura.
+
+D05BD, metadata75: DSPMSG y RCVMSG RMV(*NO) comparten MSGTYPE(*ALL|*INFO|*DIAG|*INQ),
+ATTENDED(*ALL|*YES|*NO), SEV(mínimo inclusivo0..99). Defaults neutros conservan
+selección anterior. TUI conserva criterios/MSGKEY en F5 y revalidación previa a
+acciones. RCVMSG RMV(*YES) rechaza selección no neutra antes de efecto; no cambio
+al ABI/columnas ni retención/digest. [Contrato](architecture/D05BD-message-selection.md).

@@ -461,3 +461,19 @@ de cola/subsistema se exige clase y se reserva MEMMB.
 Metadata53: WRKJOB muestra Database (at job start), POSTGRESQL/NONE/UNKNOWN.
 Es captura de la sesión propia del worker, nunca health actual ni credenciales;
 legacy/sin binding permanece desconocido.
+
+## Selección de mensajes D05BD
+
+`DSPMSG MSGQ(QGPL/MIQ) MSGTYPE(*INFO) ATTENDED(*NO) SEV(40)` selecciona
+mensajes informativos todavía no atendidos de severidad al menos40. Tipo y
+atención admiten `*ALL`; severidad mínima0 incluye todos los niveles. F5,
+detalle y revalidaciones conservan los mismos criterios y sesión. La selección
+activa aparece sobre la lista. Un cambio concurrente de atención o nivel que
+excluye el mensaje detiene la acción preparada y purga la vista.
+
+RCVMSG RMV(*NO) comparte esos criterios y devuelve el retenido más antiguo
+coincidente; WAIT espera llegada coincidente, sin cursor ni lectura destructiva.
+RMV(*YES) exige número/KEY explícitos y criterios neutros; un filtro no neutro
+se rechaza antes de confirmar incluso un recibo retirado. No hay nuevos outputs
+ni cambio del ABI C de recepción. F4 obtiene criterios/defaults de metadata75.
+[Contrato y límites](architecture/D05BD-message-selection.md).

@@ -137,6 +137,7 @@ pub struct MessageQueue {
     session: SessionContext,
     queue: String,
     filter: Option<u64>,
+    selection: l400::messaging::Selection,
     queue_input: InputField,
     reply_input: InputField,
     choosing_queue: bool,
@@ -154,6 +155,7 @@ impl MessageQueue {
             session,
             queue: String::new(),
             filter: None,
+            selection: l400::messaging::Selection::default(),
             queue_input: InputField::new("Queue", 511).uppercase(),
             reply_input: InputField::new("Reply", 2048),
             choosing_queue: true,
@@ -195,12 +197,20 @@ impl MessageQueue {
             return Err("Keyword parameters required".into());
         }
         let fields = l400::cl::parse_fields(&tokens[1..].join(" ")).map_err(|e| e.to_string())?;
-        if fields
-            .keys()
-            .any(|k| !matches!(k.as_str(), "MSGQ" | "MSGKEY"))
-        {
+        if fields.keys().any(|k| {
+            !matches!(
+                k.as_str(),
+                "MSGQ" | "MSGKEY" | "MSGTYPE" | "ATTENDED" | "SEV"
+            )
+        }) {
             return Err("Unsupported DSPMSG parameter".into());
         }
+        let selection = l400::messaging::Selection::parse(
+            fields.get("MSGTYPE").map_or("*ALL", String::as_str),
+            fields.get("ATTENDED").map_or("*ALL", String::as_str),
+            fields.get("SEV").map_or("0", String::as_str),
+        )
+        .map_err(|e| e.to_string())?;
         let queue = fields
             .get("MSGQ")
             .ok_or("MSGQ is required")?
@@ -220,6 +230,7 @@ impl MessageQueue {
         if self.filter == Some(0) {
             return Err("Invalid MSGKEY".into());
         }
+        self.selection = selection;
         Ok(())
     }
     fn read(&self, number: Option<u64>) -> Result<Vec<Inquiry>, String> {
@@ -227,7 +238,22 @@ impl MessageQueue {
         if let Some(number) = number {
             args.push(format!("MSGKEY({number})"));
         }
-        Inquiry::decode(&self.session.execute_runtime("DSPMSG", &args)?)
+        args.extend(self.selection.arguments());
+        let rows = Inquiry::decode(&self.session.execute_runtime("DSPMSG", &args)?)?;
+        if rows.iter().any(|row| {
+            let kind = match row.state.as_str() {
+                "PENDING" | "ANSWERED" => l400::messaging::Kind::Inquiry,
+                "INFO" => l400::messaging::Kind::Informational,
+                _ => l400::messaging::Kind::Diagnostic,
+            };
+            !self
+                .selection
+                .matches_fields(kind, row.attended, row.severity)
+                || number.is_some_and(|n| n != row.number)
+        }) {
+            return Err("Message result no longer matches selection; refresh before acting".into());
+        }
+        Ok(rows)
     }
     fn fail(&mut self, error: impl Into<String>) {
         self.fresh = false;
@@ -501,7 +527,7 @@ impl Screen for MessageQueue {
                 "Page Up/Down scrolls text. F5 revalidates and reloads. F12 continues, Esc cancels the batch."
             }
             None => {
-                "4=Admin delete history, 5=Display, 6=Reply, 7=Confirm receipt (keep history). Enter processes options in row order. F5 reloads with current authority."
+                "4=Admin delete history, 5=Display, 6=Reply, 7=Confirm receipt (keep history). Enter processes options in row order. F5 preserves type/attendance/minimum severity and reloads with current authority."
             }
         };
         vec![mode.into(), "Read, reply and receipt-confirmation authorities are separate; the service revalidates each. No local fallback or automatic retry after transport failure.".into(), "A new authenticated session may inspect a persisted answer after restart; this UI does not adopt or resume the sender job.".into()]
@@ -653,6 +679,14 @@ impl Screen for MessageQueue {
         classic::line(
             frame,
             parts[0],
+            3,
+            1,
+            self.selection.summary(),
+            STYLE_NORMAL,
+        );
+        classic::line(
+            frame,
+            parts[0],
             4,
             1,
             "4=Admin delete  5=Display  6=Reply  7=Confirm receipt",
@@ -768,6 +802,74 @@ mod tests {
     use crate::screens::job_test_support::{server, server_with_optional_response, status};
     use l400::service::{PROTOCOL_VERSION, ResultTable};
     use ratatui::{Terminal, backend::TestBackend};
+    #[test]
+    fn selection_survives_refresh_detail_and_filters_are_not_sent_to_effects() {
+        let mut message = row(1);
+        message.state = "INFO".into();
+        message.severity = 40;
+        let mut receipt = ack(1);
+        receipt.tables[0].rows[0][1] = Some("ATTENDED".into());
+        let (_root, session, worker) = server(vec![
+            rows(&[message.clone()]),
+            rows(&[message.clone()]),
+            rows(&[message.clone()]),
+            rows(&[message]),
+            receipt,
+            rows(&[]),
+        ]);
+        let mut screen = MessageQueue::new(
+            Some("DSPMSG MSGQ(QSYS/FIXMSG) MSGTYPE(*INFO) ATTENDED(*NO) SEV(40)"),
+            session,
+        );
+        key(&mut screen, KeyCode::F(5));
+        for (width, height) in [(80, 24), (132, 27)] {
+            let view = rendered(&mut screen, width, height);
+            assert!(
+                view.contains("MSGTYPE(*INFO) ATTENDED(*NO) SEV(40)"),
+                "{view}"
+            );
+        }
+        select(&mut screen, '7');
+        key(&mut screen, KeyCode::Enter);
+        assert!(screen.rows.is_empty() && screen.modal.is_none());
+        let requests = worker.join().unwrap();
+        for request in requests.iter().filter(|r| r.command == "DSPMSG") {
+            let args = l400::cl::parse_fields(&request.arguments.join(" ")).unwrap();
+            assert_eq!(args["MSGTYPE"], "*INFO");
+            assert_eq!(args["ATTENDED"], "*NO");
+            assert_eq!(args["SEV"], "40");
+        }
+        let effect = requests.iter().find(|r| r.command == "L400ACKMSG").unwrap();
+        assert_eq!(
+            l400::cl::parse_fields(&effect.arguments.join(" "))
+                .unwrap()
+                .len(),
+            3
+        );
+    }
+    #[test]
+    fn selection_mismatch_or_concurrent_attendance_stops_prepared_action() {
+        for concurrent in [false, true] {
+            let mut original = row(1);
+            original.state = "INFO".into();
+            original.severity = 50;
+            let mut changed = original.clone();
+            if concurrent {
+                changed.attended = true;
+            } else {
+                changed.severity = 49;
+            }
+            let (_root, session, worker) = server(vec![rows(&[original]), rows(&[changed])]);
+            let mut screen = MessageQueue::new(
+                Some("DSPMSG MSGQ(QSYS/FIXMSG) MSGTYPE(*INFO) ATTENDED(*NO) SEV(50)"),
+                session,
+            );
+            select(&mut screen, '7');
+            assert!(screen.rows.is_empty() && screen.modal.is_none());
+            assert!(screen.status.contains("selection"));
+            assert!(worker.join().unwrap().iter().all(|r| r.command == "DSPMSG"));
+        }
+    }
     #[test]
     fn admin_delete_reviews_content_loss_and_sends_once_then_clears_deleted_filter() {
         let mut message = row(1);

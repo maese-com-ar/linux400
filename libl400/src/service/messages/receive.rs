@@ -22,7 +22,7 @@ impl Manager {
         let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
         if fields.keys().any(|k| {
             ![
-                "MSGQ", "MSGKEY", "RMV", "WAIT", "KEY", "MSGTYPE", "ATTENDED",
+                "MSGQ", "MSGKEY", "RMV", "WAIT", "KEY", "MSGTYPE", "ATTENDED", "SEV",
             ]
             .contains(&k.as_str())
         }) {
@@ -42,14 +42,12 @@ impl Manager {
                 "KEY is valid only for explicit consuming reception",
             ));
         }
-        let kind = fields.get("MSGTYPE").map_or("*ALL", String::as_str);
-        let attendance = fields.get("ATTENDED").map_or("*ALL", String::as_str);
-        if !["*ALL", "*INFO", "*DIAG", "*INQ"].contains(&kind)
-            || !["*ALL", "*YES", "*NO"].contains(&attendance)
-        {
-            return Err(invalid("Invalid reception type/attendance selection"));
-        }
-        if consume && (kind != "*ALL" || attendance != "*ALL") {
+        let selection = crate::messaging::Selection::parse(
+            fields.get("MSGTYPE").map_or("*ALL", String::as_str),
+            fields.get("ATTENDED").map_or("*ALL", String::as_str),
+            fields.get("SEV").map_or("0", String::as_str),
+        )?;
+        if consume && !selection.is_unfiltered() {
             return Err(invalid(
                 "Filtered selection is non-consuming; explicit confirmation cannot change its receipt selector",
             ));
@@ -147,19 +145,7 @@ impl Manager {
                 let message = store
                     .queue(&id)?
                     .into_iter()
-                    .filter(|m| {
-                        matches!(
-                            (kind, m.kind),
-                            ("*ALL", _)
-                                | ("*INFO", Kind::Informational)
-                                | ("*DIAG", Kind::Diagnostic)
-                                | ("*INQ", Kind::Inquiry)
-                        )
-                    })
-                    .filter(|m| {
-                        attendance == "*ALL"
-                            || (m.acknowledgement.is_some() == (attendance == "*YES"))
-                    })
+                    .filter(|m| selection.matches(m))
                     .find(|m| number.is_none_or(|n| m.number == n))
                     .cloned();
                 if let Some(mut m) = message {
@@ -265,6 +251,179 @@ fn received_row(
 mod tests {
     use super::super::tests::{fixture, send};
     use super::*;
+    #[test]
+    fn severity_selection_is_read_only_and_shared_by_display_and_reception() {
+        if crate::isolated_process_test(
+            "service::messages::receive::tests::severity_selection_is_read_only_and_shared_by_display_and_reception",
+        ) {
+            return;
+        }
+        let (root, _, manager, sender, operator, catalog) = fixture();
+        let mut ids = vec![];
+        for (key, kind, severity) in [
+            ("low", "*INFO", 0),
+            ("edge", "*DIAG", 40),
+            ("high", "*INFO", 99),
+            ("ask", "*INQ", 70),
+        ] {
+            let response = manager.execute(&sender, "SNDPGMMSG", &format!("TOMSGQ(QSYS/FIXTURE) MSGTYPE({kind}) SEV({severity}) KEY({key}) MSG('selection body')"), &catalog, None).unwrap();
+            ids.push(response.tables[0].rows[0][0].clone().unwrap());
+        }
+        manager
+            .execute(
+                &operator,
+                "L400ACKMSG",
+                &format!("MSGQ(QSYS/FIXTURE) MSGKEY({}) KEY(attended)", ids[1]),
+                &catalog,
+                None,
+            )
+            .unwrap();
+        let state = root.path().join(".messages/state.json");
+        let before = std::fs::read(&state).unwrap();
+        for (filter, expected) in [
+            ("SEV(40)", vec![1, 2, 3]),
+            ("SEV(99) MSGTYPE(*INFO)", vec![2]),
+            ("ATTENDED(*YES) SEV(40)", vec![1]),
+            ("ATTENDED(*NO) SEV(40)", vec![2, 3]),
+            ("MSGTYPE(*INQ) SEV(71)", vec![]),
+        ] {
+            let query = format!("MSGQ(QSYS/FIXTURE) {filter}");
+            let display = manager
+                .execute(&operator, "DSPMSG", &query, &catalog, None)
+                .unwrap();
+            assert_eq!(
+                display.tables[0]
+                    .rows
+                    .iter()
+                    .map(|row| row[0].clone().unwrap())
+                    .collect::<Vec<_>>(),
+                expected.iter().map(|i| ids[*i].clone()).collect::<Vec<_>>()
+            );
+            let received = manager
+                .execute(&operator, "RCVMSG", &query, &catalog, None)
+                .unwrap();
+            assert_eq!(received.tables[0].columns.len(), 10);
+            assert_eq!(
+                received.tables[0].rows[0][0].as_deref(),
+                expected.first().map(|i| ids[*i].as_str()).or(Some(""))
+            );
+        }
+        assert!(
+            manager
+                .execute(
+                    &operator,
+                    "DSPMSG",
+                    &format!("MSGQ(QSYS/FIXTURE) MSGKEY({}) SEV(1)", ids[0]),
+                    &catalog,
+                    None
+                )
+                .is_err()
+        );
+        for bad in [
+            "SEV(+1)",
+            "SEV(100)",
+            "SEV(1.0)",
+            "MSGTYPE(*ESCAPE)",
+            "ATTENDED(*UNKNOWN)",
+        ] {
+            for command in ["DSPMSG", "RCVMSG"] {
+                assert!(
+                    manager
+                        .execute(
+                            &operator,
+                            command,
+                            &format!("MSGQ(QSYS/FIXTURE) {bad}"),
+                            &catalog,
+                            None
+                        )
+                        .is_err()
+                );
+            }
+        }
+        assert_eq!(std::fs::read(state).unwrap(), before);
+    }
+    #[test]
+    fn severity_wait_skips_low_arrival_and_filtered_consumption_cannot_mutate_retired_receipt() {
+        if crate::isolated_process_test(
+            "service::messages::receive::tests::severity_wait_skips_low_arrival_and_filtered_consumption_cannot_mutate_retired_receipt",
+        ) {
+            return;
+        }
+        let (root, path, manager, sender, operator, catalog) = fixture();
+        terminal(&manager, &sender, &catalog, "low-existing");
+        let mut high = None;
+        let got = manager.receive_with(&operator,"MSGQ(QSYS/FIXTURE) MSGTYPE(*DIAG) SEV(90) WAIT(1)",&catalog,None,|| {
+            manager.execute(&sender,"SNDPGMMSG","TOMSGQ(QSYS/FIXTURE) MSGTYPE(*DIAG) KEY(low-arrival) MSG(low) SEV(89)",&catalog,None).unwrap();
+            high = Some(manager.execute(&sender,"SNDPGMMSG","TOMSGQ(QSYS/FIXTURE) MSGTYPE(*DIAG) KEY(high-arrival) MSG(high) SEV(90)",&catalog,None).unwrap().tables[0].rows[0][0].clone().unwrap());
+        }).unwrap();
+        assert_eq!(got.tables[0].rows[0][0].as_deref(), high.as_deref());
+        let high = high.unwrap();
+        let consume = format!("MSGQ(QSYS/FIXTURE) MSGKEY({high}) RMV(*YES) KEY(exact-receipt)");
+        let before = std::fs::read(root.path().join(".messages/state.json")).unwrap();
+        assert!(
+            manager
+                .execute(
+                    &operator,
+                    "RCVMSG",
+                    &format!("{consume} SEV(90)"),
+                    &catalog,
+                    None
+                )
+                .is_err()
+        );
+        assert_eq!(
+            std::fs::read(root.path().join(".messages/state.json")).unwrap(),
+            before
+        );
+        manager
+            .execute(
+                &operator,
+                "RCVMSG",
+                &format!("{consume} SEV(0)"),
+                &catalog,
+                None,
+            )
+            .unwrap();
+        crate::context::with_context(&sender.context, || {
+            super::super::super::authority::fixture_grant(
+                root.path(),
+                &path,
+                operator.peer.uid,
+                &operator.context.identity.profile,
+                crate::auth_granular::Grant::legacy(L400Authority::All),
+            )
+        })
+        .unwrap();
+        manager
+            .execute(
+                &operator,
+                "L400DLTMSG",
+                &format!("MSGQ(QSYS/FIXTURE) MSGKEY({high}) KEY(remove-history)"),
+                &catalog,
+                None,
+            )
+            .unwrap();
+        let retired = std::fs::read(root.path().join(".messages/state.json")).unwrap();
+        assert!(
+            manager
+                .execute(
+                    &operator,
+                    "RCVMSG",
+                    &format!("{consume} SEV(90)"),
+                    &catalog,
+                    None
+                )
+                .is_err()
+        );
+        let replay = manager
+            .execute(&operator, "RCVMSG", &consume, &catalog, None)
+            .unwrap();
+        assert_eq!(replay.tables[0].rows[0][9].as_deref(), Some("REMOVED"));
+        assert_eq!(
+            std::fs::read(root.path().join(".messages/state.json")).unwrap(),
+            retired
+        );
+    }
     fn terminal(manager: &Manager, sender: &Session, catalog: &RwLock<()>, key: &str) -> u64 {
         manager
             .execute(

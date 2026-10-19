@@ -7,6 +7,13 @@ los gates heredados UID/mensajes usaron Docker pese a la restricción de esta fa
 Se preservan sus resultados y se corrigen las afirmaciones de «sin contenedores»;
 la validación actual excluye esos drivers. No aceptación instalada/full.
 
+[D05BD](architecture/D05BD-message-selection.md), metadata75, añade selección
+compartida por tipo/atención/severidad mínima inclusiva en DSPMSG y RCVMSG no
+consumidor. La TUI conserva criterios al refrescar y revalidar acciones; confirma
+siempre por recibo explícito sin filtros de efecto. Formatos9/1/3 y ABI previos
+se conservan.1103 Rust,90 Python,23 checks nativos propios y RC local PASS;
+no cierre de mensajería/F05/ISO.
+
 [D05BC](architecture/D05BC-quiescent-message-backup.md) agrega captura/verificación/
 restore quiescente del componente de mensajes y esperas, con UID/NSS/catálogo/
 autoridad actuales, límites y destino ausente. Preserva bytes/digests/números;

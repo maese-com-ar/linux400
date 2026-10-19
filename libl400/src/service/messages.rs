@@ -356,7 +356,7 @@ impl Manager {
                 "MSG", "MSGTYPE", "TOMSGQ", "KEY", "MSGF", "MSGID", "SEV", "ARG1", "ARG2", "ARG3",
                 "ARG4", "ARG5", "ARG6", "ARG7", "ARG8",
             ],
-            "DSPMSG" => &["MSGQ", "MSGKEY"],
+            "DSPMSG" => &["MSGQ", "MSGKEY", "MSGTYPE", "ATTENDED", "SEV"],
             "SNDRPY" => &["MSGQ", "MSGKEY", "RPY", "KEY"],
             "L400ACKMSG" | "L400DLTMSG" => &["MSGQ", "MSGKEY", "KEY"],
             "L400RTNMSG" => &[
@@ -368,6 +368,15 @@ impl Manager {
         if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
             return Err(invalid("Unsupported message parameter"));
         }
+        let selection = if command == "DSPMSG" {
+            crate::messaging::Selection::parse(
+                fields.get("MSGTYPE").map_or("*ALL", String::as_str),
+                fields.get("ATTENDED").map_or("*ALL", String::as_str),
+                fields.get("SEV").map_or("0", String::as_str),
+            )?
+        } else {
+            crate::messaging::Selection::default()
+        };
         let spec = required(
             &fields,
             if command == "SNDPGMMSG" {
@@ -644,6 +653,7 @@ impl Manager {
                             .queue(&queue_id)?
                             .into_iter()
                             .filter(|m| number.is_none_or(|n| m.number == n))
+                            .filter(|m| selection.matches(m))
                             .map(|m| {
                                 vec![
                                     m.number.to_string(),

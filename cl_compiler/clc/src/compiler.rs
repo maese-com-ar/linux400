@@ -229,7 +229,7 @@ fn inquiry_call(command: &crate::ast::Command) -> String {
             "RCVMSG" => (
                 &[
                     "MSGQ", "MSGKEY", "RMV", "WAIT", "KEY", "MSGTYPE", "ATTENDED", "MSG", "RPY",
-                    "STATE", "KEYVAR", "DELIVERY",
+                    "STATE", "KEYVAR", "DELIVERY", "SEV",
                 ],
                 &["MSGQ"],
                 &[
@@ -2028,6 +2028,26 @@ unsigned int l400_finish_program(void){if(code[0]){printf("RETURN:%s\n",code);re
             Value::Variable("TYPE".into()),
         ));
         assert!(generate_execution(&alias).contains("This inquiry form is not implemented"));
+    }
+    #[test]
+    fn severity_receive_forwards_literal_and_variable_and_rejects_output_alias() {
+        for value in ["40", "&MINIMUM"] {
+            let ast=crate::parser::parse_file(&format!("PGM\nDCL VAR(&MINIMUM) TYPE(*CHAR) LEN(2) VALUE('40')\nDCL VAR(&TEXT) TYPE(*CHAR) LEN(128)\nRCVMSG MSGQ(QSYS/FIXMSG) SEV({value}) MSG(&TEXT)\nENDPGM\n")).unwrap();
+            let command = ast.commands.iter().find(|c| c.name == "RCVMSG").unwrap();
+            let generated = generate_execution(command);
+            assert!(generated.contains("SEV") && generated.contains("var_TEXT[0]=0"));
+            assert!(!generated.contains("This inquiry form is not implemented"));
+            if value == "&MINIMUM" {
+                let mut alias = command.clone();
+                alias.parameters.push(Parameter::Named(
+                    "STATE".into(),
+                    Value::Variable("MINIMUM".into()),
+                ));
+                assert!(
+                    generate_execution(&alias).contains("This inquiry form is not implemented")
+                );
+            }
+        }
     }
     #[test]
     fn consuming_receive_delivery_output_cannot_alias_selector() {

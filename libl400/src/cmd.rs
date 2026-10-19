@@ -18,7 +18,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 74;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 75;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -2777,6 +2777,13 @@ const MESSAGE_RECEIVE_PARAMS: &[CommandParameter] = &[
         default: "*ALL",
     },
     CommandParameter {
+        name: "SEV",
+        type_: "INT",
+        required: false,
+        values: "minimum inclusive decimal0..99; filtered reception is non-consuming",
+        default: "0",
+    },
+    CommandParameter {
         name: "MSGQ",
         type_: "QUAL",
         required: true,
@@ -2814,6 +2821,27 @@ const MESSAGE_RECEIVE_PARAMS: &[CommandParameter] = &[
 ];
 
 const INQUIRY_DISPLAY_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "MSGTYPE",
+        type_: "CHAR",
+        required: false,
+        values: "*ALL|*INFO|*DIAG|*INQ",
+        default: "*ALL",
+    },
+    CommandParameter {
+        name: "ATTENDED",
+        type_: "CHAR",
+        required: false,
+        values: "*ALL|*YES|*NO",
+        default: "*ALL",
+    },
+    CommandParameter {
+        name: "SEV",
+        type_: "INT",
+        required: false,
+        values: "minimum inclusive decimal0..99; filtered reception is non-consuming",
+        default: "0",
+    },
     CommandParameter {
         name: "MSGQ",
         type_: "QUAL",

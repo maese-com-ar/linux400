@@ -1,5 +1,47 @@
 # Punto de reanudación
 
+
+## 2026-10-19 — D05BD: selección compartida de mensajes
+
+Partida a57bc62d9f10706e6b8c79ec16638410c88beac6. [Contrato](../architecture/D05BD-message-selection.md)
+congelado antes de fuentes; metadata75. DSPMSG y RCVMSG no consumidor comparten
+tipo, atención y severidad mínima inclusiva0..99. Defaults neutros preservan
+orden y recibos; WAIT reautoriza y espera llegada coincidente. Consumo explícito
+rechaza filtros no neutros antes de ver recibos vivos/retirados; ABI10/9 columnas,
+formatos9/1/3, digest/ACK/retención/deps/lock no cambian. CL admite SEV literal y
+variable en recepción, conservando outputs y rechazos de alias.
+
+TUI conserva criterios al activar/refrescar/revalidar detalle/acciones y muestra
+selección. Filas fuera de criterio o atención concurrente purgan vista/tanda;
+efectos siguen por número/origen/KEY sin filtros. Precisión sobre observación
+previa: comandos DSPMSG con parámetros ya pasaban por CommandLine preservándolos;
+no se estableció pérdida ni se cambió routing del menú.
+
+PASS local1103 Rust distintos (694lib/76clc/9creator dentro total),90 Python,
+fmt/build/Clippy/terminal80x24 y RC. Siete unidades nuevas: dos selector (una
+matriz29088 predicados, no tests adicionales), dos servicio aislado, dos TUI,
+una CL. Native23 con UID propio: umbral40/99, filtros/negativos sin mutación,
+WAIT real que ignora98 y selecciona99, timeout, C/CL/CLI/TUI80/132, atención
+concurrente, reinicio y recibo retirado sin replay. Regresiones de severidad,
+backup y fixtures de catálogo PASS: severidad32, backup29, usuarios29, metadata44,
+auditoría31 y política21. Conteos separados, no acumulados al Rust. Binarios y
+logs verificados por SHA; prueba TUI ejecuta main real después del cargo test.
+Resultado formal/evidencia en `evidence/message-selection-20261019/VALIDATION.json`.
+
+Fallos iniciales preservados: respuesta mock de recibo usaba ANSWERED en vez de
+ATTENDED; dos suites fallaron693libPASS/1nuevoFAIL por falta de permiso Admin en
+fixture granular. El emisor tiene sólo message_sender tras migración, pese a
+su ALL legacy; supuesto previo corregido. Test final concede Admin sólo dentro
+del namespace sintético, después de verificar rechazo de filtro y ACK neutro;
+no hay cambio de autoridad del producto/host. Caso aislado y suite final PASS.
+No sumamos reruns/focused/RC a conteos, no repetimos batch35s ni restores previos.
+
+Sin contenedores nuevos, instalaciones, cambios de host/seguridad/credenciales,
+red/GitHub/cuotas/upload/main/tag/release. Quotas/upstream actuales UNKNOWN;
+PR17 draft se conserva para develop. No PostgreSQL actual, ISO instalada,
+ARM64/full/cgroups/foreignUID/Oracle ni aceptación completa. F05–F13 originales
+siguen abiertos, PostgreSQL actual/Db2 futuro, sin mover obligaciones a v2.
+
 Revisión: 2026-10-19. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
 **Corrección de alcance:** gates heredados UID/mensajes crearon contenedores pese
