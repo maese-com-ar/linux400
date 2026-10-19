@@ -7,6 +7,13 @@ los gates heredados UID/mensajes usaron Docker pese a la restricción de esta fa
 Se preservan sus resultados y se corrigen las afirmaciones de «sin contenedores»;
 la validación actual excluye esos drivers. No aceptación instalada/full.
 
+[D08C](architecture/D08C-runtime-job-metadata.md), metadata71, proyecta F4/ayuda
+y catálogo autenticado para números de job durables, conserva contratos legacy y
+expone ocho controles ya existentes. SBMJOB hereda cola/prioridad de JOBD sin
+sobreponer defaults del prompt. DSPJOBLOG distingue cancelación anterior al arranque
+sin inventar salida. Native C/CL y controles/reinicio verificados; RCVJOB positivo,
+políticas/recursos agregados y operación instalada siguen pendientes.
+
 [D05AX/D08B](architecture/D05AX-named-user-jobs.md), metadata70, integra jobs por
 perfil NSS con UID actual y autoridad previa intacta, catálogo/F4/CLI/CL/TUI.
 DSPCMD/WRKCMD ya consultan definiciones QSYS compiladas por servicio con autoridad

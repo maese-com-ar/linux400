@@ -31,6 +31,34 @@ use std::{
 fn invalid(message: impl ToString) -> io::Error {
     io::Error::other(message.to_string())
 }
+fn command_parameters(command: &str) -> &'static [&'static str] {
+    match command {
+        "L400DSPCUR" => &["CURSOR"],
+        "L400CTLCUR" => &["CURSOR", "ACTION", "REVIEW", "CONFIRM"],
+        "L400DSPSER" => &["SERIES"],
+        "L400CTLSER" => &["SERIES", "ACTION", "REVIEW", "CONFIRM"],
+        "L400CHGBUD" => &["SCOPE", "OBJ", "OBJID", "ASMB", "CONFIRM"],
+        "L400DSPBUD" => &["SCOPE", "OBJ", "OBJID"],
+        "L400DSPLEG" => &["JOB"],
+        "L400RCVLEG" => &["JOB", "LIBID", "REVIEW", "CONFIRM"],
+        "L400WRKSBS" => &[],
+        "L400DSPSBS" => &["SBS", "OBJID"],
+        "SBMJOB" => &[
+            "CMD", "JOB", "JOBQ", "JOBPTY", "JOBD", "RTGDTA", "AT", "TIMEZONE", "FOLD", "MISSED",
+            "GRACE", "REPEAT", "COUNT", "WINDOW",
+        ],
+        "WRKJOBQ" | "HLDJOBQ" | "RLSJOBQ" => &["JOBQ"],
+        "CHGJOBQ" => &["JOBQ", "MAXACT"],
+        "STRSBS" | "ENDSBS" => &["SBS"],
+        "CHGSBSD" => &["SBS", "MAXACT"],
+        "WRKACTJOB" => &[],
+        "WRKUSRJOB" => &["USER"],
+        "ENDJOB" => &["JOB", "OPTION"],
+        "RCVJOB" => &["JOB", "CONFIRM"],
+        _ => &["JOB"],
+    }
+}
+
 fn locked<T>(mutex: &Mutex<T>) -> io::Result<std::sync::MutexGuard<'_, T>> {
     mutex
         .lock()
@@ -459,31 +487,7 @@ impl Manager {
         crate::cl::validate_arguments(&request.arguments).map_err(invalid)?;
         let command = request.command.trim().to_ascii_uppercase();
         let fields = crate::cl::parse_fields(&request.arguments.join(" ")).map_err(invalid)?;
-        let allowed: &[&str] = match command.as_str() {
-            "L400DSPCUR" => &["CURSOR"],
-            "L400CTLCUR" => &["CURSOR", "ACTION", "REVIEW", "CONFIRM"],
-            "L400DSPSER" => &["SERIES"],
-            "L400CTLSER" => &["SERIES", "ACTION", "REVIEW", "CONFIRM"],
-            "L400CHGBUD" => &["SCOPE", "OBJ", "OBJID", "ASMB", "CONFIRM"],
-            "L400DSPBUD" => &["SCOPE", "OBJ", "OBJID"],
-            "L400DSPLEG" => &["JOB"],
-            "L400RCVLEG" => &["JOB", "LIBID", "REVIEW", "CONFIRM"],
-            "L400WRKSBS" => &[],
-            "L400DSPSBS" => &["SBS", "OBJID"],
-            "SBMJOB" => &[
-                "CMD", "JOB", "JOBQ", "JOBPTY", "JOBD", "RTGDTA", "AT", "TIMEZONE", "FOLD",
-                "MISSED", "GRACE", "REPEAT", "COUNT", "WINDOW",
-            ],
-            "WRKJOBQ" | "HLDJOBQ" | "RLSJOBQ" => &["JOBQ"],
-            "CHGJOBQ" => &["JOBQ", "MAXACT"],
-            "STRSBS" | "ENDSBS" => &["SBS"],
-            "CHGSBSD" => &["SBS", "MAXACT"],
-            "WRKACTJOB" => &[],
-            "WRKUSRJOB" => &["USER"],
-            "ENDJOB" => &["JOB", "OPTION"],
-            "RCVJOB" => &["JOB", "CONFIRM"],
-            _ => &["JOB"],
-        };
+        let allowed = command_parameters(&command);
         if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
             return Err(invalid("Unsupported scheduler parameter"));
         }
@@ -973,6 +977,10 @@ impl Manager {
                 .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
                 .open(self.root.join(format!(".scheduler/logs/{number}.log")));
             let mut bytes = Vec::new();
+            let cancelled_before_execution = job.state == JobState::Cancelled
+                && matches!(&job.result, Some(JobResult::Cancelled))
+                && job.process.is_none()
+                && store.session_binding(number)?.is_none();
             match file {
                 Ok(file) => {
                     if !file.metadata()?.is_file() {
@@ -982,6 +990,13 @@ impl Manager {
                     if bytes.len() > 256 * 1024 {
                         return Err(invalid("Job log exceeds response limit"));
                     }
+                }
+                Err(error)
+                    if error.kind() == io::ErrorKind::NotFound && cancelled_before_execution =>
+                {
+                    bytes.extend_from_slice(
+                        b"Cancelled before execution; no program output was produced",
+                    )
                 }
                 Err(error)
                     if error.kind() == io::ErrorKind::NotFound
@@ -1494,6 +1509,87 @@ mod execution_lifecycle_tests;
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn runtime_job_prompt_keys_match_the_actual_scheduler_parser() {
+        for command in [
+            "WRKACTJOB",
+            "WRKUSRJOB",
+            "WRKJOB",
+            "HLDJOB",
+            "RLSJOB",
+            "ENDJOB",
+            "WRKJOBQ",
+            "HLDJOBQ",
+            "RLSJOBQ",
+            "CHGJOBQ",
+            "STRSBS",
+            "ENDSBS",
+            "CHGSBSD",
+            "RCVJOB",
+            "DSPJOBLOG",
+            "SBMJOB",
+        ] {
+            let metadata = crate::cmd::runtime_command_metadata(command).unwrap();
+            let expected = command_parameters(command)
+                .iter()
+                .copied()
+                .collect::<std::collections::BTreeSet<_>>();
+            let actual = metadata
+                .parameter_names()
+                .into_iter()
+                .collect::<std::collections::BTreeSet<_>>();
+            assert_eq!(actual, expected, "{command}");
+        }
+    }
+    #[test]
+    fn cancelled_job_log_reports_no_execution_without_creating_output_or_hiding_other_missing_logs()
+    {
+        let (root, manager, session) = fixture();
+        let cancelled = submit(&manager, &session, "TRUE");
+        manager
+            .store
+            .lock()
+            .unwrap()
+            .cancel_pending(cancelled)
+            .unwrap();
+        let before = fs::read(root.path().join(".scheduler/state.json")).unwrap();
+        let result = request(
+            &manager,
+            &session,
+            "DSPJOBLOG",
+            &format!("JOB({cancelled})"),
+        )
+        .unwrap();
+        assert!(
+            result
+                .message
+                .contains("Cancelled before execution; no program output was produced")
+        );
+        assert_eq!(
+            before,
+            fs::read(root.path().join(".scheduler/state.json")).unwrap()
+        );
+        assert!(
+            !root
+                .path()
+                .join(format!(".scheduler/logs/{cancelled}.log"))
+                .exists()
+        );
+        let failed = submit(&manager, &session, "TRUE");
+        {
+            let mut store = manager.store.lock().unwrap();
+            assert_eq!(store.claim_next().unwrap().unwrap().number, failed);
+            store
+                .finish(
+                    failed,
+                    JobResult::LaunchError("synthetic missing output".into()),
+                )
+                .unwrap();
+        }
+        assert!(request(&manager, &session, "DSPJOBLOG", &format!("JOB({failed})")).is_err());
+    }
+
     use super::*;
     use std::time::{Duration, Instant};
     // Test-controlled native ELF, independent of host coreutils multicall dispatch.

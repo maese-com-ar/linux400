@@ -211,7 +211,7 @@ impl CommandLine {
             .first()
             .map(|value| value.to_uppercase())
             .unwrap_or_else(|| "WRKOBJ".to_string());
-        let Some(metadata) = l400::command_metadata(&action) else {
+        let Some(metadata) = self.prompt_metadata(&action) else {
             self.output = vec![format!(
                 "CPF0001 Command {action} has no prompt definition."
             )];
@@ -252,7 +252,7 @@ impl CommandLine {
             .prompt_command
             .clone()
             .unwrap_or_else(|| "WRKOBJ".to_string());
-        let metadata = l400::command_metadata(&command);
+        let metadata = self.prompt_metadata(&command);
 
         for field in &self.prompt_fields {
             if field.required && field.value.trim().is_empty() {
@@ -551,6 +551,14 @@ impl CommandLine {
         }
     }
 
+    fn prompt_metadata(&self, command: &str) -> Option<l400::CommandMetadata> {
+        if self.session.uses_runtime() {
+            l400::cmd::runtime_command_metadata(command)
+        } else {
+            l400::command_metadata(command).copied()
+        }
+    }
+
     fn command_tokens(&self) -> Vec<String> {
         tokenize_cl_command(&self.command)
     }
@@ -563,7 +571,7 @@ impl Screen for CommandLine {
             .as_deref()
             .unwrap_or_else(|| self.command.split_whitespace().next().unwrap_or(""));
         let mut help = Vec::new();
-        if let Some(metadata) = l400::command_metadata(name) {
+        if let Some(metadata) = self.prompt_metadata(name) {
             help.push(format!("{} - {}", metadata.name, metadata.text));
             if self.prompt_command.is_some()
                 && let Some(field) = self.prompt_fields.get(self.prompt_index)
@@ -582,12 +590,12 @@ impl Screen for CommandLine {
                 help.push(format!("Values: {}", parameter.values));
                 help.push(format!("Default: {}", parameter.default));
             }
-            help.extend(
-                metadata
-                    .examples()
-                    .iter()
-                    .map(|example| format!("Example: {example}")),
-            );
+            let examples = if self.session.uses_runtime() {
+                l400::cmd::runtime_command_examples(metadata.name)
+            } else {
+                metadata.examples()
+            };
+            help.extend(examples.iter().map(|example| format!("Example: {example}")));
         }
         help.extend(
             [
@@ -760,7 +768,7 @@ impl CommandLine {
     fn render_prompt(&self, frame: &mut Frame) {
         let area = crate::screens::screen_area(frame);
         let command = self.prompt_command.as_deref().unwrap_or_default();
-        let metadata = l400::command_metadata(command);
+        let metadata = self.prompt_metadata(command);
         let title = metadata.map_or(command, |meta| meta.text);
         classic::title(frame, area, "", &format!("{title} ({command})"));
         classic::line(
@@ -993,6 +1001,64 @@ mod tests {
         command.prompt_fields[0].value = "AGENT".into();
         assert!(command.finish_prompt());
         assert_eq!(command.command, "WRKUSRJOB USER(AGENT)");
+    }
+
+    #[test]
+    fn authenticated_job_prompts_and_examples_keep_numbers_distinct_from_legacy_pids() {
+        let root = tempfile::tempdir().unwrap();
+        let session = SessionContext::with_runtime(700100, root.path().join("not-connected.sock"));
+        let mut command = CommandLine::with_session(session);
+        command.command = "ENDJOB".into();
+        command.start_prompt();
+        assert_eq!(
+            command
+                .prompt_fields
+                .iter()
+                .map(|f| f.name)
+                .collect::<Vec<_>>(),
+            ["JOB", "OPTION"]
+        );
+        assert!(!command.finish_prompt());
+        command.prompt_fields[0].value = "123".into();
+        assert!(command.finish_prompt());
+        assert_eq!(command.command, "ENDJOB JOB(123) OPTION(*CNTRLD)");
+        let help = command.contextual_help().join("\n");
+        assert!(help.contains("ENDJOB JOB(1)"));
+        assert!(!help.contains("PID("));
+        command.command = "WRKACTJOB".into();
+        command.start_prompt();
+        assert!(command.prompt_fields.is_empty());
+        assert!(command.finish_prompt());
+        assert_eq!(command.command, "WRKACTJOB");
+        let mut legacy = CommandLine::with_session(SessionContext::new(700100));
+        legacy.command = "ENDJOB".into();
+        legacy.start_prompt();
+        assert!(legacy.prompt_fields.iter().any(|f| f.name == "PID"));
+        assert!(legacy.prompt_fields.iter().any(|f| f.name == "CONFIRM"));
+    }
+
+    #[test]
+    fn authenticated_submit_prompt_preserves_jobd_queue_and_priority_inheritance() {
+        let root = tempfile::tempdir().unwrap();
+        let session = SessionContext::with_runtime(700100, root.path().join("not-connected.sock"));
+        let mut command = CommandLine::with_session(session);
+        command.command = "SBMJOB CMD(CALL PGM(QGPL/QUICK)) JOBD(QGPL/MYDEF)".into();
+        command.start_prompt();
+        for name in ["JOBQ", "JOBPTY"] {
+            assert_eq!(
+                command
+                    .prompt_fields
+                    .iter()
+                    .find(|f| f.name == name)
+                    .unwrap()
+                    .value,
+                ""
+            );
+        }
+        assert!(command.finish_prompt());
+        assert!(command.command.contains("JOBD(QGPL/MYDEF)"));
+        assert!(!command.command.contains("JOBQ("));
+        assert!(!command.command.contains("JOBPTY("));
     }
 
     #[test]

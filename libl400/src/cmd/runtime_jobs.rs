@@ -1,0 +1,236 @@
+//! Authenticated scheduler projections; direct legacy definitions stay intact.
+use super::{CommandMetadata, CommandParameter, SUBMIT_JOB_PARAMS, command_metadata};
+
+const NUMBER: CommandParameter = CommandParameter {
+    name: "JOB",
+    type_: "DEC",
+    required: true,
+    values: "durable job number 1..18446744073709551615; never a process ID",
+    default: "",
+};
+const JOB: &[CommandParameter] = &[NUMBER];
+const QUEUE: CommandParameter = CommandParameter {
+    name: "JOBQ",
+    type_: "NAME",
+    required: false,
+    values: "registered plain job queue name",
+    default: "QBATCH",
+};
+const JOBQ: &[CommandParameter] = &[QUEUE];
+const MAXIMUM: CommandParameter = CommandParameter {
+    name: "MAXACT",
+    type_: "DEC",
+    required: true,
+    values: "positive u32 1..4294967295",
+    default: "",
+};
+const SBS: CommandParameter = CommandParameter {
+    name: "SBS",
+    type_: "NAME",
+    required: true,
+    values: "registered plain subsystem name",
+    default: "",
+};
+const SUBSYSTEM: &[CommandParameter] = &[SBS];
+const CHANGE_QUEUE: &[CommandParameter] = &[QUEUE, MAXIMUM];
+const CHANGE_SUBSYSTEM: &[CommandParameter] = &[SBS, MAXIMUM];
+const END: &[CommandParameter] = &[
+    NUMBER,
+    CommandParameter {
+        name: "OPTION",
+        type_: "CHAR",
+        required: false,
+        values: "*CNTRLD,*IMMED",
+        default: "*CNTRLD",
+    },
+];
+const RECONCILE: &[CommandParameter] = &[
+    NUMBER,
+    CommandParameter {
+        name: "CONFIRM",
+        type_: "CHAR",
+        required: true,
+        values: "*YES,*NO",
+        default: "*NO",
+    },
+];
+const fn submit_parameters() -> [CommandParameter; SUBMIT_JOB_PARAMS.len()] {
+    let mut result = [SUBMIT_JOB_PARAMS[0]; SUBMIT_JOB_PARAMS.len()];
+    let mut at = 0;
+    while at < result.len() {
+        result[at] = SUBMIT_JOB_PARAMS[at];
+        at += 1;
+    }
+    result[0].values = "CALL PGM(...) to an existing permanent cataloged program";
+    result[2].values = "plain queue name; blank inherits JOBD queue or QBATCH without JOBD";
+    result[2].default = "";
+    result[3].values = "1..99; blank inherits JOBD priority or 50 without JOBD";
+    result[3].default = "";
+    result
+}
+const SUBMIT: [CommandParameter; SUBMIT_JOB_PARAMS.len()] = submit_parameters();
+
+pub(super) const HLDJOBQ: CommandMetadata = CommandMetadata {
+    name: "HLDJOBQ",
+    text: "Hold durable queue dispatch; existing jobs retain their lifecycle",
+    authority: "current JOBQ *ALL",
+    parameters: JOBQ,
+};
+pub(super) const RLSJOBQ: CommandMetadata = CommandMetadata {
+    name: "RLSJOBQ",
+    text: "Release durable queue dispatch",
+    authority: "current JOBQ *ALL",
+    parameters: JOBQ,
+};
+pub(super) const CHGJOBQ: CommandMetadata = CommandMetadata {
+    name: "CHGJOBQ",
+    text: "Change durable queue maximum active jobs",
+    authority: "current JOBQ *ALL",
+    parameters: CHANGE_QUEUE,
+};
+pub(super) const STRSBS: CommandMetadata = CommandMetadata {
+    name: "STRSBS",
+    text: "Enable durable subsystem dispatch",
+    authority: "current SBSD *ALL",
+    parameters: SUBSYSTEM,
+};
+pub(super) const ENDSBS: CommandMetadata = CommandMetadata {
+    name: "ENDSBS",
+    text: "Disable durable subsystem dispatch; existing jobs are preserved",
+    authority: "current SBSD *ALL",
+    parameters: SUBSYSTEM,
+};
+pub(super) const CHGSBSD: CommandMetadata = CommandMetadata {
+    name: "CHGSBSD",
+    text: "Change durable subsystem maximum active jobs",
+    authority: "current SBSD *ALL",
+    parameters: CHANGE_SUBSYSTEM,
+};
+pub(super) const RCVJOB: CommandMetadata = CommandMetadata {
+    name: "RCVJOB",
+    text: "Acknowledge a reviewed interrupted attempt; inspect effects, never replay",
+    authority: "current JOBQ *ALL + CONFIRM(*YES)",
+    parameters: RECONCILE,
+};
+pub(super) const DSPJOBLOG: CommandMetadata = CommandMetadata {
+    name: "DSPJOBLOG",
+    text: "Display authorized durable job output and bounded command history",
+    authority: "own job or current JOBQ *ALL",
+    parameters: JOB,
+};
+
+pub fn runtime_command_metadata(name: &str) -> Option<CommandMetadata> {
+    let mut metadata = *command_metadata(name)?;
+    match metadata.name {
+        "WRKACTJOB" => {
+            metadata.text = "Work with authorized active durable attempts";
+            metadata.authority = "own job or current JOBQ *ALL";
+            metadata.parameters = &[];
+        }
+        "WRKJOB" | "HLDJOB" | "RLSJOB" => {
+            metadata.text = match metadata.name {
+                "WRKJOB" => "Display one authorized durable job by number",
+                "HLDJOB" => "Hold an authorized durable job by number",
+                _ => "Release an authorized durable job by number",
+            };
+            metadata.authority = "own job or current JOBQ *ALL";
+            metadata.parameters = JOB;
+        }
+        "ENDJOB" => {
+            metadata.text = "End an authorized durable job by number";
+            metadata.authority = "own job or current JOBQ *ALL";
+            metadata.parameters = END;
+        }
+        "WRKJOBQ" => {
+            metadata.text = "Display registered durable queue dispatch configuration";
+            metadata.authority = "current JOBQ *USE";
+            metadata.parameters = JOBQ;
+        }
+        "SBMJOB" => {
+            metadata.text = "Submit an existing cataloged CALL program durably; blank queue and priority inherit JOBD";
+            metadata.parameters = &SUBMIT;
+        }
+        _ => {}
+    }
+    Some(metadata)
+}
+pub fn runtime_command_examples(name: &str) -> &'static [&'static str] {
+    match name.trim().to_ascii_uppercase().as_str() {
+        "WRKACTJOB" => &["WRKACTJOB"],
+        "WRKJOB" => &["WRKJOB JOB(1)"],
+        "HLDJOB" => &["HLDJOB JOB(1)"],
+        "RLSJOB" => &["RLSJOB JOB(1)"],
+        "ENDJOB" => &["ENDJOB JOB(1) OPTION(*CNTRLD)"],
+        "WRKJOBQ" => &["WRKJOBQ JOBQ(QBATCH)"],
+        "HLDJOBQ" => &["HLDJOBQ JOBQ(QBATCH)"],
+        "RLSJOBQ" => &["RLSJOBQ JOBQ(QBATCH)"],
+        "CHGJOBQ" => &["CHGJOBQ JOBQ(QBATCH) MAXACT(1)"],
+        "STRSBS" => &["STRSBS SBS(QBATCHSBS)"],
+        "ENDSBS" => &["ENDSBS SBS(QBATCHSBS)"],
+        "CHGSBSD" => &["CHGSBSD SBS(QBATCHSBS) MAXACT(1)"],
+        "RCVJOB" => &["RCVJOB JOB(1) CONFIRM(*YES)"],
+        "DSPJOBLOG" => &["DSPJOBLOG JOB(1)"],
+        "SBMJOB" => &["SBMJOB CMD(CALL PGM(QGPL/MYPGM)) JOB(MYJOB)"],
+        _ => command_metadata(name).map_or(&[], CommandMetadata::examples),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn runtime_identity_and_submit_defaults_do_not_change_legacy_contracts() {
+        assert!(
+            command_metadata("WRKACTJOB")
+                .unwrap()
+                .parameter_names()
+                .contains(&"PID")
+        );
+        assert!(
+            runtime_command_metadata("WRKACTJOB")
+                .unwrap()
+                .parameters
+                .is_empty()
+        );
+        assert!(
+            command_metadata("ENDJOB")
+                .unwrap()
+                .parameter_names()
+                .contains(&"CONFIRM")
+        );
+        let runtime = runtime_command_metadata("ENDJOB").unwrap();
+        assert_eq!(runtime.parameter_names(), ["JOB", "OPTION"]);
+        assert!(runtime.parameters[0].required);
+        assert_eq!(runtime.parameters[0].type_, "DEC");
+        assert_eq!(runtime.parameters[1].default, "*CNTRLD");
+        assert!(command_metadata("ENDJOB").unwrap().examples()[0].contains("PID("));
+        assert!(!runtime_command_examples("ENDJOB")[0].contains("PID("));
+        let submit = runtime_command_metadata("SBMJOB").unwrap();
+        for (name, legacy) in [("JOBQ", "QBATCH"), ("JOBPTY", "50")] {
+            assert_eq!(
+                command_metadata("SBMJOB")
+                    .unwrap()
+                    .parameters
+                    .iter()
+                    .find(|p| p.name == name)
+                    .unwrap()
+                    .default,
+                legacy
+            );
+            assert_eq!(
+                submit
+                    .parameters
+                    .iter()
+                    .find(|p| p.name == name)
+                    .unwrap()
+                    .default,
+                ""
+            );
+        }
+        assert_eq!(
+            runtime_command_metadata("CALL"),
+            command_metadata("CALL").copied()
+        );
+        assert!(runtime_command_metadata("UNKNOWNL400COMMAND").is_none());
+    }
+}

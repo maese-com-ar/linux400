@@ -102,15 +102,17 @@ fn definition(session: &Session, metadata: &CommandMetadata) -> io::Result<Vec<O
     if stable(&before) != stable(&after) || stable(&after) != stable(&current) {
         return Err(invalid("Command catalog entry changed during read"));
     }
+    let view =
+        crate::cmd::runtime_command_metadata(metadata.name).expect("known shared definition");
     Ok([
         "QSYS".into(),
-        metadata.name.into(),
+        view.name.into(),
         String::from_utf8(id).map_err(io::Error::other)?,
         COMMAND_METADATA_SCHEMA_VERSION.to_string(),
-        metadata.linux400_level().into(),
-        metadata.status().into(),
-        metadata.authority.into(),
-        metadata.text.into(),
+        view.linux400_level().into(),
+        view.status().into(),
+        view.authority.into(),
+        view.text.into(),
     ]
     .into_iter()
     .map(Some)
@@ -201,11 +203,13 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
     let mut definitions = Vec::new();
     let mut rows = Vec::new();
     for metadata in COMMAND_METADATA {
+        let view =
+            crate::cmd::runtime_command_metadata(metadata.name).expect("known shared definition");
         if !(if prefix {
             metadata.name.starts_with(&name)
         } else {
             metadata.name == name
-        }) || (authority != "*ALL" && !metadata.authority.eq_ignore_ascii_case(&authority))
+        }) || (authority != "*ALL" && !view.authority.eq_ignore_ascii_case(&authority))
             || (status != "*ALL"
                 && !metadata.status().eq_ignore_ascii_case(&status)
                 && !metadata.linux400_level().eq_ignore_ascii_case(&status))
@@ -214,7 +218,7 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
         }
         match definition(session, metadata) {
             Ok(row) => {
-                definitions.push(metadata);
+                definitions.push(view);
                 rows.push(row);
             }
             Err(error)
@@ -270,8 +274,7 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
         });
         tables.push(ResultTable {
             columns: vec!["COMMAND".into()],
-            rows: metadata
-                .examples()
+            rows: crate::cmd::runtime_command_examples(metadata.name)
                 .iter()
                 .map(|e| vec![Some((*e).into())])
                 .collect(),

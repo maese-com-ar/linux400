@@ -8,6 +8,36 @@ esas corridas son incorrectas; archivos originales preservados. Ver [incidente y
 continuación local](cloud-validation-scope-correction-20261019.md). Usar sólo
 run-local-gates.py; sonda UID Docker y matriz927 quedan fuera de esta fase.
 
+## Jobs durables: prompting y catálogo por contexto —2026-10-19
+
+Base57e0b10da7b7e12dc4e7c585026eaa88ac7775d9, árbol
+e42ec747587e7d63957e24a5dcb6b1023487db8c,590 entradas. Checkpoint previo
+linux400-named-user-jobs-incremental-20261019.tar.gz,613581 bytes,
+SHA256038d56e2ddd2f1a6a4ff240e5a86f4be1e4ac345f20fc226cf5f972044fc2b65,
+restaurado independientemente.46 archivos/42 checkpoints y bd45189 preservados;
+reserva256MiB intacta. Aviso de desconexión18:59: acceso observado19:00 al mismo
+host c741dac757dc/worktree y sin suites activas; no se duplicó prueba por el aviso.
+Esto no atribuye causa ni recuperación del proveedor.
+
+[D08C](../architecture/D08C-runtime-job-metadata.md), metadata71: F4/ayuda y
+DSPCMD/WRKCMD usan contratos de jobs durables en sesión autenticada; legacy
+conserva PID/defaults originales. Ocho controles existentes llegan al catálogo y
+aliases. SBMJOB deja cola/prioridad vacías para heredar JOBD; prueba nativa con
+cola propia/prioridad7 verifica captura y ejecución. DSPJOBLOG explica cancelación
+sin ejecución ni salida, sólo cuando no hay proceso ni binding; no crea archivos.
+
+44 checks nativos nuevos y29 de regresión same UID/C/CL/CLI/reinicio, sin contar
+reruns. FAILs iniciales preservados:24 checks y ENOENT de log cancelado, luego
+ubicación inicial de unidad fuera de módulo. Se corrigen antes de gates finales.
+RCVJOB positivo interrumpido NO EJECUTADO; la negativa no lo sustituye. PASS final:1051 Rust (649lib/74clc/9creador),90 Python, formato/build/Clippy,
+terminal80x24 y RC local. Cinco unidades nuevas dentro del total; hashes nativos
+coinciden tras RC, sin repetir suites. Evidencia/hashes/gates en VALIDATION.json.
+
+Sin deps/lock/protocolo/storage nuevos ni contenedores/instalación/host/red.
+PG vigente, Db2 futuro; ISO/PG actuales/full/ARM64 protegido/cgroups/UID ajena/
+Oracle y cuotas actuales sin calificar. Continuar F05–F13 y checkpoint sin detener
+el desarrollo por bloque; no main/tag/release ni cambios remotos en esta fase.
+
 ## Continuación original: jobs por perfil y catálogo autenticado —2026-10-19
 
 Basebd45189d96d6668a754d79c24726602fbf28f3e4, árbol

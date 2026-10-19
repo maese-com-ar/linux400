@@ -1,3 +1,6 @@
+mod runtime_jobs;
+pub use runtime_jobs::{runtime_command_examples, runtime_command_metadata};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CommandParameter {
     pub name: &'static str,
@@ -15,7 +18,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 70;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 71;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -41,7 +44,8 @@ impl CommandMetadata {
             | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN"
             | "L400DSPSESSIONLOG" | "L400DSPWAIT" | "L400DSPJRN" | "L400JRNRCV" | "L400SPOOL"
             | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ"
-            | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" => "L2",
+            | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ"
+            | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -3255,6 +3259,14 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         authority: "*USE",
         parameters: NO_PARAMS,
     },
+    runtime_jobs::HLDJOBQ,
+    runtime_jobs::RLSJOBQ,
+    runtime_jobs::CHGJOBQ,
+    runtime_jobs::STRSBS,
+    runtime_jobs::ENDSBS,
+    runtime_jobs::CHGSBSD,
+    runtime_jobs::RCVJOB,
+    runtime_jobs::DSPJOBLOG,
     CommandMetadata {
         name: "HLDJOB",
         text: "Hold job",
