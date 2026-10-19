@@ -5,7 +5,10 @@ Revisión: 2026-10-19. Linux/400 dispone de una base de ejecución y desarrollo 
 [D05AU](architecture/D05AU-keyed-bounded-receive.md), metadata68, añade recibo
 keyed HEX/MAXLEN antes del efecto y espera cooperativa con NSS/permisos/ID por
 poll. Legacy conserva formato; C/COBOL/CL, cancelación, catálogo/restart verificados.
-No nueva proyección de salidas CL keyed, ABI general ni aceptación instalada.
+[D07M](architecture/D07M-cl-keyed-projection.md) añade salidas locales typed
+HEXVAR/KEYVAR/LENVAR en CL C: un RPC acotado, staging completo y preservación
+de los tres valores ante error. Native SRC/CALL/restart y canarios verificados;
+ABI general y aceptación instalada permanecen abiertas.
 
 [D05AT](architecture/D05AT-dtaq-health-lifetime.md) conserva el bloqueo por
 persistencia incierta de DTAQ entre requests aunque se descarte el último handle.

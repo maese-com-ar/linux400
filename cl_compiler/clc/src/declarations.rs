@@ -164,6 +164,7 @@ fn fifo_lengths(commands: &[Command]) -> BTreeSet<String> {
     commands
         .iter()
         .filter(|c| c.name == "RCVDTAQ" && named(c, "HEXVAR").is_some())
+        .filter(|c| named(c, "KEYHEX").is_none() && named(c, "KEYVAR").is_none())
         .filter_map(|c| match named(c, "LENVAR") {
             Some(Value::Variable(v)) => Some(v.clone()),
             _ => None,
@@ -313,7 +314,7 @@ pub fn validate(commands: &[Command], formals: &[String]) -> Result<(), (usize, 
             "RCVMSG" => &["KEYVAR", "STATE", "MSG", "RPY", "DELIVERY"],
             "L400WAITMSG" => &["RPY", "STATE"],
             "SNDPGMMSG" => &["KEYVAR"],
-            "RCVDTAQ" => &["HEXVAR", "LENVAR"],
+            "RCVDTAQ" => &["HEXVAR", "KEYVAR", "LENVAR"],
             _ => &[],
         };
         for key in outputs {

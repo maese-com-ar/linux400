@@ -2,6 +2,7 @@ mod arithmetic;
 mod assignment;
 mod data_area;
 mod fifo;
+mod keyed;
 mod numeric;
 mod parameters;
 use crate::ast::{Parameter, RelationalOperator, Value};
@@ -646,6 +647,9 @@ fn condition_to_c(
 }
 
 fn generate_execution(command: &crate::ast::Command) -> String {
+    if keyed::projection(command) {
+        return keyed::call(command);
+    }
     if fifo::projection(command) {
         return fifo::call(command);
     }
@@ -1102,6 +1106,7 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
 
     let mut data_area_targets = data_area_destinations(ast).unwrap_or_default();
     data_area_targets.extend(fifo::destinations(ast).unwrap_or_default());
+    data_area_targets.extend(keyed::destinations(ast).unwrap_or_default());
     let scalar_specs = crate::declarations::specs(ast);
     let declarations = declared_variables
         .iter()
@@ -1198,6 +1203,7 @@ impl Compiler {
         parameters::validate(&ast)?;
         data_area_destinations(&ast)?;
         fifo::destinations(&ast)?;
+        keyed::destinations(&ast)?;
 
         println!(
             "AST procesado exitosamente: {} comandos",
@@ -1224,7 +1230,7 @@ impl Compiler {
             if has_numeric_conditions(&ast.statements, &collect_numeric_variables(&ast)) {
                 return Err("Exact numeric conditions require the C backend; LLVM lowering is not implemented".into());
             }
-            if ast.commands.iter().any(|command|fifo::projection(command) || matches!(command.name.as_str(),"RCVMSG"|"L400WAITMSG"|"SNDRPY"|"DSPMSG"|"L400ACKMSG"|"L400DLTMSG"|"L400RTNMSG"|"CRTMSGQ"|"DLTMSGQ"|"MONMSG") || (command.name=="RTVDTAARA" && named_param(command,"CLVAR").is_some()) || (command.name=="SNDPGMMSG" && (named_param(command,"MSGF").is_some() || named_param(command,"MSGID").is_some() || named_param(command,"TOMSGQ").is_some() || matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind.eq_ignore_ascii_case("*INQ") || kind.eq_ignore_ascii_case("*ESCAPE"))))) {
+            if ast.commands.iter().any(|command|fifo::projection(command) || keyed::projection(command) || matches!(command.name.as_str(),"RCVMSG"|"L400WAITMSG"|"SNDRPY"|"DSPMSG"|"L400ACKMSG"|"L400DLTMSG"|"L400RTNMSG"|"CRTMSGQ"|"DLTMSGQ"|"MONMSG") || (command.name=="RTVDTAARA" && named_param(command,"CLVAR").is_some()) || (command.name=="SNDPGMMSG" && (named_param(command,"MSGF").is_some() || named_param(command,"MSGID").is_some() || named_param(command,"TOMSGQ").is_some() || matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(kind)|Value::StringLiteral(kind)) if kind.eq_ignore_ascii_case("*INQ") || kind.eq_ignore_ascii_case("*ESCAPE"))))) {
                 return Err("Authenticated messages and MONMSG require the C backend; LLVM lowering is not implemented".into());
             }
             use crate::codegen::CodeGenerator;

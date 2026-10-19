@@ -2,6 +2,39 @@
 
 Revisión: 2026-10-19. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## CL: proyección de salida keyed —2026-10-19
+
+Based057264c93863c6b7d36eef989a0d80d7bd375d6, árbol
+08d13d4aa333969771a45c31c5a098b2c856358a,564 entradas. Delta previo421328bytes,
+SHA256e18e95917d1b1b8266d67d203421d210f3c3e2a64eb48fa91b85e44dbf855881,
+restaurado fsck/blobs/modos/SHA256. Preservados38 archivos/34 checkpoints,
+fuentes paralelas/once staged/reserva256MiB;54 commits originales aún ausentes.
+
+[D07M](../architecture/D07M-cl-keyed-projection.md): RCVDTAQ KEYHEX/RCVFMT(*HEX)
+proyecta HEXVAR/KEYVAR/LENVAR locales, CHAR explícitos y contador INT/DEC(p0).
+Preflight de key/capacidad antes de enviar, un RPC con MAXLEN derivado o literal,
+staging/validación de diez campos y copia conjunta sólo tras éxito completo.
+Errores/límite/timeout conservan los tres valores, sin retry. Formales de salida,
+aliases, tipos/keywords/límites inválidos fallan antes de artefactos. Metadata68
+y ABI pública intactos; FIFO conserva clear/sentinel anterior. LLVM sin soporte.
+
+PASS:1020 Rust (637 lib,68 clc;3 unidades nuevas),90 Python,51 checks nativos
+actual UID,55 canarios de C generado normal/ASan/UBSan con stubs explícitos.
+Incluye seis comparadores/peek, key dinámico, DEC, límites, timeout/productor,
+ID revisado, errores sin mutación,23 rechazos/artefactos, SRC/CALL/reemplazo/restart.
+Detalles de regresiones/gates en VALIDATION.json. Corridas iniciales retenidas:
+Clippy, formato del arnés y literales sin comillas plegados a mayúsculas; se
+corrigieron fixtures sin relajar reglas de ID/tipos. No se suman repeticiones.
+
+Revalidación readonly ISO: QEMU/xorriso/grub/apk/cpio/mksquashfs/musl-gcc e imagen
+local ausentes, /dev/kvm ausente. PG actual sin herramientas/instancia. Bajo
+restricción vigente no se instalan ni crean contenedores: NO EJECUTADO, no cuota.
+No host/seguridad/deps/credenciales/red/GitHub/uploads/main/tag/release. Develop
+futuro/PR17 draft intactos; cuotas actuales desconocidas. ARM64 protegido/full/
+BPF/ZFS/cgroups/UID ajena real/ISO/install/persist/reboot/Oracle sin calificar.
+Continuar alcance original F05/F06–F13, ABI/lenguajes/recursos/políticas/registros/
+retención/recovery/migración/backups integrados; sin cierre por lote ni cifra Rust.
+
 ## Keyed MAXLEN/HEX y espera cooperativa —2026-10-19
 
 Base766fbb31554ac6c9150623467a6367010db470b1, árbol

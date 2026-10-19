@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 
 pub(super) fn projection(command: &crate::ast::Command) -> bool {
     command.name == "RCVDTAQ"
+        && named_param(command, "KEYHEX").is_none()
+        && named_param(command, "KEYVAR").is_none()
         && (named_param(command, "HEXVAR").is_some() || named_param(command, "LENVAR").is_some())
 }
 fn literal(value: &Value) -> Option<String> {
