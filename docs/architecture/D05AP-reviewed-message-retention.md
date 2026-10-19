@@ -1,5 +1,10 @@
 # D05AP — Retención explícita de historial por cantidad
 
+Continuación posterior [D05AV](D05AV-ack-time-retention.md): schema8 añade fecha
+del primer ACK nuevo y corte temporal optativo BEFORE. Sin BEFORE conserva el
+contrato por cantidad descrito aquí; la historia sin fecha no adquiere una edad
+inventada. El automatismo sigue pendiente.
+
 Continuación original F05/R06, baseccd3e0bcff58a08f65f17c4c6bc2b20754c540e0.
 L400RTNMSG conserva KEEP(0..64) mensajes atendidos más recientes según secuencia
 de la cola. No interpreta secuencia como edad, usa relojes, inventa un plazo ni

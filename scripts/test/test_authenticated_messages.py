@@ -454,7 +454,7 @@ int main(void) {
                 verify("CL MSGF send returns number and copies diagnostic type", cl_message["STATE"] == "DIAGNOSTIC" and cl_message["NUMBER"] in application.stdout and cl_message["FROM_UID"] == "1001")
                 snapshot = json.loads(run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout)
                 msgf_record = next(m for m in snapshot["inquiries"] if m["number"] == int(msgf_number))
-                verify("MSGF source persists explicit catalog and definition IDs", snapshot["version"] == 6 and msgf_record["source"]["Definition"]["message_id"] == "APP0001" and len(msgf_record["source"]["Definition"]["file_id"]) == 32)
+                verify("MSGF source persists explicit catalog and definition IDs", snapshot["version"] == 8 and msgf_record["source"]["Definition"]["message_id"] == "APP0001" and len(msgf_record["source"]["Definition"]["file_id"]) == 32)
             if args.cpf_monitors:
                 def monitor_program(binary):
                     return run("docker", "exec", "--user", "1001:1001", "-e", "L400_RUNTIME_SOCKET=/run/probe/runtime.sock", "-e", "L400_USER=ROOT", name, "/opt/"+binary, check=False)

@@ -41,6 +41,12 @@ pub struct Retired {
     pub submission_digest: String,
     pub reply: Option<RetiredReply>,
     pub acknowledgement: Acknowledgement,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "super::timing::optional_millis"
+    )]
+    pub acknowledged_at_ms: Option<u64>,
     pub removal: Acknowledgement,
 }
 impl Retired {
@@ -67,6 +73,7 @@ impl Retired {
                 .acknowledgement
                 .clone()
                 .ok_or_else(|| invalid("Confirm receipt before deleting message history"))?,
+            acknowledged_at_ms: message.acknowledged_at_ms,
             removal: Acknowledgement {
                 actor,
                 key: key.into(),

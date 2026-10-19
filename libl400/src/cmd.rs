@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 68;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 69;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -3096,7 +3096,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "L400RTNMSG",
-        text: "Review/apply cardinality retention of attended history; preserve dedup",
+        text: "Review/apply attended history retention by count and optional ACK time",
         authority: "*ALL queue + *USE library",
         parameters: &[
             CommandParameter {
@@ -3118,6 +3118,13 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
                 type_: "UINT",
                 required: true,
                 values: "0..64 newest attended messages",
+                default: "",
+            },
+            CommandParameter {
+                name: "BEFORE",
+                type_: "UINT",
+                required: false,
+                values: "exclusive UNIX milliseconds of ACK; unknown times protected",
                 default: "",
             },
             CommandParameter {

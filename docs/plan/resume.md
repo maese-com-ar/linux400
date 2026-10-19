@@ -2,6 +2,46 @@
 
 Revisión: 2026-10-19. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+**Corrección de alcance:** gates heredados UID/mensajes crearon contenedores pese
+a la restricción vigente. Las afirmaciones anteriores de «sin contenedores» para
+esas corridas son incorrectas; archivos originales preservados. Ver [incidente y
+continuación local](cloud-validation-scope-correction-20261019.md). Usar sólo
+run-local-gates.py; sonda UID Docker y matriz927 quedan fuera de esta fase.
+
+## Mensajes: fecha de ACK y corte explícito —2026-10-19
+
+Base9dca202e8cb97ded665ebdda7491019851c55acc, árbol
+7b6669d2ceef63656fdcfe4c4c029fa0c58df84f,570 entradas. Delta previo486670bytes,
+SHA256147f3ccba6c58e06ed9aaf0b4dda142698c9427fdf2fb774e44e79a086593bd1,
+restaurado fsck/blobs/modos/SHA256. Preservados40 archivos/36 checkpoints,
+fuentes paralelas/once staged/reserva256MiB;54 commits originales aún ausentes.
+
+[D05AV](../architecture/D05AV-ack-time-retention.md), mensajes8/metadata69:
+primer ACK nuevo registra UNIXms observado; fallo de reloj antes del efecto y
+retry conserva original. Migración1..7 preserva fecha desconocida sin fabricarla.
+BEFORE optativo en L400RTNMSG compara ACK estrictamente anterior, después de
+proteger KEEP por secuencia. Desconocidos/iguales/posteriores/entregas vivas
+protegidos; plan vincula cutoff y APPLY/retry reautoriza, un commit atómico.
+Sin BEFORE conserva cardinalidad/formas/digest previos. No timer/política elegida,
+reloj confiable/exactly-once ni ABI/deps nuevas. Validación estricta de schema8.
+
+PASS:1033 Rust (644 lib,74 clc;7 unidades nuevas),90 Python,27 checks nativos
+actual UID con reloj observado, cutoff0/exacto, parámetros, KEEP/review/conflicto,
+CLI/CL, procedencia, retry/restart y migración sintética. Retención cardinal26 y
+gates locales en VALIDATION.json. Matriz Docker927 fuera de alcance vigente,
+preservada con corrección. Prueba nueva detectó
+texto CLI/CL sin las columnas temporales: re-render corregido y probado. Logs
+iniciales retenidos; enmiendas de fixtures schema5/6/7/unknown8 explícitas, con
+fuentes/SHA originales, sin relajar decoder ni sumar corridas parciales.
+
+Sin instalaciones/credenciales/remotos/main/tag/release. El incidente de
+contenedores se corrige arriba; no repetir ni ampliar esa ejecución. Develop
+futuro/PR17 draft intactos. PG actual e ISO local siguen
+NO EJECUTADO por inputs ausentes bajo restricción vigente, cuotas desconocidas.
+ARM64 protegido/full/BPF/ZFS/cgroups/UID ajena real/ISO/install/persist/reboot/
+Oracle no calificados. Continuar F05/F06–F13 original: recursos/políticas/logs,
+automatismo, ABI/lenguajes/recovery/migración y backups coordinados.
+
 ## CL: VALUE lógico —2026-10-19
 
 Based21bf49b9374fa6177d3cccbeab16f75bbb35298, árbol

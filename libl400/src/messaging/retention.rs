@@ -1,6 +1,11 @@
-//! Explicit reviewed cardinality retention; no timer or dedup-key expiration.
+//! Explicit reviewed retention; no timer or dedup-key expiration.
 use super::*;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RetentionPolicy {
+    pub keep: u8,
+    pub before_ack_ms: Option<u64>,
+}
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RetentionDecision {
@@ -9,12 +14,20 @@ pub struct RetentionDecision {
     pub key: String,
     pub plan: String,
     pub keep: u8,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "super::timing::optional_millis"
+    )]
+    pub before_ack_ms: Option<u64>,
     pub numbers: Vec<u64>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RetentionPlan {
     pub queue_id: String,
     pub keep: u8,
+    pub before_ack_ms: Option<u64>,
+    pub unknown_time: usize,
     pub digest: String,
     pub numbers: Vec<u64>,
     pub protected: usize,
@@ -38,6 +51,7 @@ pub(super) fn validate(state: &Snapshot) -> io::Result<()> {
         batch.actor.validate()?;
         token(&batch.key)?;
         if batch.keep > 64
+            || (state.version < 8 && batch.before_ack_ms.is_some())
             || !retired::valid_digest(&batch.plan)
             || batch.numbers.is_empty()
             || batch.numbers.len() > QUEUE_CAPACITY
@@ -54,6 +68,9 @@ pub(super) fn validate(state: &Snapshot) -> io::Result<()> {
                 || m.queue_id != batch.queue_id
                 || m.removal.actor != batch.actor
                 || m.removal.key != batch.key
+                || batch
+                    .before_ack_ms
+                    .is_some_and(|cutoff| m.acknowledged_at_ms.is_none_or(|time| time >= cutoff))
             {
                 return Err(invalid("Retention decision/tombstone mismatch"));
             }
@@ -71,9 +88,27 @@ impl Store {
         actor: &Actor,
         blocked: &BTreeSet<u64>,
     ) -> io::Result<RetentionPlan> {
+        self.plan_retention_policy(
+            queue_id,
+            RetentionPolicy {
+                keep,
+                before_ack_ms: None,
+            },
+            actor,
+            blocked,
+        )
+    }
+    pub fn plan_retention_policy(
+        &self,
+        queue_id: &str,
+        policy: RetentionPolicy,
+        actor: &Actor,
+        blocked: &BTreeSet<u64>,
+    ) -> io::Result<RetentionPlan> {
         self.ready()?;
         token(queue_id)?;
         actor.validate()?;
+        let keep = policy.keep;
         if usize::from(keep) > QUEUE_CAPACITY {
             return Err(invalid("KEEP requires0..64 attended messages"));
         }
@@ -87,6 +122,11 @@ impl Store {
             .iter()
             .take(surplus)
             .filter(|m| !blocked.contains(&m.number))
+            .filter(|m| {
+                policy
+                    .before_ack_ms
+                    .is_none_or(|cutoff| m.acknowledged_at_ms.is_some_and(|time| time < cutoff))
+            })
             .map(|m| m.number)
             .collect::<Vec<_>>();
         let protected = attended
@@ -100,17 +140,27 @@ impl Store {
             .map(|m| m.number)
             .collect::<Vec<_>>();
         let available = MAX_RETIRED - self.state.retired.len();
-        let digest = retired::digest(&(
+        let legacy_input = (
             queue_id,
             keep,
             (actor.uid, &actor.profile),
             &queue,
             live,
             available,
-        ))?;
+        );
+        let digest = match policy.before_ack_ms {
+            None => retired::digest(&legacy_input)?,
+            Some(cutoff) => retired::digest(&("ack-before-v1", cutoff, &legacy_input))?,
+        };
         Ok(RetentionPlan {
             queue_id: queue_id.into(),
             keep,
+            before_ack_ms: policy.before_ack_ms,
+            unknown_time: attended
+                .iter()
+                .take(surplus)
+                .filter(|m| m.acknowledged_at_ms.is_none())
+                .count(),
             digest,
             numbers,
             protected,
@@ -127,10 +177,32 @@ impl Store {
         expected: &str,
         blocked: &BTreeSet<u64>,
     ) -> io::Result<Option<RetentionDecision>> {
+        self.apply_retention_policy(
+            queue_id,
+            RetentionPolicy {
+                keep,
+                before_ack_ms: None,
+            },
+            actor,
+            key,
+            expected,
+            blocked,
+        )
+    }
+    pub fn apply_retention_policy(
+        &mut self,
+        queue_id: &str,
+        policy: RetentionPolicy,
+        actor: Actor,
+        key: &str,
+        expected: &str,
+        blocked: &BTreeSet<u64>,
+    ) -> io::Result<Option<RetentionDecision>> {
         self.ready()?;
         token(queue_id)?;
         actor.validate()?;
         token(key)?;
+        let keep = policy.keep;
         if !retired::valid_digest(expected) || usize::from(keep) > QUEUE_CAPACITY {
             return Err(invalid("Invalid retention plan or KEEP"));
         }
@@ -140,13 +212,16 @@ impl Store {
             .iter()
             .find(|b| b.queue_id == queue_id && b.actor.uid == actor.uid && b.key == key)
         {
-            if batch.actor.profile != actor.profile || batch.plan != expected || batch.keep != keep
+            if batch.actor.profile != actor.profile
+                || batch.plan != expected
+                || batch.keep != keep
+                || batch.before_ack_ms != policy.before_ack_ms
             {
                 return Err(invalid("Retention idempotency conflict"));
             }
             return Ok(Some(batch.clone()));
         }
-        let plan = self.plan_retention(queue_id, keep, &actor, blocked)?;
+        let plan = self.plan_retention_policy(queue_id, policy, &actor, blocked)?;
         if plan.digest != expected {
             return Err(invalid("Retention plan changed; review a new plan"));
         }
@@ -165,6 +240,7 @@ impl Store {
             key: key.into(),
             plan: expected.into(),
             keep,
+            before_ack_ms: policy.before_ack_ms,
             numbers: plan.numbers,
         };
         let mut candidate = self.state.clone();
@@ -456,7 +532,11 @@ mod tests {
         let admin = actor(1003, "admin");
         let none = BTreeSet::new();
         send(&mut s, "one", Kind::Informational, true);
-        let original = s.state.clone();
+        let mut original = s.state.clone();
+        // Model an actual pre8 snapshot, whose ACK has no clock provenance.
+        for message in &mut original.inquiries {
+            message.acknowledged_at_ms = None;
+        }
         let plan = s.plan_retention("queue", 0, &admin, &none).unwrap();
         s.apply_retention("queue", 0, admin, "batch", &plan.digest, &none)
             .unwrap();
@@ -493,7 +573,7 @@ mod tests {
         v["version"] = 6.into();
         crate::persistence::atomic_write(&path, &serde_json::to_vec(&v).unwrap(), 0o600).unwrap();
         let s = Store::open(&r.path().join("messages")).unwrap();
-        assert_eq!(s.state.version, 7);
+        assert_eq!(s.state.version, VERSION);
         assert_eq!(s.state.inquiries, original.inquiries);
     }
     #[test]

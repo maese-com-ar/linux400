@@ -14,12 +14,14 @@ use std::{
 mod queue_references;
 mod retention;
 mod retired;
-pub use retention::{RetentionDecision, RetentionPlan};
+mod timing;
+pub use retention::{RetentionDecision, RetentionPlan, RetentionPolicy};
 pub use retired::{Retired, RetiredReply};
 const MAX_RETIRED: usize = 4096;
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_RECORDS: usize = 4096;
 const QUEUE_CAPACITY: usize = 64;
+const VERSION: u32 = 8;
 fn invalid(message: impl ToString) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.to_string())
 }
@@ -125,6 +127,12 @@ pub struct Inquiry {
     pub reply: Option<Reply>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acknowledgement: Option<Acknowledgement>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "timing::optional_millis"
+    )]
+    pub acknowledged_at_ms: Option<u64>,
 }
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Kind {
@@ -157,7 +165,7 @@ struct Snapshot {
 impl Default for Snapshot {
     fn default() -> Self {
         Self {
-            version: 7,
+            version: VERSION,
             next_number: 1,
             inquiries: vec![],
             retired: vec![],
@@ -168,7 +176,7 @@ impl Default for Snapshot {
 impl Snapshot {
     fn validate(&self) -> io::Result<()> {
         retention::validate(self)?;
-        if !matches!(self.version, 1..=7)
+        if !matches!(self.version, 1..=VERSION)
             || self.next_number == 0
             || self.inquiries.len() > MAX_RECORDS
             || self.retired.len() > MAX_RETIRED
@@ -180,6 +188,11 @@ impl Snapshot {
         let mut keys = BTreeSet::new();
         let mut queues = BTreeMap::<&str, usize>::new();
         for message in &self.inquiries {
+            if message.acknowledged_at_ms.is_some()
+                && (self.version < 8 || message.acknowledgement.is_none())
+            {
+                return Err(invalid("ACK time requires schema8 and an attended message"));
+            }
             message.source.validate()?;
             if (self.version < 4 && matches!(message.source, Source::DefinitionArguments { .. }))
                 || (self.version < 3 && message.source != Source::Inline)
@@ -220,6 +233,9 @@ impl Snapshot {
         let live_numbers: BTreeSet<_> = self.inquiries.iter().map(|m| m.number).collect();
         previous = 0;
         for message in &self.retired {
+            if self.version < 8 && message.acknowledged_at_ms.is_some() {
+                return Err(invalid("Retired ACK time requires schema8"));
+            }
             message.validate()?;
             if message.number <= previous
                 || message.number >= self.next_number
@@ -268,6 +284,7 @@ fn decode_snapshot(bytes: &[u8]) -> io::Result<Snapshot> {
             "Message schema requires explicit kind/source within capacity",
         ));
     }
+    timing::validate_version(bytes, header.version)?;
     let snapshot: Snapshot = serde_json::from_slice(bytes).map_err(invalid)?;
     snapshot.validate()?;
     Ok(snapshot)
@@ -335,8 +352,8 @@ impl Store {
             state,
             poisoned: false,
         };
-        if !path.exists() || store.state.version < 7 {
-            store.state.version = 7;
+        if !path.exists() || store.state.version < VERSION {
+            store.state.version = VERSION;
             store.install(store.state.clone())?;
         }
         Ok(store)
@@ -456,6 +473,7 @@ impl Store {
             text: body.into(),
             reply: None,
             acknowledgement: None,
+            acknowledged_at_ms: None,
         };
         let mut candidate = self.state.clone();
         candidate.next_number = next;
@@ -511,6 +529,16 @@ impl Store {
         actor: Actor,
         key: &str,
     ) -> io::Result<Inquiry> {
+        self.acknowledge_with_clock(queue_id, number, actor, key, timing::unix_millis)
+    }
+    fn acknowledge_with_clock(
+        &mut self,
+        queue_id: &str,
+        number: u64,
+        actor: Actor,
+        key: &str,
+        clock: impl FnOnce() -> io::Result<u64>,
+    ) -> io::Result<Inquiry> {
         self.ready()?;
         token(queue_id)?;
         actor.validate()?;
@@ -539,11 +567,12 @@ impl Store {
             ));
         }
         let mut candidate = self.state.clone();
-        candidate.version = 7;
+        candidate.version = VERSION;
         candidate.inquiries[index].acknowledgement = Some(Acknowledgement {
             actor,
             key: key.into(),
         });
+        candidate.inquiries[index].acknowledged_at_ms = Some(clock()?);
         let result = candidate.inquiries[index].clone();
         self.install(candidate)?;
         Ok(result)
@@ -619,7 +648,7 @@ impl Store {
         }
         let retired = Retired::from_message(current, actor, key)?;
         let mut candidate = self.state.clone();
-        candidate.version = 7;
+        candidate.version = VERSION;
         candidate.inquiries.remove(index);
         candidate.retired.push(retired.clone());
         candidate.retired.sort_by_key(|m| m.number);
@@ -960,10 +989,14 @@ mod tests {
         let path = root.path().join("messages/state.json");
         let mut old: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         old["version"] = serde_json::json!(5);
+        old["inquiries"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("acknowledged_at_ms");
         drop(store);
         crate::persistence::atomic_write(&path, &serde_json::to_vec(&old).unwrap(), 0o600).unwrap();
         let mut store = Store::open(&root.path().join("messages")).unwrap();
-        assert_eq!(store.state.version, 7);
+        assert_eq!(store.state.version, VERSION);
         old["retired"] = serde_json::json!([]);
         assert!(decode_snapshot(&serde_json::to_vec(&old).unwrap()).is_err());
         let original = store.get(1).unwrap().unwrap().clone();
@@ -1143,7 +1176,7 @@ mod tests {
         crate::persistence::atomic_write(&path, &serde_json::to_vec(&legacy).unwrap(), 0o600)
             .unwrap();
         let recovered = Store::open(&root.path().join("messages")).unwrap();
-        assert_eq!(recovered.state.version, 7);
+        assert_eq!(recovered.state.version, VERSION);
         assert_eq!(recovered.get(1).unwrap().unwrap(), &original);
         legacy["inquiries"][0]["acknowledgement"] = serde_json::Value::Null;
         assert!(decode_snapshot(&serde_json::to_vec(&legacy).unwrap()).is_err());
@@ -1331,7 +1364,7 @@ mod tests {
         crate::persistence::atomic_write(&path, &serde_json::to_vec(&legacy).unwrap(), 0o600)
             .unwrap();
         let store = Store::open(&root.path().join("messages")).unwrap();
-        assert_eq!(store.state.version, 7);
+        assert_eq!(store.state.version, VERSION);
         assert_eq!(store.state.next_number, original.next_number);
         assert_eq!(store.state.inquiries, original.inquiries);
         let mut damaged = serde_json::to_value(&store.state).unwrap();
@@ -1456,7 +1489,7 @@ mod tests {
         crate::persistence::atomic_write(&path, &serde_json::to_vec(&legacy).unwrap(), 0o600)
             .unwrap();
         let recovered = Store::open(&root.path().join("messages")).unwrap();
-        assert_eq!(recovered.state.version, 7);
+        assert_eq!(recovered.state.version, VERSION);
         assert_eq!(recovered.get(original.number).unwrap(), Some(&original));
         let mut invalid_legacy = recovered.state.clone();
         invalid_legacy.version = 1;
@@ -1567,6 +1600,7 @@ mod tests {
             text: "Continue?".into(),
             reply: None,
             acknowledgement: None,
+            acknowledged_at_ms: None,
         });
         assert!(
             store
@@ -1808,7 +1842,7 @@ mod tests {
         crate::persistence::atomic_write(&path, &serde_json::to_vec(&legacy).unwrap(), 0o600)
             .unwrap();
         let store = Store::open(&directory).unwrap();
-        assert_eq!(store.state.version, 7);
+        assert_eq!(store.state.version, VERSION);
         assert_eq!(store.get(sent.number).unwrap().unwrap(), &sent);
     }
 
@@ -1829,6 +1863,7 @@ mod tests {
                     text: body.into(),
                     reply: None,
                     acknowledgement: None,
+                    acknowledged_at_ms: None,
                 })
                 .collect(),
         }
@@ -2000,7 +2035,7 @@ mod tests {
         bad.next_number = 3;
         assert!(bad.validate().is_err());
         let mut bad = state.clone();
-        bad.version = 8;
+        bad.version = VERSION + 1;
         assert!(bad.validate().is_err());
         let mut bad = state.clone();
         bad.next_number = 1;

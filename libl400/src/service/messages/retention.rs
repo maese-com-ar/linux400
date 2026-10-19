@@ -1,5 +1,6 @@
 //! Authenticated explicit plan/confirm retention, under the existing catalog lock.
 use super::*;
+use crate::messaging::RetentionPolicy;
 use std::collections::BTreeSet;
 impl Manager {
     pub(super) fn retention(
@@ -16,6 +17,19 @@ impl Manager {
         if keep > 64 {
             return Err(invalid("KEEP requires0..64 attended messages"));
         }
+        let before_ack_ms = fields
+            .get("BEFORE")
+            .map(|v| {
+                if v.is_empty() || !v.bytes().all(|b| b.is_ascii_digit()) {
+                    return Err(invalid("BEFORE requires unsigned UNIX milliseconds of ACK"));
+                }
+                v.parse::<u64>().map_err(invalid)
+            })
+            .transpose()?;
+        let policy = RetentionPolicy {
+            keep,
+            before_ack_ms,
+        };
         let operation = required(fields, "OP")?;
         if !matches!(operation, "*PLAN" | "*APPLY") {
             return Err(invalid("OP requires *PLAN or *APPLY"));
@@ -41,14 +55,14 @@ impl Manager {
             .map(|((_, n), _)| *n)
             .collect::<BTreeSet<_>>();
         if operation == "*PLAN" {
-            let plan = store.plan_retention(queue_id, keep, &actor, &blocked)?;
+            let plan = store.plan_retention_policy(queue_id, policy, &actor, &blocked)?;
             let numbers = plan
                 .numbers
                 .iter()
                 .map(u64::to_string)
                 .collect::<Vec<_>>()
                 .join(" ");
-            return Ok(table(
+            let mut response = table(
                 &[
                     "QUEUE_ID",
                     "KEEP",
@@ -71,15 +85,26 @@ impl Manager {
                     plan.attended.to_string(),
                     plan.retired_available.to_string(),
                 ]],
-            ));
+            );
+            if let Some(cutoff) = plan.before_ack_ms {
+                response.tables[0]
+                    .columns
+                    .extend(["BEFORE_ACK_MS".into(), "UNKNOWN_TIME".into()]);
+                response.tables[0].rows[0].extend([
+                    Some(cutoff.to_string()),
+                    Some(plan.unknown_time.to_string()),
+                ]);
+                response.message = response.tables[0].display();
+            }
+            return Ok(response);
         }
         if required(fields, "CONFIRM")? != "*YES" {
             return Err(invalid("CONFIRM(*YES) required for reviewed retention"));
         }
         let digest = required(fields, "PLAN")?;
-        let result = store.apply_retention(
+        let result = store.apply_retention_policy(
             queue_id,
-            keep,
+            policy,
             actor,
             required(fields, "KEY")?,
             digest,
@@ -87,7 +112,7 @@ impl Manager {
         )?;
         let (state, numbers) =
             result.map_or_else(|| ("NO_CHANGE", vec![]), |d| ("RECORDED", d.numbers));
-        Ok(table(
+        let mut response = table(
             &[
                 "QUEUE_ID",
                 "KEEP",
@@ -108,7 +133,13 @@ impl Manager {
                     .collect::<Vec<_>>()
                     .join(" "),
             ]],
-        ))
+        );
+        if let Some(cutoff) = before_ack_ms {
+            response.tables[0].columns.push("BEFORE_ACK_MS".into());
+            response.tables[0].rows[0].push(Some(cutoff.to_string()));
+            response.message = response.tables[0].display();
+        }
+        Ok(response)
     }
 }
 
@@ -116,6 +147,129 @@ impl Manager {
 mod tests {
     use super::*;
     use crate::auth_granular::Grant;
+    #[test]
+    fn timed_boundary_delivery_changes_and_retries_reauthorize_before_any_effect() {
+        let (root, path, manager, sender, operator, catalog) = super::super::tests::fixture();
+        crate::context::with_context(&sender.context, || {
+            let grant = |authority| {
+                super::super::super::authority::fixture_grant(
+                    root.path(),
+                    &path,
+                    operator.peer.uid,
+                    &operator.context.identity.profile,
+                    Grant::legacy(authority),
+                )
+                .unwrap()
+            };
+            grant(L400Authority::All);
+            let queue = "synthetic-inquiry-queue";
+            let actor = Actor {
+                uid: operator.peer.uid,
+                profile: operator.context.identity.profile.clone(),
+                job: operator.job_id.clone(),
+            };
+            let (number, time) = {
+                let mut store = manager.store().unwrap();
+                let number = store
+                    .send_typed(
+                        queue,
+                        actor.clone(),
+                        "timed",
+                        "synthetic-private",
+                        Kind::Informational,
+                    )
+                    .unwrap()
+                    .number;
+                let message = store
+                    .acknowledge(queue, number, actor, "ack-timed")
+                    .unwrap();
+                (number, message.acknowledged_at_ms.unwrap())
+            };
+            let before = std::fs::read(root.path().join(".messages/state.json")).unwrap();
+            for invalid_before in ["", "+1", "-1", "1.5", "18446744073709551616"] {
+                assert!(manager.execute(&operator,"L400RTNMSG",&format!("MSGQ(QSYS/FIXTURE) OP(*PLAN) KEEP(0) OBJID({queue}) BEFORE({invalid_before})"),&catalog,None).is_err());
+                assert_eq!(
+                    std::fs::read(root.path().join(".messages/state.json")).unwrap(),
+                    before
+                );
+            }
+            let plan = |cutoff| {
+                manager
+                    .execute(
+                        &operator,
+                        "L400RTNMSG",
+                        &format!(
+                            "MSGQ(QSYS/FIXTURE) OP(*PLAN) KEEP(0) OBJID({queue}) BEFORE({cutoff})"
+                        ),
+                        &catalog,
+                        None,
+                    )
+                    .unwrap()
+            };
+            let boundary = plan(time);
+            assert_eq!(boundary.tables[0].rows[0][4].as_deref(), Some("0"));
+            let eligible = plan(time + 1);
+            assert!(
+                eligible.message.contains("BEFORE_ACK_MS")
+                    && eligible.message.contains("UNKNOWN_TIME")
+            );
+            let row = &eligible.tables[0].rows[0];
+            assert_eq!(row[4].as_deref(), Some("1"));
+            assert_eq!(row[10].as_deref(), Some("0"));
+            let digest = row[2].as_ref().unwrap();
+            let apply = format!(
+                "MSGQ(QSYS/FIXTURE) OP(*APPLY) KEEP(0) BEFORE({}) OBJID({queue}) PLAN({digest}) KEY(timed-batch) CONFIRM(*YES)",
+                time + 1
+            );
+            let delivery = manager.protect_delivery(queue, number).unwrap();
+            assert!(
+                manager
+                    .execute(&operator, "L400RTNMSG", &apply, &catalog, None)
+                    .is_err()
+            );
+            assert_eq!(
+                std::fs::read(root.path().join(".messages/state.json")).unwrap(),
+                before
+            );
+            drop(delivery);
+            let response = manager
+                .execute(&operator, "L400RTNMSG", &apply, &catalog, None)
+                .unwrap();
+            assert_eq!(response.tables[0].rows[0][3].as_deref(), Some("RECORDED"));
+            assert!(response.message.contains("BEFORE_ACK_MS"));
+            assert_eq!(
+                manager
+                    .store()
+                    .unwrap()
+                    .retired(number)
+                    .unwrap()
+                    .unwrap()
+                    .acknowledged_at_ms,
+                Some(time)
+            );
+            let recorded = std::fs::read(root.path().join(".messages/state.json")).unwrap();
+            grant(L400Authority::Change);
+            assert!(
+                manager
+                    .execute(&operator, "L400RTNMSG", &apply, &catalog, None)
+                    .is_err()
+            );
+            assert_eq!(
+                std::fs::read(root.path().join(".messages/state.json")).unwrap(),
+                recorded
+            );
+            grant(L400Authority::All);
+            assert!(
+                manager
+                    .execute(&operator, "L400RTNMSG", &apply, &catalog, None)
+                    .is_ok()
+            );
+            assert_eq!(
+                std::fs::read(root.path().join(".messages/state.json")).unwrap(),
+                recorded
+            );
+        });
+    }
     #[test]
     fn plans_apply_and_retries_reauthorize_protect_live_delivery_and_pin_queue_identity() {
         let (root, path, manager, sender, operator, catalog) = super::super::tests::fixture();

@@ -2,6 +2,11 @@
 
 Revisión: 2026-10-19. Linux/400 dispone de una base de ejecución y desarrollo integrada. La distribución completa permanece en construcción conforme al [plan de implementación](plan/implementation_plan.md).
 
+[Corrección de alcance Cloud](plan/cloud-validation-scope-correction-20261019.md):
+los gates heredados UID/mensajes usaron Docker pese a la restricción de esta fase.
+Se preservan sus resultados y se corrigen las afirmaciones de «sin contenedores»;
+la validación actual excluye esos drivers. No aceptación instalada/full.
+
 [D05AU](architecture/D05AU-keyed-bounded-receive.md), metadata68, añade recibo
 keyed HEX/MAXLEN antes del efecto y espera cooperativa con NSS/permisos/ID por
 poll. Legacy conserva formato; C/COBOL/CL, cancelación, catálogo/restart verificados.
@@ -58,6 +63,10 @@ verifican stale/retry/restart. No política temporal/automática ni cierre de F0
 [D05AQ](architecture/D05AQ-message-queue-creation.md), metadata66, añade CRTMSGQ
 persistente privado, creación journaled por CLI/CL, colas aisladas y reinicio con
 IDs/historia conservados. Administración restante de colas sigue pendiente.
+[D05AV](architecture/D05AV-ack-time-retention.md), metadata69/mensajes8, registra
+fecha del primer ACK nuevo y añade corte BEFORE explícito con KEEP, revisión y
+retiro atómico. Legacy sin fecha permanece desconocido/protegido en modo temporal;
+CLI/CL/retry/restart verificados. Automatismo y operación integral siguen abiertos.
 
 [D05AR](architecture/D05AR-unreferenced-message-queue-deletion.md), metadata67:
 DLTMSGQ revisado exige cola sin referencias, *ALL/*CHANGE actuales e ID exacto.

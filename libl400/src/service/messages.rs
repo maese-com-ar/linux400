@@ -345,7 +345,9 @@ impl Manager {
             "DSPMSG" => &["MSGQ", "MSGKEY"],
             "SNDRPY" => &["MSGQ", "MSGKEY", "RPY", "KEY"],
             "L400ACKMSG" | "L400DLTMSG" => &["MSGQ", "MSGKEY", "KEY"],
-            "L400RTNMSG" => &["MSGQ", "OP", "KEEP", "OBJID", "PLAN", "KEY", "CONFIRM"],
+            "L400RTNMSG" => &[
+                "MSGQ", "OP", "KEEP", "BEFORE", "OBJID", "PLAN", "KEY", "CONFIRM",
+            ],
             "L400WAITMSG" => &["MSGQ", "MSGKEY", "WAIT"],
             _ => return Err(invalid("Unsupported message command")),
         };

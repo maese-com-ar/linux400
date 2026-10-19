@@ -37,6 +37,13 @@ D05AL completa espera FIFO binaria finita por servicio y programas C/COBOL/CL,
 con revocación viva, cancelación y catálogo libre entre vacíos. No acredita
 registro operacional de waits, fairness o exactly-once.
 
+Continuación19/10: D05AT conserva poison entre requests hasta cierre quiescente;
+D05AU añade MAXLEN/HEX keyed y espera cooperativa finita con NSS/permisos/ID por
+poll. D07M proyecta el recibo keyed en HEXVAR/KEYVAR/LENVAR locales CL con staging,
+sin ABI mutable general. D05AV registra fecha del primer ACK de mensajes y permite
+corte BEFORE explícito con KEEP/review; legacy sin fecha se protege en ese modo.
+No timer automático, migración/backups DTAQ integrados ni aceptación instalada.
+
 ## Lo que aún impide cerrar F05
 
 No queda solamente aceptación externa G05. El maestro continúa exigiendo:
