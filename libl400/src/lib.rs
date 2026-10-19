@@ -10,6 +10,7 @@ pub mod cgroup;
 pub mod cl;
 pub mod cmd;
 pub mod compiler;
+mod component_backup;
 mod context;
 pub mod data_commands;
 pub mod db;

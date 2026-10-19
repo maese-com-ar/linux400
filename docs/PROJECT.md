@@ -7,6 +7,12 @@ los gates heredados UID/mensajes usaron Docker pese a la restricción de esta fa
 Se preservan sus resultados y se corrigen las afirmaciones de «sin contenedores»;
 la validación actual excluye esos drivers. No aceptación instalada/full.
 
+[D05AY](architecture/D05AY-quiescent-dtaq-backup.md) agrega captura/verificación/
+restore físico de una DTAQ sled FIFO/keyed quiescente, preservando mensajes e ID
+allocator incluso vacía. Salud incierta/handles/locks impiden captura; mismo
+catálogo/NSS/boot/plataforma, destino ausente y publicación sin clobber. CLI/C/CL
+y reinicio same UID verificados; no backup coordinado ni migración entre hosts/DB.
+
 [D08C](architecture/D08C-runtime-job-metadata.md), metadata71, proyecta F4/ayuda
 y catálogo autenticado para números de job durables, conserva contratos legacy y
 expone ocho controles ya existentes. SBMJOB hereda cola/prioridad de JOBD sin

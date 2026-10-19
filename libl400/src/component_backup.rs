@@ -1,0 +1,122 @@
+//! Shared identity observations for offline component snapshots. No remapping.
+use crate::postgres::backup::{Identity, identity};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io,
+};
+fn invalid(s: impl ToString) -> io::Error {
+    io::Error::other(s.to_string())
+}
+fn name(s: &str) -> io::Result<()> {
+    crate::object::validate_object_name(s).map_err(invalid)
+}
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CatalogEntry {
+    pub(crate) path: String,
+    pub(crate) directory: bool,
+    pub(crate) uid: u32,
+    pub(crate) gid: u32,
+    pub(crate) mode: u32,
+    pub(crate) attributes: BTreeMap<String, Vec<u8>>,
+    pub(crate) content: Option<String>,
+}
+pub(crate) type ProfileBindings = Vec<(String, Option<(u32, u32)>)>;
+type Subjects = (BTreeSet<u32>, BTreeSet<u32>, BTreeSet<String>);
+pub(crate) fn catalog_subjects(c: &[CatalogEntry]) -> io::Result<Subjects> {
+    let mut uids = BTreeSet::new();
+    let mut gids = BTreeSet::new();
+    let mut profiles = BTreeSet::new();
+    for e in c {
+        uids.insert(e.uid);
+        gids.insert(e.gid);
+        if let Some(raw) = e.attributes.get(crate::object::L400_OWNER_UID_ATTR) {
+            uids.insert(
+                std::str::from_utf8(raw)
+                    .map_err(invalid)?
+                    .parse()
+                    .map_err(invalid)?,
+            );
+        }
+        if let Some(raw) = e.attributes.get(crate::object::L400_OWNER_ATTR) {
+            let profile = std::str::from_utf8(raw).map_err(invalid)?;
+            name(profile)?;
+            profiles.insert(profile.into());
+        }
+        if let Some(raw) = e.attributes.get(crate::auth::L400_AUTH_ATTR) {
+            let text = std::str::from_utf8(raw).map_err(invalid)?;
+            for entry in text.split(',').filter(|v| !v.is_empty()) {
+                let (subject, permission) = entry
+                    .rsplit_once(':')
+                    .ok_or_else(|| invalid("Invalid catalog authority projection"))?;
+                permission
+                    .parse::<crate::auth::L400Authority>()
+                    .map_err(invalid)?;
+                if let Some(uid) = subject.strip_prefix("UID:") {
+                    uids.insert(uid.parse().map_err(invalid)?);
+                } else if let Some(gid) = subject.strip_prefix("GID:") {
+                    gids.insert(gid.parse().map_err(invalid)?);
+                } else if subject != "*PUBLIC" {
+                    name(subject)?;
+                    profiles.insert(subject.into());
+                }
+            }
+        }
+        for key in ["system.posix_acl_access", "system.posix_acl_default"] {
+            if let Some(raw) = e.attributes.get(key) {
+                if raw.len() < 4 || (raw.len() - 4) % 8 != 0 || raw[..4] != 2u32.to_le_bytes() {
+                    return Err(invalid("Unsupported POSIX ACL identity encoding"));
+                }
+                for entry in raw[4..].as_chunks::<8>().0 {
+                    let tag = u16::from_le_bytes(entry[..2].try_into().unwrap());
+                    let permission = u16::from_le_bytes(entry[2..4].try_into().unwrap());
+                    let id = u32::from_le_bytes(entry[4..].try_into().unwrap());
+                    if permission > 7 {
+                        return Err(invalid("Invalid POSIX ACL permissions"));
+                    }
+                    match tag {
+                        2 if id != u32::MAX => {
+                            uids.insert(id);
+                        }
+                        8 if id != u32::MAX => {
+                            gids.insert(id);
+                        }
+                        1 | 4 | 16 | 32 if id == u32::MAX => {}
+                        _ => return Err(invalid("Invalid POSIX ACL subject")),
+                    }
+                }
+            }
+        }
+    }
+    if uids.len() > 4096 || gids.len() > 4096 || profiles.len() > 4096 {
+        return Err(invalid("Component authority identity capacity exceeded"));
+    }
+    Ok((uids, gids, profiles))
+}
+pub(crate) fn observed_identity(
+    c: &[CatalogEntry],
+    additional_uids: &[u32],
+) -> io::Result<(Identity, ProfileBindings)> {
+    let (mut uids, mut gids, profiles) = catalog_subjects(c)?;
+    uids.insert(unsafe { libc::geteuid() });
+    gids.insert(unsafe { libc::getegid() });
+    uids.extend(additional_uids);
+    let mut bindings = vec![];
+    for profile in profiles {
+        let account = crate::identity::named_account(&profile)?;
+        if let Some((uid, gid)) = account {
+            uids.insert(uid);
+            gids.insert(gid);
+        }
+        bindings.push((profile, account));
+    }
+    Ok((
+        identity(
+            &uids.into_iter().collect::<Vec<_>>(),
+            &gids.into_iter().collect::<Vec<_>>(),
+        )
+        .map_err(invalid)?,
+        bindings,
+    ))
+}

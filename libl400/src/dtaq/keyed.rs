@@ -72,14 +72,16 @@ impl Registry {
             .clone())
     }
     fn quiesce(&self, root: &Path) -> Result<HealthClose<'_>, DtaqError> {
+        self.quiesce_mode(root, false)
+    }
+    fn quiesce_mode(&self, root: &Path, canonical: bool) -> Result<HealthClose<'_>, DtaqError> {
         let entries = self
             .0
             .lock()
             .map_err(|_| invalid("Queue health registry unavailable; process recovery required"))?;
-        if entries
-            .iter()
-            .any(|(path, health)| path.starts_with(root) && Arc::strong_count(health) > 1)
-        {
+        if entries.iter().any(|(path, health)| {
+            health_path_matches(path, root, canonical) && Arc::strong_count(health) > 1
+        }) {
             return Err(invalid(
                 "Active data queue handles; stop users before cache close",
             ));
@@ -87,8 +89,21 @@ impl Registry {
         Ok(HealthClose {
             entries,
             root: root.into(),
+            canonical,
         })
     }
+}
+fn health_path_matches(path: &Path, root: &Path, canonical: bool) -> bool {
+    fn resolved(path: &Path) -> std::path::PathBuf {
+        std::fs::canonicalize(path).unwrap_or_else(|_| {
+            path.parent()
+                .and_then(|p| std::fs::canonicalize(p).ok())
+                .zip(path.file_name())
+                .map(|(p, n)| p.join(n))
+                .unwrap_or_else(|| path.into())
+        })
+    }
+    path.starts_with(root) || (canonical && resolved(path).starts_with(resolved(root)))
 }
 fn registry() -> &'static Registry {
     static LIVE: OnceLock<Registry> = OnceLock::new();
@@ -102,11 +117,33 @@ pub(super) fn health(path: &Path) -> Result<Health, DtaqError> {
 pub(crate) struct HealthClose<'a> {
     entries: MutexGuard<'a, HashMap<std::path::PathBuf, Health>>,
     root: std::path::PathBuf,
+    canonical: bool,
 }
 impl HealthClose<'_> {
-    pub(crate) fn commit(mut self) {
-        self.entries.retain(|path, _| !path.starts_with(&self.root));
+    pub(crate) fn ensure_healthy(&self) -> Result<(), DtaqError> {
+        for (_, health) in self
+            .entries
+            .iter()
+            .filter(|(path, _)| health_path_matches(path, &self.root, self.canonical))
+        {
+            let poisoned = health
+                .lock()
+                .map_err(|_| invalid("Queue health unavailable; explicit recovery required"))?;
+            if *poisoned {
+                return Err(invalid(
+                    "Queue persistence uncertain; backup cannot acknowledge recovery",
+                ));
+            }
+        }
+        Ok(())
     }
+    pub(crate) fn commit(mut self) {
+        self.entries
+            .retain(|path, _| !health_path_matches(path, &self.root, self.canonical));
+    }
+}
+pub(crate) fn quiesce_health_for_backup(root: &Path) -> Result<HealthClose<'static>, DtaqError> {
+    registry().quiesce_mode(root, true)
 }
 pub(crate) fn quiesce_health_under(root: &Path) -> Result<HealthClose<'static>, DtaqError> {
     registry().quiesce(root)
@@ -856,5 +893,33 @@ mod tests {
             q.receive_keyed(b"XXX", KeyOrder::Le, 0, true).unwrap().data,
             b"3"
         );
+    }
+    #[test]
+    fn backup_preserves_poison_across_dropped_handles_and_canonical_aliases() {
+        let (root, q) = fixture();
+        let path = q.path.clone();
+        assert!(
+            q.send_keyed_using(b"AA", b"once", |db| {
+                db.flush()?;
+                Err(invalid("synthetic lost reply after durable effect"))
+            })
+            .is_err()
+        );
+        drop(q);
+        let alias = root.path().join("QGPL/../QGPL/KEYED");
+        assert!(crate::storage::quiesce_sled_for_backup(&alias).is_err());
+        let output = root.path().join("blocked-backup.bin");
+        assert!(crate::dtaq::backup::capture(root.path(), "QGPL/KEYED", &output).is_err());
+        assert!(!output.exists());
+        let q = DataQueue::open(&path).unwrap();
+        assert!(q.send_keyed(b"AA", b"retry").is_err());
+        drop(q);
+        crate::storage::close_sled_under(&path).unwrap();
+        let q = DataQueue::open(&path).unwrap();
+        assert_eq!(q.receive_keyed_eq(b"AA", 0, false).unwrap(), b"once");
+        assert!(matches!(
+            q.receive_keyed_eq(b"AA", 0, false),
+            Err(DtaqError::Empty)
+        ));
     }
 }

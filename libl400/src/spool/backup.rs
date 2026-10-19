@@ -1,24 +1,16 @@
 //! Quiescent spool component backup. No filesystem checkpoint, external effect
 //! backup, identity remapping, writer replay or coordinated database recovery.
 use super::*;
-use crate::postgres::backup::{Identity, identity};
+#[cfg(test)]
+use crate::component_backup::catalog_subjects;
+use crate::component_backup::{CatalogEntry, ProfileBindings};
+use crate::postgres::backup::Identity;
 use std::{collections::BTreeMap, ffi::CString, io::Write, os::unix::ffi::OsStrExt};
 use xattr::FileExt;
 
 const MAX_PACKAGE: u64 = 24 * 1024 * 1024;
 const MAX_ATTRIBUTES: usize = 1024 * 1024;
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CatalogEntry {
-    path: String,
-    directory: bool,
-    uid: u32,
-    gid: u32,
-    mode: u32,
-    attributes: BTreeMap<String, Vec<u8>>,
-    content: Option<String>,
-}
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Package {
@@ -171,105 +163,14 @@ fn catalog(root: &Path, s: &Snapshot) -> io::Result<Vec<CatalogEntry>> {
     }
     Ok(result)
 }
-type ProfileBindings = Vec<(String, Option<(u32, u32)>)>;
-type Subjects = (BTreeSet<u32>, BTreeSet<u32>, BTreeSet<String>);
-fn catalog_subjects(c: &[CatalogEntry]) -> io::Result<Subjects> {
-    let mut uids = BTreeSet::new();
-    let mut gids = BTreeSet::new();
-    let mut profiles = BTreeSet::new();
-    for e in c {
-        uids.insert(e.uid);
-        gids.insert(e.gid);
-        if let Some(raw) = e.attributes.get(crate::object::L400_OWNER_UID_ATTR) {
-            uids.insert(
-                std::str::from_utf8(raw)
-                    .map_err(invalid)?
-                    .parse()
-                    .map_err(invalid)?,
-            );
-        }
-        if let Some(raw) = e.attributes.get(crate::object::L400_OWNER_ATTR) {
-            let profile = std::str::from_utf8(raw).map_err(invalid)?;
-            name(profile)?;
-            profiles.insert(profile.into());
-        }
-        if let Some(raw) = e.attributes.get(crate::auth::L400_AUTH_ATTR) {
-            let text = std::str::from_utf8(raw).map_err(invalid)?;
-            for entry in text.split(',').filter(|v| !v.is_empty()) {
-                let (subject, permission) = entry
-                    .rsplit_once(':')
-                    .ok_or_else(|| invalid("Invalid catalog authority projection"))?;
-                permission
-                    .parse::<crate::auth::L400Authority>()
-                    .map_err(invalid)?;
-                if let Some(uid) = subject.strip_prefix("UID:") {
-                    uids.insert(uid.parse().map_err(invalid)?);
-                } else if let Some(gid) = subject.strip_prefix("GID:") {
-                    gids.insert(gid.parse().map_err(invalid)?);
-                } else if subject != "*PUBLIC" {
-                    name(subject)?;
-                    profiles.insert(subject.into());
-                }
-            }
-        }
-        for key in ["system.posix_acl_access", "system.posix_acl_default"] {
-            if let Some(raw) = e.attributes.get(key) {
-                if raw.len() < 4 || (raw.len() - 4) % 8 != 0 || raw[..4] != 2u32.to_le_bytes() {
-                    return Err(invalid("Unsupported POSIX ACL identity encoding"));
-                }
-                for entry in raw[4..].as_chunks::<8>().0 {
-                    let tag = u16::from_le_bytes(entry[..2].try_into().unwrap());
-                    let permission = u16::from_le_bytes(entry[2..4].try_into().unwrap());
-                    let id = u32::from_le_bytes(entry[4..].try_into().unwrap());
-                    if permission > 7 {
-                        return Err(invalid("Invalid POSIX ACL permissions"));
-                    }
-                    match tag {
-                        2 if id != u32::MAX => {
-                            uids.insert(id);
-                        }
-                        8 if id != u32::MAX => {
-                            gids.insert(id);
-                        }
-                        1 | 4 | 16 | 32 if id == u32::MAX => {}
-                        _ => return Err(invalid("Invalid POSIX ACL subject")),
-                    }
-                }
-            }
-        }
-    }
-    if uids.len() > 4096 || gids.len() > 4096 || profiles.len() > 4096 {
-        return Err(invalid("Component authority identity capacity exceeded"));
-    }
-    Ok((uids, gids, profiles))
-}
 fn observed_identity(s: &Snapshot, c: &[CatalogEntry]) -> io::Result<(Identity, ProfileBindings)> {
-    let (mut uids, mut gids, profiles) = catalog_subjects(c)?;
-    uids.insert(unsafe { libc::geteuid() });
-    gids.insert(unsafe { libc::getegid() });
-    for f in &s.files {
-        uids.insert(f.source.uid);
-    }
-    for w in &s.writers {
-        uids.insert(w.owner.uid);
-    }
-    let mut bindings = vec![];
-    for profile in profiles {
-        let account = crate::identity::named_account(&profile)?;
-        if let Some((uid, gid)) = account {
-            uids.insert(uid);
-            gids.insert(gid);
-        }
-        bindings.push((profile, account));
-    }
-    Ok((
-        identity(
-            &uids.into_iter().collect::<Vec<_>>(),
-            &gids.into_iter().collect::<Vec<_>>(),
-        )
-        .map_err(invalid)?,
-        bindings,
-    ))
+    let uids = s
+        .files
+        .iter()
+        .map(|f| f.source.uid)
+        .chain(s.writers.iter().map(|w| w.owner.uid))
+        .collect::<Vec<_>>();
+    crate::component_backup::observed_identity(c, &uids)
 }
 fn identity_matches(p: &Package) -> io::Result<bool> {
     let (identity, profiles) = observed_identity(&p.state, &p.catalog)?;

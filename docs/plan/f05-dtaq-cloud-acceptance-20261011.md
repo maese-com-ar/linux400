@@ -44,6 +44,13 @@ sin ABI mutable general. D05AV registra fecha del primer ACK de mensajes y permi
 corte BEFORE explícito con KEEP/review; legacy sin fecha se protege en ese modo.
 No timer automático, migración/backups DTAQ integrados ni aceptación instalada.
 
+D05AY añade backup físico quiescente de una DTAQ sled0.34.7-default, FIFO1/keyed2,
+y restore fresco en el mismo dominio de identidad/NSS/plataforma/boot. Preserva
+allocator aun vacía, binarios/secuencias/orden, rechaza locks/poison y no replay.
+47 checks CLI/C/CL/reinicio y unidades de blobs/límites; no backup coordinado,
+migración entre hosts/versiones, power-loss ni aceptación instalada. El pendiente
+integral de la matriz permanece abierto; ver [contrato](../architecture/D05AY-quiescent-dtaq-backup.md).
+
 ## Lo que aún impide cerrar F05
 
 No queda solamente aceptación externa G05. El maestro continúa exigiendo:

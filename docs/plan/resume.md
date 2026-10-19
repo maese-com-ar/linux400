@@ -8,6 +8,44 @@ esas corridas son incorrectas; archivos originales preservados. Ver [incidente y
 continuación local](cloud-validation-scope-correction-20261019.md). Usar sólo
 run-local-gates.py; sonda UID Docker y matriz927 quedan fuera de esta fase.
 
+## DTAQ: backup físico quiescente —2026-10-19
+
+Basee04b5384d00961616b8c015d0c87645eb5df8c88, árbol
+748b786d769ce7b8196f5b07f2f326d2adbdde52,594 entradas. Checkpoint anterior
+linux400-runtime-job-metadata-incremental-20261019.tar.gz,609616 bytes,
+SHA2564a014e75d9dffeb6440c8953753edb8b796a9afe9163175489eea003cbaf9127,
+restaurado independientemente;47 archivos/43 checkpoints, bases/bd45189/fuentes
+paralelas/once staged y256MiB preservados.54 commits originales siguen ausentes.
+
+[D05AY](../architecture/D05AY-quiescent-dtaq-backup.md) implementa CLI capture/
+verify/restore de una DTAQ sled0.34.7-default FIFO1/keyed2. Imagen física conserva
+contador global, archivos/blob/snapshots y catálogo/autoridades. No inserción
+lógica ni replay. Salud conocida incierta/handles/locks bloquean captura sin
+limpiar poison; root lease y flock real, aliases canónicos. Límites/hash/shape/
+inventario y revisión explícitos; mismo boot/NSS/mapas/plataforma/eUID/eGID,
+biblioteca independiente idéntica y target ausente. Publicación anclada NOREPLACE,
+fsync y preservación de estado único si resultado posterior es incierto.
+
+47 checks nativos,22 spool de regresión; C/CL reales desde SRC leen restaurado,
+seis órdenes keyed y restart sin resucitar mensajes. Cola vacía antesID4000000/
+despuésID8000000, sin reset del allocator. FAILs iniciales preservados: fixture
+KEYLEN sin SEQ, header C sin declarar (corregido mediante SRC seleccionado) y
+Clippy por ubicación del helper. RC descubrió carrera de cierre de la copia
+validada: espera acotada2s sólo allí y flusher periódico deshabilitado; origen
+sigue nonblocking inmediato. Veinte repeticiones enfocadas pasan sin sumarse al
+total. Core1059 Rust (657lib/74clc/9creador)/90Python; VALIDATION.json registra
+RC local/47 nativos/22 spool finales PASS, con hashes coincidentes tras RC. La negativa CRC autoconsistente
+reveló que sled sólo advierte en conf: el verificador exige CRC default exacto
+antes de abrir, sin reparar origen; FAIL23/enmienda expresa conservados.
+Formato spool/NSS observado compartido
+sin cambiar serialización. No deps/lock/protocolo/metadata nuevos.
+
+Sin nuevo contenedor/install/host/seguridad/credenciales/infra/red/GitHub/uploads.
+PG vigente y Db2 futuro; PG/ISO/full/ARM64/cgroups/UID ajena/Oracle y cuotas actuales
+sin calificar. No snapshot coordinado root/PG/jobs/mensajes/spool, migración entre
+boots/hosts/versiones ni aceptación instalada. Continuar originales F05–F13 después
+del checkpoint, sin detenerse por bloque; no main/tag/release.
+
 ## Jobs durables: prompting y catálogo por contexto —2026-10-19
 
 Base57e0b10da7b7e12dc4e7c585026eaa88ac7775d9, árbol

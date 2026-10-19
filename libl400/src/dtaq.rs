@@ -1,3 +1,4 @@
+pub mod backup;
 mod fifo;
 mod keyed;
 use crate::bdb_native::{BdbError, BdbHandle};
@@ -9,7 +10,7 @@ use crate::storage::{
 };
 use crate::zfs::{ZfsError, get_objtype, validate_objtype};
 pub use fifo::FifoEntry;
-pub(crate) use keyed::quiesce_health_under;
+pub(crate) use keyed::{HealthClose, quiesce_health_for_backup, quiesce_health_under};
 pub use keyed::{KeyOrder, KeyedEntry};
 use sled::{Db, Tree};
 use std::path::Path;

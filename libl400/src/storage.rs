@@ -229,6 +229,31 @@ pub(crate) fn close_sled_under(root: &Path) -> Result<(), sled::Error> {
     Ok(())
 }
 
+/// Offline capture excludes constructors until this guard drops. Unlike explicit
+/// recovery close, a backup never clears an uncertain queue's health decision.
+pub(crate) fn quiesce_sled_for_backup(
+    root: &Path,
+) -> Result<crate::dtaq::HealthClose<'static>, sled::Error> {
+    let cache = SLED_DB_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut cache = cache
+        .lock()
+        .map_err(|_| sled::Error::Unsupported("Database cache poisoned".into()))?;
+    let health = crate::dtaq::quiesce_health_for_backup(root)
+        .map_err(|e| sled::Error::Unsupported(e.to_string()))?;
+    health
+        .ensure_healthy()
+        .map_err(|e| sled::Error::Unsupported(e.to_string()))?;
+    for (_, db) in cache.iter().filter(|(path, _)| {
+        path.starts_with(root) || std::fs::canonicalize(path).is_ok_and(|p| p.starts_with(root))
+    }) {
+        db.flush()?;
+    }
+    cache.retain(|path, _| {
+        !(path.starts_with(root) || std::fs::canonicalize(path).is_ok_and(|p| p.starts_with(root)))
+    });
+    Ok(health)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
