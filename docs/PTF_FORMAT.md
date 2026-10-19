@@ -7,6 +7,13 @@ runtime/server existentes no certifican esos contratos. Un checksum no es firma.
 Ver [D13A](architecture/D13A-ptf-package-construction.md) y el
 [plan maestro](plan/implementation_plan.md#f09--backup-restore-migraciones-y-ptfs).
 
+[D13B](architecture/D13B-ptf-staging-integrity.md) añade inspección readonly del
+staging canónico con `l400-ptf-create --verify-staging ARCHIVE`. Comprueba
+estructura/inventario/hashes/CRC con límites, sin extraer ni ejecutar scripts.
+Salida válida sigue indicando firma no verificada y aplicación no autorizada.
+No verifica paquetes firmados ni convierte los prototipos runtime/server en
+consumidores seguros. El checksum no vincula criptográficamente origen o modos.
+
 ## Staging construido y probado
 
 ```

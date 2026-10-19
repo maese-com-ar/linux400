@@ -8,6 +8,39 @@ esas corridas son incorrectas; archivos originales preservados. Ver [incidente y
 continuación local](cloud-validation-scope-correction-20261019.md). Usar sólo
 run-local-gates.py; sonda UID Docker y matriz927 quedan fuera de esta fase.
 
+## PTF: integridad readonly del staging —2026-10-19
+
+Base33a471a0e41c86c104609316edf65f6fcbf88295, árbol
+c687496e55df651261c829febf5ef94ad82f5042,580 entradas. Delta previo378377bytes,
+SHA256159f2ea63ee2f2a5fadcb17ecdc1702efebf540e3c85b39b55f16f1dd1c81604,
+restaurado fsck/blobs/modos/SHA256. Preservados43 archivos/39 checkpoints,
+fuentes paralelas/once staged/reserva256MiB;54 commits originales aún ausentes.
+
+[D13B](../architecture/D13B-ptf-staging-integrity.md) agrega --verify-staging al
+creador: input regular NOFOLLOW/NONBLOCK estable, lectura streaming con límites,
+manifest/inventario canónicos compartidos, payload hashes, headers/tipos/modos/
+orden/padding/end GNU exactos y CRC gzip sin miembros extra/concatenados. Sin
+extracción, scripts, destinos, claves o dependencias nuevas. Firma NO VERIFICADA,
+aplicación NO AUTORIZADA incluso ante integridad válida. Checksums no autentican
+payload o modos: las pruebas demuestran también la reescritura autoconsistente.
+
+PASS:1042 Rust (644 lib,74 clc,9 creador incluidas3 unidades nuevas),90 Python,
+58 checks nuevos nativos,37 regresiones del creador, formato/build/Clippy/terminal
+80x24 y RC local. El core completo precede sólo la corrección final de ayuda;
+creador final fmt/build/Clippy/9 unidades y nativos se verifican después. Errores
+de borrow/import, regex SHA256, checksum tar del fixture y advertencia de ayuda
+conservados/corregidos, sin relajar lector ni sumar reruns. Basename -- y GNU
+longname128/cantidad128 tienen positivos reales. UID Docker NO EJECUTADO.
+
+El consumidor PTF heredado ejecuta scripts antes de integridad y omite errores
+de copia; se inspeccionó código, no se ejecutó ni se considera seguro. Firma/
+trust/revocación, verificación operacional antes de efectos, apply/rollback/
+recovery/versiones/dependencias/destinos autorizados siguen pendientes originales.
+Sin nuevo contenedor/instalación/host/seguridad/red/GitHub/upload/main/tag/release.
+Cuotas/remotos desconocidos, PR17 draft intacto; integración futura develop.
+PG actual/ISO/ARM64 protegido/full/cgroups/otra UID real/persistencia/reboot/
+Oracle sin aceptar. Desarrollo original F05/F06–F13 permanece abierto.
+
 ## Batch largo existente: revalidación local —2026-10-19
 
 Base9213acccc446119f3e49fb2375bb76c050a71ce6, árbol

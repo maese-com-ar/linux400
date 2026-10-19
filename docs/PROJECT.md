@@ -17,6 +17,10 @@ PostgreSQL actual ni aceptación instalada/recursos agregados.
 destinos/modos exactos, fuentes completas, staging privado, checksums y archive
 reproducible sin clobber. Native CLI verificado; produce staging sin firma.
 Firma/trust/apply/rollback/recovery y mantenimiento instalado siguen pendientes.
+[D13B](architecture/D13B-ptf-staging-integrity.md) añade inspección local acotada
+de staging canónico: inventario/hashes/headers/CRC, sin extracción ni efectos.
+Éxito sigue siendo sin firma y sin autorización de aplicación; los consumidores
+operacionales heredados y su verificación antes de efectos permanecen pendientes.
 
 [D05AU](architecture/D05AU-keyed-bounded-receive.md), metadata68, añade recibo
 keyed HEX/MAXLEN antes del efecto y espera cooperativa con NSS/permisos/ID por

@@ -11,9 +11,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const MAX_FILE: u64 = 256 * 1024 * 1024;
-const MAX_TOTAL: u64 = 512 * 1024 * 1024;
-const MAX_ARCHIVE: u64 = MAX_TOTAL + 1024 * 1024;
+pub(crate) const MAX_FILE: u64 = 256 * 1024 * 1024;
+pub(crate) const MAX_TOTAL: u64 = 512 * 1024 * 1024;
+pub(crate) const MAX_ARCHIVE: u64 = MAX_TOTAL + 1024 * 1024;
 fn invalid(message: impl ToString) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.to_string())
 }
@@ -26,7 +26,7 @@ fn hex(bytes: &[u8]) -> String {
 fn quoted(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
-fn stable(metadata: &Metadata) -> (u64, u64, u64, i64, i64, i64, i64) {
+pub(crate) fn stable(metadata: &Metadata) -> (u64, u64, u64, i64, i64, i64, i64) {
     (
         metadata.dev(),
         metadata.ino(),
@@ -178,6 +178,17 @@ fn parent(output: &Path) -> io::Result<(File, PathBuf)> {
     }
     Ok((directory, destination))
 }
+pub(crate) fn manifest(options: &Options) -> String {
+    let mut manifest=format!("[package]\nid = {}\nname = {}\nversion = {}\norigin_version = {}\nrelease_date = {}\ndescription = \"Unsigned staging archive; requires independent trusted signature and reviewed application\"\n\n[files]\n",quoted(&options.id),quoted(&options.name),quoted(&options.target),quoted(&options.origin),quoted(&options.release_date));
+    for input in &options.files {
+        manifest.push_str(&format!(
+            "{} = {}\n",
+            quoted(&input.name),
+            quoted(&input.destination)
+        ));
+    }
+    manifest
+}
 pub(crate) fn build(options: &Options) -> io::Result<()> {
     let (directory, destination) = parent(&options.output)?;
     let mut inputs = vec![];
@@ -199,14 +210,7 @@ pub(crate) fn build(options: &Options) -> io::Result<()> {
     for (input, file, metadata) in inputs {
         payloads.push(snapshot(input, file, metadata, stage.path())?);
     }
-    let mut manifest=format!("[package]\nid = {}\nname = {}\nversion = {}\norigin_version = {}\nrelease_date = {}\ndescription = \"Unsigned staging archive; requires independent trusted signature and reviewed application\"\n\n[files]\n",quoted(&options.id),quoted(&options.name),quoted(&options.target),quoted(&options.origin),quoted(&options.release_date));
-    for payload in &payloads {
-        manifest.push_str(&format!(
-            "{} = {}\n",
-            quoted(&payload.input.name),
-            quoted(&payload.input.destination)
-        ));
-    }
+    let manifest = manifest(options);
     if manifest.len() > 1024 * 1024 {
         return Err(invalid("Manifest capacity reached"));
     }
