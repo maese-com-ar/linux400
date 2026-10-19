@@ -1,5 +1,10 @@
 # D05 — Decisiones durables del scheduler
 
+Continuación2026-10-19: [D05AN](D05AN-runtime-priority.md) incorpora RUNPTY
+optativo capturado de clase/routing y nice0..19 del hijo sin boost. No cambia
+JOBPTY ni completa aging/recursos agregados; las secciones históricas siguientes
+conservan su alcance anterior.
+
 Estado: persistencia y ejecutor batch autenticado implementados parcialmente. F05 y G05 permanecen abiertos. Este documento no acepta D05/G02 ni certifica un scheduler operacional.
 
 ## Frontera y adopción

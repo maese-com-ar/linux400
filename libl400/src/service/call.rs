@@ -395,6 +395,15 @@ fn run(
         .as_ref()
         .map_or(2 * 1024 * 1024 * 1024, |p| p.memory_mb * 1024 * 1024);
     let parent_pid = std::process::id();
+    let run_nice = session
+        .batch_policy
+        .as_ref()
+        .and_then(|p| p.run_priority)
+        .map(crate::scheduler::priority::linux_nice)
+        .transpose()?;
+    if let Some(target) = run_nice {
+        crate::scheduler::priority::preflight(target)?;
+    }
     // Only syscalls after fork. The caller's job capability is the sole inherited
     // non-stdio descriptor; database sockets and catalog files never reach the program.
     unsafe {
@@ -431,6 +440,9 @@ fn run(
                     || libc::setresuid(uid, uid, uid) != 0)
             {
                 return Err(io::Error::last_os_error());
+            }
+            if let Some(target) = run_nice {
+                crate::scheduler::priority::apply_in_child(target)?;
             }
             if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) != 0 {
                 return Err(io::Error::last_os_error());

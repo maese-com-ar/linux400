@@ -20,16 +20,20 @@ struct Class {
     memory_mb: u64,
     elapsed_seconds: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    run_priority: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     previous: Option<DefinitionRef>,
 }
 impl Class {
     fn validate(&self) -> io::Result<()> {
-        let elapsed_max = if self.version == 3 {
+        let elapsed_max = if self.version >= 3 {
             crate::scheduler::execution::MAX_SECONDS
         } else {
             30
         };
-        if !matches!(self.version, 1..=3)
+        crate::scheduler::priority::validate(self.run_priority)?;
+        if !matches!(self.version, 1..=4)
+            || (self.version == 4) != self.run_priority.is_some()
             || (self.version == 1 && self.previous.is_some())
             || (self.version == 2 && self.previous.is_none())
             || !(1..=20).contains(&self.cpu_seconds)
@@ -253,6 +257,7 @@ fn load(
         cpu_seconds: c.cpu_seconds,
         memory_mb: c.memory_mb,
         elapsed_seconds: c.elapsed_seconds,
+        run_priority: c.run_priority,
         routing: None,
     };
     p.validate()?;
@@ -458,7 +463,7 @@ pub(in crate::service) fn command(session: &Session, request: &Request) -> io::R
     let create = cmd.starts_with("L400CRT");
     let key = if cls { "CLS" } else { "JOBD" };
     let allowed: &[&str] = match cmd.as_str() {
-        "L400CRTCLS" => &["CLS", "CPUSEC", "MEMMB", "TIMEOUT"],
+        "L400CRTCLS" => &["CLS", "CPUSEC", "MEMMB", "TIMEOUT", "RUNPTY"],
         "L400CRTJOBD" => &["JOBD", "CLS", "JOBQ", "JOBPTY", "CURLIB", "INLLIBL"],
         _ => &[key],
     };
@@ -478,6 +483,11 @@ pub(in crate::service) fn command(session: &Session, request: &Request) -> io::R
             Class {
                 version: 1,
                 previous: None,
+                run_priority: f
+                    .get("RUNPTY")
+                    .map(|v| crate::scheduler::priority::parse(v))
+                    .transpose()?
+                    .flatten(),
                 cpu_seconds: f
                     .get("CPUSEC")
                     .map_or(Ok(20), |s| s.parse().map_err(invalid))?,
@@ -493,6 +503,9 @@ pub(in crate::service) fn command(session: &Session, request: &Request) -> io::R
         };
         if create && c.elapsed_seconds > 30 {
             c.version = 3;
+        }
+        if create && c.run_priority.is_some() {
+            c.version = 4;
         }
         c.validate()?;
         serde_json::to_vec(&c)?
@@ -593,6 +606,7 @@ mod tests {
             cpu_seconds: 1,
             memory_mb: 64,
             elapsed_seconds: 30,
+            run_priority: None,
             previous: None,
         };
         c.validate().unwrap();
@@ -630,6 +644,70 @@ mod tests {
         let extended = read::<Class>(&session, "QGPL/LONGCLS", "*CLS").unwrap().0;
         assert_eq!(extended.version, 3);
         assert!(extended.previous.is_none());
+    }
+    #[test]
+    fn runtime_priority_requires_class_v4_and_is_captured_with_legacy_inheritance() {
+        let (root, m, session) = super::super::tests::fixture();
+        for value in ["0", "100", "-1", "bad"] {
+            assert!(
+                execute(
+                    &session,
+                    "L400CRTCLS",
+                    &format!("CLS(QGPL/BADRUN) RUNPTY({value})")
+                )
+                .is_err()
+            );
+            assert!(!root.path().join("QGPL/BADRUN").exists());
+        }
+        execute(
+            &session,
+            "L400CRTCLS",
+            "CLS(QGPL/RUNCLS) RUNPTY(99) CPUSEC(1) MEMMB(64) TIMEOUT(45)",
+        )
+        .unwrap();
+        let mut c = read::<Class>(&session, "QGPL/RUNCLS", "*CLS").unwrap().0;
+        assert_eq!(
+            (c.version, c.run_priority, c.elapsed_seconds),
+            (4, Some(99), 45)
+        );
+        for version in [1, 2, 3, 5] {
+            c.version = version;
+            assert!(c.validate().is_err());
+        }
+        c.version = 4;
+        c.run_priority = None;
+        assert!(c.validate().is_err());
+        execute(&session, "L400CRTCLS", "CLS(QGPL/INHERIT) RUNPTY(*INHERIT)").unwrap();
+        let inherited = read::<Class>(&session, "QGPL/INHERIT", "*CLS").unwrap().0;
+        assert_eq!((inherited.version, inherited.run_priority), (1, None));
+        execute(
+            &session,
+            "L400CRTJOBD",
+            "JOBD(QGPL/RUNJOBD) CLS(QGPL/RUNCLS) CURLIB(QGPL) INLLIBL(QGPL QSYS)",
+        )
+        .unwrap();
+        let response = super::super::tests::request(
+            &m,
+            &session,
+            "SBMJOB",
+            "CMD(CALL PGM(QGPL/TRUE)) JOBD(QGPL/RUNJOBD)",
+        )
+        .unwrap();
+        let number = response
+            .message
+            .split_whitespace()
+            .nth(1)
+            .unwrap()
+            .parse::<u64>()
+            .unwrap();
+        assert_eq!(
+            m.store.lock().unwrap().snapshot().unwrap().jobs[&number]
+                .policy
+                .as_ref()
+                .unwrap()
+                .run_priority,
+            Some(99)
+        );
     }
 
     #[test]

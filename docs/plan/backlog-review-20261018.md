@@ -1,5 +1,9 @@
 # Contraste del backlog original —2026-10-18
 
+Continuación posterior: [D05AN](../architecture/D05AN-runtime-priority.md)
+implementa RUNPTY acotado de clase y verifica JOBPTY/FIFO/holds nativos. Las filas
+inferiores describen su base histórica; aging y recursos agregados siguen abiertos.
+
 Base verificada: e0f4dd8e289414d7364579fde5e0d51195d9c5c3. Se contrastaron el
 maestro R01–R15/F05–F13, PROJECT y los contratos D04/D05/D07 con el código;
 existencia de un comando o una prueba Cloud no equivale a aceptación instalada.

@@ -22,7 +22,7 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
     let f = crate::cl::parse_fields(&request.arguments.join(" ")).map_err(invalid)?;
     let allowed: &[&str] = if cls {
         &[
-            "FROMCLS", "CLS", "OBJID", "DIGEST", "CONFIRM", "CPUSEC", "MEMMB", "TIMEOUT",
+            "FROMCLS", "CLS", "OBJID", "DIGEST", "CONFIRM", "CPUSEC", "MEMMB", "TIMEOUT", "RUNPTY",
         ]
     } else {
         &[
@@ -79,7 +79,12 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
                 *value = input.parse().map_err(invalid)?;
             }
         }
-        c.version = if c.version == 3 || c.elapsed_seconds > 30 {
+        if let Some(value) = f.get("RUNPTY") {
+            c.run_priority = crate::scheduler::priority::parse(value)?;
+        }
+        c.version = if c.run_priority.is_some() {
+            4
+        } else if c.version == 3 || c.elapsed_seconds > 30 {
             3
         } else {
             2
@@ -233,6 +238,46 @@ mod tests {
                 r.id, r.digest
             ),
         )
+    }
+    #[test]
+    fn run_priority_revision_preserves_source_inherits_omission_and_clears_explicitly() {
+        let (_root, _manager, s) = super::super::super::tests::fixture();
+        execute(&s, "L400CRTCLS", "CLS(QGPL/BASEPRI) RUNPTY(99)").unwrap();
+        let source = read::<Class>(&s, "QGPL/BASEPRI", "*CLS").unwrap();
+        revise(&s, "QGPL/BASEPRI", "QGPL/MIDPRI", "*CLS", "RUNPTY(50)").unwrap();
+        let middle = read::<Class>(&s, "QGPL/MIDPRI", "*CLS").unwrap();
+        assert_eq!(middle.0.run_priority, Some(50));
+        assert_eq!(middle.0.previous, Some(source.1.clone()));
+        revise(&s, "QGPL/MIDPRI", "QGPL/SAMEPRI", "*CLS", "CPUSEC(1)").unwrap();
+        assert_eq!(
+            read::<Class>(&s, "QGPL/SAMEPRI", "*CLS")
+                .unwrap()
+                .0
+                .run_priority,
+            Some(50)
+        );
+        revise(
+            &s,
+            "QGPL/MIDPRI",
+            "QGPL/CLEARPRI",
+            "*CLS",
+            "RUNPTY(*INHERIT)",
+        )
+        .unwrap();
+        let clear = read::<Class>(&s, "QGPL/CLEARPRI", "*CLS").unwrap().0;
+        assert_eq!((clear.version, clear.run_priority), (2, None));
+        assert_eq!(clear.previous, Some(middle.1));
+        assert_eq!(
+            read::<Class>(&s, "QGPL/BASEPRI", "*CLS").unwrap().1,
+            source.1
+        );
+        assert_eq!(
+            read::<Class>(&s, "QGPL/BASEPRI", "*CLS")
+                .unwrap()
+                .0
+                .run_priority,
+            Some(99)
+        );
     }
     #[test]
     fn immutable_revision_can_extend_elapsed_without_altering_old_class_or_lineage() {

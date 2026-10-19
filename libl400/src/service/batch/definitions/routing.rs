@@ -19,7 +19,9 @@ struct Entry {
 impl Entry {
     fn rule(&self, reference: DefinitionRef) -> io::Result<RoutingRule> {
         self.limits.validate()?;
-        if self.version != 1 {
+        if !matches!(self.version, 1 | 2)
+            || (self.version == 2) != self.limits.run_priority.is_some()
+        {
             return Err(invalid("Unsupported routing payload"));
         }
         let rule = RoutingRule {
@@ -32,6 +34,7 @@ impl Entry {
             cpu_seconds: self.limits.cpu_seconds,
             memory_mb: self.limits.memory_mb,
             elapsed_seconds: self.limits.elapsed_seconds,
+            run_priority: self.limits.run_priority,
         };
         rule.validate()?;
         Ok(rule)
@@ -219,7 +222,7 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
             return Err(invalid("Reviewed routing class differs"));
         }
         let entry = Entry {
-            version: 1,
+            version: if limits.run_priority.is_some() { 2 } else { 1 },
             subsystem: sbs.into(),
             subsystem_id: sbs_id.clone(),
             sequence: required("SEQ")?.parse().map_err(invalid)?,

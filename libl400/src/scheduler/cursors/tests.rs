@@ -38,6 +38,62 @@ fn complete(s: &mut Scheduler, id: u64) {
         .unwrap();
 }
 #[test]
+fn legacy_cursor_template_cannot_smuggle_runtime_priority() {
+    let (r, mut s) = fixture(4);
+    let mut t = template("2026-01-01T00:00:00", false, 1);
+    let reference = DefinitionRef {
+        spec: "QGPL/BOUND".into(),
+        id: "class-id".into(),
+        digest: "a".repeat(64),
+    };
+    t.admission.policy = Some(ExecutionPolicy {
+        jobd: reference.clone(),
+        class: reference,
+        cpu_seconds: 1,
+        memory_mb: 64,
+        elapsed_seconds: 5,
+        run_priority: Some(99),
+        routing: None,
+    });
+    let id = s.submit_cursor(t).unwrap();
+    let path = r.path().join("scheduler/state.json");
+    let original = std::fs::read(&path).unwrap();
+    drop(s);
+    let mut legacy: serde_json::Value = serde_json::from_slice(&original).unwrap();
+    legacy["version"] = 12.into();
+    for job in legacy["jobs"].as_object_mut().unwrap().values_mut() {
+        job["policy"]
+            .as_object_mut()
+            .unwrap()
+            .remove("run_priority");
+    }
+    let bad = serde_json::to_vec(&legacy).unwrap();
+    crate::persistence::atomic_write(&path, &bad, 0o600).unwrap();
+    let error = Scheduler::open(&r.path().join("scheduler")).err().unwrap();
+    assert!(
+        error
+            .to_string()
+            .contains("Legacy scheduler schema cannot contain runtime priority")
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), bad);
+    crate::persistence::atomic_write(&path, &original, 0o600).unwrap();
+    let s = Scheduler::open(&r.path().join("scheduler")).unwrap();
+    assert_eq!(
+        s.state.cursors[&id]
+            .template
+            .admission
+            .policy
+            .as_ref()
+            .unwrap()
+            .run_priority,
+        Some(99)
+    );
+    assert_eq!(
+        s.state.jobs[&id].policy.as_ref().unwrap().run_priority,
+        Some(99)
+    );
+}
+#[test]
 fn initial_window_rejects_invalid_bound_and_gap_atomically() {
     let (r, mut s) = fixture(4);
     let path = r.path().join("scheduler/state.json");
@@ -398,6 +454,7 @@ fn both_current_budgets_are_rechecked_without_changing_captured_policy() {
         cpu_seconds: 1,
         memory_mb: 128,
         elapsed_seconds: 1,
+        run_priority: None,
         routing: None,
     });
     let id = s.submit_cursor(t).unwrap();

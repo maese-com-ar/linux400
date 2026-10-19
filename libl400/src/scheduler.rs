@@ -6,6 +6,7 @@
 //! claim precedes launch; uncertain attempts are never automatically retried.
 
 pub mod execution;
+pub mod priority;
 mod process_observation;
 pub use process_observation::ProcessSample;
 
@@ -24,7 +25,7 @@ pub mod routing;
 mod sessions;
 pub use sessions::{SessionBinding, SessionId};
 
-const VERSION: u32 = 12;
+const VERSION: u32 = 13;
 const MAX_STATE_BYTES: u64 = 16 * 1024 * 1024;
 
 fn invalid(message: impl ToString) -> io::Error {
@@ -268,12 +269,15 @@ pub struct ExecutionPolicy {
     pub memory_mb: u64,
     pub elapsed_seconds: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_priority: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routing: Option<routing::RoutingAdmission>,
 }
 impl ExecutionPolicy {
     pub fn validate(&self) -> io::Result<()> {
         self.jobd.validate()?;
         self.class.validate()?;
+        priority::validate(self.run_priority)?;
         if let Some(routing) = &self.routing {
             routing.validate()?;
         }
@@ -529,7 +533,24 @@ impl Scheduler {
             Err(error) => return Err(error),
         };
         let legacy_version = state.version;
-        let migrated = matches!(state.version, 1..=11);
+        let migrated = matches!(state.version, 1..=12);
+        if state.version < 13
+            && (state
+                .jobs
+                .values()
+                .any(|j| j.policy.as_ref().is_some_and(|p| p.run_priority.is_some()))
+                || state.cursors.values().any(|c| {
+                    c.template
+                        .admission
+                        .policy
+                        .as_ref()
+                        .is_some_and(|p| p.run_priority.is_some())
+                }))
+        {
+            return Err(invalid(
+                "Legacy scheduler schema cannot contain runtime priority",
+            ));
+        }
         if state.version < 12
             && (state
                 .jobs
@@ -1256,6 +1277,7 @@ mod tests {
             cpu_seconds: 1,
             memory_mb: 64,
             elapsed_seconds: 1,
+            run_priority: None,
             routing: None,
         };
         let before = scheduler.snapshot().unwrap().next_number;

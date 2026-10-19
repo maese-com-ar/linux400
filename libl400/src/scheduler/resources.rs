@@ -212,6 +212,7 @@ mod tests {
             cpu_seconds: 1,
             memory_mb: mb,
             elapsed_seconds: 1,
+            run_priority: None,
             routing: None,
         }
     }

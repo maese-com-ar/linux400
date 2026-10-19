@@ -33,6 +33,7 @@ fn legacy(s: &Session) -> ExecutionPolicy {
         cpu_seconds: c.cpu_seconds,
         memory_mb: c.memory_mb,
         elapsed_seconds: c.elapsed_seconds,
+        run_priority: None,
         routing: None,
     }
 }

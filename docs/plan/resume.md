@@ -2,6 +2,59 @@
 
 Revisión: 2026-10-19. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## RUNPTY de clase, ejecución y routing —2026-10-19
+
+Base7e0b5772c468cdfd12aba84427822f219bc56e99, árbol
+dc17176717945ceb55cca0e9f13a2807fac75548,535 entradas. Delta aritmético389144bytes,
+SHA256a5775915349cb5f314ae07d4cce87b7fce96397bb52c2fa3e50970e07379947f,
+restaurado sobre fullbaseae4db37 con fsck y535 blobs/modos/SHA256. Se preservan
+27 archivos/23 checkpoints, fuentes paralelas y once staged;54 commits originales
+ausentes siguen ausentes. Sin instalaciones, dependencias, credenciales,
+contenedores, uploads, GitHub o cambios de seguridad del host. Develop es destino
+futuro; PR17 draft sigue intacto y cuota actual no se presupone.
+
+Baseline real JOBPTY:8 checks con single-slot, prioridades10/70, FIFO y hold/
+release de prioridad1, efectos DTAQ observados. RUNPTY era parámetro no soportado;
+aging sigue ausente por inspección de campos/clave. No se interpreta RUNPTY como
+terminal ni se atribuye rechazo a cuota. [D05AN](../architecture/D05AN-runtime-priority.md)
+implementa RUNPTY(1..99|*INHERIT) de CLS, nice0..19 del hijo, sin boost ni cambios
+del daemon. Captura/revalida policy y clase ganadora de routing, incluso herencia;
+revisiones/clear mantienen pins/lineage y no refrescan jobs admitidos.
+
+CLS4/RTGE2/scheduler13 y metadata63: legacy sin campo conserva ausencia y migra;
+schema anterior con campo efectivo en job/template se rechaza antes de migrar.
+No cambia ABI C/COBOL, protocolo, objetos/índices o catálogo. Syscalls del hijo
+sólo bajo fair policy y después de identidad; preflight y chequeo tras setpriority,
+sin fallback. Omitir RUNPTY conserva exactamente el camino anterior.
+
+PASS:964 Rust (59 clc, siete unidades nuevas),89 Python, fmt/build locked-offline/
+Clippy, terminal80x24 y peers negativos6. Nativo30: nice0/10/19, CALL anidado,
+daemon/cliente intactos, revisión afectando sólo nuevos jobs, bytes alterados
+rechazados por digest antes de ejecutar, clear/routing y snapshot/reinicio.
+Un daemon privado se inicia con nice5: target0 falla antes del programa y clear
+hereda5; ningún host/credencial/política se modifica. SCHED_OTHER fue ejecutado;
+SCHED_BATCH es rama permitida sin nueva calificación nativa. RC/DDS67/smokes/
+backup frío/upgrade PASS, sin sumar repeticiones; BPF sin linker/QEMU omitidos.
+
+Fallas iniciales conservadas: campo faltante en literal de test; baseline asumía
+CPF0006 donde definiciones devuelve CPF9898; sonda esperaba duplicado de stdout
+del CALL C anidado que la API cachea. Corregidos sin remapear CPF ni comportamiento.
+El anidado se verifica por assert getpriority/código0 e historial depth1/CPF0000.
+No hay FAIL final. Reserva256MiB preservada; mínimo2964578304bytes.
+
+Evidencia evidence/job-run-priority-20261019/VALIDATION.json. Delta acumulativo
+linux400-job-priority-incremental-20261019.tar.gz requiere fullbaseae4db37;
+job-priority-incremental-verification.json registra restauración independiente.
+Se reutilizan pruebas/respaldos previos por hashes. EXECUTOR-STATUS-AFTER-PARENT-QUERY
+registra acceso real13:25:36UTC, mismo host/UID, sin suites activas antes de continuar,
+y restauraciones2ff6ca4/446eafd/7e0b577; no se afirma recuperación del proveedor.
+
+Siguiente circuito original: definir e implementar aging sin cambiar JOBPTY base
+o RUNPTY del proceso. Recursos/cgroups, registry/retención/recuperación y demás
+requisitos siguen abiertos. PostgreSQL actual/Db2 opcional; sin PostgreSQL nuevo,
+ARM64 protegido, ISO/rootfs/instalación, full, disco/persistencia/reboot o nueva
+aceptación multiusuario entre namespaces.
+
 ## Expresiones aritméticas CL exactas —2026-10-19
 
 Base446eafd93b3857bbae07b60d9b6739a94f11255c, árbol

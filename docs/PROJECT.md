@@ -12,6 +12,12 @@ writer permanece inmutable. [D05Y](architecture/D05Y-ibm-outq-ownership-rename.m
 
 [D05AD](architecture/D05AD-active-job-process-observation.md) separa vista activa de historial y añade observaciones de CPU/memoria ligadas a identidad del proceso, probadas en batch PostgreSQL cloud. No enforcement agregado ni jobs largos.
 
+[D05AN](architecture/D05AN-runtime-priority.md), metadata63/scheduler13: RUNPTY
+optativo de CLS se captura en JOBD/routing y se aplica al hijo como nice0..19,
+sin elevar prioridad heredada ni cambiar el daemon. Revisiones/clear conservan
+pins y lineage. JOBPTY/FIFO/holds se verificaron con jobs reales; aging y recursos
+agregados siguen abiertos. No aceptación instalada/full.
+
 Continuación Cloud 2026-10-18: recuperación de fuentes respaldada y restaurada
 independientemente. El historial interactivo utiliza páginas privadas inmutables,
 con secuencias globales y consultas FROM acotadas; conserva compatibilidad legacy

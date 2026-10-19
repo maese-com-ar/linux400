@@ -62,12 +62,15 @@ pub struct RoutingRule {
     pub cpu_seconds: u64,
     pub memory_mb: u64,
     pub elapsed_seconds: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_priority: Option<u8>,
 }
 
 impl RoutingRule {
     pub(crate) fn validate(&self) -> io::Result<()> {
         self.reference.validate()?;
         self.class.validate()?;
+        super::priority::validate(self.run_priority)?;
         name(&self.subsystem)?;
         catalog_id(&self.subsystem_id)?;
         data(&self.comparison)?;
@@ -157,6 +160,7 @@ pub fn capture(
         cpu_seconds: rule.cpu_seconds,
         memory_mb: rule.memory_mb,
         elapsed_seconds: rule.elapsed_seconds,
+        run_priority: rule.run_priority,
         routing: Some(admission),
     };
     policy.validate()?;
@@ -220,6 +224,7 @@ mod tests {
             cpu_seconds: 1,
             memory_mb: 64,
             elapsed_seconds: 1,
+            run_priority: None,
             routing: None,
         }
     }
@@ -234,6 +239,7 @@ mod tests {
             cpu_seconds: 2,
             memory_mb: 128,
             elapsed_seconds: 2,
+            run_priority: None,
         }
     }
     fn pinned(scheduler: &mut Scheduler) {
@@ -285,6 +291,22 @@ mod tests {
                 .sequence,
             10
         );
+    }
+    #[test]
+    fn winning_class_priority_replaces_base_even_when_inherited_and_cannot_refresh() {
+        let mut original = base();
+        original.run_priority = Some(99);
+        let mut selected = rule(1, "*ANY");
+        selected.run_priority = Some(1);
+        let captured = capture(&original, &selected, &binding(), "DATA").unwrap();
+        assert_eq!(captured.run_priority, Some(1));
+        verify_admission(&captured, &selected, &binding(), |_| Ok(())).unwrap();
+        selected.run_priority = Some(50);
+        assert!(verify_admission(&captured, &selected, &binding(), |_| Ok(())).is_err());
+        selected.run_priority = None;
+        let inherited = capture(&original, &selected, &binding(), "DATA").unwrap();
+        assert_eq!(inherited.run_priority, None);
+        assert_eq!(original.run_priority, Some(99));
     }
 
     #[test]

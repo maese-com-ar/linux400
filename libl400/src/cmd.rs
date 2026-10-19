@@ -15,7 +15,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 62;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 63;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -2360,6 +2360,13 @@ const CLASS_CREATE_PARAMS: &[CommandParameter] = &[
         values: "Linux elapsed CALL deadline seconds 1..120 (legacy class1/2 max30)",
         default: "30",
     },
+    CommandParameter {
+        name: "RUNPTY",
+        type_: "CHAR",
+        required: false,
+        values: "1 highest..99 lowest or *INHERIT; Linux fair nice0..19, no privileged boost",
+        default: "*INHERIT",
+    },
 ];
 const JOBD_REFERENCE_PARAMS: &[CommandParameter] = &[CommandParameter {
     name: "JOBD",
@@ -3610,6 +3617,13 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
                 type_: "UINT",
                 required: false,
                 values: "1..120 Linux seconds, inherit if omitted",
+                default: "",
+            },
+            CommandParameter {
+                name: "RUNPTY",
+                type_: "CHAR",
+                required: false,
+                values: "1..99 or *INHERIT; omitted keeps source class setting",
                 default: "",
             },
         ],
