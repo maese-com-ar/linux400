@@ -113,6 +113,16 @@ current authority/revocation and SQL table isolation. Source-journal purge,
 automatic retention, replay and consistent backup remain unimplemented;
 see [D04B](../docs/architecture/D04B-journal-receivers.md).
 
+### Quiescent spool/writer component backup
+
+Spool/writer quiescent component backup is available separately through
+`l400-spool-backup capture|verify|restore`. It requires a stopped runtime,
+reconciled/stopped writers, an explicitly reviewed SHA256, unchanged identity
+domain and independently restored matching OUTQ/library catalog. Restore only
+publishes a fresh `.spool`, preserves logical history and never starts writers.
+External output effects and other runtime stores are outside this package;
+see [D05AS](../docs/architecture/D05AS-quiescent-spool-backup.md).
+
 ### PostgreSQL component backup
 
 `l400-pg-backup` captures the entire configured database using an exported

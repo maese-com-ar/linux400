@@ -36,7 +36,7 @@ struct User {
 }
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-struct Identity {
+pub(crate) struct Identity {
     boot: String,
     namespace: String,
     uid_map: String,
@@ -121,7 +121,7 @@ fn sha(file: &mut File) -> Result<String> {
         .map(|byte| format!("{byte:02x}"))
         .collect())
 }
-fn identity(uids: &[u32], gids: &[u32]) -> Result<Identity> {
+pub(crate) fn identity(uids: &[u32], gids: &[u32]) -> Result<Identity> {
     if uids.len() > 4096 || gids.len() > 4096 {
         return Err(invalid("Backup identity inventory exceeds4096 subjects"));
     }

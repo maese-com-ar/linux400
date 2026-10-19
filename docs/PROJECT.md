@@ -2,6 +2,13 @@
 
 Revisión: 2026-10-19. Linux/400 dispone de una base de ejecución y desarrollo integrada. La distribución completa permanece en construcción conforme al [plan de implementación](plan/implementation_plan.md).
 
+[D05AS](architecture/D05AS-quiescent-spool-backup.md) añade backup quiescente del
+componente spool/writers y restore explícito fresco con SHA256, catálogo e
+identidad/autoridades/NSS iguales. Conserva historia/counters/actores/recibos,
+reancla sólo el directorio nuevo y no inicia writers ni reproduce entregas.
+CLI nativo con writer sintético y reinicio verificados; no backup del root,
+efectos externos, coordinación de stores, migración entre boots/hosts ni ISO.
+
 Continuación CL C: [D05X](architecture/D05X-cl-escape-propagation.md) implementa
 *ESCAPE* al nivel actual, con monitor del comando antes del programa y CPF exacto
 propagado al llamador si no se captura, sin reejecutar el comando. No incluye

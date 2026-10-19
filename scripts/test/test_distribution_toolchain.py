@@ -19,7 +19,7 @@ SPEC.loader.exec_module(CHECK)
 class DistributionToolchainTests(unittest.TestCase):
     def fixture(self, root):
         for directory in ['bin','lib','include']:(root/directory).mkdir()
-        for name in ['c400c','cob400c','clc','l400-pg-backup']:
+        for name in ['c400c','cob400c','clc','l400-pg-backup','l400-spool-backup']:
             p=root/'bin'/name;p.write_text('#!/bin/sh\nexit 0\n');p.chmod(0o700)
         for name in ['lib/libl400.a','include/l400_runtime.h','include/l400-runtime.cpy']:
             (root/name).write_text('Synthetic preflight fixture, not compiled artifacts')
@@ -42,6 +42,14 @@ class DistributionToolchainTests(unittest.TestCase):
             report=CHECK.validate(args)
             self.assertEqual(report['result'],'failed')
             self.assertIn('cob400c',report['error'])
+            self.assertEqual(report['commands'],[])
+
+    def test_missing_spool_backup_fails_before_any_toolchain_command(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);args=self.fixture(root);(root/'bin/l400-spool-backup').unlink()
+            report=CHECK.validate(args)
+            self.assertEqual(report['result'],'failed')
+            self.assertIn('l400-spool-backup',report['error'])
             self.assertEqual(report['commands'],[])
 
     def test_missing_interpreter_is_a_reported_failure(self):

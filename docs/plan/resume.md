@@ -2,6 +2,42 @@
 
 Revisión: 2026-10-19. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Backup quiescente de spool/writers —2026-10-19
+
+Base83c3b0362f61cb0880962d229582db49b5619923, árbol
+5584cee12c1628c8cd42fc334c69f75e35898bfa,554 entradas. Delta previo392062bytes,
+SHA256484a24925dd8cafdd46079ab59c24ea6d00a532ceadd1d8934b419ab2ab1c777,
+restaurado con fsck/blobs/modos/SHA256. Preservados33 archivos/29 checkpoints,
+fuentes paralelas/once staged/reserva256MiB;54 commits originales siguen ausentes.
+
+[D05AS](../architecture/D05AS-quiescent-spool-backup.md) añade
+`l400-spool-backup capture|verify|restore`: snapshot lógico quiescente, SHA256
+explícito revisado, mismo dominio de identidad/NSS y catálogo OUTQ/bibliotecas
+independiente e idéntico. Se ligan también sujetos de autoridades/ACL y perfiles
+sin cuenta, sin remapping. Writers Running/Interrupted/claims bloquean captura,
+sin reconciliar automáticamente. Restore sólo a `.spool` ausente: reancla su
+nuevo directorio, publica atómicamente sin reemplazo y conserva todos los campos
+lógicos/recibos/counters/actores. Apertura ordinaria no admite copias con anclas
+ajenas. No inicia writers ni archiva/reproduce efectos externos.
+
+PASS:1003 Rust (623 lib,65 clc),90 Python,22 checks nativos con writer sintético
+real actual UID, origen/dedup/entrega previa/Ready/Held, catálogo independiente,
+restore, dispatch explícito pendiente y restart sin replay. Formato/build/Clippy,
+terminal80x24/peers negativos6 y toolchain C/COBOL/ABI de caché. RC/DDS67/smokes/
+backup frío/upgrade verificados; repeticiones no se suman. Binario incluido en
+userspace/rootfs y preflight. La prueba ACL con UID/GID ajenos sólo inventaría
+bytes sintéticos: no es ejecución multiusuario positiva. Primera revisión
+amplió inventario de sujetos antes de aceptación; fallo Clippy `as_chunks`
+corregido, logs anteriores retenidos.
+
+Sin cambios de metadata/schema operativo/ABI/protocolo/tipos/deps. No instalación,
+credenciales/contenedores/host/uploads/GitHub. No root backup completo, efecto de
+impresora, coordinación PG/mensajes/jobs, migración entre boots/hosts ni recovery
+integral. ARM64 protegido/BPF/ZFS/cgroups/full/UID ajena real/ISO/PG/install/disco/
+reboot/Oracle y cuotas actuales NO EJECUTADO; no inferir cuota cero/suficiente.
+Develop futuro, PR17 draft sin mutación, sin main/tag/release. Continuar trabajo
+independiente del alcance original; este checkpoint no cierra F05/F06–F13.
+
 ## *LGL escalar, condición bare y recibo tipado CL —2026-10-19
 
 Base91f8666d3633c36567ff8a36520e75ada11513d4, árbol

@@ -10,6 +10,7 @@ use std::{
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
+pub mod backup;
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 fn invalid(s: impl ToString) -> io::Error {
     io::Error::other(s.to_string())
@@ -250,9 +251,12 @@ impl Store {
         Ok(store)
     }
     fn validate(&self, s: &Snapshot) -> io::Result<()> {
+        Self::validate_anchored(s, self.state.device, self.state.inode)
+    }
+    fn validate_anchored(s: &Snapshot, device: u64, inode: u64) -> io::Result<()> {
         if s.version != 1
-            || s.device != self.state.device
-            || s.inode != self.state.inode
+            || s.device != device
+            || s.inode != inode
             || s.next == 0
             || s.next_claim == 0
             || s.files.len() > 4096
