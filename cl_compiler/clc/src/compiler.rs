@@ -217,7 +217,7 @@ fn inquiry_call(command: &crate::ast::Command) -> String {
                 )
             }
             "SNDPGMMSG" => (
-                &["MSG", "MSGTYPE", "TOMSGQ", "KEY", "KEYVAR"],
+                &["MSG", "MSGTYPE", "TOMSGQ", "KEY", "KEYVAR", "SEV"],
                 &["MSG", "MSGTYPE", "TOMSGQ", "KEY"],
                 &[("KEYVAR", 0)],
             ),
@@ -1551,6 +1551,25 @@ unsigned int l400_finish_program(void){if(code[0]){printf("RETURN:%s\n",code);re
             }
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn message_severity_is_forwarded_only_by_authenticated_inline_transport() {
+        let ast=crate::parser::parse_file("PGM\nSNDPGMMSG TOMSGQ(QSYS/OPR) MSGTYPE(*INFO) KEY(severity) MSG(text) SEV(99)\nENDPGM\n").unwrap();
+        let code = generate_c_backend("severity.clp", &ast);
+        assert!(code.contains("l400_command_keywords_silent(\"SNDPGMMSG\""));
+        assert!(code.contains("\"SEV\""));
+        assert!(!code.contains("This inquiry form is not implemented"));
+        for source in [
+            "SNDPGMMSG MSG(text) MSGTYPE(*INFO) SEV(99)",
+            "SNDPGMMSG MSG(text) MSGTYPE(*ESCAPE) SEV(99)",
+            "SNDPGMMSG MSGF(QGPL/DEFS) MSGID(APP0001) TOMSGQ(QSYS/OPR) KEY(definition) SEV(99)",
+        ] {
+            let ast = crate::parser::parse_file(&format!("PGM\n{source}\nENDPGM\n")).unwrap();
+            let command = ast.commands.iter().find(|c| c.name == "SNDPGMMSG").unwrap();
+            let code = generate_execution(command);
+            assert!(code.contains("CPF0006"), "{source}");
+            assert!(!code.contains("l400_command_keywords_silent(\"SNDPGMMSG\""));
+        }
     }
     #[test]
     fn message_administration_uses_authenticated_keyword_bridge() {

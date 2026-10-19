@@ -7,6 +7,13 @@ los gates heredados UID/mensajes usaron Docker pese a la restricción de esta fa
 Se preservan sus resultados y se corrigen las afirmaciones de «sin contenedores»;
 la validación actual excluye esos drivers. No aceptación instalada/full.
 
+[D05BB](architecture/D05BB-explicit-message-severity.md), metadata74, agrega SEV0..99
+explícita a mensajes inline y definiciones MSGF, conserva nivel en reply/ACK/retiro
+y liga reintentos/digests. Formatos mensajes9/MSGF3 con lectura/migración de
+anteriores cero; recibos cero históricos sin cambio. DSPMSG/TUI muestran nivel,
+C/CL usan servicio; ABI C de recepción se conserva. No clasificación CPF/eventos,
+escape/retención por severidad ni logging integral o F05 completo.
+
 [D08E](architecture/D08E-authenticated-runtime-policy.md), metadata73, implementa
 DSPPOLICY SCOPE(*RUNTIME): configuración actual del servicio y límites CALL
 compartidos con el código que los aplica, guard ligado al runtime y loader facts

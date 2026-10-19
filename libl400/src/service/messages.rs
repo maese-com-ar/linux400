@@ -339,8 +339,8 @@ impl Manager {
         let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
         let allowed: &[&str] = match command {
             "SNDPGMMSG" => &[
-                "MSG", "MSGTYPE", "TOMSGQ", "KEY", "MSGF", "MSGID", "ARG1", "ARG2", "ARG3", "ARG4",
-                "ARG5", "ARG6", "ARG7", "ARG8",
+                "MSG", "MSGTYPE", "TOMSGQ", "KEY", "MSGF", "MSGID", "SEV", "ARG1", "ARG2", "ARG3",
+                "ARG4", "ARG5", "ARG6", "ARG7", "ARG8",
             ],
             "DSPMSG" => &["MSGQ", "MSGKEY"],
             "SNDRPY" => &["MSGQ", "MSGKEY", "RPY", "KEY"],
@@ -395,8 +395,12 @@ impl Manager {
         if !arguments.is_empty() && !from_definition {
             return Err(invalid("Message variables require MSGF and MSGID"));
         }
-        if from_definition && (fields.contains_key("MSG") || fields.contains_key("MSGTYPE")) {
-            return Err(invalid("MSGF/MSGID cannot be mixed with MSG/MSGTYPE"));
+        if from_definition
+            && (fields.contains_key("MSG")
+                || fields.contains_key("MSGTYPE")
+                || fields.contains_key("SEV"))
+        {
+            return Err(invalid("MSGF/MSGID cannot be mixed with MSG/MSGTYPE/SEV"));
         }
         if from_definition {
             required(&fields, "MSGF")?;
@@ -412,6 +416,17 @@ impl Manager {
         } else {
             Kind::Inquiry
         };
+        let inline_severity = fields
+            .get("SEV")
+            .map(|v| {
+                v.parse::<u8>()
+                    .map_err(|_| invalid("SEV requires an integer0..99"))
+            })
+            .transpose()?
+            .unwrap_or(0);
+        if inline_severity > 99 {
+            return Err(invalid("SEV requires an integer0..99"));
+        }
         let wait = fields
             .get("WAIT")
             .map(|v| v.parse::<u64>().map_err(invalid))
@@ -460,10 +475,10 @@ impl Manager {
                 let mut store = self.store()?;
                 match command {
                     "SNDPGMMSG" => {
-                        let (kind, body, source) = if from_definition {
+                        let (kind, body, source, severity) = if from_definition {
                             let mut context = session.context.clone();
                             context.identity = identity;
-                            let (file_id, kind, body) =
+                            let (file_id, kind, body, severity) =
                                 crate::context::with_context(&context, || {
                                     super::message_file::resolve(
                                         required(&fields, "MSGF")?,
@@ -487,34 +502,39 @@ impl Manager {
                                         arguments: arguments.clone(),
                                     }
                                 },
+                                severity,
                             )
                         } else {
                             (
                                 kind,
                                 required(&fields, "MSG")?.into(),
                                 crate::messaging::Source::Inline,
+                                inline_severity,
                             )
                         };
-                        if let Some(retired) = store.retired_submission(
+                        let data = crate::messaging::MessageData {
+                            kind,
+                            source,
+                            severity,
+                        };
+                        if let Some(retired) = store.retired_classified_submission(
                             &queue_id,
                             &actor,
                             required(&fields, "KEY")?,
                             &body,
-                            kind,
-                            &source,
+                            &data,
                         )? {
                             return Ok(table(
                                 &["NUMBER", "STATE"],
                                 vec![vec![retired.number.to_string(), "REMOVED".into()]],
                             ));
                         }
-                        let inquiry = store.send_sourced(
+                        let inquiry = store.send_classified(
                             &queue_id,
                             actor,
                             required(&fields, "KEY")?,
                             &body,
-                            kind,
-                            source,
+                            data,
                         )?;
                         return Ok(table(
                             &["NUMBER", "STATE"],
@@ -625,6 +645,7 @@ impl Manager {
                                         "NO"
                                     }
                                     .into(),
+                                    m.severity.to_string(),
                                 ]
                             })
                             .collect();
@@ -641,6 +662,7 @@ impl Manager {
                                 "TEXT",
                                 "REPLY",
                                 "ATTENDED",
+                                "SEV",
                             ],
                             rows,
                         ));
@@ -1092,10 +1114,12 @@ mod tests {
                     None,
                 )
                 .unwrap();
-            assert_eq!(history.tables[0].columns.last().unwrap(), "ATTENDED");
+            assert_eq!(history.tables[0].columns[7], "ATTENDED");
+            assert_eq!(history.tables[0].rows[0][7].as_deref(), Some("YES"));
+            assert_eq!(history.tables[0].columns.last().unwrap(), "SEV");
             assert_eq!(
                 history.tables[0].rows[0].last().unwrap().as_deref(),
-                Some("YES")
+                Some("0")
             );
             let reply = manager
                 .execute(

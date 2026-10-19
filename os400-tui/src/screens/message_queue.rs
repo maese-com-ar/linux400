@@ -24,6 +24,7 @@ struct Inquiry {
     text: String,
     reply: String,
     attended: bool,
+    severity: u8,
 }
 impl Inquiry {
     fn same_origin(&self, other: &Self) -> bool {
@@ -32,6 +33,7 @@ impl Inquiry {
             && self.profile == other.profile
             && self.job == other.job
             && self.text == other.text
+            && self.severity == other.severity
     }
     fn decode(response: &Response) -> Result<Vec<Self>, String> {
         let names = [
@@ -43,6 +45,7 @@ impl Inquiry {
             "TEXT",
             "REPLY",
             "ATTENDED",
+            "SEV",
         ];
         if !response.succeeded() || response.tables.len() != 1 {
             return Err("Invalid inquiry result".into());
@@ -81,13 +84,15 @@ impl Inquiry {
                     job: get("FROM_JOB")?,
                     text: get("TEXT")?,
                     reply: get("REPLY")?,
+                    severity: get("SEV")?.parse().map_err(|_| "Invalid severity")?,
                     attended: match get("ATTENDED")?.as_str() {
                         "YES" => true,
                         "NO" => false,
                         _ => return Err("Invalid attended state".into()),
                     },
                 };
-                if inquiry.number == 0
+                if inquiry.severity > 99
+                    || inquiry.number == 0
                     || !numbers.insert(inquiry.number)
                     || inquiry.profile.is_empty()
                     || inquiry.job.is_empty()
@@ -154,8 +159,8 @@ impl MessageQueue {
             choosing_queue: true,
             rows: vec![],
             table: SubfileTable::new(
-                vec!["Opt", "Number", "State", "Sender", "Text"],
-                vec![4, 10, 10, 16, 80],
+                vec!["Opt", "Number", "State", "Sev", "Sender", "Text"],
+                vec![4, 10, 10, 4, 16, 76],
             ),
             queued: VecDeque::new(),
             modal: None,
@@ -247,6 +252,7 @@ impl MessageQueue {
                         } else {
                             r.state.clone()
                         },
+                        r.severity.to_string(),
                         r.profile.clone(),
                         r.text.replace(['\n', '\t'], " "),
                     ]
@@ -664,13 +670,14 @@ impl Screen for MessageQueue {
                 | Modal::ConfirmRemoval(r, ..) => r,
             };
             let mut text = format!(
-                "Number: {}   {}   Sender: {} UID {}\nAttended: {}   Source job: {}\n\n{}\n\nReply: {}",
+                "Number: {}   {}   Sender: {} UID {}\nAttended: {}   Source job: {}   Severity: {}\n\n{}\n\nReply: {}",
                 row.number,
                 row.state,
                 row.profile,
                 row.uid,
                 if row.attended { "YES" } else { "NO" },
                 row.job,
+                row.severity,
                 row.text,
                 row.reply
             );
@@ -1036,6 +1043,24 @@ mod tests {
         response.tables[0].rows[0].pop();
         assert!(Inquiry::decode(&response).is_err());
     }
+    #[test]
+    fn severity_is_bounded_and_changes_invalidate_prepared_origin() {
+        let mut original = row(1);
+        original.severity = 99;
+        let decoded = Inquiry::decode(&rows(&[original.clone()])).unwrap();
+        assert_eq!(decoded[0].severity, 99);
+        let mut altered = original.clone();
+        altered.severity = 98;
+        assert!(!original.same_origin(&altered));
+        for value in ["100", "-1", "bad"] {
+            let mut response = rows(&[original.clone()]);
+            response.tables[0].rows[0][8] = Some(value.into());
+            assert!(Inquiry::decode(&response).is_err());
+        }
+        let mut missing = rows(&[original]);
+        missing.tables[0].rows[0][8] = None;
+        assert!(Inquiry::decode(&missing).is_err());
+    }
     fn row(number: u64) -> Inquiry {
         Inquiry {
             number,
@@ -1046,6 +1071,7 @@ mod tests {
             text: format!("Inquiry {number}"),
             reply: String::new(),
             attended: false,
+            severity: 0,
         }
     }
     fn rows(inquiries: &[Inquiry]) -> Response {
@@ -1064,6 +1090,7 @@ mod tests {
                     "TEXT",
                     "REPLY",
                     "ATTENDED",
+                    "SEV",
                 ]
                 .into_iter()
                 .map(String::from)
@@ -1080,6 +1107,7 @@ mod tests {
                             Some(r.text.clone()),
                             Some(r.reply.clone()),
                             Some(if r.attended { "YES" } else { "NO" }.into()),
+                            Some(r.severity.to_string()),
                         ]
                     })
                     .collect(),

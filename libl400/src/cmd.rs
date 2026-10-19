@@ -18,7 +18,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 73;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 74;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -2539,6 +2539,13 @@ const MESSAGE_FILE_ADD_PARAMS: &[CommandParameter] = &[
         values: "0..8 declared text variables",
         default: "0",
     },
+    CommandParameter {
+        name: "SEV",
+        type_: "DEC",
+        required: false,
+        values: "0..99 explicit local severity; default0",
+        default: "0",
+    },
 ];
 const MESSAGE_FILE_DISPLAY_PARAMS: &[CommandParameter] = &[
     CommandParameter {
@@ -2660,6 +2667,13 @@ const INQUIRY_SEND_PARAMS: &[CommandParameter] = &[
         type_: "CHAR",
         required: false,
         values: "*INQ *INFO *DIAG",
+        default: "",
+    },
+    CommandParameter {
+        name: "SEV",
+        type_: "DEC",
+        required: false,
+        values: "0..99 inline only; omitted is0; MSGF uses its definition",
         default: "",
     },
     CommandParameter {

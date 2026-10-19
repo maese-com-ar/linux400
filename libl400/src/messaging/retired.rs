@@ -17,6 +17,20 @@ pub(super) fn valid_digest(value: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
+pub(super) fn classified_digest(
+    body: &str,
+    kind: Kind,
+    source: &Source,
+    severity: u8,
+) -> io::Result<String> {
+    super::severity::validate(severity)?;
+    if severity == 0 {
+        return submission_digest(body, kind, source);
+    }
+    text(body, 4096)?;
+    source.validate()?;
+    digest(&("severity-v1", severity, kind, source, body))
+}
 pub(super) fn submission_digest(body: &str, kind: Kind, source: &Source) -> io::Result<String> {
     text(body, 4096)?;
     source.validate()?;
@@ -38,6 +52,8 @@ pub struct Retired {
     pub sender: Actor,
     pub key: String,
     pub kind: Kind,
+    #[serde(default, skip_serializing_if = "super::severity::is_zero")]
+    pub severity: u8,
     pub submission_digest: String,
     pub reply: Option<RetiredReply>,
     pub acknowledgement: Acknowledgement,
@@ -57,7 +73,13 @@ impl Retired {
             sender: message.sender.clone(),
             key: message.key.clone(),
             kind: message.kind,
-            submission_digest: submission_digest(&message.text, message.kind, &message.source)?,
+            severity: message.severity,
+            submission_digest: classified_digest(
+                &message.text,
+                message.kind,
+                &message.source,
+                message.severity,
+            )?,
             reply: message
                 .reply
                 .as_ref()
@@ -81,6 +103,7 @@ impl Retired {
         })
     }
     pub(super) fn validate(&self) -> io::Result<()> {
+        super::severity::validate(self.severity)?;
         if self.number == 0
             || !valid_digest(&self.submission_digest)
             || (self.kind == Kind::Inquiry) != self.reply.is_some()

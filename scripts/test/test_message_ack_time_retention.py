@@ -106,7 +106,7 @@ def main():
             queue_id = os.getxattr(root / "QGPL/TIMEMSG", "user.l400.id").decode()
             first = send("first")
             initial = snapshot()
-            check("unattended message has no invented ACK timestamp in schema8", initial["version"] == 8 and "acknowledged_at_ms" not in initial["inquiries"][0])
+            check("unattended message has no invented ACK timestamp in schema9", initial["version"] == 9 and "acknowledged_at_ms" not in initial["inquiries"][0])
             observed_before = time.time_ns() // 1_000_000
             ack(first)
             observed_after = time.time_ns() // 1_000_000
@@ -165,7 +165,7 @@ def main():
             state_file.write_text(json.dumps(legacy))
             start()
             migrated = snapshot()
-            check("actual startup migrates legacy7 to8 without fabricating ACK ages", migrated["version"] == 8 and all("acknowledged_at_ms" not in m for m in migrated["inquiries"] + migrated["retired"]))
+            check("actual startup migrates legacy7 to9 without fabricating ACK ages", migrated["version"] == 9 and all("acknowledged_at_ms" not in m for m in migrated["inquiries"] + migrated["retired"]))
             timed = plan(maximum)
             check("unknown legacy ACK age is protected by explicit cutoff", timed["REMOVE_COUNT"] == "0" and timed["UNKNOWN_TIME"] == "1")
             stable = state_file.read_bytes()

@@ -8,6 +8,36 @@ esas corridas son incorrectas; archivos originales preservados. Ver [incidente y
 continuación local](cloud-validation-scope-correction-20261019.md). Usar sólo
 run-local-gates.py; sonda UID Docker y matriz927 quedan fuera de esta fase.
 
+## Severidad explícita de mensajes y compatibilidad histórica —2026-10-19
+
+Base3905bc85740b739d27d7923e6fd14a28fdb3c401, árbol
+4d09a5b5f382e3a3d21dcc76d0a23bf16e362376,612 entradas. Delta previo
+linux400-runtime-policy-view-incremental-20261019.tar.gz,817871 bytes,
+SHAcf40b85da4f2c4d8234ef21acb70b630a93d67f24951fc2810c51c5ac5cccd48,
+restaurado612blobs/modos/hashes/fsck.52 archivos/48 checkpoints/bd45189/fuentes
+paralelas/reserva256MiB preservados;54 commits originales continúan ausentes.
+
+[D05BB](../architecture/D05BB-explicit-message-severity.md): SEV0..99 default0,
+inline explícita o heredada MSGF sin override, mensajes9/MSGF3/metadata74. Reintentos
+ligan nivel; digest cero anterior conserva bytes, no cero dominio severity-v1;
+reply/ACK/retiro preservan. Lectura/migración antigua válida, campo nuevo explícito
+bajo versión vieja/rango/tipo inválidos falla sin reparar. DSPMSG añade SEV después
+de ocho columnas, TUI lista/detalle y origen preparado revalidan nivel. CABI/RCVMSG
+previos conservados; estructura Rust agrega campo. Captura real schema8/MSGF2
+sintética anterior a cambios, fixture/hash conservados. No backup instalado.
+
+Diez unidades nuevas; primera service39PASS/3FAIL de expected viejos, actualizados
+sin quitar autoridad/ATTENDED. Whitelist CL inline corregida tras review;
+local/escape/MSGFoverride siguen error. Core final1087Rust (681lib/75clc/9creador),
+90Python, fmt/build/Clippy/terminal PASS; nativos/regresiones/RC autoritativos en
+VALIDATION.json:32checks nuevos, retención26/ACK27/colas23/25, catálogo29/jobs44/
+audit31/policy21 yRC PASS. Conservados FAILs iniciales schema esperado8→9 y
+textoCL bare normalizado uppercase; corregidos fixtures, sin relajar checks.
+No suma de repeticiones ni de fixtures a full/otraUID.
+Log/severidad de eventos/CPF/escape y operación integral permanecen abiertos,
+además de F05–F13 restantes. PG actual/ISO/ARM64 protegido/full/cgroups/Oracle no
+aceptados. Sin red/GitHub/cuotas/uploads/main/tag/release; seguir tras checkpoint.
+
 ## Política runtime autenticada y límites CALL observables —2026-10-19
 
 Base87abe01d17731f9a7edfc9e76984acfda3acec45, árbol

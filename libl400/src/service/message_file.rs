@@ -22,6 +22,11 @@ struct Definition {
     text: String,
     #[serde(default, skip_serializing_if = "is_zero")]
     parameters: usize,
+    #[serde(default, skip_serializing_if = "severity_zero")]
+    severity: u8,
+}
+fn severity_zero(value: &u8) -> bool {
+    *value == 0
 }
 fn is_zero(value: &usize) -> bool {
     *value == 0
@@ -36,17 +41,20 @@ struct Catalog {
 impl Catalog {
     fn empty() -> Self {
         Self {
-            version: 2,
+            version: 3,
             definitions: vec![],
         }
     }
     fn validate(&self) -> Result<()> {
-        if !matches!(self.version, 1 | 2) || self.definitions.len() > DEFINITION_LIMIT {
+        if !matches!(self.version, 1..=3) || self.definitions.len() > DEFINITION_LIMIT {
             return Err(invalid("Invalid message catalog version or capacity"));
         }
         let mut ids = BTreeSet::new();
         for definition in &self.definitions {
             validate_id(&definition.id)?;
+            if definition.severity > 99 || (self.version < 3 && definition.severity != 0) {
+                return Err(invalid("Definition severity requires0..99 and format3"));
+            }
             if self.version == 1 && definition.parameters != 0 {
                 return Err(invalid(
                     "Message catalog version does not support variables",
@@ -88,13 +96,20 @@ impl Catalog {
         {
             return Err(invalid("Legacy message catalog cannot declare variables"));
         }
+        if header["version"].as_u64().is_some_and(|v| v < 3)
+            && header["definitions"]
+                .as_array()
+                .is_some_and(|ds| ds.iter().any(|d| d.get("severity").is_some()))
+        {
+            return Err(invalid("Legacy message catalog cannot declare severity"));
+        }
         let catalog: Self = serde_json::from_slice(bytes).map_err(invalid)?;
         catalog.validate()?;
         Ok(catalog)
     }
     fn add(&mut self, definition: Definition) -> Result<()> {
         let mut proposed = Self {
-            version: 2,
+            version: 3,
             definitions: self.definitions.clone(),
         };
         proposed.definitions.push(definition);
@@ -135,7 +150,7 @@ pub(super) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result
     let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
     let allowed: &[&str] = match command {
         "CRTMSGF" => &["MSGF", "TEXT"],
-        "ADDMSGD" => &["MSGF", "MSGID", "MSGTYPE", "MSG", "PARMS"],
+        "ADDMSGD" => &["MSGF", "MSGID", "MSGTYPE", "MSG", "PARMS", "SEV"],
         "DSPMSGD" => &["MSGF", "MSGID"],
         _ => return Err(invalid("Unsupported message file command")),
     };
@@ -207,6 +222,14 @@ pub(super) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result
             id: required("MSGID")?,
             kind: required("MSGTYPE")?,
             text: required("MSG")?,
+            severity: fields
+                .get("SEV")
+                .map(|v| {
+                    v.parse::<u8>()
+                        .map_err(|_| invalid("SEV requires an integer0..99"))
+                })
+                .transpose()?
+                .unwrap_or(0),
             parameters: fields
                 .get("PARMS")
                 .map(|n| {
@@ -231,7 +254,7 @@ pub(super) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result
         }
     }
     let table = ResultTable {
-        columns: ["MSGID", "MSGTYPE", "TEXT", "PARMS"]
+        columns: ["MSGID", "MSGTYPE", "TEXT", "PARMS", "SEV"]
             .into_iter()
             .map(String::from)
             .collect(),
@@ -245,6 +268,7 @@ pub(super) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result
                     Some(d.kind),
                     Some(d.text),
                     Some(d.parameters.to_string()),
+                    Some(d.severity.to_string()),
                 ]
             })
             .collect(),
@@ -260,7 +284,7 @@ pub(super) fn resolve(
     spec: &str,
     message_id: &str,
     arguments: &[String],
-) -> Result<(String, crate::messaging::Kind, String)> {
+) -> Result<(String, crate::messaging::Kind, String, u8)> {
     validate_id(message_id)?;
     let root = object::resolve_l400_root();
     let path = object::resolve_object_path(&root, spec, None).map_err(invalid)?;
@@ -308,7 +332,7 @@ pub(super) fn resolve(
     let text =
         crate::message_parameters::expand(&definition.text, definition.parameters, arguments)
             .map_err(invalid)?;
-    Ok((id, kind, text))
+    Ok((id, kind, text, definition.severity))
 }
 
 #[cfg(test)]
@@ -320,7 +344,78 @@ mod tests {
             kind: "*INFO".into(),
             text: text.into(),
             parameters: 0,
+            severity: 0,
         }
+    }
+    #[test]
+    fn native_legacy2_keeps_zero_and_explicit_severity_upgrades_only_on_addition() {
+        let bytes = include_bytes!("../../tests/fixtures/message-severity-msgf2.json");
+        let mut catalog = Catalog::decode(bytes).unwrap();
+        assert_eq!(catalog.version, 2);
+        assert_eq!(catalog.definitions[0].severity, 0);
+        assert_eq!(catalog.encode().unwrap(), bytes);
+        let before = catalog.encode().unwrap();
+        let mut bad = definition("APP0002", "text");
+        bad.severity = 100;
+        assert!(catalog.add(bad).is_err());
+        assert_eq!(catalog.encode().unwrap(), before);
+        let mut next = definition("APP0002", "text");
+        next.severity = 99;
+        catalog.add(next).unwrap();
+        assert_eq!(catalog.version, 3);
+        assert_eq!(
+            Catalog::decode(&catalog.encode().unwrap())
+                .unwrap()
+                .definitions[1]
+                .severity,
+            99
+        );
+        let mut boundary = Catalog::empty();
+        boundary.definitions = vec![
+            definition("APP0001", &"x".repeat(900)),
+            definition("APP0002", &"y".repeat(900)),
+        ];
+        let padding = BYTE_LIMIT - boundary.encode().unwrap().len();
+        boundary.definitions[1].text.push_str(&"y".repeat(padding));
+        assert_eq!(boundary.encode().unwrap().len(), BYTE_LIMIT);
+        boundary.definitions[0].severity = 99;
+        assert!(boundary.encode().is_err());
+        for version in [1, 2] {
+            for severity in [0, 99] {
+                let raw = format!(
+                    r#"{{"version":{version},"definitions":[{{"id":"APP0001","kind":"*INFO","text":"text","severity":{severity}}}]}}"#
+                );
+                assert!(Catalog::decode(raw.as_bytes()).is_err());
+            }
+        }
+    }
+    #[test]
+    fn definition_severity_is_resolved_with_authority_and_invalid_addition_never_changes_catalog() {
+        let (root, context) = fixture();
+        crate::context::with_context(&context, || {
+            execute(None, "CRTMSGF", "MSGF(QGPL/SEVERITY)").unwrap();
+            execute(None,"ADDMSGD","MSGF(QGPL/SEVERITY) MSGID(APP0001) MSGTYPE(*DIAG) MSG('Text {1}') PARMS(1) SEV(40)").unwrap();
+            let resolved = resolve("QGPL/SEVERITY", "APP0001", &["value".into()]).unwrap();
+            assert_eq!(
+                (resolved.1, resolved.2, resolved.3),
+                (crate::messaging::Kind::Diagnostic, "Text value".into(), 40)
+            );
+            let path = root.path().join("QGPL/SEVERITY");
+            let before = xattr::get(&path, VALUE_ATTR).unwrap();
+            for severity in ["100", "-1", "1.5", "bad"] {
+                let raw = format!(
+                    "MSGF(QGPL/SEVERITY) MSGID(APP0002) MSGTYPE(*INFO) MSG(text) SEV({severity})"
+                );
+                assert!(execute(None, "ADDMSGD", &raw).is_err());
+                assert_eq!(xattr::get(&path, VALUE_ATTR).unwrap(), before);
+            }
+            let output = execute(None, "DSPMSGD", "MSGF(QGPL/SEVERITY)").unwrap();
+            assert_eq!(output.tables[0].columns.last().unwrap(), "SEV");
+            assert_eq!(
+                output.tables[0].rows[0].last().unwrap().as_deref(),
+                Some("40")
+            );
+        });
     }
     #[test]
     fn legacy_literals_are_not_templates_and_upgrade_only_on_addition() {
@@ -334,7 +429,7 @@ mod tests {
         let mut dynamic = definition("APP0002", "Pedido {1}");
         dynamic.parameters = 1;
         catalog.add(dynamic).unwrap();
-        assert_eq!(catalog.version, 2);
+        assert_eq!(catalog.version, 3);
         assert_eq!(
             Catalog::decode(&catalog.encode().unwrap()).unwrap(),
             catalog
@@ -379,7 +474,7 @@ mod tests {
             assert_eq!(catalog.encode().unwrap(), original);
         }
         for bytes in [
-            b"{\"version\":3,\"definitions\":[]}".as_slice(),
+            b"{\"version\":4,\"definitions\":[]}".as_slice(),
             b"{\"version\":1,\"version\":1,\"definitions\":[]}",
             b"{\"version\":1,\"definitions\":[],\"unknown\":0}",
             b"{}",
@@ -478,6 +573,7 @@ mod tests {
                     Some("APP0001".into()),
                     Some("*INQ".into()),
                     Some("Continue?".into()),
+                    Some("0".into()),
                     Some("0".into())
                 ]
             );

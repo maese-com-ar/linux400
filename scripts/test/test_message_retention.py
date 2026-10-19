@@ -167,7 +167,7 @@ def main():
             applied = row(apply(planned["PLAN"]))
             state = snapshot()
             check("single durable apply removes exact reviewed numbers and preserves protected records", applied["STATE"] == "RECORDED" and applied["NUMBERS"] == planned["NUMBERS"] and [m["number"] for m in state["inquiries"] if m["queue_id"] == queue_id] == [pending, unread, added])
-            check("ledger and tombstones preserve original decision without payload", state["version"] == 8 and len(state["retention"]) == 1 and state["retention"][0]["numbers"] == [first, second, newest] and "private-send-one" not in json.dumps(state) and "private-two" not in json.dumps(state) and "private-newest" not in json.dumps(state))
+            check("ledger and tombstones preserve original decision without payload", state["version"] == 9 and len(state["retention"]) == 1 and state["retention"][0]["numbers"] == [first, second, newest] and "private-send-one" not in json.dumps(state) and "private-two" not in json.dumps(state) and "private-newest" not in json.dumps(state))
             original_actor = state["retention"][0]["actor"]
             stable = (root / ".messages/state.json").read_bytes()
             check("same operation returns recorded result without mutation", row(apply(planned["PLAN"])) == applied and (root / ".messages/state.json").read_bytes() == stable)
@@ -180,10 +180,10 @@ def main():
             check("daemon restart preserves exact ledger and retry original actor/job", row(apply(planned["PLAN"])) == applied and snapshot()["retention"][0]["actor"] == original_actor and (root / ".messages/state.json").read_bytes() == stable)
             wrong_id = call("L400RTNMSG", "MSGQ(QSYS/QSYSOPR)", "OP(*APPLY)", "KEEP(1)", "OBJID(replaced)", f"PLAN({planned['PLAN']})", "KEY(batch)", "CONFIRM(*YES)", success=False)
             check("retry revalidates reviewed queue ID before returning old decision", wrong_id["code"] == "CPF0001" and (root / ".messages/state.json").read_bytes() == stable)
-            # Existing ACK/removal paths must preserve schema8 after a batch decision.
+            # Existing ACK/removal paths must preserve schema9 after a batch decision.
             ack(unread)
             call("L400DLTMSG", "MSGQ(QSYS/QSYSOPR)", f"MSGKEY({unread})", "KEY(single)")
-            check("legacy ACK and individual removal preserve schema8 ledger", snapshot()["version"] == 8 and len(snapshot()["retention"]) == 1)
+            check("legacy ACK and individual removal preserve schema9 ledger", snapshot()["version"] == 9 and len(snapshot()["retention"]) == 1)
             empty = plan(64)
             stable = (root / ".messages/state.json").read_bytes()
             check("empty apply records no artificial batch and preserves bytes", row(apply(empty["PLAN"], keep=64, key="empty"))["STATE"] == "NO_CHANGE" and (root / ".messages/state.json").read_bytes() == stable)

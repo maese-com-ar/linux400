@@ -14,6 +14,7 @@ use std::{
 mod queue_references;
 mod retention;
 mod retired;
+mod severity;
 mod timing;
 pub use retention::{RetentionDecision, RetentionPlan, RetentionPolicy};
 pub use retired::{Retired, RetiredReply};
@@ -21,7 +22,7 @@ const MAX_RETIRED: usize = 4096;
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_RECORDS: usize = 4096;
 const QUEUE_CAPACITY: usize = 64;
-const VERSION: u32 = 8;
+const VERSION: u32 = 9;
 fn invalid(message: impl ToString) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.to_string())
 }
@@ -119,6 +120,8 @@ pub struct Inquiry {
     pub source: Source,
     #[serde(default)]
     pub kind: Kind,
+    #[serde(default, skip_serializing_if = "severity::is_zero")]
+    pub severity: u8,
     pub number: u64,
     pub queue_id: String,
     pub sender: Actor,
@@ -140,6 +143,19 @@ pub enum Kind {
     Inquiry,
     Informational,
     Diagnostic,
+}
+/// Typed message data; existing submission methods keep severity zero.
+#[derive(Clone, Debug)]
+pub struct MessageData {
+    pub kind: Kind,
+    pub source: Source,
+    pub severity: u8,
+}
+impl MessageData {
+    fn validate(&self) -> io::Result<()> {
+        severity::validate(self.severity)?;
+        self.source.validate()
+    }
 }
 impl Inquiry {
     pub fn state(&self) -> &'static str {
@@ -194,6 +210,10 @@ impl Snapshot {
                 return Err(invalid("ACK time requires schema8 and an attended message"));
             }
             message.source.validate()?;
+            severity::validate(message.severity)?;
+            if self.version < 9 && message.severity != 0 {
+                return Err(invalid("Message severity requires schema9"));
+            }
             if (self.version < 4 && matches!(message.source, Source::DefinitionArguments { .. }))
                 || (self.version < 3 && message.source != Source::Inline)
                 || (self.version == 1 && message.kind != Kind::Inquiry)
@@ -233,6 +253,9 @@ impl Snapshot {
         let live_numbers: BTreeSet<_> = self.inquiries.iter().map(|m| m.number).collect();
         previous = 0;
         for message in &self.retired {
+            if self.version < 9 && message.severity != 0 {
+                return Err(invalid("Retired severity requires schema9"));
+            }
             if self.version < 8 && message.acknowledged_at_ms.is_some() {
                 return Err(invalid("Retired ACK time requires schema8"));
             }
@@ -285,6 +308,7 @@ fn decode_snapshot(bytes: &[u8]) -> io::Result<Snapshot> {
         ));
     }
     timing::validate_version(bytes, header.version)?;
+    severity::validate_version(bytes, header.version)?;
     let snapshot: Snapshot = serde_json::from_slice(bytes).map_err(invalid)?;
     snapshot.validate()?;
     Ok(snapshot)
@@ -418,14 +442,50 @@ impl Store {
         kind: Kind,
         source: Source,
     ) -> io::Result<Inquiry> {
+        self.send_classified(
+            queue_id,
+            sender,
+            key,
+            body,
+            MessageData {
+                kind,
+                source,
+                severity: 0,
+            },
+        )
+    }
+    pub fn send_classified(
+        &mut self,
+        queue_id: &str,
+        sender: Actor,
+        key: &str,
+        body: &str,
+        data: MessageData,
+    ) -> io::Result<Inquiry> {
         self.ready()?;
-        source.validate()?;
+        data.validate()?;
+        let MessageData {
+            kind,
+            source,
+            severity,
+        } = data;
+
         token(queue_id)?;
         sender.validate()?;
         token(key)?;
         text(body, 4096)?;
         if self
-            .retired_submission(queue_id, &sender, key, body, kind, &source)?
+            .retired_classified_submission(
+                queue_id,
+                &sender,
+                key,
+                body,
+                &MessageData {
+                    kind,
+                    source: source.clone(),
+                    severity,
+                },
+            )?
             .is_some()
         {
             return Err(invalid(
@@ -441,6 +501,7 @@ impl Store {
             if existing.text != body
                 || existing.sender.profile != sender.profile
                 || existing.kind != kind
+                || existing.severity != severity
                 || existing.source != source
             {
                 return Err(invalid("Inquiry idempotency conflict"));
@@ -466,6 +527,7 @@ impl Store {
         let inquiry = Inquiry {
             source,
             kind,
+            severity,
             number: self.state.next_number,
             queue_id: queue_id.into(),
             sender,
@@ -590,18 +652,42 @@ impl Store {
         kind: Kind,
         source: &Source,
     ) -> io::Result<Option<&Retired>> {
+        self.retired_classified_submission(
+            queue_id,
+            actor,
+            key,
+            body,
+            &MessageData {
+                kind,
+                source: source.clone(),
+                severity: 0,
+            },
+        )
+    }
+    pub fn retired_classified_submission(
+        &self,
+        queue_id: &str,
+        actor: &Actor,
+        key: &str,
+        body: &str,
+        data: &MessageData,
+    ) -> io::Result<Option<&Retired>> {
         self.ready()?;
+        data.validate()?;
         token(queue_id)?;
         actor.validate()?;
         token(key)?;
-        let hash = retired::submission_digest(body, kind, source)?;
+        let hash = retired::classified_digest(body, data.kind, &data.source, data.severity)?;
         if let Some(message) = self
             .state
             .retired
             .iter()
             .find(|m| m.queue_id == queue_id && m.sender.uid == actor.uid && m.key == key)
         {
-            if message.sender.profile != actor.profile || message.submission_digest != hash {
+            if message.sender.profile != actor.profile
+                || message.submission_digest != hash
+                || message.severity != data.severity
+            {
                 return Err(invalid("Retired message submission conflict"));
             }
             return Ok(Some(message));
@@ -1592,6 +1678,7 @@ mod tests {
         candidate.next_number = 2;
         candidate.inquiries.push(Inquiry {
             source: Source::Inline,
+            severity: 0,
             kind: Kind::Inquiry,
             number: 1,
             queue_id: "queue-A".into(),
@@ -1855,6 +1942,7 @@ mod tests {
             inquiries: (0..MAX_RECORDS)
                 .map(|index| Inquiry {
                     source: Source::Inline,
+                    severity: 0,
                     kind: [Kind::Inquiry, Kind::Informational, Kind::Diagnostic][index % 3],
                     number: index as u64 + 1,
                     queue_id: format!("retained-queue-{}", index / QUEUE_CAPACITY),
