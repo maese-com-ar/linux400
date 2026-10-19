@@ -8,6 +8,34 @@ esas corridas son incorrectas; archivos originales preservados. Ver [incidente y
 continuación local](cloud-validation-scope-correction-20261019.md). Usar sólo
 run-local-gates.py; sonda UID Docker y matriz927 quedan fuera de esta fase.
 
+## Reconciliación nativa positiva; stdout pendiente —2026-10-19
+
+Base197459f38e94b03be29cd805f179fe130afe3b87, árbol
+c78668da9aba237fa5b33ad69391ec34c46600ad,600 entradas. Delta previo
+linux400-dtaq-component-backup-incremental-20261019.tar.gz,738860 bytes,
+SHAbd76173fdef43561e2517c6c4569c0c709b4d0cb7193c4cf75551ecd4a90fc43,
+restaurado fsck/600blobs/modos/SHA;48 archivos/44 checkpoints/bd45189 y reserva
+256MiB intactos.54 commits originales siguen ausentes.
+
+[D05AZ](../architecture/D05AZ-native-interrupted-reconciliation.md):20 PASS nativos
+con C real/SBMJOB/DTAQ, SIGKILL sólo runtime fixture y reap exacto de su hijo por
+subreaper temporal propio (0→1→0, sin host/security/namespaces/cuentas). Interrupted
+conserva identidad/binding/historial, bloquea backlog, revisión peek del efecto
+original y confirmación *YES cambian sólo resultado a InterruptedAcknowledged.
+Pendiente ejecuta una vez; nuevoACK/restart no repiten ni inventan salida.
+
+FAIL original F05 confirmado: stdout activo queda en temporal CALL, ausente del
+log durable tras crash. No se acepta ni se posterga; siguiente implementación.
+Primera prueba asumió stdout live y falló antes del crash; evidencia/cleanup normal
+vs adoptado corregidos sin ocultar el gap. Texto/hash fd1 sintético preservados y
+sólo temporal propio cerrado eliminado. No pérdida de fuente/estado único de usuario.
+
+Sin cambios productivos/binarios;1059Rust/90Python/core/RC anteriores heredados
+con fuentes/lock/hashes idénticos, no repetidos. No nuevo contenedor/install/host/
+seguridad/credenciales/infra/red/GitHub/uploads. PG vigente/Db2 futuro; ISO/full/
+ARM64/UID ajena/cgroups/Oracle/cuotas actuales sin calificar. No main/tag/release.
+Continuar stdout durable y demás F05–F13, no detener por checkpoint.
+
 ## DTAQ: backup físico quiescente —2026-10-19
 
 Basee04b5384d00961616b8c015d0c87645eb5df8c88, árbol

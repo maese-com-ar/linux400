@@ -7,6 +7,12 @@ los gates heredados UID/mensajes usaron Docker pese a la restricción de esta fa
 Se preservan sus resultados y se corrigen las afirmaciones de «sin contenedores»;
 la validación actual excluye esos drivers. No aceptación instalada/full.
 
+[D05AZ](architecture/D05AZ-native-interrupted-reconciliation.md) verifica RCVJOB
+positivo con crash real del runtime privado, C/reap propios, efecto DTAQ revisado,
+confirmación y backlog sin replay (20 checks). Binarios/core anteriores sin cambio.
+Se registra FAIL pendiente: stdout activo permanece en temporal CALL y aún no se
+conserva en DSPJOBLOG ante caída; el historial de comandos sí sobrevive. F05 abierto.
+
 [D05AY](architecture/D05AY-quiescent-dtaq-backup.md) agrega captura/verificación/
 restore físico de una DTAQ sled FIFO/keyed quiescente, preservando mensajes e ID
 allocator incluso vacía. Salud incierta/handles/locks impiden captura; mismo
