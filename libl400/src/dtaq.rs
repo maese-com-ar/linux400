@@ -9,6 +9,7 @@ use crate::storage::{
 };
 use crate::zfs::{ZfsError, get_objtype, validate_objtype};
 pub use fifo::FifoEntry;
+pub(crate) use keyed::quiesce_health_under;
 pub use keyed::{KeyOrder, KeyedEntry};
 use sled::{Db, Tree};
 use std::path::Path;
@@ -135,6 +136,9 @@ fn create_queue(
             "Keyed DTAQ requires sled; no backend fallback".into(),
         ));
     }
+    // Registration precedes cache acquisition, so close sees constructing as
+    // well as fully open handles. No registry lock is held while opening sled.
+    let health = keyed::health(&target)?;
     let storage = match backend {
         StorageBackend::Sled => open_sled_dtaq(&target)?,
         StorageBackend::BerkeleyDb => open_bdb_dtaq(&target, true)?,
@@ -156,7 +160,7 @@ fn create_queue(
     )?;
 
     Ok(DataQueue {
-        health: keyed::health(&target),
+        health,
         key_length,
         path: target,
         name: name.to_string(),
@@ -186,6 +190,7 @@ impl DataQueue {
                 "Keyed DTAQ requires sled; no backend fallback".into(),
             ));
         }
+        let health = keyed::health(path)?;
         let storage = match backend {
             StorageBackend::Sled => open_sled_dtaq(path)?,
             StorageBackend::BerkeleyDb => open_bdb_dtaq(path, false)?,
@@ -193,7 +198,7 @@ impl DataQueue {
 
         Ok(DataQueue {
             key_length,
-            health: keyed::health(path),
+            health,
             path: path.to_path_buf(),
             name: path
                 .file_name()

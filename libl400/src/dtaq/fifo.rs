@@ -178,7 +178,7 @@ mod tests {
     }
     #[test]
     fn flush_failure_never_retries_or_reinserts_and_blocks_all_live_handles() {
-        let (_root, queue) = fixture();
+        let (root, queue) = fixture();
         let other = DataQueue::open(&queue.path).unwrap();
         queue.snddtaq(b"first").unwrap();
         queue.snddtaq(b"second").unwrap();
@@ -198,14 +198,55 @@ mod tests {
         let path = queue.path.clone();
         drop(queue);
         drop(other);
-        // Poison is live-handle state, not a durable recovery marker. Reopen
-        // observes committed removal; it does not resurrect or replay first.
+        // A last-handle drop is insufficient while the backend remains cached.
+        // Explicit quiescent close flushes/evicts it before recovery.
+        crate::storage::close_sled_under(root.path()).unwrap();
         let reopened = DataQueue::open(&path).unwrap();
         assert_eq!(reopened.receive_fifo_bounded(20).unwrap().data, b"second");
         assert!(matches!(
             reopened.receive_fifo_bounded(20),
             Err(DtaqError::Empty)
         ));
+    }
+    #[test]
+    fn poison_survives_last_handle_drop_until_explicit_cache_close() {
+        let (root, queue) = fixture();
+        queue.snddtaq(b"first").unwrap();
+        queue.snddtaq(b"second").unwrap();
+        assert!(
+            queue
+                .pop_fifo(20, true, |db, _| {
+                    db.flush()?;
+                    Err(DtaqError::InvalidType(
+                        "synthetic lost acknowledgement after successful flush".into(),
+                    ))
+                })
+                .is_err()
+        );
+        let path = queue.path.clone();
+        drop(queue);
+        let reopened = DataQueue::open(&path).unwrap();
+        assert!(
+            reopened.read_all().is_err(),
+            "implicit same-process reopen cleared poison while backend remained cached"
+        );
+        assert!(
+            crate::storage::close_sled_under(&path).is_err(),
+            "cache close must not clear health while a handle remains live"
+        );
+        drop(reopened);
+        crate::storage::close_sled_under(root.path()).unwrap();
+        let recovered = DataQueue::open(&path).unwrap();
+        assert_eq!(
+            recovered
+                .read_all()
+                .unwrap()
+                .into_iter()
+                .map(|(_, data)| data)
+                .collect::<Vec<_>>(),
+            vec![b"second".to_vec()]
+        );
+        assert_eq!(recovered.receive_fifo_bounded(20).unwrap().data, b"second");
     }
     #[test]
     fn simultaneous_send_receive_retries_only_empty_and_never_duplicates() {

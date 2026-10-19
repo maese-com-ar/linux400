@@ -2,6 +2,41 @@
 
 Revisión: 2026-10-19. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## DTAQ: salud incierta entre llamadas —2026-10-19
+
+Base2ada9e0248109aa18176b88c6a823b9e41003116, árbol
+d1676f0f4c178e5d124b87306096c5cc21d6d8a6,561 entradas. Delta previo339751bytes,
+SHA256b19a2b35e99efd133bf2f2af4e1cb2d77b91804663d7e43f188ab77677b065cf,
+restaurado con fsck/blobs/modos/SHA256. Preservados36 archivos/32 checkpoints,
+fuentes paralelas/once staged/reserva256MiB;54 commits originales aún ausentes.
+
+[D05AT](../architecture/D05AT-dtaq-health-lifetime.md) corrige pérdida de poison
+al descartar el último DataQueue entre requests, mientras sled seguía cacheado.
+Registro fuerte hasta cierre explícito de caché; constructor registra antes de
+adquirir backend, cierre rechaza handles activos y mantiene gate hasta flush/
+eviction exitosos. Falla conserva salud; registro inválido falla cerrado.
+Otras colas y recreación tras cierre quiescente permanecen independientes.
+La frontera anterior de drop-only se enmienda explícitamente y se guarda fuente/
+SHA original: no afirmar que aquel comportamiento siga siendo válido.
+
+FAIL previo reproducido en nueva unidad (reapertura implícita leía segunda entrada
+sin bloqueo); PASS después del fix. Primer intento tuvo error de tipos del fixture,
+corregido antes de la reproducción; ambos logs retenidos. Inyección es error de
+acuse tras flush real exitoso, no falla real de IO/cuota/host/power-loss.
+
+PASS:1011 Rust (631 lib,65 clc; cuatro unidades nuevas),90 Python, regresiones
+C/COBOL/CL ABI keyed24/FIFO35/waits40, formato/build/Clippy/terminal80x24/peers
+negativos6 y RC/DDS67/smokes/backup frío/upgrade. Repeticiones y fixtures de
+respuesta no se suman como hardware o nuevos casos únicos. Sin schemas/metadata/
+ABI/protocolo/tipos/deps nuevos, ni marcador durable de poison/exactly-once.
+
+No host/BPF/seguridad/instalación/contenedores/credenciales/red/uploads/GitHub.
+PG actual NO EJECUTADO por binarios/instancia ausentes y restricción vigente;
+ARM64 protegido/UID ajena real/ISO/install/disco/reboot/Oracle/cuotas actuales
+siguen sin aceptación. Develop futuro/PR17 sin mutación; sin main/tag/release.
+Continuar recepción keyed MAXLEN y wait cooperativo; aún sin implementación.
+F05/F06–F13 abiertos; caché operativa global/alias/handles legados no calificados.
+
 ## Camino básico --status seguro —2026-10-19
 
 Base536580962de61ae6af4cf6f8914674a58b69ad0a, árbol

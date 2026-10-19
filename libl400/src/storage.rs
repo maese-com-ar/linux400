@@ -216,10 +216,16 @@ pub(crate) fn close_sled_under(root: &Path) -> Result<(), sled::Error> {
     let mut cache = cache
         .lock()
         .map_err(|_| sled::Error::Unsupported("Database cache poisoned".into()))?;
+    // Queue constructors register before acquiring this cache. A live or
+    // constructing handle denies close; hold the registry gate until all
+    // flushes and eviction succeed. Errors never silently reset poison.
+    let health = crate::dtaq::quiesce_health_under(root)
+        .map_err(|e| sled::Error::Unsupported(e.to_string()))?;
     for (_, db) in cache.iter().filter(|(path, _)| path.starts_with(root)) {
         db.flush()?;
     }
     cache.retain(|path, _| !path.starts_with(root));
+    health.commit();
     Ok(())
 }
 

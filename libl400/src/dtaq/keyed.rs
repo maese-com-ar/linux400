@@ -2,7 +2,7 @@
 use super::*;
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, OnceLock, Weak},
+    sync::{Arc, Mutex, MutexGuard, OnceLock},
 };
 pub(super) const KEY_LENGTH: &str = "user.l400.dtaq.keylen";
 /// Binary byte order of the product, not IBM/EBCDIC collation equivalence.
@@ -58,19 +58,58 @@ pub struct KeyedEntry {
     pub data: Vec<u8>,
 }
 type Health = Arc<Mutex<bool>>;
-pub(super) fn health(path: &Path) -> Health {
-    static LIVE: OnceLock<Mutex<HashMap<std::path::PathBuf, Weak<Mutex<bool>>>>> = OnceLock::new();
-    let mut live = LIVE
-        .get_or_init(Mutex::default)
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    live.retain(|_, v| v.strong_count() != 0);
-    if let Some(existing) = live.get(path).and_then(Weak::upgrade) {
-        return existing;
+#[derive(Default)]
+struct Registry(Mutex<HashMap<std::path::PathBuf, Health>>);
+impl Registry {
+    fn health(&self, path: &Path) -> Result<Health, DtaqError> {
+        let mut entries = self
+            .0
+            .lock()
+            .map_err(|_| invalid("Queue health registry unavailable; process recovery required"))?;
+        Ok(entries
+            .entry(path.into())
+            .or_insert_with(|| Arc::new(Mutex::new(false)))
+            .clone())
     }
-    let health = Arc::new(Mutex::new(false));
-    live.insert(path.into(), Arc::downgrade(&health));
-    health
+    fn quiesce(&self, root: &Path) -> Result<HealthClose<'_>, DtaqError> {
+        let entries = self
+            .0
+            .lock()
+            .map_err(|_| invalid("Queue health registry unavailable; process recovery required"))?;
+        if entries
+            .iter()
+            .any(|(path, health)| path.starts_with(root) && Arc::strong_count(health) > 1)
+        {
+            return Err(invalid(
+                "Active data queue handles; stop users before cache close",
+            ));
+        }
+        Ok(HealthClose {
+            entries,
+            root: root.into(),
+        })
+    }
+}
+fn registry() -> &'static Registry {
+    static LIVE: OnceLock<Registry> = OnceLock::new();
+    LIVE.get_or_init(Registry::default)
+}
+pub(super) fn health(path: &Path) -> Result<Health, DtaqError> {
+    registry().health(path)
+}
+/// Keep registration excluded through backend flush/eviction. On any error,
+/// dropping this gate preserves all health decisions, including poison.
+pub(crate) struct HealthClose<'a> {
+    entries: MutexGuard<'a, HashMap<std::path::PathBuf, Health>>,
+    root: std::path::PathBuf,
+}
+impl HealthClose<'_> {
+    pub(crate) fn commit(mut self) {
+        self.entries.retain(|path, _| !path.starts_with(&self.root));
+    }
+}
+pub(crate) fn quiesce_health_under(root: &Path) -> Result<HealthClose<'static>, DtaqError> {
+    registry().quiesce(root)
 }
 pub(super) fn length(path: &Path) -> Result<Option<usize>, DtaqError> {
     let value = crate::storage::read_u32_attr(path, KEY_LENGTH)?;
@@ -431,6 +470,97 @@ mod tests {
             q.receive_keyed_eq(b"AA", 0, false),
             Err(DtaqError::Empty)
         ));
+    }
+    #[test]
+    fn dropped_keyed_send_poison_blocks_implicit_reopen_and_other_queue_is_independent() {
+        let (root, q) = fixture();
+        let other = crtdtaq_keyed(&root.path().join("QGPL"), "OTHER", 2).unwrap();
+        other.send_keyed(b"BB", b"unrelated").unwrap();
+        let path = q.path.clone();
+        assert!(
+            q.send_keyed_using(b"AA", b"once", |db| {
+                db.flush()?;
+                Err(invalid(
+                    "synthetic lost acknowledgement after successful flush",
+                ))
+            })
+            .is_err()
+        );
+        drop(q);
+        let reopened = DataQueue::open(&path).unwrap();
+        assert!(reopened.send_keyed(b"AA", b"retry").is_err());
+        assert!(
+            reopened
+                .receive_keyed(b"AA", KeyOrder::Eq, 0, true)
+                .is_err()
+        );
+        assert_eq!(
+            other.receive_keyed_eq(b"BB", 0, false).unwrap(),
+            b"unrelated"
+        );
+        assert!(crate::storage::close_sled_under(&path).is_err());
+        drop(reopened);
+        crate::storage::close_sled_under(&path).unwrap();
+        let recovered = DataQueue::open(&path).unwrap();
+        assert_eq!(
+            recovered.receive_keyed_eq(b"AA", 0, false).unwrap(),
+            b"once"
+        );
+        assert!(matches!(
+            recovered.receive_keyed_eq(b"AA", 0, false),
+            Err(DtaqError::Empty)
+        ));
+    }
+    #[test]
+    fn quiescent_close_preserves_healthy_data_and_refuses_live_or_constructing_handles() {
+        let (root, q) = fixture();
+        q.send_keyed(b"AA", b"kept").unwrap();
+        let path = q.path.clone();
+        let peer = DataQueue::open(&path).unwrap();
+        drop(q);
+        assert!(crate::storage::close_sled_under(&path).is_err());
+        assert_eq!(peer.receive_keyed_eq(b"AA", 0, true).unwrap(), b"kept");
+        drop(peer);
+        // The constructor acquires exactly this lease before cache access.
+        let constructing = health(&path).unwrap();
+        assert!(crate::storage::close_sled_under(&path).is_err());
+        drop(constructing);
+        crate::storage::close_sled_under(&path).unwrap();
+        let recovered = DataQueue::open(&path).unwrap();
+        assert_eq!(
+            recovered.receive_keyed_eq(b"AA", 0, false).unwrap(),
+            b"kept"
+        );
+        drop(recovered);
+        crate::storage::close_sled_under(&path).unwrap();
+        std::fs::remove_dir_all(&path).unwrap();
+        let fresh = crtdtaq_keyed(&root.path().join("QGPL"), "KEYED", 2).unwrap();
+        assert!(matches!(
+            fresh.receive_keyed_eq(b"AA", 0, false),
+            Err(DtaqError::Empty)
+        ));
+        fresh.send_keyed(b"AA", b"fresh").unwrap();
+        assert_eq!(fresh.receive_keyed_eq(b"AA", 0, false).unwrap(), b"fresh");
+    }
+    #[test]
+    fn poisoned_registry_fails_closed_without_clearing_existing_health() {
+        // Private memory fixture only; do not poison the live global registry.
+        let registry = Arc::new(Registry::default());
+        let path = Path::new("synthetic-queue");
+        let lease = registry.health(path).unwrap();
+        *lease.lock().unwrap() = true;
+        let peer = registry.clone();
+        assert!(
+            std::thread::spawn(move || {
+                let _held = peer.0.lock().unwrap();
+                panic!("synthetic local registry failure");
+            })
+            .join()
+            .is_err()
+        );
+        assert!(registry.health(path).is_err());
+        assert!(registry.quiesce(path).is_err());
+        assert!(*lease.lock().unwrap());
     }
     #[test]
     fn waiting_equal_key_ignores_other_keys() {

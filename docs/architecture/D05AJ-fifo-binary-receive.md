@@ -51,9 +51,10 @@ head if it has not meanwhile changed. Empty is also a definite no-effect result.
 
 Mutation/flush failure is uncertain. The operation does not reinsert, retry,
 reconnect or consume another entry. All handles sharing the live health state
-are stopped after such an error. This flag is **not durable**: it disappears
-after all handles close, and it is not an operational recovery marker. Reopen
-observes the store's actual state; it does not resurrect the consumed entry.
+are stopped after such an error. This flag is **not durable**.
+[D05AT](D05AT-dtaq-health-lifetime.md) supersedes the former last-handle-drop
+reset: it persists until explicit successful quiescent cache close or new-process
+recovery. Reopen then observes actual state without resurrecting the consumed entry.
 Optional BerkeleyDB keeps its legacy path and rejects the new binary mode.
 
 A lost reply can follow a committed removal. The native runtime session is
@@ -115,3 +116,8 @@ at `evidence/fifo-binary-receive-20261018/VALIDATION.json`. Backend breadth,
 quotas, general typed CL ABI, migration, backup, fairness, operational retention,
 installed Alpine/musl, ISO/reboot, ARM64 protection and full acceptance remain
 open. No new tools, dependencies, uploads, provider calls or host changes.
+
+D05AT amendment: health now persists for the backend-cache lifetime, including
+last-handle drops between service requests. Recovery requires a successful
+explicit quiescent cache-close boundary or a new process, rather than handle
+drop alone. Failed close never clears health; see [D05AT](D05AT-dtaq-health-lifetime.md).

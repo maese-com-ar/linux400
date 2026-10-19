@@ -2,6 +2,12 @@
 
 Revisión: 2026-10-19. Linux/400 dispone de una base de ejecución y desarrollo integrada. La distribución completa permanece en construcción conforme al [plan de implementación](plan/implementation_plan.md).
 
+[D05AT](architecture/D05AT-dtaq-health-lifetime.md) conserva el bloqueo por
+persistencia incierta de DTAQ entre requests aunque se descarte el último handle.
+Cierre quiescente controla la frontera de recuperación y rechaza usuarios vivos;
+regresión de núcleo falla antes/pasa después, C/COBOL/CL y waits regresan PASS.
+No recuperación integral, IO fault real, exactly-once ni aceptación instalada.
+
 [D08A](architecture/D08A-trusted-support-diagnostics.md) corrige el diagnóstico
 de soporte obsoleto: consulta readonly del loader con política/hooks actuales,
 confianza root0, proceso vivo y catálogo exacto. Metadata sin confianza no

@@ -49,8 +49,8 @@ or restart adoption is introduced; a stopped waiter is not replayed.
 Disconnect after the last cancellation check/removal is still a lost-ACK race:
 the effect can be committed even if the client never receives it. The native
 session remains terminal on transport failure. Another RCVDTAQ is a new
-destructive operation, not a deduplicated retry. Live-handle poison and uncertain
-flush handling retain D05AJ's limitations; no durable recovery marker or
+destructive operation, not a deduplicated retry. Cache-lifetime poison (D05AT)
+and uncertain flush handling add no durable recovery marker or
 exactly-once application guarantee is added.
 
 CL C HEXVAR/LENVAR accepts literal WAIT0..30 while retaining its declared
@@ -75,3 +75,7 @@ Final counts, attempts and reproduction:
 ISO/Alpine/musl, protected ARM64, application recovery, operational cgroups and
 F05–F13 acceptance remain open. Same-namespace peers do not replace the blocked
 positive PostgreSQL cross-namespace matrix. No new tools, uploads or GitHub calls.
+
+[D05AT](D05AT-dtaq-health-lifetime.md) extends poison across temporary-handle
+drops between polls/requests until explicit successful quiescent cache close or
+fresh-process recovery. This changes no WAIT/receipt/authority contract.
