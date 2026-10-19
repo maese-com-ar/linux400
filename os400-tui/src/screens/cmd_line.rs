@@ -34,6 +34,9 @@ pub struct CommandLine {
     prompt_error: Option<String>,
     initial_command: bool,
     standalone_prompt: bool,
+    retention_query: Option<String>,
+    output_scroll: u16,
+    output_page_height: u16,
 }
 
 impl CommandLine {
@@ -56,6 +59,9 @@ impl CommandLine {
             prompt_error: None,
             initial_command: false,
             standalone_prompt: false,
+            retention_query: None,
+            output_scroll: 0,
+            output_page_height: 10,
         }
     }
 
@@ -80,6 +86,8 @@ impl CommandLine {
             return ScreenResult::none();
         }
 
+        self.retention_query = None;
+        self.output_scroll = 0;
         if let Err(error) = crate::cl_parser::checked_command(&cmd) {
             self.output = vec![error.to_string()];
             self.show_output = true;
@@ -103,11 +111,28 @@ impl CommandLine {
             let tokens = tokenize_cl_command(&cmd);
             match self.session.execute_runtime(&tokens[0], &tokens[1..]) {
                 Ok(response) => {
-                    self.output
-                        .push(format!("{} {}", response.code, response.message));
-                    for table in response.tables {
+                    let fields = l400::cl::parse_fields(&tokens[1..].join(" ")).ok();
+                    let retention_plan = tokens[0].eq_ignore_ascii_case("L400RTNMSG")
+                        && fields
+                            .as_ref()
+                            .and_then(|f| f.get("OP"))
+                            .map(String::as_str)
+                            == Some("*PLAN");
+                    if retention_plan {
+                        match super::retention_plan::project(&response, fields.as_ref().unwrap()) {
+                            Ok(lines) => {
+                                self.output = lines;
+                                self.retention_query = Some(cmd.clone());
+                            }
+                            Err(error) => self.output = vec![error],
+                        }
+                    } else {
                         self.output
-                            .extend(table.display().lines().map(str::to_string));
+                            .push(format!("{} {}", response.code, response.message));
+                        for table in response.tables {
+                            self.output
+                                .extend(table.display().lines().map(str::to_string));
+                        }
                     }
                     if matches!(tokens[0].to_uppercase().as_str(), "DSPLIBL" | "SESSION") {
                         let state = self.session.snapshot();
@@ -566,10 +591,13 @@ impl CommandLine {
 
 impl Screen for CommandLine {
     fn contextual_help(&self) -> Vec<String> {
-        let name = self
-            .prompt_command
-            .as_deref()
-            .unwrap_or_else(|| self.command.split_whitespace().next().unwrap_or(""));
+        let name = self.prompt_command.as_deref().unwrap_or_else(|| {
+            if self.retention_query.is_some() {
+                "L400RTNMSG"
+            } else {
+                self.command.split_whitespace().next().unwrap_or("")
+            }
+        });
         let mut help = Vec::new();
         if let Some(metadata) = self.prompt_metadata(name) {
             help.push(format!("{} - {}", metadata.name, metadata.text));
@@ -606,6 +634,9 @@ impl Screen for CommandLine {
             .into_iter()
             .map(str::to_string),
         );
+        if self.retention_query.is_some() {
+            help.push("Page Up/Down reviews every plan field and selected number. F4 reopens the exact reviewed query. Applying requires the explicit service hash/key/confirmation.".into());
+        }
         help
     }
 
@@ -656,6 +687,33 @@ impl Screen for CommandLine {
             return self.handle_prompt_key(key);
         }
 
+        if self.retention_query.is_some() {
+            let max_scroll = self
+                .output
+                .len()
+                .saturating_sub(usize::from(self.output_page_height.max(1)))
+                .min(usize::from(u16::MAX)) as u16;
+            match key.code {
+                KeyCode::PageDown => {
+                    self.output_scroll = self
+                        .output_scroll
+                        .saturating_add(self.output_page_height.max(1))
+                        .min(max_scroll);
+                    return ScreenResult::none();
+                }
+                KeyCode::PageUp => {
+                    self.output_scroll = self
+                        .output_scroll
+                        .saturating_sub(self.output_page_height.max(1));
+                    return ScreenResult::none();
+                }
+                KeyCode::F(4) if self.command.is_empty() => {
+                    self.command = self.retention_query.clone().unwrap();
+                    self.cursor_position = self.command.len();
+                }
+                _ => (),
+            }
+        }
         match key.code {
             KeyCode::F(3) => ScreenResult::goto(ScreenId::MainMenu),
             KeyCode::F(4) => {
@@ -865,16 +923,45 @@ impl CommandLine {
         input.active = true;
         input.render(frame, area);
     }
-    fn render_output(&self, frame: &mut Frame, area: Rect) {
+    fn render_output(&mut self, frame: &mut Frame, area: Rect) {
         let text: Text = self
             .output
             .iter()
             .map(|line| Line::from(line.clone()))
             .collect();
-        frame.render_widget(Paragraph::new(text).style(STYLE_NORMAL), area);
+        self.output_page_height = area.height.max(1);
+        let max_scroll = self
+            .output
+            .len()
+            .saturating_sub(usize::from(self.output_page_height))
+            .min(usize::from(u16::MAX)) as u16;
+        self.output_scroll = self.output_scroll.min(max_scroll);
+        frame.render_widget(
+            Paragraph::new(text).style(STYLE_NORMAL).scroll((
+                if self.retention_query.is_some() {
+                    self.output_scroll
+                } else {
+                    0
+                },
+                0,
+            )),
+            area,
+        );
     }
 
     fn render_help(&self, frame: &mut Frame, area: Rect) {
+        if self.retention_query.is_some() {
+            HelpBar::new()
+                .command("L400RTNMSG")
+                .actions(vec![
+                    HelpAction::new("F1", "Help"),
+                    HelpAction::new("PgUp/Dn", "Review"),
+                    HelpAction::new("F4", "Parameters"),
+                    HelpAction::new("F12", "Back"),
+                ])
+                .render(frame, area);
+            return;
+        }
         HelpBar::new()
             .command(
                 self.command_tokens()
@@ -902,6 +989,68 @@ impl Default for CommandLine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn retention_plan_pages_all_numbers_and_reopens_exact_reviewed_parameters() {
+        use ratatui::{Terminal, backend::TestBackend};
+        let temporary = tempfile::tempdir().unwrap();
+        let session = SessionContext::with_runtime(91, temporary.path().join("not-connected.sock"));
+        let mut screen = CommandLine::with_session(session);
+        let (response, request) = super::super::retention_plan::tests::fixture();
+        screen.output = super::super::retention_plan::project(&response, &request).unwrap();
+        let query = "L400RTNMSG MSGQ(QSYS/FIXMSG) OP(*PLAN) KEEP(0) OBJID(queue-id)";
+        screen.retention_query = Some(query.into());
+        screen.show_output = true;
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| screen.render(frame)).unwrap();
+        let mut pages = Vec::new();
+        for _ in 0..12 {
+            terminal.draw(|frame| screen.render(frame)).unwrap();
+            pages.push(
+                terminal
+                    .backend()
+                    .buffer()
+                    .content()
+                    .iter()
+                    .map(|c| c.symbol())
+                    .collect::<String>(),
+            );
+            screen.handle_key(KeyEvent::from(KeyCode::PageDown));
+        }
+        assert!(pages[0].contains("Retired available: 0"));
+        assert!(pages.iter().any(|p| p.contains(&"a".repeat(64))));
+        assert!(pages.iter().any(|p| p.contains("  64")));
+        for _ in 0..12 {
+            screen.handle_key(KeyEvent::from(KeyCode::PageUp));
+        }
+        assert_eq!(screen.output_scroll, 0);
+        screen.handle_key(KeyEvent::from(KeyCode::F(4)));
+        assert_eq!(screen.prompt_command.as_deref(), Some("L400RTNMSG"));
+        assert_eq!(
+            screen
+                .prompt_fields
+                .iter()
+                .find(|f| f.name == "KEEP")
+                .unwrap()
+                .value,
+            "0"
+        );
+        assert_eq!(
+            screen
+                .prompt_fields
+                .iter()
+                .find(|f| f.name == "OBJID")
+                .unwrap()
+                .value,
+            "queue-id"
+        );
+        assert!(
+            screen
+                .prompt_fields
+                .iter()
+                .filter(|f| matches!(f.name, "PLAN" | "KEY" | "CONFIRM"))
+                .all(|f| f.value.is_empty())
+        );
+    }
 
     #[test]
     fn malformed_command_cannot_route_or_change_session() {

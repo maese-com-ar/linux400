@@ -1,6 +1,43 @@
 # Punto de reanudación
 
 
+## 2026-10-19 — D08G: revisión operativa de retención y resultado paginable
+
+Partida96d3b660d9a592761f8831d212f3155928e8e4af. [Contrato](../architecture/D08G-message-retention-prompt.md)
+congelado antes de fuente. F6 lee DSPOBJD autenticado actual, valida exactamente
+un *MSGQ/ID de la biblioteca/nombre correctos y abre formulario existente con
+sólo MSGQ/OP(*PLAN)/OBJID. KEEP/BEFORE y campos de aplicación no se completan.
+Filtros DSPMSG no limitan retención de cola completa; ayuda lo explica, distingue
+entrada/opciones/modales y errores purgan vista sin fallback/reconexión/retry.
+
+Hallazgo de inspección: CommandLine dibujaba PLAN9/11 en horizontal sin scroll,
+con metadata más allá de80/132. Enmienda registrada antes de implementar
+proyección/paging; no afirmamos FAIL histórico ejecutado. PLAN exitoso ahora
+valida esquema/ID/política/hash/cuentas/números, proyecta metadata vertical sin
+payload ni valores ambiguos, pagina y conserva consulta exacta para F4. CPF,
+salida no PLAN y APPLY del servicio permanecen. Sin adopción de política/timer.
+
+PASS1113 Rust distintos (694lib/76clc/9creator dentro total),90Python,
+fmt/build/Clippy/terminal80x24 y RC. Seis unidades nuevas UI/proyección/navegación;
+variantes negativas15/14 dentro de esas unidades no se suman. Native12 con64
+mensajes atendidos: F6 desde vista de uno obtiene plan de toda cola, requiere
+KEEP explícito0, muestra hash/capacidad/los64 números en80/132, reabre F4 exacto,
+admite corte absoluto u64max explícito y conserva job autenticado. Raw snapshot
+idéntico; servicio muerto no lee canary local. Regresión F4 native11 PASS.
+No tests fallaron en este incremento; todo hallazgo/corrección mantiene origen
+real. Evidencia formal `evidence/message-retention-prompt-20261019/VALIDATION.json`.
+Checkpoint nuevo y restauración independiente se registran fuera del árbol.
+
+Metadata75/formatos9/1/3/ABI/permisos/scheduler/deps/lock sin cambio. Retirada
+masiva dedicada, automatismo y políticas operacionales/recursos/cgroups/logging,
+PG compartido/journal/recovery, lenguajes/módulos/DSPF/PRTF/admin/mantenimiento
+firmado y F05–F13 completos siguen abiertos. No v2 ni aceptación completa.
+PostgreSQL actual, Db2 futuro; no PG actual/ISO instalada/ARM64/full/foreignUID/
+Oracle aceptados. Sin red/GitHub/cuotas/upload/contenedores nuevos/instalación/
+host/seguridad/credenciales/main/tag/release. PR17 develop draft conservado;
+cuotas/upstream UNKNOWN bajo restricción vigente. Continuar originales locales.
+
+
 ## 2026-10-19 — D08F: F4 directo de operador en mensajes
 
 Partida698af172b137f0b8af4ce04581992ad480469402. [Contrato](../architecture/D08F-message-operator-prompt.md)

@@ -275,6 +275,68 @@ impl MessageQueue {
         args.extend(self.selection.arguments());
         ScreenResult::with_data(super::ScreenId::CommandPrompt, args.join(" "))
     }
+    fn retention_prompt(&mut self) -> ScreenResult {
+        if self.table.has_options() {
+            self.status =
+                "Review or cancel row options before opening retention parameters.".into();
+            return ScreenResult::none();
+        }
+        let result = (|| {
+            let response = self.session.execute_runtime(
+                "DSPOBJD",
+                &[format!("OBJ({})", l400::cl::quote_value(&self.queue))],
+            )?;
+            let table = response
+                .tables
+                .first()
+                .ok_or("Missing queue identity result")?;
+            if !response.succeeded()
+                || response.tables.len() != 1
+                || table.rows.len() != 1
+                || table.columns.len() > 64
+                || table.columns.iter().collect::<BTreeSet<_>>().len() != table.columns.len()
+                || table.rows[0].len() != table.columns.len()
+            {
+                return Err("Invalid queue identity result".to_string());
+            }
+            let get = |key: &str| -> Result<&str, String> {
+                let index = table
+                    .columns
+                    .iter()
+                    .position(|name| name == key)
+                    .ok_or("Missing queue identity column")?;
+                table.rows[0][index]
+                    .as_deref()
+                    .ok_or_else(|| "Missing queue identity value".into())
+            };
+            let (library, object) = self
+                .queue
+                .split_once('/')
+                .ok_or("Invalid queue specification")?;
+            let id = get("ID")?;
+            if get("LIBRARY")? != library
+                || get("NAME")? != object
+                || get("TYPE")? != "*MSGQ"
+                || id.is_empty()
+                || id.len() > 128
+                || !id.bytes().all(|b| b.is_ascii_graphic())
+            {
+                return Err("Message queue identity changed or unavailable".into());
+            }
+            Ok(format!(
+                "L400RTNMSG MSGQ({}) OP(*PLAN) OBJID({})",
+                l400::cl::quote_value(&self.queue),
+                l400::cl::quote_value(id)
+            ))
+        })();
+        match result {
+            Ok(command) => ScreenResult::with_data(super::ScreenId::CommandPrompt, command),
+            Err(error) => {
+                self.fail(error);
+                ScreenResult::none()
+            }
+        }
+    }
     fn fail(&mut self, error: impl Into<String>) {
         self.fresh = false;
         self.status = error.into();
@@ -546,11 +608,18 @@ impl Screen for MessageQueue {
             Some(Modal::Detail(_)) => {
                 "Page Up/Down scrolls text. F5 revalidates and reloads. F12 continues, Esc cancels the batch."
             }
+            None if self.choosing_queue => {
+                "Enter chooses the explicit queue. F4 opens shared parameters with the queue text already entered; no default destination. F12 returns without reading a queue."
+            }
             None => {
                 "4=Admin delete history, 5=Display, 6=Reply, 7=Confirm receipt (keep history). Enter processes options in row order. F4 edits queue/number/selection after row options are cleared. F5 preserves type/attendance/minimum severity and reloads with current authority."
             }
         };
-        vec![mode.into(), "Read, reply and receipt-confirmation authorities are separate; the service revalidates each. No local fallback or automatic retry after transport failure.".into(), "A new authenticated session may inspect a persisted answer after restart; this UI does not adopt or resume the sender job.".into()]
+        let mut help=vec![mode.into(), "Read, reply and receipt-confirmation authorities are separate; the service revalidates each. No local fallback or automatic retry after transport failure.".into(), "A new authenticated session may inspect a persisted answer after restart; this UI does not adopt or resume the sender job.".into()];
+        if !self.choosing_queue && self.modal.is_none() && !self.table.has_options() {
+            help.insert(1,"F6 opens retention review for the ENTIRE queue; displayed filters and MSGKEY do not restrict its scope. Choose KEEP and optional ACK-time cutoff explicitly. Opening parameters seeds PLAN only; application still requires the service's exact hash/key/confirmation. Read access does not grant retention Admin authority.".into());
+        }
+        help
     }
     fn activate(&mut self) -> ScreenResult {
         if !self.choosing_queue && self.modal.is_none() && !self.table.has_options() {
@@ -670,6 +739,7 @@ impl Screen for MessageQueue {
             KeyCode::F(3) | KeyCode::F(12) | KeyCode::Esc => return ScreenResult::back(),
             KeyCode::F(4) => return self.prompt(),
             KeyCode::F(5) => self.refresh(),
+            KeyCode::F(6) => return self.retention_prompt(),
             KeyCode::Up => self.table.select_prev(),
             KeyCode::Down => self.table.select_next(),
             KeyCode::PageUp => self.table.page_up(),
@@ -825,6 +895,7 @@ impl Screen for MessageQueue {
                 HelpAction::new("F3", "Back"),
                 HelpAction::new("F4", "Parameters"),
                 HelpAction::new("F5", "Refresh"),
+                HelpAction::new("F6", "Retention"),
                 HelpAction::new("F12", "Cancel"),
             ],
         };
@@ -838,6 +909,113 @@ mod tests {
     use crate::screens::job_test_support::{server, server_with_optional_response, status};
     use l400::service::{PROTOCOL_VERSION, ResultTable};
     use ratatui::{Terminal, backend::TestBackend};
+    fn retention_catalog() -> Response {
+        Response {
+            tables: vec![ResultTable {
+                columns: ["LIBRARY", "NAME", "TYPE", "ID"].map(String::from).to_vec(),
+                rows: vec![
+                    vec!["QSYS", "FIXMSG", "*MSGQ", "reviewed-queue-id"]
+                        .into_iter()
+                        .map(|s| Some(s.into()))
+                        .collect(),
+                ],
+            }],
+            ..status("CPF0000", "catalog")
+        }
+    }
+    #[test]
+    fn retention_prompt_exports_current_identity_without_inventing_policy_or_filter_scope() {
+        let mut message = row(1);
+        message.state = "INFO".into();
+        message.severity = 40;
+        let (_root, session, worker) = server(vec![rows(&[message]), retention_catalog()]);
+        let mut screen = MessageQueue::new(
+            Some("DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY(1) MSGTYPE(*INFO) ATTENDED(*NO) SEV(40)"),
+            session,
+        );
+        let prompt = screen.handle_key(KeyEvent::from(KeyCode::F(6)));
+        assert_eq!(prompt.next, Some(super::super::ScreenId::CommandPrompt));
+        let tokens = l400::cl::tokenize(&prompt.data.unwrap()).unwrap();
+        assert_eq!(tokens[0], "L400RTNMSG");
+        let fields = l400::cl::parse_fields(&tokens[1..].join(" ")).unwrap();
+        assert_eq!(fields.len(), 3);
+        for (key, value) in [
+            ("MSGQ", "QSYS/FIXMSG"),
+            ("OP", "*PLAN"),
+            ("OBJID", "reviewed-queue-id"),
+        ] {
+            assert_eq!(fields[key], value);
+        }
+        assert!(screen.contextual_help().join(" ").contains("ENTIRE queue"));
+        let requests = worker.join().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[1].command, "DSPOBJD");
+        assert_eq!(
+            l400::cl::parse_fields(&requests[1].arguments.join(" ")).unwrap()["OBJ"],
+            "QSYS/FIXMSG"
+        );
+    }
+    #[test]
+    fn retention_prompt_rejects_denied_or_ambiguous_catalog_and_purges_prepared_data() {
+        for mutation in 0..15 {
+            let mut bad = retention_catalog();
+            match mutation {
+                0 => bad.code = "CPF0001".into(),
+                1 => bad.tables[0].rows.clear(),
+                2 => {
+                    let row = bad.tables[0].rows[0].clone();
+                    bad.tables[0].rows.push(row);
+                }
+                3 => bad.tables[0].rows[0][0] = Some("OTHER".into()),
+                4 => bad.tables[0].rows[0][1] = Some("OTHER".into()),
+                5 => bad.tables[0].rows[0][2] = Some("*FILE".into()),
+                6 => bad.tables[0].rows[0][3] = None,
+                7 => bad.tables[0].rows[0][3] = Some(String::new()),
+                8 => bad.tables[0].rows[0][3] = Some("x".repeat(129)),
+                9 => bad.tables[0].rows[0][3] = Some("id\ncontrol".into()),
+                10 => bad.tables[0].rows[0][3] = Some("índice".into()),
+                11 => {
+                    bad.tables[0].columns.push("ID".into());
+                    bad.tables[0].rows[0].push(Some("different".into()));
+                }
+                12 => bad.tables[0].columns[3] = "UNKNOWN".into(),
+                13 => {
+                    bad.tables[0].rows[0].pop();
+                }
+                _ => bad.tables.clear(),
+            }
+            let (_root, session, worker) = server(vec![rows(&[row(1)]), bad]);
+            let mut screen = MessageQueue::new(Some("DSPMSG MSGQ(QSYS/FIXMSG)"), session);
+            let prompt = screen.handle_key(KeyEvent::from(KeyCode::F(6)));
+            assert!(
+                prompt.next.is_none()
+                    && screen.rows.is_empty()
+                    && screen.modal.is_none()
+                    && screen.queued.is_empty(),
+                "{mutation}"
+            );
+            assert!(
+                worker
+                    .join()
+                    .unwrap()
+                    .iter()
+                    .all(|r| matches!(r.command.as_str(), "DSPMSG" | "DSPOBJD"))
+            );
+        }
+    }
+    #[test]
+    fn retention_prompt_help_and_entry_keys_respect_current_operator_context() {
+        let mut screen = MessageQueue::new(None, SessionContext::new(92));
+        assert!(screen.contextual_help()[0].contains("explicit queue"));
+        assert!(!screen.contextual_help().join(" ").contains("F6"));
+        assert!(
+            screen
+                .handle_key(KeyEvent::from(KeyCode::F(6)))
+                .next
+                .is_none()
+        );
+        assert!(!rendered(&mut screen, 80, 24).contains("Retention"));
+    }
     #[test]
     fn operator_prompt_preserves_exact_queue_key_and_selection_without_reading_again() {
         let mut message = row(1);
@@ -899,12 +1077,24 @@ mod tests {
                 .next
                 .is_none()
         );
+        assert!(
+            screen
+                .handle_key(KeyEvent::from(KeyCode::F(6)))
+                .next
+                .is_none()
+        );
         assert!(screen.status.contains("row options") && screen.table.has_options());
         key(&mut screen, KeyCode::Enter);
         assert!(matches!(screen.modal, Some(Modal::Detail(_))));
         assert!(
             screen
                 .handle_key(KeyEvent::from(KeyCode::F(4)))
+                .next
+                .is_none()
+        );
+        assert!(
+            screen
+                .handle_key(KeyEvent::from(KeyCode::F(6)))
                 .next
                 .is_none()
         );

@@ -7,6 +7,14 @@ los gates heredados UID/mensajes usaron Docker pese a la restricción de esta fa
 Se preservan sus resultados y se corrigen las afirmaciones de «sin contenedores»;
 la validación actual excluye esos drivers. No aceptación instalada/full.
 
+[D08G](architecture/D08G-message-retention-prompt.md) añade F6 desde DSPMSG:
+consulta identidad actual por el servicio y abre revisión L400RTNMSG con sólo
+cola/PLAN/ID, sin elegir cantidad o corte. La revisión abarca cola completa,
+independiente de filtros visibles. Resultados PLAN se presentan en campos
+paginables con hash/capacidad/números completos; F4 reabre consulta exacta.
+1113 Rust/90Python/native12+F4reg11 y RC local PASS. Sin política/timer nuevo,
+aplicación automática ni cierre de retención/F05/F08/ISO.
+
 [D08F](architecture/D08F-message-operator-prompt.md) conecta F4 de DSPMSG al
 prompt compartido, conserva cola/número/criterios y sesión, bloquea opciones
 pendientes y mantiene modales/confirmaciones. Cancelar restaura pantalla y

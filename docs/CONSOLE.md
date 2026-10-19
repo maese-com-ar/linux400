@@ -491,3 +491,20 @@ selección ni interrumpe un detalle/reply/confirmación. La ayuda inferior muest
 la tecla donde es válida. Abrir formulario usa metadata compilada local; la
 consulta ejecutada exige autoridad actual del runtime y no tiene fallback a
 archivos locales cuando falla el servicio. [Contrato D08F](architecture/D08F-message-operator-prompt.md).
+
+## Revisión de retención desde DSPMSG
+
+F6 consulta la identidad actual de la cola por la sesión y abre L400RTNMSG con
+OP(*PLAN). KEEP queda vacío para elegir cantidad0..64; BEFORE es un corte
+opcional absoluto de fecha del ACK, sin plazo o reloj inferido. La retención
+abarca la cola completa: tipo, atención, severidad y MSGKEY de la lista no la
+limitan. El servicio exige autoridad administrativa para obtener el plan;
+lectura del catálogo no la concede. Opciones de filas y modales deben terminar
+o cancelarse antes de abrirlo.
+
+El plan muestra hash completo, capacidad, conteos y cada número seleccionado.
+Page Up/Down revisa todos los campos en80/132 columnas; F4 conserva la consulta
+exacta y F12 retorna. La revisión no cambia historia ni configura política.
+Aplicar desde el comando existente conserva requisitos explícitos de hash,
+clave y confirmación; F6 no los completa ni ejecuta automáticamente.
+[Contrato D08G](architecture/D08G-message-retention-prompt.md).

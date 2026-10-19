@@ -17,6 +17,7 @@ pub mod object_detail;
 pub mod pdm_browser;
 pub mod power_down;
 pub mod ptf_maintenance;
+mod retention_plan;
 pub mod sign_on;
 pub mod spool;
 pub mod str_seu;
