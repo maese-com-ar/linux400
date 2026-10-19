@@ -50,3 +50,10 @@ PASS en RAM levanta el bloqueo anterior para esos casos funcionales y caída
 del postmaster; no acredita durabilidad en disco ni la matriz entre namespaces.
 La decisión [D04D](../architecture/D04D-db2-optional.md) mantiene PostgreSQL;
 Db2 Community queda como posibilidad opcional fuera del backlog obligatorio.
+
+R09/F07, continuación D07E: se reproducen y corrigen autocopia corrupta y
+truncamiento silencioso de asignaciones/argumentos CL. La comprobación usa la
+capacidad real del almacenamiento C y CPF0006 antes de copiar; no equivale a
+LEN/tipos generales ni ABI por referencia. Es otro defecto verificable del
+circuito existente, con pruebas locales sin contenedor PostgreSQL. RUNPTY/aging,
+recursos y retención siguen pendientes de contrato/calificación propios.

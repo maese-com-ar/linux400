@@ -30,6 +30,13 @@ El entorno del proceso es mínimo. Los descriptores de catálogo y base de datos
 
 Se admiten 64 parámetros, hasta 4.096 bytes por parámetro y 65.536 bytes en total; 16 niveles de CALL y 10.000 solicitudes al runtime por invocación. El árbol de llamadas dispone de 30 segundos. Una llamada anidada no extiende el plazo del llamador. Cada proceso tiene límites de CPU, memoria virtual, descriptores y tamaño de archivo.
 
+El límite de transporte no determina la capacidad de cada lenguaje. Desde
+[D07E](D07E-cl-assignment-bounds.md), el backend C de CL rechaza un argumento
+que no cabe completo en su almacenamiento actual (normalmente1023 bytes más
+NUL) con CPF0006, antes de inicializadores/cuerpo. El llamador puede tratarlo
+con MONMSG de CALL. No cambia la interfaz de argumentos nativos C/COBOL ni
+implementa paso por referencia.
+
 La salida de programa se devuelve al terminar, con un máximo de 128 KiB antes de la conversión a texto y una indicación de truncamiento. Un código de salida no cero o una señal se informan como error. Esta captura no sustituye mensajes de programa, job logs, DSPF ni spool PRTF.
 
 La desconexión completa del cliente, la pérdida de protección requerida o la parada del servicio cancelan la ejecución y terminan su grupo de procesos. El cierre de escritura del cliente permite recibir una respuesta final. Los cambios ya confirmados no se revierten. La cancelación de una consulta puede cerrar la conexión de datos y exige tratar el job como terminado para esa conexión.

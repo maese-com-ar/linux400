@@ -47,6 +47,11 @@ de cualquier copia parcial. No amplía el resto del almacenamiento o ABI CL.
 PostgreSQL/DDS110 PASS en RAM califica caída real del proceso PostgreSQL, sin
 acreditar persistencia en disco/reinicio del contenedor ni aceptación ISO.
 
+[D07E](architecture/D07E-cl-assignment-bounds.md) corrige autocopia y
+truncamiento silencioso en DCL/CHGVAR/argumentos del backend C de CL. Exceso de
+capacidad devuelve CPF0006, sin valor parcial ni efectos posteriores del
+programa. Sigue pendiente la ABI general; el transporte CALL no amplía buffers CL.
+
 ## Capacidades disponibles
 
 [D05AJ](architecture/D05AJ-fifo-binary-receive.md), metadata58, añade recepción

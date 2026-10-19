@@ -58,6 +58,10 @@ Continuation2026-10-19: [D05AM](D05AM-cl-decimal-receipt.md) constrains one type
 RTVDTAARA receipt to identical explicit precision/scale. It does not extend
 LEN enforcement to other assignments or change the general ABI above.
 
+[D07E](D07E-cl-assignment-bounds.md) subsequently rejects copies exceeding the
+actual C storage capacity and makes self-assignment safe. It preserves numeric
+text before comparison without adding general precision/scale enforcement.
+
 ## Verification
 
 Four new Rust units compile and run generated C: exact fraction/equality/sign/

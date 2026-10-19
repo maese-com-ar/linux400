@@ -2,6 +2,71 @@
 
 Revisión: 2026-10-19. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## R09/F07: asignaciones CL y argumentos sin truncamiento —2026-10-19
+
+Base b892336ae7be8fa66c0c463ef5cb9af320e47ddc, árbol
+43885910844ea873990c3110df9dae69e0d5f744,513 entradas, limpio al iniciar. Su
+checkpoint de55797395bytes, SHA256
+0fba5e7e10b2551a72d405085643866eef6f5a144134bee4f3b58bb758d119e9,
+y los quince anteriores permanecen intactos. Se verifican también los veinte
+archivos de respaldo existentes, las fuentes paralelas, índice staged de once
+archivos y referencia archival; los54 commits originales ausentes no reaparecen.
+PostgreSQL continúa vigente, Db2 sólo opcional según D04D. Sin GitHub/uploads,
+instalaciones, cambios de host/seguridad o borrado adicional de trabajo/cachés.
+
+**Brecha elegida:** tras revisar el inventario original, se reprodujeron tres
+fallos con el binario base: CHGVAR de una variable sobre sí misma corrompe su
+texto; una asignación de1024 bytes se trunca sin CPF; un argumento de1024 bytes
+se trunca y el programa ejecuta el cuerpo. BASELINE-FAILURES.json conserva los
+ejecutables observados y fuentes. Es corrección de R09/F07, sin ampliar v2.
+
+**Implementación:** [D07E](../architecture/D07E-cl-assignment-bounds.md) añade
+un helper privado del C generado, usado por DCL/CHGVAR y entrada PGM. Comprueba
+longitud completa en bytes antes de memmove: capacidad incluye NUL, autocopia
+y solapamiento seguros. Exceso devuelve CPF0006 sin modificar el destino;
+MONMSG/CALL conservan flujo y propagación. Argumentos inválidos terminan antes
+de inicializadores/cuerpo; el llamador puede monitorizar CALL. Los parámetros
+ausentes/vacíos mantienen comportamiento anterior. El transporte conserva4096
+bytes por argumento, pero el buffer CL histórico sólo1023 más NUL. No cambia
+metadata62, protocolo, tamaño de variables, ABI pública ni formato persistido.
+LEN/precisión/escala generales y parámetros por referencia siguen pendientes.
+Recompilar *PGM CL desde SRC con clc actualizado; no hay calificación LLVM.
+
+**PASS:** fmt/build locked-offline/Clippy estricto,940 Rust (tres nuevas unidades,
+44 del compilador incluidas) y89 Python; terminal80x24 y rechazo de peers6.
+Sonda nueva24 comprobaciones con binarios reales y runtime privado: texto,
+espacios/vacío/UTF-8 y decimal exacto, capacidades1023/1024, argumentos iniciales/
+posteriores, CALL catalogado y anidado con1024/4096, CPF0006, monitores, padding
+y variable de origen mayor que buffer destino, reinicio del runtime. Regresión
+numérica19 checks incluye las600 comparaciones de su oráculo; decimal52 PASS.
+Los conteos son ámbitos separados, sin sumar el oráculo como otros600 checks.
+RC/DDS67/smokes/backup frío/upgrade PASS, sin sumar sus suites repetidas. BPF
+sin linker y QEMU con RUN_E2E_INSTALL=0 permanecen omitidos.
+
+**FAIL inicial corregido:** la primera corrida Rust se detuvo en una aserción
+antigua que exigía el texto snprintf(var_COUNT. Se actualiza para comprobar la
+copia acotada; tres unidades nuevas pasaban ya antes del ajuste. core-runs.json
+preserva ese fallo y core-v2-runs.json la corrida completa final.
+
+**Presupuesto y observación:** inicio774,8MiB disponibles, reserva256MiB,
+pico adicional estimado200MiB de build más65MiB de archivo y600MiB de temporales
+en /tmp separado. Ejecución serial, sin contenedor. El mínimo observado de
+build/pruebas fue579665920bytes (552,8MiB), siempre sobre la reserva; el pico
+transitorio resultó cercano a222MiB, por lo que futuros presupuestos deben
+reservar al menos256MiB de build. No se consumió el margen crítico.
+
+Evidencia evidence/cl-assignment-bounds-20261019/VALIDATION.json; paquete
+linux400-cl-assignment-bounds-checkpoint-20261019.tar.gz y restauración
+independiente cl-assignment-bounds-checkpoint-verification.json con hashes,
+modos/blobs, árbol, fsck y preservación de los dieciséis checkpoints previos.
+
+No se ejecuta PostgreSQL en este incremento ni se certifica durabilidad en disco
+por la corrida previa en RAM. ISO/Alpine/musl/rootfs/instalación/persistencia/
+reboot, ARM64 protegido, nueva cobertura y matriz PG entre namespaces siguen
+sin calificar. Tampoco se repiten spool/mensajes completos ni PG largo.
+RUNPTY/aging, recursos, retención, journal/replay, backup coordinado/PTF,
+DSPF/PRTF y ABI/lenguajes generales siguen abiertos conforme al inventario.
+
 ## R06/F05 y R09/F07: recepción decimal tipada en CL —2026-10-19
 
 Decisión vigente: [D04D](../architecture/D04D-db2-optional.md) mantiene

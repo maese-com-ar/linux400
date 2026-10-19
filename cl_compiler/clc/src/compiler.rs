@@ -1,3 +1,4 @@
+mod assignment;
 mod data_area;
 mod fifo;
 mod numeric;
@@ -107,7 +108,7 @@ fn first_value(command: &crate::ast::Command, key: &str, fallback: &str) -> crat
 
 fn generate_assignment(variable: &str, value: &crate::ast::Value) -> String {
     format!(
-        "snprintf(var_{}, sizeof(var_{}), \"%s\", {});",
+        "l400_cl_assign(var_{}, sizeof(var_{}), {});",
         sanitize_c_identifier(variable),
         sanitize_c_identifier(variable),
         value_to_c_expr(value)
@@ -997,7 +998,7 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
     for (index, parameter) in ast.parameters.iter().enumerate() {
         let var = sanitize_c_identifier(parameter);
         body.push(format!(
-            "if (argc > {}) snprintf(var_{}, sizeof(var_{}), \"%s\", argv[{}]);",
+            "if (argc > {} && !l400_cl_assign(var_{}, sizeof(var_{}), argv[{}])) return l400_finish_program();",
             index + 1,
             var,
             var,
@@ -1047,7 +1048,8 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
         + &data_area::metadata(ast);
 
     let helpers = format!(
-        "{}\n{}",
+        "{}\n{}\n{}",
+        assignment::C_SOURCE,
         if has_numeric_conditions(&ast.statements, &numeric_variables) {
             numeric::C_SOURCE
         } else {
@@ -1643,7 +1645,7 @@ unsigned int l400_finish_program(void){if(code[0]){printf("RETURN:%s\n",code);re
         };
 
         let code = generate_c_backend("demo.clp", &program);
-        assert!(code.contains("snprintf(var_COUNT"));
+        assert!(code.contains("l400_cl_assign(var_COUNT"));
         assert!(code.contains("l400_cl_numeric_test(var_COUNT, \"3\", 3)"));
         assert!(code.contains("l400_wrksplf();"));
         assert!(code.contains("l400_dspsplf(\"FILE='LAST'\");"));

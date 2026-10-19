@@ -6,6 +6,10 @@ Estado: integración inicial de COBOL mediante GnuCOBOL. D07 y G02 permanecen ab
 backend C de CL, sin cambiar la ABI de resultados o parámetros. La representación
 numérica tipada general sigue pendiente.
 
+[D07E](D07E-cl-assignment-bounds.md) comprueba capacidad antes de DCL/CHGVAR
+y argumentos del backend C, conserva el destino ante overflow con CPF0006 y
+permite autocopia. No amplía el tamaño de variables ni completa la ABI tipada.
+
 ## Compilación COBOL
 
 `cob400c` utiliza GnuCOBOL para generar un ejecutable nativo enlazado con `libl400.a`. Admite fuentes libres y fijas, copybooks y fuentes u objetos adicionales. Ejecuta el compilador con la identidad del usuario. Publica el resultado como `*PGM`, atributo `ELF`, con manifiesto de toolchain y checksum. El manifiesto identifica al constructor; no constituye una firma de confianza.
