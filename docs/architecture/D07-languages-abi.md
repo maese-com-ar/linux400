@@ -18,6 +18,10 @@ ambiguas. Sigue siendo transporte textual, sin coerción ni referencia general.
 desconocidos o dinámicos con CPF0006 y ubicación, antes de emitir artefactos.
 Preserva comparaciones/aliases existentes, sin ampliar expresiones o ABI.
 
+[D07H](D07H-cl-variable-targets.md) valida VAR de DCL/CHGVAR antes de artefactos;
+el [inventario de continuidad](../plan/cl-abi-static-review-20261019.md) identifica
+las decisiones y pruebas pendientes, sin confundirlas con implementaciones.
+
 ## Compilación COBOL
 
 `cob400c` utiliza GnuCOBOL para generar un ejecutable nativo enlazado con `libl400.a`. Admite fuentes libres y fijas, copybooks y fuentes u objetos adicionales. Ejecuta el compilador con la identidad del usuario. Publica el resultado como `*PGM`, atributo `ELF`, con manifiesto de toolchain y checksum. El manifiesto identifica al constructor; no constituye una firma de confianza.

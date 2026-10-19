@@ -2,6 +2,68 @@
 
 Revisión: 2026-10-19. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Revisión estática CL/ABI y targets de variables —2026-10-19
+
+Basef4ac40156371951870b62bd84e1ba96a6191638f, árbol
+30aafdd984a2197db0c7a855b46092857f348bd8,519 entradas, limpio al iniciar. Su
+checkpoint55965375bytes, SHA256
+c625eef5bfa835ef325283353925bf054f1d0145668a3ad53d1f2c2d2552a927,
+y los dieciocho anteriores permanecen preservados. Se verifican23 archivos de
+respaldo, fuentes paralelas, once entradas staged y ref archival;54 commits
+originales ausentes siguen ausentes. PostgreSQL actual, Db2 opcional. Sin
+borrados, instalaciones, nuevos contenedores, uploads, GitHub o cambios del host.
+
+**Revisión primero:** [inventario CL/ABI](cl-abi-static-review-20261019.md)
+contrasta código/contratos y clasifica declaraciones generales, expresiones,
+firmas, referencia, registros, COBOL/RPG/SQL, módulos, herramientas, DSPF/PRTF
+y plataformas. D07B/E/F/G, D05AM, ABI de buffers y compilación SRC/listados ya
+implementados no se vuelven a presentar como ausentes. STATIC-SOURCES.json
+conserva hashes de once fuentes/documentos de la base para esa revisión.
+
+**Presupuesto previo:**611,3MiB disponibles frente a577MiB: compilación256,
+archivo65 y reserva256MiB. Margen34,3MiB; /tmp separado5348,9MiB frente a600MiB
+estimados de fixtures/paquete/restauración. El presupuesto sí cabía. Sólo se
+seleccionó un circuito definido y acotado: targets DCL/CHGVAR que el código ya
+exigía como VAR(&NOMBRE). No se inventaron reglas de tipos/padding/aritmética.
+
+**Implementación:** [D07H](../architecture/D07H-cl-variable-targets.md) rechaza
+targets ausentes, literales/lista o vacíos con diagnóstico CPF0006/ubicación,
+antes de C/artefactos; alcanza IF inline, bucles y MONMSG EXEC. El fallback C
+también fija error para un AST interno inválido. TYPE/LEN, VALUE/VAL, defaults,
+resolución de símbolos general, protocolo/metadata62 y ABI pública no cambian.
+CRTCLPGM conserva su envoltorio CPF0001 de fallo de compilación, con CPF0006 del
+parser dentro del diagnóstico. No se confunden ambos niveles ni se remapea CPF.
+
+**Evidencia:** siete programas reales de la base aceptaban targets inválidos
+y ejecutaban la sentencia posterior; BASELINE-FAILURES.json los preserva.
+PASS: fmt/build locked-offline/Clippy estricto,948 Rust (dos unidades nuevas,
+52 clc incluidas),89 Python, terminal80x24 y rechazo de peers6. Nativo70 (49
+previos más21 nuevos): dieciséis fuentes inválidas con ubicación/artefacto
+intacto, dos fallos de reemplazo por servicio sin efectos ni cambio de ID/hash,
+CALL previo en el mismo job y tras reiniciar. No hay fallo de validación final.
+El mínimo durante build/pruebas408391680bytes (389,5MiB) conserva la reserva.
+RC/DDS67/smokes/backup frío/upgrade PASS, sin sumar repeticiones. BPF sin linker
+y QEMU con RUN_E2E_INSTALL=0 permanecen omitidos.
+
+Evidencia evidence/cl-abi-static-review-20261019/VALIDATION.json; paquete único
+linux400-cl-variable-targets-checkpoint-20261019.tar.gz y restauración
+cl-variable-targets-checkpoint-verification.json. El paquete corresponde a
+código ejecutable modificado; no hay otro paquete por el inventario documental.
+Preserva diecinueve checkpoints previos con SHA256/blobs/modos/árbol/fsck.
+
+**Próximo paso exacto:** contrato de declaraciones generales: tipos admitidos,
+LEN CHAR (bytes/padding), DEC(p,s)/INT (rango/conversión), símbolos, defaults y
+entrada/asignación; tabla de aceptación/error antes de modificar buffers.
+Puede prepararse sin compilación ni paquete. Para implementar después verificar
+nuevamente577MiB libres más600MiB en /tmp; no reducir reserva ni borrar datos si
+el nuevo checkpoint deja menos espacio. FINAL-STATE.json registra el punto real.
+
+No se ejecuta PostgreSQL ni se califica ISO/Alpine/musl/instalación/persistencia/
+reboot, ARM64 protegido, LLVM, nueva cobertura o matriz PG entre namespaces.
+ABI/lenguajes generales y las demás brechas originales siguen abiertas. PGDATA
+previo en RAM no certifica disco. Spool/mensajes/FIFO y oráculos sin cambios no
+se repiten ni suman como evidencia nueva.
+
 ## R04/R09/F07: operadores de condiciones CL validados —2026-10-19
 
 Base25fdf90c30b8f826549b1605bf20d65a7718ede9, árbol

@@ -103,6 +103,25 @@ def main():
                 run([binaries / "clc", "--input", path, "--output", output], success=False)
                 check("ambiguous signature fails before replacing an existing artifact: " + str(index), output.read_bytes() == b"PREVIOUS_ARTIFACT" and not Path(str(output) + ".tmp.c").exists())
 
+            invalid_targets = []
+            for command in ["DCL", "CHGVAR"]:
+                for target in ["", "VAR(A)", "VAR('A')", "VAR(&A &B)", "VAR()", "VAR(&)"]:
+                    invalid_targets.append((f"{command} {target}", f"PGM\n{command} {target} VALUE(1)\nSNDPGMMSG MSG('AFTER_INVALID_TARGET')\nENDPGM\n", 2))
+            invalid_targets += [
+                ("IF inline target", "PGM\nIF COND(1 *EQ 1) THEN(CHGVAR VALUE(1))\nENDPGM\n", 2),
+                ("MONMSG EXEC target", "PGM\nMONMSG MSGID(CPF0006) EXEC(CHGVAR VAR('A') VALUE(1))\nENDPGM\n", 2),
+                ("WHILE body target", "PGM\nDOWHILE COND(1 *EQ 1)\nDCL TYPE(*CHAR)\nENDDO\nENDPGM\n", 3),
+                ("UNTIL body target", "PGM\nDOUNTIL COND(1 *EQ 1)\nCHGVAR VAR() VALUE(1)\nENDDO\nENDPGM\n", 3),
+            ]
+            for index, (label, source, line) in enumerate(invalid_targets):
+                path, output = directory / f"invalid-target-{index}.clp", directory / f"invalid-target-{index}"
+                path.write_text(source)
+                report["sources_sha256"][path.name] = hashlib.sha256(source.encode()).hexdigest()
+                output.write_bytes(b"PREVIOUS_ARTIFACT")
+                failed = run([binaries / "clc", "--input", path, "--output", output], success=False)
+                diagnostic = failed.stdout + failed.stderr
+                check("invalid variable target rejected with location before native artifacts: " + label, f"CPF0006 line={line} column=1" in diagnostic and "VAR(&NAME)" in diagnostic and output.read_bytes() == b"PREVIOUS_ARTIFACT" and not Path(str(output) + ".tmp.c").exists())
+
             root, endpoint, log_path = directory / "root", directory / "runtime.sock", directory / "runtime.log"
             run([binaries / "l400-bootstrap", "--root", root, "--quiet"])
             root.chmod(0o700)
@@ -149,12 +168,12 @@ def main():
                 def flag(name):
                     return session.call("RTVDTAARA", f"DTAARA(QGPL/{name})")["message"]
 
-                def cataloged(member, program, text):
+                def cataloged(member, program, text, succeeds=True, replace=False):
                     report["sources_sha256"]["cataloged-" + member] = hashlib.sha256(text.encode()).hexdigest()
                     session.call("ADDPFM", "FILE(QGPL/ASSIGNSRC)", f"MBR({member})", "SRCTYPE(CLP)")
                     revision = session.call("L400SRC", "OP(READ)", "FILE(QGPL/ASSIGNSRC)", f"MBR({member})", structured=True)["tables"][0]["rows"][0][1]
                     session.call("L400SRC", "OP(WRITE)", "FILE(QGPL/ASSIGNSRC)", f"MBR({member})", f"CONTENT({quote(text)})", f"REVISION({revision})")
-                    session.call("CRTCLPGM", f"PGM(QGPL/{program})", "SRCFILE(QGPL/ASSIGNSRC)", f"SRCMBR({member})")
+                    return session.call("CRTCLPGM", f"PGM(QGPL/{program})", "SRCFILE(QGPL/ASSIGNSRC)", f"SRCMBR({member})", *(["REPLACE(*YES)"] if replace else []), succeeds=succeeds)
 
                 text = "PGM PARM(&A)\nDCL VAR(&A) TYPE(*CHAR)\nCHGDTAARA DTAARA(QGPL/BODYFLAG) VALUE(1)\nENDPGM\n"
                 cataloged("ARG", "ASSIGNARG", text)
@@ -200,6 +219,17 @@ def main():
                 cataloged("FORWARD", "PARAMFWD", forward)
                 session.call("CALL", "PGM(QGPL/PARAMFWD)", f"PARM(9007199254740992.03 {quote(label)})")
                 check("nested CL CALL forwards supplied parameters without applying either program default", flag("BODYFLAG") == "1")
+                previous = root / "QGPL/ASSIGNARG"
+                identity, checksum = os.getxattr(previous, "user.l400.id"), hashlib.sha256(previous.read_bytes()).hexdigest()
+                report["target_compile_failures"] = []
+                for index, command in enumerate(["DCL", "CHGVAR"]):
+                    bad = f"PGM\n{command} VALUE(1)\nCHGDTAARA DTAARA(QGPL/BODYFLAG) VALUE(1)\nENDPGM\n"
+                    session.call("CHGDTAARA", "DTAARA(QGPL/BODYFLAG)", "VALUE(0)")
+                    failed = cataloged("BADTARGET" + str(index), "ASSIGNARG", bad, succeeds=False, replace=True)
+                    report["target_compile_failures"].append({"command": command, "source_sha256": hashlib.sha256(bad.encode()).hexdigest(), "response": failed, "previous_program_sha256": checksum})
+                    check("service rejects invalid " + command + " target without publishing or executing effects", "CPF0006 line=2 column=1" in failed["message"] and "VAR(&NAME)" in failed["message"] and hashlib.sha256(previous.read_bytes()).hexdigest() == checksum and os.getxattr(previous, "user.l400.id") == identity and flag("BODYFLAG") == "0")
+                    called = session.call("CALL", "PGM(QGPL/ASSIGNARG)", "PARM('ok')")
+                    check("prior generation remains callable after invalid " + command + " replacement", flag("BODYFLAG") == "1" and called["session"]["job_id"] == session.info["job_id"])
                 stop()
                 start()
                 session.call("CHGDTAARA", "DTAARA(QGPL/MONFLAG)", "VALUE(0)")
@@ -208,6 +238,9 @@ def main():
                 session.call("CHGDTAARA", "DTAARA(QGPL/BODYFLAG)", "VALUE(0)")
                 session.call("CALL", "PGM(QGPL/PARAMFWD)", f"PARM(9007199254740992.03 {quote(label)})")
                 check("cataloged parameter binding remains correct after actual runtime restart", flag("BODYFLAG") == "1")
+                session.call("CHGDTAARA", "DTAARA(QGPL/BODYFLAG)", "VALUE(0)")
+                session.call("CALL", "PGM(QGPL/ASSIGNARG)", "PARM('ok')")
+                check("runtime restart retains prior program and identity after invalid target replacements", flag("BODYFLAG") == "1" and os.getxattr(previous, "user.l400.id") == identity and hashlib.sha256(previous.read_bytes()).hexdigest() == checksum)
             finally:
                 stop()
                 report["runtime_log"] = log_path.read_text(errors="replace") if log_path.exists() else ""

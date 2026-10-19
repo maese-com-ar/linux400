@@ -284,13 +284,22 @@ fn parse_command_line(line: &str) -> Result<Command, ParseError> {
         .split_first()
         .ok_or_else(|| ParseError::new("expected CL command name"))?;
     l400::cl::validate_arguments(args).map_err(|error| ParseError::new(error.message))?;
-    Ok(Command {
+    let command = Command {
         name: name.to_uppercase(),
         parameters: args
             .iter()
             .map(|token| parse_parameter(token))
             .collect::<Result<_, _>>()?,
-    })
+    };
+    if matches!(command.name.as_str(), "DCL" | "CHGVAR")
+        && !matches!(named_param(&command,"VAR"),Some(Value::Variable(name)) if !name.is_empty())
+    {
+        return Err(ParseError::new(format!(
+            "{} requires VAR(&NAME) with one nonempty variable",
+            command.name
+        )));
+    }
+    Ok(command)
 }
 
 fn parse_parameter(token: &str) -> Result<Parameter, ParseError> {
@@ -416,6 +425,62 @@ fn command_from_value(value: &Value) -> Result<Option<Command>, ParseError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn declaration_and_assignment_targets_reject_invalid_forms_with_location() {
+        for command in ["DCL", "CHGVAR"] {
+            for target in ["", "VAR(A)", "VAR('A')", "VAR(&A &B)", "VAR()", "VAR(&)"] {
+                let error =
+                    parse_file(&format!("PGM\n{command} {target} VALUE(1)\nENDPGM\n")).unwrap_err();
+                assert_eq!(
+                    (error.cpf(), error.line(), error.column()),
+                    ("CPF0006", Some(2), Some(1))
+                );
+                assert!(
+                    error
+                        .to_string()
+                        .contains(&format!("{command} requires VAR")),
+                    "{error}"
+                );
+            }
+        }
+        for (source, line) in [
+            ("PGM\nIF COND(1 *EQ 1) THEN(CHGVAR VALUE(1))\nENDPGM\n", 2),
+            (
+                "PGM\nMONMSG MSGID(CPF0006) EXEC(CHGVAR VAR('A') VALUE(1))\nENDPGM\n",
+                2,
+            ),
+            (
+                "PGM\nDOWHILE COND(1 *EQ 1)\nDCL TYPE(*CHAR)\nENDDO\nENDPGM\n",
+                3,
+            ),
+            (
+                "PGM\nDOUNTIL COND(1 *EQ 1)\nCHGVAR VAR() VALUE(1)\nENDDO\nENDPGM\n",
+                3,
+            ),
+        ] {
+            let error = parse_file(source).unwrap_err();
+            assert_eq!((error.cpf(), error.line()), ("CPF0006", Some(line)));
+        }
+    }
+
+    #[test]
+    fn valid_variable_targets_preserve_existing_value_forms() {
+        for source in [
+            "DCL VAR(&A) TYPE(*CHAR)",
+            "DCL TYPE(*DEC) VAR(&A)",
+            "DCL VAR(&A) TYPE(*CHAR) VALUE('')",
+            "CHGVAR VAR(&A) VALUE(1)",
+            "CHGVAR VAR(&A) VAL(&B)",
+            "CHGVAR VAR(&A)",
+        ] {
+            let command = parse_command_line(source).unwrap();
+            assert_eq!(
+                named_param(&command, "VAR"),
+                Some(&Value::Variable("A".into()))
+            );
+        }
+    }
 
     #[test]
     fn unsupported_and_dynamic_conditions_report_the_actual_source_location() {

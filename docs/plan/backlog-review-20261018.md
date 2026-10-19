@@ -70,3 +70,9 @@ ramas/bucles alterados por el fallback falso y &EQ interpretado como EQ estátic
 El parser rechaza esos casos con CPF0006/ubicación antes de artefactos; aliases
 conocidos y programa previo tras recompilación fallida quedan verificados.
 No se añaden operadores, expresiones compuestas ni ampliaciones v2.
+
+Revisión estática de continuidad: [inventario CL/ABI](cl-abi-static-review-20261019.md)
+contrasta declaraciones, expresiones, firmas, buffers, llamadas, registros,
+lenguajes, módulos, herramientas y plataformas. D07H cierra sólo el target
+DCL/CHGVAR ya definido. Tipos/LEN/aritmética y ABI por referencia requieren
+contrato técnico; el inventario propone el siguiente paso sin inventar esas reglas.

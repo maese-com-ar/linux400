@@ -62,6 +62,11 @@ relacionales desconocidos/dinámicos en IF/WHILE/UNTIL con diagnóstico ubicado.
 Evita tratarlos como falso o como un operador estático; conserva las seis
 comparaciones y18 spellings previos. Una recompilación inválida conserva el *PGM.
 
+El [inventario CL/ABI](plan/cl-abi-static-review-20261019.md) separa circuitos
+implementados, contratos técnicos pendientes y calificación de plataforma.
+[D07H](architecture/D07H-cl-variable-targets.md) cierra el rechazo de targets
+DCL/CHGVAR inválidos antes de artefactos, sin cambiar tipos, LEN o ABI general.
+
 ## Capacidades disponibles
 
 [D05AJ](architecture/D05AJ-fifo-binary-receive.md), metadata58, añade recepción

@@ -315,8 +315,10 @@ fn generate_command_call(command: &crate::ast::Command) -> String {
     match command.name.as_str() {
         "PGM" | "ENDPGM" => String::new(),
         "DCL" => {
-            let Some(crate::ast::Value::Variable(var)) = named_param(command, "VAR") else {
-                return "l400_sndpgmmsg(\"[clc] DCL requiere VAR(&NOMBRE)\");".to_string();
+            let Some(crate::ast::Value::Variable(var)) = named_param(command, "VAR")
+                .filter(|value| matches!(value,Value::Variable(name) if !name.is_empty()))
+            else {
+                return "l400_set_status_cpf(\"CPF0006\"); l400_sndpgmmsg(\"[clc] DCL requiere VAR(&NOMBRE)\");".to_string();
             };
             let initializer = named_param(command, "VALUE")
                 .map(|value| generate_assignment(var, value))
@@ -336,8 +338,10 @@ fn generate_command_call(command: &crate::ast::Command) -> String {
             )
         }
         "CHGVAR" => {
-            let Some(crate::ast::Value::Variable(var)) = named_param(command, "VAR") else {
-                return "l400_sndpgmmsg(\"[clc] CHGVAR requiere VAR(&NOMBRE)\");".to_string();
+            let Some(crate::ast::Value::Variable(var)) = named_param(command, "VAR")
+                .filter(|value| matches!(value,Value::Variable(name) if !name.is_empty()))
+            else {
+                return "l400_set_status_cpf(\"CPF0006\"); l400_sndpgmmsg(\"[clc] CHGVAR requiere VAR(&NOMBRE)\");".to_string();
             };
             let value = named_param(command, "VALUE")
                 .or_else(|| named_param(command, "VAL"))
