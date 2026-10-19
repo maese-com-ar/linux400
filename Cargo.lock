@@ -299,6 +299,7 @@ version = "0.2.0"
 dependencies = [
  "clap",
  "l400",
+ "tempfile",
 ]
 
 [[package]]

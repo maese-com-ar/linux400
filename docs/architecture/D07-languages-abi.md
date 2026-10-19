@@ -35,6 +35,16 @@ Preserva comparaciones/aliases existentes, sin ampliar expresiones o ABI.
 el [inventario de continuidad](../plan/cl-abi-static-review-20261019.md) identifica
 las decisiones y pruebas pendientes, sin confundirlas con implementaciones.
 
+## Publicación C/400
+
+[D07O](D07O-c400-output-publication.md) corrige pérdida de salida ante fallo del
+linker nativo. `c400c --output` exige destino nuevo en modo directo y artifact-only;
+compila en privado, completa metadata cuando corresponde y publica por hardlink
+sin reemplazo. Un archivo/alias/directorio existente se conserva, también si
+aparece durante compilación. El servicio CRTPGM conserva `REPLACE(*YES)` con
+staging propio; la reconstrucción directa debe elegir otra ruta. Esta diferencia
+de CLI evita sobrescritura implícita. Sin módulos ni ABI por referencia nueva.
+
 ## Compilación COBOL
 
 `cob400c` utiliza GnuCOBOL para generar un ejecutable nativo enlazado con `libl400.a`. Admite fuentes libres y fijas, copybooks y fuentes u objetos adicionales. Ejecuta el compilador con la identidad del usuario. Publica el resultado como `*PGM`, atributo `ELF`, con manifiesto de toolchain y checksum. El manifiesto identifica al constructor; no constituye una firma de confianza.

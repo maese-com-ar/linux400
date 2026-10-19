@@ -1,6 +1,53 @@
 # Punto de reanudación
 
 
+## 2026-10-19 — D07O: fallo de enlace C/400 ya no destruye salida
+
+Partida f6b0b690153af13b38796680cedc3298694f5433. [Contrato](../architecture/D07O-c400-output-publication.md)
+congelado tras baseline real: programa C usable retorna7; nuevo enlace con
+símbolo irresuelto retorna1 y elimina destino anterior. ELF/fuentes/hashes/logs
+conservados. c400c ahora exige destino nuevo, construye en0700 privado del mismo
+filesystem, valida productor regular/unlink/no SUIDSGID y sanity ELF magic,
+cataloga/manifiesta antes de publicar salvo artifact-only exact1, fsync archivo,
+hardlink atómico sin reemplazo y sync parent. Error de sync tras publicar conserva
+destino y explicita incertidumbre. No nuevos permisos/ABI/protocolo/metadata.
+
+Compatibilidad: CLI directo antes sobreescribía implícitamente; ahora usar otra
+ruta o servicio CRTPGM REPLACE(*YES), cuyo output temporal ya es nuevo. Native
+actual confirma failed REPLACE conserva ELF/xattrs/programa usable y successful
+REPLACE funciona. No cambiar servicio ni adoptar una política de reemplazo global.
+
+PASS1113 Rust (sin unidades Rust espejo nuevas),90Python/fmt/build/Clippy/
+terminal80x24/RC,18 checks C nativos y5 helper C/GnuCOBOL/ABI glibc cacheado.
+Native18 incluye errores sintaxis/link sin parcial, aliases/preexistentes, paths
+con espacios/leadingdash, carrera con CC real y productores sintéticos negativos
+separados, más runtime autenticado. Primer native paró tras1PASS y standalone
+exit0 por fixture JSON equivocado; manifest existente usa key=value. Se corrigió
+sólo lector, fortaleciendo checksum/size/source; logs/fallo inicial preservados.
+No repetir core tras cambio sólo del fixture native; Rust/RC/rerun no se suman.
+
+Nueva dependencia directa usa tempfile3.27.0 ya cacheada/fijada por otros paquetes;
+Cargo.lock sólo añade edge, sin versiones/sources/checksums/paquetes nuevos.
+SHA e45b7d6de941ce0c25bd8c277a9e5e1e9d43138eab031d787290b4fa14aed0a2,
+--locked --offline PASS. Auditoría remota de versiones NOT_EXECUTED; no upgrade
+ni cuota actual supuestos. Metadata75/formatos9/1/3 y ABI actuales sin cambio.
+Evidencia formal `evidence/c400-output-publication-20261019/VALIDATION.json` y
+checkpoint/restore nuevos se registran separadamente. No repetir35s/restores viejos.
+
+Tras aviso22:47 del parent, continuidad verificada22:51 mismo hostc741dac757dc,
+HEAD f6b0b69 y cuatro checkpoints recientes con hashes iguales; ningún proceso
+de suite activo ni reinicio/duplicación. Evidencia CONTINUITY-AFTER-PARENT-2247-
+20261019.json; acceso del worker fue continuo, no recuperación inventada.
+
+Glibc cacheado no significa GnuCOBOL/ISO instalado; protección root0/ARM64/LSM/
+full, PG actual, powerloss/reboot/foreignUID/Oracle NOT_EXECUTED. Sin nuevas
+instalaciones/contenedores/host/seguridad/credenciales/red/GitHub/quota/upload/
+main/tag/release. PR17 draft/develop conservado, cuotas/upstream UNKNOWN bajo
+fase vigente. F05–F13 enteros siguen abiertos, sin moverlos a v2; PostgreSQL actual,
+Db2 futuro. Siguiente: revisar publicación CL real antes de asumir mismo bug y
+revalidar disponibilidad local PG/ISO sin instalar ni arrancar infraestructura.
+
+
 ## 2026-10-19 — D08G: revisión operativa de retención y resultado paginable
 
 Partida96d3b660d9a592761f8831d212f3155928e8e4af. [Contrato](../architecture/D08G-message-retention-prompt.md)

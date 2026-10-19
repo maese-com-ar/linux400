@@ -7,6 +7,13 @@ los gates heredados UID/mensajes usaron Docker pese a la restricción de esta fa
 Se preservan sus resultados y se corrigen las afirmaciones de «sin contenedores»;
 la validación actual excluye esos drivers. No aceptación instalada/full.
 
+[D07O](architecture/D07O-c400-output-publication.md) corrige un FAIL real de
+c400c: un fallo de enlace eliminaba el ejecutable anterior. Ahora construye en
+privado y publica sin reemplazo, con metadata completa y sync; CRTPGM del
+servicio conserva REPLACE explícito.1113 Rust/90Python/native18 y RC/helper5
+cacheados PASS. CLI directo requiere destino nuevo; sólo edge tempfile ya
+existente en lock, sin cambiar versiones. No aceptación instalada/full.
+
 [D08G](architecture/D08G-message-retention-prompt.md) añade F6 desde DSPMSG:
 consulta identidad actual por el servicio y abre revisión L400RTNMSG con sólo
 cola/PLAN/ID, sin elegir cantidad o corte. La revisión abarca cola completa,
