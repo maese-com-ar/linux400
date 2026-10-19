@@ -47,3 +47,22 @@ ARM64 CPYOBJ/RestrictSUIDSGID, recursos cgroup, BPF/ZFS/full ni aceptación ISO.
 
 Sin instalación, contenedores, credenciales, red, attach, cambios de host o
 seguridad. No cambia metadata operativa, ABI C, tipos, protocolo o dependencias.
+
+## Seguimiento: camino básico existente
+
+`--status` ahora comparte el lector seguro, conserva sus cuatro campos y devuelve
+error si falta o está mal formado el estado. Su `protection_active` refleja sólo
+attachment global confiable/vivo con política/hooks actuales, independiente del
+catálogo consultado. `loader_enforcement_ready` conserva además el binding exacto
+del catálogo; effective full requiere también ese binding/sin gaps. Esto mantiene
+el sondeo global usado durante transiciones de UID/catálogo de la VM, sin aceptar
+un archivo propio fabricado como protección. Variables de configuración del UID
+no autorizan ni alteran la consulta y ya no causan conflicto de CLI en modo readonly.
+
+La prueba nativa opt-in `--basic` añade11 checks a los22 previos: campos/salida0,
+metadatos intactos, full no confiable, dev/degraded, proceso perdido, ausencia,
+symlink/hardlink/FIFO y duplicados. Una unidad adicional prueba formato/errores;
+las evaluaciones sintéticas distinguen attachment de enforcement del catálogo.
+No se ejecutó la VM/BPF real en este bloque. La revalidación PostgreSQL actual
+quedó NO EJECUTADA: no hay ejecutables ni instancia/contenedor existente, y la
+fase prohíbe instalar o crear contenedores. No se generaron credenciales.

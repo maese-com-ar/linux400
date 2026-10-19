@@ -67,6 +67,7 @@ struct Assessment {
     hooks: bool,
     policy: bool,
     catalog: bool,
+    attachment: bool,
     enforcement: bool,
     full: bool,
 }
@@ -74,14 +75,15 @@ fn assess(s: &LoaderStatus, root: &Path, trusted: bool) -> Assessment {
     let hooks = s.attached_hooks.as_deref() == Some(l400_ebpf_common::L400_POLICY_HOOKS);
     let policy = s.policy_version.as_deref() == Some(l400_ebpf_common::L400_POLICY_VERSION);
     let catalog = catalog_matches(s, root);
-    let enforcement =
-        trusted && hooks && policy && catalog && s.protection_active && s.phase == "active";
+    let attachment = trusted && hooks && policy && s.protection_active && s.phase == "active";
+    let enforcement = attachment && catalog;
     let full =
         enforcement && s.effective_profile() == "full" && s.known_gaps.as_deref() == Some("none");
     Assessment {
         hooks,
         policy,
         catalog,
+        attachment,
         enforcement,
         full,
     }
@@ -96,27 +98,46 @@ fn safe(s: &str) -> String {
         .collect()
 }
 
-/// The metadata fallback is explicitly untrusted and can never qualify kernel
-/// enforcement. The complete path is read only; no lock/attachment/status write.
-pub fn report(root: &Path, path: &Path) -> String {
-    let (status, trusted, error) = match read_trusted_loader_status(path) {
+fn read_status(path: &Path) -> (Option<LoaderStatus>, bool, String) {
+    match read_trusted_loader_status(path) {
         Ok(s) => (Some(s), true, String::new()),
         Err(error) => match metadata(path) {
             Ok(s) => (Some(s), false, error.to_string()),
             Err(detail) => (None, false, format!("{error}; {detail}")),
         },
-    };
-    let available = status.is_some();
-    let missing = LoaderStatus::new("unknown", false, "unknown");
-    let s = status.as_ref().unwrap_or(&missing);
-    let a = assess(s, root, trusted);
-    let effective = if s.mode == "dev" {
+    }
+}
+fn effective(s: &LoaderStatus, a: &Assessment) -> &'static str {
+    if s.mode == "dev" {
         "dev"
     } else if a.full {
         "full"
     } else {
         "degraded"
-    };
+    }
+}
+/// Four historical fields with bounded nofollow reads. Missing/malformed status
+/// remains an error. Attachment status is global; full still needs this catalog.
+pub fn basic_report(root: &Path, path: &Path) -> Result<String, RuntimeStatusError> {
+    let (status, trusted, error) = read_status(path);
+    let s = status.ok_or_else(|| RuntimeStatusError::InvalidEntry(safe(&error)))?;
+    let a = assess(&s, root, trusted);
+    Ok(format!(
+        "mode={}\neffective_mode={}\nprotection_active={}\nphase={}\n",
+        safe(&s.mode),
+        effective(&s, &a),
+        u8::from(a.attachment),
+        safe(&s.phase)
+    ))
+}
+/// The metadata fallback is explicitly untrusted and can never qualify kernel
+/// enforcement. The complete path is read only; no lock/attachment/status write.
+pub fn report(root: &Path, path: &Path) -> String {
+    let (status, trusted, error) = read_status(path);
+    let available = status.is_some();
+    let missing = LoaderStatus::new("unknown", false, "unknown");
+    let s = status.as_ref().unwrap_or(&missing);
+    let a = assess(s, root, trusted);
     let field = |v: &Option<String>| safe(v.as_deref().unwrap_or("unknown"));
     format!(
         "support_status_format=1\nloader_status_available={}\nloader_status_trusted={}\nloader_status_error={}\nloader_mode={}\nloader_phase={}\nloader_protection_active={}\nloader_reported_protection_active={}\nloader_hooks={}\nloader_policy_version={}\nloader_runtime_version={}\nloader_ebpf_version={}\nloader_effective_mode={}\nloader_known_gaps={}\nloader_error={}\nloader_hooks_ok={}\nloader_policy_ok={}\nloader_catalog_ok={}\nloader_enforcement_ready={}\nphase3_enforcement_ready={}\nloader_full_permitted={}\nexpected_policy_version={}\nexpected_hooks={}\njob_cgroup_enforcement=not_integrated\n",
@@ -129,13 +150,13 @@ pub fn report(root: &Path, path: &Path) -> String {
         },
         safe(&s.mode),
         safe(&s.phase),
-        yes(trusted && s.protection_active),
+        yes(a.attachment),
         yes(s.protection_active),
         field(&s.attached_hooks),
         field(&s.policy_version),
         field(&s.runtime_version),
         field(&s.ebpf_version),
-        effective,
+        effective(s, &a),
         field(&s.known_gaps),
         field(&s.last_error),
         yes(a.hooks),
@@ -173,6 +194,10 @@ mod tests {
         let s = synthetic(r.path());
         assert!(assess(&s, r.path(), true).full);
         assert!(!assess(&s, r.path(), false).enforcement);
+        let mut other_catalog = s.clone();
+        other_catalog.catalog_inode = Some(0);
+        let other = assess(&other_catalog, r.path(), true);
+        assert!(other.attachment && !other.enforcement && !other.full);
         for k in 0..8 {
             let mut bad = s.clone();
             match k {
@@ -238,5 +263,25 @@ mod tests {
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o666)).unwrap();
         assert!(report(r.path(), &p).contains("loader_status_available=no\n"));
         assert!(!safe("x\nloader_enforcement_ready=yes\0").contains('\n'));
+    }
+    #[test]
+    fn basic_status_preserves_fields_and_missing_errors_without_trusting_own_uid() {
+        let r = tempfile::tempdir().unwrap();
+        let p = r.path().join("loader-status");
+        assert!(basic_report(r.path(), &p).is_err());
+        std::fs::write(&p, synthetic(r.path()).to_lines()).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let before = std::fs::read(&p).unwrap();
+        let out = basic_report(r.path(), &p).unwrap();
+        assert_eq!(out.lines().count(), 4);
+        if unsafe { libc::geteuid() } != 0 {
+            assert_eq!(
+                out,
+                "mode=full\neffective_mode=degraded\nprotection_active=0\nphase=active\n"
+            );
+        }
+        assert_eq!(std::fs::read(&p).unwrap(), before);
+        std::fs::write(&p, "mode=full\nmode=dev\n").unwrap();
+        assert!(basic_report(r.path(), &p).is_err());
     }
 }

@@ -5,7 +5,7 @@ mod layout;
 use anyhow::{Context, Result, bail};
 use aya::{Ebpf, programs::Lsm};
 use clap::{Parser, ValueEnum};
-use l400::{LoaderStatus, read_loader_status, write_loader_status};
+use l400::{LoaderStatus, write_loader_status};
 use log::{info, warn};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::{
@@ -35,7 +35,7 @@ struct Args {
     #[arg(long, env = "L400_CATALOG_ROOT", default_value = "/l400")]
     catalog_root: PathBuf,
     /// Read the effective status without attaching or changing the policy.
-    #[arg(long, conflicts_with_all=["once","service_uid"])]
+    #[arg(long, conflicts_with = "once")]
     status: bool,
     /// Read bounded support diagnostics; never attach or change policy.
     #[arg(long, conflicts_with_all=["once","status"])]
@@ -279,13 +279,9 @@ async fn main() -> Result<()> {
         return Ok(());
     }
     if args.status {
-        let status = read_loader_status()?;
-        println!(
-            "mode={}\neffective_mode={}\nprotection_active={}\nphase={}",
-            status.mode,
-            status.effective_profile(),
-            u8::from(status.protection_active),
-            status.phase
+        print!(
+            "{}",
+            l400::runtime::support::basic_report(&args.catalog_root, &l400::loader_status_path())?
         );
         return Ok(());
     }

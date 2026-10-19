@@ -13,6 +13,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin-dir", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--basic", action="store_true", help="Also exercise the four-field legacy status path")
     args = parser.parse_args()
     if args.evidence.exists():
         parser.error("Preserve existing evidence")
@@ -39,8 +40,8 @@ def main():
             for key in ["L400_RUNTIME_SOCKET", "L400_RUNTIME_FD"]:
                 env.pop(key, None)
 
-            def invoke(shell=False, arguments=(), success=True, environment=None):
-                command = ["/bin/sh", str(script), *arguments] if shell else [str(binaries / "l400-loader"), "--status-report", "--catalog-root", str(root), *arguments]
+            def invoke(shell=False, arguments=(), success=True, environment=None, basic=False):
+                command = ["/bin/sh", str(script), *arguments] if shell else [str(binaries / "l400-loader"), "--status" if basic else "--status-report", "--catalog-root", str(root), *arguments]
                 done = subprocess.run(command, env=environment or env, text=True, capture_output=True, timeout=5)
                 result["operations"].append({"command": command, "exit": done.returncode, "stdout": done.stdout, "stderr": done.stderr})
                 if (done.returncode == 0) != success:
@@ -55,6 +56,9 @@ def main():
 
             empty = invoke()
             check("missing status cannot certify enforcement and exposes current shared policy", empty["support_status_format"] == "1" and empty["loader_status_available"] == "no" and empty["loader_enforcement_ready"] == "no" and empty["expected_policy_version"] == "v2.5")
+            if args.basic:
+                invoke(basic=True, success=False)
+                check("basic missing status preserves failure exit", True)
             # This real process witness is only fixture metadata in an untrusted
             # own-UID file. It does not own any BPF link or impersonate root0.
             stat = Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()
@@ -78,9 +82,16 @@ def main():
             check("synthetic current policy and hooks match descriptors", current["loader_policy_ok"] == "yes" and current["loader_hooks_ok"] == "yes" and current["loader_catalog_ok"] == "yes")
             check("own UID live metadata never replaces root-owned trust", current["loader_status_trusted"] == "no" and current["loader_enforcement_ready"] == "no" and current["loader_protection_active"] == "no" and current["loader_full_permitted"] == "no")
             check("report is read-only for source bytes mode and inode", status.read_bytes() == original and status.stat().st_ino == before.st_ino and status.stat().st_mode == before.st_mode)
+            if args.basic:
+                basic = invoke(basic=True)
+                check("basic preserves exactly four fields with untrusted protection zero", basic == {"mode": "full", "effective_mode": "degraded", "protection_active": "0", "phase": "active"})
+                check("basic ignores configured service UID without mutating source", status.read_bytes() == original and status.stat().st_ino == before.st_ino and status.stat().st_mode == before.st_mode)
             write(dict(state, effective_mode="full", known_gaps="none"))
             forged = invoke()
             check("untrusted full and no-gap claims still report degraded", forged["loader_effective_mode"] == "degraded" and forged["loader_full_permitted"] == "no")
+            if args.basic:
+                basic = invoke(basic=True)
+                check("basic untrusted full claim cannot become effective full", basic["effective_mode"] == "degraded" and basic["protection_active"] == "0")
             write(state)
             shell = invoke(True, ["--write"])
             check("shell consumes shared helper and refuses full on untrusted status", shell["expected_policy_version"] == "v2.5" and shell["loader_status_trusted"] == "no" and shell["phase3_enforcement_ready"] == "no" and shell["required_for_full"] == "no" and shell["effective_mode"] == "degraded")
@@ -107,10 +118,16 @@ def main():
                 write(dict(state, **changes))
                 fields = invoke()
                 check(label + " fails required diagnostic without enforcement", fields[expected[0]] == expected[1] and fields["loader_enforcement_ready"] == "no")
+                if args.basic and label == "lost owner":
+                    basic = invoke(basic=True)
+                    check("basic invalidates lost process witness", basic["phase"] == "lost" and basic["protection_active"] == "0")
             for mode in ["dev", "degraded"]:
                 write(dict(state, mode=mode, protection_active="0", phase="stopped", effective_mode=mode))
                 fields = invoke(True)
                 check(mode + " metadata remains useful without enforcement", fields["effective_mode"] == mode and fields["phase3_enforcement_ready"] == "no")
+                if args.basic:
+                    basic = invoke(basic=True)
+                    check("basic " + mode + " metadata remains readable with protection zero", basic["mode"] == mode and basic["effective_mode"] == mode and basic["protection_active"] == "0")
 
             write(state)
             saved = status.read_bytes()
@@ -126,11 +143,17 @@ def main():
                 else:
                     os.mkfifo(status, 0o600)
                 check(kind + " status rejected promptly with source preserved", invoke()["loader_status_available"] == "no" and unique.read_bytes() == saved)
+                if args.basic:
+                    invoke(basic=True, success=False)
+                    check("basic " + kind + " fails promptly without touching source", unique.read_bytes() == saved)
                 status.unlink()
             write(state)
             with status.open("a") as stream:
                 stream.write("mode=full\n")
             check("duplicate field cannot override report state", invoke()["loader_status_available"] == "no")
+            if args.basic:
+                invoke(basic=True, success=False)
+                check("basic duplicate field remains failure", True)
             status.write_bytes(b"x" * 65537)
             check("oversized status rejected with bounded read", invoke()["loader_status_available"] == "no")
             write(state)

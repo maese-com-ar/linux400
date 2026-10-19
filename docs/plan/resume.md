@@ -2,6 +2,35 @@
 
 Revisión: 2026-10-19. Objetivo vigente: completar todo el plan, agrupar la implementación para reducir construcciones, ejecutar formato, Clippy y pruebas con cobertura, producir la ISO final y entregar documentación concisa.
 
+## Camino básico --status seguro —2026-10-19
+
+Base536580962de61ae6af4cf6f8914674a58b69ad0a, árbol
+f9bf6e698a31dc7aa8f960f114708dbd7ca727f4,561 entradas. Delta previo365018bytes,
+SHA25631a9a8b673d434d6c7f182901266dc5a415ae20e051311e14b59a71c45bfc5c5,
+restaurado con fsck/blobs/modos/SHA256. Preservados35 archivos/31 checkpoints,
+fuentes paralelas/once staged/reserva256MiB;54 commits originales siguen ausentes.
+
+Seguimiento[D08A](../architecture/D08A-trusted-support-diagnostics.md): la opción
+básica `--status` también usa lectura bounded/nofollow/confianza/vigencia. Conserva
+cuatro campos y error en ausencia/metadata inválida; no bloquea en FIFO ni acepta
+archivo propio full como protección. Attachment global confiable se distingue
+del enforcement ligado al catálogo, conservando contrato del sondeo de VM.
+La consulta no adopta el UID de configuración ni adjunta/modifica políticas.
+
+PASS:1007 Rust (627 lib,65 clc),90 Python,33 checks nativos readonly actual UID
+(22 previos/11 adicionales opt-in, sin sumar repeticiones), formato/build/Clippy,
+terminal80x24/peers negativos6 y RC/DDS67/smokes/backup frío/upgrade. Cuatro unidades
+de status contienen sólo una nueva. Nada de BPF real/protección ARM64/ISO/full.
+
+PostgreSQL actual NO EJECUTADO: no postgres/initdb/pg_ctl/psql/pg_dump/pg_restore
+locales/caché y `docker ps`/pgrep sin instancia existente. El110 previo fue en
+contenedor temporal ya retirado; no iniciar otro, instalar o crear credenciales
+bajo esta restricción. AVAILABILITY.json registra los comandos/resultados, sin
+atribuirlo a cuota. Continuar desarrollo/pruebas independientes; investigar
+recepción keyed DTAQ con MAXLEN y protección previa al consumo. Sin red/GitHub,
+main/tag/release/host/contenedores/credenciales/deps/schema/metadata/ABI nuevos.
+Develop futuro/PR17 sin mutación; F05 y F06–F13 siguen abiertos.
+
 ## Diagnóstico de soporte ligado al loader —2026-10-19
 
 Base5280687eba7f7a03903c8f3ee27897b83b733f94, árbol

@@ -6,7 +6,9 @@ Revisión: 2026-10-19. Linux/400 dispone de una base de ejecución y desarrollo 
 de soporte obsoleto: consulta readonly del loader con política/hooks actuales,
 confianza root0, proceso vivo y catálogo exacto. Metadata sin confianza no
 habilita enforcement/full. Cgroup presente se distingue de recursos de jobs no
-integrados. Pruebas readonly/negativas/smokes verificadas; no certificación full.
+integrados. Pruebas readonly/negativas/smokes verificadas; no certificación full. El
+camino básico `--status` comparte lectura segura, cuatro campos y errores ante
+metadata inválida; attachment global se distingue de enforcement por catálogo.
 
 [D05AS](architecture/D05AS-quiescent-spool-backup.md) añade backup quiescente del
 componente spool/writers y restore explícito fresco con SHA256, catálogo e
