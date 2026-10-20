@@ -27,7 +27,9 @@ pub(super) fn read(
 ) -> io::Result<Vec<CompilationMember>> {
     let spec = match (fields.get("INCSRCFILE"), fields.get("INCSRCMBR")) {
         (None, None) => return Ok(Vec::new()),
-        (Some(file), Some(_)) if command != "CRTCLPGM" => file.to_ascii_uppercase(),
+        (Some(file), Some(_)) if !matches!(command, "CRTCLPGM" | "CRTCLMOD") => {
+            file.to_ascii_uppercase()
+        }
         _ => {
             return Err(invalid(
                 "INCSRCFILE and INCSRCMBR are required together; applies only to C/COBOL",
@@ -59,6 +61,28 @@ pub(super) fn manifest_with_main(
     includes: &[CompilationMember],
 ) -> io::Result<Option<String>> {
     input_manifest(main, includes, true)
+}
+pub(super) fn revalidate(
+    fields: &BTreeMap<String, String>,
+    command: &str,
+    main: &CompilationMember,
+    includes: &[CompilationMember],
+) -> io::Result<()> {
+    let current =
+        source::read_for_compilation(&fields["SRCFILE"], &fields["SRCMBR"]).map_err(invalid)?;
+    let headers = read(fields, command)?;
+    let same = |a: &CompilationMember, b: &CompilationMember| {
+        a.reference == b.reference && a.file_id == b.file_id && a.content == b.content
+    };
+    if !same(main, &current)
+        || headers.len() != includes.len()
+        || !headers.iter().zip(includes).all(|(a, b)| same(a, b))
+    {
+        return Err(invalid(
+            "Source identity or contents changed before publication; rebuild explicitly",
+        ));
+    }
+    Ok(())
 }
 fn input_manifest(
     main: &CompilationMember,

@@ -194,10 +194,10 @@ def main():
                 native_module = runtime.root / 'QGPL/CLMOD'; result = compile(source, native_module, selected=direct)
                 rejected = runtime.call('CALL', 'PGM(QGPL/CLMOD)', success=False)
                 check('actual runtime rejects calling native CL module directly by object type', result.returncode == 0 and 'native *PGM' in rejected['message'])
-                # Catalog C-only service binding must continue to reject CL metadata.
+                # Constructor attrs from standalone CLI cannot replace authenticated catalog provenance.
                 runtime.compile_member('MAIN', 'int main(void){return 0;}\n', 'C')
                 rejected = runtime.call('CRTPGM', 'PGM(QGPL/BADBOUND)', 'SRCFILE(QGPL/CTXSRC)', 'SRCMBR(MAIN)', 'MODULE(QGPL/CLMOD)', success=False)
-                check('C-only catalog service does not silently accept standalone CL module ABI', rejected['code'] != 'CPF0000' and not (runtime.root / 'QGPL/BADBOUND').exists())
+                check('catalog service refuses standalone CL descriptor lacking authenticated source record', rejected['code'] != 'CPF0000' and not (runtime.root / 'QGPL/BADBOUND').exists())
                 for m in modules:
                     m.unlink()
                 runtime.stop(); runtime.start()

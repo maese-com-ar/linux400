@@ -2,6 +2,24 @@
 //! assigns final catalog metadata itself; temporary compiler xattrs are untrusted.
 use std::ffi::OsStr;
 
+pub const CL_MODULE_ABI: &str = "l400-cl-text-v1";
+
+pub fn cl_module_entry(value: &str) -> Result<String, String> {
+    let suffix = value.strip_prefix("L400CL_").unwrap_or("");
+    if value.len() > 63
+        || !suffix
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_uppercase)
+        || !suffix
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+    {
+        return Err("Entry must be L400CL_ followed by an uppercase ASCII letter and uppercase letters/digits/underscore, at most 63 bytes".into());
+    }
+    Ok(value.into())
+}
+
 pub const MAX_NATIVE_MODULE: usize = 16 * 1024 * 1024;
 pub const MAX_NATIVE_MODULES: usize = 8;
 pub const MAX_MODULE_INPUT_BYTES: usize = 64 * 1024 * 1024;

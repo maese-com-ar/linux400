@@ -1,9 +1,16 @@
 # Linux/400 — Estado del producto
 
+[D07T](architecture/D07T-catalog-cl-modules.md), metadata77, añade `CRTCLMOD`
+autenticado y binding C/CL explícito, con ABI/entry capturados por el servicio.
+Revalida fuente, permisos, identidad, bytes y descriptor antes de publicar;
+reemplazo journaled conserva la generación anterior ante fallos. Contrato
+text-v1 acotado, sin cierre de F07/ILE/byref/SRVPGM ni aceptación instalada.
+
+
 [D07S](architecture/D07S-native-cl-modules.md) añade `clc --module --entry`
 para módulos CL text-v1 nativos no ejecutables y enlace estático con C. Retorno
 CPF separado del cierre de CALL, parámetros UTF8 acotados y locales frescas.
-Incorporación autenticada de módulos CL/ILE/byref/SRVPGM y F07 siguen abiertos.
+D07T incorpora ahora módulos CL autenticados; ILE/byref/SRVPGM y F07 siguen abiertos.
 
 
 D11A corrige el gate RC para conservar los ejecutables de probes ya probados.

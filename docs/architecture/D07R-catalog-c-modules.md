@@ -34,3 +34,7 @@ qualification. Source-less binder, other-language modules, exports/signatures/
 SRVPGM/byref/activation and complete original phases remain open. This changes
 no dependency/lock version or host/security/credential/infrastructure/network.
 See evidence/catalog-c-modules-20261019/VALIDATION.json and recovery proof.
+
+[D07T](D07T-catalog-cl-modules.md) subsequently adds authenticated CL modules
+and mixed static binding, keeping the C manifest shape and publication contract.
+Original D07R evidence above remains the dated C-only checkpoint.

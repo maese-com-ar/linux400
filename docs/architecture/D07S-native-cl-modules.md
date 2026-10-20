@@ -9,9 +9,9 @@ uppercase ASCII letter and uppercase letters/digits/underscore, at most63bytes.
 This namespace avoids C/runtime/generated-helper symbol collisions.
 
 `c400c --link validate.o ...` snapshots these raw native bytes using the existing
-bounded static binder. The authenticated catalog binder still accepts C modules
-only. No `CRTCLMOD`, CL catalog import, dynamic loading, service program or
-activation group is implied. This is a step within originalF07/R08/R09, whose
+bounded static binder. At the D07S checkpoint the authenticated catalog binder accepted C modules
+only. [D07T](D07T-catalog-cl-modules.md) now adds CRTCLMOD and authenticated
+C/CL binding. Dynamic loading, service programs and activation groups remain open. This is a step within originalF07/R08/R09, whose
 remaining requirements stay open.
 
 ## Text-v1 ABI

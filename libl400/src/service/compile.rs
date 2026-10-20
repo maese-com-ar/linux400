@@ -29,6 +29,7 @@ struct CompileInputs<'a> {
     modules: &'a [modules::Snapshot],
     format: &'a str,
     module: bool,
+    module_entry: Option<&'a str>,
 }
 impl<'a> CompileInputs<'a> {
     fn program(
@@ -42,6 +43,7 @@ impl<'a> CompileInputs<'a> {
             modules: &[],
             format,
             module: false,
+            module_entry: None,
         }
     }
 }
@@ -136,6 +138,7 @@ impl Toolchain {
             "INCSRCFILE",
             "INCSRCMBR",
             "MODULE",
+            "ENTRY",
         ];
         if fields.keys().any(|k| !allowed.contains(&k.as_str())) {
             return Err(invalid("Unsupported compilation parameter"));
@@ -146,12 +149,20 @@ impl Toolchain {
                 .filter(|v| !v.is_empty())
                 .ok_or_else(|| invalid(format!("{key} is required")))
         };
-        let module_output = command == "CRTCMOD";
+        let module_output = matches!(command, "CRTCMOD" | "CRTCLMOD");
+        let module_entry = if command == "CRTCLMOD" {
+            Some(crate::compiler::cl_module_entry(required("ENTRY")?).map_err(invalid)?)
+        } else {
+            if fields.contains_key("ENTRY") {
+                return Err(invalid("ENTRY applies only to CRTCLMOD"));
+            }
+            None
+        };
         let object_type = if module_output { "*MODULE" } else { "*PGM" };
         let target_key = if module_output { "MODULE" } else { "PGM" };
         let catalog_binding = module_output || fields.contains_key("MODULE");
         if module_output && fields.contains_key("PGM") {
-            return Err(invalid("CRTCMOD requires MODULE, not PGM"));
+            return Err(invalid("Module compilation requires MODULE, not PGM"));
         }
         if catalog_binding {
             super::command_catalog::authorize_compiled(session, command)?;
@@ -232,7 +243,7 @@ impl Toolchain {
         }
         let (tool, extension, attribute, compiler) = match command {
             "CRTPGM" | "CRTCMOD" => (&self.c, "c", "C", "c400c"),
-            "CRTCLPGM" => (&self.cl, "clp", "CL", "clc"),
+            "CRTCLPGM" | "CRTCLMOD" => (&self.cl, "clp", "CL", "clc"),
             "CRTCBLPGM" => (&self.cobol, "cob", "CBL", "cob400c"),
             _ => return Err(invalid("Unsupported compiler command")),
         };
@@ -260,7 +271,16 @@ impl Toolchain {
         } else {
             inputs::manifest(&source, &includes)?
         };
-        let input_manifest = modules::manifest(&modules, source_manifest)?;
+        let mut input_manifest = modules::manifest(&modules, source_manifest)?;
+        if let Some(entry) = &module_entry {
+            let manifest = input_manifest
+                .as_mut()
+                .ok_or_else(|| invalid("Missing CL source provenance"))?;
+            manifest.push_str(&format!(
+                "module_origin=CRTCLMOD\nmodule_abi={}\nmodule_entry={entry}\n",
+                crate::compiler::CL_MODULE_ABI
+            ));
+        }
         let listing = match fields
             .get("OUTPUT")
             .map_or("*NONE", String::as_str)
@@ -283,6 +303,7 @@ impl Toolchain {
         };
         let mut compile_inputs = CompileInputs::program(&source.content, &includes, &format);
         compile_inputs.module = module_output;
+        compile_inputs.module_entry = module_entry.as_deref();
         compile_inputs.modules = &modules;
         let outcome = self.run(
             tool,
@@ -297,6 +318,7 @@ impl Toolchain {
         if catalog_binding && outcome.is_ok() {
             super::command_catalog::authorize_compiled(session, command)?;
             modules::revalidate(&fields, command, &modules)?;
+            inputs::revalidate(&fields, command, &source, &includes)?;
             super::catalog::library_authority(library, L400Authority::Change).map_err(invalid)?;
             if let Some(previous) = previous_generation {
                 let current = fs::symlink_metadata(&target)?;
@@ -387,6 +409,7 @@ impl Toolchain {
             modules,
             format,
             module,
+            module_entry,
         } = inputs;
         let daemon_uid = unsafe { libc::geteuid() };
         if daemon_uid != 0 && peer.uid != daemon_uid {
@@ -496,6 +519,9 @@ impl Toolchain {
         }
         if module {
             process.arg("--module");
+        }
+        if let Some(entry) = module_entry {
+            process.args(["--entry", entry]);
         }
         for index in 0..modules.len() {
             process.arg("--link").arg(format!("modules/{index}.o"));

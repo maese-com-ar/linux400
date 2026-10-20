@@ -39,7 +39,7 @@ def main():
             call = runtime.call
             audit = runtime.root / '.catalog-audit'
             cmd = runtime.root / 'QSYS/DSPAUD'
-            check('bootstrap catalogs explicit DSPAUD schema76 with five contextual parameters', os.getxattr(cmd, 'user.l400.cmd.schema') == b'76' and [p['PARAMETER'] for p in runtime.metadata('DSPAUD')] == ['SCOPE', 'USER', 'CMD', 'LIMIT', 'BEFORE'])
+            check('bootstrap catalogs explicit DSPAUD schema77 with five contextual parameters', os.getxattr(cmd, 'user.l400.cmd.schema') == b'77' and [p['PARAMETER'] for p in runtime.metadata('DSPAUD')] == ['SCOPE', 'USER', 'CMD', 'LIMIT', 'BEFORE'])
             check('empty catalog history has no fabricated security or QHST entries', records(call('DSPAUD')) == [] and page(call('DSPAUD'))['MORE'] == 'false')
             call('CRTDTAARA', 'DTAARA(QGPL/AUDITOBJ)', 'TYPE(*CHAR)', 'LEN(32)', "VALUE('DATA-NOT-AUDIT')")
             for number in range(3):

@@ -1,22 +1,6 @@
 //! Explicit native text module entry; no outer CALL completion at this boundary.
 pub(crate) const HEADER: &str = include_str!("../../../../libl400/include/l400_runtime.h");
-pub(crate) const ABI: &str = "l400-cl-text-v1";
-
-pub(crate) fn entry_name(value: &str) -> Result<String, String> {
-    let suffix = value.strip_prefix("L400CL_").unwrap_or("");
-    if value.len() > 63
-        || !suffix
-            .as_bytes()
-            .first()
-            .is_some_and(u8::is_ascii_uppercase)
-        || !suffix
-            .bytes()
-            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
-    {
-        return Err("Entry must be L400CL_ followed by an uppercase ASCII letter and uppercase letters/digits/underscore, at most 63 bytes".into());
-    }
-    Ok(value.into())
-}
+pub(crate) use l400::compiler::{CL_MODULE_ABI as ABI, cl_module_entry as entry_name};
 
 pub(super) fn prologue(entry: &str, parameters: usize) -> String {
     format!(

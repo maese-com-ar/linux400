@@ -1,5 +1,61 @@
 # Punto de reanudación
 
+## Continuación D07T — Incorporación autenticada de módulos CL,20/10/2026
+
+Base6d6b62b30033c659e58e98c3b8daf8fec0f55a86, ya publicado/sincronizadoWIP.
+[Contrato](../architecture/D07T-catalog-cl-modules.md), metadata77. CRTCLMOD
+MODULE/SRCFILE/SRCMBR/ENTRY explícito usa clc--module/--entry en worker existente.
+Sólo importa ET_REL acotado y construye ABI/entry/fuente desde request/snapshot
+autenticados; descarta attrs falsos del worker. No credencial/firma/autoridad
+deducida del manifiesto. *MODULE/CL0600, REPLACE/owner/grants/ID/journal actuales
+conservan generación previa utilizable ante fallo. ENTRY no se ignora en otros
+comandos; no includes/PGM/SRCFMT para CRTCLMOD. Alias/paquetes/catálogo/F4
+comparten metadata, sin ampliar ABI text-v1, tipo o políticav2.6.
+
+CRTPGM mantiene fuente C principal y MODULE1..8 mixtosC/CL. CL exige descriptor
+14campos únicos conocidos<=4096bytes, clc/origenCRTCLMOD/ABI/entry/proveniencia
+y size/checksum actuales, además de autoridad e identidad independientes. Los
+constructores CLI aislados sin registro de fuente no se adoptan; el marker es
+descriptivo en catálogo administrado, no firma ni concesión de permisos. Captura
+SHA de descriptor entero junto a IDs/bytes y sólo añade camposCL al bindingv1.
+Revalida descriptor/bytes/ID/permisos/CMD/NSS/destino y main/includes con autoridad
+y referencias/IDs/contenido actuales antes de publicar. Sin adopción/replay/retry.
+Los PGMs estáticos siguen usando código capturado tras cambios/borrado de módulo.
+
+PASS1117Rust distintos (698lib/76CL/9creator dentro),90Python, formato/build/
+Clippy/terminal80x24. Native39 final prueba dosCL+C, tipos/defaults/CPF real
+manejado vs propagado, metadata/prompt/listing/CL/C/CLI, reemplazo, copia/rename/
+borrado/reinicio. Once pausas de compilador real rechazan mutaciones sintéticas
+del mismo UID en entry/ABI/proveniencia/ID/bytes/auth/módulo/destino/fuente/CMD.
+Attrs de worker falsos se descartan. Preflight38PASS, revisión agregó guard de
+size real y negativo, luego final39 con código actual; no se suman subsets.
+Regresiones actuales: Ccatalog34/CLraw41/CLpublicación22/Craw29, named29/jobs44/
+audit31/severity32/selection23/F4prompt11/retention12/policy21 y cacheglibcC-COBOL5.
+RC42.804sPASS, seis probes/cinco salidas mantienen hashes antes/después. Once
+salidas binarias anteriores también conservadas byte a byte fuera del target.
+
+Fallo inicial de formato por delimitador corregido antes de cargo check. Primer
+core detuvo Clippy filter-next antes de Rust; se usó rfind equivalente sin waiver.
+Core-v2 completo PASS; logs iniciales preservados. Sin fallos actuales ni tests
+debilitados. Record inicial y final sólo difieren en aclarar no-repetidos; todos
+los gates/hashes iguales. Evidencia catalog-cl-modules-20261020/VALIDATION-FINAL.json.
+ContratoSHA256f812f4ff97a8790483bc068e795fe3eb830c5b57ece271eb6e8fae51df0d4e17.
+
+64archivos/60checkpoints previos, fuentes originales/índices/historia ybd45189
+preservados, reserva256MiB;54commits históricos faltantes siguen faltantes.
+Lockd976c613a3c52013916869b1716302a2c02edacced71c2437544f925b25500c7 sin
+cambio, dependencias/pins anteriores y actualizaciones oficiales pendientes.
+Sin contenedores/instalaciones/host/seguridad/credenciales/accesos; no batch35s
+ni restauraciones viejas repetidos. Nueva restauración será fullbase+delta.
+Publicación probada sólo mismaWIP/PR17draft/develop después de fetch/conciliación;
+sin merge/force/tags/releases/main. CI Oracle no dispatch;403billing/runners
+no reintentados ni eludidos, cuotas Actions/OCI/globalstorage UNKNOWN. Actual
+PG/ISO auth/C/jobs/install/persist/reboot/ARM64/full/root0/UIDajeno/Oracle/LLVM
+no ejecutados. OriginalF05–F13 permanece abierto: módulosCOBOL/RPG/ABI por
+referencia/ILE/SRVPGM/activation, SQL/DSPF/PRTF y mantenimiento firmado entre
+otros; no trasladar pendientes originales a v2.
+
+
 ## Continuación D07S — Productor de módulos CL text-v1,20/10/2026
 
 Partida5c741c88eb87a93e5e366548d72013cd77982479 (D11A ya publicado/verificado

@@ -1,5 +1,12 @@
 # Linux/400 command matrix
 
+Metadata77/D07T: `CRTCLMOD MODULE(...) SRCFILE(...) SRCMBR(...) ENTRY(...)`
+crea módulos CL text-v1 por el worker autenticado; `CRTPGM` conserva fuente C
+principal y admite MODULE explícitos C/CL. Nivel L2/partial, descriptor sin
+autoridad/firma propia, permisos e identidad actuales y revalidación previa
+a publicación. [Contrato](architecture/D07T-catalog-cl-modules.md).
+
+
 Metadata70/D05AX/D08B: WRKUSRJOB USER(*CURRENT|*ALL|perfil) selecciona por UID NSS
 actual sin conceder autoridad, integra catálogo/F4/CLI/CL/TUI. DSPCMD/WRKCMD por
 servicio consultan readonly el catálogo QSYS compilado vigente con autoridad
