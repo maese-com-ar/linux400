@@ -23,13 +23,13 @@ Los comandos y atributos toman como referencia [CRTSRCPF](https://www.ibm.com/do
 
 | Comando | Comportamiento disponible |
 | --- | --- |
-| CPYSRCF | Copia un miembro exacto entre archivos SRC. FROMFILE, FROMMBR y TOFILE son obligatorios; TOMBR admite un nombre o `*FROMMBR`. MBROPT permite `*REPLACE`, predeterminado, y `*ADD`. |
+| CPYSRCF | Copia un miembro exacto o `FROMMBR(*FIRST)` por orden léxico canónico entre archivos SRC. FROMFILE, FROMMBR y TOFILE son obligatorios; TOMBR admite un nombre o `*FROMMBR`. MBROPT permite `*REPLACE`, predeterminado, y `*ADD`. |
 | CHGPFM | Cambia SRCTYPE y TEXT sin modificar el contenido. Admite `*SAME`, `SRCTYPE(*NONE)` y `TEXT(*BLANK)`. |
 | RMVM | Elimina un miembro exacto y su contenido, conservando los demás miembros del archivo. |
 
 La copia exige `*USE` sobre el origen y `*CHANGE` sobre el destino. Un miembro nuevo recibe el tipo y texto del origen. En un destino existente se conservan por defecto; `SRCTYPE(*FROMMBR)` y `TEXT(*FROMMBR)` permiten copiarlos. El agregado conserva el límite de tamaño y separa las líneas cuando el destino no termina en salto de línea. Se rechaza copiar un miembro sobre sí mismo.
 
-Los nombres y operaciones toman como referencia [CPYSRCF](https://www.ibm.com/docs/en/i/7.6.0?topic=c-copy-source-file), [cambio de atributos de miembros](https://www.ibm.com/docs/en/i/7.5.0?topic=files-changing-member-attributes) y [RMVM](https://www.ibm.com/docs/en/ssw_ibm_i_76/cl/rmvm.htm). El alcance actual se limita a fuentes SRC y miembros exactos: no admite selecciones genéricas, `*ALL`, `*FIRST`, impresión ni conversión de CCSID.
+Los nombres y operaciones toman como referencia [CPYSRCF](https://www.ibm.com/docs/en/i/7.6.0?topic=c-copy-source-file), [cambio de atributos de miembros](https://www.ibm.com/docs/en/i/7.5.0?topic=files-changing-member-attributes) y [RMVM](https://www.ibm.com/docs/en/ssw_ibm_i_76/cl/rmvm.htm). El alcance actual se limita a fuentes SRC, miembros exactos y `FROMMBR(*FIRST)` de [D07AF](D07AF-source-first-member.md). El selector elige el menor nombre canónico en el orden léxico de PDM, no afirma orden físico de creación IBM; exige catálogo CPYSRCF vigente y autoridades existentes. No admite selecciones genéricas, `*ALL`, `*LAST`, impresión ni conversión de CCSID.
 
 PDM ofrece 3=Copia, 4=Eliminación y 7=Tipo/texto. La eliminación exige confirmación en pantalla; F12 cancela. Las acciones comprueban la revisión mostrada antes de modificar el miembro. La copia desde PDM sólo crea un miembro nuevo.
 

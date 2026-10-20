@@ -1,5 +1,45 @@
 # Punto de reanudación
 
+## D07AF — CPYSRCF FROMMBR(*FIRST), 20/10/2026, sólo local
+
+Base00cc5b068757236a781dda4c0cf6258b6ed8e6bb,
+treeabb1fc31c838139ec75f504e2d01894d8b528133,683archivos.
+[D07AF](../architecture/D07AF-source-first-member.md) cierra selección de un
+primer miembro del pendiente original R08/F07. Orden léxico canónico igual a PDM,
+no orden físico de creación IBM; token sin case, literal FIRST sin cambio.
+Máximo1000 nombres, rechazo de vacío/error/nombre no canónico; no alias/truncar.
+El seleccionado pasa snapshot/registros/revisión/copia/autoridad/journal existentes;
+no salta un primer inválido. TOMBR(*FROMMBR) usa nombre resuelto y éxito lo informa.
+REVISION liga esa generación, no identidad estable del selector. Nuevo token
+exige CMD CPYSRCF actual y *USE/NSS; dispatch fuente legado no cambia de política.
+Sin metadata79/política2.6/tipos/ABI/lock/deps nuevos, sin datos de usuario/migración.
+
+PASS1158Rust/90Python/fmt/build/Clippy/terminal;46checks nativos CPYSRCF/CLI/CL/C,
+revisiones/metadatos/selección/errores/enlaces/límites/autoridad/CMD/reinicio.
+FAIL inicial del fixture A0<A.C corregido a A<A.C sin cambiar algoritmo ni
+relajar aserción; logs conservados. Cinco regresiones finales PASS236checks:
+SEU34/refs37/opciones30/registros49/servicio86. RC41.289s PASS local;21artefactos
+verificados antes/después y copia comprimida recuperada, nuevo delta+fullbase
+restaurado con fsck/blobs/modos/SHA. Detalle en VALIDATION.json de
+source-first-member-20261020. Sin aceptación instalada/full.
+
+Cloud volvió en otro worker con workspace intacto y /tmp vacío. PASS core/native46
+recuperados por SHA sin repetir; cache congelado copiado a /tmp y rebuild offline
+sólo para cinco regresiones nunca iniciadas y RC pendiente. Copias19/20/21 previas
+recuperadas de tar persistidos por SHA/modos; antiguas rutas/tmp no se consideran
+preservadas. Patch pendiente protegido antes del cierre.77archivos/73checkpoints,
+101copias físicas antiguas/18salidas congeladas/00cc/889/95c/bd45189/historia y otros
+checkouts preservados.54commits originales faltantes siguen faltantes. Reserva
+workspace256MiB/tmp512MiB; sin sustituir entorno ni instalar.
+
+*ALL/*LAST/patrones/masivos/política CMD fuente uniforme, edición de fecha/secuencia,
+numeración estable y migración revisada siguen parciales. Resto original F05–F13,
+símbolos/transitivas/depurador/ABI/ILE/SRVPGM/RPG/SQL/DSPF/PRTF/aplicación abierto,
+sin v2. No ARM64 protegido/root0/foreignUID/BPF/LSM/ZFS/cgroups/PG actual/ISO
+completa/Oracle/LLVM. GitHub/API/cuotas/fetch/push/PR/CI/auth suspendidos tras401;
+PATCH PR17 no intentado/pendiente, cuotas desconocidas, develop. Sin credenciales/
+acceso/host/seguridad/contenedores/Andrex/main/merge/force/tag/release/deploy/Oracle.
+
 ## D07AE — Consulta de registros desde SEU, 20/10/2026, sólo local
 
 Base889272ee0dc5e304c0f53bae50114aac28d805e0,

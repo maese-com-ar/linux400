@@ -955,6 +955,21 @@ impl Session {
                 },
             };
         }
+        // The new dynamic source selector requires the current registered
+        // command definition as well as the existing SRC file authorities.
+        if command == "CPYSRCF"
+            && crate::cl::parse_fields(&raw).ok().is_some_and(|fields| {
+                fields
+                    .get("FROMMBR")
+                    .is_some_and(|value| value.eq_ignore_ascii_case("*FIRST"))
+            })
+            && let Err(error) = command_catalog::authorize_compiled(self, "CPYSRCF")
+        {
+            return Response {
+                session: Some(self.info()),
+                ..Response::status("CPF0001", error)
+            };
+        }
         if matches!(
             command.as_str(),
             "CRTSRCPF"

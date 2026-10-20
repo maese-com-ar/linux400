@@ -1,5 +1,14 @@
 # Linux/400 — Estado del producto
 
+[D07AF](architecture/D07AF-source-first-member.md) implementa CPYSRCF
+FROMMBR(*FIRST): un miembro por orden léxico canónico, con autoridad/CMD vigente,
+revisión y journal existentes; no afirma orden físico IBM ni cambia nombres
+exactos. PASS local1158Rust/90Python,46checks nuevos,236regresiones y RC41.289s.
+Tras recuperación del workspace con /tmp vacío se reconstruyó offline sólo para
+completar pendientes, preservando PASS previos. Otros selectores, campos editables,
+migración y F05–F13 siguen parciales; ISO/ARM64/full/PG/Oracle no aceptados.
+GitHub suspendido por401, cuotas desconocidas, PR17 draft/develop pendiente.
+
 [D07AE](architecture/D07AE-seu-record-view.md) integra F20=Dates en SEU para
 consultar fechas UTC/Unknown y secuencias ordinales de la revisión cargada.
 Navega/localiza con revalidación, preserva editor al cancelar y limpia datos ante

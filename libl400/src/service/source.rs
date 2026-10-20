@@ -31,6 +31,34 @@ fn component(value: &str) -> Result<String> {
     object::validate_object_name(&value).map_err(invalid)?;
     Ok(value)
 }
+/// Resolve only the supported copy selector, in the same name order as PDM.
+/// The caller has authorized the SRC file and holds the service catalog lock.
+fn member_name(file: &Path, command: &str, requested: &str) -> Result<String> {
+    if command != "CPYSRCF" || !requested.eq_ignore_ascii_case("*FIRST") {
+        return component(requested);
+    }
+    let mut names = Vec::new();
+    for entry in fs::read_dir(file)?.take(1001) {
+        let name = entry?
+            .file_name()
+            .into_string()
+            .map_err(|_| invalid("Source member name is not UTF8"))?;
+        if component(&name)? != name {
+            return Err(invalid(
+                "Source member name is not canonical; review the catalog",
+            ));
+        }
+        names.push(name);
+    }
+    if names.len() > 1000 {
+        return Err(invalid("Source file exceeds 1000 members"));
+    }
+    names.sort();
+    names
+        .into_iter()
+        .next()
+        .ok_or_else(|| invalid("Source file has no members"))
+}
 fn target(spec: &str, creating: bool) -> Result<PathBuf> {
     object::resolve_object_path(
         &object::resolve_l400_root(),
@@ -305,7 +333,7 @@ pub(crate) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result
             rows,
         ));
     }
-    let member = component(required(&fields, "MBR")?)?;
+    let member = member_name(&file, command, required(&fields, "MBR")?)?;
     if command == "ADDPFM" {
         let source_type = fields.get("SRCTYPE").cloned().unwrap_or_else(|| {
             member
@@ -538,5 +566,72 @@ fn copy_member(
         existing.is_some(),
         command,
     )?;
-    Ok("Member copied".to_string().into())
+    let message = if fields
+        .get("FROMMBR")
+        .is_some_and(|value| value.eq_ignore_ascii_case("*FIRST"))
+    {
+        format!("First member selected: {source_member}. Member copied.")
+    } else {
+        "Member copied".into()
+    };
+    Ok(message.into())
+}
+
+#[cfg(test)]
+mod member_selection_tests {
+    use super::*;
+    use std::os::unix::ffi::OsStrExt;
+    #[test]
+    fn first_is_name_order_not_creation_order_and_other_operations_stay_exact() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["Z", "FIRST", "A1", "A.C"] {
+            fs::write(dir.path().join(name), name).unwrap();
+        }
+        assert_eq!(member_name(dir.path(), "CPYSRCF", "*first").unwrap(), "A.C");
+        assert_eq!(
+            member_name(dir.path(), "CPYSRCF", "first").unwrap(),
+            "FIRST"
+        );
+        assert_eq!(member_name(dir.path(), "CPYMBR", "A1").unwrap(), "A1");
+        for cmd in ["CPYMBR", "RMVM", "DLTMBR", "ADDPFM", "L400SRC"] {
+            assert!(member_name(dir.path(), cmd, "*FIRST").is_err());
+        }
+        for value in ["*ALL", "*LAST", "A*", "../A", "A/B"] {
+            assert!(member_name(dir.path(), "CPYSRCF", value).is_err());
+        }
+    }
+    #[test]
+    fn empty_noncanonical_and_non_utf8_names_are_not_skipped_or_aliased() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(member_name(dir.path(), "CPYSRCF", "*FIRST").is_err());
+        fs::write(dir.path().join("A"), "valid").unwrap();
+        let lower = dir.path().join("lower");
+        fs::write(&lower, "legacy").unwrap();
+        assert!(member_name(dir.path(), "CPYSRCF", "*FIRST").is_err());
+        fs::remove_file(lower).unwrap();
+        fs::write(
+            dir.path().join(std::ffi::OsStr::from_bytes(b"\xff")),
+            "legacy",
+        )
+        .unwrap();
+        assert!(member_name(dir.path(), "CPYSRCF", "*FIRST").is_err());
+    }
+    #[test]
+    fn thousand_names_are_complete_and_extra_entry_refuses_without_truncation() {
+        let dir = tempfile::tempdir().unwrap();
+        for i in (0..1000).rev() {
+            fs::write(dir.path().join(format!("M{i:09}")), []).unwrap();
+        }
+        assert_eq!(
+            member_name(dir.path(), "CPYSRCF", "*FIRST").unwrap(),
+            "M000000000"
+        );
+        fs::write(dir.path().join("Z"), []).unwrap();
+        assert!(
+            member_name(dir.path(), "CPYSRCF", "*FIRST")
+                .unwrap_err()
+                .to_string()
+                .contains("1000")
+        );
+    }
 }
