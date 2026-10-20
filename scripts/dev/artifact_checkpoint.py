@@ -153,26 +153,34 @@ class BudgetWriter:
         return getattr(self.stream, key)
 
 
-def create(source, base, base_sha, output, reserve, maximum):
+def create(source, base, base_sha, output, reserve, maximum, names=None):
     source, output = Path(source), Path(output)
     require(not os.path.lexists(output), "output already exists")
     require(reserve >= 0 and maximum > 0, "invalid budget")
     rows = []
+    if names is not None:
+        require(isinstance(names, list) and 0 < len(names) <= MAX_FILES, "invalid selected file count")
+        names = [safe_name(name) for name in names]
+        require(len(names) == len(set(names)), "duplicate selected file")
     root_fd = os.open(source, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         with tempfile.TemporaryDirectory(prefix=".artifact-checkpoint-", dir=output.parent) as temporary:
             staged = Path(temporary) / "delta.zip"
             with base_archive(base, base_sha) as (_, old):
-                for directory, dirs, files in os.walk(source, followlinks=False):
-                    require(all(not (Path(directory) / d).is_symlink() for d in dirs), "symlink directory in source")
-                    for filename in files:
-                        name = (Path(directory) / filename).relative_to(source).as_posix()
-                        with source_file(root_fd, name) as data:
-                            s = os.fstat(data.fileno())
-                            row = {"path": name, "bytes": s.st_size, "mode": stat.S_IMODE(s.st_mode), "sha256": digest(data)}
-                        previous = old.get(name)
-                        row["source"] = "base" if previous and all(row[k] == previous[k] for k in ("bytes", "sha256")) else "delta"
-                        rows.append(row)
+                selected = names
+                if selected is None:
+                    selected = []
+                    for directory, dirs, files in os.walk(source, followlinks=False):
+                        require(all(not (Path(directory) / d).is_symlink() for d in dirs), "symlink directory in source")
+                        selected.extend((Path(directory) / filename).relative_to(source).as_posix() for filename in files)
+                        require(len(selected) <= MAX_FILES, "too many source files")
+                for name in selected:
+                    with source_file(root_fd, name) as data:
+                        s = os.fstat(data.fileno())
+                        row = {"path": name, "bytes": s.st_size, "mode": stat.S_IMODE(s.st_mode), "sha256": digest(data)}
+                    previous = old.get(name)
+                    row["source"] = "base" if previous and all(row[k] == previous[k] for k in ("bytes", "sha256")) else "delta"
+                    rows.append(row)
                 rows.sort(key=lambda row: row["path"])
                 entries(rows)
                 manifest = {"version": 1, "base_archive_sha256": base_sha, "entries": rows}
@@ -270,6 +278,7 @@ def main():
         p.add_argument("--reserve-bytes", type=int, default=256 * BLOCK)
         if command == "create":
             p.add_argument("--source", type=Path, required=True)
+            p.add_argument("--files-from", type=Path, help="JSON array of exact relative files; avoids an intermediate copy")
             p.add_argument("--max-output-bytes", type=int, default=64 * BLOCK)
         else:
             p.add_argument("--delta", type=Path, required=True)
@@ -277,7 +286,11 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == "create":
-            result = create(args.source, args.base, args.base_sha256, args.output, args.reserve_bytes, args.max_output_bytes)
+            names = None
+            if args.files_from is not None:
+                with args.files_from.open("rb") as selected:
+                    names = parse_manifest(selected.read(MAX_MANIFEST + 1))
+            result = create(args.source, args.base, args.base_sha256, args.output, args.reserve_bytes, args.max_output_bytes, names)
         else:
             result = restore(args.base, args.base_sha256, args.delta, args.delta_sha256, args.output, args.reserve_bytes)
         print(json.dumps(result, sort_keys=True))

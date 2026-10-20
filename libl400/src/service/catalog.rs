@@ -313,6 +313,8 @@ pub(crate) fn execute(
                 }
                 if row[2].as_deref() == Some("*DTAARA") {
                     super::filesystem::copy_data_area(&root, &source, &path)?;
+                } else if row[2].as_deref() == Some("*MSGF") {
+                    super::filesystem::copy_message_file(&root, &source, &path)?;
                 } else {
                     super::filesystem::copy_program(&root, &source, &path)?;
                 }

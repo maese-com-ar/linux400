@@ -1,5 +1,43 @@
 # Punto de reanudación
 
+## D05BI — MSGF copia/integridad,20/10/2026,sólo local
+
+Base275c344d736e79730481f5463581ccc7e318901c,tree
+0783d557845b3c5f966e3da8338276950171f19a,702archivos limpio.
+[D05BI](../architecture/D05BI-message-file-lifecycle.md) cierra la falta
+reproducida CPYOBJ/CHKOBJINT sobre MSGF1..3 existentes, porción R02/R06/F05.
+Copia raw/texto exactos a ID nuevo,currentowner,*PUBLIC EXCLUDE,carrier0600;
+sin grants heredados, manifest de programa ni migración/adopción. Snapshot FD
+valida carrier/tipo/metadata/autoridades/payload y estabilidad. Integridad sólo
+METADATA/AUTHORITIES/CONTENT,sin texto ni repair. Mantiene variables/severidad,
+whitespace/versión,aliases/QTEMP/OBJID y publicación/replay del journal existente.
+Metadata82/policy2.6/tipos/CABI/Cargo.lock/deps/MSGF1..3/mensajes9 intactos.
+
+PASS1188Rust/125Python/fmt/build/Clippy/terminal,61checks nuevos C/CL/CLI/formatos/
+permisos sintéticos/corrupción/auditoría/reinicio;140regresiones DTAARA79/SEV32/
+messagebackup29. Replay antes/después Move×3versiones,2000bytes/16definiciones
+incluidos en cinco unidades nuevas. RC46.360sPASS;22artefactos congelados por
+SHA/modo,incremento53744524bytes y restore fresco. Requiere full D05BH retenido,
+SHA7886539d86ec29304ed0bb46a716049bf78b0df601015431f9f78afd3e780d3b.
+0archivos reutilizados porque todos cambiaron; no ahorro de payload atribuido.
+`--files-from` evita copiar261019950bytes raw antes del archivo; cuatro nuevos
+checks de selección incluidos en35tests del helper/125Python. Cierre de fuentes:
+fullbase inmutable+delta nuevo/fsck/blobs/modos/SHA en restore independiente.
+
+Guard detuvo primera compilación al superar224MiB asignados, reserva intacta;
+no PASS. Rebudget quita raw staging260MiB y asigna448build+260restore+192source+
+32fixtures MiB. Workspace64MiB ybuffer16 previos a fuentes; reservas256/512MiB.
+Sin limpieza nueva. Fixtures iniciales &1→{1} y SEV consultado por DSPMSG/NUMBER,
+sin replay de send; logs preservados, gates finales completos.275c/5aaf/86cef/
+bd451, respaldos/cadenas/evidencias/outputs antiguos,18congelados,otrasfuentes/
+índices/refs preservados.54commits originales faltantes siguen faltantes.
+F05–F13/recursos/registry/retención/quotas/ABI/recovery/lenguajes/admin siguen
+parciales; no ARM64 protegido/root0/foreignUID/full/PG actual/ISO/Oracle/LLVM.
+GitHub/API/cuotas/auth/fetch/push/PR/CI suspendidos por401;PATCH PR17 pendiente
+no intentado,cuotas desconocidas,draft/develop último verificado. Sin main/
+merge/force/tag/release/deploy/instalación/contenedores/host/seguridad/credenciales/
+acceso/Andrex. Todo trabajo en este mismo Cloud, sin alcance v2.
+
 ## Checkpoints de artefactos y limpieza acotada — 20/10/2026, sólo local
 
 Base verificada `5aaf7f75304569ff53ce39861469c5973efcd27c`, tree

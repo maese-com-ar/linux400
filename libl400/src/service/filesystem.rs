@@ -811,6 +811,18 @@ pub(crate) fn copy_data_area(root: &Path, source: &Path, destination: &Path) -> 
     )
 }
 
+/// Preserve the exact validated message catalog as a new private object.
+pub(crate) fn copy_message_file(root: &Path, source: &Path, destination: &Path) -> io::Result<()> {
+    let snapshot = super::message_file::catalog::snapshot(source).map_err(invalid)?;
+    create_payload_object(
+        root,
+        destination,
+        &snapshot.text,
+        &snapshot.payload,
+        ("*MSGF", super::message_file::VALUE_ATTR, "CPYOBJ"),
+    )
+}
+
 pub(crate) fn create_data_area(
     root: &Path,
     destination: &Path,
@@ -1659,6 +1671,76 @@ mod data_area_copy_recovery_tests {
                             .payload,
                         original.payload
                     );
+                    assert!(!pending(root.path()).unwrap());
+                });
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod message_file_copy_recovery_tests {
+    use super::*;
+
+    #[test]
+    fn copy_journal_recovers_existing_message_formats_before_and_after_move() {
+        for version in 1..=3 {
+            for published in [false, true] {
+                let (root, context) = crate::service::data_area::tests::fixture();
+                crate::context::with_context(&context, || {
+                    crate::service::message_file::execute(None, "CRTMSGF", "MSGF(QGPL/ORIGINAL)")
+                        .unwrap();
+                    let source = root.path().join("QGPL/ORIGINAL");
+                    let destination = root.path().join("QGPL/COPY");
+                    let payload=format!(r#"{{"version":{version},"definitions":[{{"id":"APP0001","kind":"*INFO","text":"retained"}}]}}"#).into_bytes();
+                    xattr::set(&source, crate::service::message_file::VALUE_ATTR, &payload)
+                        .unwrap();
+                    copy_message_file(root.path(), &source, &destination).unwrap();
+                    let copied_id = object_id(&destination).unwrap();
+                    let (audit, mut operation) = fs::read_dir(root.path().join(AUDIT))
+                        .unwrap()
+                        .find_map(|entry| {
+                            let path = entry.unwrap().path();
+                            let operation: Operation =
+                                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+                            (operation.command == "CPYOBJ").then_some((path, operation))
+                        })
+                        .unwrap();
+                    let [Action::Move { from, .. }] = operation.actions.as_slice() else {
+                        panic!("Copy must journal a single publication")
+                    };
+                    let stage = root.path().join(from);
+                    fs::create_dir_all(stage.parent().unwrap()).unwrap();
+                    if !published {
+                        fs::rename(&destination, &stage).unwrap();
+                    }
+                    fs::remove_file(audit).unwrap();
+                    operation.next = 0;
+                    crate::persistence::atomic_write(
+                        &root
+                            .path()
+                            .join(PENDING)
+                            .join(format!("{}.json", operation.id)),
+                        &serde_json::to_vec(&operation).unwrap(),
+                        0o600,
+                    )
+                    .unwrap();
+                    recover(root.path()).unwrap();
+                    recover(root.path()).unwrap();
+                    assert_eq!(
+                        crate::service::message_file::catalog::snapshot(&destination)
+                            .unwrap()
+                            .payload,
+                        payload
+                    );
+                    assert_eq!(
+                        crate::service::message_file::catalog::snapshot(&source)
+                            .unwrap()
+                            .payload,
+                        payload
+                    );
+                    assert_eq!(object_id(&destination).unwrap(), copied_id);
+                    assert_ne!(object_id(&source).unwrap(), copied_id);
                     assert!(!pending(root.path()).unwrap());
                 });
             }

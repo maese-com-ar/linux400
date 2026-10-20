@@ -1,4 +1,5 @@
 //! Bounded immutable message definitions with explicit UTF-8 variables.
+pub(in crate::service) mod catalog;
 use super::{CommandOutput, ResultTable};
 use crate::{
     auth::{L400Authority, L400Identity},

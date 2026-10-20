@@ -1,5 +1,13 @@
 # Linux/400 — Estado del producto
 
+[D05BI](architecture/D05BI-message-file-lifecycle.md) añade CPYOBJ y CHKOBJINT
+para MSGF existentes1..3: copia exacta privada independiente y verificación de
+metadata/autoridad/definiciones sin mostrar texto ni reparar/migrar. PASS1188Rust/
+125Python,61checks nuevos y140regresiones; RC46.360sPASS,22artefactos restaurados.
+Checkpoint incremental por selección exacta evita copia raw intermedia; conserva
+base requerida y todas las cadenas. F05–F13 y aceptación ISO/ARM64/full/PG/Oracle
+siguen parciales. GitHub suspendido por401,cuotas desconocidas,develop.
+
 La [herramienta de checkpoints de desarrollo](../scripts/README.md) conserva
 incrementos por archivo sobre una base inmutable verificada, con reserva de
 espacio y restore por SHA/modo. PASS121Python y recuperación independiente de

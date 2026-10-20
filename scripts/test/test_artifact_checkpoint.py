@@ -91,6 +91,31 @@ class CheckpointTests(unittest.TestCase):
             self.assertEqual(z.namelist(), ["MANIFEST.json"])
         self.assertTrue(self.restore()["verified"])
 
+    def test_selected_files_avoid_copy_and_exclude_unselected_content(self):
+        (self.source / "unselected-link").symlink_to(self.base)
+        result = self.create(names=["same", "new-empty"])
+        self.assertEqual((result["files"], result["reused"]), (2, 1))
+        self.restore()
+        self.assertEqual({p.relative_to(self.output).as_posix() for p in self.output.rglob('*') if p.is_file()}, {"same", "new-empty"})
+
+    def test_invalid_selected_lists_never_publish(self):
+        for names in [[], {}, ["../escape"], ["same", "same"], ["same"] * (cp.MAX_FILES + 1)]:
+            with self.subTest(names=str(names)[:80]):
+                with self.assertRaises(ValueError):
+                    self.create(names=names)
+                self.assertFalse(self.delta.exists())
+
+    def test_selected_directory_symlink_cannot_escape(self):
+        (self.source / "linkdir").symlink_to(self.root, target_is_directory=True)
+        with self.assertRaises(OSError):
+            self.create(names=["linkdir/base.tar.gz"])
+        self.assertFalse(self.delta.exists())
+
+    def test_missing_selected_file_never_publishes(self):
+        with self.assertRaises(FileNotFoundError):
+            self.create(names=["missing"])
+        self.assertFalse(self.delta.exists())
+
     def test_mode_only_reuses_bytes(self):
         self.write_source("executable", self.base_files["same"], 0o700)
         self.make_base({"executable": self.base_files["same"]})

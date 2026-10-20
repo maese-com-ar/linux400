@@ -72,6 +72,9 @@ bytes, modo y SHA256 de cada archivo. Se verifica el SHA externo de la base y el
 contenido completo antes de reutilizarlo. El incremento conserva el inventario
 final: los archivos iguales referencian la base; los nuevos o modificados se
 comprimen completos; los retirados del inventario no se restauran.
+`create --files-from seleccion.json` permite seleccionar rutas relativas exactas
+desde un array JSON y omitir una copia raw intermedia. Sólo esos archivos forman
+el inventario final; las rutas seleccionadas conservan la validación de enlaces.
 
 ```sh
 python3 scripts/dev/artifact_checkpoint.py create \
