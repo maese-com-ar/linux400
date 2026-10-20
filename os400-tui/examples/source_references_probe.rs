@@ -339,6 +339,7 @@ fn main() {
     );
     restore(&pgm, &saved);
     let cmd = root.join("QSYS/DSPPGM");
+    let command_schema = attrs(&cmd)["user.l400.cmd.schema"].clone();
     set(&cmd, "user.l400.cmd.schema", b"78");
     key(&mut e, KeyCode::F(5));
     let v = view(&mut e, 80);
@@ -348,7 +349,7 @@ fn main() {
             && !v.contains("QGPL/RP2")
             && attrs(&cmd)["user.l400.cmd.schema"] == b"78",
     );
-    set(&cmd, "user.l400.cmd.schema", b"79");
+    set(&cmd, "user.l400.cmd.schema", &command_schema);
     call(
         &s,
         "GRTOBJAUT",

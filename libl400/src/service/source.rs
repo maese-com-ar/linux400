@@ -5,6 +5,7 @@ use crate::{
     object,
     postgres::{Error, Job, Result},
 };
+pub(super) mod catalog;
 pub(super) mod records;
 use sha2::Digest;
 use std::{
@@ -107,6 +108,7 @@ struct Snapshot {
     source_type: String,
     text: String,
     records: Option<records::Records>,
+    encoded_records: Option<Vec<u8>>,
 }
 fn snapshot(file: &Path, member: &str) -> Result<Snapshot> {
     let path = file.join(component(member)?);
@@ -114,6 +116,10 @@ fn snapshot(file: &Path, member: &str) -> Result<Snapshot> {
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(&path)?;
+    let file_id = super::filesystem::object_id(file).map_err(invalid)?;
+    snapshot_input(&file_id, &path, &input)
+}
+fn snapshot_input(file_id: &str, path: &Path, input: &fs::File) -> Result<Snapshot> {
     let meta = input.metadata()?;
     if !meta.is_file() || meta.nlink() != 1 || meta.len() > LIMIT as u64 {
         return Err(invalid(
@@ -121,7 +127,7 @@ fn snapshot(file: &Path, member: &str) -> Result<Snapshot> {
         ));
     }
     let mut content = String::new();
-    (&input)
+    input
         .take((LIMIT + 1) as u64)
         .read_to_string(&mut content)?;
     validate_content(&content)?;
@@ -143,7 +149,7 @@ fn snapshot(file: &Path, member: &str) -> Result<Snapshot> {
         .map(|bytes| records::Records::decode(&content, bytes))
         .transpose()?;
     let mut hash = sha2::Sha256::new();
-    hash.update(super::filesystem::object_id(file)?.as_bytes());
+    hash.update(file_id.as_bytes());
     for value in [
         meta.dev(),
         meta.ino(),
@@ -168,6 +174,7 @@ fn snapshot(file: &Path, member: &str) -> Result<Snapshot> {
         source_type,
         text,
         records,
+        encoded_records,
     })
 }
 fn validate_content(value: &str) -> Result<()> {

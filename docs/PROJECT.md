@@ -1,5 +1,16 @@
 # Linux/400 — Estado del producto
 
+[D07AH](architecture/D07AH-source-project-clone.md) cierra el circuito parcial de
+copia completa de un proyecto SRC:identidad privada independiente,bytes/metadata
+exactos,integridad,PDM/SEU,C/CL/GnuCOBOL con includes explícitos,edición aislada,
+CALL,recompilación fallida que conserva el PGM y reinicio/journal. PASS43checks y
+336regresiones;1194Rust/125Python aprobados reutilizados sin cambios de entradas,
+fmt/build/Clippy/terminal y RC local compuesto restantes9.019sPASS. Probe antiguo
+corregido para restaurar CMD capturado;incremento de1archivo evita duplicar22.
+[Inventario por circuitos](plan/f05-f13-circuit-inventory-20261020.md):F05–F13 siguen
+parciales. Sin aceptación ISO/ARM64 protegido/full/PG actual/Oracle. GitHub401,
+cuotas desconocidas,integración develop;todo en este Cloud.
+
 [D05BJ](architecture/D05BJ-message-file-command-policy.md) exige CMD QSYS vigente
 schema82 y *USE para CRTMSGF/ADDMSGD/DSPMSGD antes del dispatch, conservando
 permisos independientes de MSGF/biblioteca. Catálogo obsoleto/corrupto se rechaza

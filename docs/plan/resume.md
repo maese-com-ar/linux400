@@ -1,5 +1,62 @@
 # Punto de reanudación
 
+## D07AH — Circuito de proyecto SRC completo,20/10/2026,sólo local
+
+Base f168cb383b02d1342e05b2845395679a6bd8436e,tree
+044ff195f18ed7878d094aab634fed5c61e64672,707archivos limpio antes de editar.
+[Inventario F05–F13](f05-f13-circuit-inventory-20261020.md) cerrado por9circuitos,
+desarrollo separado de aceptación externa. Se eligió cerrar copia completa SRC,
+no otro control aislado. [D07AH](../architecture/D07AH-source-project-clone.md):
+CPYOBJ publica todos los miembros con identidad privada nueva;CHKOBJINT valida
+metadata/autoridad/contenido sin texto ni repair. Preserva bytes/xattrs/fechas y
+legados sin atributos.16MiB agregados contenido+claves/valores xattrs,1000miembros,
+65536bytes/miembro;FDs y generación revalidados,staging sincronizado,un Move con
+replay antes/después. Sin cambios a metadata82/policy2.6/tipos/CABI/Cargo.lock/deps.
+
+Circuito nativo43checks PASS:C/CL/GnuCOBOL con header/copybook explícito,copia ALT,
+PDM/SEU80/132,edición aislada,CALL,recompilación REPLACE,fallo conserva PGM válido,
+CLI/C/CL/QTEMP/OBJID/autoridad/corrupción/integridad/auditoría/reinicio.
+1194Rust/125Python/fmt/build/Clippy/terminal PASS previos reutilizados por orden
+expresa;SHA de seis entradas Rust y lock comparados con rescate.336regresiones:
+46primer miembro/49registros/54CMD/30opciones/86compilación/37referencias/34vista.
+El probe de referencias restauraba79 tras corrupción;ahora usa schema capturado.
+Sólo ese fixture Rust adicional cambió;fmt/build/Clippy y37checks volvieron a pasar.
+Logs de los fallos y correcciones conservados,sin rebajar aserciones.
+
+RC compuesto local:core aceptado+funciones RC restantes sin modificar,9.019sPASS
+matriz/DDS/smokes/admin/loader/soporte/backuprestore/upgrade. bpf-linker ausente,
+eBPF no ejecutado;QEMU/ISO no ejecutados. No se presenta como RC instalado entero.
+22artefactos recuperados desde ZIP53757091bytes SHA
+9b12020f25acfe0a07990b012046a1a4aca5a655c91e68c9e3c500e99e156266;
+probe final independiente ZIP1922182bytes SHA
+f92407b01f8bf1e76916196c95b6f3e5118b17e7298697601fd958e939c87e03.
+Ambos requieren fullBH SHA
+7886539d86ec29304ed0bb46a716049bf78b0df601015431f9f78afd3e780d3b.
+Conjunto final21+probe corregido1,verificado en destinos independientes,sin otra
+copia completa intermedia. Fuente se cierra con fullbase ae4+delta nuevo,clone,
+fsck y blobs/modos/SHA independientes;prueba de35tests del helper restaurado.
+Rescate7archivos149011bytes SHA
+b66350da64eb83b9dbbdff5979c454c7c55d06952d186ac4b998eacf30e3d8eb preservado.
+
+Limpieza ya efectuada antes de editar:22rmeta terceros obsoletos con regeneración
+Cargo offline,exact recovery,leases readonly y lock;archivo9512252bytes SHA
+d2f40cecc434f6ef496b16b5092d528550c86d2ebfdc6ddbae18a1cd908b7acd.
+Recuperación workspace66572288bytes brutos,56840192netos incluyendo archivo/proofs.
+44raw BF/BG redundantes retirados recuperaron521269248bytes/tmp;fullarchives,
+manifests y cadenas íntegros.47copias temporales nuevas redundantes también
+retiradas,no sumadas a ganancia neta inicial. Sin borrar código,historia,bases,
+cadenas,datos o evidencia única. No repetir limpiezas. Reservas256/512MiB y
+presupuesto acreditados antes de editar;uso y margen finales en proof del cierre.
+
+f168/01a/275c/5aaf/86cef/bd451,otras fuentes/índices/refs y18congeladas preservados.
+54commits originales faltantes siguen faltantes. F05–F13 siguen parciales según
+inventario;sin alcance v2. No ARM64 protegido/RestrictSUIDSGID real,root0,foreignUID,
+full,PG actual,ISO,Oracle o LLVM. Todo relevamiento/desarrollo/pruebas queda en
+este Cloud;sin Andrex. GitHub/API/cuotas/auth/fetch/push/PR/CI suspendidos por401;
+PATCH PR17 pendiente/no intentado,cuotas desconocidas,draft/develop último verificado.
+Sin main/merge/force/tag/release/deploy/instalación/contenedores/credenciales/acceso/
+cambios de host/permisos/seguridad ni elusión de/proc.
+
 ## D05BJ — Política CMD de MSGF,20/10/2026,sólo local
 
 Base01a979edfca58272f2e3878b622345e494689359,tree

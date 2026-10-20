@@ -142,6 +142,20 @@ pub(crate) fn execute(mut job: Option<&mut Job>, raw: &str) -> Result<CommandOut
 
 fn check_filesystem(path: &std::path::Path, object: &object::L400Object) -> Result<Report> {
     let mut report = Report::default();
+    if object.objtype == "*FILE" && object.attribute.as_deref() == Some("SRC") {
+        let project = super::source::catalog::snapshot(path)?;
+        project.revalidate()?;
+        report.pass(
+            "METADATA",
+            "SRC identity, type, owner, timestamps and version",
+        );
+        report.pass(
+            "AUTHORITIES",
+            "Manifest and runtime/kernel projections agree",
+        );
+        report.pass("CONTENT", &project.description);
+        return Ok(report);
+    }
     if object.objtype == "*MSGF" {
         let catalog = super::message_file::catalog::snapshot(path)?;
         report.pass(

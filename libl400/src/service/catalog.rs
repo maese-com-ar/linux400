@@ -315,6 +315,8 @@ pub(crate) fn execute(
                     super::filesystem::copy_data_area(&root, &source, &path)?;
                 } else if row[2].as_deref() == Some("*MSGF") {
                     super::filesystem::copy_message_file(&root, &source, &path)?;
+                } else if row[2].as_deref() == Some("*FILE") && row[3].as_deref() == Some("SRC") {
+                    super::filesystem::copy_source_file(&root, &source, &path)?;
                 } else {
                     super::filesystem::copy_program(&root, &source, &path)?;
                 }

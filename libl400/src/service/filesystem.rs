@@ -748,6 +748,69 @@ pub(crate) fn create_source_file(root: &Path, destination: &Path, text: &str) ->
     sync_directory(&root.join(STAGE))
 }
 
+/// Publish an entire validated SRC generation as one private catalog object.
+/// The caller holds the catalog write lock; sources are revalidated before Move.
+pub(crate) fn copy_source_file(root: &Path, source: &Path, destination: &Path) -> io::Result<()> {
+    use std::{io::Write, os::unix::fs::DirBuilderExt};
+    let project = super::source::catalog::snapshot(source).map_err(invalid)?;
+    let destination = resolve(root, &relative(root, destination)?)?;
+    if fs::symlink_metadata(&destination).is_ok() {
+        return Err(invalid("Source copy destination already exists"));
+    }
+    let library = destination
+        .parent()
+        .and_then(Path::file_name)
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| invalid("Missing copy destination library"))?;
+    super::catalog::library_authority(library, crate::auth::L400Authority::Change)
+        .map_err(invalid)?;
+    let stage = root.join(STAGE).join(random_id()?);
+    fs::DirBuilder::new().mode(0o700).create(&stage)?;
+    let target = stage.join("source");
+    let result = (|| {
+        fs::DirBuilder::new().mode(0o700).create(&target)?;
+        crate::object::catalog_object(&target, "*FILE", Some("SRC"), Some(&project.text))
+            .map_err(invalid)?;
+        crate::auth::set_object_authorities(
+            &target,
+            &[("*PUBLIC".into(), crate::auth::L400Authority::Exclude)].into(),
+        )
+        .map_err(invalid)?;
+        for member in &project.members {
+            let mut output = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(target.join(&member.name))?;
+            output.write_all(member.content.as_bytes())?;
+            for (key, value) in &member.attributes {
+                xattr::FileExt::set_xattr(&output, key, value)?;
+            }
+            output.sync_all()?;
+        }
+        sync_directory(&target)?;
+        sync_directory(&stage)?;
+        sync_directory(&root.join(STAGE))?;
+        project.revalidate().map_err(invalid)?;
+        super::catalog::library_authority(library, crate::auth::L400Authority::Change)
+            .map_err(invalid)?;
+        commit(
+            root,
+            "CPYOBJ",
+            vec![Action::Move {
+                from: relative(root, &target)?,
+                to: relative(root, &destination)?,
+                identity: Identity::read(&target)?,
+            }],
+        )
+    })();
+    if !pending(root)? && stage.exists() {
+        fs::remove_dir_all(&stage)?;
+        sync_directory(&root.join(STAGE))?;
+    }
+    result
+}
+
 /// Publish a private synthetic OUTQ as one recoverable namespace operation.
 /// The caller holds the catalog write lock.
 pub(crate) fn create_output_queue(root: &Path, destination: &Path, text: &str) -> io::Result<()> {
@@ -1744,6 +1807,76 @@ mod message_file_copy_recovery_tests {
                     assert!(!pending(root.path()).unwrap());
                 });
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod source_project_copy_recovery_tests {
+    use super::*;
+
+    #[test]
+    fn whole_project_publication_recovers_before_and_after_one_move() {
+        for published in [false, true] {
+            let (root, context) = crate::service::data_area::tests::fixture();
+            crate::context::with_context(&context, || {
+                crate::service::source::execute(None, "CRTSRCPF", "FILE(QGPL/PROJECT)").unwrap();
+                let source = root.path().join("QGPL/PROJECT");
+                let destination = root.path().join("QGPL/CLONE");
+                for (name, content) in [
+                    ("APP.C", "#include \"VALUE.H\"\n"),
+                    ("VALUE.H", "#define VALUE 3\n"),
+                    ("RUNCL", "PGM\nENDPGM\n"),
+                ] {
+                    let mut f = fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .mode(0o600)
+                        .open(source.join(name))
+                        .unwrap();
+                    std::io::Write::write_all(&mut f, content.as_bytes()).unwrap();
+                }
+                let before = crate::service::source::catalog::snapshot(&source).unwrap();
+                copy_source_file(root.path(), &source, &destination).unwrap();
+                let id = object_id(&destination).unwrap();
+                let (audit, mut operation) = fs::read_dir(root.path().join(AUDIT))
+                    .unwrap()
+                    .find_map(|entry| {
+                        let path = entry.unwrap().path();
+                        let operation: Operation =
+                            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+                        (operation.command == "CPYOBJ").then_some((path, operation))
+                    })
+                    .unwrap();
+                let [Action::Move { from, .. }] = operation.actions.as_slice() else {
+                    panic!("Whole project uses exactly one publication")
+                };
+                let stage = root.path().join(from);
+                fs::create_dir_all(stage.parent().unwrap()).unwrap();
+                if !published {
+                    fs::rename(&destination, &stage).unwrap();
+                }
+                fs::remove_file(audit).unwrap();
+                operation.next = 0;
+                crate::persistence::atomic_write(
+                    &root
+                        .path()
+                        .join(PENDING)
+                        .join(format!("{}.json", operation.id)),
+                    &serde_json::to_vec(&operation).unwrap(),
+                    0o600,
+                )
+                .unwrap();
+                recover(root.path()).unwrap();
+                recover(root.path()).unwrap();
+                let copied = crate::service::source::catalog::snapshot(&destination).unwrap();
+                assert_eq!(copied.description, before.description);
+                assert_eq!(copied.members.len(), 3);
+                assert_eq!(object_id(&destination).unwrap(), id);
+                assert_ne!(id, object_id(&source).unwrap());
+                before.revalidate().unwrap();
+                assert!(!pending(root.path()).unwrap());
+            });
         }
     }
 }
