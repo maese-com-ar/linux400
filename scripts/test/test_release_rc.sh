@@ -48,7 +48,10 @@ run_dev_fast() {
     bash "${L400_SRC_DIR}/scripts/test/test_no_v1_silent_stubs.sh"
 
     echo "=== Cargo test gate ==="
-    cargo test --workspace --exclude l400-ebpf --no-fail-fast -- --test-threads=1
+    # Select test targets explicitly: Cargo's default selection also rebuilds
+    # runnable examples, invalidating probes already used by native checks.
+    cargo test --workspace --exclude l400-ebpf --lib --bins --tests --no-fail-fast -- --test-threads=1
+    cargo test --workspace --exclude l400-ebpf --doc --no-fail-fast -- --test-threads=1
 }
 
 run_userspace() {

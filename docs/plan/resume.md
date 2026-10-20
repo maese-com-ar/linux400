@@ -1,5 +1,20 @@
 # Punto de reanudación
 
+## Continuación D11A — RC conserva probes nativos,20/10/2026
+
+Sobre ce889b0, se corrige el gate RC que reconstruía ejecutables de ejemplos
+después de sus pruebas nativas. Selección explícita --lib/--bins/--tests y
+doctests separados mantienen29grupos/1116tests PASS, iguales al RC previo,
+sin cambiar los hashes de seis probes ni cinco binarios/biblioteca protegidos.
+RC42.557s y bash -n PASS; todos22ejemplos tenían test=false/doctest=false y
+no tests. No suites core/native/batch35s repetidas ni cambios Rust/lock/CI.
+Evidencia local rc-target-preservation-20261020, con fallos históricos y
+contrato preservados. ISO/ARM64/full/UIDajeno/PG actual/Oracle no ejecutados;
+billing/runners403 siguen UNKNOWN, no se reintentan ni se cambian accesos.
+Siguiente trabajo funcional originalF07: entrypoint CL para enlace estático
+con C, con retorno CPF separado del cierre del programa CALL.
+
+
 
 ## Revisión documental previa a publicación —20/10/2026
 

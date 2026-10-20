@@ -1,5 +1,10 @@
 # Linux/400 — Estado del producto
 
+D11A corrige el gate RC para conservar los ejecutables de probes ya probados.
+29 grupos/1116 tests y smokes PASS; seis probes y cinco salidas principales
+conservan sus hashes, sin cambio de código productivo ni reducción de tests.
+
+
 Revisión: 2026-10-20. Linux/400 dispone de una base de ejecución y desarrollo integrada. La distribución completa permanece en construcción conforme al [plan de implementación](plan/implementation_plan.md).
 
 [Corrección de alcance Cloud](plan/cloud-validation-scope-correction-20261019.md):
