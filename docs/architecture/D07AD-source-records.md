@@ -99,7 +99,8 @@ fullbase+delta restore are recorded in source-records-20261020 evidence.
 stay preserved. Build uses the same isolated/tmp cache, with256MiB workspace and
 512MiB/tmp reserves. No accepted old restore or35second job was replayed.
 
-Date/sequence presentation and field editing in SEU, stable/editable sequences,
+[D07AE](D07AE-seu-record-view.md) adds read-only SEU consultation. Date/sequence
+field editing in SEU, stable/editable sequences,
 in-place migration, full symbolic/transitive references/debugger and the remaining
 original F05–F13 work stay partial. This does not complete F07/G07 or add deferred
 v2 scope. Protected ARM64 CPYOBJ/RestrictSUIDSGID, root0/foreignUID/full/BPF/LSM/

@@ -14,6 +14,7 @@ use crate::style::*;
 use crate::widgets::help_bar::{CpfMessage, HelpAction, HelpBar};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 mod line_commands;
+mod record_view;
 
 pub struct StrSeu {
     read_only: bool,
@@ -38,6 +39,7 @@ pub struct StrSeu {
     line_command_mode: bool,
     compile_prompt: Option<super::source_compile::CompilePrompt>,
     references: Option<super::source_references::SourceReferences>,
+    records: Option<record_view::RecordView>,
     overwrite: bool,
     cobol_fixed: bool,
     prompt_buffer: String,
@@ -96,6 +98,7 @@ impl StrSeu {
             line_command_mode: false,
             compile_prompt: None,
             references: None,
+            records: None,
             overwrite: false,
             cobol_fixed: false,
             prompt_buffer: String::new(),
@@ -591,6 +594,9 @@ impl Default for StrSeu {
 
 impl Screen for StrSeu {
     fn contextual_help(&self) -> Vec<String> {
+        if let Some(view) = &self.records {
+            return view.help();
+        }
         if let Some(view) = &self.references {
             return view.help();
         }
@@ -610,6 +616,8 @@ impl Screen for StrSeu {
             "F13 goes to a line; F16 finds text and wraps to the beginning.".into(),
             "F19 positions within an ASCII line (including its end); it never pads source.".into(),
             "F7 shows direct recorded program references to the saved source member.".into(),
+            "F20 displays UTC record dates and ordinal sequences for the saved source revision."
+                .into(),
         ];
         if !self.read_only {
             help.extend(
@@ -637,6 +645,10 @@ impl Screen for StrSeu {
     }
 
     fn render(&mut self, frame: &mut Frame) {
+        if let Some(view) = &mut self.records {
+            view.render(frame);
+            return;
+        }
         if let Some(view) = &mut self.references {
             view.render(frame);
             return;
@@ -751,6 +763,22 @@ impl Screen for StrSeu {
     }
 
     fn handle_key(&mut self, key: KeyEvent) -> ScreenResult {
+        if let Some(view) = &mut self.records {
+            match view.handle(key) {
+                record_view::RecordAction::Continue => {}
+                record_view::RecordAction::Cancel => {
+                    self.records = None;
+                }
+                record_view::RecordAction::Locate(row) => {
+                    self.records = None;
+                    self.cursor_row = row;
+                    self.cursor_col = 0;
+                    self.adjust_scroll(self.visible_rows);
+                    self.status_msg = Some("Located observed source record.".into());
+                }
+            }
+            return ScreenResult::none();
+        }
         if let Some(view) = &mut self.references {
             if view.handle(key) {
                 self.references = None;
@@ -890,6 +918,33 @@ impl Screen for StrSeu {
                 match prompt {
                     Ok(prompt) => self.compile_prompt = Some(prompt),
                     Err(error) => self.status_msg = Some(format!("CPF0001 {error}")),
+                }
+                ScreenResult::none()
+            }
+            KeyCode::F(20) => {
+                let view = if self.modified {
+                    Err("Save/reload source before viewing record dates".into())
+                } else {
+                    self.runtime
+                        .clone()
+                        .ok_or("Source record dates require authenticated runtime".to_string())
+                        .and_then(|session| {
+                            let (library, file, member) =
+                                self.member_parts().ok_or("Invalid source member")?;
+                            record_view::RecordView::new(
+                                session,
+                                format!("{library}/{file}"),
+                                member.into(),
+                                self.revision
+                                    .clone()
+                                    .ok_or("Reload source before viewing record dates")?,
+                                self.cursor_row,
+                            )
+                        })
+                };
+                match view {
+                    Ok(view) => self.records = Some(view),
+                    Err(error) => self.status_msg = Some(format!("CPF0006 {error}")),
                 }
                 ScreenResult::none()
             }
@@ -1211,6 +1266,7 @@ impl StrSeu {
                     HelpAction::new("F13", "Line"),
                     HelpAction::new("F19", "Column"),
                     HelpAction::new("F7", "Refs"),
+                    HelpAction::new("F20", "Dates"),
                     HelpAction::new("F16", "Find"),
                     HelpAction::new("F12", "Cancel"),
                 ])
@@ -1225,8 +1281,8 @@ impl StrSeu {
                 HelpAction::new("F6", "Lines"),
                 HelpAction::new("F13", "Line"),
                 HelpAction::new("F14", "Compile"),
-                HelpAction::new("F15", "Next"),
-                HelpAction::new("F18", "Prev"),
+                HelpAction::new("F15/F18", "Errors"),
+                HelpAction::new("F20", "Dates"),
                 HelpAction::new("F16", "Find"),
                 HelpAction::new("F7", "Refs"),
                 HelpAction::new("F19", "Col"),

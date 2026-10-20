@@ -1,5 +1,51 @@
 # Punto de reanudación
 
+## D07AE — Consulta de registros desde SEU, 20/10/2026, sólo local
+
+Base889272ee0dc5e304c0f53bae50114aac28d805e0,
+tree5f0fd7c1f9ecb9957c8cf4f935d7b48a4c06539e,679archivos limpio.
+Requisito original F07/D07AD: [D07AE](../architecture/D07AE-seu-record-view.md)
+integra F20=Dates en SEU para consultar fecha UTC/Unknown, ordinal y texto del
+miembro cargado. Parte de fila actual, F12 conserva editor/cursor/undo/columnas;
+Enter revalida y localiza la fila con columna1. Up/Down/Page/Home/End/F13 navegan,
+Left/Right desplaza sólo texto. Readonly puede consultar, buffer dirty se rechaza
+sin save; modales existentes conservan sus teclas. Sin backend local como fallback.
+
+Dos READ internos autenticados deben coincidir con revisión fijada y entre sí;
+*USE/NSS/tipo/SHA/generación del servicio siguen vigentes. Validación cliente de
+3tablas, formatos/tracking/UTC/cuenta y spans canónicos completos; dato inválido o
+acceso/tipo/corrupción/transporte limpia filas antes de error. Tras cambio cerrar,
+recargar SEU y reabrir. Snapshot observado, no vigilancia continua de permisos.
+RLE compacto, ventana visible hasta65537filas; tabs/controles/Unicode seguros.
+Legados muestran desconocido sin adopción ni fecha de mtime. No writes, compile,
+reparación ni migración desde la vista; sin formato/metadata79/ABI/deps nuevos.
+
+PASS1155Rust/90Python/fmt/build/Clippy/terminal;34checks nativos nuevos80/132cols,
+refs37/AB30/AA48/Z33/Y41/servicio86/record49. Cero compiladores y miembro principal
+bytes/attrs/mismojob intactos. Desconexión en refresh y locate, cambio fuente o
+metadata, legado genuino, owner/tipo sintéticos, sólo*USE, controles y65537rows.
+FAIL inicial supuesto DSPCMD L400SRC: lector interno no existe como*CMD; se usó
+API existente sin alterar controles. FAIL ayuda F18 se corrigió agrupandoF15/F18
+como Errors, manteniendo F20/F12 visibles. Logs/repro y aserciones originales se
+preservan; gates afectados repetidos después de arreglar. RC y21artefactos/copias
+comprimidas recuperadas/nueva restore fullbase+delta en VALIDATION.json de
+seu-record-view-20261020. No viejo restore/batch35s ni gates ajenos repetidos.
+
+889/95c/bd45189 y76archivos/72checkpoints previos,101copias antiguas+19+20copias
+recuperadas anteriores,18salidas originaltarget congeladas preservados. Cache/tmp
+reutilizado con backup verificado; reserva256MiBworkspace/512MiBtmp.54commits
+históricos originales faltantes siguen faltantes. Consulta SEU cerrada; siguen
+parciales edición de campos/números estables o decimales/migración in-place, que
+requiere analizar autorización y reversibilidad antes de tocar datos existentes.
+Símbolos/transitivas/depuración/ABI/ILE/SRVPGM/RPG/SQL/DSPF/PRTF/aplicación y demás
+F05–F13 originales siguen abiertos, sin v2 extra ni aceptación G07.
+
+No ISO completa/ARM64 protegido/root0/foreignUID/full/PG actual/Oracle/LLVM ni
+calificación física F20 SSH por TestBackend. GitHub/API/cuotas/fetch/push/PR/CI/
+auth continúa suspendido tras401 previo: PATCH PR17 no intentado/pendiente,
+cuotas desconocidas, develop. Sin credenciales/acceso/host/seguridad/contenedores/
+instalar/Andrex/main/merge/tag/release/deploy/Oracle dispatch.
+
 ## D07AD — Fechas por registro y secuencia ordinal, 20/10/2026, sólo local
 
 Base95c57fd81f92818e9f36873ab52ebf0451b0d804,

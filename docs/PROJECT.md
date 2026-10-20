@@ -1,5 +1,13 @@
 # Linux/400 — Estado del producto
 
+[D07AE](architecture/D07AE-seu-record-view.md) integra F20=Dates en SEU para
+consultar fechas UTC/Unknown y secuencias ordinales de la revisión cargada.
+Navega/localiza con revalidación, preserva editor al cancelar y limpia datos ante
+error; sólo lectura, sin guardar/compilar/migrar. PASS local1155Rust/90Python,
+34checks nativos nuevos y regresiones. Edición/numeración estable/migración
+in-place y demás F05–F13 siguen parciales; ISO/ARM64/full/PG/Oracle no aceptados.
+GitHub suspendido por401, cuotas desconocidas, integración develop.
+
 [D07AD](architecture/D07AD-source-records.md) persiste fechas observadas por
 registro en miembros nuevos y copias explícitas, con secuencia ordinal y consulta
 por spans. Legados conservan fechas desconocidas; no se infieren de mtime.
