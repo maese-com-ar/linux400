@@ -1,5 +1,49 @@
 # Punto de reanudación
 
+## Continuación D07S — Productor de módulos CL text-v1,20/10/2026
+
+Partida5c741c88eb87a93e5e366548d72013cd77982479 (D11A ya publicado/verificado
+en la WIP del PR17draft/develop). [Contrato](../architecture/D07S-native-cl-modules.md).
+`clc --module --entry L400CL_NAME` emite ET_REL/PIC nativo, *MODULE/CL0600 y
+manifest con entry/ABI/checksum; artifact-only exact1 no importa attrs. Publica
+en privado/no-replace/fsync, preserva salidas previas. Entry explícita <=63bytes
+en namespace C reservado al producto;64parámetros UTF8/4096bytes por valor/
+65536total con NUL. Tipos pueden imponer límites menores. Count no incluye argv0;
+cero/null usa defaults, vacío suministrado es distinto. Valida buffers y bindings
+antes de banner/body, locales frescas y limpia CPF anterior del thread. Retorna
+CPF numérico sin `l400_finish_program`/L400RETURNCPF; C maneja o propaga al cerrar
+su CALL. Contexto runtime compartido; sin byref/activation frame nuevo.
+
+PASS1116Rust distintos (76CL dentro),90Python, fmt/build/Clippy/terminal80x24.
+Native41 verifica cuatro módulos+callerC, Unicode/decimal exacto/defaults/repeat,
+negativos sin efectos, boundary64/65536, outerCALL real maneja vs propaga CPF9898,
+tipo no ejecutable y PGM estático tras borrar módulos/reiniciar runtime privado.
+Primer preflight41PASS; build final cambió sólo hashclc, por eso final41 repetido
+y no sumado. Regresiones22publicaciónCL/59lógicos/29módulosC/helpercacheglibc5
+y RC43.304sPASS. Seis probes/cinco salidas principales mantienen hashes trasRC.
+Recorder inicial asumió schemaPASS del helper cuyo schema existente es passed/
+checks5strings; corrección sólo de agregador con hashes/exit0 verificados, original
+preservado. Ningún test productivo falló ni se debilitó. No batch35s/core previo/
+restores anteriores repetidos; nueva restauración será fullbase+delta.
+
+Contrato localSHA25633902738f49cd43803776695a00ad69ca3eb9e9ee40a755241bd77644c90d38b.
+Evidencia cl-native-modules-20261020;63archivos/59checkpoints anteriores y fuentes
+originales preservados, bd45189 ancestro, reserva256MiB,54commits históricos
+faltantes continúan faltantes. Lockd976c613a3c52013916869b1716302a2c02edacced71c2437544f925b25500c7
+y dependencia/política2.6/metadata76 sin cambios. Actualizaciones oficiales
+anotadas20/10 siguen pendientes; no instalaciones nuevas ni claims latest.
+
+El binder autenticado continúa sóloC y prueba rechaza CL; siguiente pendiente
+originalF07 es CRTCLMOD/importación y binding CL con ABI/entry de confianza, no
+adopción de metadata CLI. LLVM de módulos falla explícito y no ejecutado; ILE/
+SRVPGM/byref/RPG/COBOLadapters/SQL/DSPF/PRTF originales abiertos. Actual PG/ISO/
+reboot/ARM64/full/root0/UIDajeno/Oracle no ejecutados. Sin contenedores, instalación,
+host/seguridad/credencial/acceso persistente. Fetch/push autorizado de tandas
+probadas sóloWIP/PR17draft/develop; CI manual no dispatch, billing/runners403 no
+reintentados ni eludidos, cuotas Actions/OCI/globalstorage UNKNOWN. No main,
+merge, force, tags o releases. F05–F13 siguen originales abiertos, sin alcancev2.
+
+
 ## Continuación D11A — RC conserva probes nativos,20/10/2026
 
 Sobre ce889b0, se corrige el gate RC que reconstruía ejecutables de ejemplos

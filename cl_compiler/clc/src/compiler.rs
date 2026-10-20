@@ -3,6 +3,7 @@ mod assignment;
 mod data_area;
 mod fifo;
 mod keyed;
+pub(crate) mod module;
 mod numeric;
 mod parameters;
 use crate::ast::{Parameter, RelationalOperator, Value};
@@ -1164,13 +1165,26 @@ fn data_area_destinations(
 }
 
 fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
+    generate_c_entry(source_path, ast, None)
+}
+
+fn generate_c_entry(source_path: &str, ast: &crate::ast::Program, entry: Option<&str>) -> String {
+    let finish = if entry.is_some() {
+        "l400_last_cpf_code"
+    } else {
+        "l400_finish_program"
+    };
+    let failure_exit = format!("return {finish}()");
     let mut body = Vec::new();
-    body.push(format!(
+    let banner = format!(
         "l400_sndpgmmsg({});",
         escape_c_string(&format!(
             "[clc] Ejecutando programa CL compilado desde {source_path}"
         ))
-    ));
+    );
+    if entry.is_none() {
+        body.push(banner.clone());
+    }
 
     let declared_variables = collect_declared_variables(ast);
     let numeric_variables = collect_numeric_variables(ast);
@@ -1178,8 +1192,12 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
         let var = sanitize_c_identifier(parameter);
         let position = index + 1;
         body.push(format!(
-            "if (argc > {position} && !l400_cl_assign_typed(var_{var}, sizeof(var_{var}), argv[{position}], l400_kind_{var}, l400_width_{var}, l400_scale_{var})) return l400_finish_program();"
+            "if (argc > {position} && !l400_cl_assign_typed(var_{var}, sizeof(var_{var}), argv[{position}], l400_kind_{var}, l400_width_{var}, l400_scale_{var})) {failure_exit};"
         ));
+    }
+
+    if entry.is_some() {
+        body.push(banner);
     }
 
     let mut program_monitors = Vec::new();
@@ -1207,7 +1225,7 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
         &mut body,
         &numeric_variables,
         &program_monitors,
-        "return l400_finish_program()",
+        &failure_exit,
     );
     generate_program_monitors(&program_monitors, 1, &mut body, &numeric_variables);
 
@@ -1251,6 +1269,14 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
         },
     );
 
+    let signature = entry.map_or_else(
+        || "int main(int argc, char** argv)".to_owned(),
+        |name| format!("uint32_t {name}(uint32_t count, const char *const *arguments)"),
+    );
+    let prologue = entry
+        .map(|name| module::prologue(name, ast.parameters.len()))
+        .unwrap_or_default();
+    let module_header = if entry.is_some() { module::HEADER } else { "" };
     format!(
         "#include <stdio.h>\n\
          #include <string.h>\n\
@@ -1292,8 +1318,9 @@ fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
          extern void l400_strsql(void);\n\
          extern void l400_wrkmbrpdm(const char*);\n\
          \n\
+         {module_header}\n\
          {}\n\
-         int main(int argc, char** argv) {{\n{}\n    {}\n    return l400_finish_program();\n}}\n",
+         {signature} {{\n{}\n    {prologue}\n    {}\n    {failure_exit};\n}}\n",
         helpers,
         declarations,
         body.join("\n    ")
@@ -1370,41 +1397,82 @@ impl Compiler {
 
         #[cfg(not(feature = "llvm-backend"))]
         {
-            // Sin backend LLVM: emitir código C nativo
-            println!(">> Emitiendo código nativo vía backend C.");
-            use std::io::Write;
-            let c_code = generate_c_backend(source_path, ast);
-            let c_file = format!("{}.tmp.c", output_path);
-            let mut f = fs::File::create(&c_file)
-                .map_err(|e| format!("Error creando archivo C temporal: {}", e))?;
-            f.write_all(c_code.as_bytes())
-                .map_err(|e| format!("Error escribiendo archivo C: {}", e))?;
-
-            let c_compiler = if std::process::Command::new("clang")
-                .arg("--version")
-                .output()
-                .is_ok_and(|output| output.status.success())
-            {
-                "clang"
-            } else {
-                "cc"
-            };
-
-            let status = std::process::Command::new(c_compiler)
-                .arg(&c_file)
-                .arg("-c")
-                .arg("-o")
-                .arg(output_path)
-                .status()
-                .map_err(|e| format!("Error ejecutando {}: {}", c_compiler, e))?;
-
-            let _ = fs::remove_file(&c_file);
-
-            if !status.success() {
-                return Err(format!("{c_compiler} falló al compilar el backend C"));
-            }
+            Self::emit_c_object(source_path, ast, output_path, None)?;
         }
 
+        Ok(())
+    }
+
+    pub(crate) fn emit_module_prepared(
+        source_path: &str,
+        ast: &crate::ast::Program,
+        output_path: &str,
+        entry: &str,
+    ) -> Result<(), String> {
+        module::entry_name(entry)?;
+        if ast.parameters.len() > 64 {
+            return Err("CL text-v1 module permits at most 64 parameters".into());
+        }
+        #[cfg(feature = "llvm-backend")]
+        {
+            let _ = (source_path, output_path);
+            Err(
+                "CL text-v1 modules require the C backend; LLVM module lowering is not implemented"
+                    .into(),
+            )
+        }
+        #[cfg(not(feature = "llvm-backend"))]
+        {
+            Self::emit_c_object(source_path, ast, output_path, Some(entry))
+        }
+    }
+
+    #[cfg(not(feature = "llvm-backend"))]
+    fn emit_c_object(
+        source_path: &str,
+        ast: &crate::ast::Program,
+        output_path: &str,
+        entry: Option<&str>,
+    ) -> Result<(), String> {
+        // Sin backend LLVM: emitir código C nativo
+        println!(">> Emitiendo código nativo vía backend C.");
+        use std::io::Write;
+        let c_code = match entry {
+            Some(name) => generate_c_entry(source_path, ast, Some(name)),
+            None => generate_c_backend(source_path, ast),
+        };
+        let c_file = format!("{}.tmp.c", output_path);
+        let mut f = fs::File::create(&c_file)
+            .map_err(|e| format!("Error creando archivo C temporal: {}", e))?;
+        f.write_all(c_code.as_bytes())
+            .map_err(|e| format!("Error escribiendo archivo C: {}", e))?;
+
+        let c_compiler = if std::process::Command::new("clang")
+            .arg("--version")
+            .output()
+            .is_ok_and(|output| output.status.success())
+        {
+            "clang"
+        } else {
+            "cc"
+        };
+
+        let mut command = std::process::Command::new(c_compiler);
+        command.arg(&c_file).arg("-c");
+        if entry.is_some() {
+            command.arg("-fPIC");
+        }
+        let status = command
+            .arg("-o")
+            .arg(output_path)
+            .status()
+            .map_err(|e| format!("Error ejecutando {}: {}", c_compiler, e))?;
+
+        let _ = fs::remove_file(&c_file);
+
+        if !status.success() {
+            return Err(format!("{c_compiler} falló al compilar el backend C"));
+        }
         Ok(())
     }
 }

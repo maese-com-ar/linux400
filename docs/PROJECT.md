@@ -1,5 +1,11 @@
 # Linux/400 — Estado del producto
 
+[D07S](architecture/D07S-native-cl-modules.md) añade `clc --module --entry`
+para módulos CL text-v1 nativos no ejecutables y enlace estático con C. Retorno
+CPF separado del cierre de CALL, parámetros UTF8 acotados y locales frescas.
+Incorporación autenticada de módulos CL/ILE/byref/SRVPGM y F07 siguen abiertos.
+
+
 D11A corrige el gate RC para conservar los ejecutables de probes ya probados.
 29 grupos/1116 tests y smokes PASS; seis probes y cinco salidas principales
 conservan sus hashes, sin cambio de código productivo ni reducción de tests.

@@ -68,6 +68,22 @@ uint32_t l400_call_program(const char *program, uint32_t count,
                           const char *const *arguments);
 unsigned int l400_last_cpf_code(void);
 void l400_clear_status(void);
+/* clc --module --entry L400CL_NAME: native static text ABI, version 1.
+ * count is the number of supplied PGM PARM values, with no argv[0]. Missing
+ * parameters retain CL defaults. Zero count permits NULL. The caller provides
+ * valid arrays and NUL-terminated UTF-8 strings for the duration of the call.
+ * Each value is bounded by MAX_ARGUMENT_BYTES, total INCLUDING NULs by
+ * MAX_TOTAL_BYTES; count cannot exceed the module's declared parameter count.
+ * Entry clears the current thread's old CPF; returns the numeric CPF (0=OK)
+ * without reporting an outer CALL return. Capture/clear/propagate deliberately.
+ * Locals are fresh each call; runtime job/transaction context is shared.
+ * This is neither by-reference storage nor a new activation/call frame. */
+#define L400_CL_MODULE_ABI "l400-cl-text-v1"
+#define L400_CL_MODULE_MAX_PARAMETERS 64u
+#define L400_CL_MODULE_MAX_ARGUMENT_BYTES 4096u
+#define L400_CL_MODULE_MAX_TOTAL_BYTES 65536u
+typedef uint32_t (*l400_cl_module_entry_v1)(uint32_t count,
+                                          const char *const *arguments);
 /* Generated CL exit: returns 0 on success, 1 on failure; reports uncaught CPF
  * once through an inherited private CALL channel, with no reconnect/retry. */
 unsigned int l400_finish_program(void);
