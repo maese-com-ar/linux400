@@ -947,6 +947,14 @@ impl Session {
             };
         }
         if data_area::handles(&command) || message_file::handles(&command) {
+            if message_file::handles(&command)
+                && let Err(error) = command_catalog::authorize_compiled(self, &command)
+            {
+                return Response {
+                    session: Some(self.info()),
+                    ..Response::status("CPF0001", error)
+                };
+            }
             let result = crate::context::with_context(&self.context, || {
                 if message_file::handles(&command) {
                     message_file::execute(self.database.as_mut(), &command, &raw)

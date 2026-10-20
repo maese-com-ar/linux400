@@ -1,5 +1,14 @@
 # Linux/400 — Estado del producto
 
+[D05BJ](architecture/D05BJ-message-file-command-policy.md) exige CMD QSYS vigente
+schema82 y *USE para CRTMSGF/ADDMSGD/DSPMSGD antes del dispatch, conservando
+permisos independientes de MSGF/biblioteca. Catálogo obsoleto/corrupto se rechaza
+sin repair/adopción. PASS1189Rust/125Python,57checks nuevos y255regresiones;
+RC45.828sPASS y22artefactos con restore incremental. Limpieza autorizada antes de
+editar recuperó aproximadamente49MiB netos de workspace, con recovery exacto;
+código/historia/cadenas/evidencias preservados. F05–F13 siguen parciales; no
+ISO/ARM64/full/PG/Oracle. GitHub401, cuotas desconocidas, integración develop.
+
 [D05BI](architecture/D05BI-message-file-lifecycle.md) añade CPYOBJ y CHKOBJINT
 para MSGF existentes1..3: copia exacta privada independiente y verificación de
 metadata/autoridad/definiciones sin mostrar texto ni reparar/migrar. PASS1188Rust/

@@ -1,5 +1,48 @@
 # Punto de reanudación
 
+## D05BJ — Política CMD de MSGF,20/10/2026,sólo local
+
+Base01a979edfca58272f2e3878b622345e494689359,tree
+cb7e1fa39c0bb4385b1f0cd66c0bc7f06327850d,705archivos limpio.
+[D05BJ](../architecture/D05BJ-message-file-command-policy.md) extiende el guard
+CMD vigente/*USE existente a CRTMSGF/ADDMSGD/DSPMSGD. Baseline aceptó schema81
+para los tres frente al actual82. Ahora QSYS/identidad/metadata/ID/estabilidad se
+revalidan antes del dispatch, sin adopción/repair. Bibliotecas/MSGF mantienen
+USE/CHANGE propios. Mismo control CLI/alias/CL/C/reinicio; otras familias CMD
+siguen parciales. Parser/defaults/metadata82/policy2.6/tipos/CABI/MSGF1..3/
+mensajes9/Cargo.lock/deps intactos, sin migración de root instalado.
+
+PASS1189Rust/125Python/fmt/build/Clippy/terminal,57checks nuevos de tres comandos,
+metadata/autoridad/entradas inseguras/QSYS/revocación/sin efectos.255regresiones:
+MSGFlifecycle61/fuentepolicy54/DTAARA79/SEV32/messagebackup29. RC45.828sPASS;
+22artefactos freeze/postRC yrestore ZIP incremental53732814bytes,SHA
+e5dc57f9fc4eea7b7f3951f5f81b37d5acc0c7d592f82154982a86bb12d8f550,
+requiere fullBH7886539d86ec29304ed0bb46a716049bf78b0df601015431f9f78afd3e780d3b.
+22modificados/0reusados; sin ahorro de payload atribuido. Selección exacta evita
+copia raw261058644bytes. Fuente exige fullbase+delta nuevo/fsck/blobs/modos/SHA
+restaurados independientemente. Primer fallo del unit fue setup readonly sin
+filesystem::recover; fixture corregido con inicialización real, aserciones y logs
+previos preservados. Gates finales completos sin controles omitidos.
+
+Antes de editar se resolvió espacio:14rmeta terceros viejos,60493824bytes reales
+liberados; recuperación exacta8901756bytes SHA
+b423caa8869422debba95c2c373a4eced941354b1549cf8523636ad3138d5612 conservada,
+regeneración offline PASS, leases exclusivos readonly+flock sin uso; neto~49MiB.
+44archivos de dos restores275duplicados sin uso retirados en/tmp,con fullBH/raw
+canónico/logs/proofs retenidos;31copias nuevas redundantes de metadata también,
+con archivo exacto y pruebas. Rutas de esas copias son históricas, no activas.
+No código/historia/bases/cadenas/evidencia única/backups necesarios retirados.
+Presupuesto64MiB workspace+buffer16, tmp448build+260restore+192source+32fixtures,
+reservas256/512MiB acreditados antes de fuentes. No otra limpieza global/permisos/
+host/NSS/credenciales/acceso/proc.98archivos previos+native actual,01a/275c/5aaf/
+86cef/bd451, otras fuentes/índices/refs/18congeladas preservados.54originales
+históricos faltantes siguen faltantes. F05–F13/quotas/recursos/registry/retención/
+ABI/recovery/lenguajes/admin quedan parciales; sin v2 ni ARM64 protegido/full/
+root0/foreignUID/PG actual/ISO/Oracle/LLVM. GitHub/API/cuotas/auth/fetch/push/PR/
+CI suspendidos por401;PATCH PR17 pendiente/no intentado,cuotas desconocidas,
+draft/develop último verificado. Sin main/merge/force/tag/release/deploy/instalar/
+contenedores/seguridad/Andrex. Todo relevamiento/desarrollo/pruebas en este Cloud.
+
 ## D05BI — MSGF copia/integridad,20/10/2026,sólo local
 
 Base275c344d736e79730481f5463581ccc7e318901c,tree

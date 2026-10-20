@@ -373,6 +373,61 @@ mod tests {
             assert!(query(&session, "WRKCMD", args).is_err(), "{args}");
         }
     }
+
+    #[test]
+    fn message_file_commands_require_current_definition_before_dispatch_without_repair() {
+        let (root, mut session) = fixture();
+        // The shared fixture previously served only read-only catalog queries.
+        // A mutating session needs the same journal setup as runtime startup.
+        super::super::filesystem::recover(root.path()).unwrap();
+        let invoke = |session: &mut Session, name: &str, raw: &str| {
+            session.execute(Request {
+                version: super::super::PROTOCOL_VERSION,
+                command: name.into(),
+                arguments: crate::cl::tokenize(raw).unwrap(),
+                structured: true,
+            })
+        };
+        let created = invoke(&mut session, "CRTMSGF", "MSGF(QGPL/DEFINITIONS)");
+        assert_eq!(created.code, "CPF0000", "{}", created.message);
+        let object = root.path().join("QGPL/DEFINITIONS");
+        for (name, raw) in [
+            ("CRTMSGF", "MSGF(QGPL/CREATED)"),
+            (
+                "ADDMSGD",
+                "MSGF(QGPL/DEFINITIONS) MSGID(APP0001) MSGTYPE(*INFO) MSG(retained)",
+            ),
+            ("DSPMSGD", "MSGF(QGPL/DEFINITIONS)"),
+        ] {
+            let command = root.path().join("QSYS").join(name);
+            let before = xattr::get(&object, super::super::message_file::VALUE_ATTR).unwrap();
+            xattr::set(&command, "user.l400.cmd.schema", b"81").unwrap();
+            let denied = invoke(&mut session, name, raw);
+            assert_eq!(denied.code, "CPF0001");
+            assert!(denied.tables.is_empty());
+            assert!(denied.message.contains("Command definition differs"));
+            assert_eq!(
+                xattr::get(&command, "user.l400.cmd.schema")
+                    .unwrap()
+                    .unwrap(),
+                b"81"
+            );
+            assert_eq!(
+                xattr::get(&object, super::super::message_file::VALUE_ATTR).unwrap(),
+                before
+            );
+            if name == "CRTMSGF" {
+                assert!(!root.path().join("QGPL/CREATED").exists());
+            }
+            xattr::set(
+                &command,
+                "user.l400.cmd.schema",
+                COMMAND_METADATA_SCHEMA_VERSION.to_string().as_bytes(),
+            )
+            .unwrap();
+            assert_eq!(invoke(&mut session, name, raw).code, "CPF0000");
+        }
+    }
     #[test]
     fn stale_metadata_unsafe_leaf_and_identity_changes_never_return_partial_definition() {
         let (root, mut session) = fixture();
