@@ -530,7 +530,12 @@ pub(crate) fn copy_program(root: &Path, source: &Path, destination: &Path) -> io
     use std::os::unix::fs::PermissionsExt;
     let object = crate::object::describe_object(source).map_err(invalid)?;
     let metadata = fs::symlink_metadata(source)?;
-    if !metadata.is_file() || !matches!(object.objtype.as_str(), "*PGM" | "*SRVPGM" | "*CMD") {
+    if !metadata.is_file()
+        || !matches!(
+            object.objtype.as_str(),
+            "*PGM" | "*MODULE" | "*SRVPGM" | "*CMD"
+        )
+    {
         return Err(invalid("Copy requires a regular program or command object"));
     }
     if destination.exists() {
@@ -599,6 +604,7 @@ pub(crate) fn copy_program(root: &Path, source: &Path, destination: &Path) -> io
 }
 
 pub(super) struct ProgramMetadata<'a> {
+    pub object_type: &'a str,
     pub attribute: &'a str,
     pub text: &'a str,
     pub compiler: &'a str,
@@ -617,6 +623,9 @@ pub(super) fn publish_program(
     metadata: &ProgramMetadata<'_>,
 ) -> io::Result<()> {
     use std::{io::Write, os::unix::fs::PermissionsExt};
+    if !matches!(metadata.object_type, "*PGM" | "*MODULE") {
+        return Err(invalid("Unsupported compiled catalog object type"));
+    }
     let stage = root.join(STAGE).join(random_id()?);
     fs::create_dir(&stage)?;
     let target = stage.join("new");
@@ -629,7 +638,7 @@ pub(super) fn publish_program(
         file.write_all(bytes)?;
         crate::object::catalog_object(
             &target,
-            "*PGM",
+            metadata.object_type,
             Some(metadata.attribute),
             Some(metadata.text),
         )
@@ -670,7 +679,13 @@ pub(super) fn publish_program(
             manifest.extend_from_slice(inputs.as_bytes());
             xattr::set(&target, key, &manifest)?;
         }
-        file.set_permissions(fs::Permissions::from_mode(0o700))?;
+        file.set_permissions(fs::Permissions::from_mode(
+            if metadata.object_type == "*MODULE" {
+                0o600
+            } else {
+                0o700
+            },
+        ))?;
         file.sync_all()?;
         sync_directory(&stage)?;
         sync_directory(&root.join(STAGE))?;

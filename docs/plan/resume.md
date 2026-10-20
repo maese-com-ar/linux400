@@ -1,6 +1,51 @@
 # Punto de reanudación
 
 
+## Continuación D07R — Módulos catalogados, cierre20/10/2026
+
+Base572c09f84e84a7112ac9d9b6850e64e4500e3e77. CRTCMOD MODULE/SRCFILE/
+SRCMBR y CRTPGM con fuente principal+MODULE1..8 explícitos. Módulos C nativos
+*MODULE/C0600, 16MiB/cada uno/64MiB total, CMD/NSS/biblioteca/source/module
+authorities actuales, snapshots e IDs/hashes ordenados. Before-publication
+revalida dependencias y generación/autoridad destino; namespace journal conserva
+programa anterior y owner/grants ante fallo. No adopción dinámica/replay. Fuente
+principal obtiene fingerprint aun sin include; extensión conjunta<=3072bytes.
+CPYOBJ/RNMOBJ/DLTOBJ soportan módulos en camino existente, no protección host
+SUID/ARM64 real. Metadata76, política2.6, Cargo.lock d976c613a3c52013916869b1716302a2c02edacced71c2437544f925b25500c7 sin cambio.
+
+PASS1116 Rust distintos (697lib/76CL/9creator dentro),90Python, formato/build/
+Clippy/terminal80x24 y native34. Inicial native16PASS luego fixture esperaba
+denegación cambiando UID sin quitar owner profile ALL; el destino privado se creó
+y el fixture lo limpió. Se corrigió ambos campos owner, sin cambiar auth productiva.
+Segunda ejecución18PASS expuso omisión real *MODULE en lifecycle namespace;
+se corrigió allowlist, luego core-v2 y native-v3 PASS. Ambos fallos y correcciones
+conservados en evidence/catalog-c-modules-20261019. Mutaciones son fixtures
+sintéticos del mismo UID, nunca autoridad/host/UID ajeno real.
+
+Aviso23:49: el ejecutor falló con protocol/capabilities y409environment_offline.
+Se recuperaron salidas de11514, no se inventó acceso.20/10 volvió acceso al
+workspace guardado: hostc668da7b59fd frente a anteriorc741dac757dc; HEAD/tree,
+fuentes/index,60 archivos y56 checkpoints y hashes binarios/logs coinciden. No
+contenedor/reemplazo/reinicio solicitado por worker; /tmp anterior no persistió,
+restores históricos siguen documentados y archivos en/workspace intactos. Prueba
+CONTINUITY-AFTER-PARENT-2349-20261020.json. No se repitieron core-v2/native-v3.
+
+Después sólo gates pendientes: módulo nativo29, publicaciónC18, named29/jobs44/
+audit31/severity32/selection23/F4prompt11/retention12/policy21, RC43.802s y
+helper C/GnuCOBOL cache5 PASS. RC incluye su Cargo gate prescrito, sin sumar
+subsets ni repetir manualmente core. No restauración independiente histórica
+ni batch35s repetidos; el nuevo checkpoint se restaura de base+delta. Reservas
+y bd45189 preservados;54 commits originales faltantes continúan sin resolver.
+
+No cambio dependencia/instalación/host/seguridad/credencial/infra/red/GitHub/
+upload/main/tag/release. Cuotas/upstream UNKNOWN; PR17draft/develop. Helper
+cacheado glibc no es GnuCOBOL/Alpine/rootfs/ISO instalado. PostgreSQL actual,
+Db2 futuro. Actual PG/ISO/reinicio/ARM64/full/foreignUID/Oracle no ejecutados.
+F05–F13 permanecen originales abiertos; siguiente inspección local de entrypoint/
+helpers/CPF/argv del CL para módulos y ABI documentada, antes de congelar un
+subconjunto; no fingir ILE/SRVPGM/byref ni incorporar alcancev2.
+
+
 ## Continuación D07Q — Módulos C y snapshots estáticos, 2026-10-19
 
 Base40d41b7. Productor real `c400c --module` ET_REL64 little-endian nativo,

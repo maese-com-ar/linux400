@@ -64,6 +64,18 @@ Reemplazar o borrar el módulo original requiere reconstruir para cambiar el PGM
 Service programs, firmas de exports y ABI por referencia permanecen originales
 pendientes; este subconjunto no cierra R08/R09 ni F07.
 
+[D07R](D07R-catalog-c-modules.md) incorpora CRTCMOD al servicio y MODULE
+opcional en CRTPGM con fuente C principal obligatoria. Captura *MODULE/C con
+*USE actual, ID y checksum; enlaza copias privadas y revalida dependencias,
+comando/NSS, biblioteca y generación destino antes de publicar por journal.
+El manifiesto registra fuente principal aun sin includes y dependencias lógicas
+ordenadas, sin rutas del worker. Módulos permanecen0600, no CALL. Reemplazo,
+CPYOBJ/RNMOBJ/DLTOBJ, listados, callers CL/C/CLI y reinicio tienen evidencia.
+Cambiar/revocar/borrar módulo no revoca copias ya enlazadas; reconstruir es
+explícito. Metadata76 compartida, sin ABI C nueva; no binder sin fuente, módulos
+CL/COBOL, SRVPGM/exports/firmas/byref/activation completos. Esos pendientes
+permanecen en F07 original.
+
 ## Compilación COBOL
 
 `cob400c` utiliza GnuCOBOL para generar un ejecutable nativo enlazado con `libl400.a`. Admite fuentes libres y fijas, copybooks y fuentes u objetos adicionales. Ejecuta el compilador con la identidad del usuario. Publica el resultado como `*PGM`, atributo `ELF`, con manifiesto de toolchain y checksum. El manifiesto identifica al constructor; no constituye una firma de confianza.

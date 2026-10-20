@@ -19,9 +19,32 @@ use std::{
 };
 mod inputs;
 mod listing;
+mod modules;
 
 const MAX_PROGRAM: u64 = 128 * 1024 * 1024;
 const MAX_DIAGNOSTICS: u64 = 128 * 1024;
+struct CompileInputs<'a> {
+    source: &'a str,
+    includes: &'a [super::source::CompilationMember],
+    modules: &'a [modules::Snapshot],
+    format: &'a str,
+    module: bool,
+}
+impl<'a> CompileInputs<'a> {
+    fn program(
+        source: &'a str,
+        includes: &'a [super::source::CompilationMember],
+        format: &'a str,
+    ) -> Self {
+        Self {
+            source,
+            includes,
+            modules: &[],
+            format,
+            module: false,
+        }
+    }
+}
 fn invalid(error: impl std::fmt::Display) -> io::Error {
     io::Error::other(error.to_string())
 }
@@ -112,6 +135,7 @@ impl Toolchain {
             "OUTQ",
             "INCSRCFILE",
             "INCSRCMBR",
+            "MODULE",
         ];
         if fields.keys().any(|k| !allowed.contains(&k.as_str())) {
             return Err(invalid("Unsupported compilation parameter"));
@@ -122,8 +146,18 @@ impl Toolchain {
                 .filter(|v| !v.is_empty())
                 .ok_or_else(|| invalid(format!("{key} is required")))
         };
+        let module_output = command == "CRTCMOD";
+        let object_type = if module_output { "*MODULE" } else { "*PGM" };
+        let target_key = if module_output { "MODULE" } else { "PGM" };
+        let catalog_binding = module_output || fields.contains_key("MODULE");
+        if module_output && fields.contains_key("PGM") {
+            return Err(invalid("CRTCMOD requires MODULE, not PGM"));
+        }
+        if catalog_binding {
+            super::command_catalog::authorize_compiled(session, command)?;
+        }
         let root = object::resolve_l400_root();
-        let target = object::resolve_object_path(&root, required("PGM")?, Some("*CURLIB"))
+        let target = object::resolve_object_path(&root, required(target_key)?, Some("*CURLIB"))
             .map_err(invalid)?;
         let library = target
             .parent()
@@ -162,9 +196,11 @@ impl Toolchain {
                 }
                 if !metadata.is_file()
                     || metadata.nlink() != 1
-                    || object::describe_object(&target).map_err(invalid)?.objtype != "*PGM"
+                    || object::describe_object(&target).map_err(invalid)?.objtype != object_type
                 {
-                    return Err(invalid("Replacement requires a regular single-link *PGM"));
+                    return Err(invalid(format!(
+                        "Replacement requires a regular single-link {object_type}"
+                    )));
                 }
                 if !crate::auth::check_authority_for_identity(
                     &target,
@@ -180,12 +216,22 @@ impl Toolchain {
             Err(error) if error.kind() == io::ErrorKind::NotFound => false,
             Err(error) => return Err(error),
         };
+        let previous_generation = if catalog_binding && replacing {
+            let metadata = fs::symlink_metadata(&target)?;
+            Some((
+                metadata.dev(),
+                metadata.ino(),
+                super::filesystem::object_id(&target)?,
+            ))
+        } else {
+            None
+        };
         let text = fields.get("TEXT").map(String::as_str).unwrap_or("");
         if text.len() > 256 || text.contains('\0') {
             return Err(invalid("Invalid program text"));
         }
         let (tool, extension, attribute, compiler) = match command {
-            "CRTPGM" => (&self.c, "c", "C", "c400c"),
+            "CRTPGM" | "CRTCMOD" => (&self.c, "c", "C", "c400c"),
             "CRTCLPGM" => (&self.cl, "clp", "CL", "clc"),
             "CRTCBLPGM" => (&self.cobol, "cob", "CBL", "cob400c"),
             _ => return Err(invalid("Unsupported compiler command")),
@@ -208,7 +254,13 @@ impl Toolchain {
         let member = required("SRCMBR")?;
         let source = super::source::read_for_compilation(source_file, member).map_err(invalid)?;
         let includes = inputs::read(&fields, command)?;
-        let input_manifest = inputs::manifest(&source, &includes)?;
+        let modules = modules::read(&fields, command)?;
+        let source_manifest = if catalog_binding {
+            inputs::manifest_with_main(&source, &includes)?
+        } else {
+            inputs::manifest(&source, &includes)?
+        };
+        let input_manifest = modules::manifest(&modules, source_manifest)?;
         let listing = match fields
             .get("OUTPUT")
             .map_or("*NONE", String::as_str)
@@ -229,21 +281,50 @@ impl Toolchain {
                 ));
             }
         };
+        let mut compile_inputs = CompileInputs::program(&source.content, &includes, &format);
+        compile_inputs.module = module_output;
+        compile_inputs.modules = &modules;
         let outcome = self.run(
             tool,
             extension,
-            (&source.content, &includes),
-            &format,
+            compile_inputs,
             peer,
             Duration::from_secs(30),
         );
         if crate::cancellation::requested() {
             return Err(invalid("Compilation cancelled"));
         }
+        if catalog_binding && outcome.is_ok() {
+            super::command_catalog::authorize_compiled(session, command)?;
+            modules::revalidate(&fields, command, &modules)?;
+            super::catalog::library_authority(library, L400Authority::Change).map_err(invalid)?;
+            if let Some(previous) = previous_generation {
+                let current = fs::symlink_metadata(&target)?;
+                if !current.is_file()
+                    || current.nlink() != 1
+                    || (
+                        current.dev(),
+                        current.ino(),
+                        super::filesystem::object_id(&target)?,
+                    ) != previous
+                    || object::describe_object(&target).map_err(invalid)?.objtype != object_type
+                    || !crate::auth::check_authority_for_identity(
+                        &target,
+                        &session.context.identity,
+                        L400Authority::All,
+                    )
+                    .map_err(invalid)?
+                {
+                    return Err(invalid(
+                        "Replacement target identity or authority changed before publication",
+                    ));
+                }
+            }
+        }
         let listing_reference = if let Some(listing) = listing {
             let content = listing::render(
                 command,
-                required("PGM")?,
+                required(target_key)?,
                 &source.reference,
                 input_manifest.as_deref(),
                 &source.content,
@@ -269,6 +350,7 @@ impl Toolchain {
             &program,
             replacing,
             &super::filesystem::ProgramMetadata {
+                object_type,
                 attribute,
                 text,
                 compiler,
@@ -283,8 +365,9 @@ impl Toolchain {
             ))
         })?;
         Ok(format!(
-            "Program created: {}\n{}\n{}",
-            required("PGM")?,
+            "{} created: {}\n{}\n{}",
+            if module_output { "Module" } else { "Program" },
+            required(target_key)?,
             diagnostics,
             listing_reference
         ))
@@ -294,12 +377,17 @@ impl Toolchain {
         &self,
         tool: &Path,
         extension: &str,
-        sources: (&str, &[super::source::CompilationMember]),
-        format: &str,
+        inputs: CompileInputs<'_>,
         peer: PeerCredentials,
         timeout: Duration,
     ) -> io::Result<(Vec<u8>, String)> {
-        let (source, includes) = sources;
+        let CompileInputs {
+            source,
+            includes,
+            modules,
+            format,
+            module,
+        } = inputs;
         let daemon_uid = unsafe { libc::geteuid() };
         if daemon_uid != 0 && peer.uid != daemon_uid {
             return Err(invalid(
@@ -362,6 +450,26 @@ impl Toolchain {
                 return Err(io::Error::last_os_error());
             }
         }
+        if !modules.is_empty() {
+            let path = work.join("modules");
+            fs::create_dir(&path)?;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
+            for (index, module) in modules.iter().enumerate() {
+                let mut file = fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(path.join(format!("{index}.o")))?;
+                file.write_all(&module.bytes)?;
+                if daemon_uid == 0 && unsafe { libc::fchown(file.as_raw_fd(), uid, gid) } != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+            }
+            let directory = File::open(&path)?;
+            if daemon_uid == 0 && unsafe { libc::fchown(directory.as_raw_fd(), uid, gid) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
         let log_path = outer.path().join("diagnostics");
         let log = fs::OpenOptions::new()
             .write(true)
@@ -385,6 +493,12 @@ impl Toolchain {
             .process_group(0);
         if !includes.is_empty() {
             process.args(["--include", "includes"]);
+        }
+        if module {
+            process.arg("--module");
+        }
+        for index in 0..modules.len() {
+            process.arg("--link").arg(format!("modules/{index}.o"));
         }
         if extension == "cob" {
             process.args([
@@ -486,22 +600,32 @@ impl Toolchain {
         }
         let output = unsafe { File::from_raw_fd(fd) };
         let metadata = output.metadata()?;
-        if !metadata.is_file() || metadata.nlink() != 1 || metadata.len() > MAX_PROGRAM {
+        let maximum = if module {
+            crate::compiler::MAX_NATIVE_MODULE as u64
+        } else {
+            MAX_PROGRAM
+        };
+        if !metadata.is_file() || metadata.nlink() != 1 || metadata.len() > maximum {
             return Err(invalid(
                 "Compiler output must be a bounded regular single-link file",
             ));
         }
         let mut program = Vec::new();
-        output.take(MAX_PROGRAM + 1).read_to_end(&mut program)?;
-        if program.len() > MAX_PROGRAM as usize
-            || program.len() < 64
-            || &program[..4] != b"\x7fELF"
-            || !matches!(program[4], 1 | 2)
-            || program[5] != 1
-            || program[6] != 1
-            || !matches!(u16::from_le_bytes([program[16], program[17]]), 2 | 3)
-        {
-            return Err(invalid("Compiler did not produce a supported ELF program"));
+        output.take(maximum + 1).read_to_end(&mut program)?;
+        let valid = if module {
+            crate::compiler::native_elf(&program, crate::compiler::NativeArtifact::Module)
+        } else {
+            program.len() >= 64
+                && &program[..4] == b"\x7fELF"
+                && matches!(program[4], 1 | 2)
+                && program[5] == 1
+                && program[6] == 1
+                && matches!(u16::from_le_bytes([program[16], program[17]]), 2 | 3)
+        };
+        if program.len() > maximum as usize || !valid {
+            return Err(invalid(
+                "Compiler did not produce a supported ELF artifact kind",
+            ));
         }
         Ok((program, diagnostics))
     }
@@ -551,8 +675,7 @@ mod tests {
             .run(
                 &tool,
                 "c",
-                ("contents", &[]),
-                "*FREE",
+                CompileInputs::program("contents", &[], "*FREE"),
                 peer,
                 Duration::from_secs(5),
             )
@@ -575,7 +698,13 @@ mod tests {
             let (_directory, tool, config, peer) = fixture(script);
             assert!(
                 config
-                    .run(&tool, "c", ("", &[]), "*FREE", peer, Duration::from_secs(5))
+                    .run(
+                        &tool,
+                        "c",
+                        CompileInputs::program("", &[], "*FREE"),
+                        peer,
+                        Duration::from_secs(5)
+                    )
                     .is_err(),
                 "{script}"
             );
@@ -591,8 +720,7 @@ mod tests {
                 .run(
                     &tool,
                     "c",
-                    ("", &[]),
-                    "*FREE",
+                    CompileInputs::program("", &[], "*FREE"),
                     peer,
                     Duration::from_millis(100)
                 )
@@ -606,7 +734,13 @@ mod tests {
             || {
                 assert!(
                     config
-                        .run(&tool, "c", ("", &[]), "*FREE", peer, Duration::from_secs(5))
+                        .run(
+                            &tool,
+                            "c",
+                            CompileInputs::program("", &[], "*FREE"),
+                            peer,
+                            Duration::from_secs(5)
+                        )
                         .is_err()
                 );
             },
@@ -614,7 +748,13 @@ mod tests {
         let (_directory, tool, config, peer) =
             fixture("head -c 200000 /dev/zero; cp /bin/true program");
         let (_, diagnostics) = config
-            .run(&tool, "c", ("", &[]), "*FREE", peer, Duration::from_secs(5))
+            .run(
+                &tool,
+                "c",
+                CompileInputs::program("", &[], "*FREE"),
+                peer,
+                Duration::from_secs(5),
+            )
             .unwrap();
         assert!(diagnostics.ends_with("[Diagnostics truncated]"));
         assert!(diagnostics.len() < 132000);

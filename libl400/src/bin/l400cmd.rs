@@ -63,6 +63,7 @@ const COMMAND_BINARIES: &[&str] = &[
     "CHGCURLIB",
     "RNMOBJ",
     "CRTPGM",
+    "CRTCMOD",
     "CRTCLPGM",
     "CRTCBLPGM",
     "CALL",

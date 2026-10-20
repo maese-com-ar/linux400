@@ -1,11 +1,20 @@
 # Linux/400 — Estado del producto
 
-Revisión: 2026-10-19. Linux/400 dispone de una base de ejecución y desarrollo integrada. La distribución completa permanece en construcción conforme al [plan de implementación](plan/implementation_plan.md).
+Revisión: 2026-10-20. Linux/400 dispone de una base de ejecución y desarrollo integrada. La distribución completa permanece en construcción conforme al [plan de implementación](plan/implementation_plan.md).
 
 [Corrección de alcance Cloud](plan/cloud-validation-scope-correction-20261019.md):
 los gates heredados UID/mensajes usaron Docker pese a la restricción de esta fase.
 Se preservan sus resultados y se corrigen las afirmaciones de «sin contenedores»;
 la validación actual excluye esos drivers. No aceptación instalada/full.
+
+[D07R](architecture/D07R-catalog-c-modules.md), metadata76, integra CRTCMOD
+y CRTPGM con fuente principal y MODULE explícitos. Worker/catálogo propios,
+source/include/dependency IDs y hashes, autoridad actual y generación destino
+revalidados antes de publicar; reemplazo conserva identidad/grants y errores
+conservan PGM anterior. Módulos no ejecutables, copy/rename/delete journaled,
+CL/C/CLI, listados y reinicio verificados.1116 Rust/90Python y native34 PASS;
+regresiones/RC/helper cache5 completados20/10 tras recuperación de Cloud, sin
+repetir core-v2/native-v3. No binder sin fuente, SRVPGM/byref/ILE/ISO integral.
 
 [D07Q](architecture/D07Q-native-c-modules.md) implementa módulos C relocatables
 y enlace estático explícito con snapshots privados y fingerprints ordenados.

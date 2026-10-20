@@ -18,7 +18,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 75;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 76;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -31,20 +31,21 @@ impl CommandMetadata {
             | "CRTCMD" | "STRSQL" | "DLTLIB" | "CRTOUTQ" | "CHGOBJOWN" | "DLTOUTQ"
             | "L400RNMOUTQ" | "DLTSPLF" | "CHGSPLFA" | "DSPFFD" | "CRTSRCPF" | "WRKMBRPDM"
             | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM" | "OVRDBF"
-            | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCBLPGM" | "CALL"
-            | "SNDPGMMSG" | "RCVMSG" | "DSPMSG" | "SNDRPY" | "L400ACKMSG" | "L400DLTMSG"
-            | "L400RTNMSG" | "L400WAITMSG" | "L400DSPGRANT" | "L400CRTWTR" | "WRKWTR"
-            | "L400RUNWTR" | "L400STARTWTR" | "L400DSPDEF" | "L400DLTCLS" | "L400DLTJOBD"
-            | "L400DSPLEG" | "L400RCVLEG" | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD"
-            | "L400CRTJOBQ" | "L400ADDSBSD" | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE"
-            | "L400DLTSBSD" | "L400DLTJOBQ" | "L400DSPCUR" | "L400CTLCUR" | "L400DSPSER"
-            | "L400CTLSER" | "L400CHGBUD" | "L400DSPBUD" | "L400CRTRTG" | "L400DSPRTG"
-            | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS" | "L400DSPCLS"
-            | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR"
-            | "L400AUTPLAN" | "L400DSPSESSIONLOG" | "L400DSPWAIT" | "L400DSPJRN" | "L400JRNRCV"
-            | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ"
-            | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ"
-            | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG" => "L2",
+            | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCMOD" | "CRTCBLPGM"
+            | "CALL" | "SNDPGMMSG" | "RCVMSG" | "DSPMSG" | "SNDRPY" | "L400ACKMSG"
+            | "L400DLTMSG" | "L400RTNMSG" | "L400WAITMSG" | "L400DSPGRANT" | "L400CRTWTR"
+            | "WRKWTR" | "L400RUNWTR" | "L400STARTWTR" | "L400DSPDEF" | "L400DLTCLS"
+            | "L400DLTJOBD" | "L400DSPLEG" | "L400RCVLEG" | "L400WRKSBS" | "L400DSPSBS"
+            | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD" | "L400ADDJOBQE" | "L400RMVSBSD"
+            | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ" | "L400DSPCUR" | "L400CTLCUR"
+            | "L400DSPSER" | "L400CTLSER" | "L400CHGBUD" | "L400DSPBUD" | "L400CRTRTG"
+            | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS"
+            | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR"
+            | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPSESSIONLOG" | "L400DSPWAIT"
+            | "L400DSPJRN" | "L400JRNRCV" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF"
+            | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB"
+            | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB"
+            | "DSPJOBLOG" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -76,6 +77,10 @@ impl CommandMetadata {
             ],
             "WRKCMD" => &["WRKCMD CMD(WRK*)", "WRKCMD AUTH(*ALL)"],
             "CALL" => &["CALL PGM(QGPL/HELLO)"],
+            "CRTCMOD" => &["CRTCMOD MODULE(QGPL/HELPER) SRCFILE(QGPL/QCSRC) SRCMBR(HELPER)"],
+            "CRTPGM" => {
+                &["CRTPGM PGM(QGPL/HELLO) SRCFILE(QGPL/QCSRC) SRCMBR(MAIN) MODULE(QGPL/HELPER)"]
+            }
             "SBMJOB" => &["SBMJOB CMD(WRKSYSSTS) JOB(MYSTS) JOBQ(QBATCH)"],
             "WRKUSRJOB" => &["WRKUSRJOB USER(*CURRENT)", "WRKUSRJOB USER(*ALL)"],
             "PWRDWNSYS" => &["PWRDWNSYS OPTION(*RESTART) CONFIRM(*YES)"],
@@ -875,6 +880,40 @@ const CLPGM_PARAMS: &[CommandParameter] = &[
         default: "",
     },
 ];
+const fn c_program_parameters() -> [CommandParameter; CLPGM_PARAMS.len() + 1] {
+    let mut result = [CLPGM_PARAMS[0]; CLPGM_PARAMS.len() + 1];
+    let mut index = 0;
+    while index < CLPGM_PARAMS.len() {
+        result[index] = CLPGM_PARAMS[index];
+        index += 1;
+    }
+    result[index] = CommandParameter {
+        name: "MODULE",
+        type_: "CHAR",
+        required: false,
+        values: "1..8 explicit LIB/MODULE C dependencies; main source required",
+        default: "",
+    };
+    result
+}
+const CPGM_PARAMS: [CommandParameter; CLPGM_PARAMS.len() + 1] = c_program_parameters();
+const fn c_module_parameters() -> [CommandParameter; CLPGM_PARAMS.len()] {
+    let mut result = [CLPGM_PARAMS[0]; CLPGM_PARAMS.len()];
+    let mut index = 0;
+    while index < result.len() {
+        result[index] = CLPGM_PARAMS[index];
+        index += 1;
+    }
+    result[0] = CommandParameter {
+        name: "MODULE",
+        type_: "QUAL",
+        required: true,
+        values: "LIB/MODULE; native C relocatable, not callable",
+        default: "",
+    };
+    result
+}
+const CMOD_PARAMS: [CommandParameter; CLPGM_PARAMS.len()] = c_module_parameters();
 const CBLPGM_PARAMS: &[CommandParameter] = &[
     CLPGM_PARAMS[0],
     CLPGM_PARAMS[1],
@@ -4133,9 +4172,15 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "CRTPGM",
-        text: "Create C program from source (Linux/400)",
+        text: "Create C program from source and optional static C modules (Linux/400)",
         authority: "*CHANGE",
-        parameters: CLPGM_PARAMS,
+        parameters: &CPGM_PARAMS,
+    },
+    CommandMetadata {
+        name: "CRTCMOD",
+        text: "Create non-executable native C module from source (Linux/400)",
+        authority: "*CHANGE",
+        parameters: &CMOD_PARAMS,
     },
     CommandMetadata {
         name: "CRTCLPGM",
@@ -4436,6 +4481,7 @@ mod tests {
         "CHGCURLIB",
         "RNMOBJ",
         "CRTPGM",
+        "CRTCMOD",
         "CRTCLPGM",
         "CRTCBLPGM",
         "CALL",

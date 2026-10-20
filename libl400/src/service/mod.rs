@@ -878,7 +878,10 @@ impl Session {
             return Response::status("CPF0006", error);
         }
         let mut raw = request.arguments.join(" ");
-        if matches!(command.as_str(), "CRTPGM" | "CRTCLPGM" | "CRTCBLPGM") {
+        if matches!(
+            command.as_str(),
+            "CRTPGM" | "CRTCMOD" | "CRTCLPGM" | "CRTCBLPGM"
+        ) {
             let result = crate::context::with_context(&self.context, || {
                 self.toolchain
                     .as_ref()
@@ -1600,6 +1603,7 @@ fn execute_request_inner(
         command.as_str(),
         "CRTLIB"
             | "CRTPGM"
+            | "CRTCMOD"
             | "CRTCLPGM"
             | "CRTCBLPGM"
             | "CRTSRCPF"
