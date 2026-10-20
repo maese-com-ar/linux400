@@ -1,5 +1,14 @@
 # Linux/400 — Estado del producto
 
+[D05BG](architecture/D05BG-dtaq-capacity.md) añade MAXENTRIES opcional por DTAQ
+sled FIFO/keyed, compartido entre claves y productores. Llena rechaza antes del
+efecto; recepción libera lugar; legado permanece sin atributo ni migración.
+Metadata81, TUI y backup de componente conservan capacidad. PASS1176Rust/90Python,
+73checks nuevos y216regresiones; RC43.560sPASS/22artefactos/restore independiente en cierre.
+Cuotas globales/perfil/bytes y F05–F13 siguen parciales, sin aceptación ISO/ARM64/
+full/PG/Oracle. GitHub suspendido por401, cuotas desconocidas, integración develop.
+
+
 [D05BF](architecture/D05BF-dtaq-entry-limit.md) añade el límite opcional
 CRTDTAQ MAXLEN por entrada en FIFO/keyed sled: rechazo previo al efecto, definición
 canónica revalidada y preservación en el backup de componente. Omisión conserva

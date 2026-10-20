@@ -170,6 +170,7 @@ fn queue_layout(c: &CatalogEntry) -> io::Result<Option<usize>> {
         return Err(invalid("Only FIFO1/keyed2 DTAQ layout supported"));
     }
     super::limits::decode(attr(super::limits::ATTRIBUTE)).map_err(invalid)?;
+    super::capacity::decode(attr(super::capacity::ATTRIBUTE)).map_err(invalid)?;
     Ok(length)
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -329,7 +330,12 @@ struct Logical {
     payload_bytes: u64,
     sha256: String,
 }
-fn logical(path: &Path, key_length: Option<usize>, maximum: Option<usize>) -> io::Result<Logical> {
+fn logical(
+    path: &Path,
+    key_length: Option<usize>,
+    maximum: Option<usize>,
+    capacity: Option<usize>,
+) -> io::Result<Logical> {
     let conf = fs::read(path.join("conf"))?;
     if conf.len() != CONFIG.len() + 4 || !conf.starts_with(CONFIG) {
         return Err(invalid(
@@ -381,7 +387,10 @@ fn logical(path: &Path, key_length: Option<usize>, maximum: Option<usize>) -> io
         payload_bytes = payload_bytes
             .checked_add((key.len() + value.len()) as u64)
             .ok_or_else(|| invalid("Logical byte overflow"))?;
-        if entries > MAX_ENTRIES || payload_bytes > MAX_LOGICAL {
+        if entries > MAX_ENTRIES
+            || capacity.is_some_and(|n| entries > n)
+            || payload_bytes > MAX_LOGICAL
+        {
             return Err(invalid("DTAQ logical validation capacity exceeded"));
         }
         hash.update((key.len() as u64).to_be_bytes());
@@ -645,7 +654,14 @@ pub fn capture(root: &Path, queue: &str, output: &Path) -> io::Result<Summary> {
             .map(Vec::as_slice),
     )
     .map_err(invalid)?;
-    let logical = logical(checked.path(), key_length, maximum)?;
+    let capacity = super::capacity::decode(
+        catalog[1]
+            .attributes
+            .get(super::capacity::ATTRIBUTE)
+            .map(Vec::as_slice),
+    )
+    .map_err(invalid)?;
+    let logical = logical(checked.path(), key_length, maximum, capacity)?;
     let _validation_lock = lock_validated_stage(&private_dir(checked.path())?)?;
     let (identity, profile_bindings) = observed_identity(&catalog, &[])?;
     let manifest = Manifest {
@@ -788,7 +804,16 @@ fn materialize(loaded: &mut Loaded, stage: &Path) -> io::Result<()> {
             .map(Vec::as_slice),
     )
     .map_err(invalid)?;
-    if logical(stage, loaded.manifest.logical.key_length, maximum)? != loaded.manifest.logical {
+    let capacity = super::capacity::decode(
+        loaded.manifest.catalog[1]
+            .attributes
+            .get(super::capacity::ATTRIBUTE)
+            .map(Vec::as_slice),
+    )
+    .map_err(invalid)?;
+    if logical(stage, loaded.manifest.logical.key_length, maximum, capacity)?
+        != loaded.manifest.logical
+    {
         return Err(invalid("DTAQ logical content differs"));
     }
     Ok(())

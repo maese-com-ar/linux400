@@ -1,4 +1,5 @@
 pub mod backup;
+mod capacity;
 mod fifo;
 mod keyed;
 mod limits;
@@ -45,6 +46,8 @@ pub enum DtaqError {
     ReceiveLimit,
     #[error("Entry exceeds configured DTAQ MAXLEN; no mutation")]
     EntryLength,
+    #[error("DTAQ MAXENTRIES reached; no mutation")]
+    Full,
     #[error("Queue Empty")]
     Empty,
     #[error("Storage Error: {0}")]
@@ -63,6 +66,7 @@ pub struct DataQueue {
     storage: DataQueueStorage,
     key_length: Option<usize>,
     entry_maximum: Option<usize>,
+    entry_capacity: Option<usize>,
     health: std::sync::Arc<std::sync::Mutex<bool>>,
 }
 
@@ -99,7 +103,7 @@ fn decode_queue_key(raw: &[u8]) -> Result<u64, DtaqError> {
 }
 
 pub fn crtdtaq(lib_path: &Path, name: &str) -> Result<DataQueue, DtaqError> {
-    create_queue(lib_path, name, None, None)
+    create_queue(lib_path, name, None, None, None)
 }
 pub fn crtdtaq_keyed(
     lib_path: &Path,
@@ -111,7 +115,7 @@ pub fn crtdtaq_keyed(
             "Key length must be 1..256 bytes".into(),
         ));
     }
-    create_queue(lib_path, name, Some(key_length), None)
+    create_queue(lib_path, name, Some(key_length), None, None)
 }
 /// Explicit immutable entry-length limit for a new sled FIFO or keyed queue.
 /// Existing parameterless constructors retain their legacy behavior.
@@ -121,7 +125,24 @@ pub fn crtdtaq_bounded(
     key_length: Option<usize>,
     maximum: usize,
 ) -> Result<DataQueue, DtaqError> {
-    create_queue(lib_path, name, key_length, Some(maximum))
+    create_queue(lib_path, name, key_length, Some(maximum), None)
+}
+
+/// Optional entry-length bound with an explicit immutable live-entry capacity.
+pub fn crtdtaq_with_capacity(
+    lib_path: &Path,
+    name: &str,
+    key_length: Option<usize>,
+    entry_maximum: Option<usize>,
+    maximum_entries: usize,
+) -> Result<DataQueue, DtaqError> {
+    create_queue(
+        lib_path,
+        name,
+        key_length,
+        entry_maximum,
+        Some(maximum_entries),
+    )
 }
 
 fn create_queue(
@@ -129,8 +150,10 @@ fn create_queue(
     name: &str,
     key_length: Option<usize>,
     entry_maximum: Option<usize>,
+    entry_capacity: Option<usize>,
 ) -> Result<DataQueue, DtaqError> {
     limits::validate(entry_maximum)?;
+    capacity::validate(entry_capacity)?;
     if key_length.is_some_and(|n| !(1..=256).contains(&n)) {
         return Err(DtaqError::InvalidType(
             "Key length must be 1..256 bytes".into(),
@@ -154,9 +177,11 @@ fn create_queue(
     }
 
     let backend = default_storage_backend();
-    if (key_length.is_some() || entry_maximum.is_some()) && backend != StorageBackend::Sled {
+    if (key_length.is_some() || entry_maximum.is_some() || entry_capacity.is_some())
+        && backend != StorageBackend::Sled
+    {
         return Err(DtaqError::InvalidType(
-            "Keyed or MAXLEN DTAQ requires sled; no backend fallback".into(),
+            "Keyed or configured DTAQ limits require sled; no backend fallback".into(),
         ));
     }
     // Registration precedes cache acquisition, so close sees constructing as
@@ -172,6 +197,9 @@ fn create_queue(
     }
     if let Some(maximum) = entry_maximum {
         write_u32_attr(&target, limits::ATTRIBUTE, maximum as u32)?;
+    }
+    if let Some(maximum) = entry_capacity {
+        write_u32_attr(&target, capacity::ATTRIBUTE, maximum as u32)?;
     }
     catalog_object(&target, "*DTAQ", Some("DTAQ"), Some("Data queue"))?;
     write_storage_backend(&target, backend)?;
@@ -189,6 +217,7 @@ fn create_queue(
         health,
         key_length,
         entry_maximum,
+        entry_capacity,
         path: target,
         name: name.to_string(),
         backend,
@@ -204,6 +233,7 @@ impl DataQueue {
         require_queue_authority(path, crate::auth::L400Authority::Use)?;
         let key_length = keyed::length(path)?;
         let entry_maximum = limits::read(path)?;
+        let entry_capacity = capacity::read(path)?;
         let format = crate::storage::read_u32_attr(path, L400_DATA_FORMAT_VERSION_ATTR)?;
         if (key_length.is_some() && format != Some(2))
             || (key_length.is_none() && format.is_some_and(|v| v != L400_DATA_FORMAT_VERSION))
@@ -213,9 +243,11 @@ impl DataQueue {
             ));
         }
         let backend = read_storage_backend(path)?.unwrap_or(default_storage_backend());
-        if (key_length.is_some() || entry_maximum.is_some()) && backend != StorageBackend::Sled {
+        if (key_length.is_some() || entry_maximum.is_some() || entry_capacity.is_some())
+            && backend != StorageBackend::Sled
+        {
             return Err(DtaqError::InvalidType(
-                "Keyed or MAXLEN DTAQ requires sled; no backend fallback".into(),
+                "Keyed or configured DTAQ limits require sled; no backend fallback".into(),
             ));
         }
         let health = keyed::health(path)?;
@@ -227,6 +259,7 @@ impl DataQueue {
         Ok(DataQueue {
             key_length,
             entry_maximum,
+            entry_capacity,
             health,
             path: path.to_path_buf(),
             name: path

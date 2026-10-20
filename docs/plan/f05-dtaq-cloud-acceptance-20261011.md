@@ -59,6 +59,14 @@ valida/preserva en backup manifest1/restore fresco mismo dominio. Metadata80;
 agregadas/globales, número de entradas, fairness, otros backends, transacciones y
 aceptación instalada permanecen pendientes; [contrato](../architecture/D05BF-dtaq-entry-limit.md).
 
+D05BG (20/10) añade MAXENTRIES opcional1..4096 por DTAQ sled, compartido entre
+claves/productores. Límite lógico separado de MAXLEN; rechaza llena antes de
+allocator/efecto sin poison/evicción; sólo consumo libera lugar. Legado no se
+adopta. Metadata81, DSPDTAQ/TUI y backupmanifest1 validan/preservan capacidad.
+PASS1176Rust/90Python,73checks nuevos y216regresiones, incluido8peers/160envíos/
+7lugares. Cuotas globales/perfil/bytes, otros backends, fairness, transacciones y
+aceptación instalada siguen pendientes; [contrato](../architecture/D05BG-dtaq-capacity.md).
+
 ## Lo que aún impide cerrar F05
 
 No queda solamente aceptación externa G05. El maestro continúa exigiendo:

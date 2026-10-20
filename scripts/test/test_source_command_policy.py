@@ -112,7 +112,7 @@ def main():
                 finally:
                     restore(p, saved)
 
-            check('nine registered source commands retain shared metadata80', all(os.getxattr(rt.root / 'QSYS' / name, 'user.l400.cmd.schema') == b'80' for name, _, _ in operations))
+            check('nine registered source commands retain shared metadata81', all(os.getxattr(rt.root / 'QSYS' / name, 'user.l400.cmd.schema') == b'81' for name, _, _ in operations))
             cmd = rt.root / 'QSYS/CPYSRCF'
             cmd_saved = attrs(cmd)
             copy_args = ['FROMFILE(QGPL/SRC)', 'FROMMBR(BASE)', 'TOFILE(QGPL/DST)', 'TOMBR(TAMPER)']
@@ -189,7 +189,7 @@ def main():
                 write('authorized internal source write\n')
                 check('existing internal READ/WRITE use file rights without unrelated ADDPFM CMD dependency', read()['tables'][0]['rows'][0][0] == 'authorized internal source write\n')
             finally:
-                os.setxattr(qsys / 'ADDPFM', 'user.l400.cmd.schema', b'80')
+                os.setxattr(qsys / 'ADDPFM', 'user.l400.cmd.schema', b'81')
             rev = read()['tables'][0]['rows'][0][1]
             before = snapshot(lib)
             call('CHGPFM', 'FILE(QGPL/SRC)', 'MBR(BASE)', 'REVISION(stale)', "TEXT('no')", success=False)

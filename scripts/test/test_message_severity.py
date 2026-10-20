@@ -40,7 +40,7 @@ def main():
         with PrivateRuntime(binaries) as runtime:
             call = runtime.call
             message_path = runtime.root / '.messages/state.json'
-            check('shared prompt metadata80 includes SEV on send and definition', os.getxattr(runtime.root / 'QSYS/SNDPGMMSG', 'user.l400.cmd.schema') == b'80' and 'SEV' in [p['PARAMETER'] for p in runtime.metadata('SNDPGMMSG')] and 'SEV' in [p['PARAMETER'] for p in runtime.metadata('ADDMSGD')])
+            check('shared prompt metadata81 includes SEV on send and definition', os.getxattr(runtime.root / 'QSYS/SNDPGMMSG', 'user.l400.cmd.schema') == b'81' and 'SEV' in [p['PARAMETER'] for p in runtime.metadata('SNDPGMMSG')] and 'SEV' in [p['PARAMETER'] for p in runtime.metadata('ADDMSGD')])
             # Native old fragments have genuine previous-format IDs/receipts.
             # Reconstruct those synthetic objects only while this private daemon is stopped.
             call('CRTMSGQ', 'MSGQ(QGPL/LEGACYQ)')

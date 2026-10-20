@@ -174,7 +174,7 @@ fn command_fields(command: &str, raw: &str) -> Result<BTreeMap<String, String>> 
         "DSPPFM" | "ADDPFM" => &["FILE", "LIB", "MBR"],
         "WRTPFM" => &["FILE", "LIB", "MBR", "KEY", "DATA"],
         "CLRPFM" => &["FILE", "LIB", "MBR", "CONFIRM"],
-        "CRTDTAQ" => &["DTAQ", "LIB", "SEQ", "KEYLEN", "MAXLEN"],
+        "CRTDTAQ" => &["DTAQ", "LIB", "SEQ", "KEYLEN", "MAXLEN", "MAXENTRIES"],
         "SNDDTAQ" => &["DTAQ", "LIB", "MSG", "DATAHEX", "OBJID", "KEYHEX"],
         "RCVDTAQ" => &[
             "DTAQ", "LIB", "WAIT", "OBJID", "KEYHEX", "KEYORDER", "PEEK", "RCVFMT", "MAXLEN",
@@ -329,6 +329,10 @@ pub(crate) fn display_queue(raw: &str) -> Result<crate::service::CommandOutput> 
     }
     if let Some(maximum) = queue.maximum_entry_length().map_err(backend)? {
         columns.push("MAX_ENTRY_LENGTH".into());
+        metadata.push(Some(maximum.to_string()));
+    }
+    if let Some(maximum) = queue.maximum_entries().map_err(backend)? {
+        columns.push("MAX_ENTRIES".into());
         metadata.push(Some(maximum.to_string()));
     }
     Ok(crate::service::CommandOutput {
@@ -787,6 +791,13 @@ pub fn execute(command: &str, raw: &str) -> Result<String> {
             }
         }
         "CRTDTAQ" => {
+            let capacity = fields
+                .get("MAXENTRIES")
+                .map(|v| v.parse::<usize>().map_err(invalid))
+                .transpose()?;
+            if capacity.is_some_and(|n| !(1..=4096).contains(&n)) {
+                return Err(invalid("CRTDTAQ MAXENTRIES must be 1..4096"));
+            }
             let maximum = fields
                 .get("MAXLEN")
                 .map(|v| v.parse::<usize>().map_err(invalid))
@@ -808,14 +819,18 @@ pub fn execute(command: &str, raw: &str) -> Result<String> {
                 }
             };
             let (library, name) = creation_target(&path)?;
-            match (key_length, maximum) {
-                (key, Some(maximum)) => {
+            match (capacity, key_length, maximum) {
+                (Some(capacity), key, maximum) => {
+                    crate::dtaq::crtdtaq_with_capacity(library, name, key, maximum, capacity)
+                        .map_err(backend)?;
+                }
+                (None, key, Some(maximum)) => {
                     crate::dtaq::crtdtaq_bounded(library, name, key, maximum).map_err(backend)?;
                 }
-                (Some(key), None) => {
+                (None, Some(key), None) => {
                     crate::dtaq::crtdtaq_keyed(library, name, key).map_err(backend)?;
                 }
-                (None, None) => {
+                (None, None, None) => {
                     crate::dtaq::crtdtaq(library, name).map_err(backend)?;
                 }
             }

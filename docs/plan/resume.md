@@ -1,5 +1,41 @@
 # Punto de reanudación
 
+## D05BG — Capacidad de entradas DTAQ,20/10/2026,sólo local
+
+Base `42e99d78f50ee8834ee3f62bc50e7eaf77003b63`,tree
+`f30a761586eb3915e7358369c6781ab16e4c9445`,694archivos limpio.
+[D05BG](../architecture/D05BG-dtaq-capacity.md) cubre otro límite original
+R06/F05: MAXENTRIES opcional1..4096 sobre FIFO/keyed sled existente, compartido
+entre claves/productores. Conteo derivado bajo lock de salud, acotado a cap+1;
+llena rechaza antes de ID/inserción/flush sin poison/evicción/bloqueo del emisor.
+Peek/buffer/ID fallidos no liberan lugar; consumo sí. Metadata canónica revalidada,
+sobrecapacidad rechaza sin repair. Omisión conserva legado/MAXLEN-only sin adoptar.
+Metadata80→81, CMD vigente/*USE para nueva creación; DSPDTAQ/TUI opcionalMAX_ENTRIES,
+backupmanifest1 valida/preserva capacidad/ID/bytes/allocator. No cuota global/
+perfil/bytes ni equivalencia SIZE IBM; límites8MiB/64MiB del backup siguen.
+
+PASS1176Rust/90Python/fmt/build/Clippy/terminal;73checks nuevos, runtime/CLI/alias/
+Ccanary/CL/GnuCOBOL/TUI/reinicio/backup/restore. Ocho peers160envíos cap7:
+7aceptados/153rechazos sin gaps; recibir uno libera uno. PASS216regresiones
+FIFO35/wait40/keyed43/CL51/backup47. RC43.560sPASS y22artefactos antes/después/extracción,
+commit+restore independiente fullbase/delta/fsck/blobs/modos/SHA en cierre.
+Baseline/nativo69D05BF no repetidos. Assert inicial de edición esperaba otro
+nombre de constante; corregido usando COMMAND_METADATA_SCHEMA_VERSION existente,
+resguardo de4archivos verificado. Ningún gate final fallido ni controles omitidos.
+
+Presupuesto64MiB acreditado antes de editar, reservas256MiBworkspace/512MiBtmp;
+sin limpieza nueva.42e99/86cef/7afd/bd45189,81archivos de historia/77checkpoints
+previos,101copias antiguas,sets19/20/21recuperados,21FIRST/21sourcepolicy/21DTAARA/
+22D05BF,18salidas congeladas,otroscheckouts/refs yrescate parcial preservados.
+54commits originales faltantes siguen faltantes. F05–F13/quotas globales/recursos/
+registry/políticas/recovery/retención/writers/ABI/transacciones/migración/lenguajes/
+ILE/SRVPGM/RPG/SQL/DSPF/PRTF/admin/mantenimiento firmado siguen parciales;sin v2.
+No ARM64 protegido/root0/foreignUID/full/PG actual/ISO completa/Oracle/LLVM.
+GitHub/API/cuotas/fetch/push/PR/CI/auth suspendidos por401;PATCH PR17 pendiente
+no intentado,cuotas desconocidas,develop. Sin credenciales/acceso/host/seguridad/
+instalar/contenedores/Andrex/main/merge/force/tag/release/deploy/Oracle dispatch.
+
+
 ## D05BF — MAXLEN por entrada DTAQ, 20/10/2026, sólo local
 
 Base `86cef3c2c0d1871f4e0504dbfb037a6ee9f68ed4`, tree

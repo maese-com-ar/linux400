@@ -188,6 +188,8 @@ impl DataQueue {
             ));
         }
         self.check_entry_definition()?;
+        self.check_capacity_definition()?;
+        self.capacity_count()?;
         Ok(guard)
     }
     pub fn send_keyed(&self, key: &[u8], data: &[u8]) -> Result<(), DtaqError> {
@@ -218,6 +220,7 @@ impl DataQueue {
             return Err(DtaqError::Cancelled);
         }
         self.check_entry_length(data.len())?;
+        self.require_entry_space()?;
         let effect = (|| {
             let id = db.generate_id()?;
             let mut stored = key.to_vec();

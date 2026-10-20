@@ -26,6 +26,7 @@ struct QueueView {
     messages: Vec<DtaqMessage>,
     key_length: Option<usize>,
     entry_maximum: Option<usize>,
+    entry_capacity: Option<usize>,
     key_hex: Option<String>,
     key_order: KeyOrder,
 }
@@ -37,12 +38,16 @@ impl QueueView {
         }
         let metadata = &response.tables[0];
         let entries = &response.tables[1];
-        let bounded = metadata.columns.last().map(String::as_str) == Some("MAX_ENTRY_LENGTH");
-        let base = &metadata.columns[..metadata.columns.len().saturating_sub(usize::from(bounded))];
+        let capacity = metadata.columns.last().map(String::as_str) == Some("MAX_ENTRIES");
+        let remaining =
+            &metadata.columns[..metadata.columns.len().saturating_sub(usize::from(capacity))];
+        let bounded = remaining.last().map(String::as_str) == Some("MAX_ENTRY_LENGTH");
+        let base = &remaining[..remaining.len().saturating_sub(usize::from(bounded))];
         let keyed = base == ["DTAQ", "ID", "COUNT", "KEYLEN", "KEYHEX", "KEYORDER"];
         if (!keyed && base != ["DTAQ", "ID", "COUNT"])
             || metadata.rows.len() != 1
-            || metadata.rows[0].len() != (if keyed { 6 } else { 3 }) + usize::from(bounded)
+            || metadata.rows[0].len()
+                != (if keyed { 6 } else { 3 }) + usize::from(bounded) + usize::from(capacity)
         {
             return Err(invalid());
         }
@@ -51,6 +56,16 @@ impl QueueView {
             let raw = field(if keyed { 6 } else { 3 })?;
             let n = raw.parse::<usize>().map_err(|_| invalid())?;
             if !(1..=64512).contains(&n) || raw != n.to_string() {
+                return Err(invalid());
+            }
+            Some(n)
+        } else {
+            None
+        };
+        let entry_capacity = if capacity {
+            let raw = field((if keyed { 6 } else { 3 }) + usize::from(bounded))?;
+            let n = raw.parse::<usize>().map_err(|_| invalid())?;
+            if !(1..=4096).contains(&n) || raw != n.to_string() {
                 return Err(invalid());
             }
             Some(n)
@@ -107,7 +122,8 @@ impl QueueView {
         if keyed && key_hex.is_none() && count != 0 {
             return Err(invalid());
         }
-        if count != entries.rows.len() || count > 1024 {
+        if count != entries.rows.len() || count > 1024 || entry_capacity.is_some_and(|n| count > n)
+        {
             return Err(invalid());
         }
         let mut messages = vec![];
@@ -186,6 +202,7 @@ impl QueueView {
             messages,
             key_length,
             entry_maximum,
+            entry_capacity,
             key_hex,
             key_order,
         })
@@ -634,13 +651,16 @@ impl DataQueueViewer {
             Line::from(vec![
                 format!("Source: {}. Options: 5=Display message.", source_label).into(),
             ]),
-            Line::from(
-                self.view
-                    .as_ref()
-                    .and_then(|v| v.entry_maximum)
-                    .map(|n| format!("Opt  Key      Data          Entry max: {n} bytes"))
-                    .unwrap_or_else(|| "Opt  Key      Data".into()),
-            ),
+            Line::from({
+                let mut text = "Opt  Key      Data".to_string();
+                if let Some(n) = self.view.as_ref().and_then(|v| v.entry_maximum) {
+                    text.push_str(&format!("   Entry max: {n} bytes"));
+                }
+                if let Some(n) = self.view.as_ref().and_then(|v| v.entry_capacity) {
+                    text.push_str(&format!("   Max entries: {n}"));
+                }
+                text
+            }),
         ];
         let text = Text::from(lines);
 
@@ -968,6 +988,24 @@ mod tests {
             ..status("CPF0000", "queue")
         }
     }
+    #[test]
+    fn optional_capacity_is_canonical_complete_and_limits_selected_rows() {
+        let mut r = response("id", &[(1, b"a"), (2, b"b")]);
+        r.tables[0].columns.push("MAX_ENTRIES".into());
+        r.tables[0].rows[0].push(Some("2".into()));
+        assert_eq!(QueueView::decode(&r).unwrap().entry_capacity, Some(2));
+        for raw in ["1", "0", "4097", "02", "+2", ""] {
+            *r.tables[0].rows[0].last_mut().unwrap() = Some(raw.into());
+            assert!(QueueView::decode(&r).is_err(), "{raw}");
+        }
+        *r.tables[0].rows[0].last_mut().unwrap() = Some("2".into());
+        r.tables[0].columns.insert(3, "MAX_ENTRY_LENGTH".into());
+        r.tables[0].rows[0].insert(3, Some("4".into()));
+        assert_eq!(QueueView::decode(&r).unwrap().entry_capacity, Some(2));
+        r.tables[0].rows[0].pop();
+        assert!(QueueView::decode(&r).is_err());
+    }
+
     #[test]
     fn optional_entry_limit_is_complete_canonical_and_constrains_rows() {
         let mut r = response("id", &[(1, b"1234")]);

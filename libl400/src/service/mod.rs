@@ -934,9 +934,9 @@ impl Session {
         // The newly configured DTAQ bound requires its current shared CMD;
         // legacy parameterless creation keeps the existing dispatch contract.
         if command == "CRTDTAQ"
-            && crate::cl::parse_fields(&raw)
-                .ok()
-                .is_some_and(|fields| fields.contains_key("MAXLEN"))
+            && crate::cl::parse_fields(&raw).ok().is_some_and(|fields| {
+                fields.contains_key("MAXLEN") || fields.contains_key("MAXENTRIES")
+            })
             && let Err(error) = command_catalog::authorize_compiled(self, "CRTDTAQ")
         {
             return Response {

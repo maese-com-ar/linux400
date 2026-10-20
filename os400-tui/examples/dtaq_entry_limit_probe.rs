@@ -19,6 +19,7 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let endpoint = PathBuf::from(args.next().unwrap());
     let root = PathBuf::from(args.next().unwrap());
+    let capacity = args.next().map(|v| v.parse::<usize>().unwrap());
     assert_eq!(
         fs::read(root.join(".dtaq-entry-limit-fixture")).unwrap(),
         b"private own-UID entry limit fixture"
@@ -32,6 +33,12 @@ fn main() {
                 rendered.contains(&format!("Entry max: {maximum} bytes")),
                 "{rendered}"
             );
+            if let Some(capacity) = capacity {
+                assert!(
+                    rendered.contains(&format!("Max entries: {capacity}")),
+                    "{rendered}"
+                );
+            }
             println!("PASS {width}column {spec} shows configured entry maximum");
         }
     }
