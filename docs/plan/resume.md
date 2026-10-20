@@ -1,5 +1,54 @@
 # Punto de reanudación
 
+## D07AA — Comandos de línea de SEU, 20/10/2026, sólo local
+
+Baseb315a5a4cd7ab2753882758ebc63a807b6be71af,
+treeb3e32de9eae0764da919b8df33a9ff075995a75d,665archivos limpio. Revisados
+maestro/matriz F07/R08 y evidencia D07Y/Z: columnas/diagnósticos ya aceptados;
+el faltante siguiente era comandos de línea. Baseline de pantalla real confirmó
+F6 ignorado y D2 insertado en fuente. Preservados b315/6976/historia/bd45189.
+
+[D07AA](../architecture/D07AA-seu-line-commands.md): F6 modal permite I[n]/D[n]/R[n]
+y C[n]/M[n] Aline/Bline sobre buffer actual, n1..999/default1. Copia/mueve rangos
+con destino antes/después de fila existente, anclado a snapshot original. Rechaza
+rangos/argumentos/destinos inválidos y move sobre su rango; noops/cancelación/error
+no alteran cursor/dirty/undo. Valida plan de índices y tamaño UTF8+newlines antes
+de clonar payload, límite65536bytes/65537filas. D todo deja miembro vacío; copia
+UTF8/tabs exactos. Aplica una vez en memoria, conserva undo since-load/save y
+readonly, sin save/compile/CL automático. Guardado exige revisión y autoridad;
+stale/denegado/desconectado conserva buffer e impide compile. Ayuda80x24 completa.
+
+PASS1135Rust distintos (6nuevos)/90Python/fmt/build/Clippy/terminal y48nuevos
+checks nativos de las cinco operaciones, cursores/orden/defaults/case/UTF8/empty/
+límites/error/overlap/cancel/noop/readonly/undo. C real editado compila y ejecuta
+sentencias repetidas en el mismo job. Falla de compilación conserva PGM útil y
+D07Y diagnóstico; rebuild explícito corregido pasa. Revisión obsoleta/auth propia
+sintética/desconexión impiden guardar/compilar sin fallback. D07Z33/D07Y41/
+compilación86 PASS. RC42.799s PASS y17artefactos conservaron sus hashes;
+VALIDATION.json local. No FAIL final;
+baseline faltante separado. No repetición de módulos/PG/contenedores/restores
+viejos ni batch35s sin cambio aplicable.
+
+72archivos/68checkpoints previos,78copias físicas anteriores,10copias actuales
+nuevas+probe baseline=89copias físicas preservadas. Seis artefactos idénticos
+referencian copias previas verificadas sin modificarlas ni contarlas dos veces.
+Copiar61068624bytes dejó759115776antes del baseline, sobre presupuesto605028352
+y reserva256MiB. Fuentes/índices/historia/bd45189/b315/6976 intactos;54commits
+originales faltantes siguen faltantes. Nueva restauración sólo fullbase+delta.
+Metadata79/política2.6/tipos/CABI/lock/dependencias sin cambio; auditoría previa
+20/10 fechada con pendientes, sin nueva consulta/descarga.
+
+Queda desarrollo local útil autorizado: prompt de compilación PDM/SEU con opciones
+existentes de includes/módulos/listados, registros fuente/referencias/depuración,
+ABI/byref/ILE/SRVPGM/activación/RPG/SQL/DSPF/PRTF y otros parciales originales
+F05–F13. Esto se distingue de aceptación externa ARM64 protegido/CPYOBJ/
+RestrictSUIDSGID/root0/foreignUID/full/BPF/LSM/ZFS/cgroups/PG actual/ISO auth+C+
+jobs+install+persist+reboot/Oracle/LLVM, no ejecutada. R08/G07 no completos;
+no gramática IBM de prefijos/pares de marcadores ni v2 adicional. Mismo linux400
+Cloud; cero GitHub/API/cuotas/fetch/push/PR/CI/auth retry u otro acceso por401.
+Descripción PR17 PATCH previa no intentada/pendiente, develop. No merge/tag/
+deploy/contenedor/instalar/host/seguridad/accesos/Andrex; Oracle CI manual sin dispatch.
+
 ## D07Z — Edición fija por columnas y formato COBOL, 20/10/2026, sólo local
 
 Base6976a48c8124176016ef29190ace2a6126f701e0,

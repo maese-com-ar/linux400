@@ -13,6 +13,7 @@ use crate::screens::{Screen, ScreenId, ScreenResult, classic};
 use crate::style::*;
 use crate::widgets::help_bar::{CpfMessage, HelpAction, HelpBar};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+mod line_commands;
 
 pub struct StrSeu {
     read_only: bool,
@@ -34,6 +35,7 @@ pub struct StrSeu {
     find_mode: bool,
     goto_mode: bool,
     column_mode: bool,
+    line_command_mode: bool,
     overwrite: bool,
     cobol_fixed: bool,
     prompt_buffer: String,
@@ -89,6 +91,7 @@ impl StrSeu {
             find_mode: false,
             goto_mode: false,
             column_mode: false,
+            line_command_mode: false,
             overwrite: false,
             cobol_fixed: false,
             prompt_buffer: String::new(),
@@ -431,6 +434,26 @@ impl StrSeu {
         self.modified = true;
     }
 
+    fn prompt_active(&self) -> bool {
+        self.find_mode || self.goto_mode || self.column_mode || self.line_command_mode
+    }
+
+    fn apply_line_command(&mut self) {
+        match line_commands::apply(&self.lines, self.cursor_row, &self.prompt_buffer) {
+            Ok(Some(edit)) => {
+                self.begin_edit();
+                self.lines = edit.lines;
+                self.cursor_row = edit.row;
+                self.cursor_col = 0;
+                self.ensure_cursor_in_bounds();
+                self.status_msg =
+                    Some("CPF0000 Line command applied to buffer; save when ready.".into());
+            }
+            Ok(None) => self.status_msg = Some("CPF0000 Line command makes no change.".into()),
+            Err(error) => self.status_msg = Some(format!("CPF0006 Line command: {error}")),
+        }
+    }
+
     fn undo(&mut self) {
         if let Some(lines) = self.undo_snapshot.take() {
             self.lines = lines;
@@ -586,6 +609,9 @@ impl Screen for StrSeu {
                     "Insert toggles INS/OVR. OVR replaces or blanks ASCII cells without shifting the suffix.",
                     "OVR rejects Unicode/tabs/controls; Enter still splits a line. INS preserves normal text editing.",
                     "F8 selects COBOL *FREE/*FIXED for this editor's F14; the choice is not stored in member attributes.",
+                    "F6: I[n] insert blanks; D[n] delete rows; R[n] repeat current row.",
+                    "C[n]/M[n] Aline/Bline: copy/move n rows after/before that row.",
+                    "n=1..999; destinations use current buffer rows. F12 cancels entry.",
                     "F5 reloads; F12 returns without saving, after confirming changes.",
                     "On the discard prompt, Enter confirms and F12 keeps editing.",
                 ]
@@ -630,7 +656,7 @@ impl Screen for StrSeu {
             ),
             STYLE_NORMAL,
         );
-        if self.find_mode || self.goto_mode || self.column_mode {
+        if self.prompt_active() {
             let mut visible = String::new();
             let mut width = 0;
             let limit = usize::from(area.width.saturating_sub(16));
@@ -646,8 +672,10 @@ impl Screen for StrSeu {
                 "Find"
             } else if self.goto_mode {
                 "Go to line"
-            } else {
+            } else if self.column_mode {
                 "Column"
+            } else {
+                "Line cmd"
             };
             classic::line(
                 frame,
@@ -722,19 +750,22 @@ impl Screen for StrSeu {
         }
         self.status_msg = None;
 
-        if self.find_mode || self.goto_mode || self.column_mode {
+        if self.prompt_active() {
             return match key.code {
                 KeyCode::Enter => {
                     if self.find_mode {
                         self.find_next();
                     } else if self.goto_mode {
                         self.go_to_line();
-                    } else {
+                    } else if self.column_mode {
                         self.go_to_column();
+                    } else {
+                        self.apply_line_command();
                     }
                     self.find_mode = false;
                     self.goto_mode = false;
                     self.column_mode = false;
+                    self.line_command_mode = false;
                     self.prompt_buffer.clear();
                     ScreenResult::none()
                 }
@@ -742,6 +773,7 @@ impl Screen for StrSeu {
                     self.find_mode = false;
                     self.goto_mode = false;
                     self.column_mode = false;
+                    self.line_command_mode = false;
                     self.prompt_buffer.clear();
                     ScreenResult::none()
                 }
@@ -769,6 +801,7 @@ impl Screen for StrSeu {
                     | KeyCode::Insert
                     | KeyCode::Char(_)
                     | KeyCode::F(8)
+                    | KeyCode::F(6)
                     | KeyCode::F(14)
                     | KeyCode::F(17)
             )
@@ -827,6 +860,13 @@ impl Screen for StrSeu {
                 self.goto_mode = true;
                 self.prompt_buffer.clear();
                 self.status_msg = Some("Go to line:".to_string());
+                ScreenResult::none()
+            }
+            KeyCode::F(6) => {
+                self.line_command_mode = true;
+                self.prompt_buffer.clear();
+                self.status_msg =
+                    Some("I[n] D[n] R[n] | C[n]/M[n] Aline/Bline. Enter=Apply F12=Cancel".into());
                 ScreenResult::none()
             }
             KeyCode::F(19) => {
@@ -1039,7 +1079,7 @@ impl StrSeu {
             })
             .collect::<Vec<_>>();
         frame.render_widget(Paragraph::new(lines).style(STYLE_NORMAL), area);
-        if !self.find_mode && !self.goto_mode && !self.column_mode {
+        if !self.prompt_active() {
             let cursor_x = area.x
                 + 8
                 + (self.lines[self.cursor_row][..self.cursor_col]
@@ -1068,7 +1108,7 @@ impl StrSeu {
                 .render(frame, area);
             return;
         }
-        if self.find_mode || self.goto_mode || self.column_mode {
+        if self.prompt_active() {
             HelpBar::new()
                 .actions(vec![
                     HelpAction::new("Enter", "Confirm"),
@@ -1094,14 +1134,15 @@ impl StrSeu {
             .actions(vec![
                 HelpAction::new("F3", "Save"),
                 HelpAction::new("F5", "Reload"),
+                HelpAction::new("F6", "Lines"),
                 HelpAction::new("F13", "Line"),
                 HelpAction::new("F14", "Compile"),
                 HelpAction::new("F15", "Next"),
                 HelpAction::new("F18", "Prev"),
                 HelpAction::new("F16", "Find"),
                 HelpAction::new("Ins", "Mode"),
-                HelpAction::new("F19", "Column"),
-                HelpAction::new("F8", "Format"),
+                HelpAction::new("F19", "Col"),
+                HelpAction::new("F8", "Fmt"),
                 HelpAction::new("Ctrl-Z", "Undo"),
                 HelpAction::new("F12", "Cancel"),
             ])
@@ -1111,6 +1152,48 @@ impl StrSeu {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn modal_line_commands_preserve_invalid_cancelled_readonly_state_and_support_undo() {
+        use super::*;
+        let mut editor =
+            StrSeu::from_member_spec("QGPL", "SRC", "M.TXT", ScreenId::WrkMbrPdm, None);
+        editor.lines = vec!["A".into(), "B".into(), "C".into()];
+        editor.cursor_col = 1;
+        editor.handle_key(KeyEvent::from(KeyCode::F(6)));
+        for c in "BAD".chars() {
+            editor.handle_key(KeyEvent::from(KeyCode::Char(c)));
+        }
+        editor.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!((editor.cursor_row, editor.cursor_col), (0, 1));
+        assert!(!editor.modified);
+        assert!(editor.undo_snapshot.is_none());
+        editor.handle_key(KeyEvent::from(KeyCode::F(6)));
+        editor.handle_key(KeyEvent::from(KeyCode::Char('D')));
+        editor.handle_key(KeyEvent::from(KeyCode::F(12)));
+        assert!(!editor.modified);
+        assert_eq!(editor.lines, ["A", "B", "C"]);
+        editor.handle_key(KeyEvent::from(KeyCode::F(6)));
+        editor.handle_key(KeyEvent::from(KeyCode::Char('R')));
+        editor.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(editor.lines, ["A", "A", "B", "C"]);
+        assert_eq!((editor.cursor_row, editor.cursor_col), (1, 0));
+        assert!(editor.modified);
+        editor.handle_key(KeyEvent::from(KeyCode::F(15)));
+        assert!(
+            editor
+                .status_msg
+                .as_ref()
+                .unwrap()
+                .contains("Save and compile")
+        );
+        editor.handle_key(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL));
+        assert_eq!(editor.lines, ["A", "B", "C"]);
+        editor.read_only = true;
+        editor.handle_key(KeyEvent::from(KeyCode::F(6)));
+        assert!(!editor.line_command_mode);
+        assert!(editor.status_msg.as_ref().unwrap().contains("read only"));
+    }
+
     #[test]
     fn overwrite_blanks_without_shifting_and_undo_restores_source() {
         use super::*;

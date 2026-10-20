@@ -1,5 +1,11 @@
 # Linux/400 — Estado del producto
 
+[D07AA](architecture/D07AA-seu-line-commands.md) añade F6 en SEU para insertar,
+eliminar, repetir, copiar y mover rangos del buffer. Valida operación completa y
+tamaño antes de aplicar; conserva UTF8, undo y guardado con revisión/autoridad.
+Complementa columnas y diagnósticos, sin guardar ni compilar automáticamente.
+Opciones restantes, registros fecha/secuencia, depuración y F07 siguen parciales.
+
 [D07Z](architecture/D07Z-seu-fixed-columns.md) cubre edición acotada por columnas
 en SEU: INS/OVR, borrado sin desplazar el sufijo ASCII, posicionamiento y regla.
 F8 selecciona *FREE/*FIXED COBOL para F14 en ese editor, con guardado autorizado
