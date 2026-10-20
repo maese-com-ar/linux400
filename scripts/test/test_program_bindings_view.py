@@ -86,11 +86,12 @@ int main(void){const unsigned char cmd[]="DSPPGM PGM(QGPL/BOUND)";unsigned char 
             runtime.compile_member('VIEWC', c, 'C'); response = call('CALL', 'PGM(QGPL/VIEWC)')
             check('actual C result ABI reads captured entry from structured module table', 'STRUCTURED-BINDING-OK' in response['message'])
             runtime.compile_member('PLAIN', 'int main(void){return 0;}\n', 'C'); plain = rows(view('PLAIN'), 0)[0]
-            check('legacy plain constructor has recorded zero snapshots/modules rather than missing-record fallback', plain['INPUT_COUNT'] == '0' and plain['MODULE_COUNT'] == '0' and plain['RECORD_SCOPE'] == 'STATIC_CAPTURED_NOT_RESOLVED')
+            check('authenticated plain constructor captures main without inventing modules', plain['INPUT_COUNT'] == '1' and plain['MODULE_COUNT'] == '0' and plain['RECORD_SCOPE'] == 'STATIC_CAPTURED_NOT_RESOLVED' and rows(view('PLAIN'), 1)[0]['SOURCE'] == 'QGPL/CTXSRC(PLAIN)')
             with tempfile.TemporaryDirectory(prefix='l400-raw-view-') as d:
                 source_path = Path(d) / 'raw.c'; source_path.write_text(MAIN); raw = runtime.root / 'QGPL/RAWPGM'; env = dict(runtime.env, L400_LIB_PATH=str(binaries)); env.pop('L400_TOOLCHAIN_ARTIFACT_ONLY', None)
                 result = run([binaries / 'c400c', '--input', source_path, '--output', raw, '--include', runtime.root / 'QGPL/VSRC', '--link', runtime.root / 'QGPL/CLMOD', '--link', runtime.root / 'QGPL/CMOD'], env)
                 response = view('RAWPGM'); raw_modules = rows(response, 2)
+                check('genuine raw CLI constructor preserves zero input snapshots without inferring source identity', rows(response, 0)[0]['INPUT_COUNT'] == '0' and rows(response, 1) == [])
                 check('raw CLI static records show hashes and sizes without inventing catalog identities or CL ABI', result.returncode == 0 and len(raw_modules) == 2 and all(r['SCOPE'] == 'RAW_CAPTURED' and r['OBJECT'] == '' and r['OBJECT_ID'] == '' and r['ABI'] is None for r in raw_modules) and str(source_path) not in json.dumps(response))
             for fields in [['PGM(BOUND)'], ['PGM(QGPL/*)'], ['PGM(QGPL/BOUND)', 'DETAIL(*BASIC)'], ['PGM(QGPL/BOUND)', 'REPAIR(*YES)'], ['PGM(QGPL/BOUND)', 'DETAIL(*BINDING)', 'DETAIL(*BINDING)']]:
                 rejected = call('DSPPGM', *fields, success=False)

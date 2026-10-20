@@ -19,6 +19,7 @@ pub mod power_down;
 pub mod ptf_maintenance;
 mod retention_plan;
 pub mod sign_on;
+mod source_references;
 pub mod spool;
 pub mod str_seu;
 pub mod str_sql;

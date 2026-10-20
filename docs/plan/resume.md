@@ -1,5 +1,60 @@
 # Punto de reanudación
 
+## D07AC — Referencias directas de fuentes, 20/10/2026, sólo local
+
+Basef5676ee578782b625d501b0e32c19d649d43d663,
+treee867d71191f109c076d0c774692dbac2671e1401,672archivos limpio.
+Alcance original F07/R08: F7 PDM/SEU abre referencias directas de entradas
+capturadas en PGM, con selección/revisión fuente fijada. Baseline real F7 ausente;
+binario anterior comprimido y recuperado por SHA, originaltarget congelado.
+
+[D07AC](../architecture/D07AC-source-references.md): usa READ fuente/DSPOBJD/
+WRKOBJ/DSPCMD/DSPPGM autenticados, ID/SHA antes/después y ALL vigente para cada
+registro PGM. MATCH/CHANGED/PRIOR_FILE compara captura histórica con fuente actual;
+Enter muestra hashes/identidades y F8 elige LIB/NAME o LIB/PREFIX*. Hasta32PGM
+visibles, admisión de SIZE observado128MiB, sin truncar; no límite agregado duro
+ni snapshot global. Cada backend limita bytes reales porPGM. Denegados/corruptos
+y legados sin snapshots cuentan PARTIAL, sin inferir dependencias. Fuente/CMD/
+catálogo/transporte inválido limpia filas. Refrescar conserva revisión; tras un
+cambio, cerrar/recargar/reabrir. Buffer modificado se rechaza, sin save/compile.
+Estado de dos filas sanitizadas hace PARTIAL visible a80columnas.
+
+Hallazgo relacionado: constructores autenticados simples sin includes/MODULE
+omitían huella principal. Ahora todos C/CL/CBL guardan main FILE_ID/SHA mediante
+inputs_version=1 existente; registros viejos/rawCLI quedan sin adopción. Publicar
+compilación exitosa simple también revalida CMD/fuente/includes/módulos/biblioteca
+y generación/ALL del destino reemplazado. No nueva metadata/ABI/política/lock.
+
+PASS final1145Rust/90Python/fmt/build/Clippy/terminal;37checks nativos nuevos,
+DSPPGM42 (legado raw real incluido), módulos C34/CL39/CBL50, AB30/AA48/Z33/Y41 y
+servicio86. C/CL/glibcCBL reales en root privado propio, RPATH privado. Incluye
+fuentes/include/main, recompilar explícito, cambio SHA/ID, permisos sintéticos,
+registros corruptos/legados, CMD stale, desconexión, filtros/límites y6pausas de
+compilador real: cambiar fuente bytes/ID/autoridad, CMD, destino ID/autoridad
+rechaza publicación y conserva PGM anterior. Fallos iniciales separados: helper
+privado Response, PARTIAL recortado y aserción que inspeccionaba el selector en
+vez de filas; todos corregidos y gates finales repetidos por cambios reales.
+RC y hashes19artefactos, copia comprimida recuperada y nueva restore fullbase+
+delta se detallan en VALIDATION.json de evidence/source-references-20261020.
+
+74archivos/70checkpoints previos,101copias físicas anteriores,18salidas del target
+original y bd45189/f567/historia/otros checkouts se preservan. Cache mutable
+separado en/tmp, reserva workspace256MiB/tmp512MiB.54commits originales faltantes
+siguen faltantes; sin repetir restores viejos/batch35s ni tocar otros datos.
+Fecha/secuencia por línea sigue desarrollo local: requiere contrato de storage/
+compatibilidad/migración/journal, no inventar fechas de mtime. Símbolos/referencias
+transitivas/depurador, ABI/byref/ILE/SRVPGM/activación/RPG/SQL/DSPF/PRTF/aplicación
+y parciales F05–F13 siguen pendientes originales, sin completar F07 ni sumar v2.
+
+NOT_EXECUTED: ARM64 protegido/CPYOBJ/RestrictSUIDSGID/root0/foreignUID/full/BPF/
+LSM/ZFS/cgroups/PG actual/ISO auth+C+jobs+PG+instalación+persistencia+reinicio/
+Oracle/LLVM. Cuotas actuales desconocidas, no consultadas ni asumidas suficientes:
+GitHub/API/fetch/push/PR/CI/auth continúa suspendido por401 previo. GET PR17 denegado,
+PATCH descripción no intentado/pendiente. PR17 último draft verificado a develop;
+sin main/merge/tag/release/deploy/Oracle dispatch/contenedores/instalar/host/
+seguridad/credenciales/acceso/Andrex. Desarrollo local y aceptación externa se
+reportan separados.
+
 ## D07AB — Prompt compartido de compilación, 20/10/2026, sólo local
 
 Base5d6ccc31d1a5c448a25babede4c1f7276384b592,

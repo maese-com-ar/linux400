@@ -37,6 +37,7 @@ pub struct StrSeu {
     column_mode: bool,
     line_command_mode: bool,
     compile_prompt: Option<super::source_compile::CompilePrompt>,
+    references: Option<super::source_references::SourceReferences>,
     overwrite: bool,
     cobol_fixed: bool,
     prompt_buffer: String,
@@ -94,6 +95,7 @@ impl StrSeu {
             column_mode: false,
             line_command_mode: false,
             compile_prompt: None,
+            references: None,
             overwrite: false,
             cobol_fixed: false,
             prompt_buffer: String::new(),
@@ -589,6 +591,9 @@ impl Default for StrSeu {
 
 impl Screen for StrSeu {
     fn contextual_help(&self) -> Vec<String> {
+        if let Some(view) = &self.references {
+            return view.help();
+        }
         if let Some(prompt) = &self.compile_prompt {
             return prompt.help();
         }
@@ -604,6 +609,7 @@ impl Screen for StrSeu {
             "Arrows move the cursor; Page Up/Down scrolls the source.".into(),
             "F13 goes to a line; F16 finds text and wraps to the beginning.".into(),
             "F19 positions within an ASCII line (including its end); it never pads source.".into(),
+            "F7 shows direct recorded program references to the saved source member.".into(),
         ];
         if !self.read_only {
             help.extend(
@@ -631,6 +637,10 @@ impl Screen for StrSeu {
     }
 
     fn render(&mut self, frame: &mut Frame) {
+        if let Some(view) = &mut self.references {
+            view.render(frame);
+            return;
+        }
         if let Some(prompt) = &mut self.compile_prompt {
             prompt.render(frame);
             return;
@@ -741,6 +751,12 @@ impl Screen for StrSeu {
     }
 
     fn handle_key(&mut self, key: KeyEvent) -> ScreenResult {
+        if let Some(view) = &mut self.references {
+            if view.handle(key) {
+                self.references = None;
+            }
+            return ScreenResult::none();
+        }
         if let Some(prompt) = &mut self.compile_prompt {
             match prompt.handle(key) {
                 super::source_compile::PromptResult::Pending => {}
@@ -874,6 +890,34 @@ impl Screen for StrSeu {
                 match prompt {
                     Ok(prompt) => self.compile_prompt = Some(prompt),
                     Err(error) => self.status_msg = Some(format!("CPF0001 {error}")),
+                }
+                ScreenResult::none()
+            }
+            KeyCode::F(7) => {
+                let view = if self.modified {
+                    Err("Save/reload source before viewing build references".into())
+                } else {
+                    self.runtime
+                        .clone()
+                        .ok_or("Source references require authenticated runtime".to_string())
+                        .and_then(|session| {
+                            let (library, file, member) =
+                                self.member_parts().ok_or("Invalid source member")?;
+                            let revision = self
+                                .revision
+                                .clone()
+                                .ok_or("Reload source before references")?;
+                            super::source_references::SourceReferences::new(
+                                session,
+                                format!("{library}/{file}"),
+                                member.into(),
+                                revision,
+                            )
+                        })
+                };
+                match view {
+                    Ok(view) => self.references = Some(view),
+                    Err(e) => self.status_msg = Some(format!("CPF0006 {e}")),
                 }
                 ScreenResult::none()
             }
@@ -1166,6 +1210,7 @@ impl StrSeu {
                     HelpAction::new("F3", "Exit"),
                     HelpAction::new("F13", "Line"),
                     HelpAction::new("F19", "Column"),
+                    HelpAction::new("F7", "Refs"),
                     HelpAction::new("F16", "Find"),
                     HelpAction::new("F12", "Cancel"),
                 ])
@@ -1183,7 +1228,7 @@ impl StrSeu {
                 HelpAction::new("F15", "Next"),
                 HelpAction::new("F18", "Prev"),
                 HelpAction::new("F16", "Find"),
-                HelpAction::new("Ins", "Mode"),
+                HelpAction::new("F7", "Refs"),
                 HelpAction::new("F19", "Col"),
                 HelpAction::new("F8", "Fmt"),
                 HelpAction::new("F4", "Options"),

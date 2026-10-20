@@ -54,13 +54,9 @@ pub(super) fn manifest(
     main: &CompilationMember,
     includes: &[CompilationMember],
 ) -> io::Result<Option<String>> {
-    input_manifest(main, includes, false)
-}
-pub(super) fn manifest_with_main(
-    main: &CompilationMember,
-    includes: &[CompilationMember],
-) -> io::Result<Option<String>> {
-    input_manifest(main, includes, true)
+    // Every authenticated constructor captures its main input, even without
+    // includes or linked modules. Existing legacy records remain untouched.
+    input_manifest(main, includes)
 }
 pub(super) fn revalidate(
     fields: &BTreeMap<String, String>,
@@ -87,11 +83,7 @@ pub(super) fn revalidate(
 fn input_manifest(
     main: &CompilationMember,
     includes: &[CompilationMember],
-    force_main: bool,
 ) -> io::Result<Option<String>> {
-    if includes.is_empty() && !force_main {
-        return Ok(None);
-    }
     let mut result = format!("inputs_version=1\ninput_count={}\n", includes.len() + 1);
     for (index, member) in std::iter::once(main).chain(includes.iter()).enumerate() {
         result.push_str(&format!(
@@ -125,8 +117,7 @@ mod tests {
             file_id: "source-id".into(),
             content: "int main(void) {}".into(),
         };
-        assert!(manifest(&main, &[]).unwrap().is_none());
-        let explicit = manifest_with_main(&main, &[]).unwrap().unwrap();
+        let explicit = manifest(&main, &[]).unwrap().unwrap();
         assert!(
             explicit.contains(
                 "input_count=1\ninput_0_source=QGPL/S(MAIN)\ninput_0_file_id=source-id\n"

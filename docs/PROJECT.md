@@ -1,5 +1,16 @@
 # Linux/400 — Estado del producto
 
+[D07AC](architecture/D07AC-source-references.md) añade F7 en PDM/SEU para
+referencias directas capturadas: compara FILE_ID/SHA actual, muestra MATCH/CHANGED/
+PRIOR_FILE y cobertura parcial por registros inaccesibles o sin snapshots.
+Revalida fuente/revisión/CMD/acceso y limpia filas ante error; no recompila.
+Los constructores autenticados C/CL/CBL simples ahora capturan main y revalidan
+antes de publicar como los bound/module. PASS local1145Rust/90Python,37checks
+nativos nuevos y regresiones; backup/restore independiente. Fecha/secuencia,
+símbolos/referencias transitivas, depurador y resto original F05–F13 siguen
+pendientes; no certifica ARM64/full/PG/ISO/Oracle. Sólo local por401 de GitHub,
+cuotas desconocidas y PR17 draft/develop pendiente de publicación/actualización.
+
 [D07AB](architecture/D07AB-source-compile-options.md) integra F4 de PDM/SEU con
 el prompt compartido: includes, binding MODULE, listados OUTPUT/OUTQ y formato
 COBOL existentes. Protege el fuente y revalida catálogo/revisión/acceso antes de

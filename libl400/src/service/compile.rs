@@ -256,7 +256,7 @@ impl Toolchain {
             Err(error) if error.kind() == io::ErrorKind::NotFound => false,
             Err(error) => return Err(error),
         };
-        let previous_generation = if catalog_binding && replacing {
+        let previous_generation = if replacing {
             let metadata = fs::symlink_metadata(&target)?;
             Some((
                 metadata.dev(),
@@ -295,11 +295,7 @@ impl Toolchain {
         let source = super::source::read_for_compilation(source_file, member).map_err(invalid)?;
         let includes = inputs::read(&fields, command)?;
         let modules = modules::read(&fields, command)?;
-        let source_manifest = if catalog_binding {
-            inputs::manifest_with_main(&source, &includes)?
-        } else {
-            inputs::manifest(&source, &includes)?
-        };
+        let source_manifest = inputs::manifest(&source, &includes)?;
         let mut input_manifest = modules::manifest(&modules, source_manifest)?;
         if let Some(entry) = &module_entry {
             let manifest = input_manifest
@@ -378,7 +374,7 @@ impl Toolchain {
         if crate::cancellation::requested() {
             return Err(invalid("Compilation cancelled"));
         }
-        if catalog_binding && outcome.is_ok() {
+        if outcome.is_ok() {
             super::command_catalog::authorize_compiled(session, command)?;
             modules::revalidate(&fields, command, &modules)?;
             inputs::revalidate(&fields, command, &source, &includes)?;

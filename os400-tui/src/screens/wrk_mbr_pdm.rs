@@ -43,6 +43,7 @@ pub struct WrkMbrPdm {
     create_input: String,
     status_message: Option<String>,
     compile_prompt: Option<super::source_compile::CompilePrompt>,
+    references: Option<super::source_references::SourceReferences>,
 }
 
 impl WrkMbrPdm {
@@ -66,6 +67,7 @@ impl WrkMbrPdm {
             create_input: String::new(),
             status_message: None,
             compile_prompt: None,
+            references: None,
         };
         screen.refresh();
         screen
@@ -550,6 +552,9 @@ impl Screen for WrkMbrPdm {
     }
 
     fn contextual_help(&self) -> Vec<String> {
+        if let Some(view) = &self.references {
+            return view.help();
+        }
         if let Some(prompt) = &self.compile_prompt {
             return prompt.help();
         }
@@ -584,6 +589,7 @@ impl Screen for WrkMbrPdm {
             "Up/Down or Tab moves between rows; Page Up/Down changes page.",
             "F6 creates a member. F14 compiles the selected member.",
             "F4 opens compiler options for the selected member; F12 cancels without compiling.",
+            "F7 shows direct captured program inputs referring to the selected source member.",
         ]
         .into_iter()
         .map(str::to_string)
@@ -591,6 +597,10 @@ impl Screen for WrkMbrPdm {
     }
 
     fn render(&mut self, frame: &mut Frame) {
+        if let Some(view) = &mut self.references {
+            view.render(frame);
+            return;
+        }
         if let Some(prompt) = &mut self.compile_prompt {
             prompt.render(frame);
             return;
@@ -651,6 +661,12 @@ impl Screen for WrkMbrPdm {
     }
 
     fn handle_key(&mut self, key: KeyEvent) -> ScreenResult {
+        if let Some(view) = &mut self.references {
+            if view.handle(key) {
+                self.references = None;
+            }
+            return ScreenResult::none();
+        }
         if let Some(prompt) = &mut self.compile_prompt {
             match prompt.handle(key) {
                 super::source_compile::PromptResult::Pending => {}
@@ -723,6 +739,30 @@ impl Screen for WrkMbrPdm {
                 match prompt {
                     Ok(prompt) => self.compile_prompt = Some(prompt),
                     Err(error) => self.status_message = Some(format!("CPF0001 {error}")),
+                }
+                ScreenResult::none()
+            }
+            KeyCode::F(7) => {
+                let view = self
+                    .table
+                    .selected()
+                    .and_then(|i| self.members.get(i))
+                    .ok_or("Select a source member".to_string())
+                    .and_then(|member| {
+                        let revision = member
+                            .revision
+                            .clone()
+                            .ok_or("Refresh members before references")?;
+                        super::source_references::SourceReferences::new(
+                            self.session.clone(),
+                            format!("{}/{}", self.library, self.file),
+                            member.file_name.clone(),
+                            revision,
+                        )
+                    });
+                match view {
+                    Ok(view) => self.references = Some(view),
+                    Err(e) => self.status_message = Some(format!("CPF0006 {e}")),
                 }
                 ScreenResult::none()
             }
@@ -800,6 +840,7 @@ impl WrkMbrPdm {
                     HelpAction::new("F5", "Refresh"),
                     HelpAction::new("F6", "Create"),
                     HelpAction::new("F4", "Options"),
+                    HelpAction::new("F7", "Refs"),
                     HelpAction::new("F14", "Compile"),
                 ])
                 .render(frame, area);
