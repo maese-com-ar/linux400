@@ -108,6 +108,15 @@ pub fn read_native_module(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
 /// Validate a native standalone compiler output before any catalog metadata is
 /// assigned. Header sanity is not a complete ABI, signature or same-UID sandbox.
 pub fn open_native_program_output(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    open_native_compiler_output(path, NativeArtifact::Program)
+}
+
+/// Validate a native compiler's private output. A module's executable bits are
+/// removed by its producer after validation; program outputs must be executable.
+pub fn open_native_compiler_output(
+    path: &std::path::Path,
+    kind: NativeArtifact,
+) -> std::io::Result<std::fs::File> {
     use std::{
         fs::OpenOptions,
         io::Read,
@@ -118,14 +127,18 @@ pub fn open_native_program_output(path: &std::path::Path) -> std::io::Result<std
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
         .open(path)?;
     let before = file.metadata()?;
+    let maximum = match kind {
+        NativeArtifact::Program => MAX_NATIVE_PROGRAM,
+        NativeArtifact::Module => MAX_NATIVE_MODULE as u64,
+    };
     if !before.is_file()
         || before.nlink() != 1
         || before.mode() & 0o6000 != 0
-        || before.mode() & 0o100 == 0
-        || !(64..=MAX_NATIVE_PROGRAM).contains(&before.len())
+        || (kind == NativeArtifact::Program && before.mode() & 0o100 == 0)
+        || !(64..=maximum).contains(&before.len())
     {
         return Err(std::io::Error::other(
-            "Compiler output must be a bounded regular single-link non-setid owner-executable native program",
+            "Compiler output must be a bounded regular single-link non-setid file; programs must be owner-executable",
         ));
     }
     let mut header = [0u8; 64];
@@ -145,10 +158,9 @@ pub fn open_native_program_output(path: &std::path::Path) -> std::io::Result<std
             m.ctime_nsec(),
         )
     };
-    if !native_elf(&header, NativeArtifact::Program) || stable(&before) != stable(&file.metadata()?)
-    {
+    if !native_elf(&header, kind) || stable(&before) != stable(&file.metadata()?) {
         return Err(std::io::Error::other(
-            "Compiler output changed or is not a supported native ELF program",
+            "Compiler output changed or is not the required native ELF program/module",
         ));
     }
     Ok(file)

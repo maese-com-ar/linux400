@@ -1,7 +1,8 @@
 //! GnuCOBOL frontend integration. Standalone uses the caller; service owns its peer worker.
 use clap::{Parser, ValueEnum};
+use l400::compiler::{self, NativeArtifact};
 use std::{
-    os::unix::fs::MetadataExt,
+    os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
 };
 
@@ -21,6 +22,9 @@ struct Args {
     output: PathBuf,
     #[arg(long, value_enum, default_value = "free")]
     source_format: Format,
+    /// Emit a non-executable native COBOL relocatable instead of a program.
+    #[arg(long, conflicts_with = "link")]
+    module: bool,
     /// Additional COBOL sources or native object files to link.
     #[arg(long)]
     link: Vec<PathBuf>,
@@ -72,7 +76,6 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     let mut command = std::process::Command::new(std::env::var_os("COBC").unwrap_or("cobc".into()));
     command
         .env("TMPDIR", temporary.path())
-        .arg("-x")
         .arg("-Wall")
         .arg(match args.source_format {
             Format::Free => "-free",
@@ -81,21 +84,45 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         .arg(&input)
         .arg("-o")
         .arg(&executable);
+    if args.module {
+        command.args(["-c", "-A", "-fPIC"]);
+    } else {
+        command.arg("-x");
+    }
     for include in args.include {
         command.arg("-I").arg(include.canonicalize()?);
     }
     for input in args.link {
         command.arg(input.canonicalize()?);
     }
-    command
-        .arg(runtime_library()?)
-        .args(["-ldl", "-lpthread", "-lm"]);
+    if !args.module {
+        command
+            .arg(runtime_library()?)
+            .args(["-ldl", "-lpthread", "-lm"]);
+    }
     if !command.status()?.success() {
         return Err("COBOL compilation failed; output was not published".into());
     }
-    let file = l400::compiler::open_native_program_output(&executable)?;
+    let kind = if args.module {
+        NativeArtifact::Module
+    } else {
+        NativeArtifact::Program
+    };
+    let file = compiler::open_native_compiler_output(&executable, kind)?;
+    if args.module {
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
     if !l400::compiler::artifact_only_requested() {
-        l400::catalog_object(&executable, "*PGM", Some("CBL"), Some("COBOL program"))?;
+        l400::catalog_object(
+            &executable,
+            if args.module { "*MODULE" } else { "*PGM" },
+            Some("CBL"),
+            Some(if args.module {
+                "COBOL native relocatable"
+            } else {
+                "COBOL program"
+            }),
+        )?;
         l400::write_toolchain_manifest(
             &executable,
             "cob400c",
@@ -108,6 +135,7 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     if !current.is_file()
         || current.nlink() != 1
         || current.mode() & 0o6000 != 0
+        || (args.module && current.mode() & 0o777 != 0o600)
         || (current.dev(), current.ino()) != (opened.dev(), opened.ino())
     {
         return Err("Compiler output path changed before publication".into());

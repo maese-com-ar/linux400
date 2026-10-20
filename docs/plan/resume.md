@@ -1,5 +1,62 @@
 # Punto de reanudación
 
+## Continuación D07W — Productor nativo de módulos COBOL, 20/10/2026
+
+Base962d9230ab19ec5d0dd3056f35c738f9c8e77c17/tree2ee2f2be9404f8f48eabd76230ac606f7672151b,
+limpio/sincronizado tras publicación anterior. Remoto/PR17draft/develop/tips
+revalidados y fetch normal sin cambios de fuentes; develop ancestro, cuatro
+ramas conservadas. Se continúa F07/R08/R09 original, no nuevo alcance v2.
+[Contrato y límites](../architecture/D07W-native-cobol-modules.md).
+
+`cob400c --module` compila PIC ET_REL con GnuCOBOL, libre/fijo/COPY/includes,
+sin resolver/enlazar libl400.a. --link incompatible con modo module no se ignora.
+Valida FD nofollow/no-block/regular/singlelink/nonsetid/64bytes..16MiB/header
+ELF64LE nativo estable antes de attrs; fuerza0600 víaFD y verifica identidad
+antes de sync/hardlink atómico sin sobrescritura. Programa conserva128MiB y
+owner-execute. DirectMODULE/CBL con constructor básico, artifactonly exact1 sin
+attrs. No se inventa ABI/entry/admisión autenticada a partir de metadata del CLI.
+
+PASS1119Rust distintos/90Python/fmt/build/Clippy/terminal80x24, native70.
+GnuCOBOL3.2 glibc x86_64 real: Cbridge→COBOL subprogram→runtime mismo job,
+binary-long y packed decimal9007199254740992.03 actualizados exactamente por
+referencia, working storage persistente/local storage fresca, instancia nueva
+por CALL/proceso. CPF programático9898 por API existente: manejar sin finish o
+propagar explícitamente al exterior; caller CL monitoriza y continúa. No equivale
+a ABI por referencia general/ILE/activation groups ni escape generalSNDPGMMSG.
+Programas enlazados siguen útiles tras modificar/borrar módulos raw y reinicio;
+se conserva enlace CLI de fuentes COBOL adicionales. CALL usa RPATH privado a
+libcob cacheada, no rootfs instalado. Binder autenticado existente rechazaCBL;
+CRTCBLMOD/descriptores/binding COBOL autenticado quedan pendientes originales.
+
+Dieciséis formas sintéticas de productor exitoso probadas en ambos modos
+rechazan malformed ELF/tipo/links/FIFO/oversize/setid antes de publicar/tocar
+víctima. Bits setid privados nunca ejecutados, no protección kernel/ARM64.
+ET_REL regular con execute incidental se normaliza0600. Carrera de publicación
+con COBC real, aliases/destinos existentes/syntax, scratch y sidecars PASS.
+Regresiones fresh COBOLoutput66/Cnative29/CLnative41/DSPPGM41/cacheglibc5.
+RC42.295s PASS y doce hashes constantes antes/después,22copias binarias viejas
+y dos cob400c previos intactos. Initialnative57PASS luego comando general
+SNDPGMMSG escape no soportado hizo que main devolviera15; fixture cambió a CPF
+programático explícito mediante API existente, conservando comando real de área
+de datos. Sin cambio producto/auth/waiver; core aceptado reutilizado, logs
+iniciales retenidos. VALIDATION.json en cobol-native-modules-20261020.
+
+67archivos/63checkpoints previos/fuentes/índices/historia/bd45189 preservados;
+54commits históricos faltantes siguen faltantes. Nuevo delta acumulativo sólo
+se restaura desde fullbase inmutable; preflight privado retenido fuera del
+archivo portátil, recibos incluidos. Reserva256MiB; sin batch35s/restores viejos
+o gates aceptados repetidos tras corrección sólo de fixture. Lockd976c613a3c52013916869b1716302a2c02edacced71c2437544f925b25500c7,
+metadata78/política2.6/tipos/CABI/dependencias intactos; upgrades pendientes.
+
+Publicación probada misma WIP/PR17draft/develop tras cuotas/workflows/upstream/
+secrets/fetch, no merge/force/main/tag/release/CI dispatch. Billing/runners403
+conocidos no reintentados/eludidos; Actions/OCI/storage/DockerHub CI UNKNOWN.
+Sin nuevos contenedores/instalar/cambios host/seguridad/credenciales/accesos o
+Andrex. ActualPG/ISOauth/C/jobs/install/persist/reboot/ARM64/full/root0/foreignUID/
+Oracle/optionalLLVM-BPF no ejecutados. F05–F13 abierto fuera del subconjunto:
+recursos/cgroups/journaling/recovery/COBOL autenticado/ABI general/SRVPGM/RPG/
+SQL/DSPF/PRTF/backups coordinados/writers/instalación/mantenimiento firmado.
+
 ## Continuación D07V — Validación de salida COBOL, 20/10/2026
 
 Base424a62a82037783c94f9a4a5a6e07f1bdbbdf3f4, mismo entorno guardado y host

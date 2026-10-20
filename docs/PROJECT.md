@@ -1,5 +1,10 @@
 # Linux/400 — Estado del producto
 
+[D07W](architecture/D07W-native-cobol-modules.md) añade `cob400c --module`:
+relocatable PIC `*MODULE/CBL` privado, validado y no ejecutable. La integración
+nativa C→COBOL→runtime prueba referencias enteras/decimales exactas y CPF
+explícito; admisión autenticada COBOL, ABI general/ILE y SRVPGM siguen pendientes.
+
 [D07V](architecture/D07V-cobol-artifact-validation.md) valida el archivo producido
 por COBOL antes de catalogar/publicar y unifica las nuevas salidas como `CBL`.
 Conserva lectura de constructores históricos `cob400c/ELF` sin relabel ni reparación.
