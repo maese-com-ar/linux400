@@ -21,7 +21,7 @@ mod inputs;
 mod listing;
 mod modules;
 
-const MAX_PROGRAM: u64 = 128 * 1024 * 1024;
+pub(super) const MAX_PROGRAM: u64 = 128 * 1024 * 1024;
 const MAX_DIAGNOSTICS: u64 = 128 * 1024;
 struct CompileInputs<'a> {
     source: &'a str,
@@ -46,6 +46,14 @@ impl<'a> CompileInputs<'a> {
             module_entry: None,
         }
     }
+}
+pub(super) fn program_elf_header(bytes: &[u8]) -> bool {
+    bytes.len() >= 64
+        && &bytes[..4] == b"\x7fELF"
+        && matches!(bytes[4], 1 | 2)
+        && bytes[5] == 1
+        && bytes[6] == 1
+        && matches!(u16::from_le_bytes([bytes[16], bytes[17]]), 2 | 3)
 }
 fn invalid(error: impl std::fmt::Display) -> io::Error {
     io::Error::other(error.to_string())
@@ -641,12 +649,7 @@ impl Toolchain {
         let valid = if module {
             crate::compiler::native_elf(&program, crate::compiler::NativeArtifact::Module)
         } else {
-            program.len() >= 64
-                && &program[..4] == b"\x7fELF"
-                && matches!(program[4], 1 | 2)
-                && program[5] == 1
-                && program[6] == 1
-                && matches!(u16::from_le_bytes([program[16], program[17]]), 2 | 3)
+            program_elf_header(&program)
         };
         if program.len() > maximum as usize || !valid {
             return Err(invalid(

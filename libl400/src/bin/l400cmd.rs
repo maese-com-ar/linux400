@@ -50,6 +50,7 @@ const COMMAND_BINARIES: &[&str] = &[
     "RVKOBJAUT",
     "CHKOBJAUT",
     "CHKOBJINT",
+    "DSPPGM",
     "DSPPOLICY",
     "DSPAUD",
     "CRTLIB",

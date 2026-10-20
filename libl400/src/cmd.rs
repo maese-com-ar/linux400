@@ -18,14 +18,14 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 77;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 78;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
         match self.name {
             "GO" | "SIGNOFF" | "STRPDM" | "STRSEU" | "PWRDWNSYS" | "WRKUSRPRF" => "L1",
-            "DSPPOLICY" | "DSPAUD" | "CRTPF" | "CRTLF" | "DSPPFM" | "CLRPFM" | "ADDPFM"
-            | "WRTPFM" | "CRTDTAQ" | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" | "CRTDTAARA"
+            "DSPPGM" | "DSPPOLICY" | "DSPAUD" | "CRTPF" | "CRTLF" | "DSPPFM" | "CLRPFM"
+            | "ADDPFM" | "WRTPFM" | "CRTDTAQ" | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" | "CRTDTAARA"
             | "CHGDTAARA" | "DSPDTAARA" | "CRTMSGF" | "CRTMSGQ" | "DLTMSGQ" | "ADDMSGD"
             | "DSPMSGD" | "RTVDTAARA" | "DSPOBJAUT" | "GRTOBJAUT" | "RVKOBJAUT" | "CHKOBJAUT"
             | "CRTCMD" | "STRSQL" | "DLTLIB" | "CRTOUTQ" | "CHGOBJOWN" | "DLTOUTQ"
@@ -71,6 +71,7 @@ impl CommandMetadata {
             "WRKOBJ" => &["WRKOBJ OBJ(QSYS/WRK*) OBJTYPE(*CMD)"],
             "DSPCMD" => &["DSPCMD CMD(WRKOBJ)"],
             "DSPPOLICY" => &["DSPPOLICY SCOPE(*RUNTIME)"],
+            "DSPPGM" => &["DSPPGM PGM(QGPL/BOUND) DETAIL(*BINDING)"],
             "DSPAUD" => &[
                 "DSPAUD SCOPE(*CATALOG) USER(*CURRENT) LIMIT(20)",
                 "DSPAUD SCOPE(*CATALOG) USER(*ALL) CMD(CHGOBJD)",
@@ -4103,6 +4104,27 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         parameters: OBJ_INTEGRITY_PARAMS,
     },
     CommandMetadata {
+        name: "DSPPGM",
+        text: "Display captured program build records; no live dependency resolution",
+        authority: "current program *ALL and library *USE",
+        parameters: &[
+            CommandParameter {
+                name: "PGM",
+                type_: "QUAL",
+                required: true,
+                values: "explicit LIB/PGM constructor-backed program",
+                default: "",
+            },
+            CommandParameter {
+                name: "DETAIL",
+                type_: "CHAR",
+                required: false,
+                values: "*BINDING; captured static records, not current dependencies",
+                default: "*BINDING",
+            },
+        ],
+    },
+    CommandMetadata {
         name: "DSPPOLICY",
         text: "Display configured runtime and CALL child policy",
         authority: "current QSYS/DSPPOLICY *USE",
@@ -4496,6 +4518,7 @@ mod tests {
         "RVKOBJAUT",
         "CHKOBJAUT",
         "CHKOBJINT",
+        "DSPPGM",
         "DSPPOLICY",
         "DSPAUD",
         "CRTLIB",

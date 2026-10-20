@@ -1,5 +1,12 @@
 # Linux/400 — Estado del producto
 
+[D07U](architecture/D07U-program-bindings-view.md), metadata78, añade consulta
+autenticada `DSPPGM ... DETAIL(*BINDING)` para versiones y dependencias
+registradas. Exige *ALL del PGM, verifica bytes/registro y mantiene los snapshots
+estáticos sin consultar ni adoptar dependencias actuales. Sin fuente/payload
+ni reparación; no equivale a firma, ABI completo o aceptación instalada.
+
+
 [D07T](architecture/D07T-catalog-cl-modules.md), metadata77, añade `CRTCLMOD`
 autenticado y binding C/CL explícito, con ABI/entry capturados por el servicio.
 Revalida fuente, permisos, identidad, bytes y descriptor antes de publicar;

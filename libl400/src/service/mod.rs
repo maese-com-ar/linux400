@@ -41,6 +41,7 @@ pub(crate) mod integrity;
 mod kernel_guard;
 mod message_queue;
 mod policy_view;
+mod program_view;
 mod root_lock;
 pub(crate) mod source;
 use kernel_guard::KernelGuard;
@@ -1144,6 +1145,10 @@ impl Session {
             }
         }
         let response = match command.as_str() {
+            "DSPPGM" => match program_view::command(self, &request) {
+                Ok(response) => response,
+                Err(error) => Response::status("CPF0001", error),
+            },
             "DSPPOLICY" => match policy_view::command(self, &request) {
                 Ok(response) => response,
                 Err(error) => Response::status("CPF0001", error),

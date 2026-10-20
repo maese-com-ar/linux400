@@ -1,5 +1,65 @@
 # Punto de reanudación
 
+## Continuación D07U — Consulta autenticada de bindings capturados,20/10/2026
+
+Aviso de desconexión al cerrarD07T: mismo hostc668da7b59fd operativo, HEAD4b616e0/
+treed87a432 limpio, checkpointa9c874a... y11binarios actuales/11copias anteriores
+verificados sin reemplazar entorno ni repetir gates. Prueba privada
+CONTINUITY-AFTER-D07T-CLOSING-20261020.json. Se continúa requisito originalF07
+de referencias/dependencias/versiones mediante [DSPPGM](../architecture/D07U-program-bindings-view.md).
+
+Metadata78: DSPPGM PGM(LIB/PGM) DETAIL(*BINDING), único detalle/default soportado.
+CMD/NSS frescos, bibliotecaUSE y programaALL para metadatos de construcción.
+Lee FD nofollow/openat/no-block, regular/singlelink/nonsetid<=128MiB, streamSHA
+y manifest<=8192bytes con versiones/campos/grupos/cuentas/tamaños/IDs/hashes
+estrictos. Reusa predicadoELF32/64LE del colector sin cambiarlo; no certifica
+arquitectura/ABI/ejecución. Revalida identidad/metadatos/permisos antes de responder.
+
+Tablas header/versiones/checksum, inputs lógicos/IDs/SHA y módulos ordenados
+con refs/IDs/bytes/SHA/ABI/entry/descriptorSHA registrados. RAW_CAPTURED no inventa
+identidad niABI; CATALOG_CAPTURED mantiene snapshot. STATIC_CAPTURED_NOT_RESOLVED
+explicita que no consulta ni abre fuentes/dependencias actuales; reemplazo/rename/
+borrado/revocación/rutasFIFO no cambian captura. Constructor plain válido muestra
+0filas registradas; ausente/malformado falla sin inventar ausencia ni reparar.
+Sin payload/fuente ni path opaco del compiladorCLI. Metadatos unsigned sin grants
+ni firma, no atestación de backend real. C/CL/CLI/alias/F4 usan mismo parser.
+
+PASS1119Rust distintos (700lib/76CL/9creator dentro),90Python, fmt/build/Clippy/
+terminal80x24. Native41 final incluye mixedC/CL+header, plain/raw, structuredC/
+compiledCL/aliasCLI real, canaries no expuestos, integridad/schema/path bounds,
+CALL real conPUBLICUSE y denegaciónDSPPGM ALL, bibliotecaUSE, metadata78stale77,
+records inalterados tras reemplazo/borrado/FIFO de módulos/fuentes y reinicio.
+Regresiones freshCLcatalog39/Ccatalog34/CLraw41/CLpublicación22, named29/jobs44/
+audit31/severity32/selection23/F4prompt11/retention12/policy21 y cacheglibcC-COBOL5.
+RC43.304sPASS,11hashes nuevos constantes antes/después;22copias binarias viejas
+conservadas. Dos unidades nuevas de schema/compatibilidad dentro de1119, subsets
+no se suman. Core aceptado no repetido tras correcciones sólo de fixture.
+
+Inicial cargo-check detectó Response.version faltante, corregido. Clippy previo
+marcóif colapsable, corregido sinwaiver. Native25PASS luego GRTOBJAUT sinOBJTYPE
+fue correctamente rechazado; siguiente28PASS luego intento de cambiar autoridad
+delowner correctamente rechazado. Fixture usaPUBLICUSE privado, prueba CALL y
+ALLdenegado; productoAuth sin cambio/debilitamiento. Fuentes de fixture editadas
+tras cargar primerintérprete provocaron linecache distinto; error/respuesta y
+checks ejecutados preservados, fuente final congelada y41PASS. Logs/correcciones
+privados y snapshotWIP preservados. VALIDATION.json de program-bindings-view-20261020
+es evidencia final, contratoSHA256e45166248f8275cf4beda4b7062ce8629feb1dd97005f0d291941a37f5bcd603.
+
+65archivos/61checkpoints/historia/bd45189 y fuentes/índices previos preservados;
+54commits históricos faltantes siguen faltantes. Sin batch35s/oldrestore/gates
+aceptados repetidos; nuevo delta restaurable desde fullbase inmutable. Reserva
+256MiB, sin instalar/crear contenedores/cambiar host, seguridad, credenciales o
+accesos persistentes. Lockd976c613a3c52013916869b1716302a2c02edacced71c2437544f925b25500c7
+y dependencias/política2.6/tipos/CABI intactos, actualizaciones oficiales siguen
+pendientes (sin claimlatest). Publicación probada sóloWIP/PR17draft/develop tras
+fetch/conciliación; no merge/force/main/tag/release. CIOracle no dispatch;403
+billing/runners no reintentados ni eludidos, Actions/OCI/globalstorageUNKNOWN.
+ActualPG/ISOauth/C/jobs/install/persist/reboot/ARM64/full/root0/foreignUID/Oracle/
+LLVM no ejecutados. F05–F13 original permanece abierto, incluida ABI general/
+ILE/SRVPGM/activation/lenguajes/SQL/DSPF/PRTF/instalación/mantenimiento firmado;
+no trasladar alcance original a v2.
+
+
 ## Continuación D07T — Incorporación autenticada de módulos CL,20/10/2026
 
 Base6d6b62b30033c659e58e98c3b8daf8fec0f55a86, ya publicado/sincronizadoWIP.

@@ -1,0 +1,246 @@
+//! Authenticated static build records; never look up or adopt live dependencies.
+use super::{Request, Response, ResultTable, Session};
+use crate::auth::{L400Authority, check_authority_for_identity};
+use sha2::Digest;
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, Read},
+    os::{
+        fd::{AsRawFd, FromRawFd},
+        unix::fs::{MetadataExt, OpenOptionsExt},
+    },
+    path::Path,
+};
+use xattr::FileExt;
+mod manifest;
+fn invalid(error: impl std::fmt::Display) -> io::Error {
+    io::Error::other(error.to_string())
+}
+fn stable(m: &fs::Metadata) -> (u64, u64, u32, u32, u32, u64, u64, i64, i64, i64, i64) {
+    (
+        m.dev(),
+        m.ino(),
+        m.mode(),
+        m.uid(),
+        m.gid(),
+        m.len(),
+        m.nlink(),
+        m.mtime(),
+        m.mtime_nsec(),
+        m.ctime(),
+        m.ctime_nsec(),
+    )
+}
+fn allowed(session: &Session, path: &Path, authority: L400Authority) -> io::Result<()> {
+    if !check_authority_for_identity(path, &session.context.identity, authority).map_err(invalid)? {
+        return Err(invalid("Authority insufficient for program build record"));
+    }
+    Ok(())
+}
+fn object_id(file: &File) -> io::Result<Vec<u8>> {
+    file.get_xattr(crate::object::L400_ID_ATTR)?
+        .filter(|id| {
+            !id.is_empty()
+                && id.len() <= 128
+                && id.iter().all(|b| b.is_ascii_graphic() && *b != b'=')
+        })
+        .ok_or_else(|| invalid("Program catalog identity missing or invalid"))
+}
+pub(super) fn command(session: &Session, request: &Request) -> io::Result<Response> {
+    super::command_catalog::authorize_compiled(session, "DSPPGM")?;
+    crate::cl::validate_arguments(&request.arguments).map_err(invalid)?;
+    let fields = crate::cl::parse_fields(&request.arguments.join(" ")).map_err(invalid)?;
+    if fields
+        .keys()
+        .any(|k| !["PGM", "DETAIL"].contains(&k.as_str()))
+        || !fields
+            .get("DETAIL")
+            .map_or("*BINDING", String::as_str)
+            .eq_ignore_ascii_case("*BINDING")
+    {
+        return Err(invalid("DSPPGM supports DETAIL(*BINDING) only"));
+    }
+    let reference = fields
+        .get("PGM")
+        .ok_or_else(|| invalid("PGM is required"))?
+        .to_ascii_uppercase();
+    let (library, name) = reference
+        .split_once('/')
+        .ok_or_else(|| invalid("DSPPGM requires explicit LIB/PGM"))?;
+    for value in [library, name] {
+        crate::object::validate_object_name(value).map_err(invalid)?;
+    }
+    let library_path = session.context.root.join(library);
+    let path = library_path.join(name);
+    let folder = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(&library_path)?;
+    let library_before = folder.metadata()?;
+    allowed(session, &library_path, L400Authority::Use)?;
+    if folder.get_xattr("user.l400.objtype")?.as_deref() != Some(b"*LIB") {
+        return Err(invalid("Program library type mismatch"));
+    }
+    let cname = std::ffi::CString::new(name).map_err(invalid)?;
+    let fd = unsafe {
+        libc::openat(
+            folder.as_raw_fd(),
+            cname.as_ptr(),
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut file = unsafe { File::from_raw_fd(fd) };
+    let before = file.metadata()?;
+    if !before.is_file()
+        || before.nlink() != 1
+        || before.mode() & 0o6000 != 0
+        || !(64..=super::compile::MAX_PROGRAM).contains(&before.len())
+    {
+        return Err(invalid(
+            "Program must be bounded regular single-link non-setid file",
+        ));
+    }
+    allowed(session, &path, L400Authority::All)?;
+    if file.get_xattr("user.l400.objtype")?.as_deref() != Some(b"*PGM") {
+        return Err(invalid("DSPPGM requires a catalog PGM"));
+    }
+    let id = object_id(&file)?;
+    let attribute = file
+        .get_xattr("user.l400.objattr")?
+        .ok_or_else(|| invalid("Missing program attribute"))?;
+    if !matches!(attribute.as_slice(), b"C" | b"CL" | b"CBL") {
+        return Err(invalid("Unsupported compiled program attribute"));
+    }
+    let raw = file
+        .get_xattr(crate::storage::L400_TOOLCHAIN_MANIFEST_ATTR)?
+        .ok_or_else(|| invalid("Program constructor record missing; no repair attempted"))?;
+    if raw.len() > 8192 {
+        return Err(invalid("Program constructor exceeds 8192 bytes"));
+    }
+    let text = std::str::from_utf8(&raw).map_err(invalid)?;
+    let mut header = [0u8; 64];
+    file.read_exact(&mut header)?;
+    if !super::compile::program_elf_header(&header) {
+        return Err(invalid("Unsupported program ELF header"));
+    }
+    let mut sha = sha2::Sha256::new();
+    sha.update(header);
+    let mut size = 64u64;
+    let mut buffer = [0u8; 65536];
+    loop {
+        if crate::cancellation::requested() {
+            return Err(invalid("Program inspection cancelled"));
+        }
+        let count = file.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        size += count as u64;
+        if size > super::compile::MAX_PROGRAM {
+            return Err(invalid("Program grew past inspection limit"));
+        }
+        sha.update(&buffer[..count]);
+    }
+    let checksum = sha
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
+    let record = manifest::parse(text, size, &checksum)?;
+    let toolchain_attribute = match record.toolchain.as_str() {
+        "c400c" => b"C".as_slice(),
+        "clc" => b"CL".as_slice(),
+        _ => b"CBL".as_slice(),
+    };
+    if attribute != toolchain_attribute {
+        return Err(invalid("Program attribute/constructor mismatch"));
+    }
+    super::command_catalog::authorize_compiled(session, "DSPPGM")?;
+    allowed(session, &library_path, L400Authority::Use)?;
+    allowed(session, &path, L400Authority::All)?;
+    if size != before.len()
+        || stable(&before) != stable(&file.metadata()?)
+        || stable(&before) != stable(&fs::symlink_metadata(&path)?)
+        || stable(&library_before) != stable(&folder.metadata()?)
+        || stable(&library_before) != stable(&fs::symlink_metadata(&library_path)?)
+        || object_id(&file)? != id
+    {
+        return Err(invalid("Program or library changed during inspection"));
+    }
+    let header = ResultTable {
+        columns: [
+            "LIBRARY",
+            "PROGRAM",
+            "OBJECT_ID",
+            "ATTRIBUTE",
+            "BYTES",
+            "CURRENT_SHA256",
+            "TOOLCHAIN",
+            "TOOLCHAIN_VERSION",
+            "RECORD_SCOPE",
+            "INPUT_COUNT",
+            "MODULE_COUNT",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect(),
+        rows: vec![
+            vec![
+                library.into(),
+                name.into(),
+                String::from_utf8(id).map_err(invalid)?,
+                String::from_utf8(attribute).map_err(invalid)?,
+                size.to_string(),
+                checksum,
+                record.toolchain,
+                record.version,
+                "STATIC_CAPTURED_NOT_RESOLVED".into(),
+                record.sources.len().to_string(),
+                record.modules.len().to_string(),
+            ]
+            .into_iter()
+            .map(Some)
+            .collect(),
+        ],
+    };
+    let sources = ResultTable {
+        columns: ["INDEX", "SOURCE", "FILE_ID", "SOURCE_SHA256"]
+            .into_iter()
+            .map(String::from)
+            .collect(),
+        rows: record.sources,
+    };
+    let modules = ResultTable {
+        columns: [
+            "INDEX",
+            "SCOPE",
+            "OBJECT",
+            "OBJECT_ID",
+            "BYTES",
+            "SHA256",
+            "ABI",
+            "ENTRY",
+            "DESCRIPTOR_SHA256",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect(),
+        rows: record.modules,
+    };
+    let tables = vec![header, sources, modules];
+    let message = tables
+        .iter()
+        .map(ResultTable::display)
+        .collect::<Vec<_>>()
+        .join("\n");
+    Ok(Response {
+        version: super::PROTOCOL_VERSION,
+        code: "CPF0000".into(),
+        message,
+        tables: if request.structured { tables } else { vec![] },
+        session: Some(session.info()),
+    })
+}

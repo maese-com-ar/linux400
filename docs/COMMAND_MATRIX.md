@@ -1,5 +1,11 @@
 # Linux/400 command matrix
 
+Metadata78/D07U: `DSPPGM PGM(LIB/PGM) DETAIL(*BINDING)` consulta fuentes y
+módulos capturados con versiones/IDs/hashes, sin resolución actual. Requiere
+*ALL del PGM y *USE de biblioteca/CMD, nivelL2/partial; sin cambios/reparación.
+[Contrato](architecture/D07U-program-bindings-view.md).
+
+
 Metadata77/D07T: `CRTCLMOD MODULE(...) SRCFILE(...) SRCMBR(...) ENTRY(...)`
 crea módulos CL text-v1 por el worker autenticado; `CRTPGM` conserva fuente C
 principal y admite MODULE explícitos C/CL. Nivel L2/partial, descriptor sin
