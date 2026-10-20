@@ -1,4 +1,5 @@
 //! Authenticated typed data areas, persisted by catalog journal.
+pub(super) mod catalog;
 mod decimal;
 use super::{CommandOutput, ResultTable};
 use crate::{
@@ -301,7 +302,7 @@ pub(super) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     #[test]
     fn decimal_command_roundtrip_metadata_and_lifecycle_remain_exact() {
@@ -592,7 +593,7 @@ mod tests {
             (7, 1)
         );
     }
-    fn fixture() -> (tempfile::TempDir, crate::context::ExecutionContext) {
+    pub(in crate::service) fn fixture() -> (tempfile::TempDir, crate::context::ExecutionContext) {
         let root = tempfile::tempdir().unwrap();
         let context = crate::context::ExecutionContext {
             identity: L400Identity {

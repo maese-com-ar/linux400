@@ -1,5 +1,14 @@
 # Linux/400 — Estado del producto
 
+[D05BE](architecture/D05BE-data-area-lifecycle.md) integra CPYOBJ y CHKOBJINT
+para los formatos CHAR/LGL/DEC ya existentes. Copia valor/texto exactos a un
+objeto independiente privado; verifica metadata/autoridad/payload sin mostrar
+valor ni reparar/adoptar. Cierra ese parcial R02/R06/F05 y lo prueba según F11.
+PASS local1162Rust/90Python,79checks nuevos,227regresiones y RC44.313s; backup y
+restore independiente. ABI/backups coordinados/migración/F05–F13 siguen parciales;
+ISO/ARM64/full/PG/Oracle no aceptados. GitHub suspendido por401, cuotas desconocidas,
+integración develop. Sin tipos ni variantes nuevos.
+
 [D07AG](architecture/D07AG-source-command-policy.md) completa el control de
 catálogo vigente y *USE de los nueve comandos registrados de fuentes. Conserva
 permisos de archivos, revisiones y journal; L400SRC interno mantiene su contrato.

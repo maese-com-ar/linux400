@@ -1,5 +1,41 @@
 # Punto de reanudación
 
+## D05BE — Copia e integridad DTAARA existente, 20/10/2026, sólo local
+
+Base7afd919ae16147e8f2a06ff6b1441e4edb0b0a51,
+treed2924e14e1ce5afe65574f246b6c28d8812fb193,687archivos limpio.
+[D05BE](../architecture/D05BE-data-area-lifecycle.md) completa el parcial explícito
+D05A de copy/integrity: R02/R06/F05 objetos/data areas y criterio F11 de autoridad,
+corrupción y recovery. Baseline rechazaba CPYOBJ y CHKOBJINT en CHAR/LGL/DEC.
+Ahora copia payload/descriptor/texto exactos a nuevo ID/currentowner/*PUBLIC
+EXCLUDE/0600, sin grants heredados ni manifiesto de programa. Un snapshot por FD
+valida metadata/proyección/canonicalidad y estabilidad; check sólo muestra
+METADATA/AUTHORITIES/CONTENT sin valor ni repair/adopción. Conserva OBJID,
+permisos y selectors existentes; no tipo/comando/parámetro/metadata79/policy2.6/
+ABI/formato/lock/deps nuevos. No dato real ni migración.
+
+PASS1162Rust/90Python/fmt/build/Clippy/terminal;79checks nuevos, CHAR2000/DEC63,
+permisos/ID/corrupción/unsafe/QTEMP/C/CL/auditoría/reinicio. Tres unidades nuevas
+incluyen replay de journal de copy antes/después de Move para tres formatos,
+con ID/payload exactos y recover repetido; no power-loss. Regresiones decimal52/
+lógicos59+30/compilación86 PASS227, RC44.313s local PASS.21artefactos antes/después
+RC y tar recuperado, nuevo restore fullbase+delta/fsck/blobs/modos/SHA. Evidencia
+en VALIDATION.json de data-area-lifecycle-20261020. FAIL preliminar E0716 por
+lifetime de retorno opaco corregido a FileState propio; log y nota de overlap
+formatter/build preliminar preservados; gate final tras formatter terminado.
+
+7afd/8894/00cc/bd45189,79archivos de historia/75checkpoints,101copias antiguas,
+19/20/21recuperadas equivalentes y mapa,21FIRST+21sourcepolicy,18congeladas,
+otroscheckouts/refs preservados.54commits originales faltantes siguen faltantes.
+Cache/tmp reutilizado tras verificar backup anterior. Reserva256MiBworkspace/
+512MiBtmp intacta, sin borrar backups. Copia/integridad no equivalen a backup
+coordinado, migración, ABI tipada general o F05 completo. Originales F05–F13,
+lenguajes/ABI/RPG/SQL/DSPF/PRTF/aplicación y aceptación externa siguen abiertos;
+sin v2. No ARM64 protegido/full/root0/foreignUID/PG actual/ISO/Oracle/LLVM.
+GitHub/API/cuotas/fetch/push/PR/CI/auth suspendidos por401; PATCH PR17 pendiente
+no intentado, cuotas desconocidas, develop. Sin credenciales/acceso/host/
+seguridad/instalar/contenedores/Andrex/main/merge/force/tag/release/deploy/Oracle.
+
 ## D07AG — Catálogo y autoridad de comandos fuente, 20/10/2026, sólo local
 
 Base8894f4d58ee2b0206312789f69bb0b3b5b68e9db,

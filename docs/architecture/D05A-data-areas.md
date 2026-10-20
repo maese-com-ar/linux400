@@ -15,6 +15,12 @@ Extensión2026-10-19: [D05AM](D05AM-cl-decimal-receipt.md) permite CLVAR local
 La sección de recuperación siguiente conserva el contrato CHAR inicial; la ABI
 CL tipada general sigue pendiente.
 
+Continuación20/10: [D05BE](D05BE-data-area-lifecycle.md) completa CPYOBJ y
+CHKOBJINT para los tres formatos existentes. Copia privada con nuevo ID y payload
+exacto, snapshot canónico/metadata/autoridad compartido y journal; no repair,
+adopción ni migración. Resuelve el pendiente de copia/integridad indicado en la
+base histórica inferior; backups coordinados y demás parciales siguen abiertos.
+
 ## Contrato implementado
 
 `CRTDTAARA DTAARA(lib/name) TYPE(*CHAR) LEN(1..2000) VALUE(text) TEXT(text)` crea un objeto `*DTAARA` privado, propietario autenticado, PUBLIC EXCLUDE. TYPE y LEN son obligatorios; VALUE omitido inicializa espacios. El payload ocupa longitud fija en bytes, admite ASCII imprimible y preserva espacios finales. No se admite truncamiento, Unicode/control/NUL ni tipos numéricos: fallan explícitamente. Bibliotecas/QTEMP y resolución de nombres usan contexto del servicio; el cliente no suministra identidad. Una colisión con cualquier objeto o archivo PostgreSQL rechaza creación.

@@ -798,6 +798,19 @@ pub(crate) fn create_catalog_payload(
     sync_directory(&root.join(STAGE))
 }
 
+/// Publish a validated typed data area as a new private authority boundary.
+/// The caller holds the catalog lock and has authorized both libraries.
+pub(crate) fn copy_data_area(root: &Path, source: &Path, destination: &Path) -> io::Result<()> {
+    let snapshot = super::data_area::catalog::snapshot(source).map_err(invalid)?;
+    create_payload_object(
+        root,
+        destination,
+        &snapshot.text,
+        &snapshot.payload,
+        ("*DTAARA", super::data_area::VALUE_ATTR, "CPYOBJ"),
+    )
+}
+
 pub(crate) fn create_data_area(
     root: &Path,
     destination: &Path,
@@ -1576,5 +1589,79 @@ mod source_recovery_tests {
             before
         );
         assert_eq!(object_id(&to).unwrap(), "registered-id");
+    }
+}
+
+#[cfg(test)]
+mod data_area_copy_recovery_tests {
+    use super::*;
+
+    #[test]
+    fn copy_journal_recovers_exact_typed_payload_at_both_publication_boundaries() {
+        for definition in [
+            "TYPE(*CHAR) LEN(8) VALUE(ABC)",
+            "TYPE(*LGL) LEN(1) VALUE(1)",
+            "TYPE(*DEC) LEN(18 2) VALUE(-9007199254740992.03)",
+        ] {
+            for published in [false, true] {
+                let (root, context) = crate::service::data_area::tests::fixture();
+                crate::context::with_context(&context, || {
+                    crate::service::data_area::execute(
+                        None,
+                        "CRTDTAARA",
+                        &format!("DTAARA(QGPL/ORIGINAL) {definition}"),
+                    )
+                    .unwrap();
+                    let source = root.path().join("QGPL/ORIGINAL");
+                    let destination = root.path().join("QGPL/COPY");
+                    let original = crate::service::data_area::catalog::snapshot(&source).unwrap();
+                    copy_data_area(root.path(), &source, &destination).unwrap();
+                    let copied_id = object_id(&destination).unwrap();
+                    let (audit, mut operation) = fs::read_dir(root.path().join(AUDIT))
+                        .unwrap()
+                        .find_map(|entry| {
+                            let path = entry.unwrap().path();
+                            let op: Operation =
+                                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+                            (op.command == "CPYOBJ").then_some((path, op))
+                        })
+                        .unwrap();
+                    assert_eq!(operation.actions.len(), 1);
+                    let Action::Move { from, .. } = &operation.actions[0] else {
+                        panic!("Copy must journal publication");
+                    };
+                    let stage = root.path().join(from);
+                    fs::create_dir_all(stage.parent().unwrap()).unwrap();
+                    if !published {
+                        fs::rename(&destination, &stage).unwrap();
+                    }
+                    fs::remove_file(audit).unwrap();
+                    operation.next = 0; // A crash may precede the durable progress update.
+                    crate::persistence::atomic_write(
+                        &root
+                            .path()
+                            .join(PENDING)
+                            .join(format!("{}.json", operation.id)),
+                        &serde_json::to_vec(&operation).unwrap(),
+                        0o600,
+                    )
+                    .unwrap();
+                    recover(root.path()).unwrap();
+                    recover(root.path()).unwrap();
+                    let copied =
+                        crate::service::data_area::catalog::snapshot(&destination).unwrap();
+                    assert_eq!(copied.payload, original.payload);
+                    assert_eq!(object_id(&destination).unwrap(), copied_id);
+                    assert_ne!(copied_id, object_id(&source).unwrap());
+                    assert_eq!(
+                        crate::service::data_area::catalog::snapshot(&source)
+                            .unwrap()
+                            .payload,
+                        original.payload
+                    );
+                    assert!(!pending(root.path()).unwrap());
+                });
+            }
+        }
     }
 }

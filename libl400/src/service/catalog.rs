@@ -311,7 +311,11 @@ pub(crate) fn execute(
                 if super::filesystem::object_id(&source)? != id {
                     return Err(invalid("Source identity changed; refresh the catalog"));
                 }
-                super::filesystem::copy_program(&root, &source, &path)?;
+                if row[2].as_deref() == Some("*DTAARA") {
+                    super::filesystem::copy_data_area(&root, &source, &path)?;
+                } else {
+                    super::filesystem::copy_program(&root, &source, &path)?;
+                }
             }
             return Ok("Object copied".to_string().into());
         }

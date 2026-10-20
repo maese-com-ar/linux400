@@ -142,6 +142,19 @@ pub(crate) fn execute(mut job: Option<&mut Job>, raw: &str) -> Result<CommandOut
 
 fn check_filesystem(path: &std::path::Path, object: &object::L400Object) -> Result<Report> {
     let mut report = Report::default();
+    if object.objtype == "*DTAARA" {
+        let area = super::data_area::catalog::snapshot(path)?;
+        report.pass(
+            "METADATA",
+            "Data area identity, type, owner, timestamps and version",
+        );
+        report.pass(
+            "AUTHORITIES",
+            "Manifest and runtime/kernel projections agree",
+        );
+        report.pass("CONTENT", &area.description);
+        return Ok(report);
+    }
     ensure(
         matches!(
             object.objtype.as_str(),
