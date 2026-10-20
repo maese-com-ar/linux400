@@ -1,5 +1,9 @@
 # D05BK — Dependencias MSGF de un checkpoint de mensajes
 
+Continuación: [D05BL](D05BL-integrated-message-restore.md) añade la opción explícita
+`restore --restore-msgf` para MSGF ausentes y mensajes mediante el journal. El
+restore sin esa opción conserva el contrato estricto descrito aquí.
+
 El backup de mensajes podía restaurar `.messages` aunque faltara el MSGF
 referenciado por un mensaje vivo. El texto guardado seguía visible, pero un
 reintento por definición ya no tenía su catálogo original. La falla se reprodujo

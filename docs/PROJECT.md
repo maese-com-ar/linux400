@@ -1,5 +1,13 @@
 # Linux/400 — Estado del producto
 
+[D05BL](architecture/D05BL-integrated-message-restore.md) añade `restore --restore-msgf`:
+recupera MSGF referenciados ausentes y publica mensajes al final de un intento
+recuperable del journal. Catálogo existente exacto,UID/GID actuales,carrier0600;
+no overwrite,adopción ni importación de metadata de seguridad. PASS1201Rust/125Python,
+44checks nativos,244regresiones y RC compuesto9.521s;23artefactos restaurados.
+MSGQ/bibliotecas y backup coordinado general siguen pendientes en F09. No aceptación
+ISO/ARM64/full/PG/Oracle. GitHub401,cuotas desconocidas,develop;todo este Cloud.
+
 [D05BK](architecture/D05BK-message-definition-backup.md) incorpora al checkpoint
 las definiciones y atributos exactos de MSGF usados por mensajes vivos. Restore
 rechaza catálogo ausente/cambiado; mantiene el requisito de restaurarlo de forma

@@ -465,7 +465,12 @@ fn authority(root: &Path, paths: &[String]) -> io::Result<()> {
         Ok(())
     })
 }
-fn catalog(root: &Path, d: &Data, include_definitions: bool) -> io::Result<Vec<CatalogEntry>> {
+fn catalog(
+    root: &Path,
+    d: &Data,
+    include_definitions: bool,
+    missing: &BTreeMap<String, String>,
+) -> io::Result<Vec<CatalogEntry>> {
     let root_fd = private_dir(root)?;
     let needed = queues(d);
     let required_definitions = if include_definitions {
@@ -550,7 +555,17 @@ fn catalog(root: &Path, d: &Data, include_definitions: bool) -> io::Result<Vec<C
         }
         libraries.insert(name, library);
     }
-    if found.len() != needed.len() || found_definitions.len() != required_definitions.len() {
+    if missing
+        .keys()
+        .any(|id| !required_definitions.contains(id) || found_definitions.contains_key(id))
+    {
+        return Err(invalid(
+            "Missing MSGF identity exists elsewhere or is not referenced; no adoption",
+        ));
+    }
+    if found.len() != needed.len()
+        || found_definitions.len() + missing.len() != required_definitions.len()
+    {
         return Err(invalid(
             "Referenced MSGQ or live MSGF catalog identity is absent",
         ));
@@ -563,6 +578,12 @@ fn catalog(root: &Path, d: &Data, include_definitions: bool) -> io::Result<Vec<C
     for (path, _) in found_definitions.values() {
         paths.insert(path.split('/').next().unwrap().into(), "*LIB");
         paths.insert(path.clone(), "*MSGF");
+    }
+    for path in missing.values() {
+        let (library, _) = path
+            .split_once('/')
+            .ok_or_else(|| invalid("Missing restore library"))?;
+        paths.insert(library.into(), "*LIB");
     }
     let mut total = 0;
     let mut result = vec![];
@@ -761,7 +782,7 @@ pub fn capture(root: &Path, output: &Path) -> io::Result<Summary> {
     };
     let source = binding(&dir)?;
     let d = data(&state, waits.as_deref(), source)?;
-    let c = catalog(root, &d, true)?;
+    let c = catalog(root, &d, true, &BTreeMap::new())?;
     let (identity, profiles) = observations(&d, &c)?;
     let p = Package {
         format: 2,
@@ -799,7 +820,7 @@ pub fn capture(root: &Path, output: &Path) -> io::Result<Summary> {
             .transpose()?
             .as_deref()
             != p.waits.as_deref().map(str::as_bytes)
-        || catalog(root, &d, p.format == 2)? != p.catalog
+        || catalog(root, &d, p.format == 2, &BTreeMap::new())? != p.catalog
     {
         return Err(invalid("Message source/catalog changed before publication"));
     }
@@ -825,7 +846,25 @@ pub fn verify(input: &Path, expected: &str) -> io::Result<Summary> {
 /// Fresh restore alone rebinds the physical wait-registry anchor. Normal opens
 /// retain strict binding and their existing interrupted-wait recovery behavior.
 pub fn restore(root: &Path, input: &Path, expected: &str) -> io::Result<Summary> {
+    restore_inner(root, input, expected, false)
+}
+/// Explicit format2 recovery of absent private referenced MSGFs plus messages.
+/// Existing matching objects remain; queues/libraries must be restored first.
+pub fn restore_with_definitions(root: &Path, input: &Path, expected: &str) -> io::Result<Summary> {
+    restore_inner(root, input, expected, true)
+}
+fn restore_inner(
+    root: &Path,
+    input: &Path,
+    expected: &str,
+    restore_msgf: bool,
+) -> io::Result<Summary> {
     let (p, d, result) = read_package(input, expected)?;
+    if restore_msgf && p.format != 2 {
+        return Err(invalid(
+            "MSGF recovery requires format2; legacy definitions were not captured",
+        ));
+    }
     let root_dir = private_dir(root)?;
     authority(root, &["QSYS".into()])?;
     let _root_lease = crate::service::lock_catalog_root(root)?;
@@ -840,11 +879,52 @@ pub fn restore(root: &Path, input: &Path, expected: &str) -> io::Result<Summary>
             ));
         }
     }
-    if catalog(root, &d, p.format == 2)? != p.catalog {
-        return Err(invalid(
-            "Restore requires independently restored identical MSGQ/MSGF/library catalog",
-        ));
+    let mut missing = BTreeMap::new();
+    if restore_msgf {
+        for entry in &p.catalog {
+            if entry.attributes.get("user.l400.objtype").map(Vec::as_slice) == Some(b"*MSGF") {
+                let (library, name) = entry
+                    .path
+                    .split_once('/')
+                    .ok_or_else(|| invalid("Missing MSGF library"))?;
+                let parent = child(&root_dir, library, true)?;
+                match child(&parent, name, false) {
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                        let id = String::from_utf8(
+                            entry.attributes[crate::object::L400_ID_ATTR].clone(),
+                        )
+                        .map_err(invalid)?;
+                        missing.insert(id, entry.path.clone());
+                    }
+                    Ok(_) => {}
+                    Err(e) => return Err(e),
+                }
+            }
+        }
     }
+    let paths = missing.values().collect::<BTreeSet<_>>();
+    let expected_catalog = p
+        .catalog
+        .iter()
+        .filter(|entry| !paths.contains(&entry.path))
+        .collect::<Vec<_>>();
+    let check_catalog = || {
+        same_dir(&root_dir, root)?;
+        match fs::symlink_metadata(&target) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Ok(_) => return Err(invalid("Message component appeared; no overwrite")),
+            Err(e) => return Err(e),
+        }
+        let current = catalog(root, &d, p.format == 2, &missing)?;
+        if !current.iter().eq(expected_catalog.iter().copied()) {
+            return Err(invalid(
+                "Restore requires identical independently restored MSGQ/library and existing MSGF catalog",
+            ));
+        }
+        validate_package(&p)?;
+        crate::service::require_component_catalog_ready(root)
+    };
+    check_catalog()?;
     let stage = tempfile::Builder::new()
         .prefix(".messages-restore-")
         .tempdir_in(root)?;
@@ -887,18 +967,27 @@ pub fn restore(root: &Path, input: &Path, expected: &str) -> io::Result<Summary>
         }
     }
     stage_dir.sync_all()?;
-    same_dir(&root_dir, root)?;
-    if catalog(root, &d, p.format == 2)? != p.catalog {
-        return Err(invalid("Catalog changed before restore publication"));
+    if restore_msgf {
+        let files = p
+            .catalog
+            .iter()
+            .filter(|entry| paths.contains(&entry.path))
+            .collect::<Vec<_>>();
+        crate::service::publish_message_restore(root, stage.path(), &files, check_catalog)?;
+        if catalog(root, &d, true, &BTreeMap::new())? != p.catalog {
+            return Err(invalid(
+                "Restore published; catalog post-check differs, inspect before retry",
+            ));
+        }
+    } else {
+        check_catalog()?;
+        publish(&root_dir, stage.path(), std::ffi::OsStr::new(".messages"))?;
+        root_dir.sync_all().map_err(|e| {
+            invalid(format!(
+                "Restored .messages published; root sync uncertain, inspect target: {e}"
+            ))
+        })?;
     }
-    validate_package(&p)?;
-    crate::service::require_component_catalog_ready(root)?;
-    publish(&root_dir, stage.path(), std::ffi::OsStr::new(".messages"))?;
-    root_dir.sync_all().map_err(|e| {
-        invalid(format!(
-            "Restored .messages published; root sync uncertain, inspect target: {e}"
-        ))
-    })?;
     Ok(result)
 }
 
@@ -934,6 +1023,11 @@ mod tests {
             fs::write(&path, b"queue").unwrap();
             crate::object::catalog_object(&path, "*MSGQ", None, None).unwrap();
         });
+        // Component-only fixtures previously had no catalog journal. Initialize
+        // the same private directories and managers as normal daemon startup.
+        drop(
+            crate::service::Service::bind(root.path(), &root.path().join(".fixture.sock")).unwrap(),
+        );
         let id = String::from_utf8(
             xattr::get(root.path().join("QGPL/MAIL"), crate::object::L400_ID_ATTR)
                 .unwrap()
@@ -985,6 +1079,9 @@ mod tests {
         fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
     }
     fn defined_message(root: &Path, actor: &Actor, queue: &str) -> PathBuf {
+        defined_named(root, actor, queue, "DEFS", "defined-key")
+    }
+    fn defined_named(root: &Path, actor: &Actor, queue: &str, name: &str, key: &str) -> PathBuf {
         let context = ExecutionContext {
             identity: crate::identity::account_identity(actor.uid, unsafe { libc::getegid() })
                 .unwrap(),
@@ -993,7 +1090,7 @@ mod tests {
             current_library: "QGPL".into(),
             library_list: vec!["QSYS".into(), "QGPL".into()],
         };
-        let path = root.join("QGPL/DEFS");
+        let path = root.join("QGPL").join(name);
         OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -1021,7 +1118,7 @@ mod tests {
             .send_classified(
                 queue,
                 actor.clone(),
-                "defined-key",
+                key,
                 "Hello José",
                 MessageData {
                     kind: Kind::Diagnostic,
@@ -1035,6 +1132,276 @@ mod tests {
             )
             .unwrap();
         path
+    }
+    #[test]
+    fn explicit_integrated_restore_handles_missing_mixed_and_matching_msgfs_without_overwrite() {
+        for keep in 0..=2 {
+            let (root, actor, queue) = fixture();
+            let paths = [
+                defined_message(root.path(), &actor, &queue),
+                defined_named(root.path(), &actor, &queue, "EXTRA", "second-key"),
+            ];
+            let physical = paths
+                .iter()
+                .map(|p| p.metadata().unwrap().ino())
+                .collect::<Vec<_>>();
+            let ids = paths
+                .iter()
+                .map(|p| xattr::get(p, crate::object::L400_ID_ATTR).unwrap().unwrap())
+                .collect::<Vec<_>>();
+            let out = root.path().join("integrated.json");
+            let saved = capture(root.path(), &out).unwrap();
+            let original = fs::read(root.path().join(".messages/state.json")).unwrap();
+            fs::rename(
+                root.path().join(".messages"),
+                root.path().join(".old-messages"),
+            )
+            .unwrap();
+            for (index, path) in paths.iter().enumerate().skip(keep) {
+                fs::rename(path, root.path().join(format!(".old-msgf{index}"))).unwrap();
+            }
+            if keep < 2 {
+                assert!(restore(root.path(), &out, &saved.sha256).is_err());
+            }
+            assert_eq!(
+                restore_with_definitions(root.path(), &out, &saved.sha256).unwrap(),
+                saved
+            );
+            assert_eq!(
+                fs::read(root.path().join(".messages/state.json")).unwrap(),
+                original
+            );
+            for (index, path) in paths.iter().enumerate() {
+                assert_eq!(
+                    xattr::get(path, crate::object::L400_ID_ATTR)
+                        .unwrap()
+                        .unwrap(),
+                    ids[index]
+                );
+                assert_eq!(
+                    path.metadata().unwrap().ino() == physical[index],
+                    index < keep
+                );
+                assert_eq!(path.metadata().unwrap().mode() & 0o7777, 0o600);
+            }
+            let operation = fs::read_dir(root.path().join(".catalog-audit"))
+                .unwrap()
+                .find_map(|e| {
+                    let p: serde_json::Value =
+                        serde_json::from_slice(&fs::read(e.unwrap().path()).unwrap()).unwrap();
+                    (p["command"] == "RSTMSGF").then_some(p)
+                })
+                .unwrap();
+            assert_eq!(operation["actions"].as_array().unwrap().len(), 3 - keep);
+            assert_eq!(
+                operation["actions"].as_array().unwrap().last().unwrap()["to"],
+                ".messages"
+            );
+            assert_eq!(operation["job"], "00000000000000000000000000000000");
+            let mut store = Store::open(&root.path().join(".messages")).unwrap();
+            let m = store.get(3).unwrap().unwrap().clone();
+            assert_eq!(
+                store
+                    .send_classified(
+                        &queue,
+                        actor.clone(),
+                        "defined-key",
+                        &m.text,
+                        MessageData {
+                            kind: m.kind,
+                            source: m.source,
+                            severity: m.severity
+                        }
+                    )
+                    .unwrap()
+                    .number,
+                3
+            );
+            assert_eq!(store.get(4).unwrap().unwrap().text, "Hello José");
+            drop(store);
+            assert!(restore_with_definitions(root.path(), &out, &saved.sha256).is_err());
+        }
+    }
+    #[test]
+    fn integrated_restore_rejects_unsupported_physical_metadata_legacy_and_conflicts_before_publication()
+     {
+        let (root, actor, queue) = fixture();
+        let path = defined_message(root.path(), &actor, &queue);
+        let out = root.path().join("integrated.json");
+        let saved = capture(root.path(), &out).unwrap();
+        let (original, _, _) = read_package(&out, &saved.sha256).unwrap();
+        fs::rename(
+            root.path().join(".messages"),
+            root.path().join(".old-messages"),
+        )
+        .unwrap();
+        fs::rename(&path, root.path().join(".old-msgf")).unwrap();
+        let original: serde_json::Value = serde_json::to_value(original).unwrap();
+        for case in 0..4 {
+            let mut p = original.clone();
+            let entries = p["catalog"].as_array_mut().unwrap();
+            let i = entries
+                .iter()
+                .position(|c| c["path"] == "QGPL/DEFS")
+                .unwrap();
+            match case {
+                0 => entries[i]["mode"] = serde_json::json!(0o4600),
+                1 => entries[i]["attributes"]["security.capability"] = serde_json::json!(vec![1u8]),
+                2 => {
+                    entries.remove(i);
+                    p["format"] = serde_json::json!(1);
+                }
+                _ => {
+                    fs::write(&path, b"competing-unique-carrier").unwrap();
+                }
+            }
+            let bytes = serde_json::to_vec(&p).unwrap();
+            let bad = root.path().join(format!("unsafe{case}.json"));
+            private_write(&bad, &bytes);
+            assert!(restore_with_definitions(root.path(), &bad, &digest(&bytes)).is_err());
+            assert!(!root.path().join(".messages").exists());
+            assert!(
+                fs::read_dir(root.path().join(".catalog-pending"))
+                    .unwrap()
+                    .next()
+                    .is_none()
+            );
+            assert!(
+                fs::read_dir(root.path().join(".catalog-stage"))
+                    .unwrap()
+                    .next()
+                    .is_none()
+            );
+            if case == 3 {
+                assert_eq!(fs::read(&path).unwrap(), b"competing-unique-carrier");
+            } else {
+                assert!(!path.exists());
+            }
+        }
+    }
+    #[test]
+    fn actual_startup_replays_synthetic_intent_at_every_msgf_and_message_move_boundary() {
+        use std::os::unix::fs::DirBuilderExt;
+        for cut in 0..=3 {
+            let (root, actor, queue) = fixture();
+            let first = defined_message(root.path(), &actor, &queue);
+            let second = defined_named(root.path(), &actor, &queue, "EXTRA", "second-key");
+            let out = root.path().join("integrated.json");
+            let saved = capture(root.path(), &out).unwrap();
+            fs::rename(
+                root.path().join(".messages"),
+                root.path().join(".old-messages"),
+            )
+            .unwrap();
+            fs::rename(first, root.path().join(".old-first")).unwrap();
+            fs::rename(second, root.path().join(".old-second")).unwrap();
+            restore_with_definitions(root.path(), &out, &saved.sha256).unwrap();
+            let audit = fs::read_dir(root.path().join(".catalog-audit"))
+                .unwrap()
+                .find_map(|e| {
+                    let path = e.unwrap().path();
+                    let p: serde_json::Value =
+                        serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+                    (p["command"] == "RSTMSGF").then_some((path, p))
+                })
+                .unwrap();
+            let (audit, mut operation) = audit;
+            assert_eq!(operation["actions"].as_array().unwrap().len(), 3);
+            let state = fs::read(root.path().join(".messages/state.json")).unwrap();
+            for action in operation["actions"].as_array().unwrap().iter().skip(cut) {
+                let from = root.path().join(action["from"].as_str().unwrap());
+                let to = root.path().join(action["to"].as_str().unwrap());
+                fs::DirBuilder::new()
+                    .recursive(true)
+                    .mode(0o700)
+                    .create(from.parent().unwrap())
+                    .unwrap();
+                fs::rename(to, from).unwrap();
+            }
+            fs::remove_file(audit).unwrap();
+            operation["next"] = serde_json::json!(cut);
+            let pending = root
+                .path()
+                .join(".catalog-pending")
+                .join(format!("{}.json", operation["id"].as_str().unwrap()));
+            crate::persistence::atomic_write(
+                &pending,
+                &serde_json::to_vec(&operation).unwrap(),
+                0o600,
+            )
+            .unwrap();
+            for _ in 0..2 {
+                drop(
+                    crate::service::Service::bind(root.path(), &root.path().join("recovery.sock"))
+                        .unwrap(),
+                );
+            }
+            assert!(!pending.exists());
+            assert_eq!(
+                fs::read(root.path().join(".messages/state.json")).unwrap(),
+                state
+            );
+            let store = Store::open(&root.path().join(".messages")).unwrap();
+            assert_eq!(store.get(3).unwrap().unwrap().text, "Hello José");
+            assert_eq!(store.get(4).unwrap().unwrap().text, "Hello José");
+        }
+    }
+    #[test]
+    fn publication_error_with_pending_recovery_keeps_staged_messages_and_msgf_bytes() {
+        let (root, actor, queue) = fixture();
+        let path = defined_message(root.path(), &actor, &queue);
+        let out = root.path().join("integrated.json");
+        let saved = capture(root.path(), &out).unwrap();
+        let (package, _, _) = read_package(&out, &saved.sha256).unwrap();
+        fs::rename(&path, root.path().join(".old-msgf")).unwrap();
+        fs::rename(
+            root.path().join(".messages"),
+            root.path().join(".old-messages"),
+        )
+        .unwrap();
+        let stage = tempfile::Builder::new()
+            .prefix(".messages-restore-")
+            .tempdir_in(root.path())
+            .unwrap();
+        private_write(&stage.path().join("state.json"), package.state.as_bytes());
+        let files = package
+            .catalog
+            .iter()
+            .filter(|c| c.path == "QGPL/DEFS")
+            .collect::<Vec<_>>();
+        let pending = root
+            .path()
+            .join(".catalog-pending/ffffffffffffffffffffffffffffffff.json");
+        let result =
+            crate::service::publish_message_restore(root.path(), stage.path(), &files, || {
+                // Synthetic competing intent after preparation, before commit.
+                crate::persistence::atomic_write(
+                    &pending,
+                    b"synthetic competing intent retained",
+                    0o600,
+                )
+            });
+        assert!(result.unwrap_err().to_string().contains("intent retained"));
+        drop(stage);
+        assert!(pending.exists());
+        assert!(!path.exists());
+        assert!(!root.path().join(".messages").exists());
+        let kept = fs::read_dir(root.path().join(".catalog-stage"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        assert_eq!(
+            fs::read(kept.join("messages/state.json")).unwrap(),
+            package.state.as_bytes()
+        );
+        assert_eq!(
+            xattr::get(kept.join("M0000"), "user.l400.message_file")
+                .unwrap()
+                .unwrap(),
+            files[0].attributes["user.l400.message_file"]
+        );
     }
     #[test]
     fn live_definitions_are_exact_dependencies_and_fresh_restore_requires_the_same_catalog() {

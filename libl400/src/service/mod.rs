@@ -95,6 +95,30 @@ pub(crate) fn inspect_message_file_catalog(
             .map_err(io::Error::other)
     })
 }
+/// Cold restores use actual OS/NSS identity. An all-zero job marks an offline
+/// operation in the existing journal; no runtime session or job is impersonated.
+pub(crate) fn publish_message_restore(
+    root: &std::path::Path,
+    messages: &std::path::Path,
+    files: &[&crate::component_backup::CatalogEntry],
+    validate: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
+    let identity =
+        crate::identity::account_identity(unsafe { libc::geteuid() }, unsafe { libc::getegid() })?;
+    let context = crate::context::ExecutionContext {
+        identity,
+        root: root.into(),
+        qtemp: root
+            .join(".offline")
+            .join("00000000000000000000000000000000")
+            .join("QTEMP"),
+        current_library: "QGPL".into(),
+        library_list: vec!["QSYS".into(), "QGPL".into()],
+    };
+    crate::context::with_context(&context, || {
+        filesystem::restore_messages(root, messages, files, validate)
+    })
+}
 pub(crate) fn inspect_message_wait_archive(
     bytes: &[u8],
     binding: (u64, u64),

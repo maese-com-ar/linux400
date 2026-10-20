@@ -1,5 +1,55 @@
 # Punto de reanudación
 
+## D05BL — Restore MSGF y mensajes con journal,20/10/2026,sólo local
+
+Base1bff618af8002bd4af36aa9b0f61e74963ca195e,tree
+5c7ef5c8dcb2a90c040126b22fa9079562797926,713archivos limpio.
+[D05BL](../architecture/D05BL-integrated-message-restore.md) continúa F05/F09:
+`l400-message-backup restore --restore-msgf` requiere formato2 y raíz fría;restaura
+MSGF ausentes y mensajes en un intento versión1 RSTMSGF. Existentes exactos se
+conservan;ID reubicado/destino ocupado/divergencia se rechazan. Sólo UID/GID actuales,
+modo0600 yuser.l400 attrs,sin chown/chmod/SUID/SGID/ACL/capabilities/labels nuevos.
+MSGQ ybibliotecas deben restaurarse independientemente. Defaultrestore sigue
+estricto;formato1 no permite inferir MSGF. No coordinación DB/jobs/spool/sistema.
+
+Staging privado sincronizado,FDs de MSGF,revalidación de catálogo/paquete/identidad/
+*ALL;MSGFs primero,.messages último,binding de esperas conserva inode. Pending
+conserva staging y exige recuperación;arranque normal reanuda antes de abrirmensajes.
+AuditUID/perfil reales yjob0de32hex offline visibleenDSPAUD. Garantía cooperativa
+roll-forward;no atomicidad multirename frenteaterceros ni powerloss/LSM certificado.
+
+PASS1201Rust/125Python/fmt/build/Clippy/terminal;14tests módulo backup (cuatro nuevos).
+Fixture antiguo no inicializaba journal;se completó con Service::bind real sin
+relajar guards. Mut innecesario del test corregido;logs previos preservados.
+44checks nativos CLI/C/CL/MSGF1/2/3/UTF8/espera batch,conflictos/metadata insegura/
+legacy/pending,catálogo mixto/datos/IDs/esperas/retry/contador/audit/reinicio;cuatro
+cortes sintéticos de journal con replay real e idempotencia,no cortes físicos.
+244regresiones:34backupMSGF/29backupmensajes/61lifecycle/57CMD/32SEV/31audit.
+RC compuesto9.521sPASS:core aceptado reutilizado,Rustdocs+funcionesRC restantes.
+eBPF sinbpf-linker yQEMU/ISO no ejecutados. No calificación instalada.
+
+Native23files recuperados porSHA/modo,ZIP55387129bytes SHA
+f5b7a085e8b50a6edfabda14da7730377a482fd9c31bafe0be26b57a6c2c155e,
+requiere fullBH7886539d86ec29304ed0bb46a716049bf78b0df601015431f9f78afd3e780d3b.
+Sin raw intermedio;23modificados0reusados,sin ahorro de payload atribuido. Fuente:
+fullbase ae4+delta nuevo/clone/fsck/blobs/modos/SHA/35tests del helper restaurado.
+Limpieza antesdeeditar recuperó55988224bytes netos workspace:55rmeta terceros
+regenerados offline,fuentes.crate verificadas,recuperación exacta,leasesreadonly+
+lockCargo;archivo9328816bytes SHA
+3674882f5c0fd7194b0809713234c684e2c63d269ed29f16015b22675ff10076 conservado.
+43rawBE/D07AH redundantes retirados,518066176bytes/tmp,fulltar/ZIP/BH/manifests/proofs
+preservados;rawpaths históricos.113nuevos staging redundantes retirados tras
+recovery,no contados doble. Presupuesto80MiBworkspace/880MiBtmp,reservas256/512
+antesdefuentes. Código,historia,1bff/bases/cadenas/evidencia única intactos.
+
+Metadata82/policy2.6/tipos/parser/CABI/MSGF1..3/mensajes9/esperas1/lock/deps intactos,
+sin migración de raíz instalada. F05–F13 restantes según inventario siguenparciales,
+sin v2.54originales faltantes siguen faltantes. ARM64 protegido/RestrictSUIDSGID real,
+full/root0/foreignUID,PG actual/ISO/Oracle/LLVM sinaceptación. Todo esteCloud;sinAndrex.
+GitHub/API/cuotas/auth/fetch/push/PR/CI suspendidospor401;cuotasdesconocidas,PR17draft/
+developúltimoverificado,PATCHpendiente/nointentado. Sinmain/merge/force/tag/release/
+deploy/instalar/contenedores/credenciales/acceso/hostseguridad oelusión de/proc.
+
 ## D05BK — Dependencias MSGF del checkpoint,20/10/2026,sólo local
 
 Base d192d866472d5d583d85ad9bb6db6ff93bc3a713,tree

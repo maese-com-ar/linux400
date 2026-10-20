@@ -748,6 +748,172 @@ pub(crate) fn create_source_file(root: &Path, destination: &Path, text: &str) ->
     sync_directory(&root.join(STAGE))
 }
 
+/// Cold opt-in recovery publishes missing private MSGFs before .messages in
+/// one resumable intent. The caller holds the root lease and validates package,
+/// identity and the independently restored remaining catalog in `validate`.
+pub(crate) fn restore_messages(
+    root: &Path,
+    messages: &Path,
+    files: &[&crate::component_backup::CatalogEntry],
+    validate: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    use xattr::FileExt;
+    let context =
+        crate::context::current().ok_or_else(|| invalid("Offline restore identity required"))?;
+    for entry in files {
+        let parts = Path::new(&entry.path).components().collect::<Vec<_>>();
+        if entry.directory
+            || parts.len() != 2
+            || entry.uid != context.identity.uid
+            || entry.gid != unsafe { libc::getegid() }
+            || entry.mode != 0o600
+            || entry
+                .attributes
+                .keys()
+                .any(|k| !k.starts_with("user.l400."))
+        {
+            return Err(invalid(
+                "MSGF recovery supports current UID/GID, private0600 and user.l400 metadata only",
+            ));
+        }
+        for part in &parts {
+            let Component::Normal(name) = part else {
+                return Err(invalid("Invalid MSGF recovery path"));
+            };
+            crate::object::validate_object_name(
+                name.to_str().ok_or_else(|| invalid("NonUTF8 MSGF name"))?,
+            )
+            .map_err(invalid)?;
+        }
+        let target = resolve(root, Path::new(&entry.path))?;
+        match fs::symlink_metadata(target) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Ok(_) => return Err(invalid("MSGF recovery never overwrites existing objects")),
+            Err(e) => return Err(e),
+        }
+    }
+    if messages.parent() != Some(root)
+        || !messages
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with(".messages-restore-"))
+    {
+        return Err(invalid("Unexpected staged messages location"));
+    }
+    for name in [PENDING, AUDIT, STAGE] {
+        let path = resolve(root, Path::new(name))?;
+        let metadata = fs::symlink_metadata(&path)?;
+        if !metadata.is_dir()
+            || metadata.uid() != context.identity.uid
+            || metadata.gid() != unsafe { libc::getegid() }
+            || metadata.mode() & 0o7777 != 0o700
+        {
+            return Err(invalid(
+                "Existing private catalog journal directories required; no repair",
+            ));
+        }
+    }
+    let parent = resolve(root, Path::new(STAGE))?;
+    let stage = parent.join(random_id()?);
+    fs::DirBuilder::new().mode(0o700).create(&stage)?;
+    let result = (|| {
+        let mut actions = Vec::new();
+        let mut pinned = Vec::new();
+        for (index, entry) in files.iter().enumerate() {
+            let path = stage.join(format!("M{index:04}"));
+            let file = fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+                .open(&path)?;
+            for (key, value) in &entry.attributes {
+                file.set_xattr(key, value)?;
+            }
+            file.sync_all()?;
+            super::message_file::catalog::snapshot(&path).map_err(invalid)?;
+            if !crate::auth::check_authority_for_identity(
+                &path,
+                &context.identity,
+                crate::auth::L400Authority::All,
+            )
+            .map_err(invalid)?
+            {
+                return Err(invalid(
+                    "Current *ALL required by restored MSGF authorities",
+                ));
+            }
+            let identity = Identity::read(&path)?;
+            actions.push(Action::Move {
+                from: relative(root, &path)?,
+                to: PathBuf::from(&entry.path),
+                identity: identity.clone(),
+            });
+            pinned.push((file, path, identity, *entry));
+        }
+        // Moving the private directory preserves the wait-registry inode anchor.
+        let component = stage.join("messages");
+        fs::rename(messages, &component)?;
+        actions.push(Action::Move {
+            from: relative(root, &component)?,
+            to: PathBuf::from(".messages"),
+            identity: Identity::read(&component)?,
+        });
+        sync_directory(&component)?;
+        sync_directory(&stage)?;
+        sync_directory(&parent)?;
+        sync_directory(root)?;
+        validate()?;
+        for (file, path, identity, entry) in &pinned {
+            identity.check(path)?;
+            let m = file.metadata()?;
+            if m.len() != 0
+                || m.nlink() != 1
+                || m.uid() != entry.uid
+                || m.gid() != entry.gid
+                || m.mode() & 0o7777 != entry.mode
+            {
+                return Err(invalid("Staged MSGF carrier changed"));
+            }
+            let attrs = file
+                .list_xattr()?
+                .map(|key| {
+                    let key = key
+                        .into_string()
+                        .map_err(|_| invalid("NonUTF8 staged attribute"))?;
+                    let value = file
+                        .get_xattr(&key)?
+                        .ok_or_else(|| invalid("Staged attribute disappeared"))?;
+                    Ok((key, value))
+                })
+                .collect::<io::Result<BTreeMap<_, _>>>()?;
+            if attrs != entry.attributes {
+                return Err(invalid("Staged MSGF metadata changed"));
+            }
+            super::message_file::catalog::snapshot(path).map_err(invalid)?;
+        }
+        // .messages is last: ordinary startup completes accepted catalog intents
+        // before it opens messages. Failures leave the intent and staging intact.
+        commit(root, "RSTMSGF", actions)
+    })();
+    let recovery_pending = pending(root)?;
+    if !recovery_pending && stage.exists() {
+        fs::remove_dir_all(&stage)?;
+        sync_directory(&parent)?;
+    }
+    result.map_err(|error| {
+        if recovery_pending {
+            invalid(format!(
+                "Message restore intent retained; restart runtime for catalog recovery: {error}"
+            ))
+        } else {
+            error
+        }
+    })
+}
+
 /// Publish an entire validated SRC generation as one private catalog object.
 /// The caller holds the catalog write lock; sources are revalidated before Move.
 pub(crate) fn copy_source_file(root: &Path, source: &Path, destination: &Path) -> io::Result<()> {

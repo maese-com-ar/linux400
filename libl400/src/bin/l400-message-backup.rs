@@ -25,6 +25,9 @@ enum Operation {
         sha256: String,
     },
     Restore {
+        /// Restore absent referenced private MSGFs with messages via catalog recovery.
+        #[arg(long)]
+        restore_msgf: bool,
         #[arg(long)]
         root: PathBuf,
         #[arg(long)]
@@ -41,7 +44,14 @@ fn main() {
             root,
             input,
             sha256,
-        } => backup::restore(&root, &input, &sha256),
+            restore_msgf,
+        } => {
+            if restore_msgf {
+                backup::restore_with_definitions(&root, &input, &sha256)
+            } else {
+                backup::restore(&root, &input, &sha256)
+            }
+        }
     };
     match result {
         Ok(summary) => println!(
