@@ -748,9 +748,60 @@ pub(crate) fn create_source_file(root: &Path, destination: &Path, text: &str) ->
     sync_directory(&root.join(STAGE))
 }
 
-/// Cold opt-in recovery publishes missing private MSGFs before .messages in
-/// one resumable intent. The caller holds the root lease and validates package,
-/// identity and the independently restored remaining catalog in `validate`.
+fn validate_restored_message_object(path: &Path) -> io::Result<()> {
+    use xattr::FileExt;
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)?;
+    let bytes = |key: &str| {
+        file.get_xattr(key)?
+            .ok_or_else(|| invalid(format!("Restored message metadata missing: {key}")))
+    };
+    if bytes("user.l400.objtype")? == b"*MSGF" {
+        return super::message_file::catalog::snapshot(path)
+            .map(|_| ())
+            .map_err(invalid);
+    }
+    let text = |key: &str| String::from_utf8(bytes(key)?).map_err(invalid);
+    let number = |key: &str| text(key)?.parse::<u64>().map_err(invalid);
+    let id = text(crate::object::L400_ID_ATTR)?;
+    let valid_id = id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
+        || id.strip_prefix("FS:").is_some_and(|s| {
+            s.split_once(':')
+                .is_some_and(|(dev, ino)| dev.parse::<u64>().is_ok() && ino.parse::<u64>().is_ok())
+        });
+    let description = text(crate::object::L400_TEXT_ATTR)?;
+    let created = number(crate::object::L400_CREATED_ATTR)?;
+    if bytes("user.l400.objtype")? != b"*MSGQ"
+        || bytes(crate::object::L400_OBJATTR_ATTR)? != b"MSGQ"
+        || !valid_id
+        || text(crate::object::L400_OWNER_ATTR)?.is_empty()
+        || number(crate::object::L400_OWNER_UID_ATTR)? > u64::from(u32::MAX)
+        || number(crate::object::L400_SIZE_ATTR)? != 0
+        || number(crate::storage::L400_DATA_FORMAT_VERSION_ATTR)?
+            != u64::from(crate::storage::L400_DATA_FORMAT_VERSION)
+        || created == 0
+        || number(crate::object::L400_CHANGED_ATTR)? < created
+        || description.len() > 256
+        || description.contains('\0')
+    {
+        return Err(invalid("Invalid restored MSGQ catalog metadata"));
+    }
+    let grants = crate::auth::get_object_authorities(path).map_err(invalid)?;
+    for (key, value) in crate::auth::authority_attributes(path, &grants).map_err(invalid)? {
+        if file.get_xattr(&key)?.as_ref() != Some(&value) {
+            return Err(invalid(
+                "Restored MSGQ authority manifest or UID projection differs",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Cold opt-in recovery publishes missing private MSGQ/MSGF carriers before
+/// .messages in one resumable intent. The caller holds the root lease and
+/// validates package, identity and the remaining catalog in `validate`.
 pub(crate) fn restore_messages(
     root: &Path,
     messages: &Path,
@@ -768,28 +819,39 @@ pub(crate) fn restore_messages(
             || entry.uid != context.identity.uid
             || entry.gid != unsafe { libc::getegid() }
             || entry.mode != 0o600
+            || !matches!(
+                entry.attributes.get("user.l400.objtype").map(Vec::as_slice),
+                Some(b"*MSGQ" | b"*MSGF")
+            )
+            || entry.content.as_deref()
+                != Some("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
             || entry
                 .attributes
                 .keys()
                 .any(|k| !k.starts_with("user.l400."))
         {
             return Err(invalid(
-                "MSGF recovery supports current UID/GID, private0600 and user.l400 metadata only",
+                "MSGQ/MSGF recovery supports empty carriers, current UID/GID, private0600 and user.l400 metadata only",
             ));
         }
         for part in &parts {
             let Component::Normal(name) = part else {
-                return Err(invalid("Invalid MSGF recovery path"));
+                return Err(invalid("Invalid message catalog recovery path"));
             };
             crate::object::validate_object_name(
-                name.to_str().ok_or_else(|| invalid("NonUTF8 MSGF name"))?,
+                name.to_str()
+                    .ok_or_else(|| invalid("NonUTF8 message catalog name"))?,
             )
             .map_err(invalid)?;
         }
         let target = resolve(root, Path::new(&entry.path))?;
         match fs::symlink_metadata(target) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Ok(_) => return Err(invalid("MSGF recovery never overwrites existing objects")),
+            Ok(_) => {
+                return Err(invalid(
+                    "Message catalog recovery never overwrites existing objects",
+                ));
+            }
             Err(e) => return Err(e),
         }
     }
@@ -833,7 +895,7 @@ pub(crate) fn restore_messages(
                 file.set_xattr(key, value)?;
             }
             file.sync_all()?;
-            super::message_file::catalog::snapshot(&path).map_err(invalid)?;
+            validate_restored_message_object(&path)?;
             if !crate::auth::check_authority_for_identity(
                 &path,
                 &context.identity,
@@ -842,7 +904,7 @@ pub(crate) fn restore_messages(
             .map_err(invalid)?
             {
                 return Err(invalid(
-                    "Current *ALL required by restored MSGF authorities",
+                    "Current *ALL required by restored message catalog authorities",
                 ));
             }
             let identity = Identity::read(&path)?;
@@ -875,7 +937,7 @@ pub(crate) fn restore_messages(
                 || m.gid() != entry.gid
                 || m.mode() & 0o7777 != entry.mode
             {
-                return Err(invalid("Staged MSGF carrier changed"));
+                return Err(invalid("Staged message catalog carrier changed"));
             }
             let attrs = file
                 .list_xattr()?
@@ -890,13 +952,20 @@ pub(crate) fn restore_messages(
                 })
                 .collect::<io::Result<BTreeMap<_, _>>>()?;
             if attrs != entry.attributes {
-                return Err(invalid("Staged MSGF metadata changed"));
+                return Err(invalid("Staged message catalog metadata changed"));
             }
-            super::message_file::catalog::snapshot(path).map_err(invalid)?;
+            validate_restored_message_object(path)?;
         }
         // .messages is last: ordinary startup completes accepted catalog intents
         // before it opens messages. Failures leave the intent and staging intact.
-        commit(root, "RSTMSGF", actions)
+        let command = if files.iter().any(|entry| {
+            entry.attributes.get("user.l400.objtype").map(Vec::as_slice) == Some(b"*MSGQ")
+        }) {
+            "RSTMSGQ"
+        } else {
+            "RSTMSGF"
+        };
+        commit(root, command, actions)
     })();
     let recovery_pending = pending(root)?;
     if !recovery_pending && stage.exists() {

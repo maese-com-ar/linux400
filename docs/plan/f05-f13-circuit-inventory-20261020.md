@@ -35,3 +35,10 @@ regresiones PASS;no recrea MSGF ni cierra el backup coordinado restante de F09.
 restore explícito de MSGF ausentes y mensajes por journal recuperable;44checks
 nativos y244regresiones PASS. MSGQ/bibliotecas,otros objetos y coordinación con
 DB/jobs/spool/sistema siguen pendientes. No equivale a restore de sistema completo.
+
+[D05BM](../architecture/D05BM-message-queue-restore.md) completa otro parcial
+coherente de F05/F09: restore optativo de MSGQ referenciadas faltantes con carrier
+vacío acreditado, combinado con MSGF/mensajes, incluido historial retirado y replay.
+62checks nativos y161regresiones PASS. Bibliotecas, carriers sin bytes capturados,
+otros objetos y coordinación DB/jobs/spool/sistema siguen pendientes; no SAVSYS
+ni migración/aceptación ISO. Las demás filas siguen abiertas.

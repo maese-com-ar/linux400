@@ -1,5 +1,10 @@
 # D05BL — Recuperación conjunta de MSGF y mensajes
 
+Continuación: [D05BM](D05BM-message-queue-restore.md) añade `--restore-msgq`
+para carriers vacíos acreditados y faltantes. El requisito de MSGQ independientes
+que sigue describe el alcance original de D05BL; las bibliotecas siguen siendo
+independientes en ambos recorridos.
+
 D05BK guarda los MSGF usados por mensajes vivos, pero exigía restaurarlos por
 otra vía antes de `.messages`. Ahora `l400-message-backup restore --restore-msgf`
 permite recuperar los MSGF referenciados ausentes y el componente de mensajes en

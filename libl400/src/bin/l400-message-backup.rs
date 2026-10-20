@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 #[derive(Parser)]
 #[command(
-    about = "Quiescent messages/waits and live MSGF observations; restore requires independently restored catalog"
+    about = "Quiescent messages/waits with referenced MSGQ/MSGF; explicit catalog recovery requires matching libraries"
 )]
 struct Args {
     #[command(subcommand)]
@@ -28,6 +28,9 @@ enum Operation {
         /// Restore absent referenced private MSGFs with messages via catalog recovery.
         #[arg(long)]
         restore_msgf: bool,
+        /// Restore absent referenced private empty MSGQs; combine with --restore-msgf as needed.
+        #[arg(long)]
+        restore_msgq: bool,
         #[arg(long)]
         root: PathBuf,
         #[arg(long)]
@@ -45,13 +48,8 @@ fn main() {
             input,
             sha256,
             restore_msgf,
-        } => {
-            if restore_msgf {
-                backup::restore_with_definitions(&root, &input, &sha256)
-            } else {
-                backup::restore(&root, &input, &sha256)
-            }
-        }
+            restore_msgq,
+        } => backup::restore_with_catalog(&root, &input, &sha256, restore_msgf, restore_msgq),
     };
     match result {
         Ok(summary) => println!(

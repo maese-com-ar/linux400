@@ -1,5 +1,14 @@
 # Linux/400 — Estado del producto
 
+[D05BM](architecture/D05BM-message-queue-restore.md) añade `restore --restore-msgq`,
+combinable con `--restore-msgf`: recupera MSGQ referenciadas ausentes con carrier
+vacío acreditado y publica mensajes al final del journal. Existentes exactos se
+conservan; no se inventan bytes ni se adopta un ID encontrado en otro nombre/tipo.
+Bibliotecas y otros componentes siguen independientes. PASS1204Rust/125Python,
+62checks nativos,161regresiones y RC compuesto9.774s;23artefactos recuperados.
+F05–F13 e ISO/ARM64/full/PG/Oracle siguen parciales. GitHub401,cuotas desconocidas,
+integración develop;todo este Cloud. Bases/cadenas y evidencia preservadas.
+
 [D05BL](architecture/D05BL-integrated-message-restore.md) añade `restore --restore-msgf`:
 recupera MSGF referenciados ausentes y publica mensajes al final de un intento
 recuperable del journal. Catálogo existente exacto,UID/GID actuales,carrier0600;

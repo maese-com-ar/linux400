@@ -1,5 +1,62 @@
 # Punto de reanudación
 
+## D05BM — Restore MSGQ y mensajes,20/10/2026,sólo local
+
+Base85dca720ca6304b5a9c7ce908daf8f18542b8aff,tree
+238fae8d22a02af422ffe0aed6ebf4f8269a53d5,715archivos limpio.
+[Inventario](f05-f13-circuit-inventory-20261020.md):se eligió la brecha original
+F05/F09 de MSGQ referenciadas faltantes, no un tipo/formato nuevo.
+[D05BM](../architecture/D05BM-message-queue-restore.md) permite `--restore-msgq`
+combinado explícitamente con `--restore-msgf` cuando corresponde. Exige formato2,
+carrier vacío por SHA/tamaño0, raíz fría, mismo boot/NSS y UID/GID actuales0600,
+user.l400 attrs y *ALL/proyección canónica. El paquete no tiene bytes de carriers
+no vacíos: faltantes no reconstruibles se rechazan; existentes exactos permanecen.
+Bibliotecas/otros objetos/DB/jobs/spool siguen independientes. IDs encontrados en
+otra ruta/tipo no se adoptan. No overwrite/chown/chmod ni seguridad importada.
+
+Journal versión1/staging privados/FDs/revalidación, MSGQ+MSGF antes de .messages,
+rebind de esperas y arranque normal completan intento RSTMSGQ cuando falta cola;
+sin colas faltantes conserva RSTMSGF. AuditUID/perfil reales yjob offline32ceros.
+Roll-forward cooperativo, no multirename atómico/powerloss/kernel certificado.
+
+PASS1204Rust/125Python/fmt/build/Clippy/terminal;17tests módulo backup.
+62checks nativos CLI/C/CL/MSGF1..3/UTF8/espera batch, catálogo mixto, flags
+independientes, conflictos/ID incluso otro tipo/metadata incompleta o insegura/
+legacy/biblioteca/pending; bytes/IDs/atributos/fechas/esperas/retry/allocator/audit/
+reinicio. Incluye cola sólo referenciada por recibos retirados y cinco cortes
+sintéticos de journal con daemon real e idempotencia.161regresiones:
+44D05BL/34backupMSGF/29backupmensajes/23CRTMSGQ/31audit.
+RC compuesto9.774sPASS: core aprobado del candidato reutilizado con entradas
+verificadas, Rustdocs y funciones RC restantes. Dos tests nuevos fallaron por
+texto ausente en fixture MSGQ; se completó como CRTMSGQ sin relajar guards.
+Fixture nativo inline omitía MSGTYPE: corregido, runtime intacto. Logs preservados.
+
+Native23files restaurados por SHA/modo;ZIP55436580bytes SHA
+222b3d5073e30816066a9269d358e1a82e477349d53b7868e7ac8f4230086a48,
+requiere fullBH7886539d86ec29304ed0bb46a716049bf78b0df601015431f9f78afd3e780d3b.
+Sin raw intermedio;23modificados/0reusados, sin ahorro de payload atribuido.
+Cierre de fuente: fullbase ae4+delta Git, clone/fsck/blobs/modos/SHA/35tests desde
+checkout restaurado, con registro externo de cierre y dependencias conservadas.
+Limpieza anterior al código:55087104bytes netos workspace;132rmeta de31paquetes
+regenerados offline/fuentes.crate verificadas/recuperación exacta/leasesreadonly+
+lockCargo. Archivo9016884bytes SHA
+3f91cff0f4124b4c3eea816fb1d22c0aaff786a14d9d665ada7f0ae57110c79b conservado.
+44raw D07AF/D05BK redundantes retirados,524750848bytes tmp,fulltar/ZIP/fullBH/
+manifests/proofs intactos.267staging nuevos retirados después,139206656bytes no
+contados doble. Panic Cargo inicial en dos hostdeps: excluidos, sin borrar sus
+metadata. Presupuesto80MiBworkspace/880MiBtmp más reservas256/512 antes de editar.
+85dca/código/historia/bases/cadenas/evidencias únicas preservados;54originales
+faltantes siguen faltantes. Metadata82/policy2.6/tipos/parser/CABI/MSGF1..3/
+mensajes9/esperas1/lock/deps sin cambios; sin migración de raíz instalada ni v2.
+
+No ejecutado: ARM64 protegido/RestrictSUIDSGID real/full/eBPF/LSM/ZFS/cgroups/UID
+ajeno/PG actual/Oracle/LLVM/QEMU/ISO/install/persist/reboot físico/soak/powerloss.
+F05–F13 siguen parciales;SignOn ytests históricos no certifican ISO.
+GitHub/API/cuotas/auth/fetch/push/PR/CI suspendidospor401,cuotas desconocidas,
+PR17draft/develop último verificado,PATCHpendiente/no intentado. Todo esteCloud,
+sin Andrex/main/merge/force/tag/release/deploy/contenedores/credenciales/acceso/
+seguridad del host ni elusión de /proc.
+
 ## D05BL — Restore MSGF y mensajes con journal,20/10/2026,sólo local
 
 Base1bff618af8002bd4af36aa9b0f61e74963ca195e,tree
