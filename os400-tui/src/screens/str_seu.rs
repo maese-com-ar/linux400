@@ -29,6 +29,7 @@ pub struct StrSeu {
     scroll_offset: usize,
     modified: bool,
     status_msg: Option<String>,
+    diagnostic_index: Option<usize>,
     undo_snapshot: Option<Vec<String>>,
     find_mode: bool,
     goto_mode: bool,
@@ -80,6 +81,7 @@ impl StrSeu {
             scroll_offset: 0,
             modified: false,
             status_msg: None,
+            diagnostic_index: None,
             undo_snapshot: None,
             find_mode: false,
             goto_mode: false,
@@ -189,6 +191,7 @@ impl StrSeu {
     }
 
     fn reload(&mut self) {
+        self.diagnostic_index = None;
         if let Some(session) = &self.runtime {
             let result = (|| {
                 let (library, file, member) = self.member_parts().ok_or("Invalid source member")?;
@@ -266,8 +269,24 @@ impl StrSeu {
         }
         if let Some(session) = &self.runtime {
             let tokens = crate::cl_parser::tokenize_cl_command(&command);
-            self.status_msg = Some(match session.execute_runtime(&tokens[0], &tokens[1..]) {
+            let result = session.execute_runtime(&tokens[0], &tokens[1..]);
+            let count = session.source_diagnostics().len();
+            self.diagnostic_index = None;
+            self.status_msg = Some(match result {
+                Ok(response) if count > 0 => format!(
+                    "{} {} ({count} source diagnostics; F15=Next)",
+                    response.code,
+                    response
+                        .message
+                        .lines()
+                        .next()
+                        .unwrap_or("Compilation completed")
+                ),
                 Ok(response) => format!("{} {}", response.code, response.message),
+                Err(error) if count > 0 => format!(
+                    "{} {count} source diagnostics; F15=Next F18=Previous",
+                    error.split_whitespace().next().unwrap_or("CPF0001")
+                ),
                 Err(error) => error,
             });
             return;
@@ -296,6 +315,79 @@ impl StrSeu {
                 self.status_msg = Some(format!("Error running {}: {}", command, error));
             }
         }
+    }
+
+    fn navigate_diagnostic(&mut self, previous: bool) {
+        if self.modified {
+            self.status_msg =
+                Some("CPF0006 Save and compile before navigating diagnostics.".into());
+            return;
+        }
+        let Some(session) = self.runtime.clone() else {
+            self.status_msg =
+                Some("CPF0006 Source diagnostics require authenticated compilation.".into());
+            return;
+        };
+        let Some((library, file, member)) = self.member_parts() else {
+            return;
+        };
+        let source = format!("{library}/{file}({member})").to_ascii_uppercase();
+        let records = session.source_diagnostics();
+        let matching: Vec<_> = records.iter().filter(|d| d.source == source).collect();
+        if matching.is_empty() {
+            self.status_msg = Some(match records.first() {
+                Some(d) => format!(
+                    "CPF0006 Diagnostic in {} line {}; open that member.",
+                    d.source, d.line
+                ),
+                None => "CPF0000 No captured source diagnostics; compile the member first.".into(),
+            });
+            return;
+        }
+        let index = match self.diagnostic_index {
+            None if previous => matching.len() - 1,
+            None => 0,
+            Some(i) if previous => (i + matching.len() - 1) % matching.len(),
+            Some(i) => (i + 1) % matching.len(),
+        };
+        let diagnostic = matching[index];
+        let fresh = session.source_document(&format!("{library}/{file}"), member, None);
+        let fresh = match fresh {
+            Ok(source) => source,
+            Err(error) => {
+                self.status_msg = Some(format!("CPF0001 Diagnostic source unavailable: {error}"));
+                return;
+            }
+        };
+        if l400::spool::digest(fresh.content.as_bytes()) != diagnostic.source_sha256
+            || l400::spool::digest(self.lines.join("\n").as_bytes()) != diagnostic.source_sha256
+            || diagnostic.line > self.lines.len()
+        {
+            self.status_msg =
+                Some("CPF0006 Source changed; reload and compile before navigating.".into());
+            return;
+        }
+        self.cursor_row = diagnostic.line - 1;
+        let line = &self.lines[self.cursor_row];
+        self.cursor_col = diagnostic_column(line, diagnostic.column);
+        self.ensure_cursor_in_bounds();
+        self.diagnostic_index = Some(index);
+        self.status_msg = Some(format!(
+            "{} {} {} line {}{}: {}",
+            if diagnostic.level == "ERROR" {
+                "CPF0001"
+            } else {
+                "CPF0000"
+            },
+            diagnostic.level,
+            diagnostic.source,
+            diagnostic.line,
+            diagnostic
+                .column
+                .map(|c| format!(" column {c}"))
+                .unwrap_or_default(),
+            diagnostic.message
+        ));
     }
 
     fn begin_edit(&mut self) {
@@ -383,6 +475,17 @@ impl StrSeu {
             self.scroll_offset = self.cursor_row.saturating_sub(visible_rows - 1);
         }
     }
+}
+
+fn diagnostic_column(line: &str, column: Option<usize>) -> usize {
+    // Backend column units differ for tabs/Unicode; never guess a byte boundary.
+    if !line.is_ascii() || line.contains('\t') {
+        return 0;
+    }
+    column
+        .and_then(|c| c.checked_sub(1))
+        .filter(|c| *c <= line.len())
+        .unwrap_or(0)
 }
 
 impl Default for StrSeu {
@@ -613,6 +716,10 @@ impl Screen for StrSeu {
                 }
                 ScreenResult::none()
             }
+            KeyCode::F(15) | KeyCode::F(18) => {
+                self.navigate_diagnostic(key.code == KeyCode::F(18));
+                ScreenResult::none()
+            }
             KeyCode::F(17) => {
                 if let Some(pgm) = self.program_spec() {
                     self.run_toolchain_command(format!("CRTPGM PGM({pgm})"));
@@ -837,6 +944,8 @@ impl StrSeu {
                 HelpAction::new("F5", "Reload"),
                 HelpAction::new("F13", "Line"),
                 HelpAction::new("F14", "Compile"),
+                HelpAction::new("F15", "Next diag"),
+                HelpAction::new("F18", "Prev diag"),
                 HelpAction::new("F16", "Find"),
                 HelpAction::new("Ctrl-Z", "Undo"),
                 HelpAction::new("F12", "Cancel"),
@@ -847,6 +956,19 @@ impl StrSeu {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn diagnostic_columns_do_not_guess_unicode_tabs_or_invalid_byte_offsets() {
+        assert_eq!(super::diagnostic_column(" return bad;", Some(9)), 8);
+        for (line, column) in [
+            ("ñabc", Some(2)),
+            ("\tbad", Some(9)),
+            ("abc", Some(99)),
+            ("abc", Some(0)),
+            ("abc", None),
+        ] {
+            assert_eq!(super::diagnostic_column(line, column), 0);
+        }
+    }
     use super::*;
 
     #[test]

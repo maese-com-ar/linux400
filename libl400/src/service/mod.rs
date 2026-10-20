@@ -884,15 +884,16 @@ impl Session {
             "CRTPGM" | "CRTCMOD" | "CRTCLMOD" | "CRTCBLMOD" | "CRTCLPGM" | "CRTCBLPGM"
         ) {
             let result = crate::context::with_context(&self.context, || {
-                self.toolchain
+                let toolchain = self
+                    .toolchain
                     .as_ref()
-                    .ok_or_else(|| io::Error::other("Service toolchain is not configured"))?
-                    .execute(self, &command, &raw)
+                    .ok_or_else(|| io::Error::other("Service toolchain is not configured"))?;
+                Ok::<_, io::Error>(toolchain.execute(self, &command, &raw))
             });
             return Response {
                 session: Some(self.info()),
                 ..match result {
-                    Ok(message) => Response::status("CPF0000", message),
+                    Ok(response) => response,
                     Err(error) => Response::status("CPF0001", error),
                 }
             };

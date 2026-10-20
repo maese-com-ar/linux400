@@ -203,9 +203,14 @@ impl WrkMbrPdm {
         if self.session.uses_runtime() {
             let tokens = crate::cl_parser::tokenize_cl_command(&command);
             let result = self.session.execute_runtime(&tokens[0], &tokens[1..]);
+            let diagnostics = self.session.source_diagnostics().len();
             self.refresh();
             let success = result.is_ok();
             self.status_message = Some(match result {
+                Err(error) if diagnostics > 0 => format!(
+                    "{} {diagnostics} source diagnostics; edit member, F15=Next",
+                    error.split_whitespace().next().unwrap_or("CPF0001")
+                ),
                 Ok(response) => format!("{} {}", response.code, response.message),
                 Err(error) => error,
             });

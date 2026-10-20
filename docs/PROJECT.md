@@ -1,5 +1,12 @@
 # Linux/400 — Estado del producto
 
+[D07Y](architecture/D07Y-compiler-source-diagnostics.md) añade diagnósticos
+acotados de los compiladores C/CL/COBOL, con miembro/ID/SHA y línea/columna,
+y navegación F15/F18 desde PDM/SEU en la misma sesión autenticada. Revalida
+fuentes y acceso, rechaza contenido modificado o desconexión y conserva el
+programa anterior ante fallos. Sin nueva ABI ni metadata; G07/depurador y F07
+completo siguen pendientes. Incremento local únicamente tras el 401 de GitHub.
+
 [D07X](architecture/D07X-catalog-cobol-modules.md), metadata79, añade
 `CRTCBLMOD` autenticado con fuentes/COPY/formatos capturados y binding estático
 C/CL/COBOL explícito en `CRTCBLPGM`, con referencias fuente canónicas también

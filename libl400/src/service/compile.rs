@@ -130,6 +130,27 @@ impl Toolchain {
         session: &super::Session,
         command: &str,
         raw: &str,
+    ) -> super::Response {
+        let mut diagnostics = Vec::new();
+        let result = self.execute_inner(session, command, raw, &mut diagnostics);
+        let mut response = match result {
+            Ok(message) => super::Response::status("CPF0000", message),
+            Err(error) => super::Response::status("CPF0001", error),
+        };
+        if !diagnostics.is_empty() {
+            response
+                .tables
+                .push(crate::compiler::diagnostics::table(&diagnostics));
+        }
+        response
+    }
+
+    fn execute_inner(
+        &self,
+        session: &super::Session,
+        command: &str,
+        raw: &str,
+        reported: &mut Vec<crate::compiler::diagnostics::Diagnostic>,
     ) -> io::Result<String> {
         let job = session.database.as_ref();
         let peer = session.peer;
@@ -329,6 +350,31 @@ impl Toolchain {
             peer,
             Duration::from_secs(30),
         );
+        let aliases: Vec<_> = std::iter::once(format!("source.{extension}"))
+            .chain(includes.iter().map(|s| format!("includes/{}", s.name)))
+            .collect();
+        let sources: Vec<_> = std::iter::once(&source)
+            .chain(includes.iter())
+            .zip(&aliases)
+            .map(|(s, alias)| crate::compiler::diagnostics::Source {
+                alias,
+                reference: &s.reference,
+                file_id: &s.file_id,
+                content: &s.content,
+            })
+            .collect();
+        let diagnostic_text = match &outcome {
+            Ok((_, diagnostics)) => diagnostics.clone(),
+            Err(error) => error.to_string(),
+        };
+        let locations = crate::compiler::diagnostics::parse(extension, &diagnostic_text, &sources);
+        if !locations.is_empty() {
+            // New navigation records require current access and the exact snapshots;
+            // compiler text does not grant permission to open a source member.
+            super::command_catalog::authorize_compiled(session, command)?;
+            inputs::revalidate(&fields, command, &source, &includes)?;
+            *reported = locations;
+        }
         if crate::cancellation::requested() {
             return Err(invalid("Compilation cancelled"));
         }
@@ -625,6 +671,7 @@ impl Toolchain {
         if truncated {
             diagnostics.push_str("\n[Diagnostics truncated]");
         }
+        diagnostics = diagnostics.replace(&format!("{}/", work.display()), "");
         if !status.success() {
             return Err(invalid(format!(
                 "Compilation failed ({status}):\n{diagnostics}"

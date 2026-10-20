@@ -1,5 +1,56 @@
 # Punto de reanudación
 
+## D07Y — Diagnóstico navegable de compilación, 20/10/2026, sólo local
+
+Base verificada a1238372716e94fc73c5687cc9e707bafd3e232a,
+tree386c21b9162695399c269a111c6892cc44eba1b8,658archivos. Misma máquina
+c668da7b59fd; recuperación tras aviso03:45 verificada sin sustituir entorno ni
+repetir procesos. A123 estaba publicado/verificado en WIP/PR17 draft/develop
+antes de que GET del PR devolviera HTTP401 Badcredentials. PATCH de descripción
+no intentado; cuerpo preparado pendiente. Instrucción posterior vigente:
+desarrollo/pruebas/commits locales; cero GitHub/API/cuotas/fetch/push/PR/CI/auth
+retry, otras credenciales/identidad/ruta. Sin acceso Andrex, que gestiona el padre.
+
+F07/R08/G07 original, [contrato D07Y](../architecture/D07Y-compiler-source-diagnostics.md):
+tabla adicional SOURCE/FILE_ID/SOURCE_SHA256/LINE/COLUMN/LEVEL/MESSAGE,64filas,
+2048bytes/mensaje, sólo main e includes declarados, líneas dentro del snapshot.
+Formatos GCC/Clang, CL CPF y COBOL sin columna inventada. Sin abrir rutas del
+compilador; prefijo privado exacto oculto. CMD/NSS/main/includes/USE/IDs/bytes
+revalidados antes de exponer ubicaciones. Mantiene CPF/listings/reemplazo y TEXT.
+
+PDM F14 conserva informe en memoria de la sesión; SEU F15/F18 navega main/include
+sin recompilar, con nuevo READ autenticado y hashes actual/cargado. Rechaza
+modificado/cambiado/revocado/desconectado sin fallback ni overwrite. Se borra
+en nuevo compile, transporte fallido, sign-off o cambio de job. Columna exacta
+sólo ASCII sin tabs; otras líneas muestran columna reportada y comienzan en0.
+F13/F16/guardar/undo/descarte preservados; ayuda80x24 y cursor132x24 verificados.
+
+PASS1125Rust distintos/90Python/fmt/build/Clippy/terminal real;41checks nativos
+nuevos, C/CL/CBL reales, errores de main/include, PDM/SEU y programa anterior útil,
+TEXT con warning, ABI C/CLI sin replay, stale/denegado/desconectado/sign-off.
+Cuatro pausas reales niegan mutaciones sintéticas own-UID de fuente/ID/auth/CMD
+sin nuevas filas. Regresiones compilación86/artefactos36/Ccatalog34/CLcatalog39/
+CBLcatalog50/DSPPGM41. RC42.800s PASS y15artefactos conservaron sus hashes;
+evidencia exacta en VALIDATION.json local.
+FAIL inicial de shadow diagnostic String/TEXT corregido antes de estas pruebas;
+FAIL del fixture por clave tables omitida en respuesta vacía corregido sin
+relajar negativa de producto. Logs iniciales conservados, no relabel como PASS.
+
+70archivos/66checkpoints previos,62copias binarias, historia/bd45189/fuentes/
+índices preservados;54commits originales faltantes siguen faltantes. Nueva
+restauración únicamente del delta actual+fullbase, sin repetir restores viejos
+ni batch35s. Metadata79/política2.6/tipos/CABI/lock/dependencias sin cambio;
+auditoría oficial previa20/10 retenida con versiones pendientes, sin nueva
+consulta remota ni afirmar última versión instalada. Reserva256MiB.
+
+F05–F13 permanecen parciales: recursos/cgroups/políticas y writers/migración/
+backups coordinados; journal/recovery; ABI general/byref/ILE/SRVPGM/activación,
+RPG/SQL/DSPF/PRTF/debugger/aplicación; multiusuario/admin/mantenimiento firmado.
+ARM64 protegido CPYOBJ/RestrictSUIDSGID/root0/foreignUID/full/BPF/LSM/ZFS/cgroups/
+PG actual/ISO auth+C+jobs+install+persist+reboot/Oracle/LLVM no ejecutados. Sin
+v2 adicional, contenedores/instalaciones/host/seguridad/accesos/credenciales.
+No merge/main/tag/release/force ni CI Oracle, que sigue manual sin dispatch.
+
 ## Corrección final D07X — Referencias fuente canónicas, 20/10/2026
 
 El incremento1d628142e8fc233addf23ceb55c01eac0a59619a quedó probado/publicado y

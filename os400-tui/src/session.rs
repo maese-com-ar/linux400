@@ -17,6 +17,7 @@ pub struct SessionContext {
     inner: Arc<Mutex<SessionState>>,
     state_path: PathBuf,
     history: Arc<Mutex<Vec<String>>>,
+    compiler_diagnostics: Arc<Mutex<Vec<l400::compiler::diagnostics::Diagnostic>>>,
     runtime: Option<Arc<Mutex<l400::service::RuntimeSession>>>,
 }
 
@@ -47,6 +48,7 @@ impl SessionContext {
             inner: Arc::new(Mutex::new(state)),
             state_path,
             history: Arc::new(Mutex::new(Vec::new())),
+            compiler_diagnostics: Arc::new(Mutex::new(Vec::new())),
             runtime: runtime.map(|runtime| Arc::new(Mutex::new(runtime))),
         };
         #[cfg(not(test))]
@@ -119,6 +121,13 @@ impl SessionContext {
         command: &str,
         arguments: &[String],
     ) -> Result<l400::service::Response, String> {
+        let compilation = matches!(
+            command.to_ascii_uppercase().as_str(),
+            "CRTPGM" | "CRTCLPGM" | "CRTCBLPGM" | "CRTCMOD" | "CRTCLMOD" | "CRTCBLMOD"
+        );
+        if compilation && let Ok(mut records) = self.compiler_diagnostics.lock() {
+            records.clear();
+        }
         let runtime = self
             .runtime
             .as_ref()
@@ -134,6 +143,14 @@ impl SessionContext {
                 .lock()
                 .map_err(|_| "Session context unavailable")?;
             if let Some(info) = &response.session {
+                if state
+                    .runtime_job_id
+                    .as_ref()
+                    .is_some_and(|job| job != &info.job_id)
+                    && let Ok(mut records) = self.compiler_diagnostics.lock()
+                {
+                    records.clear();
+                }
                 state.user_profile = info.profile.clone();
                 state.current_library = info.current_library.clone();
                 state.library_list = info.library_list.clone();
@@ -141,11 +158,34 @@ impl SessionContext {
             }
             state.last_message = Some(format!("{} {}", response.code, response.message));
         }
+        if compilation && let Ok(mut records) = self.compiler_diagnostics.lock() {
+            let tables: Vec<_> = response
+                .tables
+                .iter()
+                .filter(|t| {
+                    t.columns
+                        .iter()
+                        .map(String::as_str)
+                        .eq(l400::compiler::diagnostics::COLUMNS.iter().copied())
+                })
+                .collect();
+            if tables.len() == 1 {
+                *records = l400::compiler::diagnostics::from_table(tables[0]).unwrap_or_default();
+            }
+        }
         if response.succeeded() {
             Ok(response)
         } else {
             Err(format!("{} {}", response.code, response.message))
         }
+    }
+
+    /// Only the last compilation in this authenticated session; never persisted.
+    pub fn source_diagnostics(&self) -> Vec<l400::compiler::diagnostics::Diagnostic> {
+        self.compiler_diagnostics
+            .lock()
+            .map(|r| r.clone())
+            .unwrap_or_default()
     }
 
     pub fn catalog_objects(
@@ -177,6 +217,9 @@ impl SessionContext {
 
     pub fn sign_off(&self) {
         self.history.lock().expect("history lock poisoned").clear();
+        if let Ok(mut records) = self.compiler_diagnostics.lock() {
+            records.clear();
+        }
         if let Some(runtime) = &self.runtime {
             if let Ok(mut runtime) = runtime.lock() {
                 let socket = runtime.socket().to_path_buf();
