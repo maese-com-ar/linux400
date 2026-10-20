@@ -111,7 +111,7 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
     let attribute = file
         .get_xattr("user.l400.objattr")?
         .ok_or_else(|| invalid("Missing program attribute"))?;
-    if !matches!(attribute.as_slice(), b"C" | b"CL" | b"CBL") {
+    if !matches!(attribute.as_slice(), b"C" | b"CL" | b"CBL" | b"ELF") {
         return Err(invalid("Unsupported compiled program attribute"));
     }
     let raw = file
@@ -155,7 +155,8 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
         "clc" => b"CL".as_slice(),
         _ => b"CBL".as_slice(),
     };
-    if attribute != toolchain_attribute {
+    let legacy_cobol = record.toolchain == "cob400c" && attribute == b"ELF";
+    if attribute != toolchain_attribute && !legacy_cobol {
         return Err(invalid("Program attribute/constructor mismatch"));
     }
     super::command_catalog::authorize_compiled(session, "DSPPGM")?;

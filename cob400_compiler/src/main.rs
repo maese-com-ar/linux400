@@ -1,6 +1,9 @@
-//! GnuCOBOL frontend integration. Compilation runs as the caller, never root.
+//! GnuCOBOL frontend integration. Standalone uses the caller; service owns its peer worker.
 use clap::{Parser, ValueEnum};
-use std::path::{Path, PathBuf};
+use std::{
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+};
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 enum Format {
@@ -51,8 +54,10 @@ fn runtime_library() -> Result<PathBuf, String> {
 fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     // Compile and catalog in a private directory on the destination filesystem.
     // Publication by hard link is atomic and cannot replace an existing object.
-    if args.output.symlink_metadata().is_ok() {
-        return Err("Output already exists".into());
+    match args.output.symlink_metadata() {
+        Ok(_) => return Err("Output already exists".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+        Err(error) => return Err(error.into()),
     }
     let input = args.input.canonicalize()?;
     let parent = args
@@ -66,6 +71,7 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     let executable = temporary.path().join("program");
     let mut command = std::process::Command::new(std::env::var_os("COBC").unwrap_or("cobc".into()));
     command
+        .env("TMPDIR", temporary.path())
         .arg("-x")
         .arg("-Wall")
         .arg(match args.source_format {
@@ -87,8 +93,9 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     if !command.status()?.success() {
         return Err("COBOL compilation failed; output was not published".into());
     }
+    let file = l400::compiler::open_native_program_output(&executable)?;
     if !l400::compiler::artifact_only_requested() {
-        l400::catalog_object(&executable, "*PGM", Some("ELF"), Some("COBOL program"))?;
+        l400::catalog_object(&executable, "*PGM", Some("CBL"), Some("COBOL program"))?;
         l400::write_toolchain_manifest(
             &executable,
             "cob400c",
@@ -96,9 +103,20 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
             input.to_str(),
         )?;
     }
-    std::fs::File::open(&executable)?.sync_all()?;
+    let current = executable.symlink_metadata()?;
+    let opened = file.metadata()?;
+    if !current.is_file()
+        || current.nlink() != 1
+        || current.mode() & 0o6000 != 0
+        || (current.dev(), current.ino()) != (opened.dev(), opened.ino())
+    {
+        return Err("Compiler output path changed before publication".into());
+    }
+    file.sync_all()?;
     std::fs::hard_link(&executable, &args.output)?;
-    std::fs::File::open(parent)?.sync_all()?;
+    if let Err(error) = std::fs::File::open(parent).and_then(|directory| directory.sync_all()) {
+        return Err(format!("Output published at {}; directory sync failed, preserve the target and inspect: {error}",args.output.display()).into());
+    }
     Ok(())
 }
 

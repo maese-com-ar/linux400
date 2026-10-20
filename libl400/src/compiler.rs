@@ -20,6 +20,7 @@ pub fn cl_module_entry(value: &str) -> Result<String, String> {
     Ok(value.into())
 }
 
+pub const MAX_NATIVE_PROGRAM: u64 = 128 * 1024 * 1024;
 pub const MAX_NATIVE_MODULE: usize = 16 * 1024 * 1024;
 pub const MAX_NATIVE_MODULES: usize = 8;
 pub const MAX_MODULE_INPUT_BYTES: usize = 64 * 1024 * 1024;
@@ -102,6 +103,55 @@ pub fn read_native_module(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
         ));
     }
     Ok(bytes)
+}
+
+/// Validate a native standalone compiler output before any catalog metadata is
+/// assigned. Header sanity is not a complete ABI, signature or same-UID sandbox.
+pub fn open_native_program_output(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    use std::{
+        fs::OpenOptions,
+        io::Read,
+        os::unix::fs::{MetadataExt, OpenOptionsExt},
+    };
+    let mut file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)?;
+    let before = file.metadata()?;
+    if !before.is_file()
+        || before.nlink() != 1
+        || before.mode() & 0o6000 != 0
+        || before.mode() & 0o100 == 0
+        || !(64..=MAX_NATIVE_PROGRAM).contains(&before.len())
+    {
+        return Err(std::io::Error::other(
+            "Compiler output must be a bounded regular single-link non-setid owner-executable native program",
+        ));
+    }
+    let mut header = [0u8; 64];
+    file.read_exact(&mut header)?;
+    let stable = |m: &std::fs::Metadata| {
+        (
+            m.dev(),
+            m.ino(),
+            m.mode(),
+            m.uid(),
+            m.gid(),
+            m.len(),
+            m.nlink(),
+            m.mtime(),
+            m.mtime_nsec(),
+            m.ctime(),
+            m.ctime_nsec(),
+        )
+    };
+    if !native_elf(&header, NativeArtifact::Program) || stable(&before) != stable(&file.metadata()?)
+    {
+        return Err(std::io::Error::other(
+            "Compiler output changed or is not a supported native ELF program",
+        ));
+    }
+    Ok(file)
 }
 
 pub const ARTIFACT_ONLY_ENV: &str = "L400_TOOLCHAIN_ARTIFACT_ONLY";

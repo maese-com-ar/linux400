@@ -21,7 +21,7 @@ mod inputs;
 mod listing;
 mod modules;
 
-pub(super) const MAX_PROGRAM: u64 = 128 * 1024 * 1024;
+pub(super) const MAX_PROGRAM: u64 = crate::compiler::MAX_NATIVE_PROGRAM;
 const MAX_DIAGNOSTICS: u64 = 128 * 1024;
 struct CompileInputs<'a> {
     source: &'a str,

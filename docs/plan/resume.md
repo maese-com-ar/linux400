@@ -1,5 +1,61 @@
 # Punto de reanudación
 
+## Continuación D07V — Validación de salida COBOL, 20/10/2026
+
+Base424a62a82037783c94f9a4a5a6e07f1bdbbdf3f4, mismo entorno guardado y host
+c668da7b59fd verificados tras aviso de desconexión de02:14UTC. Trabajo, contrato,
+baseline, checkpoint y hashes intactos; no procesos pendientes ni gates duplicados.
+[Contrato y límites](../architecture/D07V-cobol-artifact-validation.md).
+
+El productor anterior ya tenía staging privado/publicación sin sobrescritura,
+pero aceptaba COBC exitoso con texto, symlink o ELF sin ejecución. Baselines
+sintéticos retenidos. Ahora verifica FD nofollow/no-block, archivo regular,
+single-link, nonsetid, owner-executable,64bytes..128MiB y header ELF64LE nativo
+estable antes de cualquier atributo/publicación. TMPDIR privado0700; mantiene
+cwd/COPY/free/fixed/include/link. Publicación atómica no-clobber y mensaje
+explícito si sync de directorio falla después de publicar, sin rollback/retry.
+Header sanity no equivale a ABI completo ni sandbox hostil del mismo UID.
+
+Nuevos standalone *PGM/CBL coinciden con CRTCBLPGM. DSPPGM permite ELF histórico
+sólo con constructor cob400c válido y mismos permisos/integridad, sin modificar
+attrs. ELF con constructor C/CL sigue rechazado. Plain sin inputs/bindings
+extensos conserva0filas estructuradas, sin inventar snapshots de fuente.
+
+PASS1119Rust distintos/90Python/fmt/build/Clippy/terminal80x24. Native66: GnuCOBOL
+real libre/fijo/COPY/C-link, sidecars, race con compilador real y target concurrente,
+17formas sintéticas en ambos modos rechazadas antes de publicar/tocar víctima.
+Incluye FIFO/links/ET_REL/ELF corrupto/sparse>128MiB/noexecute/setid metadata;
+setid privado nunca ejecutado, no prueba RestrictSUIDSGID ni kernel ARM64.
+CRTCBLPGM/CALL real, fallos de sintaxis/link conservan programa utilizable,
+REPLACE preserva ID/owner/grants, listados/CLcaller/reinicio y genuine legacyELF.
+CALL usa wrapper privado con RPATH a libcob cacheada; no instalación/rootfs.
+
+Regresiones PASS: DSPPGM41/Cpublicación18/CLpublicación22/source-compilation86/
+artifactmodes36/cacheglibcC-COBOL5. RC43.053s,12hashes constantes antes/después;
+22copias binarias viejas más cob400c previo intactas. Primer fixture5PASS luego
+basename con guion rechazado por GnuCOBOL; siguiente55PASS luego expectativa
+incorrecta de inputs de constructor plain. Corregidos fixtures y suffix del
+runner que alteraba input baseline; core aceptado reutilizado, fallos retenidos.
+VALIDATION.json privado en cobol-artifact-validation-20261020 registra hashes,
+logs y alcance; sin waivers ni cambios de auth/producto por esos fallos.
+
+66archivos/62checkpoints previos/fuentes/índices/historia/bd45189 preservados;
+54commits históricos faltantes siguen faltantes. Baselines binarios privados
+conservados fuera del delta portátil, con recibos JSON incluidos; nuevo checkpoint
+restaurado independientemente desde fullbase+delta. Reserva256MiB. Sin repetir
+batch35s, restores viejos ni gates aceptados tras correcciones sólo de fixture.
+Lockd976c613a3c52013916869b1716302a2c02edacced71c2437544f925b25500c7,
+metadata78/política2.6/tipos/CABI/dependencias intactos; upgrades oficiales pendientes.
+
+Publicación probada sólo misma WIP/PR17draft/develop tras fetch/conciliación,
+cuotas/workflows/secrets. No merge/force/main/tag/release/CI dispatch. Known403
+billing/runners no reintentados/eludidos; Actions/OCI/storage/DockerHub CI UNKNOWN.
+Sin contenedores nuevos/instalar/host/seguridad/credenciales/accesos ni cambio de
+entorno. ActualPG/ISOauth/C/jobs/install/persist/reboot/ARM64/full/root0/foreignUID/
+Oracle/LLVM/BPF no ejecutados. F05–F13 original sigue abierto (recursos/cgroups,
+journaling, ABI general/ILE/byref/SRVPGM/activation/lenguajes/SQL/DSPF/PRTF,
+backups coordinados/writers/instalación/mantenimiento firmado), sin nuevos v2.
+
 ## Continuación D07U — Consulta autenticada de bindings capturados,20/10/2026
 
 Aviso de desconexión al cerrarD07T: mismo hostc668da7b59fd operativo, HEAD4b616e0/

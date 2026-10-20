@@ -1,5 +1,11 @@
 # Linux/400 — Estado del producto
 
+[D07V](architecture/D07V-cobol-artifact-validation.md) valida el archivo producido
+por COBOL antes de catalogar/publicar y unifica las nuevas salidas como `CBL`.
+Conserva lectura de constructores históricos `cob400c/ELF` sin relabel ni reparación.
+Compilación/CALL/reemplazo/listados/reinicio reales pasan con el toolchain cacheado;
+no constituye aceptación de rootfs instalado ni protección real ARM64.
+
 [D07U](architecture/D07U-program-bindings-view.md), metadata78, añade consulta
 autenticada `DSPPGM ... DETAIL(*BINDING)` para versiones y dependencias
 registradas. Exige *ALL del PGM, verifica bytes/registro y mantiene los snapshots
