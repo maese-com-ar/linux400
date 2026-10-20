@@ -1,5 +1,14 @@
 # Linux/400 — Estado del producto
 
+[D07AG](architecture/D07AG-source-command-policy.md) completa el control de
+catálogo vigente y *USE de los nueve comandos registrados de fuentes. Conserva
+permisos de archivos, revisiones y journal; L400SRC interno mantiene su contrato.
+Baseline de copia por nombre con CMD obsoleto o excluido queda rechazado.
+PASS local1159Rust/90Python,54checks nuevos,282regresiones y RC42.801s; backup y
+restore independiente. Otras familias CMD y F05–F13 siguen parciales; sin datos
+existentes migrados ni aceptación ISO/ARM64/full/PG/Oracle. GitHub suspendido por401,
+cuotas desconocidas, integración develop.
+
 [D07AF](architecture/D07AF-source-first-member.md) implementa CPYSRCF
 FROMMBR(*FIRST): un miembro por orden léxico canónico, con autoridad/CMD vigente,
 revisión y journal existentes; no afirma orden físico IBM ni cambia nombres

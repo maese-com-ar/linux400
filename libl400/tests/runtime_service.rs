@@ -16,6 +16,14 @@ struct Runtime {
 
 impl Runtime {
     fn start() -> Self {
+        Self::start_with_bootstrap(false)
+    }
+
+    fn start_source() -> Self {
+        Self::start_with_bootstrap(true)
+    }
+
+    fn start_with_bootstrap(source_catalog: bool) -> Self {
         let directory = tempfile::tempdir().unwrap();
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -24,6 +32,9 @@ impl Runtime {
         std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
         l400::object::create_library(&root, "QGPL").unwrap();
         l400::object::create_library(&root, "QSYS").unwrap();
+        if source_catalog {
+            l400::bootstrap::bootstrap_l400_root(&root).unwrap();
+        }
         let socket = directory.path().join("runtime.sock");
         let mut child = Command::new(env!("CARGO_BIN_EXE_l400-runtime"))
             .args([
@@ -847,8 +858,21 @@ fn source_document(
 }
 
 #[test]
+fn registered_source_command_without_bootstrap_is_denied_without_implicit_repair() {
+    let runtime = Runtime::start();
+    let mut client = runtime.connect();
+    let response = call(&mut client, "CRTSRCPF FILE(QGPL/SOURCES)");
+    assert!(!response.succeeded());
+    assert_eq!(response.code, "CPF0001");
+    assert!(!runtime.root.join("QGPL/SOURCES").exists());
+    assert!(!runtime.root.join("QSYS/CRTSRCPF").exists());
+    assert!(response.tables.is_empty());
+    assert!(response.session.is_some());
+}
+
+#[test]
 fn source_members_preserve_text_reject_stale_writes_and_survive_restart() {
-    let mut runtime = Runtime::start();
+    let mut runtime = Runtime::start_source();
     let mut first = runtime.connect();
     let mut second = runtime.connect();
     assert!(call(&mut first, "CRTSRCPF FILE(QGPL/QDDSSRC) TEXT('Sources')").succeeded());
@@ -899,7 +923,7 @@ fn source_members_preserve_text_reject_stale_writes_and_survive_restart() {
 
 #[test]
 fn source_members_reject_path_substitution_and_invalid_writes() {
-    let runtime = Runtime::start();
+    let runtime = Runtime::start_source();
     let mut client = runtime.connect();
     assert!(call(&mut client, "CRTSRCPF FILE(QGPL/SOURCES)").succeeded());
     assert!(call(&mut client, "ADDPFM FILE(QGPL/SOURCES) MBR(VALID.PF)").succeeded());
@@ -951,7 +975,7 @@ fn source_members_reject_path_substitution_and_invalid_writes() {
 
 #[test]
 fn source_qtemp_members_are_isolated_between_jobs() {
-    let runtime = Runtime::start();
+    let runtime = Runtime::start_source();
     let mut first = runtime.connect();
     let mut second = runtime.connect();
     for client in [&mut first, &mut second] {
@@ -980,7 +1004,7 @@ fn source_qtemp_members_are_isolated_between_jobs() {
 
 #[test]
 fn source_copy_modes_and_metadata_share_one_recoverable_generation() {
-    let mut runtime = Runtime::start();
+    let mut runtime = Runtime::start_source();
     let mut client = runtime.connect();
     for file in ["FROM", "TO"] {
         assert!(call(&mut client, &format!("CRTSRCPF FILE(QGPL/{file})")).succeeded());
@@ -1076,7 +1100,7 @@ fn source_copy_modes_and_metadata_share_one_recoverable_generation() {
 
 #[test]
 fn source_lifecycle_rejects_stale_selection_and_does_not_affect_other_members() {
-    let mut runtime = Runtime::start();
+    let mut runtime = Runtime::start_source();
     let mut client = runtime.connect();
     assert!(call(&mut client, "CRTSRCPF FILE(QGPL/SOURCES)").succeeded());
     assert!(call(&mut client, "ADDPFM FILE(QGPL/SOURCES) MBR(ONE)").succeeded());
@@ -1145,7 +1169,7 @@ fn source_lifecycle_rejects_stale_selection_and_does_not_affect_other_members() 
 
 #[test]
 fn source_copy_rejects_oversized_append_and_invalid_modes_without_changing_target() {
-    let runtime = Runtime::start();
+    let runtime = Runtime::start_source();
     let mut client = runtime.connect();
     assert!(call(&mut client, "CRTSRCPF FILE(QGPL/SOURCES)").succeeded());
     for member in ["ONE", "TWO"] {

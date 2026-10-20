@@ -1,5 +1,43 @@
 # Punto de reanudación
 
+## D07AG — Catálogo y autoridad de comandos fuente, 20/10/2026, sólo local
+
+Base8894f4d58ee2b0206312789f69bb0b3b5b68e9db,
+treeea36c410816ba03050539a8030f3687615f4e217,685archivos limpio.
+[D07AG](../architecture/D07AG-source-command-policy.md) cierra el parcial
+registrado en D07AF: los nueve comandos fuente registrados pasan por catálogo
+QSYS vigente y *USE/NSS antes del dispatch SRC. Incluye ADDPFM sólo sobre SRC;
+L400SRC interno sigue sin CMD y conserva READ/WRITE con permisos de archivo.
+Baseline real: copia por nombre aceptaba schema78 o CMD *USE excluido sintético.
+Ahora ambos rechazan sin efecto ni reparación. *USE del CMD permite invocar;
+*CHANGE/*ALL del archivo y revisiones/journal siguen independientes. Sin cambio
+de parser/defaults/metadata79/política2.6/tipos/ABI/lock/deps/datos de usuario.
+
+PASS1159Rust/90Python/fmt/build/Clippy/terminal;54checks nuevos de nueve comandos,
+definición/ID/entradas inseguras/QSYS/permisos/CLI/alias/CL/C/reinicio/L400SRC.
+FAIL inicial core: seis fixtures fuente carecían de CMD; ahora usan bootstrap real
+antes del servicio conservando todas las aserciones, y nueva prueba exige rechazo
+sin bootstrap. FAIL inicial native por tables vacío omitido en wire; fixture
+corregido sin API ni producción nueva. Logs y correcciones preservados. Regresiones
+FIRST46/SEU34/refs37/opciones30/registros49/servicio86 PASS282. RC42.801s local PASS,
+21artefactos SHA antes/después/copias comprimidas recuperadas y nuevo restore
+fullbase+delta con fsck/blobs/modos/SHA. Evidencia en VALIDATION.json de
+source-command-policy-20261020; sin aceptación instalada/full.
+
+8894/00cc/bd45189,78archivos de historia/74checkpoints previos,101copias físicas
+antiguas,19/20/21recuperadas equivalentes y mapa previo,21copias D07AF y18salidas
+congeladas/otros checkouts/refs se preservan. Cache/tmp reutilizado tras verificar
+backup anterior; reservas256MiBworkspace/512MiBtmp.54commits históricos originales
+faltantes siguen faltantes. Sin migración ni modificación de datasets existentes.
+
+Otros caminos CMD, fuentes genéricas/masivas, edición/numeración estable/migración,
+símbolos/transitivas/depurador/ABI/ILE/SRVPGM/RPG/SQL/DSPF/PRTF/aplicación y resto
+original F05–F13 siguen parciales; sin v2. No ARM64 protegido/root0/foreignUID/
+full/PG actual/ISO completa/Oracle/LLVM/NSS real. GitHub/API/cuotas/fetch/push/PR/
+CI/auth suspendidos tras401; PATCH PR17 no intentado/pendiente, cuotas desconocidas,
+develop. Sin credenciales/acceso/host/seguridad/instalar/contenedores/Andrex/main/
+merge/force/tag/release/deploy/Oracle dispatch.
+
 ## D07AF — CPYSRCF FROMMBR(*FIRST), 20/10/2026, sólo local
 
 Base00cc5b068757236a781dda4c0cf6258b6ed8e6bb,

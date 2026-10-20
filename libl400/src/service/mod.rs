@@ -955,21 +955,6 @@ impl Session {
                 },
             };
         }
-        // The new dynamic source selector requires the current registered
-        // command definition as well as the existing SRC file authorities.
-        if command == "CPYSRCF"
-            && crate::cl::parse_fields(&raw).ok().is_some_and(|fields| {
-                fields
-                    .get("FROMMBR")
-                    .is_some_and(|value| value.eq_ignore_ascii_case("*FIRST"))
-            })
-            && let Err(error) = command_catalog::authorize_compiled(self, "CPYSRCF")
-        {
-            return Response {
-                session: Some(self.info()),
-                ..Response::status("CPF0001", error)
-            };
-        }
         if matches!(
             command.as_str(),
             "CRTSRCPF"
@@ -984,6 +969,17 @@ impl Session {
         ) || (command == "ADDPFM"
             && crate::context::with_context(&self.context, || source::manages(&raw)))
         {
+            // Registered source commands share the current QSYS definition and
+            // *CMD USE gate. L400SRC is an internal file-authorized operation,
+            // without a registered command definition.
+            if command != "L400SRC"
+                && let Err(error) = command_catalog::authorize_compiled(self, &command)
+            {
+                return Response {
+                    session: Some(self.info()),
+                    ..Response::status("CPF0001", error)
+                };
+            }
             let result = crate::context::with_context(&self.context, || {
                 source::execute(self.database.as_mut(), &command, &raw)
             });
