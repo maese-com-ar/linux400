@@ -1,5 +1,10 @@
 # D05BC — Backup de mensajes y registro de esperas quiescentes
 
+Actualización: [D05BK](D05BK-message-definition-backup.md) produce formato2 con
+observaciones exactas de los MSGF referenciados por mensajes vivos y los exige al
+restaurar. Formato1 queda soportado con cobertura `legacy-untracked`. El detalle
+de formato1 y sus límites originales que sigue es histórico.
+
 CLI `l400-message-backup capture/verify/restore` para el componente `.messages`,
 sin checkpoint coordinado de PostgreSQL, jobs, spool, MSGF ni sistema. No migra
 identidades, no repite aplicaciones/respuestas y no certifica instalación/full.

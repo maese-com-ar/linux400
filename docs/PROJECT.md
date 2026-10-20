@@ -1,5 +1,14 @@
 # Linux/400 — Estado del producto
 
+[D05BK](architecture/D05BK-message-definition-backup.md) incorpora al checkpoint
+las definiciones y atributos exactos de MSGF usados por mensajes vivos. Restore
+rechaza catálogo ausente/cambiado; mantiene el requisito de restaurarlo de forma
+independiente. Formato1 sigue soportado con cobertura explícita incompleta.
+PASS1197Rust/125Python,34checks nativos,191regresiones y RC local compuesto10.530s,
+con doc tests Rust;23artefactos recuperados por SHA/modo. Limpieza recuperable
+previa conservó código,historia,bases,cadenas y evidencia. F05–F13 y aceptación
+ISO/ARM64/full/PG/Oracle siguen parciales;GitHub401,cuotas desconocidas,develop.
+
 [D07AH](architecture/D07AH-source-project-clone.md) cierra el circuito parcial de
 copia completa de un proyecto SRC:identidad privada independiente,bytes/metadata
 exactos,integridad,PDM/SEU,C/CL/GnuCOBOL con includes explícitos,edición aislada,

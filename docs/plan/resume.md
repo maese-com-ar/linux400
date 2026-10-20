@@ -1,5 +1,54 @@
 # Punto de reanudación
 
+## D05BK — Dependencias MSGF del checkpoint,20/10/2026,sólo local
+
+Base d192d866472d5d583d85ad9bb6db6ff93bc3a713,tree
+71063514f98cc33b1a540388f1b3fc57c558048f,711archivos limpio.
+[Inventario](f05-f13-circuit-inventory-20261020.md):se eligió F05/F09,coherencia
+MSGF de mensajes vivos en capture/verify/restore/retry/reinicio. Baseline real:
+formato1 no guardaba MSGF y admitía restore con la definición ausente.
+[D05BK](../architecture/D05BK-message-definition-backup.md) produce formato2,
+observa archivos MSGF exactos y verifica ID/tipo/template/args/texto/severidad con
+el decoder compartido. Capture/restore revalidan snapshot MSGF,autoridad *ALL,
+catálogo/identidad antes de publicar. Restore mantiene catálogo restaurado
+independientemente y componente ausente;no recrea MSGF ni adopta identidades.
+V1 continúa con `legacy-untracked`;V2 `complete-live`. Retirados sin source y
+MSGF sin referencias vivas no se inventan. Backup coordinado/restore automático
+de catálogo,F05–F13 y todas las otras filas del inventario siguen pendientes.
+
+PASS1197Rust/125Python/fmt/build/Clippy/terminal;34checks nativos C/CL/MSGF1/2/3/
+UTF8/corrupción/omisión/duplicación/ID/hardlink/restauración/retry/asignador/reinicio.
+191regresiones:29backup/61lifecycleMSGF/57CMD/32severidad/12retenciónprompt.
+Fixture raw8 histórico tenía MSGF referenciado sin reconstruir;se completó con
+MSGF2/ID históricos existentes,sin cambiar raw8 ni receipt ni debilitar controles.
+Error inicial y logs preservados. RC compuesto10.530sPASS:core aceptado reutilizado,
+Rustdoc tests y funciones restantesRC;no repetición de unidades en RC. eBPF sin
+bpf-linker yQEMU/ISO no ejecutados. Sin calificación instalada.
+
+23artefactos nativos congelados/recuperados por SHA/modo,ZIP55249462bytes,SHA
+1648f26b13cd8525dd9fc192a5a0cb0e5305ff09df93157a2ce24686ef031353,
+requiere fullBH7886539d86ec29304ed0bb46a716049bf78b0df601015431f9f78afd3e780d3b.
+Sin raw intermedio;23modificados/0reusados,no ahorro de payload atribuido. Fuente:
+fullbase ae4+delta nuevo,clone/fsck/blobs/modos/SHA y35tests del helper restaurado.
+Antes de editar se recuperaron60989440bytes netos workspace,con36rmeta terceros
+regenerados offline/archivos .crate verificados/recuperación exacta/leasesreadonly+
+lockCargo. Archivo10350888bytes SHA
+3bd7f52aa5a23055356b31bf280db8366ae65ded0df81237f00f340aa4d9a85a retenido.
+44rawBI/BJ redundantes retirados con522170368bytes/tmp recuperados;ZIPs,bases y
+proofs preservados,rawpaths históricos.75copias nuevas de staging retiradas tras
+recovery,no contadas doble. Preparación inicial contó40 en vezde36;falló antes de
+borrar y se reusó staging comprobado. Presupuesto80MiBworkspace y880MiBtmp con
+reservas256/512 antes de fuentes. Sin más limpieza en el cierre.
+
+Metadata82/policy2.6/MSGF1..3/mensajes9/esperas1/CABI/parser/Cargo.lock/deps intactos,
+sin migración de raíz instalada. d192/f168/01a/275/5aaf/86cef/bd451,otras fuentes/
+índices/refs/18congeladas/cadenas/evidencias preservadas;54originales faltantes
+siguen faltantes. Sin ARM64 protegido/RestrictSUIDSGID real,full/root0/foreignUID,
+PG actual/ISO/Oracle/LLVM. Todo este Cloud,sin Andrex. GitHub/API/cuotas/auth/fetch/
+push/PR/CI suspendidos por401;cuotas desconocidas,PATCH PR17 pendiente/no intentado,
+draft/develop último verificado. Sin main/merge/force/tag/release/deploy,instalar/
+contenedores,credenciales/acceso/host/permisos/seguridad ni elusión de/proc.
+
 ## D07AH — Circuito de proyecto SRC completo,20/10/2026,sólo local
 
 Base f168cb383b02d1342e05b2845395679a6bd8436e,tree

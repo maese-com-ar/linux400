@@ -103,7 +103,7 @@ def main():
             for case in ['format', 'boot', 'severity', 'wait-anchor', 'path']:
                 package = json.loads(original)
                 if case == 'format':
-                    package['format'] = 2
+                    package['format'] = 3
                 elif case == 'boot':
                     package['identity']['boot'] = 'wrong-boot'
                 elif case == 'severity':

@@ -187,10 +187,15 @@ struct Package {
 struct Data {
     state: Snapshot,
     waits: Option<crate::service::MessageWaitArchiveInfo>,
+    archive_format: u32,
+    definition_files: usize,
 }
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct Summary {
     pub sha256: String,
+    pub archive_format: u32,
+    pub definition_files: usize,
+    pub definition_coverage: String,
     pub schema: u32,
     pub messages: usize,
     pub retired: usize,
@@ -201,6 +206,14 @@ pub struct Summary {
 fn summary(data: &Data, sha256: String) -> Summary {
     Summary {
         sha256,
+        archive_format: data.archive_format,
+        definition_files: data.definition_files,
+        definition_coverage: if data.archive_format == 2 {
+            "complete-live"
+        } else {
+            "legacy-untracked"
+        }
+        .into(),
         schema: data.state.version,
         messages: data.state.inquiries.len(),
         retired: data.state.retired.len(),
@@ -247,7 +260,12 @@ fn data(state: &str, waits: Option<&str>, source: (u64, u64)) -> io::Result<Data
             }
         }
     }
-    Ok(Data { state, waits })
+    Ok(Data {
+        state,
+        waits,
+        archive_format: 0,
+        definition_files: 0,
+    })
 }
 fn queues(d: &Data) -> BTreeSet<String> {
     d.state
@@ -262,6 +280,57 @@ fn queues(d: &Data) -> BTreeSet<String> {
                 .flat_map(|w| w.attempts.iter().map(|a| a.queue_id.clone())),
         )
         .collect()
+}
+// Retired receipts intentionally retain no source/arguments/body, so the scope
+// is exactly live messages, not all historical MSGF objects in a whole system.
+fn definition_ref(source: &super::Source) -> Option<(&str, &str, &[String])> {
+    match source {
+        super::Source::Inline => None,
+        super::Source::Definition {
+            file_id,
+            message_id,
+        } => Some((file_id, message_id, &[])),
+        super::Source::DefinitionArguments {
+            file_id,
+            message_id,
+            arguments,
+        } => Some((file_id, message_id, arguments)),
+    }
+}
+fn definitions(d: &Data) -> BTreeSet<String> {
+    d.state
+        .inquiries
+        .iter()
+        .filter_map(|m| definition_ref(&m.source).map(|(id, _, _)| id.into()))
+        .collect()
+}
+fn validate_definition(c: &CatalogEntry, d: &Data, id: &str) -> io::Result<()> {
+    if c.attributes.get("user.l400.objattr").map(Vec::as_slice) != Some(b"MSGF")
+        || c.attributes.get("user.l400.size").map(Vec::as_slice) != Some(b"0")
+        || c.content.as_deref() != Some(digest(b"").as_str())
+    {
+        return Err(invalid(
+            "Referenced MSGF requires empty carrier and MSGF metadata",
+        ));
+    }
+    let payload = c
+        .attributes
+        .get("user.l400.message_file")
+        .ok_or_else(|| invalid("Referenced MSGF payload absent"))?;
+    for message in &d.state.inquiries {
+        if let Some((file, code, args)) = definition_ref(&message.source)
+            && file == id
+        {
+            let (kind, body, severity) =
+                crate::service::inspect_message_definition_archive(payload, code, args)?;
+            if kind != message.kind || body != message.text || severity != message.severity {
+                return Err(invalid(
+                    "Referenced MSGF definition differs from retained live message",
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 fn actor_observations(d: &Data) -> io::Result<(Vec<u32>, BTreeSet<String>)> {
     let mut uids = BTreeSet::new();
@@ -337,18 +406,14 @@ fn attributes(f: &File, total: &mut usize) -> io::Result<BTreeMap<String, Vec<u8
     }
     Ok(attributes)
 }
-fn entry(f: &File, path: String, directory: bool, total: &mut usize) -> io::Result<CatalogEntry> {
+fn entry(f: &File, path: String, kind: &str, total: &mut usize) -> io::Result<CatalogEntry> {
+    let directory = kind == "*LIB";
     let m = f.metadata()?;
     if m.is_dir() != directory || (!directory && (!m.is_file() || m.nlink() != 1)) {
         return Err(invalid("Unsafe referenced catalog object"));
     }
     let attrs = attributes(f, total)?;
-    let expected = if directory {
-        b"*LIB".as_slice()
-    } else {
-        b"*MSGQ".as_slice()
-    };
-    if attrs.get("user.l400.objtype").map(Vec::as_slice) != Some(expected) {
+    if attrs.get("user.l400.objtype").map(Vec::as_slice) != Some(kind.as_bytes()) {
         return Err(invalid("Referenced catalog type changed"));
     }
     let content = if directory {
@@ -393,20 +458,28 @@ fn authority(root: &Path, paths: &[String]) -> io::Result<()> {
             {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
-                    "Current *ALL required for QSYS and every referenced MSGQ/library",
+                    "Current *ALL required for QSYS and every referenced MSGQ/MSGF/library",
                 ));
             }
         }
         Ok(())
     })
 }
-fn catalog(root: &Path, d: &Data) -> io::Result<Vec<CatalogEntry>> {
+fn catalog(root: &Path, d: &Data, include_definitions: bool) -> io::Result<Vec<CatalogEntry>> {
     let root_fd = private_dir(root)?;
     let needed = queues(d);
-    if needed.len() > 4096 {
+    let required_definitions = if include_definitions {
+        definitions(d)
+    } else {
+        BTreeSet::new()
+    };
+    if needed.len() + required_definitions.len() > 4096
+        || !needed.is_disjoint(&required_definitions)
+    {
         return Err(invalid("Message queue reference capacity exceeded"));
     }
     let mut found = BTreeMap::<String, (String, File)>::new();
+    let mut found_definitions = BTreeMap::<String, (String, File)>::new();
     let mut libraries = BTreeMap::new();
     let mut objects = 0;
     for dir in fs::read_dir(fd_path(&root_fd))? {
@@ -445,7 +518,10 @@ fn catalog(root: &Path, d: &Data) -> io::Result<Vec<CatalogEntry>> {
                 return Err(invalid("Namespace object scan exceeds16384"));
             }
             let f = child(&library, &object, false)?;
-            if f.get_xattr("user.l400.objtype")?.as_deref() != Some(b"*MSGQ") {
+            let kind = f.get_xattr("user.l400.objtype")?;
+            if kind.as_deref() != Some(b"*MSGQ")
+                && !(include_definitions && kind.as_deref() == Some(b"*MSGF"))
+            {
                 continue;
             }
             let id = String::from_utf8(
@@ -453,33 +529,58 @@ fn catalog(root: &Path, d: &Data) -> io::Result<Vec<CatalogEntry>> {
                     .ok_or_else(|| invalid("MSGQ identity absent"))?,
             )
             .map_err(invalid)?;
-            if needed.contains(&id) && found.insert(id, (format!("{name}/{object}"), f)).is_some() {
-                return Err(invalid("Ambiguous duplicate referenced MSGQ identity"));
+            if kind.as_deref() == Some(b"*MSGQ") {
+                if needed.contains(&id)
+                    && found.insert(id, (format!("{name}/{object}"), f)).is_some()
+                {
+                    return Err(invalid("Ambiguous duplicate referenced MSGQ identity"));
+                }
+            } else if required_definitions.contains(&id) {
+                crate::service::inspect_message_file_catalog(
+                    root,
+                    &root.join(&name).join(&object),
+                )?;
+                if found_definitions
+                    .insert(id, (format!("{name}/{object}"), f))
+                    .is_some()
+                {
+                    return Err(invalid("Ambiguous duplicate referenced MSGF identity"));
+                }
             }
         }
         libraries.insert(name, library);
     }
-    if found.len() != needed.len() {
+    if found.len() != needed.len() || found_definitions.len() != required_definitions.len() {
         return Err(invalid(
-            "Referenced message queue catalog identity is absent",
+            "Referenced MSGQ or live MSGF catalog identity is absent",
         ));
     }
-    let mut paths = BTreeMap::from([("QSYS".to_string(), true)]);
+    let mut paths = BTreeMap::from([("QSYS".to_string(), "*LIB")]);
     for (path, _) in found.values() {
-        paths.insert(path.split('/').next().unwrap().into(), true);
-        paths.insert(path.clone(), false);
+        paths.insert(path.split('/').next().unwrap().into(), "*LIB");
+        paths.insert(path.clone(), "*MSGQ");
+    }
+    for (path, _) in found_definitions.values() {
+        paths.insert(path.split('/').next().unwrap().into(), "*LIB");
+        paths.insert(path.clone(), "*MSGF");
     }
     let mut total = 0;
     let mut result = vec![];
-    for (path, directory) in paths {
-        let f = if directory {
+    for (path, kind) in paths {
+        let f = if kind == "*LIB" {
             libraries
                 .get(&path)
                 .ok_or_else(|| invalid("Referenced library absent"))?
+        } else if kind == "*MSGF" {
+            &found_definitions
+                .values()
+                .find(|(p, _)| p == &path)
+                .unwrap()
+                .1
         } else {
             &found.values().find(|(p, _)| p == &path).unwrap().1
         };
-        result.push(entry(f, path, directory, &mut total)?);
+        result.push(entry(f, path, kind, &mut total)?);
     }
     authority(
         root,
@@ -488,21 +589,31 @@ fn catalog(root: &Path, d: &Data) -> io::Result<Vec<CatalogEntry>> {
     Ok(result)
 }
 fn validate_package(p: &Package) -> io::Result<Data> {
-    if p.format != 1 || p.platform != platform() {
+    if !matches!(p.format, 1 | 2) || p.platform != platform() {
         return Err(invalid("Unsupported message component format/platform"));
     }
-    let d = data(
+    let mut d = data(
         &p.state,
         p.waits.as_deref(),
         (p.source_device, p.source_inode),
     )?;
     let needed = queues(&d);
-    if needed.len() > 4096 || p.catalog.len() > 4096 + 128 || p.profile_bindings.len() > 4096 {
+    let required_definitions = if p.format == 2 {
+        definitions(&d)
+    } else {
+        BTreeSet::new()
+    };
+    if needed.len() + required_definitions.len() > 4096
+        || !needed.is_disjoint(&required_definitions)
+        || p.catalog.len() > 4096 + 128
+        || p.profile_bindings.len() > 4096
+    {
         return Err(invalid(
             "Package reference/catalog/profile capacity exceeded",
         ));
     }
     let mut objects = BTreeSet::new();
+    let mut files = BTreeSet::new();
     let mut libs = BTreeSet::new();
     let mut names = BTreeSet::new();
     let mut required = BTreeSet::from(["QSYS".to_string()]);
@@ -545,17 +656,24 @@ fn validate_package(p: &Package) -> io::Result<Data> {
                     .clone(),
             )
             .map_err(invalid)?;
-            if c.attributes.get("user.l400.objtype").map(Vec::as_slice) != Some(b"*MSGQ")
-                || !needed.contains(&id)
-                || !objects.insert(id)
-                || !c.content.as_deref().is_some_and(valid_digest)
-            {
-                return Err(invalid("Queue type/identity/content proof differs"));
+            match c.attributes.get("user.l400.objtype").map(Vec::as_slice) {
+                Some(b"*MSGQ")
+                    if needed.contains(&id)
+                        && objects.insert(id.clone())
+                        && c.content.as_deref().is_some_and(valid_digest) => {}
+                Some(b"*MSGF")
+                    if p.format == 2
+                        && required_definitions.contains(&id)
+                        && files.insert(id.clone()) =>
+                {
+                    validate_definition(c, &d, &id)?
+                }
+                _ => return Err(invalid("MSGQ/MSGF type, identity or content proof differs")),
             }
             required.insert(parts[0].into());
         }
     }
-    if objects != needed || libs != required || libs.len() > 128 {
+    if objects != needed || files != required_definitions || libs != required || libs.len() > 128 {
         return Err(invalid("Incomplete referenced message catalog"));
     }
     let (identity, profiles) = observations(&d, &p.catalog)?;
@@ -564,6 +682,8 @@ fn validate_package(p: &Package) -> io::Result<Data> {
             "Current boot/namespace/NSS identity domain differs; no remapping",
         ));
     }
+    d.archive_format = p.format;
+    d.definition_files = files.len();
     Ok(d)
 }
 fn read_package(input: &Path, expected: &str) -> io::Result<(Package, Data, Summary)> {
@@ -641,10 +761,10 @@ pub fn capture(root: &Path, output: &Path) -> io::Result<Summary> {
     };
     let source = binding(&dir)?;
     let d = data(&state, waits.as_deref(), source)?;
-    let c = catalog(root, &d)?;
+    let c = catalog(root, &d, true)?;
     let (identity, profiles) = observations(&d, &c)?;
     let p = Package {
-        format: 1,
+        format: 2,
         platform: platform(),
         identity,
         profile_bindings: profiles,
@@ -654,7 +774,7 @@ pub fn capture(root: &Path, output: &Path) -> io::Result<Summary> {
         state,
         waits,
     };
-    validate_package(&p)?;
+    let verified_data = validate_package(&p)?;
     let bytes = serde_json::to_vec(&p).map_err(invalid)?;
     if bytes.len() as u64 > MAX_PACKAGE {
         return Err(invalid("Message package exceeds48MiB"));
@@ -679,7 +799,7 @@ pub fn capture(root: &Path, output: &Path) -> io::Result<Summary> {
             .transpose()?
             .as_deref()
             != p.waits.as_deref().map(str::as_bytes)
-        || catalog(root, &d)? != p.catalog
+        || catalog(root, &d, p.format == 2)? != p.catalog
     {
         return Err(invalid("Message source/catalog changed before publication"));
     }
@@ -697,7 +817,7 @@ pub fn capture(root: &Path, output: &Path) -> io::Result<Summary> {
             "Backup published; parent sync uncertain, inspect output: {e}"
         ))
     })?;
-    Ok(summary(&d, digest(&bytes)))
+    Ok(summary(&verified_data, digest(&bytes)))
 }
 pub fn verify(input: &Path, expected: &str) -> io::Result<Summary> {
     read_package(input, expected).map(|(_, _, result)| result)
@@ -720,9 +840,9 @@ pub fn restore(root: &Path, input: &Path, expected: &str) -> io::Result<Summary>
             ));
         }
     }
-    if catalog(root, &d)? != p.catalog {
+    if catalog(root, &d, p.format == 2)? != p.catalog {
         return Err(invalid(
-            "Restore requires independently restored identical MSGQ/library catalog",
+            "Restore requires independently restored identical MSGQ/MSGF/library catalog",
         ));
     }
     let stage = tempfile::Builder::new()
@@ -768,7 +888,7 @@ pub fn restore(root: &Path, input: &Path, expected: &str) -> io::Result<Summary>
     }
     stage_dir.sync_all()?;
     same_dir(&root_dir, root)?;
-    if catalog(root, &d)? != p.catalog {
+    if catalog(root, &d, p.format == 2)? != p.catalog {
         return Err(invalid("Catalog changed before restore publication"));
     }
     validate_package(&p)?;
@@ -864,6 +984,208 @@ mod tests {
         fs::write(path, bytes).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
     }
+    fn defined_message(root: &Path, actor: &Actor, queue: &str) -> PathBuf {
+        let context = ExecutionContext {
+            identity: crate::identity::account_identity(actor.uid, unsafe { libc::getegid() })
+                .unwrap(),
+            root: root.into(),
+            qtemp: root.join("QTEMP"),
+            current_library: "QGPL".into(),
+            library_list: vec!["QSYS".into(), "QGPL".into()],
+        };
+        let path = root.join("QGPL/DEFS");
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .unwrap();
+        crate::context::with_context(&context, || {
+            crate::object::catalog_object(&path, "*MSGF", Some("MSGF"), Some("private fixture"))
+                .unwrap();
+            crate::auth::set_object_authorities(
+                &path,
+                &[("*PUBLIC".into(), crate::auth::L400Authority::Exclude)].into(),
+            )
+            .unwrap();
+        });
+        xattr::set(&path, "user.l400.message_file", br#"{"version":3,"definitions":[{"id":"APP0001","kind":"*DIAG","text":"Hello {1}","parameters":1,"severity":40}]}"#).unwrap();
+        let file_id = String::from_utf8(
+            xattr::get(&path, crate::object::L400_ID_ATTR)
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
+        Store::open(&root.join(".messages"))
+            .unwrap()
+            .send_classified(
+                queue,
+                actor.clone(),
+                "defined-key",
+                "Hello José",
+                MessageData {
+                    kind: Kind::Diagnostic,
+                    severity: 40,
+                    source: Source::DefinitionArguments {
+                        file_id,
+                        message_id: "APP0001".into(),
+                        arguments: vec!["José".into()],
+                    },
+                },
+            )
+            .unwrap();
+        path
+    }
+    #[test]
+    fn live_definitions_are_exact_dependencies_and_fresh_restore_requires_the_same_catalog() {
+        let (root, actor, queue) = fixture();
+        let msgf = defined_message(root.path(), &actor, &queue);
+        let raw = xattr::get(&msgf, "user.l400.message_file")
+            .unwrap()
+            .unwrap();
+        let output = root.path().join("definitions.json");
+        let saved = capture(root.path(), &output).unwrap();
+        assert_eq!(
+            (
+                saved.archive_format,
+                saved.definition_files,
+                saved.definition_coverage.as_str()
+            ),
+            (2, 1, "complete-live")
+        );
+        let (package, _, _) = read_package(&output, &saved.sha256).unwrap();
+        assert_eq!(
+            package
+                .catalog
+                .iter()
+                .find(|c| c.path == "QGPL/DEFS")
+                .unwrap()
+                .attributes["user.l400.message_file"],
+            raw
+        );
+        assert_eq!(verify(&output, &saved.sha256).unwrap(), saved);
+        fs::rename(
+            root.path().join(".messages"),
+            root.path().join(".old-messages"),
+        )
+        .unwrap();
+        let archived = root.path().join(".old-msgf");
+        fs::rename(&msgf, &archived).unwrap();
+        assert!(restore(root.path(), &output, &saved.sha256).is_err());
+        assert!(!root.path().join(".messages").exists());
+        fs::rename(archived, &msgf).unwrap();
+        let changed = String::from_utf8(raw.clone())
+            .unwrap()
+            .replace("Hello", "Other");
+        xattr::set(&msgf, "user.l400.message_file", changed.as_bytes()).unwrap();
+        assert!(restore(root.path(), &output, &saved.sha256).is_err());
+        assert!(!root.path().join(".messages").exists());
+        xattr::set(&msgf, "user.l400.message_file", &raw).unwrap();
+        assert_eq!(restore(root.path(), &output, &saved.sha256).unwrap(), saved);
+        let mut store = Store::open(&root.path().join(".messages")).unwrap();
+        let message = store.get(3).unwrap().unwrap().clone();
+        assert_eq!(message.text, "Hello José");
+        assert_eq!(
+            store
+                .send_classified(
+                    &queue,
+                    actor,
+                    "defined-key",
+                    &message.text,
+                    MessageData {
+                        kind: message.kind,
+                        source: message.source,
+                        severity: message.severity
+                    }
+                )
+                .unwrap()
+                .number,
+            3
+        );
+        assert_eq!(
+            xattr::get(&msgf, "user.l400.message_file")
+                .unwrap()
+                .unwrap(),
+            raw
+        );
+    }
+    #[test]
+    fn self_consistent_package_hash_cannot_hide_definition_omission_or_template_drift() {
+        let (root, actor, queue) = fixture();
+        defined_message(root.path(), &actor, &queue);
+        let output = root.path().join("definitions.json");
+        let saved = capture(root.path(), &output).unwrap();
+        let original: serde_json::Value =
+            serde_json::from_slice(&fs::read(&output).unwrap()).unwrap();
+        for case in 0..5 {
+            let mut p = original.clone();
+            let entries = p["catalog"].as_array_mut().unwrap();
+            let index = entries
+                .iter()
+                .position(|c| c["path"] == "QGPL/DEFS")
+                .unwrap();
+            match case {
+                0 => {
+                    entries.remove(index);
+                }
+                1 => {
+                    let mut c = entries[index].clone();
+                    c["path"] = "QGPL/DUP".into();
+                    entries.push(c);
+                }
+                2 => {
+                    entries[index]["attributes"]["user.l400.message_file"] =
+                        serde_json::json!(b"broken".to_vec())
+                }
+                3 => {
+                    let bytes: Vec<u8> = serde_json::from_value(
+                        entries[index]["attributes"]["user.l400.message_file"].clone(),
+                    )
+                    .unwrap();
+                    let changed = String::from_utf8(bytes).unwrap().replace("Hello", "Other");
+                    entries[index]["attributes"]["user.l400.message_file"] =
+                        serde_json::json!(changed.into_bytes());
+                }
+                _ => entries[index]["content"] = digest(b"not-empty").into(),
+            }
+            let bytes = serde_json::to_vec(&p).unwrap();
+            let bad = root.path().join(format!("bad{case}.json"));
+            private_write(&bad, &bytes);
+            assert!(verify(&bad, &digest(&bytes)).is_err(), "case{case}");
+            assert_eq!(fs::read(&bad).unwrap(), bytes);
+        }
+        assert_eq!(verify(&output, &saved.sha256).unwrap(), saved);
+    }
+    #[test]
+    fn legacy_format_one_remains_usable_with_explicit_untracked_definition_coverage() {
+        let (root, actor, queue) = fixture();
+        defined_message(root.path(), &actor, &queue);
+        let output = root.path().join("definitions.json");
+        let saved = capture(root.path(), &output).unwrap();
+        let (mut package, _, _) = read_package(&output, &saved.sha256).unwrap();
+        package.format = 1;
+        package
+            .catalog
+            .retain(|c| c.attributes.get("user.l400.objtype").map(Vec::as_slice) != Some(b"*MSGF"));
+        let bytes = serde_json::to_vec(&package).unwrap();
+        let old = root.path().join("legacy.json");
+        private_write(&old, &bytes);
+        let result = verify(&old, &digest(&bytes)).unwrap();
+        assert_eq!(
+            (
+                result.archive_format,
+                result.definition_files,
+                result.definition_coverage.as_str()
+            ),
+            (1, 0, "legacy-untracked")
+        );
+        fs::rename(
+            root.path().join(".messages"),
+            root.path().join(".old-messages"),
+        )
+        .unwrap();
+        assert_eq!(restore(root.path(), &old, &digest(&bytes)).unwrap(), result);
+    }
     #[test]
     fn cold_component_preserves_raw_severity_keys_retired_hash_and_allocator_without_replay() {
         let (root, actor, id) = fixture();
@@ -907,9 +1229,26 @@ mod tests {
     }
     #[test]
     fn legacy_raw8_capture_verify_restore_never_upgrade_source_and_keep_native_zero_receipt() {
-        let (root, _, _) = fixture();
+        let (root, actor, queue) = fixture();
+        let msgf = defined_message(root.path(), &actor, &queue);
         let bytes = include_bytes!("../../tests/fixtures/message-severity-legacy8.json");
         let legacy: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+        // Restore the genuine legacy dependency too; do not weaken format2.
+        xattr::set(
+            &msgf,
+            crate::object::L400_ID_ATTR,
+            legacy["inquiries"][0]["source"]["Definition"]["file_id"]
+                .as_str()
+                .unwrap()
+                .as_bytes(),
+        )
+        .unwrap();
+        xattr::set(
+            &msgf,
+            "user.l400.message_file",
+            include_bytes!("../../tests/fixtures/message-severity-msgf2.json"),
+        )
+        .unwrap();
         xattr::set(
             root.path().join("QGPL/MAIL"),
             crate::object::L400_ID_ATTR,
@@ -1041,7 +1380,7 @@ mod tests {
         for kind in 0..5 {
             let mut p: serde_json::Value = serde_json::from_slice(&original).unwrap();
             match kind {
-                0 => p["format"] = serde_json::json!(2),
+                0 => p["format"] = serde_json::json!(3),
                 1 => p["identity"]["boot"] = serde_json::json!("wrong-boot"),
                 2 => p["catalog"][0]["path"] = serde_json::json!("../escape"),
                 3 => {

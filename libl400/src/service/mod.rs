@@ -68,6 +68,33 @@ pub(crate) struct MessageWaitArchiveInfo {
     pub next: u64,
     pub attempts: Vec<MessageWaitArchiveEntry>,
 }
+/// Offline verification shares the runtime MSGF decoder; it never adopts data.
+pub(crate) fn inspect_message_definition_archive(
+    payload: &[u8],
+    message_id: &str,
+    arguments: &[String],
+) -> io::Result<(crate::messaging::Kind, String, u8)> {
+    message_file::inspect_archive(payload, message_id, arguments).map_err(io::Error::other)
+}
+pub(crate) fn inspect_message_file_catalog(
+    root: &std::path::Path,
+    path: &std::path::Path,
+) -> io::Result<()> {
+    let identity =
+        crate::identity::account_identity(unsafe { libc::geteuid() }, unsafe { libc::getegid() })?;
+    let context = crate::context::ExecutionContext {
+        identity,
+        root: root.into(),
+        qtemp: root.join(".unused-offline-qtemp"),
+        current_library: "QGPL".into(),
+        library_list: vec!["QSYS".into(), "QGPL".into()],
+    };
+    crate::context::with_context(&context, || {
+        message_file::catalog::snapshot(path)
+            .map(|_| ())
+            .map_err(io::Error::other)
+    })
+}
 pub(crate) fn inspect_message_wait_archive(
     bytes: &[u8],
     binding: (u64, u64),

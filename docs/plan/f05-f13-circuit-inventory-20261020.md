@@ -5,7 +5,7 @@ Base verificada `f168cb383b02d1342e05b2845395679a6bd8436e`,checkout limpio. Todo
 | Circuito/fases | Desarrollo pendiente en Cloud | Prueba/aceptación externa pendiente |
 | --- | --- | --- |
 | Jobs y recursos (F05/F08/F11) | registry interactivo/batch completo,reconciliación operacional,políticas y cuotas agregadas,contabilidad/cgroups integrada,operación de logs | enforcement cgroups/perfil full/UIDs reales,soak/carga/powerloss y operación instalada |
-| Mensajes,MSGF,MSGQ,data areas,DTAQ (F05/F09) | escape MSGF/destinos generales,cursor/selección/retención operacional completa,cuotas globales/perfil,tipos/ABI/locks/transacciones/migración;backup actual de mensajes excluye MSGF | multiusuario real,enforcement/persistencia instalada,backend/host/identidad de recuperación reales |
+| Mensajes,MSGF,MSGQ,data areas,DTAQ (F05/F09) | escape MSGF/destinos generales,cursor/selección/retención operacional completa,cuotas globales/perfil,tipos/ABI/locks/transacciones/migración;restauración automática de MSGF y backup coordinado del catálogo/componentes | multiusuario real,enforcement/persistencia instalada,backend/host/identidad de recuperación reales |
 | Spool,writers,pantallas yreportes (F05/F07/F08/F09) | retención/routing/lifecycle operacional,destinos reales,DDS DSPF/PRTF con campos/indicadores/subfiles ypaginas/totales conducidos por programas | dispositivos/destinos autorizados,terminales yoperadores de referencia,enforcement real |
 | PF/LF,SQL,commitment yjournal (F06/F09) | accesspaths/rebuild/reorganización/overrides completos,JRN/JRNRCV activo/vínculo/rotación/retención/replay/puntos de recovery,migración ytransacciones de aplicación completas | instanciaPG actual no disponible bajo restricciones vigentes,concurrencia/caída/durabilidad real,migración con datos ydominios autorizados |
 | Fuentes,toolchain yapp multilenguaje (F07/F11) | operaciones de fuentes masivas/proyecto,campos editables ysecuencias,módulos/ILE/SRVPGM/binding/activación,ABI por referencia,RPG/SQL embebido/debugger,app aceptación integrada | toolchains enrootfs real inclGnuCOBOL/ARM64,VM/hardware/lenguajes ygates independientes;LLVM opcional bloqueado |
@@ -25,3 +25,8 @@ integridad/PDM/SEU/compilación C-CL-GnuCOBOL/edición aislada/CALL/reinicio y r
 Ese parcial tiene43checks y336regresiones PASS;los demás pendientes de cada fila
 continúan. El core aprobado se reutilizó por instrucción expresa,con entradas
 verificadas;RC local restante PASS,sin aceptación ISO.
+
+Después se completó [D05BK](../architecture/D05BK-message-definition-backup.md):
+checkpoint formato2 incluye/valida las dependencias MSGF de mensajes vivos y
+restore exige el catálogo independientemente restaurado.34checks nuevos y191
+regresiones PASS;no recrea MSGF ni cierra el backup coordinado restante de F09.

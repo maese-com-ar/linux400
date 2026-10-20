@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 #[derive(Parser)]
 #[command(
-    about = "Quiescent message/wait component backup; same identities, no replay or database/system checkpoint"
+    about = "Quiescent messages/waits and live MSGF observations; restore requires independently restored catalog"
 )]
 struct Args {
     #[command(subcommand)]

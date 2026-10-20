@@ -316,9 +316,20 @@ pub(super) fn resolve(
     {
         return Err(invalid("Invalid durable message file ID"));
     }
-    let catalog = Catalog::decode(
-        &xattr::get(&path, VALUE_ATTR)?.ok_or_else(|| invalid("Missing message catalog"))?,
-    )?;
+    let payload =
+        xattr::get(&path, VALUE_ATTR)?.ok_or_else(|| invalid("Missing message catalog"))?;
+    let (kind, text, severity) = inspect_archive(&payload, message_id, arguments)?;
+    Ok((id, kind, text, severity))
+}
+
+/// The same strict immutable definition/expansion contract for offline verification.
+pub(super) fn inspect_archive(
+    payload: &[u8],
+    message_id: &str,
+    arguments: &[String],
+) -> Result<(crate::messaging::Kind, String, u8)> {
+    validate_id(message_id)?;
+    let catalog = Catalog::decode(payload)?;
     let definition = catalog
         .definitions
         .into_iter()
@@ -333,7 +344,7 @@ pub(super) fn resolve(
     let text =
         crate::message_parameters::expand(&definition.text, definition.parameters, arguments)
             .map_err(invalid)?;
-    Ok((id, kind, text, definition.severity))
+    Ok((kind, text, definition.severity))
 }
 
 #[cfg(test)]
