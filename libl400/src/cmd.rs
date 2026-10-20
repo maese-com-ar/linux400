@@ -18,7 +18,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 78;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 79;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -32,7 +32,7 @@ impl CommandMetadata {
             | "L400RNMOUTQ" | "DLTSPLF" | "CHGSPLFA" | "DSPFFD" | "CRTSRCPF" | "WRKMBRPDM"
             | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM" | "OVRDBF"
             | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCMOD" | "CRTCLMOD"
-            | "CRTCBLPGM" | "CALL" | "SNDPGMMSG" | "RCVMSG" | "DSPMSG" | "SNDRPY"
+            | "CRTCBLMOD" | "CRTCBLPGM" | "CALL" | "SNDPGMMSG" | "RCVMSG" | "DSPMSG" | "SNDRPY"
             | "L400ACKMSG" | "L400DLTMSG" | "L400RTNMSG" | "L400WAITMSG" | "L400DSPGRANT"
             | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR" | "L400STARTWTR" | "L400DSPDEF"
             | "L400DLTCLS" | "L400DLTJOBD" | "L400DSPLEG" | "L400RCVLEG" | "L400WRKSBS"
@@ -79,6 +79,7 @@ impl CommandMetadata {
             "WRKCMD" => &["WRKCMD CMD(WRK*)", "WRKCMD AUTH(*ALL)"],
             "CALL" => &["CALL PGM(QGPL/HELLO)"],
             "CRTCMOD" => &["CRTCMOD MODULE(QGPL/HELPER) SRCFILE(QGPL/QCSRC) SRCMBR(HELPER)"],
+            "CRTCBLMOD" => &["CRTCBLMOD MODULE(QGPL/HELPER) SRCFILE(QGPL/QCBLSRC) SRCMBR(HELPER)"],
             "CRTCLMOD" => &[
                 "CRTCLMOD MODULE(QGPL/HELPER) SRCFILE(QGPL/QCLSRC) SRCMBR(HELPER) ENTRY(L400CL_HELPER)",
             ],
@@ -937,7 +938,7 @@ const CLMOD_PARAMS: &[CommandParameter] = &[
     CLPGM_PARAMS[5],
     CLPGM_PARAMS[6],
 ];
-const CBLPGM_PARAMS: &[CommandParameter] = &[
+const CBL_BASE_PARAMS: &[CommandParameter] = &[
     CLPGM_PARAMS[0],
     CLPGM_PARAMS[1],
     CLPGM_PARAMS[2],
@@ -955,6 +956,37 @@ const CBLPGM_PARAMS: &[CommandParameter] = &[
         default: "*FREE",
     },
 ];
+const fn cobol_module_parameters() -> [CommandParameter; CBL_BASE_PARAMS.len()] {
+    let mut result = [CBL_BASE_PARAMS[0]; CBL_BASE_PARAMS.len()];
+    let mut i = 0;
+    while i < result.len() {
+        result[i] = CBL_BASE_PARAMS[i];
+        i += 1;
+    }
+    result[0] = CommandParameter {
+        values: "LIB/MODULE; native GnuCOBOL relocatable, not callable",
+        ..CMOD_PARAMS[0]
+    };
+    result
+}
+const CBLMOD_PARAMS: [CommandParameter; CBL_BASE_PARAMS.len()] = cobol_module_parameters();
+const fn cobol_program_parameters() -> [CommandParameter; CBL_BASE_PARAMS.len() + 1] {
+    let mut result = [CBL_BASE_PARAMS[0]; CBL_BASE_PARAMS.len() + 1];
+    let mut i = 0;
+    while i < CBL_BASE_PARAMS.len() {
+        result[i] = CBL_BASE_PARAMS[i];
+        i += 1;
+    }
+    result[i] = CommandParameter {
+        name: "MODULE",
+        type_: "CHAR",
+        required: false,
+        values: "1..8 explicit LIB/MODULE C, CL or native COBOL dependencies; COBOL main required",
+        default: "",
+    };
+    result
+}
+const CBLPGM_PARAMS: [CommandParameter; CBL_BASE_PARAMS.len() + 1] = cobol_program_parameters();
 const MENU_PARAMS: &[CommandParameter] = &[CommandParameter {
     name: "MENU",
     type_: "NAME",
@@ -4240,9 +4272,15 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "CRTCBLPGM",
-        text: "Create COBOL program",
+        text: "Create COBOL program from source and explicit static native modules",
         authority: "*CHANGE",
-        parameters: CBLPGM_PARAMS,
+        parameters: &CBLPGM_PARAMS,
+    },
+    CommandMetadata {
+        name: "CRTCBLMOD",
+        text: "Create non-executable native COBOL module from authorized sources",
+        authority: "*CHANGE",
+        parameters: &CBLMOD_PARAMS,
     },
     CommandMetadata {
         name: "CALL",
@@ -4534,6 +4572,7 @@ mod tests {
         "CRTPGM",
         "CRTCMOD",
         "CRTCLMOD",
+        "CRTCBLMOD",
         "CRTCLPGM",
         "CRTCBLPGM",
         "CALL",

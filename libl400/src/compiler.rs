@@ -3,6 +3,8 @@
 use std::ffi::OsStr;
 
 pub const CL_MODULE_ABI: &str = "l400-cl-text-v1";
+/// Describes the configured GnuCOBOL native convention, not a portable ILE ABI.
+pub const COBOL_MODULE_ABI: &str = "gnucobol-native";
 
 pub fn cl_module_entry(value: &str) -> Result<String, String> {
     let suffix = value.strip_prefix("L400CL_").unwrap_or("");

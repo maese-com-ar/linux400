@@ -157,7 +157,7 @@ impl Toolchain {
                 .filter(|v| !v.is_empty())
                 .ok_or_else(|| invalid(format!("{key} is required")))
         };
-        let module_output = matches!(command, "CRTCMOD" | "CRTCLMOD");
+        let module_output = matches!(command, "CRTCMOD" | "CRTCLMOD" | "CRTCBLMOD");
         let module_entry = if command == "CRTCLMOD" {
             Some(crate::compiler::cl_module_entry(required("ENTRY")?).map_err(invalid)?)
         } else {
@@ -252,7 +252,7 @@ impl Toolchain {
         let (tool, extension, attribute, compiler) = match command {
             "CRTPGM" | "CRTCMOD" => (&self.c, "c", "C", "c400c"),
             "CRTCLPGM" | "CRTCLMOD" => (&self.cl, "clp", "CL", "clc"),
-            "CRTCBLPGM" => (&self.cobol, "cob", "CBL", "cob400c"),
+            "CRTCBLPGM" | "CRTCBLMOD" => (&self.cobol, "cob", "CBL", "cob400c"),
             _ => return Err(invalid("Unsupported compiler command")),
         };
         let tool = tool
@@ -264,7 +264,7 @@ impl Toolchain {
             .map(String::as_str)
             .unwrap_or("*FREE")
             .to_ascii_uppercase();
-        if (fields.contains_key("SRCFMT") && command != "CRTCBLPGM")
+        if (fields.contains_key("SRCFMT") && !matches!(command, "CRTCBLPGM" | "CRTCBLMOD"))
             || !matches!(format.as_str(), "*FREE" | "*FIXED")
         {
             return Err(invalid("SRCFMT(*FREE|*FIXED) applies only to COBOL"));
@@ -288,6 +288,15 @@ impl Toolchain {
                 "module_origin=CRTCLMOD\nmodule_abi={}\nmodule_entry={entry}\n",
                 crate::compiler::CL_MODULE_ABI
             ));
+        }
+        if command == "CRTCBLMOD" {
+            input_manifest
+                .as_mut()
+                .ok_or_else(|| invalid("Missing COBOL source provenance"))?
+                .push_str(&format!(
+                    "module_origin=CRTCBLMOD\nmodule_abi={}\nmodule_format={format}\n",
+                    crate::compiler::COBOL_MODULE_ABI
+                ));
         }
         let listing = match fields
             .get("OUTPUT")

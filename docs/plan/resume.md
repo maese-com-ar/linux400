@@ -1,5 +1,64 @@
 # Punto de reanudación
 
+## Continuación D07X — Módulos COBOL autenticados, 20/10/2026
+
+Base d8235e0a9d8c8b8fd752c522585f05cb4d8ee0dc/tree9df03d4373607e678520cab6e0ee5e56a8ac551a,
+remoto PR17draft/develop/tips/fetch revalidados antes de desarrollo. Cuatro ramas
+conservadas, fuentes limpias al inicio. F07/R08/R09 original: creación/binding
+desde fuente catalogada, no nuevo alcance v2. [Contrato](../architecture/D07X-catalog-cobol-modules.md).
+
+Metadata79: CRTCBLMOD MODULE/SRCFILE/SRCMBR y REPLACE/TEXT/SRCFMT libre-fijo/
+INCSRCFILE-INCSRCMBR/listing retenido. Sólo bytes ET_REL acotados del worker;
+attrs descartados, collector publica MODULE/CBL0600 con constructor propio y
+snapshots lógicos/IDs/SHA1..9, origen CRTCBLMOD/ABI gnucobol-native/formato.
+Descriptor estricto<=4096, campos únicos/conocidos, grupos completos, refs/IDs/
+hashes/cuentas/tamaños canónicos y source==input0. No ENTRY inventada ni firma/
+atestación de backend/grants derivados de metadata. Cmd/NSS/main/includes/
+biblioteca/destino revalidados después del compile antes de publicar.
+
+CRTCBLPGM con main COBOL y MODULE1..8 admite C/CL/CBL autenticados, mantiene16MiB
+por módulo/64MiBtotal/3072extensión. C CRTPGM sigue C/CL sin enlace automático a
+libcob. Captura ID/bytes/size/descriptorSHA y ABI COBOL sin entry; DSPPGM conserva
+9columnas, ENTRY vacío sólo CBL/cob400c/catálogo, CL sin cambio. Revalida todo
+snapshot/permisos/fuentes/destino antes de publicar, sin adopción/retry/replay.
+CLI standalone sin descriptor autenticado se rechaza. PGMs construidos conservan
+capturas históricas tras cambiar/borrar módulos/fuentes hasta rebuild explícito.
+
+PASS1122Rust distintos (3nuevas unidades incluidas),90Python/fmt/build/Clippy/
+terminal80x24. Native48 final: módulos libres/fijos/COPY, cuatro módulos C/CL/CBL,
+parámetros nativos enteros/packed decimal exactos y runtime mismo job, CPF
+manejado/propagado y caller CL, replace módulo fallido/válido con IDs-owner-grants,
+falla real de enlace de PGMbound conserva ELF/attrs/utilidad, listado/C/CLI/alias/
+transporte, registros inválidos/standalone, copy/rename/delete/reinicio. Quince
+pausas reales de compilador rechazan mutaciones sintéticas del propio UID en
+descriptor/proveniencia/bytes/ID/auth/main/include/fuente/CMD/destino; attrs de
+worker falsos ignorados. No prueba UID ajeno/root/kernel ni ABI portable.
+
+Regresiones fresh Ccatalog34/CLcatalog39/DSPPGM41/nativeCOBOL70, named29/jobs44/
+audit31/severity32/selection23/operator11/retention12/policy21/cacheglibc5. RC42.800s
+PASS, doce hashes constantes,36copias binarias anteriores intactas. InitialC20PASS
+luego assert de mensaje C-only antiguo; named4PASS luego dos strings estructurados
+schema78 no cambiados junto a bytes79. Fixtures corregidos sin cambiar producto/
+auth/waivers, logs y snapshot anterior preservados, core/aceptados reutilizados.
+Final48 amplía initial47 con caso necesario de linkfailed PGMBound; no se suman.
+VALIDATION.json en catalog-cobol-modules-20261020 contiene hashes/alcances/gates.
+
+68archivos/64checkpoints previos/fuentes/índices/historia/bd45189 conservados;
+54commits históricos faltantes siguen faltantes. Nuevo delta restaurado desde
+fullbase inmutable, sin replay batch35s/restores previos. Reserva256MiB, sin
+instalar/contenedores/host/seguridad/credenciales/accesos/Andrex. Lockd976c613a3c52013916869b1716302a2c02edacced71c2437544f925b25500c7,
+política2.6/tipos/CABI/dependencias intactos; upgrades oficiales pendientes.
+
+Publicación probada misma WIP/PR17draft/develop tras cuotas/workflows/upstream/
+secrets/fetch; no merge/force/main/tag/release/CI dispatch. Billing/runners403
+conocidos no reintentados/eludidos, Actions/OCI/storage/DockerHub CI UNKNOWN.
+ActualPG/ISOauth/C/jobs/install/persist/reboot/ARM64/full/root0/foreignUID/Oracle/
+optionalLLVM-BPF no ejecutados. F05–F13 permanece parcial: ABI general/ILE/
+SRVPGM/directorios/firmas/activación, RPG/SQL/DSPF/PRTF, recursos/cgroups,
+journaling/recovery/backups coordinados de writers/instalación/mantenimiento
+firmado. CALL calificado sólo cachedGnuCOBOL3.2/glibc/x86_64 con RPATH de fixture,
+no rootfs; escape general SNDPGMMSG todavía pendiente original.
+
 ## Continuación D07W — Productor nativo de módulos COBOL, 20/10/2026
 
 Base962d9230ab19ec5d0dd3056f35c738f9c8e77c17/tree2ee2f2be9404f8f48eabd76230ac606f7672151b,

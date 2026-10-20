@@ -1,4 +1,5 @@
 //! Explicit authorized catalog module snapshots; no dynamic dependencies/adoption.
+mod cobol;
 use super::{invalid, io};
 use crate::{
     auth::{L400Authority, L400Identity},
@@ -16,6 +17,7 @@ pub(super) struct Snapshot {
     pub object_id: String,
     pub bytes: Vec<u8>,
     pub cl: Option<ClDescriptor>,
+    cobol: Option<cobol::Descriptor>,
 }
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct ClDescriptor {
@@ -127,7 +129,7 @@ fn names(value: &str) -> io::Result<Vec<String>> {
     }
     Ok(names)
 }
-fn capture(reference: String) -> io::Result<Snapshot> {
+fn capture(reference: String, allow_cobol: bool) -> io::Result<Snapshot> {
     let root = object::resolve_l400_root();
     let (library, _) = reference.split_once('/').unwrap();
     super::super::catalog::library_authority(library, L400Authority::Use).map_err(invalid)?;
@@ -153,7 +155,8 @@ fn capture(reference: String) -> io::Result<Snapshot> {
     }
     let description = object::describe_object(&path).map_err(invalid)?;
     if description.objtype != "*MODULE"
-        || !matches!(description.attribute.as_deref(), Some("C" | "CL"))
+        || !(matches!(description.attribute.as_deref(), Some("C" | "CL"))
+            || (allow_cobol && description.attribute.as_deref() == Some("CBL")))
     {
         return Err(invalid(
             "Catalog dependency requires *MODULE with attribute C or CL",
@@ -179,19 +182,21 @@ fn capture(reference: String) -> io::Result<Snapshot> {
         crate::storage::read_string_attr(&path, crate::storage::L400_TOOLCHAIN_MANIFEST_ATTR)
             .map_err(invalid)?
             .ok_or_else(|| invalid("Module manifest missing"))?;
-    let cl = if description.attribute.as_deref() == Some("CL") {
-        Some(cl_descriptor(&manifest, before.len() as usize)?)
-    } else {
-        if manifest
-            .lines()
-            .filter_map(|line| line.split_once('='))
-            .rfind(|(k, _)| k.trim() == "toolchain")
-            .map(|(_, v)| v.trim())
-            != Some("c400c")
-        {
-            return Err(invalid("C module requires c400c constructor"));
+    let (cl, cobol) = match description.attribute.as_deref() {
+        Some("CL") => (Some(cl_descriptor(&manifest, before.len() as usize)?), None),
+        Some("CBL") => (None, Some(cobol::parse(&manifest, before.len() as usize)?)),
+        _ => {
+            if manifest
+                .lines()
+                .filter_map(|line| line.split_once('='))
+                .rfind(|(k, _)| k.trim() == "toolchain")
+                .map(|(_, v)| v.trim())
+                != Some("c400c")
+            {
+                return Err(invalid("C module requires c400c constructor"));
+            }
+            (None, None)
         }
-        None
     };
     let bytes = compiler::read_native_module(&path)?;
     let after = fs::symlink_metadata(&path)?;
@@ -218,16 +223,17 @@ fn capture(reference: String) -> io::Result<Snapshot> {
         object_id,
         bytes,
         cl,
+        cobol,
     })
 }
 pub(super) fn read(fields: &BTreeMap<String, String>, command: &str) -> io::Result<Vec<Snapshot>> {
     let value = match fields.get("MODULE") {
         None => return Ok(Vec::new()),
-        Some(_) if matches!(command, "CRTCMOD" | "CRTCLMOD") => return Ok(Vec::new()),
-        Some(value) if command == "CRTPGM" => value,
+        Some(_) if matches!(command, "CRTCMOD" | "CRTCLMOD" | "CRTCBLMOD") => return Ok(Vec::new()),
+        Some(value) if matches!(command, "CRTPGM" | "CRTCBLPGM") => value,
         _ => {
             return Err(invalid(
-                "MODULE binding applies only to C CRTPGM with source",
+                "MODULE binding applies only to CRTPGM or CRTCBLPGM with source",
             ));
         }
     };
@@ -235,7 +241,7 @@ pub(super) fn read(fields: &BTreeMap<String, String>, command: &str) -> io::Resu
     let mut identities = BTreeSet::new();
     let mut snapshots = Vec::new();
     for name in names(value)? {
-        let module = capture(name)?;
+        let module = capture(name, command == "CRTCBLPGM")?;
         total += module.bytes.len();
         if total > compiler::MAX_MODULE_INPUT_BYTES || !identities.insert(module.object_id.clone())
         {
@@ -270,6 +276,13 @@ pub(super) fn manifest(modules: &[Snapshot], source: Option<String>) -> io::Resu
                 compiler::CL_MODULE_ABI,
                 cl.entry,
                 cl.manifest_sha256
+            ));
+        }
+        if let Some(cobol) = &module.cobol {
+            result.push_str(&format!(
+                "module_{i}_abi={}\nmodule_{i}_descriptor_sha256={}\n",
+                compiler::COBOL_MODULE_ABI,
+                cobol.manifest_sha256
             ));
         }
     }
@@ -356,6 +369,7 @@ mod tests {
                 object_id: "id-a".into(),
                 bytes: b"private\0bytes".to_vec(),
                 cl: None,
+                cobol: None,
             },
             Snapshot {
                 reference: "L/B".into(),
@@ -365,6 +379,7 @@ mod tests {
                     entry: "L400CL_TEST".into(),
                     manifest_sha256: "d".repeat(64),
                 }),
+                cobol: None,
             },
         ];
         let value = manifest(&snapshots, Some("inputs_version=1\n".into()))

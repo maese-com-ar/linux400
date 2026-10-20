@@ -161,17 +161,24 @@ pub(super) fn parse(text: &str, actual_size: u64, actual_sha: &str) -> io::Resul
             ]);
             let abi = fields.remove(format!("module_{index}_abi").as_str());
             if let Some(abi) = abi {
-                let entry = required(&mut fields, &format!("module_{index}_entry"))?;
+                let entry = fields.remove(format!("module_{index}_entry").as_str());
                 let descriptor =
                     required(&mut fields, &format!("module_{index}_descriptor_sha256"))?;
-                if abi != compiler::CL_MODULE_ABI
-                    || compiler::cl_module_entry(entry).is_err()
-                    || !digest(descriptor)
-                    || scope != "CATALOG_CAPTURED"
-                {
-                    return Err(invalid("Unsupported captured CL module descriptor"));
+                let supported = match abi {
+                    compiler::CL_MODULE_ABI => {
+                        entry.is_some_and(|e| compiler::cl_module_entry(e).is_ok())
+                    }
+                    compiler::COBOL_MODULE_ABI => toolchain == "cob400c" && entry.is_none(),
+                    _ => false,
+                };
+                if !supported || !digest(descriptor) || scope != "CATALOG_CAPTURED" {
+                    return Err(invalid("Unsupported captured native module descriptor"));
                 }
-                values.extend(row([abi.into(), entry.into(), descriptor.into()]));
+                values.extend([
+                    Some(abi.into()),
+                    entry.map(str::to_string),
+                    Some(descriptor.into()),
+                ]);
             } else {
                 values.extend([None, None, None]);
             }
@@ -219,6 +226,42 @@ mod tests {
         let parsed = parse(&catalog, 64, &"a".repeat(64)).unwrap();
         assert_eq!(parsed.modules[1][1].as_deref(), Some("CATALOG_CAPTURED"));
         assert_eq!(parsed.modules[1][7].as_deref(), Some("L400CL_TEST"));
+    }
+    #[test]
+    fn captured_cobol_descriptor_has_no_invented_entry_and_requires_cobol_program() {
+        let text = format!(
+            "{}binding_version=1\nbinding_mode=static\nmodule_count=1\nmodule_0_size=64\nmodule_0_sha256={}\nmodule_0_object=L/M\nmodule_0_id=id\nmodule_0_abi=gnucobol-native\nmodule_0_descriptor_sha256={}\n",
+            base().replace("toolchain=c400c", "toolchain=cob400c"),
+            "b".repeat(64),
+            "c".repeat(64)
+        );
+        let record = parse(&text, 64, &"a".repeat(64)).unwrap();
+        assert_eq!(record.modules[0][6].as_deref(), Some("gnucobol-native"));
+        assert_eq!(record.modules[0][7], None);
+        assert!(
+            parse(
+                &(text.clone() + "module_0_entry=INVENTED\n"),
+                64,
+                &"a".repeat(64)
+            )
+            .is_err()
+        );
+        assert!(
+            parse(
+                &text.replace("toolchain=cob400c", "toolchain=c400c"),
+                64,
+                &"a".repeat(64)
+            )
+            .is_err()
+        );
+        assert!(
+            parse(
+                &text.replace("module_0_object=L/M\nmodule_0_id=id\n", ""),
+                64,
+                &"a".repeat(64)
+            )
+            .is_err()
+        );
     }
     #[test]
     fn invalid_ambiguous_incomplete_and_oversized_records_never_become_empty_bindings() {
