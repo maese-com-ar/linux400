@@ -931,6 +931,19 @@ impl Session {
                 }
             };
         }
+        // The newly configured DTAQ bound requires its current shared CMD;
+        // legacy parameterless creation keeps the existing dispatch contract.
+        if command == "CRTDTAQ"
+            && crate::cl::parse_fields(&raw)
+                .ok()
+                .is_some_and(|fields| fields.contains_key("MAXLEN"))
+            && let Err(error) = command_catalog::authorize_compiled(self, "CRTDTAQ")
+        {
+            return Response {
+                session: Some(self.info()),
+                ..Response::status("CPF0001", error)
+            };
+        }
         if data_area::handles(&command) || message_file::handles(&command) {
             let result = crate::context::with_context(&self.context, || {
                 if message_file::handles(&command) {

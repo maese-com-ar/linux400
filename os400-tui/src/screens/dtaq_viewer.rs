@@ -25,6 +25,7 @@ struct QueueView {
     identity: String,
     messages: Vec<DtaqMessage>,
     key_length: Option<usize>,
+    entry_maximum: Option<usize>,
     key_hex: Option<String>,
     key_order: KeyOrder,
 }
@@ -36,14 +37,26 @@ impl QueueView {
         }
         let metadata = &response.tables[0];
         let entries = &response.tables[1];
-        let keyed = metadata.columns == ["DTAQ", "ID", "COUNT", "KEYLEN", "KEYHEX", "KEYORDER"];
-        if (!keyed && metadata.columns != ["DTAQ", "ID", "COUNT"])
+        let bounded = metadata.columns.last().map(String::as_str) == Some("MAX_ENTRY_LENGTH");
+        let base = &metadata.columns[..metadata.columns.len().saturating_sub(usize::from(bounded))];
+        let keyed = base == ["DTAQ", "ID", "COUNT", "KEYLEN", "KEYHEX", "KEYORDER"];
+        if (!keyed && base != ["DTAQ", "ID", "COUNT"])
             || metadata.rows.len() != 1
-            || metadata.rows[0].len() != if keyed { 6 } else { 3 }
+            || metadata.rows[0].len() != (if keyed { 6 } else { 3 }) + usize::from(bounded)
         {
             return Err(invalid());
         }
         let field = |index: usize| metadata.rows[0][index].as_deref().ok_or_else(invalid);
+        let entry_maximum = if bounded {
+            let raw = field(if keyed { 6 } else { 3 })?;
+            let n = raw.parse::<usize>().map_err(|_| invalid())?;
+            if !(1..=64512).contains(&n) || raw != n.to_string() {
+                return Err(invalid());
+            }
+            Some(n)
+        } else {
+            None
+        };
         let spec = field(0)?.to_string();
         let identity = field(1)?.to_string();
         if spec.is_empty()
@@ -136,6 +149,9 @@ impl QueueView {
                 .ok_or_else(invalid)?
                 .parse::<usize>()
                 .map_err(|_| invalid())?;
+            if entry_maximum.is_some_and(|n| length > n) {
+                return Err(invalid());
+            }
             total = total
                 .checked_add(
                     length
@@ -169,6 +185,7 @@ impl QueueView {
             identity,
             messages,
             key_length,
+            entry_maximum,
             key_hex,
             key_order,
         })
@@ -617,7 +634,13 @@ impl DataQueueViewer {
             Line::from(vec![
                 format!("Source: {}. Options: 5=Display message.", source_label).into(),
             ]),
-            Line::from(vec!["Opt  Key      Data".into()]),
+            Line::from(
+                self.view
+                    .as_ref()
+                    .and_then(|v| v.entry_maximum)
+                    .map(|n| format!("Opt  Key      Data          Entry max: {n} bytes"))
+                    .unwrap_or_else(|| "Opt  Key      Data".into()),
+            ),
         ];
         let text = Text::from(lines);
 
@@ -945,6 +968,23 @@ mod tests {
             ..status("CPF0000", "queue")
         }
     }
+    #[test]
+    fn optional_entry_limit_is_complete_canonical_and_constrains_rows() {
+        let mut r = response("id", &[(1, b"1234")]);
+        assert_eq!(QueueView::decode(&r).unwrap().entry_maximum, None);
+        r.tables[0].columns.push("MAX_ENTRY_LENGTH".into());
+        r.tables[0].rows[0].push(Some("4".into()));
+        assert_eq!(QueueView::decode(&r).unwrap().entry_maximum, Some(4));
+        for value in ["3", "0", "64513", "04", "+4", ""] {
+            *r.tables[0].rows[0].last_mut().unwrap() = Some(value.into());
+            assert!(QueueView::decode(&r).is_err(), "{value}");
+        }
+        *r.tables[0].rows[0].last_mut().unwrap() = None;
+        assert!(QueueView::decode(&r).is_err());
+        r.tables[0].rows[0].pop();
+        assert!(QueueView::decode(&r).is_err());
+    }
+
     fn key(screen: &mut DataQueueViewer, code: KeyCode) {
         screen.handle_key(KeyEvent::from(code));
     }

@@ -187,6 +187,7 @@ impl DataQueue {
                 "Queue persistence uncertain; no automatic retry/reopen",
             ));
         }
+        self.check_entry_definition()?;
         Ok(guard)
     }
     pub fn send_keyed(&self, key: &[u8], data: &[u8]) -> Result<(), DtaqError> {
@@ -216,6 +217,7 @@ impl DataQueue {
         if crate::cancellation::requested() {
             return Err(DtaqError::Cancelled);
         }
+        self.check_entry_length(data.len())?;
         let effect = (|| {
             let id = db.generate_id()?;
             let mut stored = key.to_vec();
@@ -342,6 +344,7 @@ impl DataQueue {
         }
     }
     fn keyed_sequence(&self, key: &[u8], stored: &[u8], data: &[u8]) -> Result<u64, DtaqError> {
+        self.check_entry_length(data.len())?;
         if stored.len() != key.len() + 8 || data.is_empty() || data.len() > 64512 {
             return Err(invalid("Corrupt keyed DTAQ entry"));
         }

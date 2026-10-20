@@ -174,7 +174,7 @@ fn command_fields(command: &str, raw: &str) -> Result<BTreeMap<String, String>> 
         "DSPPFM" | "ADDPFM" => &["FILE", "LIB", "MBR"],
         "WRTPFM" => &["FILE", "LIB", "MBR", "KEY", "DATA"],
         "CLRPFM" => &["FILE", "LIB", "MBR", "CONFIRM"],
-        "CRTDTAQ" => &["DTAQ", "LIB", "SEQ", "KEYLEN"],
+        "CRTDTAQ" => &["DTAQ", "LIB", "SEQ", "KEYLEN", "MAXLEN"],
         "SNDDTAQ" => &["DTAQ", "LIB", "MSG", "DATAHEX", "OBJID", "KEYHEX"],
         "RCVDTAQ" => &[
             "DTAQ", "LIB", "WAIT", "OBJID", "KEYHEX", "KEYORDER", "PEEK", "RCVFMT", "MAXLEN",
@@ -326,6 +326,10 @@ pub(crate) fn display_queue(raw: &str) -> Result<crate::service::CommandOutput> 
         if key.is_none() {
             message = "Select an exact key; no entries read.".into();
         }
+    }
+    if let Some(maximum) = queue.maximum_entry_length().map_err(backend)? {
+        columns.push("MAX_ENTRY_LENGTH".into());
+        metadata.push(Some(maximum.to_string()));
     }
     Ok(crate::service::CommandOutput {
         message,
@@ -783,21 +787,36 @@ pub fn execute(command: &str, raw: &str) -> Result<String> {
             }
         }
         "CRTDTAQ" => {
-            let (library, name) = creation_target(&path)?;
-            match fields.get("SEQ").map(String::as_str).unwrap_or("*FIFO") {
-                "*KEYED" => {
-                    let length = required(&fields, "KEYLEN")?
+            let maximum = fields
+                .get("MAXLEN")
+                .map(|v| v.parse::<usize>().map_err(invalid))
+                .transpose()?;
+            if maximum.is_some_and(|n| !(1..=64512).contains(&n)) {
+                return Err(invalid("CRTDTAQ MAXLEN must be 1..64512 bytes"));
+            }
+            let key_length = match fields.get("SEQ").map(String::as_str).unwrap_or("*FIFO") {
+                "*KEYED" => Some(
+                    required(&fields, "KEYLEN")?
                         .parse::<usize>()
-                        .map_err(invalid)?;
-                    crate::dtaq::crtdtaq_keyed(library, name, length).map_err(backend)?;
-                }
-                "*FIFO" if !fields.contains_key("KEYLEN") => {
-                    crate::dtaq::crtdtaq(library, name).map_err(backend)?;
-                }
+                        .map_err(invalid)?,
+                ),
+                "*FIFO" if !fields.contains_key("KEYLEN") => None,
                 _ => {
                     return Err(invalid(
                         "Only *FIFO or *KEYED with KEYLEN supported; no layout conversion",
                     ));
+                }
+            };
+            let (library, name) = creation_target(&path)?;
+            match (key_length, maximum) {
+                (key, Some(maximum)) => {
+                    crate::dtaq::crtdtaq_bounded(library, name, key, maximum).map_err(backend)?;
+                }
+                (Some(key), None) => {
+                    crate::dtaq::crtdtaq_keyed(library, name, key).map_err(backend)?;
+                }
+                (None, None) => {
+                    crate::dtaq::crtdtaq(library, name).map_err(backend)?;
                 }
             }
             Ok("Data queue created".into())

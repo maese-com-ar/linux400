@@ -51,6 +51,14 @@ allocator aun vacía, binarios/secuencias/orden, rechaza locks/poison y no repla
 migración entre hosts/versiones, power-loss ni aceptación instalada. El pendiente
 integral de la matriz permanece abierto; ver [contrato](../architecture/D05AY-quiescent-dtaq-backup.md).
 
+D05BF (20/10) añade CRTDTAQ MAXLEN opcional1..64512 por entrada sobre FIFO1/keyed2
+sled. Es distinto de MAXLEN de recepción. Rechaza antes de allocator/inserción,
+conserva legado sin atributo/adopción, anuncia el límite en DSPDTAQ/TUI y lo
+valida/preserva en backup manifest1/restore fresco mismo dominio. Metadata80;
+69checks nuevos y435regresiones locales PASS, core1169Rust/90Python. Las cuotas
+agregadas/globales, número de entradas, fairness, otros backends, transacciones y
+aceptación instalada permanecen pendientes; [contrato](../architecture/D05BF-dtaq-entry-limit.md).
+
 ## Lo que aún impide cerrar F05
 
 No queda solamente aceptación externa G05. El maestro continúa exigiendo:

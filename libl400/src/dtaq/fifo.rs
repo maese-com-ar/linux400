@@ -30,6 +30,7 @@ impl DataQueue {
     pub(super) fn send_fifo(&self, buffer: &[u8]) -> Result<(), DtaqError> {
         let mut guard = self.queue_guard()?;
         self.fifo_authority()?;
+        self.check_entry_length(buffer.len())?;
         // Sequence allocation, insertion and flush share the receive lock. Two
         // producers cannot insert a smaller allocated ID after a larger one.
         let effect = (|| {
@@ -82,6 +83,7 @@ impl DataQueue {
             DataQueueStorage::Sled { db, tree } => {
                 let (key, data) = tree.first()?.ok_or(DtaqError::Empty)?;
                 let sequence = decode_queue_key(&key)?;
+                self.check_entry_length(data.len())?;
                 if data.len() > maximum {
                     return Err(DtaqError::ReceiveLimit);
                 }

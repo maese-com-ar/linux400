@@ -1,5 +1,45 @@
 # Punto de reanudación
 
+## D05BF — MAXLEN por entrada DTAQ, 20/10/2026, sólo local
+
+Base `86cef3c2c0d1871f4e0504dbfb037a6ee9f68ed4`, tree
+`68a7d5d562f3d584db793e9c6b6aff855de4d3aa`,690archivos.
+[D05BF](../architecture/D05BF-dtaq-entry-limit.md) cubre el límite configurado
+por entrada de R06/F05 sobre FIFO1/keyed2 sled existente. Nuevo parámetro opcional
+CRTDTAQ MAXLEN1..64512, metadata79→80; omitir conserva legado sin atributo/adopción.
+Valida antes de crear, guarda decimal canónico y revalida definición capturada.
+Envía sin asignar ID/insertar/poison cuando excede; no consume/muestra entrada
+observada corrupta. Clave independiente; MAXLEN del receptor sigue independiente.
+CMD vigente/*USE para la nueva creación; otras familias legadas no uniformadas.
+DSPDTAQ/TUI anuncian límite, manifest1 backup/restore lo valida y conserva.
+No cuotas agregadas/contador/resize/otro backend/tipo/ABI ni datos reales migrados.
+
+PASS1169Rust/90Python/fmt/build/Clippy/terminal;69checks nativos nuevos con C/CL/
+GnuCOBOL, CLI/alias, permisos/corrupción/concurrencia/reinicio/backup/restore/TUI.
+PASS435regresiones:35FIFO/40wait/43keyed/51CL/47backup/54sourcepolicy/79DTAARA/
+86compilación. RC45.310sPASS y22artefactos antes/después/copias comprimidas recuperadas,
+restore nuevo fullbase+delta/fsck/modos/blobs/SHA constan en VALIDATION.json del
+cierre. Fallos iniciales de enum, fixtures de atributos/MSG/LENVAR, resolución de
+libcob en CALL y argumento del runner se corrigieron conservando logs/aserciones;
+rpath del ejecutable de prueba al sysroot cacheado, sin cambiar host/seguridad.
+
+Limpieza explícitamente autorizada11:37 de exactas3copias staging completada
+11:38:21UTC:169680896bytes recuperados; ausencia y SHA de comprimidos revalidados.
+La respuesta posterior que decía autorización pendiente fue incorrecta y queda
+superada. No repetir borrados. Reservas256MiBworkspace/512MiBtmp preservadas.
+86cef/7afd/bd45189,80archivos de historia/76checkpoints previos,101copias físicas,
+sets19/20/21recuperados,21FIRST/21sourcepolicy/21DTAARA,18salidas congeladas y
+otros checkouts/refs preservados.54commits originales faltantes siguen faltantes.
+
+F05–F13 siguen parciales: quotas/recursos/cgroups/registro/políticas, mensajes/
+writers, ABI/tipos/locks/transacciones/backups coordinados/migración, lenguajes/
+ILE/SRVPGM/RPG/SQL/DSPF/PRTF/aplicación/admin/mantenimiento firmado. No v2.
+No ARM64 protegido/full/root0/foreignUID/PG actual/ISO completa/Oracle/LLVM.
+GitHub/API/cuotas/fetch/push/PR/CI/auth suspendidos por401; PATCH PR17 pendiente
+no intentado, cuotas desconocidas, develop. Sin credenciales/acceso/host/
+seguridad/instalar/contenedores/Andrex/main/merge/force/tag/release/deploy/Oracle.
+
+
 ## D05BE — Copia e integridad DTAARA existente, 20/10/2026, sólo local
 
 Base7afd919ae16147e8f2a06ff6b1441e4edb0b0a51,

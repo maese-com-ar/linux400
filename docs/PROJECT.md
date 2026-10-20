@@ -1,5 +1,16 @@
 # Linux/400 — Estado del producto
 
+[D05BF](architecture/D05BF-dtaq-entry-limit.md) añade el límite opcional
+CRTDTAQ MAXLEN por entrada en FIFO/keyed sled: rechazo previo al efecto, definición
+canónica revalidada y preservación en el backup de componente. Omisión conserva
+legado sin adoptar/migrar. Metadata80; TUI muestra el límite. PASS local1169Rust/
+90Python,69checks nuevos y435regresiones, con C/CL/GnuCOBOL y restore sintético.
+RC45.310sPASS y respaldo recuperado; restore independiente en el cierre.
+Cuotas globales/otros backends/
+transacciones/backups coordinados y F05–F13 siguen parciales. Sin aceptación
+ISO/ARM64/full/PG/Oracle; GitHub suspendido por401, cuotas desconocidas, develop.
+
+
 [D05BE](architecture/D05BE-data-area-lifecycle.md) integra CPYOBJ y CHKOBJINT
 para los formatos CHAR/LGL/DEC ya existentes. Copia valor/texto exactos a un
 objeto independiente privado; verifica metadata/autoridad/payload sin mostrar

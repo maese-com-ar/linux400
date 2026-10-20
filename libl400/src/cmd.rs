@@ -18,7 +18,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 79;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 80;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -1545,6 +1545,13 @@ const DTAQ_CREATE_PARAMS: &[CommandParameter] = &[
         type_: "INT",
         required: false,
         values: "required for *KEYED, 1..256 bytes; immutable",
+        default: "",
+    },
+    CommandParameter {
+        name: "MAXLEN",
+        type_: "INT",
+        required: false,
+        values: "optional immutable sled entry limit, 1..64512 bytes; omitted preserves legacy",
         default: "",
     },
 ];

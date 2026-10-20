@@ -169,6 +169,7 @@ fn queue_layout(c: &CatalogEntry) -> io::Result<Option<usize>> {
     {
         return Err(invalid("Only FIFO1/keyed2 DTAQ layout supported"));
     }
+    super::limits::decode(attr(super::limits::ATTRIBUTE)).map_err(invalid)?;
     Ok(length)
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -328,7 +329,7 @@ struct Logical {
     payload_bytes: u64,
     sha256: String,
 }
-fn logical(path: &Path, key_length: Option<usize>) -> io::Result<Logical> {
+fn logical(path: &Path, key_length: Option<usize>, maximum: Option<usize>) -> io::Result<Logical> {
     let conf = fs::read(path.join("conf"))?;
     if conf.len() != CONFIG.len() + 4 || !conf.starts_with(CONFIG) {
         return Err(invalid(
@@ -367,6 +368,7 @@ fn logical(path: &Path, key_length: Option<usize>) -> io::Result<Logical> {
         let prefix = key_length.unwrap_or(0);
         if key.len() != prefix + 8
             || value.len() > 1024 * 1024
+            || maximum.is_some_and(|n| value.len() > n)
             || (key_length.is_some() && (value.is_empty() || value.len() > 64512))
         {
             return Err(invalid("Corrupt or oversized DTAQ entry"));
@@ -636,7 +638,14 @@ pub fn capture(root: &Path, queue: &str, output: &Path) -> io::Result<Summary> {
         .prefix(".dtaq-check-")
         .tempdir_in(fd_path(&parent))?;
     copy_source(&source, checked.path(), &files)?;
-    let logical = logical(checked.path(), key_length)?;
+    let maximum = super::limits::decode(
+        catalog[1]
+            .attributes
+            .get(super::limits::ATTRIBUTE)
+            .map(Vec::as_slice),
+    )
+    .map_err(invalid)?;
+    let logical = logical(checked.path(), key_length, maximum)?;
     let _validation_lock = lock_validated_stage(&private_dir(checked.path())?)?;
     let (identity, profile_bindings) = observed_identity(&catalog, &[])?;
     let manifest = Manifest {
@@ -772,7 +781,14 @@ fn materialize(loaded: &mut Loaded, stage: &Path) -> io::Result<()> {
         }
         Ok(())
     })?;
-    if logical(stage, loaded.manifest.logical.key_length)? != loaded.manifest.logical {
+    let maximum = super::limits::decode(
+        loaded.manifest.catalog[1]
+            .attributes
+            .get(super::limits::ATTRIBUTE)
+            .map(Vec::as_slice),
+    )
+    .map_err(invalid)?;
+    if logical(stage, loaded.manifest.logical.key_length, maximum)? != loaded.manifest.logical {
         return Err(invalid("DTAQ logical content differs"));
     }
     Ok(())
