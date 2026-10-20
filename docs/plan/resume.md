@@ -1,5 +1,48 @@
 # Punto de reanudación
 
+## Checkpoints de artefactos y limpieza acotada — 20/10/2026, sólo local
+
+Base verificada `5aaf7f75304569ff53ce39861469c5973efcd27c`, tree
+`5b6d20c6e296d2d8216b175edbfd2002c6b591b1`,700archivos limpio.
+La autorización de Andrés13:18 permite limpieza conservadora de cachés propios
+sin uso y recuperables. Se retiraron exactamente16 `.rmeta` de terceros del
+antiguo `target/debug/deps`, con lock Cargo y leases exclusivos por FD de sólo
+lectura, hashes/identidades estables, copia comprimida y restore exacto previo.
+Regeneración Cargo offline de tokio1.53.2/object0.39.1/futures-util0.3.34 PASS.
+Recuperación real99713024bytes; archivo de recuperación16735744bytes conservado.
+No se tocó metadata propia, rlib, código, historia, fuentes/outputs activos,
+`target-uid-guard`, respaldos o cadenas.93archivos protegidos y22outputs sin cambio.
+Sin /proc, cambios de permisos/host, señales ajenas, otra limpieza ni remoto.
+
+`scripts/dev/artifact_checkpoint.py` añade incrementos de archivos de desarrollo
+sobre base tar.gz inmutable identificada por SHA externo. Reutiliza bytes iguales,
+guarda nuevos/modificados completos comprimidos y restaura inventario final a un
+destino nuevo; la base sigue siendo dependencia necesaria. Verifica contenido,
+modos/SHA, rechaza links/rutas/duplicados/corrupción, no sobrescribe, controla
+reserva256MiB y presupuesto. Cada incremento refiere directamente a la base,
+sin cadena entre incrementos. Ver [uso y límites](../../scripts/README.md).
+
+PASS121Python:90previos+31nuevos, incluyendo12subcasos de metadata inválida;
+restore real de22artefactos/260912108bytes con bytes/modos/SHA independientes.
+El checkpoint ocupa1539bytes frente al full conservado53745208bytes: todos los
+binarios están sin cambios en este incremento de herramienta Python. No se
+promete ese ahorro tras cambios Rust: los archivos modificados se guardan enteros.
+Delta XOR medido168318069bytes fue descartado frente al full53745208bytes.
+Dos fallos iniciales fueron expectativas de fixture (21vs22bytes y umask077 de
+Cloud); corregidas con aserciones de origen y logs conservados. La revisión añadió
+rechazo de cambios de base antes de publicar y enlaces declarados dentro de ZIP.
+
+No se repiten gates Rust/build/Clippy/terminal/RC de D05BH porque fuentes Rust,
+Cargo.lock y22binarios no cambian; quedan sus PASS previos1183Rust/90Python/RC46.059s.
+No acredita backup instalado, xattrs/propietarios/fechas/directorios vacíos ni
+snapshot consistente de datos activos, PG, componentes o sistema. F05–F13 y
+aceptación ISO/ARM64 protegido/full/PG/Oracle siguen pendientes. GitHub/API/cuotas/
+fetch/push/PR/CI/auth suspendidos por401; PATCH PR17 pendiente no intentado,
+cuotas desconocidas, integración develop; sin main/merge/force/tag/release.
+Nuevo cierre exige bundle incremental sobre fullbase inmutable y restore nuevo
+con fsck/blobs/modos/SHA, preservando todas las cadenas existentes. Reserva de
+workspace256MiB ytmp512MiB, presupuesto auxiliar12MiB acreditado antes de editar.
+
 ## D05BH — Bytes vivos por DTAQ,20/10/2026,sólo local
 
 Base `f8587bbbda5f3fc1eb2a535605af8ee54951df5a`,tree

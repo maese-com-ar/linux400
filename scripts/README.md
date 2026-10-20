@@ -65,6 +65,39 @@ La construcción requiere kernel, herramientas de imagen y permisos adecuados. E
 
 ## Mantenimiento y recuperación
 
+Para conservar artefactos de desarrollo detenidos sin repetir los archivos ya
+respaldados, `dev/artifact_checkpoint.py` crea un incremento ZIP sobre un tar.gz
+inmutable con `MANIFEST.json` y `artifacts/<ruta>`. El manifiesto enumera ruta,
+bytes, modo y SHA256 de cada archivo. Se verifica el SHA externo de la base y el
+contenido completo antes de reutilizarlo. El incremento conserva el inventario
+final: los archivos iguales referencian la base; los nuevos o modificados se
+comprimen completos; los retirados del inventario no se restauran.
+
+```sh
+python3 scripts/dev/artifact_checkpoint.py create \
+  --source /ruta/snapshot-detenido --base /ruta/base.tar.gz \
+  --base-sha256 "$BASE_SHA256" --output /ruta/increment.zip \
+  --max-output-bytes 67108864
+python3 scripts/dev/artifact_checkpoint.py restore \
+  --base /ruta/base.tar.gz --base-sha256 "$BASE_SHA256" \
+  --delta /ruta/increment.zip --delta-sha256 "$DELTA_SHA256" \
+  --output /ruta/destino-nuevo
+python3 scripts/test/test_artifact_checkpoint.py
+```
+
+Conservar la base exacta y ambos SHA fuera del destino restaurado: cada incremento
+depende directamente de esa base, sin depender de incrementos anteriores. La
+herramienta nunca elimina respaldos ni sobrescribe destinos. Rechaza enlaces,
+miembros duplicados, rutas inseguras, corrupción y modos especiales. La reserva
+predeterminada es 256 MiB; `--reserve-bytes` permite aumentarla. Un respaldo con
+todos los archivos modificados puede costar tanto como uno completo. La creación
+fallida no publica el ZIP; un restore interrumpido o fallido deja un directorio
+nuevo incompleto y exige otro destino para repetirlo. El umask debe permitir los
+modos solicitados; la herramienta no cambia permisos existentes. Los directorios
+vacíos, propietarios, xattrs y fechas quedan fuera de este formato de desarrollo.
+Sólo el resultado `verified: true` acredita la restauración completa. No usar
+sobre archivos activos ni interpretar este flujo como backup del sistema instalado.
+
 Antes de copiar datos, detener la actividad y establecer un procedimiento de consistencia para cada backend. La copia de `/l400` debe preservar xattrs; los datos PostgreSQL requieren además respaldo y recuperación de la base. No se debe restaurar el catálogo mientras el servicio permanece activo.
 
 `l400-migrate`, `l400-upgrade-check` y `l400-support-report` proporcionan controles de metadata y plataforma. El downgrade de metadata no está soportado. La recuperación mediante backup y el mantenimiento firmado siguen sujetos a los contratos y pruebas del plan.

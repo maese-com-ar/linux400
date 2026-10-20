@@ -1,5 +1,14 @@
 # Linux/400 — Estado del producto
 
+La [herramienta de checkpoints de desarrollo](../scripts/README.md) conserva
+incrementos por archivo sobre una base inmutable verificada, con reserva de
+espacio y restore por SHA/modo. PASS121Python y recuperación independiente de
+22artefactos; checkpoint1539bytes reutiliza sus binarios sin cambios. Es una
+mejora del flujo local bajo espacio limitado; backup instalado y F05–F13 siguen
+parciales. Limpieza autorizada de16metadata Rust recuperó95,1MiB reales, con copia
+exacta/regeneración offline y código/historia/respaldos preservados. GitHub sigue
+suspendido por401, cuotas desconocidas, integración develop.
+
 [D05BH](architecture/D05BH-dtaq-byte-capacity.md) añade MAXBYTES por DTAQ sled,
 compartido entre claves/productores, con MAXENTRIES explícito que acota el conteo.
 Deriva payload vivo y rechaza antes del efecto; sólo consumo libera bytes. Legado
