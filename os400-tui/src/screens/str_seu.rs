@@ -36,6 +36,7 @@ pub struct StrSeu {
     goto_mode: bool,
     column_mode: bool,
     line_command_mode: bool,
+    compile_prompt: Option<super::source_compile::CompilePrompt>,
     overwrite: bool,
     cobol_fixed: bool,
     prompt_buffer: String,
@@ -92,6 +93,7 @@ impl StrSeu {
             goto_mode: false,
             column_mode: false,
             line_command_mode: false,
+            compile_prompt: None,
             overwrite: false,
             cobol_fixed: false,
             prompt_buffer: String::new(),
@@ -587,6 +589,9 @@ impl Default for StrSeu {
 
 impl Screen for StrSeu {
     fn contextual_help(&self) -> Vec<String> {
+        if let Some(prompt) = &self.compile_prompt {
+            return prompt.help();
+        }
         let mut help = vec![
             format!(
                 "STRSEU - {}",
@@ -606,6 +611,7 @@ impl Screen for StrSeu {
                     "Enter splits a line; Backspace/Delete joins or removes text.",
                     "F3 saves and returns. A failed save keeps the editor open.",
                     "F14 saves and compiles; Ctrl+Z restores the edit snapshot.",
+                    "F4 opens compiler options; Enter saves/compiles once. F12 returns without saving.",
                     "Insert toggles INS/OVR. OVR replaces or blanks ASCII cells without shifting the suffix.",
                     "OVR rejects Unicode/tabs/controls; Enter still splits a line. INS preserves normal text editing.",
                     "F8 selects COBOL *FREE/*FIXED for this editor's F14; the choice is not stored in member attributes.",
@@ -625,6 +631,10 @@ impl Screen for StrSeu {
     }
 
     fn render(&mut self, frame: &mut Frame) {
+        if let Some(prompt) = &mut self.compile_prompt {
+            prompt.render(frame);
+            return;
+        }
         let area = crate::screens::screen_area(frame);
         classic::title(
             frame,
@@ -731,6 +741,17 @@ impl Screen for StrSeu {
     }
 
     fn handle_key(&mut self, key: KeyEvent) -> ScreenResult {
+        if let Some(prompt) = &mut self.compile_prompt {
+            match prompt.handle(key) {
+                super::source_compile::PromptResult::Pending => {}
+                super::source_compile::PromptResult::Cancelled => self.compile_prompt = None,
+                super::source_compile::PromptResult::Compile(command) => {
+                    self.compile_prompt = None;
+                    self.run_toolchain_command(command);
+                }
+            }
+            return ScreenResult::none();
+        }
         if let Some(action) = self.pending_discard {
             match key.code {
                 KeyCode::Enter => {
@@ -802,6 +823,7 @@ impl Screen for StrSeu {
                     | KeyCode::Char(_)
                     | KeyCode::F(8)
                     | KeyCode::F(6)
+                    | KeyCode::F(4)
                     | KeyCode::F(14)
                     | KeyCode::F(17)
             )
@@ -831,6 +853,27 @@ impl Screen for StrSeu {
                     self.run_toolchain_command(command);
                 } else {
                     self.status_msg = Some("Cannot derive member spec for compile.".to_string());
+                }
+                ScreenResult::none()
+            }
+            KeyCode::F(4) => {
+                let prompt = self
+                    .runtime
+                    .clone()
+                    .ok_or("Compiler options require an authenticated runtime".to_string())
+                    .and_then(|session| {
+                        let command = self
+                            .compile_command()
+                            .ok_or("No supported compiler for this member")?;
+                        let revision = self
+                            .revision
+                            .clone()
+                            .ok_or("Reload the source before compiling")?;
+                        super::source_compile::CompilePrompt::new(session, command, revision)
+                    });
+                match prompt {
+                    Ok(prompt) => self.compile_prompt = Some(prompt),
+                    Err(error) => self.status_msg = Some(format!("CPF0001 {error}")),
                 }
                 ScreenResult::none()
             }
@@ -1143,7 +1186,7 @@ impl StrSeu {
                 HelpAction::new("Ins", "Mode"),
                 HelpAction::new("F19", "Col"),
                 HelpAction::new("F8", "Fmt"),
-                HelpAction::new("Ctrl-Z", "Undo"),
+                HelpAction::new("F4", "Options"),
                 HelpAction::new("F12", "Cancel"),
             ])
             .render(frame, area);

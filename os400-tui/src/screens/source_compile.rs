@@ -1,4 +1,170 @@
 //! One source-type dispatch shared by PDM and SEU.
+use crate::{
+    screens::{Screen, ScreenId, cmd_line::CommandLine},
+    session::SessionContext,
+};
+use crossterm::event::KeyEvent;
+use std::collections::BTreeMap;
+
+pub(super) struct CompilePrompt {
+    form: CommandLine,
+    session: SessionContext,
+    command: String,
+    source_file: String,
+    source_member: String,
+    revision: String,
+}
+pub(super) enum PromptResult {
+    Pending,
+    Cancelled,
+    Compile(String),
+}
+
+fn fields(command: &str) -> Result<(String, BTreeMap<String, String>), String> {
+    let tokens = crate::cl_parser::checked_command(command).map_err(|e| e.to_string())?;
+    let name = tokens
+        .first()
+        .ok_or("Compile command required")?
+        .to_ascii_uppercase();
+    if !matches!(name.as_str(), "CRTPGM" | "CRTCLPGM" | "CRTCBLPGM") {
+        return Err("Options prompt supports C/CL/COBOL program compilation".into());
+    }
+    let fields = l400::cl::parse_fields(&tokens[1..].join(" ")).map_err(|e| e.to_string())?;
+    let meta =
+        l400::cmd::runtime_command_metadata(&name).ok_or("Compiler definition unavailable")?;
+    if fields
+        .keys()
+        .any(|key| !meta.parameters.iter().any(|p| p.name == key))
+    {
+        return Err("Unknown compiler parameter".into());
+    }
+    Ok((name, fields))
+}
+
+fn validate_options(name: &str, fields: &BTreeMap<String, String>) -> Result<(), String> {
+    let get = |key: &str| fields.get(key).map(String::as_str).unwrap_or("").trim();
+    let includes = !get("INCSRCFILE").is_empty();
+    if includes != !get("INCSRCMBR").is_empty() {
+        return Err("INCSRCFILE and INCSRCMBR are required together".into());
+    }
+    if name == "CRTCLPGM" && (includes || !get("MODULE").is_empty()) {
+        return Err("CL programs do not accept includes or module binding".into());
+    }
+    for key in ["INCSRCMBR", "MODULE"] {
+        if !get(key).is_empty() {
+            let names: Vec<_> = get(key)
+                .split_whitespace()
+                .map(str::to_ascii_uppercase)
+                .collect();
+            if names.len() > 8
+                || names
+                    .iter()
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .len()
+                    != names.len()
+            {
+                return Err(format!("{key} requires1..8 distinct explicit names"));
+            }
+        }
+    }
+    let output = get("OUTPUT").to_ascii_uppercase();
+    if (output == "*PRINT") != !get("OUTQ").is_empty() {
+        return Err("OUTPUT(*PRINT) requires explicit OUTQ; OUTQ requires *PRINT".into());
+    }
+    Ok(())
+}
+
+impl CompilePrompt {
+    pub(super) fn new(
+        session: SessionContext,
+        command: String,
+        revision: String,
+    ) -> Result<Self, String> {
+        if !session.uses_runtime() {
+            return Err("Compiler options require an authenticated runtime".into());
+        }
+        let (name, fields) = fields(&command)?;
+        let source_file = fields.get("SRCFILE").ok_or("SRCFILE required")?.clone();
+        let source_member = fields.get("SRCMBR").ok_or("SRCMBR required")?.clone();
+        let form = CommandLine::parameter_collector(session.clone(), &command)?;
+        let prompt = Self {
+            form,
+            session,
+            command: name,
+            source_file,
+            source_member,
+            revision,
+        };
+        prompt.revalidate()?;
+        Ok(prompt)
+    }
+    fn revalidate(&self) -> Result<(), String> {
+        let response = self
+            .session
+            .execute_runtime("DSPCMD", &[format!("CMD({})", self.command)])?;
+        let table = response
+            .tables
+            .get(1)
+            .ok_or("Runtime omitted compiler parameter table")?;
+        let meta = l400::cmd::runtime_command_metadata(&self.command)
+            .ok_or("Compiler metadata unavailable")?;
+        let expected: Vec<_> = meta
+            .parameters
+            .iter()
+            .map(|p| {
+                vec![
+                    Some(p.name.into()),
+                    Some(p.type_.into()),
+                    Some(p.required.to_string()),
+                    Some(p.values.into()),
+                    Some(p.default.into()),
+                ]
+            })
+            .collect();
+        if table.columns != ["PARAMETER", "TYPE", "REQUIRED", "VALUES", "DEFAULT"]
+            || table.rows != expected
+        {
+            return Err("Runtime compiler parameters differ from client metadata".into());
+        }
+        let document =
+            self.session
+                .source_document(&self.source_file, &self.source_member, None)?;
+        if document.revision != self.revision {
+            return Err("Source changed; refresh/reload before opening compile options".into());
+        }
+        Ok(())
+    }
+    pub(super) fn render(&mut self, frame: &mut ratatui::Frame) {
+        self.form.render(frame);
+    }
+    pub(super) fn help(&self) -> Vec<String> {
+        self.form.contextual_help()
+    }
+    pub(super) fn handle(&mut self, key: KeyEvent) -> PromptResult {
+        if self.form.handle_key(key).next == Some(ScreenId::Back) {
+            return PromptResult::Cancelled;
+        }
+        let Some(command) = self.form.take_parameters() else {
+            return PromptResult::Pending;
+        };
+        let validation = fields(&command).and_then(|(name, values)| {
+            if name != self.command
+                || values.get("SRCFILE") != Some(&self.source_file)
+                || values.get("SRCMBR") != Some(&self.source_member)
+            {
+                return Err("Compiler source binding changed".into());
+            }
+            validate_options(&name, &values)?;
+            self.revalidate()
+        });
+        if let Err(error) = validation {
+            self.form
+                .parameter_error(&command, format!("CPF0006 {error}"));
+            return PromptResult::Pending;
+        }
+        PromptResult::Compile(command)
+    }
+}
 pub(super) fn command(
     library: &str,
     file: &str,
@@ -30,6 +196,38 @@ pub(super) fn command(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compiler_collection_rejects_duplicate_injected_unknown_or_different_commands() {
+        for command in [
+            "CRTPGM PGM(QGPL/P) SRCFILE(QGPL/S) SRCMBR(M) SRCMBR(OTHER)",
+            "CRTPGM PGM(QGPL/P) UNKNOWN(1)",
+            "CRTPF FILE(QGPL/P)",
+            "CRTPGM TEXT('unfinished)",
+        ] {
+            assert!(fields(command).is_err(), "{command}");
+        }
+    }
+
+    #[test]
+    fn compiler_option_pairing_and_counts_are_validated_before_owner_save() {
+        for command in [
+            "CRTPGM INCSRCFILE(QGPL/S)",
+            "CRTPGM OUTPUT(*PRINT)",
+            "CRTPGM OUTPUT(*NONE) OUTQ(QGPL/Q)",
+            "CRTCLPGM INCSRCFILE(QGPL/S) INCSRCMBR(H)",
+            "CRTPGM MODULE(QGPL/A QGPL/A)",
+            "CRTPGM INCSRCFILE(QGPL/S) INCSRCMBR(A B C D E F G H I)",
+        ] {
+            let (name, values) = fields(command).unwrap();
+            assert!(validate_options(&name, &values).is_err(), "{command}");
+        }
+        let (name, values) = fields(
+            "CRTPGM INCSRCFILE(QGPL/S) INCSRCMBR(H) MODULE(QGPL/A) OUTPUT(*PRINT) OUTQ(QGPL/Q)",
+        )
+        .unwrap();
+        assert!(validate_options(&name, &values).is_ok());
+    }
 
     #[test]
     fn compiling_programs_replaces_the_previous_generation() {

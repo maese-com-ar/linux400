@@ -42,6 +42,7 @@ pub struct WrkMbrPdm {
     create_mode: bool,
     create_input: String,
     status_message: Option<String>,
+    compile_prompt: Option<super::source_compile::CompilePrompt>,
 }
 
 impl WrkMbrPdm {
@@ -64,6 +65,7 @@ impl WrkMbrPdm {
             create_mode: false,
             create_input: String::new(),
             status_message: None,
+            compile_prompt: None,
         };
         screen.refresh();
         screen
@@ -548,6 +550,9 @@ impl Screen for WrkMbrPdm {
     }
 
     fn contextual_help(&self) -> Vec<String> {
+        if let Some(prompt) = &self.compile_prompt {
+            return prompt.help();
+        }
         if self.create_mode {
             return vec![
                 "Create source member".into(),
@@ -578,6 +583,7 @@ impl Screen for WrkMbrPdm {
             "F12 cancels the current operation and remaining submitted options.",
             "Up/Down or Tab moves between rows; Page Up/Down changes page.",
             "F6 creates a member. F14 compiles the selected member.",
+            "F4 opens compiler options for the selected member; F12 cancels without compiling.",
         ]
         .into_iter()
         .map(str::to_string)
@@ -585,6 +591,10 @@ impl Screen for WrkMbrPdm {
     }
 
     fn render(&mut self, frame: &mut Frame) {
+        if let Some(prompt) = &mut self.compile_prompt {
+            prompt.render(frame);
+            return;
+        }
         let area = crate::screens::screen_area(frame);
         classic::title(frame, area, "WRKMBRPDM", "Work with Members Using PDM");
         classic::line(
@@ -641,6 +651,17 @@ impl Screen for WrkMbrPdm {
     }
 
     fn handle_key(&mut self, key: KeyEvent) -> ScreenResult {
+        if let Some(prompt) = &mut self.compile_prompt {
+            match prompt.handle(key) {
+                super::source_compile::PromptResult::Pending => {}
+                super::source_compile::PromptResult::Cancelled => self.compile_prompt = None,
+                super::source_compile::PromptResult::Compile(command) => {
+                    self.compile_prompt = None;
+                    self.run_toolchain_command(command);
+                }
+            }
+            return ScreenResult::none();
+        }
         if self.action.is_some() {
             return self.handle_action_key(key);
         }
@@ -679,6 +700,29 @@ impl Screen for WrkMbrPdm {
                     self.run_toolchain_command(command);
                 } else {
                     self.status_message = Some("No source member selected.".to_string());
+                }
+                ScreenResult::none()
+            }
+            KeyCode::F(4) => {
+                let prompt = self
+                    .selected_compile_command()
+                    .ok_or("No source member selected".to_string())
+                    .and_then(|command| {
+                        let revision = self
+                            .table
+                            .selected()
+                            .and_then(|i| self.members.get(i))
+                            .and_then(|m| m.revision.clone())
+                            .ok_or("Refresh the source members before compiling")?;
+                        super::source_compile::CompilePrompt::new(
+                            self.session.clone(),
+                            command,
+                            revision,
+                        )
+                    });
+                match prompt {
+                    Ok(prompt) => self.compile_prompt = Some(prompt),
+                    Err(error) => self.status_message = Some(format!("CPF0001 {error}")),
                 }
                 ScreenResult::none()
             }
@@ -755,6 +799,7 @@ impl WrkMbrPdm {
                     HelpAction::new("F3", "Exit"),
                     HelpAction::new("F5", "Refresh"),
                     HelpAction::new("F6", "Create"),
+                    HelpAction::new("F4", "Options"),
                     HelpAction::new("F14", "Compile"),
                 ])
                 .render(frame, area);

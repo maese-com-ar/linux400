@@ -1,5 +1,54 @@
 # Punto de reanudación
 
+## D07AB — Prompt compartido de compilación, 20/10/2026, sólo local
+
+Base5d6ccc31d1a5c448a25babede4c1f7276384b592,
+treeaaead750acec0177730fa1d9e07165465b02f47e,669archivos limpio. Alcance
+original F07/R08 explícitamente pedido: prompt PDM/SEU para includes/módulos/
+listados usando opciones existentes. Baseline real F4 ignorado, binario guardado.
+
+[D07AB](../architecture/D07AB-source-compile-options.md) reutiliza CommandLine
+en modo collector sin ejecutar; dueño PDM/SEU mantiene contexto/buffer. F4 muestra
+metadata79 para C/CL/CBL PGM, SRCFILE/SRCMBR protegidos, PGM/REPLACE/TEXT/includes/
+MODULE/OUTPUT/OUTQ/SRCFMT existentes editables. DSPCMD y READ fuente autenticados
+al abrir/confirmar: catálogo/NSS/autoridad/metadata y revisión vigente. Invalidar
+CMD/fuente/acceso/transporte bloquea save/compile, no retry/reconnect/fallback.
+CLsyntax/campos duplicados/desconocidos,4096bytes/control, pares includes/OUTQ,
+counts1..8 y CL sin includes/módulos se validan antes de guardar. Cancel/F3/F12
+conserva buffer/cursor/dirty/undo/selección sin write/compile. Enter válido guarda
+SEU con revisión y compila una vez; un fallo posterior no revierte ese guardado,
+conserva PGM y devuelve diagnóstico/editor. F14 sigue rápido; F4 one-shot sin
+preferencias persistidas. PF/LF conserva F14. No comandos/metadata nuevos.
+
+FAIL inicial native en MODULE COBOL: la descripción con coma se trataba como
+enum y rechazaba QGPL/HELP. Repro Rust dirigido capturó CPF0002; se corrigió
+clasificador enum (tokens con nota parentética vs prosa) sin relajar servicio.
+Logs iniciales/repro/corrección preservados. Sólo se repitió por cambio real.
+Final PASS1141Rust (6nuevos)/90Python/fmt/build/Clippy/terminal,30checks nativos
+de prompt/cancel/validación/C+include+module desdeSEU/PDM/CLlisting/CBLCOPY+module+
+format/listing/CALL mismojob/TEXT/heldlistings, CMD stale open/confirm, revisión
+concurrente/auth sintética propia/desconexión, fallo real conserva PGM útil y
+D07Y navegación. Regresiones finales AA48/Z33/Y41/servicio86 PASS. RC41.562s
+PASS;18artefactos conservaron sus hashes, exactos en VALIDATION.json local. Sin repeats de módulos/PG/contenedores/
+restores aceptados/batch35s ajenos al cambio.
+
+73archivos/69checkpoints previos,89copias físicas anteriores+11actuales nuevas+
+baseline=101copias preservadas; seis iguales referencian copias verificadas sin
+modificación/dobleconteo. Copia67929736bytes dejó666095616antes de baseline,
+sobre presupuesto605028352/reserva256MiB.5d6/b315/6976/historia/bd45189/fuentes/
+índices intactos;54commits originales faltantes siguen faltantes. Nueva restore
+sólo fullbase+delta. Metadata79/política2.6/tipos/CABI/lock/dependencias sin cambio;
+auditoría previa20/10 fechada con pendientes, sin nueva consulta/descarga.
+
+Queda desarrollo local autorizado útil: registros fuente fecha/secuencia,
+referencias/depuración y contratos ABI/byref/ILE/SRVPGM/activación/RPG/SQL/DSPF/
+PRTF/aplicación y otros parciales originales F05-F13. Aceptación externa distinta:
+ARM64 protegido/CPYOBJ/RestrictSUIDSGID/root0/foreignUID/full/BPF/LSM/ZFS/cgroups/
+PG actual/ISO auth+C+jobs+install+persist+reboot/Oracle/LLVM no ejecutados. Sin
+v2 extra. GitHub/API/cuotas/fetch/push/PR/CI/auth retry/otros accesos suspendidos
+por401; PATCH descripción PR17 previa no intentada/pendiente, develop. Sin merge/
+tag/deploy/contenedor/instalar/host/seguridad/credenciales/Andrex; Oracle manual.
+
 ## D07AA — Comandos de línea de SEU, 20/10/2026, sólo local
 
 Baseb315a5a4cd7ab2753882758ebc63a807b6be71af,

@@ -20,6 +20,27 @@ struct PromptField {
     required: bool,
 }
 
+fn parameter_choices(values: &str) -> Option<Vec<&str>> {
+    if !values.contains(['|', ',']) {
+        return None;
+    }
+    values
+        .split(['|', ','])
+        .map(|part| {
+            let part = part.trim();
+            let end = part.find(char::is_whitespace).unwrap_or(part.len());
+            let (token, description) = part.split_at(end);
+            if token.is_empty()
+                || (!description.trim().is_empty() && !description.trim_start().starts_with('('))
+            {
+                None
+            } else {
+                Some(token)
+            }
+        })
+        .collect()
+}
+
 pub struct CommandLine {
     command: String,
     history_index: usize,
@@ -32,6 +53,9 @@ pub struct CommandLine {
     prompt_index: usize,
     prompt_cursor: usize,
     prompt_error: Option<String>,
+    collect_parameters: bool,
+    collected_parameters: Option<String>,
+    protected_parameters: Vec<&'static str>,
     initial_command: bool,
     standalone_prompt: bool,
     retention_query: Option<String>,
@@ -57,6 +81,9 @@ impl CommandLine {
             prompt_index: 0,
             prompt_cursor: 0,
             prompt_error: None,
+            collect_parameters: false,
+            collected_parameters: None,
+            protected_parameters: Vec::new(),
             initial_command: false,
             standalone_prompt: false,
             retention_query: None,
@@ -78,6 +105,53 @@ impl CommandLine {
             }
         }
         screen
+    }
+
+    pub(super) fn parameter_collector(
+        session: SessionContext,
+        command: &str,
+    ) -> Result<Self, String> {
+        let mut screen = Self::with_command(session, Some(command), true);
+        if screen.prompt_command.is_none() {
+            return Err("Compiler parameter definition unavailable".into());
+        }
+        screen.collect_parameters = true;
+        screen.protected_parameters = vec!["SRCFILE", "SRCMBR"];
+        Ok(screen)
+    }
+
+    pub(super) fn take_parameters(&mut self) -> Option<String> {
+        self.collected_parameters.take()
+    }
+
+    pub(super) fn parameter_error(&mut self, command: &str, error: String) {
+        self.command = command.into();
+        self.start_prompt();
+        self.prompt_error = Some(error);
+    }
+
+    fn prompt_field_protected(&self) -> bool {
+        self.prompt_fields
+            .get(self.prompt_index)
+            .is_some_and(|f| self.protected_parameters.contains(&f.name))
+    }
+
+    fn step_prompt_field(&mut self, previous: bool) {
+        let count = self.prompt_fields.len();
+        if count == 0 {
+            return;
+        }
+        for _ in 0..count {
+            self.prompt_index = if previous {
+                (self.prompt_index + count - 1) % count
+            } else {
+                (self.prompt_index + 1) % count
+            };
+            if !self.prompt_field_protected() {
+                break;
+            }
+        }
+        self.prompt_cursor = self.prompt_fields[self.prompt_index].value.len();
     }
 
     fn execute_command(&mut self) -> ScreenResult {
@@ -291,21 +365,9 @@ impl CommandLine {
             if let Some(meta) = metadata
                 && let Some(param) = meta.parameters.iter().find(|p| p.name == field.name)
                 && !field.value.trim().is_empty()
-                && !param.values.is_empty()
-                && (param.values.contains('|') || param.values.contains(','))
+                && let Some(valid_values) = parameter_choices(param.values)
             {
                 let value = field.value.trim();
-                let valid_values: Vec<&str> =
-                    if param.values.contains('|') || param.values.contains(',') {
-                        let separators = ['|', ','];
-                        param
-                            .values
-                            .split(|c| separators.contains(&c))
-                            .map(|v| v.trim())
-                            .collect()
-                    } else {
-                        vec![param.values.trim()]
-                    };
                 if !valid_values
                     .iter()
                     .any(|candidate| candidate.eq_ignore_ascii_case(value))
@@ -327,6 +389,12 @@ impl CommandLine {
             .collect::<Vec<_>>()
             .join(" ");
         self.command = format!("{command} {params}").trim().to_string();
+        if self.collect_parameters
+            && let Err(error) = crate::cl_parser::checked_command(&self.command)
+        {
+            self.prompt_error = Some(format!("CPF0006 {error}"));
+            return false;
+        }
         self.cursor_position = self.command.len();
         self.prompt_command = None;
         self.prompt_fields.clear();
@@ -335,6 +403,14 @@ impl CommandLine {
     }
 
     fn handle_prompt_key(&mut self, key: KeyEvent) -> ScreenResult {
+        if self.prompt_field_protected()
+            && matches!(
+                key.code,
+                KeyCode::Char(_) | KeyCode::Backspace | KeyCode::Delete
+            )
+        {
+            return ScreenResult::none();
+        }
         match key.code {
             KeyCode::F(12) | KeyCode::Esc => {
                 self.prompt_command = None;
@@ -346,18 +422,16 @@ impl CommandLine {
             }
             KeyCode::F(3) => return ScreenResult::back(),
             KeyCode::Tab | KeyCode::Down if !self.prompt_fields.is_empty() => {
-                self.prompt_index = (self.prompt_index + 1) % self.prompt_fields.len();
-                self.prompt_cursor = self.prompt_fields[self.prompt_index].value.len();
+                self.step_prompt_field(false);
             }
             KeyCode::BackTab | KeyCode::Up if !self.prompt_fields.is_empty() => {
-                self.prompt_index = if self.prompt_index == 0 {
-                    self.prompt_fields.len() - 1
-                } else {
-                    self.prompt_index - 1
-                };
-                self.prompt_cursor = self.prompt_fields[self.prompt_index].value.len();
+                self.step_prompt_field(true);
             }
             KeyCode::Enter if self.finish_prompt() => {
+                if self.collect_parameters {
+                    self.collected_parameters = Some(self.command.clone());
+                    return ScreenResult::none();
+                }
                 return self.execute_command();
             }
             KeyCode::Backspace => {
@@ -407,6 +481,15 @@ impl CommandLine {
                     .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
             {
                 if let Some(field) = self.prompt_fields.get_mut(self.prompt_index) {
+                    if self.collect_parameters
+                        && (c.is_control() || field.value.len() + c.len_utf8() > 4096)
+                    {
+                        self.prompt_error = Some(
+                            "CPF0006 Parameter requires at most4096UTF8 bytes without controls"
+                                .into(),
+                        );
+                        return ScreenResult::none();
+                    }
                     field.value.insert(self.prompt_cursor, c);
                     self.prompt_cursor += c.len_utf8();
                 }
@@ -627,13 +710,20 @@ impl Screen for CommandLine {
         }
         help.extend(
             [
-                "Enter executes the command. F4 opens parameter prompting.",
+                if self.collect_parameters {
+                    "Enter validates choices for the owning source screen."
+                } else {
+                    "Enter executes the command. F4 opens parameter prompting."
+                },
                 "F9=Retrieve previous command. F12=Cancel / return.",
                 "In prompting, Tab / Shift+Tab selects the parameter to edit.",
             ]
             .into_iter()
             .map(str::to_string),
         );
+        if self.collect_parameters {
+            help.push("Enter validates compiler choices; the owner then saves/compiles once. Source fields are protected. F12 cancels without saving.".into());
+        }
         if self.retention_query.is_some() {
             help.push("Page Up/Down reviews every plan field and selected number. F4 reopens the exact reviewed query. Applying requires the explicit service hash/key/confirmation.".into());
         }
@@ -685,6 +775,9 @@ impl Screen for CommandLine {
     fn handle_key(&mut self, key: KeyEvent) -> ScreenResult {
         if self.prompt_command.is_some() {
             return self.handle_prompt_key(key);
+        }
+        if self.collect_parameters {
+            return ScreenResult::none();
         }
 
         if self.retention_query.is_some() {
@@ -849,11 +942,12 @@ impl CommandLine {
             let row = 5 + (index - first) as u16;
             let label = format!("{:<24} . . . . . :", field.name);
             classic::line(frame, area, row, 1, label, STYLE_NORMAL);
-            let style = if index == self.prompt_index {
-                STYLE_INPUT_ACTIVE
-            } else {
-                STYLE_INPUT_PROTECTED
-            };
+            let style =
+                if index == self.prompt_index && !self.protected_parameters.contains(&field.name) {
+                    STYLE_INPUT_ACTIVE
+                } else {
+                    STYLE_INPUT_PROTECTED
+                };
             let field_width = usize::from(area.width.saturating_sub(39)).min(36);
             let cursor_chars = field.value[..if index == self.prompt_index {
                 self.prompt_cursor
@@ -988,6 +1082,78 @@ impl Default for CommandLine {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cobol_module_description_with_comma_is_not_a_value_enumeration() {
+        use super::*;
+        let mut form = CommandLine::parameter_collector(
+            SessionContext::new(0),
+            "CRTCBLPGM PGM(QGPL/P) SRCFILE(QGPL/S) SRCMBR(M) MODULE(QGPL/HELP)",
+        )
+        .unwrap();
+        let valid = form.finish_prompt();
+        assert!(valid, "valid module rejected: {:?}", form.prompt_error);
+    }
+
+    #[test]
+    fn collecting_compiler_parameters_returns_choices_without_executing() {
+        use super::*;
+        let mut form = CommandLine::parameter_collector(
+            SessionContext::new(0),
+            "CRTPGM PGM(QGPL/P) SRCFILE(QGPL/S) SRCMBR(M) REPLACE(*YES)",
+        )
+        .unwrap();
+        form.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert!(form.take_parameters().unwrap().contains("SRCMBR(M)"));
+        assert!(form.output.is_empty());
+        assert!(form.session.retrieve_command(0).is_none());
+        form.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert!(form.output.is_empty());
+    }
+
+    #[test]
+    fn collector_protects_source_skips_fields_and_rejects_oversized_utf8_input() {
+        use super::*;
+        let mut form = CommandLine::parameter_collector(
+            SessionContext::new(0),
+            "CRTPGM PGM(QGPL/P) SRCFILE(QGPL/S) SRCMBR(M)",
+        )
+        .unwrap();
+        form.prompt_index = 1;
+        let original = form.prompt_fields[1].value.clone();
+        form.handle_key(KeyEvent::from(KeyCode::Char('X')));
+        assert_eq!(form.prompt_fields[1].value, original);
+        form.prompt_index = 0;
+        form.handle_key(KeyEvent::from(KeyCode::Tab));
+        assert_eq!(form.prompt_fields[form.prompt_index].name, "REPLACE");
+        form.prompt_index = 0;
+        form.prompt_fields[0].value = "X".repeat(4095);
+        form.prompt_cursor = 4095;
+        form.handle_key(KeyEvent::from(KeyCode::Char('é')));
+        assert_eq!(form.prompt_fields[0].value.len(), 4095);
+        assert!(form.prompt_error.is_some());
+    }
+
+    #[test]
+    fn shared_prompt_accepts_described_print_enum_and_keeps_invalid_enum_refusal() {
+        use super::*;
+        let mut form = CommandLine::with_command(
+            SessionContext::new(0),
+            Some(
+                "CRTPGM PGM(QGPL/P) SRCFILE(QGPL/S) SRCMBR(M) OUTPUT(*PRINT) OUTQ(QUSRSYS/QPRINT)",
+            ),
+            true,
+        );
+        assert!(form.finish_prompt());
+        form.start_prompt();
+        form.prompt_fields
+            .iter_mut()
+            .find(|p| p.name == "OUTPUT")
+            .unwrap()
+            .value = "*UNKNOWN".into();
+        assert!(!form.finish_prompt());
+        assert!(form.prompt_error.as_ref().unwrap().contains("CPF0002"));
+    }
+
     use super::*;
     #[test]
     fn retention_plan_pages_all_numbers_and_reopens_exact_reviewed_parameters() {

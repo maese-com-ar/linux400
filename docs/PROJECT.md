@@ -1,5 +1,11 @@
 # Linux/400 — Estado del producto
 
+[D07AB](architecture/D07AB-source-compile-options.md) integra F4 de PDM/SEU con
+el prompt compartido: includes, binding MODULE, listados OUTPUT/OUTQ y formato
+COBOL existentes. Protege el fuente y revalida catálogo/revisión/acceso antes de
+guardar y compilar una vez; cancelar conserva el editor. Corrige la clasificación
+de descripciones con comas como enums. F14 mantiene su comportamiento; F07 parcial.
+
 [D07AA](architecture/D07AA-seu-line-commands.md) añade F6 en SEU para insertar,
 eliminar, repetir, copiar y mover rangos del buffer. Valida operación completa y
 tamaño antes de aplicar; conserva UTF8, undo y guardado con revisión/autoridad.
