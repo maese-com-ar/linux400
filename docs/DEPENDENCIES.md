@@ -1,9 +1,45 @@
 # Versiones estables y excepciones verificadas
 
-Revisión: 2026-10-08. Aplicar la regla de [AGENTS.md](../AGENTS.md): comprobar
+Revisión: 2026-10-20. Aplicar la regla de [AGENTS.md](../AGENTS.md): comprobar
 fuentes oficiales, actualizar declaraciones/lockfiles compatibles en bloques,
 adaptar código y probar funcionalidades importantes al cerrar. Latest no
 significa preview/nightly. No actualizar herramientas ajenas al proyecto.
+
+## Auditoría oficial20/10/2026 — actualizaciones pendientes
+
+Al recuperarse lectura externa autorizada se ejecutó el auditor existente sobre
+28 crates directos y manifiesto Rust.22 declaraciones coinciden con latest
+stable, llvm-sys conserva su excepción previa y cinco crates más Rust requieren
+actualización. La auditoría devuelve FAIL para esa tarea; las versiones probadas
+no se presentan como latest ni como actualización aceptada.
+
+| Componente | Pin probado | Stable oficial observada | Estado / siguiente bloque |
+| --- | --- | --- | --- |
+| Rust | 1.99.0 | 1.99.1, manifiesto15/10 | Nueva toolchain no instalada bajo restricción vigente; actualizar pin/Dockerfile y validar cuando se permita preparar esa toolchain. |
+| cc | 1.6.0 | 1.9.0 | Actualización pendiente en siguiente bloque coherente; revisar MSRV/build scripts, ambos locks y features especializadas. |
+| libc | 0.2.190 | 0.2.191 | Actualización pendiente; repetir contratos de UID/FD/límites/ELF y caller nativo. |
+| serde_json | 1.0.151 | 1.0.154 | Actualización pendiente; verificar bytes/digests legacy, snapshots y protocolo sin perder compatibilidad. |
+| sha2 | 0.11.0 directa | 0.11.1 | Actualización pendiente; verificar digests/manifiestos/recibos; sha2 transitiva0.10 no se fuerza a otro major. |
+| tokio | 1.53.2 | 1.54.0 | Actualización pendiente; revisar runtime/cancelación y PostgreSQL actual cuando haya instancia autorizada. |
+
+Fuentes: [manifiesto Rust](https://static.rust-lang.org/dist/channel-rust-stable.toml),
+[cc](https://crates.io/api/v1/crates/cc),
+[libc](https://crates.io/api/v1/crates/libc),
+[serde_json](https://crates.io/api/v1/crates/serde_json),
+[sha2](https://crates.io/api/v1/crates/sha2),
+[tokio](https://crates.io/api/v1/crates/tokio). No se deduce compatibilidad sólo
+por el número ni se cambia el resolver de una tanda ya probada para publicarla.
+La actualización de crates no se ejecutó en este cierre: requiere su propio
+bloque de adaptación/locks/regresión. No es una excepción de compatibilidad
+aceptada ni un cierre de G02; la preparación de Rust está además bloqueada por
+la prohibición de instalaciones de esta fase. Esta nota no autoriza instalar.
+
+D07R se califica con1.99.0/lock existente,1116 Rust y90Python, no con las nuevas
+versiones. El informe completo quedó en evidencia privada de publicación, sin
+subir outputs/entorno/credenciales; este resumen versionado contiene sólo
+metadata pública. Se conserva a continuación la evidencia histórica fechada.
+
+## Bloque histórico de actualización08/10/2026
 
 `rust-toolchain.toml` y Dockerfile usan **Rust 1.99.0**, stable oficial del
 2026-10-01: [manifiesto Rust](https://static.rust-lang.org/dist/channel-rust-stable.toml).
@@ -23,8 +59,8 @@ cargo update
 El auditor consulta el manifiesto oficial Rust y `max_stable_version` de
 [crates.io](https://crates.io), muestra declaraciones/resoluciones de ambos
 lockfiles y falla ante faltantes/errores no documentados. No instala ni cambia
-red/credenciales. Actualmente 28 crates directos: 27 declarados en su última
-stable; llvm-sys tiene la excepción siguiente. Cargo resuelve las últimas
+red/credenciales. En esa auditoría08/10:28 crates directos,27 declarados en su última
+stable observada entonces; llvm-sys tiene la excepción siguiente. Cargo resuelve las últimas
 transitivas compatibles, sin forzar majors ajenos contra contratos upstream.
 No afirmar que todo paquete transitivo está en el último major global.
 

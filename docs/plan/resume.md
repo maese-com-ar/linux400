@@ -1,6 +1,34 @@
 # Punto de reanudación
 
 
+## Revisión documental previa a publicación —20/10/2026
+
+D07R quedó probado/commiteado5f1674bbac6ad1950f4d78fe2cf9a10bea25cf59,
+checkpoint linux400-catalog-c-modules-incremental-20261020.tar.gz de1000594
+bytes/SHA2568067d12b432211161da47e8ab4e877dd7854126cf0823ae5f253e39efbfcf44c,
+restauración642 blobs/modos/fsck y bd45189 preservado. Antes de publicar se
+revisaron secretos de722 blobs históricos nuevos, outputs privados y filtros
+CI; no coincidencias de secretos conocidos/rutas privadas. No se repiten suites
+core-v2/D07Rv3: este ajuste sólo documenta límites actuales.
+
+Nueva instrucción de usuario20/10 habilita fetch/push seguros del lote probado,
+WIP/PR17draft/develop, parent coordina Andrex por SHA. API/fetch confirmaron
+remotos originales sin avance; Cloud estaba0behind/58ahead de WIP y0behind/
+163ahead de develop. Retarget PR17 a develop completado sin cambiar head6611
+ni árbol de código. Workflows existentes no disparan con pushWIP/base develop;
+Oracle permanece manual sin dispatch. Billing/runners403 implican UNKNOWN,
+no cuota insuficiente probada ni suficiente asumida. Ver docs/BRANCHES.md.
+
+Auditoría oficial28 crates detectó cc1.9.0/libc0.2.191/serde_json1.0.154/
+sha20.11.1/tokio1.54.0 y Rust1.99.1 pendientes respecto de los pins probados.
+No se cambian manifest/lock/toolchain ni se mezcla adaptación no probada para
+subir esta tanda. Actualizaciones documentadas como pendientes, no PASS/latest
+ni excepción aceptada; Rust nuevo requiere preparación no autorizada bajo
+prohibición de instalaciones. docs/DEPENDENCIES.md contiene fuentes/plan.
+Este commit es sólo documental,1116Rust/90Python/native34 y regresiones siguen
+referidos al código idéntico de5f1674b. Sin cambio de producción ni gates nuevos.
+
+
 ## Continuación D07R — Módulos catalogados, cierre20/10/2026
 
 Base572c09f84e84a7112ac9d9b6850e64e4500e3e77. CRTCMOD MODULE/SRCFILE/
