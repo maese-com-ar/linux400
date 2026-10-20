@@ -870,13 +870,17 @@ fn create_payload_object(
     sync_directory(&root.join(STAGE))
 }
 
+pub(crate) struct SourceMemberMetadata<'a> {
+    pub source_type: &'a str,
+    pub text: &'a str,
+    pub records: Option<&'a [u8]>,
+}
 /// Caller holds the exclusive catalog lock and has checked the expected revision.
 pub(crate) fn write_source_member(
     root: &Path,
     destination: &Path,
     content: &str,
-    source_type: &str,
-    text: &str,
+    metadata: &SourceMemberMetadata<'_>,
     replacing: bool,
     command: &str,
 ) -> io::Result<()> {
@@ -893,8 +897,15 @@ pub(crate) fn write_source_member(
         .mode(0o600)
         .open(&target)?;
     file.write_all(content.as_bytes())?;
-    xattr::set(&target, "user.l400.srctype", source_type.as_bytes())?;
-    xattr::set(&target, "user.l400.text", text.as_bytes())?;
+    xattr::set(
+        &target,
+        "user.l400.srctype",
+        metadata.source_type.as_bytes(),
+    )?;
+    xattr::set(&target, "user.l400.text", metadata.text.as_bytes())?;
+    if let Some(records) = metadata.records {
+        xattr::set(&target, super::source::records::ATTRIBUTE, records)?;
+    }
     file.sync_all()?;
     sync_directory(&stage)?;
     sync_directory(&root.join(STAGE))?;
@@ -1393,6 +1404,26 @@ mod source_recovery_tests {
             let old = stage.join("old");
             fs::write(&member, "old source").unwrap();
             fs::write(&fresh, "new source á\n").unwrap();
+            let old_records = super::super::source::records::Records::unknown("old source")
+                .encode("old source")
+                .unwrap();
+            let new_records = super::super::source::records::Records::unknown("")
+                .updated("", "new source á\n", 20261020)
+                .unwrap()
+                .encode("new source á\n")
+                .unwrap();
+            xattr::set(
+                &member,
+                super::super::source::records::ATTRIBUTE,
+                &old_records,
+            )
+            .unwrap();
+            xattr::set(
+                &fresh,
+                super::super::source::records::ATTRIBUTE,
+                &new_records,
+            )
+            .unwrap();
             let old_id = Identity::read(&member).unwrap();
             let actions = vec![
                 Action::Move {
@@ -1432,6 +1463,13 @@ mod source_recovery_tests {
             recover(root.path()).unwrap();
             recover(root.path()).unwrap();
             assert_eq!(fs::read_to_string(&member).unwrap(), "new source á\n");
+            assert_eq!(
+                xattr::get(&member, super::super::source::records::ATTRIBUTE)
+                    .unwrap()
+                    .unwrap(),
+                new_records
+            );
+            super::super::source::records::Records::decode("new source á\n", &new_records).unwrap();
             assert!(!pending(root.path()).unwrap());
             assert_eq!(fs::read_dir(root.path().join(STAGE)).unwrap().count(), 0);
             assert_eq!(fs::read_dir(root.path().join(AUDIT)).unwrap().count(), 1);

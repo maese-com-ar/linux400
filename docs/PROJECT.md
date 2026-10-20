@@ -1,5 +1,13 @@
 # Linux/400 — Estado del producto
 
+[D07AD](architecture/D07AD-source-records.md) persiste fechas observadas por
+registro en miembros nuevos y copias explícitas, con secuencia ordinal y consulta
+por spans. Legados conservan fechas desconocidas; no se infieren de mtime.
+Contenido y metadata se publican juntos y fallan cerrados ante corrupción o límite.
+PASS local1151Rust/90Python,49checks nativos y regresiones. Vista/edición de esos
+campos en SEU, numeración editable/migración in-place y F07/F05–F13 siguen
+parciales; no acepta ISO/ARM64/full/PG/Oracle. Sólo local por401, develop.
+
 [D07AC](architecture/D07AC-source-references.md) añade F7 en PDM/SEU para
 referencias directas capturadas: compara FILE_ID/SHA actual, muestra MATCH/CHANGED/
 PRIOR_FILE y cobertura parcial por registros inaccesibles o sin snapshots.

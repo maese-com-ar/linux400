@@ -90,7 +90,8 @@ def main():
             call('CRTSRCPF', 'FILE(QGPL/RACESRC)')
             call('ADDPFM', 'FILE(QGPL/RACESRC)', 'MBR(MAIN)', 'SRCTYPE(C)')
             source = rt.root / 'QGPL/RACESRC/MAIN'
-            source.write_text('int main(void){return 0;}\n')
+            revision = call('L400SRC', 'OP(READ)', 'FILE(QGPL/RACESRC)', 'MBR(MAIN)')['tables'][0]['rows'][0][1]
+            call('L400SRC', 'OP(WRITE)', 'FILE(QGPL/RACESRC)', 'MBR(MAIN)', "CONTENT('int main(void){return 0;}\n')", f'REVISION({revision})')
             def compile_plain(success=True):
                 return call('CRTPGM', 'PGM(QGPL/RACE)', 'SRCFILE(QGPL/RACESRC)', 'SRCMBR(MAIN)', 'REPLACE(*YES)', success=success)
             compile_plain()
@@ -131,7 +132,7 @@ def main():
                         expected=dict(saved[target])
                         if scenario=='target-id':expected['user.l400.id']=b'synthetic-target-id'
                         elif scenario=='target-authority':expected.update({'user.l400.owner_uid':b'4294967294','user.l400.owner':b'SYNTHETICOWNER'})
-                        reason = {'source-bytes':'Source identity or contents changed before publication', 'source-id':'Source identity or contents changed before publication', 'source-authority':'Authority insufficient for source file', 'command-schema':'Command definition differs from current shared catalog', 'target-id':'Replacement target identity or authority changed before publication', 'target-authority':'Replacement target identity or authority changed before publication'}[scenario]
+                        reason = {'source-bytes':'Source record content hash differs', 'source-id':'Source identity or contents changed before publication', 'source-authority':'Authority insufficient for source file', 'command-schema':'Command definition differs from current shared catalog', 'target-id':'Replacement target identity or authority changed before publication', 'target-authority':'Replacement target identity or authority changed before publication'}[scenario]
                         report.setdefault('paused_compile_observations', []).append({'scenario':scenario,'response':denied,'expected_reason':reason,'previous_program_sha256':hashlib.sha256(target_bytes).hexdigest(),'observed_program_sha256':digest(target),'private_target_attributes_preserved_except_fixture_mutation':attrs(target)==expected})
                         check('actual plain compiler revalidates synthetic '+scenario+' and preserves previous program',denied['code']!='CPF0000' and reason in denied['message'] and target.read_bytes()==target_bytes and attrs(target)==expected)
                     finally:

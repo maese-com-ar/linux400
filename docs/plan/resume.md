@@ -1,5 +1,50 @@
 # Punto de reanudación
 
+## D07AD — Fechas por registro y secuencia ordinal, 20/10/2026, sólo local
+
+Base95c57fd81f92818e9f36873ab52ebf0451b0d804,
+tree04530d0a78623a6dbf5516780424edb74adca419,676archivos limpio.
+Requisito original F07/D07, sin v2: [D07AD](../architecture/D07AD-source-records.md)
+añade metadata versionada de fechas por registro, ligada al SHA del UTF8 y
+publicada en la misma generación/journal. Miembros nuevos comienzan con fecha
+desconocida; WRITE observado usa UTC, conserva filas inequívocas y deja repetidas
+ambiguas desconocidas. Mtime no se vuelve historia. Secuencia ordinal1-based,
+renumerada al cambiar orden, no decimal editable ni identidad estable IBM.
+
+Legados sin atributo siguen desconocidos sin adopción en READ/WRITE/compilación/
+listado/descripción. Copia explícita a nuevo miembro inicializa tracking con
+fechas desconocidas para origen legado; conserva original. Copia/REPLACE/ADD
+transfieren origen/fechas y respetan límites, separadores y tipo/texto existentes.
+Atributo canónico16KiB: versión/SHA/cuenta/fecha/runs corruptos se rechazan sin
+reparar; fragmentación excesiva falla antes de staging y preserva generación.
+FD pinning y revisión incluyen metadata; primera tabla fuente sin cambio, resumen
+y spans fecha/secuencia añadidos, response máximo bajo1MiB. Sin metadata79/ABI/
+política/lock/deps nuevos. No firma/attestation de escritores externos.
+
+PASS1151Rust/90Python/fmt/build/Clippy/terminal;49checks nativos nuevos, C/CL/
+glibcCBL reales y ABI de resultados C. Recuperación journal prueba contenido+
+fechas en4fronteras y recover repetido. Regresiones refs37/AB30/AA48/Z33/Y41/
+servicio86 pasan. Fixture refs inicia fuente mediante WRITE autenticado y exige
+rechazo de hash de registros para su mutación raw sintética. FAIL inicial Clippy
+as_chunks corregido, log preservado; final sin FAIL. Máxima expansión JSON nativa
+65536bytes/control+2042runs retorna todo en877793bytes<1MiB. RC44.57s/20artefactos comprimidos
+recuperados y nueva restore fullbase+delta se detallan en VALIDATION.json de
+source-records-20261020. No repetir restoreviejo/batch35s/gates ajenos sin cambio.
+
+75archivos/71checkpoints anteriores,101copias físicas antiguas,19copias recuperadas
+de D07AC,18salidas originaltarget congeladas,95c/bd45189/historia/otros checkouts
+preservados. Cache/tmp reutilizado después de verificar backup19; reserva256MiB
+workspace/512MiBtmp.54commits históricos originales faltantes siguen faltantes.
+
+Sigue parcial: vista/edición de fecha/secuencia en SEU, numeración editable/estable,
+migración in-place, símbolos/transitivas/depuración, ABI/byref/ILE/SRVPGM/
+activación/RPG/SQL/DSPF/PRTF/aplicación y otros originales F05–F13. Sin ISO/full/
+ARM64 protegido/root0/foreignUID/PG actual/Oracle/LLVM; pruebas locales no aceptan
+esos gates. GitHub y cuotas siguen suspendidos/desconocidos tras401 previo,
+PATCH descripción PR17 no intentado/pendiente, integración develop. Sin retry,
+credenciales/acceso/host/seguridad/contenedores/instalar/Andrex/main/merge/tag/
+release/deploy/Oracle dispatch.
+
 ## D07AC — Referencias directas de fuentes, 20/10/2026, sólo local
 
 Basef5676ee578782b625d501b0e32c19d649d43d663,

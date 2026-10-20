@@ -5,6 +5,7 @@ use crate::{
     object,
     postgres::{Error, Job, Result},
 };
+pub(super) mod records;
 use sha2::Digest;
 use std::{
     collections::BTreeMap,
@@ -13,6 +14,7 @@ use std::{
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
+use xattr::FileExt;
 const LIMIT: usize = 65536;
 fn invalid(e: impl std::fmt::Display) -> Error {
     Error::Invalid(e.to_string())
@@ -76,6 +78,7 @@ struct Snapshot {
     revision: String,
     source_type: String,
     text: String,
+    records: Option<records::Records>,
 }
 fn snapshot(file: &Path, member: &str) -> Result<Snapshot> {
     let path = file.join(component(member)?);
@@ -90,20 +93,27 @@ fn snapshot(file: &Path, member: &str) -> Result<Snapshot> {
         ));
     }
     let mut content = String::new();
-    input
+    (&input)
         .take((LIMIT + 1) as u64)
         .read_to_string(&mut content)?;
     validate_content(&content)?;
-    let source_type = crate::storage::read_string_attr(&path, "user.l400.srctype")
-        .map_err(invalid)?
-        .unwrap_or_else(|| {
-            path.extension()
-                .map(|s| s.to_string_lossy().to_ascii_uppercase())
-                .unwrap_or_else(|| "SRC".into())
-        });
-    let text = crate::storage::read_string_attr(&path, "user.l400.text")
-        .map_err(invalid)?
-        .unwrap_or_default();
+    let attribute = |name: &str| -> Result<Option<String>> {
+        input
+            .get_xattr(name)?
+            .map(|bytes| String::from_utf8(bytes).map_err(invalid))
+            .transpose()
+    };
+    let source_type = attribute("user.l400.srctype")?.unwrap_or_else(|| {
+        path.extension()
+            .map(|s| s.to_string_lossy().to_ascii_uppercase())
+            .unwrap_or_else(|| "SRC".into())
+    });
+    let text = attribute("user.l400.text")?.unwrap_or_default();
+    let encoded_records = input.get_xattr(records::ATTRIBUTE)?;
+    let records = encoded_records
+        .as_deref()
+        .map(|bytes| records::Records::decode(&content, bytes))
+        .transpose()?;
     let mut hash = sha2::Sha256::new();
     hash.update(super::filesystem::object_id(file)?.as_bytes());
     for value in [
@@ -118,12 +128,18 @@ fn snapshot(file: &Path, member: &str) -> Result<Snapshot> {
         hash.update(value.len().to_le_bytes());
         hash.update(value.as_bytes());
     }
+    if let Some(bytes) = &encoded_records {
+        hash.update(b"L400SRC_RECORD_METADATA");
+        hash.update(bytes.len().to_le_bytes());
+        hash.update(bytes);
+    }
     let revision = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
     Ok(Snapshot {
         content,
         revision,
         source_type,
         text,
+        records,
     })
 }
 fn validate_content(value: &str) -> Result<()> {
@@ -172,7 +188,11 @@ fn output(columns: &[&str], rows: Vec<Vec<Option<String>>>) -> CommandOutput {
     }
 }
 fn state(value: Snapshot) -> CommandOutput {
-    output(
+    let records = value
+        .records
+        .clone()
+        .unwrap_or_else(|| records::Records::unknown(&value.content));
+    let mut out = output(
         &["CONTENT", "REVISION", "SRCTYPE", "TEXT"],
         vec![vec![
             Some(value.content),
@@ -180,7 +200,15 @@ fn state(value: Snapshot) -> CommandOutput {
             Some(value.source_type),
             Some(value.text),
         ]],
-    )
+    );
+    out.tables.extend(records.tables(value.records.is_some()));
+    out.message = out
+        .tables
+        .iter()
+        .map(ResultTable::display)
+        .collect::<Vec<_>>()
+        .join("\n");
+    out
 }
 pub(crate) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result<CommandOutput> {
     let mut fields = crate::cl::parse_fields(raw).map_err(invalid)?;
@@ -292,8 +320,11 @@ pub(crate) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result
             &root,
             &file.join(&member),
             "",
-            &source_type.to_ascii_uppercase(),
-            text,
+            &super::filesystem::SourceMemberMetadata {
+                source_type: &source_type.to_ascii_uppercase(),
+                text,
+                records: Some(&records::Records::unknown("").encode("")?),
+            },
             false,
             command,
         )?;
@@ -324,8 +355,16 @@ pub(crate) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result
                     &root,
                     &file.join(&member),
                     &previous.content,
-                    &source_type,
-                    text,
+                    &super::filesystem::SourceMemberMetadata {
+                        source_type: &source_type,
+                        text,
+                        records: previous
+                            .records
+                            .as_ref()
+                            .map(|r| r.encode(&previous.content))
+                            .transpose()?
+                            .as_deref(),
+                    },
                     true,
                     command,
                 )?;
@@ -358,8 +397,19 @@ pub(crate) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result
                 &root,
                 &file.join(&member),
                 content,
-                &previous.source_type,
-                &previous.text,
+                &super::filesystem::SourceMemberMetadata {
+                    source_type: &previous.source_type,
+                    text: &previous.text,
+                    records: previous
+                        .records
+                        .as_ref()
+                        .map(|r| r.updated(&previous.content, content, records::utc_today()?))
+                        .transpose()?
+                        .as_ref()
+                        .map(|r| r.encode(content))
+                        .transpose()?
+                        .as_deref(),
+                },
                 true,
                 command,
             )?;
@@ -470,8 +520,21 @@ fn copy_member(
         &object::resolve_l400_root(),
         &path,
         &content,
-        source_type,
-        text,
+        &super::filesystem::SourceMemberMetadata {
+            source_type,
+            text,
+            records: Some(
+                &records::Records::copied(
+                    &source.content,
+                    source.records.as_ref(),
+                    existing
+                        .as_ref()
+                        .map(|s| (s.content.as_str(), s.records.as_ref())),
+                    mode == "*ADD",
+                )
+                .encode(&content)?,
+            ),
+        },
         existing.is_some(),
         command,
     )?;
