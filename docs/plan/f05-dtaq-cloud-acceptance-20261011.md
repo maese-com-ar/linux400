@@ -67,6 +67,15 @@ PASS1176Rust/90Python,73checks nuevos y216regresiones, incluido8peers/160envíos
 7lugares. Cuotas globales/perfil/bytes, otros backends, fairness, transacciones y
 aceptación instalada siguen pendientes; [contrato](../architecture/D05BG-dtaq-capacity.md).
 
+D05BH(20/10) añade MAXBYTES opcional de payload vivo por DTAQ sled, compartido
+entre claves/productores y emparejado con MAXENTRIES explícito para conteo acotado.
+Rechaza antes de allocator/efecto, libera sólo al consumir, conserva legado sin
+adopción y límites en backupmanifest1/restore fresco. Metadata82/TUI80/132.
+PASS1183Rust/90Python,75checks nuevos y216regresiones;8peers/160envíos de2bytes
+bajo10bytes admiten5/rechazan155 sin gaps. Cuotas físicas/globales/perfil, otros
+backends/transacciones y aceptación instalada siguen pendientes;
+[contrato](../architecture/D05BH-dtaq-byte-capacity.md).
+
 ## Lo que aún impide cerrar F05
 
 No queda solamente aceptación externa G05. El maestro continúa exigiendo:

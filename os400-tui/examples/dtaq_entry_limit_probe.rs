@@ -20,6 +20,7 @@ fn main() {
     let endpoint = PathBuf::from(args.next().unwrap());
     let root = PathBuf::from(args.next().unwrap());
     let capacity = args.next().map(|v| v.parse::<usize>().unwrap());
+    let byte_capacity = args.next().map(|v| v.parse::<usize>().unwrap());
     assert_eq!(
         fs::read(root.join(".dtaq-entry-limit-fixture")).unwrap(),
         b"private own-UID entry limit fixture"
@@ -36,6 +37,12 @@ fn main() {
             if let Some(capacity) = capacity {
                 assert!(
                     rendered.contains(&format!("Max entries: {capacity}")),
+                    "{rendered}"
+                );
+            }
+            if let Some(bytes) = byte_capacity {
+                assert!(
+                    rendered.contains(&format!("Max bytes: {bytes} bytes")),
                     "{rendered}"
                 );
             }

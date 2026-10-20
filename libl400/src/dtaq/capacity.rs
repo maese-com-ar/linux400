@@ -46,30 +46,51 @@ impl DataQueue {
     /// Caller holds queue_guard. Scan at most configured maximum plus one;
     /// no persistent counter can drift from an actual committed tree entry.
     pub(super) fn capacity_count(&self) -> Result<Option<usize>, DtaqError> {
+        Ok(self.capacity_usage()?.map(|(count, _)| count))
+    }
+    fn capacity_usage(&self) -> Result<Option<(usize, usize)>, DtaqError> {
         let Some(maximum) = self.entry_capacity else {
             return Ok(None);
         };
         let DataQueueStorage::Sled { tree, .. } = &self.storage else {
-            return Err(DtaqError::InvalidType("MAXENTRIES requires sled".into()));
+            return Err(DtaqError::InvalidType(
+                "Configured capacity requires sled".into(),
+            ));
         };
-        let count = tree
-            .iter()
-            .take(maximum + 1)
-            .try_fold(0usize, |n, row| row.map(|_| n + 1))?;
+        let mut count = 0;
+        let mut payload_bytes = 0usize;
+        for row in tree.iter().take(maximum + 1) {
+            let (_, value) = row?;
+            count += 1;
+            if self.byte_capacity.is_some() {
+                payload_bytes = payload_bytes
+                    .checked_add(value.len())
+                    .ok_or_else(|| DtaqError::InvalidType("DTAQ byte count overflow".into()))?;
+                if self.byte_capacity.is_some_and(|n| payload_bytes > n) {
+                    return Err(DtaqError::InvalidType(
+                        "DTAQ exceeds configured MAXBYTES; no automatic repair".into(),
+                    ));
+                }
+            }
+        }
         if count > maximum {
             return Err(DtaqError::InvalidType(
                 "DTAQ exceeds configured MAXENTRIES; no automatic repair".into(),
             ));
         }
-        Ok(Some(count))
+        Ok(Some((count, payload_bytes)))
     }
-    pub(super) fn require_entry_space(&self) -> Result<(), DtaqError> {
-        if self
-            .capacity_count()?
-            .zip(self.entry_capacity)
-            .is_some_and(|(n, maximum)| n == maximum)
-        {
-            return Err(DtaqError::Full);
+    pub(super) fn require_entry_space(&self, added_bytes: usize) -> Result<(), DtaqError> {
+        if let Some((count, bytes)) = self.capacity_usage()? {
+            if Some(count) == self.entry_capacity {
+                return Err(DtaqError::Full);
+            }
+            if self
+                .byte_capacity
+                .is_some_and(|n| added_bytes > n.saturating_sub(bytes))
+            {
+                return Err(DtaqError::ByteFull);
+            }
         }
         Ok(())
     }

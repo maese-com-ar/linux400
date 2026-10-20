@@ -1,5 +1,15 @@
 # Linux/400 — Estado del producto
 
+[D05BH](architecture/D05BH-dtaq-byte-capacity.md) añade MAXBYTES por DTAQ sled,
+compartido entre claves/productores, con MAXENTRIES explícito que acota el conteo.
+Deriva payload vivo y rechaza antes del efecto; sólo consumo libera bytes. Legado
+sin adopción/migración. Metadata82,TUI y backup de componente preservan el límite.
+PASS1183Rust/90Python,75checks nuevos,216regresiones; RC46.059sPASS/22artefactos/restore en
+cierre, con presupuesto62MiB previamente acreditado. Cuotas físicas/globales/perfil
+y F05–F13 siguen parciales; ISO/ARM64/full/PG/Oracle no aceptados. GitHub suspendido
+por401,cuotas desconocidas,integración develop.
+
+
 [D05BG](architecture/D05BG-dtaq-capacity.md) añade MAXENTRIES opcional por DTAQ
 sled FIFO/keyed, compartido entre claves y productores. Llena rechaza antes del
 efecto; recepción libera lugar; legado permanece sin atributo ni migración.

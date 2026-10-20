@@ -27,6 +27,7 @@ struct QueueView {
     key_length: Option<usize>,
     entry_maximum: Option<usize>,
     entry_capacity: Option<usize>,
+    byte_capacity: Option<usize>,
     key_hex: Option<String>,
     key_order: KeyOrder,
 }
@@ -38,16 +39,23 @@ impl QueueView {
         }
         let metadata = &response.tables[0];
         let entries = &response.tables[1];
-        let capacity = metadata.columns.last().map(String::as_str) == Some("MAX_ENTRIES");
-        let remaining =
-            &metadata.columns[..metadata.columns.len().saturating_sub(usize::from(capacity))];
+        let byte_bound = metadata.columns.last().map(String::as_str) == Some("MAX_BYTES");
+        let without_bytes = &metadata.columns[..metadata
+            .columns
+            .len()
+            .saturating_sub(usize::from(byte_bound))];
+        let capacity = without_bytes.last().map(String::as_str) == Some("MAX_ENTRIES");
+        let remaining = &without_bytes[..without_bytes.len().saturating_sub(usize::from(capacity))];
         let bounded = remaining.last().map(String::as_str) == Some("MAX_ENTRY_LENGTH");
         let base = &remaining[..remaining.len().saturating_sub(usize::from(bounded))];
         let keyed = base == ["DTAQ", "ID", "COUNT", "KEYLEN", "KEYHEX", "KEYORDER"];
         if (!keyed && base != ["DTAQ", "ID", "COUNT"])
             || metadata.rows.len() != 1
             || metadata.rows[0].len()
-                != (if keyed { 6 } else { 3 }) + usize::from(bounded) + usize::from(capacity)
+                != (if keyed { 6 } else { 3 })
+                    + usize::from(bounded)
+                    + usize::from(capacity)
+                    + usize::from(byte_bound)
         {
             return Err(invalid());
         }
@@ -66,6 +74,20 @@ impl QueueView {
             let raw = field((if keyed { 6 } else { 3 }) + usize::from(bounded))?;
             let n = raw.parse::<usize>().map_err(|_| invalid())?;
             if !(1..=4096).contains(&n) || raw != n.to_string() {
+                return Err(invalid());
+            }
+            Some(n)
+        } else {
+            None
+        };
+        let byte_capacity = if byte_bound {
+            if !capacity {
+                return Err(invalid());
+            }
+            let raw =
+                field((if keyed { 6 } else { 3 }) + usize::from(bounded) + usize::from(capacity))?;
+            let n = raw.parse::<usize>().map_err(|_| invalid())?;
+            if !(1..=8388608).contains(&n) || raw != n.to_string() {
                 return Err(invalid());
             }
             Some(n)
@@ -128,6 +150,7 @@ impl QueueView {
         }
         let mut messages = vec![];
         let mut total = 0usize;
+        let mut payload_total = 0usize;
         let mut previous: Option<(Option<String>, u64)> = None;
         let mut sequences = std::collections::BTreeSet::new();
         for row in &entries.rows {
@@ -165,6 +188,10 @@ impl QueueView {
                 .ok_or_else(invalid)?
                 .parse::<usize>()
                 .map_err(|_| invalid())?;
+            payload_total = payload_total.checked_add(length).ok_or_else(invalid)?;
+            if byte_capacity.is_some_and(|n| payload_total > n) {
+                return Err(invalid());
+            }
             if entry_maximum.is_some_and(|n| length > n) {
                 return Err(invalid());
             }
@@ -203,6 +230,7 @@ impl QueueView {
             key_length,
             entry_maximum,
             entry_capacity,
+            byte_capacity,
             key_hex,
             key_order,
         })
@@ -652,12 +680,23 @@ impl DataQueueViewer {
                 format!("Source: {}. Options: 5=Display message.", source_label).into(),
             ]),
             Line::from({
-                let mut text = "Opt  Key      Data".to_string();
+                let bytes = self.view.as_ref().and_then(|v| v.byte_capacity);
+                let mut text = if bytes.is_some() {
+                    String::new()
+                } else {
+                    "Opt  Key      Data".to_string()
+                };
                 if let Some(n) = self.view.as_ref().and_then(|v| v.entry_maximum) {
-                    text.push_str(&format!("   Entry max: {n} bytes"));
+                    if !text.is_empty() {
+                        text.push_str("   ");
+                    }
+                    text.push_str(&format!("Entry max: {n} bytes"));
                 }
                 if let Some(n) = self.view.as_ref().and_then(|v| v.entry_capacity) {
                     text.push_str(&format!("   Max entries: {n}"));
+                }
+                if let Some(n) = bytes {
+                    text.push_str(&format!("   Max bytes: {n} bytes"));
                 }
                 text
             }),
@@ -988,6 +1027,27 @@ mod tests {
             ..status("CPF0000", "queue")
         }
     }
+    #[test]
+    fn byte_capacity_requires_count_and_validates_selected_payload_sum_and_shape() {
+        let mut r = response("id", &[(1, b"a"), (2, b"b")]);
+        r.tables[0]
+            .columns
+            .extend(["MAX_ENTRIES".into(), "MAX_BYTES".into()]);
+        r.tables[0].rows[0].extend([Some("3".into()), Some("2".into())]);
+        assert_eq!(QueueView::decode(&r).unwrap().byte_capacity, Some(2));
+        for raw in ["1", "0", "8388609", "02", "+2", ""] {
+            *r.tables[0].rows[0].last_mut().unwrap() = Some(raw.into());
+            assert!(QueueView::decode(&r).is_err(), "{raw}");
+        }
+        *r.tables[0].rows[0].last_mut().unwrap() = Some("8388608".into());
+        assert_eq!(QueueView::decode(&r).unwrap().byte_capacity, Some(8388608));
+        r.tables[0].columns.remove(3);
+        r.tables[0].rows[0].remove(3);
+        assert!(QueueView::decode(&r).is_err());
+        r.tables[0].rows[0].pop();
+        assert!(QueueView::decode(&r).is_err());
+    }
+
     #[test]
     fn optional_capacity_is_canonical_complete_and_limits_selected_rows() {
         let mut r = response("id", &[(1, b"a"), (2, b"b")]);

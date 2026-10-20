@@ -1,5 +1,40 @@
 # Punto de reanudación
 
+## D05BH — Bytes vivos por DTAQ,20/10/2026,sólo local
+
+Base `f8587bbbda5f3fc1eb2a535605af8ee54951df5a`,tree
+`9e7a75b2cebd6195187386653548bc2ad83b8ee7`,697archivos limpio.
+[D05BH](../architecture/D05BH-dtaq-byte-capacity.md) cubre el límite agregado
+de payload original R06/F05. MAXBYTES opcional1..8388608 exige MAXENTRIES explícito
+para observación<=4097; compartido entre claves/productores FIFO/keyed sled.
+No incluye claves/secuencias/engine ni es cuota física/global/perfil. Deriva
+cantidad/bytes bajo guard existente, sin ledger. Rechaza antes de ID/insert/flush
+sin poison/evicción/espera; sólo consumo libera bytes. Vacío FIFO usa count/cero
+bytes. Canonicalidad/pareja/definición capturada revalidadas; sobrepresupuesto
+rechaza sin repair. Legado/count-only/MAXLEN-only sin adopción/migración.
+Metadata81→82,CMD vigente/*USE,MAX_BYTES opcional en DSPDTAQ/TUI,manifest1 backup/
+restore preserva/valida presupuesto e IDs; protocolos/ABI/formatos/deps intactos.
+
+PASS1183Rust/90Python/fmt/build/Clippy/terminal;75checks nuevos con C/CL/GnuCOBOL/
+CLI/alias/TUI/reinicio/backup/restore.8peers×20envíos de2bytes bajo10bytes:
+5aceptados/155rechazos sin gaps; recibir2 permite refill2. Rust8MiB exacto y byte
+extra rechazado, key256 excluida, vacío/corrupción/autoridad. PASS216regresiones
+FIFO35/wait40/keyed43/CL51/backup47. RC46.059sPASS/22artefactos freeze/postRC/comprimido y
+restore nuevo fullbase+delta/fsck/blobs/modos/SHA en cierre. No fallos finales ni
+baseline/nativeBF69/BG73 repetidos; no se interpreta la API8MiB como wire8MiB.
+
+Preflight62MiB (54binario+4delta+4aux) ybuffer16MiB previos a fuentes acreditados
+antes de editar,con74,9MiB margen,reservas256MiBworkspace/512MiBtmp. Sin limpieza.
+f858/42e99/86cef/7afd/bd451,82archivos/78checkpoints previos,101copias antiguas,
+sets19/20/21recuperados,21FIRST/21sourcepolicy/21DTAARA/22BF/22BG,18congeladas y
+otroscheckouts/índices/refs/rescateBG preservados.54commits originales faltantes
+siguen faltantes. Cuotas físicas/globales/perfil y resto original F05–F13 siguen
+parciales; sin v2. No ARM64 protegido/root0/foreignUID/full/PG actual/ISO/Oracle/
+LLVM. GitHub/API/cuotas/fetch/push/PR/CI/auth suspendidos por401;PATCH PR17
+pendiente no intentado,cuotas desconocidas,develop. Sin credenciales/acceso/host/
+seguridad/instalar/contenedores/Andrex/main/merge/force/tag/release/deploy/Oracle.
+
+
 ## D05BG — Capacidad de entradas DTAQ,20/10/2026,sólo local
 
 Base `42e99d78f50ee8834ee3f62bc50e7eaf77003b63`,tree

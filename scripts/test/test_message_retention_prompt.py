@@ -57,7 +57,7 @@ def main():
                 numbers.append(number)
                 call('L400ACKMSG', 'MSGQ(QGPL/RETQ)', f'MSGKEY({number})', f'KEY(attend-{index})')
             identity = os.getxattr(runtime.root / 'QGPL/RETQ', 'user.l400.id').decode()
-            check('metadata81 keeps policy inputs explicit without defaults or new format', os.getxattr(runtime.root / 'QSYS/L400RTNMSG', 'user.l400.cmd.schema') == b'81' and all(p['DEFAULT'] == '' for p in runtime.metadata('L400RTNMSG') if p['PARAMETER'] in {'KEEP', 'BEFORE', 'PLAN', 'KEY', 'CONFIRM'}))
+            check('metadata82 keeps policy inputs explicit without defaults or new format', os.getxattr(runtime.root / 'QSYS/L400RTNMSG', 'user.l400.cmd.schema') == b'82' and all(p['DEFAULT'] == '' for p in runtime.metadata('L400RTNMSG') if p['PARAMETER'] in {'KEEP', 'BEFORE', 'PLAN', 'KEY', 'CONFIRM'}))
             state = runtime.root / '.messages/state.json'
             baseline = state.read_bytes()
             probe(runtime, numbers, identity)

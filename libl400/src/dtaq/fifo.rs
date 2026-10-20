@@ -31,7 +31,7 @@ impl DataQueue {
         let mut guard = self.queue_guard()?;
         self.fifo_authority()?;
         self.check_entry_length(buffer.len())?;
-        self.require_entry_space()?;
+        self.require_entry_space(buffer.len())?;
         // Sequence allocation, insertion and flush share the receive lock. Two
         // producers cannot insert a smaller allocated ID after a larger one.
         let effect = (|| {

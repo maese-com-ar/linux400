@@ -1,4 +1,5 @@
 pub mod backup;
+mod byte_capacity;
 mod capacity;
 mod fifo;
 mod keyed;
@@ -48,6 +49,8 @@ pub enum DtaqError {
     EntryLength,
     #[error("DTAQ MAXENTRIES reached; no mutation")]
     Full,
+    #[error("DTAQ MAXBYTES reached; no mutation")]
+    ByteFull,
     #[error("Queue Empty")]
     Empty,
     #[error("Storage Error: {0}")]
@@ -67,6 +70,7 @@ pub struct DataQueue {
     key_length: Option<usize>,
     entry_maximum: Option<usize>,
     entry_capacity: Option<usize>,
+    byte_capacity: Option<usize>,
     health: std::sync::Arc<std::sync::Mutex<bool>>,
 }
 
@@ -103,7 +107,7 @@ fn decode_queue_key(raw: &[u8]) -> Result<u64, DtaqError> {
 }
 
 pub fn crtdtaq(lib_path: &Path, name: &str) -> Result<DataQueue, DtaqError> {
-    create_queue(lib_path, name, None, None, None)
+    create_queue(lib_path, name, None, None, None, None)
 }
 pub fn crtdtaq_keyed(
     lib_path: &Path,
@@ -115,7 +119,7 @@ pub fn crtdtaq_keyed(
             "Key length must be 1..256 bytes".into(),
         ));
     }
-    create_queue(lib_path, name, Some(key_length), None, None)
+    create_queue(lib_path, name, Some(key_length), None, None, None)
 }
 /// Explicit immutable entry-length limit for a new sled FIFO or keyed queue.
 /// Existing parameterless constructors retain their legacy behavior.
@@ -125,7 +129,7 @@ pub fn crtdtaq_bounded(
     key_length: Option<usize>,
     maximum: usize,
 ) -> Result<DataQueue, DtaqError> {
-    create_queue(lib_path, name, key_length, Some(maximum), None)
+    create_queue(lib_path, name, key_length, Some(maximum), None, None)
 }
 
 /// Optional entry-length bound with an explicit immutable live-entry capacity.
@@ -142,6 +146,26 @@ pub fn crtdtaq_with_capacity(
         key_length,
         entry_maximum,
         Some(maximum_entries),
+        None,
+    )
+}
+
+/// Explicit bounded entry count and aggregate live-payload byte capacity.
+pub fn crtdtaq_with_byte_capacity(
+    lib_path: &Path,
+    name: &str,
+    key_length: Option<usize>,
+    entry_maximum: Option<usize>,
+    maximum_entries: usize,
+    maximum_bytes: usize,
+) -> Result<DataQueue, DtaqError> {
+    create_queue(
+        lib_path,
+        name,
+        key_length,
+        entry_maximum,
+        Some(maximum_entries),
+        Some(maximum_bytes),
     )
 }
 
@@ -151,9 +175,11 @@ fn create_queue(
     key_length: Option<usize>,
     entry_maximum: Option<usize>,
     entry_capacity: Option<usize>,
+    byte_capacity: Option<usize>,
 ) -> Result<DataQueue, DtaqError> {
     limits::validate(entry_maximum)?;
     capacity::validate(entry_capacity)?;
+    byte_capacity::validate(byte_capacity, entry_capacity)?;
     if key_length.is_some_and(|n| !(1..=256).contains(&n)) {
         return Err(DtaqError::InvalidType(
             "Key length must be 1..256 bytes".into(),
@@ -201,6 +227,9 @@ fn create_queue(
     if let Some(maximum) = entry_capacity {
         write_u32_attr(&target, capacity::ATTRIBUTE, maximum as u32)?;
     }
+    if let Some(maximum) = byte_capacity {
+        write_u32_attr(&target, byte_capacity::ATTRIBUTE, maximum as u32)?;
+    }
     catalog_object(&target, "*DTAQ", Some("DTAQ"), Some("Data queue"))?;
     write_storage_backend(&target, backend)?;
     write_u32_attr(
@@ -218,6 +247,7 @@ fn create_queue(
         key_length,
         entry_maximum,
         entry_capacity,
+        byte_capacity,
         path: target,
         name: name.to_string(),
         backend,
@@ -234,6 +264,7 @@ impl DataQueue {
         let key_length = keyed::length(path)?;
         let entry_maximum = limits::read(path)?;
         let entry_capacity = capacity::read(path)?;
+        let byte_capacity = byte_capacity::read(path, entry_capacity)?;
         let format = crate::storage::read_u32_attr(path, L400_DATA_FORMAT_VERSION_ATTR)?;
         if (key_length.is_some() && format != Some(2))
             || (key_length.is_none() && format.is_some_and(|v| v != L400_DATA_FORMAT_VERSION))
@@ -260,6 +291,7 @@ impl DataQueue {
             key_length,
             entry_maximum,
             entry_capacity,
+            byte_capacity,
             health,
             path: path.to_path_buf(),
             name: path

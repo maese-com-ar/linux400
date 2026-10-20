@@ -189,6 +189,7 @@ impl DataQueue {
         }
         self.check_entry_definition()?;
         self.check_capacity_definition()?;
+        self.check_byte_capacity_definition()?;
         self.capacity_count()?;
         Ok(guard)
     }
@@ -220,7 +221,7 @@ impl DataQueue {
             return Err(DtaqError::Cancelled);
         }
         self.check_entry_length(data.len())?;
-        self.require_entry_space()?;
+        self.require_entry_space(data.len())?;
         let effect = (|| {
             let id = db.generate_id()?;
             let mut stored = key.to_vec();
