@@ -33,6 +33,9 @@ pub struct StrSeu {
     undo_snapshot: Option<Vec<String>>,
     find_mode: bool,
     goto_mode: bool,
+    column_mode: bool,
+    overwrite: bool,
+    cobol_fixed: bool,
     prompt_buffer: String,
     find_term: String,
     pending_discard: Option<DiscardAction>,
@@ -85,6 +88,9 @@ impl StrSeu {
             undo_snapshot: None,
             find_mode: false,
             goto_mode: false,
+            column_mode: false,
+            overwrite: false,
+            cobol_fixed: false,
             prompt_buffer: String::new(),
             find_term: String::new(),
             pending_discard: None,
@@ -260,7 +266,35 @@ impl StrSeu {
 
     fn compile_command(&self) -> Option<String> {
         let (library, file, member) = self.member_parts()?;
-        super::source_compile::command(library, file, member, &self.member_type())
+        let command = super::source_compile::command(library, file, member, &self.member_type())?;
+        Some(if self.is_cobol() {
+            format!("{command} SRCFMT({})", self.cobol_format())
+        } else {
+            command
+        })
+    }
+
+    fn is_cobol(&self) -> bool {
+        matches!(
+            self.member_type().to_ascii_uppercase().as_str(),
+            "CBL" | "CBLLE" | "COB" | "COBOL"
+        )
+    }
+
+    fn cobol_format(&self) -> &'static str {
+        if self.cobol_fixed { "*FIXED" } else { "*FREE" }
+    }
+
+    fn fixed_columns_available(&mut self) -> bool {
+        if ascii_columns(&self.lines[self.cursor_row]) {
+            true
+        } else {
+            self.status_msg = Some(
+                "CPF0006 Column editing requires ASCII without tabs or controls; use Insert mode."
+                    .into(),
+            );
+            false
+        }
     }
 
     fn run_toolchain_command(&mut self, command: String) {
@@ -451,6 +485,30 @@ impl StrSeu {
         }
     }
 
+    fn go_to_column(&mut self) {
+        if !self.fixed_columns_available() {
+            return;
+        }
+        let value = self.prompt_buffer.trim();
+        let column = value
+            .bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| value.parse::<usize>().ok())
+            .flatten()
+            .filter(|c| *c > 0 && *c <= 65537 && *c <= self.lines[self.cursor_row].len() + 1);
+        match column {
+            Some(column) => {
+                self.cursor_col = column - 1;
+                self.status_msg = Some(format!("Column {column}."));
+            }
+            None => {
+                self.status_msg = Some(
+                    "CPF0006 Column must be within the existing line or its end (1..65537).".into(),
+                )
+            }
+        }
+    }
+
     fn ensure_cursor_in_bounds(&mut self) {
         self.cursor_row = self.cursor_row.min(self.lines.len().saturating_sub(1));
         let line_len = self
@@ -488,6 +546,10 @@ fn diagnostic_column(line: &str, column: Option<usize>) -> usize {
         .unwrap_or(0)
 }
 
+fn ascii_columns(line: &str) -> bool {
+    line.is_ascii() && !line.chars().any(char::is_control)
+}
+
 impl Default for StrSeu {
     fn default() -> Self {
         Self::from_member_spec(
@@ -513,6 +575,7 @@ impl Screen for StrSeu {
             ),
             "Arrows move the cursor; Page Up/Down scrolls the source.".into(),
             "F13 goes to a line; F16 finds text and wraps to the beginning.".into(),
+            "F19 positions within an ASCII line (including its end); it never pads source.".into(),
         ];
         if !self.read_only {
             help.extend(
@@ -520,6 +583,9 @@ impl Screen for StrSeu {
                     "Enter splits a line; Backspace/Delete joins or removes text.",
                     "F3 saves and returns. A failed save keeps the editor open.",
                     "F14 saves and compiles; Ctrl+Z restores the edit snapshot.",
+                    "Insert toggles INS/OVR. OVR replaces or blanks ASCII cells without shifting the suffix.",
+                    "OVR rejects Unicode/tabs/controls; Enter still splits a line. INS preserves normal text editing.",
+                    "F8 selects COBOL *FREE/*FIXED for this editor's F14; the choice is not stored in member attributes.",
                     "F5 reloads; F12 returns without saving, after confirming changes.",
                     "On the discard prompt, Enter confirms and F12 keeps editing.",
                 ]
@@ -551,14 +617,20 @@ impl Screen for StrSeu {
             3,
             2,
             format!(
-                "Line {:04}.00   Column {:03}   {}",
+                "Line {:04}.00   Column {:03}   {}{}   {}",
                 self.cursor_row + 1,
                 self.lines[self.cursor_row][..self.cursor_col].width() + 1,
+                if self.overwrite { "OVR" } else { "INS" },
+                if self.is_cobol() {
+                    format!(" {}", self.cobol_format())
+                } else {
+                    String::new()
+                },
                 if self.modified { "Modified" } else { "" }
             ),
             STYLE_NORMAL,
         );
-        if self.find_mode || self.goto_mode {
+        if self.find_mode || self.goto_mode || self.column_mode {
             let mut visible = String::new();
             let mut width = 0;
             let limit = usize::from(area.width.saturating_sub(16));
@@ -570,20 +642,23 @@ impl Screen for StrSeu {
                 visible.insert(0, character);
                 width += character_width;
             }
+            let label = if self.find_mode {
+                "Find"
+            } else if self.goto_mode {
+                "Go to line"
+            } else {
+                "Column"
+            };
             classic::line(
                 frame,
                 area,
                 4,
                 2,
-                format!(
-                    "{}> {}",
-                    if self.find_mode { "Find" } else { "Go to line" },
-                    visible
-                ),
+                format!("{label}> {visible}"),
                 STYLE_INPUT_ACTIVE,
             );
             frame.set_cursor_position((
-                area.x + 2 + if self.find_mode { 6 } else { 12 } + width as u16,
+                area.x + 2 + label.len() as u16 + 2 + width as u16,
                 area.y + 4,
             ));
         }
@@ -602,6 +677,10 @@ impl Screen for StrSeu {
         } else if column >= self.horizontal_scroll + width {
             self.horizontal_scroll = column + 1 - width;
         }
+        let ruler: String = (self.horizontal_scroll..self.horizontal_scroll + width)
+            .map(|column| char::from(b'0' + ((column + 1) % 10) as u8))
+            .collect();
+        classic::line(frame, area, 5, 9, ruler, STYLE_NORMAL);
         self.render_editor(frame, editor);
         self.render_status(
             frame,
@@ -643,22 +722,26 @@ impl Screen for StrSeu {
         }
         self.status_msg = None;
 
-        if self.find_mode || self.goto_mode {
+        if self.find_mode || self.goto_mode || self.column_mode {
             return match key.code {
                 KeyCode::Enter => {
                     if self.find_mode {
                         self.find_next();
-                    } else {
+                    } else if self.goto_mode {
                         self.go_to_line();
+                    } else {
+                        self.go_to_column();
                     }
                     self.find_mode = false;
                     self.goto_mode = false;
+                    self.column_mode = false;
                     self.prompt_buffer.clear();
                     ScreenResult::none()
                 }
                 KeyCode::F(12) | KeyCode::Esc => {
                     self.find_mode = false;
                     self.goto_mode = false;
+                    self.column_mode = false;
                     self.prompt_buffer.clear();
                     ScreenResult::none()
                 }
@@ -683,7 +766,9 @@ impl Screen for StrSeu {
                 KeyCode::Enter
                     | KeyCode::Backspace
                     | KeyCode::Delete
+                    | KeyCode::Insert
                     | KeyCode::Char(_)
+                    | KeyCode::F(8)
                     | KeyCode::F(14)
                     | KeyCode::F(17)
             )
@@ -742,6 +827,36 @@ impl Screen for StrSeu {
                 self.goto_mode = true;
                 self.prompt_buffer.clear();
                 self.status_msg = Some("Go to line:".to_string());
+                ScreenResult::none()
+            }
+            KeyCode::F(19) => {
+                self.column_mode = true;
+                self.prompt_buffer.clear();
+                self.status_msg = Some("Column:".into());
+                ScreenResult::none()
+            }
+            KeyCode::Insert => {
+                self.overwrite = !self.overwrite;
+                self.status_msg = Some(
+                    if self.overwrite {
+                        "OVR: ASCII cells; Delete/Backspace blank without shifting."
+                    } else {
+                        "INS: typed text inserts and shifts the suffix."
+                    }
+                    .into(),
+                );
+                ScreenResult::none()
+            }
+            KeyCode::F(8) => {
+                self.status_msg = Some(if self.is_cobol() {
+                    self.cobol_fixed = !self.cobol_fixed;
+                    format!(
+                        "COBOL source format {}; F14 uses this choice.",
+                        self.cobol_format()
+                    )
+                } else {
+                    "Source format selection applies only to COBOL.".into()
+                });
                 ScreenResult::none()
             }
             KeyCode::F(16) => {
@@ -809,6 +924,15 @@ impl Screen for StrSeu {
                 ScreenResult::none()
             }
             KeyCode::Backspace => {
+                if self.overwrite {
+                    if self.fixed_columns_available() && self.cursor_col > 0 {
+                        self.begin_edit();
+                        self.cursor_col -= 1;
+                        self.lines[self.cursor_row]
+                            .replace_range(self.cursor_col..self.cursor_col + 1, " ");
+                    }
+                    return ScreenResult::none();
+                }
                 self.begin_edit();
                 if self.cursor_col > 0 {
                     self.cursor_col = self.previous_column();
@@ -822,6 +946,16 @@ impl Screen for StrSeu {
                 ScreenResult::none()
             }
             KeyCode::Delete => {
+                if self.overwrite {
+                    if self.fixed_columns_available()
+                        && self.cursor_col < self.lines[self.cursor_row].len()
+                    {
+                        self.begin_edit();
+                        self.lines[self.cursor_row]
+                            .replace_range(self.cursor_col..self.cursor_col + 1, " ");
+                    }
+                    return ScreenResult::none();
+                }
                 self.begin_edit();
                 if self.cursor_col < self.lines[self.cursor_row].len() {
                     self.lines[self.cursor_row].remove(self.cursor_col);
@@ -832,13 +966,30 @@ impl Screen for StrSeu {
                 ScreenResult::none()
             }
             KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                if self.overwrite {
+                    if !self.fixed_columns_available() {
+                        return ScreenResult::none();
+                    }
+                    if !c.is_ascii() || c.is_control() {
+                        self.status_msg = Some(
+                            "CPF0006 Overwrite requires printable ASCII input; use Insert mode."
+                                .into(),
+                        );
+                        return ScreenResult::none();
+                    }
+                }
                 self.begin_edit();
                 let ch = if self.member_type() == "CLP" {
                     c.to_ascii_uppercase()
                 } else {
                     c
                 };
-                self.lines[self.cursor_row].insert(self.cursor_col, ch);
+                if self.overwrite && self.cursor_col < self.lines[self.cursor_row].len() {
+                    self.lines[self.cursor_row]
+                        .replace_range(self.cursor_col..self.cursor_col + 1, &ch.to_string());
+                } else {
+                    self.lines[self.cursor_row].insert(self.cursor_col, ch);
+                }
                 self.cursor_col += ch.len_utf8();
                 ScreenResult::none()
             }
@@ -888,7 +1039,7 @@ impl StrSeu {
             })
             .collect::<Vec<_>>();
         frame.render_widget(Paragraph::new(lines).style(STYLE_NORMAL), area);
-        if !self.find_mode && !self.goto_mode {
+        if !self.find_mode && !self.goto_mode && !self.column_mode {
             let cursor_x = area.x
                 + 8
                 + (self.lines[self.cursor_row][..self.cursor_col]
@@ -917,7 +1068,7 @@ impl StrSeu {
                 .render(frame, area);
             return;
         }
-        if self.find_mode || self.goto_mode {
+        if self.find_mode || self.goto_mode || self.column_mode {
             HelpBar::new()
                 .actions(vec![
                     HelpAction::new("Enter", "Confirm"),
@@ -931,6 +1082,7 @@ impl StrSeu {
                 .actions(vec![
                     HelpAction::new("F3", "Exit"),
                     HelpAction::new("F13", "Line"),
+                    HelpAction::new("F19", "Column"),
                     HelpAction::new("F16", "Find"),
                     HelpAction::new("F12", "Cancel"),
                 ])
@@ -944,9 +1096,12 @@ impl StrSeu {
                 HelpAction::new("F5", "Reload"),
                 HelpAction::new("F13", "Line"),
                 HelpAction::new("F14", "Compile"),
-                HelpAction::new("F15", "Next diag"),
-                HelpAction::new("F18", "Prev diag"),
+                HelpAction::new("F15", "Next"),
+                HelpAction::new("F18", "Prev"),
                 HelpAction::new("F16", "Find"),
+                HelpAction::new("Ins", "Mode"),
+                HelpAction::new("F19", "Column"),
+                HelpAction::new("F8", "Format"),
                 HelpAction::new("Ctrl-Z", "Undo"),
                 HelpAction::new("F12", "Cancel"),
             ])
@@ -956,6 +1111,119 @@ impl StrSeu {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn overwrite_blanks_without_shifting_and_undo_restores_source() {
+        use super::*;
+        let mut editor =
+            StrSeu::from_member_spec("QGPL", "SRC", "M.CBL", ScreenId::WrkMbrPdm, None);
+        editor.lines = vec!["123456 ABCD".into(), "NEXT".into()];
+        editor.cursor_col = 7;
+        for code in [
+            KeyCode::Insert,
+            KeyCode::Char('Z'),
+            KeyCode::Delete,
+            KeyCode::Backspace,
+        ] {
+            editor.handle_key(KeyEvent::from(code));
+        }
+        assert_eq!(editor.lines, ["123456   CD", "NEXT"]);
+        assert_eq!(editor.cursor_col, 7);
+        editor.handle_key(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL));
+        assert_eq!(editor.lines, ["123456 ABCD", "NEXT"]);
+        editor.cursor_row = 1;
+        editor.cursor_col = 0;
+        editor.handle_key(KeyEvent::from(KeyCode::Backspace));
+        assert_eq!(editor.lines, ["123456 ABCD", "NEXT"]);
+        editor.cursor_col = 4;
+        editor.handle_key(KeyEvent::from(KeyCode::Delete));
+        assert_eq!(editor.lines.len(), 2);
+    }
+
+    #[test]
+    fn ambiguous_columns_and_input_fail_before_edit_but_unicode_insert_still_works() {
+        use super::*;
+        for source in ["éTAIL", "A\tTAIL", "ABC"] {
+            let mut editor =
+                StrSeu::from_member_spec("QGPL", "SRC", "M.CBL", ScreenId::WrkMbrPdm, None);
+            editor.lines = vec![source.into()];
+            editor.handle_key(KeyEvent::from(KeyCode::Insert));
+            editor.handle_key(KeyEvent::from(KeyCode::Char('界')));
+            assert_eq!(editor.lines[0], source);
+            assert!(!editor.modified);
+            if source != "ABC" {
+                editor.handle_key(KeyEvent::from(KeyCode::Delete));
+                assert_eq!(editor.lines[0], source);
+                assert!(!editor.modified);
+            }
+            editor.handle_key(KeyEvent::from(KeyCode::Insert));
+            editor.handle_key(KeyEvent::from(KeyCode::Char('界')));
+            assert!(editor.lines[0].starts_with('界'));
+        }
+    }
+
+    #[test]
+    fn column_prompt_preserves_source_and_aligns_scrolled_ruler_at80columns() {
+        use super::*;
+        use ratatui::{
+            Terminal,
+            backend::{Backend, TestBackend},
+        };
+        let mut editor =
+            StrSeu::from_member_spec("QGPL", "SRC", "M.CBL", ScreenId::WrkMbrPdm, None);
+        editor.lines = vec!["X".repeat(150)];
+        for input in ["0", "151x", "152", "65538", "999999999999999999999999"] {
+            editor.handle_key(KeyEvent::from(KeyCode::F(19)));
+            for c in input.chars() {
+                editor.handle_key(KeyEvent::from(KeyCode::Char(c)));
+            }
+            editor.handle_key(KeyEvent::from(KeyCode::Enter));
+            assert_eq!(editor.cursor_col, 0);
+            assert!(!editor.modified);
+        }
+        editor.handle_key(KeyEvent::from(KeyCode::F(19)));
+        for c in "111".chars() {
+            editor.handle_key(KeyEvent::from(KeyCode::Char(c)));
+        }
+        editor.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(editor.cursor_col, 110);
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|f| editor.render(f)).unwrap();
+        assert_eq!(terminal.backend().buffer()[(9, 5)].symbol(), "2");
+        assert_eq!(terminal.backend_mut().get_cursor_position().unwrap().x, 78);
+        assert_eq!(editor.lines[0], "X".repeat(150));
+        assert!(!editor.modified);
+    }
+
+    #[test]
+    fn explicit_cobol_compile_format_is_editor_local_and_other_types_are_unchanged() {
+        use super::*;
+        let mut editor =
+            StrSeu::from_member_spec("QGPL", "SRC", "M.CBL", ScreenId::WrkMbrPdm, None);
+        assert!(editor.compile_command().unwrap().ends_with("SRCFMT(*FREE)"));
+        editor.handle_key(KeyEvent::from(KeyCode::F(8)));
+        assert!(
+            editor
+                .compile_command()
+                .unwrap()
+                .ends_with("SRCFMT(*FIXED)")
+        );
+        assert!(!editor.modified);
+        editor.source_type = Some("C".into());
+        editor.handle_key(KeyEvent::from(KeyCode::F(8)));
+        assert!(!editor.compile_command().unwrap().contains("SRCFMT"));
+        editor.read_only = true;
+        for code in [
+            KeyCode::Insert,
+            KeyCode::F(8),
+            KeyCode::F(14),
+            KeyCode::Char('X'),
+        ] {
+            editor.handle_key(KeyEvent::from(code));
+        }
+        assert!(!editor.overwrite);
+        assert!(!editor.modified);
+    }
+
     #[test]
     fn diagnostic_columns_do_not_guess_unicode_tabs_or_invalid_byte_offsets() {
         assert_eq!(super::diagnostic_column(" return bad;", Some(9)), 8);

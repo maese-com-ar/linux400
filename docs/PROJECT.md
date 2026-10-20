@@ -1,5 +1,11 @@
 # Linux/400 — Estado del producto
 
+[D07Z](architecture/D07Z-seu-fixed-columns.md) cubre edición acotada por columnas
+en SEU: INS/OVR, borrado sin desplazar el sufijo ASCII, posicionamiento y regla.
+F8 selecciona *FREE/*FIXED COBOL para F14 en ese editor, con guardado autorizado
+y revisión vigente. PDM conserva su formato predeterminado; opciones generales,
+comandos de línea, registros con fecha/secuencia y F07 completo siguen parciales.
+
 [D07Y](architecture/D07Y-compiler-source-diagnostics.md) añade diagnósticos
 acotados de los compiladores C/CL/COBOL, con miembro/ID/SHA y línea/columna,
 y navegación F15/F18 desde PDM/SEU en la misma sesión autenticada. Revalida

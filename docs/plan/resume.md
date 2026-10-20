@@ -1,5 +1,52 @@
 # Punto de reanudación
 
+## D07Z — Edición fija por columnas y formato COBOL, 20/10/2026, sólo local
+
+Base6976a48c8124176016ef29190ace2a6126f701e0,
+tree2561b6c0cbf05a84fdaf76a6218ec5619f6287b0,662archivos, limpio. Revisados
+maestro F07/R08, matriz original F05-F13, PROJECT, contratos y evidencia D07Y;
+no se reabren diagnósticos/módulos como ausentes. Faltante elegido: edición por
+columnas para formatos fijos y opción de compilación. Baseline real de SEU
+demostró Insert ignorado y desplazamiento del sufijo; binario preservado.
+
+[D07Z](../architecture/D07Z-seu-fixed-columns.md): Insert alterna INS/OVR;
+OVR reemplaza/blanquea celdas ASCII sin desplazar sufijo ni unir filas. Rechaza
+Unicode/tabs/controles ambiguos antes de editar, conserva edición UTF8 en INS.
+F19 posiciona columna existente/end1..65537 sin padding ni modificación, con
+validación y F12. Regla alineada al scroll y modo visibles; ayuda80x24 completa.
+F8 alterna COBOL *FREE/*FIXED sólo en ese editor; F14 guarda con revisión/autoridad
+y envía SRCFMT explícito al comando existente. Otros tipos/PDM sin cambio de
+contrato; no attrs persistidos ni inferencia/reintento/fallback/compile automático.
+
+PASS1129Rust distintos (4nuevos)/90Python/fmt/build/Clippy/terminal,33checks
+nativos nuevos de cursor/columnas/INS/OVR/borrado/end/Unicode/tab/read-only/
+undo/descarte/bounds. GnuCOBOL real compila fuente fija editada y CALL la ejecuta
+en el mismo job; libre/C útiles. Falla fija conserva PGM anterior y diagnóstico
+D07Y navegable; revisión obsoleta/auth sintética propia/desconexión impiden
+guardar/compilar y conservan buffer. D07Y41 y compilación servicio86 PASS.
+RC42.557s PASS;16artefactos conservaron sus hashes. Evidencia en VALIDATION.json.
+Ningún gate final falló; baseline
+de funcionalidad faltante registrado por separado. No repeat de módulos nativos
+sin cambio, contenedores/PG, restores viejos ni batch35s.
+
+71archivos/67checkpoints previos/78copias binarias (62anteriores+15actuales+
+probe baseline) preservados,6976a48/historia/bd45189/fuentes/índices intactos;
+54commits originales faltantes siguen faltantes. Reserva256MiB; copia209149838
+bytes dejó845824000antes del baseline, por encima del presupuesto605028352.
+Nueva restauración sólo fullbase+delta actual. Metadata79/política2.6/tipos/CABI/
+lock/dependencias sin cambio; auditoría previa20/10 retenida como evidencia
+fechada con versiones pendientes, sin descarga ni nueva consulta remota.
+
+F07/R08 no completo: comandos de línea/registros fecha-secuencia/opciones
+restantes/referencias/depuración/ABI/ILE/byref/SRVPGM/activación/RPG/SQL/DSPF/PRTF/
+aplicación siguen parciales. Resto original F05-F13 tampoco cerrado. No v2 extra.
+Mismo linux400 Cloud; sin GitHub/API/cuotas/fetch/push/PR/CI/auth retry por401,
+otras credenciales/identidad/ruta, merge/tag/deploy, contenedores/instalar/host/
+seguridad/accesos/Andrex. PR17 draft/develop última verificación; descripción
+PATCH previa no intentada, pendiente. ARM64 protegido/CPYOBJ/RestrictSUIDSGID/
+root0/foreignUID/full/BPF/LSM/ZFS/cgroups/PG actual/ISO auth+C+jobs+install+persist+
+reboot/Oracle/LLVM no ejecutados. Oracle CI manual sin dispatch.
+
 ## D07Y — Diagnóstico navegable de compilación, 20/10/2026, sólo local
 
 Base verificada a1238372716e94fc73c5687cc9e707bafd3e232a,
