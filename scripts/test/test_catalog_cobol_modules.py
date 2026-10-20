@@ -89,6 +89,11 @@ def main():
             call('CRTCMOD', 'MODULE(QGPL/BRIDGE)', 'SRCFILE(QGPL/MSRC)', 'SRCMBR(BRIDGE)'); call('CRTCLMOD', 'MODULE(QGPL/CLMOD)', 'SRCFILE(QGPL/MSRC)', 'SRCMBR(CLMOD)', 'ENTRY(L400CL_AUTH)')
             program(); bound = runtime.root / 'QGPL/BOUND'; fields = manifest(bound)
             check('actual mixed catalog C/CL/CBL binding executes exact references runtime and handled CPF in caller job', usable() and call('RTVDTAARA', 'DTAARA(QGPL/MODFLAG)')['message'] == '7')
+            call('CRTCBLMOD', 'MODULE(QGPL/CASEMOD)', 'SRCFILE(qgpl/msrc)', 'SRCMBR(escape)')
+            case_record = manifest(runtime.root / 'QGPL/CASEMOD')
+            check('lowercase source lookup records the resolved canonical source exactly like its input snapshot', case_record['source'] == case_record['input_0_source'] == 'QGPL/MSRC(ESCAPE)')
+            call('CRTCBLPGM', 'PGM(QGPL/CASEBOUND)', 'SRCFILE(qgpl/msrc)', 'SRCMBR(main)', 'INCSRCFILE(qgpl/msrc)', 'INCSRCMBR(packed)', 'MODULE(' + default_modules.replace('QGPL/ESCAPE', 'QGPL/CASEMOD') + ')')
+            check('lowercase main/include and authenticated module refs bind and execute using canonical construction identity', manifest(runtime.root / 'QGPL/CASEBOUND')['source'] == 'QGPL/MSRC(MAIN)' and usable('CASEBOUND'))
             check('program captures ordered module identity bytes ABI and complete COBOL descriptor SHA without invented entry', fields['module_count'] == '4' and fields['module_1_object'] == 'QGPL/ADJUST' and fields['module_1_id'] == os.getxattr(first, 'user.l400.id').decode() and fields['module_1_sha256'] == digest(first) and fields['module_1_abi'] == 'gnucobol-native' and fields['module_1_descriptor_sha256'] == hashlib.sha256(os.getxattr(first, 'user.l400.toolchain.manifest')).hexdigest() and 'module_1_entry' not in fields and fields['module_3_entry'] == 'L400CL_AUTH')
             viewed = call('DSPPGM', 'PGM(QGPL/BOUND)'); rows = viewed['tables'][2]['rows']
             check('DSPPGM retains nine columns and shows CBL descriptor with empty entry and existing CL entry', len(viewed['tables'][2]['columns']) == 9 and rows[1][6] == 'gnucobol-native' and rows[1][7] is None and rows[1][8] == fields['module_1_descriptor_sha256'] and rows[3][7] == 'L400CL_AUTH')

@@ -393,7 +393,7 @@ impl Toolchain {
                 attribute,
                 text,
                 compiler,
-                source: &format!("{source_file}({member})"),
+                source: &source.reference,
                 command,
                 inputs: input_manifest.as_deref(),
             },

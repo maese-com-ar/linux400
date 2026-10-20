@@ -1,5 +1,33 @@
 # Punto de reanudación
 
+## Corrección final D07X — Referencias fuente canónicas, 20/10/2026
+
+El incremento1d628142e8fc233addf23ceb55c01eac0a59619a quedó probado/publicado y
+preservado. Antes del handoff, revisión dirigida reprodujo un defecto real con
+SRCFILE(qgpl/casesr) SRCMBR(sub): creación correcta pero constructor source en
+minúsculas discrepaba de input0 canónico, y binder rechazaba el registro.
+Ahora todos los constructores autenticados usan source.reference ya resuelto,
+igual al listing/snapshot. No se relaja igualdad de descriptor ni se reparan
+attrs existentes; recompilar explícitamente produce registro consistente.
+
+PASS actual1122Rust/90Python/fmt/build/Clippy/terminal, native50 (dos casos
+nuevos reales de creación/main/includes en minúsculas), Ccatalog34/CLcatalog39/
+DSPPGM41/cacheglibc5 y RC42.059s. Doce hashes constantes después de RC,48copias
+binarias anteriores preservadas. Source/meta de clientes8 y CLIproducer70 no
+cambiaron: evidencia previa1d se conserva con hashes/copias históricas precisos,
+sin relabel como corrida nueva. Tests repetidos sólo por cambio real de producto;
+no batch35s ni restores viejos. VALIDATION.json de catalog-cobol-canonical-source-20261020
+separa validación final50 de la inicial48. BaselineLOWERCASE y logs conservados.
+
+69archivos/65checkpoints previos,1d/historia/bd45189/fuentes/índices intactos;
+54commits históricos faltantes siguen faltantes. Nueva restauración sólo del
+checkpoint final desde fullbase+delta. Reserva256MiB. Metadata79/política2.6/
+tipos/CABI/lock/dependencias sin cambio. Misma WIP draftPR17/develop por FF
+revisado, no force/merge/main/tag/release/CI ni known403retry. Sin instalar/
+contenedores/host/seguridad/credenciales/accesos/Andrex. F05–F13 y límites ABI/
+servicios/activación/plataforma no se declaran completos; Oracle/full/ARM64/PG/
+ISO/instalación/auth/C/jobs/persist/reboot/root0/foreignUID siguen no ejecutados.
+
 ## Continuación D07X — Módulos COBOL autenticados, 20/10/2026
 
 Base d8235e0a9d8c8b8fd752c522585f05cb4d8ee0dc/tree9df03d4373607e678520cab6e0ee5e56a8ac551a,

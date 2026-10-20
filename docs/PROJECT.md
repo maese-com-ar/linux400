@@ -2,7 +2,8 @@
 
 [D07X](architecture/D07X-catalog-cobol-modules.md), metadata79, añade
 `CRTCBLMOD` autenticado con fuentes/COPY/formatos capturados y binding estático
-C/CL/COBOL explícito en `CRTCBLPGM`. Revalida identidad, autoridad, descriptor,
+C/CL/COBOL explícito en `CRTCBLPGM`, con referencias fuente canónicas también
+para entrada en minúsculas. Revalida identidad, autoridad, descriptor,
 fuentes y destino; conserva la generación anterior ante fallos. ABI nativa
 GnuCOBOL acotada, sin cerrar ABI general/ILE/SRVPGM/activación ni F07 completo.
 

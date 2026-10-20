@@ -8,6 +8,12 @@ COBOL-main catalog module binding were absent.
 
 ## Commands and collection
 
+Constructor source references use the already resolved canonical source identity,
+matching input0 and the listing. Lowercase input/main/include names compile and
+bind without relaxing descriptor equality. The intermediate1d62814 raw-reference
+case mismatch was reproduced and corrected; existing inconsistent records require
+an explicit rebuild, not an attribute repair or automatic adoption.
+
 `CRTCBLMOD MODULE(LIB/NAME) SRCFILE(LIB/SRC) SRCMBR(MEMBER)` supports explicit
 REPLACE, TEXT, SRCFMT(*FREE|*FIXED), declared INCSRCFILE/INCSRCMBR copybooks and
 held OUTPUT(*PRINT)/OUTQ compiler listings. MODULE names the new object; PGM and
@@ -82,7 +88,7 @@ service CALL tests; no host library/install/security/access change follows.
 ## Cloud evidence, 2026-10-20
 
 PASS1122distinctRust (three new record/projection units included),90Python,
-format/build/Clippy/terminal80x24. Final native48 covers free/fixed/COPY, four
+format/build/Clippy/terminal80x24. Final native50 covers canonical lowercase creation/binding and free/fixed/COPY, four
 mixed C/CL/CBL modules and exact native reference updates, shared job/runtime,
 explicit CPF and CL continuation, failed/valid module replacement, actual bound
 COBOL link-failure replacement preserving usable program/all attrs, records,
@@ -92,10 +98,13 @@ synthetic changes to descriptor/provenance/module bytes/ID/authority, main/inclu
 source IDs/authority, command schema or existing target; forged worker attrs are
 ignored. None proves foreign-UID or host/kernel enforcement.
 
-Affected regressions pass: Ccatalog34/CLcatalog39, DSPPGM41, nativeCOBOL70,
-named29/jobs44/audit31/severity32/selection23/operator11/retention12/policy21 and
-cached C/GnuCOBOL5. RC42.800s preserves12current artifact hashes. The36older binary
-copies and all68previous archives/64checkpoints, original sources/index/history
+Current affected regressions pass: Ccatalog34/CLcatalog39/DSPPGM41 and cached
+C/GnuCOBOL5. RC42.059s preserves12current artifact hashes. Earlier metadata
+clients named29/jobs44/audit31/severity32/selection23/operator11/retention12/
+policy21 and nativeCOBOL70 passed at1d62814; metadata and CLI producer source are
+unchanged by the canonical-source fix. Their original evidence is retained with
+precise historical binary-copy/hash status, not relabelled fresh. The48older binary
+copies and all69previous archives/65checkpoints, original sources/index/history
 and bd45189 remain intact. Only the new cumulative delta is independently
 restored from the unchanged immutable fullbase.54historical missing commits
 remain missing. Reserve256MiB maintained.
