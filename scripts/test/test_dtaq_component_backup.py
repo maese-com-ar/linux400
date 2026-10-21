@@ -191,13 +191,20 @@ def main():
                 for library in ["QSYS", "QGPL"]:
                     shutil.copytree(source / library, destination / library, copy_function=shutil.copy2, ignore=lambda directory, names: [n for n in names if Path(directory) == source / "QGPL" and n in captures])
 
-            target = rt.directory / "restored"
             mismatch = rt.directory / "mismatch"
             copy_catalog(mismatch)
+            original_library_attrs = {name: os.getxattr(mismatch / "QGPL", name) for name in os.listxattr(mismatch / "QGPL")}
             os.setxattr(mismatch / "QGPL", "user.l400.text", b"synthetic changed library")
             operation("restore", "--root", mismatch, "--input", package, "--sha256", captures["BACKFIFO"]["sha256"], success=False)
             check("different independently restored library refuses publication", not (mismatch / "QGPL/BACKFIFO").exists())
-            copy_catalog(target)
+            # Restore only this fixture's injected mismatch and reuse the same
+            # independent catalog; a second full clone duplicates native PGMs.
+            if "user.l400.text" in original_library_attrs:
+                os.setxattr(mismatch / "QGPL", "user.l400.text", original_library_attrs["user.l400.text"])
+            else:
+                os.removexattr(mismatch / "QGPL", "user.l400.text")
+            target = mismatch
+            check("reviewed synthetic catalog restored exactly and reused without another clone", {name: os.getxattr(target / "QGPL", name) for name in os.listxattr(target / "QGPL")} == original_library_attrs and not (rt.directory / "restored").exists())
             collision = target / "QGPL/BACKFIFO"
             collision.symlink_to(rt.directory)
             operation("restore", "--root", target, "--input", package, "--sha256", captures["BACKFIFO"]["sha256"], success=False)

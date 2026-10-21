@@ -80,3 +80,12 @@ cubren recuperación independiente CHAR/LGL/DEC, C/CL/edición/reinicio sin DTAQ
 auxiliar;264regresiones y RC compuesto9.267sPASS. No SAVLIB ni otros objetos,
 coordinación DB/jobs/spool/writers,
 migración o aceptación real. Las demás filas continúan abiertas.
+
+[D05BS](../architecture/D05BS-spool-publication-boundary.md) corrige el backup
+frío spool/writers con catálogo pending y endurece publicación por generación,
+bytes exactos, FDs/nombres e inventario.24checks nativos recorren historial,
+writer explícito y reinicio sin replay;14fallas de frontera preservan staging.
+297regresiones y RC compuesto9.519sPASS; la fixture DTAQ evita otro clon y
+verifica su catálogo exacto.
+No restauración de catálogo/efectos externos/migración o checkpoint coordinado;
+las demás brechas de cada circuito siguen abiertas.

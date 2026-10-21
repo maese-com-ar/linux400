@@ -123,6 +123,13 @@ def main():
             source_effects = effects(source)
             check("capture rejects live runtime before creating output", "in use" in operation("capture", "--root", source, "--output", package, success=False).lower() and not package.exists())
             stop()
+            source_pending = source / ".catalog-pending/synthetic-backup-test"
+            source_pending.parent.mkdir(exist_ok=True)
+            source_pending.write_bytes(b"preserve pending catalog")
+            blocked = directory / "pending-source.json"
+            operation("capture", "--root", source, "--output", blocked, success=False)
+            check("pending source catalog blocks capture without repair or output", source_pending.read_bytes() == b"preserve pending catalog" and not blocked.exists() and (source / ".spool/state.json").read_bytes() == before)
+            source_pending.unlink()  # this private fixture's own marker only
             captured = operation("capture", "--root", source, "--output", package)
             checksum = captured["sha256"]
             check("capture private reviewed package and exact snapshot counts", package.stat().st_mode & 0o777 == 0o600 and hashlib.sha256(package.read_bytes()).hexdigest() == checksum and (captured["files"], captured["writers"], captured["queues"]) == (3, 1, 1))
@@ -170,6 +177,12 @@ def main():
             operation("restore", "--root", mismatch, "--input", package, "--sha256", checksum, success=False)
             check("changed catalog authority blocks restore without publishing spool", not (mismatch / ".spool").exists())
             copy_catalog(target)
+            target_pending = target / ".catalog-pending/synthetic-backup-test"
+            target_pending.parent.mkdir()
+            target_pending.write_bytes(b"preserve pending catalog")
+            operation("restore", "--root", target, "--input", package, "--sha256", checksum, success=False)
+            check("pending target catalog blocks restore without repair or partial spool", target_pending.read_bytes() == b"preserve pending catalog" and not (target / ".spool").exists())
+            target_pending.unlink()  # this private fixture's own marker only
             restored = operation("restore", "--root", target, "--input", package, "--sha256", checksum)
             restored_state = spool_state(target)
             saved = json.loads(before)

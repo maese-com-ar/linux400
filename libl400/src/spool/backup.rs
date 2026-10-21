@@ -11,6 +11,54 @@ use xattr::FileExt;
 const MAX_PACKAGE: u64 = 24 * 1024 * 1024;
 const MAX_ATTRIBUTES: usize = 1024 * 1024;
 
+type Stamp = (u64, u64, u32, u32, u32, u64, u64, i64, i64, i64, i64);
+fn stamp(m: &fs::Metadata) -> Stamp {
+    (
+        m.dev(),
+        m.ino(),
+        m.mode(),
+        m.uid(),
+        m.gid(),
+        m.nlink(),
+        m.len(),
+        m.mtime(),
+        m.mtime_nsec(),
+        m.ctime(),
+        m.ctime_nsec(),
+    )
+}
+fn same_directory(file: &fs::File, path: &Path) -> io::Result<()> {
+    let pinned = file.metadata()?;
+    let named = fs::symlink_metadata(path)?;
+    if !named.is_dir()
+        || named.file_type().is_symlink()
+        || (
+            pinned.dev(),
+            pinned.ino(),
+            pinned.uid(),
+            pinned.gid(),
+            pinned.mode(),
+        ) != (
+            named.dev(),
+            named.ino(),
+            named.uid(),
+            named.gid(),
+            named.mode(),
+        )
+    {
+        return Err(invalid("Spool component directory identity changed"));
+    }
+    Ok(())
+}
+fn absent(path: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        _ => Err(invalid(
+            "Component target must be absent; never overwrite or adopt",
+        )),
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Package {
@@ -62,7 +110,14 @@ fn read_private(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
     {
         return Err(invalid("Unsafe or oversized private backup/snapshot"));
     }
-    crate::persistence::read_bounded(f, limit)
+    let bytes = crate::persistence::read_bounded(&f, limit)?;
+    if stamp(&m) != stamp(&f.metadata()?)
+        || stamp(&m) != stamp(&fs::symlink_metadata(path)?)
+        || bytes.len() as u64 != m.len()
+    {
+        return Err(invalid("Private spool component file changed during read"));
+    }
+    Ok(bytes)
 }
 fn quiescent(s: &Snapshot) -> io::Result<()> {
     Store::validate_anchored(s, s.device, s.inode)?;
@@ -272,10 +327,18 @@ fn load(input: &Path, expected: &str) -> io::Result<(Package, Summary)> {
 }
 /// Capture leaves the source snapshot untouched and never reconciles claims.
 pub fn capture(root: &Path, output: &Path) -> io::Result<Summary> {
-    let _root_dir = private_dir(root)?;
+    capture_inner(root, output, |_| Ok(()))
+}
+fn capture_inner(
+    root: &Path,
+    output: &Path,
+    before_publish: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<Summary> {
+    let root_dir = private_dir(root)?;
     let _root_lease = crate::service::lock_catalog_root(root)?;
+    crate::service::require_component_catalog_ready(root)?;
     let dir = root.join(".spool");
-    private_dir(&dir)?;
+    let spool_dir = private_dir(&dir)?;
     let store = Store::open_for_catalog_recovery(&dir)?;
     quiescent(&store.state)?;
     let original = read_private(&dir.join("state.json"), MAX_BYTES)?;
@@ -303,16 +366,40 @@ pub fn capture(root: &Path, output: &Path) -> io::Result<Summary> {
         .parent()
         .ok_or_else(|| invalid("Backup parent required"))?;
     let parent_dir = private_dir(parent)?;
+    absent(output)?;
     let mut staged = tempfile::NamedTempFile::new_in(parent)?;
     staged.write_all(&b)?;
     staged.as_file().sync_all()?;
-    if read_private(&dir.join("state.json"), MAX_BYTES)? != original
-        || catalog(root, &p.state)? != p.catalog
-        || !identity_matches(&p)?
-    {
-        return Err(invalid("Source changed before component publication"));
+    let generation = stamp(&staged.as_file().metadata()?);
+    let publication = (|| -> io::Result<()> {
+        before_publish(staged.path())?;
+        same_directory(&root_dir, root)?;
+        same_directory(&spool_dir, &dir)?;
+        same_directory(&parent_dir, parent)?;
+        if generation != stamp(&staged.as_file().metadata()?)
+            || generation != stamp(&fs::symlink_metadata(staged.path())?)
+            || read_private(staged.path(), MAX_PACKAGE)? != b
+            || read_private(&dir.join("state.json"), MAX_BYTES)? != original
+            || catalog(root, &p.state)? != p.catalog
+            || !identity_matches(&p)?
+        {
+            return Err(invalid(
+                "Source or staged backup changed before component publication",
+            ));
+        }
+        crate::service::require_component_catalog_ready(root)?;
+        absent(output)?;
+        publish(staged.path(), output)
+    })();
+    if let Err(error) = publication {
+        let retained = staged.path().to_path_buf();
+        staged.disable_cleanup(true);
+        return Err(invalid(format!(
+            "Backup publication not acknowledged; staging preserved at {}. Inspect source, staging and target before retry: {error}",
+            retained.display()
+        )));
     }
-    publish(staged.path(), output)?;
+    staged.disable_cleanup(true);
     parent_dir.sync_all().map_err(|e| {
         invalid(format!(
             "Backup published; parent sync uncertain, inspect target: {e}"
@@ -343,18 +430,20 @@ fn publish(staged: &Path, target: &Path) -> io::Result<()> {
 /// Only explicit restore rebinds physical spool anchors. Normal opens remain
 /// strict. Catalog/history/identities are never manufactured or overwritten.
 pub fn restore(root: &Path, input: &Path, expected: &str) -> io::Result<Summary> {
+    restore_inner(root, input, expected, |_| Ok(()))
+}
+fn restore_inner(
+    root: &Path,
+    input: &Path,
+    expected: &str,
+    before_publish: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<Summary> {
     let (mut p, result) = load(input, expected)?;
     let root_dir = private_dir(root)?;
     let _root_lease = crate::service::lock_catalog_root(root)?;
+    crate::service::require_component_catalog_ready(root)?;
     let target = root.join(".spool");
-    match fs::symlink_metadata(&target) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        _ => {
-            return Err(invalid(
-                "Restore requires absent .spool; never overwrite or adopt history",
-            ));
-        }
-    }
+    absent(&target)?;
     if catalog(root, &p.state)? != p.catalog {
         return Err(invalid(
             "Restore requires independently restored identical OUTQ/library catalog",
@@ -363,7 +452,8 @@ pub fn restore(root: &Path, input: &Path, expected: &str) -> io::Result<Summary>
     let stage = tempfile::Builder::new()
         .prefix(".spool-restore-")
         .tempdir_in(root)?;
-    let m = stage.path().metadata()?;
+    let stage_dir = private_dir(stage.path())?;
+    let m = stage_dir.metadata()?;
     p.state.device = m.dev();
     p.state.inode = m.ino();
     Store::validate_anchored(&p.state, m.dev(), m.ino())?;
@@ -375,16 +465,44 @@ pub fn restore(root: &Path, input: &Path, expected: &str) -> io::Result<Summary>
         .write(true)
         .create_new(true)
         .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(stage.path().join("state.json"))?;
     f.write_all(&bytes)?;
     f.sync_all()?;
-    private_dir(stage.path())?.sync_all()?;
-    if catalog(root, &p.state)? != p.catalog || !identity_matches(&p)? {
-        return Err(invalid(
-            "Restore catalog/identity changed before publication",
-        ));
+    stage_dir.sync_all()?;
+    let generation = stamp(&f.metadata()?);
+    let stage_generation = stamp(&stage_dir.metadata()?);
+    let publication = (|| -> io::Result<()> {
+        before_publish(stage.path())?;
+        same_directory(&root_dir, root)?;
+        same_directory(&stage_dir, stage.path())?;
+        let state_path = stage.path().join("state.json");
+        let names = fs::read_dir(stage.path())?
+            .map(|entry| entry.map(|e| e.file_name()))
+            .collect::<io::Result<Vec<_>>>()?;
+        if names != [std::ffi::OsString::from("state.json")]
+            || stage_generation != stamp(&stage_dir.metadata()?)
+            || generation != stamp(&f.metadata()?)
+            || generation != stamp(&fs::symlink_metadata(&state_path)?)
+            || read_private(&state_path, MAX_BYTES)? != bytes
+            || catalog(root, &p.state)? != p.catalog
+            || !identity_matches(&p)?
+        {
+            return Err(invalid(
+                "Staged spool inventory/state or catalog/identity changed",
+            ));
+        }
+        crate::service::require_component_catalog_ready(root)?;
+        absent(&target)?;
+        publish(stage.path(), &target)
+    })();
+    if let Err(error) = publication {
+        let retained = stage.keep();
+        return Err(invalid(format!(
+            "Spool restore publication not acknowledged; staging preserved at {}. Inspect staging and destination before retry: {error}",
+            retained.display()
+        )));
     }
-    publish(stage.path(), &target)?;
     // TempDir's original path no longer exists. Forget its cleanup obligation:
     // the now-published target is unique durable state, even on sync failure.
     let _published = stage.keep();
@@ -517,6 +635,199 @@ mod tests {
             .unwrap();
         f.write_all(&b).unwrap();
         (p, digest(&b))
+    }
+    #[test]
+    fn pending_catalog_blocks_capture_and_restore_without_reconciliation() {
+        let (base, root, store, _, _) = fixture();
+        drop(store);
+        let input = base.path().join("backup.json");
+        let info = capture(&root, &input).unwrap();
+        let target = target(base.path(), &root);
+        let before = fs::read(root.join(".spool/state.json")).unwrap();
+        for directory in [&root, &target] {
+            fs::create_dir(directory.join(".catalog-pending")).unwrap();
+            fs::write(
+                directory.join(".catalog-pending/marker"),
+                b"preserve pending",
+            )
+            .unwrap();
+        }
+        assert!(capture(&root, &base.path().join("blocked.json")).is_err());
+        assert!(restore(&target, &input, &info.sha256).is_err());
+        assert!(!base.path().join("blocked.json").exists());
+        assert!(!target.join(".spool").exists());
+        assert_eq!(fs::read(root.join(".spool/state.json")).unwrap(), before);
+        for directory in [&root, &target] {
+            assert_eq!(
+                fs::read(directory.join(".catalog-pending/marker")).unwrap(),
+                b"preserve pending"
+            );
+        }
+    }
+    #[test]
+    fn capture_final_boundary_preserves_changed_backup_replaced_names_pending_and_collision() {
+        for fault in 0..5 {
+            let (base, root, store, _, _) = fixture();
+            drop(store);
+            let before = fs::read(root.join(".spool/state.json")).unwrap();
+            let output = base.path().join("backup.json");
+            let mut temporary = None;
+            let result = capture_inner(&root, &output, |stage| {
+                temporary = Some(stage.to_path_buf());
+                match fault {
+                    0 => fs::write(stage, b"preserve changed backup")?,
+                    1 => {
+                        fs::rename(stage, base.path().join(".held-backup"))?;
+                        fs::write(stage, b"preserve replacement")?;
+                    }
+                    2 => {
+                        fs::create_dir(root.join(".catalog-pending"))?;
+                        fs::write(root.join(".catalog-pending/marker"), b"pending")?;
+                    }
+                    3 => fs::write(&output, b"preserve collision")?,
+                    _ => {
+                        fs::rename(root.join(".spool"), root.join(".held-spool"))?;
+                        fs::create_dir(root.join(".spool"))?;
+                        fs::write(
+                            root.join(".spool/UNIQUE"),
+                            b"preserve replacement directory",
+                        )?;
+                    }
+                }
+                Ok(())
+            });
+            assert!(
+                result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("staging preserved")
+            );
+            assert!(temporary.as_ref().unwrap().exists());
+            if fault == 3 {
+                assert_eq!(fs::read(&output).unwrap(), b"preserve collision");
+            } else {
+                assert!(!output.exists());
+            }
+            if fault == 1 {
+                assert_eq!(
+                    fs::read(temporary.unwrap()).unwrap(),
+                    b"preserve replacement"
+                );
+                assert!(base.path().join(".held-backup").exists());
+            }
+            let original = if fault == 4 {
+                root.join(".held-spool/state.json")
+            } else {
+                root.join(".spool/state.json")
+            };
+            assert_eq!(fs::read(original).unwrap(), before);
+        }
+    }
+    #[test]
+    fn restore_final_boundary_preserves_payload_intruders_pending_replaced_names_and_collision() {
+        let (base, root, store, _, _) = fixture();
+        drop(store);
+        let input = base.path().join("backup.json");
+        let saved = capture(&root, &input).unwrap();
+        for fault in 0..7 {
+            let out = tempfile::tempdir().unwrap();
+            let target = target(out.path(), &root);
+            let mut temporary = None;
+            let result = restore_inner(&target, &input, &saved.sha256, |stage| {
+                temporary = Some(stage.to_path_buf());
+                match fault {
+                    0 => fs::write(stage.join("state.json"), b"preserve changed state")?,
+                    1 => fs::write(stage.join("UNIQUE"), b"preserve intruder")?,
+                    2 => {
+                        fs::rename(stage.join("state.json"), stage.join(".held-state"))?;
+                        fs::write(stage.join("state.json"), b"preserve replacement state")?;
+                    }
+                    3 => {
+                        fs::rename(stage, target.join(".held-restore"))?;
+                        fs::create_dir(stage)?;
+                        fs::write(stage.join("UNIQUE"), b"preserve replacement stage")?;
+                    }
+                    4 => xattr::set(
+                        target.join("QSYS/OUT"),
+                        "user.l400.text",
+                        b"changed catalog",
+                    )?,
+                    5 => {
+                        fs::create_dir(target.join(".catalog-pending"))?;
+                        fs::write(target.join(".catalog-pending/marker"), b"pending")?;
+                    }
+                    _ => {
+                        fs::create_dir(target.join(".spool"))?;
+                        fs::write(target.join(".spool/UNIQUE"), b"preserve destination")?;
+                    }
+                }
+                Ok(())
+            });
+            assert!(
+                result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("staging preserved")
+            );
+            let stage = temporary.unwrap();
+            assert!(stage.exists());
+            if fault == 6 {
+                assert_eq!(
+                    fs::read(target.join(".spool/UNIQUE")).unwrap(),
+                    b"preserve destination"
+                );
+            } else {
+                assert!(!target.join(".spool").exists());
+            }
+            if fault == 1 {
+                assert_eq!(
+                    fs::read(stage.join("UNIQUE")).unwrap(),
+                    b"preserve intruder"
+                );
+            }
+            if fault == 2 {
+                assert!(stage.join(".held-state").exists());
+            }
+            if fault == 3 {
+                assert!(target.join(".held-restore/state.json").exists());
+            }
+        }
+    }
+    #[test]
+    fn valid_but_changed_claim_counter_cannot_publish_under_original_component_summary() {
+        let (base, root, store, _, _) = fixture();
+        drop(store);
+        let output = base.path().join("refused.json");
+        let result = capture_inner(&root, &output, |stage| {
+            let mut p: Package = serde_json::from_slice(&fs::read(stage)?).map_err(invalid)?;
+            p.state.next_claim += 1;
+            quiescent(&p.state)?;
+            fs::write(stage, serde_json::to_vec(&p).map_err(invalid)?)
+        });
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("staging preserved")
+        );
+        assert!(!output.exists());
+        let input = base.path().join("backup.json");
+        let saved = capture(&root, &input).unwrap();
+        let target = target(base.path(), &root);
+        let result = restore_inner(&target, &input, &saved.sha256, |stage| {
+            let path = stage.join("state.json");
+            let mut state: Snapshot = serde_json::from_slice(&fs::read(&path)?).map_err(invalid)?;
+            state.next_claim += 1;
+            quiescent(&state)?;
+            fs::write(path, serde_json::to_vec(&state).map_err(invalid)?)
+        });
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("staging preserved")
+        );
+        assert!(!target.join(".spool").exists());
     }
     #[test]
     fn quiescent_round_trip_preserves_history_counters_origin_and_no_replay() {

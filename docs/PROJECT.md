@@ -1,3 +1,12 @@
+[D05BS](architecture/D05BS-spool-publication-boundary.md) corrige un defecto
+reproducido del backup frío de spool/writers: capture publicaba con recuperación
+de catálogo pendiente. Capture/restore ahora rechazan pending sin reparar y
+revalidan generaciones, FDs/nombres, bytes e inventario justo antes de publicar.
+Conservan staging inesperado y estado publicado con sync incierto. PASS1226Rust,
+125Python,24checks writer/historial/no replay/reinicio,297regresiones y RC
+compuesto9.519sPASS. Recuperación independiente en el cierre. No aceptación ISO/ARM64/full ni
+checkpoint coordinado o efectos externos. Cierre local sin reintentos GitHub.
+
 [D05BR](architecture/D05BR-data-area-library-restore.md) permite recuperar una
 biblioteca privada ausente junto con su único DTAARA CHAR/LGL/DEC capturado,
 mediante `--restore-library` explícito. Publica el subárbol por un solo rename

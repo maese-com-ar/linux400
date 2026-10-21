@@ -1,5 +1,69 @@
 # Punto de reanudación
 
+## D05BS — Publicación del backup frío spool/writers, local21/10/2026
+
+Base `8eb2fd57f6ee44266c398c657a4e878a490ce17a` preservada, tree
+`7bd5717d26827bec30ee9c57829555bb8bc84ee6`,731archivos limpios antes de editar.
+[D05BS](../architecture/D05BS-spool-publication-boundary.md) corrige una brecha
+original F05/F09 reproducida por fixture nativa: capture devolvía0 y publicaba
+con un marcador de catálogo pendiente. El FAIL y SHA del binario anterior se
+conservan. Se agrega el guard sin reparación al entrar y antes de publicar,
+lectura privada con generación/nombre estable y validación de FDs, inventario y
+bytes staged. Fallos conservan staging inesperado; sync incierto conserva el
+resultado publicado. No crea catálogo ni altera claims; JSON1/CMD83/policy2.6/
+ABI C sin cambios. Las limitaciones NSS/UID/GID/boot/raíz fría siguen vigentes.
+
+PASS1226Rust/125Python/fmt/build/Clippy/terminal,11tests spoolbackup con cuatro
+nuevos y14fallas sintéticas de frontera (cinco capture,siete restore,dos counters
+válidos pero cambiados).24checks nativos completan capture/verify/restore,
+historial Delivered/Held/Pending, sesión/counters/dedup, despacho explícito sólo
+pendiente y reinicio sin replay. Endpoint sintético local y catálogo clonado de
+fixture: no son destino externo ni recuperación instalada.297regresionesPASS:
+32areaLIB/42areaComponent/79areaLifecycle/44DTAQLIB/48DTAQcold/52MSGFLIB. Se
+reutilizan los primeros197; los100pendientes se completan después del corte de
+recursos. RC compuesto9.519sPASS con307entradas Rust actuales verificadas y
+reutilizadas, más Rustdocs y restantes RC. Recuperación independiente en el cierre.
+
+Antes de código se financió80MiBworkspace/720MiBtmp sobre reservas256/512.
+Presupuesto acotado:192MiBworking/fixtures,288MiBraw nativos,224MiBrestore fuente,
+16MiBcontingencia, fases secuenciales y CARGO_BUILD_JOBS=2 sólo en estos procesos.
+Se verificó con el tamaño y método del restore anterior; no se redujeron reservas.
+Limpieza autorizada de caché Cargo:cinco inodes de host build (todos sus10links),
+2620fingerprints/status de terceros sin logs output y659depfiles. build.rs de
+proyecto coincide con fullae4 conservado; fuentes de crates SHA verificadas y
+check offline previo, más archivo/restauración exacta con modos/hardlinks.3284
+leases originales y3284de la copia recuperada, bajo lock del target viejo, antes
+del primer unlink.41365504bytes reales workspace recuperados.26raws D05BQ viejos
+liberaron287252480bytes/tmp tras comparar fullBH+ZIP y sostener26leases; no son
+bases de entrada. SDK activo,BR26,UIDguard18,código,historia y130comprimidos
+anteriores intactos. Nueva caché opcional5316996bytes SHA6390ee711cbb1b6a3c82d8d5dd4536348fe85fbe875323a59cdae993fcd79dda.
+Net/tmp279461888bytes;131comprimidos antes de respaldar esta tanda. Manifest de
+caché en su archivo y journal con índices exactos evita duplicar miles de rutas.
+
+El guard inicial192MiB detuvo la quinta regresión DTAQ al encontrar tres copias
+de dos PGMs generados de41MB. No fue fallo del producto ni cuota remota. Se
+preservó el log incompleto; sólo los primeros197checks se contaron comoPASS.
+Se verificó recuperación exacta de los dos payloads, modos/xattrs y8leases antes
+de compactar6copias viejas y2copias recién restauradas. Los otros551archivos del
+fixture (fuentes/datos/logs) quedaron idénticos. Archivo opcional13333420bytes,
+SHAf7401cff2fd07acfd858b1ac55dd2b930b199b31fa0f5211b57dfab9433d5b40,
+retenido; no es requisito del restore. La fixture ahora revierte sólo el atributo
+alterado para su negativa, verifica todos los atributos y reutiliza ese catálogo
+independiente en vez de hacer otro clon;48checks conservan los47anteriores y
+agregan esa integridad. Se recalculó720MiB por vida útil: pico temporal320 antes
+de artefactos, yretención máxima128+raw288+fuente224=640, más80contingencia.
+El pico no coincide con las restauraciones; antes de artefactos se exige retención
+<=128MiB. Reservas256/512 intactas. No se repitió core ni las cuatro suitesPASS.
+
+
+Todo en el mismo Cloud562b110a04d9, sin /proc denegado, permisos/seguridad del host,
+Andrex, producción, credenciales, gastos, merge,tags,deploy o CI manual. Ningún
+request GitHub: GETPR17HTTP40103:07 y PATCH dependiente siguen sin reintentar;
+push514c confirmado03:05 es independiente.580dd/8eb2fd y este incremento son
+locales. Borrador previo y prueba401 preservados. ISO/ARM64/full/UIDajeno/PG/
+Oracle/hardware/reboot físico y coordinación completa F05–F13 siguen pendientes.
+
+
 ## D05BR — Recuperación de biblioteca y área tipada, local21/10/2026
 
 Base local `580dd543be990559588487365d93256226906232` preservada, tree
