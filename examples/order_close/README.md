@@ -1,7 +1,7 @@
 # Cierre de órdenes: aplicación de referencia parcial
 
 Este kit de desarrollo conecta fuentes catalogadas, C, COBOL, CL, batch y spool
-autenticado. Procesa tres órdenes sintéticas del copybook `orders.cpy`: WIDGET
+autenticado. En los modos fijos procesa tres órdenes sintéticas del copybook `orders.cpy`: WIDGET
 3 × 19,99; TAPE 7 × 0,10; NUT 2 × 1,25. El resultado independiente esperado es
 neto **63,17**, impuesto positivo del 10 % redondeado **6,32**, total **69,49**.
 COBOL usa aritmética decimal y el módulo C valida y publica el informe.
@@ -41,7 +41,7 @@ HLDJOBQ, someter el programa con `PARM(B01 WAIT)`, liberar la cola con RLSJOBQ y
 enviar `SNDDTAQ DTAQ(ORDDEMO/GO) MSG('GO')` durante la espera acotada de diez
 segundos. El ensayo automatizado conserva ese job tras reiniciar su daemon privado.
 `PARM(B01 BAD)` introduce una cantidad inválida antes de publicar; modos distintos
-de OK/WAIT/BAD fallan con CPF0006. Un llamador CL puede manejar ese CPF con MONMSG.
+de OK/WAIT/BAD/DB fallan con CPF0006. Un llamador CL puede manejar ese CPF con MONMSG.
 
 El informe se publica por L400SPOOL, con clave `order-close-B01`; los mensajes de
 stdout son trazas, no el informe. Repetir explícitamente el mismo batch con los
@@ -69,8 +69,68 @@ python3 scripts/test/test_order_close_application.py \
   --evidence /ruta/a/evidencia.json
 ```
 
-El conjunto fijo del copybook no es una base de negocio PF/SQL ni actualiza stock.
+El recorrido predeterminado con copybook no actualiza stock. El modo DB siguiente
+agrega órdenes, stock y registro pendiente PF/SQL; el copybook aporta su layout.
 Tampoco implementa RPG, DSPF/PRTF o ILE general. El resultado local no certifica
 PostgreSQL actual, multiusuario real, impresión externa, ARM64 protegido o ISO
 instalada con persistencia/IPL. Véanse [D11A](../../docs/architecture/D11A-order-close-application.md)
 y el [mapa de hitos](../../docs/plan/f05-f13-milestone-map-20261021.md).
+
+## Modo DB en desarrollo: órdenes, stock e informes pendientes
+
+Requiere el PostgreSQL ya configurado del runtime y un namespace ORDDEMO nuevo:
+
+```sh
+BIN/l400-order-close-demo --source-dir examples/order_close --install --database
+```
+
+El importador comprueba acceso SQL antes de crear objetos, crea los PF ORDERS,
+ORDSTOCK y ORDCLOSE, siembra las tres órdenes B01 y cien unidades sintéticas de
+cada artículo. No adopta la
+instalación D11A existente ni configura una base alternativa. En esa instalación:
+
+```text
+SBMJOB CMD(CALL PGM(ORDDEMO/ORDRUN) PARM(B01 DB)) JOB(ORDCLOSE)
+RUNSQL SQL('SELECT sku,quantity FROM orddemo.ordstock ORDER BY sku')
+RUNSQL SQL('SELECT batch,receipt,queueid FROM orddemo.ordclose ORDER BY batch')
+```
+
+El primer cierre debe dejar WIDGET=97, TAPE=93, NUT=98. Antes del cálculo COBOL
+se leen entre una y tres filas del batch en ORDERS, sin fallback al copybook.
+La cuarta fila o un batch vacío fallan como conjunto completo. Cantidades y precios
+se convierten a DISPLAY exacto; el cálculo decimal permanece en COBOL. La lectura,
+el informe pendiente y los descuentos pertenecen a una misma transacción.
+La salida se publica después
+de COMMIT, se registra el recibo y luego LASTRUN. Repetir B01 con los mismos datos
+debe completar salida/control sin descontar otra vez. Un informe distinto bajo
+el mismo batch o una cola reemplazada falla. Si COMMIT o transporte quedan
+inciertos, inspeccionar primero; no hay reconexión ni retry automáticos.
+
+Para otro batch hay que cargar sus entradas explícitamente, por ejemplo:
+
+```text
+RUNSQL SQL('INSERT INTO orddemo.orders(batch,ordid,sku,quantity,price) VALUES(''B04'',''2001'',''NUT'',1,0.01)')
+CALL PGM(ORDDEMO/ORDRUN) PARM(B04 DB)
+```
+
+No se deben eliminar o cambiar las entradas de un batch confirmado para reparar
+su salida. El reintento exige el mismo contenido; un cambio se rechaza como conflicto.
+
+La implementación tiene 44 chequeos locales de contrato; **aún no fue validada
+con PostgreSQL ni con el toolchain nativo completo en Andrex**. Para la batería
+posterior, sobre una instalación DB dedicada nueva, no sobre datos operativos:
+
+```sh
+python3 scripts/test/test_order_close_database.py \
+  --runtime-socket /ruta/al/runtime.sock --evidence /ruta/a/db.json
+# Después de un reinicio autorizado del runtime dedicado, comprobar sin mutar:
+python3 scripts/test/test_order_close_database.py \
+  --runtime-socket /ruta/al/runtime.sock --verify-restart /ruta/a/db.json \
+  --evidence /ruta/a/restart.json
+```
+
+El test conserva objetos parciales y no inicia/detiene servicios. El ledger es
+historia de negocio; borrarlo/recrearlo no es una reparación. No hay transacción
+global DB/spool/control ni backup coordinado. Véase [D11B](../../docs/architecture/D11B-order-close-persistence.md)
+para las fronteras de fallo. [D11C](../../docs/architecture/D11C-order-close-pf-input.md)
+detalla inputs, bloqueos, límites y las pruebas preparadas aún pendientes.

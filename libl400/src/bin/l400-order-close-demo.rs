@@ -15,6 +15,9 @@ struct Args {
     /// Create ORDDEMO and compile its programs; existing namespaces are never adopted.
     #[arg(long)]
     install: bool,
+    /// Add order, stock and pending-report PFs in the configured PostgreSQL service.
+    #[arg(long, requires = "install")]
+    database: bool,
 }
 struct Asset {
     member: &'static str,
@@ -78,9 +81,14 @@ fn command(session: &mut RuntimeSession, name: &str, args: &[String]) -> Result<
     }
     Ok(response)
 }
-fn install(assets: &[Asset]) -> Result<(), String> {
+fn install(assets: &[Asset], database: bool) -> Result<(), String> {
     let mut session =
         RuntimeSession::configured().ok_or("Authenticated runtime required; no local fallback")?;
+    if database {
+        // Read-only preflight before creating the namespace. Never configure or
+        // start an alternate database when the existing service is unavailable.
+        command(&mut session, "STRSQL", &["SELECT 1".into()])?;
+    }
     command(
         &mut session,
         "CRTLIB",
@@ -149,6 +157,42 @@ fn install(assets: &[Asset]) -> Result<(), String> {
             "MAXBYTES(128)".into(),
         ],
     )?;
+    if database {
+        for (name, fields, key) in [
+            ("ORDSTOCK", "SKU:CHAR:10,QUANTITY:INT", "SKU"),
+            (
+                "ORDERS",
+                "BATCH:CHAR:16,ORDID:CHAR:4,SKU:CHAR:8,QUANTITY:INT,PRICE:DEC:8:2",
+                "BATCH,ORDID",
+            ),
+            (
+                "ORDCLOSE",
+                "BATCH:CHAR:16,PAYLOAD:CHAR:2048,RECEIPT:CHAR:31,QUEUEID:CHAR:128",
+                "BATCH",
+            ),
+        ] {
+            command(
+                &mut session,
+                "CRTPF",
+                &[
+                    format!("FILE(ORDDEMO/{name})"),
+                    format!("FIELDS({fields})"),
+                    format!("KEY({key})"),
+                    "UNIQUE(*YES)".into(),
+                ],
+            )?;
+        }
+        command(
+            &mut session,
+            "STRSQL",
+            &["INSERT INTO orddemo.ordstock(sku,quantity) VALUES('WIDGET',100),('TAPE',100),('NUT',100)".into()],
+        )?;
+        command(
+            &mut session,
+            "STRSQL",
+            &["INSERT INTO orddemo.orders(batch,ordid,sku,quantity,price) VALUES('B01','1001','WIDGET',3,19.99),('B01','1002','TAPE',7,0.10),('B01','1003','NUT',2,1.25)".into()],
+        )?;
+    }
     command(
         &mut session,
         "CRTCMOD",
@@ -186,8 +230,8 @@ fn install(assets: &[Asset]) -> Result<(), String> {
 fn main() -> ExitCode {
     let args = Args::parse();
     let result = load(&args.source_dir).and_then(|assets| {
-        if args.install { install(&assets)?; }
-        println!("{}", json!({"status":if args.install { "INSTALLED" } else { "CHECKED" },"library":"ORDDEMO","driver":"ORDDEMO/ORDRUN","sources":assets.iter().map(|a|json!({"member":a.member,"type":a.kind,"sha256":a.sha256})).collect::<Vec<_>>(),"scope":"Synthetic fixed dataset, cached native toolchains; no PF/SQL database, external printing or global transaction acceptance"}));
+        if args.install { install(&assets, args.database)?; }
+        println!("{}", json!({"status":if args.install { "INSTALLED" } else { "CHECKED" },"library":"ORDDEMO","driver":"ORDDEMO/ORDRUN","database":args.database,"sources":assets.iter().map(|a|json!({"member":a.member,"type":a.kind,"sha256":a.sha256})).collect::<Vec<_>>(),"scope":"Synthetic demo; optional configured PostgreSQL orders/stock/outbox. No external printing, global transaction or installed-system acceptance"}));
         Ok(())
     });
     match result {

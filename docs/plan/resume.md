@@ -1,5 +1,96 @@
 # Punto de reanudación
 
+## D11C — Andrex, entradas PF antes de COBOL, 21/10/2026
+
+[D11C](../architecture/D11C-order-close-pf-input.md) completa el siguiente bloque
+funcional de D11B: ORDERS persistente por BATCH/ORDID, semilla B01 explícita y
+carga SQL acotada antes del cálculo COBOL. Buffer DISPLAY72 y contador1–3 se
+publican sólo tras validar todas las filas; vacío/cuarta fila/NULL/precio/cantidad/
+token inválidos fallan sin fallback al copybook ni outputs parciales. Cantidad
+entera y precio decimal exacto, sin float. Los modos fijos D11A se conservan.
+
+La unidad propia comienza al cargar; FOR SHARE conserva las filas leídas hasta
+la decisión de negocio. Validación y cálculo preceden al stock/informe pendiente
+en la misma unidad. El cierre exige batch y líneas cargadas/validadas coincidentes.
+La salida anticipada o error antes de COMMIT revierte sólo esa unidad y conserva
+CPF numérico; no termina una transacción exterior. COMMIT incierto no provoca
+rollback/retry/spool. No hay bloqueo global contra nuevas filas o administración
+concurrente, ni backup/journal/migración/transacción distribuida coordinados.
+
+PASS44 métodos del puente C con transporte simulado, C17 Wall/Wextra/Werror,
+formato del Rust editado y AST Python. Incluyen los22 D11B: no sumarlos dos veces.
+Prueba PostgreSQL preparada con snapshot ORDERS, carga explícita B02/B03, ausencia,
+precio cambiado/reparado, una fila B04 y cuatro filas B05; NO EJECUTADA. Tampoco
+build Rust, C/CL/COBOL reales, reinicio, concurrencia/cortes reales ni batería
+integrada/TUI/Clippy/RC. cobc no está disponible; no se instalaron herramientas.
+F11 sigue parcial; no se acreditan PostgreSQL, ISO instalada/ARM64/full/cgroups/
+multiUID/Oracle ni gates históricos desde estos chequeos.
+
+La restricción de escritura de exec se confirmó por montaje/statvfs, pero existe
+el mecanismo normal require_escalated con revisión de cada acción. Se utilizó
+con éxito para ediciones concretas de fuentes y pruebas; no da permiso general.
+No se cambiaron permisos/montajes/seguridad/servicios ni se reintentó output.
+El DNS del auditor anterior queda pendiente, sin otra ruta ni cambios de red.
+El punto recuperable se actualiza dentro del respaldo ya autorizado D11B
+`/home/user/Documents/Codex/2026-10-21/task/linux400-d11b-20261021T220834Z/`,
+con artefactos D11C separados y hashes; el cierre registra su recuperación y el
+estado de commit local. No se sobrescriben bundle/parche/evidencia D11B. Sin push,
+merge, tags, promoción, despliegue o CI nuevo. El siguiente paso de calificación
+es compilar el bloque y ejecutar el circuito preparado cuando se autorice la
+batería; no declarar completado el hito funcional general por estos fixtures.
+
+## D11B — Andrex, desarrollo de persistencia/recuperación, 21/10/2026
+
+Base confirmada `6fb11a9fae1abcc7cd9301b6fa3fd02fc1c2c11f`, WIP original
+`wip/cloud-f05-writers-2026-10-08`, limpia/0–0 antes de editar. Lectura de AGENTS,
+D11A y mapa F05–F13; `.agents` sólo contiene workflows, sin skills locales.
+Autorización vigente: desarrollar en Andrex, primero cambios y chequeos ligeros;
+no compilar suites pesadas simultáneas con LCC ni modificar servicios del host.
+
+[D11B](../architecture/D11B-order-close-persistence.md) añade al importador
+`--install --database`: preflight SQL de sólo lectura, PF únicos ORDSTOCK/ORDCLOSE,
+semilla sintética y activación del driver al final. El modo DB del módulo C usa el
+PostgreSQL configurado; registra informe/cola y descuenta stock en una unidad de
+compromiso, después admite spool, registra recibo y actualiza LASTRUN. Reintento
+explícito comprueba contenido e identidad de cola y omite descuentos. Recibo
+retenido se consulta por número; ausente/cancelado/cambiado falla sin sustituto.
+CPF original tras rollback, transacción exterior rechazada sin terminarla y
+COMMIT incierto sin rollback/retry/spool. Parciales se conservan para inspección.
+No hay transacción distribuida ni protección global frente a administración
+concurrente; detalle de sustitución de cola y recuperación en D11B.
+
+22 pruebas ligeras del puente C con transporte simulado PASS; compilación C17
+con Wall/Wextra/Werror del puente/doble, formato del único Rust editado y diff
+check. No se suman a los 1302 Rust ni a los circuitos nativos históricos. Preparado
+`test_order_close_database.py` para un runtime dedicado configurado/instalación
+nueva y comparación de snapshot de sólo lectura tras reinicio externo autorizado.
+**No ejecutados:** build Rust, CL/COBOL reales, modo DB/PostgreSQL, reinicio,
+concurrencia/fallos reales y batería integrada/TUI/Clippy/RC. Rust fijado 1.99.0
+no figura entre las toolchains instaladas; no se instaló ni se usó otra para
+atribuir un build válido. Las actualizaciones pendientes de DEPENDENCIES.md no
+quedan aceptadas por este bloque sin build/regresión.
+
+El auditor oficial se intentó sin auto-instalación de toolchains: FAIL por DNS
+`Name or service not known` en Rust y los28 crates, no por versiones contrastadas.
+Sin segunda ruta ni cambios de red. La ejecución ve el repositorio read-only:
+crear `output/validation` fue denegado con errno30 y se detuvo esa escritura.
+Los ocho archivos editados mediante apply_patch permanecen en el árbol; no se
+intentó escribir índice/commit desde esa ejecución ni cambiar el aislamiento.
+Logs, resumen, parche y copia de fuentes en el workspace autorizado
+`/home/user/Documents/Codex/2026-10-21/task/linux400-d11b-20261021T220834Z/`;
+bundle completo de la WIP base para recuperación junto con el parche. El cierre
+de evidencia registra verificación independiente y hashes, sin atribuir un commit
+nuevo ni una publicación remota a estos cambios.
+
+Avisos `Failed to create stream fd: Operation not permitted` aparecen tres veces
+al iniciar comandos aunque terminan con éxito; no demuestran denegación de lectura.
+El inventario inicial devolvió127 porque falta rg; se usaron find/grep instalados.
+No se cambió shell/aislamiento/permisos ni se accedió a Cloud anteriores. Sin
+push/merge/tags/deploy/CI nuevo ni cambios de credenciales/seguridad/servicios.
+F11 sigue parcial: órdenes fijas, sin catálogo completo de clientes/pedidos ni
+backup/journal/migración coordinados. ISO instalada/ARM64/full/cgroups/multiUID/
+PostgreSQL/Oracle no se presentan como probados en esta continuación.
+
 ## D11A — Aplicación de cierre de órdenes desde fuentes, 21/10/2026
 
 Base D07AK `aa00156040866a80aa1c9a9350bbf8bddd38026e`, tree

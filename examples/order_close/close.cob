@@ -10,6 +10,7 @@ copy "ORDERS".
 01 argc binary-long.
 01 status-code binary-long.
 01 line-number binary-long.
+01 order-count binary-long value 3.
 01 quantity binary-long.
 01 line-total pic 9(12)v99 comp-3.
 01 net-total pic 9(12)v99 comp-3 value 0.
@@ -36,10 +37,17 @@ procedure division.
  if status-code not = 0 perform finish-run end-if
  move raw-batch to batch-id
  move raw-mode to run-mode
+ if run-mode = "DB"
+  call static "order_load" using
+   by reference batch-id by value length of batch-id
+   by reference orders by value length of orders
+   by reference order-count returning status-code
+  if status-code not = 0 perform finish-run end-if
+ end-if
  if run-mode = "BAD" move 0 to order-quantity(2) end-if
  string "ORDER CLOSE DEMO BATCH " function trim(batch-id) newline
   into report-text with pointer report-position end-string
- perform varying line-number from 1 by 1 until line-number > 3
+ perform varying line-number from 1 by 1 until line-number > order-count
   move order-quantity(line-number) to quantity
   call static "order_validate_line" using
    by reference order-sku(line-number)

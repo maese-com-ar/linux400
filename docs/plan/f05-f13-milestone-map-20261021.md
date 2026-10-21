@@ -19,3 +19,15 @@ verificables. No marcar F11 completa por un dataset fijo ni producir una alterna
 de almacenamiento para esquivar dependencias. No incorporar el alcance diferido
 a v2. La publicación autorizada sigue en la WIP existente y PR17 draft/develop;
 sin merge, tags, release, deploy ni nuevos controles CI.
+
+Continuación Andrex: [D11B](../architecture/D11B-order-close-persistence.md)
+implementa un modo DB optativo con stock e informe pendiente transaccionales y
+recuperación explícita de salida/control. Sólo tiene chequeos ligeros de contrato;
+PostgreSQL, reinicio y compilación nativa quedan para la batería posterior.
+Las entradas siguen siendo copybook sintético; F11/F06/F09 permanecen parciales.
+
+[D11C](../architecture/D11C-order-close-pf-input.md) incorpora ORDERS por batch,
+lectura PF/SQL antes del cálculo COBOL y una sola unidad hasta stock/informe.
+44 chequeos ligeros con transporte simulado; PostgreSQL y toolchain real siguen
+sin calificar. Límite de tres filas, clientes/artículos/pedidos generales y
+recuperación coordinada aún abiertos: no cierra F11/F06/F09.
