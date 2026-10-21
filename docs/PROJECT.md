@@ -1,5 +1,13 @@
 # Linux/400 — Estado del producto
 
+[D05BP](architecture/D05BP-dtaq-library-restore.md) completa la recuperación fría
+DTAQ cuando falta su biblioteca privada capturada: `restore --restore-library`
+publica sólo cola y envoltorio juntos, conserva bytes/allocator/capacidades y
+rechaza aliases,staging alterado o recovery pendiente. Default/bibliotecas
+existentes siguen exactos;sin QSYS/QTEMP/SAVLIB ni objetos no capturados.
+PASS1215Rust/125Python,44checks nativos,216regresiones y RC compuesto9.772s.
+CMD83/DTAQ1/ABI sin cambio. F05–F13 y aceptación real siguen parciales;todo Cloud.
+
 [D05BO](architecture/D05BO-msgf-escape.md) integra escape MSGF1..3 autorizado en
 el nivel actual de CL/C y MONMSG/CALL: CPF numérico literal, texto expandido una
 vez por keyword API, sin MSGQ/receipt/espera. CMD83/F4 anuncia campos condicionales;

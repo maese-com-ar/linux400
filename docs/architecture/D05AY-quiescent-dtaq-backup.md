@@ -92,3 +92,9 @@ migración lógica/general a otra versión. PostgreSQL vigente, Db2 sólo futuro
 Sin corrupción de IO real/power loss, reinicio físico, UID ajena, ARM64 protegido,
 LSM/full/cgroups/Oracle/ISO. No contenedores/instalación/host/seguridad/credenciales/
 infra/red/GitHub/uploads/main/tag/release. F05/F06–F13 siguen abiertos y obligatorios.
+
+[D05BP](D05BP-dtaq-library-restore.md) añade después `restore --restore-library`
+para una biblioteca privada capturada ausente y sólo esa DTAQ, con publicación
+del subárbol completo. El modo default y bibliotecas existentes conservan la
+coincidencia exacta independiente. QSYS/QTEMP,objetos no capturados y backup
+coordinado siguen fuera de ese parcial. Capture/restore rechazan journal pendiente.

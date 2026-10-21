@@ -57,3 +57,10 @@ escape MSGF1..3 de nivel actual, CPF numérico literal/expansión autorizada,
 CL/C/MONMSG/CALL con CMD83/F4 y ausencia de efectos durables.42checks nativos y
 237regresiones PASS. Destinos/colas de programa generales e IDs no CPF,los demás
 gaps de mensajes y las otras filas siguen abiertos; sin aceptación real/ISO.
+
+[D05BP](../architecture/D05BP-dtaq-library-restore.md) completa la dependencia de
+biblioteca privada capturada ausente en restore frío de una DTAQ:cola+envoltorio
+por un rename NOREPLACE,IDs/metadata/inventario/allocator/capacidades conservados,
+staging inesperado preservado ypending rechazado en capture/restore.44checks
+nativos y216regresiones PASS. No SAVLIB/QSYS/QTEMP/objetos no capturados,ni backup
+coordinado o migración real. DTAARAbackup ylas demás filas siguen pendientes.

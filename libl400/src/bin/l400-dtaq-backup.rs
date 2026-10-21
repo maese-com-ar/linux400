@@ -27,6 +27,9 @@ enum Operation {
         sha256: String,
     },
     Restore {
+        /// Recover a captured missing private library with only this DTAQ.
+        #[arg(long)]
+        restore_library: bool,
         #[arg(long)]
         root: PathBuf,
         #[arg(long)]
@@ -47,7 +50,14 @@ fn main() {
             root,
             input,
             sha256,
-        } => backup::restore(&root, &input, &sha256),
+            restore_library,
+        } => {
+            if restore_library {
+                backup::restore_with_library(&root, &input, &sha256)
+            } else {
+                backup::restore(&root, &input, &sha256)
+            }
+        }
     };
     match result {
         Ok(summary) => println!(

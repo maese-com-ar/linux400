@@ -633,6 +633,7 @@ pub fn capture(root: &Path, queue: &str, output: &Path) -> io::Result<Summary> {
     let (library, name) = qualified(queue)?;
     let root_dir = private_dir(root)?;
     let _lease = crate::service::lock_catalog_root(root)?;
+    crate::service::require_component_catalog_ready(root)?;
     let lib = child(&root_dir, library, true)?;
     let source = child(&lib, name, true)?;
     let catalog = vec![
@@ -857,14 +858,190 @@ pub fn verify(input: &Path, expected: &str) -> io::Result<Summary> {
     validate(&loaded.manifest)?;
     Ok(loaded.summary)
 }
+
+fn same_root(file: &File, path: &Path) -> io::Result<()> {
+    let current = fs::symlink_metadata(path)?;
+    let pinned = file.metadata()?;
+    if !current.is_dir()
+        || current.file_type().is_symlink()
+        || (
+            current.dev(),
+            current.ino(),
+            current.uid(),
+            current.gid(),
+            current.mode(),
+        ) != (
+            pinned.dev(),
+            pinned.ino(),
+            pinned.uid(),
+            pinned.gid(),
+            pinned.mode(),
+        )
+    {
+        return Err(invalid("Component root changed before library publication"));
+    }
+    Ok(())
+}
+fn missing_library_eligible(entry: &CatalogEntry) -> io::Result<()> {
+    if ["QSYS", "QTEMP"].contains(&entry.path.as_str())
+        || entry.mode != 0o700
+        || entry.uid != unsafe { libc::geteuid() }
+        || entry.gid != unsafe { libc::getegid() }
+        || entry
+            .attributes
+            .keys()
+            .any(|key| !key.starts_with("user.l400."))
+    {
+        return Err(invalid(
+            "Missing library requires private0700 current UID/GID and user.l400 metadata; QSYS/QTEMP independent",
+        ));
+    }
+    Ok(())
+}
+fn no_identity_alias(root: &File, manifest: &Manifest) -> io::Result<()> {
+    let ids = manifest
+        .catalog
+        .iter()
+        .map(|entry| {
+            let id = entry
+                .attributes
+                .get(crate::object::L400_ID_ATTR)
+                .ok_or_else(|| invalid("Missing captured catalog identity"))?;
+            if id.len() != 32
+                || !id
+                    .iter()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            {
+                return Err(invalid("Durable lowerhex catalog identity required"));
+            }
+            Ok(id.as_slice())
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    if ids[0] == ids[1] {
+        return Err(invalid("Ambiguous captured library/queue identities"));
+    }
+    let mut count = 0;
+    for entry in fs::read_dir(fd_path(root))? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name.as_bytes().starts_with(b".") {
+            continue;
+        }
+        count += 1;
+        if count > 8192 {
+            return Err(invalid("Catalog identity review capacity exceeded"));
+        }
+        let file = child(
+            root,
+            name.to_str()
+                .ok_or_else(|| invalid("NonUTF8 catalog name"))?,
+            entry.file_type()?.is_dir(),
+        )?;
+        if file
+            .get_xattr(crate::object::L400_ID_ATTR)?
+            .as_deref()
+            .is_some_and(|id| ids.contains(&id))
+        {
+            return Err(invalid(
+                "Captured identity already exists at another catalog path",
+            ));
+        }
+        if file.metadata()?.is_dir()
+            && file.get_xattr("user.l400.objtype")?.as_deref() == Some(b"*LIB")
+        {
+            for object in fs::read_dir(fd_path(&file))? {
+                let object = object?;
+                let name = object.file_name();
+                if name.as_bytes().starts_with(b".") {
+                    continue;
+                }
+                count += 1;
+                if count > 8192 {
+                    return Err(invalid("Catalog identity review capacity exceeded"));
+                }
+                let object = child(
+                    &file,
+                    name.to_str()
+                        .ok_or_else(|| invalid("NonUTF8 catalog name"))?,
+                    object.file_type()?.is_dir(),
+                )?;
+                if object
+                    .get_xattr(crate::object::L400_ID_ATTR)?
+                    .as_deref()
+                    .is_some_and(|id| ids.contains(&id))
+                {
+                    return Err(invalid(
+                        "Captured identity already exists at another catalog path",
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
 pub fn restore(root: &Path, input: &Path, expected: &str) -> io::Result<Summary> {
+    restore_inner(root, input, expected, false, |_| Ok(()))
+}
+/// Opt-in recovery of one captured missing private library shell and its DTAQ.
+/// Existing libraries still require an exact match. No QSYS or uncaptured objects.
+pub fn restore_with_library(root: &Path, input: &Path, expected: &str) -> io::Result<Summary> {
+    restore_inner(root, input, expected, true, |_| Ok(()))
+}
+fn restore_inner(
+    root: &Path,
+    input: &Path,
+    expected: &str,
+    restore_library: bool,
+    before_library_publish: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<Summary> {
     let mut loaded = load(input, expected)?;
     let (library, name) = qualified(&loaded.manifest.queue)?;
     let library = library.to_owned();
     let name = name.to_owned();
     let root_dir = private_dir(root)?;
     let _lease = crate::service::lock_catalog_root(root)?;
-    let lib = child(&root_dir, &library, true)?;
+    crate::service::require_component_catalog_ready(root)?;
+    let mut new_library = None;
+    let lib = match child(&root_dir, &library, true) {
+        Ok(file) => file,
+        Err(error) if restore_library && error.kind() == io::ErrorKind::NotFound => {
+            crate::service::require_component_catalog_ready(root)?;
+            missing_library_eligible(&loaded.manifest.catalog[0])?;
+            no_identity_alias(&root_dir, &loaded.manifest)?;
+            let stage = tempfile::Builder::new()
+                .prefix(".dtaq-library-restore-")
+                .tempdir_in(fd_path(&root_dir))?;
+            let file = private_dir(stage.path())?;
+            for (key, value) in &loaded.manifest.catalog[0].attributes {
+                file.set_xattr(key, value)?;
+            }
+            // Reuse current canonical authority decoding/projection. Archive SHA is
+            // integrity, not permission to install inconsistent grants or map users.
+            let grants = crate::auth::get_object_authorities(stage.path()).map_err(invalid)?;
+            for (key, value) in
+                crate::auth::authority_attributes(stage.path(), &grants).map_err(invalid)?
+            {
+                if file.get_xattr(&key)?.as_ref() != Some(&value) {
+                    return Err(invalid("Restored library authority projection differs"));
+                }
+            }
+            let identity = crate::identity::account_identity(unsafe { libc::geteuid() }, unsafe {
+                libc::getegid()
+            })?;
+            if !crate::auth::check_authority_for_identity(
+                stage.path(),
+                &identity,
+                crate::auth::L400Authority::All,
+            )
+            .map_err(invalid)?
+            {
+                return Err(invalid("Restored library requires current operator *ALL"));
+            }
+            new_library = Some(stage);
+            file
+        }
+        Err(error) => return Err(error),
+    };
     let absent = || -> io::Result<()> {
         match fs::symlink_metadata(fd_path(&lib).join(&name)) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -910,14 +1087,68 @@ pub fn restore(root: &Path, input: &Path, expected: &str) -> io::Result<Summary>
         return Err(invalid("Restored DTAQ attributes/permissions differ"));
     }
     stage_dir.sync_all()?;
-    if catalog_entry(&lib, library, b"*LIB")? != loaded.manifest.catalog[0] {
+    let final_inventory = if new_library.is_some() {
+        Some(inventory(&stage_dir)?)
+    } else {
+        None
+    };
+    if catalog_entry(&lib, library.clone(), b"*LIB")? != loaded.manifest.catalog[0] {
         return Err(invalid("Library changed before DTAQ publication"));
     }
     validate(&loaded.manifest)?;
+    crate::service::require_component_catalog_ready(root)?;
     absent()?;
+    if new_library.is_some() {
+        crate::service::require_component_catalog_ready(root)?;
+        no_identity_alias(&root_dir, &loaded.manifest)?;
+        same_root(&root_dir, root)?;
+    }
     publish(&lib, stage.path(), std::ffi::OsStr::new(&name))?;
     let _published = stage.keep();
-    lib.sync_all().map_err(|e|invalid(format!("DTAQ restore published; directory sync uncertain, preserve target and inspect before retry: {e}")))?;
+    lib.sync_all().map_err(|e| if new_library.is_some() {
+        invalid(format!("Imported DTAQ staging sync failed; library not published: {e}"))
+    } else { invalid(format!("DTAQ restore published; directory sync uncertain, preserve target and inspect before retry: {e}")) })?;
+    if let Some(library_stage) = new_library {
+        // One visible publication, after revalidating names, physical bytes and
+        // descriptor/path bindings. Preserve unexpected staging on boundary errors.
+        let publication = (|| -> io::Result<()> {
+            before_library_publish(&fd_path(&lib))?;
+            same_root(&lib, library_stage.path())?;
+            same_root(&stage_dir, &fd_path(&lib).join(&name))?;
+            if inventory(&stage_dir)? != *final_inventory.as_ref().expect("new library inventory")
+                || catalog_entry(&stage_dir, loaded.manifest.queue.clone(), b"*DTAQ")?
+                    != loaded.manifest.catalog[1]
+            {
+                return Err(invalid("Staged DTAQ changed before library publication"));
+            }
+            let names = fs::read_dir(fd_path(&lib))?
+                .map(|e| e.map(|e| e.file_name()))
+                .collect::<io::Result<Vec<_>>>()?;
+            if names != [std::ffi::OsString::from(&name)]
+                || catalog_entry(&lib, library.clone(), b"*LIB")? != loaded.manifest.catalog[0]
+            {
+                return Err(invalid("Staged library inventory or attributes changed"));
+            }
+            validate(&loaded.manifest)?;
+            crate::service::require_component_catalog_ready(root)?;
+            no_identity_alias(&root_dir, &loaded.manifest)?;
+            same_root(&root_dir, root)?;
+            publish(
+                &root_dir,
+                library_stage.path(),
+                std::ffi::OsStr::new(&library),
+            )
+        })();
+        if let Err(error) = publication {
+            let retained = library_stage.keep();
+            return Err(invalid(format!(
+                "DTAQ/library publication not acknowledged; staging preserved at {}. Inspect staging and destination before retry: {error}",
+                retained.display()
+            )));
+        }
+        let _published_library = library_stage.keep();
+        root_dir.sync_all().map_err(|e|invalid(format!("DTAQ/library restore published; root sync uncertain, preserve target and inspect before retry: {e}")))?;
+    }
     Ok(loaded.summary)
 }
 
@@ -967,6 +1198,227 @@ mod tests {
         fs::write(output, &out).unwrap();
         fs::set_permissions(output, fs::Permissions::from_mode(0o600)).unwrap();
         hex(&Sha256::digest(out))
+    }
+    fn empty_target(base: &Path, name: &str) -> PathBuf {
+        let path = base.join(name);
+        fs::create_dir(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        path
+    }
+    #[test]
+    fn missing_library_opt_in_restores_only_captured_fifo_or_keyed_and_allocator() {
+        for keyed in [false, true] {
+            let (base, root, q) = fixture(keyed);
+            fs::set_permissions(root.join("QGPL"), fs::Permissions::from_mode(0o700)).unwrap();
+            fs::write(root.join("QGPL/UNCAPTURED"), b"not queue content").unwrap();
+            if keyed {
+                q.send_keyed(b"AA", b"\0\xff").unwrap();
+            } else {
+                q.snddtaq(b"\0\xff").unwrap();
+            }
+            drop(q);
+            let package = base.path().join("component");
+            let captured = capture(&root, "QGPL/QUEUE", &package).unwrap();
+            let target = empty_target(base.path(), "empty");
+            let unrelated = crate::object::create_library(&target, "OTHER").unwrap();
+            fs::write(unrelated.join("UNRELATED"), b"preserve").unwrap();
+            assert!(restore(&target, &package, &captured.sha256).is_err());
+            assert!(!target.join("QGPL").exists());
+            assert_eq!(
+                restore_with_library(&target, &package, &captured.sha256).unwrap(),
+                captured
+            );
+            assert_eq!(
+                catalog_entry(
+                    &File::open(target.join("QGPL")).unwrap(),
+                    "QGPL".into(),
+                    b"*LIB"
+                )
+                .unwrap(),
+                catalog_entry(
+                    &File::open(root.join("QGPL")).unwrap(),
+                    "QGPL".into(),
+                    b"*LIB"
+                )
+                .unwrap()
+            );
+            assert!(!target.join("QGPL/UNCAPTURED").exists());
+            let q = DataQueue::open(&target.join("QGPL/QUEUE")).unwrap();
+            if keyed {
+                let row = q
+                    .read_keyed_bounded(b"AA", super::super::KeyOrder::Eq, 1, 2)
+                    .unwrap();
+                assert_eq!(row[0].data, b"\0\xff");
+                q.send_keyed(b"AA", b"later").unwrap();
+            } else {
+                assert_eq!(q.rcvdtaq(0).unwrap(), b"\0\xff");
+                q.snddtaq(b"later").unwrap();
+            }
+            drop(q);
+            assert!(restore_with_library(&target, &package, &captured.sha256).is_err());
+            assert_eq!(verify(&package, &captured.sha256).unwrap(), captured);
+        }
+    }
+    #[test]
+    fn missing_library_rejects_unsafe_captured_shell_and_catalog_identity_alias() {
+        let (base, root, q) = fixture(false);
+        drop(q);
+        fs::set_permissions(root.join("QGPL"), fs::Permissions::from_mode(0o700)).unwrap();
+        let package = base.path().join("component");
+        let captured = capture(&root, "QGPL/QUEUE", &package).unwrap();
+        for index in 0..4 {
+            let variant = base.path().join(format!("bad{index}"));
+            let sha = changed(&package, &variant, |m| match index {
+                0 => m.catalog[0].mode = 0o755,
+                1 => {
+                    m.catalog[0]
+                        .attributes
+                        .insert("user.unapproved".into(), b"foreign metadata".to_vec());
+                }
+                2 => {
+                    m.catalog[0]
+                        .attributes
+                        .insert(crate::object::L400_ID_ATTR.into(), b"FS:1:2".to_vec());
+                }
+                _ => {
+                    let id = m.catalog[1].attributes[crate::object::L400_ID_ATTR].clone();
+                    m.catalog[0]
+                        .attributes
+                        .insert(crate::object::L400_ID_ATTR.into(), id);
+                }
+            });
+            let target = empty_target(base.path(), &format!("badtarget{index}"));
+            assert!(restore_with_library(&target, &variant, &sha).is_err());
+            assert!(!target.join("QGPL").exists());
+        }
+        for queue_alias in [false, true] {
+            let target = target(
+                base.path(),
+                &root,
+                if queue_alias {
+                    "queuealias"
+                } else {
+                    "libalias"
+                },
+            );
+            fs::rename(target.join("QGPL"), target.join("OTHER")).unwrap();
+            if queue_alias {
+                let file = File::open(target.join("OTHER")).unwrap();
+                file.set_xattr(
+                    crate::object::L400_ID_ATTR,
+                    b"0123456789abcdef0123456789abcdef",
+                )
+                .unwrap();
+                let alias = target.join("OTHER/ALIAS");
+                fs::write(&alias, b"preserve").unwrap();
+                let id = xattr::get(root.join("QGPL/QUEUE"), crate::object::L400_ID_ATTR)
+                    .unwrap()
+                    .unwrap();
+                xattr::set(&alias, crate::object::L400_ID_ATTR, &id).unwrap();
+            }
+            assert!(restore_with_library(&target, &package, &captured.sha256).is_err());
+            assert!(!target.join("QGPL").exists());
+            assert!(target.join("OTHER").exists());
+        }
+    }
+    #[test]
+    fn missing_library_final_boundary_rejects_stray_physical_mutation_collision_or_pending() {
+        let (base, root, q) = fixture(false);
+        q.snddtaq(b"source").unwrap();
+        drop(q);
+        fs::set_permissions(root.join("QGPL"), fs::Permissions::from_mode(0o700)).unwrap();
+        let package = base.path().join("component");
+        let captured = capture(&root, "QGPL/QUEUE", &package).unwrap();
+        for fault in 0..5 {
+            let target = empty_target(base.path(), &format!("fault{fault}"));
+            let result = restore_inner(&target, &package, &captured.sha256, true, |staged| {
+                match fault {
+                    0 => fs::write(staged.join("STRAY"), b"foreign")?,
+                    1 => fs::write(staged.join("QUEUE/conf"), b"corrupt")?,
+                    2 => {
+                        fs::create_dir(target.join("QGPL"))?;
+                        fs::write(target.join("QGPL/FOREIGN"), b"untouched")?;
+                    }
+                    3 => {
+                        fs::create_dir(target.join(".catalog-pending"))?;
+                        fs::write(target.join(".catalog-pending/fault"), b"pending")?;
+                    }
+                    _ => {
+                        let original = fs::read_dir(&target)?
+                            .find_map(|entry| {
+                                let entry = entry.ok()?;
+                                entry
+                                    .file_name()
+                                    .as_bytes()
+                                    .starts_with(b".dtaq-library-restore-")
+                                    .then(|| entry.path())
+                            })
+                            .unwrap();
+                        fs::rename(&original, target.join(".held-import"))?;
+                        fs::create_dir(&original)?;
+                        fs::write(original.join("UNIQUE"), b"preserve replacement")?;
+                    }
+                }
+                Ok(())
+            });
+            assert!(result.is_err(), "fault{fault}");
+            if fault == 2 {
+                assert_eq!(fs::read(target.join("QGPL/FOREIGN")).unwrap(), b"untouched");
+            } else {
+                assert!(!target.join("QGPL").exists());
+            }
+            assert!(
+                result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("staging preserved")
+            );
+            let retained = fs::read_dir(&target)
+                .unwrap()
+                .find_map(|entry| {
+                    let entry = entry.ok()?;
+                    entry
+                        .file_name()
+                        .as_bytes()
+                        .starts_with(b".dtaq-library-restore-")
+                        .then(|| entry.path())
+                })
+                .unwrap();
+            if fault == 0 {
+                assert_eq!(fs::read(retained.join("STRAY")).unwrap(), b"foreign");
+            }
+            if fault == 4 {
+                assert_eq!(
+                    fs::read(retained.join("UNIQUE")).unwrap(),
+                    b"preserve replacement"
+                );
+                assert!(target.join(".held-import/QUEUE/db").exists());
+            }
+            assert_eq!(verify(&package, &captured.sha256).unwrap(), captured);
+        }
+    }
+    #[test]
+    fn pending_catalog_blocks_capture_and_both_restore_forms_with_existing_library() {
+        let (base, root, q) = fixture(false);
+        drop(q);
+        let package = base.path().join("component");
+        let captured = capture(&root, "QGPL/QUEUE", &package).unwrap();
+        let target = target(base.path(), &root, "pendingtarget");
+        for path in [&target, &root] {
+            fs::create_dir(path.join(".catalog-pending")).unwrap();
+            fs::write(path.join(".catalog-pending/untouched"), b"pending").unwrap();
+        }
+        assert!(restore(&target, &package, &captured.sha256).is_err());
+        assert!(restore_with_library(&target, &package, &captured.sha256).is_err());
+        assert!(!target.join("QGPL/QUEUE").exists());
+        let output = base.path().join("blocked");
+        assert!(capture(&root, "QGPL/QUEUE", &output).is_err());
+        assert!(!output.exists());
+        assert_eq!(
+            fs::read(target.join(".catalog-pending/untouched")).unwrap(),
+            b"pending"
+        );
+        assert_eq!(verify(&package, &captured.sha256).unwrap(), captured);
     }
     #[test]
     fn physical_fifo_and_keyed_round_trip_preserves_binary_sequence_and_allocator_without_replay() {

@@ -1,5 +1,49 @@
 # Punto de reanudación
 
+## D05BP — Restore de biblioteca privada y DTAQ fría,21/10/2026
+
+Base publicada `a43ee82437c044c2a062c4c50ac8680be44f071b` preservada.
+[D05BP](../architecture/D05BP-dtaq-library-restore.md) cierra otro parcial F05/F09:
+`l400-dtaq-backup restore --restore-library` reconstruye biblioteca privada0700
+referenciada ausente con sólo la cola capturada y publica el subárbol de una vez.
+UID/GID/NSS/boot/platform idénticos,sin chown/remap. IDs durables no ambiguos,
+proyección de autoridad canónica/*ALL,ausencia de alias,lease del root,revalidación
+física/inventario/FDs/nombres antes de NOREPLACE. Frontera fallida conserva staging
+inesperado para inspección;fsync incierto conserva el destino publicado completo.
+Capture y ambos modos restore también rechazan recovery pendiente sin repararlo.
+Sin opción se mantiene dependencia de biblioteca exacta existente;con opción
+existentes también deben coincidir. No QSYS/QTEMP/SAVLIB ni bytes de otros objetos.
+No nuevo ejecutable/objtype/formato;DTAQ1/CMD83/policy2.6/ABI C sin cambio.
+
+PASS1215Rust/125Python/fmt/build/Clippy/terminal;cuatro unidades nuevas,incluidas
+cinco fallas sintéticas de frontera (no son cortes físicos/powerloss).
+44checks nativos:CLI/FIFO/keyed/vaciada con allocator alto,biblioteca ausente y
+existente,IDs/metadata/grants/pending,fuente no capturada,C yCL reales con bytes
+binarios y límites,reintento sin reemplazo y reinicio privado sin replay.
+216regresiones:47DTAQbackup/75bytecapacity(con C/CL/GnuCOBOL)/52MSGFLIB/42escape.
+RC compuesto9.772sPASS:core actual con304entradas verificado yreutilizado,
+Rustdocs yrestantes RC. Bug real hallado/corregido:escaneo de identidades abría
+directorios como archivos;unidad positiva extendida a raíz poblada.
+Fallos de fixture corregidos yconservados:préstamo Rust,paréntesis Python,
+marcador sintético obligatorio yselección keyed explícita. Gates finales sin FAIL.
+
+Presupuesto80MiBworkspace/880MiBtmp garantizado sobre reservas256/512 antes de
+editar.6macros Cargo viejos regenerables/sin uso recuperaron53448704bytes reales
+en workspace;42copias nativas redundantesD07AC/D05BN510640128bytes en/tmp.
+Caché exacta7.332.012bytes conservada;120comprimidos previos intactos,ninguna
+base/cadena/historia/código/evidencia única eliminada. Net/tmp503304192bytes
+al financiar,después de retirar sólo staging recuperable recién verificado.
+Respaldo incremental25nativos(fullBH+ZIP23+suplemento2)+fuente(bundle/fullae4),recuperación
+independiente y hashes se registran en el cierre externo. Sin raw intermedio.
+
+DTAARAbackup fue candidato revisado,se eligió completar este circuito DTAQ ya
+existente por dependencias/validación compartida;no se afirma implementado.
+F05–F13,journaling/DB/jobs/spool/writers coordinados,migración real y aceptación
+ISO/ARM64/full/UIDajeno/PG/Oracle siguen pendientes. No Andrex,seguridad/accesos,
+credenciales,gastos,merge,tags,deploy o CI manual. Publicación WIP/develop sólo
+con cuota REST/remoto/divergencias frescos;no repetir billing403 conocido.
+
+
 ## D05BO — Escape MSGF local,21/10/2026
 
 Base publicada `bd9c0a56e0468d5ee59459c146c1d715bfa02198` preservada.
