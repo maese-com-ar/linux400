@@ -49,7 +49,7 @@ def main():
             check('actual authenticated UID and NSS profile',uid==os.getuid() and profile==__import__('pwd').getpwuid(uid).pw_name.upper())
             response,rows = inventory()
             check('first own history is discoverable without a filesystem-supplied ID',len(rows)==1 and rows[0]['SESSION']==original_id and rows[0]['CLOSURE']=='OPEN')
-            check('inventory has explicit observation counters and no process columns',list(rows[0])==['SESSION','UID','PROFILE','CLOSURE','EVENTS','PENDING'] and 'not prove liveness' in response['message'])
+            check('inventory has explicit observation counters and no process columns',list(rows[0])==['SESSION','UID','PROFILE','CLOSURE','EVENTS','PENDING','CLASS','MATCHES'] and 'not prove liveness' in response['message'])
             check('current query intent is pending observation, not a receipt',int(rows[0]['PENDING'])==1 and int(rows[0]['EVENTS'])>=1)
             metadata = runtime.metadata('L400DSPSESSIONLOG')
             check('schema86 prompt documents own inventory and fresh row ordinal',os.getxattr(runtime.root/'QSYS/L400DSPSESSIONLOG','user.l400.cmd.schema')==b'86' and '*ALL' in metadata[0]['VALUES'] and 'row ordinal' in metadata[1]['VALUES'])
@@ -78,7 +78,7 @@ def main():
             check('fresh ordinal pagination uses deterministic SESSION order',len(tail)==1 and tail[0]['SESSION']==sorted(row['SESSION'] for row in rows)[1])
             _,empty=inventory('FROM(999999)')
             check('positive ordinal past the end is empty without mutation',empty==[])
-            for fields in [('FROM(0)',),('FROM(-1)',),('FROM(18446744073709551616)',),('CLASS(*ERROR)',),('USER(OTHER)',)]:
+            for fields in [('FROM(0)',),('FROM(-1)',),('FROM(18446744073709551616)',),('CLASS(*BOGUS)',),('USER(OTHER)',)]:
                 rejected=inventory(*fields,success=False)
                 check('invalid inventory contract rejected: '+str(fields),not rejected.get('tables'))
             command=runtime.root/'QSYS/L400DSPSESSIONLOG'

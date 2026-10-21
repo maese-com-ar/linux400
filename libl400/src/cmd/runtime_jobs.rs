@@ -122,6 +122,9 @@ pub(super) const DSPJOBLOG: CommandMetadata = CommandMetadata {
 pub fn runtime_command_metadata(name: &str) -> Option<CommandMetadata> {
     let mut metadata = *command_metadata(name)?;
     match metadata.name {
+        "L400DSPSESSIONLOG" => {
+            metadata.text = "Discover own histories containing CLASS observations, then inspect a selected session; matching-session ordinal FROM in inventory, event sequence FROM in exact view";
+        }
         "WRKSYSSTS" => {
             metadata.text = "Display authenticated runtime configuration and authorized stored job states; host measurements unavailable";
             metadata.authority = "current CMD USE; current queue/subsystem pins and USE; own UID/profile or queue ALL";
@@ -173,6 +176,11 @@ pub fn runtime_command_examples(name: &str) -> &'static [&'static str] {
         "ENDSBS" => &["ENDSBS SBS(QBATCHSBS)"],
         "CHGSBSD" => &["CHGSBSD SBS(QBATCHSBS) MAXACT(1)"],
         "RCVJOB" => &["RCVJOB JOB(1) CONFIRM(*YES)"],
+        "L400DSPSESSIONLOG" => &[
+            "L400DSPSESSIONLOG SESSION(*ALL) CLASS(*ERROR)",
+            "L400DSPSESSIONLOG SESSION(*ALL) CLASS(*PENDING) FROM(1)",
+            "L400DSPSESSIONLOG SESSION(*CURRENT) CLASS(*ERROR)",
+        ],
         "DSPJOBLOG" => &["DSPJOBLOG JOB(1)"],
         "SBMJOB" => &["SBMJOB CMD(CALL PGM(QGPL/MYPGM)) JOB(MYJOB)"],
         _ => command_metadata(name).map_or(&[], CommandMetadata::examples),

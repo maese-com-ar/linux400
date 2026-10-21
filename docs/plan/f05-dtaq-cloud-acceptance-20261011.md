@@ -1,5 +1,14 @@
 # F05 — Matriz de DTAQ cloud, 2026-10-11
 
+Continuación 21/10/2026: [D05CB](../architecture/D05CB-interactive-history-triage.md)
+completa descubrimiento propio por CLASS→selección de ID→consulta clasificada.
+Filtros existentes antes del paginado, clasificador común, CLASS/MATCHES añadidos,
+primeras seis columnas y CMD86 intactos. Identidad, autoridad, integridad física
+y límites conservados; PENDING/OPEN no prueban efecto o liveness. PASS: 1279 Rust,
+125 Python, 28 controles nativos C/CL/CLI, 657 de 15 regresiones y RC en 11,027 s;
+SDK restaurado con mismos 28 PASS; recuperación fuente en cierre local.
+Sin retención automática, métricas host, multiUID real o aceptación ISO/full.
+
 Continuación 21/10/2026: [D05CA](../architecture/D05CA-native-system-status.md)
 corrige CPF9898 del despacho `WRKSYSSTS` nativo. Informa configuración y estados
 persistidos autorizados. C/CL configurado y TUI ligado conservan CPF sin fallback

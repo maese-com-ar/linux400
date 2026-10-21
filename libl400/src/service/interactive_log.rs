@@ -41,6 +41,14 @@ fn label(s: &str) -> bool {
         && s.bytes()
             .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
 }
+fn event_class(event: &Event, resolved: &BTreeSet<u64>) -> &'static str {
+    match event.code.as_deref() {
+        None if resolved.contains(&event.request) => "*INTENT",
+        None => "*PENDING",
+        Some("CPF0000") => "*INFO",
+        _ => "*ERROR",
+    }
+}
 impl History {
     fn validate(&self, id: &str, device: u64, inode: u64) -> io::Result<()> {
         if !matches!(self.version, 1 | 2)
@@ -331,7 +339,7 @@ impl Manager {
     }
     // The caller holds state: starts/events/closure cannot change this local view.
     // This is discovery of durable observations, never a process registry.
-    fn inventory(&self, session: &Session, from: u64) -> io::Result<Response> {
+    fn inventory(&self, session: &Session, from: u64, class: &str) -> io::Result<Response> {
         super::command_catalog::authorize_compiled(session, "L400DSPSESSIONLOG")?;
         let mut ids = BTreeSet::new();
         let mut archived: BTreeMap<String, Vec<usize>> = BTreeMap::new();
@@ -388,10 +396,6 @@ impl Manager {
             if h.uid != session.peer.uid || h.profile != session.context.identity.profile {
                 continue;
             }
-            visible += 1;
-            if visible < from {
-                continue;
-            }
             let resolved: BTreeSet<_> = h
                 .events
                 .iter()
@@ -401,8 +405,25 @@ impl Manager {
             let pending = h
                 .events
                 .iter()
-                .filter(|e| e.code.is_none() && !resolved.contains(&e.request))
+                .filter(|event| event_class(event, &resolved) == "*PENDING")
                 .count();
+            let matches = if class == "*ALL" {
+                h.events.len()
+            } else {
+                h.events
+                    .iter()
+                    .filter(|event| event_class(event, &resolved) == class)
+                    .count()
+            };
+            if class != "*ALL" && matches == 0 {
+                continue;
+            }
+            // FROM is the ordinal among matching own histories in this view,
+            // not the ordinal before filtering and not an event sequence.
+            visible += 1;
+            if visible < from {
+                continue;
+            }
             rows.push(vec![
                 Some(id),
                 Some(h.uid.to_string()),
@@ -417,6 +438,8 @@ impl Manager {
                 ),
                 Some(h.events.len().to_string()),
                 Some(pending.to_string()),
+                Some(class.into()),
+                Some(matches.to_string()),
             ]);
             if rows.len() > QUERY_ROWS {
                 break;
@@ -438,16 +461,18 @@ impl Manager {
         }
         Ok(Response {
             tables: vec![ResultTable {
-                columns: ["SESSION", "UID", "PROFILE", "CLOSURE", "EVENTS", "PENDING"]
-                    .into_iter()
-                    .map(str::to_string)
-                    .collect(),
+                columns: [
+                    "SESSION", "UID", "PROFILE", "CLOSURE", "EVENTS", "PENDING", "CLASS", "MATCHES",
+                ]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
                 rows,
             }],
             ..Response::status(
                 "CPF0000",
                 format!(
-                    "Own durable interactive histories, ordered by SESSION; OPEN does not prove liveness; FROM is a positive row ordinal in this fresh view, not a cross-request snapshot; returned {returned}, page limit {QUERY_ROWS}{next}"
+                    "Own durable interactive histories matching CLASS({class}), ordered by SESSION; OPEN does not prove liveness; FROM is a positive row ordinal among matching histories in this fresh view, not a cross-request snapshot; MATCHES counts classified observations, not effect receipts; returned {returned}, page limit {QUERY_ROWS}{next}"
                 ),
             )
         })
@@ -493,12 +518,7 @@ impl Manager {
             .map_err(|_| invalid("Interactive history lock unavailable"))?;
         self.healthy(&s)?;
         if id == "*ALL" {
-            if class != "*ALL" {
-                return Err(invalid(
-                    "SESSION(*ALL) requires CLASS(*ALL); select an exact session for event classification",
-                ));
-            }
-            let response = self.inventory(session, from)?;
+            let response = self.inventory(session, from, class)?;
             self.healthy(&s)?;
             return Ok(response);
         }
@@ -519,12 +539,7 @@ impl Manager {
             .events
             .iter()
             .filter_map(|e| {
-                let level = match e.code.as_deref() {
-                    None if resolved.contains(&e.request) => "*INTENT",
-                    None => "*PENDING",
-                    Some("CPF0000") => "*INFO",
-                    _ => "*ERROR",
-                };
+                let level = event_class(e, &resolved);
                 if e.sequence < from || (class != "*ALL" && class != level) {
                     return None;
                 }
@@ -620,6 +635,207 @@ mod tests {
             &std::sync::RwLock::new(()),
             None,
         )
+    }
+    #[test]
+    fn interactive_history_triage_uses_same_classification_for_discovery_and_selected_events() {
+        let (_root, manager, session) = fixture();
+        {
+            let mut state = manager.state.lock().unwrap();
+            let mut h = manager.read(&session.job_id).unwrap();
+            h.closure = Some(true);
+            h.events = vec![
+                Event {
+                    sequence: 1,
+                    request: 1,
+                    command: "GOOD".into(),
+                    depth: 0,
+                    code: None,
+                    reference: None,
+                },
+                Event {
+                    sequence: 2,
+                    request: 1,
+                    command: "GOOD".into(),
+                    depth: 0,
+                    code: Some("CPF0000".into()),
+                    reference: None,
+                },
+                Event {
+                    sequence: 3,
+                    request: 3,
+                    command: "BAD".into(),
+                    depth: 0,
+                    code: None,
+                    reference: None,
+                },
+                Event {
+                    sequence: 4,
+                    request: 3,
+                    command: "BAD".into(),
+                    depth: 0,
+                    code: Some("CPF2204".into()),
+                    reference: None,
+                },
+                Event {
+                    sequence: 5,
+                    request: 5,
+                    command: "CALL".into(),
+                    depth: 0,
+                    code: None,
+                    reference: None,
+                },
+            ];
+            manager.write(&mut state, &h).unwrap();
+            h.session = crate::scheduler::SessionId::try_from(format!("{:032x}", 1)).unwrap();
+            h.uid = session.peer.uid.wrapping_add(1);
+            h.profile = "SYNTHETIC".into();
+            manager.write(&mut state, &h).unwrap();
+            state.count += 1;
+        }
+        let bytes = fs::read(manager.path(&session.job_id).unwrap()).unwrap();
+        for (class, expected) in [
+            ("*ALL", 5),
+            ("*INFO", 1),
+            ("*ERROR", 1),
+            ("*PENDING", 1),
+            ("*INTENT", 2),
+        ] {
+            let inventory = manager
+                .query(&session, &format!("SESSION(*ALL) CLASS({class})"))
+                .unwrap();
+            assert_eq!(inventory.tables[0].rows.len(), 1, "{class}");
+            let row = &inventory.tables[0].rows[0];
+            assert_eq!(row[0].as_deref(), Some(session.job_id.as_str()));
+            assert_eq!(row[3].as_deref(), Some("CLOSED"));
+            assert_eq!(row[6].as_deref(), Some(class));
+            assert_eq!(row[7].as_deref(), Some(expected.to_string().as_str()));
+            let selected = manager
+                .query(
+                    &session,
+                    &format!("SESSION({}) CLASS({class})", session.job_id),
+                )
+                .unwrap();
+            assert_eq!(selected.tables[0].rows.len(), expected);
+        }
+        assert_eq!(
+            fs::read(manager.path(&session.job_id).unwrap()).unwrap(),
+            bytes
+        );
+    }
+    #[test]
+    fn interactive_history_triage_paginates_matching_sessions_not_unfiltered_ordinals() {
+        let (_root, manager, session) = fixture();
+        {
+            let mut state = manager.state.lock().unwrap();
+            let mut h = manager.read(&session.job_id).unwrap();
+            h.closure = Some(true);
+            for number in 1..=260 {
+                h.session =
+                    crate::scheduler::SessionId::try_from(format!("{number:032x}")).unwrap();
+                h.events = vec![
+                    Event {
+                        sequence: 1,
+                        request: 1,
+                        command: "CALL".into(),
+                        depth: 0,
+                        code: None,
+                        reference: None,
+                    },
+                    Event {
+                        sequence: 2,
+                        request: 1,
+                        command: "CALL".into(),
+                        depth: 0,
+                        code: Some(
+                            if number % 2 == 0 {
+                                "CPF2204"
+                            } else {
+                                "CPF0000"
+                            }
+                            .into(),
+                        ),
+                        reference: None,
+                    },
+                ];
+                manager.write(&mut state, &h).unwrap();
+                state.count += 1;
+            }
+        }
+        let first = manager
+            .query(&session, "SESSION(*ALL) CLASS(*ERROR)")
+            .unwrap();
+        let next = manager
+            .query(&session, "SESSION(*ALL) CLASS(*ERROR) FROM(129)")
+            .unwrap();
+        assert_eq!(first.tables[0].rows.len(), 128);
+        assert!(first.message.contains("next FROM(129)"));
+        assert_eq!(
+            first.tables[0].rows[0][0].as_deref(),
+            Some(format!("{:032x}", 2).as_str())
+        );
+        assert_eq!(next.tables[0].rows.len(), 2);
+        assert_eq!(
+            next.tables[0].rows[0][0].as_deref(),
+            Some(format!("{:032x}", 258).as_str())
+        );
+        assert_eq!(
+            next.tables[0].rows[1][0].as_deref(),
+            Some(format!("{:032x}", 260).as_str())
+        );
+        assert!(!next.message.contains("next FROM("));
+        assert!(
+            manager
+                .query(&session, "SESSION(*ALL) CLASS(*PENDING)")
+                .unwrap()
+                .tables[0]
+                .rows
+                .is_empty()
+        );
+    }
+    #[test]
+    fn interactive_history_triage_counts_classification_across_archived_page_boundary() {
+        let (_root, manager, session) = fixture();
+        {
+            let mut state = manager.state.lock().unwrap();
+            let mut h = manager.read(&session.job_id).unwrap();
+            h.events = (1..=MAX_EVENTS as u64)
+                .map(|n| Event {
+                    sequence: n,
+                    request: n,
+                    command: "CALL".into(),
+                    depth: 0,
+                    code: None,
+                    reference: None,
+                })
+                .collect();
+            h.events.push(Event {
+                sequence: MAX_EVENTS as u64 + 1,
+                request: 1,
+                command: "CALL".into(),
+                depth: 0,
+                code: Some("CPF0001".into()),
+                reference: None,
+            });
+            manager.write(&mut state, &h).unwrap();
+        }
+        for (class, expected) in [("*INTENT", 1), ("*PENDING", MAX_EVENTS - 1), ("*ERROR", 1)] {
+            let response = manager
+                .query(&session, &format!("SESSION(*ALL) CLASS({class})"))
+                .unwrap();
+            assert_eq!(response.tables[0].rows.len(), 1);
+            assert_eq!(
+                response.tables[0].rows[0][7].as_deref(),
+                Some(expected.to_string().as_str())
+            );
+        }
+        assert!(
+            manager
+                .query(&session, "SESSION(*ALL) CLASS(*INFO)")
+                .unwrap()
+                .tables[0]
+                .rows
+                .is_empty()
+        );
     }
     #[test]
     fn interactive_commands_preserve_owner_nested_order_references_and_closure() {
@@ -1052,7 +1268,9 @@ mod tests {
         assert_eq!(response.tables[0].rows.len(), 2);
         assert_eq!(
             response.tables[0].columns,
-            ["SESSION", "UID", "PROFILE", "CLOSURE", "EVENTS", "PENDING"]
+            [
+                "SESSION", "UID", "PROFILE", "CLOSURE", "EVENTS", "PENDING", "CLASS", "MATCHES"
+            ]
         );
         let old = response.tables[0]
             .rows
@@ -1116,7 +1334,7 @@ mod tests {
         assert!(manager.query(&session, "SESSION(*ALL) FROM(0)").is_err());
         assert!(
             manager
-                .query(&session, "SESSION(*ALL) CLASS(*ERROR)")
+                .query(&session, "SESSION(*ALL) CLASS(*INVALID)")
                 .is_err()
         );
     }

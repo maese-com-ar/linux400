@@ -1,3 +1,13 @@
+[D05CB](architecture/D05CB-interactive-history-triage.md) integra diagnóstico de
+historiales propios: descubrir por CLASS, seleccionar sesión y consultar los
+mismos eventos. Filtra antes de paginar; agrega CLASS/MATCHES conservando las seis
+columnas anteriores. Autoridad/identidad actuales, integridad física y ausencia
+de filas parciales se mantienen. PENDING/OPEN son observaciones, no recibos o
+procesos vivos. Sin parámetros, CMD86 o formatos nuevos. PASS: 1279 Rust,
+125 Python, 28 controles nativos C/CL/CLI, 657 de 15 regresiones y RC en 11,027 s.
+SDK restaurado: mismos 28 controles PASS; fuentes verificadas en el cierre local.
+Retención operacional, multiusuario completo y aceptación instalada siguen abiertas.
+
 [D05CA](architecture/D05CA-native-system-status.md) corrige CPF9898 de
 `WRKSYSSTS` por falta de despacho autenticado. C/CL configurado y SystemPanel
 ligado usan el servicio, conservan CPF y descartan datos previos ante errores.

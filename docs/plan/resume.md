@@ -1,5 +1,51 @@
 # Punto de reanudación
 
+## D05CB — Triage de historiales interactivos propios, local 21/10/2026
+
+Base `c53fe3e5579741ef901e600a57494ca54e65187f`, tree
+`c26720fce5412265b250c475eb4b0e681356b485`; 744 archivos previos preservados.
+[D05CB](../architecture/D05CB-interactive-history-triage.md) completa el circuito
+parcial de diagnóstico: descubrir historiales propios por clase, seleccionar ID
+y consultar los mismos eventos. Antes SESSION(*ALL) rechazaba CLASS distinto de
+*ALL; se reprodujo en tres pruebas Rust y un cliente nativo autenticado.
+
+Los cinco CLASS existentes usan un clasificador común para inventario y eventos.
+FROM pagina historiales que califican, con ordinal positivo en una vista fresca;
+la consulta por ID conserva secuencia de evento. Se mantienen las seis columnas
+anteriores y se agregan CLASS/MATCHES. *ALL incluye historiales vacíos; *INTENT
+es intención resuelta y *PENDING carece de resultado observado. No son severidad
+IBM, recibos o instrucciones de replay. OPEN sigue sin certificar proceso vivo.
+NSS/UID/perfil y CMD *USE actuales, validación física y límites se conservan;
+fallo no devuelve tabla parcial. Sin migración, CMD86 o parámetros nuevos.
+
+PASS: 1279 Rust (tres nuevas), 125 Python, formato, build offline, Clippy estricto
+y terminal; 308 entradas congeladas. Casos nuevos: clases coherentes con selección
+exacta, propietario sintético distinto, paginado filtrado y cruce de página.
+PASS: 28 controles nativos reales con C/getters, CL y CLI, consulta sin cambios,
+CMD obsoleto, archivo inseguro y reinicio. Un fixture omitía el saludo SESSION al
+contar intenciones: expectativa corregida de dos a tres, FAIL conservado y sin
+cambio de producto o límites. PASS: 657 controles de 15 regresiones, incluidos
+catálogo/C activo y WRKSYSSTS; RC compuesto en 11,027 s con core congelado.
+SDK: 27 archivos restaurados y los mismos 28 controles PASS en 8,793 s, sin
+rebuild. Fuente: blobs/modos/SHA, ancestros/refs/fsck y 35 pruebas del gestor
+en el manifiesto de cierre local; no se suman repeticiones como casos nuevos.
+
+Antes del producto: 467423232 bytes /tmp recuperados de 33 duplicados exactos
+archivados y en desuso, con leases y flock Cargo. Los 157 comprimidos, bases,
+cadenas, fuentes, historia, refs y evidencia quedaron verificados. Se conservaron
+los clones autónomos y su configuración; rehidratar los miembros exactos antes
+de reutilizar su fetch local. Presupuesto 80/720 MiB y reservas 256/512 financiados
+sin reducción. Ninguna operación de limpieza incierta ni copia nueva innecesaria.
+
+Once commits locales anteriores preservados. Sin reintento de GET PR17 HTTP401
+21/10 03:07 ni PATCH/push de esta tanda. Último push confirmado 514c653b 03:05:29,
+PR17 observado draft/develop; remoto/cuotas actuales desconocidos. Sólo este Cloud,
+sin Andrex, producción, nuevos accesos/credenciales/permisos, gastos, merge, tags,
+release, deploy o CI manual. Métricas host siguen NULL, sin /proc ni alternativa.
+Retención, multiusuario completo, recursos/cgroups, ISO/ARM64/full, Oracle/PG real,
+power-loss y recuperación coordinada permanecen abiertos. Excepciones previas de
+toolchain sin actualización remota. No aceptación completa F05–F13/G05/G08.
+
 ## D05CA — WRKSYSSTS nativo autenticado, local 21/10/2026
 
 Base `bb096b1fde781cd6d28d6eeda9325ee6ec2dc33c`, tree
