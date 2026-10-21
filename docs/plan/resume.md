@@ -1,5 +1,45 @@
 # Punto de reanudación
 
+## D07AJ — LEAVE/ITERATE con ámbito de bucle CL, 21/10/2026
+
+Base `c6dde2a5a62e6fac86b3d87fd8ec8be5ab9fe652`, tree
+`43b9a6db0e38601e12f27c22ac8e41f984c7aae3`; D07AI publicado y preservado.
+[D07AJ](../architecture/D07AJ-cl-loop-control.md) completa otro parcial original
+F07/R09: LEAVE/ITERATE compilaban pero CALL fallaba CPF9898 como comandos no
+disponibles; fuera de un bucle tampoco se rechazaban. Cuatro unidades y CALL
+nativo conservaron las reproducciones antes del arreglo. Ahora son transferencias
+léxicas del compilador C al DOWHILE/DOUNTIL más interno. IF/DO y MONMSG adyacentes
+de comando/compuesto conservan ámbito; ITERATE vuelve a evaluar la condición.
+Sin operandos/etiquetas, DOFOR/GOTO ni cambios de evaluación previa de DOUNTIL.
+
+Uso sin bucle abierto, después de ENDDO o en MONMSG de programa declarado fuera
+del bucle se rechaza con CPF0006/línea, igual que operandos/CMDLBL. Reemplazos
+inválidos de PGM/módulo conservan bytes y xattrs. Un error no manejado anterior
+sigue fallando; el módulo no cierra el CALL exterior y el C continúa con CPF exacto.
+PASS1298Rust (cuatro nuevas),125Python/formato/buildoffline/Clippy/terminal,
+310entradas congeladas y tres archivos CL cambiados. PASS32controles nativos,
+incluidos cinco retiros de PGM sintéticos;406controles de once regresiones y
+RC compuesto11,101s PASS. Restauración en cierre Cloud. Los otros26SDK mantienen SHA/modo; nuevo overlayclc1 y coldbase5 para
+repetir el circuito desde archivos, sin otra copia física SDK27 ni sumar casos.
+Fuente por delta y nuevo worktree del almacén independiente D05CC; preservar
+almacén/base/deltas, objetos/refs/HEAD/índice/código anteriores, no segundo clon.
+
+Antes de editar:311865344bytes /tmp recuperados de cinco duplicados SDK y dos
+nombres de una caché inactiva, con seis leases exclusivos simultáneos, dos Cargo
+flock y journal. Los168comprimidos y todas sus dependencias se preservaron.
+Primer helper terminó por su propia apertura de inode leased antes de journal/
+unlink: doce nombres intactos comprobados, lectura corregida con pread sin cambios
+de señales/permisos o señales ajenas; ejecución posterior cerrada sin incertidumbre.
+Presupuesto80/528MiB, reservas fijas256/512MiB; no repetir la limpieza concluida.
+
+CMD87/scheduler16/CABI/protocolo/policy2.6/formatos/Cargo.lock/límites CALL intactos.
+LLVM/ABI de valor/ILEgeneral/RPG/SQL/DSPF/PRTF, coordinación y otros gaps F05–F13
+abiertos. ARM64 protegido/RestrictSUIDSGID, PGactual/Oracle/full/cgroups/multiUID,
+ISO instalada/persistencia/IPL/soak/powerloss no ejecutados. HostNULL sin fuente
+permitida; no /proc/colector alternativo, nuevos permisos/credenciales/identidad,
+Andrex/producción, merge/tags/deploy o CI nuevo/manual. Publicación sólo en WIP
+original y PR17draft/develop, con cuotas/remoto/divergencias/SHA revalidados.
+
 ## D07AI — RETURN local de CL y continuidad del llamador C, 21/10/2026
 
 Base `2ffb17b284077fcd78df18d774eb1ef17a9f1d8d`, tree

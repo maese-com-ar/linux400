@@ -62,6 +62,66 @@ unsigned int l400_command_keywords(const char *c,size_t n,const char *const*k,co
         )
     }
     #[test]
+    fn cl_loop_nested_leave_and_iterate_target_only_innermost_loop() {
+        let source = "PGM\nDCL VAR(&I) TYPE(*INT) LEN(2) VALUE(0)\nDCL VAR(&J) TYPE(*INT) LEN(2) VALUE(0)\nDCL VAR(&N) TYPE(*INT) LEN(2) VALUE(0)\nDOWHILE COND(&I *LT 3)\nCHGVAR VAR(&I) VALUE(&I + 1)\nIF COND(&I *EQ 2) THEN(ITERATE)\nCHGVAR VAR(&N) VALUE(&N + 1)\nCHGVAR VAR(&J) VALUE(0)\nDOUNTIL COND(&J *GE 3)\nCHGVAR VAR(&J) VALUE(&J + 1)\nIF COND(&J *EQ 2) THEN(LEAVE)\nCHGVAR VAR(&N) VALUE(&N + 10)\nENDDO\nENDDO\nSNDPGMMSG MSG('TOTAL')\nSNDPGMMSG MSG(&N)\nENDPGM\n";
+        let (ok, output) = run(source, false);
+        assert!(ok && output.contains("TOTAL\n22\n"), "{output}");
+        for command in ["LEAVE", "ITERATE"] {
+            let source = format!(
+                "PGM\nDCL VAR(&S) TYPE(*CHAR) LEN(4) VALUE('loop')\nDOWHILE COND(&S *EQ 'loop')\nCHGVAR VAR(&S) VALUE('done')\nIF COND(1 *EQ 1) THEN(DO)\n{command}\nENDDO\nSNDPGMMSG MSG('WRONG')\nENDDO\nSNDPGMMSG MSG('DONE')\nENDPGM\n"
+            );
+            let (ok, output) = run(&source, false);
+            assert!(
+                ok && output.contains("DONE") && !output.contains("WRONG"),
+                "{command}: {output}"
+            );
+        }
+    }
+    #[test]
+    fn cl_loop_monmsg_handlers_control_lexical_loop_and_unhandled_errors_still_fail() {
+        for command in ["LEAVE", "ITERATE"] {
+            for compound in [false, true] {
+                let fail = "CHGVAR VAR(&C) VALUE('too long')\n";
+                let fail = if compound {
+                    format!("IF COND(1 *EQ 1) THEN(DO)\n{fail}ENDDO\n")
+                } else {
+                    fail.into()
+                };
+                let source = format!(
+                    "PGM\nDCL VAR(&C) TYPE(*CHAR) LEN(1)\nDCL VAR(&I) TYPE(*INT) LEN(2) VALUE(0)\nDOWHILE COND(&I *LT 3)\nCHGVAR VAR(&I) VALUE(&I + 1)\n{fail}MONMSG MSGID(CPF0006) EXEC({command})\nSNDPGMMSG MSG('WRONG')\nENDDO\nSNDPGMMSG MSG('COUNT')\nSNDPGMMSG MSG(&I)\nENDPGM\n"
+                );
+                let (ok, output) = run(&source, false);
+                let expected = if command == "LEAVE" { "1" } else { "3" };
+                assert!(
+                    ok && output.contains(&format!("COUNT\n{expected}\n"))
+                        && !output.contains("WRONG"),
+                    "{command}/{compound}: {output}"
+                );
+            }
+        }
+        let (ok, output) = run(
+            "PGM\nDCL VAR(&C) TYPE(*CHAR) LEN(1)\nDOWHILE COND(1 *EQ 1)\nCHGVAR VAR(&C) VALUE('too long')\nLEAVE\nENDDO\nSNDPGMMSG MSG('WRONG')\nENDPGM\n",
+            false,
+        );
+        assert!(
+            !ok && output.contains("RETURN:CPF0006") && !output.contains("WRONG"),
+            "{output}"
+        );
+    }
+    #[test]
+    fn cl_loop_module_leave_iterate_and_return_keep_caller_live() {
+        let (ok, output) = run(
+            "PGM\nDCL VAR(&I) TYPE(*INT) LEN(2) VALUE(0)\nDOWHILE COND(&I *LT 3)\nCHGVAR VAR(&I) VALUE(&I + 1)\nIF COND(&I *EQ 1) THEN(ITERATE)\nLEAVE\nENDDO\nSNDPGMMSG MSG('COUNT')\nSNDPGMMSG MSG(&I)\nRETURN\nSNDPGMMSG MSG('WRONG')\nENDPGM\n",
+            true,
+        );
+        assert!(
+            ok && output.contains("COUNT\n2\n")
+                && output.contains("CALLER_CONTINUED:0")
+                && !output.contains("WRONG"),
+            "{output}"
+        );
+    }
+    #[test]
     fn cl_return_exits_current_program_from_plain_if_loop_and_monitored_compound() {
         for body in [
             "RETURN",

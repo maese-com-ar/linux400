@@ -114,3 +114,10 @@ RC10,583s y recuperación por componentes en cierre Cloud, nuevoclc1+coldbase5, 
 completo. No RTNVAL/ILE general/LLVM/RPG/SQL/DSPF/PRTF o aceptación instalada;
 CL completo y el resto de las filas continúan pendientes. Cuotas/remoto se
 revalidan antes de publicar la WIP draft/develop; sin promoción o CI adicional.
+
+[D07AJ](../architecture/D07AJ-cl-loop-control.md) completa LEAVE/ITERATE sin
+operandos al bucle CL más interno, con IF/DO/MONMSG, diagnósticos de ámbito y
+preservación de reemplazos fallidos, CPF y llamador C. PASS1298Rust/125Python y
+32nativos (cinco retiros de PGM sintéticos),406regresiones/11suites yRC11,101s
+PASS; recuperación en cierre Cloud. No etiquetas/DOFOR/GOTO/ILEgeneral o aceptación instalada; CL completo y
+las otras brechas originales de la fila F07/R09 permanecen abiertas.

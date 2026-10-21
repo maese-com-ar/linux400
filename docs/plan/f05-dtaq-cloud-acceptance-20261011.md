@@ -1,5 +1,13 @@
 # F05 — Matriz de DTAQ cloud, 2026-10-11
 
+Continuación21/10/2026: [D07AJ](../architecture/D07AJ-cl-loop-control.md) implementa LEAVE/ITERATE sin
+operandos en el DOWHILE/DOUNTIL léxicamente más interno, incluidos IF/DO y MONMSG.
+Ámbito/operandos inválidos se rechazan con CPF0006/línea antes de reemplazar
+objetos; errores no manejados y continuidad C/módulo se conservan. PASS1298Rust,
+125Python y32controles nativos (cinco retiros de PGM sintéticos),406controles de
+once regresiones y RC11,101s. Recuperación por componentes en cierre Cloud; clc1+coldbase5, no SDK27 físico
+adicional. CMD87/ABI/formatos/lockfile intactos. CL completo y aceptación ISO/full pendientes.
+
 Continuación 21/10/2026: [D07AI](../architecture/D07AI-cl-return.md) implementa RETURN sin operandos como
 salida local del PGM o módulo CL text-v1 actual, también en IF/bucles/MONMSG.
 El llamador C continúa y conserva CPF; operandos/RTNVAL inválidos se rechazan

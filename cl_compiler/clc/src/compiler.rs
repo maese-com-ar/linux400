@@ -683,6 +683,12 @@ fn generate_execution(command: &crate::ast::Command) -> String {
     if command.name == "RETURN" {
         return "L400_CL_RETURN();".into();
     }
+    if command.name == "LEAVE" {
+        return "break;".into();
+    }
+    if command.name == "ITERATE" {
+        return "continue;".into();
+    }
     if keyed::projection(command) {
         return keyed::call(command);
     }
@@ -1401,9 +1407,14 @@ impl Compiler {
         // 3. Generar código objeto
         #[cfg(feature = "llvm-backend")]
         {
-            if ast.commands.iter().any(|command| command.name == "RETURN") {
+            if ast
+                .commands
+                .iter()
+                .any(|command| matches!(command.name.as_str(), "RETURN" | "LEAVE" | "ITERATE"))
+            {
                 return Err(
-                    "CL RETURN requires the C backend; LLVM lowering is not implemented".into(),
+                    "CL control transfers require the C backend; LLVM lowering is not implemented"
+                        .into(),
                 );
             }
             if crate::logical_values::used(ast) {

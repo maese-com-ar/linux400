@@ -188,6 +188,11 @@ pub fn parse_file(source: &str) -> Result<Program, ParseError> {
 
         let command =
             parse_command_line(line).map_err(|error| error.with_location(line_number, 1))?;
+        let in_loop = frames
+            .iter()
+            .any(|frame| matches!(frame, Frame::While { .. }));
+        validate_loop_scope(&command, in_loop)
+            .map_err(|error| error.with_location(line_number, 1))?;
         if command.name == "IF" {
             let condition =
                 parse_condition(&command).map_err(|error| error.with_location(line_number, 1))?;
@@ -204,6 +209,8 @@ pub fn parse_file(source: &str) -> Result<Program, ParseError> {
                 .map_err(|error| error.with_location(line_number, 1))?
                 .flatten()
             {
+                validate_loop_scope(&inline, in_loop)
+                    .map_err(|error| error.with_location(line_number, 1))?;
                 frames.last_mut().unwrap().push(Statement::If {
                     condition,
                     then_branch: vec![Statement::Command(inline.clone())],
@@ -248,6 +255,10 @@ pub fn parse_file(source: &str) -> Result<Program, ParseError> {
                 .transpose()
                 .map_err(|error| error.with_location(line_number, 1))?
                 .flatten();
+            if let Some(exec) = &exec {
+                validate_loop_scope(exec, in_loop)
+                    .map_err(|error| error.with_location(line_number, 1))?;
+            }
             frames.last_mut().unwrap().push(Statement::MonMsg {
                 msgid,
                 exec: exec.clone(),
@@ -297,6 +308,16 @@ pub fn parse_file(source: &str) -> Result<Program, ParseError> {
     })
 }
 
+fn validate_loop_scope(command: &Command, in_loop: bool) -> Result<(), ParseError> {
+    if matches!(command.name.as_str(), "LEAVE" | "ITERATE") && !in_loop {
+        return Err(ParseError::new(format!(
+            "{} requires a lexically enclosing DOWHILE or DOUNTIL loop",
+            command.name
+        )));
+    }
+    Ok(())
+}
+
 fn parse_command_line(line: &str) -> Result<Command, ParseError> {
     let tokens = l400::cl::tokenize(line).map_err(|error| ParseError::new(error.message))?;
     let (name, args) = tokens
@@ -322,6 +343,12 @@ fn parse_command_line(line: &str) -> Result<Command, ParseError> {
         return Err(ParseError::new(
             "RETURN accepts no operands; RTNVAL/value-return ABI is not supported",
         ));
+    }
+    if matches!(command.name.as_str(), "LEAVE" | "ITERATE") && !command.parameters.is_empty() {
+        return Err(ParseError::new(format!(
+            "{} accepts no operands; labelled loop transfers are not supported",
+            command.name
+        )));
     }
     if matches!(command.name.as_str(), "DCL" | "CHGVAR")
         && !matches!(named_param(&command,"VAR"),Some(Value::Variable(name)) if !name.is_empty())
@@ -496,6 +523,34 @@ fn command_from_value(value: &Value) -> Result<Option<Command>, ParseError> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn cl_loop_rejects_operands_and_outside_scope_with_source_location() {
+        for command in [
+            "LEAVE",
+            "ITERATE",
+            "IF COND(1 *EQ 1) THEN(LEAVE)",
+            "MONMSG MSGID(CPF0006) EXEC(ITERATE)",
+        ] {
+            let error = parse_file(&format!("PGM\n{command}\nENDPGM\n")).unwrap_err();
+            assert_eq!(error.cpf(), "CPF0006");
+            assert_eq!(error.line(), Some(2));
+        }
+        for command in [
+            "LEAVE 0",
+            "ITERATE CMDLBL(LOOP)",
+            "IF COND(1 *EQ 1) THEN(LEAVE EXTRA(1))",
+            "MONMSG MSGID(CPF0006) EXEC(ITERATE 0)",
+        ] {
+            let error = parse_file(&format!(
+                "PGM\nDOWHILE COND(1 *EQ 1)\n{command}\nENDDO\nENDPGM\n"
+            ))
+            .unwrap_err();
+            assert_eq!(error.cpf(), "CPF0006");
+            assert_eq!(error.line(), Some(3));
+        }
+        let error = parse_file("PGM\nDOWHILE COND(1 *EQ 0)\nENDDO\nLEAVE\nENDPGM\n").unwrap_err();
+        assert_eq!(error.line(), Some(4));
+    }
     #[test]
     fn cl_return_rejects_operands_and_rtnval_with_source_location() {
         for command in [
