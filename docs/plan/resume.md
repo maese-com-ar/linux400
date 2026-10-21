@@ -1,5 +1,55 @@
 # Punto de reanudación
 
+## D05BR — Recuperación de biblioteca y área tipada, local21/10/2026
+
+Base local `580dd543be990559588487365d93256226906232` preservada, tree
+`44b2c81a4b1fb82b2879fb761dccbfce3991f0d6`,729archivos limpios antes de editar.
+[D05BR](../architecture/D05BR-data-area-library-restore.md) cierra la dependencia
+pendiente de biblioteca para restaurar un área independiente: opción explícita
+`--restore-library` y API `restore_with_library`, una biblioteca privada capturada
+con un solo DTAARA CHAR/LGL/DEC, por un rename NOREPLACE. Sin opción mantiene la
+biblioteca existente obligatoria; si existe, exige igualdad y no adopta/repara.
+No QSYS ausente, QTEMP, objetos no capturados, SAVLIB ni remap. PaqueteJSON1,
+valores1..3, CMD83/policy2.6/ABI C sin cambios. SHA no es firma.
+
+Valida dominio NSS/UID/GID/boot/plataforma y grants, lease de raíz fría, pending,
+IDs ausentes de ambos objetos, inventario/generaciones y FDs/nombres antes de
+publicar. Conserva staging ante cambios/intrusos/colisiones y el destino si su
+sync es incierto. PASS1222Rust/125Python/fmt/build/Clippy/terminal; tres unidades
+nuevas, siete fallas sintéticas de frontera, no powerloss físico.32checks nativos:
+cada tipo recupera su biblioteca por separado; después se componen tres áreas,
+C con header explícito/canary y CL tipado con DEC>2^53, read/CHKOBJINT, edición y
+reinicio. No DTAQ auxiliar.264regresiones:42componenteDTAARA/79lifecycle/44DTAQLIB/
+47DTAQcold/52MSGFLIB. RC compuesto9.267sPASS, con307entradas Rust actuales
+verificadas/reutilizadas y Rustdocs/restantes RC ejecutados. El primer intento
+del helper RC se detuvo antes de crear un proceso por un literal de estado
+incompatible con el nuevo resumen del core; se corrigió el esquema y se revalidó
+la misma entrada, sin repetir el core ni cambiar código de producto.
+
+La tanda se financió antes de editar con80MiBworkspace/880MiBtmp sobre reservas
+256/512. Limpieza autorizada:19inodes de ejecutables build de terceros (38links)
+y24rmeta de un target aislado completado, sólo tras fuente de crates SHA
+verificada, check offline previo, archivo exacto y restauración con hardlinks/
+modos/SHA. Ambos locks Cargo y86leases (originales+restauración nueva) antes de
+retirar los duplicados.88231936bytes reales recuperados en workspace.46raws
+antiguos D05BP25+fullBH21 liberaron433504256bytes/tmp tras comparar sus bytes,
+modos y SHA con los archivos comprimidos conservados y sostener46leases antes
+del primer unlink. No son bases de entrada: las bases son los tar/ZIP inmutables.
+SDK activo,26nativos actuales y18UIDguard intactos. Net/tmp492175360bytes,
+con caché opcional35022640bytes retenida.127comprimidos originales intactos;
+128antes del incremento de esta tanda. La selección inicial incluyó un build
+rustversion adicional: se preservó y el conjunto quedó acotado a19. El archivo
+superó una estimación32MiB: se verificaron sus35MB y se retomó el mismo archivo,
+sin otra copia ni retiro previo, manteniendo la reserva durante la extracción.
+
+Todo en el mismo Cloud562b110a04d9. No /proc denegado, permisos/seguridad del host,
+Andrex, producción, credenciales, gastos, merge, tags, deploy o CI manual. No se
+repite GETPR17HTTP40103:07 ni el PATCH dependiente; el push514c confirmado03:05
+es independiente.580dd y este incremento siguen locales; borrador anterior y
+prueba401 conservados. ISO completa/ARM64/full/UIDajeno/PG/Oracle/hardware y
+reinicio físico no ejecutados. Backups coordinados y demás F05–F13 siguen abiertos.
+
+
 ## D05BQ — Backup/verify/restore frío DTAARA,local21/10/2026
 
 Base publicada `514c653b37bfe7fe0ec6430218953d75e0b2be7f` preservada.

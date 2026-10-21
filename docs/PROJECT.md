@@ -1,3 +1,13 @@
+[D05BR](architecture/D05BR-data-area-library-restore.md) permite recuperar una
+biblioteca privada ausente junto con su único DTAARA CHAR/LGL/DEC capturado,
+mediante `--restore-library` explícito. Publica el subárbol por un solo rename
+NOREPLACE, valida identidades/inventario/grants/pending y conserva staging
+inesperado. El modo estricto anterior se mantiene. El circuito ya no necesita
+una DTAQ auxiliar: recuperación, C/CL, edición y reinicio local. PASS1222Rust,
+125Python,32checks nativos,264regresiones y RC compuesto9.267sPASS. Restauración
+independiente y SHA en el cierre. No SAVLIB, migración, checkpoint coordinado ni aceptación ISO/ARM64/full.
+GitHub permanece sin reintentos tras el GET PR17HTTP401; cierre local.
+
 # Linux/400 — Estado del producto
 
 [D05BQ](architecture/D05BQ-cold-data-area-component.md) añade componente frío

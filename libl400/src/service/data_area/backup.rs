@@ -1,4 +1,4 @@
-//! One cold typed area and its exact existing library; no remapping or system save.
+//! One cold typed area and its captured private library; no remapping or system save.
 use super::{Area, Kind, VALUE_ATTR, catalog};
 use crate::{
     component_backup::{CatalogEntry, ProfileBindings, observed_identity},
@@ -445,8 +445,11 @@ fn ids(root: &File, p: &Package) -> io::Result<()> {
     )
 }
 fn publish(parent: &File, stage: &File, name: &str) -> io::Result<()> {
+    publish_from(parent, stage, "object", name)
+}
+fn publish_from(parent: &File, stage: &File, source: &str, name: &str) -> io::Result<()> {
     let name = CString::new(name).map_err(bad)?;
-    let source = c"object";
+    let source = CString::new(source).map_err(bad)?;
     if unsafe {
         libc::renameat2(
             stage.as_raw_fd(),
@@ -465,10 +468,24 @@ fn publish(parent: &File, stage: &File, name: &str) -> io::Result<()> {
 pub fn restore(root: &Path, input: &Path, expected: &str) -> io::Result<Summary> {
     restore_inner(root, input, expected, |_| Ok(()))
 }
+/// Opt-in recovery of one absent private library and its one captured typed area.
+/// Existing libraries still require an exact match. No QSYS or uncaptured objects.
+pub fn restore_with_library(root: &Path, input: &Path, expected: &str) -> io::Result<Summary> {
+    restore_selected(root, input, expected, true, |_| Ok(()))
+}
 fn restore_inner(
     root: &Path,
     input: &Path,
     expected: &str,
+    before_publish: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<Summary> {
+    restore_selected(root, input, expected, false, before_publish)
+}
+fn restore_selected(
+    root: &Path,
+    input: &Path,
+    expected: &str,
+    restore_library: bool,
     before_publish: impl FnOnce(&Path) -> io::Result<()>,
 ) -> io::Result<Summary> {
     let (p, hash) = load(input, expected)?;
@@ -479,7 +496,13 @@ fn restore_inner(
     let _lease = crate::service::lock_catalog_root(&root)?;
     crate::service::require_component_catalog_ready(&root)?;
     let libpath = root.join(lib);
-    let library = private_dir(&libpath)?;
+    let library = match private_dir(&libpath) {
+        Ok(file) => file,
+        Err(error) if restore_library && error.kind() == io::ErrorKind::NotFound => {
+            return restore_missing_library(&root, &rootfd, &p, hash, before_publish);
+        }
+        Err(error) => return Err(error),
+    };
     if entry(&library, lib.into(), true)? != p.catalog[0] {
         return Err(bad("Independently restored identical library required"));
     }
@@ -542,6 +565,97 @@ fn restore_inner(
     summary(&p, hash)
 }
 
+fn one_child(path: &Path, name: &str) -> io::Result<()> {
+    let names = fs::read_dir(path)?
+        .map(|e| e.map(|e| e.file_name()))
+        .collect::<io::Result<Vec<_>>>()?;
+    if names != [std::ffi::OsString::from(name)] {
+        return Err(bad("Unexpected staged library/area inventory"));
+    }
+    Ok(())
+}
+fn absent_ids(root: &File, p: &Package) -> io::Result<()> {
+    crate::component_backup::require_unique_catalog_ids(
+        root,
+        &BTreeMap::from([(id(&p.catalog[0])?, None), (id(&p.catalog[1])?, None)]),
+    )
+}
+fn restore_missing_library(
+    root: &Path,
+    rootfd: &File,
+    p: &Package,
+    hash: String,
+    before_publish: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<Summary> {
+    let (lib, name) = qualified(&p.area)?;
+    if lib == "QSYS" {
+        return Err(bad(
+            "QSYS requires independent recovery; no library shell import",
+        ));
+    }
+    absent(&root.join(lib))?;
+    absent_ids(rootfd, p)?;
+    let staged = tempfile::Builder::new()
+        .prefix(".dtaara-library-restore-")
+        .tempdir_in(root)?;
+    let stagefd = private_dir(staged.path())?;
+    let libpath = staged.path().join(lib);
+    fs::create_dir(&libpath)?;
+    fs::set_permissions(&libpath, fs::Permissions::from_mode(0o700))?;
+    let library = private_dir(&libpath)?;
+    set_attrs(&library, &p.catalog[0])?;
+    let path = libpath.join(name);
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(&path)?;
+    set_attrs(&file, &p.catalog[1])?;
+    file.sync_all()?;
+    library.sync_all()?;
+    stagefd.sync_all()?;
+    let generation = stamp(&file.metadata()?);
+    let lib_generation = stamp(&library.metadata()?);
+    let publication = (|| -> io::Result<()> {
+        before_publish(&libpath)?;
+        same_dir(rootfd, root)?;
+        same_dir(&stagefd, staged.path())?;
+        same_dir(&library, &libpath)?;
+        if generation != stamp(&file.metadata()?)
+            || generation != stamp(&fs::symlink_metadata(&path)?)
+            || lib_generation != stamp(&library.metadata()?)
+            || lib_generation != stamp(&fs::symlink_metadata(&libpath)?)
+        {
+            return Err(bad("Staged library/area identity or generation changed"));
+        }
+        one_child(staged.path(), lib)?;
+        one_child(&libpath, name)?;
+        if observe(staged.path(), &p.area, None)? != p.catalog {
+            return Err(bad("Restored library/typed area metadata differs"));
+        }
+        shape(p)?;
+        crate::service::require_component_catalog_ready(root)?;
+        absent_ids(rootfd, p)?;
+        absent(&root.join(lib))?;
+        publish_from(rootfd, &stagefd, lib, lib)
+    })();
+    if let Err(error) = publication {
+        let retained = staged.keep();
+        return Err(bad(format!(
+            "Area/library publication not acknowledged; staging preserved at {}. Inspect staging and destination before retry: {error}",
+            retained.display()
+        )));
+    }
+    rootfd.sync_all().map_err(|e| {
+        bad(format!(
+            "Area/library restore published; root sync uncertain, preserve target and inspect: {e}"
+        ))
+    })?;
+    summary(p, hash)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -574,6 +688,170 @@ mod tests {
         )
         .unwrap();
         root
+    }
+    #[test]
+    fn missing_library_opt_in_recovers_only_captured_area_and_preserves_existing_mode() {
+        for definition in [
+            "TYPE(*CHAR) LEN(8) VALUE(ORIGINAL)",
+            "TYPE(*LGL) LEN(1) VALUE(1)",
+            "TYPE(*DEC) LEN(18 2) VALUE(-9007199254740992.03)",
+        ] {
+            let source = fixture(definition);
+            fs::write(source.path().join("QGPL/UNSAVED"), b"source only").unwrap();
+            let out = tempfile::tempdir().unwrap();
+            let package = out.path().join("component");
+            let saved = capture(source.path(), "QGPL/AREA", &package).unwrap();
+            let (p, _) = load(&package, &saved.sha256).unwrap();
+            let missing = tempfile::tempdir().unwrap();
+            fs::write(missing.path().join("OTHER"), b"unrelated target").unwrap();
+            assert!(restore(missing.path(), &package, &saved.sha256).is_err());
+            assert!(!missing.path().join("QGPL").exists());
+            assert_eq!(
+                restore_with_library(missing.path(), &package, &saved.sha256).unwrap(),
+                saved
+            );
+            assert_eq!(
+                observe(missing.path(), "QGPL/AREA", None).unwrap(),
+                p.catalog
+            );
+            one_child(&missing.path().join("QGPL"), "AREA").unwrap();
+            assert_eq!(
+                fs::read(missing.path().join("OTHER")).unwrap(),
+                b"unrelated target"
+            );
+            assert_eq!(
+                fs::read(source.path().join("QGPL/UNSAVED")).unwrap(),
+                b"source only"
+            );
+            let inode = fs::metadata(missing.path().join("QGPL/AREA"))
+                .unwrap()
+                .ino();
+            assert!(restore_with_library(missing.path(), &package, &saved.sha256).is_err());
+            assert_eq!(
+                fs::metadata(missing.path().join("QGPL/AREA"))
+                    .unwrap()
+                    .ino(),
+                inode
+            );
+            let existing = target(&p);
+            assert_eq!(
+                restore_with_library(existing.path(), &package, &saved.sha256).unwrap(),
+                saved
+            );
+        }
+    }
+    #[test]
+    fn missing_library_rejects_identity_aliases_pending_and_qsys_without_adoption() {
+        let source = fixture("TYPE(*CHAR) LEN(4) VALUE(TEST)");
+        let out = tempfile::tempdir().unwrap();
+        let package = out.path().join("component");
+        let saved = capture(source.path(), "QGPL/AREA", &package).unwrap();
+        let (mut p, _) = load(&package, &saved.sha256).unwrap();
+        for identity in [id(&p.catalog[0]).unwrap(), id(&p.catalog[1]).unwrap()] {
+            let root = tempfile::tempdir().unwrap();
+            let alias = root.path().join("ALIAS");
+            fs::write(&alias, b"preserve alias").unwrap();
+            xattr::set(&alias, crate::object::L400_ID_ATTR, &identity).unwrap();
+            assert!(restore_with_library(root.path(), &package, &saved.sha256).is_err());
+            assert!(!root.path().join("QGPL").exists());
+            assert_eq!(fs::read(&alias).unwrap(), b"preserve alias");
+        }
+        let root = tempfile::tempdir().unwrap();
+        fs::create_dir(root.path().join(".catalog-pending")).unwrap();
+        fs::write(
+            root.path().join(".catalog-pending/marker"),
+            b"preserve pending",
+        )
+        .unwrap();
+        assert!(restore_with_library(root.path(), &package, &saved.sha256).is_err());
+        assert!(!root.path().join("QGPL").exists());
+        assert_eq!(
+            fs::read(root.path().join(".catalog-pending/marker")).unwrap(),
+            b"preserve pending"
+        );
+        p.area = "QSYS/AREA".into();
+        p.catalog[0].path = "QSYS".into();
+        p.catalog[1].path = p.area.clone();
+        validate(&p).unwrap();
+        let bytes = serde_json::to_vec(&p).unwrap();
+        let qsys = out.path().join("qsys");
+        fs::write(&qsys, &bytes).unwrap();
+        fs::set_permissions(&qsys, fs::Permissions::from_mode(0o600)).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        assert!(restore_with_library(root.path(), &qsys, &digest(&bytes)).is_err());
+        assert!(!root.path().join("QSYS").exists());
+    }
+    #[test]
+    fn new_library_final_boundary_preserves_intruders_changes_collisions_and_replaced_names() {
+        let source = fixture("TYPE(*CHAR) LEN(4) VALUE(TEST)");
+        let out = tempfile::tempdir().unwrap();
+        let package = out.path().join("component");
+        let saved = capture(source.path(), "QGPL/AREA", &package).unwrap();
+        for fault in 0..7 {
+            let root = tempfile::tempdir().unwrap();
+            let result = restore_selected(root.path(), &package, &saved.sha256, true, |lib| {
+                match fault {
+                    0 => xattr::set(lib.join("AREA"), VALUE_ATTR, b"bad")?,
+                    1 => fs::write(lib.join("UNIQUE"), b"preserve intruder")?,
+                    2 => {
+                        fs::create_dir(root.path().join("QGPL"))?;
+                        fs::write(root.path().join("QGPL/UNIQUE"), b"preserve target")?;
+                    }
+                    3 => {
+                        fs::create_dir(root.path().join(".catalog-pending"))?;
+                        fs::write(root.path().join(".catalog-pending/marker"), b"pending")?;
+                    }
+                    4 => {
+                        fs::rename(lib, lib.parent().unwrap().join(".held-library"))?;
+                        fs::create_dir(lib)?;
+                        fs::write(lib.join("UNIQUE"), b"preserve replacement library")?;
+                    }
+                    5 => {
+                        fs::rename(lib.join("AREA"), lib.join(".held-area"))?;
+                        fs::write(lib.join("AREA"), b"preserve replacement area")?;
+                    }
+                    _ => xattr::set(lib, crate::auth::L400_AUTH_MANIFEST_ATTR, b"invalid")?,
+                }
+                Ok(())
+            });
+            assert!(
+                result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("staging preserved")
+            );
+            if fault == 2 {
+                assert_eq!(
+                    fs::read(root.path().join("QGPL/UNIQUE")).unwrap(),
+                    b"preserve target"
+                );
+            } else {
+                assert!(!root.path().join("QGPL").exists());
+            }
+            let stage = fs::read_dir(root.path())
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .find(|p| {
+                    p.file_name()
+                        .unwrap()
+                        .as_bytes()
+                        .starts_with(b".dtaara-library-restore-")
+                })
+                .unwrap();
+            assert!(stage.exists());
+            if fault == 1 {
+                assert_eq!(
+                    fs::read(stage.join("QGPL/UNIQUE")).unwrap(),
+                    b"preserve intruder"
+                );
+            }
+            if fault == 4 {
+                assert!(stage.join(".held-library/AREA").exists());
+            }
+            if fault == 5 {
+                assert!(stage.join("QGPL/.held-area").exists());
+            }
+        }
     }
     #[test]
     fn canonical_character_logical_decimal_components_restore_exactly_and_do_not_overwrite() {

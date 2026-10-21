@@ -72,3 +72,11 @@ independiente exacta,codec/manifiestos/IDs/NSS/pending/NOREPLACE ystaging seguro
 FS/SQL/jobs/spool/writers,migración entre boots/hosts,locks oABI generales.
 Se cierra localmentepor401PR17,sin retry ni publicación nueva;restodelasfilas
 continúa abierto. No v2 ni aceptación ISO/full/externa por esteparcial.
+
+[D05BR](../architecture/D05BR-data-area-library-restore.md) completa la recuperación
+explícita de biblioteca privada ausente con su único DTAARA capturado, publicación
+atómica de subárbol y validación de IDs/inventario/grants/pending.32checks nativos
+cubren recuperación independiente CHAR/LGL/DEC, C/CL/edición/reinicio sin DTAQ
+auxiliar;264regresiones y RC compuesto9.267sPASS. No SAVLIB ni otros objetos,
+coordinación DB/jobs/spool/writers,
+migración o aceptación real. Las demás filas continúan abiertas.

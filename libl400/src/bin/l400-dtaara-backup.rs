@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 #[derive(Parser)]
 #[command(
-    about = "One cold typed data area; exact CHAR/LGL/DEC, private existing library; no signature, remap or system checkpoint"
+    about = "One cold typed data area; exact CHAR/LGL/DEC, private library; no signature, remap or system checkpoint"
 )]
 struct Args {
     #[command(subcommand)]
@@ -33,6 +33,9 @@ enum Operation {
         input: PathBuf,
         #[arg(long)]
         sha256: String,
+        /// Explicitly recreate a captured missing private library with only this area.
+        #[arg(long)]
+        restore_library: bool,
     },
 }
 fn main() {
@@ -43,7 +46,14 @@ fn main() {
             root,
             input,
             sha256,
-        } => backup::restore(&root, &input, &sha256),
+            restore_library,
+        } => {
+            if restore_library {
+                backup::restore_with_library(&root, &input, &sha256)
+            } else {
+                backup::restore(&root, &input, &sha256)
+            }
+        }
     };
     match result {
         Ok(summary) => println!(
