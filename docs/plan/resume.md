@@ -1,5 +1,54 @@
 # Punto de reanudación
 
+## D05BY — Catálogo y C activos con espera acotada, local21/10/2026
+
+Base `c45e28c8a62a30836649688556b27b51e93781fe`, tree
+`95dde0a937713cc6ce13b7270d9566848435abfc`,738archivos previos conservados.
+[D05BY](../architecture/D05BY-active-catalog-contention.md) reproduce y corrige
+la contención activa que D05BX dejó abierta. Cuatro pruebas nuevas fallan antes
+del arreglo; el SDK anterior falla también con CWAIT10 mientras CPYOBJ copia
+64miembros y se agregan12más. Instrumentación registra CPF3202 antes de consumir.
+La primera corrida con sólo12ADDPFM había pasado; queda documentada la carrera.
+
+RCVDTAQ positivo incluye adquisición de catálogo en un único WAIT monotónico,
+sin retener store/cola, revalidando las comprobaciones existentes tras el guard.
+WAIT0 conserva respuesta inmediata; vencimiento/cancelación/poison no consumen.
+Asociación y CALL comparten el límite host/CLS capturado: C SLEEP0.8s más lock300ms
+bajo CLS1s falla por deadline, sin ampliar presupuesto. Mutaciones exclusivas
+usan el arbitraje1s previo de authorities y ejecutan una sola vez tras adquirir.
+Backend/flush/transporte inciertos jamás se reintentan. Contención persistente
+aún vence; no se promete fairness o interrupción de I/O atómico. CMD85/scheduler16/
+transporte1/CABI/policy2.6 y Cargo.lock permanecen.
+
+PASS1263Rust (11nuevas),125Python/fmt/build offline/Clippy estricto/terminal,
+36checks nativos y771checks/17regresiones. Dos stops de presupuesto interrumpieron
+fixtures que acumulaban estáticas, sin bajar reserva ni declarar PASS parcial.
+Se conservaron/restauraron12outputs FIFO y14CL antes de retirar copias con leases.
+CL ahora retira23outputs de uso único sólo tras finalizar proceso/lease, dejando
+fuentes, comandos, SHA y journal intent/success. Misma51expectativas funcionales.
+Los10+3suites completas anteriores no se repitieron. Los asserts de tipoDTAQ y
+una constante de prueba corregidos están registrados junto al core final verde.
+
+Antes del código se recuperaron462802944bytes/tmp de30duplicados archivados:
+27SDK y3bundles de entrada de clones íntegros. Después,539148288 y592248832bytes
+sólo de los outputs archivados de fixtures interrumpidos. Bases/cadenas/Git/
+fuentes/DB/logs/compilación parcial quedan. El pico de test se redistribuyó a576MiB
+dentro del mismo presupuesto/tmp720MiB; cierre workspace160MiB financiado por
+costo real de archivos y máximos nativo/fuente. Reservas256/512MiB invariables.
+Los148comprimidos anteriores y dos archivos opcionales nuevos se conservan.
+RC compuesto10.525sPASS, sin repetir core307; docs/matriz/smokes/backup/upgrade
+ejecutados. SDK27 recuperados byte/modo/SHA y mismo circuito activo36PASS
+32.028s, sin recompilar. El cierre fuente se verifica por bundle/base/manifiesto.
+
+Ocho commits locales previos preservados, esta tanda agrega un cierre local.
+No reintento GETPR17HTTP40121Oct03:07 ni PATCH/push dependiente; último push
+confirmado514c03:05:29UTC, cuerpo congelado intacto. Integración a develop/PRdraft;
+remoto/cuotas actuales desconocidos. No Andrex/producción/accesos/credenciales/
+seguridad/gastos/merge/tags/deploy/CI manual. ISO, ARM64real,full,cgroups,multiUID,
+Oracle/PG externos,reboot/powerloss,migración/coordinación y F05–F13 completo
+siguen sin certificarse. Toolchain1.99.0 y excepciones de versiones previas
+no constituyen actualización estable1.99.1; consulta remota bloqueada no reintentada.
+
 ## D05BX — Sondeo batch y catálogo sin trabajo despachable, local21/10/2026
 
 Base `26831983eb44de59157037e3c681b17f52b479d0`, tree

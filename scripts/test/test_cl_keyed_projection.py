@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Typed local CL keyed projection with the actual UID and private runtime."""
 import argparse
+import fcntl
 from contextlib import ExitStack
 import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
+import signal
+import stat
 import tempfile
 import time
 
@@ -22,7 +25,7 @@ def main():
     parser.add_argument("--bin-dir", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
     args = parser.parse_args()
-    if args.evidence.exists():
+    if args.evidence.exists() or args.evidence.with_suffix(".retired.jsonl").exists():
         parser.error("Preserve existing evidence")
     binaries = args.bin_dir.resolve()
     env = dict(os.environ, L400_LIB_PATH=str(binaries), L400_TOOLCHAIN_ARTIFACT_ONLY="1")
@@ -63,9 +66,48 @@ def main():
                 output = run([binaries / "clc", "--input", src, "--output", binary], success=success)
                 return binary, output
 
+            def retire_finished_local(binary):
+                # Each local artifact is used by one completed subprocess only.
+                # Keep its source, command/result and SHA; do not accumulate a
+                # separate statically linked runtime for every projection case.
+                assert binary.parent == directory and not binary.is_symlink()
+                interrupted = [False]
+                previous = signal.signal(signal.SIGIO, lambda *_: interrupted.__setitem__(0, True))
+                fd = os.open(binary, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                leased = False
+                try:
+                    before = os.fstat(fd)
+                    assert stat.S_ISREG(before.st_mode) and before.st_uid == os.getuid() and before.st_nlink == 1
+                    fcntl.fcntl(fd, fcntl.F_SETLEASE, fcntl.F_WRLCK)
+                    leased = True
+                    with os.fdopen(os.dup(fd), "rb") as stream:
+                        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                    current = binary.lstat()
+                    assert not interrupted[0] and fcntl.fcntl(fd, fcntl.F_GETLEASE) == fcntl.F_WRLCK
+                    assert (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns) == (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns)
+                    row = {"path": str(binary), "bytes": before.st_size, "mode": stat.S_IMODE(before.st_mode), "sha256": digest, "rebuild_source": str(binary.with_suffix(".clp"))}
+                    report.setdefault("retired_local_artifacts", []).append(row)
+                    journal = args.evidence.with_suffix(".retired.jsonl")
+                    journal.parent.mkdir(parents=True, exist_ok=True)
+                    with journal.open("a") as stream:
+                        stream.write(json.dumps(dict(row, state="UNLINK_INTENT")) + "\n")
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                        binary.unlink()
+                        stream.write(json.dumps(dict(row, state="UNLINK_RETURNED_SUCCESS")) + "\n")
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                finally:
+                    if leased:
+                        fcntl.fcntl(fd, fcntl.F_SETLEASE, fcntl.F_UNLCK)
+                    os.close(fd)
+                    signal.signal(signal.SIGIO, previous)
+
             def local(name, text, arguments=(), environment=native):
                 binary, _ = compile_program(name, text)
-                return printed(run([binary, *arguments], environment))
+                output = printed(run([binary, *arguments], environment))
+                retire_finished_local(binary)
+                return output
 
             run([binaries / "l400-bootstrap", "--root", root, "--quiet"])
             root.chmod(0o700)

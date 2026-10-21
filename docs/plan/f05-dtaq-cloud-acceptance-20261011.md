@@ -1,5 +1,14 @@
 # F05 — Matriz de DTAQ cloud, 2026-10-11
 
+Continuación21/10/2026: [D05BY](../architecture/D05BY-active-catalog-contention.md)
+reproduce CPF3202 en CWAIT10 con CPYOBJ64miembros y corrige adquisición antes de
+efectos: WAIT único, asociación+CALL bajo host/CLS capturado y escrituras con
+arbitraje1s. Freshchecks tras guard, poison/cancel/timeout cerrados, sin repetir
+efectos o respuestas inciertas. PASS1263Rust/125Python/36nativos/771regresiones,
+17suites; CMD85/scheduler16/CABI/policy/lockfile intactos. D05BX conserva su alcance
+idle y su FAIL histórico; no se reescribe evidencia. RC10.525s y SDK27 restaurados con el mismo36PASS;
+cierre fuente independiente. Concurrencia integral/fairness/cgroups/full/ISO todavía abiertos.
+
 Continuación21/10/2026: [D05BX](../architecture/D05BX-idle-catalog-dispatch.md)
 corrige sondeo batch que accedía innecesariamente al catálogo sin candidato.
 Chequeo previo sólo lectura, claim con reloj/identidad/caps frescos, vencimientos

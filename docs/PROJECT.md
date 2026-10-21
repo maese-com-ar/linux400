@@ -1,3 +1,14 @@
+[D05BY](architecture/D05BY-active-catalog-contention.md) corrige contención
+transitoria de catálogo con C activo, recepción DTAQ con WAIT y asociación batch.
+La adquisición consume el presupuesto único; fuente/objeto espera hasta1s antes
+de ejecutar una sola vez. Revalidación tras guard, cancelación/poison/deadline
+cerrados, sin replay incierto ni ampliar host/CLS/WAIT. Reproducción vieja con
+CPYOBJ64miembros registra CPF3202; corrección1263Rust/125Python/36nativos y
+771checks/17regresiones PASS. RC10.525s y SDK27
+recuperados con el mismo circuito activo36PASS; cierre fuente independiente.
+Fixture CL libera outputs de uso único comprobados sin omitir51checks. Persisten
+límites de contención sostenida/fairness, recursos físicos y aceptación instalada.
+
 [D05BX](architecture/D05BX-idle-catalog-dispatch.md) evita acceso innecesario al
 catálogo del sondeo batch sin candidato o con capacidad llena. Comparte un
 chequeo previo perezoso con la elegibilidad real; claim revalida reloj/identidad/

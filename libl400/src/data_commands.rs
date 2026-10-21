@@ -666,6 +666,17 @@ pub(crate) enum QueueReceive {
     Keyed(KeyedReceive),
 }
 impl QueueReceive {
+    /// Syntax-only finite wait budget; does not resolve objects or perform effects.
+    pub(crate) fn requested_wait(raw: &str) -> Result<i32> {
+        command_fields("RCVDTAQ", raw)?
+            .get("WAIT")
+            .map(String::as_str)
+            .unwrap_or("0")
+            .parse::<i32>()
+            .ok()
+            .filter(|n| (0..=30).contains(n))
+            .ok_or_else(|| invalid("WAIT must be0..30"))
+    }
     pub(crate) fn prepare(raw: &str) -> Result<Self> {
         if command_fields("RCVDTAQ", raw)?.contains_key("KEYHEX") {
             KeyedReceive::prepare(raw).map(Self::Keyed)

@@ -16,7 +16,13 @@ C_SOURCE = r'''#include "@HEADER@"
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
-static int call(const char *s) { return l400_command_buffer((const unsigned char*)s,(uint32_t)strlen(s)); }
+static int call(const char *s) {
+ uint32_t code=l400_command_buffer((const unsigned char*)s,(uint32_t)strlen(s));
+ if(code) { unsigned char detail[1024]; uint32_t length=0; uint32_t status=l400_result_message(detail,sizeof(detail),&length);
+  int shown=(status==0 && length<=sizeof(detail))?(int)length:0;
+  fprintf(stderr,"NATIVE_RPC code=%u detail=%.*s request=%s\n",(unsigned)code,shown,(const char*)detail,s);fflush(stderr); }
+ return (int)code;
+}
 int main(int argc,char **argv) {
  if(argc!=2 || strlen(argv[1])>16)return 10;
  char text[256];
@@ -37,6 +43,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin-dir", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--active-catalog-contention", action="store_true", help="Also mutate catalog while a native C wait and a queued peer are active")
     args = parser.parse_args()
     if args.evidence.exists():
         parser.error("Preserve existing evidence")
@@ -116,6 +123,10 @@ def main():
             before = state_path.read_bytes()
             call("SBMJOB", "CMD(WRKSYSSTS)", "JOB(NOCLASS)", success=False)
             check("new unclassified job cannot bypass profile cap or consume sequence", state_path.read_bytes() == before)
+            if args.active_catalog_contention:
+                call("CRTSRCPF", "FILE(QGPL/CONTSRC)")
+                for index in range(64):
+                    call("ADDPFM", "FILE(QGPL/CONTSRC)", f"MBR(M{index:02})", "SRCTYPE(C)")
             call("CRTDTAQ", "DTAQ(QGPL/PROFEVENT)")
             call("CRTDTAQ", "DTAQ(QGPL/PROFREL)")
             runtime.compile_member("PROFCAP", source, "C")
@@ -178,6 +189,13 @@ def main():
             second_count = submit("COUNTTWO", "PROFQ")
             time.sleep(.15)
             check("count ceiling blocks another queue with enough declared AS for both", job(second_count)["state"] == "Queued" and budget()["ASMB"] == "512" and budget()["RESERVED_ASMB"] == "128" and active_budget()["MAXACTIVE"] == "1" and row(call("DSPDTAQ", "DTAQ(QGPL/PROFEVENT)"))["COUNT"] == "0")
+            if args.active_catalog_contention:
+                source_id = os.getxattr(runtime.root / "QGPL/CONTSRC", "user.l400.id").decode()
+                call("CPYOBJ", "OBJ(QGPL/CONTSRC)", "OBJTYPE(*FILE)", "TOOBJ(QGPL/CONTCPY)", f"OBJID({source_id})")
+                table = call("WRKMBRPDM", "FILE(QGPL/CONTCPY)")["tables"][0]
+                for index in range(12):
+                    call("ADDPFM", "FILE(QGPL/IDLESRC)", f"MBR(A{index:02})", "SRCTYPE(C)")
+                check("active C wait survives complete64member project copy and catalog writes while peer stays blocked", len(table["rows"]) == 64 and job(first_count)["state"] == "Running" and job(second_count)["state"] == "Queued" and active_budget()["RESERVED_JOBS"] == "1" and budget()["RESERVED_ASMB"] == "128")
             change(512)
             call("HLDJOB", f"JOB({first_count})")
             wait_for(lambda: job(first_count)["state"] == "RunningHeld", "count worker hold")

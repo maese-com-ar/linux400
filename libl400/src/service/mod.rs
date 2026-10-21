@@ -1433,29 +1433,68 @@ fn serve_connection(
     result
 }
 
-// Authority changes arbitrate briefly with transient readers before executing once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CatalogReadError {
+    Busy,
+    Expired,
+    Cancelled,
+    Poisoned,
+}
+// No queue/store guard or effect is held while waiting. None is immediate;
+// a supplied deadline is never reset after contention or an empty poll.
+fn catalog_read_before_effect(
+    lock: &std::sync::RwLock<()>,
+    deadline: Option<std::time::Instant>,
+) -> Result<std::sync::RwLockReadGuard<'_, ()>, CatalogReadError> {
+    loop {
+        if crate::cancellation::requested() {
+            return Err(CatalogReadError::Cancelled);
+        }
+        if deadline.is_some_and(|end| std::time::Instant::now() >= end) {
+            return Err(CatalogReadError::Expired);
+        }
+        match lock.try_read() {
+            Ok(guard) => return Ok(guard),
+            Err(std::sync::TryLockError::Poisoned(_)) => return Err(CatalogReadError::Poisoned),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                let Some(end) = deadline else {
+                    return Err(CatalogReadError::Busy);
+                };
+                std::thread::sleep(
+                    Duration::from_millis(2)
+                        .min(end.saturating_duration_since(std::time::Instant::now())),
+                );
+            }
+        }
+    }
+}
+
+// Catalog mutations arbitrate briefly with transient readers before executing once.
 // A timeout is explicit and has no effects; never retry a command after execution.
-fn authority_catalog_write(
+fn catalog_write_before_effect(
     lock: &std::sync::RwLock<()>,
     wait: Duration,
 ) -> Result<std::sync::RwLockWriteGuard<'_, ()>, (&'static str, &'static str)> {
     let end = std::time::Instant::now() + wait;
     loop {
         if crate::cancellation::requested() {
-            return Err(("CPF9898", "Authority change cancelled before execution"));
+            return Err(("CPF9898", "Catalog operation cancelled before execution"));
+        }
+        if std::time::Instant::now() >= end {
+            return Err(("CPF3202", "Catalog remains in use; operation not executed"));
         }
         match lock.try_write() {
             Ok(guard) => return Ok(guard),
             Err(std::sync::TryLockError::Poisoned(_)) => {
-                return Err(("CPF9898", "Catalog lock unavailable; authority unchanged"));
+                return Err((
+                    "CPF9898",
+                    "Catalog lock unavailable; operation not executed",
+                ));
             }
             Err(std::sync::TryLockError::WouldBlock) => {
                 let now = std::time::Instant::now();
                 if now >= end {
-                    return Err((
-                        "CPF3202",
-                        "Catalog remains in use; authority change not executed",
-                    ));
+                    return Err(("CPF3202", "Catalog remains in use; operation not executed"));
                 }
                 std::thread::sleep(Duration::from_millis(2).min(end - now));
             }
@@ -1754,18 +1793,12 @@ fn execute_request_inner(
         }
         session.execute(request)
     };
-    let mut response = if matches!(command.as_str(), "GRTOBJAUT" | "RVKOBJAUT") {
-        match authority_catalog_write(catalog_lock, Duration::from_secs(1)) {
+    let mut response = if exclusive {
+        // Existing one-second authority arbitration also applies to source/object
+        // mutations. Execute exactly once only after the exclusive guard exists.
+        match catalog_write_before_effect(catalog_lock, Duration::from_secs(1)) {
             Ok(_guard) => execute(session, request),
             Err((code, message)) => Response::status(code, message),
-        }
-    } else if exclusive {
-        match catalog_lock.try_write() {
-            Ok(_guard) => execute(session, request),
-            Err(_) => Response::status(
-                "CPF3202",
-                "Catalog is in use; retry after active object operations finish",
-            ),
         }
     } else if session.database.is_some() && matches!(command.as_str(), "STRSQL" | "RUNSQL") {
         // PostgreSQL owns SQL locks and can cancel jobs during revocation.
@@ -1845,5 +1878,138 @@ mod connection_worker_tests {
         workers.pop().unwrap().0.join().unwrap();
         assert_eq!(active.load(Ordering::Relaxed), 0);
         reap_connections(&mut workers).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod catalog_contention_tests {
+    use super::*;
+    pub(super) fn fixture() -> (tempfile::TempDir, Session) {
+        let root = tempfile::tempdir().unwrap();
+        crate::bootstrap_l400_root(root.path()).unwrap();
+        private_directory(&root.path().join(".jobs")).unwrap();
+        filesystem::recover(root.path()).unwrap();
+        let session = Session::create(
+            root.path(),
+            PeerCredentials {
+                pid: std::process::id() as i32,
+                uid: unsafe { libc::geteuid() },
+                gid: unsafe { libc::getegid() },
+            },
+            None,
+        )
+        .unwrap();
+        (root, session)
+    }
+    pub(super) fn hold_writer(
+        lock: Arc<std::sync::RwLock<()>>,
+        duration: Duration,
+    ) -> std::thread::JoinHandle<()> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let _write = lock.write().unwrap();
+            tx.send(()).unwrap();
+            std::thread::sleep(duration);
+        });
+        rx.recv().unwrap();
+        worker
+    }
+    fn create_request() -> Request {
+        Request {
+            version: PROTOCOL_VERSION,
+            command: "CRTDTAQ".into(),
+            arguments: vec!["DTAQ(QGPL/ONCE)".into()],
+            structured: true,
+        }
+    }
+    #[test]
+    fn catalog_contention_writer_parent_deadline_and_poison_prevent_effect() {
+        let (root, mut session) = fixture();
+        let catalog = std::sync::RwLock::new(());
+        let start = std::time::Instant::now();
+        {
+            let _read = catalog.read().unwrap();
+            let response = crate::cancellation::deadline(Duration::from_millis(20), || {
+                execute_request(&mut session, create_request(), &catalog, None)
+            });
+            assert_eq!(response.code, "CPF9898");
+        }
+        assert!(start.elapsed() < Duration::from_millis(500));
+        assert!(!root.path().join("QGPL/ONCE").exists());
+        assert!(
+            std::panic::catch_unwind(|| {
+                let _write = catalog.write().unwrap();
+                panic!("synthetic catalog poison");
+            })
+            .is_err()
+        );
+        assert_eq!(
+            execute_request(&mut session, create_request(), &catalog, None).code,
+            "CPF9898"
+        );
+        assert!(!root.path().join("QGPL/ONCE").exists());
+    }
+    #[test]
+    fn catalog_contention_writer_persistent_reader_times_out_without_partial_object() {
+        let (root, mut session) = fixture();
+        let catalog = std::sync::RwLock::new(());
+        let start = std::time::Instant::now();
+        {
+            let _read = catalog.read().unwrap();
+            assert_eq!(
+                execute_request(&mut session, create_request(), &catalog, None).code,
+                "CPF3202"
+            );
+        }
+        assert!(start.elapsed() >= Duration::from_millis(800));
+        assert!(start.elapsed() < Duration::from_secs(3));
+        assert!(!root.path().join("QGPL/ONCE").exists());
+        assert_eq!(
+            execute_request(&mut session, create_request(), &catalog, None).code,
+            "CPF0000"
+        );
+        assert!(root.path().join("QGPL/ONCE").is_dir());
+        assert_eq!(
+            xattr::get(root.path().join("QGPL/ONCE"), crate::zfs::L400_OBJTYPE_ATTR)
+                .unwrap()
+                .as_deref(),
+            Some(b"*DTAQ".as_slice())
+        );
+    }
+    #[test]
+    fn catalog_contention_exclusive_writer_waits_for_transient_reader_before_one_effect() {
+        let (root, mut session) = fixture();
+        let catalog = Arc::new(std::sync::RwLock::new(()));
+        let copy = catalog.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let holder = std::thread::spawn(move || {
+            let _read = copy.read().unwrap();
+            tx.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(30));
+        });
+        rx.recv().unwrap();
+        let response = execute_request(
+            &mut session,
+            Request {
+                version: PROTOCOL_VERSION,
+                command: "CRTDTAQ".into(),
+                arguments: vec!["DTAQ(QGPL/CONTEND)".into()],
+                structured: true,
+            },
+            &catalog,
+            None,
+        );
+        holder.join().unwrap();
+        assert_eq!(response.code, "CPF0000", "{}", response.message);
+        assert!(root.path().join("QGPL/CONTEND").is_dir());
+        assert_eq!(
+            xattr::get(
+                root.path().join("QGPL/CONTEND"),
+                crate::zfs::L400_OBJTYPE_ATTR
+            )
+            .unwrap()
+            .as_deref(),
+            Some(b"*DTAQ".as_slice())
+        );
     }
 }

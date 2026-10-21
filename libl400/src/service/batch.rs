@@ -1191,9 +1191,14 @@ impl Manager {
         catalog: &RwLock<()>,
         guard: Option<&KernelGuard>,
     ) -> io::Result<()> {
-        let _read = catalog
-            .try_read()
-            .map_err(|_| invalid("Catalog is in use; worker association not committed"))?;
+        let deadline = std::time::Instant::now()
+            + std::time::Duration::from_secs(super::call::elapsed_seconds(session)?);
+        let _read =
+            super::catalog_read_before_effect(catalog, Some(deadline)).map_err(|error| {
+                invalid(format!(
+                    "Worker association catalog acquisition {error:?}; association not committed"
+                ))
+            })?;
         if let Some(guard) = guard {
             guard.check()?;
         }
@@ -1245,6 +1250,9 @@ impl Manager {
         // Persist before any CALL effect, under the same authority/catalog read.
         resources::verify_profile_pins(&self.root, locked(&self.store)?.snapshot()?)?;
         // Recovery never regenerates/rebinds this association from PID/name.
+        if crate::cancellation::requested() {
+            return Err(invalid("Worker association cancelled before commit"));
+        }
         locked(&self.store)?.bind_session_database(
             job.number,
             crate::scheduler::SessionId::try_from(session.job_id.clone())?,
@@ -1346,42 +1354,56 @@ impl Manager {
                                 "Captured batch execution limit exceeds current host ceiling",
                             ));
                         }
-                        let peer = PeerCredentials {
-                            pid: std::process::id() as i32,
-                            uid: job.context.uid,
-                            gid: job.context.gid,
-                        };
-                        let mut session = Session::create(&owner.root, peer, database)?;
-                        if session.context.identity.profile != job.context.profile
-                            || session.context.identity.group_ids != job.context.supplementary_gids
-                        {
-                            return Err(invalid(
-                                "Submitted account identity changed before dispatch",
-                            ));
-                        }
-                        session.context.current_library = job.context.current_library.clone();
-                        session.context.library_list = job.context.library_list.clone();
-                        session.kernel_guard = guard.clone();
-                        session.batch_policy = job.policy.clone();
-                        session.batch_host_execution_seconds = Some(job.host_execution_seconds);
-                        session.batch_binding = job.binding.clone();
-                        session.toolchain = toolchain;
-                        session.batch = Some(owner.clone());
-                        session.messages = messages;
-                        session.control = Some(control.clone());
-                        owner.bind_worker(&session, &job, &catalog, guard.as_ref())?;
-                        let tokens = crate::cl::tokenize(&job.command).map_err(invalid)?;
-                        Ok(execute_request(
-                            &mut session,
-                            Request {
-                                version: PROTOCOL_VERSION,
-                                command: tokens[0].clone(),
-                                arguments: tokens[1..].to_vec(),
-                                structured: false,
+                        let elapsed = crate::scheduler::execution::effective(
+                            job.host_execution_seconds,
+                            job.policy.as_ref(),
+                        )?;
+                        // Association and CALL share one captured finite budget.
+                        // Nested CALL deadlines cannot extend this parent.
+                        crate::cancellation::deadline(
+                            std::time::Duration::from_secs(elapsed),
+                            || {
+                                let peer = PeerCredentials {
+                                    pid: std::process::id() as i32,
+                                    uid: job.context.uid,
+                                    gid: job.context.gid,
+                                };
+                                let mut session = Session::create(&owner.root, peer, database)?;
+                                if session.context.identity.profile != job.context.profile
+                                    || session.context.identity.group_ids
+                                        != job.context.supplementary_gids
+                                {
+                                    return Err(invalid(
+                                        "Submitted account identity changed before dispatch",
+                                    ));
+                                }
+                                session.context.current_library =
+                                    job.context.current_library.clone();
+                                session.context.library_list = job.context.library_list.clone();
+                                session.kernel_guard = guard.clone();
+                                session.batch_policy = job.policy.clone();
+                                session.batch_host_execution_seconds =
+                                    Some(job.host_execution_seconds);
+                                session.batch_binding = job.binding.clone();
+                                session.toolchain = toolchain;
+                                session.batch = Some(owner.clone());
+                                session.messages = messages;
+                                session.control = Some(control.clone());
+                                owner.bind_worker(&session, &job, &catalog, guard.as_ref())?;
+                                let tokens = crate::cl::tokenize(&job.command).map_err(invalid)?;
+                                Ok(execute_request(
+                                    &mut session,
+                                    Request {
+                                        version: PROTOCOL_VERSION,
+                                        command: tokens[0].clone(),
+                                        arguments: tokens[1..].to_vec(),
+                                        structured: false,
+                                    },
+                                    &catalog,
+                                    guard.as_ref(),
+                                ))
                             },
-                            &catalog,
-                            guard.as_ref(),
-                        ))
+                        )
                     },
                 )
             });
@@ -3171,6 +3193,157 @@ int main(int argc, char **argv) {
         assert!(request(&manager, &session, "WRKJOB", &format!("JOB({number})")).is_err());
     }
     #[test]
+    fn catalog_contention_worker_association_waits_for_transient_writer_before_binding() {
+        let (_root, manager, session) = fixture();
+        let number = submit(&manager, &session, "TRUE");
+        let job = manager.store.lock().unwrap().claim_next().unwrap().unwrap();
+        let catalog = Arc::new(RwLock::new(()));
+        let holder = super::super::catalog_contention_tests::hold_writer(
+            catalog.clone(),
+            Duration::from_millis(30),
+        );
+        let result = manager.bind_worker(&session, &job, &catalog, None);
+        holder.join().unwrap();
+        assert!(result.is_ok(), "{result:?}");
+        assert!(
+            manager
+                .store
+                .lock()
+                .unwrap()
+                .session_binding(number)
+                .unwrap()
+                .is_some()
+        );
+    }
+    #[test]
+    fn catalog_contention_worker_rechecks_binding_after_wait_and_parent_deadline_wins() {
+        let (root, manager, session) = fixture();
+        let number = submit(&manager, &session, "TRUE");
+        let job = manager.store.lock().unwrap().claim_next().unwrap().unwrap();
+        let catalog = Arc::new(RwLock::new(()));
+        let copy = catalog.clone();
+        let path = root.path().join("QSYS/QBATCH");
+        let prior = xattr::get(&path, crate::object::L400_ID_ATTR)
+            .unwrap()
+            .unwrap();
+        let changed = path.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let holder = std::thread::spawn(move || {
+            let _write = copy.write().unwrap();
+            tx.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(20));
+            xattr::set(
+                &changed,
+                crate::object::L400_ID_ATTR,
+                b"replaced-while-waiting",
+            )
+            .unwrap();
+        });
+        rx.recv().unwrap();
+        assert!(manager.bind_worker(&session, &job, &catalog, None).is_err());
+        holder.join().unwrap();
+        assert!(
+            manager
+                .store
+                .lock()
+                .unwrap()
+                .session_binding(number)
+                .unwrap()
+                .is_none()
+        );
+        {
+            let _write = catalog.write().unwrap();
+            xattr::set(&path, crate::object::L400_ID_ATTR, &prior).unwrap();
+        }
+        assert!(
+            crate::cancellation::deadline(Duration::ZERO, || manager
+                .bind_worker(&session, &job, &catalog, None))
+            .is_err()
+        );
+        assert!(
+            manager
+                .store
+                .lock()
+                .unwrap()
+                .session_binding(number)
+                .unwrap()
+                .is_none()
+        );
+    }
+    #[test]
+    fn catalog_contention_worker_association_and_native_call_share_one_class_budget() {
+        let (root, manager, session) = fixture();
+        definitions::command(
+            &session,
+            &Request {
+                version: PROTOCOL_VERSION,
+                command: "L400CRTCLS".into(),
+                arguments: crate::cl::tokenize("CLS(QGPL/ONESEC) CPUSEC(3) MEMMB(64) TIMEOUT(1)")
+                    .unwrap(),
+                structured: true,
+            },
+        )
+        .unwrap();
+        definitions::command(
+            &session,
+            &Request {
+                version: PROTOCOL_VERSION,
+                command: "L400CRTJOBD".into(),
+                arguments: crate::cl::tokenize(
+                    "JOBD(QGPL/ONEDESC) CLS(QGPL/ONESEC) CURLIB(QGPL) INLLIBL(QGPL QSYS)",
+                )
+                .unwrap(),
+                structured: true,
+            },
+        )
+        .unwrap();
+        let number = request(
+            &manager,
+            &session,
+            "SBMJOB",
+            "CMD(CALL PGM(QGPL/SLEEP) PARM(0.8)) JOBD(QGPL/ONEDESC)",
+        )
+        .unwrap()
+        .message
+        .split_whitespace()
+        .nth(1)
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+        let catalog = Arc::new(RwLock::new(()));
+        let copy = catalog.clone();
+        let mut holder = None;
+        manager
+            .tick_with_spawn(
+                (None, None, None),
+                catalog,
+                None,
+                Arc::new(AtomicBool::new(false)),
+                |work| {
+                    holder = Some(super::super::catalog_contention_tests::hold_writer(
+                        copy,
+                        Duration::from_millis(300),
+                    ));
+                    std::thread::Builder::new().spawn(work)
+                },
+            )
+            .unwrap();
+        holder.unwrap().join().unwrap();
+        wait(&manager, number, JobState::Failed);
+        manager.join().unwrap();
+        let log =
+            fs::read_to_string(root.path().join(format!(".scheduler/logs/{number}.log"))).unwrap();
+        assert!(log.contains("elapsed execution deadline exceeded"), "{log}");
+        assert_eq!(
+            manager.store.lock().unwrap().snapshot().unwrap().jobs[&number]
+                .policy
+                .as_ref()
+                .unwrap()
+                .elapsed_seconds,
+            1
+        );
+    }
+    #[test]
     fn catalog_conflict_or_forged_worker_does_not_commit_association() {
         let (_root, manager, mut session) = fixture();
         let number = submit(&manager, &session, "TRUE");
@@ -3178,7 +3351,11 @@ int main(int argc, char **argv) {
         let catalog = RwLock::new(());
         {
             let _write = catalog.write().unwrap();
-            assert!(manager.bind_worker(&session, &job, &catalog, None).is_err());
+            assert!(
+                crate::cancellation::deadline(Duration::ZERO, || manager
+                    .bind_worker(&session, &job, &catalog, None))
+                .is_err()
+            );
         }
         assert!(
             manager
