@@ -1,3 +1,13 @@
+[D05CA](architecture/D05CA-native-system-status.md) corrige CPF9898 de
+`WRKSYSSTS` por falta de despacho autenticado. C/CL configurado y SystemPanel
+ligado usan el servicio, conservan CPF y descartan datos previos ante errores.
+La vista informa configuración y estados guardados autorizados; las métricas
+del host son NULL, sin colector ni muestreo de procesos. CMD86/NO_PARAMS intactos.
+PASS: 1276 Rust, 125 Python, 26 controles nativos, 631 controles de 14 regresiones
+y RC en 10,273 s. Los 27 artefactos restaurados repiten los mismos 26 controles
+PASS; fuentes y respaldo se verifican en el cierre local. Métricas host,
+WRKSYSSTS/G08 completos, ISO y full continúan pendientes.
+
 [D05BZ](architecture/D05BZ-interactive-session-inventory.md) completa el
 descubrimiento de historiales interactivos propios tras reconectar mediante
 L400DSPSESSIONLOG SESSION(*ALL),128filas/ordinal fresco yselección deID existente.

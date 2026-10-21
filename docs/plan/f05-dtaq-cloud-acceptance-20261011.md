@@ -1,5 +1,14 @@
 # F05 — Matriz de DTAQ cloud, 2026-10-11
 
+Continuación 21/10/2026: [D05CA](../architecture/D05CA-native-system-status.md)
+corrige CPF9898 del despacho `WRKSYSSTS` nativo. Informa configuración y estados
+persistidos autorizados. C/CL configurado y TUI ligado conservan CPF sin fallback
+al colector local. Las cuatro métricas del host son NULL; no hay muestreo ni fuente
+alternativa. PASS: 1276 Rust, 125 Python, 26 controles nativos, 631 controles de
+14 regresiones y RC en 10,273 s. SDK restaurado: mismos 26 PASS; fuentes verificadas
+en el cierre local. CMD86/NO_PARAMS, formatos y CABI intactos. G08 completo,
+métricas host, ISO y full siguen sin aceptación.
+
 Continuación21/10/2026: [D05BZ](../architecture/D05BZ-interactive-session-inventory.md)
 completa descubrimiento→selección→consulta del historial interactivo propio sin
 conocer IDs porfilesystem.SESSION(*ALL) lista128filas propias con ordinal fresco;

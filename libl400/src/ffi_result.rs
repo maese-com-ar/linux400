@@ -10,6 +10,15 @@ pub(crate) fn store(response: Response) {
     RESULT.with(|last| *last.borrow_mut() = Some(response));
 }
 
+// Display the cached command result once; never send another request.
+pub(crate) fn print_message() {
+    RESULT.with(|last| {
+        if let Some(response) = last.borrow().as_ref() {
+            println!("{} {}", response.code, response.message);
+        }
+    });
+}
+
 pub(crate) fn store_error(message: String) {
     store(Response {
         version: crate::service::PROTOCOL_VERSION,

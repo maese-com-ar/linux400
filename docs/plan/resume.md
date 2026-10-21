@@ -1,5 +1,55 @@
 # Punto de reanudación
 
+## D05CA — WRKSYSSTS nativo autenticado, local 21/10/2026
+
+Base `bb096b1fde781cd6d28d6eeda9325ee6ec2dc33c`, tree
+`d95213fa075d95c8c7d431402d708220b6378346`; 741 archivos previos preservados.
+[D05CA](../architecture/D05CA-native-system-status.md) reproduce CPF9898 en Rust
+y un cliente nativo antes del arreglo: faltaba el despacho del servicio.
+`WRKSYSSTS` sin parámetros ahora informa configuración del runtime y estados
+persistidos autorizados, con *CMD *USE, NSS/grupos y bindings actuales.
+Mantiene los guards de catálogo/kernel/pending. No muestrea procesos ni hace
+claim, join/reap, reparación o replay. Running es un estado guardado; el fallo
+del supervisor sólo describe esta instancia. Las cuatro métricas del host son
+NULL/UNAVAILABLE, sin consulta a `/proc` ni otra fuente alternativa.
+
+C genérico y CLI configurado usan el servicio. El wrapper C/CL configurado
+envía una sola solicitud, conserva el CPF y no cae al colector legacy al fallar.
+SystemPanel ligado usa su cliente; F5 revalida y los errores borran datos previos.
+Una prueba detectó CPF2204 oculto tras CPF9898; se corrigió el producto conservando
+el FAIL. CMD86/NO_PARAMS, historia 1/2, scheduler 16, transporte 1, CABI y policy 2.6
+siguen intactos; sólo cambia la proyección de ayuda del runtime.
+
+PASS: 1276 Rust (ocho nuevas), 125 Python, formato, build offline, Clippy estricto
+y terminal; 308 entradas congeladas tras el core final. PASS: 26 controles nativos
+con UID real, C/FFI/CL/CLI, NULL, lectura sin efectos, contextos, batch finito,
+cancelación/reinicio, CMD obsoleto y transporte fallido. El fixture confundió
+admisión 41 con CALL interactivo 30: se corrigió la expectativa según el helper
+existente sin cambiar límites. PASS: 631 controles de 14 regresiones, incluidos
+36 de catálogo/C activo D05BY. RC compuesto PASS en 10,273 s con el core congelado.
+SDK: 27 archivos restaurados y los mismos 26 controles PASS en 16,271 s. El cierre
+fuente verifica blobs/modos/SHA, ancestros/refs/fsck y 35 pruebas del gestor;
+las repeticiones de recuperación no se suman como casos funcionales.
+
+Antes del código: 519413760 bytes recuperados en `/tmp` de 31 duplicados archivados
+(27 SDK D05BZ y cuatro bundles), con leases y flock Cargo. Se liberaron además
+285515776 bytes de workspace de una caché histórica con dos nombres del mismo
+inode, archivada y restaurada antes del retiro. Archivo de 30312048 bytes,
+30314496 asignados en `/tmp`; ahorro neto inicial allí: 489099264 bytes.
+Los 154 comprimidos previos, la caché opcional, bases, cadenas, fuentes, historia,
+traces y evidencia quedaron verificados. Clones autónomos con fsck; rehidratar el
+miembro exacto de la base antes de su fetch local futuro. Reservas 256/512 MiB y
+presupuesto 80/720 financiados antes del código; no se redujeron.
+
+Diez commits locales anteriores preservados; cierre sin GitHub. GET PR17 HTTP401
+del 21/10 a las 03:07 sin reintento; PATCH/push nuevos no ejecutados. Último push
+confirmado 514c653b a las 03:05:29; PR17 observado draft/develop. Estado remoto y
+cuotas actuales desconocidos; cuerpo congelado conservado. Sólo este Cloud.
+Métricas del host, WRKSYSSTS/G08 completos, ISO, ARM64 real, full/cgroups, multiUID,
+Oracle/PG/hardware, reboot/power-loss y recuperación coordinada siguen pendientes.
+Excepciones de toolchain sin actualización remota. Sin Andrex, producción,
+accesos/credenciales/permisos nuevos, gastos, merge, tags, release, deploy o CI manual.
+
 ## D05BZ — Descubrir historiales interactivos propios, local21/10/2026
 
 Base `dccf3603e0ec8d6201a5ff1cd6425906ff250352`, tree

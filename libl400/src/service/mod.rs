@@ -44,6 +44,7 @@ mod policy_view;
 mod program_view;
 mod root_lock;
 pub(crate) mod source;
+mod system_status;
 use kernel_guard::KernelGuard;
 mod session_client;
 pub use root_lock::lock_catalog_root;
@@ -1248,6 +1249,10 @@ impl Session {
         }
         let response = match command.as_str() {
             "DSPPGM" => match program_view::command(self, &request) {
+                Ok(response) => response,
+                Err(error) => Response::status("CPF0001", error),
+            },
+            "WRKSYSSTS" => match system_status::command(self, &request) {
                 Ok(response) => response,
                 Err(error) => Response::status("CPF0001", error),
             },

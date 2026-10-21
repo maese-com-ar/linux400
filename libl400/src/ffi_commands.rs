@@ -254,6 +254,14 @@ fn run_power_down_action(action: PowerDownAction) -> std::io::Result<()> {
 /// WRKSYSSTS — Muestra estado del sistema (CPU, jobs, memoria)
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrksyssts() {
+    if crate::ffi::l400_runtime_configured() {
+        let source = b"WRKSYSSTS";
+        unsafe {
+            crate::ffi::l400_command_buffer(source.as_ptr(), source.len() as u32);
+        }
+        crate::ffi_result::print_message();
+        return;
+    }
     println!("=== WRKSYSSTS - Estado del Sistema Linux/400 ===");
 
     // CPU load via /proc/loadavg

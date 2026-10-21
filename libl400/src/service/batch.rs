@@ -482,6 +482,60 @@ impl Manager {
                 | "DSPJOBLOG"
         )
     }
+    /// Read authorized pinned durable states only. Never sample a process,
+    /// reap/join workers, claim work, repair bindings or release reservations.
+    pub(super) fn stored_status(
+        &self,
+        session: &Session,
+    ) -> io::Result<(BTreeMap<String, u64>, bool)> {
+        let store = locked(&self.store)?;
+        let snapshot = store.snapshot()?;
+        let mut counts: BTreeMap<String, u64> = [
+            JobState::Queued,
+            JobState::Held,
+            JobState::Starting,
+            JobState::Running,
+            JobState::RunningHeld,
+            JobState::Ending,
+            JobState::Ended,
+            JobState::Completed,
+            JobState::Failed,
+            JobState::Cancelled,
+            JobState::Interrupted,
+        ]
+        .into_iter()
+        .map(|state| (format!("{state:?}"), 0))
+        .collect();
+        for job in snapshot.jobs.values() {
+            if crate::cancellation::requested() {
+                return Err(invalid("System status cancelled before publication"));
+            }
+            let Ok(binding) = Self::job_binding(job) else {
+                continue;
+            };
+            if verify_binding(session, binding).is_err() {
+                continue;
+            }
+            let own = job.context.uid == session.peer.uid
+                && job.context.profile == session.context.identity.profile;
+            if !own
+                && Self::authority(
+                    session,
+                    &job.queue,
+                    "*JOBQ",
+                    crate::auth::L400Authority::All,
+                )
+                .is_err()
+            {
+                continue;
+            }
+            let value = counts.entry(format!("{:?}", job.state)).or_default();
+            *value = value
+                .checked_add(1)
+                .ok_or_else(|| invalid("Stored job count overflow"))?;
+        }
+        Ok((counts, self.worker_failed.load(Ordering::Acquire)))
+    }
     pub(super) fn command(&self, session: &Session, request: &Request) -> io::Result<Response> {
         let identity = crate::identity::account_identity(session.peer.uid, session.peer.gid)?;
         if identity.uid != session.context.identity.uid
@@ -3743,5 +3797,59 @@ int main(int argc, char **argv) {
                     .is_err()
             );
         }
+    }
+    #[test]
+    fn native_system_status_counts_starting_observations_and_hides_replaced_binding_without_effects()
+     {
+        let (root, manager, session) = fixture();
+        submit(&manager, &session, "TRUE");
+        assert_eq!(manager.stored_status(&session).unwrap().0["Queued"], 1);
+        manager.store.lock().unwrap().claim_next().unwrap().unwrap();
+        let before = fs::read(root.path().join(".scheduler/state.json")).unwrap();
+        let (counts, failed) = manager.stored_status(&session).unwrap();
+        assert_eq!(counts["Starting"], 1);
+        assert!(!failed);
+        assert_eq!(
+            fs::read(root.path().join(".scheduler/state.json")).unwrap(),
+            before
+        );
+        let queue = root.path().join("QSYS/QBATCH");
+        let id = xattr::get(&queue, crate::object::L400_ID_ATTR)
+            .unwrap()
+            .unwrap();
+        xattr::set(
+            &queue,
+            crate::object::L400_ID_ATTR,
+            b"synthetic-replacement",
+        )
+        .unwrap();
+        assert_eq!(
+            manager
+                .stored_status(&session)
+                .unwrap()
+                .0
+                .values()
+                .sum::<u64>(),
+            0
+        );
+        assert_eq!(
+            fs::read(root.path().join(".scheduler/state.json")).unwrap(),
+            before
+        );
+        xattr::set(queue, crate::object::L400_ID_ATTR, &id).unwrap();
+    }
+    #[test]
+    fn native_system_status_reports_observed_supervisor_failure_without_repair_or_replay() {
+        let (root, manager, session) = fixture();
+        submit(&manager, &session, "TRUE");
+        let before = fs::read(root.path().join(".scheduler/state.json")).unwrap();
+        manager.worker_failed.store(true, Ordering::Release);
+        let (counts, failed) = manager.stored_status(&session).unwrap();
+        assert!(failed);
+        assert_eq!(counts["Queued"], 1);
+        assert_eq!(
+            fs::read(root.path().join(".scheduler/state.json")).unwrap(),
+            before
+        );
     }
 }

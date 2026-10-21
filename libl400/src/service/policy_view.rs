@@ -329,4 +329,26 @@ mod tests {
             io::ErrorKind::PermissionDenied
         );
     }
+    #[test]
+    fn native_system_status_dispatch_is_read_only_and_exposes_runtime_scope() {
+        let (root, mut session) = fixture();
+        let before = std::fs::read(root.path().join(".scheduler/state.json")).unwrap();
+        let response = super::super::execute_request(
+            &mut session,
+            Request {
+                version: super::super::PROTOCOL_VERSION,
+                command: "WRKSYSSTS".into(),
+                arguments: vec![],
+                structured: true,
+            },
+            &std::sync::RwLock::new(()),
+            None,
+        );
+        assert_eq!(response.code, "CPF0000", "{}", response.message);
+        assert_eq!(value(&response, "SCOPE"), "AUTHENTICATED_RUNTIME");
+        assert_eq!(
+            std::fs::read(root.path().join(".scheduler/state.json")).unwrap(),
+            before
+        );
+    }
 }

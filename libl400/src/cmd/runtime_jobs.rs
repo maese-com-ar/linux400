@@ -122,6 +122,10 @@ pub(super) const DSPJOBLOG: CommandMetadata = CommandMetadata {
 pub fn runtime_command_metadata(name: &str) -> Option<CommandMetadata> {
     let mut metadata = *command_metadata(name)?;
     match metadata.name {
+        "WRKSYSSTS" => {
+            metadata.text = "Display authenticated runtime configuration and authorized stored job states; host measurements unavailable";
+            metadata.authority = "current CMD USE; current queue/subsystem pins and USE; own UID/profile or queue ALL";
+        }
         "WRKACTJOB" => {
             metadata.text = "Work with authorized active durable attempts";
             metadata.authority = "own job or current JOBQ *ALL";
