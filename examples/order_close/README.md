@@ -123,6 +123,8 @@ posterior, sobre una instalación DB dedicada nueva, no sobre datos operativos:
 ```sh
 python3 scripts/test/test_order_close_database.py \
   --runtime-socket /ruta/al/runtime.sock --evidence /ruta/a/db.json
+# Opcional en el ensayo inicial: añadir --concurrency con dos slots batch libres.
+# Requiere observar ambos jobs nativos solapados; no modifica cuotas o timeouts.
 # Después de un reinicio autorizado del runtime dedicado, comprobar sin mutar:
 python3 scripts/test/test_order_close_database.py \
   --runtime-socket /ruta/al/runtime.sock --verify-restart /ruta/a/db.json \
@@ -134,3 +136,11 @@ historia de negocio; borrarlo/recrearlo no es una reparación. No hay transacci�
 global DB/spool/control ni backup coordinado. Véase [D11B](../../docs/architecture/D11B-order-close-persistence.md)
 para las fronteras de fallo. [D11C](../../docs/architecture/D11C-order-close-pf-input.md)
 detalla inputs, bloqueos, límites y las pruebas preparadas aún pendientes.
+
+La evidencia de reinicio exige ahora un peer SO_PEERCRED con PID distinto y el
+mismo UID/GID, además del snapshot idéntico. Reconectar al mismo proceso falla;
+esto no acredita reboot/IPL ni reinicio de PostgreSQL. `--concurrency` no se puede
+combinar con `--verify-restart`: son fases distintas. Ambas siguen pendientes de
+ejecución real. [D11D](../../docs/architecture/D11D-order-close-recovery-evidence.md)
+detalla los criterios y el orden de calificación; sus 41 pruebas offline sólo
+validan los observadores/oráculos, sin ejecutar runtime o base de datos.

@@ -7,9 +7,11 @@ failed request or cleans up partial objects. --verify-restart is read-only.
 """
 import argparse
 import json
+import time
 from pathlib import Path
 from test_order_close_application import expected
 from test_runtime_database import Session
+from order_close_observations import CONTRACT, concurrent_effects, concurrent_overlap, concurrent_terminals, require_new_runtime, runtime_peer
 
 
 def main():
@@ -18,11 +20,15 @@ def main():
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--verify-restart", type=Path,
                         help="Compare a previous PASS snapshot after an externally managed restart; no mutations")
+    parser.add_argument("--concurrency", action="store_true",
+                        help="Prepare B06 and require two overlapping native batch jobs; existing queue must permit two slots")
     args = parser.parse_args()
+    if args.concurrency and args.verify_restart:
+        parser.error("Restart comparison is read-only; --concurrency is a separate mutating integration phase")
     args.evidence.parent.mkdir(parents=True, exist_ok=True)
     # Reserve evidence before touching the runtime; never overwrite old results.
     with args.evidence.open("x") as stream:
-        report = {"result": "FAIL", "contract": "order-close-pf-v1", "checks": [], "commands": [],
+        report = {"result": "FAIL", "contract": CONTRACT, "checks": [], "commands": [],
                   "scope": "Configured PostgreSQL/native order-close integration only. Synthetic PF/SQL inputs. No private database fallback, global backup/replay, powerloss, multiUID, ARM64/full or installed ISO acceptance."}
         session = None
 
@@ -58,13 +64,33 @@ def main():
 
         try:
             session = Session(args.runtime_socket)
+            report["runtime_peer"] = runtime_peer(session.socket)
             if args.verify_restart:
                 previous = json.loads(args.verify_restart.read_text())
-                if previous.get("result") != "PASS" or previous.get("contract") != "order-close-pf-v1" or "snapshot" not in previous:
+                if previous.get("result") != "PASS" or previous.get("contract") != CONTRACT or "snapshot" not in previous:
                     raise ValueError("Restart comparison requires successful evidence of the same PF input contract")
+                require_new_runtime(previous.get("runtime_peer"), report["runtime_peer"])
+                report["process_change_observed"] = True
                 report["snapshot"] = snapshot()
-                check("restart retains stock ledger spool receipt producer identities and control without replay",
+                check("a different runtime peer reopens identical stock ledger spool producers and control without replay",
                       report["snapshot"] == previous["snapshot"])
+                prior_race = previous.get("concurrency")
+                if prior_race is not None:
+                    if prior_race.get("result") != "PASS":
+                        raise ValueError("Restart cannot adopt an incomplete concurrency run")
+                    old_jobs = prior_race["terminal"]
+                    concurrent_terminals(old_jobs, prior_race["job_logs"])
+                    fields = ["NUMBER", "UID", "STATE", "RESULT", "SESSION_ID", "COMMAND", "DATABASE_CONTEXT"]
+                    reopened = []
+                    for old in old_jobs:
+                        table = call("WRKJOB", f"JOB({old['NUMBER']})")["tables"][0]
+                        if len(table["rows"]) != 1:
+                            raise ValueError("Durable concurrent job is absent or ambiguous after reopen")
+                        current = dict(zip(table["columns"], table["rows"][0]))
+                        reopened.append({field: current[field] for field in fields})
+                    report["reopened_concurrent_jobs"] = reopened
+                    check("reopened concurrent jobs retain terminal results and producer/session context",
+                          reopened == [{field: old[field] for field in fields} for old in old_jobs])
             else:
                 initial = snapshot()
                 check("unused dedicated synthetic application is required before mutation",
@@ -160,6 +186,71 @@ def main():
                 cancelled = snapshot()
                 close("B01", success=False)
                 check("cancelled retained receipt fails without a replacement report or stock change", snapshot() == cancelled)
+                if args.concurrency:
+                    call("STRSQL", "INSERT INTO orddemo.orders(batch,ordid,sku,quantity,price) SELECT 'B06',ordid,sku,quantity,price FROM orddemo.orders WHERE batch='B01'")
+                    before_race = snapshot()
+                    race = {"result": "FAIL", "submitted_jobs": [], "overlap": None}
+                    report["concurrency"] = race
+                    blocker = None
+                    try:
+                        blocker = Session(args.runtime_socket)
+                        def blocker_call(command, *arguments):
+                            response = blocker.call(command, *arguments, structured=True)
+                            report["commands"].append({"actor": "owned-stock-blocker", "command": command, "arguments": arguments, "response": response})
+                            return response
+                        blocker_call("STRCMTCTL")
+                        blocker_call("STRSQL", "SELECT quantity FROM orddemo.ordstock WHERE sku='NUT' FOR UPDATE")
+                        for name in ["ORDRACE1", "ORDRACE2"]:
+                            response = call("SBMJOB", "CMD(CALL PGM(ORDDEMO/ORDRUN) PARM(B06 DB))", f"JOB({name})")
+                            number = response["message"].split()[1]
+                            if not number.isascii() or not number.isdecimal() or int(number) <= 0:
+                                raise ValueError("Submission receipt missing; inspect retained response, no retry")
+                            race["submitted_jobs"].append(number)
+                        def job(number):
+                            table = call("WRKJOB", f"JOB({number})")["tables"][0]
+                            if len(table["rows"]) != 1:
+                                raise ValueError("Ambiguous durable job observation")
+                            row = dict(zip(table["columns"], table["rows"][0]))
+                            if row["NUMBER"] != number:
+                                raise ValueError("Durable job identity changed")
+                            return row
+                        deadline = time.monotonic() + 1.5
+                        while time.monotonic() < deadline:
+                            observed = [job(number) for number in race["submitted_jobs"]]
+                            if concurrent_overlap(observed, session.info["uid"]):
+                                race["overlap"] = observed
+                                break
+                            if any(row["STATE"] in {"Completed", "Failed", "Interrupted", "Ended", "Cancelled"} for row in observed):
+                                break
+                            time.sleep(.02)
+                        # Release only our read/lock transaction; no timeout,
+                        # queue limit or runtime policy is changed for the test.
+                        blocker_call("ROLLBACK")
+                        check("two distinct native PostgreSQL batch jobs overlap before stock lock release", race["overlap"] is not None)
+                        deadline = time.monotonic() + 30
+                        while time.monotonic() < deadline:
+                            terminal = [job(number) for number in race["submitted_jobs"]]
+                            if all(row["STATE"] in {"Completed", "Failed", "Interrupted", "Ended", "Cancelled"} for row in terminal):
+                                break
+                            time.sleep(.05)
+                        else:
+                            raise TimeoutError("Concurrent jobs still pending; preserve job IDs and inspect, no resubmit/cancel")
+                        race["terminal"] = terminal
+                        logs = {number: call("DSPJOBLOG", f"JOB({number})")["message"] for number in race["submitted_jobs"]}
+                        race["job_logs"] = logs
+                        concurrent_terminals(terminal, logs)
+                        after_race = snapshot()
+                        receipt = concurrent_effects(before_race, after_race, race["submitted_jobs"], session.info["uid"])
+                        check("concurrent same-batch close retains one stock effect intent report and original producer", True)
+                        check("concurrent receipt content is the independent decimal oracle", call("DSPSPLF", f"SPLF({receipt})")["tables"][0]["rows"][0][1] == expected("B06"))
+                        close("B06")
+                        check("explicit post-race retry preserves all business effects and receipts", snapshot() == after_race)
+                        race["result"] = "PASS"
+                    finally:
+                        if blocker is not None:
+                            # Closing the test-owned connection releases any
+                            # uncommitted read locks. Never stop submitted jobs.
+                            blocker.close()
                 report["snapshot"] = snapshot()
             report["result"] = "PASS"
         except Exception as error:

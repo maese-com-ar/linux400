@@ -1,5 +1,34 @@
 # Punto de reanudación
 
+## D11D — Andrex, evidencia de recuperación/concurrencia, 21/10/2026
+
+D11C preservado en commit firmado `811877f1435bbaafb898859b01391fa6456064f6`,
+tree `73977f60d556e55f030e2c17d933546efa41cf65`, limpio/ahead1 al retomar.
+No se dan por calificados D11B/C ni F11. [D11D](../architecture/D11D-order-close-recovery-evidence.md)
+corrige el falso positivo potencial de la prueba preparada: reconectar al mismo
+proceso con snapshot idéntico no acredita reinicio. Evidencia pf-v2 registra
+SO_PEERCRED y exige PID distinto con UID/GID iguales; sin /proc/colector alternativo,
+mutaciones, reinicio automático ni adopción de reportes v1. No acredita IPL/host/PG.
+
+Preparada fase optativa concurrente: dos SBMJOB B06, lock SQL propio temporal,
+solapamiento Running/POSTGRESQL/PID distintos/current/UID propio, release sin cambiar política y resultados
+terminales conocidos; sólo se admiten conflictos SQLSTATE23505/55P03 documentados.
+Oráculo de descuento único, intent/spool/recibo/productor y estado anterior intactos;
+reintento deliberado posterior. Los jobs y parciales se conservan ante fallo.
+NO EJECUTADA contra runtime/PG. PASS41 métodos Python offline + AST/diff check,
+sin compilaciones, sockets reales o servicios. Los44 C anteriores no se recontaron.
+
+La siguiente dependencia de este circuito es calificar D11C cuando RENT libere
+la franja de compilación: toolchains/auditoría, build congelado, gate rápido
+l400/clc/TUI/Clippy/formato/stubs, D11A+DB, concurrencia/reinicio reales, cortes y
+regresiones/RC; orden completo en D11D. Clientes/artículos/cabecera-detalle-stock,
+RPG/DSPF/PRTF, backup coordinado y demás F05–F13 siguen pendientes de desarrollo.
+No se agrega otra capa de negocio no integrada ni se afirma que esos gaps acabaron.
+Push autorizado pero aplazado: faltan gate rápido obligatorio e integración afectada;
+no usar CI para suplirlos. Sin push/merge/tags/promoción/CI nuevo/servicios/seguridad.
+Respaldo D11C intacto; cierre D11D registra commit y recuperación por hash en el
+mismo punto autorizado, sin reintentar output ni borrar evidencia anterior.
+
 ## D11C — Andrex, entradas PF antes de COBOL, 21/10/2026
 
 [D11C](../architecture/D11C-order-close-pf-input.md) completa el siguiente bloque

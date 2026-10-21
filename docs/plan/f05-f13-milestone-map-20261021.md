@@ -7,7 +7,7 @@ a aceptación de una ISO completa.
 
 | Prioridad / circuito | Ya cerrado localmente | Brecha relevante y siguiente paso |
 | --- | --- | --- |
-| 1. F11 con F07/F05: aplicación de referencia | Fuentes catalogadas; C/CL/COBOL, módulos/copybooks; jobs, CPF, DTAQ/DTAARA y spool sintético probados por separado. D07AI–AK completan controles CL concretos. | **D11A elegido:** cierre de órdenes reproducible desde fuentes, compilación real, aritmética decimal, batch y recibos, reparación/reintento y reinicio. Aporta un circuito usable, sin otra ampliación de sintaxis secundaria. Es un subconjunto de la aplicación clientes/artículos/pedidos/stock del plan §8; persistencia PF/SQL y actualización transaccional de stock siguen abiertas. |
+| 1. F11 con F07/F05: aplicación de referencia | Fuentes catalogadas; C/CL/COBOL, módulos/copybooks; jobs, CPF, DTAQ/DTAARA y spool sintético probados por separado. D07AI–AK completan controles CL concretos. | **D11A elegido:** cierre de órdenes reproducible desde fuentes, compilación real, aritmética decimal, batch y recibos, reparación/reintento y reinicio. Aporta un circuito usable, sin otra ampliación de sintaxis secundaria. Es un subconjunto de la aplicación clientes/artículos/pedidos/stock del plan §8; D11B/C implementan entradas PF/SQL y stock/informe transaccionales, aún sin calificación nativa. Antes de ampliar clientes/artículos/cabecera-detalle-stock generales, integrar y corregir ese circuito. |
 | 2. F06/F09: recuperación y migración | Captura/restauración fría independiente de mensajes, DTAQ, DTAARA, spool/writers y envoltorios de catálogo. | Falta checkpoint consistente catálogo/DB/jobs/mensajes/spool/writers, journaling y replay coordinados, migración y prueba de fallo/powerloss. Desarrollar el contrato entre componentes; los ensayos con PostgreSQL actual requieren su servicio autorizado disponible. No sustituirlo por una base privada. |
 | 3. F07/F08: lenguajes e interfaz | C/CL/COBOL y módulos acotados; edición de fuentes, terminal y vistas de trabajo verificadas localmente. | RPG/SQL, ABI/ILE general, módulos/servicios restantes, DSPF/PRTF y circuitos de usuario completos. El informe D11A es spool textual autenticado, no una implementación PRTF. |
 | 4. F05/F10/F12/F13: operación | Límites, políticas, historial, prioridades/aging, JOBPTY/RUNPTY y administración tienen parciales con fixtures y evidencias específicas. | Recursos/cgroups reales, registry/políticas/retención integral, multiusuario/roles independientes, menús/administración y mantenimiento firmado requieren completar sus contratos y aceptación. No extender fixtures UID actual a una afirmación multiUID. |
@@ -31,3 +31,9 @@ lectura PF/SQL antes del cálculo COBOL y una sola unidad hasta stock/informe.
 44 chequeos ligeros con transporte simulado; PostgreSQL y toolchain real siguen
 sin calificar. Límite de tres filas, clientes/artículos/pedidos generales y
 recuperación coordinada aún abiertos: no cierra F11/F06/F09.
+
+[D11D](../architecture/D11D-order-close-recovery-evidence.md) exige proceso peer
+nuevo antes de atribuir recuperación a un reinicio y prepara dos cierres batch
+solapados con oráculos de efecto/recibo. 41 pruebas de evidencia offline PASS;
+concurrencia y recuperación PostgreSQL NO EJECUTADAS. La franja de build pertenece
+a RENT; siguiente dependencia: integrar D11C y pasar el gate rápido antes de push.
