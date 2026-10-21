@@ -20,7 +20,7 @@ MINIROOT="alpine-minirootfs-${ALPINE_RELEASE}-${ARCH}.tar.gz"
 MINIROOT_URL="https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION}/releases/${ARCH}/${MINIROOT}"
 ROOTFS_USERSPACE_BINARIES=(
     os400-tui l400-loader c400c cob400c l400-dds clc l400cmd
-    l400-runtime l400-session sbmjob l400-bootstrap l400-pg-backup l400-spool-backup l400-dtaq-backup l400-message-backup
+    l400-runtime l400-session sbmjob l400-bootstrap l400-pg-backup l400-spool-backup l400-dtaq-backup l400-dtaara-backup l400-message-backup
 )
 COMMAND_BINARIES=(
     WRKSYSSTS
@@ -411,6 +411,7 @@ install_userspace() {
     ln -sf /opt/l400/bin/l400-pg-backup "${ROOTFS_DIR}/usr/local/bin/l400-pg-backup"
     ln -sf /opt/l400/bin/l400-spool-backup "${ROOTFS_DIR}/usr/local/bin/l400-spool-backup"
     ln -sf /opt/l400/bin/l400-dtaq-backup "${ROOTFS_DIR}/usr/local/bin/l400-dtaq-backup"
+    ln -sf /opt/l400/bin/l400-dtaara-backup "${ROOTFS_DIR}/usr/local/bin/l400-dtaara-backup"
     ln -sf /opt/l400/bin/l400-message-backup "${ROOTFS_DIR}/usr/local/bin/l400-message-backup"
 
     for command_name in "${COMMAND_BINARIES[@]}"; do

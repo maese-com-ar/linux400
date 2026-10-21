@@ -1,5 +1,59 @@
 # Punto de reanudación
 
+## D05BQ — Backup/verify/restore frío DTAARA,local21/10/2026
+
+Base publicada `514c653b37bfe7fe0ec6430218953d75e0b2be7f` preservada.
+[D05BQ](../architecture/D05BQ-cold-data-area-component.md) completa un parcial
+originalF05/F09:un *DTAARA CHAR/LGL/DEC,codec actual ypayload exacto,paquete JSON
+canónico1 privado/limitado,SHA esperado ydominio NSS/UIDGID/boot/plataforma.
+NuevoCLI `l400-dtaara-backup` yAPI pública `data_area_backup` capture/verify/restore.
+La biblioteca debe existir ycoincidir independientemente;carrier vacío600,
+biblioteca700,IDs durables,grants/manifiestos canónicos deambas,*ALL actual,
+root frío conlease,pending sin reparar,verificación materializada yrevalidación
+antes deNOREPLACE. Un fallo final conserva staging inesperado;sync incierto
+conserva destino publicado. Helper deIDscan compartido conDTAQ,sin cambiarlo.
+No SAVLIB/SAVSYS,remap/chown,otrosobjetos ocheckpoint coordinado. CMD83/policy2.6/
+ABI C/formatos de valores1..3 sin cambio. Backup no firmado;SHA no es autenticidad.
+
+PASS1219Rust/125Python/fmt/build/Clippy/terminal;cuatro unidades nuevas con cinco
+fallas sintéticas defrontera,no powerloss real.42checks nativos incluyenCLI,
+biblioteca recuperada porDTAQreal,cola conservada,C yCL tipados,decimal>2^53,read/integridad/edición/reinicio,SHA/JSON/metadata/
+autoridades/aliases/pending yno overwrite.222regresiones:79lifecycleDTAARA/
+44DTAQLIB/47DTAQcold/52MSGFLIB. RC compuesto9.517sPASS:core actual307entradas
+verificado/reutilizado,Rustdocs yrestantesRC. Bug hallado pornegativa real:owner
+*ALL no bastaba paracertificar manifiesto de biblioteca;se corrigió explícitamente
+y seextendió unidad. Fallos decompiler/imports/Clippy/API C del fixture corregidos
+y logs preservados. Gates finales sinFAIL.26nativos+fuente por incrementos
+verificables;recuperación independiente registrada fuera delrepositorio.
+
+Presupuesto80MiBworkspace/880MiBtmp sobre reservas256/512 garantizado antes de
+editar.7SO Cargo viejos se retiraron sólo tras recuperación exacta/regeneración
+fuente yleases:58093568bytes reales workspace.24rawredundantesD05BO+un libl400.a
+de copia restaurada fullBH:377991168bytes/tmp. Ese raw no era la base deentrada:
+fullBH tar/los124comprimidos/cadenas/historia quedaron intactos,yotros21rawBASE
+se conservaron;nuevoverificador usa stream delarchive para ese únicoarchivo.
+17duplicados de staging nuevos retirados trasvalidar,cache opcional7152112bytes
+retenido,net/tmp370835456bytes al financiar. Primera selección thiserror-impl
+usó1.0.69 envezde2.0.21;se corrigió yse retomó el mismo staging,sin borrado previo
+ni duplicar las5copias yahechas. Ningún cambio depermisos/host o/proc denegado.
+
+Esta tanda se cierra localmente:sigue el401 deGETPR17del21Oct03:07,push514c
+confirmado03:05es independiente. No se repite lectura/PATCH ni seintenta otra
+identidad/ruta;el borrador anterior sepreserva conSHA yse copia en evidencia.
+No GitHub/fetch/push/cuotas remotas nuevas,Andrex,producción,credenciales,
+gastos,merge,tags,deploy oCI manual. ISO/ARM64/full/UIDajeno/PG/Oracle/reinicio
+físico no ejecutados. Backup coordinado,migración,locks/SQL/ABI generales yresto
+F05–F13 siguen pendientes;no convertir suiteslocales enaceptación real.
+
+
+Builduserspace/rootfs registran el CLI ysu enlace;checker instalado ysu prueba
+deausencia lo incluyen.125Python se revalidan tras estos cambios,sin imagen real.
+El RC final se repitió después del registro de packaging. Un intento previo se
+detuvo por el umbral acumulado anterior a la restauración nativa; se conservó
+el log y se reasignó presupuesto dentro de los880MiB originales, manteniendo
+512MiB de reserva más256MiB para recuperar fuentes y16MiB de margen. El intento
+financiado pasó9.517s; no se bajaron reservas ni se limpió material adicional.
+
 ## D05BP — Restore de biblioteca privada y DTAQ fría,21/10/2026
 
 Base publicada `a43ee82437c044c2a062c4c50ac8680be44f071b` preservada.

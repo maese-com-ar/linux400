@@ -116,7 +116,7 @@ def validate(args):
     include_dir = args.include_dir.resolve()
     try:
         required = [library_dir / "libl400.a", include_dir / "l400_runtime.h", include_dir / "l400-runtime.cpy"]
-        tools = {name: binary_dir / name for name in ["c400c", "cob400c", "clc", "l400-pg-backup", "l400-spool-backup", "l400-dtaq-backup", "l400-message-backup"]}
+        tools = {name: binary_dir / name for name in ["c400c", "cob400c", "clc", "l400-pg-backup", "l400-spool-backup", "l400-dtaq-backup", "l400-dtaara-backup", "l400-message-backup"]}
         for name, value in [("cc", args.cc), ("cobc", args.cobc)]:
             resolved = shutil.which(value)
             if not resolved:
@@ -147,7 +147,7 @@ def validate(args):
         with tempfile.TemporaryDirectory(prefix="l400-toolchain-check-") as temporary:
             directory = Path(temporary)
             for name, tool in tools.items():
-                run([tool, "--help" if name in ["l400-pg-backup", "l400-spool-backup", "l400-dtaq-backup", "l400-message-backup"] else "--version"], directory)
+                run([tool, "--help" if name in ["l400-pg-backup", "l400-spool-backup", "l400-dtaq-backup", "l400-dtaara-backup", "l400-message-backup"] else "--version"], directory)
             report["checks"].append("installed native tools execute")
             c_source = directory / "probe.c"
             c_source.write_text(C_SOURCE)

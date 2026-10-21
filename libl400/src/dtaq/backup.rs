@@ -920,64 +920,8 @@ fn no_identity_alias(root: &File, manifest: &Manifest) -> io::Result<()> {
     if ids[0] == ids[1] {
         return Err(invalid("Ambiguous captured library/queue identities"));
     }
-    let mut count = 0;
-    for entry in fs::read_dir(fd_path(root))? {
-        let entry = entry?;
-        let name = entry.file_name();
-        if name.as_bytes().starts_with(b".") {
-            continue;
-        }
-        count += 1;
-        if count > 8192 {
-            return Err(invalid("Catalog identity review capacity exceeded"));
-        }
-        let file = child(
-            root,
-            name.to_str()
-                .ok_or_else(|| invalid("NonUTF8 catalog name"))?,
-            entry.file_type()?.is_dir(),
-        )?;
-        if file
-            .get_xattr(crate::object::L400_ID_ATTR)?
-            .as_deref()
-            .is_some_and(|id| ids.contains(&id))
-        {
-            return Err(invalid(
-                "Captured identity already exists at another catalog path",
-            ));
-        }
-        if file.metadata()?.is_dir()
-            && file.get_xattr("user.l400.objtype")?.as_deref() == Some(b"*LIB")
-        {
-            for object in fs::read_dir(fd_path(&file))? {
-                let object = object?;
-                let name = object.file_name();
-                if name.as_bytes().starts_with(b".") {
-                    continue;
-                }
-                count += 1;
-                if count > 8192 {
-                    return Err(invalid("Catalog identity review capacity exceeded"));
-                }
-                let object = child(
-                    &file,
-                    name.to_str()
-                        .ok_or_else(|| invalid("NonUTF8 catalog name"))?,
-                    object.file_type()?.is_dir(),
-                )?;
-                if object
-                    .get_xattr(crate::object::L400_ID_ATTR)?
-                    .as_deref()
-                    .is_some_and(|id| ids.contains(&id))
-                {
-                    return Err(invalid(
-                        "Captured identity already exists at another catalog path",
-                    ));
-                }
-            }
-        }
-    }
-    Ok(())
+    let expected = ids.into_iter().map(|id| (id.to_vec(), None)).collect();
+    crate::component_backup::require_unique_catalog_ids(root, &expected)
 }
 pub fn restore(root: &Path, input: &Path, expected: &str) -> io::Result<Summary> {
     restore_inner(root, input, expected, false, |_| Ok(()))

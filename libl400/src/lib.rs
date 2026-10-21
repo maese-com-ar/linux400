@@ -12,6 +12,8 @@ pub mod cmd;
 pub mod compiler;
 mod component_backup;
 mod context;
+/// Cold typed data-area component snapshots, not a coordinated system save.
+pub mod data_area_backup;
 pub mod data_commands;
 pub mod db;
 pub mod dds;

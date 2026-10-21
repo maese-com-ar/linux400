@@ -1,4 +1,5 @@
 //! Authenticated typed data areas, persisted by catalog journal.
+pub mod backup;
 pub(super) mod catalog;
 mod decimal;
 use super::{CommandOutput, ResultTable};

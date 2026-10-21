@@ -1,5 +1,15 @@
 # Linux/400 — Estado del producto
 
+[D05BQ](architecture/D05BQ-cold-data-area-component.md) añade componente frío
+`l400-dtaara-backup capture/verify/restore` de un área CHAR/LGL/DEC canónica:
+payload/IDs/fechas/grants exactos,biblioteca independiente coincidente,NSS/UID
+actuales,sin overwrite/adopción/remap. Valida ambas proyecciones de autoridad,
+conserva staging inesperado y reutiliza codecs eIDscan común con DTAQ.
+PASS1219Rust/125Python,42checks CLI/C/CL/DTAQLIB/reinicio,222regresiones y RC9.517s.
+CMD83/ABI/valores1..3 sin cambio;paquete nuevo1,cold/privado/sameboot. F05–F13,
+backup coordinado/migración/ISO siguen parciales. Esta tanda es local:PR17GET401
+no se reintenta;push514c previo ya confirmado y borrador de descripción preservado.
+
 [D05BP](architecture/D05BP-dtaq-library-restore.md) completa la recuperación fría
 DTAQ cuando falta su biblioteca privada capturada: `restore --restore-library`
 publica sólo cola y envoltorio juntos, conserva bytes/allocator/capacidades y

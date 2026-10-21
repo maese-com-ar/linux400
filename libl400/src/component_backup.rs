@@ -120,3 +120,106 @@ pub(crate) fn observed_identity(
         bindings,
     ))
 }
+
+/// Offline caller holds the root lease. Expected paths are allowed exactly once;
+/// None means an identity must be absent. Never follow catalog links or descend
+/// into object internals, and bound the review to8192catalog entries.
+pub(crate) fn require_unique_catalog_ids(
+    root: &std::fs::File,
+    expected: &BTreeMap<Vec<u8>, Option<String>>,
+) -> io::Result<()> {
+    use std::{
+        ffi::CString,
+        fs::{self, File},
+        os::{
+            fd::{AsRawFd, FromRawFd},
+            unix::{ffi::OsStrExt, fs::MetadataExt},
+        },
+    };
+    use xattr::FileExt;
+    fn alias(file: &File) -> std::path::PathBuf {
+        format!("/proc/self/fd/{}", file.as_raw_fd()).into()
+    }
+    fn open(parent: &File, entry: &fs::DirEntry) -> io::Result<File> {
+        let kind = entry.file_type()?;
+        if !kind.is_dir() && !kind.is_file() {
+            return Err(invalid("Unsafe catalog entry during identity review"));
+        }
+        let name = CString::new(entry.file_name().as_bytes()).map_err(invalid)?;
+        let fd = unsafe {
+            libc::openat(
+                parent.as_raw_fd(),
+                name.as_ptr(),
+                libc::O_RDONLY
+                    | libc::O_NOFOLLOW
+                    | libc::O_CLOEXEC
+                    | libc::O_NONBLOCK
+                    | if kind.is_dir() { libc::O_DIRECTORY } else { 0 },
+            )
+        };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let file = unsafe { File::from_raw_fd(fd) };
+        let meta = file.metadata()?;
+        if meta.is_dir() != kind.is_dir()
+            || (!meta.is_dir() && (!meta.is_file() || meta.nlink() != 1))
+        {
+            return Err(invalid("Catalog identity carrier changed or linked"));
+        }
+        Ok(file)
+    }
+    let mut seen = BTreeSet::new();
+    let mut count = 0;
+    let mut check = |file: &File, path: String| -> io::Result<()> {
+        count += 1;
+        if count > 8192 {
+            return Err(invalid("Catalog identity review capacity exceeded"));
+        }
+        if let Some(id) = file.get_xattr(crate::object::L400_ID_ATTR)?
+            && let Some(allowed) = expected.get(&id)
+            && (allowed.as_deref() != Some(path.as_str()) || !seen.insert(id))
+        {
+            return Err(invalid(
+                "Captured identity already exists at another catalog path",
+            ));
+        }
+        Ok(())
+    };
+    for entry in fs::read_dir(alias(root))? {
+        let entry = entry?;
+        if entry.file_name().as_bytes().starts_with(b".") {
+            continue;
+        }
+        let name = entry
+            .file_name()
+            .to_str()
+            .ok_or_else(|| invalid("NonUTF8 catalog name"))?
+            .to_owned();
+        let file = open(root, &entry)?;
+        check(&file, name.clone())?;
+        if file.metadata()?.is_dir()
+            && file.get_xattr("user.l400.objtype")?.as_deref() == Some(b"*LIB")
+        {
+            for child in fs::read_dir(alias(&file))? {
+                let child = child?;
+                if child.file_name().as_bytes().starts_with(b".") {
+                    continue;
+                }
+                let child_name = child
+                    .file_name()
+                    .to_str()
+                    .ok_or_else(|| invalid("NonUTF8 catalog name"))?
+                    .to_owned();
+                let object = open(&file, &child)?;
+                check(&object, format!("{name}/{child_name}"))?;
+            }
+        }
+    }
+    for (id, path) in expected {
+        if path.is_some() && !seen.contains(id) {
+            return Err(invalid("Expected catalog identity is absent"));
+        }
+    }
+    Ok(())
+}

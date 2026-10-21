@@ -64,3 +64,11 @@ por un rename NOREPLACE,IDs/metadata/inventario/allocator/capacidades conservado
 staging inesperado preservado ypending rechazado en capture/restore.44checks
 nativos y216regresiones PASS. No SAVLIB/QSYS/QTEMP/objetos no capturados,ni backup
 coordinado o migración real. DTAARAbackup ylas demás filas siguen pendientes.
+
+[D05BQ](../architecture/D05BQ-cold-data-area-component.md) cierra el componente
+frío de un DTAARA CHAR/LGL/DEC:CLI/API capture/verify/restore,objeto ausente ylib
+independiente exacta,codec/manifiestos/IDs/NSS/pending/NOREPLACE ystaging seguro.
+42checks nativos C/CL/edición/reinicio y222regresionesPASS. NoSAVLIB,coordinación
+FS/SQL/jobs/spool/writers,migración entre boots/hosts,locks oABI generales.
+Se cierra localmentepor401PR17,sin retry ni publicación nueva;restodelasfilas
+continúa abierto. No v2 ni aceptación ISO/full/externa por esteparcial.

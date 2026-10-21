@@ -26,7 +26,7 @@ struct Managers {
 }
 mod batch;
 mod command_catalog;
-mod data_area;
+pub(crate) mod data_area;
 mod data_queue_wait;
 mod job_view;
 mod message_file;
