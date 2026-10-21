@@ -1,3 +1,12 @@
+[D05BV](architecture/D05BV-profile-resource-budget.md) agrega un presupuesto
+lógico de AS declarada por perfil NSS y objeto *USRPRF revisados, compuesto con
+JOBQ/SBS. La reserva atraviesa colas/subsistemas, hold e intentos inciertos;
+control explícito con UID/OBJID/*ALL, sin adoptar identidades reemplazadas.
+Scheduler15 migra1..14 y metadata84; ABI C/policy2.6 intactos. PASS1242Rust,
+125Python,24checks nativos,1085regresiones/25suites y RC compuesto9.773s.
+Respaldo incremental y recuperación independiente en el cierre local. RSS/CPU,
+cgroups físicos, multiUID real e ISO instalada siguen pendientes.
+
 [D05BU](architecture/D05BU-spool-library-restore.md) completa la recuperación de
 contenedores privados de biblioteca ausentes con sus OUTQ capturadas y spool
 quiescente mediante una opción adicional explícita. El journal publica cada

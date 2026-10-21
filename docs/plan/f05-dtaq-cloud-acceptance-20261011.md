@@ -1,5 +1,14 @@
 # F05 — Matriz de DTAQ cloud, 2026-10-11
 
+Continuación21/10/2026: [D05BV](../architecture/D05BV-profile-resource-budget.md)
+completa el presupuesto agregado lógico de AS batch por perfil entre JOBQ/SBS.
+Perfil NSS/UID/OBJID actuales y*ALL, confirmación/UID revisados, reserva durable
+activa/held/incierta, espera pendiente y clase capturada inmutable; controles CL
+compilados y programas C reales en runtime privado. Scheduler15/CMD84, ABI/policy
+sin cambios. PASS1242Rust/125Python/24nativos/1085regresiones/RC compuesto.
+El otro UID y la frontera de crash son sintéticos: no aceptación física cgroups,
+RSS/CPU, multiUID, ARM64 o ISO. Recursos completos y coordinación siguen abiertos.
+
 WIP. Esta matriz consolida D05Z/D05AA/D05AB/D05AC y únicamente sus recorridos
 cloud con datos sintéticos; no aceptación G05 ni producto completo. La evidencia
 nativa usa peers Linux reales y rendering TestBackend, no certifica terminal,

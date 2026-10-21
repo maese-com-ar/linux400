@@ -51,7 +51,7 @@ def main():
             call=rt.call;lib=rt.root/'QGPL'
             (rt.root/'.dtaq-entry-limit-fixture').write_bytes(b'private own-UID entry limit fixture')
             params=rt.metadata('CRTDTAQ');declared=[x for x in params if x['PARAMETER']=='MAXBYTES']
-            check('schema83 exposes optional INT byte budget without a default',len(declared)==1 and declared[0]['TYPE']=='INT' and declared[0]['DEFAULT']=='' and declared[0]['REQUIRED']=='false' and os.getxattr(rt.root/'QSYS/CRTDTAQ','user.l400.cmd.schema')==b'83')
+            check('schema84 exposes optional INT byte budget without a default',len(declared)==1 and declared[0]['TYPE']=='INT' and declared[0]['DEFAULT']=='' and declared[0]['REQUIRED']=='false' and os.getxattr(rt.root/'QSYS/CRTDTAQ','user.l400.cmd.schema')==b'84')
             check('shared prompt preserves explicit bytes and omits absent bytes','MAXBYTES(5)' in rt.prompted('CRTDTAQ',DTAQ='QGPL/FIFO',MAXENTRIES=3,MAXBYTES=5) and not any(x.startswith('MAXBYTES(') for x in rt.prompted('CRTDTAQ',DTAQ='QGPL/OLD')))
             for value in ['0','-1','8388609','18446744073709551616','x','1.5',"''"]:
                 call('CRTDTAQ','DTAQ(QGPL/BAD)','MAXENTRIES(3)',f'MAXBYTES({value})',success=False)
@@ -134,7 +134,7 @@ def main():
             cmd=rt.root/'QSYS/CRTDTAQ';saved=attrs(cmd);os.setxattr(cmd,'user.l400.cmd.schema',b'81')
             try:
                 call('CRTDTAQ','DTAQ(QGPL/STALE)','MAXENTRIES(3)','MAXBYTES(5)',success=False)
-                check('new byte configuration requires current CMD schema83 without repair',not (lib/'STALE').exists() and os.getxattr(cmd,'user.l400.cmd.schema')==b'81')
+                check('new byte configuration requires current CMD schema84 without repair',not (lib/'STALE').exists() and os.getxattr(cmd,'user.l400.cmd.schema')==b'81')
             finally:restore_attrs(cmd,saved)
             alias=rt.directory/'CRTDTAQ';alias.symlink_to(b/'l400cmd');env=dict(rt.env,L400_RUNTIME_SOCKET=str(rt.endpoint))
             done=run([alias,'DTAQ(QGPL/ALIASQ)','MAXENTRIES(3)','MAXBYTES(1)'],env)

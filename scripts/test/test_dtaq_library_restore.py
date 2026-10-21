@@ -85,7 +85,7 @@ def main():
                 text = "'" + text.replace("'", "''") + "'"
                 target.call('L400SRC', 'OP(WRITE)', 'FILE(QGPL/CTXSRC)', f'MBR({n})', f'CONTENT({text})', f'REVISION({rev})')
             target.call('CRTPGM', 'PGM(QGPL/LIBC)', 'SRCFILE(QGPL/CTXSRC)', 'SRCMBR(LIBC)', 'INCSRCFILE(QGPL/CTXSRC)', 'INCSRCMBR(L400API)')
-            check('metadata83 and existing DTAQ/CL/C setup use current authenticated catalog', os.getxattr(target.root/'QSYS/CRTDTAQ', 'user.l400.cmd.schema') == b'83')
+            check('metadata84 and existing DTAQ/CL/C setup use current authenticated catalog', os.getxattr(target.root/'QSYS/CRTDTAQ', 'user.l400.cmd.schema') == b'84')
             source.stop()
             marker = source.root/'.synthetic-dtaq-fixture'
             marker.write_bytes(b'linux400-test-only'); marker.chmod(0o600)

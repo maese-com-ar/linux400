@@ -1,5 +1,56 @@
 # Punto de reanudación
 
+## D05BV — Presupuesto agregado de AS por perfil, local21/10/2026
+
+Base `b6cc47baa9b8824765235b8eaec9eb164b394174`, tree
+`650475cc38128d585e4a27ff617e00c0e297ef90`, 734archivos anteriores preservados.
+[D05BV](../architecture/D05BV-profile-resource-budget.md) cierra una brecha
+parcial original F05/F08: `L400DSPBUD`/`L400CHGBUD SCOPE(*USRPRF)` revisan UID
+NSS y OBJID actuales y limitan la suma de AS declarada de jobs batch del perfil
+entre colas y subsistemas. Exigen *ALL actual, UID revisado y confirmación al
+cambiar; ninguna adopción de cuentas/objetos reemplazados. Reservan Starting,
+Running, RunningHeld, Ending e intentos inciertos hasta reconocimiento explícito.
+Queued/Held pendientes esperan capacidad sin perder su política; clase ausente,
+mayor al límite o identidad incompatible se rechaza antes de número/efecto.
+Se compone con JOBQ/SBS. Scheduler15 migra1..14; metadata84, transporte1,
+ABI C y policy2.6 intactos. Es AS de clase declarada, no RSS/CPU/cgroups físicos
+ni límite de sesiones interactivas.
+
+PASS1242Rust/125Python/fmt/build/Clippy estricto/terminal; siete unidades nuevas.
+24checks nativos con la cuenta NSS existente, carrier *USRPRF sintético,
+configuración CL compilada, programas C y dos colas liberadas en distintos SBS.
+Hold/release, fin, logs y reinicio con Starting sintético conservan/liberan la
+reserva y evitan replay. Otro UID sólo sintético en core; no aceptación multiUID
+real. PASS1085checks en25suites de regresión y RC compuesto9.773s:307entradas
+core revalidadas y reutilizadas, Rustdocs y restantes smokes/backup/upgrade
+locales ejecutados. eBPF sin bpf-linker e instalación QEMU no ejecutados.
+
+Tres intentos nativos parciales se preservan: colisión CLS/JOBD, columna OBJID
+supuesta y cola nueva aún retenida. La décima regresión COBOL fue interrumpida
+por el guard320MiB; sus33checks parciales no se cuentan. Fixture317145088bytes
+intacto. La suite50checks completa pasó con pico512. Se reutilizaron las nueve
+suites405checks aprobadas. Dos aserciones positivas de usuarios aún esperaban
+metadata79: corregidas a84, negativa999 preservada y suite29checksPASS; no hubo
+cambios Rust ni repetición core. Los FAIL e interrupción permanecen en evidencia.
+
+Limpieza conservadora inicial:446rmeta aislados,446copias recuperadas y27nativos
+anteriores redundantes;919leases exclusivos, recuperación exacta, ahorro neto
+/tmp464670720bytes. Luego cuatro variantes estáticas antiguas Cargo se archivaron
+y restauraron una por vez bajo lock/leases antes de retirar duplicados; ahorro
+neto real381771776bytes tras47677440asignados al tar.xz.141comprimidos anteriores
+a los nuevos incrementos conservados, junto a bases/cadenas/código/historia,
+SDK27, trazas y fixture interrumpido. No se usa antigüedad sola para retirar.
+Reservas256/512MiB y presupuesto80/720 intactos; baseline nuevo preserva el
+fixture, `max(512,128+288+224)+80=720`. Restauración independiente del circuito
+nativo y fuentes se califica por los manifiestos de cierre, sin sumar casos.
+
+Todo en Cloud562b110a04d9. Cinco commits locales previos conservados; esta tanda
+se cierra local, sin publicación ni reintento GETPR17HTTP40103:07/PATCH dependiente.
+El push514c03:05 es distinto y no se presume estado remoto/cuota actual.
+Borrador inmutable conservado. ISO/ARM64/full/cgroups/UIDajeno/PG/Oracle/reboot
+físico y recuperación coordinada siguen abiertos. Sin Andrex, nuevos accesos,
+seguridad del host, producción, gastos, merge, tags, deploy o CI manual.
+
 ## D05BU — Biblioteca privada referenciada, OUTQ y spool, local21/10/2026
 
 Base `644f26bb6ed3b7a371613a9e239d528d4996f219`, tree

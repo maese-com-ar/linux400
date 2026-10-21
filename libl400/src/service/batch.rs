@@ -38,8 +38,8 @@ fn command_parameters(command: &str) -> &'static [&'static str] {
         "L400CTLCUR" => &["CURSOR", "ACTION", "REVIEW", "CONFIRM"],
         "L400DSPSER" => &["SERIES"],
         "L400CTLSER" => &["SERIES", "ACTION", "REVIEW", "CONFIRM"],
-        "L400CHGBUD" => &["SCOPE", "OBJ", "OBJID", "ASMB", "CONFIRM"],
-        "L400DSPBUD" => &["SCOPE", "OBJ", "OBJID"],
+        "L400CHGBUD" => &["SCOPE", "OBJ", "OBJID", "ASMB", "CONFIRM", "UID"],
+        "L400DSPBUD" => &["SCOPE", "OBJ", "OBJID", "UID"],
         "L400DSPLEG" => &["JOB"],
         "L400RCVLEG" => &["JOB", "LIBID", "REVIEW", "CONFIRM"],
         "L400WRKSBS" => &[],
@@ -530,6 +530,7 @@ impl Manager {
             return registry::command(session, store.snapshot()?, &command, &fields);
         }
         if command == "SBMJOB" {
+            resources::verify_profile_pins(&self.root, store.snapshot()?)?;
             let (effective, mut definition) =
                 definitions::admission(session, fields.get("JOBD").map(String::as_str))?;
             let queue_name = fields
@@ -1234,6 +1235,7 @@ impl Manager {
         }
         definitions::verify(session)?;
         // Persist before any CALL effect, under the same authority/catalog read.
+        resources::verify_profile_pins(&self.root, locked(&self.store)?.snapshot()?)?;
         // Recovery never regenerates/rebinds this association from PID/name.
         locked(&self.store)?.bind_session_database(
             job.number,
@@ -1291,14 +1293,23 @@ impl Manager {
         // Keep publication serialized with other ticks and join: a durable
         // Starting reservation must not become detached from its handle.
         self.materialize_cursors(&catalog, guard.as_ref(), &stop)?;
+        // Same lock order as commands: catalog before scheduler. A busy catalog
+        // postpones dispatch; no reservation/effect has been accepted yet.
+        let catalog_read = match catalog.try_read() {
+            Ok(guard) => guard,
+            Err(std::sync::TryLockError::WouldBlock) => return Ok(()),
+            Err(_) => return Err(invalid("Resource dispatch catalog lock poisoned")),
+        };
         let mut store = locked(&self.store)?;
         self.require_worker_health()?;
+        resources::verify_profile_pins(&self.root, store.snapshot()?)?;
         let job = match store.claim_next() {
             Ok(job) => job,
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => None,
             Err(error) => return Err(error),
         };
         drop(store);
+        drop(catalog_read);
         let Some(job) = job else {
             return Ok(());
         };

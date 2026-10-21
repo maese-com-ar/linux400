@@ -15,12 +15,50 @@ use std::{collections::BTreeMap, io};
 fn invalid(s: impl ToString) -> io::Error {
     io::Error::other(s.to_string())
 }
+fn profile_uid(root: &std::path::Path, profile: &str, object_id: &str) -> io::Result<u32> {
+    if catalog_identity(root, profile, "*USRPRF")? != object_id {
+        return Err(invalid(
+            "Profile resource catalog identity changed; no adoption",
+        ));
+    }
+    let (uid, _) = crate::identity::named_account(profile)?
+        .ok_or_else(|| invalid("Profile resource account unavailable in NSS"))?;
+    if crate::identity::named_account(&profile.to_ascii_lowercase())?
+        .is_some_and(|(lower_uid, _)| lower_uid != uid)
+    {
+        return Err(invalid("Profile resource NSS case aliases differ"));
+    }
+    if crate::identity::user_name(uid)?
+        .map(|v| v.to_uppercase())
+        .as_deref()
+        != Some(profile)
+    {
+        return Err(invalid("Profile resource NSS identity is ambiguous"));
+    }
+    Ok(uid)
+}
+pub(super) fn verify_profile_pins(
+    root: &std::path::Path,
+    snapshot: &crate::scheduler::Snapshot,
+) -> io::Result<()> {
+    for (profile, binding) in &snapshot.resources.profiles {
+        if profile_uid(root, profile, &binding.object_id)? != binding.uid {
+            return Err(invalid("Pinned profile resource UID changed"));
+        }
+    }
+    Ok(())
+}
 pub(super) fn command(
     session: &Session,
     store: &mut Scheduler,
     cmd: &str,
     f: &BTreeMap<String, String>,
 ) -> io::Result<Response> {
+    if crate::identity::account_identity(session.peer.uid, session.peer.gid)?
+        != session.context.identity
+    {
+        return Err(invalid("Resource operator NSS identity changed"));
+    }
     let required = |k: &str| {
         f.get(k)
             .filter(|v| !v.is_empty())
@@ -29,17 +67,18 @@ pub(super) fn command(
     let scope = match required("SCOPE")?.as_str() {
         "*JOBQ" => Scope::Queue,
         "*SBS" => Scope::Subsystem,
-        _ => return Err(invalid("Budget scope requires *JOBQ or *SBS")),
+        "*USRPRF" => Scope::Profile,
+        _ => return Err(invalid("Budget scope requires *JOBQ, *SBS or *USRPRF")),
     };
     let spec = required("OBJ")?;
     let name = spec
         .strip_prefix("QSYS/")
         .ok_or_else(|| invalid("Explicit QSYS budget object required"))?;
     object::validate_object_name(name).map_err(invalid)?;
-    let kind = if scope == Scope::Queue {
-        "*JOBQ"
-    } else {
-        "*SBSD"
+    let kind = match scope {
+        Scope::Queue => "*JOBQ",
+        Scope::Subsystem => "*SBSD",
+        Scope::Profile => "*USRPRF",
     };
     Manager::authority(session, name, kind, L400Authority::All)?;
     let id = catalog_identity(&session.context.root, name, kind)?;
@@ -47,6 +86,23 @@ pub(super) fn command(
         return Err(invalid("Reviewed resource target identity changed"));
     }
     let snapshot = store.snapshot()?;
+    verify_profile_pins(&session.context.root, snapshot)?;
+    let uid = if scope == Scope::Profile {
+        let uid = profile_uid(&session.context.root, name, &id)?;
+        if f.get("UID")
+            .is_some_and(|v| v.parse::<u32>().ok() != Some(uid))
+        {
+            return Err(invalid("Reviewed profile UID differs from current NSS"));
+        }
+        Some(uid)
+    } else {
+        if f.contains_key("UID") {
+            return Err(invalid(
+                "UID is supported only for profile resource budgets",
+            ));
+        }
+        None
+    };
     if scope == Scope::Queue {
         verify_binding(
             session,
@@ -55,7 +111,7 @@ pub(super) fn command(
                 .get(name)
                 .ok_or_else(|| invalid("Budget queue not pinned"))?,
         )?;
-    } else if snapshot.catalog_subsystems.get(name) != Some(&id) {
+    } else if scope == Scope::Subsystem && snapshot.catalog_subsystems.get(name) != Some(&id) {
         return Err(invalid("Budget subsystem not pinned by current identity"));
     }
     if cmd == "L400CHGBUD" {
@@ -70,35 +126,57 @@ pub(super) fn command(
                 declared_as_mb: value.parse().map_err(invalid)?,
             })
         };
-        store.set_resource_budget(scope, name, limit)?;
+        if let Some(uid) = uid {
+            if required("UID")?.parse::<u32>().map_err(invalid)? != uid {
+                return Err(invalid("Reviewed UID differs"));
+            }
+            store.set_profile_resource_budget(name, &id, uid, limit)?;
+        } else {
+            store.set_resource_budget(scope, name, limit)?;
+        }
     }
     let snapshot = store.snapshot()?;
     let usage = resources::usage(snapshot, scope, name)?;
     let limit = resources::budget(snapshot, scope, name).map(|b| b.declared_as_mb.to_string());
-    Ok(Response {
-        tables: vec![ResultTable {
-            columns: [
-                "SCOPE",
-                "OBJ",
-                "OBJID",
-                "ASMB",
-                "RESERVED_ASMB",
-                "UNCLASSIFIED",
-                "KIND",
-            ]
-            .into_iter()
-            .map(str::to_string)
-            .collect(),
+    let mut tables = vec![ResultTable {
+        columns: [
+            "SCOPE",
+            "OBJ",
+            "OBJID",
+            "ASMB",
+            "RESERVED_ASMB",
+            "UNCLASSIFIED",
+            "KIND",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect(),
+        rows: vec![vec![
+            Some(required("SCOPE")?.clone()),
+            Some(spec.clone()),
+            Some(id.clone()),
+            limit,
+            Some(usage.declared_as_mb.to_string()),
+            Some(usage.unclassified.to_string()),
+            Some("DECLARED_CLASS_AS_ONLY".into()),
+        ]],
+    }];
+    if let Some(uid) = uid {
+        tables.push(ResultTable {
+            columns: ["PROFILE", "UID", "OBJID", "KIND"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
             rows: vec![vec![
-                Some(required("SCOPE")?.clone()),
-                Some(spec.clone()),
+                Some(name.into()),
+                Some(uid.to_string()),
                 Some(id),
-                limit,
-                Some(usage.declared_as_mb.to_string()),
-                Some(usage.unclassified.to_string()),
-                Some("DECLARED_CLASS_AS_ONLY".into()),
+                Some("PINNED_NSS_PROFILE_DECLARED_AS".into()),
             ]],
-        }],
+        });
+    }
+    Ok(Response {
+        tables,
         ..Response::status(
             "CPF0000",
             "Declared class AS reservations; not RSS, CPU quota or kernel enforcement",
@@ -117,6 +195,137 @@ mod tests {
             arguments: crate::cl::tokenize(args).unwrap(),
             structured: true,
         }
+    }
+    fn profile_fixture() -> (
+        tempfile::TempDir,
+        std::sync::Arc<Manager>,
+        Session,
+        String,
+        String,
+    ) {
+        let (root, manager, session) = super::super::tests::fixture();
+        let profile = session.context.identity.profile.clone();
+        let path = root.path().join("QSYS").join(&profile);
+        assert!(!path.exists());
+        std::fs::write(&path, []).unwrap();
+        crate::object::catalog_object(
+            &path,
+            "*USRPRF",
+            Some("USRPRF"),
+            Some("existing actual NSS account fixture; no user created"),
+        )
+        .unwrap();
+        let id = catalog_identity(root.path(), &profile, "*USRPRF").unwrap();
+        (root, manager, session, profile, id)
+    }
+    #[test]
+    fn profile_budget_review_binds_actual_nss_uid_and_rejects_missing_or_forged_review() {
+        let (r, m, mut s, profile, id) = profile_fixture();
+        let target = format!("SCOPE(*USRPRF) OBJ(QSYS/{profile}) OBJID({id})");
+        let view = m.command(&s, &request("L400DSPBUD", &target)).unwrap();
+        assert_eq!(view.tables.len(), 2);
+        assert_eq!(
+            view.tables[1].rows[0][1].as_deref(),
+            Some(s.peer.uid.to_string().as_str())
+        );
+        let change = format!("{target} UID({}) ASMB(128) CONFIRM(*YES)", s.peer.uid);
+        let before = std::fs::read(r.path().join(".scheduler/state.json")).unwrap();
+        for bad in [
+            format!("{target} ASMB(128) CONFIRM(*YES)"),
+            change.replace(
+                &format!("UID({})", s.peer.uid),
+                &format!("UID({})", s.peer.uid + 1),
+            ),
+            change.replace("*YES", "*NO"),
+            change.replace(&id, "stale-id"),
+        ] {
+            assert!(m.command(&s, &request("L400CHGBUD", &bad)).is_err());
+            assert_eq!(
+                std::fs::read(r.path().join(".scheduler/state.json")).unwrap(),
+                before
+            );
+        }
+        m.command(&s, &request("L400CHGBUD", &change)).unwrap();
+        let snapshot = m.store.lock().unwrap().snapshot().unwrap().clone();
+        assert_eq!(snapshot.resources.profiles[&profile].uid, s.peer.uid);
+        assert_eq!(snapshot.resources.profiles[&profile].object_id, id);
+        let before = std::fs::read(r.path().join(".scheduler/state.json")).unwrap();
+        s.context.identity.profile = "FAKE".into();
+        assert!(m.command(&s, &request("L400CHGBUD", &change)).is_err());
+        assert_eq!(
+            std::fs::read(r.path().join(".scheduler/state.json")).unwrap(),
+            before
+        );
+    }
+    #[test]
+    fn replaced_profile_pin_stops_admission_and_claim_before_any_effect_without_rebinding() {
+        let (r, m, s, profile, id) = profile_fixture();
+        let target = format!("SCOPE(*USRPRF) OBJ(QSYS/{profile}) OBJID({id})");
+        m.command(
+            &s,
+            &request(
+                "L400CHGBUD",
+                &format!("{target} UID({}) ASMB(128) CONFIRM(*YES)", s.peer.uid),
+            ),
+        )
+        .unwrap();
+        let path = r.path().join("QSYS").join(&profile);
+        xattr::set(&path, crate::object::L400_ID_ATTR, b"preserve-replacement").unwrap();
+        let before = std::fs::read(r.path().join(".scheduler/state.json")).unwrap();
+        assert!(
+            m.command(
+                &s,
+                &request("L400DSPBUD", &target.replace(&id, "preserve-replacement"))
+            )
+            .is_err()
+        );
+        assert!(
+            m.command(
+                &s,
+                &request("SBMJOB", "JOB(BLOCKED) CMD(CALL PGM(QGPL/TRUE))")
+            )
+            .is_err()
+        );
+        assert!(
+            m.tick(
+                None,
+                None,
+                std::sync::Arc::new(std::sync::RwLock::new(())),
+                None,
+                std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                None
+            )
+            .is_err()
+        );
+        assert_eq!(
+            std::fs::read(r.path().join(".scheduler/state.json")).unwrap(),
+            before
+        );
+        assert_eq!(
+            xattr::get(&path, crate::object::L400_ID_ATTR)
+                .unwrap()
+                .unwrap(),
+            b"preserve-replacement"
+        );
+        xattr::set(&path, crate::object::L400_ID_ATTR, id.as_bytes()).unwrap();
+        m.command(
+            &s,
+            &request(
+                "L400CHGBUD",
+                &format!("{target} UID({}) ASMB(*NONE) CONFIRM(*YES)", s.peer.uid),
+            ),
+        )
+        .unwrap();
+        assert!(
+            m.store
+                .lock()
+                .unwrap()
+                .snapshot()
+                .unwrap()
+                .resources
+                .profiles
+                .is_empty()
+        );
     }
     #[test]
     fn reviewed_budget_change_and_private_inspection_require_current_operator_authority() {

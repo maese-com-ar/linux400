@@ -26,7 +26,7 @@ pub mod routing;
 mod sessions;
 pub use sessions::{SessionBinding, SessionId};
 
-const VERSION: u32 = 14;
+const VERSION: u32 = 15;
 const MAX_STATE_BYTES: u64 = 16 * 1024 * 1024;
 
 fn invalid(message: impl ToString) -> io::Error {
@@ -540,7 +540,12 @@ impl Scheduler {
             Err(error) => return Err(error),
         };
         let legacy_version = state.version;
-        let migrated = matches!(state.version, 1..=13);
+        let migrated = matches!(state.version, 1..=14);
+        if state.version < 15 && !state.resources.profiles.is_empty() {
+            return Err(invalid(
+                "Legacy scheduler schema cannot contain profile resource budgets",
+            ));
+        }
         if state.version < 14
             && (state
                 .jobs
@@ -728,6 +733,16 @@ impl Scheduler {
         limit: Option<resources::Budget>,
     ) -> io::Result<()> {
         self.change(|state| resources::set(state, scope, target, limit))
+    }
+    /// Trusted core: caller authenticates the reviewed catalog/NSS profile pair.
+    pub fn set_profile_resource_budget(
+        &mut self,
+        profile: &str,
+        object_id: &str,
+        uid: u32,
+        limit: Option<resources::Budget>,
+    ) -> io::Result<()> {
+        self.change(|state| resources::set_profile(state, profile, object_id, uid, limit))
     }
 
     /// Historical correlation only. Absence never permits inference from PID/name.
@@ -967,7 +982,7 @@ impl Scheduler {
             host_execution_seconds,
         } = admission;
         self.change(|state| {
-            resources::admission(state, &queue, policy.as_ref())?;
+            resources::admission(state, &queue, &context, policy.as_ref())?;
             let number = state.next_number;
             state.next_number = number
                 .checked_add(1)

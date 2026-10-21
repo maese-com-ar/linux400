@@ -55,7 +55,7 @@ def main():
                 response = call('SNDPGMMSG', 'TOMSGQ(QGPL/PROMPTQ)', 'MSGTYPE(*INFO)', f'SEV({level})', f'KEY({key})', f'MSG(prompt-{key})')
                 if number is None:
                     number = response['tables'][0]['rows'][0][0]
-            check('compiled metadata is82 and exposes shared DSPMSG selector', os.getxattr(runtime.root / 'QSYS/DSPMSG', 'user.l400.cmd.schema') == b'83' and {p['PARAMETER'] for p in runtime.metadata('DSPMSG')} == {'MSGQ', 'MSGKEY', 'MSGTYPE', 'ATTENDED', 'SEV'})
+            check('compiled metadata is82 and exposes shared DSPMSG selector', os.getxattr(runtime.root / 'QSYS/DSPMSG', 'user.l400.cmd.schema') == b'84' and {p['PARAMETER'] for p in runtime.metadata('DSPMSG')} == {'MSGQ', 'MSGKEY', 'MSGTYPE', 'ATTENDED', 'SEV'})
             state = runtime.root / '.messages/state.json'
             original = state.read_bytes()
             probe(runtime, number)

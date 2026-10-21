@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Actual-UID profile AS reservations across queues/subsystems; private fixtures only."""
+import argparse
+from contextlib import ExitStack
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import time
+import uuid
+from local_runtime_fixture import PrivateRuntime
+
+C_SOURCE = r'''#include "@HEADER@"
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+static int call(const char *s) { return l400_command_buffer((const unsigned char*)s,(uint32_t)strlen(s)); }
+int main(int argc,char **argv) {
+ if(argc!=2 || strlen(argv[1])>16)return 10;
+ char text[256];
+ int n=snprintf(text,sizeof(text),"SNDDTAQ DTAQ(QGPL/PROFEVENT) MSG('%s:START')",argv[1]);
+ if(n<0 || (size_t)n>=sizeof(text) || call(text))return 11;
+ if(call("RCVDTAQ DTAQ(QGPL/PROFREL) RCVFMT(*HEX) MAXLEN(1) WAIT(10)"))return 12;
+ n=snprintf(text,sizeof(text),"SNDDTAQ DTAQ(QGPL/PROFEVENT) MSG('%s:END')",argv[1]);
+ if(n<0 || (size_t)n>=sizeof(text) || call(text))return 13;
+ printf("PROFILE_NATIVE uid=%lu token=%s\n",(unsigned long)getuid(),argv[1]);return 0;
+}
+'''
+
+def row(response, index=0):
+    table = response["tables"][index]
+    return dict(zip(table["columns"], table["rows"][0]))
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bin-dir", type=Path, required=True)
+    parser.add_argument("--evidence", type=Path, required=True)
+    args = parser.parse_args()
+    if args.evidence.exists():
+        parser.error("Preserve existing evidence")
+    source = C_SOURCE.replace("@HEADER@", str(Path(__file__).resolve().parents[2] / "libl400/include/l400_runtime.h"))
+    report = {"result": "FAIL", "scope": "Actual existing NSS UID, private authenticated runtime and actual finite C jobs, profile declared-class-AS reservations across queues and subsystems; synthetic cold Starting-intent injection with no process/side effect, not physical crash. No new OS account, credentials, foreign UID execution, host settings/cgroups, PG/Oracle, installed ISO/full or physical reboot.", "checks": [], "source_sha256": hashlib.sha256(source.encode()).hexdigest()}
+    runtime = None
+    def check(label, valid):
+        report["checks"].append({"label": label, "status": "PASS" if valid else "FAIL"})
+        if not valid:
+            raise AssertionError(label)
+        print("PASS", label, flush=True)
+    try:
+        with PrivateRuntime(args.bin_dir) as runtime, ExitStack() as capture:
+            def retain_private_evidence():
+                if runtime.root.exists():
+                    report["final_or_failed_state"] = runtime.state()
+                    report["private_job_logs"] = {p.name: p.read_text(errors="replace")[-32768:] for p in (runtime.root / ".scheduler/logs").glob("*.log")}
+            capture.callback(retain_private_evidence)
+            call = runtime.call
+            uid = runtime.session.info["uid"]
+            profile = runtime.session.info["profile"]
+            check("authenticated actual existing UID and NSS profile", uid == os.getuid() and profile == __import__("pwd").getpwuid(uid).pw_name.upper())
+            runtime.stop()
+            carrier = runtime.root / "QSYS" / profile
+            assert not carrier.exists()
+            shutil.copy2(runtime.root / "QSYS/QUSER", carrier)
+            carrier.chmod(0o600)
+            ident = uuid.uuid4().hex
+            os.setxattr(carrier, "user.l400.id", ident.encode())
+            # A private catalog fixture for the already-existing actual account.
+            # No NSS/OS account, authentication secret or persistent access is created.
+            runtime.start()
+            target = ["SCOPE(*USRPRF)", f"OBJ(QSYS/{profile})", f"OBJID({ident})"]
+            def budget():
+                return row(call("L400DSPBUD", *target))
+            def change(value, **options):
+                return call("L400CHGBUD", *target, f"UID({uid})", f"ASMB({value})", "CONFIRM(*YES)", **options)
+            def wait_for(predicate, label, seconds=8):
+                deadline = time.monotonic() + seconds
+                while time.monotonic() < deadline:
+                    value = predicate()
+                    if value:
+                        return value
+                    time.sleep(.02)
+                raise TimeoutError(label)
+            def job(number):
+                return runtime.state()["jobs"][str(number)]
+            def event():
+                return call("RCVDTAQ", "DTAQ(QGPL/PROFEVENT)", "WAIT(5)")["message"]
+            def release():
+                call("SNDDTAQ", "DTAQ(QGPL/PROFREL)", "DATAHEX(01)")
+            params = {p["PARAMETER"]: p for p in runtime.metadata("L400CHGBUD")}
+            check("metadata84 explicitly exposes profile scope and optional reviewed UID", os.getxattr(runtime.root / "QSYS/L400CHGBUD", "user.l400.cmd.schema") == b"84" and "*USRPRF" in params["SCOPE"]["VALUES"] and params["UID"]["REQUIRED"] == "false")
+            viewed = call("L400DSPBUD", *target)
+            check("read-only review returns observed UID before explicit configuration", row(viewed, 1)["UID"] == str(uid) and row(viewed)["ASMB"] is None)
+            state_path = runtime.root / ".scheduler/state.json"
+            before = state_path.read_bytes()
+            call("L400CHGBUD", *target, "ASMB(128)", "CONFIRM(*YES)", success=False)
+            call("L400CHGBUD", *target, f"UID({uid+1})", "ASMB(128)", "CONFIRM(*YES)", success=False)
+            call("L400CHGBUD", *target, f"UID({uid})", "ASMB(128)", "CONFIRM(*NO)", success=False)
+            check("missing UID, wrong reviewed UID and absent confirmation do not mutate", state_path.read_bytes() == before)
+            cl_source = f"PGM\nL400CHGBUD SCOPE(*USRPRF) OBJ(QSYS/{profile}) OBJID('{ident}') UID({uid}) ASMB(128) CONFIRM(*YES)\nENDPGM\n"
+            report["CL_source"] = cl_source
+            runtime.compile_member("PROFCTL", cl_source)
+            call("CALL", "PGM(QGPL/PROFCTL)")
+            check("compiled CL uses same authenticated explicit profile UID control", budget()["ASMB"] == "128")
+            saved = runtime.state()["resources"]["profiles"][profile]
+            check("schema15 persists exact profile catalog ID and observed UID", runtime.state()["version"] == 15 and saved == {"uid": uid, "object_id": ident, "limit": {"declared_as_mb": 128}})
+            before = state_path.read_bytes()
+            call("SBMJOB", "CMD(WRKSYSSTS)", "JOB(NOCLASS)", success=False)
+            check("new unclassified job cannot bypass profile cap or consume sequence", state_path.read_bytes() == before)
+            call("CRTDTAQ", "DTAQ(QGPL/PROFEVENT)")
+            call("CRTDTAQ", "DTAQ(QGPL/PROFREL)")
+            runtime.compile_member("PROFCAP", source, "C")
+            call("L400CRTCLS", "CLS(QGPL/PROFCLS)", "MEMMB(128)", "CPUSEC(3)", "TIMEOUT(15)")
+            call("L400CRTJOBD", "JOBD(QGPL/PROFJOB)", "CLS(QGPL/PROFCLS)", "JOBQ(QBATCH)", "CURLIB(QGPL)", "INLLIBL(QGPL QSYS)")
+            call("L400CRTCLS", "CLS(QGPL/BIGPROF)", "MEMMB(256)", "CPUSEC(3)", "TIMEOUT(15)")
+            call("L400CRTJOBD", "JOBD(QGPL/BIGJOB)", "CLS(QGPL/BIGPROF)", "JOBQ(QBATCH)", "CURLIB(QGPL)", "INLLIBL(QGPL QSYS)")
+            before = state_path.read_bytes()
+            call("SBMJOB", "CMD(CALL PGM(QGPL/PROFCAP) PARM(OVERSIZE))", "JOBD(QGPL/BIGJOB)", success=False)
+            check("oversize captured class is rejected before admission or native effect", state_path.read_bytes() == before and row(call("DSPDTAQ", "DTAQ(QGPL/PROFEVENT)"))["COUNT"] == "0")
+            call("L400CRTSBSD", "SBS(QSYS/PROFSBS)")
+            sid = os.getxattr(runtime.root / "QSYS/PROFSBS", "user.l400.id").decode()
+            call("L400CRTJOBQ", "JOBQ(QSYS/PROFQ)")
+            qid = os.getxattr(runtime.root / "QSYS/PROFQ", "user.l400.id").decode()
+            call("L400ADDSBSD", "SBS(QSYS/PROFSBS)", f"OBJID({sid})", "MAXACT(2)")
+            call("L400ADDJOBQE", "JOBQ(QSYS/PROFQ)", f"OBJID({qid})", "SBS(QSYS/PROFSBS)", f"SBSID({sid})", "MAXACT(2)")
+            call("STRSBS", "SBS(PROFSBS)")
+            call("RLSJOBQ", "JOBQ(PROFQ)")
+            configured = runtime.state()
+            check("both distinct subsystems and queues are enabled before quota test", not configured["queues"]["QBATCH"]["held"] and not configured["queues"]["PROFQ"]["held"] and configured["subsystems"][configured["queues"]["QBATCH"]["subsystem"]]["active"] and configured["subsystems"]["PROFSBS"]["active"] and configured["queues"]["QBATCH"]["subsystem"] != "PROFSBS")
+            def submit(token, queue="QBATCH"):
+                return int(call("SBMJOB", f"CMD(CALL PGM(QGPL/PROFCAP) PARM({token}))", "JOBD(QGPL/PROFJOB)", f"JOBQ({queue})", f"JOB({token})")["message"].split()[1])
+            a = submit("FIRST")
+            check("first real C worker starts and reserves declared128MiB", "FIRST:START" in event() and budget()["RESERVED_ASMB"] == "128")
+            b = submit("SECOND", "PROFQ")
+            time.sleep(.15)
+            check("same profile second queue and subsystem cannot exceed aggregate cap", job(b)["state"] == "Queued" and budget()["RESERVED_ASMB"] == "128" and row(call("DSPDTAQ", "DTAQ(QGPL/PROFEVENT)"))["COUNT"] == "0")
+            before = state_path.read_bytes()
+            change(64, success=False)
+            check("budget cannot shrink below active reservation", state_path.read_bytes() == before)
+            call("HLDJOB", f"JOB({a})")
+            wait_for(lambda: job(a)["state"] == "RunningHeld", "real worker hold")
+            check("held real worker retains profile reservation and pending peer", budget()["RESERVED_ASMB"] == "128" and job(b)["state"] == "Queued")
+            call("RLSJOB", f"JOB({a})")
+            release()
+            check("first explicit release finishes native worker", "FIRST:END" in event())
+            wait_for(lambda: job(a)["state"] == "Completed", "first native completion")
+            check("terminal release admits second queue only after capacity frees", "SECOND:START" in event() and budget()["RESERVED_ASMB"] == "128")
+            release()
+            check("second explicit release finishes its single native effect", "SECOND:END" in event())
+            wait_for(lambda: job(b)["state"] == "Completed", "second native completion")
+            wait_for(lambda: budget()["RESERVED_ASMB"] == "0", "profile reservation release")
+            check("both actual native job logs bind current UID and distinct tokens", all(f"PROFILE_NATIVE uid={uid} token={token}" in (runtime.root / f".scheduler/logs/{number}.log").read_text() for number, token in [(a, "FIRST"), (b, "SECOND")]))
+            call("HLDJOBQ", "JOBQ(QBATCH)")
+            c = submit("BOUNDARY")
+            runtime.stop()
+            snapshot = runtime.state()
+            assert snapshot["jobs"][str(c)]["state"] == "Queued"
+            snapshot["jobs"][str(c)]["state"] = "Starting"
+            # Synthetic cold claim-before-spawn boundary, not a killed host or
+            # power-loss claim. There was never a process or an effect for c.
+            state_path.write_text(json.dumps(snapshot))
+            runtime.start()
+            check("cold Starting boundary becomes Interrupted and keeps profile reservation", job(c)["state"] == "Interrupted" and budget()["RESERVED_ASMB"] == "128" and job(c)["process"] is None)
+            call("RLSJOBQ", "JOBQ(QBATCH)")
+            d = submit("RECOVERED", "PROFQ")
+            time.sleep(.15)
+            check("restart does not replay uncertain attempt or dispatch around its reservation", job(d)["state"] == "Queued" and row(call("DSPDTAQ", "DTAQ(QGPL/PROFEVENT)"))["COUNT"] == "0")
+            call("RCVJOB", f"JOB({c})", "CONFIRM(*YES)")
+            check("explicit reviewed acknowledgement releases capacity for one pending job", "RECOVERED:START" in event() and budget()["RESERVED_ASMB"] == "128")
+            release()
+            check("recovered pending native job finishes once", "RECOVERED:END" in event())
+            wait_for(lambda: job(d)["state"] == "Completed", "recovered completion")
+            wait_for(lambda: budget()["RESERVED_ASMB"] == "0", "recovered reservation release")
+            call("DLTOBJ", f"OBJ(QSYS/{profile})", "OBJTYPE(*USRPRF)", f"OBJID({ident})", "CONFIRM(*YES)", success=False)
+            call("RNMOBJ", f"OBJ(QSYS/{profile})", "OBJTYPE(*USRPRF)", "NEWNAME(PROFALIAS)", f"OBJID({ident})", success=False)
+            check("existing specialized USRPRF lifecycle blocks generic identity detachment", carrier.exists() and os.getxattr(carrier, "user.l400.id") == ident.encode())
+            call("HLDJOBQ", "JOBQ(PROFQ)")
+            before = state_path.read_bytes()
+            stale_target = ["SCOPE(*USRPRF)", f"OBJ(QSYS/{profile})", "OBJID(stale-review)"]
+            call("L400DSPBUD", *stale_target, success=False)
+            call("L400CHGBUD", *stale_target, f"UID({uid})", "ASMB(64)", "CONFIRM(*YES)", success=False)
+            check("stale reviewed catalog identity cannot rebind control or observation", state_path.read_bytes() == before and os.getxattr(carrier, "user.l400.id") == ident.encode())
+            change("*NONE")
+            check("explicit removal retains history without profile limit or output replay", profile not in runtime.state().get("resources", {}).get("profiles", {}) and budget()["RESERVED_ASMB"] == "0" and row(call("DSPDTAQ", "DTAQ(QGPL/PROFEVENT)"))["COUNT"] == "0")
+            report["result"] = "PASS"
+    finally:
+        if runtime:
+            report["commands"] = runtime.calls
+            report["runtime_log"] = runtime.runtime_log
+        report["passed"] = sum(c["status"] == "PASS" for c in report["checks"])
+        args.evidence.parent.mkdir(parents=True, exist_ok=True)
+        args.evidence.write_text(json.dumps(report, indent=2) + "\n")
+
+if __name__ == "__main__":
+    main()

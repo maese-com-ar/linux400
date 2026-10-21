@@ -240,7 +240,12 @@ impl Scheduler {
             return Err(invalid("Finite recurrence COUNT requires2..32"));
         }
         self.change(|state| {
-            resources::admission(state, &admission.queue, admission.policy.as_ref())?;
+            resources::admission(
+                state,
+                &admission.queue,
+                &admission.context,
+                admission.policy.as_ref(),
+            )?;
             let first_number = state.next_number;
             let count = occurrences.len() as u16;
             state.next_number = first_number

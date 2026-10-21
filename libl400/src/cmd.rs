@@ -18,7 +18,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 83;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 84;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -2269,7 +2269,7 @@ const BUDGET_REFERENCE_PARAMS: &[CommandParameter] = &[
         name: "SCOPE",
         type_: "ENUM",
         required: true,
-        values: "*JOBQ|*SBS",
+        values: "*JOBQ|*SBS|*USRPRF",
         default: "*JOBQ",
     },
     CommandParameter {
@@ -2284,6 +2284,13 @@ const BUDGET_REFERENCE_PARAMS: &[CommandParameter] = &[
         type_: "CHAR",
         required: true,
         values: "reviewed persistent identity",
+        default: "",
+    },
+    CommandParameter {
+        name: "UID",
+        type_: "INT",
+        required: false,
+        values: "reviewed NSS UID; required to change a profile budget",
         default: "",
     },
 ];
@@ -2366,7 +2373,7 @@ const BUDGET_CHANGE_PARAMS: &[CommandParameter] = &[
         name: "SCOPE",
         type_: "ENUM",
         required: true,
-        values: "*JOBQ|*SBS",
+        values: "*JOBQ|*SBS|*USRPRF",
         default: "*JOBQ",
     },
     CommandParameter {
@@ -2396,6 +2403,13 @@ const BUDGET_CHANGE_PARAMS: &[CommandParameter] = &[
         required: true,
         values: "*YES",
         default: "*NO",
+    },
+    CommandParameter {
+        name: "UID",
+        type_: "INT",
+        required: false,
+        values: "reviewed NSS UID; required to change a profile budget",
+        default: "",
     },
 ];
 const ROUTING_CREATE_PARAMS: &[CommandParameter] = &[

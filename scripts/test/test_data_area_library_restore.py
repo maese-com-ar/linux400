@@ -62,7 +62,7 @@ int main(void){const char *cmd[]={"RTVDTAARA DTAARA(AREAS/CHAR)","RTVDTAARA DTAA
                 text = "'" + text.replace("'", "''") + "'"
                 dst.call('L400SRC', 'OP(WRITE)', 'FILE(QGPL/CTXSRC)', f'MBR({member})', f'CONTENT({text})', f'REVISION({rev})')
             dst.call('CRTPGM', 'PGM(QGPL/AREAC)', 'SRCFILE(QGPL/CTXSRC)', 'SRCMBR(AREAC)', 'INCSRCFILE(QGPL/CTXSRC)', 'INCSRCMBR(L400API)')
-            check('actual native C and typed CL consumers compiled with explicit current header', os.getxattr(dst.root/'QSYS/RTVDTAARA', 'user.l400.cmd.schema') == b'83')
+            check('actual native C and typed CL consumers compiled with explicit current header', os.getxattr(dst.root/'QSYS/RTVDTAARA', 'user.l400.cmd.schema') == b'84')
             src.stop(); packages = {}; summaries = {}
             for name, kind, *_ in cases:
                 packages[name] = src.directory/(name+'.json')

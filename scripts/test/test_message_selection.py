@@ -61,7 +61,7 @@ def main():
             call = runtime.call
             call('CRTMSGQ', 'MSGQ(QGPL/SELECTQ)')
             selection_names = {'MSGTYPE', 'ATTENDED', 'SEV'}
-            check('metadata83 exposes both shared selectors with neutral defaults', os.getxattr(runtime.root / 'QSYS/DSPMSG', 'user.l400.cmd.schema') == b'83' and all(selection_names <= {p['PARAMETER'] for p in runtime.metadata(command)} for command in ['DSPMSG', 'RCVMSG']) and all(p['DEFAULT'] == ('0' if p['PARAMETER'] == 'SEV' else '*ALL') for p in runtime.metadata('DSPMSG') if p['PARAMETER'] in selection_names))
+            check('metadata84 exposes both shared selectors with neutral defaults', os.getxattr(runtime.root / 'QSYS/DSPMSG', 'user.l400.cmd.schema') == b'84' and all(selection_names <= {p['PARAMETER'] for p in runtime.metadata(command)} for command in ['DSPMSG', 'RCVMSG']) and all(p['DEFAULT'] == ('0' if p['PARAMETER'] == 'SEV' else '*ALL') for p in runtime.metadata('DSPMSG') if p['PARAMETER'] in selection_names))
             ids = []
             for key, kind, severity, text in [('low', '*INFO', 0, 'select-low'), ('edge', '*INFO', 40, 'select-edge'), ('diag', '*DIAG', 40, 'select-diag'), ('high', '*INFO', 99, 'select-high'), ('ask', '*INQ', 70, 'select-inquiry')]:
                 ids.append(rows(call('SNDPGMMSG', 'TOMSGQ(QGPL/SELECTQ)', f'MSGTYPE({kind})', f'SEV({severity})', f'KEY({key})', f'MSG({text})'))[0]['NUMBER'])

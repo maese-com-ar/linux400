@@ -112,6 +112,7 @@ impl Manager {
             return Ok(());
         }
         let mut store = locked(&self.store)?;
+        super::resources::verify_profile_pins(&self.root, store.snapshot()?)?;
         let ids: Vec<_> = store
             .snapshot()?
             .cursors

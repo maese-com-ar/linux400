@@ -22,16 +22,26 @@ pub struct Budgets {
     pub queues: BTreeMap<String, Budget>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub subsystems: BTreeMap<String, Budget>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub profiles: BTreeMap<String, ProfileBudget>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProfileBudget {
+    pub uid: u32,
+    pub object_id: String,
+    pub limit: Budget,
 }
 impl Budgets {
     pub fn is_empty(&self) -> bool {
-        self.queues.is_empty() && self.subsystems.is_empty()
+        self.queues.is_empty() && self.subsystems.is_empty() && self.profiles.is_empty()
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
     Queue,
     Subsystem,
+    Profile,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Usage {
@@ -45,6 +55,14 @@ fn contains(state: &Snapshot, scope: Scope, target: &str, job: &ScheduledJob) ->
             .queues
             .get(&job.queue)
             .is_some_and(|q| q.subsystem == target),
+        Scope::Profile => {
+            job.context.profile == target
+                || state
+                    .resources
+                    .profiles
+                    .get(target)
+                    .is_some_and(|b| b.uid == job.context.uid)
+        }
     }
 }
 fn reserved(job: &ScheduledJob) -> bool {
@@ -80,15 +98,54 @@ pub fn budget<'a>(state: &'a Snapshot, scope: Scope, target: &str) -> Option<&'a
     match scope {
         Scope::Queue => state.resources.queues.get(target),
         Scope::Subsystem => state.resources.subsystems.get(target),
+        Scope::Profile => state.resources.profiles.get(target).map(|p| &p.limit),
     }
 }
 fn pinned(state: &Snapshot, scope: Scope, target: &str) -> bool {
     match scope {
         Scope::Queue => state.catalog_queues.contains_key(target),
         Scope::Subsystem => state.catalog_subsystems.contains_key(target),
+        Scope::Profile => state.resources.profiles.contains_key(target),
     }
 }
 pub(super) fn validate(state: &Snapshot) -> io::Result<()> {
+    if state.resources.profiles.len() > 128 {
+        return Err(invalid("Profile budget capacity exceeded"));
+    }
+    let mut uids = BTreeSet::new();
+    let mut ids = BTreeSet::new();
+    for (profile, binding) in &state.resources.profiles {
+        name(profile)?;
+        catalog_id(&binding.object_id)?;
+        binding.limit.validate()?;
+        if profile != &profile.to_ascii_uppercase()
+            || !uids.insert(binding.uid)
+            || !ids.insert(&binding.object_id)
+            || state
+                .catalog_subsystems
+                .values()
+                .chain(state.catalog_queues.values().map(|b| &b.queue_id))
+                .any(|id| id == &binding.object_id)
+        {
+            return Err(invalid("Ambiguous profile resource identity"));
+        }
+        for job in state.jobs.values().filter(|j| {
+            (reserved(j) || matches!(j.state, JobState::Queued | JobState::Held))
+                && contains(state, Scope::Profile, profile, j)
+        }) {
+            if job.context.uid != binding.uid || job.context.profile != *profile {
+                return Err(invalid(
+                    "Captured job profile differs from resource UID binding",
+                ));
+            }
+        }
+        let used = usage(state, Scope::Profile, profile)?;
+        if used.unclassified != 0 || used.declared_as_mb > binding.limit.declared_as_mb {
+            return Err(invalid(
+                "Profile budget cannot cover reserved or uncertain attempts",
+            ));
+        }
+    }
     for (scope, map) in [
         (Scope::Queue, &state.resources.queues),
         (Scope::Subsystem, &state.resources.subsystems),
@@ -122,6 +179,15 @@ pub(super) fn set(
     let map = match scope {
         Scope::Queue => &mut state.resources.queues,
         Scope::Subsystem => &mut state.resources.subsystems,
+        Scope::Profile => {
+            if let Some(limit) = limit {
+                limit.validate()?;
+                state.resources.profiles.get_mut(target).unwrap().limit = limit;
+            } else {
+                state.resources.profiles.remove(target);
+            }
+            return validate(state);
+        }
     };
     if let Some(limit) = limit {
         limit.validate()?;
@@ -131,9 +197,44 @@ pub(super) fn set(
     }
     validate(state)
 }
+pub(super) fn set_profile(
+    state: &mut Snapshot,
+    profile: &str,
+    object_id: &str,
+    uid: u32,
+    limit: Option<Budget>,
+) -> io::Result<()> {
+    name(profile)?;
+    catalog_id(object_id)?;
+    if state
+        .resources
+        .profiles
+        .get(profile)
+        .is_some_and(|b| b.uid != uid || b.object_id != object_id)
+    {
+        return Err(invalid(
+            "Profile budget identity changed; no replacement adoption",
+        ));
+    }
+    if let Some(limit) = limit {
+        limit.validate()?;
+        state.resources.profiles.insert(
+            profile.into(),
+            ProfileBudget {
+                uid,
+                object_id: object_id.into(),
+                limit,
+            },
+        );
+    } else {
+        state.resources.profiles.remove(profile);
+    }
+    validate(state)
+}
 pub(super) fn admission(
     state: &Snapshot,
     queue: &str,
+    context: &JobContext,
     policy: Option<&ExecutionPolicy>,
 ) -> io::Result<()> {
     let q = state
@@ -155,10 +256,23 @@ pub(super) fn admission(
             }
         }
     }
+    for (profile, binding) in &state.resources.profiles {
+        if profile == &context.profile || binding.uid == context.uid {
+            if profile != &context.profile || binding.uid != context.uid {
+                return Err(invalid("Profile resource UID/name binding differs"));
+            }
+            let p =
+                policy.ok_or_else(|| invalid("Profile budget requires captured class policy"))?;
+            p.validate()?;
+            if p.memory_mb > binding.limit.declared_as_mb {
+                return Err(invalid("Captured class exceeds profile declared AS budget"));
+            }
+        }
+    }
     Ok(())
 }
 pub(super) fn eligible(state: &Snapshot, job: &ScheduledJob) -> bool {
-    if admission(state, &job.queue, job.policy.as_ref()).is_err() {
+    if admission(state, &job.queue, &job.context, job.policy.as_ref()).is_err() {
         return false;
     }
     let q = &state.queues[&job.queue];
@@ -178,7 +292,21 @@ pub(super) fn eligible(state: &Snapshot, job: &ScheduledJob) -> bool {
                     })
             })
         })
-    })
+    }) && state
+        .resources
+        .profiles
+        .iter()
+        .filter(|(profile, b)| *profile == &job.context.profile || b.uid == job.context.uid)
+        .all(|(profile, b)| {
+            usage(state, Scope::Profile, profile).is_ok_and(|u| {
+                u.unclassified == 0
+                    && job.policy.as_ref().is_some_and(|p| {
+                        u.declared_as_mb
+                            .checked_add(p.memory_mb)
+                            .is_some_and(|n| n <= b.limit.declared_as_mb)
+                    })
+            })
+        })
 }
 
 #[cfg(test)]
@@ -231,6 +359,241 @@ mod tests {
     fn limit(s: &mut Scheduler, scope: Scope, mb: u64) {
         s.set_resource_budget(scope, "QBATCH", Some(Budget { declared_as_mb: mb }))
             .unwrap();
+    }
+    fn profile_limit(s: &mut Scheduler, mb: u64) {
+        s.set_profile_resource_budget(
+            "TEST",
+            "profile-id",
+            context().uid,
+            Some(Budget { declared_as_mb: mb }),
+        )
+        .unwrap();
+    }
+    fn second_subsystem(s: &mut Scheduler) {
+        s.register_catalog_subsystem("OTHERSBS", "other-sbs-id", 8)
+            .unwrap();
+        s.register_catalog_queue(
+            QueueBinding {
+                queue: "OTHER".into(),
+                queue_id: "other-q-id".into(),
+                subsystem: "OTHERSBS".into(),
+                subsystem_id: "other-sbs-id".into(),
+            },
+            8,
+        )
+        .unwrap();
+        s.configure_subsystem(
+            "OTHERSBS",
+            Subsystem {
+                active: true,
+                max_active: 8,
+            },
+        )
+        .unwrap();
+        s.configure_queue(
+            "OTHER",
+            JobQueue {
+                subsystem: "OTHERSBS".into(),
+                held: false,
+                max_active: 8,
+            },
+        )
+        .unwrap();
+    }
+    #[test]
+    fn profile_ceiling_spans_queues_and_subsystems_without_charging_other_uid() {
+        let (_r, mut s) = setup();
+        second_subsystem(&mut s);
+        profile_limit(&mut s, 128);
+        let a = submit(&mut s, 128, 1);
+        let b = s
+            .submit_with_policy(
+                "B",
+                "OTHER",
+                "CALL PGM(QGPL/P)",
+                context(),
+                2,
+                Some(policy(64)),
+            )
+            .unwrap();
+        let mut other = context();
+        other.uid += 1;
+        other.profile = "SECOND".into();
+        let c = s
+            .submit_with_policy("C", "OTHER", "CALL PGM(QGPL/P)", other, 3, Some(policy(64)))
+            .unwrap();
+        assert_eq!(s.claim_next().unwrap().unwrap().number, a);
+        assert_eq!(s.claim_next().unwrap().unwrap().number, c);
+        assert!(s.claim_next().unwrap().is_none());
+        assert_eq!(
+            usage(s.snapshot().unwrap(), Scope::Profile, "TEST")
+                .unwrap()
+                .declared_as_mb,
+            128
+        );
+        assert_eq!(s.snapshot().unwrap().jobs[&b].state, JobState::Queued);
+        s.finish(a, JobResult::LaunchError("synthetic terminal".into()))
+            .unwrap();
+        assert_eq!(s.claim_next().unwrap().unwrap().number, b);
+    }
+    #[test]
+    fn profile_reductions_aliases_and_unknown_cost_admission_preserve_bytes_and_sequence() {
+        let (r, mut s) = setup();
+        profile_limit(&mut s, 128);
+        let a = submit(&mut s, 128, 1);
+        s.claim_next().unwrap();
+        let path = r.path().join("scheduler/state.json");
+        let bytes = fs::read(&path).unwrap();
+        for (profile, id, uid, mb) in [
+            ("TEST", "profile-id", context().uid, 64),
+            ("TEST", "replacement", context().uid, 128),
+            ("ALIAS", "other-id", context().uid, 128),
+            ("SECOND", "profile-id", context().uid + 1, 128),
+            ("TEST", "profile-id", context().uid + 1, 128),
+        ] {
+            assert!(
+                s.set_profile_resource_budget(
+                    profile,
+                    id,
+                    uid,
+                    Some(Budget { declared_as_mb: mb })
+                )
+                .is_err()
+            );
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+        assert!(
+            s.submit("NOCLASS", "QBATCH", "CALL PGM(QGPL/P)", context(), 2)
+                .is_err()
+        );
+        assert!(
+            s.submit_with_policy(
+                "BIG",
+                "QBATCH",
+                "CALL PGM(QGPL/P)",
+                context(),
+                2,
+                Some(policy(256))
+            )
+            .is_err()
+        );
+        let mut mismatch = context();
+        mismatch.profile = "ALIAS".into();
+        assert!(
+            s.submit_with_policy(
+                "ALIAS",
+                "QBATCH",
+                "CALL PGM(QGPL/P)",
+                mismatch,
+                2,
+                Some(policy(64))
+            )
+            .is_err()
+        );
+        let mut mismatch = context();
+        mismatch.uid += 1;
+        assert!(
+            s.submit_with_policy(
+                "UID",
+                "QBATCH",
+                "CALL PGM(QGPL/P)",
+                mismatch,
+                2,
+                Some(policy(64))
+            )
+            .is_err()
+        );
+        assert_eq!(s.snapshot().unwrap().next_number, a + 1);
+        assert_eq!(fs::read(path).unwrap(), bytes);
+    }
+    #[test]
+    fn profile_interrupted_reservation_survives_reopen_until_reviewed_acknowledgement() {
+        let (r, mut s) = setup();
+        second_subsystem(&mut s);
+        profile_limit(&mut s, 64);
+        let a = submit(&mut s, 64, 1);
+        let b = s
+            .submit_with_policy(
+                "NEXT",
+                "OTHER",
+                "CALL PGM(QGPL/P)",
+                context(),
+                2,
+                Some(policy(64)),
+            )
+            .unwrap();
+        s.claim_next().unwrap();
+        drop(s);
+        let mut s = Scheduler::open(&r.path().join("scheduler")).unwrap();
+        assert_eq!(
+            usage(s.snapshot().unwrap(), Scope::Profile, "TEST")
+                .unwrap()
+                .declared_as_mb,
+            64
+        );
+        assert!(s.claim_next().is_err());
+        assert!(
+            s.set_profile_resource_budget(
+                "TEST",
+                "other-id",
+                context().uid,
+                Some(Budget { declared_as_mb: 64 })
+            )
+            .is_err()
+        );
+        s.acknowledge_interrupted(a).unwrap();
+        assert_eq!(
+            usage(s.snapshot().unwrap(), Scope::Profile, "TEST")
+                .unwrap()
+                .declared_as_mb,
+            0
+        );
+        assert_eq!(s.claim_next().unwrap().unwrap().number, b);
+    }
+    #[test]
+    fn new_profile_policy_blocks_old_pending_cost_without_refreshing_it_and_composes_with_queue_cap()
+     {
+        let (_r, mut s) = setup();
+        let old = submit(&mut s, 256, 1);
+        let small = submit(&mut s, 64, 2);
+        let original = s.snapshot().unwrap().jobs[&old].clone();
+        profile_limit(&mut s, 128);
+        limit(&mut s, Scope::Queue, 64);
+        assert_eq!(s.claim_next().unwrap().unwrap().number, small);
+        assert!(s.claim_next().unwrap().is_none());
+        assert_eq!(s.snapshot().unwrap().jobs[&old], original);
+        s.finish(small, JobResult::LaunchError("synthetic".into()))
+            .unwrap();
+        s.set_profile_resource_budget("TEST", "profile-id", context().uid, None)
+            .unwrap();
+        assert!(s.claim_next().unwrap().is_none());
+        s.set_resource_budget(Scope::Queue, "QBATCH", None).unwrap();
+        assert_eq!(s.claim_next().unwrap().unwrap().number, old);
+    }
+    #[test]
+    fn schema_fourteen_migrates_without_profile_state_but_old_tags_cannot_invent_it() {
+        let (r, mut s) = setup();
+        let n = submit(&mut s, 64, 1);
+        profile_limit(&mut s, 128);
+        let mut snapshot = s.snapshot().unwrap().clone();
+        drop(s);
+        let path = r.path().join("scheduler/state.json");
+        for version in 1..15 {
+            snapshot.version = version;
+            let bytes = serde_json::to_vec(&snapshot).unwrap();
+            fs::write(&path, &bytes).unwrap();
+            assert!(Scheduler::open(&r.path().join("scheduler")).is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+        snapshot.version = 14;
+        snapshot.resources.profiles.clear();
+        fs::write(&path, serde_json::to_vec(&snapshot).unwrap()).unwrap();
+        let mut migrated = Scheduler::open(&r.path().join("scheduler")).unwrap();
+        assert_eq!(migrated.snapshot().unwrap().version, 15);
+        assert_eq!(migrated.snapshot().unwrap().jobs[&n], snapshot.jobs[&n]);
+        assert!(migrated.snapshot().unwrap().resources.profiles.is_empty());
+        profile_limit(&mut migrated, 64);
+        assert_eq!(migrated.claim_next().unwrap().unwrap().number, n);
     }
     #[test]
     fn starting_claims_reserve_atomically_and_terminal_failure_releases_capacity() {

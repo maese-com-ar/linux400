@@ -201,7 +201,12 @@ fn fill(
                 break;
             }
         };
-        resources::admission(state, &t.admission.queue, t.admission.policy.as_ref())?;
+        resources::admission(
+            state,
+            &t.admission.queue,
+            &t.admission.context,
+            t.admission.policy.as_ref(),
+        )?;
         if state.catalog_queues.get(&t.admission.queue).cloned() != c.binding {
             return Err(invalid("Cursor catalog identity changed"));
         }
