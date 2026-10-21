@@ -9,6 +9,23 @@ const NUMBER: CommandParameter = CommandParameter {
     default: "",
 };
 const JOB: &[CommandParameter] = &[NUMBER];
+const JOB_LOG: &[CommandParameter] = &[
+    NUMBER,
+    CommandParameter {
+        name: "FROM",
+        type_: "DEC",
+        required: false,
+        values: "positive inclusive event sequence 1..18446744073709551615",
+        default: "1",
+    },
+    CommandParameter {
+        name: "MAXENT",
+        type_: "DEC",
+        required: false,
+        values: "1..1024 events per response",
+        default: "1024",
+    },
+];
 const QUEUE: CommandParameter = CommandParameter {
     name: "JOBQ",
     type_: "NAME",
@@ -114,9 +131,9 @@ pub(super) const RCVJOB: CommandMetadata = CommandMetadata {
 };
 pub(super) const DSPJOBLOG: CommandMetadata = CommandMetadata {
     name: "DSPJOBLOG",
-    text: "Display authorized durable job output and bounded command history",
+    text: "Display authorized durable job output and paged command history",
     authority: "own job or current JOBQ *ALL",
-    parameters: JOB,
+    parameters: JOB_LOG,
 };
 
 pub fn runtime_command_metadata(name: &str) -> Option<CommandMetadata> {
@@ -181,7 +198,10 @@ pub fn runtime_command_examples(name: &str) -> &'static [&'static str] {
             "L400DSPSESSIONLOG SESSION(*ALL) CLASS(*PENDING) FROM(1)",
             "L400DSPSESSIONLOG SESSION(*CURRENT) CLASS(*ERROR)",
         ],
-        "DSPJOBLOG" => &["DSPJOBLOG JOB(1)"],
+        "DSPJOBLOG" => &[
+            "DSPJOBLOG JOB(1)",
+            "DSPJOBLOG JOB(1) FROM(1025) MAXENT(128)",
+        ],
         "SBMJOB" => &["SBMJOB CMD(CALL PGM(QGPL/MYPGM)) JOB(MYJOB)"],
         _ => command_metadata(name).map_or(&[], CommandMetadata::examples),
     }

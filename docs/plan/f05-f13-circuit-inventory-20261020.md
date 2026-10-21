@@ -89,3 +89,12 @@ writer explícito y reinicio sin replay;14fallas de frontera preservan staging.
 verifica su catálogo exacto.
 No restauración de catálogo/efectos externos/migración o checkpoint coordinado;
 las demás brechas de cada circuito siguen abiertas.
+
+[D05CD](../architecture/D05CD-batch-history-pages.md) cierra otro parcial original
+F05/F08: batch de más de 1024 eventos con páginas conservadas y consulta acotada
+DSPJOBLOG FROM/MAXENT. C520 completa bajo límites predeterminados; CMD87 vigente,
+integridad física, propiedad y resultados reservados. PASS1287Rust/125Python,
+25controles nativos y1261regresiones/31suites;RC10,275s. Retención integral,
+registry/recursos físicos y aceptación instalada siguen abiertos. GitHub revalidado
+15:13UTC21/10: el401 previo es histórico; publicación WIP/develop sólo tras cierre
+probado y recuperación, con refs/cuotas/SHA verificados y sin CI adicional.

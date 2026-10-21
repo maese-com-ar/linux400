@@ -1,5 +1,15 @@
 # F05 — Matriz de DTAQ cloud, 2026-10-11
 
+Continuación 21/10/2026: [D05CD](../architecture/D05CD-batch-history-pages.md) permite que trabajos batch
+finitos crucen el antiguo límite de 1024 eventos: páginas inmutables enlazadas a
+job/sesión, resultados reservados y consulta DSPJOBLOG con FROM/MAXENT acotados.
+CMD87 exige definición actual, sin truncar ni repetir efectos. PASS: 1287 Rust,
+125 Python, 25 controles nativos C520/CL/CLI y 1261 controles de 31 regresiones;
+RC compuesto 10,275 s. SDK27 y recuperación fuente por componentes en cierre local;
+no segundo clon completo. GitHub revalidado tras el 401 histórico; publicación sólo
+a WIP draft/develop con cuotas/divergencias/SHA comprobados. Retención integral,
+recursos/cgroups físicos y aceptación ISO/full continúan pendientes.
+
 Continuación 21/10/2026: [D05CC](../architecture/D05CC-interactive-history-cli.md)
 muestra tablas de historial en CLI para descubrir ID→seleccionar→leer CPF/eventos.
 Respuesta cacheada sin replay; errores sin filas, otros comandos iguales. PASS:

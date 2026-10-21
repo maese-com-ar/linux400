@@ -52,7 +52,7 @@ def main():
             check('inventory has explicit observation counters and no process columns',list(rows[0])==['SESSION','UID','PROFILE','CLOSURE','EVENTS','PENDING','CLASS','MATCHES'] and 'not prove liveness' in response['message'])
             check('current query intent is pending observation, not a receipt',int(rows[0]['PENDING'])==1 and int(rows[0]['EVENTS'])>=1)
             metadata = runtime.metadata('L400DSPSESSIONLOG')
-            check('schema86 prompt documents own inventory and fresh row ordinal',os.getxattr(runtime.root/'QSYS/L400DSPSESSIONLOG','user.l400.cmd.schema')==b'86' and '*ALL' in metadata[0]['VALUES'] and 'row ordinal' in metadata[1]['VALUES'])
+            check('schema87 prompt documents own inventory and fresh row ordinal',os.getxattr(runtime.root/'QSYS/L400DSPSESSIONLOG','user.l400.cmd.schema')==b'87' and '*ALL' in metadata[0]['VALUES'] and 'row ordinal' in metadata[1]['VALUES'])
             source = C_SOURCE.replace('@HEADER@',str(Path(__file__).resolve().parents[2]/'libl400/include/l400_runtime.h'))
             runtime.compile_member('HISTC',source,'C')
             called = call('CALL','PGM(QGPL/HISTC)')
@@ -89,7 +89,7 @@ def main():
             runtime.stop()
             subprocess.run([str(runtime.binaries/'l400-bootstrap'),'--root',str(runtime.root),'--quiet'],env=runtime.env,capture_output=True,check=True)
             runtime.start()
-            check('explicit bootstrap upgrades metadata preserving command identity',os.getxattr(command,'user.l400.cmd.schema')==b'86' and os.getxattr(command,'user.l400.id')==command_id)
+            check('explicit bootstrap upgrades metadata preserving command identity',os.getxattr(command,'user.l400.cmd.schema')==b'87' and os.getxattr(command,'user.l400.id')==command_id)
             response,rows=inventory()
             candidates=[row['SESSION'] for row in rows if row['CLOSURE']=='CLOSED']
             selected=None

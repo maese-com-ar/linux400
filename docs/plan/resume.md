@@ -1,5 +1,53 @@
 # Punto de reanudación
 
+## D05CD — Historial batch paginado, local 21/10/2026
+
+Base `f3a1884d7b955c6f793008c1bce9b089b9ec072d`, tree
+`d2826c36fc6f9601d2b14f43db6620a687959ea2`; 13 commits previos preservados.
+[D05CD](../architecture/D05CD-batch-history-pages.md) cierra un parcial original
+F05/F08: CALL más 511 comandos anidados agotaban 1024 eventos y bloqueaban
+comandos aún permitidos por el presupuesto finito. Se reprodujo en Rust y en
+C batch real; los fallos y el estado Interrupted se conservan como evidencia.
+
+History1 se lee sin escribirlo; history2 se crea al desbordar, con hasta 16 páginas
+de 1024 eventos, SHA e identidad job/sesión/índice, publicación NOREPLACE y sync
+antes del encabezado atómico. Cada intent conserva su resultado reservado; cuota
+llena rechaza antes del efecto, sin truncar/replay. Prefijo comprometido publicado
+sin commit queda inerte; páginas ajenas, alteradas o inseguras fallan sin reparación.
+
+DSPJOBLOG incorpora FROM positivo inclusivo y MAXENT 1..1024, default 1024, con
+siguiente FROM cuando quedan eventos; mismas seis columnas y límite independiente
+de salida nativa 256 KiB. NSS/propiedad/JOBQ y vínculos se conservan. CMD87 por los
+parámetros nuevos; definición actual/CMD USE exigidos antes de leer. La primera
+prueba nativa descubrió aceptación de CMD86 obsoleto, corregida y conservada como
+FAIL histórico. C ABI/protocolo/scheduler16/policy2.6/lockfile intactos.
+
+PASS: 1287 Rust (seis nuevas), 125 Python, formato/build offline/Clippy/terminal;
+309 entradas Rust congeladas. PASS: 25 controles nativos con C520 bajo límites
+predeterminados, resultado cruzando página, C/CL/CLI, consultas acotadas, corrupción,
+hardlink, CMD obsoleto y reinicio sin replay. PASS: 1225 controles de 30 regresiones
+más 36 de catálogo/C activos (1261/31); RC compuesto 10,275 s con core congelado.
+SDK27 nuevo y fuente por componentes se verifican en el manifiesto de cierre Cloud:
+restauración nativa repite los mismos 25 casos, no casos adicionales; fuente usa
+worktree nuevo de almacén Git D05CC previamente restaurado independientemente,
+preservando su HEAD/índice/código/refs/objetos. No es un segundo clon completo.
+
+Antes de editar: se recuperaron 395448320 bytes /tmp de 394 duplicados verificados
+y 27 enlaces de vista derivados, con leases exclusivos/flock y journal. Los 161
+comprimidos, bases/cadenas, originales R y clones/código/historia se preservaron.
+El SDK viejo se reconstruye desde fullBH+CB27+CCoverlay1; ningún archivo comprimido
+se retiró. Presupuesto 80/528 MiB: max(448 test,18 retenido+304 SDK+96 fuente)+80,
+reservas fijas 256/512 MiB. No hubo /proc, colector alternativo o permisos nuevos.
+
+GitHub volvió a responder al GET habitual autorizado a las 15:13 UTC,21/10;
+PR17 draft/develop y ramas revalidados, REST 14963 disponibles entonces. El 401
+anterior es histórico. Publicación normal de cierres probados a la WIP existente,
+con fetch/divergencias/SHA y cuotas verificadas; resultado exacto en cierre Cloud.
+Los filtros existentes excluyen WIP/develop; Actions/storage/Oracle permanecen
+sin cuota acreditada y no se consumen mediante CI/distribución. Sin Andrex,
+credenciales nuevas, producción, merge, tags, release, deploy o CI manual.
+Retención integral, recursos físicos, full/ARM64/ISO y F05–F13 completos siguen abiertos.
+
 ## D05CC — CLI de historiales propios, local 21/10/2026
 
 Base `5a57b39af9264ff50e60cf05f8b49f1eb45aa3d6`, tree

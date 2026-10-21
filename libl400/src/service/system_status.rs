@@ -214,7 +214,7 @@ mod tests {
             xattr::get(&cmd, "user.l400.cmd.schema").unwrap().as_deref(),
             Some(b"85".as_slice())
         );
-        xattr::set(&cmd, "user.l400.cmd.schema", b"86").unwrap();
+        xattr::set(&cmd, "user.l400.cmd.schema", b"87").unwrap();
         session.batch = None;
         let missing = query(&mut session, &[], true);
         assert_eq!(missing.code, "CPF0001");

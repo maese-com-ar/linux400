@@ -64,6 +64,7 @@ fn command_parameters(command: &str) -> &'static [&'static str] {
         "WRKUSRJOB" => &["USER"],
         "ENDJOB" => &["JOB", "OPTION"],
         "RCVJOB" => &["JOB", "CONFIRM"],
+        "DSPJOBLOG" => &["JOB", "FROM", "MAXENT"],
         _ => &["JOB"],
     }
 }
@@ -549,6 +550,9 @@ impl Manager {
         }
         crate::cl::validate_arguments(&request.arguments).map_err(invalid)?;
         let command = request.command.trim().to_ascii_uppercase();
+        if command == "DSPJOBLOG" {
+            super::command_catalog::authorize_compiled(session, "DSPJOBLOG")?;
+        }
         let fields = crate::cl::parse_fields(&request.arguments.join(" ")).map_err(invalid)?;
         let allowed = command_parameters(&command);
         if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
@@ -1030,6 +1034,15 @@ impl Manager {
         if command == "DSPJOBLOG" {
             use std::io::Read;
             use std::os::unix::fs::OpenOptionsExt;
+            let from = fields
+                .get("FROM")
+                .map_or(Ok(1), |s| s.parse::<u64>().map_err(invalid))?;
+            let maximum = fields
+                .get("MAXENT")
+                .map_or(Ok(1024), |s| s.parse::<usize>().map_err(invalid))?;
+            if from == 0 || !(1..=1024).contains(&maximum) {
+                return Err(invalid("DSPJOBLOG requires FROM >= 1 and MAXENT 1..1024"));
+            }
             let events = if let Some(binding) = store.session_binding(number)? {
                 let _logs = locked(&self.logs)?;
                 log::events(&self.root, number, &binding.session)?
@@ -1096,7 +1109,22 @@ impl Manager {
                 }
                 Err(error) => return Err(error),
             }
-            let history = events
+            let selected = events
+                .iter()
+                .filter(|e| e.sequence >= from)
+                .take(maximum + 1)
+                .collect::<Vec<_>>();
+            let more = selected.len() > maximum;
+            let selected = &selected[..selected.len().min(maximum)];
+            let next = if more {
+                format!(
+                    "\nMore command history; next FROM({})",
+                    selected.last().unwrap().sequence + 1
+                )
+            } else {
+                String::new()
+            };
+            let history = selected
                 .iter()
                 .map(|e| {
                     format!(
@@ -1124,7 +1152,7 @@ impl Manager {
                     .into_iter()
                     .map(String::from)
                     .collect(),
-                    rows: events
+                    rows: selected
                         .iter()
                         .map(|e| {
                             vec![
@@ -1141,14 +1169,15 @@ impl Manager {
                 ..Response::status(
                     "CPF0000",
                     format!(
-                        "{}{}{}",
+                        "{}{}{}{}",
                         String::from_utf8_lossy(&bytes),
                         if history.is_empty() {
                             ""
                         } else {
                             "\nCommand history:\n"
                         },
-                        history
+                        history,
+                        next
                     ),
                 )
             });
@@ -1667,6 +1696,56 @@ mod tests {
                 .collect::<std::collections::BTreeSet<_>>();
             assert_eq!(actual, expected, "{command}");
         }
+    }
+    #[test]
+    fn batch_history_pages_query_rejects_stale_cmd_and_invalid_bounds_without_changes() {
+        let (root, manager, session) = fixture();
+        let number = submit(&manager, &session, "TRUE");
+        manager
+            .store
+            .lock()
+            .unwrap()
+            .cancel_pending(number)
+            .unwrap();
+        let state = fs::read(root.path().join(".scheduler/state.json")).unwrap();
+        for parameter in [
+            "FROM(0)",
+            "FROM(18446744073709551616)",
+            "MAXENT(0)",
+            "MAXENT(1025)",
+            "MAXENT(-1)",
+        ] {
+            assert!(
+                request(
+                    &manager,
+                    &session,
+                    "DSPJOBLOG",
+                    &format!("JOB({number}) {parameter}")
+                )
+                .is_err()
+            );
+        }
+        let cmd = root.path().join("QSYS/DSPJOBLOG");
+        xattr::set(&cmd, "user.l400.cmd.schema", b"86").unwrap();
+        assert!(request(&manager, &session, "DSPJOBLOG", &format!("JOB({number})")).is_err());
+        assert_eq!(
+            xattr::get(&cmd, "user.l400.cmd.schema").unwrap().as_deref(),
+            Some(b"86".as_slice())
+        );
+        xattr::set(&cmd, "user.l400.cmd.schema", b"87").unwrap();
+        let response = request(
+            &manager,
+            &session,
+            "DSPJOBLOG",
+            &format!("JOB({number}) FROM(1) MAXENT(1)"),
+        )
+        .unwrap();
+        assert_eq!(response.code, "CPF0000");
+        assert!(response.tables[0].rows.is_empty());
+        assert_eq!(
+            fs::read(root.path().join(".scheduler/state.json")).unwrap(),
+            state
+        );
     }
     #[test]
     fn cancelled_job_log_reports_no_execution_without_creating_output_or_hiding_other_missing_logs()

@@ -104,7 +104,7 @@ def main():
                 rejected = inventory(fields[1], success=False) if fields[0] == 'CLASS' else inventory('*ERROR', f'{fields[0]}({fields[1]})', success=False)
                 check('invalid filtered contract rejected: ' + str(fields), not rejected.get('tables'))
             metadata = runtime.metadata('L400DSPSESSIONLOG')
-            check('existing CMD86 parameter names and permitted CLASS values remain', os.getxattr(runtime.root / 'QSYS/L400DSPSESSIONLOG', 'user.l400.cmd.schema') == b'86' and [row['PARAMETER'] for row in metadata] == ['SESSION', 'FROM', 'CLASS'] and all(value in metadata[2]['VALUES'] for value in ['*ALL', '*INFO', '*ERROR', '*PENDING', '*INTENT']))
+            check('existing CMD87 parameter names and permitted CLASS values remain', os.getxattr(runtime.root / 'QSYS/L400DSPSESSIONLOG', 'user.l400.cmd.schema') == b'87' and [row['PARAMETER'] for row in metadata] == ['SESSION', 'FROM', 'CLASS'] and all(value in metadata[2]['VALUES'] for value in ['*ALL', '*INFO', '*ERROR', '*PENDING', '*INTENT']))
             source = C_SOURCE.replace('@HEADER@', str(Path(__file__).resolve().parents[2] / 'libl400/include/l400_runtime.h')).replace('@SESSION@', bad_id)
             runtime.compile_member('TRIAGEC', source, 'C')
             result = call('CALL', 'PGM(QGPL/TRIAGEC)')
@@ -122,7 +122,7 @@ def main():
             os.setxattr(command, 'user.l400.cmd.schema', b'85')
             rejected = inventory('*ERROR', success=False)
             check('filtered discovery rejects stale compiled definition without repair', not rejected.get('tables') and os.getxattr(command, 'user.l400.cmd.schema') == b'85')
-            os.setxattr(command, 'user.l400.cmd.schema', b'86')
+            os.setxattr(command, 'user.l400.cmd.schema', b'87')
             link = runtime.directory / 'synthetic-triage-hardlink'
             os.link(path, link)
             rejected = inventory('*ERROR', success=False)

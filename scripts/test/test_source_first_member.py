@@ -72,7 +72,7 @@ def main():
             revision = read('SRC', 'A.C')['tables'][0]['rows'][0][1]
             listing = call('WRKMBRPDM', 'FILE(QGPL/SRC)')['tables'][0]['rows']
             params = rt.metadata('CPYSRCF')
-            check('existing schema86/freeform FROMMBR remains unchanged', os.getxattr(rt.root / 'QSYS/CPYSRCF', 'user.l400.cmd.schema') == b'86' and next(p for p in params if p['PARAMETER'] == 'FROMMBR')['TYPE'] == 'NAME')
+            check('existing schema87/freeform FROMMBR remains unchanged', os.getxattr(rt.root / 'QSYS/CPYSRCF', 'user.l400.cmd.schema') == b'87' and next(p for p in params if p['PARAMETER'] == 'FROMMBR')['TYPE'] == 'NAME')
             result = call('CPYSRCF', *rt.prompted('CPYSRCF', FROMFILE='QGPL/SRC', FROMMBR='*FIRST', TOFILE='QGPL/DST', TOREVISION='*NEW'))
             check('FIRST chooses lexical catalog name instead of creation order and reports choice', listing[0][0] == 'A.C' and (dst / 'A.C').read_bytes() == selected_bytes and 'First member selected: A.C.' in result['message'])
             check('default FROMMBR target preserves exact source type text and record metadata', all(os.getxattr(dst / 'A.C', n) == selected_attrs[n] for n in ['user.l400.srctype', 'user.l400.text', 'user.l400.source.records']))

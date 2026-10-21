@@ -80,7 +80,7 @@ def main():
             check('empty stored view is scoped and has no fabricated live processes',values['VISIBLE_STORED_JOBS']=='0' and sum(states.values())==0 and 'STORED_STATE' in response['tables'][1]['columns'])
             check('all four unavailable host measurements are explicit SQLNULL values',all(values[k] is None for k in ['HOST_CPU_LOAD','HOST_MEMORY_TOTAL_BYTES','HOST_MEMORY_AVAILABLE_BYTES','HOST_UPTIME_SECONDS']))
             check('status read leaves scheduler bytes unchanged', (runtime.root/'.scheduler/state.json').read_bytes()==before)
-            check('existing shared F4 parameterless contract and schema86 retained',runtime.metadata('WRKSYSSTS')==[] and os.getxattr(runtime.root/'QSYS/WRKSYSSTS','user.l400.cmd.schema')==b'86')
+            check('existing shared F4 parameterless contract and schema87 retained',runtime.metadata('WRKSYSSTS')==[] and os.getxattr(runtime.root/'QSYS/WRKSYSSTS','user.l400.cmd.schema')==b'87')
             for arg in ['SCOPE(*HOST)','PID(1)','USER(*ALL)']:
                 bad=call('WRKSYSSTS',arg,success=False)
                 check('unsupported parameters rejected before status publication: '+arg,not bad.get('tables'))
@@ -132,7 +132,7 @@ def main():
             os.setxattr(cmd,'user.l400.cmd.schema',b'85')
             bad=call('WRKSYSSTS',success=False)
             check('stale compiled command rejected without automatic metadata repair',not bad.get('tables') and os.getxattr(cmd,'user.l400.cmd.schema')==b'85')
-            os.setxattr(cmd,'user.l400.cmd.schema',b'86')
+            os.setxattr(cmd,'user.l400.cmd.schema',b'87')
             runtime.stop();runtime.start()
             response,values,states=view()
             check('daemon restart retains terminal stored counts without relaunch',states['Completed']==1 and states['Cancelled']==1 and sum(states.values())==2)

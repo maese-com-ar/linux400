@@ -31,10 +31,10 @@ def main():
         with PrivateRuntime(binaries) as runtime:
             call = runtime.call
             prompt = runtime.prompted
-            expected = {"WRKACTJOB": [], "WRKUSRJOB": ["USER"], "WRKJOB": ["JOB"], "HLDJOB": ["JOB"], "RLSJOB": ["JOB"], "ENDJOB": ["JOB", "OPTION"], "WRKJOBQ": ["JOBQ"], "HLDJOBQ": ["JOBQ"], "RLSJOBQ": ["JOBQ"], "CHGJOBQ": ["JOBQ", "MAXACT"], "STRSBS": ["SBS"], "ENDSBS": ["SBS"], "CHGSBSD": ["SBS", "MAXACT"], "RCVJOB": ["JOB", "CONFIRM"], "DSPJOBLOG": ["JOB"]}
+            expected = {"WRKACTJOB": [], "WRKUSRJOB": ["USER"], "WRKJOB": ["JOB"], "HLDJOB": ["JOB"], "RLSJOB": ["JOB"], "ENDJOB": ["JOB", "OPTION"], "WRKJOBQ": ["JOBQ"], "HLDJOBQ": ["JOBQ"], "RLSJOBQ": ["JOBQ"], "CHGJOBQ": ["JOBQ", "MAXACT"], "STRSBS": ["SBS"], "ENDSBS": ["SBS"], "CHGSBSD": ["SBS", "MAXACT"], "RCVJOB": ["JOB", "CONFIRM"], "DSPJOBLOG": ["JOB", "FROM", "MAXENT"]}
             for command, keys in expected.items():
                 rows = runtime.metadata(command)
-                check(command + " prompt matches actual durable parser fields and current catalog", [row["PARAMETER"] for row in rows] == keys and os.getxattr(runtime.root / "QSYS" / command, "user.l400.cmd.schema") == b"86")
+                check(command + " prompt matches actual durable parser fields and current catalog", [row["PARAMETER"] for row in rows] == keys and os.getxattr(runtime.root / "QSYS" / command, "user.l400.cmd.schema") == b"87")
             check("active job prompt generates no unsupported legacy filters", prompt("WRKACTJOB") == [] and call("WRKACTJOB", *prompt("WRKACTJOB"))["tables"][0]["rows"] == [])
             call("CHGJOBQ", *prompt("CHGJOBQ", MAXACT=1))
             call("HLDJOBQ", *prompt("HLDJOBQ"))
