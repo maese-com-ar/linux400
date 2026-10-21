@@ -12,12 +12,14 @@ Base verificada `f168cb383b02d1342e05b2845395679a6bd8436e`,checkout limpio. Todo
 | Consola yadministración integrada (F08/F12) | menús porrol/GO,ayuda con causa/recuperación,multiselección yoperaciones integradas,administración almacenamiento/red/servicios/valores yshutdown | terminal local/remota real,operadores/admin/programadores ajenos ala implementación,A01-A11 sin shell |
 | Save/restore,migración yPTF (F09/F10/F11) | SAVOBJ/SAVLIB/SAVSYS/RST,consistencia coordinada catálogoFS/DB/jobs/mensajes/spool,restore selectivo/remapeo revisado,migración,PTF firmado/aplicar/remover/recovery | otra máquina/disco/boot,cortes porfase,RPO/RTO datasetreal,raíz deconfianza yfirma autorizadas;sin claves nuevas |
 | ISO/instalación/IPL/rescate (F10/F11) | completar circuito autenticación→C→batch/WRKACTJOB→PG→install→persist→reboot,rescate integrado,bootstrap/migración/PTF/jobs enorden ycomponentes versionados | QEMU/ARM64 protegido/BPF/LSM/ZFS/UID/cgroups yOracle/hardware bloqueados;SignOn ytests históricos no acreditan ISO |
-| Calificación,aceptación yoperación sostenida (F11/F12/F13) | integrar aplicación/matriz completa,defectos/soak/fallos,manuales porrol/soporte/licencias/retención/migración;preparar candidato inmutable | A01-A11 porroles independientes sobre mismo candidato,publicación/firmas/promoción explícitas fuera deeste encargo;GitHub401 impide API/cuotas/PR/CI |
+| Calificación,aceptación yoperación sostenida (F11/F12/F13) | integrar aplicación/matriz completa,defectos/soak/fallos,manuales porrol/soporte/licencias/retención/migración;preparar candidato inmutable | A01-A11 porroles independientes sobre mismo candidato,publicación/firmas/promoción explícitas fuera deeste encargo;GitHub REST/publicación WIP ya verificados; cuotas CI/proveedores y aceptación pendientes |
 
 La columna externa no convierte en completos los faltantes de desarrollo.
 JOBPTY/RUNPTY/aging,MSGF lifecycle ysu control CMD ya implementados no se repiten.
 Un checkpoint de desarrollo,SignOn aislado o una suite local no acepta ISO/F05-F13.
-Sin alcancev2,GitHub por401,Andrex,claves/acceso/permisos nuevos o publicación.
+Sin alcancev2,Andrex,claves/acceso/permisos nuevos ni promoción. GitHub funcionó
+con publicación582/PR17draft/develop; nueva publicación sólo tras revalidar cuota
+REST/remoto/divergencias y filtros existentes, sin consultar billing403/CI manual.
 
 Inventario cerrado antes de editar. Capacidad elegida y completada después:
 [D07AH](../architecture/D07AH-source-project-clone.md),copia completa SRC con
@@ -42,3 +44,10 @@ vacío acreditado, combinado con MSGF/mensajes, incluido historial retirado y re
 62checks nativos y161regresiones PASS. Bibliotecas, carriers sin bytes capturados,
 otros objetos y coordinación DB/jobs/spool/sistema siguen pendientes; no SAVSYS
 ni migración/aceptación ISO. Las demás filas siguen abiertas.
+
+[D05BN](../architecture/D05BN-message-library-restore.md) cierra el parcial de
+bibliotecas privadas referenciadas ausentes con MSGQ/MSGF/mensajes seleccionados,
+inventario staged revalidado y recovery por subárbol/archivo/componente.
+52checks nativos y223regresiones PASS. Sólo envoltorios y objetos capturados:
+no SAVLIB/QSYS/otros objetos/bytes no guardados, ni coordinación DB/jobs/spool o
+aceptación instalada. Las otras filas siguen abiertas.

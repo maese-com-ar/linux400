@@ -773,12 +773,20 @@ fn validate_restored_message_object(path: &Path) -> io::Result<()> {
         });
     let description = text(crate::object::L400_TEXT_ATTR)?;
     let created = number(crate::object::L400_CREATED_ATTR)?;
-    if bytes("user.l400.objtype")? != b"*MSGQ"
-        || bytes(crate::object::L400_OBJATTR_ATTR)? != b"MSGQ"
+    let kind = bytes("user.l400.objtype")?;
+    let library = kind == b"*LIB";
+    let size = number(crate::object::L400_SIZE_ATTR)?;
+    if (!library && kind != b"*MSGQ")
+        || bytes(crate::object::L400_OBJATTR_ATTR)?
+            != if library {
+                b"LIB".as_slice()
+            } else {
+                b"MSGQ".as_slice()
+            }
         || !valid_id
         || text(crate::object::L400_OWNER_ATTR)?.is_empty()
         || number(crate::object::L400_OWNER_UID_ATTR)? > u64::from(u32::MAX)
-        || number(crate::object::L400_SIZE_ATTR)? != 0
+        || (!library && size != 0)
         || number(crate::storage::L400_DATA_FORMAT_VERSION_ATTR)?
             != u64::from(crate::storage::L400_DATA_FORMAT_VERSION)
         || created == 0
@@ -786,22 +794,21 @@ fn validate_restored_message_object(path: &Path) -> io::Result<()> {
         || description.len() > 256
         || description.contains('\0')
     {
-        return Err(invalid("Invalid restored MSGQ catalog metadata"));
+        return Err(invalid("Invalid restored message catalog metadata"));
     }
     let grants = crate::auth::get_object_authorities(path).map_err(invalid)?;
     for (key, value) in crate::auth::authority_attributes(path, &grants).map_err(invalid)? {
         if file.get_xattr(&key)?.as_ref() != Some(&value) {
             return Err(invalid(
-                "Restored MSGQ authority manifest or UID projection differs",
+                "Restored message catalog authority manifest or UID projection differs",
             ));
         }
     }
     Ok(())
 }
 
-/// Cold opt-in recovery publishes missing private MSGQ/MSGF carriers before
-/// .messages in one resumable intent. The caller holds the root lease and
-/// validates package, identity and the remaining catalog in `validate`.
+/// Publish missing referenced private libraries and carriers before messages.
+/// The root lease and caller's package/catalog revalidation cover one intent.
 pub(crate) fn restore_messages(
     root: &Path,
     messages: &Path,
@@ -814,33 +821,35 @@ pub(crate) fn restore_messages(
         crate::context::current().ok_or_else(|| invalid("Offline restore identity required"))?;
     for entry in files {
         let parts = Path::new(&entry.path).components().collect::<Vec<_>>();
-        if entry.directory
-            || parts.len() != 2
+        let kind = entry.attributes.get("user.l400.objtype").map(Vec::as_slice);
+        if entry.directory != (kind == Some(b"*LIB"))
+            || parts.len() != if entry.directory { 1 } else { 2 }
             || entry.uid != context.identity.uid
             || entry.gid != unsafe { libc::getegid() }
-            || entry.mode != 0o600
-            || !matches!(
-                entry.attributes.get("user.l400.objtype").map(Vec::as_slice),
-                Some(b"*MSGQ" | b"*MSGF")
-            )
-            || entry.content.as_deref()
-                != Some("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+            || entry.mode != if entry.directory { 0o700 } else { 0o600 }
+            || !matches!(kind, Some(b"*LIB" | b"*MSGQ" | b"*MSGF"))
+            || if entry.directory {
+                entry.path == "QSYS" || entry.content.is_some()
+            } else {
+                entry.content.as_deref()
+                    != Some("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+            }
             || entry
                 .attributes
                 .keys()
                 .any(|k| !k.starts_with("user.l400."))
         {
             return Err(invalid(
-                "MSGQ/MSGF recovery supports empty carriers, current UID/GID, private0600 and user.l400 metadata only",
+                "Message catalog recovery requires current UID/GID, private0700 libraries/private0600 empty carriers and user.l400 metadata; QSYS must be independently restored",
             ));
         }
-        for part in &parts {
+        for part in parts {
             let Component::Normal(name) = part else {
-                return Err(invalid("Invalid message catalog recovery path"));
+                return Err(invalid("Invalid message recovery path"));
             };
             crate::object::validate_object_name(
                 name.to_str()
-                    .ok_or_else(|| invalid("NonUTF8 message catalog name"))?,
+                    .ok_or_else(|| invalid("NonUTF8 catalog name"))?,
             )
             .map_err(invalid)?;
         }
@@ -864,8 +873,7 @@ pub(crate) fn restore_messages(
         return Err(invalid("Unexpected staged messages location"));
     }
     for name in [PENDING, AUDIT, STAGE] {
-        let path = resolve(root, Path::new(name))?;
-        let metadata = fs::symlink_metadata(&path)?;
+        let metadata = fs::symlink_metadata(resolve(root, Path::new(name))?)?;
         if !metadata.is_dir()
             || metadata.uid() != context.identity.uid
             || metadata.gid() != unsafe { libc::getegid() }
@@ -882,8 +890,35 @@ pub(crate) fn restore_messages(
     let result = (|| {
         let mut actions = Vec::new();
         let mut pinned = Vec::new();
-        for (index, entry) in files.iter().enumerate() {
-            let path = stage.join(format!("M{index:04}"));
+        let mut libraries = BTreeMap::new();
+        for (index, entry) in files.iter().filter(|entry| entry.directory).enumerate() {
+            let path = stage.join(format!("L{index:04}"));
+            fs::DirBuilder::new().mode(0o700).create(&path)?;
+            let directory = fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+                .open(&path)?;
+            for (key, value) in &entry.attributes {
+                directory.set_xattr(key, value)?;
+            }
+            let identity = Identity::read(&path)?;
+            actions.push(Action::Move {
+                from: relative(root, &path)?,
+                to: PathBuf::from(&entry.path),
+                identity: identity.clone(),
+            });
+            libraries.insert(entry.path.as_str(), path.clone());
+            pinned.push((directory, path, identity, *entry));
+        }
+        for (index, entry) in files.iter().filter(|entry| !entry.directory).enumerate() {
+            let (library, name) = entry
+                .path
+                .split_once('/')
+                .ok_or_else(|| invalid("Missing library"))?;
+            let path = libraries.get(library).map_or_else(
+                || stage.join(format!("M{index:04}")),
+                |parent| parent.join(name),
+            );
             let file = fs::OpenOptions::new()
                 .read(true)
                 .write(true)
@@ -895,27 +930,17 @@ pub(crate) fn restore_messages(
                 file.set_xattr(key, value)?;
             }
             file.sync_all()?;
-            validate_restored_message_object(&path)?;
-            if !crate::auth::check_authority_for_identity(
-                &path,
-                &context.identity,
-                crate::auth::L400Authority::All,
-            )
-            .map_err(invalid)?
-            {
-                return Err(invalid(
-                    "Current *ALL required by restored message catalog authorities",
-                ));
-            }
             let identity = Identity::read(&path)?;
-            actions.push(Action::Move {
-                from: relative(root, &path)?,
-                to: PathBuf::from(&entry.path),
-                identity: identity.clone(),
-            });
+            if !libraries.contains_key(library) {
+                actions.push(Action::Move {
+                    from: relative(root, &path)?,
+                    to: PathBuf::from(&entry.path),
+                    identity: identity.clone(),
+                });
+            }
             pinned.push((file, path, identity, *entry));
         }
-        // Moving the private directory preserves the wait-registry inode anchor.
+        // Moving this directory preserves the wait registry's prepared inode binding.
         let component = stage.join("messages");
         fs::rename(messages, &component)?;
         actions.push(Action::Move {
@@ -928,11 +953,32 @@ pub(crate) fn restore_messages(
         sync_directory(&parent)?;
         sync_directory(root)?;
         validate()?;
+        for (name, path) in &libraries {
+            let expected = files
+                .iter()
+                .filter(|entry| !entry.directory)
+                .filter_map(|entry| entry.path.split_once('/'))
+                .filter(|(library, _)| library == name)
+                .map(|(_, name)| name.to_owned())
+                .collect::<std::collections::BTreeSet<_>>();
+            let actual = fs::read_dir(path)?
+                .map(|entry| {
+                    entry?
+                        .file_name()
+                        .into_string()
+                        .map_err(|_| invalid("NonUTF8 staged library entry"))
+                })
+                .collect::<io::Result<std::collections::BTreeSet<_>>>()?;
+            if expected != actual {
+                return Err(invalid("Staged library contains uncaptured objects"));
+            }
+            sync_directory(path)?;
+        }
         for (file, path, identity, entry) in &pinned {
             identity.check(path)?;
             let m = file.metadata()?;
-            if m.len() != 0
-                || m.nlink() != 1
+            if m.is_dir() != entry.directory
+                || (!entry.directory && (!m.is_file() || m.len() != 0 || m.nlink() != 1))
                 || m.uid() != entry.uid
                 || m.gid() != entry.gid
                 || m.mode() & 0o7777 != entry.mode
@@ -955,16 +1001,29 @@ pub(crate) fn restore_messages(
                 return Err(invalid("Staged message catalog metadata changed"));
             }
             validate_restored_message_object(path)?;
+            if !crate::auth::check_authority_for_identity(
+                path,
+                &context.identity,
+                crate::auth::L400Authority::All,
+            )
+            .map_err(invalid)?
+            {
+                return Err(invalid(
+                    "Current *ALL required by restored message catalog authorities",
+                ));
+            }
+            file.sync_all()?;
         }
-        // .messages is last: ordinary startup completes accepted catalog intents
-        // before it opens messages. Failures leave the intent and staging intact.
-        let command = if files.iter().any(|entry| {
+        let command = if !libraries.is_empty() {
+            "RSTMSGLIB"
+        } else if files.iter().any(|entry| {
             entry.attributes.get("user.l400.objtype").map(Vec::as_slice) == Some(b"*MSGQ")
         }) {
             "RSTMSGQ"
         } else {
             "RSTMSGF"
         };
+        // .messages is last; normal startup replays all accepted catalog intents first.
         commit(root, command, actions)
     })();
     let recovery_pending = pending(root)?;

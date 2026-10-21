@@ -509,6 +509,14 @@ fn catalog(
         if library.get_xattr("user.l400.objtype")?.as_deref() != Some(b"*LIB") {
             return Err(invalid("Unexpected catalog library type"));
         }
+        if !missing.is_empty()
+            && let Some(id) = library.get_xattr(crate::object::L400_ID_ATTR)?
+            && std::str::from_utf8(&id).is_ok_and(|id| missing.contains_key(id))
+        {
+            return Err(invalid(
+                "Missing catalog identity exists in another library",
+            ));
+        }
         for leaf in fs::read_dir(fd_path(&library))? {
             let leaf = leaf?;
             let object = leaf
@@ -563,8 +571,8 @@ fn catalog(
         }
         libraries.insert(name, library);
     }
-    if missing.keys().any(|id| {
-        (!needed.contains(id) && !required_definitions.contains(id))
+    if missing.iter().any(|(id, path)| {
+        (path.contains('/') && !needed.contains(id) && !required_definitions.contains(id))
             || found.contains_key(id)
             || found_definitions.contains_key(id)
     }) {
@@ -593,11 +601,16 @@ fn catalog(
         paths.insert(path.split('/').next().unwrap().into(), "*LIB");
         paths.insert(path.clone(), "*MSGF");
     }
+    let missing_libraries = missing
+        .values()
+        .filter(|p| !p.contains('/'))
+        .map(String::as_str)
+        .collect::<BTreeSet<_>>();
     for path in missing.values() {
-        let (library, _) = path
-            .split_once('/')
-            .ok_or_else(|| invalid("Missing restore library"))?;
-        paths.insert(library.into(), "*LIB");
+        let library = path.split('/').next().unwrap();
+        if !missing_libraries.contains(library) {
+            paths.insert(library.into(), "*LIB");
+        }
     }
     let mut total = 0;
     let mut result = vec![];
@@ -860,12 +873,12 @@ pub fn verify(input: &Path, expected: &str) -> io::Result<Summary> {
 /// Fresh restore alone rebinds the physical wait-registry anchor. Normal opens
 /// retain strict binding and their existing interrupted-wait recovery behavior.
 pub fn restore(root: &Path, input: &Path, expected: &str) -> io::Result<Summary> {
-    restore_inner(root, input, expected, false, false)
+    restore_inner(root, input, expected, false, false, false)
 }
 /// Explicit format2 recovery of absent private referenced MSGFs plus messages.
 /// Existing matching objects remain; queues/libraries must be restored first.
 pub fn restore_with_definitions(root: &Path, input: &Path, expected: &str) -> io::Result<Summary> {
-    restore_inner(root, input, expected, true, false)
+    restore_inner(root, input, expected, true, false, false)
 }
 /// Explicit format2 recovery of missing referenced MSGQ and/or MSGF carriers.
 /// Libraries must already match. A digest cannot reconstruct nonempty bytes.
@@ -876,7 +889,18 @@ pub fn restore_with_catalog(
     restore_msgf: bool,
     restore_msgq: bool,
 ) -> io::Result<Summary> {
-    restore_inner(root, input, expected, restore_msgf, restore_msgq)
+    restore_inner(root, input, expected, restore_msgf, restore_msgq, false)
+}
+/// Restore missing referenced private library shells, never QSYS or uncaptured objects.
+/// MSGQ and MSGF contents still require their corresponding explicit options.
+pub fn restore_with_libraries(
+    root: &Path,
+    input: &Path,
+    expected: &str,
+    restore_msgf: bool,
+    restore_msgq: bool,
+) -> io::Result<Summary> {
+    restore_inner(root, input, expected, restore_msgf, restore_msgq, true)
 }
 fn restore_inner(
     root: &Path,
@@ -884,9 +908,10 @@ fn restore_inner(
     expected: &str,
     restore_msgf: bool,
     restore_msgq: bool,
+    restore_libraries: bool,
 ) -> io::Result<Summary> {
     let (p, d, result) = read_package(input, expected)?;
-    if (restore_msgf || restore_msgq) && p.format != 2 {
+    if (restore_msgf || restore_msgq || restore_libraries) && p.format != 2 {
         return Err(invalid(
             "Catalog recovery requires format2; legacy definitions were not captured",
         ));
@@ -906,35 +931,72 @@ fn restore_inner(
         }
     }
     let mut missing = BTreeMap::new();
-    if restore_msgf || restore_msgq {
-        for entry in &p.catalog {
+    if restore_libraries {
+        for entry in p
+            .catalog
+            .iter()
+            .filter(|entry| entry.directory && entry.path != "QSYS")
+        {
+            match child(&root_dir, &entry.path, true) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    let id = String::from_utf8(
+                        entry
+                            .attributes
+                            .get(crate::object::L400_ID_ATTR)
+                            .ok_or_else(|| invalid("Missing library identity was not captured"))?
+                            .clone(),
+                    )
+                    .map_err(invalid)?;
+                    if missing.insert(id, entry.path.clone()).is_some() {
+                        return Err(invalid("Ambiguous missing catalog identities"));
+                    }
+                }
+                Ok(_) => {}
+                Err(e) => return Err(e),
+            }
+        }
+    }
+    let missing_libraries = missing.values().cloned().collect::<BTreeSet<_>>();
+    if restore_msgf || restore_msgq || restore_libraries {
+        for entry in p.catalog.iter().filter(|entry| !entry.directory) {
             let kind = entry.attributes.get("user.l400.objtype").map(Vec::as_slice);
-            if (restore_msgf && kind == Some(b"*MSGF")) || (restore_msgq && kind == Some(b"*MSGQ"))
-            {
-                let (library, name) = entry
-                    .path
-                    .split_once('/')
-                    .ok_or_else(|| invalid("Missing message catalog library"))?;
+            let selected = (restore_msgf && kind == Some(b"*MSGF"))
+                || (restore_msgq && kind == Some(b"*MSGQ"));
+            let (library, name) = entry
+                .path
+                .split_once('/')
+                .ok_or_else(|| invalid("Missing message catalog library"))?;
+            if missing_libraries.contains(library) && !selected {
+                return Err(invalid(
+                    "Missing library contents require explicit MSGQ/MSGF recovery options",
+                ));
+            }
+            if !selected {
+                continue;
+            }
+            let absent = if missing_libraries.contains(library) {
+                true
+            } else {
                 let parent = child(&root_dir, library, true)?;
                 match child(&parent, name, false) {
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                        if kind == Some(b"*MSGQ")
-                            && (entry.content.as_deref() != Some(digest(b"").as_str())
-                                || entry.attributes.get("user.l400.size").map(Vec::as_slice)
-                                    != Some(b"0"))
-                        {
-                            return Err(invalid(
-                                "Missing MSGQ requires a proven empty carrier; package contains no carrier bytes",
-                            ));
-                        }
-                        let id = String::from_utf8(
-                            entry.attributes[crate::object::L400_ID_ATTR].clone(),
-                        )
-                        .map_err(invalid)?;
-                        missing.insert(id, entry.path.clone());
-                    }
-                    Ok(_) => {}
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => true,
+                    Ok(_) => false,
                     Err(e) => return Err(e),
+                }
+            };
+            if absent {
+                if kind == Some(b"*MSGQ")
+                    && (entry.content.as_deref() != Some(digest(b"").as_str())
+                        || entry.attributes.get("user.l400.size").map(Vec::as_slice) != Some(b"0"))
+                {
+                    return Err(invalid(
+                        "Missing MSGQ requires a proven empty carrier; package contains no carrier bytes",
+                    ));
+                }
+                let id = String::from_utf8(entry.attributes[crate::object::L400_ID_ATTR].clone())
+                    .map_err(invalid)?;
+                if missing.insert(id, entry.path.clone()).is_some() {
+                    return Err(invalid("Ambiguous missing catalog identities"));
                 }
             }
         }
@@ -1004,7 +1066,7 @@ fn restore_inner(
         }
     }
     stage_dir.sync_all()?;
-    if restore_msgf || restore_msgq {
+    if restore_msgf || restore_msgq || restore_libraries {
         let files = p
             .catalog
             .iter()
@@ -1116,6 +1178,38 @@ mod tests {
         xattr::set(&queue, "user.l400.objattr", b"MSGQ").unwrap();
         xattr::set(&queue, "user.l400.text", b"").unwrap();
         (root, actor, id)
+    }
+    fn application_fixture() -> (tempfile::TempDir, Actor, String) {
+        use std::os::unix::fs::DirBuilderExt;
+        let (root, actor, queue) = empty_queue_fixture();
+        let defs = defined_message(root.path(), &actor, &queue);
+        let app = root.path().join("APPMSG");
+        fs::DirBuilder::new().mode(0o700).create(&app).unwrap();
+        let context = ExecutionContext {
+            identity: crate::identity::account_identity(actor.uid, unsafe { libc::getegid() })
+                .unwrap(),
+            root: root.path().into(),
+            qtemp: root.path().join("QTEMP"),
+            current_library: "QGPL".into(),
+            library_list: vec!["QSYS".into(), "QGPL".into()],
+        };
+        crate::context::with_context(&context, || {
+            crate::object::catalog_object(
+                &app,
+                "*LIB",
+                Some("LIB"),
+                Some("private application messages"),
+            )
+            .unwrap();
+            crate::auth::set_object_authorities(
+                &app,
+                &[("*PUBLIC".into(), crate::auth::L400Authority::Exclude)].into(),
+            )
+            .unwrap();
+        });
+        fs::rename(root.path().join("QGPL/MAIL"), app.join("MAIL")).unwrap();
+        fs::rename(defs, app.join("DEFS")).unwrap();
+        (root, actor, queue)
     }
     fn wait_image(root: &Path, actor: &Actor, id: &str) -> Vec<u8> {
         let m = root.join(".messages").metadata().unwrap();
@@ -1323,6 +1417,279 @@ mod tests {
                 assert_eq!(fs::read(&path).unwrap(), b"competing-unique-carrier");
             } else {
                 assert!(!path.exists());
+            }
+        }
+    }
+    #[test]
+    fn library_restore_completes_referenced_closure_and_preserves_unrelated_and_existing_objects() {
+        for keep_library in [false, true] {
+            let (root, _, _) = application_fixture();
+            let app = root.path().join("APPMSG");
+            private_write(&app.join("EXTRA"), b"uncaptured unique fixture");
+            let old_inode = app.metadata().unwrap().ino();
+            let queue_inode = app.join("MAIL").metadata().unwrap().ino();
+            let qsys_inode = root.path().join("QSYS").metadata().unwrap().ino();
+            let out = root.path().join("libraries.json");
+            let saved = capture(root.path(), &out).unwrap();
+            let original = fs::read(root.path().join(".messages/state.json")).unwrap();
+            fs::rename(
+                root.path().join(".messages"),
+                root.path().join(".old-messages"),
+            )
+            .unwrap();
+            if keep_library {
+                fs::rename(app.join("DEFS"), root.path().join(".old-defs")).unwrap();
+            } else {
+                fs::rename(&app, root.path().join(".old-library")).unwrap();
+            }
+            if !keep_library {
+                assert!(
+                    restore_with_catalog(root.path(), &out, &saved.sha256, true, true).is_err()
+                );
+                assert!(
+                    restore_with_libraries(root.path(), &out, &saved.sha256, false, false).is_err()
+                );
+            }
+            assert_eq!(
+                restore_with_libraries(root.path(), &out, &saved.sha256, true, true).unwrap(),
+                saved
+            );
+            assert_eq!(
+                fs::read(root.path().join(".messages/state.json")).unwrap(),
+                original
+            );
+            assert_eq!(app.metadata().unwrap().ino() == old_inode, keep_library);
+            assert_eq!(
+                app.join("MAIL").metadata().unwrap().ino() == queue_inode,
+                keep_library
+            );
+            assert_eq!(
+                root.path().join("QSYS").metadata().unwrap().ino(),
+                qsys_inode
+            );
+            if keep_library {
+                assert_eq!(
+                    fs::read(app.join("EXTRA")).unwrap(),
+                    b"uncaptured unique fixture"
+                );
+            } else {
+                assert!(!app.join("EXTRA").exists());
+                assert_eq!(
+                    fs::read(root.path().join(".old-library/EXTRA")).unwrap(),
+                    b"uncaptured unique fixture"
+                );
+            }
+        }
+    }
+    #[test]
+    fn library_recovery_rejects_identity_adoption_unsafe_metadata_and_missing_qsys() {
+        let (root, _, _) = application_fixture();
+        let out = root.path().join("libraries.json");
+        let saved = capture(root.path(), &out).unwrap();
+        let (package, _, _) = read_package(&out, &saved.sha256).unwrap();
+        fs::rename(root.path().join("APPMSG"), root.path().join(".old-library")).unwrap();
+        fs::rename(
+            root.path().join(".messages"),
+            root.path().join(".old-messages"),
+        )
+        .unwrap();
+        let original = serde_json::to_value(&package).unwrap();
+        for case in 0..7 {
+            let mut value = original.clone();
+            let entry = value["catalog"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|entry| entry["path"] == "APPMSG")
+                .unwrap();
+            match case {
+                0 => entry["mode"] = serde_json::json!(0o755),
+                1 => entry["attributes"]["security.capability"] = serde_json::json!([1]),
+                2 => {
+                    entry["attributes"]["user.l400.auth.manifest"] =
+                        serde_json::json!(b"broken".to_vec())
+                }
+                3 => {
+                    entry["attributes"]["user.l400.objattr"] = serde_json::json!(b"OTHER".to_vec())
+                }
+                4 => {
+                    entry["attributes"][crate::storage::L400_DATA_FORMAT_VERSION_ATTR] =
+                        serde_json::json!(b"999".to_vec())
+                }
+                5 => {
+                    entry["attributes"][crate::object::L400_ID_ATTR] =
+                        serde_json::json!(b"".to_vec())
+                }
+                _ => {
+                    entry["attributes"][crate::object::L400_CREATED_ATTR] =
+                        serde_json::json!(b"0".to_vec())
+                }
+            }
+            let bytes = serde_json::to_vec(&value).unwrap();
+            let input = root.path().join(format!("unsafe-library{case}.json"));
+            private_write(&input, &bytes);
+            assert!(
+                restore_with_libraries(root.path(), &input, &digest(&bytes), true, true).is_err(),
+                "case{case}"
+            );
+            assert!(
+                !root.path().join("APPMSG").exists() && !root.path().join(".messages").exists()
+            );
+            for dir in [".catalog-stage", ".catalog-pending"] {
+                assert!(
+                    fs::read_dir(root.path().join(dir))
+                        .unwrap()
+                        .next()
+                        .is_none()
+                );
+            }
+        }
+        // A missing library ID occupied by a differently typed object cannot be adopted.
+        let alias = root.path().join("QGPL/ALIAS");
+        private_write(&alias, b"");
+        xattr::set(&alias, "user.l400.objtype", b"*PGM").unwrap();
+        let app = package
+            .catalog
+            .iter()
+            .find(|entry| entry.path == "APPMSG")
+            .unwrap();
+        xattr::set(
+            &alias,
+            crate::object::L400_ID_ATTR,
+            &app.attributes[crate::object::L400_ID_ATTR],
+        )
+        .unwrap();
+        assert!(restore_with_libraries(root.path(), &out, &saved.sha256, true, true).is_err());
+        fs::remove_file(alias).unwrap();
+        fs::rename(root.path().join("QSYS"), root.path().join(".old-QSYS")).unwrap();
+        assert!(restore_with_libraries(root.path(), &out, &saved.sha256, true, true).is_err());
+        assert!(!root.path().join("QSYS").exists() && !root.path().join("APPMSG").exists());
+    }
+    #[test]
+    fn startup_recovers_library_subtree_and_existing_library_carrier_at_every_boundary() {
+        use std::os::unix::fs::DirBuilderExt;
+        for cut in 0..=3 {
+            let (root, actor, queue) = application_fixture();
+            let second = defined_named(root.path(), &actor, &queue, "SECOND", "second-key");
+            let out = root.path().join("libraries.json");
+            let saved = capture(root.path(), &out).unwrap();
+            fs::rename(root.path().join("APPMSG"), root.path().join(".old-library")).unwrap();
+            fs::rename(second, root.path().join(".old-second")).unwrap();
+            fs::rename(
+                root.path().join(".messages"),
+                root.path().join(".old-messages"),
+            )
+            .unwrap();
+            restore_with_libraries(root.path(), &out, &saved.sha256, true, true).unwrap();
+            let (audit, mut operation) = fs::read_dir(root.path().join(".catalog-audit"))
+                .unwrap()
+                .find_map(|entry| {
+                    let path = entry.unwrap().path();
+                    let op: serde_json::Value =
+                        serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+                    (op["command"] == "RSTMSGLIB").then_some((path, op))
+                })
+                .unwrap();
+            assert_eq!(operation["actions"].as_array().unwrap().len(), 3);
+            assert_eq!(operation["actions"][0]["to"], "APPMSG");
+            let state = fs::read(root.path().join(".messages/state.json")).unwrap();
+            for action in operation["actions"].as_array().unwrap().iter().skip(cut) {
+                let from = root.path().join(action["from"].as_str().unwrap());
+                let to = root.path().join(action["to"].as_str().unwrap());
+                fs::DirBuilder::new()
+                    .recursive(true)
+                    .mode(0o700)
+                    .create(from.parent().unwrap())
+                    .unwrap();
+                fs::rename(to, from).unwrap();
+            }
+            fs::remove_file(audit).unwrap();
+            operation["next"] = serde_json::json!(cut);
+            let pending = root
+                .path()
+                .join(".catalog-pending")
+                .join(format!("{}.json", operation["id"].as_str().unwrap()));
+            crate::persistence::atomic_write(
+                &pending,
+                &serde_json::to_vec(&operation).unwrap(),
+                0o600,
+            )
+            .unwrap();
+            for _ in 0..2 {
+                drop(
+                    crate::service::Service::bind(root.path(), &root.path().join("recovery.sock"))
+                        .unwrap(),
+                );
+            }
+            assert!(!pending.exists());
+            assert_eq!(
+                fs::read(root.path().join(".messages/state.json")).unwrap(),
+                state
+            );
+            assert!(
+                root.path().join("APPMSG/MAIL").is_file()
+                    && root.path().join("APPMSG/DEFS").is_file()
+                    && root.path().join("QGPL/SECOND").is_file()
+            );
+        }
+    }
+    #[test]
+    fn library_publication_revalidates_inventory_and_keeps_whole_tree_when_pending() {
+        for pending in [false, true] {
+            let (root, _, _) = application_fixture();
+            let out = root.path().join("libraries.json");
+            let saved = capture(root.path(), &out).unwrap();
+            let (package, _, _) = read_package(&out, &saved.sha256).unwrap();
+            fs::rename(root.path().join("APPMSG"), root.path().join(".old-library")).unwrap();
+            fs::rename(
+                root.path().join(".messages"),
+                root.path().join(".old-messages"),
+            )
+            .unwrap();
+            let stage = tempfile::Builder::new()
+                .prefix(".messages-restore-")
+                .tempdir_in(root.path())
+                .unwrap();
+            private_write(&stage.path().join("state.json"), package.state.as_bytes());
+            let files = package
+                .catalog
+                .iter()
+                .filter(|entry| entry.path == "APPMSG" || entry.path.starts_with("APPMSG/"))
+                .collect::<Vec<_>>();
+            let result =
+                crate::service::publish_message_restore(root.path(), stage.path(), &files, || {
+                    if pending {
+                        crate::persistence::atomic_write(
+                            &root.path().join(".catalog-pending/fixture.json"),
+                            b"synthetic competing intent",
+                            0o600,
+                        )?;
+                    } else {
+                        let directory = fs::read_dir(root.path().join(".catalog-stage"))?
+                            .next()
+                            .unwrap()?
+                            .path();
+                        fs::write(directory.join("L0000/STRAY"), b"uncaptured staging drift")?;
+                    }
+                    Ok(())
+                });
+            assert!(result.is_err());
+            drop(stage);
+            assert!(
+                !root.path().join("APPMSG").exists() && !root.path().join(".messages").exists()
+            );
+            let entries = fs::read_dir(root.path().join(".catalog-stage"))
+                .unwrap()
+                .collect::<Vec<_>>();
+            if pending {
+                let kept = entries[0].as_ref().unwrap().path();
+                assert!(kept.join("L0000/MAIL").is_file() && kept.join("L0000/DEFS").is_file());
+                assert_eq!(
+                    fs::read(kept.join("messages/state.json")).unwrap(),
+                    package.state.as_bytes()
+                );
+            } else {
+                assert!(entries.is_empty());
             }
         }
     }

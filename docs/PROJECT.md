@@ -1,5 +1,14 @@
 # Linux/400 — Estado del producto
 
+[D05BN](architecture/D05BN-message-library-restore.md) añade `--restore-libraries`:
+reconstruye bibliotecas privadas referenciadas ausentes con sólo MSGQ/MSGF capturados
+y seleccionados explícitamente, luego mensajes por journal. QSYS independiente;
+existentes/objetos ajenos intactos. No SAVLIB ni contenido no capturado inventado.
+PASS1208Rust/125Python,52checks nativos,223regresiones y RC compuesto9.770s;
+23artefactos restaurados. F05–F13 e ISO/ARM64/full/PG/Oracle siguen parciales.
+GitHub ya funcionó; publicación WIP/develop requiere revisión fresca de cuota y
+remoto. Todo este Cloud; bases/cadenas/evidencia preservadas, sin Andrex.
+
 [D05BM](architecture/D05BM-message-queue-restore.md) añade `restore --restore-msgq`,
 combinable con `--restore-msgf`: recupera MSGQ referenciadas ausentes con carrier
 vacío acreditado y publica mensajes al final del journal. Existentes exactos se

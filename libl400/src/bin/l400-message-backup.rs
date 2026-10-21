@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 #[derive(Parser)]
 #[command(
-    about = "Quiescent messages/waits with referenced MSGQ/MSGF; explicit catalog recovery requires matching libraries"
+    about = "Quiescent messages/waits with referenced MSGQ/MSGF; explicit recovery can recreate referenced private library shells; QSYS must already match"
 )]
 struct Args {
     #[command(subcommand)]
@@ -31,6 +31,9 @@ enum Operation {
         /// Restore absent referenced private empty MSGQs; combine with --restore-msgf as needed.
         #[arg(long)]
         restore_msgq: bool,
+        /// Recover missing referenced private library shells, with only explicitly selected MSGQ/MSGF contents.
+        #[arg(long)]
+        restore_libraries: bool,
         #[arg(long)]
         root: PathBuf,
         #[arg(long)]
@@ -49,7 +52,14 @@ fn main() {
             sha256,
             restore_msgf,
             restore_msgq,
-        } => backup::restore_with_catalog(&root, &input, &sha256, restore_msgf, restore_msgq),
+            restore_libraries,
+        } => {
+            if restore_libraries {
+                backup::restore_with_libraries(&root, &input, &sha256, restore_msgf, restore_msgq)
+            } else {
+                backup::restore_with_catalog(&root, &input, &sha256, restore_msgf, restore_msgq)
+            }
+        }
     };
     match result {
         Ok(summary) => println!(

@@ -1,5 +1,10 @@
 # D05BM — Recuperar MSGQ referenciadas junto con mensajes y MSGF
 
+Continuación: [D05BN](D05BN-message-library-restore.md) permite recuperar de forma
+optativa envoltorios privados de bibliotecas referenciadas. Con sólo las opciones
+MSGQ/MSGF de D05BM sigue requiriéndose su restauración independiente. QSYS permanece
+independiente en todos los recorridos.
+
 El inventario F05/F09 dejaba pendiente restaurar MSGQ antes del componente de
 mensajes. El paquete formato2 ya conserva sus IDs, metadata y hash del carrier.
 Este incremento permite recuperar las MSGQ ausentes cuyo carrier vacío puede

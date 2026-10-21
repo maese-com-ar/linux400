@@ -1,5 +1,60 @@
 # Punto de reanudación
 
+## D05BN — Bibliotecas referenciadas y mensajes,21/10/2026
+
+Base58222139daf8fc7444f842d9236b019f09b15230,tree
+6ce8f4e93977cebd17d22d7be3e86ebd02a9275f,717archivos limpio,ya publicado en WIP.
+[Inventario](f05-f13-circuit-inventory-20261020.md):brecha original F05/F09 de
+bibliotecas faltantes que bloqueaban restore MSGQ/MSGF/mensajes.
+[D05BN](../architecture/D05BN-message-library-restore.md) añade `--restore-libraries`,
+independiente de `--restore-msgq/--restore-msgf`. Reconstruye envoltorios privados
+referenciados con sólo contenido capturado/seleccionado, no SAVLIB. QSYS debe
+coincidir/restaurarse aparte. UID/GID actuales,lib0700/carrier0600,user.l400,*ALL,
+boot/NSS idénticos; sin overwrite/adopción/chown/chmod ni seguridad importada.
+Objetos/bibliotecas existentes y ajenos se conservan. No bytes no capturados ni
+MSGQ no vacías inferidos. Versiones/formato/journal/ABI/Cargo.lock sin cambios.
+
+Un intento RSTMSGLIB mueve subárboles preparados,carriers de bibliotecas existentes
+y.messages al final;FDs/revalidación de inventario/attrs/identidad/*ALL,rebind de
+esperas y recuperación normal del daemon. Pending conserva el árbol. UID/perfil
+reales yjob offline32ceros. Garantía cooperativa,no atomicidad multirename/powerloss.
+
+PASS1208Rust/125Python/fmt/build/Clippy/terminal;21tests backup,cuatro nuevos.
+52checks nativos CLI/C/CL/MSGF1..3/UTF8/espera batch,flags/conflictos/metadata,
+fuente no capturada/objetos existentes,datos/IDs/fechas/autoridad/esperas/retry/
+allocator/audit/reinicio y cuatro cortes sintéticos con replay real/idempotencia.
+223regresiones:62D05BM/44D05BL/34backupMSGF/29backupmensajes/23CRTMSGQ/31audit.
+RC compuesto9.770sPASS:core actual aprobado reutilizado con entradas verificadas,
+Rustdocs y checks RC restantes. Sin fallos de gates de producto.
+
+Nativos23restaurados por bytes/modos/SHA,ZIP55442726bytes SHA
+502e01b55cbc1cf6aa1ff9a0a74d379411b92c498e64a8173df28f1084c9f3cd,
+requiere fullBH7886539d86ec29304ed0bb46a716049bf78b0df601015431f9f78afd3e780d3b.
+Fuente:cierre fullae4+delta,clone/fsck/blobs/modos/SHA/35tests desde checkout
+restaurado;registro externo conserva pruebas ydependencias. No raw intermedio.
+Presupuesto previo79MiBworkspace/880MiBtmp además de reservas256/512.
+Limpieza segura:52662272bytes netos workspace,363rmeta98paquetes/versiones
+regenerados offline/.crate porSHA/exact recovery/leasesreadonly+lockCargo.
+Archivo9563056bytes SHA7f6b100516d033185a121b43a97d4b85356e529ddd3ccb8d57dbf7883bb71c0a
+retenido en/tmp/linux400-message-library-retained-cache-1dclo853,opcional para
+caché;no dependencia de recuperación de producto.114archivos previos enworkspace
+intactos.85rawD07AG/BL/AD/AE redundantes retirados,1031417856bytes tmp;archives/
+bases/cadenas/manifests/evidencia única conservados.729staging nuevos retirados
+tras recovery,119484416bytes no contados doble. Guard de regeneración paró propio
+PG a256MiB;tras41duplicados seguros reanudó mismo target hastaPASS. Conteos20/21
+ynombrelibmd5 corregidos antesdeunlink;359copias reutilizadas+4faltantes;logs intactos.
+
+582/código/historia/bases/cadenas/evidencia preservados;54originales siguen ausentes.
+No ejecutados:ARM64 protegido/RestrictSUIDSGID real/full/LSM/ZFS/cgroups/UID ajeno/
+PG actual/Oracle/LLVM/QEMU/ISO/install/persist/reboot físico/soak/powerloss.
+eBPF opcional sinbpf-linker. F05–F13 parcial;no v2 ni aceptación ISO por suites.
+GitHub401 anterior no vigente:GET200,push582 yPR17body verificados20/10;
+antes de publicar esta tanda revalidar cuota REST/remoto/divergencias/workflows.
+Actions/OCI/storage/DockerHub desconocidos,no billing403 ni CI manual/pago.
+Sólo WIP existente/PR17draft/develop;sin main/merge/force/tags/deploy/Andrex,
+credenciales/acceso/seguridadhost ni elusión de/proc. Trabajo nocturno sin mensajes
+al usuario,con autorización de desarrollo/pruebas y publicación fast-forward.
+
 ## D05BM — Restore MSGQ y mensajes,20/10/2026,sólo local
 
 Base85dca720ca6304b5a9c7ce908daf8f18542b8aff,tree
