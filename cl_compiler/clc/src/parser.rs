@@ -318,6 +318,11 @@ fn parse_command_line(line: &str) -> Result<Command, ParseError> {
             })
             .collect::<Result<_, _>>()?,
     };
+    if command.name == "RETURN" && !command.parameters.is_empty() {
+        return Err(ParseError::new(
+            "RETURN accepts no operands; RTNVAL/value-return ABI is not supported",
+        ));
+    }
     if matches!(command.name.as_str(), "DCL" | "CHGVAR")
         && !matches!(named_param(&command,"VAR"),Some(Value::Variable(name)) if !name.is_empty())
     {
@@ -491,6 +496,20 @@ fn command_from_value(value: &Value) -> Result<Option<Command>, ParseError> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn cl_return_rejects_operands_and_rtnval_with_source_location() {
+        for command in [
+            "RETURN 1",
+            "RETURN RTNVAL(0)",
+            "RETURN VALUE(&A)",
+            "IF COND(1 *EQ 1) THEN(RETURN 0)",
+            "MONMSG MSGID(CPF0006) EXEC(RETURN RTNVAL(1))",
+        ] {
+            let error = parse_file(&format!("PGM\n{command}\nENDPGM\n")).unwrap_err();
+            assert_eq!(error.cpf(), "CPF0006");
+            assert_eq!(error.line(), Some(2));
+        }
+    }
     #[test]
     fn declaration_and_assignment_targets_reject_invalid_forms_with_location() {
         for command in ["DCL", "CHGVAR"] {

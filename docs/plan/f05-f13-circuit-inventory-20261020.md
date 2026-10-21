@@ -105,3 +105,12 @@ el resultado exterior reservado y el siguiente job. Corrupción/I/O/resultados
 inciertos mantienen la barrera. PASS1290Rust/125Python/19nativos y361regresiones/12suites,
 RC10,526s. Frontera de historial sintética con C real, sin afirmar carga16k/ISO/full.
 Cuota/formatos/CMD87 intactos; retención integral, recursos y registry siguen abiertos.
+
+[D07AI](../architecture/D07AI-cl-return.md) cierra otro parcial original F07/R09:
+RETURN local en PGM/módulos CL text-v1, IF/bucles/MONMSG, continuidad del llamador C
+y CPF exacto; operandos inválidos no reemplazan objetos. PASS1294Rust/125Python,
+38controles nativos (incluye8retiros de PGM sintéticos) y368regresiones/10suites.
+RC10,583s y recuperación por componentes en cierre Cloud, nuevoclc1+coldbase5, no SDK27
+completo. No RTNVAL/ILE general/LLVM/RPG/SQL/DSPF/PRTF o aceptación instalada;
+CL completo y el resto de las filas continúan pendientes. Cuotas/remoto se
+revalidan antes de publicar la WIP draft/develop; sin promoción o CI adicional.

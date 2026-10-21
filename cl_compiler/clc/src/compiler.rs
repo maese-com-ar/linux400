@@ -1,5 +1,6 @@
 mod arithmetic;
 mod assignment;
+mod control_flow;
 mod data_area;
 mod fifo;
 mod keyed;
@@ -679,6 +680,9 @@ fn condition_to_c(
 }
 
 fn generate_execution(command: &crate::ast::Command) -> String {
+    if command.name == "RETURN" {
+        return "L400_CL_RETURN();".into();
+    }
     if keyed::projection(command) {
         return keyed::call(command);
     }
@@ -1351,7 +1355,9 @@ fn generate_c_entry(source_path: &str, ast: &crate::ast::Program, entry: Option<
          \n\
          {module_header}\n\
          {}\n\
-         {signature} {{\n{}\n    {prologue}\n    {}\n    {failure_exit};\n}}\n",
+         #define L400_CL_RETURN() return {finish}()\n\
+         {signature} {{\n{}\n    {prologue}\n    {}\n    {failure_exit};\n}}\n\
+         #undef L400_CL_RETURN\n",
         helpers,
         declarations,
         body.join("\n    ")
@@ -1395,6 +1401,11 @@ impl Compiler {
         // 3. Generar código objeto
         #[cfg(feature = "llvm-backend")]
         {
+            if ast.commands.iter().any(|command| command.name == "RETURN") {
+                return Err(
+                    "CL RETURN requires the C backend; LLVM lowering is not implemented".into(),
+                );
+            }
             if crate::logical_values::used(ast) {
                 return Err(
                     "Logical VALUE requires the C backend; LLVM lowering is not implemented".into(),

@@ -1,5 +1,46 @@
 # Punto de reanudación
 
+## D07AI — RETURN local de CL y continuidad del llamador C, 21/10/2026
+
+Base `2ffb17b284077fcd78df18d774eb1ef17a9f1d8d`, tree
+`14faa5596bc979738e6fd33b3fe453ba78a33410`; D05CE publicado y preservado.
+[D07AI](../architecture/D07AI-cl-return.md) cierra un parcial original F07/R09:
+RETURN compilaba, pero CALL intentaba enviarlo al servicio y fallaba CPF9898.
+Ahora completa sólo el PGM o módulo CL text-v1 actual mediante su cierre normal.
+Retorno léxico dentro de IF, DOWHILE/DOUNTIL y bloques MONMSG; handlers EXEC(RETURN)
+manejan CPF y retornan. Módulos devuelven CPF exacto sin cerrar el CALL exterior;
+el llamador C continúa con RPC. Error previo no manejado conserva su fallo.
+Operandos/RTNVAL se rechazan con CPF0006/línea, sin reemplazar bytes/xattrs previos.
+
+PASS: 1294 Rust (cuatro nuevas), 125 Python, formato/build offline/Clippy/terminal;
+310 entradas congeladas, sólo tres archivos CL cambian. PASS: 38 controles nativos,
+incluidos ocho retiros de PGM sintéticos de uso único, más 368 controles de diez
+regresiones. RC compuesto PASS en 10,583 s; restauraciones en el cierre Cloud.
+SDK26 sin cambio y overlay clc1; cinco dependencias anteriores se rehidratan del
+ZIP D05CE para probar el mismo circuito con SDK6 privado desde archivos. No se
+suman casos por repetirlo ni se afirma segunda restauración completa de SDK27.
+Fuente por delta y nuevo worktree del almacén independiente D05CC; conservar
+almacén, fullbase y deltas, sin otro clon completo ni alterar sus estados previos.
+
+Antes de editar: recuperación neta 136110080 bytes workspace y 442761216 bytes /tmp,
+54 SDK duplicados y caché rlib inactiva exacta en nuevo archivo y restauración con
+dos enlaces. 165 comprimidos previos preservados; leases exclusivos/flock/journal.
+Corte de capacidad del fixture conservado; ocho PGMs sintéticos propios sin uso
+retirados con leases y fuentes/metadata/logs/hashes preservados, devolviendo los
+340979712 bytes ocupados por esa ejecución. Nuevo fixture retira PGMs de uso único
+por DLTOBJ después del CALL síncrono y conserva fuentes. Se corrigió además una
+compilación prematura del llamador C sin MODULE; no se relajaron warnings o linker.
+Presupuesto 80/528 MiB y reservas fijas 256/512 MiB; recuperación por componentes
+requiere menos espacio que otra copia completa. Detalle exacto en cierre Cloud.
+
+Sin RTNVAL/ABI de valor, LEAVE/ITERATE/GOTO, LLVM aceptado o ampliación v2. CMD87,
+scheduler16, C ABI/protocolo/policy2.6/formatos/lockfile y límites CALL intactos.
+Publicación sólo en WIP original y PR17 draft/develop, tras revalidar cuotas/remoto,
+sin CI nuevo, merge, tags o deploy. ARM64 protegido/RestrictSUIDSGID, PG actual,
+Oracle/full/cgroups/multiUID/ISO instalada, migración y otros gaps F05–F13 pendientes.
+Métricas host NULL sin fuente permitida; no /proc ni acceso/credenciales/permisos
+nuevos, Andrex o producción. Últimos SHA y resultado de publicación en cierre Cloud.
+
 ## D05CE — Rechazo de cuota batch sin perder resultados ni bloquear otros jobs, 21/10/2026
 
 Base `0c56903162af0bc1f4f9ab5144de0ec900f03261`, tree

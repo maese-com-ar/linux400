@@ -1,3 +1,12 @@
+[D07AI](architecture/D07AI-cl-return.md) implementa RETURN sin operandos como
+salida local del PGM o módulo CL text-v1 actual, también en IF/bucles/MONMSG.
+El llamador C continúa y conserva CPF; operandos/RTNVAL inválidos se rechazan
+antes de sustituir objetos. PASS: 1294 Rust, 125 Python, 38 controles nativos
+(incluidos ocho retiros de PGM sintéticos), 368 controles de diez regresiones;
+RC compuesto 10,583 s; recuperación por componentes en el cierre Cloud. Sólo clc cambia: nuevo
+clc1 más cinco dependencias restauradas del ZIP anterior, sin otra copia SDK27.
+CMD87/ABI/formatos/lockfile intactos. CL completo, LLVM y aceptación ISO/full pendientes.
+
 [D05CE](architecture/D05CE-batch-quota-isolation.md) evita que un rechazo de
 intent por cuota del historial, validado antes del efecto, pierda el resultado
 CALL reservado y bloquee todo el supervisor batch. Sólo ese rechazo interno
