@@ -50,7 +50,7 @@ def main():
         with PrivateRuntime(binaries, batch_execution_seconds=45) as runtime:
             call = runtime.call
             cmd = runtime.root / 'QSYS/DSPPOLICY'
-            check('bootstrap catalogs runtime-only prompt and schema85', os.getxattr(cmd, 'user.l400.cmd.schema') == b'85' and runtime.prompted('DSPPOLICY') == ['SCOPE(*RUNTIME)'])
+            check('bootstrap catalogs runtime-only prompt and schema86', os.getxattr(cmd, 'user.l400.cmd.schema') == b'86' and runtime.prompted('DSPPOLICY') == ['SCOPE(*RUNTIME)'])
             initial_state = runtime.state()
             result = call('DSPPOLICY')
             values = settings(result)

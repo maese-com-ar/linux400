@@ -1,5 +1,15 @@
 # F05 — Matriz de DTAQ cloud, 2026-10-11
 
+Continuación21/10/2026: [D05BZ](../architecture/D05BZ-interactive-session-inventory.md)
+completa descubrimiento→selección→consulta del historial interactivo propio sin
+conocer IDs porfilesystem.SESSION(*ALL) lista128filas propias con ordinal fresco;
+OPEN/CLOSED/FAILED yEVENTS/PENDING son observaciones,no procesos/recibos.CMD86,
+bootstrap explícito IDpreservado yautoridad/identidadactual;datos inseguros sin
+filas parciales.Historia1/2/scheduler16/CABI/policy sin cambio.PASS1268Rust,
+125Python,28nativos,1121checks26regresiones/RC10.523s; SDK27restaurados
+con mismo28PASS, cierre fuente independiente.Sin purga,registry
+completo,multiUID/full/cgroups/ISO oaceptación total.
+
 Continuación21/10/2026: [D05BY](../architecture/D05BY-active-catalog-contention.md)
 reproduce CPF3202 en CWAIT10 con CPYOBJ64miembros y corrige adquisición antes de
 efectos: WAIT único, asociación+CALL bajo host/CLS capturado y escrituras con

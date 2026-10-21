@@ -60,7 +60,7 @@ def main():
             def view(name='BOUND', *extra, success=True):return call('DSPPGM', f'PGM(QGPL/{name})', *extra, success=success)
 
             params = runtime.metadata('DSPPGM'); cmd = runtime.root / 'QSYS/DSPPGM'
-            check('schema85 prompt exposes explicit PGM and captured-only DETAIL default', os.getxattr(cmd, 'user.l400.cmd.schema') == b'85' and [p['PARAMETER'] for p in params] == ['PGM', 'DETAIL'] and params[1]['DEFAULT'] == '*BINDING')
+            check('schema86 prompt exposes explicit PGM and captured-only DETAIL default', os.getxattr(cmd, 'user.l400.cmd.schema') == b'86' and [p['PARAMETER'] for p in params] == ['PGM', 'DETAIL'] and params[1]['DEFAULT'] == '*BINDING')
             source('CLMOD', CL, 'CLP'); source('APIDEF', HEADER); source('MAIN', MAIN); source('VALUE', '#define VALUE 42\n'); source('CMOD', '#include "VALUE"\nint answer(void){return VALUE;}\n')
             call('CRTCLMOD', 'MODULE(QGPL/CLMOD)', 'SRCFILE(QGPL/VSRC)', 'SRCMBR(CLMOD)', 'ENTRY(L400CL_VIEW)')
             call('CRTCMOD', 'MODULE(QGPL/CMOD)', 'SRCFILE(QGPL/VSRC)', 'SRCMBR(CMOD)', 'INCSRCFILE(QGPL/VSRC)', 'INCSRCMBR(VALUE)')
@@ -138,7 +138,7 @@ int main(void){const unsigned char cmd[]="DSPPGM PGM(QGPL/BOUND)";unsigned char 
                 for key, value in library_attrs.items():os.setxattr(library, key, value)
             os.setxattr(cmd, 'user.l400.cmd.schema', b'77')
             try:check('stale compiled command metadata denies without auto-bootstrap or repair', not view(success=False).get('tables') and os.getxattr(cmd, 'user.l400.cmd.schema') == b'77')
-            finally:os.setxattr(cmd, 'user.l400.cmd.schema', b'85')
+            finally:os.setxattr(cmd, 'user.l400.cmd.schema', b'86')
             for name, kind in [('SYM', 'symlink'), ('HARD', 'hardlink'), ('PIPE', 'fifo'), ('BIG', 'sparse')]:
                 path = runtime.root / 'QGPL' / name
                 if kind == 'symlink':path.symlink_to(program)

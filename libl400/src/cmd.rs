@@ -18,7 +18,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 85;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 86;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -3209,21 +3209,21 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "L400DSPSESSIONLOG",
-        text: "Read own durable interactive command observations; not effect receipts or numeric severity",
+        text: "Discover own durable interactive histories or read command observations; not process liveness or effect receipts",
         authority: "Current authenticated NSS UID/profile must match historical owner",
         parameters: &[
             CommandParameter {
                 name: "SESSION",
                 type_: "CHAR",
                 required: false,
-                values: "*CURRENT or exact authenticated session ID",
+                values: "*CURRENT|*ALL own history inventory|exact authenticated session ID",
                 default: "*CURRENT",
             },
             CommandParameter {
                 name: "FROM",
                 type_: "UINT",
                 required: false,
-                values: "positive event sequence",
+                values: "positive event sequence; SESSION(*ALL): positive row ordinal in a fresh view",
                 default: "1",
             },
             CommandParameter {

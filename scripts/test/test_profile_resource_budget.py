@@ -99,7 +99,7 @@ def main():
             def release():
                 call("SNDDTAQ", "DTAQ(QGPL/PROFREL)", "DATAHEX(01)")
             params = {p["PARAMETER"]: p for p in runtime.metadata("L400CHGBUD")}
-            check("metadata85 explicitly exposes profile scope and optional reviewed UID", os.getxattr(runtime.root / "QSYS/L400CHGBUD", "user.l400.cmd.schema") == b"85" and "*USRPRF" in params["SCOPE"]["VALUES"] and params["UID"]["REQUIRED"] == "false" and params["MAXACTIVE"]["DEFAULT"] == "*KEEP")
+            check("metadata85 explicitly exposes profile scope and optional reviewed UID", os.getxattr(runtime.root / "QSYS/L400CHGBUD", "user.l400.cmd.schema") == b"86" and "*USRPRF" in params["SCOPE"]["VALUES"] and params["UID"]["REQUIRED"] == "false" and params["MAXACTIVE"]["DEFAULT"] == "*KEEP")
             viewed = call("L400DSPBUD", *target)
             check("read-only review returns observed UID before explicit configuration", row(viewed, 1)["UID"] == str(uid) and row(viewed)["ASMB"] is None)
             state_path = runtime.root / ".scheduler/state.json"

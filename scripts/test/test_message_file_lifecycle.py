@@ -50,7 +50,7 @@ def main():
             saved=snapshot(q);copy(name,target,success=False);copy(name,f'NO{i}','DATA(*NO)',success=False)
             check(f'format{i+1} collision and DATA NO preserve namespaces and source',snapshot(q)==saved and snapshot(p)==before and not (root/f'NO{i}').exists())
             copies[target]=saved
-        check('current metadata85 unchanged for existing commands',all(os.getxattr(rt.root/'QSYS'/n,'user.l400.cmd.schema')==b'85' for n in ['CPYOBJ','CHKOBJINT','CRTMSGF']))
+        check('current metadata85 unchanged for existing commands',all(os.getxattr(rt.root/'QSYS'/n,'user.l400.cmd.schema')==b'86' for n in ['CPYOBJ','CHKOBJINT','CRTMSGF']))
         call('CPYOBJ','OBJ(QGPL/FILE0)','TOOBJ(QGPL/ANYCOPY)');call('CHKOBJINT','OBJ(QGPL/ANYCOPY)')
         check('default ALL selection routes MSGF lifecycle',os.getxattr(root/'ANYCOPY',ATTR)==raw_formats[0])
         before=snapshot(root/'FILE0');copy('FILE0','STALE','OBJID(stale)',success=False);integrity('FILE0','OBJID(stale)',success=False);integrity('FILE0','REPAIR(*YES)',success=False)

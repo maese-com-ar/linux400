@@ -1,3 +1,13 @@
+[D05BZ](architecture/D05BZ-interactive-session-inventory.md) completa el
+descubrimiento de historiales interactivos propios tras reconectar mediante
+L400DSPSESSIONLOG SESSION(*ALL),128filas/ordinal fresco yselección deID existente.
+UID/perfil actual,definiciónCMD86 yautoridad fresca,validación decontenedor/páginas,
+sin tabla parcial oadopción.OPEN no certifica proceso vivo ni resuelve intenciones.
+PASS1268Rust/125Python/28nativos/1121checks26regresiones yRC10.523s.
+SDK27 restaurados con el mismo28PASS; cierre fuente independiente.
+Historia1/2,scheduler16,CABI/policy sin cambios. Retención,registry multiusuario
+completo,recursos físicos yaceptación instalada siguen abiertos.
+
 [D05BY](architecture/D05BY-active-catalog-contention.md) corrige contención
 transitoria de catálogo con C activo, recepción DTAQ con WAIT y asociación batch.
 La adquisición consume el presupuesto único; fuente/objeto espera hasta1s antes

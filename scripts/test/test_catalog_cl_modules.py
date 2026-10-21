@@ -85,7 +85,7 @@ def main():
                 return f'MIXED-VALUE={number}' in text and 'ñá東京' in text and '-9007199254740992.03' in text and 'DEFAULT' in text
 
             params = runtime.metadata('CRTCLMOD'); keys = [p['PARAMETER'] for p in params]
-            check('current schema85 prompts required CL MODULE/source/ENTRY without C includes or PGM', os.getxattr(runtime.root / 'QSYS/CRTCLMOD', 'user.l400.cmd.schema') == b'85' and keys == ['MODULE', 'SRCFILE', 'SRCMBR', 'ENTRY', 'REPLACE', 'TEXT', 'OUTPUT', 'OUTQ'] and all(p['REQUIRED'] == 'true' for p in params[:4]))
+            check('current schema86 prompts required CL MODULE/source/ENTRY without C includes or PGM', os.getxattr(runtime.root / 'QSYS/CRTCLMOD', 'user.l400.cmd.schema') == b'86' and keys == ['MODULE', 'SRCFILE', 'SRCMBR', 'ENTRY', 'REPLACE', 'TEXT', 'OUTPUT', 'OUTQ'] and all(p['REQUIRED'] == 'true' for p in params[:4]))
             source('FIRST', TYPED); source('SECOND', SECOND); source('MAIN', MAIN, 'C'); source('CVALUE', 'int c_value(void){return 40;}\n', 'C')
             call('CRTCLMOD', *runtime.prompted('CRTCLMOD', MODULE='QGPL/FIRST', SRCFILE='QGPL/MSRC', SRCMBR='FIRST', ENTRY='L400CL_FIRST'))
             clmodule('SECOND', 'SECOND', 'L400CL_SECOND'); call('CRTCMOD', 'MODULE(QGPL/CVALUE)', 'SRCFILE(QGPL/MSRC)', 'SRCMBR(CVALUE)')

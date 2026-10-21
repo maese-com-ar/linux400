@@ -329,6 +329,129 @@ impl Manager {
         h.closure = Some(clean);
         self.write(&mut s, &h)
     }
+    // The caller holds state: starts/events/closure cannot change this local view.
+    // This is discovery of durable observations, never a process registry.
+    fn inventory(&self, session: &Session, from: u64) -> io::Result<Response> {
+        super::command_catalog::authorize_compiled(session, "L400DSPSESSIONLOG")?;
+        let mut ids = BTreeSet::new();
+        let mut archived: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        let mut page_count = 0;
+        for entry in fs::read_dir(&self.directory)? {
+            if crate::cancellation::requested() {
+                return Err(invalid("Session inventory cancelled before publication"));
+            }
+            let entry = entry?;
+            if entry.file_name() == ".runtime.lock" {
+                continue;
+            }
+            let name = entry
+                .file_name()
+                .into_string()
+                .map_err(|_| invalid("Invalid interactive history filename"))?;
+            let id = name
+                .strip_suffix(".json")
+                .ok_or_else(|| invalid("Unexpected interactive history entry"))?;
+            if let Some((owner, page)) = id.split_once(".page-") {
+                crate::scheduler::SessionId::try_from(owner.to_string()).map_err(invalid)?;
+                let page = page.parse::<usize>().map_err(invalid)?;
+                if page >= MAX_PAGES - 1 || id != format!("{owner}.page-{page:04}") {
+                    return Err(invalid("Invalid interactive history page filename"));
+                }
+                page_count += 1;
+                if page_count > MAX_SESSIONS * (MAX_PAGES - 1) {
+                    return Err(invalid("Interactive history page capacity exceeded"));
+                }
+                archived.entry(owner.into()).or_default().push(page);
+            } else {
+                crate::scheduler::SessionId::try_from(id.to_string()).map_err(invalid)?;
+                ids.insert(id.to_string());
+                if ids.len() > MAX_SESSIONS {
+                    return Err(invalid("Interactive history session capacity exceeded"));
+                }
+            }
+        }
+        if archived.keys().any(|id| !ids.contains(id)) {
+            return Err(invalid("Interactive history page has no owner header"));
+        }
+        let mut rows = Vec::new();
+        let mut visible = 0u64;
+        for id in ids {
+            if crate::cancellation::requested() {
+                return Err(invalid("Session inventory cancelled before publication"));
+            }
+            let h = self.read(&id)?;
+            if let Some(pages) = archived.get(&id) {
+                for page in pages {
+                    pages::verify_entry(self, &h, *page)?;
+                }
+            }
+            if h.uid != session.peer.uid || h.profile != session.context.identity.profile {
+                continue;
+            }
+            visible += 1;
+            if visible < from {
+                continue;
+            }
+            let resolved: BTreeSet<_> = h
+                .events
+                .iter()
+                .filter(|e| e.code.is_some())
+                .map(|e| e.request)
+                .collect();
+            let pending = h
+                .events
+                .iter()
+                .filter(|e| e.code.is_none() && !resolved.contains(&e.request))
+                .count();
+            rows.push(vec![
+                Some(id),
+                Some(h.uid.to_string()),
+                Some(h.profile),
+                Some(
+                    match h.closure {
+                        None => "OPEN",
+                        Some(true) => "CLOSED",
+                        Some(false) => "FAILED",
+                    }
+                    .into(),
+                ),
+                Some(h.events.len().to_string()),
+                Some(pending.to_string()),
+            ]);
+            if rows.len() > QUERY_ROWS {
+                break;
+            }
+        }
+        let more = rows.len() > QUERY_ROWS;
+        rows.truncate(QUERY_ROWS);
+        let returned = rows.len();
+        let next = if more {
+            format!("; next FROM({})", from + QUERY_ROWS as u64)
+        } else {
+            String::new()
+        };
+        // Preserve the current-identity/compiled-definition boundary even after a
+        // potentially long read. A rejected view publishes no partial rows.
+        super::command_catalog::authorize_compiled(session, "L400DSPSESSIONLOG")?;
+        if crate::cancellation::requested() {
+            return Err(invalid("Session inventory cancelled before publication"));
+        }
+        Ok(Response {
+            tables: vec![ResultTable {
+                columns: ["SESSION", "UID", "PROFILE", "CLOSURE", "EVENTS", "PENDING"]
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect(),
+                rows,
+            }],
+            ..Response::status(
+                "CPF0000",
+                format!(
+                    "Own durable interactive histories, ordered by SESSION; OPEN does not prove liveness; FROM is a positive row ordinal in this fresh view, not a cross-request snapshot; returned {returned}, page limit {QUERY_ROWS}{next}"
+                ),
+            )
+        })
+    }
     pub(super) fn query(&self, session: &Session, raw: &str) -> io::Result<Response> {
         let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
         if fields
@@ -369,6 +492,16 @@ impl Manager {
             .lock()
             .map_err(|_| invalid("Interactive history lock unavailable"))?;
         self.healthy(&s)?;
+        if id == "*ALL" {
+            if class != "*ALL" {
+                return Err(invalid(
+                    "SESSION(*ALL) requires CLASS(*ALL); select an exact session for event classification",
+                ));
+            }
+            let response = self.inventory(session, from)?;
+            self.healthy(&s)?;
+            return Ok(response);
+        }
         let h = self.read(id)?;
         if h.uid != identity.uid || h.profile != identity.profile {
             return Err(io::Error::new(
@@ -905,6 +1038,162 @@ mod tests {
                 .unwrap()
                 .message
                 .contains("closure=OPEN")
+        );
+    }
+    #[test]
+    fn session_inventory_discovers_own_closure_and_unresolved_observation_without_mutation() {
+        let (_root, manager, session) = fixture();
+        manager.command_event(&session, "CALL", None, None).unwrap();
+        manager.finish(&session, true).unwrap();
+        let current = Session::create(&session.context.root, session.peer, None).unwrap();
+        manager.start(&current).unwrap();
+        let old_bytes = fs::read(manager.path(&session.job_id).unwrap()).unwrap();
+        let response = manager.query(&current, "SESSION(*ALL)").unwrap();
+        assert_eq!(response.tables[0].rows.len(), 2);
+        assert_eq!(
+            response.tables[0].columns,
+            ["SESSION", "UID", "PROFILE", "CLOSURE", "EVENTS", "PENDING"]
+        );
+        let old = response.tables[0]
+            .rows
+            .iter()
+            .find(|r| r[0].as_deref() == Some(session.job_id.as_str()))
+            .unwrap();
+        assert_eq!(old[3].as_deref(), Some("CLOSED"));
+        assert_eq!(old[4].as_deref(), Some("1"));
+        assert_eq!(old[5].as_deref(), Some("1"));
+        assert!(response.message.contains("not prove liveness"));
+        assert_eq!(
+            fs::read(manager.path(&session.job_id).unwrap()).unwrap(),
+            old_bytes
+        );
+        assert_eq!(
+            manager
+                .query(
+                    &current,
+                    &format!("SESSION({}) CLASS(*PENDING)", session.job_id)
+                )
+                .unwrap()
+                .tables[0]
+                .rows
+                .len(),
+            1
+        );
+    }
+    #[test]
+    fn session_inventory_is_bounded_and_pages_only_current_owned_ids() {
+        let (_root, manager, session) = fixture();
+        {
+            let mut state = manager.state.lock().unwrap();
+            let mut history = manager.read(&session.job_id).unwrap();
+            history.closure = Some(true);
+            for number in 1..=130 {
+                history.session =
+                    crate::scheduler::SessionId::try_from(format!("{number:032x}")).unwrap();
+                manager.write(&mut state, &history).unwrap();
+                state.count += 1;
+            }
+            history.session =
+                crate::scheduler::SessionId::try_from(format!("{:032x}", 131)).unwrap();
+            history.uid = session.peer.uid.wrapping_add(1);
+            history.profile = "SYNTHETIC".into();
+            manager.write(&mut state, &history).unwrap();
+            state.count += 1;
+        }
+        let first = manager.query(&session, "SESSION(*ALL)").unwrap();
+        let next = manager.query(&session, "SESSION(*ALL) FROM(129)").unwrap();
+        assert_eq!(first.tables[0].rows.len(), 128);
+        assert_eq!(next.tables[0].rows.len(), 3);
+        assert!(first.message.contains("next FROM(129)"));
+        let ids: BTreeSet<_> = first.tables[0]
+            .rows
+            .iter()
+            .chain(&next.tables[0].rows)
+            .map(|r| r[0].clone().unwrap())
+            .collect();
+        assert_eq!(ids.len(), 131);
+        assert!(!ids.contains(&format!("{:032x}", 131)));
+        assert!(manager.query(&session, "SESSION(*ALL) FROM(0)").is_err());
+        assert!(
+            manager
+                .query(&session, "SESSION(*ALL) CLASS(*ERROR)")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn session_inventory_revalidates_identity_and_compiled_definition_without_repair() {
+        let (root, manager, mut session) = fixture();
+        let cmd = root.path().join("QSYS/L400DSPSESSIONLOG");
+        let before = fs::read(manager.path(&session.job_id).unwrap()).unwrap();
+        let version = xattr::get(&cmd, "user.l400.cmd.schema").unwrap().unwrap();
+        xattr::set(&cmd, "user.l400.cmd.schema", b"85").unwrap();
+        assert!(manager.query(&session, "SESSION(*ALL)").is_err());
+        assert_eq!(
+            xattr::get(&cmd, "user.l400.cmd.schema").unwrap().as_deref(),
+            Some(b"85".as_slice())
+        );
+        xattr::set(&cmd, "user.l400.cmd.schema", &version).unwrap();
+        assert_eq!(
+            manager.query(&session, "SESSION(*ALL)").unwrap().tables[0]
+                .rows
+                .len(),
+            1
+        );
+        session.context.identity.profile = "FORGED".into();
+        assert!(manager.query(&session, "SESSION(*ALL)").is_err());
+        assert_eq!(
+            fs::read(manager.path(&session.job_id).unwrap()).unwrap(),
+            before
+        );
+    }
+    #[test]
+    fn session_inventory_counts_and_validates_archived_pages_without_resolving_intents() {
+        let (root, manager, session) = fixture();
+        {
+            let mut state = manager.state.lock().unwrap();
+            let mut h = manager.read(&session.job_id).unwrap();
+            h.events = (1..=MAX_EVENTS as u64 + 1)
+                .map(|n| Event {
+                    sequence: n,
+                    request: n,
+                    command: "CALL".into(),
+                    depth: 0,
+                    code: None,
+                    reference: None,
+                })
+                .collect();
+            manager.write(&mut state, &h).unwrap();
+        }
+        let response = manager.query(&session, "SESSION(*ALL)").unwrap();
+        assert_eq!(response.tables[0].rows[0][3].as_deref(), Some("OPEN"));
+        assert_eq!(response.tables[0].rows[0][4].as_deref(), Some("1025"));
+        assert_eq!(response.tables[0].rows[0][5].as_deref(), Some("1025"));
+        let page = root
+            .path()
+            .join(".interactive-logs")
+            .join(format!("{}.page-0000.json", session.job_id));
+        let mut bytes = fs::read(&page).unwrap();
+        bytes[0] ^= 1;
+        fs::write(&page, &bytes).unwrap();
+        assert!(manager.query(&session, "SESSION(*ALL)").is_err());
+        assert_eq!(fs::read(page).unwrap(), bytes);
+    }
+    #[test]
+    fn session_inventory_cancellation_and_unexpected_entries_never_publish_partial_view() {
+        let (root, manager, session) = fixture();
+        let before = fs::read(manager.path(&session.job_id).unwrap()).unwrap();
+        let flag = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        assert!(
+            crate::cancellation::scope(flag, || manager.query(&session, "SESSION(*ALL)")).is_err()
+        );
+        let extra = root.path().join(".interactive-logs/unexpected");
+        fs::write(&extra, b"synthetic unknown fixture").unwrap();
+        assert!(manager.query(&session, "SESSION(*ALL)").is_err());
+        assert_eq!(fs::read(extra).unwrap(), b"synthetic unknown fixture");
+        assert_eq!(
+            fs::read(manager.path(&session.job_id).unwrap()).unwrap(),
+            before
         );
     }
 }

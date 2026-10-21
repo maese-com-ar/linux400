@@ -1,5 +1,53 @@
 # Punto de reanudación
 
+## D05BZ — Descubrir historiales interactivos propios, local21/10/2026
+
+Base `dccf3603e0ec8d6201a5ff1cd6425906ff250352`, tree
+`40a0d029b642fcbfda8048d089dc7aa5126c4449`,739archivos anteriores preservados.
+[D05BZ](../architecture/D05BZ-interactive-session-inventory.md) cierra la brecha
+F05/F08 de descubrimiento→selección→consulta histórica propia tras reconectar.
+L400DSPSESSIONLOG SESSION(*ALL) lista sólo UID/perfil NSS actual,128filas por
+página ordenadas por ID; FROM positivo es ordinal de una vista fresca, sin
+snapshot entre pedidos. CLASS sólo*ALL en inventario; ID exacto conserva eventos
+FROMsecuencia/clasificación. OPEN/CLOSED/FAILED son observaciones de cierre,
+no vida del proceso; EVENTS/PENDING no resuelven intenciones ni son recibos.
+El query propio continúa registrándose; no muta historiales seleccionados.
+
+Inventario acotado/nombres/páginas/ownership físico y contenido se validan; no
+adopta ni limpia material desconocido. Identidad/grupos/*USE/definición compilada
+se revalidan al entrar y antes de devolver; corrupto/unsafe/cancel/pending falla
+sin tabla parcial. CMD86 expone el modo; bootstrap explícito preserva ID y
+actualiza metadata, el inventario rechaza85 sin reparar. Historia1/2,scheduler16,
+transporte1/CABI/policy2.6,Cargo.lock/dependencias no cambian.
+
+PASS1268Rust/125Python/fmt/build offline/Clippy estricto/terminal,cincoRust nuevas
+incluidas; dos fallaron antes del producto por ID*ALLinválido.28checks nativos
+actualUID privado descubren/seleccionan historial,C llama al modo nuevo al depth1,
+cierre/reconexión/bootstrap/reinicio,privacidad,contratos inválidos e integridad.
+OPEN frío ypropietario almacenado distinto son fixtures sintéticos,sin crash o
+UIDajeno real. Fallos de fixture preservados:SNDPGMMSG incompleto CExit7 sinCPF
+exacto,WRKSYSSTS no disponible enservicio CExit7/9898,tablavacía omitida porwire.
+El fixture final usa el inventario desde C sin ampliar timeouts. No se declara
+WRKSYSSTS implementado. Expectativas positivas CMD se actualizan a86; dos strings
+JSON85 omitidos se corrigieron sin repetir18suites ya aprobadas. PASS1121checks/26suites, incluidos36checks de contención activaD05BY; RC
+compuesto10.523s con307entradas core reutilizadas sin cambios. SDK27 restaurados
+byte/modo/SHA y mismo28PASS en4.327s sin rebuild; cierre fuente independiente.
+
+Se liberaron463302656bytes/tmp de30duplicados exactos archivados y en desuso:
+27SDK recuperadosD05BY más3bundles extraídos.152comprimidos previos,bases/cadenas,
+fuentes/Gitobjects/refs/historia/config intactos; clones autosuficientes yfsck.
+30leases antes del primer unlink yflockCargo; para futurofetch rehidratar sólo
+el miembro exacto de la base comprimida. No nuevascopias durante limpieza.
+Reservas256/512MiB ypresupuesto80/720 financiados antes del código.
+
+Nueve commits previos locales preservados, sin GitHubreintento trasGETPR17HTTP401
+21Oct03:07/PATCHdependiente; último push514c03:05:29. CuerpoPRcongelado intacto,
+últimaobservación draft/develop; remoto/cuotas actuales desconocidos. NoAndrex,
+producción,accesos/credenciales/permisos nuevos,gastos,merge,tags,release,deploy
+niCI manual. Sinretención/purga ni registrycompleto,aceptaciónISO/ARM64real/full/
+cgroups/multiUID/OraclePGexternos/reboot/powerloss/migración/soak;F05–F13 parcial.
+Toolchain1.99.0 y excepciones previas sin declarar actualización estable remota.
+
 ## D05BY — Catálogo y C activos con espera acotada, local21/10/2026
 
 Base `c45e28c8a62a30836649688556b27b51e93781fe`, tree
