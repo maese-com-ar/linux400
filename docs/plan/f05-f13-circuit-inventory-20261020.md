@@ -98,3 +98,10 @@ integridad física, propiedad y resultados reservados. PASS1287Rust/125Python,
 registry/recursos físicos y aceptación instalada siguen abiertos. GitHub revalidado
 15:13UTC21/10: el401 previo es histórico; publicación WIP/develop sólo tras cierre
 probado y recuperación, con refs/cuotas/SHA verificados y sin CI adicional.
+
+[D05CE](../architecture/D05CE-batch-quota-isolation.md) corrige el aislamiento del
+rechazo de cuota batch: antes del efecto no marca incertidumbre global y conserva
+el resultado exterior reservado y el siguiente job. Corrupción/I/O/resultados
+inciertos mantienen la barrera. PASS1290Rust/125Python/19nativos y361regresiones/12suites,
+RC10,526s. Frontera de historial sintética con C real, sin afirmar carga16k/ISO/full.
+Cuota/formatos/CMD87 intactos; retención integral, recursos y registry siguen abiertos.

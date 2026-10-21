@@ -1613,7 +1613,10 @@ impl Manager {
                 },
             )
         })();
-        if result.is_err() {
+        let refused_before_dispatch = request.is_none()
+            && response.is_none()
+            && result.as_ref().is_err_and(log::admission_refused);
+        if result.is_err() && !refused_before_dispatch {
             control.log_failed.store(true, Ordering::Release);
             self.worker_failed.store(true, Ordering::Release);
         }
@@ -1665,6 +1668,189 @@ mod execution_lifecycle_tests;
 #[cfg(test)]
 mod tests {
 
+    fn quota_fixture() -> (tempfile::TempDir, Arc<Manager>, Session, u64) {
+        use sha2::{Digest, Sha256};
+        let (root, manager, mut session) = fixture();
+        let number = submit(&manager, &session, "TRUE");
+        let job = locked(&manager.store)
+            .unwrap()
+            .claim_next()
+            .unwrap()
+            .unwrap();
+        manager
+            .bind_worker(&session, &job, &RwLock::new(()), None)
+            .unwrap();
+        session.batch = Some(manager.clone());
+        session.control = Some(Control::new(manager.store.clone(), number));
+        assert_eq!(
+            manager.command_event(&session, "CALL", None, None).unwrap(),
+            1
+        );
+        let mut events = vec![log::Event {
+            sequence: 1,
+            request: 1,
+            command: "CALL".into(),
+            depth: 0,
+            code: None,
+            reference: None,
+        }];
+        for i in 0..8191u64 {
+            let request = 2 * i + 2;
+            events.push(log::Event {
+                sequence: request,
+                request,
+                command: "DSPLIBL".into(),
+                depth: 1,
+                code: None,
+                reference: None,
+            });
+            events.push(log::Event {
+                sequence: request + 1,
+                request,
+                command: "DSPLIBL".into(),
+                depth: 1,
+                code: Some("CPF0000".into()),
+                reference: None,
+            });
+        }
+        #[derive(serde::Serialize)]
+        struct FixturePage<'a> {
+            version: u32,
+            job: u64,
+            session: &'a str,
+            number: usize,
+            events: &'a [log::Event],
+        }
+        let mut pages = vec![];
+        for index in 0..15 {
+            let data = serde_json::to_vec(&FixturePage {
+                version: 1,
+                job: number,
+                session: &session.job_id,
+                number: index,
+                events: &events[index * 1024..(index + 1) * 1024],
+            })
+            .unwrap();
+            let digest = Sha256::digest(&data)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>();
+            crate::persistence::atomic_write(
+                &root.path().join(format!(
+                    ".scheduler/logs/{number}.events.page-{index:04}.json"
+                )),
+                &data,
+                0o600,
+            )
+            .unwrap();
+            pages.push(serde_json::json!({"sha256":digest}));
+        }
+        let header = serde_json::to_vec(&serde_json::json!({"version":2,"number":number,"session":session.job_id,"events":events[15*1024..],"pages":pages})).unwrap();
+        crate::persistence::atomic_write(
+            &root
+                .path()
+                .join(format!(".scheduler/logs/{number}.events.json")),
+            &header,
+            0o600,
+        )
+        .unwrap();
+        (root, manager, session, number)
+    }
+    #[test]
+    fn batch_quota_isolation_refusal_has_no_effect_and_keeps_reserved_outer_result() {
+        let (root, manager, mut session, number) = quota_fixture();
+        let path = root
+            .path()
+            .join(format!(".scheduler/logs/{number}.events.json"));
+        let before = fs::read(&path).unwrap();
+        let response = execute_request(
+            &mut session,
+            Request {
+                version: PROTOCOL_VERSION,
+                command: "CRTLIB".into(),
+                arguments: vec!["LIB(NOEFFECT)".into()],
+                structured: true,
+            },
+            &RwLock::new(()),
+            None,
+        );
+        assert_eq!(response.code, "CPF9898");
+        assert!(response.message.contains("capacity reached"));
+        assert!(!root.path().join("NOEFFECT").exists());
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert!(
+            manager.require_worker_health().is_ok(),
+            "A known pre-effect quota refusal must not poison other jobs"
+        );
+        assert!(
+            !session
+                .control
+                .as_ref()
+                .unwrap()
+                .log_failed
+                .load(Ordering::Acquire)
+        );
+        manager
+            .command_event(
+                &session,
+                "CALL",
+                Some(1),
+                Some(&Response::status(
+                    "CPF0001",
+                    "program handled quota refusal",
+                )),
+            )
+            .unwrap();
+        let id = crate::scheduler::SessionId::try_from(session.job_id.clone()).unwrap();
+        let all = log::events(root.path(), number, &id).unwrap();
+        assert_eq!(all.len(), 16384);
+        assert_eq!(all.last().unwrap().request, 1);
+        assert_eq!(all.last().unwrap().code.as_deref(), Some("CPF0001"));
+        assert!(all.iter().all(|e| e.command != "CRTLIB"));
+    }
+    #[test]
+    fn batch_quota_isolation_corrupt_history_keeps_global_uncertainty_barrier() {
+        let (root, manager, mut session, number) = quota_fixture();
+        let page = root
+            .path()
+            .join(format!(".scheduler/logs/{number}.events.page-0000.json"));
+        let bytes = fs::read(&page).unwrap();
+        fs::write(&page, [bytes.as_slice(), b" "].concat()).unwrap();
+        let response = execute_request(
+            &mut session,
+            Request {
+                version: PROTOCOL_VERSION,
+                command: "CRTLIB".into(),
+                arguments: vec!["LIB(NOEFFECT)".into()],
+                structured: true,
+            },
+            &RwLock::new(()),
+            None,
+        );
+        assert_eq!(response.code, "CPF9898");
+        assert!(response.message.contains("digest mismatch"));
+        assert!(!root.path().join("NOEFFECT").exists());
+        assert!(manager.require_worker_health().is_err());
+        assert!(
+            session
+                .control
+                .as_ref()
+                .unwrap()
+                .log_failed
+                .load(Ordering::Acquire)
+        );
+        assert!(
+            manager
+                .command_event(
+                    &session,
+                    "CALL",
+                    Some(1),
+                    Some(&Response::status("CPF0001", "not observed"))
+                )
+                .is_err()
+        );
+        assert_eq!(fs::read(&page).unwrap(), [bytes.as_slice(), b" "].concat());
+    }
     #[test]
     fn runtime_job_prompt_keys_match_the_actual_scheduler_parser() {
         for command in [

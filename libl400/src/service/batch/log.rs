@@ -9,6 +9,22 @@ const MAX_EVENTS: usize = 1024;
 const MAX_PAGES: usize = 16;
 const MAX_HISTORY_EVENTS: usize = MAX_EVENTS * MAX_PAGES;
 mod pages;
+// Only this validated, pre-write intent refusal is known to have no effect.
+// I/O failures (including filesystem ENOSPC/EDQUOT), corrupt state and result
+// failures remain uncertain; neither their text nor ErrorKind authorizes reuse.
+#[derive(Debug)]
+struct IntentCapacity;
+impl std::fmt::Display for IntentCapacity {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Job command history capacity reached; no command dispatched")
+    }
+}
+impl std::error::Error for IntentCapacity {}
+pub(super) fn admission_refused(error: &io::Error) -> bool {
+    error
+        .get_ref()
+        .is_some_and(|inner| inner.is::<IntentCapacity>())
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Event {
@@ -167,9 +183,11 @@ pub(super) fn append(
     if history.events.len() + pending + if event.code.is_none() { 2 } else { 0 }
         > MAX_HISTORY_EVENTS
     {
-        return Err(invalid(
-            "Job command history capacity reached; no command dispatched",
-        ));
+        return Err(if event.code.is_none() {
+            io::Error::other(IntentCapacity)
+        } else {
+            invalid("Job result history reservation inconsistent")
+        });
     }
     event.sequence = history.events.len() as u64 + 1;
     if event.code.is_none() {
@@ -331,6 +349,21 @@ mod tests {
         crate::persistence::atomic_write(&page, b"unrelated", 0o600).unwrap();
         assert!(pages::publish(root.path(), &h, 0).is_err());
         assert_eq!(fs::read(page).unwrap(), b"unrelated");
+    }
+    #[test]
+    fn batch_quota_isolation_classification_requires_typed_pre_write_intent_refusal() {
+        let (root, session) = fixture();
+        seed(root.path(), &session, MAX_HISTORY_EVENTS);
+        let before = fs::read(path(root.path(), 1)).unwrap();
+        let error = append(root.path(), 1, &session, intent("CALL", 0)).unwrap_err();
+        assert!(admission_refused(&error));
+        assert!(!admission_refused(&io::Error::other(error.to_string())));
+        for errno in [libc::ENOSPC, libc::EDQUOT, libc::EIO] {
+            assert!(!admission_refused(&io::Error::from_raw_os_error(errno)));
+        }
+        let result_error = append(root.path(), 1, &session, result(1, "CALL", 0)).unwrap_err();
+        assert!(!admission_refused(&result_error));
+        assert_eq!(before, fs::read(path(root.path(), 1)).unwrap());
     }
     #[test]
     fn batch_history_pages_keep_outer_result_slot_and_cross_page_link() {

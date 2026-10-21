@@ -1,5 +1,50 @@
 # Punto de reanudación
 
+## D05CE — Rechazo de cuota batch sin perder resultados ni bloquear otros jobs, 21/10/2026
+
+Base `0c56903162af0bc1f4f9ab5144de0ec900f03261`, tree
+`e17ed3b5866e25eb5f2ae561ecdab3c696facf75`; D05CD publicado y preservado.
+[D05CE](../architecture/D05CE-batch-quota-isolation.md) corrige una brecha original
+F05: un rechazo de intent por cuota, anterior al efecto, marcaba el supervisor
+completo como fallido. El CALL exterior perdía su resultado reservado y quedaba
+Interrupted, bloqueando el siguiente job. Se reprodujo en Rust y C autenticado;
+D05CD amplió el historial, pero no resolvía este fallo en la cuota absoluta.
+
+Error interno tipado sólo tras validar todo el historial y antes de escribir;
+se evita marcar incertidumbre únicamente para un intent sin request/response.
+No se decide por texto/ErrorKind ni se limpia una falla previa. CPF9898 y rechazo
+antes del efecto permanecen. Resultado, identidad, corrupción, mutex e I/O siguen
+fallando cerrados; ENOSPC/EDQUOT/EIO no son rechazos seguros del historial.
+
+PASS: 1290 Rust (tres nuevas), 125 Python, formato, build offline, Clippy y terminal;
+309 entradas congeladas, sólo dos archivos Rust cambian. PASS: 19 controles nativos:
+C consume el último par permitido, CRTLIB rechazado no crea biblioteca, CALL guarda
+CPF0001/Exit7 en la reserva y el siguiente C/getters/NULL completa sin RCVJOB.
+CLI y reinicio conservan resultados; otra raíz con página corrupta queda Interrupted
+con siguiente job en cola. La frontera usa 8190 pares sintéticos detrás de una
+barrera de un C real: no son miles de comandos ejecutados ni prueba de carga.
+PASS: 361 controles/12 regresiones y RC compuesto 10,526 s con core congelado.
+El fixture Rust corrigió LowerHex no disponible y orden canónico de JSON; fallos
+conservados, sin debilitar igualdad inmutable. Fuente y SDK restaurados se verifican
+en el cierre Cloud; la repetición nativa no se suma como casos nuevos.
+
+Cuota 16x1024, history1/2, CMD87, scheduler16, C ABI/protocolo/policy2.6 y límites CALL
+intactos. Antes de editar se recuperaron 389079040 bytes /tmp de siete bundles
+completos extraídos, con copia exacta en el fullbase comprimido conservado.
+Leases exclusivos/flock y journal, siete clones autónomos con fsck y HEAD/índice/
+config/refs/código preservados; SDK anterior intacto y sin copias nuevas para limpiar.
+Los 163 comprimidos previos y sus cadenas se mantienen. Para fetch local futuro,
+rehidratar checkpoint/history.bundle desde fullbase; no usar el nombre ausente.
+Presupuesto 80/528 MiB, reservas 256/512 fijas. Los 27 artefactos cambiaron realmente;
+respaldo nativo fullBH+delta y fuente por worktree nuevo del almacén independiente
+D05CC, preservando todos sus estados anteriores. No es un segundo clon completo.
+
+Publicación sólo de cierres probados en la WIP existente, PR17 draft/develop,
+con cuota/remoto/divergencias/SHA revalidados; resultado exacto en cierre Cloud.
+Sin CI nuevo, merge, tags, release, deploy, Andrex, producción, permisos nuevos o
+lecturas /proc. Host NULL sin fuente permitida. Retención/recursos/registry completos,
+ARM64 protegido, PG actual/Oracle y circuito instalado ISO siguen pendientes.
+
 ## D05CD — Historial batch paginado, local 21/10/2026
 
 Base `f3a1884d7b955c6f793008c1bce9b089b9ec072d`, tree

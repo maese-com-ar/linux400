@@ -1,3 +1,12 @@
+[D05CE](architecture/D05CE-batch-quota-isolation.md) evita que un rechazo de
+intent por cuota del historial, validado antes del efecto, pierda el resultado
+CALL reservado y bloquee todo el supervisor batch. Sólo ese rechazo interno
+conocido permite continuar; corrupción/I/O/resultado incierto mantienen el bloqueo.
+C real con frontera sintética termina Failed/Exit7 y el siguiente C completa;
+otra raíz corrupta sigue Interrupted. PASS: 1290 Rust, 125 Python, 19 controles
+nativos, 361 controles/12 regresiones y RC 10,526 s. Recuperación por componentes
+en el cierre Cloud. Cuota/CMD87/formatos/ABI/límites intactos; no aceptación ISO/full.
+
 [D05CD](architecture/D05CD-batch-history-pages.md) permite que trabajos batch
 finitos crucen el antiguo límite de 1024 eventos: páginas inmutables enlazadas a
 job/sesión, resultados reservados y consulta DSPJOBLOG con FROM/MAXENT acotados.
