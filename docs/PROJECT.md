@@ -1,3 +1,10 @@
+[D05CC](architecture/D05CC-interactive-history-cli.md) completa la consulta de
+historiales propios desde CLI: muestra IDs del inventario y filas del ID elegido.
+Sólo formatea una respuesta exitosa cacheada; errores y otros comandos conservan
+salida. Biblioteca/servicio/ABI/CMD86 intactos. PASS: 1281 Rust, 125 Python, 23 controles
+nativos, 147 de cinco regresiones y RC en 10,571 s. Respaldo CLI1 independiente con SDK26 reutilizado
+y fuente verificada en cierre local; no segunda restauración completa del SDK.
+
 [D05CB](architecture/D05CB-interactive-history-triage.md) integra diagnóstico de
 historiales propios: descubrir por CLASS, seleccionar sesión y consultar los
 mismos eventos. Filtra antes de paginar; agrega CLASS/MATCHES conservando las seis

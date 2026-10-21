@@ -1,5 +1,13 @@
 # F05 — Matriz de DTAQ cloud, 2026-10-11
 
+Continuación 21/10/2026: [D05CC](../architecture/D05CC-interactive-history-cli.md)
+muestra tablas de historial en CLI para descubrir ID→seleccionar→leer CPF/eventos.
+Respuesta cacheada sin replay; errores sin filas, otros comandos iguales. PASS:
+1281 Rust, 125 Python, 23 controles nativos, 147 de cinco regresiones y RC
+en 10,571 s; recuperación
+CLI1 con base26 reutilizado y fuente en cierre local. Sin cambios de servicio,
+CMD86/ABI o aceptación instalada. Presupuesto previo 80/338, reservas 256/512 intactas.
+
 Continuación 21/10/2026: [D05CB](../architecture/D05CB-interactive-history-triage.md)
 completa descubrimiento propio por CLASS→selección de ID→consulta clasificada.
 Filtros existentes antes del paginado, clasificador común, CLASS/MATCHES añadidos,

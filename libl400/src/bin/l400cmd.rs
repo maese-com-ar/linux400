@@ -101,6 +101,17 @@ const COMMAND_BINARIES: &[&str] = &[
     "DSPDTAQ",
 ];
 
+fn runtime_output(command: &str, response: &l400::service::Response) -> String {
+    let mut output = format!("{} {}", response.code, response.message);
+    if response.succeeded() && command.eq_ignore_ascii_case("L400DSPSESSIONLOG") {
+        for table in &response.tables {
+            output.push('\n');
+            output.push_str(&table.display());
+        }
+    }
+    output
+}
+
 fn main() -> ExitCode {
     let invocation = match Invocation::from_env() {
         Ok(invocation) => invocation,
@@ -116,7 +127,7 @@ fn main() -> ExitCode {
     if let Some(mut session) = l400::service::RuntimeSession::configured() {
         return match session.command(&invocation.command, &invocation.args) {
             Ok(response) => {
-                println!("{} {}", response.code, response.message);
+                println!("{}", runtime_output(&invocation.command, &response));
                 if response.succeeded() {
                     ExitCode::SUCCESS
                 } else {
@@ -948,6 +959,60 @@ mod tests {
         COMMAND_BINARIES, command_spec, parse_named_arg, positional_args, validate_named_args,
     };
 
+    #[test]
+    fn history_cli_output_exposes_discoverable_id_and_selected_event_code() {
+        let mut response = l400::service::Response {
+            version: l400::service::PROTOCOL_VERSION,
+            code: "CPF0000".into(),
+            message: "Own historical observations".into(),
+            session: None,
+            tables: vec![l400::service::ResultTable {
+                columns: ["SESSION", "CLASS", "MATCHES"].map(String::from).into(),
+                rows: vec![vec![
+                    Some("a".repeat(32)),
+                    Some("*ERROR".into()),
+                    Some("1".into()),
+                ]],
+            }],
+        };
+        let output = super::runtime_output("L400DSPSESSIONLOG", &response);
+        assert!(output.starts_with("CPF0000 Own historical observations\n"));
+        assert!(output.contains(&format!("{}\t*ERROR\t1", "a".repeat(32))));
+        response.tables = vec![l400::service::ResultTable {
+            columns: ["SEQUENCE", "CODE", "CLASS"].map(String::from).into(),
+            rows: vec![vec![
+                Some("2".into()),
+                Some("CPF2204".into()),
+                Some("*ERROR".into()),
+            ]],
+        }];
+        assert!(
+            super::runtime_output("l400dspsessionlog", &response).contains("2\tCPF2204\t*ERROR")
+        );
+    }
+    #[test]
+    fn history_cli_output_omits_error_rows_and_preserves_other_command_output() {
+        let mut response = l400::service::Response {
+            version: l400::service::PROTOCOL_VERSION,
+            code: "CPF2204".into(),
+            message: "Access denied".into(),
+            session: None,
+            tables: vec![l400::service::ResultTable {
+                columns: vec!["SESSION".into()],
+                rows: vec![vec![Some("old-row-must-not-appear".into())]],
+            }],
+        };
+        assert_eq!(
+            super::runtime_output("L400DSPSESSIONLOG", &response),
+            "CPF2204 Access denied"
+        );
+        response.code = "CPF0000".into();
+        response.message = "Runtime configuration".into();
+        assert_eq!(
+            super::runtime_output("WRKSYSSTS", &response),
+            "CPF0000 Runtime configuration"
+        );
+    }
     #[test]
     fn parse_named_arg_supports_parentheses() {
         assert_eq!(

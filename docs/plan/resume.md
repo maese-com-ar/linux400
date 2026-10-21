@@ -1,5 +1,41 @@
 # Punto de reanudación
 
+## D05CC — CLI de historiales propios, local 21/10/2026
+
+Base `5a57b39af9264ff50e60cf05f8b49f1eb45aa3d6`, tree
+`28129a7a2d01c299890122b50718a7ad321e53f7`; 746 archivos anteriores preservados.
+[D05CC](../architecture/D05CC-interactive-history-cli.md) completa descubrir ID
+en salida del CLI→seleccionarlo→consultar filas de eventos. Antes el servicio
+respondía CPF0000 con tablas, pero l400cmd sólo mostraba el resumen. Se reprodujo
+antes del cambio; ahora imprime ResultTable cacheado sólo para la consulta de
+historial exitosa. Errores no publican filas y otros comandos mantienen salida.
+Sin segunda RPC, fallback, cambio de autoridad, servicio, formatos o CMD86.
+
+PASS: 1281 Rust (dos nuevas), 125 Python, formato, build offline, Clippy y terminal;
+308 entradas congeladas, sólo cambia el Rust del CLI. PASS: 23 controles nativos
+con ID tomado de stdout, CPF, NULL, perfil, contratos, transporte y reinicio.
+PASS: 147 controles de cinco regresiones; RC compuesto en 10,571 s con core
+congelado. CLI1 restaurado con base26 repite los mismos 23 PASS en 0,315 s;
+fuente independiente en el manifiesto de cierre local.
+Los otros 26 artefactos SDK conservan bytes/modos/SHA D05CB después de cada gate.
+Se recupera sólo el CLI nuevo, combinado con el base26 ya calificado, sin afirmar
+una segunda restauración física de todo el SDK. Fuente independiente con
+blobs/modos/SHA, ancestros/refs/fsck y 35 pruebas del gestor en cierre local.
+
+Presupuesto previo 80/338 MiB: max(192 test,18 retenidos+32 CLI+208 fuente)+80
+contingencia, reservas 256/512 intactas. Ahorro planificado 382 MiB del esquema
+anterior al reutilizar SDK26. Se liberaron 90648576 bytes /tmp de 49 duplicados
+verificados (19 bundles,30 evidencias extraídas con originales R y archivos
+comprimidos conservados), leases y flock; clones autónomos, código/Git/refs/config
+intactos. Rehidratar miembros antes de fetch local futuro. Los 159 comprimidos y
+la caché Rust quedaron intactos; no hubo copias nuevas para limpiar.
+
+Doce commits anteriores locales preservados; sin retry de GET PR17 HTTP401 ni
+PATCH/push. Último push 514c653b, PR17 observado draft/develop, cuotas actuales
+desconocidas. Sólo este Cloud. Sin /proc o alternativa, Andrex, producción,
+accesos/credenciales/permisos nuevos, gastos, merge, tags, release, deploy o CI manual.
+Host NULL, ISO/ARM64/full, retención integral y F05–F13 completos siguen pendientes.
+
 ## D05CB — Triage de historiales interactivos propios, local 21/10/2026
 
 Base `c53fe3e5579741ef901e600a57494ca54e65187f`, tree
