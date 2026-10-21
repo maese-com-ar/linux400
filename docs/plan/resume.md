@@ -1,5 +1,49 @@
 # Punto de reanudación
 
+## D07AK — IF inline recursivo y MONMSG condicional, 21/10/2026
+
+Base `cae51f9b669dd03799486d09ffbf1c0f1736ce26`, tree
+`2582b2879e721106a3c19040e2c17c6e6ea9c38e`; D07AJ publicado y preservado.
+[D07AK](../architecture/D07AK-cl-inline-conditionals.md) corrige un parcial F07/R09:
+IF dentro de THEN/MONMSG EXEC se aceptaba pero era despachado como comando y
+fallaba CPF9898. Cuatro unidades y CALL nativo conservan la reproducción negativa.
+Recorrido recursivo con línea y ámbito léxico, inventario completo de comandos
+para tipos/helpers/dependencias, y lowering C que evalúa una vez y sólo ejecuta
+THEN con predicado verdadero y CPF limpio. Predicado fallido no crea efectos;
+handler fallido propaga su CPF exacto. RETURN/LEAVE/ITERATE y llamador C conservados.
+
+Hasta32 niveles embebidos; condición/operandos/ámbito ocultos inválidos, inline
+blockopeners/monitores y nivel33 fallan CPF0006/línea antes de reemplazar PGM/módulo,
+con bytes/xattrs anteriores preservados. AST y gramática compartidos intactos;
+sin nuevo ELSE/SELECT/DOFOR/GOTO/etiquetas/ABI o CMD. LLVM no certificado.
+PASS1302Rust (cuatro nuevas),125Python/formato/buildoffline/Clippy/terminal,
+310entradas congeladas. PASS40nativos (siete retiros de PGM sintéticos): decimales
+exactos, declaración oculta/predicado numérico aislado, ramas falsas, MONMSG/CPF,
+módulosCL/C, ocho fuentes inválidas, batch/CLI/reinicio. PASS438controles de doce
+regresiones y RC compuesto11,869s; recuperación en cierre Cloud.
+Runner corrigió nombre de script antes de la reproducción válida; no se relajaron
+contratos. Circuito38 ampliado a40 para aislar inventario/helper sin sumar corridas.
+
+Antes de editar se recuperaron180719616bytes /tmp: coldSDK5, clc1 anterior y copia
+de staging exacta de archivo canónico protegido. Siete leases/flock/journal, todos
+los unlink confirmados;170comprimidos y dependencias/cadenas intactos, MANIFEST
+único conservado. No repetir. Presupuesto80/528MiB, reservas256/512MiB intactas.
+Nuevo overlayclc1 más coldbase5 desde ZIPD05CE/fullBH para repetir el mismo circuito.
+Fuente fullbase+delta: ref nuevo en almacén independiente D05CC, árbol/modos/IDs y
+SHA de todos los blobs por cat-file/fsck; worktree nuevo sparse con sólo dos scripts
+para35tests del gestor. No otro checkout físico completo. Config/HEAD/índice/código/
+refs/objetos anteriores se conservan; componente16MiB frente a96previos. Fixture
+Git acreditó el contrato sparse; resultado real y SHA en cierre Cloud.
+
+SDK26/CMD87/scheduler16/CABI/protocolo/policy2.6/formatos/Cargo.lock/límites intactos.
+F05–F13 parcial: recursos/registry/retención y backup coordinado/journaling/migración,
+ILE/ABIgeneral/RPG/SQL/DSPF/PRTF/admin/mantenimiento firmado abiertos. ARM64 protegido/
+RestrictSUIDSGID, PGactual/Oracle/full/BPF/ZFS/cgroups/multiUID, LLVM y circuito ISO
+instalado/IPL/soak/powerloss no ejecutados. HostNULL sin fuente permitida; no /proc,
+colector alternativo, nuevos permisos/credenciales/identidad/seguridad, Andrex,
+producción, merge/tags/release/deploy o CI nuevo/manual. Publicación sólo en WIP
+original/PR17draft/develop tras revalidar cuota/remoto/divergencias/SHA.
+
 ## D07AJ — LEAVE/ITERATE con ámbito de bucle CL, 21/10/2026
 
 Base `c6dde2a5a62e6fac86b3d87fd8ec8be5ab9fe652`, tree

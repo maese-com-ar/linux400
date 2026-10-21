@@ -62,6 +62,45 @@ unsigned int l400_command_keywords(const char *c,size_t n,const char *const*k,co
         )
     }
     #[test]
+    fn cl_inline_nested_conditions_keep_exact_numeric_arithmetic_and_false_branch() {
+        let source = "PGM\nDCL VAR(&N) TYPE(*DEC) LEN(20 2) VALUE(9007199254740992.03)\nIF COND('x' *EQ 'x') THEN(IF COND(&N *GT 9007199254740992.02) THEN(CHGVAR VAR(&N) VALUE(&N + 0.01)))\nIF COND('x' *EQ 'y') THEN(IF COND(1 *EQ 1) THEN(SNDPGMMSG MSG('WRONG')))\nSNDPGMMSG MSG('TOTAL')\nSNDPGMMSG MSG(&N)\nENDPGM\n";
+        let (ok, output) = run(source, false);
+        assert!(
+            ok && output.contains("TOTAL\n9007199254740992.04\n") && !output.contains("WRONG"),
+            "{output}"
+        );
+    }
+    #[test]
+    fn cl_inline_monmsg_conditional_handler_and_failed_predicate_preserve_cpf() {
+        let source = "PGM\nDCL VAR(&C) TYPE(*CHAR) LEN(1)\nDCL VAR(&N) TYPE(*INT) LEN(2) VALUE(0)\nCHGVAR VAR(&C) VALUE('too long')\nMONMSG MSGID(CPF0006) EXEC(IF COND(&N *EQ 0) THEN(IF COND('x' *EQ 'x') THEN(CHGVAR VAR(&N) VALUE(&N + 1))))\nSNDPGMMSG MSG('TOTAL')\nSNDPGMMSG MSG(&N)\nENDPGM\n";
+        let (ok, output) = run(source, false);
+        assert!(ok && output.contains("TOTAL\n1\n"), "{output}");
+        let source = "PGM\nDCL VAR(&C) TYPE(*CHAR) LEN(1)\nIF COND('x' *EQ 'y') THEN(DO)\nDCL VAR(&U) TYPE(*LGL)\nENDDO\nCHGVAR VAR(&C) VALUE('too long')\nMONMSG MSGID(CPF0006) EXEC(IF COND(*NOT &U) THEN(SNDPGMMSG MSG('WRONG')))\nSNDPGMMSG MSG('WRONG_AFTER')\nENDPGM\n";
+        let (ok, output) = run(source, false);
+        assert!(
+            !ok && output.contains("RETURN:CPF0006") && !output.contains("WRONG"),
+            "{output}"
+        );
+    }
+    #[test]
+    fn cl_inline_nested_transfers_preserve_loop_and_module_caller_boundaries() {
+        for transfer in ["RETURN", "LEAVE"] {
+            let source = format!(
+                "PGM\nDCL VAR(&I) TYPE(*INT) LEN(2) VALUE(0)\nDOWHILE COND(&I *LT 3)\nCHGVAR VAR(&I) VALUE(&I + 1)\nIF COND('x' *EQ 'x') THEN(IF COND(&I *EQ 1) THEN(ITERATE))\nIF COND('x' *EQ 'x') THEN(IF COND(&I *EQ 2) THEN({transfer}))\nSNDPGMMSG MSG('WRONG')\nENDDO\nSNDPGMMSG MSG('AFTER_LOOP')\nENDPGM\n"
+            );
+            let (ok, output) = run(&source, true);
+            assert!(
+                ok && output.contains("CALLER_CONTINUED:0") && !output.contains("WRONG"),
+                "{transfer}: {output}"
+            );
+            assert_eq!(
+                output.contains("AFTER_LOOP"),
+                transfer == "LEAVE",
+                "{output}"
+            );
+        }
+    }
+    #[test]
     fn cl_loop_nested_leave_and_iterate_target_only_innermost_loop() {
         let source = "PGM\nDCL VAR(&I) TYPE(*INT) LEN(2) VALUE(0)\nDCL VAR(&J) TYPE(*INT) LEN(2) VALUE(0)\nDCL VAR(&N) TYPE(*INT) LEN(2) VALUE(0)\nDOWHILE COND(&I *LT 3)\nCHGVAR VAR(&I) VALUE(&I + 1)\nIF COND(&I *EQ 2) THEN(ITERATE)\nCHGVAR VAR(&N) VALUE(&N + 1)\nCHGVAR VAR(&J) VALUE(0)\nDOUNTIL COND(&J *GE 3)\nCHGVAR VAR(&J) VALUE(&J + 1)\nIF COND(&J *EQ 2) THEN(LEAVE)\nCHGVAR VAR(&N) VALUE(&N + 10)\nENDDO\nENDDO\nSNDPGMMSG MSG('TOTAL')\nSNDPGMMSG MSG(&N)\nENDPGM\n";
         let (ok, output) = run(source, false);

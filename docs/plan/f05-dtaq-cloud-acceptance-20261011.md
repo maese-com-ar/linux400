@@ -1,5 +1,13 @@
 # F05 — Matriz de DTAQ cloud, 2026-10-11
 
+Continuación21/10/2026: [D07AK](../architecture/D07AK-cl-inline-conditionals.md) compila IF inline recursivos
+en THEN y MONMSG EXEC, conservando predicados/CPF, tipos y ámbito de transferencias.
+Inventario recursivo y límite32 rechazan instrucciones ocultas inválidas antes de
+reemplazar objetos. PASS1302Rust/125Python/40nativos (siete retiros de PGM sintéticos);
+438controles de doce regresiones y RC11,869s PASS. Recuperación SDK6 y fuente por todos los blobs del
+Git independiente más checkout sparse de dos archivos para35tests, sin otra copia
+completa de fuentes. CMD87/ABI/formatos/lockfile intactos; ISO/full y CL completo pendientes.
+
 Continuación21/10/2026: [D07AJ](../architecture/D07AJ-cl-loop-control.md) implementa LEAVE/ITERATE sin
 operandos en el DOWHILE/DOUNTIL léxicamente más interno, incluidos IF/DO y MONMSG.
 Ámbito/operandos inválidos se rechazan con CPF0006/línea antes de reemplazar

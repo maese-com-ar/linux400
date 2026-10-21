@@ -721,6 +721,24 @@ fn generate_typed_execution(
     command: &crate::ast::Command,
     numeric_variables: &BTreeSet<String>,
 ) -> String {
+    if command.name == "IF" {
+        let (Some(value), Some(then)) =
+            (named_param(command, "COND"), named_param(command, "THEN"))
+        else {
+            return "l400_set_status_cpf(\"CPF0006\");".into();
+        };
+        let (Ok(condition), Ok(Some(child))) = (
+            crate::conditions::parse(value),
+            crate::parser::command_from_value(then),
+        ) else {
+            return "l400_set_status_cpf(\"CPF0006\");".into();
+        };
+        return format!(
+            "{{ int l400_inline_condition=0; if(l400_last_cpf_code()==0) l400_inline_condition={}; if(l400_last_cpf_code()==0 && l400_inline_condition) {{ {} }} }}",
+            condition_to_c(&condition, numeric_variables),
+            generate_typed_execution(&child, numeric_variables)
+        );
+    }
     let Some(value) = crate::logical_values::value(command) else {
         return generate_execution(command);
     };
@@ -1291,6 +1309,11 @@ fn generate_c_entry(source_path: &str, ast: &crate::ast::Program, entry: Option<
         "{}\n{}\n{}\n{}",
         assignment::C_SOURCE,
         if has_numeric_conditions(&ast.statements, &numeric_variables)
+            || ast.commands.iter().filter(|c| c.name == "IF").any(|c| {
+                named_param(c, "COND")
+                    .and_then(|v| crate::conditions::parse(v).ok())
+                    .is_some_and(|condition| numeric_condition(&condition, &numeric_variables))
+            })
             || arithmetic::used(ast)
             || crate::logical_values::used(ast)
         {
@@ -1414,6 +1437,17 @@ impl Compiler {
             {
                 return Err(
                     "CL control transfers require the C backend; LLVM lowering is not implemented"
+                        .into(),
+                );
+            }
+            if ast.commands.iter().any(|command| {
+                command.name == "IF"
+                    && named_param(command, "THEN")
+                        .and_then(|value| crate::parser::command_from_value(value).ok().flatten())
+                        .is_some_and(|child| child.name == "IF")
+            }) {
+                return Err(
+                    "Nested inline IF requires the C backend; LLVM lowering is not implemented"
                         .into(),
                 );
             }

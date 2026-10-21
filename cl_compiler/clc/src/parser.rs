@@ -191,8 +191,10 @@ pub fn parse_file(source: &str) -> Result<Program, ParseError> {
         let in_loop = frames
             .iter()
             .any(|frame| matches!(frame, Frame::While { .. }));
-        validate_loop_scope(&command, in_loop)
+        let nested = validate_inline_commands(&command, in_loop, 0)
             .map_err(|error| error.with_location(line_number, 1))?;
+        locations.extend(std::iter::repeat_n(line_number, nested.len()));
+        commands.extend(nested);
         if command.name == "IF" {
             let condition =
                 parse_condition(&command).map_err(|error| error.with_location(line_number, 1))?;
@@ -209,15 +211,11 @@ pub fn parse_file(source: &str) -> Result<Program, ParseError> {
                 .map_err(|error| error.with_location(line_number, 1))?
                 .flatten()
             {
-                validate_loop_scope(&inline, in_loop)
-                    .map_err(|error| error.with_location(line_number, 1))?;
                 frames.last_mut().unwrap().push(Statement::If {
                     condition,
                     then_branch: vec![Statement::Command(inline.clone())],
                     else_branch: Vec::new(),
                 });
-                commands.push(inline);
-                locations.push(line_number);
             } else {
                 return Err(ParseError::new("IF requires THEN(DO) or THEN(command)")
                     .with_location(line_number, 1));
@@ -255,18 +253,10 @@ pub fn parse_file(source: &str) -> Result<Program, ParseError> {
                 .transpose()
                 .map_err(|error| error.with_location(line_number, 1))?
                 .flatten();
-            if let Some(exec) = &exec {
-                validate_loop_scope(exec, in_loop)
-                    .map_err(|error| error.with_location(line_number, 1))?;
-            }
             frames.last_mut().unwrap().push(Statement::MonMsg {
                 msgid,
                 exec: exec.clone(),
             });
-            if let Some(exec) = exec {
-                commands.push(exec);
-                locations.push(line_number);
-            }
             commands.push(command);
             locations.push(line_number);
             continue;
@@ -306,6 +296,59 @@ pub fn parse_file(source: &str) -> Result<Program, ParseError> {
         statements,
         parameters,
     })
+}
+
+// Flatten every embedded command for the existing type/helper/dependency
+// analyses, while retaining its lexical source line and loop scope.
+fn validate_inline_commands(
+    command: &Command,
+    in_loop: bool,
+    depth: usize,
+) -> Result<Vec<Command>, ParseError> {
+    if depth > 32 {
+        return Err(ParseError::new("inline command exceeds 32 embedded levels"));
+    }
+    validate_loop_scope(command, in_loop)?;
+    if depth != 0
+        && matches!(
+            command.name.as_str(),
+            "DO" | "DOWHILE" | "DOUNTIL" | "ELSE" | "ENDDO" | "PGM" | "ENDPGM" | "MONMSG"
+        )
+    {
+        return Err(ParseError::new(
+            "inline command cannot open/close a block or declare a monitor",
+        ));
+    }
+    let key = match command.name.as_str() {
+        "IF" => {
+            parse_condition(command)?;
+            "THEN"
+        }
+        "MONMSG" => "EXEC",
+        _ => return Ok(Vec::new()),
+    };
+    let Some(value) = named_param(command, key) else {
+        return if key == "EXEC" {
+            Ok(Vec::new())
+        } else {
+            Err(ParseError::new(
+                "IF requires THEN(command) or a top-level THEN(DO)",
+            ))
+        };
+    };
+    if command_uses_do(command, key) {
+        return if depth == 0 && key == "THEN" {
+            Ok(Vec::new())
+        } else {
+            Err(ParseError::new("inline command cannot open a DO block"))
+        };
+    }
+    let child = command_from_value(value)?
+        .ok_or_else(|| ParseError::new("inline command must not be empty"))?;
+    let descendants = validate_inline_commands(&child, in_loop, depth + 1)?;
+    let mut flattened = vec![child];
+    flattened.extend(descendants);
+    Ok(flattened)
 }
 
 fn validate_loop_scope(command: &Command, in_loop: bool) -> Result<(), ParseError> {
@@ -510,7 +553,7 @@ fn command_uses_do(command: &Command, key: &str) -> bool {
         .is_some_and(|value| value.eq_ignore_ascii_case("DO"))
 }
 
-fn command_from_value(value: &Value) -> Result<Option<Command>, ParseError> {
+pub(crate) fn command_from_value(value: &Value) -> Result<Option<Command>, ParseError> {
     let value = value_to_plain(value);
     if value.eq_ignore_ascii_case("DO") || value.trim().is_empty() {
         Ok(None)
@@ -523,6 +566,30 @@ fn command_from_value(value: &Value) -> Result<Option<Command>, ParseError> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn cl_inline_recursively_validates_hidden_commands_conditions_scope_and_depth() {
+        for command in [
+            "IF COND('x' *EQ 'x') THEN(IF COND(1 *BOGUS 2) THEN(RETURN))",
+            "IF COND('x' *EQ 'x') THEN(IF COND(1 *EQ 1) THEN(RETURN 0))",
+            "IF COND('x' *EQ 'x') THEN(IF COND(1 *EQ 1) THEN(LEAVE))",
+            "MONMSG MSGID(CPF0006) EXEC(IF COND(1 *EQ 1) THEN(ITERATE))",
+            "IF COND('x' *EQ 'x') THEN(IF COND(1 *EQ 1) THEN(CHGVAR VAR('bad') VALUE(0)))",
+            "IF COND('x' *EQ 'x') THEN(IF COND(1 *EQ 1) THEN(DO))",
+            "MONMSG MSGID(CPF0006) EXEC(DOWHILE COND(1 *EQ 1))",
+        ] {
+            let error = parse_file(&format!("PGM\n{command}\nENDPGM\n")).unwrap_err();
+            assert_eq!(error.cpf(), "CPF0006");
+            assert_eq!(error.line(), Some(2));
+        }
+        for (depth, accepted) in [(32, true), (33, false)] {
+            let mut command = "SNDPGMMSG MSG('DONE')".to_string();
+            for _ in 0..depth {
+                command = format!("IF COND('x' *EQ 'x') THEN({command})");
+            }
+            let result = parse_file(&format!("PGM\n{command}\nENDPGM\n"));
+            assert_eq!(result.is_ok(), accepted, "depth={depth}: {result:?}");
+        }
+    }
     #[test]
     fn cl_loop_rejects_operands_and_outside_scope_with_source_location() {
         for command in [

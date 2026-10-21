@@ -121,3 +121,10 @@ preservación de reemplazos fallidos, CPF y llamador C. PASS1298Rust/125Python y
 32nativos (cinco retiros de PGM sintéticos),406regresiones/11suites yRC11,101s
 PASS; recuperación en cierre Cloud. No etiquetas/DOFOR/GOTO/ILEgeneral o aceptación instalada; CL completo y
 las otras brechas originales de la fila F07/R09 permanecen abiertas.
+
+[D07AK](../architecture/D07AK-cl-inline-conditionals.md) cierra otro parcial F07/R09:
+IF inline recursivo en THEN/MONMSG, predicados/CPF y tipos/helpers/ámbito de controles
+validados a toda profundidad con tope32. PASS1302Rust/125Python/40nativos (siete
+retiros de PGM sintéticos),438regresiones/12suites yRC11,869s PASS. Respaldo SDK6 y fuente
+por blobs de Git independiente más sparse2/35tests, sin otro checkout físico
+completo. No nuevo ELSE/SELECT/ILEgeneral, CL completo o aceptación ISO/full.
