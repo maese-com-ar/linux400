@@ -51,3 +51,9 @@ inventario staged revalidado y recovery por subárbol/archivo/componente.
 52checks nativos y223regresiones PASS. Sólo envoltorios y objetos capturados:
 no SAVLIB/QSYS/otros objetos/bytes no guardados, ni coordinación DB/jobs/spool o
 aceptación instalada. Las otras filas siguen abiertas.
+
+[D05BO](../architecture/D05BO-msgf-escape.md) cierra otro parcial original F05/F07:
+escape MSGF1..3 de nivel actual, CPF numérico literal/expansión autorizada,
+CL/C/MONMSG/CALL con CMD83/F4 y ausencia de efectos durables.42checks nativos y
+237regresiones PASS. Destinos/colas de programa generales e IDs no CPF,los demás
+gaps de mensajes y las otras filas siguen abiertos; sin aceptación real/ISO.

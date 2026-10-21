@@ -363,6 +363,37 @@ fn generate_command_call(command: &crate::ast::Command) -> String {
         "SNDPGMMSG" => {
             if matches!(named_param(command,"MSGTYPE"),Some(Value::Keyword(k)|Value::StringLiteral(k)) if k.eq_ignore_ascii_case("*ESCAPE"))
             {
+                if named_param(command, "MSGF").is_some() {
+                    let mut seen = BTreeSet::new();
+                    let valid = command.parameters.iter().all(|p| matches!(p,
+                        Parameter::Named(k, _) if ["MSGTYPE", "MSGF", "MSGID", "ARG1", "ARG2", "ARG3", "ARG4", "ARG5", "ARG6", "ARG7", "ARG8"].contains(&k.as_str()) && seen.insert(k.as_str())))
+                        && seen.contains("MSGID");
+                    let id = named_param(command, "MSGID")
+                        .map(value_to_string)
+                        .unwrap_or_default()
+                        .to_ascii_uppercase();
+                    let mut gap = false;
+                    let ordered = (1..=8).all(|i| {
+                        if named_param(command, &format!("ARG{i}")).is_some() {
+                            !gap
+                        } else {
+                            gap = true;
+                            true
+                        }
+                    });
+                    if !valid
+                        || !ordered
+                        || id.len() != 7
+                        || !id.starts_with("CPF")
+                        || !id.as_bytes()[3..].iter().all(u8::is_ascii_digit)
+                        || id == "CPF0000"
+                        || matches!(named_param(command, "MSGID"), Some(Value::Variable(_)))
+                    {
+                        return "l400_set_status_cpf(\"CPF0006\");".into();
+                    }
+                    // Typed response is printed once and retains the call-local CPF.
+                    return runtime_command_call(command);
+                }
                 let mut seen = BTreeSet::new();
                 let valid = command.parameters.iter().all(|p| matches!(p, Parameter::Named(k,_) if ["MSG","MSGTYPE","MSGID"].contains(&k.as_str()) && seen.insert(k))) && seen.contains(&"MSG".to_string());
                 let id = named_param(command, "MSGID")
@@ -1556,6 +1587,32 @@ mod tests {
             let code = generate_c_backend("escape.clp", &ast);
             assert!(code.contains("CPF0006"), "{extra}");
             assert!(!code.contains("l400_sndpgmmsg(\"effect\")"), "{extra}");
+        }
+    }
+    #[test]
+    fn msgf_escape_uses_typed_runtime_and_rejects_ambiguous_shapes_before_effects() {
+        let ast = crate::parser::parse_file("PGM\nDCL VAR(&A) TYPE(*CHAR) LEN(30)\nSNDPGMMSG MSGF(QGPL/DEFS) MSGID(CPF1234) MSGTYPE(*ESCAPE) ARG1(&A)\nENDPGM\n").unwrap();
+        let code = generate_c_backend("msgf.clp", &ast);
+        assert!(code.contains("l400_command_keywords(\"SNDPGMMSG\""));
+        assert!(code.contains("\"ARG1\""));
+        for extra in ["MSG(x)", "KEY(x)", "TOMSGQ(QGPL/Q)", "ARG2(gap)", "SEV(1)"] {
+            let ast = crate::parser::parse_file(&format!(
+                "PGM\nSNDPGMMSG MSGF(QGPL/DEFS) MSGID(CPF1234) MSGTYPE(*ESCAPE) {extra}\nENDPGM\n"
+            ))
+            .unwrap();
+            let code = generate_c_backend("invalid.clp", &ast);
+            assert!(code.contains("CPF0006"), "{extra}");
+            assert!(
+                !code.contains("l400_command_keywords(\"SNDPGMMSG\""),
+                "{extra}"
+            );
+        }
+        assert!(crate::parser::parse_file("PGM\nSNDPGMMSG MSGF(QGPL/DEFS) MSGID(CPF1234) MSGTYPE(*ESCAPE) MSGID(CPF1234)\nENDPGM\n").is_err());
+        for id in ["CPF0000", "CPF12AB", "APP1234", "&ID"] {
+            let ast = crate::parser::parse_file(&format!("PGM\nDCL VAR(&ID) TYPE(*CHAR)\nSNDPGMMSG MSGF(QGPL/DEFS) MSGID({id}) MSGTYPE(*ESCAPE)\nENDPGM\n")).unwrap();
+            let code = generate_c_backend("invalid.clp", &ast);
+            assert!(code.contains("CPF0006"));
+            assert!(!code.contains("l400_command_keywords(\"SNDPGMMSG\""));
         }
     }
     #[test]

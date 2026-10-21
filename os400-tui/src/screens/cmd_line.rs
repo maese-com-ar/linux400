@@ -1377,6 +1377,35 @@ mod tests {
     }
 
     #[test]
+    fn msgf_escape_prompt_preserves_call_local_fields_without_queue_defaults() {
+        let root = tempfile::tempdir().unwrap();
+        let session = SessionContext::with_runtime(700100, root.path().join("not-connected.sock"));
+        let mut command = CommandLine::with_session(session);
+        command.command =
+            "SNDPGMMSG MSGF(QGPL/DEFS) MSGID(CPF1234) MSGTYPE(*ESCAPE) ARG1(text)".into();
+        command.start_prompt();
+        for name in ["TOMSGQ", "KEY"] {
+            let field = command
+                .prompt_fields
+                .iter()
+                .find(|f| f.name == name)
+                .unwrap();
+            assert!(!field.required);
+            assert!(field.value.is_empty());
+        }
+        assert!(command.finish_prompt(), "{:?}", command.prompt_error);
+        for field in [
+            "MSGF(QGPL/DEFS)",
+            "MSGID(CPF1234)",
+            "MSGTYPE(*ESCAPE)",
+            "ARG1(text)",
+        ] {
+            assert!(command.command.contains(field), "{}", command.command);
+        }
+        assert!(!command.command.contains("TOMSGQ("));
+        assert!(!command.command.contains("KEY("));
+    }
+    #[test]
     fn f4_prompt_validation_cpf_error_for_required_field() {
         let mut cmd = CommandLine::new();
         cmd.command = "CALL".to_string();

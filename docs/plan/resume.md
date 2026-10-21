@@ -1,5 +1,42 @@
 # Punto de reanudación
 
+## D05BO — Escape MSGF local,21/10/2026
+
+Base publicada `bd9c0a56e0468d5ee59459c146c1d715bfa02198` preservada.
+[D05BO](../architecture/D05BO-msgf-escape.md) cierra el escape MSGF original
+parcial de F05/F07: MSGTYPE(*ESCAPE)+MSGF+CPF0001..CPF9999 literal en CL,
+ARG1..8 contiguos, decoder compartido MSGF1..3, NSS/CMD/MSGF/library *USE y
+guardas de catálogo/kernel. Sin store/allocator/receipt/wait/cola nuevos;
+MONMSG del comando precede al programa y CALL propaga exacto sin replay.
+Keyword API presenta texto una vez; buffer C conserva API silenciosa y resultado.
+CMD83 anuncia campos condicionales sin defaults, no adopta CMD82 ni migra raíces
+instaladas. ABI C/policy2.6/MSGF1..3/mensajes9/waits1/backup2 sin cambio.
+
+PASS1211Rust/125Python/fmt/build/Clippy/terminal;42checks nativos CL/C/MSGF1..3,
+dos niveles CALL,handler fallido,UTF8,errores sin texto/efectos,autoridad sintética
+y reinicio privado.237regresiones:57CMD MSGF/61lifecycle/32severidad/52restoreLIB/
+23selección/12retención. RC compuesto9.524s: core actual aprobado reutilizado
+con304entradas verificadas,Rustdocs y restantes RC. Fallos iniciales corregidos
+con logs preservados: conversión Rust,error esperado de parser duplicados y
+fixture C que suponía impresión de buffer silencioso; ningún gate final FAIL.
+
+Presupuesto80MiBworkspace/880MiBtmp garantizado sobre reservas256/512 antes de
+editar. Limpieza autorizada verificó ausencia de uso y recuperación exacta:
+23nativos D05BM redundantes269332480bytes en tmp y8variantes viejas de macros
+Cargo73936896bytes reales en workspace; copias temporales de validación
+retiradas después de restaurar SHA/modos.117comprimidos originales intactos;
+archivo opcional de caché10320132bytes conservado, no requerido por la fuente.
+Nativos actuales23 por delta fullBH; fuente por delta Git/fullae4, recuperación
+independiente y pruebas desde restauración se registran fuera del repo.
+
+Destinos generales/colas de programa/IDs no CPF y los demás circuitos F05–F13
+siguen abiertos. No ejecución ARM64 protegida/ISO/Oracle/PG/kernelfull/UIDajeno,
+ni aceptación instalada/reinicio de máquina. GitHub funciona; cada publicación
+WIP requiere cuota REST/remoto frescos,sin consultar billing403 ni relanzar CI.
+No merge,tags,deploy,Andrex ni ampliación v2. Próximo circuito requiere nuevo
+presupuesto; no tocar reservas, bases o cadenas para financiarlo.
+
+
 ## D05BN — Bibliotecas referenciadas y mensajes,21/10/2026
 
 Base58222139daf8fc7444f842d9236b019f09b15230,tree

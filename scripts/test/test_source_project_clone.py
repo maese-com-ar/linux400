@@ -120,7 +120,7 @@ def main():
         audits=[json.loads(p.read_text()) for p in (rt.root/'.catalog-audit').glob('*.json')];check('whole project copies publish as one CPYOBJ Move each',all(len(x['actions'])==1 and x['actions'][0]['action']=='Move' for x in audits if x['command']=='CPYOBJ'))
         savedclone=tree(rt.root/'ALT/PROJECT');savedid=os.getxattr(rt.root/'ALT/PROJECT','user.l400.id');rt.stop();rt.start();call('ADDLIBLE','LIB(ALT)','POSITION(*FIRST)');call('CHGCURLIB','CURLIB(ALT)');integrity('ALT/PROJECT');result=call('CALL','PGM(ALT/DRIVER)')
         check('restart retains independent source ID all members and executable application',tree(rt.root/'ALT/PROJECT')==savedclone and os.getxattr(rt.root/'ALT/PROJECT','user.l400.id')==savedid and all(s in result['message'] for s in ['C-TWO','CB-TWO','PROJECT-COMPLETE']) and tree(source)==before)
-        check('existing metadata82 and source record format remain unchanged',os.getxattr(rt.root/'QSYS/CPYOBJ','user.l400.cmd.schema')==b'82' and os.getxattr(source/'CMAIN','user.l400.source.records').startswith(b'L4SRC1\0\0'))
+        check('existing metadata83 and source record format remain unchanged',os.getxattr(rt.root/'QSYS/CPYOBJ','user.l400.cmd.schema')==b'83' and os.getxattr(source/'CMAIN','user.l400.source.records').startswith(b'L4SRC1\0\0'))
         report['result']='PASS'
     except BaseException as error:report['error']=repr(error);raise
     finally:

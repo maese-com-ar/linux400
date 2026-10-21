@@ -13,6 +13,7 @@ use std::{
     sync::{Arc, Mutex, RwLock},
     time::{Duration, Instant},
 };
+mod escape;
 mod lifecycle;
 mod receive;
 mod retention;
@@ -365,6 +366,13 @@ impl Manager {
             "L400WAITMSG" => &["MSGQ", "MSGKEY", "WAIT"],
             _ => return Err(invalid("Unsupported message command")),
         };
+        if command == "SNDPGMMSG"
+            && fields
+                .get("MSGTYPE")
+                .is_some_and(|v| v.eq_ignore_ascii_case("*ESCAPE"))
+        {
+            return escape::execute(session, &fields, catalog, kernel);
+        }
         if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
             return Err(invalid("Unsupported message parameter"));
         }
@@ -1784,8 +1792,20 @@ mod tests {
     #[test]
     fn malformed_parameters_and_cancellation_never_admit_messages() {
         let (_root, _path, manager, sender, _operator, catalog) = fixture();
+        assert_eq!(
+            manager
+                .execute(
+                    &sender,
+                    "SNDPGMMSG",
+                    "TOMSGQ(QSYS/FIXTURE) MSGTYPE(*ESCAPE) KEY(a) MSG('No')",
+                    &catalog,
+                    None
+                )
+                .unwrap()
+                .code,
+            "CPF0006"
+        );
         for raw in [
-            "TOMSGQ(QSYS/FIXTURE) MSGTYPE(*ESCAPE) KEY(a) MSG('No')",
             "TOMSGQ(QSYS/FIXTURE) MSGTYPE(*INQ) KEY(a) MSG('No') USER(ROOT)",
             "TOMSGQ(QSYS/FIXTURE) MSGTYPE(*INQ) KEY(a) KEY(b) MSG('No')",
         ] {

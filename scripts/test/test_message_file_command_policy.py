@@ -40,7 +40,7 @@ def main():
             public(command,'*USE')
             try:check(command+' current CMD USE sufficient separately from object rights',effect(call(command,*arguments)))
             finally:restore(p,saved)
-        check('all3 retain shared metadata82 and prompt fields',all(os.getxattr(qsys/n,'user.l400.cmd.schema')==b'82' and rt.metadata(n) for n,_,_ in operations))
+        check('all3 retain shared metadata83 and prompt fields',all(os.getxattr(qsys/n,'user.l400.cmd.schema')==b'83' and rt.metadata(n) for n,_,_ in operations))
         denied_ops=[('CRTMSGF',['MSGF(QGPL/NEVER)']),('ADDMSGD',['MSGF(QGPL/DEFS)','MSGID(APP0003)','MSGTYPE(*INFO)','MSG(never)']),('DSPMSGD',['MSGF(QGPL/DEFS)'])]
         for command,arguments in denied_ops:
             cmd=qsys/command;saved=attrs(cmd)

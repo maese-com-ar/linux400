@@ -1,5 +1,14 @@
 # Linux/400 — Estado del producto
 
+[D05BO](architecture/D05BO-msgf-escape.md) integra escape MSGF1..3 autorizado en
+el nivel actual de CL/C y MONMSG/CALL: CPF numérico literal, texto expandido una
+vez por keyword API, sin MSGQ/receipt/espera. CMD83/F4 anuncia campos condicionales;
+CMD82 falla cerrado sin reparación automática. PASS1211Rust/125Python,42checks
+nativos,237regresiones y RC compuesto9.524s. El buffer C conserva respuesta
+silenciosa; el inline D05X conserva su CPF alfanumérico. Destinos generales,
+F05–F13 y aceptación ISO/ARM64/full/PG/Oracle siguen parciales. GitHub WIP/develop
+requiere cuota/remoto frescos; sin merge/tags/deploy. Todo este Codex Cloud.
+
 [D05BN](architecture/D05BN-message-library-restore.md) añade `--restore-libraries`:
 reconstruye bibliotecas privadas referenciadas ausentes con sólo MSGQ/MSGF capturados
 y seleccionados explícitamente, luego mensajes por journal. QSYS independiente;

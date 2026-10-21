@@ -18,7 +18,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 82;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 83;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -2773,15 +2773,15 @@ const INQUIRY_SEND_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "TOMSGQ",
         type_: "QUAL",
-        required: true,
-        values: "library/queue",
+        required: false,
+        values: "library/queue; required for queued messages; forbidden for *ESCAPE",
         default: "",
     },
     CommandParameter {
         name: "MSGTYPE",
         type_: "CHAR",
         required: false,
-        values: "*INQ *INFO *DIAG",
+        values: "*INQ *INFO *DIAG *ESCAPE; *ESCAPE requires MSGF/MSGID, no TOMSGQ/KEY",
         default: "",
     },
     CommandParameter {
@@ -2801,22 +2801,22 @@ const INQUIRY_SEND_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "KEY",
         type_: "CHAR",
-        required: true,
-        values: "1..128 ASCII idempotency key",
+        required: false,
+        values: "1..128 ASCII; required for queued messages; forbidden for *ESCAPE",
         default: "",
     },
     CommandParameter {
         name: "MSGF",
         type_: "QUAL",
         required: false,
-        values: "authorized catalog; pair with MSGID instead of MSG/MSGTYPE",
+        values: "authorized catalog; pair with MSGID instead of MSG; MSGTYPE only for *ESCAPE",
         default: "",
     },
     CommandParameter {
         name: "MSGID",
         type_: "CHAR",
         required: false,
-        values: "AAA0000; requires MSGF",
+        values: "AAA0000; requires MSGF; *ESCAPE requires literal CPF0001..CPF9999",
         default: "",
     },
     CommandParameter {
@@ -3240,8 +3240,8 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "SNDPGMMSG",
-        text: "Send a message or MSGF text with declared variables; explicit queue/key",
-        authority: "*OBJOPR+*ADD",
+        text: "Queue a message with explicit queue/key, or raise call-local MSGF *ESCAPE",
+        authority: "Queue:*OBJOPR+*ADD; escape:CMD/MSGF/library *USE",
         parameters: INQUIRY_SEND_PARAMS,
     },
     CommandMetadata {

@@ -69,3 +69,8 @@ offline descartable; no destinos reales, producción, full o G05 aceptado.
 Retención, mensajes/MSGF generales, logs operacionales, R11 y demás F05–F13
 permanecen abiertos. La aprobación resuelve precedencia/propagación actual;
 no acepta todos los destinos, ámbitos y semántica IBM posibles.
+
+[D05BO](D05BO-msgf-escape.md) extiende después este parcial con escape basado en
+MSGF1..3 en el nivel actual: CPF numérico literal, texto autorizado, sin cola ni
+receipt. El contrato inline y la precedencia de este documento se conservan;
+la exclusión MSGF de la sección inicial describe la base histórica D05X.
