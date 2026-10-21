@@ -18,7 +18,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 84;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 85;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -2410,6 +2410,13 @@ const BUDGET_CHANGE_PARAMS: &[CommandParameter] = &[
         required: false,
         values: "reviewed NSS UID; required to change a profile budget",
         default: "",
+    },
+    CommandParameter {
+        name: "MAXACTIVE",
+        type_: "CHAR",
+        required: false,
+        values: "profile active-attempt ceiling: *KEEP|*NONE|1..1024",
+        default: "*KEEP",
     },
 ];
 const ROUTING_CREATE_PARAMS: &[CommandParameter] = &[

@@ -62,7 +62,7 @@ def main():
             (rt.root / '.dtaq-entry-limit-fixture').write_bytes(b'private own-UID entry limit fixture')
             params = rt.metadata('CRTDTAQ')
             declared = [x for x in params if x['PARAMETER'] == 'MAXENTRIES']
-            check('metadata84 declares optional INT capacity with no adopted default', len(declared) == 1 and declared[0]['TYPE'] == 'INT' and declared[0]['REQUIRED'] == 'false' and declared[0]['DEFAULT'] == '' and os.getxattr(rt.root / 'QSYS/CRTDTAQ', 'user.l400.cmd.schema') == b'84')
+            check('metadata85 declares optional INT capacity with no adopted default', len(declared) == 1 and declared[0]['TYPE'] == 'INT' and declared[0]['REQUIRED'] == 'false' and declared[0]['DEFAULT'] == '' and os.getxattr(rt.root / 'QSYS/CRTDTAQ', 'user.l400.cmd.schema') == b'85')
             check('shared prompt includes explicit capacity and omits absent capacity', 'MAXENTRIES(3)' in rt.prompted('CRTDTAQ', DTAQ='QGPL/FIFO', MAXENTRIES=3) and not any(x.startswith('MAXENTRIES(') for x in rt.prompted('CRTDTAQ', DTAQ='QGPL/OLD')))
             for value in ['0', '-1', '4097', '18446744073709551616', 'x', '2.5', "''"]:
                 call('CRTDTAQ', 'DTAQ(QGPL/BAD)', f'MAXENTRIES({value})', success=False)
@@ -153,7 +153,7 @@ def main():
             try:
                 call('CRTDTAQ', 'DTAQ(QGPL/STALECAP)', 'MAXENTRIES(1)', success=False)
                 call('CRTDTAQ', 'DTAQ(QGPL/STALELEN)', 'MAXLEN(4)', success=False)
-                check('new capacity and previous byte-bound creation both require current CMD metadata84', not (lib / 'STALECAP').exists() and not (lib / 'STALELEN').exists() and os.getxattr(cmd, 'user.l400.cmd.schema') == b'80')
+                check('new capacity and previous byte-bound creation both require current CMD metadata85', not (lib / 'STALECAP').exists() and not (lib / 'STALELEN').exists() and os.getxattr(cmd, 'user.l400.cmd.schema') == b'80')
             finally:
                 restore_attrs(cmd, saved)
             call('GRTOBJAUT', 'OBJ(QSYS/CRTDTAQ)', 'OBJTYPE(*CMD)', 'USER(*PUBLIC)', 'AUT(*EXCLUDE)')

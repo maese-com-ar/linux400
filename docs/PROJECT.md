@@ -1,3 +1,13 @@
+[D05BW](architecture/D05BW-profile-active-attempt-limit.md) completa el tope
+explícito de intentos batch activos por perfil entre JOBQ/SBS, compuesto con AS.
+Control keep/clear, hold e intentos inciertos conservan reservas; claim atómico,
+revisión UID/OBJID/*ALL, reducción sin escritura y compatibilidad F4 para JOBQ.
+Scheduler16 migra1..15;metadata85/CABI/policy2.6 sin otros cambios. PASS1247Rust,
+125Python,33checks nativos,1085regresiones/25suites y RC compuesto11.029s.
+Calificación de recuperación independiente en el cierre local.
+Cantidad de procesos/hilos, CPU/RSS/cgroups, sesiones interactivas y aceptación
+multiUID/full/ISO continúan abiertas.
+
 [D05BV](architecture/D05BV-profile-resource-budget.md) agrega un presupuesto
 lógico de AS declarada por perfil NSS y objeto *USRPRF revisados, compuesto con
 JOBQ/SBS. La reserva atraviesa colas/subsistemas, hold e intentos inciertos;

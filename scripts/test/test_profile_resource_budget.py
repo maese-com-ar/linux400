@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Actual-UID profile AS reservations across queues/subsystems; private fixtures only."""
+"""Actual-UID profile AS and active-attempt reservations across queues/subsystems; private fixtures only."""
 import argparse
 from contextlib import ExitStack
 import hashlib
@@ -41,7 +41,7 @@ def main():
     if args.evidence.exists():
         parser.error("Preserve existing evidence")
     source = C_SOURCE.replace("@HEADER@", str(Path(__file__).resolve().parents[2] / "libl400/include/l400_runtime.h"))
-    report = {"result": "FAIL", "scope": "Actual existing NSS UID, private authenticated runtime and actual finite C jobs, profile declared-class-AS reservations across queues and subsystems; synthetic cold Starting-intent injection with no process/side effect, not physical crash. No new OS account, credentials, foreign UID execution, host settings/cgroups, PG/Oracle, installed ISO/full or physical reboot.", "checks": [], "source_sha256": hashlib.sha256(source.encode()).hexdigest()}
+    report = {"result": "FAIL", "scope": "Actual existing NSS UID, private authenticated runtime and actual finite C jobs, profile declared-class-AS and active-attempt reservations across queues and subsystems; synthetic cold Starting-intent injection with no process/side effect, not physical crash. No new OS account, credentials, foreign UID execution, host settings/cgroups, PG/Oracle, installed ISO/full or physical reboot.", "checks": [], "source_sha256": hashlib.sha256(source.encode()).hexdigest()}
     runtime = None
     def check(label, valid):
         report["checks"].append({"label": label, "status": "PASS" if valid else "FAIL"})
@@ -72,8 +72,11 @@ def main():
             target = ["SCOPE(*USRPRF)", f"OBJ(QSYS/{profile})", f"OBJID({ident})"]
             def budget():
                 return row(call("L400DSPBUD", *target))
-            def change(value, **options):
-                return call("L400CHGBUD", *target, f"UID({uid})", f"ASMB({value})", "CONFIRM(*YES)", **options)
+            def change(value, active=None, **options):
+                args = [] if active is None else [f"MAXACTIVE({active})"]
+                return call("L400CHGBUD", *target, f"UID({uid})", f"ASMB({value})", "CONFIRM(*YES)", *args, **options)
+            def active_budget():
+                return row(call("L400DSPBUD", *target), 1)
             def wait_for(predicate, label, seconds=8):
                 deadline = time.monotonic() + seconds
                 while time.monotonic() < deadline:
@@ -89,7 +92,7 @@ def main():
             def release():
                 call("SNDDTAQ", "DTAQ(QGPL/PROFREL)", "DATAHEX(01)")
             params = {p["PARAMETER"]: p for p in runtime.metadata("L400CHGBUD")}
-            check("metadata84 explicitly exposes profile scope and optional reviewed UID", os.getxattr(runtime.root / "QSYS/L400CHGBUD", "user.l400.cmd.schema") == b"84" and "*USRPRF" in params["SCOPE"]["VALUES"] and params["UID"]["REQUIRED"] == "false")
+            check("metadata85 explicitly exposes profile scope and optional reviewed UID", os.getxattr(runtime.root / "QSYS/L400CHGBUD", "user.l400.cmd.schema") == b"85" and "*USRPRF" in params["SCOPE"]["VALUES"] and params["UID"]["REQUIRED"] == "false" and params["MAXACTIVE"]["DEFAULT"] == "*KEEP")
             viewed = call("L400DSPBUD", *target)
             check("read-only review returns observed UID before explicit configuration", row(viewed, 1)["UID"] == str(uid) and row(viewed)["ASMB"] is None)
             state_path = runtime.root / ".scheduler/state.json"
@@ -104,7 +107,7 @@ def main():
             call("CALL", "PGM(QGPL/PROFCTL)")
             check("compiled CL uses same authenticated explicit profile UID control", budget()["ASMB"] == "128")
             saved = runtime.state()["resources"]["profiles"][profile]
-            check("schema15 persists exact profile catalog ID and observed UID", runtime.state()["version"] == 15 and saved == {"uid": uid, "object_id": ident, "limit": {"declared_as_mb": 128}})
+            check("schema16 persists exact profile catalog ID and observed UID", runtime.state()["version"] == 16 and saved == {"uid": uid, "object_id": ident, "limit": {"declared_as_mb": 128}})
             before = state_path.read_bytes()
             call("SBMJOB", "CMD(WRKSYSSTS)", "JOB(NOCLASS)", success=False)
             check("new unclassified job cannot bypass profile cap or consume sequence", state_path.read_bytes() == before)
@@ -151,6 +154,42 @@ def main():
             wait_for(lambda: job(b)["state"] == "Completed", "second native completion")
             wait_for(lambda: budget()["RESERVED_ASMB"] == "0", "profile reservation release")
             check("both actual native job logs bind current UID and distinct tokens", all(f"PROFILE_NATIVE uid={uid} token={token}" in (runtime.root / f".scheduler/logs/{number}.log").read_text() for number, token in [(a, "FIRST"), (b, "SECOND")]))
+            count_cl = f"PGM\nL400CHGBUD SCOPE(*USRPRF) OBJ(QSYS/{profile}) OBJID('{ident}') UID({uid}) ASMB(512) MAXACTIVE(1) CONFIRM(*YES)\nENDPGM\n"
+            runtime.compile_member("PROFACT", count_cl)
+            call("CALL", "PGM(QGPL/PROFACT)")
+            check("compiled CL sets explicit count ceiling independently of larger AS budget", budget()["ASMB"] == "512" and active_budget()["MAXACTIVE"] == "1" and active_budget()["RESERVED_JOBS"] == "0")
+            before = state_path.read_bytes()
+            for invalid in [0, 1025, "bad"]:
+                change(512, invalid, success=False)
+            qbatchid = os.getxattr(runtime.root / "QSYS/QBATCH", "user.l400.id").decode()
+            call("L400CHGBUD", "SCOPE(*JOBQ)", "OBJ(QSYS/QBATCH)", f"OBJID({qbatchid})", "ASMB(512)", "MAXACTIVE(1)", "CONFIRM(*YES)", success=False)
+            check("invalid counts and wrong scope preserve durable state", state_path.read_bytes() == before)
+            prompted_queue = runtime.prompted("L400CHGBUD", SCOPE="*JOBQ", OBJ="QSYS/QBATCH", OBJID=qbatchid, ASMB="512", CONFIRM="*YES")
+            call("L400CHGBUD", *prompted_queue)
+            call("L400CHGBUD", "SCOPE(*JOBQ)", "OBJ(QSYS/QBATCH)", f"OBJID({qbatchid})", "ASMB(*NONE)", "CONFIRM(*YES)")
+            check("metadata-prompted legacy JOBQ accepts default KEEP without profile policy", active_budget()["MAXACTIVE"] == "1" and row(call("L400DSPBUD", "SCOPE(*JOBQ)", "OBJ(QSYS/QBATCH)", f"OBJID({qbatchid})"))["ASMB"] is None)
+            first_count = submit("COUNTONE")
+            check("first count-limited native worker reserves one slot", "COUNTONE:START" in event() and active_budget()["RESERVED_JOBS"] == "1")
+            second_count = submit("COUNTTWO", "PROFQ")
+            time.sleep(.15)
+            check("count ceiling blocks another queue with enough declared AS for both", job(second_count)["state"] == "Queued" and budget()["ASMB"] == "512" and budget()["RESERVED_ASMB"] == "128" and active_budget()["MAXACTIVE"] == "1" and row(call("DSPDTAQ", "DTAQ(QGPL/PROFEVENT)"))["COUNT"] == "0")
+            change(512)
+            call("HLDJOB", f"JOB({first_count})")
+            wait_for(lambda: job(first_count)["state"] == "RunningHeld", "count worker hold")
+            check("omitted count control preserves ceiling and RunningHeld reserves one slot", active_budget()["MAXACTIVE"] == "1" and active_budget()["RESERVED_JOBS"] == "1" and job(second_count)["state"] == "Queued")
+            call("RLSJOB", f"JOB({first_count})")
+            change(512, "*NONE")
+            check("explicit count clear admits pending peer while AS reservation remains", "COUNTTWO:START" in event() and active_budget()["MAXACTIVE"] is None and active_budget()["RESERVED_JOBS"] == "2" and budget()["RESERVED_ASMB"] == "256")
+            before = state_path.read_bytes()
+            change(512, 1, success=False)
+            change("*NONE", "*NONE", success=False)
+            check("count reduction below active attempts and ambiguous whole clear fail atomically", state_path.read_bytes() == before)
+            release()
+            release()
+            endings = [event(), event()]
+            wait_for(lambda: all(job(n)["state"] == "Completed" for n in [first_count, second_count]), "both count native completions")
+            check("both native count attempts finish once and release slots", all(any(token + ":END" in value for value in endings) for token in ["COUNTONE", "COUNTTWO"]) and active_budget()["RESERVED_JOBS"] == "0")
+            call("CALL", "PGM(QGPL/PROFACT)")
             call("HLDJOBQ", "JOBQ(QBATCH)")
             c = submit("BOUNDARY")
             runtime.stop()
@@ -161,7 +200,7 @@ def main():
             # power-loss claim. There was never a process or an effect for c.
             state_path.write_text(json.dumps(snapshot))
             runtime.start()
-            check("cold Starting boundary becomes Interrupted and keeps profile reservation", job(c)["state"] == "Interrupted" and budget()["RESERVED_ASMB"] == "128" and job(c)["process"] is None)
+            check("cold Starting keeps one uncertain slot with spare AS capacity", job(c)["state"] == "Interrupted" and budget()["ASMB"] == "512" and budget()["RESERVED_ASMB"] == "128" and active_budget()["RESERVED_JOBS"] == "1" and active_budget()["MAXACTIVE"] == "1" and job(c)["process"] is None)
             call("RLSJOBQ", "JOBQ(QBATCH)")
             d = submit("RECOVERED", "PROFQ")
             time.sleep(.15)

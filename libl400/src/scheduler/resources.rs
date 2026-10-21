@@ -31,6 +31,15 @@ pub struct ProfileBudget {
     pub uid: u32,
     pub object_id: String,
     pub limit: Budget,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_active_jobs: Option<u32>,
+}
+/// Explicit update; legacy AS-only callers preserve the active-attempt ceiling.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActiveLimitChange {
+    Keep,
+    Clear,
+    Limit(u32),
 }
 impl Budgets {
     pub fn is_empty(&self) -> bool {
@@ -45,6 +54,7 @@ pub enum Scope {
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Usage {
+    pub reserved_jobs: u64,
     pub declared_as_mb: u64,
     pub unclassified: u64,
 }
@@ -76,6 +86,10 @@ pub fn usage(state: &Snapshot, scope: Scope, target: &str) -> io::Result<Usage> 
         .values()
         .filter(|j| reserved(j) && contains(state, scope, target, j))
     {
+        total.reserved_jobs = total
+            .reserved_jobs
+            .checked_add(1)
+            .ok_or_else(|| invalid("Resource active-attempt count overflow"))?;
         match &job.policy {
             Some(p) => {
                 p.validate()?;
@@ -118,6 +132,12 @@ pub(super) fn validate(state: &Snapshot) -> io::Result<()> {
         name(profile)?;
         catalog_id(&binding.object_id)?;
         binding.limit.validate()?;
+        if binding
+            .max_active_jobs
+            .is_some_and(|n| !(1..=1024).contains(&n))
+        {
+            return Err(invalid("Profile MAXACTIVE must be 1..1024"));
+        }
         if profile != &profile.to_ascii_uppercase()
             || !uids.insert(binding.uid)
             || !ids.insert(&binding.object_id)
@@ -140,7 +160,12 @@ pub(super) fn validate(state: &Snapshot) -> io::Result<()> {
             }
         }
         let used = usage(state, Scope::Profile, profile)?;
-        if used.unclassified != 0 || used.declared_as_mb > binding.limit.declared_as_mb {
+        if used.unclassified != 0
+            || used.declared_as_mb > binding.limit.declared_as_mb
+            || binding
+                .max_active_jobs
+                .is_some_and(|n| used.reserved_jobs > u64::from(n))
+        {
             return Err(invalid(
                 "Profile budget cannot cover reserved or uncertain attempts",
             ));
@@ -204,6 +229,23 @@ pub(super) fn set_profile(
     uid: u32,
     limit: Option<Budget>,
 ) -> io::Result<()> {
+    set_profile_with_active_limit(
+        state,
+        profile,
+        object_id,
+        uid,
+        limit,
+        ActiveLimitChange::Keep,
+    )
+}
+pub(super) fn set_profile_with_active_limit(
+    state: &mut Snapshot,
+    profile: &str,
+    object_id: &str,
+    uid: u32,
+    limit: Option<Budget>,
+    active: ActiveLimitChange,
+) -> io::Result<()> {
     name(profile)?;
     catalog_id(object_id)?;
     if state
@@ -216,6 +258,22 @@ pub(super) fn set_profile(
             "Profile budget identity changed; no replacement adoption",
         ));
     }
+    let previous = state
+        .resources
+        .profiles
+        .get(profile)
+        .and_then(|b| b.max_active_jobs);
+    let max_active_jobs = match active {
+        ActiveLimitChange::Keep => previous,
+        ActiveLimitChange::Clear => None,
+        ActiveLimitChange::Limit(n) if (1..=1024).contains(&n) => Some(n),
+        ActiveLimitChange::Limit(_) => return Err(invalid("Profile MAXACTIVE must be 1..1024")),
+    };
+    if limit.is_none() && active != ActiveLimitChange::Keep {
+        return Err(invalid(
+            "ASMB(*NONE) requires MAXACTIVE(*KEEP); remove the whole budget explicitly",
+        ));
+    }
     if let Some(limit) = limit {
         limit.validate()?;
         state.resources.profiles.insert(
@@ -224,6 +282,7 @@ pub(super) fn set_profile(
                 uid,
                 object_id: object_id.into(),
                 limit,
+                max_active_jobs,
             },
         );
     } else {
@@ -300,6 +359,8 @@ pub(super) fn eligible(state: &Snapshot, job: &ScheduledJob) -> bool {
         .all(|(profile, b)| {
             usage(state, Scope::Profile, profile).is_ok_and(|u| {
                 u.unclassified == 0
+                    && b.max_active_jobs
+                        .is_none_or(|n| u.reserved_jobs < u64::from(n))
                     && job.policy.as_ref().is_some_and(|p| {
                         u.declared_as_mb
                             .checked_add(p.memory_mb)
@@ -399,6 +460,179 @@ mod tests {
             },
         )
         .unwrap();
+    }
+    fn active_limit(s: &mut Scheduler, n: ActiveLimitChange) -> io::Result<()> {
+        s.set_profile_resource_budget_with_active_limit(
+            "TEST",
+            "profile-id",
+            context().uid,
+            Some(Budget {
+                declared_as_mb: 512,
+            }),
+            n,
+        )
+    }
+    #[test]
+    fn active_profile_count_spans_queues_when_as_has_spare_capacity_and_isolates_other_uid() {
+        let (_r, mut s) = setup();
+        second_subsystem(&mut s);
+        active_limit(&mut s, ActiveLimitChange::Limit(1)).unwrap();
+        let a = submit(&mut s, 64, 1);
+        let b = s
+            .submit_with_policy(
+                "B",
+                "OTHER",
+                "CALL PGM(QGPL/P)",
+                context(),
+                2,
+                Some(policy(64)),
+            )
+            .unwrap();
+        let mut other = context();
+        other.uid += 1;
+        other.profile = "SECOND".into();
+        let c = s
+            .submit_with_policy("C", "OTHER", "CALL PGM(QGPL/P)", other, 3, Some(policy(64)))
+            .unwrap();
+        assert_eq!(s.claim_next().unwrap().unwrap().number, a);
+        assert_eq!(s.claim_next().unwrap().unwrap().number, c);
+        assert!(s.claim_next().unwrap().is_none());
+        let used = usage(s.snapshot().unwrap(), Scope::Profile, "TEST").unwrap();
+        assert_eq!((used.reserved_jobs, used.declared_as_mb), (1, 64));
+        assert_eq!(s.snapshot().unwrap().jobs[&b].state, JobState::Queued);
+        s.finish(a, JobResult::LaunchError("synthetic terminal".into()))
+            .unwrap();
+        assert_eq!(s.claim_next().unwrap().unwrap().number, b);
+    }
+    #[test]
+    fn active_limit_keep_clear_reduction_and_invalid_changes_are_atomic() {
+        let (r, mut s) = setup();
+        active_limit(&mut s, ActiveLimitChange::Limit(2)).unwrap();
+        let a = submit(&mut s, 64, 1);
+        let b = submit(&mut s, 64, 2);
+        let c = submit(&mut s, 64, 3);
+        assert_eq!(s.claim_next().unwrap().unwrap().number, a);
+        assert_eq!(s.claim_next().unwrap().unwrap().number, b);
+        let path = r.path().join("scheduler/state.json");
+        let bytes = fs::read(&path).unwrap();
+        for n in [0, 1, 1025] {
+            assert!(active_limit(&mut s, ActiveLimitChange::Limit(n)).is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+        assert!(
+            s.set_profile_resource_budget_with_active_limit(
+                "TEST",
+                "profile-id",
+                context().uid,
+                None,
+                ActiveLimitChange::Clear
+            )
+            .is_err()
+        );
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        s.set_profile_resource_budget(
+            "TEST",
+            "profile-id",
+            context().uid,
+            Some(Budget {
+                declared_as_mb: 256,
+            }),
+        )
+        .unwrap();
+        assert_eq!(
+            s.snapshot().unwrap().resources.profiles["TEST"].max_active_jobs,
+            Some(2)
+        );
+        assert!(s.claim_next().unwrap().is_none());
+        active_limit(&mut s, ActiveLimitChange::Clear).unwrap();
+        assert_eq!(s.claim_next().unwrap().unwrap().number, c);
+    }
+    #[test]
+    fn active_count_retains_running_held_ending_and_uncertain_reservations_until_ack() {
+        let (_r, mut s) = setup();
+        active_limit(&mut s, ActiveLimitChange::Limit(1)).unwrap();
+        let a = submit(&mut s, 64, 1);
+        let _b = submit(&mut s, 64, 2);
+        s.claim_next().unwrap();
+        // Synthetic process identity; no process or host PID is inspected/signaled.
+        s.mark_started(
+            a,
+            ProcessIdentity {
+                pid: 42,
+                start_ticks: 123,
+                boot_id: "synthetic-boot".into(),
+            },
+        )
+        .unwrap();
+        s.acknowledge_hold(a, true).unwrap();
+        for ending in [false, true] {
+            if ending {
+                s.mark_ending(a).unwrap();
+            }
+            assert_eq!(
+                usage(s.snapshot().unwrap(), Scope::Profile, "TEST")
+                    .unwrap()
+                    .reserved_jobs,
+                1
+            );
+            assert!(s.claim_next().unwrap().is_none());
+        }
+        s.interrupt(a).unwrap();
+        assert_eq!(
+            usage(s.snapshot().unwrap(), Scope::Profile, "TEST")
+                .unwrap()
+                .reserved_jobs,
+            1
+        );
+        assert!(s.claim_next().is_err());
+        s.acknowledge_interrupted(a).unwrap();
+        assert_eq!(
+            usage(s.snapshot().unwrap(), Scope::Profile, "TEST")
+                .unwrap()
+                .reserved_jobs,
+            0
+        );
+        assert!(s.claim_next().unwrap().is_some());
+    }
+    #[test]
+    fn schema_fifteen_profile_budget_migrates_without_count_and_old_tags_reject_new_count() {
+        let (r, mut s) = setup();
+        profile_limit(&mut s, 128);
+        let mut snapshot = s.snapshot().unwrap().clone();
+        drop(s);
+        snapshot.version = 15;
+        let path = r.path().join("scheduler/state.json");
+        fs::write(&path, serde_json::to_vec(&snapshot).unwrap()).unwrap();
+        let mut s = Scheduler::open(&r.path().join("scheduler")).unwrap();
+        assert_eq!(s.snapshot().unwrap().version, 16);
+        assert_eq!(
+            s.snapshot().unwrap().resources.profiles,
+            snapshot.resources.profiles
+        );
+        active_limit(&mut s, ActiveLimitChange::Limit(1)).unwrap();
+        let n = submit(&mut s, 64, 1);
+        s.claim_next().unwrap();
+        let mut snapshot = s.snapshot().unwrap().clone();
+        drop(s);
+        snapshot.version = 15;
+        let bytes = serde_json::to_vec(&snapshot).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        assert!(Scheduler::open(&r.path().join("scheduler")).is_err());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        snapshot.version = 16;
+        fs::write(&path, serde_json::to_vec(&snapshot).unwrap()).unwrap();
+        let s = Scheduler::open(&r.path().join("scheduler")).unwrap();
+        assert_eq!(s.snapshot().unwrap().jobs[&n].state, JobState::Interrupted);
+        assert_eq!(
+            usage(s.snapshot().unwrap(), Scope::Profile, "TEST")
+                .unwrap()
+                .reserved_jobs,
+            1
+        );
+        assert_eq!(
+            s.snapshot().unwrap().resources.profiles["TEST"].max_active_jobs,
+            Some(1)
+        );
     }
     #[test]
     fn profile_ceiling_spans_queues_and_subsystems_without_charging_other_uid() {
@@ -589,7 +823,7 @@ mod tests {
         snapshot.resources.profiles.clear();
         fs::write(&path, serde_json::to_vec(&snapshot).unwrap()).unwrap();
         let mut migrated = Scheduler::open(&r.path().join("scheduler")).unwrap();
-        assert_eq!(migrated.snapshot().unwrap().version, 15);
+        assert_eq!(migrated.snapshot().unwrap().version, 16);
         assert_eq!(migrated.snapshot().unwrap().jobs[&n], snapshot.jobs[&n]);
         assert!(migrated.snapshot().unwrap().resources.profiles.is_empty());
         profile_limit(&mut migrated, 64);

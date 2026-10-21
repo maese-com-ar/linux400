@@ -53,7 +53,7 @@ def main():
             msgf = lib / 'ESCDEFS'
             saved_payload = os.getxattr(msgf, ATTR)
             meta = {p['PARAMETER']: p for p in rt.metadata('SNDPGMMSG')}
-            check('schema84 F4 permits explicit escape with no invented queue or retry key', os.getxattr(rt.root / 'QSYS/SNDPGMMSG', 'user.l400.cmd.schema') == b'84' and meta['KEY']['REQUIRED'] == 'false' and meta['TOMSGQ']['REQUIRED'] == 'false' and '*ESCAPE' in meta['MSGTYPE']['VALUES'])
+            check('schema85 F4 permits explicit escape with no invented queue or retry key', os.getxattr(rt.root / 'QSYS/SNDPGMMSG', 'user.l400.cmd.schema') == b'85' and meta['KEY']['REQUIRED'] == 'false' and meta['TOMSGQ']['REQUIRED'] == 'false' and '*ESCAPE' in meta['MSGTYPE']['VALUES'])
             arguments = rt.prompted('SNDPGMMSG', MSGTYPE='*ESCAPE', MSGF='QGPL/ESCDEFS', MSGID='CPF1234', ARG1='hello')
             before = durable(rt.root)
             response = call('SNDPGMMSG', *arguments, success=False)

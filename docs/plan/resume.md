@@ -1,5 +1,66 @@
 # Punto de reanudación
 
+## D05BW — Tope de intentos batch activos por perfil, local21/10/2026
+
+Base `dc3f385b31edd804c451fc782c64a8babcc1ce36`, tree
+`dcdc0cf6b142c7bec3547585e3589999f4e8ecd9`, 736archivos anteriores preservados.
+[D05BW](../architecture/D05BW-profile-active-attempt-limit.md) completa otra
+porción original F05/F08 del circuito de políticas agregadas: MAXACTIVE por
+perfil entre JOBQ/SBS, compuesto con AS declarada y límites de colas/subsistemas.
+No son procesos/hilos ni CPU/RSS/cgroups o sesiones interactivas.
+
+L400CHGBUD conserva revisión NSS/UID/OBJID, *ALL actual y confirmación.
+MAXACTIVE1..1024 limita intentos; *KEEP u omisión conserva, *NONE quita sólo
+cantidad. ASMB(*NONE) retira el presupuesto completo con MAXACTIVE omitido o
+*KEEP. El default *KEEP es no-op válido para los prompts JOBQ/SBS; otros valores
+y UID se rechazan allí. Vista de perfil agrega MAXACTIVE/RESERVED_JOBS sin
+cambiar la tabla AS o las cuatro primeras columnas de perfil. Starting, Running,
+RunningHeld, Ending e Interrupted incierto reservan; Queued/Held pendientes
+esperan. Claim persiste cantidad y AS juntos. Reducción bajo reserva no escribe;
+reconocer o terminar libera sin replay/adopción. Scheduler16 migra1..15 sin
+inventar cantidad; tags viejos con ese campo no vacío se rechazan. Metadata85,
+transporte1/CABI/policy2.6 intactos.
+
+PASS1247Rust/125Python/fmt/build offline/Clippy estricto/terminal; cinco unidades
+nuevas.33checks nativos: mismo UID NSS existente y carrier *USRPRF privado
+sintético, control CL compilado y C+DTAQ en dos colas liberadas de SBS distintos.
+Con AS512 y clases128, cantidad1 bloquea al segundo, omitir conserva, hold
+reserva, quitar cantidad permite dos, reducir bajo activos falla, terminar
+libera y Starting frío sintético conserva un slot hasta RCVJOB. Prompt JOBQ
+compatible. Otro UID y crash son sintéticos; no multiUID/full/ISO.
+
+Clippy inicial detectó un mut de test innecesario, corregido sin allowances.
+El primer core pasó; revisión de defaults F4 motivó aceptar sólo*KEEP no-op en
+JOBQ/SBS y añadir el caso nativo correspondiente. Se reejecutó el core final
+por cambiar Rust, sin sumar ambos conteos. Logs previos conservados.
+
+Antes de código se recuperaron407633920bytes reales/tmp de29duplicados en desuso:
+27nativos de recuperación BV y dos bundles extraídos en restauraciones BT/BU.
+Comparados SHA/bytes/modos con ZIP/base comprimidos,29leases exclusivos antes
+del primer unlink y lock Cargo. No se creó otro comprimido ni copia completa.
+Los clones conservan sus objetos Git/código/refs/config/historia, sin alternates,
+shallow o commondir; fsck antes/después. Para reusar su URL temporal de fetch
+hay que reextraer el miembro history.bundle exacto desde la base protegida.
+No se retiraron bases/deltas comprimidos ni evidencia única;143comprimidos y
+fixture COBOL anterior intactos. Reservas256/512MiB y presupuesto80/720 financiados
+antes de editar. Ningún /proc denegado, permiso o señal ajena ni limpieza global.
+
+PASS1085checks/25suites y RC compuesto11.029s;307entradas core reutilizadas,
+Rustdocs y restantes smokes/backup/upgrade ejecutados. eBPF/QEMU no ejecutados.
+Se conservó un FAIL de preparación FIRST: CPF3202 de try_write exclusivo antes
+de execute. Verificados el retorno sin efecto y fin del fixture, sólo esa suite
+se reintentó una vez en root nuevo sin cambiar código,46checksPASS;21suites
+anteriores reutilizadas y las tres restantesPASS. No replay de efectos inciertos
+ni atribución a cuotas; Rust congelado y ningún core repetido por ese incidente.
+
+Seis commits locales previos conservados; cierre local con incrementos y pruebas
+de restauración independientes en evidencia/profile-active-limit-20261021.
+GETPR17HTTP40121Oct03:07 no reintentado; PATCH dependiente/publicación no ejecutados.
+Push514c03:05:29 es distinto y no acredita remoto/cuota actual. Borrador congelado.
+Sin Andrex, producción, accesos/credenciales nuevos, seguridad del host, gastos,
+merge/tags/deploy/CI manual. ISO/ARM64/full/cgroups/multiUID/PG/Oracle/reboot físico,
+coordinación integral, recursos físicos y aceptación F05–F13 siguen pendientes.
+
 ## D05BV — Presupuesto agregado de AS por perfil, local21/10/2026
 
 Base `b6cc47baa9b8824765235b8eaec9eb164b394174`, tree

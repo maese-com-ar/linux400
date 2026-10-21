@@ -1,5 +1,13 @@
 # F05 — Matriz de DTAQ cloud, 2026-10-11
 
+Continuación21/10/2026: [D05BW](../architecture/D05BW-profile-active-attempt-limit.md)
+completa MAXACTIVE batch por perfil entre JOBQ/SBS, independiente de AS libre.
+Control explícito/UID/OBJID/*ALL, hold e incertidumbre reservan, reconocimiento
+libera y reducción bajo activos no escribe. PASS1247Rust/125Python/33nativos,
+1085regresiones/25suites yRC compuesto11.029s;
+Scheduler16/CMD85, transporte/CABI/policy intactos. Frontera fría y otro UID
+sintéticos; recursos físicos, sesiones interactivas, multiUID/full/ISO abiertos.
+
 Continuación21/10/2026: [D05BV](../architecture/D05BV-profile-resource-budget.md)
 completa el presupuesto agregado lógico de AS batch por perfil entre JOBQ/SBS.
 Perfil NSS/UID/OBJID actuales y*ALL, confirmación/UID revisados, reserva durable

@@ -8,7 +8,7 @@ use crate::{
     object,
     scheduler::{
         Scheduler,
-        resources::{self, Budget, Scope},
+        resources::{self, ActiveLimitChange, Budget, Scope},
     },
 };
 use std::{collections::BTreeMap, io};
@@ -96,9 +96,9 @@ pub(super) fn command(
         }
         Some(uid)
     } else {
-        if f.contains_key("UID") {
+        if f.contains_key("UID") || f.get("MAXACTIVE").is_some_and(|n| n != "*KEEP") {
             return Err(invalid(
-                "UID is supported only for profile resource budgets",
+                "UID and non-default MAXACTIVE require profile resource budgets",
             ));
         }
         None
@@ -130,7 +130,12 @@ pub(super) fn command(
             if required("UID")?.parse::<u32>().map_err(invalid)? != uid {
                 return Err(invalid("Reviewed UID differs"));
             }
-            store.set_profile_resource_budget(name, &id, uid, limit)?;
+            let active = match f.get("MAXACTIVE").map(String::as_str).unwrap_or("*KEEP") {
+                "*KEEP" => ActiveLimitChange::Keep,
+                "*NONE" => ActiveLimitChange::Clear,
+                n => ActiveLimitChange::Limit(n.parse().map_err(invalid)?),
+            };
+            store.set_profile_resource_budget_with_active_limit(name, &id, uid, limit, active)?;
         } else {
             store.set_resource_budget(scope, name, limit)?;
         }
@@ -163,15 +168,29 @@ pub(super) fn command(
     }];
     if let Some(uid) = uid {
         tables.push(ResultTable {
-            columns: ["PROFILE", "UID", "OBJID", "KIND"]
-                .into_iter()
-                .map(str::to_string)
-                .collect(),
+            columns: [
+                "PROFILE",
+                "UID",
+                "OBJID",
+                "KIND",
+                "MAXACTIVE",
+                "RESERVED_JOBS",
+            ]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
             rows: vec![vec![
                 Some(name.into()),
                 Some(uid.to_string()),
                 Some(id),
                 Some("PINNED_NSS_PROFILE_DECLARED_AS".into()),
+                snapshot
+                    .resources
+                    .profiles
+                    .get(name)
+                    .and_then(|b| b.max_active_jobs)
+                    .map(|n| n.to_string()),
+                Some(usage.reserved_jobs.to_string()),
             ]],
         });
     }
@@ -179,7 +198,7 @@ pub(super) fn command(
         tables,
         ..Response::status(
             "CPF0000",
-            "Declared class AS reservations; not RSS, CPU quota or kernel enforcement",
+            "Declared class AS and optional profile attempt reservations; not RSS, CPU quota or kernel enforcement",
         )
     })
 }
@@ -256,6 +275,63 @@ mod tests {
             std::fs::read(r.path().join(".scheduler/state.json")).unwrap(),
             before
         );
+    }
+    #[test]
+    fn profile_active_limit_control_keep_clear_and_scope_guards_use_actual_identity() {
+        let (r, m, s, profile, id) = profile_fixture();
+        let target = format!(
+            "SCOPE(*USRPRF) OBJ(QSYS/{profile}) OBJID({id}) UID({}) ASMB(512) CONFIRM(*YES)",
+            s.peer.uid
+        );
+        m.command(
+            &s,
+            &request("L400CHGBUD", &format!("{target} MAXACTIVE(2)")),
+        )
+        .unwrap();
+        m.command(&s, &request("L400CHGBUD", &target)).unwrap();
+        let snapshot = m.store.lock().unwrap().snapshot().unwrap().clone();
+        assert_eq!(
+            snapshot.resources.profiles[&profile].max_active_jobs,
+            Some(2)
+        );
+        let path = r.path().join(".scheduler/state.json");
+        let before = std::fs::read(&path).unwrap();
+        for value in ["0", "1025", "-1", "invalid"] {
+            assert!(
+                m.command(
+                    &s,
+                    &request("L400CHGBUD", &format!("{target} MAXACTIVE({value})"))
+                )
+                .is_err()
+            );
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+        }
+        assert!(
+            m.command(
+                &s,
+                &request(
+                    "L400CHGBUD",
+                    &format!(
+                        "{} MAXACTIVE(*NONE)",
+                        target.replace("ASMB(512)", "ASMB(*NONE)")
+                    )
+                )
+            )
+            .is_err()
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        let qid = catalog_identity(r.path(), "QBATCH", "*JOBQ").unwrap();
+        assert!(m.command(&s,&request("L400CHGBUD",&format!("SCOPE(*JOBQ) OBJ(QSYS/QBATCH) OBJID({qid}) ASMB(512) CONFIRM(*YES) MAXACTIVE(1)"))).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        let clear = m
+            .command(
+                &s,
+                &request("L400CHGBUD", &format!("{target} MAXACTIVE(*NONE)")),
+            )
+            .unwrap();
+        assert_eq!(clear.tables[0].columns.len(), 7);
+        assert_eq!(clear.tables[1].rows[0][4], None);
+        assert_eq!(clear.tables[1].rows[0][5].as_deref(), Some("0"));
     }
     #[test]
     fn replaced_profile_pin_stops_admission_and_claim_before_any_effect_without_rebinding() {

@@ -26,7 +26,7 @@ pub mod routing;
 mod sessions;
 pub use sessions::{SessionBinding, SessionId};
 
-const VERSION: u32 = 15;
+const VERSION: u32 = 16;
 const MAX_STATE_BYTES: u64 = 16 * 1024 * 1024;
 
 fn invalid(message: impl ToString) -> io::Error {
@@ -540,7 +540,18 @@ impl Scheduler {
             Err(error) => return Err(error),
         };
         let legacy_version = state.version;
-        let migrated = matches!(state.version, 1..=14);
+        let migrated = matches!(state.version, 1..=15);
+        if state.version < 16
+            && state
+                .resources
+                .profiles
+                .values()
+                .any(|b| b.max_active_jobs.is_some())
+        {
+            return Err(invalid(
+                "Legacy scheduler schema cannot contain profile active-attempt ceilings",
+            ));
+        }
         if state.version < 15 && !state.resources.profiles.is_empty() {
             return Err(invalid(
                 "Legacy scheduler schema cannot contain profile resource budgets",
@@ -743,6 +754,20 @@ impl Scheduler {
         limit: Option<resources::Budget>,
     ) -> io::Result<()> {
         self.change(|state| resources::set_profile(state, profile, object_id, uid, limit))
+    }
+
+    /// Trusted core: caller authenticates the reviewed catalog/NSS profile pair.
+    pub fn set_profile_resource_budget_with_active_limit(
+        &mut self,
+        profile: &str,
+        object_id: &str,
+        uid: u32,
+        limit: Option<resources::Budget>,
+        active: resources::ActiveLimitChange,
+    ) -> io::Result<()> {
+        self.change(|state| {
+            resources::set_profile_with_active_limit(state, profile, object_id, uid, limit, active)
+        })
     }
 
     /// Historical correlation only. Absence never permits inference from PID/name.
