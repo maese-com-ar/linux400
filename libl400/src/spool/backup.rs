@@ -446,7 +446,12 @@ pub fn restore(root: &Path, input: &Path, expected: &str) -> io::Result<Summary>
 /// state. Libraries must already match; writers remain stopped. Accepted moves
 /// use the namespace journal and recover before spool startup after interruption.
 pub fn restore_with_queues(root: &Path, input: &Path, expected: &str) -> io::Result<Summary> {
-    restore_selected(root, input, expected, true, |_| Ok(()))
+    restore_selected(root, input, expected, true, false, |_| Ok(()))
+}
+/// Also recover absent captured private library containers, containing only
+/// their captured OUTQs. QSYS must exist. This is not a complete library backup.
+pub fn restore_with_libraries(root: &Path, input: &Path, expected: &str) -> io::Result<Summary> {
+    restore_selected(root, input, expected, true, true, |_| Ok(()))
 }
 fn check_restore_catalog(
     root: &Path,
@@ -492,13 +497,14 @@ fn restore_inner(
     expected: &str,
     before_publish: impl FnOnce(&Path) -> io::Result<()>,
 ) -> io::Result<Summary> {
-    restore_selected(root, input, expected, false, before_publish)
+    restore_selected(root, input, expected, false, false, before_publish)
 }
 fn restore_selected(
     root: &Path,
     input: &Path,
     expected: &str,
     restore_queues: bool,
+    restore_libraries: bool,
     before_publish: impl FnOnce(&Path) -> io::Result<()>,
 ) -> io::Result<Summary> {
     let (mut p, result) = load(input, expected)?;
@@ -509,13 +515,21 @@ fn restore_selected(
     absent(&target)?;
     let mut missing = BTreeSet::new();
     if restore_queues {
-        for entry in p.catalog.iter().filter(|e| !e.directory) {
+        for entry in p
+            .catalog
+            .iter()
+            .filter(|e| restore_libraries || !e.directory)
+        {
             match fs::symlink_metadata(root.join(&entry.path)) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {
                     if entry.uid != unsafe { libc::geteuid() }
                         || entry.gid != unsafe { libc::getegid() }
-                        || entry.mode != 0o600
-                        || entry.content.as_deref() != Some(&digest(&[]))
+                        || entry.mode != if entry.directory { 0o700 } else { 0o600 }
+                        || if entry.directory {
+                            entry.path == "QSYS" || entry.content.is_some()
+                        } else {
+                            entry.content.as_deref() != Some(&digest(&[]))
+                        }
                         || entry
                             .attributes
                             .keys()
@@ -523,7 +537,7 @@ fn restore_selected(
                         || missing.len() >= 128
                     {
                         return Err(invalid(
-                            "OUTQ recovery requires captured current UID/GID private0600 empty carriers and user.l400 metadata; at most128 queues",
+                            "Spool catalog recovery requires captured current UID/GID private0700 libraries/private0600 empty OUTQs and user.l400 metadata; QSYS must exist; at most128 missing entries",
                         ));
                     }
                     missing.insert(entry.path.clone());
@@ -628,11 +642,17 @@ mod tests {
         fixture_catalog(false)
     }
     fn fixture_catalog(canonical: bool) -> (tempfile::TempDir, PathBuf, Store, QueueRef, Actor) {
+        fixture_catalog_in(canonical, "QSYS")
+    }
+    fn fixture_catalog_in(
+        canonical: bool,
+        library: &str,
+    ) -> (tempfile::TempDir, PathBuf, Store, QueueRef, Actor) {
         let base = tempfile::tempdir().unwrap();
         let root = base.path().join("source");
         fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
-        fs::create_dir(root.join("QSYS")).unwrap();
-        xattr::set(root.join("QSYS"), "user.l400.objtype", b"*LIB").unwrap();
+        fs::create_dir(root.join(library)).unwrap();
+        xattr::set(root.join(library), "user.l400.objtype", b"*LIB").unwrap();
         let q = QueueRef {
             object_id: if canonical {
                 "00000000000000000000000000000042"
@@ -640,7 +660,7 @@ mod tests {
                 "synthetic-queue-one"
             }
             .into(),
-            library: "QSYS".into(),
+            library: library.into(),
             name: "OUT".into(),
         };
         fs::write(root.join(q.spec()), b"").unwrap();
@@ -659,24 +679,25 @@ mod tests {
                 .unwrap(),
                 root: root.clone(),
                 qtemp: root.join(".offline/QTEMP"),
-                current_library: "QSYS".into(),
-                library_list: vec!["QSYS".into()],
+                current_library: library.into(),
+                library_list: vec![library.into()],
             };
             crate::context::with_context(&context, || {
                 for (name, kind, attr, mode) in [
-                    ("QSYS", "*LIB", "LIB", 0o700),
-                    ("QSYS/OUT", "*OUTQ", "OUTQ", 0o600),
+                    (library.to_owned(), "*LIB", "LIB", 0o700),
+                    (q.spec(), "*OUTQ", "OUTQ", 0o600),
                 ] {
-                    fs::set_permissions(root.join(name), fs::Permissions::from_mode(mode)).unwrap();
+                    fs::set_permissions(root.join(&name), fs::Permissions::from_mode(mode))
+                        .unwrap();
                     crate::object::catalog_object(
-                        &root.join(name),
+                        &root.join(&name),
                         kind,
                         Some(attr),
                         Some("private recovery fixture"),
                     )
                     .unwrap();
                     crate::auth::set_object_authorities(
-                        &root.join(name),
+                        &root.join(&name),
                         &[("*PUBLIC".into(), crate::auth::L400Authority::Exclude)].into(),
                     )
                     .unwrap();
@@ -743,19 +764,28 @@ mod tests {
     fn target(base: &Path, source: &Path) -> PathBuf {
         let root = base.join("target");
         fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
-        fs::create_dir(root.join("QSYS")).unwrap();
-        fs::copy(source.join("QSYS/OUT"), root.join("QSYS/OUT")).unwrap();
-        for n in ["QSYS", "QSYS/OUT"] {
+        let library = if source.join("QGPL").exists() {
+            "QGPL"
+        } else {
+            "QSYS"
+        };
+        fs::create_dir(root.join(library)).unwrap();
+        fs::copy(
+            source.join(format!("{library}/OUT")),
+            root.join(format!("{library}/OUT")),
+        )
+        .unwrap();
+        for n in [library.to_owned(), format!("{library}/OUT")] {
             fs::set_permissions(
-                root.join(n),
-                fs::metadata(source.join(n)).unwrap().permissions(),
+                root.join(&n),
+                fs::metadata(source.join(&n)).unwrap().permissions(),
             )
             .unwrap();
-            for a in xattr::list(source.join(n)).unwrap() {
+            for a in xattr::list(source.join(&n)).unwrap() {
                 xattr::set(
-                    root.join(n),
+                    root.join(&n),
                     &a,
-                    &xattr::get(source.join(n), &a).unwrap().unwrap(),
+                    &xattr::get(source.join(&n), &a).unwrap().unwrap(),
                 )
                 .unwrap();
             }
@@ -780,6 +810,130 @@ mod tests {
             .unwrap();
         f.write_all(&b).unwrap();
         (p, digest(&b))
+    }
+    #[test]
+    fn library_opt_in_recovers_only_captured_queues_with_history_and_no_replay() {
+        let (base, root, mut store, queue, actor) = fixture_catalog_in(true, "QGPL");
+        // A second queue in the same captured library is recovered in the one
+        // library Move, including its held pending payload and durable identity.
+        let second = QueueRef {
+            object_id: "00000000000000000000000000000043".into(),
+            name: "TWO".into(),
+            ..queue.clone()
+        };
+        let path = root.join(second.spec());
+        fs::write(&path, []).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        for key in xattr::list(root.join(queue.spec())).unwrap() {
+            xattr::set(
+                &path,
+                &key,
+                &xattr::get(root.join(queue.spec()), &key).unwrap().unwrap(),
+            )
+            .unwrap();
+        }
+        xattr::set(
+            &path,
+            crate::object::L400_ID_ATTR,
+            second.object_id.as_bytes(),
+        )
+        .unwrap();
+        store
+            .admit(
+                second.clone(),
+                actor,
+                "second",
+                "SECOND",
+                "held second queue",
+                true,
+            )
+            .unwrap();
+        let original = serde_json::to_value(&store.state).unwrap();
+        drop(store);
+        // Unreferenced material is deliberately outside a component package.
+        fs::write(root.join("QGPL/UNSAVED"), b"not a whole-library backup").unwrap();
+        let input = base.path().join("backup.json");
+        let info = capture(&root, &input).unwrap();
+        let out = base.path().join("target");
+        fs::DirBuilder::new().mode(0o700).create(&out).unwrap();
+        assert!(restore(&out, &input, &info.sha256).is_err());
+        assert!(restore_with_queues(&out, &input, &info.sha256).is_err());
+        restore_with_libraries(&out, &input, &info.sha256).unwrap();
+        let p = load(&input, &info.sha256).unwrap().0;
+        assert_eq!(catalog(&out, &p.state).unwrap(), p.catalog);
+        assert!(!out.join("QGPL/UNSAVED").exists());
+        assert_eq!(fs::read_dir(out.join("QGPL")).unwrap().count(), 2);
+        assert_eq!(
+            fs::read(root.join("QGPL/UNSAVED")).unwrap(),
+            b"not a whole-library backup"
+        );
+        let mut restored = Store::open(&out.join(".spool")).unwrap();
+        let mut logical = serde_json::to_value(&restored.state).unwrap();
+        logical["device"] = original["device"].clone();
+        logical["inode"] = original["inode"].clone();
+        assert_eq!(logical, original);
+        assert_eq!(restored.writers().unwrap()[0].state, WriterState::Stopped);
+        restored.start_writer("W1").unwrap();
+        let (claim, _) = restored.claim("W1").unwrap().unwrap();
+        assert_eq!((claim.spool, claim.number), (2, 2));
+        assert_eq!(restored.file(1).unwrap().state, State::Delivered);
+        assert_eq!(restored.file(4).unwrap().state, State::Held);
+        let record = fs::read_dir(out.join(".catalog-audit"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let record: serde_json::Value = serde_json::from_slice(&fs::read(record).unwrap()).unwrap();
+        assert_eq!(record["actions"].as_array().unwrap().len(), 2);
+        assert_eq!(record["actions"][0]["to"], "QGPL");
+        assert_eq!(record["actions"][1]["to"], ".spool");
+        assert!(restore_with_libraries(&out, &input, &info.sha256).is_err());
+    }
+    #[test]
+    fn library_recovery_rejects_qsys_aliases_and_changed_existing_containers() {
+        for fault in 0..4 {
+            let (base, root, store, _, _) =
+                fixture_catalog_in(true, if fault == 0 { "QSYS" } else { "QGPL" });
+            drop(store);
+            let input = base.path().join("backup.json");
+            let info = capture(&root, &input).unwrap();
+            let out = base.path().join("empty");
+            fs::DirBuilder::new().mode(0o700).create(&out).unwrap();
+            let library = out.join("QGPL");
+            match fault {
+                0 => {}
+                1 => {
+                    fs::write(out.join("ALIAS"), []).unwrap();
+                    xattr::set(
+                        out.join("ALIAS"),
+                        crate::object::L400_ID_ATTR,
+                        &xattr::get(root.join("QGPL"), crate::object::L400_ID_ATTR)
+                            .unwrap()
+                            .unwrap(),
+                    )
+                    .unwrap();
+                }
+                2 => {
+                    fs::DirBuilder::new().mode(0o700).create(&library).unwrap();
+                    fs::write(library.join("UNIQUE"), b"preserve existing library").unwrap();
+                }
+                _ => {
+                    fs::create_dir(out.join(".catalog-pending")).unwrap();
+                    fs::write(out.join(".catalog-pending/marker"), b"pending").unwrap();
+                }
+            }
+            assert!(restore_with_libraries(&out, &input, &info.sha256).is_err());
+            assert!(!out.join(".spool").exists());
+            if fault == 2 {
+                assert_eq!(
+                    fs::read(library.join("UNIQUE")).unwrap(),
+                    b"preserve existing library"
+                );
+            } else {
+                assert!(!library.exists());
+            }
+        }
     }
     #[test]
     fn explicit_queue_recovery_preserves_history_identity_and_stopped_writers() {

@@ -78,6 +78,12 @@ backends/transacciones y aceptación instalada siguen pendientes;
 
 ## Lo que aún impide cerrar F05
 
+D05BU(21/10) añade opción explícita para contenedores de biblioteca privada
+referenciados ausentes con sólo las OUTQ capturadas y spool quiescente. Journal
+existente, metadatos/identidades exactos y writers detenidos. PASS1235Rust/
+125Python/31checks nativos. Sin QSYS ausente, SAVLIB ni recuperación instalada;
+[contrato](../architecture/D05BU-spool-library-restore.md).
+
 D05BT(21/10) recupera OUTQ ausentes capturadas junto al spool quiescente por
 opción explícita yjournal Move existente,con bibliotecas iguales independientes.
 PASS1231Rust/125Python,27checks nativos,544regresiones yRC. Catálogo clonado ywriter

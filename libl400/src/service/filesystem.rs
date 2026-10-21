@@ -779,7 +779,7 @@ fn validate_restored_catalog_object(path: &Path, spool_queue: bool) -> io::Resul
     let kind = bytes("user.l400.objtype")?;
     let library = kind == b"*LIB";
     let size = number(crate::object::L400_SIZE_ATTR)?;
-    if (spool_queue && kind != b"*OUTQ")
+    if (spool_queue && !library && kind != b"*OUTQ")
         || (!spool_queue && !library && kind != b"*MSGQ")
         || bytes(crate::object::L400_OBJATTR_ATTR)?
             != if library {
@@ -856,7 +856,7 @@ fn restore_component(
             || entry.gid != unsafe { libc::getegid() }
             || entry.mode != if entry.directory { 0o700 } else { 0o600 }
             || if spool {
-                entry.directory || kind != Some(b"*OUTQ")
+                !matches!(kind, Some(b"*LIB" | b"*OUTQ"))
             } else {
                 !matches!(kind, Some(b"*LIB" | b"*MSGQ" | b"*MSGF"))
             }
@@ -1087,6 +1087,7 @@ fn restore_component(
         if spool {
             let expected = pinned
                 .iter()
+                .filter(|(_, path, _, _)| path.parent() == Some(stage.as_path()))
                 .map(|(_, path, _, _)| path.file_name().unwrap().to_owned())
                 .chain(std::iter::once(std::ffi::OsString::from("spool")))
                 .collect::<std::collections::BTreeSet<_>>();
@@ -2386,6 +2387,142 @@ mod spool_restore_recovery_tests {
                 .collect()
         });
         (base, root, stage, files)
+    }
+    #[test]
+    fn interrupted_spool_library_move_recovers_nested_queues_without_replacing_library() {
+        let (_base, root, stage, mut files) = fixture();
+        crate::service::with_component_restore_context(&root, || {
+            crate::object::catalog_object(
+                &root.join("QGPL"),
+                "*LIB",
+                Some("LIB"),
+                Some("private library fixture"),
+            )
+            .map_err(invalid)?;
+            crate::auth::set_object_authorities(
+                &root.join("QGPL"),
+                &[("*PUBLIC".into(), crate::auth::L400Authority::Exclude)].into(),
+            )
+            .map_err(invalid)
+        })
+        .unwrap();
+        let directory = fs::File::open(root.join("QGPL")).unwrap();
+        let entry = crate::component_backup::CatalogEntry {
+            path: "QGPL".into(),
+            directory: true,
+            uid: unsafe { libc::geteuid() },
+            gid: unsafe { libc::getegid() },
+            mode: 0o700,
+            content: None,
+            attributes: directory
+                .list_xattr()
+                .unwrap()
+                .map(|key| {
+                    (
+                        key.to_str().unwrap().to_owned(),
+                        directory.get_xattr(&key).unwrap().unwrap(),
+                    )
+                })
+                .collect(),
+        };
+        drop(directory);
+        fs::remove_dir(root.join("QGPL")).unwrap();
+        files.insert(0, entry);
+        let error = crate::service::publish_spool_restore(
+            &root,
+            &stage,
+            &files.iter().collect::<Vec<_>>(),
+            |_| fs::write(root.join(".spool"), b"unique collision"),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("intent retained"));
+        assert!(pending(&root).unwrap());
+        let inode = fs::metadata(root.join("QGPL")).unwrap().ino();
+        let intent = fs::read_dir(root.join(PENDING))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let mut operation = read_operation(&intent).unwrap();
+        assert_eq!(operation.actions.len(), 2);
+        assert_eq!(operation.next, 1);
+        operation.next = 0;
+        crate::persistence::atomic_write(&intent, &serde_json::to_vec(&operation).unwrap(), 0o600)
+            .unwrap();
+        assert!(recover(&root).is_err());
+        assert_eq!(fs::metadata(root.join("QGPL")).unwrap().ino(), inode);
+        assert_eq!(fs::read(root.join(".spool")).unwrap(), b"unique collision");
+        fs::rename(root.join(".spool"), root.join(".preserved-collision")).unwrap();
+        recover(&root).unwrap();
+        recover(&root).unwrap();
+        assert!(!pending(&root).unwrap());
+        assert_eq!(fs::metadata(root.join("QGPL")).unwrap().ino(), inode);
+        assert_eq!(fs::read_dir(root.join("QGPL")).unwrap().count(), 2);
+        for entry in &files {
+            for (name, value) in &entry.attributes {
+                assert_eq!(
+                    xattr::get(root.join(&entry.path), name).unwrap().as_ref(),
+                    Some(value)
+                );
+            }
+        }
+        assert_eq!(
+            fs::read(root.join(".spool/state.json")).unwrap(),
+            b"synthetic pinned component"
+        );
+    }
+    #[test]
+    fn unaccepted_spool_library_inventory_keeps_uncaptured_material_without_publication() {
+        let (_base, root, stage, mut files) = fixture();
+        // The inventory guard runs before canonical carrier validation; this
+        // injection must preserve unique data even when no intent was accepted.
+        files.insert(
+            0,
+            crate::component_backup::CatalogEntry {
+                path: "NEWLIB".into(),
+                directory: true,
+                uid: unsafe { libc::geteuid() },
+                gid: unsafe { libc::getegid() },
+                mode: 0o700,
+                content: None,
+                attributes: [("user.l400.objtype".into(), b"*LIB".to_vec())].into(),
+            },
+        );
+        for entry in &mut files[1..] {
+            entry.path = entry.path.replace("QGPL/", "NEWLIB/");
+        }
+        let error = crate::service::publish_spool_restore(
+            &root,
+            &stage,
+            &files.iter().collect::<Vec<_>>(),
+            |component| {
+                fs::write(
+                    component.parent().unwrap().join("L0000/UNIQUE"),
+                    b"preserve uncaptured library material",
+                )
+            },
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("staging preserved"));
+        assert!(!pending(&root).unwrap());
+        assert!(!root.join("NEWLIB").exists());
+        assert!(!root.join(".spool").exists());
+        let retained = fs::read_dir(&root)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|p| {
+                p.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with(".spool-restore-uncommitted-")
+            })
+            .unwrap();
+        recover(&root).unwrap();
+        assert_eq!(
+            fs::read(retained.join("L0000/UNIQUE")).unwrap(),
+            b"preserve uncaptured library material"
+        );
     }
     #[test]
     fn interrupted_spool_restore_replays_queue_moves_before_component_without_adopting_collision() {

@@ -34,6 +34,9 @@ enum Operation {
         /// Recover captured private empty OUTQs; libraries must already match.
         #[arg(long)]
         restore_queues: bool,
+        /// Recover missing private library containers with captured OUTQs only.
+        #[arg(long, requires = "restore_queues")]
+        restore_libraries: bool,
     },
 }
 fn main() {
@@ -45,8 +48,11 @@ fn main() {
             input,
             sha256,
             restore_queues,
+            restore_libraries,
         } => {
-            if restore_queues {
+            if restore_libraries {
+                backup::restore_with_libraries(&root, &input, &sha256)
+            } else if restore_queues {
                 backup::restore_with_queues(&root, &input, &sha256)
             } else {
                 backup::restore(&root, &input, &sha256)

@@ -1,3 +1,11 @@
+[D05BU](architecture/D05BU-spool-library-restore.md) completa la recuperación de
+contenedores privados de biblioteca ausentes con sus OUTQ capturadas y spool
+quiescente mediante una opción adicional explícita. El journal publica cada
+biblioteca con sus colas y luego el spool, conservando historial y writers
+detenidos; no crea QSYS ni objetos no capturados y no es SAVLIB. PASS1235Rust,
+125Python,31checks nativos,571regresiones yRC compuesto; aceptación instalada
+y coordinación integral abiertas.
+
 [D05BT](architecture/D05BT-spool-queue-restore.md) recupera explícitamente las
 OUTQ ausentes capturadas con el spool/writers frío mediante el journal existente.
 Bibliotecas yobjetos existentes deben coincidir;carriers privados,currentUID/GID,

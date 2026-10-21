@@ -1,5 +1,59 @@
 # Punto de reanudación
 
+## D05BU — Biblioteca privada referenciada, OUTQ y spool, local21/10/2026
+
+Base `644f26bb6ed3b7a371613a9e239d528d4996f219`, tree
+`0359f2d1d3b9468d05d2304145a5e279441be412`, 733archivos preservados.
+[D05BU](../architecture/D05BU-spool-library-restore.md) completa el circuito
+parcial original F05/F09: restore frío con `--restore-queues --restore-libraries`
+y API `restore_with_libraries` recupera contenedores de biblioteca privada
+capturados ausentes con sólo sus OUTQ referenciadas y el spool/writers. Default
+y opción de sólo colas conservan sus exigencias. Bibliotecas/objetos existentes
+deben coincidir; QSYS ausente no se crea. No es SAVLIB ni se inventan objetos no
+capturados. Hasta128entradas ausentes combinadas, modos700/600, currentUID/GID,
+IDs únicos, metadata/grants canónicos y*ALL, dominioNSS/boot y lease/pending.
+Journal1 Move publica biblioteca con colas de una vez y spool al final; replay
+reconoce el inode ya publicado. Material inesperado/colisiones se conservan.
+JSON1/CMD83/policy2.6/ABI C sin cambios; writers detenidos y sin replay de entregas.
+
+PASS1235Rust/125Python/fmt/build/Clippy estricto/terminal; cuatro unidades nuevas
+incluyen dos colas, objeto fuente no capturado excluido, QSYS/aliases/pending,
+contenedor existente cambiado, interrupción tras Move de biblioteca con next=0
+y material inesperado en staging. Son fronteras sintéticas, no powerloss real.
+31checks nativos recorren biblioteca BACKLIB dedicada/OUTQ/spool/writer privado,
+opciones explícitas, metadata/IDs, Delivered/Held/Pending, dedup/sesión, despacho
+pendiente pedido y reinicio sin replay. QSYS/QGPL son clones sintéticos; no es
+recuperación instalada. PASS571regresiones:24default/27sólo colas/32areaLIB/
+42areaComponent/79areaLifecycle/44DTAQLIB/48DTAQcold/52MSGFLIB/62MSGQrestore/
+44MSGintegrado/34MSGFbackup/29MSGcomponent/23MSGQcreate/31audit. RC compuesto
+10.032sPASS, con307entradas core verificadas y reutilizadas, Rustdocs y restantes
+RC ejecutados. La restauración independiente repite
+el mismo circuito para calificar el respaldo, sin sumar casos funcionales.
+
+Antes de código se recuperaron494993408bytes/tmp de59duplicados archivados y
+en desuso:32rmeta (16staging y16restauración) y27nativos recuperados D05BT. Se
+compararon SHA/bytes/modos con el tar/ZIP existente y sus bases;59leases exclusivos
+simultáneos antes del primer unlink. Manifiestos, copia comprimida de staging,
+SDK27, fuentes/historia/evidencia y137comprimidos/bases/cadenas intactos. Ningún
+archivo nuevo completo para esta limpieza. Se financiaron80MiBworkspace/720MiBtmp
+sobre reservas256/512, con pico temporal320 y retención<=128 antes de recuperar
+artefactos288 y fuentes224, más80contingencia. No se reducen reservas.
+
+El guard inicial192MiB detuvo la compilación propia antes de los tests. Proceso
+terminado y lock Cargo libre; el log se preserva. Se aplicó el pico320 ya incluido
+en el presupuesto720, se reutilizó fmt y los otros cinco gates core pasaron una
+vez. El primer smoke se detuvo tras13checks porque QGPL ya contiene objetos del
+bootstrap. Se conservó FAIL y se corrigió sólo la fixture: CRTLIB autenticado de
+BACKLIB con la única OUTQ capturada. Los31checks finales pasan; no se repite core
+sin cambios Rust. Ninguno de estos incidentes se atribuye a cuota remota.
+
+Todo en Cloud562b110a04d9. Cuatro commits locales previos preservados más esta
+tanda; no publicación ni reintento de GETPR17HTTP40103:07/PATCH dependiente.
+Push514c03:05 es independiente y el estado remoto actual/cuotas no se presumen.
+Borrador y prueba401 conservados. Sin Andrex, /proc denegado, cambios de seguridad,
+credenciales, producción, gastos, merge/tags/deploy/CI manual. ISO/ARM64/full/
+UIDajeno/PG/Oracle/hardware/reboot físico y coordinación integral siguen pendientes.
+
 ## D05BT — Recuperación conjunta de OUTQ y spool,local21/10/2026
 
 Base `550cb276f62e575367ae77fba5505144cd7ef213`,tree

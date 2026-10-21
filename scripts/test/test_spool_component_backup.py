@@ -19,7 +19,10 @@ def main():
     parser.add_argument("--bin-dir", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--restore-queues", action="store_true", help="Omit the fixture OUTQ and explicitly recover it through the catalog journal")
+    parser.add_argument("--restore-libraries", action="store_true", help="Also omit the empty referenced library container and explicitly recover it with captured OUTQs only")
     args = parser.parse_args()
+    args.restore_queues = args.restore_queues or args.restore_libraries
+    library_name = "BACKLIB" if args.restore_libraries else "QGPL"
     if args.evidence.exists():
         parser.error("Preserve existing evidence")
     binaries = args.bin_dir.resolve()
@@ -88,8 +91,13 @@ def main():
                 table = response["tables"][0]
                 return dict(zip(table["columns"], table["rows"][0]))
 
-            def operation(verb, *arguments, success=True, queues=None):
-                extra = ["--restore-queues"] if verb == "restore" and (args.restore_queues if queues is None else queues) else []
+            def operation(verb, *arguments, success=True, queues=None, libraries=None):
+                extra = []
+                if verb == "restore":
+                    if args.restore_queues if queues is None else queues:
+                        extra.append("--restore-queues")
+                    if args.restore_libraries if libraries is None else libraries:
+                        extra.append("--restore-libraries")
                 done = subprocess.run([str(binaries / "l400-spool-backup"), verb, *map(str, arguments), *extra], env=env, text=True, capture_output=True, timeout=20)
                 report["operations"].append({"verb": verb, "exit": done.returncode, "stdout": done.stdout, "stderr": done.stderr})
                 if (done.returncode == 0) != success:
@@ -107,19 +115,21 @@ def main():
                 destination.mkdir(mode=0o700)
                 # Independently restored library bytes/xattrs, never private
                 # operational directories or rewritten IDs/authority metadata.
-                for lib in ["QSYS", "QGPL"]:
+                for lib in ["QSYS", "QGPL", *([library_name] if args.restore_libraries else [])]:
                     shutil.copytree(source / lib, destination / lib, copy_function=shutil.copy2)
                 shutil.copy2(marker, destination / marker.name)
 
             start(source)
-            call("CRTOUTQ", "OUTQ(QGPL/BACKOUT)")
-            first = row(call("L400SPOOL", "OUTQ(QGPL/BACKOUT)", "KEY(first)", "NAME(FIRST)", "TEXT('delivered ✓ report')"))
+            if args.restore_libraries:
+                call("CRTLIB", f"LIB({library_name})")
+            call("CRTOUTQ", f"OUTQ({library_name}/BACKOUT)")
+            first = row(call("L400SPOOL", f"OUTQ({library_name}/BACKOUT)", "KEY(first)", "NAME(FIRST)", "TEXT('delivered ✓ report')"))
             origin = first["SESSION_ID"]
-            call("L400CRTWTR", "OUTQ(QGPL/BACKOUT)", "WTR(BACKWTR)", "DEST(FIXSINK)")
+            call("L400CRTWTR", f"OUTQ({library_name}/BACKOUT)", "WTR(BACKWTR)", "DEST(FIXSINK)")
             call("L400RUNWTR", "WTR(BACKWTR)")
             check("real synthetic writer delivers first spool and stops", row(call("DSPSPLF", f"SPLF({first['NUMBER']})"))["STATE"] == "Delivered" and row(call("L400DSPWTR", "WTR(BACKWTR)"))["STATE"] == "Stopped")
-            pending = row(call("L400SPOOL", "OUTQ(QGPL/BACKOUT)", "KEY(pending)", "NAME(PENDING)", "TEXT('pending only')"))
-            held = row(call("L400SPOOL", "OUTQ(QGPL/BACKOUT)", "KEY(held)", "NAME(HELD)", "TEXT('held report')"))
+            pending = row(call("L400SPOOL", f"OUTQ({library_name}/BACKOUT)", "KEY(pending)", "NAME(PENDING)", "TEXT('pending only')"))
+            held = row(call("L400SPOOL", f"OUTQ({library_name}/BACKOUT)", "KEY(held)", "NAME(HELD)", "TEXT('held report')"))
             call("HLDSPOOL", f"SPLF({held['NUMBER']})")
             before = (source / ".spool/state.json").read_bytes()
             source_effects = effects(source)
@@ -175,18 +185,28 @@ def main():
 
             mismatch = directory / "mismatch"
             copy_catalog(mismatch)
-            os.setxattr(mismatch / "QGPL/BACKOUT", "user.l400.auth", b"changed synthetic grant")
+            os.setxattr(mismatch / library_name / "BACKOUT", "user.l400.auth", b"changed synthetic grant")
             operation("restore", "--root", mismatch, "--input", package, "--sha256", checksum, success=False)
             check("changed catalog authority blocks restore without publishing spool", not (mismatch / ".spool").exists())
             copy_catalog(target)
             if args.restore_queues:
                 report["scope"] += "; explicit missing empty OUTQ recovery in matching cloned libraries using namespace journal; not SAVLIB or installed root recovery"
-                carrier = target / "QGPL/BACKOUT"
-                source_carrier = source / "QGPL/BACKOUT"
+                carrier = target / library_name / "BACKOUT"
+                source_carrier = source / library_name / "BACKOUT"
                 expected_attrs = {name: os.getxattr(source_carrier, name) for name in os.listxattr(source_carrier)}
                 assert carrier.read_bytes() == b""
                 carrier.unlink()  # this private fixture's own captured empty clone only
-                operation("restore", "--root", target, "--input", package, "--sha256", checksum, success=False, queues=False)
+                if args.restore_libraries:
+                    report["scope"] += "; referenced private library container recovery with captured OUTQs only, not complete library backup"
+                    library = target / library_name
+                    expected_library_attrs = {name: os.getxattr(source / library_name, name) for name in os.listxattr(source / library_name)}
+                    assert not list(library.iterdir())
+                    library.rmdir()  # own now-empty dedicated library clone, source and package retained
+                    operation("restore", "--root", target, "--input", package, "--sha256", checksum, success=False, libraries=False)
+                    check("queue-only option still requires independently restored library", not library.exists() and not (target / ".spool").exists())
+                    error = operation("restore", "--root", target, "--input", package, "--sha256", checksum, success=False, queues=False)
+                    check("library CLI option requires explicit queue recovery opt-in", "required" in error.lower() and not library.exists())
+                operation("restore", "--root", target, "--input", package, "--sha256", checksum, success=False, queues=False, libraries=False)
                 check("strict default refuses missing OUTQ without partial spool", not carrier.exists() and not (target / ".spool").exists())
             target_pending = target / ".catalog-pending/synthetic-backup-test"
             target_pending.parent.mkdir(mode=0o700)
@@ -198,7 +218,10 @@ def main():
             if args.restore_queues:
                 check("explicit recovery restores exact private OUTQ metadata and durable identity", carrier.read_bytes() == b"" and carrier.stat().st_mode & 0o7777 == 0o600 and carrier.stat().st_uid == os.getuid() and carrier.stat().st_gid == os.getgid() and {name: os.getxattr(carrier, name) for name in os.listxattr(carrier)} == expected_attrs)
                 audit = [json.loads(path.read_text()) for path in (target / ".catalog-audit").glob("*.json")]
-                check("catalog journal records OUTQ before spool with actual operator UID", len(audit) == 1 and audit[0]["command"] == "RSTSPOOL" and audit[0]["actor_uid"] == os.getuid() and [action["to"] for action in audit[0]["actions"]] == ["QGPL/BACKOUT", ".spool"] and not list((target / ".catalog-pending").iterdir()))
+                check("catalog journal records captured catalog before spool with actual operator UID", len(audit) == 1 and audit[0]["command"] == "RSTSPOOL" and audit[0]["actor_uid"] == os.getuid() and [action["to"] for action in audit[0]["actions"]] == [library_name if args.restore_libraries else f"{library_name}/BACKOUT", ".spool"] and not list((target / ".catalog-pending").iterdir()))
+                if args.restore_libraries:
+                    check("private library container metadata and durable identity restored exactly", library.stat().st_mode & 0o7777 == 0o700 and library.stat().st_uid == os.getuid() and library.stat().st_gid == os.getgid() and {name: os.getxattr(library, name) for name in os.listxattr(library)} == expected_library_attrs)
+                    check("recovered library contains only captured OUTQ", [path.name for path in library.iterdir()] == ["BACKOUT"])
             restored_state = spool_state(target)
             saved = json.loads(before)
             check("only physical directory anchors rebound", restored_state["inode"] != saved["inode"] and {k: v for k, v in restored_state.items() if k not in ["device", "inode"]} == {k: v for k, v in saved.items() if k not in ["device", "inode"]} and restored == captured)
@@ -209,7 +232,7 @@ def main():
 
             start(target)
             check("opening restored component never starts writers or repeats delivered effect", not effects(target) and row(call("L400DSPWTR", "WTR(BACKWTR)"))["STATE"] == "Stopped" and row(call("DSPSPLF", f"SPLF({first['NUMBER']})"))["STATE"] == "Delivered")
-            retried = row(call("L400SPOOL", "OUTQ(QGPL/BACKOUT)", "KEY(first)", "NAME(FIRST)", "TEXT('delivered ✓ report')"))
+            retried = row(call("L400SPOOL", f"OUTQ({library_name}/BACKOUT)", "KEY(first)", "NAME(FIRST)", "TEXT('delivered ✓ report')"))
             check("admission dedup and original producer session remain exact", retried["NUMBER"] == first["NUMBER"] and retried["SESSION_ID"] == origin and retried["STATE"] == "Delivered")
             call("L400RUNWTR", "WTR(BACKWTR)")
             target_effects = effects(target)
