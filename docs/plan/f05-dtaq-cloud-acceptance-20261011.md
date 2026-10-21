@@ -1,5 +1,17 @@
 # F05 — Matriz de DTAQ cloud, 2026-10-11
 
+Continuación21/10/2026: [D11A](../architecture/D11A-order-close-application.md) agrega un kit de cierre de
+órdenes e importador autenticado desde cuatro fuentes catalogadas. Compila C,
+COBOL con copybook explícito y driver CL, ejecuta batch y publica informe decimal
+exacto (63,17 + 6,32 = 69,49), con control, CPF, recibos y reparación/reintento
+sin duplicar efectos. PASS1302Rust/125Python/formato/buildoffline/Clippy/terminal y
+32controles nativos; 328controles de nueve regresiones y RC10,849s PASS.
+Recuperación por componentes en cierre Cloud.
+Nuevo importador; SDK27/CMD87/ABI/formatos/lockfile intactos. El
+[mapa F05–F13](f05-f13-milestone-map-20261021.md) prioriza integración de
+persistencia/recuperación tras este parcial F11/F07/F05. Dataset sintético, sin
+base PF/SQL de negocio, stock transaccional, RPG/DSPF/PRTF o aceptación ISO/full.
+
 Continuación21/10/2026: [D07AK](../architecture/D07AK-cl-inline-conditionals.md) compila IF inline recursivos
 en THEN y MONMSG EXEC, conservando predicados/CPF, tipos y ámbito de transferencias.
 Inventario recursivo y límite32 rechazan instrucciones ocultas inválidas antes de

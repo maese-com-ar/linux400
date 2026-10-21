@@ -1,5 +1,47 @@
 # Punto de reanudación
 
+## D11A — Aplicación de cierre de órdenes desde fuentes, 21/10/2026
+
+Base D07AK `aa00156040866a80aa1c9a9350bbf8bddd38026e`, tree
+`3e37dc932c9c71bdcd0cc5659c5deff8ede8a80b`, publicado y preservado.
+El [mapa F05–F13](f05-f13-milestone-map-20261021.md) contrasta lo ya cerrado con
+las brechas originales y elige una aplicación integrada antes de ampliar sintaxis.
+[D11A](../architecture/D11A-order-close-application.md) y su
+[kit](../../examples/order_close/README.md) enlazan fuentes revisadas, módulo C,
+COBOL/copybook explícito, driver CL, batch/WRKACTJOB, DTAQ, spool y control DTAARA.
+Importador offline o autenticado sobre biblioteca nueva; activación del driver al
+final, sin adopción/overwrite/fallback/rollback ni habilitar destinos externos.
+
+PASS1302Rust/125Python/formato/buildoffline/Clippy/terminal, 311entradas congeladas;
+SDK27 sin cambios, sólo nuevo importador. PASS32controles nativos: informe exacto
+63,17/6,32/69,49, cola retenida/reinicio, CPF/MONMSG, recibos/identidad productora,
+efecto parcial, reparación y reintento, entrega sintética, cancelación/conflicto
+de datos y reinicio sin replay. Fallos de fixture preservados y corregidos sin
+relajar contratos. PASS328controles/nueve regresiones y RC10,849s con core
+congelado; repetición desde fuentes/SDK recuperados en cierre Cloud, sin sumar
+otra vez los mismos casos.
+
+Antes de editar se recuperaron166457344bytes de /tmp: coldSDK5 previo, clcD07AJ1
+y MANIFEST de caché duplicado exacto, con copia canónica en archivo protegido.
+Siete leases/dos Cargo flock/journal; todos los unlink confirmados, sin repetir.
+172comprimidos, dependencias y cadenas preservados; clcD07AK1 recuperado conservado.
+Presupuesto80/528MiB, reservas256/512MiB intactas. Recuperación por componentes:
+nuevo importador1 + seis SDK fríos D05CE + clcD07AK1 reutilizado desde archivo,
+SDK8, sin otra copia completa SDK27. Fuente fullbase+delta, todos los blobs/modos/
+IDs/SHA desde Git independiente y nuevo sparse6 (cuatro fuentes y dos scripts para
+35tests del gestor), sin otro checkout completo ni alterar estados anteriores.
+
+F11 sigue parcial: copybook con datos sintéticos, sin PF/SQL de negocio ni stock
+transaccional. Próximo hito: integración de persistencia/recuperación, no sintaxis
+secundaria. Journaling/migración/backup coordinado, RPG/SQL/DSPF/PRTF/ILEgeneral,
+multiusuario/admin/mantenimiento firmado y demás brechas del mapa siguen abiertas.
+GnuCOBOL cacheado no acredita rootfs/ISO. ARM64 protegido/RestrictSUIDSGID,
+PGactual/Oracle/full/BPF/ZFS/cgroups/multiUID, ISOinstalada/persistencia/IPL/soak/
+powerloss NOEJECUTADOS; métricas hostNULL sin fuente permitida. Sólo este Cloud,
+sin /proc/accesos/seguridad/credenciales nuevos, Andrex/producción, merge/tags/
+release/deploy o CI nuevo/manual. Publicación sólo WIP/PR17draft/develop tras
+cuotas/remoto/divergencias/SHA revalidados; resultado en cierre Cloud.
+
 ## D07AK — IF inline recursivo y MONMSG condicional, 21/10/2026
 
 Base `cae51f9b669dd03799486d09ffbf1c0f1736ce26`, tree

@@ -128,3 +128,12 @@ validados a toda profundidad con tope32. PASS1302Rust/125Python/40nativos (siete
 retiros de PGM sintéticos),438regresiones/12suites yRC11,869s PASS. Respaldo SDK6 y fuente
 por blobs de Git independiente más sparse2/35tests, sin otro checkout físico
 completo. No nuevo ELSE/SELECT/ILEgeneral, CL completo o aceptación ISO/full.
+
+[D11A](../architecture/D11A-order-close-application.md) integra un cierre de órdenes
+C/COBOL/CL desde cuatro fuentes catalogadas, batch y spool con informe decimal,
+control, recibos, fallo parcial/reparación/reintento y reinicio. PASS32nativos y
+core1302Rust/125Python;328controles/nueve regresiones yRC10,849s PASS,
+restauración en cierre Cloud. El
+[mapa actualizado](f05-f13-milestone-map-20261021.md) compara los nueve circuitos
+y prioriza persistencia/recuperación tras este kit. Subconjunto de aplicación
+F11, no PF/SQL de negocio, stock transaccional, RPG/DSPF/PRTF ni aceptación ISO/full.
