@@ -1301,6 +1301,16 @@ impl Manager {
         // Keep publication serialized with other ticks and join: a durable
         // Starting reservation must not become detached from its handle.
         self.materialize_cursors(&catalog, guard.as_ref(), &stop)?;
+        // Like cursor materialization, idle/full/future/uncertain polling needs
+        // no catalog lock. This is advisory only; drop store before catalog,
+        // then claim below with fresh time and current identities/limits.
+        let work_pending = {
+            let store = locked(&self.store)?;
+            store.claim_work_pending_at(crate::scheduler::calendar::utc_now()?)?
+        };
+        if !work_pending {
+            return Ok(());
+        }
         // Same lock order as commands: catalog before scheduler. A busy catalog
         // postpones dispatch; no reservation/effect has been accepted yet.
         let catalog_read = match catalog.try_read() {

@@ -108,6 +108,11 @@ def main():
             check("compiled CL uses same authenticated explicit profile UID control", budget()["ASMB"] == "128")
             saved = runtime.state()["resources"]["profiles"][profile]
             check("schema16 persists exact profile catalog ID and observed UID", runtime.state()["version"] == 16 and saved == {"uid": uid, "object_id": ident, "limit": {"declared_as_mb": 128}})
+            idle_snapshot = state_path.read_bytes()
+            call("CRTSRCPF", "FILE(QGPL/IDLESRC)")
+            for index in range(12):
+                call("ADDPFM", "FILE(QGPL/IDLESRC)", f"MBR(I{index:02})", "SRCTYPE(C)")
+            check("idle batch polling permits catalog source mutations without scheduler writes", state_path.read_bytes() == idle_snapshot)
             before = state_path.read_bytes()
             call("SBMJOB", "CMD(WRKSYSSTS)", "JOB(NOCLASS)", success=False)
             check("new unclassified job cannot bypass profile cap or consume sequence", state_path.read_bytes() == before)
@@ -205,6 +210,9 @@ def main():
             d = submit("RECOVERED", "PROFQ")
             time.sleep(.15)
             check("restart does not replay uncertain attempt or dispatch around its reservation", job(d)["state"] == "Queued" and row(call("DSPDTAQ", "DTAQ(QGPL/PROFEVENT)"))["COUNT"] == "0")
+            for index in range(12):
+                call("ADDPFM", "FILE(QGPL/IDLESRC)", f"MBR(B{index:02})", "SRCTYPE(C)")
+            check("uncertain full profile poll permits catalog writes without process or claim", job(c)["state"] == "Interrupted" and job(c)["process"] is None and job(d)["state"] == "Queued" and active_budget()["RESERVED_JOBS"] == "1" and budget()["RESERVED_ASMB"] == "128")
             call("RCVJOB", f"JOB({c})", "CONFIRM(*YES)")
             check("explicit reviewed acknowledgement releases capacity for one pending job", "RECOVERED:START" in event() and budget()["RESERVED_ASMB"] == "128")
             release()

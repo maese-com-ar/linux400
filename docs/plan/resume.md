@@ -1,5 +1,59 @@
 # Punto de reanudación
 
+## D05BX — Sondeo batch y catálogo sin trabajo despachable, local21/10/2026
+
+Base `26831983eb44de59157037e3c681b17f52b479d0`, tree
+`bd81cf30417b79f38e428c518cd27f2fb21590f7`,737archivos previos preservados.
+[D05BX](../architecture/D05BX-idle-catalog-dispatch.md) corrige una brecha de
+integración F05/F08: el tick tomaba catálogo aun vacío o bloqueado por capacidad.
+Un chequeo previo comparte la elegibilidad real y se detiene en el primer
+candidato, sin colección extra, escritura, reserva, número o crédito de aging.
+Libera store antes de catálogo; claim recalcula reloj, límites e identidad bajo
+catálogo→store. Vencimientos omitidos/Held aún se procesan, los futuros esperan,
+la barrera incierta y salud/joins permanecen. Perfil reemplazado se prueba ahora
+con job pendiente real para exigir fallo antes de claim. Metadata85/scheduler16,
+transporte1/CABI/policy2.6 sin cambio; no permiso o identidad cacheados.
+
+PASS1252Rust/125Python/fmt/build offline/Clippy estricto/terminal, cinco unidades
+nuevas. Dos reprodujeron el defecto antes de modificar producto y pasan dentro
+del core final. Se revalidó core tras convertir el iterador a perezoso para evitar
+barrer/almacenar todos los candidatos dos veces; ambos conteos no se suman.
+35checks nativos mantienen AS/cantidad/hold/clear/C/CL/DTAQ y agregan mutaciones
+de fuentes con scheduler idle y reserva fría incierta sin proceso.
+
+Se conserva un FAIL nativo inicial que mezclaba catálogo con C activo: Cwait
+terminóExit12, causa RPC exacta no registrada, y el siguiente job falló asociación
+por catálogo ocupado. No se atribuye a cuotas ni se declara resuelto. Se aisló
+la nueva comprobación en ventana fría sin proceso, sin ampliar timeouts ni
+reintentar efectos inciertos; los casos activos anteriores se mantienen.
+Contención legítima CPF3202/errores conservadores, fairness y carga integral
+siguen abiertos. Primer corePASS y FAIL de reproducción se conservan.
+
+Presupuesto previo:573976576bytes/tmp de32duplicados archivados/en desuso, BW27
+SDK recuperados y5bundles temporales de restauraciones completas.32leases antes
+del primer unlink y lock Cargo. Clones conservan código/Gitobjects/refs/config/
+historia, fsck antes/después, sin alternates/shallow/commondir; reusar su URL de
+fetch requiere reextraer history.bundle exacto desde base comprimida intacta.
+Una estática Cargo antigua singlelink se archivó y restauró con SHA/bytes/modos,
+leases y locks antes de retirar original/copia:270708736bytes netos workspace,
+29216768asignados al tar.xz en tmp. Neto/tmp544759808bytes.145comprimidos previos
+más la cache146protegidos; otros SDK/defaultpair,depfiles/fingerprints/fuentes/
+historia/evidencia y fixtureCOBOL anterior intactos. Reservas256/512MiB y presupuesto
+80/720 financiados antes del código. No se presume recompilar bits históricos.
+
+PASS442checks/10regresiones de fuentes, C/CL/COBOL, metadata/políticas, áreas y
+usuarios, sin reintentos. RC compuesto9.771sPASS,307entradas core reutilizadas,
+Rustdocs y restantes smokes ejecutados. eBPF/QEMU no ejecutados. Los manifiestos
+de cierre califican SDK27 y fuentes recuperadas independientemente; repetir los
+mismos35checks nativos para respaldo no agrega otros35casos funcionales.
+
+Siete commits locales previos conservados; sin publicación/reintento GETPR17
+HTTP40121Oct03:07/PATCH dependiente. Push514c03:05:29 separado; remoto/cuotas
+actuales desconocidos. Cuerpo congelado conservado y nota local de actualización
+PR preparada para futura revisión. Sin Andrex/producción/accesos/credenciales/
+seguridad del host/gastos/merge/tags/deploy/CI manual. ISO/ARM64/full/cgroups/
+multiUID/Oracle/PG/hardware/reboot/powerloss y F05–F13 completo pendientes.
+
 ## D05BW — Tope de intentos batch activos por perfil, local21/10/2026
 
 Base `dc3f385b31edd804c451fc782c64a8babcc1ce36`, tree

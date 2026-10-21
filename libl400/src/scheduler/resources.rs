@@ -473,6 +473,31 @@ mod tests {
         )
     }
     #[test]
+    fn readiness_composes_profile_capacity_and_uncertainty_without_adopting_a_claim() {
+        let (r, mut s) = setup();
+        active_limit(&mut s, ActiveLimitChange::Limit(1)).unwrap();
+        let first = submit(&mut s, 64, 1);
+        let next = submit(&mut s, 64, 2);
+        assert!(s.claim_work_pending_at(0).unwrap());
+        assert_eq!(s.claim_next_at(0).unwrap().unwrap().number, first);
+        let path = r.path().join("scheduler/state.json");
+        let before = fs::read(&path).unwrap();
+        assert!(!s.claim_work_pending_at(0).unwrap());
+        assert!(s.claim_work_pending_at(-1).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+        s.interrupt(first).unwrap();
+        assert!(!s.claim_work_pending_at(0).unwrap());
+        assert_eq!(
+            usage(s.snapshot().unwrap(), Scope::Profile, "TEST")
+                .unwrap()
+                .reserved_jobs,
+            1
+        );
+        s.acknowledge_interrupted(first).unwrap();
+        assert!(s.claim_work_pending_at(0).unwrap());
+        assert_eq!(s.claim_next_at(0).unwrap().unwrap().number, next);
+    }
+    #[test]
     fn active_profile_count_spans_queues_when_as_has_spare_capacity_and_isolates_other_uid() {
         let (_r, mut s) = setup();
         second_subsystem(&mut s);

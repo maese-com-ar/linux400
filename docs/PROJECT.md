@@ -1,3 +1,11 @@
+[D05BX](architecture/D05BX-idle-catalog-dispatch.md) evita acceso innecesario al
+catálogo del sondeo batch sin candidato o con capacidad llena. Comparte un
+chequeo previo perezoso con la elegibilidad real; claim revalida reloj/identidad/
+límites. Mantiene vencimientos, barrera incierta y aging sin escrituras previas.
+Metadata85/scheduler16/CABI/policy intactos. PASS1252Rust/125Python/35nativos,
+442regresiones/10suites yRC compuesto9.771s;
+contención durante trabajo real, recursos completos y aceptación instalada abiertos.
+
 [D05BW](architecture/D05BW-profile-active-attempt-limit.md) completa el tope
 explícito de intentos batch activos por perfil entre JOBQ/SBS, compuesto con AS.
 Control keep/clear, hold e intentos inciertos conservan reservas; claim atómico,

@@ -333,9 +333,125 @@ mod tests {
         assert_eq!(clear.tables[1].rows[0][4], None);
         assert_eq!(clear.tables[1].rows[0][5].as_deref(), Some("0"));
     }
+    fn pending_class_job(m: &Manager, s: &Session) -> u64 {
+        if !s.context.root.join("QGPL/POLLCLS").exists() {
+            super::super::definitions::command(
+                s,
+                &request(
+                    "L400CRTCLS",
+                    "CLS(QGPL/POLLCLS) CPUSEC(3) MEMMB(64) TIMEOUT(15)",
+                ),
+            )
+            .unwrap();
+            super::super::definitions::command(
+                s,
+                &request(
+                    "L400CRTJOBD",
+                    "JOBD(QGPL/POLLJOB) CLS(QGPL/POLLCLS) CURLIB(QGPL) INLLIBL(QGPL QSYS)",
+                ),
+            )
+            .unwrap();
+        }
+        m.command(
+            s,
+            &request("SBMJOB", "CMD(CALL PGM(QGPL/TRUE)) JOBD(QGPL/POLLJOB)"),
+        )
+        .unwrap()
+        .message
+        .split_whitespace()
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap()
+    }
+    fn poisoned_private_catalog() -> std::sync::Arc<std::sync::RwLock<()>> {
+        let catalog = std::sync::Arc::new(std::sync::RwLock::new(()));
+        let copy = catalog.clone();
+        let result = std::panic::catch_unwind(move || {
+            let _lock = copy.write().unwrap();
+            panic!("synthetic private catalog poison; no host lock");
+        });
+        assert!(result.is_err());
+        catalog
+    }
+    fn tick_catalog(
+        m: &std::sync::Arc<Manager>,
+        catalog: &std::sync::Arc<std::sync::RwLock<()>>,
+    ) -> io::Result<()> {
+        m.tick(
+            None,
+            None,
+            catalog.clone(),
+            None,
+            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            None,
+        )
+    }
+    #[test]
+    fn idle_catalog_poll_skips_empty_and_held_but_dispatch_still_requires_catalog() {
+        let (r, m, s, _profile, _id) = profile_fixture();
+        let catalog = poisoned_private_catalog();
+        let path = r.path().join(".scheduler/state.json");
+        let before = std::fs::read(&path).unwrap();
+        assert!(tick_catalog(&m, &catalog).is_ok());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        let number = pending_class_job(&m, &s);
+        m.command(&s, &request("HLDJOBQ", "JOBQ(QBATCH)")).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        assert!(tick_catalog(&m, &catalog).is_ok());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        m.command(&s, &request("RLSJOBQ", "JOBQ(QBATCH)")).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        assert!(tick_catalog(&m, &catalog).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(
+            m.store.lock().unwrap().snapshot().unwrap().jobs[&number].state,
+            crate::scheduler::JobState::Queued
+        );
+    }
+    #[test]
+    fn idle_catalog_poll_skips_full_profile_then_rechecks_before_next_claim() {
+        let (r, m, s, profile, id) = profile_fixture();
+        let first = pending_class_job(&m, &s);
+        let next = pending_class_job(&m, &s);
+        m.command(&s,&request("L400CHGBUD",&format!("SCOPE(*USRPRF) OBJ(QSYS/{profile}) OBJID({id}) UID({}) ASMB(512) MAXACTIVE(1) CONFIRM(*YES)",s.peer.uid))).unwrap();
+        assert_eq!(
+            m.store
+                .lock()
+                .unwrap()
+                .claim_next()
+                .unwrap()
+                .unwrap()
+                .number,
+            first
+        );
+        let catalog = poisoned_private_catalog();
+        let path = r.path().join(".scheduler/state.json");
+        let before = std::fs::read(&path).unwrap();
+        assert!(tick_catalog(&m, &catalog).is_ok());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        m.store
+            .lock()
+            .unwrap()
+            .finish(
+                first,
+                crate::scheduler::JobResult::LaunchError(
+                    "synthetic claimed attempt; no process/effect".into(),
+                ),
+            )
+            .unwrap();
+        let before = std::fs::read(&path).unwrap();
+        assert!(tick_catalog(&m, &catalog).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(
+            m.store.lock().unwrap().snapshot().unwrap().jobs[&next].state,
+            crate::scheduler::JobState::Queued
+        );
+    }
     #[test]
     fn replaced_profile_pin_stops_admission_and_claim_before_any_effect_without_rebinding() {
         let (r, m, s, profile, id) = profile_fixture();
+        let pending = pending_class_job(&m, &s);
         let target = format!("SCOPE(*USRPRF) OBJ(QSYS/{profile}) OBJID({id})");
         m.command(
             &s,
@@ -345,6 +461,13 @@ mod tests {
             ),
         )
         .unwrap();
+        assert!(
+            m.store
+                .lock()
+                .unwrap()
+                .claim_work_pending_at(crate::scheduler::calendar::utc_now().unwrap())
+                .unwrap()
+        );
         let path = r.path().join("QSYS").join(&profile);
         xattr::set(&path, crate::object::L400_ID_ATTR, b"preserve-replacement").unwrap();
         let before = std::fs::read(r.path().join(".scheduler/state.json")).unwrap();
@@ -382,6 +505,10 @@ mod tests {
                 .unwrap()
                 .unwrap(),
             b"preserve-replacement"
+        );
+        assert_eq!(
+            m.store.lock().unwrap().snapshot().unwrap().jobs[&pending].state,
+            crate::scheduler::JobState::Queued
         );
         xattr::set(&path, crate::object::L400_ID_ATTR, id.as_bytes()).unwrap();
         m.command(

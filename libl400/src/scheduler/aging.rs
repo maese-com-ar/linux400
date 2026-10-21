@@ -95,6 +95,29 @@ mod tests {
             .unwrap();
     }
     #[test]
+    fn readiness_reads_do_not_award_aging_credit_or_consume_a_number() {
+        let (r, mut s) = fixture(1);
+        let low = aged(&mut s, 3, 1);
+        let high = submit(&mut s, 1);
+        let path = r.path().join("scheduler/state.json");
+        let before = std::fs::read(&path).unwrap();
+        for _ in 0..100 {
+            assert!(s.claim_work_pending_at(0).unwrap());
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(s.state.jobs[&low].dispatch_age, Some(0));
+        assert_eq!(s.claim_next_at(0).unwrap().unwrap().number, high);
+        assert_eq!(s.state.jobs[&low].dispatch_age, Some(1));
+        for _ in 0..100 {
+            assert!(!s.claim_work_pending_at(0).unwrap());
+        }
+        assert_eq!(s.state.jobs[&low].dispatch_age, Some(1));
+        finish(&mut s, high);
+        assert!(s.claim_work_pending_at(0).unwrap());
+        assert_eq!(s.claim_next_at(0).unwrap().unwrap().number, low);
+        assert_eq!(s.state.next_number, high + 1);
+    }
+    #[test]
     fn bounds_quantum_atomic_claim_and_fifo_prevent_priority_starvation() {
         for p in 1..=99 {
             for step in [1, 2, 1000] {

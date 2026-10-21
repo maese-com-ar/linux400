@@ -1037,49 +1037,34 @@ impl Scheduler {
         })
     }
 
-    /// Reserve a concurrency slot durably BEFORE invoking an executor.
-    /// Starting counts against both queue and subsystem limits.
-    pub fn claim_next(&mut self) -> io::Result<Option<ScheduledJob>> {
-        self.claim_next_at(calendar::utc_now()?)
-    }
-    /// Trusted injected UTC clock; no client clock parameter or host time changes.
-    pub fn claim_next_at(&mut self, now: i64) -> io::Result<Option<ScheduledJob>> {
+    /// Advisory read only. A true result is not a claim or authorization;
+    /// the executor must recheck the fresh clock, catalog and all limits.
+    pub fn claim_work_pending_at(&self, now: i64) -> io::Result<bool> {
         self.healthy()?;
         if now < 0 {
             return Err(invalid("Invalid UTC clock"));
         }
-        if self.state.jobs.values().any(|j| {
-            matches!(j.state, JobState::Queued | JobState::Held)
-                && j.occurrence.as_ref().is_some_and(|o| o.missed_at(now))
-        }) {
-            self.change(|state| {
-                for job in state.jobs.values_mut() {
-                    if matches!(job.state, JobState::Queued | JobState::Held)
-                        && job.occurrence.as_ref().is_some_and(|o| o.missed_at(now))
-                    {
-                        job.state = JobState::Cancelled;
-                        job.result = Some(JobResult::Missed);
-                    }
-                }
-                Ok(())
-            })?;
-        }
-        if self
-            .state
+        Ok(self.has_missed_occurrences_at(now)
+            || (!self.has_uncertain_dispatch_attempts()
+                && self.eligible_jobs_at(now).next().is_some()))
+    }
+    fn has_missed_occurrences_at(&self, now: i64) -> bool {
+        self.state.jobs.values().any(|job| {
+            matches!(job.state, JobState::Queued | JobState::Held)
+                && job.occurrence.as_ref().is_some_and(|o| o.missed_at(now))
+        })
+    }
+    fn has_uncertain_dispatch_attempts(&self) -> bool {
+        self.state
             .jobs
             .values()
             .any(|job| job.result == Some(JobResult::Interrupted))
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
-                "Uncertain attempts require operator reconciliation before dispatch",
-            ));
-        }
-        let eligible = self
-            .state
+    }
+    fn eligible_jobs_at(&self, now: i64) -> impl Iterator<Item = u64> + '_ {
+        self.state
             .jobs
             .values()
-            .filter(|job| {
+            .filter(move |job| {
                 if job.state != JobState::Queued
                     || job.occurrence.as_ref().is_some_and(|o| now < o.due_utc)
                 {
@@ -1109,7 +1094,39 @@ impl Scheduler {
                         < subsystem.max_active as usize
             })
             .map(|job| job.number)
-            .collect::<Vec<_>>();
+    }
+
+    /// Reserve a concurrency slot durably BEFORE invoking an executor.
+    /// Starting counts against both queue and subsystem limits.
+    pub fn claim_next(&mut self) -> io::Result<Option<ScheduledJob>> {
+        self.claim_next_at(calendar::utc_now()?)
+    }
+    /// Trusted injected UTC clock; no client clock parameter or host time changes.
+    pub fn claim_next_at(&mut self, now: i64) -> io::Result<Option<ScheduledJob>> {
+        self.healthy()?;
+        if now < 0 {
+            return Err(invalid("Invalid UTC clock"));
+        }
+        if self.has_missed_occurrences_at(now) {
+            self.change(|state| {
+                for job in state.jobs.values_mut() {
+                    if matches!(job.state, JobState::Queued | JobState::Held)
+                        && job.occurrence.as_ref().is_some_and(|o| o.missed_at(now))
+                    {
+                        job.state = JobState::Cancelled;
+                        job.result = Some(JobResult::Missed);
+                    }
+                }
+                Ok(())
+            })?;
+        }
+        if self.has_uncertain_dispatch_attempts() {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "Uncertain attempts require operator reconciliation before dispatch",
+            ));
+        }
+        let eligible = self.eligible_jobs_at(now).collect::<Vec<_>>();
         let number = eligible.iter().copied().min_by_key(|id| {
             let job = &self.state.jobs[id];
             (aging::effective(job), job.number)

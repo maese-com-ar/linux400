@@ -661,6 +661,34 @@ mod tests {
         assert!(s.claim_next_at(due + 999999).unwrap().is_none());
     }
     #[test]
+    fn readiness_observes_future_due_and_missed_held_without_mutating_calendar_state() {
+        let (r, mut s) = fixture(4);
+        let occurrences = daily(
+            "2026-10-09T12:00:00",
+            "Etc/UTC",
+            2,
+            Fold::Reject,
+            MissedPolicy::Skip,
+        );
+        let due = occurrences[0].due_utc;
+        let first = s.submit_series(admission(), occurrences).unwrap();
+        let path = r.path().join("scheduler/state.json");
+        let before = std::fs::read(&path).unwrap();
+        assert!(!s.claim_work_pending_at(due - 1).unwrap());
+        assert!(s.claim_work_pending_at(due).unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        s.hold_pending(first, true).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        assert!(!s.claim_work_pending_at(due + 10).unwrap());
+        assert!(s.claim_work_pending_at(due + 11).unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert!(s.claim_next_at(due + 11).unwrap().is_none());
+        assert_eq!(s.state.jobs[&first].result, Some(JobResult::Missed));
+        assert!(!s.claim_work_pending_at(due + 11).unwrap());
+        assert_eq!(s.state.jobs[&(first + 1)].state, JobState::Queued);
+        assert_eq!(s.state.next_number, first + 2);
+    }
+    #[test]
     fn missed_series_expires_only_due_pending_members_and_never_replays_held() {
         let (r, mut s) = fixture(4);
         let o = daily(

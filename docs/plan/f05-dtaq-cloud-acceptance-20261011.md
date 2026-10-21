@@ -1,5 +1,13 @@
 # F05 — Matriz de DTAQ cloud, 2026-10-11
 
+Continuación21/10/2026: [D05BX](../architecture/D05BX-idle-catalog-dispatch.md)
+corrige sondeo batch que accedía innecesariamente al catálogo sin candidato.
+Chequeo previo sólo lectura, claim con reloj/identidad/caps frescos, vencimientos
+y aging preservados. PASS1252Rust/125Python/35nativos,442regresiones/RC9.771s;
+metadata85/scheduler16
+intactos. Se conserva el FAIL de contención con C activo, fuera de la corrección
+de sondeo idle: no cierre de concurrencia integral/full/ISO.
+
 Continuación21/10/2026: [D05BW](../architecture/D05BW-profile-active-attempt-limit.md)
 completa MAXACTIVE batch por perfil entre JOBQ/SBS, independiente de AS libre.
 Control explícito/UID/OBJID/*ALL, hold e incertidumbre reservan, reconocimiento
