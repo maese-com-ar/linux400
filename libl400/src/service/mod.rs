@@ -103,6 +103,24 @@ pub(crate) fn publish_message_restore(
     files: &[&crate::component_backup::CatalogEntry],
     validate: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
+    with_component_restore_context(root, || {
+        filesystem::restore_messages(root, messages, files, validate)
+    })
+}
+pub(crate) fn publish_spool_restore(
+    root: &std::path::Path,
+    spool: &std::path::Path,
+    files: &[&crate::component_backup::CatalogEntry],
+    validate: impl FnOnce(&std::path::Path) -> io::Result<()>,
+) -> io::Result<()> {
+    with_component_restore_context(root, || {
+        filesystem::restore_spool(root, spool, files, validate)
+    })
+}
+fn with_component_restore_context<T>(
+    root: &std::path::Path,
+    operation: impl FnOnce() -> io::Result<T>,
+) -> io::Result<T> {
     let identity =
         crate::identity::account_identity(unsafe { libc::geteuid() }, unsafe { libc::getegid() })?;
     let context = crate::context::ExecutionContext {
@@ -115,9 +133,7 @@ pub(crate) fn publish_message_restore(
         current_library: "QGPL".into(),
         library_list: vec!["QSYS".into(), "QGPL".into()],
     };
-    crate::context::with_context(&context, || {
-        filesystem::restore_messages(root, messages, files, validate)
-    })
+    crate::context::with_context(&context, operation)
 }
 pub(crate) fn inspect_message_wait_archive(
     bytes: &[u8],

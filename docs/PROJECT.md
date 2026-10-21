@@ -1,3 +1,12 @@
+[D05BT](architecture/D05BT-spool-queue-restore.md) recupera explícitamente las
+OUTQ ausentes capturadas con el spool/writers frío mediante el journal existente.
+Bibliotecas yobjetos existentes deben coincidir;carriers privados,currentUID/GID,
+metadata/IDs/grants exactos,sin overwrite niinicio/replay dewriters. Move publica
+colas antes delspool yrecupera interrupciones por identidad física;material no
+aceptado se conserva fuera de limpieza automática. PASS1231Rust/125Python,
+27checks nativos,544regresiones yRC compuesto. Recuperación instalada,catálogo
+completo,destinos reales ycoordinación decomponentes siguen pendientes.
+
 [D05BS](architecture/D05BS-spool-publication-boundary.md) corrige un defecto
 reproducido del backup frío de spool/writers: capture publicaba con recuperación
 de catálogo pendiente. Capture/restore ahora rechazan pending sin reparar y

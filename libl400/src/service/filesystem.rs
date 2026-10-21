@@ -749,6 +749,9 @@ pub(crate) fn create_source_file(root: &Path, destination: &Path, text: &str) ->
 }
 
 fn validate_restored_message_object(path: &Path) -> io::Result<()> {
+    validate_restored_catalog_object(path, false)
+}
+fn validate_restored_catalog_object(path: &Path, spool_queue: bool) -> io::Result<()> {
     use xattr::FileExt;
     let file = fs::OpenOptions::new()
         .read(true)
@@ -758,7 +761,7 @@ fn validate_restored_message_object(path: &Path) -> io::Result<()> {
         file.get_xattr(key)?
             .ok_or_else(|| invalid(format!("Restored message metadata missing: {key}")))
     };
-    if bytes("user.l400.objtype")? == b"*MSGF" {
+    if !spool_queue && bytes("user.l400.objtype")? == b"*MSGF" {
         return super::message_file::catalog::snapshot(path)
             .map(|_| ())
             .map_err(invalid);
@@ -776,14 +779,22 @@ fn validate_restored_message_object(path: &Path) -> io::Result<()> {
     let kind = bytes("user.l400.objtype")?;
     let library = kind == b"*LIB";
     let size = number(crate::object::L400_SIZE_ATTR)?;
-    if (!library && kind != b"*MSGQ")
+    if (spool_queue && kind != b"*OUTQ")
+        || (!spool_queue && !library && kind != b"*MSGQ")
         || bytes(crate::object::L400_OBJATTR_ATTR)?
             != if library {
                 b"LIB".as_slice()
+            } else if spool_queue {
+                b"OUTQ".as_slice()
             } else {
                 b"MSGQ".as_slice()
             }
         || !valid_id
+        || (spool_queue
+            && (id.len() != 32
+                || !id
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())))
         || text(crate::object::L400_OWNER_ATTR)?.is_empty()
         || number(crate::object::L400_OWNER_UID_ATTR)? > u64::from(u32::MAX)
         || (!library && size != 0)
@@ -815,6 +826,23 @@ pub(crate) fn restore_messages(
     files: &[&crate::component_backup::CatalogEntry],
     validate: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
+    restore_component(root, messages, files, false, |_| validate())
+}
+pub(crate) fn restore_spool(
+    root: &Path,
+    spool: &Path,
+    files: &[&crate::component_backup::CatalogEntry],
+    validate: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    restore_component(root, spool, files, true, validate)
+}
+fn restore_component(
+    root: &Path,
+    messages: &Path,
+    files: &[&crate::component_backup::CatalogEntry],
+    spool: bool,
+    validate: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     use xattr::FileExt;
     let context =
@@ -827,7 +855,11 @@ pub(crate) fn restore_messages(
             || entry.uid != context.identity.uid
             || entry.gid != unsafe { libc::getegid() }
             || entry.mode != if entry.directory { 0o700 } else { 0o600 }
-            || !matches!(kind, Some(b"*LIB" | b"*MSGQ" | b"*MSGF"))
+            || if spool {
+                entry.directory || kind != Some(b"*OUTQ")
+            } else {
+                !matches!(kind, Some(b"*LIB" | b"*MSGQ" | b"*MSGF"))
+            }
             || if entry.directory {
                 entry.path == "QSYS" || entry.content.is_some()
             } else {
@@ -864,13 +896,46 @@ pub(crate) fn restore_messages(
             Err(e) => return Err(e),
         }
     }
+    let prefix = if spool {
+        ".spool-restore-"
+    } else {
+        ".messages-restore-"
+    };
     if messages.parent() != Some(root)
         || !messages
             .file_name()
             .and_then(|n| n.to_str())
-            .is_some_and(|n| n.starts_with(".messages-restore-"))
+            .is_some_and(|n| n.starts_with(prefix))
     {
         return Err(invalid("Unexpected staged messages location"));
+    }
+    if spool {
+        // Initialize missing journal directories only. Never replay/repair an
+        // existing intent, alter existing modes or discard orphan staging.
+        super::require_component_catalog_ready(root)?;
+        let mut missing = Vec::new();
+        for name in [PENDING, AUDIT, STAGE] {
+            match fs::symlink_metadata(root.join(name)) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => missing.push(name),
+                Err(e) => return Err(e),
+                Ok(m)
+                    if m.is_dir()
+                        && !m.file_type().is_symlink()
+                        && m.uid() == context.identity.uid
+                        && m.gid() == unsafe { libc::getegid() }
+                        && m.mode() & 0o7777 == 0o700 => {}
+                _ => {
+                    return Err(invalid(
+                        "Unsafe existing catalog journal directory; no repair",
+                    ));
+                }
+            }
+        }
+        for name in missing {
+            fs::DirBuilder::new().mode(0o700).create(root.join(name))?;
+        }
+        sync_directory(root)?;
+        super::require_component_catalog_ready(root)?;
     }
     for name in [PENDING, AUDIT, STAGE] {
         let metadata = fs::symlink_metadata(resolve(root, Path::new(name))?)?;
@@ -941,18 +1006,19 @@ pub(crate) fn restore_messages(
             pinned.push((file, path, identity, *entry));
         }
         // Moving this directory preserves the wait registry's prepared inode binding.
-        let component = stage.join("messages");
+        let component_name = if spool { "spool" } else { "messages" };
+        let component = stage.join(component_name);
         fs::rename(messages, &component)?;
         actions.push(Action::Move {
             from: relative(root, &component)?,
-            to: PathBuf::from(".messages"),
+            to: PathBuf::from(if spool { ".spool" } else { ".messages" }),
             identity: Identity::read(&component)?,
         });
         sync_directory(&component)?;
         sync_directory(&stage)?;
         sync_directory(&parent)?;
         sync_directory(root)?;
-        validate()?;
+        validate(&component)?;
         for (name, path) in &libraries {
             let expected = files
                 .iter()
@@ -1000,7 +1066,11 @@ pub(crate) fn restore_messages(
             if attrs != entry.attributes {
                 return Err(invalid("Staged message catalog metadata changed"));
             }
-            validate_restored_message_object(path)?;
+            if spool {
+                validate_restored_catalog_object(path, true)?;
+            } else {
+                validate_restored_message_object(path)?;
+            }
             if !crate::auth::check_authority_for_identity(
                 path,
                 &context.identity,
@@ -1014,7 +1084,22 @@ pub(crate) fn restore_messages(
             }
             file.sync_all()?;
         }
-        let command = if !libraries.is_empty() {
+        if spool {
+            let expected = pinned
+                .iter()
+                .map(|(_, path, _, _)| path.file_name().unwrap().to_owned())
+                .chain(std::iter::once(std::ffi::OsString::from("spool")))
+                .collect::<std::collections::BTreeSet<_>>();
+            let actual = fs::read_dir(&stage)?
+                .map(|entry| entry.map(|e| e.file_name()))
+                .collect::<io::Result<std::collections::BTreeSet<_>>>()?;
+            if actual != expected {
+                return Err(invalid("Staged spool catalog contains uncaptured material"));
+            }
+        }
+        let command = if spool {
+            "RSTSPOOL"
+        } else if !libraries.is_empty() {
             "RSTMSGLIB"
         } else if files.iter().any(|entry| {
             entry.attributes.get("user.l400.objtype").map(Vec::as_slice) == Some(b"*MSGQ")
@@ -1028,13 +1113,62 @@ pub(crate) fn restore_messages(
     })();
     let recovery_pending = pending(root)?;
     if !recovery_pending && stage.exists() {
-        fs::remove_dir_all(&stage)?;
+        if spool {
+            // A failed spool import can contain material the operator must
+            // inspect. Move it out of the automatic orphan-cleanup namespace.
+            if result.is_ok() && fs::read_dir(&stage)?.next().is_none() {
+                fs::remove_dir(&stage)?;
+            } else {
+                use std::os::unix::ffi::OsStrExt;
+                let retained = root.join(format!(
+                    ".spool-restore-uncommitted-{}",
+                    stage.file_name().unwrap().to_string_lossy()
+                ));
+                let from = std::ffi::CString::new(stage.as_os_str().as_bytes()).map_err(invalid)?;
+                let to =
+                    std::ffi::CString::new(retained.as_os_str().as_bytes()).map_err(invalid)?;
+                if unsafe {
+                    libc::renameat2(
+                        libc::AT_FDCWD,
+                        from.as_ptr(),
+                        libc::AT_FDCWD,
+                        to.as_ptr(),
+                        libc::RENAME_NOREPLACE,
+                    )
+                } != 0
+                {
+                    return Err(invalid(format!(
+                        "Spool catalog staging preserved at {}; quarantine rename failed: {}",
+                        stage.display(),
+                        io::Error::last_os_error()
+                    )));
+                }
+                sync_directory(&parent)
+                    .and_then(|_| sync_directory(root))
+                    .map_err(|error| {
+                        invalid(format!(
+                            "Spool staging preserved at {}; quarantine sync uncertain: {error}",
+                            retained.display()
+                        ))
+                    })?;
+                return Err(invalid(format!(
+                    "Spool restore {} ; staging preserved at {}. Inspect before retry",
+                    result.as_ref().err().map_or_else(
+                        || "published with unexpected residual staging".into(),
+                        ToString::to_string
+                    ),
+                    retained.display()
+                )));
+            }
+        } else {
+            fs::remove_dir_all(&stage)?;
+        }
         sync_directory(&parent)?;
     }
     result.map_err(|error| {
         if recovery_pending {
             invalid(format!(
-                "Message restore intent retained; restart runtime for catalog recovery: {error}"
+                "{} restore intent retained; restart runtime for catalog recovery; catalog staging {}: {error}", if spool { "Spool" } else { "Message" }, stage.display()
             ))
         } else {
             error
@@ -2171,6 +2305,204 @@ mod source_project_copy_recovery_tests {
                 before.revalidate().unwrap();
                 assert!(!pending(root.path()).unwrap());
             });
+        }
+    }
+}
+
+#[cfg(test)]
+mod spool_restore_recovery_tests {
+    use super::*;
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    use xattr::FileExt;
+
+    fn fixture() -> (
+        tempfile::TempDir,
+        PathBuf,
+        PathBuf,
+        Vec<crate::component_backup::CatalogEntry>,
+    ) {
+        let base = tempfile::tempdir().unwrap();
+        let root = base.path().join("root");
+        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(root.join("QGPL"))
+            .unwrap();
+        let stage = root.join(".spool-restore-fixture");
+        fs::DirBuilder::new().mode(0o700).create(&stage).unwrap();
+        fs::write(stage.join("state.json"), b"synthetic pinned component").unwrap();
+        let context = crate::context::ExecutionContext {
+            identity: crate::identity::account_identity(unsafe { libc::geteuid() }, unsafe {
+                libc::getegid()
+            })
+            .unwrap(),
+            root: root.clone(),
+            qtemp: root.join(".offline/QTEMP"),
+            current_library: "QGPL".into(),
+            library_list: vec!["QGPL".into()],
+        };
+        let files = crate::context::with_context(&context, || {
+            ["ONE", "TWO"]
+                .into_iter()
+                .map(|name| {
+                    let path = base.path().join(name);
+                    fs::write(&path, []).unwrap();
+                    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+                    crate::object::catalog_object(
+                        &path,
+                        "*OUTQ",
+                        Some("OUTQ"),
+                        Some("private fixture"),
+                    )
+                    .unwrap();
+                    crate::auth::set_object_authorities(
+                        &path,
+                        &[("*PUBLIC".into(), crate::auth::L400Authority::Exclude)].into(),
+                    )
+                    .unwrap();
+                    let file = fs::File::open(&path).unwrap();
+                    crate::component_backup::CatalogEntry {
+                        path: format!("QGPL/{name}"),
+                        directory: false,
+                        uid: unsafe { libc::geteuid() },
+                        gid: unsafe { libc::getegid() },
+                        mode: 0o600,
+                        content: Some(
+                            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                                .into(),
+                        ),
+                        attributes: file
+                            .list_xattr()
+                            .unwrap()
+                            .map(|key| {
+                                (
+                                    key.to_str().unwrap().to_owned(),
+                                    file.get_xattr(&key).unwrap().unwrap(),
+                                )
+                            })
+                            .collect(),
+                    }
+                })
+                .collect()
+        });
+        (base, root, stage, files)
+    }
+    #[test]
+    fn interrupted_spool_restore_replays_queue_moves_before_component_without_adopting_collision() {
+        for component_collision in [false, true] {
+            let (_base, root, stage, files) = fixture();
+            let component_inode = fs::metadata(&stage).unwrap().ino();
+            let collision = if component_collision {
+                root.join(".spool")
+            } else {
+                root.join("QGPL/TWO")
+            };
+            let error = crate::service::publish_spool_restore(
+                &root,
+                &stage,
+                &files.iter().collect::<Vec<_>>(),
+                |_| fs::write(&collision, b"unique competing material"),
+            )
+            .unwrap_err();
+            assert!(error.to_string().contains("intent retained"));
+            assert!(pending(&root).unwrap());
+            assert_eq!(fs::read(&collision).unwrap(), b"unique competing material");
+            let first_inode = fs::metadata(root.join("QGPL/ONE")).unwrap().ino();
+            let intent = fs::read_dir(root.join(PENDING))
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .path();
+            let mut operation = read_operation(&intent).unwrap();
+            assert_eq!(operation.command, "RSTSPOOL");
+            assert_eq!(operation.next, if component_collision { 2 } else { 1 });
+            // Explicitly simulate a crash before progress persistence. The Move
+            // identities must recognize already-published original inodes.
+            operation.next = 0;
+            crate::persistence::atomic_write(
+                &intent,
+                &serde_json::to_vec(&operation).unwrap(),
+                0o600,
+            )
+            .unwrap();
+            assert!(recover(&root).is_err());
+            assert_eq!(
+                fs::metadata(root.join("QGPL/ONE")).unwrap().ino(),
+                first_inode
+            );
+            assert_eq!(fs::read(&collision).unwrap(), b"unique competing material");
+            let retained = root.join(".preserved-fixture-collision");
+            fs::rename(&collision, &retained).unwrap();
+            recover(&root).unwrap();
+            recover(&root).unwrap();
+            assert!(!pending(&root).unwrap());
+            assert_eq!(
+                fs::metadata(root.join(".spool")).unwrap().ino(),
+                component_inode
+            );
+            assert_eq!(
+                fs::metadata(root.join("QGPL/ONE")).unwrap().ino(),
+                first_inode
+            );
+            assert_eq!(
+                fs::read(root.join(".spool/state.json")).unwrap(),
+                b"synthetic pinned component"
+            );
+            assert_eq!(fs::read(retained).unwrap(), b"unique competing material");
+            for entry in &files {
+                let path = root.join(&entry.path);
+                assert_eq!(fs::metadata(&path).unwrap().mode() & 0o7777, 0o600);
+                for (name, value) in &entry.attributes {
+                    assert_eq!(xattr::get(&path, name).unwrap().as_ref(), Some(value));
+                }
+            }
+            assert_eq!(fs::read_dir(root.join(AUDIT)).unwrap().count(), 1);
+        }
+    }
+    #[test]
+    fn unaccepted_spool_catalog_staging_preserves_unique_material_outside_orphan_cleanup() {
+        for corrupt_carrier in [false, true] {
+            let (_base, root, stage, files) = fixture();
+            let error = crate::service::publish_spool_restore(
+                &root,
+                &stage,
+                &files.iter().collect::<Vec<_>>(),
+                |component| {
+                    let parent = component.parent().unwrap();
+                    fs::write(parent.join("UNIQUE"), b"inspect this unique material")?;
+                    if corrupt_carrier {
+                        xattr::set(parent.join("M0000"), "user.l400.text", b"changed carrier")
+                    } else {
+                        Err(invalid("synthetic precommit failure"))
+                    }
+                },
+            )
+            .unwrap_err();
+            assert!(error.to_string().contains("staging preserved"));
+            assert!(!pending(&root).unwrap());
+            assert!(!root.join(".spool").exists());
+            assert!(!root.join("QGPL/ONE").exists());
+            let retained = fs::read_dir(&root)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .find(|p| {
+                    p.file_name()
+                        .unwrap()
+                        .to_string_lossy()
+                        .starts_with(".spool-restore-uncommitted-")
+                })
+                .unwrap();
+            assert_eq!(
+                fs::read(retained.join("UNIQUE")).unwrap(),
+                b"inspect this unique material"
+            );
+            assert!(retained.join("spool/state.json").exists());
+            recover(&root).unwrap();
+            assert_eq!(
+                fs::read(retained.join("UNIQUE")).unwrap(),
+                b"inspect this unique material"
+            );
         }
     }
 }

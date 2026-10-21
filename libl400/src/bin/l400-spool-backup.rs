@@ -31,6 +31,9 @@ enum Operation {
         input: PathBuf,
         #[arg(long)]
         sha256: String,
+        /// Recover captured private empty OUTQs; libraries must already match.
+        #[arg(long)]
+        restore_queues: bool,
     },
 }
 fn main() {
@@ -41,7 +44,14 @@ fn main() {
             root,
             input,
             sha256,
-        } => backup::restore(&root, &input, &sha256),
+            restore_queues,
+        } => {
+            if restore_queues {
+                backup::restore_with_queues(&root, &input, &sha256)
+            } else {
+                backup::restore(&root, &input, &sha256)
+            }
+        }
     };
     match result {
         Ok(summary) => println!(

@@ -78,6 +78,12 @@ backends/transacciones y aceptación instalada siguen pendientes;
 
 ## Lo que aún impide cerrar F05
 
+D05BT(21/10) recupera OUTQ ausentes capturadas junto al spool quiescente por
+opción explícita yjournal Move existente,con bibliotecas iguales independientes.
+PASS1231Rust/125Python,27checks nativos,544regresiones yRC. Catálogo clonado ywriter
+sintético privado;no root instalado,efectos externos ni recuperación coordinada.
+Ver [contrato](../architecture/D05BT-spool-queue-restore.md).
+
 No queda solamente aceptación externa G05. El maestro continúa exigiendo:
 
 - Scheduler/job registry, recursos agregados/cgroups por perfil y políticas/recuperación operacionales completas.

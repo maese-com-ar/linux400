@@ -1,5 +1,53 @@
 # Punto de reanudación
 
+## D05BT — Recuperación conjunta de OUTQ y spool,local21/10/2026
+
+Base `550cb276f62e575367ae77fba5505144cd7ef213`,tree
+`7455fc7b6010665dec0479131e870933130ab2be`,732archivos preservados.
+[D05BT](../architecture/D05BT-spool-queue-restore.md) completa un parcial
+originalF05/F09: `l400-spool-backup restore --restore-queues` recupera las OUTQ
+ausentes capturadas junto con el componente spool/writers quiescente. Las
+bibliotecas y los objetos existentes deben coincidir; default estricto intacto.
+Hasta128carriers vacíos0600,currentUID/GID,IDs durables únicos,metadata/grants
+canónicos y*ALL actual,dominioNSS/boot idéntico,lease/pending yrevalidación final.
+Journal Move existente publica colas antes del spool y permite replay por inode;
+auditoríaRSTSPOOL conUID real offline. No crea bibliotecas ni otros objetos.
+Staging fallido preservado fuera de limpieza automática,colisiones sin adoptar,
+sync incierto conservado. JSON1/CMD83/policy2.6/ABI C sin cambios.
+
+PASS1231Rust/125Python/fmt/build/Clippy estricto/terminal;cinco unidades nuevas,
+incluidas dos fronteras de recuperación con next=0,cola ya publicada ycolisión
+preservada,además de staging no aceptado con material único. Son interrupciones
+sintéticas,no powerloss.27checks nativos verifican default estricto,metadata/ID
+OUTQ exactos,auditoría ordenada,historial Delivered/Held/Pending,dedup/sesión,
+writers Stopped,despacho explícito sólo pendiente yreinicio sin replay.544checks
+de regresión:24spoolprevio/32areaLIB/42areaComponent/79areaLifecycle/44DTAQLIB/
+48DTAQcold/52MSGFLIB/62MSGQrestore/44MSGintegrado/34MSGFbackup/29MSGcomponent/
+23MSGQcreate/31audit. RC compuesto9.769sPASS;307entradas core actuales verificadas
+y reutilizadas,Rustdocs/restantes RC ejecutados. Restauración independiente en
+el cierre externo;los27checks repetidos califican ese respaldo yno se suman.
+Catálogo de bibliotecas clonado yendpoint sintético:sin aceptación instalada.
+
+Se financió antes de editar80MiBworkspace/720MiBtmp sobre reservas256/512.
+53rawredundantesBR26+BS27 se retiraron después de comparar fullBH+ZIP,bytes/modos/
+SHA,pruebas de restauración previas y53leases simultáneos:579710976bytes/tmp.
+Un solo `.a` Cargo viejo hasheado6f65,separado del SDK actual,stablelib y3925,
+se archivó/restauró exactamente yse verificaron ambos leases bajo lock Cargo
+antes del retiro.299474944bytes reales workspace recuperados. Archivo opcional
+32053132bytes SHA5e828b1ac2a3387fd585966fd36aaf14f10031916656c86de07ba6a7f4eb2eb9;
+net/tmp547635200bytes. Se conservan depfile/fingerprint,stable/3925,UIDguard18,
+fuentes/historia/evidencia ylos134comprimidos anteriores.135con la caché nueva,
+antes de respaldos de esta tanda. No se afirma regeneración bit a bit desde
+fuentes posteriores:el archivo conserva los bytes históricos exactos.
+
+MismoCloud562b110a04d9 responde después del aviso de desconexión06:08;sin procesos
+duplicados. Sin /proc denegado,chmod/seguridad delhost,Andrex,producción,credenciales,
+gastos,merge,tags,deploy niCI manual. Cierre local:GETPR17HTTP40103:07 yPATCH
+dependiente siguen bloqueados,sin reintento ni otra identidad;push514c03:05 es
+independiente. Tres commits locales previos preservados,más este incremento.
+Descripción congelada yprueba401 intactas. ISOcompleta/ARM64/full/UIDajeno/PG/
+Oracle/hardware/reboot físico ycoordinación integral F05–F13 siguen pendientes.
+
 ## D05BS — Publicación del backup frío spool/writers, local21/10/2026
 
 Base `8eb2fd57f6ee44266c398c657a4e878a490ce17a` preservada, tree

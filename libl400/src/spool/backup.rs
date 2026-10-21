@@ -150,9 +150,19 @@ fn paths(s: &Snapshot) -> BTreeMap<String, bool> {
     paths
 }
 fn catalog(root: &Path, s: &Snapshot) -> io::Result<Vec<CatalogEntry>> {
+    catalog_except(root, s, &BTreeSet::new())
+}
+fn catalog_except(
+    root: &Path,
+    s: &Snapshot,
+    missing: &BTreeSet<String>,
+) -> io::Result<Vec<CatalogEntry>> {
     let mut result = vec![];
     let mut total = 0;
     for (path, directory) in paths(s) {
+        if missing.contains(&path) {
+            continue;
+        }
         // Every library is opened and checked before its children. Root lease
         // excludes cooperating runtime writers; arbitrary operator mutation is
         // outside this advisory-lock protocol.
@@ -428,14 +438,67 @@ fn publish(staged: &Path, target: &Path) -> io::Result<()> {
     Ok(())
 }
 /// Only explicit restore rebinds physical spool anchors. Normal opens remain
-/// strict. Catalog/history/identities are never manufactured or overwritten.
+/// strict. Existing catalog/history/identities are never overwritten.
 pub fn restore(root: &Path, input: &Path, expected: &str) -> io::Result<Summary> {
     restore_inner(root, input, expected, |_| Ok(()))
+}
+/// Explicitly recover captured private empty OUTQ carriers as well as spool
+/// state. Libraries must already match; writers remain stopped. Accepted moves
+/// use the namespace journal and recover before spool startup after interruption.
+pub fn restore_with_queues(root: &Path, input: &Path, expected: &str) -> io::Result<Summary> {
+    restore_selected(root, input, expected, true, |_| Ok(()))
+}
+fn check_restore_catalog(
+    root: &Path,
+    root_dir: &fs::File,
+    p: &Package,
+    missing: &BTreeSet<String>,
+) -> io::Result<()> {
+    let expected = p
+        .catalog
+        .iter()
+        .filter(|e| !missing.contains(&e.path))
+        .collect::<Vec<_>>();
+    let actual = catalog_except(root, &p.state, missing)?;
+    if actual.iter().collect::<Vec<_>>() != expected || !identity_matches(p)? {
+        return Err(invalid(
+            "Restore requires identical existing OUTQ/library catalog and identity domain",
+        ));
+    }
+    let mut ids = BTreeMap::new();
+    for entry in p.catalog.iter().filter(|e| missing.contains(&e.path)) {
+        absent(&root.join(&entry.path))?;
+        let id = entry
+            .attributes
+            .get(crate::object::L400_ID_ATTR)
+            .ok_or_else(|| invalid("Missing captured OUTQ identity"))?;
+        if id.len() != 32
+            || !id
+                .iter()
+                .all(|v| v.is_ascii_digit() || (b'a'..=b'f').contains(v))
+            || ids.insert(id.clone(), None).is_some()
+        {
+            return Err(invalid("Invalid or duplicate captured OUTQ identity"));
+        }
+    }
+    if !ids.is_empty() {
+        crate::component_backup::require_unique_catalog_ids(root_dir, &ids)?;
+    }
+    Ok(())
 }
 fn restore_inner(
     root: &Path,
     input: &Path,
     expected: &str,
+    before_publish: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<Summary> {
+    restore_selected(root, input, expected, false, before_publish)
+}
+fn restore_selected(
+    root: &Path,
+    input: &Path,
+    expected: &str,
+    restore_queues: bool,
     before_publish: impl FnOnce(&Path) -> io::Result<()>,
 ) -> io::Result<Summary> {
     let (mut p, result) = load(input, expected)?;
@@ -444,11 +507,33 @@ fn restore_inner(
     crate::service::require_component_catalog_ready(root)?;
     let target = root.join(".spool");
     absent(&target)?;
-    if catalog(root, &p.state)? != p.catalog {
-        return Err(invalid(
-            "Restore requires independently restored identical OUTQ/library catalog",
-        ));
+    let mut missing = BTreeSet::new();
+    if restore_queues {
+        for entry in p.catalog.iter().filter(|e| !e.directory) {
+            match fs::symlink_metadata(root.join(&entry.path)) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    if entry.uid != unsafe { libc::geteuid() }
+                        || entry.gid != unsafe { libc::getegid() }
+                        || entry.mode != 0o600
+                        || entry.content.as_deref() != Some(&digest(&[]))
+                        || entry
+                            .attributes
+                            .keys()
+                            .any(|key| !key.starts_with("user.l400."))
+                        || missing.len() >= 128
+                    {
+                        return Err(invalid(
+                            "OUTQ recovery requires captured current UID/GID private0600 empty carriers and user.l400 metadata; at most128 queues",
+                        ));
+                    }
+                    missing.insert(entry.path.clone());
+                }
+                Err(e) => return Err(e),
+                Ok(_) => {}
+            }
+        }
     }
+    check_restore_catalog(root, &root_dir, &p, &missing)?;
     let stage = tempfile::Builder::new()
         .prefix(".spool-restore-")
         .tempdir_in(root)?;
@@ -472,40 +557,60 @@ fn restore_inner(
     stage_dir.sync_all()?;
     let generation = stamp(&f.metadata()?);
     let stage_generation = stamp(&stage_dir.metadata()?);
-    let publication = (|| -> io::Result<()> {
-        before_publish(stage.path())?;
+    let stage_path = stage.keep();
+    let check_stage = |path: &Path, relocated: bool| -> io::Result<()> {
         same_directory(&root_dir, root)?;
-        same_directory(&stage_dir, stage.path())?;
-        let state_path = stage.path().join("state.json");
-        let names = fs::read_dir(stage.path())?
+        same_directory(&stage_dir, path)?;
+        let state_path = path.join("state.json");
+        let names = fs::read_dir(path)?
             .map(|entry| entry.map(|e| e.file_name()))
             .collect::<io::Result<Vec<_>>>()?;
+        let mut observed = stamp(&stage_dir.metadata()?);
+        if relocated {
+            // The journal helper moves the pinned directory before validation;
+            // rename changes ctime. Its inventory, attrs and every other stamp
+            // field remain exact under the cooperating catalog root lease.
+            observed.9 = stage_generation.9;
+            observed.10 = stage_generation.10;
+        }
         if names != [std::ffi::OsString::from("state.json")]
-            || stage_generation != stamp(&stage_dir.metadata()?)
+            || stage_generation != observed
+            || stage_dir.list_xattr()?.next().is_some()
             || generation != stamp(&f.metadata()?)
             || generation != stamp(&fs::symlink_metadata(&state_path)?)
             || read_private(&state_path, MAX_BYTES)? != bytes
-            || catalog(root, &p.state)? != p.catalog
-            || !identity_matches(&p)?
         {
-            return Err(invalid(
-                "Staged spool inventory/state or catalog/identity changed",
-            ));
+            return Err(invalid("Staged spool inventory/state changed"));
         }
+        check_restore_catalog(root, &root_dir, &p, &missing)?;
         crate::service::require_component_catalog_ready(root)?;
-        absent(&target)?;
-        publish(stage.path(), &target)
+        absent(&target)
+    };
+    let publication = (|| -> io::Result<()> {
+        before_publish(&stage_path)?;
+        check_stage(&stage_path, false)?;
+        if !missing.is_empty() {
+            let files = p
+                .catalog
+                .iter()
+                .filter(|e| missing.contains(&e.path))
+                .collect::<Vec<_>>();
+            crate::service::publish_spool_restore(root, &stage_path, &files, |relocated| {
+                check_stage(relocated, true)
+            })
+        } else {
+            publish(&stage_path, &target)
+        }
     })();
     if let Err(error) = publication {
-        let retained = stage.keep();
+        if !stage_path.exists() {
+            return Err(error);
+        }
         return Err(invalid(format!(
             "Spool restore publication not acknowledged; staging preserved at {}. Inspect staging and destination before retry: {error}",
-            retained.display()
+            stage_path.display()
         )));
     }
-    // TempDir's original path no longer exists. Forget its cleanup obligation:
-    // the now-published target is unique durable state, even on sync failure.
-    let _published = stage.keep();
     root_dir.sync_all().map_err(|e| {
         invalid(format!(
             "Restore published; parent sync uncertain, inspect .spool before retry: {e}"
@@ -520,13 +625,21 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     fn fixture() -> (tempfile::TempDir, PathBuf, Store, QueueRef, Actor) {
+        fixture_catalog(false)
+    }
+    fn fixture_catalog(canonical: bool) -> (tempfile::TempDir, PathBuf, Store, QueueRef, Actor) {
         let base = tempfile::tempdir().unwrap();
         let root = base.path().join("source");
         fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
         fs::create_dir(root.join("QSYS")).unwrap();
         xattr::set(root.join("QSYS"), "user.l400.objtype", b"*LIB").unwrap();
         let q = QueueRef {
-            object_id: "synthetic-queue-one".into(),
+            object_id: if canonical {
+                "00000000000000000000000000000042"
+            } else {
+                "synthetic-queue-one"
+            }
+            .into(),
             library: "QSYS".into(),
             name: "OUT".into(),
         };
@@ -538,6 +651,38 @@ mod tests {
             q.object_id.as_bytes(),
         )
         .unwrap();
+        if canonical {
+            let context = crate::context::ExecutionContext {
+                identity: crate::identity::account_identity(unsafe { libc::geteuid() }, unsafe {
+                    libc::getegid()
+                })
+                .unwrap(),
+                root: root.clone(),
+                qtemp: root.join(".offline/QTEMP"),
+                current_library: "QSYS".into(),
+                library_list: vec!["QSYS".into()],
+            };
+            crate::context::with_context(&context, || {
+                for (name, kind, attr, mode) in [
+                    ("QSYS", "*LIB", "LIB", 0o700),
+                    ("QSYS/OUT", "*OUTQ", "OUTQ", 0o600),
+                ] {
+                    fs::set_permissions(root.join(name), fs::Permissions::from_mode(mode)).unwrap();
+                    crate::object::catalog_object(
+                        &root.join(name),
+                        kind,
+                        Some(attr),
+                        Some("private recovery fixture"),
+                    )
+                    .unwrap();
+                    crate::auth::set_object_authorities(
+                        &root.join(name),
+                        &[("*PUBLIC".into(), crate::auth::L400Authority::Exclude)].into(),
+                    )
+                    .unwrap();
+                }
+            });
+        }
         let actor = Actor {
             uid: unsafe { libc::geteuid() },
             profile: "FIXTURE".into(),
@@ -635,6 +780,126 @@ mod tests {
             .unwrap();
         f.write_all(&b).unwrap();
         (p, digest(&b))
+    }
+    #[test]
+    fn explicit_queue_recovery_preserves_history_identity_and_stopped_writers() {
+        let (base, root, store, queue, _) = fixture_catalog(true);
+        let original = serde_json::to_value(&store.state).unwrap();
+        drop(store);
+        let input = base.path().join("backup.json");
+        let info = capture(&root, &input).unwrap();
+        let out = target(base.path(), &root);
+        fs::remove_file(out.join(queue.spec())).unwrap(); // own empty fixture carrier
+        assert!(restore(&out, &input, &info.sha256).is_err());
+        assert!(!out.join(".spool").exists());
+        restore_with_queues(&out, &input, &info.sha256).unwrap();
+        assert_eq!(
+            catalog(&out, &load(&input, &info.sha256).unwrap().0.state).unwrap(),
+            load(&input, &info.sha256).unwrap().0.catalog
+        );
+        let mut restored = Store::open(&out.join(".spool")).unwrap();
+        let mut actual = serde_json::to_value(&restored.state).unwrap();
+        actual["device"] = original["device"].clone();
+        actual["inode"] = original["inode"].clone();
+        assert_eq!(actual, original);
+        assert_eq!(restored.writers().unwrap()[0].state, WriterState::Stopped);
+        restored.start_writer("W1").unwrap();
+        let (claim, _) = restored.claim("W1").unwrap().unwrap();
+        assert_eq!((claim.spool, claim.number), (2, 2));
+        assert_eq!(restored.file(1).unwrap().state, State::Delivered);
+        assert_eq!(restored.file(3).unwrap().state, State::Held);
+        assert!(!out.join(".spool/synthetic-output").exists());
+        assert!(restore_with_queues(&out, &input, &info.sha256).is_err());
+        let audit = fs::read_dir(out.join(".catalog-audit"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let record: serde_json::Value = serde_json::from_slice(&fs::read(audit).unwrap()).unwrap();
+        assert_eq!(record["command"], "RSTSPOOL");
+        assert_eq!(record["actor_uid"], unsafe { libc::geteuid() });
+        assert_eq!(record["actions"].as_array().unwrap().len(), 2);
+    }
+    #[test]
+    fn queue_recovery_requires_matching_libraries_unique_ids_and_no_pending_intent() {
+        let (base, root, store, queue, _) = fixture_catalog(true);
+        drop(store);
+        let input = base.path().join("backup.json");
+        let info = capture(&root, &input).unwrap();
+        for fault in 0..5 {
+            let container = tempfile::tempdir().unwrap();
+            let out = target(container.path(), &root);
+            fs::remove_file(out.join(queue.spec())).unwrap();
+            match fault {
+                0 => fs::remove_dir(out.join("QSYS")).unwrap(),
+                1 => xattr::set(out.join("QSYS"), "user.l400.text", b"changed").unwrap(),
+                2 => {
+                    fs::write(out.join("QSYS/ALIAS"), []).unwrap();
+                    xattr::set(
+                        out.join("QSYS/ALIAS"),
+                        crate::object::L400_ID_ATTR,
+                        queue.object_id.as_bytes(),
+                    )
+                    .unwrap();
+                }
+                3 => {
+                    fs::create_dir(out.join(".catalog-pending")).unwrap();
+                    fs::write(out.join(".catalog-pending/marker"), b"unique pending").unwrap();
+                }
+                _ => std::os::unix::fs::symlink(root.join(queue.spec()), out.join(queue.spec()))
+                    .unwrap(),
+            }
+            assert!(restore_with_queues(&out, &input, &info.sha256).is_err());
+            assert!(!out.join(".spool").exists());
+            if fault < 4 {
+                assert!(!out.join(queue.spec()).exists());
+            }
+            if fault == 3 {
+                assert_eq!(
+                    fs::read(out.join(".catalog-pending/marker")).unwrap(),
+                    b"unique pending"
+                );
+            }
+        }
+    }
+    #[test]
+    fn queue_recovery_rejects_nonprivate_nonempty_or_noncanonical_captured_carriers() {
+        let (base, root, store, queue, _) = fixture_catalog(true);
+        drop(store);
+        let input = base.path().join("backup.json");
+        capture(&root, &input).unwrap();
+        for fault in 0..4 {
+            let container = tempfile::tempdir().unwrap();
+            let out = target(container.path(), &root);
+            fs::remove_file(out.join(queue.spec())).unwrap();
+            let (bad, hash) = changed(base.path(), &input, |v| {
+                let e = &mut v["catalog"][1];
+                match fault {
+                    0 => e["mode"] = 0o644.into(),
+                    1 => e["content"] = digest(b"uncaptured bytes").into(),
+                    2 => {
+                        e["attributes"]
+                            .as_object_mut()
+                            .unwrap()
+                            .remove(crate::object::L400_OWNER_ATTR);
+                    }
+                    _ => {
+                        e["attributes"][crate::object::L400_OBJATTR_ATTR] =
+                            serde_json::json!(b"MSGQ".to_vec())
+                    }
+                }
+            });
+            assert!(restore_with_queues(&out, &bad, &hash).is_err());
+            assert!(!out.join(queue.spec()).exists());
+            assert!(!out.join(".spool").exists());
+            assert_eq!(
+                fs::read_dir(out.join(".catalog-pending"))
+                    .map(|v| v.count())
+                    .unwrap_or(0),
+                0
+            );
+        }
     }
     #[test]
     fn pending_catalog_blocks_capture_and_restore_without_reconciliation() {

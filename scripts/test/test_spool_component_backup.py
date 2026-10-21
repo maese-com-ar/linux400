@@ -18,6 +18,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin-dir", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--restore-queues", action="store_true", help="Omit the fixture OUTQ and explicitly recover it through the catalog journal")
     args = parser.parse_args()
     if args.evidence.exists():
         parser.error("Preserve existing evidence")
@@ -87,8 +88,9 @@ def main():
                 table = response["tables"][0]
                 return dict(zip(table["columns"], table["rows"][0]))
 
-            def operation(verb, *arguments, success=True):
-                done = subprocess.run([str(binaries / "l400-spool-backup"), verb, *map(str, arguments)], env=env, text=True, capture_output=True, timeout=20)
+            def operation(verb, *arguments, success=True, queues=None):
+                extra = ["--restore-queues"] if verb == "restore" and (args.restore_queues if queues is None else queues) else []
+                done = subprocess.run([str(binaries / "l400-spool-backup"), verb, *map(str, arguments), *extra], env=env, text=True, capture_output=True, timeout=20)
                 report["operations"].append({"verb": verb, "exit": done.returncode, "stdout": done.stdout, "stderr": done.stderr})
                 if (done.returncode == 0) != success:
                     raise AssertionError(report["operations"][-1])
@@ -177,13 +179,26 @@ def main():
             operation("restore", "--root", mismatch, "--input", package, "--sha256", checksum, success=False)
             check("changed catalog authority blocks restore without publishing spool", not (mismatch / ".spool").exists())
             copy_catalog(target)
+            if args.restore_queues:
+                report["scope"] += "; explicit missing empty OUTQ recovery in matching cloned libraries using namespace journal; not SAVLIB or installed root recovery"
+                carrier = target / "QGPL/BACKOUT"
+                source_carrier = source / "QGPL/BACKOUT"
+                expected_attrs = {name: os.getxattr(source_carrier, name) for name in os.listxattr(source_carrier)}
+                assert carrier.read_bytes() == b""
+                carrier.unlink()  # this private fixture's own captured empty clone only
+                operation("restore", "--root", target, "--input", package, "--sha256", checksum, success=False, queues=False)
+                check("strict default refuses missing OUTQ without partial spool", not carrier.exists() and not (target / ".spool").exists())
             target_pending = target / ".catalog-pending/synthetic-backup-test"
-            target_pending.parent.mkdir()
+            target_pending.parent.mkdir(mode=0o700)
             target_pending.write_bytes(b"preserve pending catalog")
             operation("restore", "--root", target, "--input", package, "--sha256", checksum, success=False)
             check("pending target catalog blocks restore without repair or partial spool", target_pending.read_bytes() == b"preserve pending catalog" and not (target / ".spool").exists())
             target_pending.unlink()  # this private fixture's own marker only
             restored = operation("restore", "--root", target, "--input", package, "--sha256", checksum)
+            if args.restore_queues:
+                check("explicit recovery restores exact private OUTQ metadata and durable identity", carrier.read_bytes() == b"" and carrier.stat().st_mode & 0o7777 == 0o600 and carrier.stat().st_uid == os.getuid() and carrier.stat().st_gid == os.getgid() and {name: os.getxattr(carrier, name) for name in os.listxattr(carrier)} == expected_attrs)
+                audit = [json.loads(path.read_text()) for path in (target / ".catalog-audit").glob("*.json")]
+                check("catalog journal records OUTQ before spool with actual operator UID", len(audit) == 1 and audit[0]["command"] == "RSTSPOOL" and audit[0]["actor_uid"] == os.getuid() and [action["to"] for action in audit[0]["actions"]] == ["QGPL/BACKOUT", ".spool"] and not list((target / ".catalog-pending").iterdir()))
             restored_state = spool_state(target)
             saved = json.loads(before)
             check("only physical directory anchors rebound", restored_state["inode"] != saved["inode"] and {k: v for k, v in restored_state.items() if k not in ["device", "inode"]} == {k: v for k, v in saved.items() if k not in ["device", "inode"]} and restored == captured)
