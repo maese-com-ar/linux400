@@ -218,3 +218,41 @@ def cut_plan(state,phase):
  'receipt':op('REC',tag+'REC','JSA',3),
  'cancel':op('END','CANCEL',tag+'CAN',1),
  'close':op('END','CLOSE',tag+'CLO',1)}
+
+def observe_startup(numbers,uid,get_job,get_ready_count,samples,*,clock,pause):
+ """Read-only startup evidence, not concurrency qualification.
+ Always sample both submitted jobs before READY, including READY=0.
+ Exceptions retain the observation made so far and are never retried here.
+ The existing8s budget and50ms polling remain fixed; late samples cannot pass.
+ """
+ if len(numbers)!=2 or len(set(numbers))!=2 or any(not isinstance(n,str) or not n.isascii() or not n.isdecimal() or str(int(n))!=n or int(n)<=0 for n in numbers):
+  raise ValueError("Two distinct canonical submitted jobs required")
+ if type(uid) is not int or uid<0:raise ValueError("Authenticated UID required")
+ started=clock()
+ terminal={'Completed','Failed','Ended','Interrupted','Cancelled'}
+ while clock()-started<8:
+  sample={'elapsed':clock()-started,'jobs':[]};samples.append(sample)
+  for number in numbers:
+   try:
+    row=get_job(number);sample['jobs'].append(copy.deepcopy(row))
+    if not isinstance(row,dict) or row.get('NUMBER')!=number:raise ValueError("WRKJOB returned another identity")
+    if row.get('UID')!=str(uid):raise ValueError("Submitted worker identity domain changed")
+   except Exception as error:
+    sample['elapsed']=clock()-started
+    sample['observation_error']={'command':'WRKJOB','job':number,'detail':repr(error)}
+    raise
+  try:
+   count=get_ready_count();sample['ready_count']=count
+   if type(count) is not int or not 0<=count<=2:raise ValueError("READY count outside owned two-entry gate")
+  except Exception as error:
+   sample['elapsed']=clock()-started
+   sample['observation_error']={'command':'DSPDTAQ READY','detail':repr(error)}
+   raise
+  sample['elapsed']=clock()-started
+  if sample['elapsed']>=8:return {'ready':False,'reason':'deadline','elapsed':sample['elapsed'],'limit_seconds':8}
+  if any(row['STATE'] in terminal for row in sample['jobs']):
+   return {'ready':False,'reason':'terminal','elapsed':sample['elapsed'],'limit_seconds':8}
+  if concurrent_overlap(sample['jobs'],uid) and count==2:
+   return {'ready':True,'reason':'ready-for-lock-observation','elapsed':sample['elapsed'],'limit_seconds':8}
+  pause(.05)
+ return {'ready':False,'reason':'deadline','elapsed':clock()-started,'limit_seconds':8}

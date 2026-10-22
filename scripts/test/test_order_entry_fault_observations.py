@@ -166,4 +166,106 @@ class FaultEvidence(unittest.TestCase):
   state=apply(state,op('PUT','O','C',0,'A:2147483647'))
   self.assertEqual(state['headers'][0][3],'2147483625525163.53')
 
+
+class FakeStartupClock:
+ def __init__(self):self.now=0.;self.pauses=[]
+ def clock(self):return self.now
+ def pause(self,seconds):self.pauses.append(seconds);self.now+=seconds
+
+
+class StartupObservations(unittest.TestCase):
+ def run_frames(self,frames):
+  clock=FakeStartupClock();samples=[];calls=[];index=[0]
+  def get_job(number):
+   calls.append('JOB'+number);frame=frames[min(index[0],len(frames)-1)]
+   return frame[0][0 if number=='3' else 1]
+  def get_ready():
+   calls.append('READY');frame=frames[min(index[0],len(frames)-1)];index[0]+=1
+   return frame[1]
+  result=observe_startup(['3','4'],1000,get_job,get_ready,samples,clock=clock.clock,pause=clock.pause)
+  return result,samples,calls,clock
+ def running(self):return [worker(3,503),worker(4,504)]
+ def queued(self):
+  return [{**j,'STATE':'Queued','PID':None,'PROCESS_OBSERVATION':'NOT_APPLICABLE'} for j in self.running()]
+ def test_ready_zero_still_captures_both_queued_jobs(self):
+  result,samples,calls,clock=self.run_frames([(self.queued(),0)])
+  self.assertFalse(result['ready']);self.assertEqual(result['reason'],'deadline')
+  self.assertEqual(result['limit_seconds'],8)
+  self.assertTrue(samples);self.assertEqual(calls[:3],['JOB3','JOB4','READY'])
+  self.assertTrue(all([j['NUMBER'] for j in s['jobs']]==['3','4'] and s['ready_count']==0 for s in samples))
+  self.assertTrue(all(j['STATE']=='Queued' for s in samples for j in s['jobs']))
+  self.assertTrue(all(p==.05 for p in clock.pauses))
+ def test_one_ready_message_does_not_skip_job_observation(self):
+  result,samples,calls,clock=self.run_frames([(self.running(),1)])
+  self.assertFalse(result['ready']);self.assertTrue(all(len(s['jobs'])==2 for s in samples))
+  self.assertEqual(calls[:6],['JOB3','JOB4','READY']*2)
+ def test_queued_to_current_transition_is_recorded_before_ready(self):
+  result,samples,calls,clock=self.run_frames([(self.queued(),0),(self.running(),2)])
+  self.assertTrue(result['ready']);self.assertEqual(len(samples),2)
+  self.assertEqual(samples[0]['jobs'][0]['STATE'],'Queued')
+  self.assertEqual(samples[1]['jobs'][0]['PROCESS_OBSERVATION'],'CURRENT')
+  self.assertEqual(result['reason'],'ready-for-lock-observation')
+ def test_two_current_workers_and_two_announcements_are_ready(self):
+  result,samples,calls,clock=self.run_frames([(self.running(),2)])
+  self.assertTrue(result['ready']);self.assertEqual(clock.pauses,[])
+  self.assertEqual(calls,['JOB3','JOB4','READY'])
+ def test_same_native_pid_cannot_qualify_startup(self):
+  jobs=self.running();jobs[1]['PID']=jobs[0]['PID']
+  result,*_=self.run_frames([(jobs,2)]);self.assertFalse(result['ready'])
+ def test_changed_owner_is_captured_and_stops_observation(self):
+  jobs=self.running();jobs[0]['UID']='1001';samples=[];calls=[]
+  def read(number):calls.append(number);return jobs[0]
+  clock=FakeStartupClock()
+  with self.assertRaisesRegex(ValueError,'identity domain'):
+   observe_startup(['3','4'],1000,read,lambda:2,samples,clock=clock.clock,pause=clock.pause)
+  self.assertEqual(calls,['3']);self.assertEqual(samples[0]['jobs'][0]['UID'],'1001')
+  self.assertEqual(samples[0]['observation_error']['job'],'3');self.assertEqual(clock.pauses,[])
+ def test_nonpostgres_context_cannot_qualify_startup(self):
+  jobs=self.running();jobs[1]['DATABASE_CONTEXT']='NONE'
+  result,*_=self.run_frames([(jobs,2)]);self.assertFalse(result['ready'])
+ def test_terminal_worker_exits_early_with_state_evidence(self):
+  jobs=self.running();jobs[0].update(STATE='Failed',RESULT='Exit(1)',PROCESS_OBSERVATION='NOT_APPLICABLE')
+  result,samples,calls,clock=self.run_frames([(jobs,0)])
+  self.assertFalse(result['ready']);self.assertEqual(result['reason'],'terminal')
+  self.assertEqual(len(samples),1);self.assertEqual(clock.pauses,[])
+  self.assertEqual(samples[0]['jobs'][0]['RESULT'],'Exit(1)')
+ def test_denied_job_read_is_not_retried_or_followed_by_other_reads(self):
+  samples=[];calls=[];clock=FakeStartupClock()
+  def read(number):calls.append(number);raise PermissionError('synthetic denied observation')
+  with self.assertRaises(PermissionError):
+   observe_startup(['3','4'],1000,read,lambda:self.fail('READY must not be read'),samples,clock=clock.clock,pause=clock.pause)
+  self.assertEqual(calls,['3']);self.assertEqual(clock.pauses,[])
+  self.assertEqual(samples[0]['observation_error']['command'],'WRKJOB')
+ def test_ready_read_error_preserves_the_two_prior_job_observations(self):
+  samples=[];clock=FakeStartupClock();jobs=self.running();count=[0]
+  def read_ready():count[0]+=1;raise OSError('synthetic unavailable READY')
+  with self.assertRaises(OSError):
+   observe_startup(['3','4'],1000,lambda n:jobs[int(n)-3],read_ready,samples,clock=clock.clock,pause=clock.pause)
+  self.assertEqual(count[0],1);self.assertEqual(len(samples[0]['jobs']),2)
+  self.assertEqual(samples[0]['observation_error']['command'],'DSPDTAQ READY')
+ def test_foreign_job_number_is_preserved_and_rejected(self):
+  samples=[];clock=FakeStartupClock()
+  with self.assertRaisesRegex(ValueError,'another identity'):
+   observe_startup(['3','4'],1000,lambda n:worker(9,509),lambda:2,samples,clock=clock.clock,pause=clock.pause)
+  self.assertEqual(samples[0]['jobs'][0]['NUMBER'],'9')
+  self.assertEqual(samples[0]['observation_error']['job'],'3')
+ def test_ready_reply_after_eight_seconds_cannot_extend_the_budget(self):
+  samples=[];clock=FakeStartupClock();jobs=self.running()
+  def ready():clock.now=8.;return 2
+  result=observe_startup(['3','4'],1000,lambda n:jobs[int(n)-3],ready,samples,clock=clock.clock,pause=clock.pause)
+  self.assertFalse(result['ready']);self.assertEqual(result['reason'],'deadline')
+  self.assertEqual(result['elapsed'],8);self.assertEqual(clock.pauses,[])
+ def test_observation_history_is_not_rewritten_by_later_mutation(self):
+  jobs=self.running();result,samples,_,_=self.run_frames([(jobs,2)])
+  self.assertTrue(result['ready']);jobs[0]['STATE']='Ended'
+  self.assertEqual(samples[0]['jobs'][0]['STATE'],'Running')
+ def test_impossible_or_boolean_ready_count_is_rejected(self):
+  for count in [3,-1,True]:
+   with self.subTest(count=count),self.assertRaisesRegex(ValueError,'READY count'):
+    self.run_frames([(self.running(),count)])
+ def test_duplicate_submission_ids_are_rejected_before_any_read(self):
+  clock=FakeStartupClock()
+  with self.assertRaisesRegex(ValueError,'distinct'):
+   observe_startup(['3','3'],1000,lambda n:self.fail('no read'),lambda:self.fail('no read'),[],clock=clock.clock,pause=clock.pause)
+
 if __name__=='__main__':unittest.main()

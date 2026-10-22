@@ -7,7 +7,7 @@ import argparse, hashlib, json, re, time
 from pathlib import Path
 from test_runtime_database import Session
 from order_close_observations import blocked_workers, concurrent_overlap, runtime_peer
-from order_entry_fault_support import CONTRACT, OBJECTS, QUERIES, apply, params, marker, event, live, race_effect, cut_effect, durable, reopened, race_plan, cut_plan
+from order_entry_fault_support import CONTRACT, OBJECTS, QUERIES, apply, params, marker, event, live, race_effect, cut_effect, durable, reopened, race_plan, cut_plan, observe_startup
 from order_entry_fault_sources import instrument, source_manifest, artifacts
 
 END_STATES={'Completed','Failed','Ended','Interrupted','Cancelled'}
@@ -149,17 +149,10 @@ def main():
       if not number.isascii() or not number.isdecimal() or str(int(number))!=number or int(number)<=0:raise ValueError('Uncertain second submission')
       if number in submitted:raise ValueError('Duplicate second submission identity')
       numbers.append(number);submitted.append(number);report['submitted'].append(number);checkpoint()
-      ready=False;deadline=time.monotonic()+8;startup=time.monotonic()
       record['startup_samples']=[]
-      while time.monotonic()<deadline:
-       # Observe jobs unconditionally, as in qualified D11F; READY alone must
-       # not short-circuit liveness/failed/queued diagnostics.
-       observed=[job(n) for n in numbers];ready_count=count('READY')
-       record['startup_samples'].append({'elapsed':time.monotonic()-startup,'jobs':observed,'ready_count':ready_count})
-       if concurrent_overlap(observed,uid) and ready_count==2:
-        ready=True;break
-       if any(j['STATE'] in END_STATES for j in observed):break
-       time.sleep(.05)
+      record['startup_result']=observe_startup(numbers,uid,job,lambda:count('READY'),
+          record['startup_samples'],clock=time.monotonic,pause=time.sleep)
+      ready=record['startup_result']['ready']
       if not ready:
        record['startup_failure_logs']={}
        for number in numbers:

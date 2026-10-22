@@ -1,5 +1,23 @@
 # Punto de reanudación
 
+## D11L — Diagnóstico de READY preparado, sin ensayo nativo22/10/2026
+
+[D11L](../architecture/D11L-startup-observation-diagnostics.md) conserva e54f678
+firmado y negocio d143528 exacto. Observación de arranque extraída a helper puro:
+lee ambos jobs aun con READY0, guarda estados/copias/errores y detiene una lectura
+fallida sin retry. Mantiene startup8/poll50ms/WAIT10/job30/locks/contención; una
+respuesta tardía no califica. PASS47 pruebas Python puras (15 nuevas),0,215s,
+AST/diff. No compilación, runtime, socket, PostgreSQL, Docker ni integración nueva.
+
+Causa de READY0 en jobs3/4 sigue desconocida; diagnóstico preparado no es fix
+nativo. D11K continúa parcial:32 lifecycle,11 carreras y16 cortes reales, sin
+matriz V2 completa ni tres reaperturas calificadas. LCC ocupa la franja pesada;
+sólo preparación ligera. Próximo intento cuando se reasigne: fixture nuevo,
+estados/logs/colas retenidos, mismos límites, completar matriz/reaperturas y gates
+antes de publicar. No push/merge/tag/CI ni cambios de seguridad/servicios.
+Evidencia/backup ligero: punto D11B/integration-9b20aaf/
+d11l-20261022T-startup-observation; respaldos D11K anteriores intactos.
+
 ## D11K — Checkpoint nativo parcial, matriz/reaperturas pendientes22/10/2026
 
 [D11K](../architecture/D11K-native-order-integration.md) preserva HEAD5c339e6 y
