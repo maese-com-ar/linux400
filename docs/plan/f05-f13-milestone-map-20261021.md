@@ -5,6 +5,10 @@ original y el [inventario por circuitos](f05-f13-circuit-inventory-20261020.md).
 Todas estas fases siguen parciales: muchas verificaciones locales no equivalen
 a aceptación de una ISO completa.
 
+D11N añade búsqueda LF C/CL optativa en fuentes, sin compilar/calificar;70pruebas
+Python puras/4guards PASS. LCC ocupa franja; siguiente gate es integrar este bloque
+antes de DSPF/RPG. Ver [D11N](../architecture/D11N-reference-lf-search.md).
+
 Estado vigente22/10/2026: D11F está calificado y publicado en `6673044`.
 D11M califica el circuito acotado D11G/H/I nativo release:32lifecycle,11carreras,
 18cortes y3reaperturas; RC all PASS1303Rust/166,363s, sin instalación, sin push. Las notas D11A–L inferiores
@@ -12,7 +16,7 @@ son historial; F11 y la aplicación general todavía no están completos.
 
 | Prioridad / circuito | Evidencia local vigente | Brecha relevante y siguiente paso |
 | --- | --- | --- |
-| 1. F11 con F07/F05: aplicación de referencia | D11F6673044 publicado; cierre C/CL/COBOL independiente. D11M: ORDAPP C/CL release con32lifecycle,11carreras,18cortes antes/después de COMMIT y3reaperturas de procesos distintos,40jobs/logs y datos/IDs exactos; RC all PASS1303Rust/166,363s, sin instalación. | D11G/H/I implementan maestros, recepción, cabecera/detalle, stock/movimientos y cancelación/cierre con replay. Calificación local acotada a SDK release/UID1000, no sistema instalado. Debug startup8s mantiene fallo documentado. Búsqueda LF/RPG/DSPF/subfiles/COBOL/PRTF y recovery global siguen pendientes y pausados hasta revisión del checkpoint. No cierra F11/A04 generales ni autoriza push. |
+| 1. F11 con F07/F05: aplicación de referencia | D11F6673044 publicado; cierre C/CL/COBOL independiente. D11M: ORDAPP C/CL release con32lifecycle,11carreras,18cortes antes/después de COMMIT y3reaperturas de procesos distintos,40jobs/logs y datos/IDs exactos; RC all PASS1303Rust/166,363s, sin instalación. | D11G/H/I implementan maestros, recepción, cabecera/detalle, stock/movimientos y cancelación/cierre con replay. Calificación local acotada a SDK release/UID1000, no sistema instalado. Debug startup8s mantiene fallo documentado. D11N implementa búsqueda LF exacta/paginada y driver C/CL optativos, sin compilar ni calificar. Primero integrar ese bloque; RPG/DSPF/subfiles/COBOL/PRTF y recovery global siguen pendientes. No cierra F11/A04 generales ni autoriza push. |
 | 2. F06/F09: recuperación y migración | D11F prueba snapshots de negocio/spool/IDs/jobs tras runtime orderly/kill y PG kill/reopen en fixture aislado. Captura/restauración fría de componentes ya calificada. | Falta checkpoint consistente catálogo/DB/jobs/mensajes/spool/writers, JRN/JRNRCV activo/enlaces/rotación/replay, migración y cortes internos de carga/COMMIT/spool/recibo. La reapertura de D11F no implementa ese coordinador. PostgreSQL estuvo disponible en laboratorio autorizado; no se declara disponible el servicio operativo. |
 | 3. F07/F08: lenguajes e interfaz | C/CL/COBOL y módulos acotados; fuentes, terminal y vistas verificadas; cierre D11F integrado. | RPG/SQL, ABI/ILE general, módulos/servicios restantes, DSPF/PRTF con subfiles y circuitos completos de usuario siguen siendo desarrollo pendiente. Spool textual D11F no equivale a PRTF. |
 | 4. F05/F10/F12/F13: operación | Límites, políticas, historial, prioridades/aging, JOBPTY/RUNPTY y administración tienen evidencia específica. | Registry operativo, políticas/retención/cuotas agregadas, contabilidad/cgroups integrada, menús por rol y mantenimiento firmado conservan pendientes de código. Separar éstos del enforcement cgroups y aceptación multiUID reales; fixtures UID actual no acreditan multiUID global. |

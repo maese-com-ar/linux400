@@ -1,5 +1,26 @@
 # Punto de reanudación
 
+## D11N — Búsqueda LF C/CL implementada, sin compilar/calificar22/10/2026
+
+[D11N](../architecture/D11N-reference-lf-search.md) parte de D11M cd00e04 ya
+publicado/verificado remoto-Andrex0/0. Añade SEARCH/FINDRUN y --with-search optativo
+para nueva ORDAPP: CUSTNAME(NAME,CID), ARTNAME(NAME,SKU), ORDCUST(CID,OID).
+Nombre exacto o cliente, páginas1–20/AFTER ID, SETLL/SETGT/READE mediante cursor
+*INPUT propio. Conserva duplicados, dinero exacto y CPF; sin SQL fallback,
+transacciones/writes del buscador, adopción de cursores ni cambios de escritores.
+No presenta prefijos, RPG/DSPF/subfiles, menú o F4 como implementados.
+
+PASS70 casos Python puros (22protocolo+48evidencia) y4guards/help, AST/formato/diff,
+nueve fuentes UTF8/bounds.17 contratos C/RPC y probe PG22clientes/21IDs/reaperturas
+preparados, NO ejecutados. Rust/SEARCH/CL no compilados ni tipados; no CC/Cargo
+build/suites/runtime/socket/Docker en este tramo. LCC mantiene franja pesada.
+
+D11M y respaldos preservados; sus gates califican su SHA/SDK release, no este
+instalador nuevo. Pendiente coordinar build/contratos reales/PG y tres peers nuevos,
+regresiones/gates/RC antes de push. Punto recuperable D11B/integration-9b20aaf/
+d11n-20261022T-lf-search/D11N-checkpoint.json. Sin cambios de servicios, seguridad,
+credenciales, permisos o CI; sin merge/tag/publicación de este incremento.
+
 ## D11M — Matriz release, tres reaperturas y RC PASS22/10/2026
 
 [D11M](../architecture/D11M-release-order-qualification.md) conserva7c50aac y

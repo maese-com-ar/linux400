@@ -139,11 +139,18 @@ class FaultEvidence(unittest.TestCase):
  def test_terminal_identity_must_still_be_same_authenticated_worker(self):
   r=self.p['cuts'][0];r['terminal']['SESSION_ID']='foreign'
   with self.assertRaises(ValueError):cut_effect(r,1000)
- def test_original_production_tree_is_still_exact_candidate(self):
+ def test_original_writer_sources_remain_exact_candidate(self):
+  import subprocess
+  repo=Path(__file__).resolve().parents[2]
+  for name in ['put.c','put.clp','master.c','master.clp','receive.clp','finish.c','finish.clp']:
+   path='examples/order_entry/'+name
+   self.assertEqual((repo/path).read_bytes(),subprocess.check_output(['git','-C',str(repo),'show','d143528973012e5032fa7efadff608aa9574fe3c:'+path]))
+ def test_previous_product_candidate_cannot_adopt_search_extension(self):
+  import subprocess
   from order_entry_fault_sources import source_manifest
   repo=Path(__file__).resolve().parents[2]
-  sources=source_manifest(repo,'d143528973012e5032fa7efadff608aa9574fe3c')
-  self.assertEqual(set(sources),{'put.c','master.c','finish.c'})
+  with self.assertRaises(subprocess.CalledProcessError):
+   source_manifest(repo,'d143528973012e5032fa7efadff608aa9574fe3c')
  def test_source_generator_embeds_exact_candidate_span_without_compiling(self):
   repo=Path(__file__).resolve().parents[2]
   for name in ['put.c','master.c','finish.c']:

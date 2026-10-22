@@ -1,5 +1,10 @@
 # Clientes, artículos y pedidos: circuito D11G/H/I de §8/A04
 
+D11N añade búsqueda LF C/CL y --with-search en fuentes, todavía sin compilar ni
+calificar. D11M cd00e04 publicado conserva la calificación del kit anterior;
+no usar su ejecutable antiguo para probar el nuevo flag. Ver el contrato nuevo
+[D11N](../../docs/architecture/D11N-reference-lf-search.md).
+
 Resultado vigente D11M:32controles C/CL/PostgreSQL,11carreras,18cortes y
 tres reaperturas reales PASS con SDK release/UID1000; RC all PASS1303Rust/166,363s, sin instalación.
 Las notas de D11G–K inferiores conservan los resultados históricos de cada bloque. Usa el runtime
@@ -205,3 +210,35 @@ ningún límite/check desactivado. Debug85MB mostró coste de checksum previo al
 spawn que excedió startup8s: esa limitación sigue registrada, no es un fix debug.
 Los cortes son antes/después de COMMIT confirmado, nunca en vuelo. RC all PASS1303Rust/166,363s, sin instalación; sin push. F11/A04 generales, búsqueda/pantallas/COBOL/PRTF/recovery global
 y aceptación instalada siguen pendientes. No iniciar alcance nuevo antes de revisión.
+
+## Búsqueda LF D11N — implementada en fuentes, no calificada
+
+Instalación optativa --with-search, sólo namespace ORDAPP nuevo: nueve fuentes,
+ocho PF/tres LF/21objetos. Sin el flag se mantiene el kit de siete fuentes.
+Ayuda del instalador actualizada en código; su binario y C/CL nuevos aún requieren
+compilación coordinada. No migra un ORDAPP D11M existente.
+
+Uso previsto tras calificación:
+
+```text
+CALL PGM(ORDAPP/FINDRUN) PARM(C 'Reference customer one' '' 10)
+CALL PGM(ORDAPP/FINDRUN) PARM(A 'Reference nut' '' 10)
+CALL PGM(ORDAPP/FINDRUN) PARM(O C1 '' 10)
+CALL PGM(ORDAPP/FINDRUN) PARM(O C1 O1 10)
+```
+
+C/A seleccionan NAME exacto; O selecciona CID exacto. AFTER vacío inicia el grupo;
+un ID lo reanuda mediante SETGT, sin exigir que ese ID todavía exista. LIMIT1–20.
+Conserva nombres duplicados y devuelve inactivos/estados terminales, sin filtrar
+ni alterar stock. ORDSEARCH_ROW/PAGE contienen JSON y continuación por último
+ID emitido sólo si MORE=true. Se verifica CLOSE antes de publicar una página.
+No es búsqueda por prefijo, snapshot entre páginas ni pantalla DSPF/subfile.
+Respeta unidad/autoridades/overrides existentes; un cursor OASEARCH previo no se
+adopta ni cierra. Si OPEN/CLOSE es incierto se detiene sin retry. Validar REV de
+nuevo mediante los escritores antes de modificar un resultado leído.
+
+Pruebas ejecutadas:70Python puros+4guards/help, formato/AST/bounds/diff. Contratos
+C nativos y PG/reaperturas preparados, no corridos. Para futura integración usar
+runtime dedicado nuevo, instalar --with-search y el probe con --prepare-fixture;
+--verify-restart sólo compara un PASS previo desde un proceso nuevo. No ejecutar
+pruebas C/discovery ni builds sin franja. Sin nueva aceptación F11/ISO/full/RPG.

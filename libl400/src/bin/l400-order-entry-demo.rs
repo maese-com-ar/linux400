@@ -21,6 +21,9 @@ struct Args {
     /// Create a NEW ORDAPP namespace; no adoption, overwrite or automatic repair.
     #[arg(long)]
     install: bool,
+    /// Include exact-group LF lookup sources and objects; still NEW ORDAPP only.
+    #[arg(long)]
+    with_search: bool,
 }
 struct Asset {
     member: &'static str,
@@ -28,11 +31,11 @@ struct Asset {
     content: String,
     sha256: String,
 }
-fn load(directory: &Path) -> Result<Vec<Asset>, String> {
+fn load(directory: &Path, with_search: bool) -> Result<Vec<Asset>, String> {
     if !fs::symlink_metadata(directory).is_ok_and(|m| m.is_dir()) {
         return Err("Source kit must be a real directory".into());
     }
-    [
+    let mut sources = vec![
         ("put.c", "PUT", "C"),
         ("put.clp", "RUN", "CLP"),
         ("master.c", "MASTER", "C"),
@@ -40,37 +43,44 @@ fn load(directory: &Path) -> Result<Vec<Asset>, String> {
         ("receive.clp", "RECEIVE", "CLP"),
         ("finish.c", "FINISH", "C"),
         ("finish.clp", "ENDRUN", "CLP"),
-    ]
-    .into_iter()
-    .map(|(name, member, kind)| {
-        let file = fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(directory.join(name))
-            .map_err(|e| format!("{name}: {e}"))?;
-        if !file.metadata().is_ok_and(|m| m.is_file()) {
-            return Err(format!("{name}: regular source required"));
-        }
-        let mut bytes = Vec::new();
-        file.take(30001)
-            .read_to_end(&mut bytes)
-            .map_err(|e| format!("{name}: {e}"))?;
-        if bytes.is_empty() || bytes.len() > 30000 || bytes.contains(&0) {
-            return Err(format!("{name}: expected1..30000 UTF-8 bytes without NUL"));
-        }
-        let sha256 = Sha256::digest(&bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        let content = String::from_utf8(bytes).map_err(|e| format!("{name}: {e}"))?;
-        Ok(Asset {
-            member,
-            kind,
-            content,
-            sha256,
+    ];
+    if with_search {
+        sources.extend([
+            ("search.c", "SEARCH", "C"),
+            ("search.clp", "FINDRUN", "CLP"),
+        ]);
+    }
+    sources
+        .into_iter()
+        .map(|(name, member, kind)| {
+            let file = fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(directory.join(name))
+                .map_err(|e| format!("{name}: {e}"))?;
+            if !file.metadata().is_ok_and(|m| m.is_file()) {
+                return Err(format!("{name}: regular source required"));
+            }
+            let mut bytes = Vec::new();
+            file.take(30001)
+                .read_to_end(&mut bytes)
+                .map_err(|e| format!("{name}: {e}"))?;
+            if bytes.is_empty() || bytes.len() > 30000 || bytes.contains(&0) {
+                return Err(format!("{name}: expected1..30000 UTF-8 bytes without NUL"));
+            }
+            let sha256 = Sha256::digest(&bytes)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            let content = String::from_utf8(bytes).map_err(|e| format!("{name}: {e}"))?;
+            Ok(Asset {
+                member,
+                kind,
+                content,
+                sha256,
+            })
         })
-    })
-    .collect()
+        .collect()
 }
 fn quoted(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
@@ -91,7 +101,7 @@ fn command(
     }
     Ok(response)
 }
-fn install(assets: &[Asset]) -> Result<(), String> {
+fn install(assets: &[Asset], with_search: bool) -> Result<(), String> {
     let mut session = RuntimeSession::configured()
         .ok_or("Authenticated configured runtime required; no local fallback")?;
     // Read-only SQL availability, then own empty commitment unit. A caller's
@@ -195,6 +205,23 @@ fn install(assets: &[Asset]) -> Result<(), String> {
             ],
         )?;
     }
+    if with_search {
+        for (name, base, key) in [
+            ("CUSTNAME", "CUSTOMER", "NAME,CID"),
+            ("ARTNAME", "ARTICLES", "NAME,SKU"),
+            ("ORDCUST", "ORDHDR", "CID,OID"),
+        ] {
+            command(
+                &mut session,
+                "CRTLF",
+                &[
+                    format!("FILE(ORDAPP/{name})"),
+                    format!("SRCFILE(ORDAPP/{base})"),
+                    format!("KEY({key})"),
+                ],
+            )?;
+        }
+    }
     for statement in [
         "INSERT INTO ordapp.customer(cid,name,active,rev) VALUES('C1','Reference customer one','Y',1),('C2','Reference customer two','Y',1)",
         "INSERT INTO ordapp.articles(sku,name,price,active,rev) VALUES('NUT','Reference nut',1.25,'Y',1),('TAPE','Reference tape',0.10,'Y',1),('WIDGET','Reference widget',19.99,'Y',1)",
@@ -244,6 +271,26 @@ fn install(assets: &[Asset]) -> Result<(), String> {
             ],
         )?;
     }
+    if with_search {
+        command(
+            &mut session,
+            "CRTPGM",
+            &[
+                "PGM(ORDAPP/SEARCH)".into(),
+                "SRCFILE(ORDAPP/ORDSRC)".into(),
+                "SRCMBR(SEARCH)".into(),
+            ],
+        )?;
+        command(
+            &mut session,
+            "CRTCLPGM",
+            &[
+                "PGM(ORDAPP/FINDRUN)".into(),
+                "SRCFILE(ORDAPP/ORDSRC)".into(),
+                "SRCMBR(FINDRUN)".into(),
+            ],
+        )?;
+    }
     // Advertise the CL entry only after all producers/data have been installed.
     command(
         &mut session,
@@ -258,9 +305,9 @@ fn install(assets: &[Asset]) -> Result<(), String> {
 }
 fn main() -> ExitCode {
     let args = Args::parse();
-    let result = load(&args.source_dir).and_then(|assets| {
-        if args.install { install(&assets)?; }
-        println!("{}", json!({"status":if args.install {"INSTALLED"} else {"CHECKED"},"library":"ORDAPP","driver":"ORDAPP/ORDRUN","sources":assets.iter().map(|a|json!({"member":a.member,"type":a.kind,"sha256":a.sha256})).collect::<Vec<_>>(),"scope":"Bounded reference order entry; no D11F namespace reuse, global checkpoint, RPG/DSPF/PRTF or installed/full acceptance"}));
+    let result = load(&args.source_dir, args.with_search).and_then(|assets| {
+        if args.install { install(&assets, args.with_search)?; }
+        println!("{}", json!({"status":if args.install {"INSTALLED"} else {"CHECKED"},"library":"ORDAPP","driver":"ORDAPP/ORDRUN","with_search":args.with_search,"search_driver":if args.with_search {Some("ORDAPP/FINDRUN")} else {None},"sources":assets.iter().map(|a|json!({"member":a.member,"type":a.kind,"sha256":a.sha256})).collect::<Vec<_>>(),"scope":"Bounded reference order entry; no D11F namespace reuse, global checkpoint, RPG/DSPF/PRTF or installed/full acceptance"}));
         Ok(())
     });
     match result {
