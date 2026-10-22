@@ -5,6 +5,7 @@
 #include <string.h>
 extern uint32_t l400_command_buffer(const unsigned char *, uint32_t);
 extern uint32_t l400_result_cstring(uint32_t,uint32_t,uint32_t,unsigned char*,uint32_t,uint32_t*);
+extern uint32_t l400_result_message(unsigned char*,uint32_t,uint32_t*);
 extern unsigned int l400_last_cpf_code(void), l400_finish_program(void);
 extern void l400_set_status_cpf(const char *);
 extern _Bool l400_runtime_configured(void);
@@ -65,7 +66,16 @@ static uint32_t sql(const char *format,...) {
  if(n<0||(size_t)n>=sizeof statement||!literal(statement,(size_t)n,escaped,sizeof escaped))return (uint32_t)fail("CPF0006");
  n=snprintf(command,sizeof command,"RUNSQL SQL('%s')",escaped);
  if(n<0||(size_t)n>=sizeof command)return (uint32_t)fail("CPF0006");
- return command_text(command);
+ uint32_t code=command_text(command);
+ if(code) {
+  /* Preserve bounded SQL diagnostics before an owned ROLLBACK replaces the
+   * last result. Numeric CPF, transaction ownership and retry policy stay intact. */
+  unsigned char detail[2048];uint32_t bytes=0;
+  if(!l400_result_message(detail,sizeof detail,&bytes)&&bytes<sizeof detail)
+   fprintf(stderr,"Order-close SQL CPF%04u: %.*s\n",code,(int)bytes,(const char*)detail);
+  else fprintf(stderr,"Order-close SQL CPF%04u: diagnostic unavailable\n",code);
+ }
+ return code;
 }
 static int value(uint32_t column,char *out,uint32_t capacity) {
  uint32_t length=0;

@@ -1,5 +1,9 @@
 # D11E — Integración Andrex, 21–22/10/2026
 
+Actualización22/10: [D11F](D11F-concurrency-batch-rc.md) resuelve el destino de
+logs, RC, batch1s y concurrencia con pruebas reales. Este documento conserva el
+estado histórico D11E y sus límites, no es el checkpoint actual.
+
 D11B/C/D pasan de contratos preparados a un ensayo nativo de desarrollo. Esto no
 cierra F11 ni los demás hitos F05–F13. Se conserva cada intento y su evidencia;
 los resultados históricos no se suman como pruebas nuevas del candidato.

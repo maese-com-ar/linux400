@@ -1,5 +1,11 @@
 # Versiones estables y excepciones verificadas
 
+Actualización22/10: [D11F](architecture/D11F-concurrency-batch-rc.md) repitió la
+auditoría oficial PASS, RC completo y casos PG/batch/concurrencia. El código
+userspace y los locks de D11E no cambian; la excepción LLVM opcional sigue abierta.
+BPF compiló con nightly/rust-src ya instalados; no se afirma ejecución kernel.
+Los apartados anteriores conservan las observaciones y excepciones fechadas.
+
 ## Integración Andrex21–22/10/2026 — pins actualizados, calificación parcial
 
 Metadata oficial recuperada mediante el auditor: Rust stable1.99.1 (manifiesto

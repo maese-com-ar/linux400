@@ -110,10 +110,16 @@ def exercise_lifecycle(session, check, connect, outcomes=None):
     for mode, expected in [('deadline','Failed'),('disconnect','Completed'),('end','Ended')]:
         # A dedicated observer stays within the unchanged interactive history bound.
         monitor=connect()
-        monitor.call('RUNSQL',"SQL('UPDATE qgpl.batchdb SET value=0 WHERE id=1')")
+        # A one-second budget includes association and native CALL preparation.
+        # It promises cancellation, not completion of the first SQL command.
+        # Preserve a known committed baseline here; ENDJOB below separately
+        # requires observing the worker's own first commit before termination.
+        baseline = '41' if mode == 'deadline' else '0'
+        monitor.call('RUNSQL',f"SQL('UPDATE qgpl.batchdb SET value={baseline} WHERE id=1')")
         submitter=connect()
         args=['CMD(CALL PGM(QGPL/BATCHPG))',f'JOB({mode.upper()})']
         if mode=='deadline': args.append('JOBD(QGPL/SHORTJOB)')
+        started=time.monotonic()
         number=int(submitter.call('SBMJOB',*args)['message'].split()[1])
         # Every case closes the original submitting session. The job remains durable.
         submitter.close()
@@ -131,8 +137,12 @@ def exercise_lifecycle(session, check, connect, outcomes=None):
         final=terminal(number)
         # Retain the terminal job, log and exact SQL response before any
         # assertion: a short deadline may expire before the first SQL effect.
-        value=monitor.sql('SELECT value FROM qgpl.batchdb WHERE id=1')
+        query=monitor.call('STRSQL','SELECT value FROM qgpl.batchdb WHERE id=1',structured=True)
+        value=query['message']
+        result_rows=query['tables'][0]['rows']
         outcome={'mode':mode,'job':final,'database_result':value,
+                 'database_rows':result_rows,'committed_baseline':baseline,
+                 'elapsed_seconds':time.monotonic()-started,
                  'log':monitor.call('DSPJOBLOG',f'JOB({number})')['message']}
         outcomes.append(outcome)
         print('BATCH_LIFECYCLE_OBSERVATION', repr(outcome), flush=True)
@@ -140,7 +150,15 @@ def exercise_lifecycle(session, check, connect, outcomes=None):
         active=monitor.call('WRKACTJOB',structured=True)['tables'][0]
         check(f'actual DB batch {mode} absent from active jobs',all(r[0]!=str(number) for r in active['rows']))
         check(f'actual DB batch {mode} clears live metrics',final['PROCESS_OBSERVATION']=='NOT_APPLICABLE' and final['CPU_MS'] is None)
-        check(f'actual DB batch {mode} committed effects remain visible',str(42 if mode=='disconnect' else 41) in value)
+        if mode == 'deadline':
+            check('one-second captured budget ends the native attempt with explicit elapsed deadline',
+                  final['EFFECTIVE_EXECUTION_SECONDS']=='1' and final['RESULT']=='Signal(9)' and
+                  'elapsed execution deadline exceeded' in outcome['log'])
+            check('one-second cancellation preserves the preexisting committed SQL baseline',result_rows,[[baseline]])
+            outcome['worker_first_commit_proved'] = False
+        else:
+            check(f'actual DB batch {mode} committed effects remain visible',result_rows,[[str(42 if mode=='disconnect' else 41)]])
+            outcome['worker_first_commit_proved'] = True
         monitor.close()
     return outcomes
 

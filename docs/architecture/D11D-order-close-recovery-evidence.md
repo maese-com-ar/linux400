@@ -1,5 +1,8 @@
 # D11D — Evidencia de proceso nuevo y concurrencia del cierre
 
+Estado actual: [D11F](D11F-concurrency-batch-rc.md) acredita contención de dos
+backends reales y reapertura de los jobs. Las secciones D11D/E de abajo son historia.
+
 Actualización21–22/10: [D11E](D11E-andrex-native-integration.md) ejecutó el cierre
 secuencial y tres reaperturas reales. La concurrencia falló (Queued/Starting,
 sin Running/PID observado); los apartados siguientes conservan el estado D11D

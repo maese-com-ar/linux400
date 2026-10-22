@@ -1,5 +1,36 @@
 # Punto de reanudación
 
+## D11F — Andrex, bloque integrado calificado,22/10/2026
+
+[D11F](../architecture/D11F-concurrency-batch-rc.md) resuelve los tres controles
+abiertos de D11E. Autorización output explícita aplicada con revisión normal:
+logs nuevos, sin permisos/montajes/borrados ni reversión de la acción denegada.
+RC all PASS165,97s:1303Rust, DDS/smokes/backup/upgrade y compilación eBPF nightly
+instalada; QEMU/instalación omitidos. Guard bpf-linker conservado; rust-src se
+consulta instalado, no se instala. No BPF activo/full por compilar el artifact.
+
+PASS219 Python, formato/bash-n/AST/diff/PTY real. Batch PG PASS72: deadline1s
+exige baseline previo41+Signal9+diagnóstico, sin prometer primera escritura antes
+del corte; ENDJOB sí observa41 del worker antes de terminar, disconnect42.
+Límites de runtime intactos. Auditoría oficial PASS; LLVM22/llvm-sys221 frente a231
+permanece excepción pendiente. No cambios de Rust/manifests/locks desde D11E.
+
+PG aplicación/carrera PASS70 wrapper,23 controles iniciales y seis de reapertura:
+barrera C anuncia backends reales, grafo207→208→209 prueba ambos bloqueados en
+nuestro lock, Running/PID/current/UID propios; ganador y conflicto23505 conocido,
+efecto único y reintento estable. C conserva SQLSTATE antes de que ROLLBACK sustituya
+el último mensaje, sin cambiar CPF/unidad/retry. Fallo intermedio retenido.
+Tres reaperturas con peer distinto conservan negocio/spool/IDs y dos jobs/resultados/
+contextos; no se afirma comparación byte por byte de joblogs concurrentes. D11A
+fijo repetido con C actualizado PASS32. Evidencia en output/d11f-cbsd292w y respaldo
+externo previo intacto; el cierre registra commit/bundle/SDK/hash y publicación.
+
+Franja pesada liberada al acabar nativos. Publicar sólo WIP existente, PR17 draft/
+develop, después de controles y revisión remota; sin merge/tag/promoción/CI nuevo.
+Siguen pendientes cortes internos carga/COMMIT/spool/recibo, backup/checkpoint/replay
+coordinado, clientes/artículos/cabecera-detalle-stock generales y demás F05–F13.
+No ISO instalada/IPL/ARM64/full/cgroups/multiUID global/Oracle/LLVM opcional probados.
+
 ## D11E — Andrex, integración parcial nativa, 21–22/10/2026
 
 [D11E](../architecture/D11E-andrex-native-integration.md) registra el avance real:

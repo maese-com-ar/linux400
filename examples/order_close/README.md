@@ -152,3 +152,22 @@ crea su propia raíz/contenedor PG aislados y compara reaperturas. No configura
 un servicio operativo. `--order-close-concurrency` exige además el caso concurrente
 pendiente, sin convertir su FAIL en PASS secuencial. Se conservan los intentos
 fallidos; no ampliar timeouts ni reintentar un cierre incierto automáticamente.
+
+[D11F](../../docs/architecture/D11F-concurrency-batch-rc.md) califica también la
+carrera DB en laboratorio: ambos workers anuncian backends distintos y el
+observador demuestra su bloqueo PostgreSQL en el lock propio antes de liberarlo.
+Exige efecto único, productor retenido y reapertura de ambos jobs. Se conservan
+los límites existentes y la evidencia de fallos anteriores. El puente C conserva
+el diagnóstico SQLSTATE antes del rollback; no modifica CPF ni añade retry.
+El test inicial de concurrencia necesita sus objetos privados adicionales
+RACESRC/RACECALL/RACERDY/RACEGO en un namespace nuevo, nunca operativo.
+
+```sh
+python3 scripts/test/test_runtime_database.py --bin-dir "$BIN" \
+  --cobol --call --order-close --order-close-concurrency \
+  --evidence "$NEW_EVIDENCE"
+```
+
+Los reportes de reinicio concurrente nuevos exigen proof native-gate-pg-lock-v1;
+no adoptan pruebas antiguas basadas sólo en etiquetas Running. RC y el caso batch1s
+pasaron en D11F; ISO instalada y recuperación global siguen fuera de ese resultado.

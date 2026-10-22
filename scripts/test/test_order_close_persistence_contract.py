@@ -5,6 +5,7 @@ Compiles only service.c and a tiny scripted runtime ABI into a temporary DSO.
 No Cargo, daemon, database, container or host configuration is involved.
 """
 import ctypes
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -25,7 +26,7 @@ MOCK = r'''
 #include <stdio.h>
 #include <string.h>
 #include <stdbool.h>
-static struct { char command[16400]; unsigned int code; char fields[4][9][2050];
+static struct { char command[16400]; unsigned int code; char message[2048]; char fields[4][9][2050];
                 bool present[4][9]; } steps[32];
 static unsigned int count, next, current, cpf;
 static char error[256];
@@ -37,6 +38,15 @@ void mock_step(const char *command,unsigned int code) {
 void mock_row_field(unsigned int row,unsigned int column,const char *value) {
  if(!count||row>=4||column>=9||strlen(value)>=2050){snprintf(error,sizeof error,"field limit");return;}
  strcpy(steps[count-1].fields[row][column],value);steps[count-1].present[row][column]=true;
+}
+void mock_message(const char *value) {
+ if(!count||strlen(value)>=sizeof steps[0].message){snprintf(error,sizeof error,"message limit");return;}
+ strcpy(steps[count-1].message,value);
+}
+uint32_t l400_result_message(unsigned char *buffer,uint32_t capacity,uint32_t *length) {
+ const char *value=steps[current].message;*length=(uint32_t)strlen(value);
+ if(*length>=capacity)return 3;
+ memcpy(buffer,value,*length);return 0;
 }
 void mock_field(unsigned int column,const char *value) {mock_row_field(0,column,value);}
 const char *mock_error(void) {return error;}
@@ -73,6 +83,7 @@ class PersistenceContract(unittest.TestCase):
                         "-o", str(directory / "bridge.so")], check=True, timeout=30)
         cls.bridge = ctypes.CDLL(str(directory / "bridge.so"))
         cls.bridge.mock_step.argtypes = [ctypes.c_char_p, ctypes.c_uint]
+        cls.bridge.mock_message.argtypes = [ctypes.c_char_p]
         cls.bridge.mock_field.argtypes = [ctypes.c_uint, ctypes.c_char_p]
         cls.bridge.mock_row_field.argtypes = [ctypes.c_uint, ctypes.c_uint, ctypes.c_char_p]
         cls.bridge.order_load.argtypes = [ctypes.c_char_p, ctypes.c_int32, ctypes.c_char_p, ctypes.c_int32, ctypes.POINTER(ctypes.c_int32)]
@@ -198,6 +209,24 @@ class PersistenceContract(unittest.TestCase):
         self.begin(); self.queue()
         self.step(sql("SELECT payload,receipt,queueid FROM orddemo.ordclose WHERE batch='B01' FOR UPDATE"), 4321)
         self.step("ROLLBACK"); self.publish(4321)
+
+    def test_sqlstate_is_logged_before_rollback_replaces_last_result(self):
+        self.begin(); self.read_ledger()
+        escaped = self.payload.replace("'", "''")
+        self.step(sql(f"INSERT INTO orddemo.ordclose(batch,payload,receipt,queueid) VALUES('B01','{escaped}','','queue-1')"), 1)
+        self.bridge.mock_message(b"SQLSTATE(23505) duplicate synthetic batch")
+        self.step("ROLLBACK")
+        with tempfile.TemporaryFile() as captured:
+            original = os.dup(2)
+            try:
+                os.dup2(captured.fileno(), 2)
+                self.publish(1)
+            finally:
+                os.dup2(original, 2)
+                os.close(original)
+            captured.seek(0)
+            self.assertIn(b"Order-close SQL CPF0001: SQLSTATE(23505)", captured.read())
+        self.assertEqual(self.bridge.l400_last_cpf_code(), 1)
 
     def test_unconfirmed_rollback_preserves_original_failure(self):
         self.begin(); self.reserve(shortage="WIDGET"); self.step("ROLLBACK", 9898); self.publish(6)

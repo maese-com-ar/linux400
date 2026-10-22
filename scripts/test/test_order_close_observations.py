@@ -5,7 +5,7 @@ import hashlib
 import socket
 import struct
 import unittest
-from order_close_observations import concurrent_effects, concurrent_overlap, concurrent_terminals, require_new_runtime, runtime_peer
+from order_close_observations import blocked_workers, concurrent_effects, concurrent_overlap, concurrent_terminals, require_new_runtime, runtime_peer
 from test_order_close_application import expected
 
 
@@ -219,6 +219,26 @@ class ConcurrentEvidence(unittest.TestCase):
     def test_no_completed_winner_cannot_pass(self):
         with self.assertRaises(ValueError):
             concurrent_terminals([{"NUMBER": "100", "STATE": "Failed"}, {"NUMBER": "101", "STATE": "Failed"}], {})
+
+
+class BlockingEvidence(unittest.TestCase):
+    def test_both_workers_wait_directly_for_owned_blocker(self):
+        self.assertTrue(blocked_workers([['101','99'],['102','99']],['101','102'],'99'))
+    def test_soft_block_chain_to_owned_blocker_is_valid(self):
+        self.assertTrue(blocked_workers([['101','99'],['102','101']],['101','102'],'99'))
+    def test_only_one_blocked_worker_does_not_prove_contention(self):
+        self.assertFalse(blocked_workers([['101','99'],['102','']],['101','102'],'99'))
+    def test_unrelated_lock_owner_cannot_be_adopted(self):
+        self.assertFalse(blocked_workers([['101','99'],['102','103']],['101','102'],'99'))
+    def test_cycle_without_owned_blocker_is_not_proof(self):
+        self.assertFalse(blocked_workers([['101','102'],['102','101']],['101','102'],'99'))
+    def test_duplicate_observation_is_not_two_workers(self):
+        self.assertFalse(blocked_workers([['101','99'],['101','99']],['101','102'],'99'))
+    def test_prepared_or_noncanonical_pid_is_rejected(self):
+        for invalid in ['0','-1','0102','x',None]:
+            self.assertFalse(blocked_workers([['101','99'],['102',invalid]],['101','102'],'99'))
+    def test_blocker_cannot_be_a_worker(self):
+        self.assertFalse(blocked_workers([['101','102'],['102','101']],['101','102'],'101'))
 
 
 if __name__ == "__main__":

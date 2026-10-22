@@ -109,3 +109,28 @@ def concurrent_effects(before, after, numbers, uid):
     if after["control"] != ("B06:" + receipt).ljust(64):
         raise ValueError("Concurrent advisory control does not point to the retained receipt")
     return receipt
+
+
+def blocked_workers(rows, workers, blocker):
+    """Both exact backends must wait along a closed lock graph to our blocker."""
+    def pid(value):
+        return isinstance(value, str) and value.isascii() and value.isdecimal() and str(int(value)) == value and int(value) > 0
+    if len(workers) != 2 or len(set(workers)) != 2 or any(not pid(p) for p in [*workers, blocker]) or blocker in workers:
+        return False
+    if len(rows) != 2:
+        return False
+    graph = {}
+    for row in rows:
+        if len(row) != 2 or row[0] not in workers or row[0] in graph or not isinstance(row[1], str):
+            return False
+        targets = row[1].split(',')
+        if not targets or any(not pid(p) or p not in {*workers, blocker} or p == row[0] for p in targets):
+            return False
+        graph[row[0]] = targets
+    def reaches(node, seen):
+        if node == blocker:
+            return True
+        if node in seen or node not in graph:
+            return False
+        return all(reaches(p, seen | {node}) for p in graph[node])
+    return set(graph) == set(workers) and all(reaches(p, set()) for p in workers)

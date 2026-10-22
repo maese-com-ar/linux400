@@ -41,7 +41,8 @@ if command -v cargo >/dev/null 2>&1 && \
 fi
 
 if command -v rustup >/dev/null 2>&1 && rustup toolchain list | grep -Eq '^nightly'; then
-    if rustup component add rust-src --toolchain nightly >/dev/null 2>&1; then
+    # Validation consumes installed tools; it must not install host components.
+    if rustup component list --toolchain nightly --installed | grep -qx rust-src; then
         run_build "${LOG_DIR}/l400-ebpf-nightly.log" \
             cargo +nightly build -Z build-std=core \
                 --manifest-path "${L400_SRC_DIR}/l400-ebpf/Cargo.toml" \

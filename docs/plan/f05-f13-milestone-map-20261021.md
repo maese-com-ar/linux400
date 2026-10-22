@@ -43,3 +43,10 @@ califica el subconjunto secuencial PF/SQL/COBOL y sus reaperturas en un laborato
 PG autorizado nuevo, sin sustituir aceptación del sistema instalado. Concurrencia
 no observada, deadline batch y RC completo abiertos; no push ni cierre F11/F06/F09.
 El checkpoint D11D anterior ya no describe el estado actual de las pruebas PG.
+
+[D11F](../architecture/D11F-concurrency-batch-rc.md)22/10 califica concurrencia PG
+real del cierre (dos backends bloqueados/efecto único/jobs persistentes), corrige
+el oráculo batch1s y pasa RC completo sin instalación. Cierra los blockers D11E;
+F11/F06/F09 siguen parciales. Siguiente trabajo original: cortes internos y contrato
+de recuperación coordinada, luego ampliar clientes/artículos/cabecera-detalle-stock
+generales y restantes lenguajes/interfaz/operación, sin sumar sintaxis secundaria.
