@@ -9,7 +9,7 @@ from pathlib import Path
 from order_close_observations import runtime_peer, require_new_runtime
 from test_runtime_database import Session
 
-CONTRACT = "order-entry-masters-v2"
+CONTRACT = "order-entry-lifecycle-v3"
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -35,11 +35,12 @@ def main():
                     "articles":rows("SELECT sku,name,price,active,rev FROM ordapp.articles ORDER BY sku"),
                     "stock":rows("SELECT sku,qty FROM ordapp.stock ORDER BY sku"),
                     "receipts":rows("SELECT rid,sku,qty,balance FROM ordapp.stkmove ORDER BY rid"),
+                    "terminal":rows("SELECT oid,action,base,rev,cid,net,lines FROM ordapp.ordend ORDER BY oid"),
                     "headers":rows("SELECT oid,cid,rev,net,lines,state FROM ordapp.ordhdr ORDER BY oid"),
                     "lines":rows("SELECT oid,sku,qty,price,amount FROM ordapp.ordline ORDER BY oid,sku"),
                     "movements":rows("SELECT oid,rev,sku,oldq,newq,delta,balance FROM ordapp.ordmove ORDER BY oid,rev,sku"),
                     "ids":{n:call("DSPOBJD",f"OBJ(ORDAPP/{n})")["tables"][0]["rows"][0][11]
-                           for n in ["CUSTOMER","ARTICLES","STOCK","STKMOVE","ORDHDR","ORDLINE","ORDMOVE","ORDSRC","ORDPUT","ORDRUN","MASPUT","MASTRUN","RECEIVE"]}}
+                           for n in ["CUSTOMER","ARTICLES","STOCK","STKMOVE","ORDHDR","ORDLINE","ORDMOVE","ORDSRC","ORDPUT","ORDRUN","MASPUT","MASTRUN","RECEIVE","ORDEND","ENDPUT","ENDRUN"]}}
         def put(oid,cid,rev,items,success=True):
             return call("CALL","PGM(ORDAPP/ORDRUN)",f"PARM({oid} {cid} {rev} '{items}')",success=success)
         def master(kind, ident, rev, name, active, price="0.00", success=True):
@@ -47,6 +48,8 @@ def main():
             return call("CALL","PGM(ORDAPP/MASTRUN)",f"PARM({kind} {ident} {rev} {literal} {active} {price})",success=success)
         def receive(rid,sku,qty,success=True):
             return call("CALL","PGM(ORDAPP/RECEIVE)",f"PARM({rid} {sku} {qty})",success=success)
+        def end(action,oid,revision,success=True):
+            return call("CALL","PGM(ORDAPP/ENDRUN)",f"PARM({action} {oid} {revision})",success=success)
         try:
             session = Session(args.runtime_socket)
             report["runtime_peer"] = runtime_peer(session.socket)
@@ -58,7 +61,7 @@ def main():
                 check("a new runtime reopens exact master/header/detail/stock/movements and object IDs without replay",report["snapshot"]==prior["snapshot"])
             else:
                 before=snapshot()
-                check("unused installed namespace and explicit stock seed required",not before["headers"] and not before["lines"] and not before["movements"] and not before["receipts"] and before["stock"]==[["NUT","100"],["TAPE","100"],["WIDGET","100"]])
+                check("unused installed namespace and explicit stock seed required",not before["headers"] and not before["lines"] and not before["movements"] and not before["receipts"] and not before["terminal"] and before["stock"]==[["NUT","100"],["TAPE","100"],["WIDGET","100"]])
                 put("O1","C1",0,"TAPE:7,NUT:2")
                 first=snapshot()
                 check("create atomically publishes exact header/detail and negative stock movements",first["headers"]==[["O1","C1","1","3.20","2","OPEN"]] and first["lines"]==[["O1","NUT","2","1.25","2.50"],["O1","TAPE","7","0.10","0.70"]] and first["stock"]==[["NUT","98"],["TAPE","93"],["WIDGET","100"]] and first["movements"]==[["O1","1","NUT","0","2","-2","98"],["O1","1","TAPE","0","7","-7","93"]])
@@ -120,9 +123,44 @@ def main():
                 call("STRSQL","UPDATE ordapp.stock SET qty=qty+1 WHERE sku='BOLT'")
                 master("C","C3",3,"Outer","Y",success=False)
                 receive("R03","BOLT",1,False)
-                check("master and receipt rejection leave caller unit active",rows("SELECT qty FROM ordapp.stock WHERE sku='BOLT'")==[["9"]])
+                end("CLOSE","O3",2,False)
+                check("master, receipt and terminal rejection leave caller unit active",rows("SELECT qty FROM ordapp.stock WHERE sku='BOLT'")==[["9"]])
                 call("ROLLBACK")
                 check("caller rolls back its own unit after master and receipt rejection",snapshot()==final)
+                master("C","C2",1,"Reference customer two","N")
+                master("A","WIDGET",1,"Reference widget","N","19.99")
+                before_cancel=snapshot()
+                end("CANCEL","O1",3)
+                canceled=snapshot()
+                check("cancel inactive-master order returns snapshot quantities once and preserves detail/net",[r for r in canceled["headers"] if r[0]=="O1"]==[["O1","C2","4","25.99","2","CANCELED"]] and canceled["lines"]==before_cancel["lines"] and canceled["terminal"]==[["O1","CANCEL","3","4","C2","25.99","2"]] and canceled["stock"]==[["BOLT","8"],["NUT","99"],["TAPE","100"],["WIDGET","100"]] and [r for r in canceled["movements"] if r[0]=="O1" and r[1]=="4"]==[["O1","4","NUT","3","0","3","99"],["O1","4","WIDGET","1","0","1","100"]])
+                end("CANCEL","O1",3)
+                check("repeating exact cancellation receipt has no business/catalog changes",snapshot()==canceled)
+                end("CLOSE","O1",3,False)
+                end("CANCEL","O1",4,False)
+                put("O1","C2",4,"NUT:1",False)
+                check("canceled order cannot change action/base or reopen through edit",snapshot()==canceled)
+                end("CLOSE","O3",1,False)
+                check("stale close cannot change stock or ledger",snapshot()==canceled)
+                end("CLOSE","O3",2)
+                closed=snapshot()
+                check("close fixes revision and receipt without a second stock debit or movement",[r for r in closed["headers"] if r[0]=="O3"]==[["O3","C3","3","6.80","2","CLOSED"]] and closed["stock"]==canceled["stock"] and closed["movements"]==canceled["movements"] and closed["lines"]==canceled["lines"] and [r for r in closed["terminal"] if r[0]=="O3"]==[["O3","CLOSE","2","3","C3","6.80","2"]])
+                end("CLOSE","O3",2)
+                check("repeating exact close receipt has no business/catalog changes",snapshot()==closed)
+                end("CANCEL","O3",2,False)
+                put("O3","C3",3,"BOLT:1",False)
+                check("closed order cannot cancel or reopen through edit",snapshot()==closed)
+                master("A","WIDGET",2,"Reference widget","Y","19.99")
+                put("O5","C1",0,"NUT:1,WIDGET:1")
+                call("STRSQL","UPDATE ordapp.stock SET qty=2147483647 WHERE sku='WIDGET'")
+                overflow=snapshot()
+                end("CANCEL","O5",1,False)
+                check("cancel overflow after first stock return rolls back prior stock/movement and terminal receipt",snapshot()==overflow)
+                call("STRSQL","UPDATE ordapp.stock SET qty=99 WHERE sku='WIDGET'")
+                end("CANCEL","O5",1)
+                repaired=snapshot()
+                check("explicit stock repair permits one complete cancellation with conserved business stock",[r for r in repaired["headers"] if r[0]=="O5"]==[["O5","C1","2","21.99","2","CANCELED"]] and repaired["stock"]==closed["stock"] and [r for r in repaired["terminal"] if r[0]=="O5"]==[["O5","CANCEL","1","2","C1","21.99","2"]])
+                end("CANCEL","O5",1)
+                check("repaired cancellation receipt replays without repeating returns",snapshot()==repaired)
                 report["snapshot"]=snapshot()
             report["result"]="PASS"
         except Exception as error: report["error"]=repr(error)

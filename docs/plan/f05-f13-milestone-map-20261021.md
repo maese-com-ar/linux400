@@ -6,12 +6,12 @@ Todas estas fases siguen parciales: muchas verificaciones locales no equivalen
 a aceptación de una ISO completa.
 
 Estado vigente22/10/2026: D11F está calificado y publicado en `6673044`.
-D11G/H son desarrollo local todavía sin calificación integrada; las notas D11A–E
+D11G/H/I son desarrollo local todavía sin calificación integrada; las notas D11A–E
 inferiores son historial de checkpoints, no bloqueos actuales de D11F.
 
 | Prioridad / circuito | Evidencia local vigente | Brecha relevante y siguiente paso |
 | --- | --- | --- |
-| 1. F11 con F07/F05: aplicación de referencia | D11F: cierre C/CL/COBOL desde fuentes/PF/SQL, stock/informe transaccionales, spool/recibo, dos backends concurrentes y tres reaperturas PG calificados; RC completo sin instalación. | **D11G §8/A04:** implementa alta/edición de pedidos con CUSTOMER/ARTICLES/ORDHDR/ORDLINE/STOCK/ORDMOVE en ORDAPP, revisión, importes exactos y una unidad propia. D11H añade mantenimiento C/A con revisión, stock0 al alta y recepción RID única. PASS26+21 métodos C/RPC separados; instalador Rust, CL y PostgreSQL nuevos NO calificados. Próximo gate: build y alta/edición/rollback nativos, luego concurrencia y reinicio del nuevo modelo. Faltan cancelación/cierre del nuevo modelo y flujo de búsqueda LF/RPG/DSPF/subfiles/COBOL/PRTF; maestros/recepción básicos implementados sin calificar. No cierra F11. |
+| 1. F11 con F07/F05: aplicación de referencia | D11F: cierre C/CL/COBOL desde fuentes/PF/SQL, stock/informe transaccionales, spool/recibo, dos backends concurrentes y tres reaperturas PG calificados; RC completo sin instalación. | **D11G §8/A04:** implementa alta/edición de pedidos con CUSTOMER/ARTICLES/ORDHDR/ORDLINE/STOCK/ORDMOVE en ORDAPP, revisión, importes exactos y una unidad propia. D11H añade maestros/recepción; D11I cancelación con devolución y cierre sin segundo descuento, ambos con replay de registro terminal. PASS72 métodos C/RPC consolidados; instalador Rust, CL y PostgreSQL nuevos NO calificados. Próximo gate: build y alta/edición/rollback nativos, luego concurrencia y reinicio del nuevo modelo. Ciclo básico del nuevo modelo implementado, sin calificar; probe secuencial/reaperturas consolidado preparado. Concurrencia aún por preparar/ejecutar. Búsqueda LF/RPG/DSPF/subfiles/COBOL/PRTF y recovery más amplio quedan pausados hasta este checkpoint. No cierra F11. |
 | 2. F06/F09: recuperación y migración | D11F prueba snapshots de negocio/spool/IDs/jobs tras runtime orderly/kill y PG kill/reopen en fixture aislado. Captura/restauración fría de componentes ya calificada. | Falta checkpoint consistente catálogo/DB/jobs/mensajes/spool/writers, JRN/JRNRCV activo/enlaces/rotación/replay, migración y cortes internos de carga/COMMIT/spool/recibo. La reapertura de D11F no implementa ese coordinador. PostgreSQL estuvo disponible en laboratorio autorizado; no se declara disponible el servicio operativo. |
 | 3. F07/F08: lenguajes e interfaz | C/CL/COBOL y módulos acotados; fuentes, terminal y vistas verificadas; cierre D11F integrado. | RPG/SQL, ABI/ILE general, módulos/servicios restantes, DSPF/PRTF con subfiles y circuitos completos de usuario siguen siendo desarrollo pendiente. Spool textual D11F no equivale a PRTF. |
 | 4. F05/F10/F12/F13: operación | Límites, políticas, historial, prioridades/aging, JOBPTY/RUNPTY y administración tienen evidencia específica. | Registry operativo, políticas/retención/cuotas agregadas, contabilidad/cgroups integrada, menús por rol y mantenimiento firmado conservan pendientes de código. Separar éstos del enforcement cgroups y aceptación multiUID reales; fixtures UID actual no acreditan multiUID global. |
@@ -73,3 +73,9 @@ maestros/entrada de existencias para artículos nuevos. Las21 pruebas ligeras de
 C nuevo no califican PostgreSQL; contrato PG ampliado v2 preparado. Se distingue
 el código que falta (ciclo pedido/interfaz/batch/recovery) de los gates aún no
 hechos sobre D11G/H. Sin nuevo push antes de controles obligatorios.
+
+[D11I](../architecture/D11I-reference-order-lifecycle.md) implementa cancelación y
+cierre de estado del nuevo pedido, conserva detalle/stock/movimientos y reconoce
+reintentos explícitos por acción/base original. Consolidación G/H/I:72 contratos
+ligeros PASS; wrapper PG --order-entry y tres reaperturas preparados, NO ejecutados.
+Primero calificar/corregir este circuito antes de pantallas o recovery más amplios.

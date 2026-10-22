@@ -1,4 +1,4 @@
-# Pedidos: primer incremento de la aplicación original §8/A04
+# Clientes, artículos y pedidos: circuito D11G/H/I de §8/A04
 
 Código en desarrollo, todavía sin calificación Rust/CL/PostgreSQL. Usa el runtime
 autenticado y sus PF/SQL; no crea un backend alternativo. ORDAPP inicia el modelo
@@ -7,9 +7,9 @@ como circuito calificado independiente; no se debe enviar este inventario al
 cierre ORDDEMO ni descontarlo otra vez.
 
 El instalador nuevo l400-order-entry-demo requiere --source-dir examples/order_entry.
-Sin --install sólo lee/valida cinco fuentes y sus hashes. --install exige PostgreSQL
-configurado, preflight de unidad propia vacía y ORDAPP ausente. Crea siete PF (maestros con REV, stock, movimientos de recepción y los tres PF
-de pedidos), importa C/CL y activa ORDRUN al final. No adopta
+Sin --install sólo lee/valida siete fuentes y sus hashes. --install exige PostgreSQL
+configurado, preflight de unidad propia vacía y ORDAPP ausente. Crea ocho PF (maestros con REV, stock, movimientos de recepción y cuatro PF
+de pedidos/estado terminal), importa C/CL y activa ORDRUN al final. No adopta
 bibliotecas, reemplaza objetos o reintenta instalaciones parciales. Un fallo
 conserva los objetos parciales para inspección; no hay rollback global del instalador.
 
@@ -51,8 +51,8 @@ No se añaden FKs/triggers ni autoridad nueva: referencias/reglas de negocio las
 valida este programa. Las modificaciones SQL/nativas autorizadas por fuera de la
 operación pueden romperlas; el programa detecta estados actuales inconsistentes,
 no ofrece auditoría criptográfica ni impide esas escrituras. Identificadores con
-movimientos retenidos no se reutilizan aunque falte su cabecera. La gestión básica de maestros/recepción se incorpora en D11H abajo. Faltan
-cancelación/cierre de pedidos, concurrencia PG real del nuevo modelo, interfaz
+movimientos retenidos no se reutilizan aunque falte su cabecera. La gestión básica de maestros/recepción se incorpora en D11H abajo. La cancelación/cierre de estado se incorpora en D11I abajo. Faltan
+concurrencia PG real del nuevo modelo, interfaz
 RPG/DSPF/subfile, batch COBOL/PRTF y recovery coordinado; A04/F11 siguen abiertos.
 
 ## Chequeos
@@ -106,3 +106,60 @@ controles PG. El probe preparado v2 incluye revisiones de maestros, recepción,
 duplicado/overflow, alta de pedido con nuevo SKU, desactivación/reactivación y
 unidad exterior, con snapshot de los siete PF y13 objetos tras peer nuevo.
 NO ejecutado. Build Rust, CL real, PG, concurrencia y reinicio quedan pendientes.
+
+## Cancelación y cierre de estado D11I, implementados sin calificar
+
+```text
+CALL PGM(ORDAPP/ENDRUN) PARM(CANCEL O1 3)
+CALL PGM(ORDAPP/ENDRUN) PARM(CANCEL O1 3)
+CALL PGM(ORDAPP/ENDRUN) PARM(CLOSE O3 2)
+```
+
+ENDRUN requiere acción CANCEL/CLOSE, OID y revisión OPEN positiva esperada.
+CANCEL devuelve todas las cantidades actuales en orden SKU, registra ORDMOVE de
+cantidad anterior a0 con delta positivo, y cambia a CANCELED con REV+1. Conserva
+líneas/precios/NET originales como historial; no representan reserva vigente ni
+venta de una orden cancelada. CLOSE cambia a CLOSED con REV+1, conservando stock,
+líneas y movimientos: las existencias ya se descontaron al crear/editar. No es
+el batch COBOL/PRTF ni el cierre ORDDEMO/D11F.
+
+Ambas acciones registran ORDEND(OID único,ACTION,BASE,REV,CID,NET,LINES) junto a
+su decisión en la misma unidad. Repetir exactamente acción/OID/revisión OPEN
+original comprueba cabecera, detalle y registro; CANCEL además comprueba las
+cantidades de sus movimientos retenidos. Sólo después informa REPLAY(YES), sin
+INSERT/UPDATE/DELETE. El balance histórico de una devolución no tiene que ser
+el stock corriente tras otros pedidos/recepciones. Acción opuesta, revisión
+nueva/obsoleta, registro ausente/cambiado o estado desconocido fallan sin reaplicar.
+ORDRUN ya rechaza ediciones de estados distintos de OPEN; no hay reapertura.
+
+Una devolución exige stock existente y espacio hasta INT_MAX; error en cualquier
+SKU revierte también los SKU anteriores y ORDEND. CLOSE/replay sólo leen stock
+válido. No se repricia ni se exige maestro activo para finalizar una orden ya
+aceptada; desactivar un maestro no impide liberar sus existencias. Los precios,
+revisiones y filas anteriores se validan antes de decidir. La salida posterior
+a COMMIT no determina ausencia de efecto. Un COMMIT incierto no se reconecta ni
+reintenta automáticamente: inspeccionar ORDEND/cabecera/detalle/movimientos y,
+si corresponde, repetir explícitamente la misma acción/base. No se crea auditoría
+contra escrituras SQL/nativas externas autorizadas, ni se promete exactly-once de
+transporte con un mock.
+
+El kit nuevo tiene siete fuentes (3C/4CL), ocho PF y16 objetos. Instalación sólo
+en namespace nuevo, sin adoptar/migrar uno anterior. El probe lifecycle-v3 conserva
+maestros, recepciones, estados terminales y snapshot/IDs; no acepta evidencias v1/v2.
+
+## Calificación consolidada preparada, NO ejecutada
+
+72 métodos ligeros C/RPC PASS en conjunto:26 pedidos,21 maestros/recepción y25
+terminales. Formato Rust, C17 y AST/guards CLI PASS; no typecheck ni PG real.
+`test_runtime_database.py --call --order-entry --evidence NUEVO.json` conecta el
+instalador y probe a su laboratorio PG descartable existente y a sus reaperturas
+orderly/runtime-kill/PG-kill. Exige --call y evidencia nueva; nunca reintenta una
+fase fallida. El probe comprueba devoluciones, cierre sin doble descuento, replay,
+revisión/acción opuestas, rechazo de edición terminal, unidad exterior y rollback
+tras overflow del segundo SKU, seguido de reparación de datos sintéticos explícita.
+Ese comando NO se ejecutó aquí. No prepara una prueba real de concurrencia todavía.
+
+Al liberar LCC: recursos/toolchains, build targeted jobs1 y gates rápidos obligatorios,
+kit nuevo/probe secuencial/reaperturas, casos concurrentes aún por preparar/ejecutar,
+cortes COMMIT y regresiones D11F/RC. No iniciar pantallas ni recovery más amplio
+antes de consolidar este checkpoint; no push hasta gates. A04/F11 siguen abiertos.

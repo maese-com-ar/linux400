@@ -38,6 +38,8 @@ fn load(directory: &Path) -> Result<Vec<Asset>, String> {
         ("master.c", "MASTER", "C"),
         ("master.clp", "MASTRUN", "CLP"),
         ("receive.clp", "RECEIVE", "CLP"),
+        ("finish.c", "FINISH", "C"),
+        ("finish.clp", "ENDRUN", "CLP"),
     ]
     .into_iter()
     .map(|(name, member, kind)| {
@@ -172,6 +174,11 @@ fn install(assets: &[Asset]) -> Result<(), String> {
             "OID,SKU",
         ),
         (
+            "ORDEND",
+            "OID:CHAR:10,ACTION:CHAR:6,BASE:INT,REV:INT,CID:CHAR:10,NET:DEC:18:2,LINES:INT",
+            "OID",
+        ),
+        (
             "ORDMOVE",
             "OID:CHAR:10,REV:INT,SKU:CHAR:10,OLDQ:INT,NEWQ:INT,DELTA:INT,BALANCE:INT",
             "OID,REV,SKU",
@@ -213,7 +220,20 @@ fn install(assets: &[Asset]) -> Result<(), String> {
             "SRCMBR(MASTER)".into(),
         ],
     )?;
-    for (program, member) in [("MASTRUN", "MASTRUN"), ("RECEIVE", "RECEIVE")] {
+    command(
+        &mut session,
+        "CRTPGM",
+        &[
+            "PGM(ORDAPP/ENDPUT)".into(),
+            "SRCFILE(ORDAPP/ORDSRC)".into(),
+            "SRCMBR(FINISH)".into(),
+        ],
+    )?;
+    for (program, member) in [
+        ("MASTRUN", "MASTRUN"),
+        ("RECEIVE", "RECEIVE"),
+        ("ENDRUN", "ENDRUN"),
+    ] {
         command(
             &mut session,
             "CRTCLPGM",

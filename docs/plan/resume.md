@@ -1,5 +1,29 @@
 # Punto de reanudación
 
+## D11I — Cancelación/cierre y circuito consolidado, sin calificar22/10/2026
+
+[D11I](../architecture/D11I-reference-order-lifecycle.md) sobre D11H firmado
+`67c6ba8` añade ENDPUT/ENDRUN y ORDEND único por OID. CANCEL devuelve cantidades
+actuales y añade movimientos, conserva detalle/NET y fija CANCELED/REV+1. CLOSE
+fija CLOSED/REV+1 sin segundo descuento. Acción/base original repetidas comprueban
+registro y estado/movimientos y responden REPLAY sin escrituras. Sin reapertura,
+retry automático o rollback tras COMMIT incierto; unidad exterior intacta.
+
+PASS25 métodos ligeros nuevos; bloque consolidado72 C/RPC (26+21+25) en0,450s,
+C17, formato Rust, AST y guards CLI que preservan evidencia. No son PG real.
+Kit nuevo: siete fuentes3C/4CL, ocho PF,16objetos; fuentes previas C/CL intactas.
+Probe lifecycle-v3 + --order-entry del wrapper PG preparados para instalación,
+maestros/recepción/pedidos/cancel/close, replay, rollback y tres reaperturas;
+NO ejecutados. No se heredó la calificación del wrapper D11F tras editarlo.
+
+Siguiente al liberar LCC: build targeted jobs1/gate rápido, kit nativo y probe
+secuencial/reaperturas; concurrencia aún por preparar/ejecutar, cortes COMMIT y
+regresiones/RC antes de push. Desarrollo acotado del ciclo pedido implementado;
+pruebas/correcciones pendientes. No iniciar pantallas o recovery más amplios
+antes de este checkpoint; LF/RPG/DSPF/COBOL/PRTF/recovery global quedan pendientes.
+D11F/G/H firmados y respaldos conservados. Sin build pesado, PG, servicios/seguridad,
+permisos, credenciales, push/merge/tag/CI nuevo ni acciones denegadas reintentadas.
+
 ## D11H — Maestros y recepción implementados, aún sin calificar22/10/2026
 
 [D11H](../architecture/D11H-reference-masters-stock.md) continúa D11G firmado

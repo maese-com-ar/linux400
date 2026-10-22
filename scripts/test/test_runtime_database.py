@@ -87,7 +87,12 @@ def main():
     parser.add_argument("--decimal-data-areas", action="store_true", help="Decimal area/PF namespace collision and independent filesystem journal versus SQL rollback")
     parser.add_argument("--order-close", action="store_true", help="Compile D11C and run D11D against this isolated PostgreSQL fixture, including runtime/database crash reopen")
     parser.add_argument("--order-close-concurrency", action="store_true", help="Also require the independent D11D two-worker overlap case; requires --order-close")
+    parser.add_argument("--order-entry", action="store_true", help="Compile consolidated D11G/H/I ORDAPP and exercise lifecycle plus three real reopen phases in this isolated fixture")
     args = parser.parse_args()
+    if args.order_entry and (not args.call or args.evidence is None):
+        parser.error("--order-entry requires --call and a NEW --evidence path")
+    if args.order_entry and args.evidence.exists():
+        parser.error("--order-entry evidence must not exist; preserve previous reports")
     if args.order_close_concurrency and not args.order_close:
         parser.error("--order-close-concurrency requires --order-close")
     if args.order_close and (not args.call or not args.cobol or args.evidence is None):
@@ -431,6 +436,30 @@ def main():
                     check("order-close " + label + " real application evidence", report["result"] == "PASS")
                 order_close_phase("initial")
 
+            if args.order_entry:
+                entry_repository = Path(__file__).resolve().parents[2]
+                entry_env = dict(env, L400_RUNTIME_SOCKET=str(runtime_socket))
+                entry_env.pop("L400_RUNTIME_FD", None)
+                entry = {"phases": [], "scope": "D11G/H/I current-UID ORDAPP from sources; isolated configured PG/C/CL, no installed/full or concurrency acceptance"}
+                evidence["order_entry"] = entry
+                installed = run(str(binaries / "l400-order-entry-demo"), "--source-dir", str(entry_repository / "examples/order_entry"), "--install", env=entry_env)
+                entry["install"] = json.loads(installed.stdout)
+                check("order-entry consolidated sources compile and activate", entry["install"]["status"] == "INSTALLED" and len(entry["install"]["sources"]) == 7)
+                initial_entry_evidence = args.evidence.with_name(args.evidence.stem + "-order-entry-initial.json")
+                def order_entry_phase(label, previous=None):
+                    target = args.evidence.with_name(args.evidence.stem + "-order-entry-" + label + ".json")
+                    argv = ["python3", str(entry_repository / "scripts/test/test_order_entry_database.py"), "--runtime-socket", str(runtime_socket), "--evidence", str(target)]
+                    if previous is not None:
+                        argv += ["--verify-restart", str(previous)]
+                    with target.with_suffix(".log").open("x") as log:
+                        result = subprocess.run(argv, env=entry_env, stdout=log, stderr=subprocess.STDOUT, timeout=120)
+                    entry["phases"].append({"phase": label, "exit": result.returncode, "evidence": str(target)})
+                    if result.returncode:
+                        raise AssertionError(f"order-entry {label} failed; inspect {target}, no automatic retry")
+                    report = json.loads(target.read_text())
+                    check("order-entry " + label + " real lifecycle evidence", report["result"] == "PASS" and report["contract"] == "order-entry-lifecycle-v3")
+                order_entry_phase("initial")
+
             first.call("CRTPF", "FILE(QGPL/ACCOUNTS)", "FIELDS(ID:CHAR:12,TEAM:CHAR:8,BAL:DEC:31:2)", "KEY(ID)", "UNIQUE(*YES)")
             first.call("CRTPF", "FILE(QGPL/ENTRIES)")
             first.write("QGPL/ACCOUNTS", {"ID": "A", "TEAM": "SHARED", "BAL": "99999999999999999999999999999.99"})
@@ -579,6 +608,8 @@ def main():
             crash_job = connect()
             if args.order_close:
                 order_close_phase("orderly-reopen", initial_application_evidence)
+            if args.order_entry:
+                order_entry_phase("orderly-reopen", initial_entry_evidence)
             if args.journal_receivers:
                 from runtime_journal_receiver_probe import verify_reopened as verify_receivers_reopened
                 verify_receivers_reopened(crash_job, receiver_state, admin, check)
@@ -634,6 +665,8 @@ def main():
             recovered = connect()
             if args.order_close:
                 order_close_phase("runtime-crash-reopen", initial_application_evidence)
+            if args.order_entry:
+                order_entry_phase("runtime-crash-reopen", initial_entry_evidence)
             check("runtime crash preserves commit and rolls back active job", "77.77" in recovered.sql("SELECT bal FROM qgpl.accounts") and "55.55" not in recovered.sql("SELECT bal FROM qgpl.accounts"))
             check("restart removes stale QTEMP", admin("SELECT count(*) FROM l400_catalog.objects WHERE scope <> ''"), "0")
             check("committed second file survives", "COMMITTED" in recovered.sql("SELECT * FROM qgpl.entries"))
@@ -661,6 +694,8 @@ def main():
             durable = connect()
             if args.order_close:
                 order_close_phase("database-crash-reopen", initial_application_evidence)
+            if args.order_entry:
+                order_entry_phase("database-crash-reopen", initial_entry_evidence)
             if args.journal_receivers:
                 verify_receivers_reopened(durable, receiver_state, admin, check, crash=True)
             if args.journal:
