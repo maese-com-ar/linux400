@@ -1,3 +1,11 @@
+[D07AN](architecture/D07AN-format-record-bindings.md) implementa registros
+tipados DSPF/PRTF y binding C independiente del runtime. Descriptores, esquema
+versionado, buffers completos y decimales exactos; conserva espacios finales y
+rechaza incompatibilidades antes de copiar resultados. PASS: 13 tests del binding,
+35 DSPF, 33 PRTF y 23 controles de un consumidor C real en Linux x86_64.
+No integra c400c/CALL, catálogo, CRTDSPF/CRTPRTF, historial, spool ni terminal.
+F09 sigue detenido; continúan tareas separables de modelos/interfaces/adaptadores.
+
 [D11O](architecture/D11O-ordapp-memory-ui-report.md) compone DSPF y PRTF reales
 en un recorrido ORDAPP con catálogo sintético en memoria: búsqueda exacta,
 subfile, cantidades editables y reporte consistente. Validación de aplicación

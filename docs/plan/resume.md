@@ -1,5 +1,38 @@
 # Punto de reanudación
 
+## D07AN — Registros tipados y C nativo aislado, 22/10/2026
+
+Base `834a69a7a3072262d1d2123991c91a3bd08269e6`, revalidada por fetch normal.
+El mismo Cloud volvió tras reinicio: /tmp había sido vaciado. Se restauraron los
+36 archivos no-skipped del índice limpio de su mismo worktree/branch, después de
+verificar HEAD e índice sin cambios staged; ningún libl400 restaurado o ejecutado.
+Los cinco archivos F09 del checkout anterior permanecen intactos. No se cambió
+entorno/identidad ni se reintentó la operación detenida.
+
+Rust 1.99.1 existente en el contrato del repo se recompuso en prefijo privado de
+/tmp desde componentes oficiales con SHA256 verificado, sin ejecutar instalador
+ni tocar configuración del host. El aumento de espacio inicial de /tmp provino
+del reinicio, no de nuestra limpieza. No se generó backup ni copia SDK del producto.
+
+[D07AN](../architecture/D07AN-format-record-bindings.md) añade format_bindings,
+crate aislado con rlib/staticlib y header C. Reutiliza tipos/parsers/validadores
+D07AL/D07AM, con longitud explícita, esquema estructural completo y slots de
+texto exacto. No equivale a ABI packed/zoned/ILE general ni objeto catalogado.
+Descriptor/initialización/validación C operan sólo sobre spans del llamador.
+
+PASS: 13 tests Rust de binding y 35 DSPF/33 PRTF de regresión (81 Rust del
+subconjunto), Clippy y formato. Consumidor C11 real enlazado con la nueva
+biblioteca: 23 controles PASS de ABI, tamaños, descriptores, buffer, tipos y
+rechazos. Datos decodificados también conducen DSPF/PRTF reales en proceso.
+No se ejecutó runtime, CALL/c400c, historial, rootfs/ISO, ARM64 o aceptación total.
+
+Pendientes independientes: modelos/referencias de archivos compilados, adaptación
+del transporte de pantalla y declaraciones de lenguajes, con contratos explícitos.
+Dependientes de componentes faltantes o del circuito detenido: registro real de
+CRTDSPF/CRTPRTF en servicio, CALL con job/historial, aplicación persistente y spool
+instalado. No se reformula F09 para ensayarlo por otra vía. Publicación de esta
+tanda sólo en WIP/PR17 draft/develop, sin editar PR, force, merge, tags, deploy o CI.
+
 ## D11O — Recorrido ORDAPP con DSPF/PRTF en memoria, 22/10/2026
 
 Base Cloud `82c902e0fd3b6924182ad43d9521481792270749`, misma rama WIP y checkout

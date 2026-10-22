@@ -71,6 +71,10 @@ impl Field {
     pub fn usage(&self) -> Usage {
         self.usage
     }
+    /// Validate a complete program-record value using the shared logical type.
+    pub fn validate_value(&self, value: &str) -> Result<(), l400_prtf::RenderError> {
+        self.raw.validate_value(value)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
