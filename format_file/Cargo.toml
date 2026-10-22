@@ -1,0 +1,13 @@
+[package]
+name = "l400-format-file"
+version = "0.1.0"
+edition = "2024"
+description = "Pure compiled DSPF/PRTF file manifests and catalog reference checks"
+publish = false
+
+[dependencies]
+l400-dspf = { path = "../dspf_compiler" }
+l400-prtf = { path = "../prtf_compiler" }
+l400-format-bindings = { path = "../format_bindings" }
+
+[workspace]

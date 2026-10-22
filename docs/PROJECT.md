@@ -1,3 +1,11 @@
+[D07AP](architecture/D07AP-compiled-format-files.md) reúne los modelos DSPF/PRTF
+y contratos de registros en archivos compilados con nombre calificado, tipo *FILE
+y atributo DSPF/PRTF. Manifiestos con fuente exacta, carga por recompilación y
+preflight de referencias contra catálogo candidato en memoria. PASS: 18 tests,
+Clippy/formato y ejemplo; manifiestos cargados conducen pantalla e informe reales
+en proceso. No registra objetos/comandos ni ejecuta runtime/F09, jobs, historial,
+spool, terminal o aceptación instalada. F07/G07 permanecen parciales.
+
 [D07AO](architecture/D07AO-generated-c-records.md) genera declaraciones C11 y
 accesores por formato DSPF/PRTF compilado, eliminando offsets escritos a mano.
 CLI acotado por stdin, headers deterministas, buffers sin truncado y validación

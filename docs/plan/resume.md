@@ -1,5 +1,31 @@
 # Punto de reanudación
 
+## D07AP — Modelos/manifiestos de archivos y referencias, 22/10/2026
+
+Base `9423d537816e72af6ce4f812f642bf0b64840f94`, mismo Cloud y worktree independiente.
+[D07AP](../architecture/D07AP-compiled-format-files.md) añade crate format_file,
+aislado del servicio. Nombre calificado *FILE/atributo DSPF o PRTF, fuente/modelos
+completos y contratos de todos los formatos. Manifiestos L400FMTFILE1 canónicos
+con fuente delimitada por longitud; carga recompila y coteja toda la metadata.
+Referencias derivadas del modelo se resuelven contra un catálogo candidato en
+memoria, con errores distintos de archivo/atributo/formato/contrato e índice de
+dependencia. No confundir con comandos de creación o catálogo persistente.
+
+PASS: 18 tests nuevos, Clippy all-targets -D warnings, formato y ejemplo offline.
+La integración carga ambos manifiestos y conduce DSPF/PRTF reales con total 0.20.
+Ejemplo resuelve ITEM 222 bytes, DETAIL 245 y TOTAL 105; rechaza referencia 1 al
+faltar ORDAPP/ORDPRT. No se repitieron suites cerradas de dependencias sin cambios.
+No se ejecutó runtime/F09/CALL/c400c, historial, spool, terminal, ARM64 ni ISO/full.
+Los cinco archivos F09 del checkout anterior permanecen intactos.
+
+Independientes siguientes: adaptación de eventos/imágenes de pantalla;
+declaraciones de otros lenguajes; metadata persistible de referencias de programa
+sin servicio. Pendientes de integración: CRTDSPF/CRTPRTF y catálogo por servicio,
+CALL con job/historial, aplicación persistente y spool/terminal instalados.
+El ensayo F09 específico sigue detenido y no se reformula; los demás pendientes
+no dependen todos de él. Publicación sólo en WIP existente/PR17 draft/develop,
+sin editar PR, merge, tags, deploy o CI externo.
+
 ## D07AO — Declaraciones y accesores C de formatos, 22/10/2026
 
 Base `5a3da2e61b34ec280af53fa2152f311dece93399`, mismo Cloud y worktree independiente.
