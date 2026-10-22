@@ -176,6 +176,6 @@ El wrapper --order-entry-faults --order-entry-candidate SHA exige --order-entry;
 creará únicamente objetos batch de laboratorio y registrará hashes públicos del
 candidato. Procesos/backends/locks reales, efecto único, todos los snapshots/IDs/
 jobs/logs y peer nuevo en cada reapertura son condiciones obligatorias de PASS.
-Una reconexión al mismo proceso se rechaza. Esperar franja de LCC y luego RENT,
+Una reconexión al mismo proceso se rechaza. Esperar que RENT libere la franja,
 compilar/gates y seguir [D11J](../../docs/architecture/D11J-reference-fault-preparation.md).
 No se ejecutó ese wrapper ni se modificaron servicios/seguridad; sin push.

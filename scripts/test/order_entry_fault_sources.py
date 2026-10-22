@@ -45,7 +45,7 @@ def source_manifest(repository,candidate):
  """Exact candidate span and unchanged production tree, no newer-code adoption."""
  import re,subprocess
  if re.fullmatch('[0-9a-f]{40}',candidate) is None:raise ValueError('Exact candidate SHA required')
- production=['libl400','c400_compiler','cl_compiler/clc','os400-tui','Cargo.toml','Cargo.lock','examples/order_entry']
+ production=['libl400','c400_compiler','cl_compiler/clc','os400-tui','Cargo.toml','Cargo.lock','examples/order_entry',':(exclude)examples/order_entry/README.md']
  subprocess.run(['git','-C',str(repository),'diff','--quiet',candidate,'--',*production],check=True)
  if subprocess.check_output(['git','-C',str(repository),'ls-files','--others','--exclude-standard','--',*production],text=True).strip():raise ValueError('Untracked production source cannot be adopted')
  result={}

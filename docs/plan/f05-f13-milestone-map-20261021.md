@@ -85,3 +85,6 @@ concurrencia y cortes BEFORE/AFTER COMMIT sobre negocio exacto d143528. No resul
 integrado. Reaperturas encadenan peers distintos y validan todos los efectos/jobs/
 logs/IDs y hashes; no prueba in-flight/powerloss. Próximo paso es la batería del
 mismo candidato al liberar LCC y RENT; no ampliar pantallas/recovery antes.
+
+Coordinación vigente04:38UTC22/10: RENT ocupa la franja pesada. D11J cierra
+sólo preparación ligera; la batería espera su liberación explícita.

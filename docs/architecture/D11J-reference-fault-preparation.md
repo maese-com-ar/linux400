@@ -3,8 +3,8 @@
 Candidato de negocio preservado: D11I firmado
 `d143528973012e5032fa7efadff608aa9574fe3c`, con antecesores D11G/H y D11F6673044.
 Este bloque sólo prepara harness/evidencia. **No se ejecutaron carreras, cortes,
-compiladores C/Rust, runtime, sockets, PostgreSQL o reaperturas.** LCC conserva
-franja pesada y RENT sigue después. No hay nuevo resultado integrado ni push.
+compiladores C/Rust, runtime, sockets, PostgreSQL o reaperturas.** RENT ocupa la
+franja pesada desde04:38UTC, según actualización de coordinación. No hay nuevo resultado integrado ni push.
 
 ## Entregables
 
@@ -92,7 +92,10 @@ los faults; no contra el baseline secuencial anterior a los nuevos datos J.
 
 ## Verificación real y siguiente batería
 
-PASS30 métodos Python offline en0,120s, AST de cinco scripts y diff. Los27 del
+PASS30 métodos Python offline finales en0,093s, AST de cinco scripts y diff.
+El pase previo de esos mismos30 en0,120s no se suma. La revisión final excluye
+sólo README de documentación al comprobar el árbol productivo; no omite C/CL,
+Rust, ABI, manifests o locks. El primer commit firmado5dcfa49 queda preservado. Los27 del
 primer pase son subconjunto de esos30, no se suman. Incluye evidencia positiva
 sintética y rechazos por mismo proceso, backend/PID duplicados, identidad ajena,
 lock externo, terminal sustituido, efecto doble, ack existente, XID persistente,
@@ -100,7 +103,7 @@ cobertura incompleta, cadena desconectada o logs alterados; Decimal exacto y
 fuentes productivas d143528 inalteradas. No ejecuta compilador, socket o servicio.
 Los72 C/RPC de D11I siguen históricos, no se repitieron ni se suman a estos30.
 
-Al liberar la franja después de LCC/RENT: comprobar recursos/toolchains; build
+Al liberar la franja actualmente ocupada por RENT: comprobar recursos/toolchains; build
 userspace targeted jobs1 y gates rápidos obligatorios; congelar los binarios del
 mismo candidato; ejecutar en una raíz nueva y con logs nuevos:
 
