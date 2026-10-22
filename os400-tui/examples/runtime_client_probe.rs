@@ -135,7 +135,10 @@ fn main() {
                 })
                 .collect::<Vec<_>>();
             let text = lines.join("\n");
-            assert!(text.contains("CPU ms(process)") && text.contains("RSS KiB(estimate)"));
+            assert!(
+                text.contains("CPU ms(process)") && text.contains("RSS KiB(estimate)"),
+                "{text}"
+            );
             detail_captures.push(serde_json::json!({"width":width,"height":height,"lines":lines}));
         }
         println!(

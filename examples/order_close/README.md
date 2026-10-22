@@ -116,9 +116,11 @@ CALL PGM(ORDDEMO/ORDRUN) PARM(B04 DB)
 No se deben eliminar o cambiar las entradas de un batch confirmado para reparar
 su salida. El reintento exige el mismo contenido; un cambio se rechaza como conflicto.
 
-La implementación tiene 44 chequeos locales de contrato; **aún no fue validada
-con PostgreSQL ni con el toolchain nativo completo en Andrex**. Para la batería
-posterior, sobre una instalación DB dedicada nueva, no sobre datos operativos:
+La implementación tiene44 chequeos del puente con transporte simulado.
+[D11E](../../docs/architecture/D11E-andrex-native-integration.md) ejecutó17 controles
+secuenciales con C/CL/COBOL y PostgreSQL18.6, más tres reaperturas reales de snapshots
+idénticos. Concurrencia y RC completo siguen sin aprobarse. Sólo un laboratorio
+sintético explícito (incluido su contrato de spool), nunca datos operativos:
 
 ```sh
 python3 scripts/test/test_order_close_database.py \
@@ -140,7 +142,13 @@ detalla inputs, bloqueos, límites y las pruebas preparadas aún pendientes.
 La evidencia de reinicio exige ahora un peer SO_PEERCRED con PID distinto y el
 mismo UID/GID, además del snapshot idéntico. Reconectar al mismo proceso falla;
 esto no acredita reboot/IPL ni reinicio de PostgreSQL. `--concurrency` no se puede
-combinar con `--verify-restart`: son fases distintas. Ambas siguen pendientes de
-ejecución real. [D11D](../../docs/architecture/D11D-order-close-recovery-evidence.md)
+combinar con `--verify-restart`: son fases distintas. La comparación secuencial ya se ejecutó en D11E; la concurrencia sigue sin
+aprobarse. [D11D](../../docs/architecture/D11D-order-close-recovery-evidence.md)
 detalla los criterios y el orden de calificación; sus 41 pruebas offline sólo
 validan los observadores/oráculos, sin ejecutar runtime o base de datos.
+
+El wrapper de laboratorio `test_runtime_database.py --cobol --call --order-close`
+crea su propia raíz/contenedor PG aislados y compara reaperturas. No configura
+un servicio operativo. `--order-close-concurrency` exige además el caso concurrente
+pendiente, sin convertir su FAIL en PASS secuencial. Se conservan los intentos
+fallidos; no ampliar timeouts ni reintentar un cierre incierto automáticamente.

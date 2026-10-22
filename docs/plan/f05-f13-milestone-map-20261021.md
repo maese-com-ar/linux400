@@ -37,3 +37,9 @@ nuevo antes de atribuir recuperación a un reinicio y prepara dos cierres batch
 solapados con oráculos de efecto/recibo. 41 pruebas de evidencia offline PASS;
 concurrencia y recuperación PostgreSQL NO EJECUTADAS. La franja de build pertenece
 a RENT; siguiente dependencia: integrar D11C y pasar el gate rápido antes de push.
+
+Actualización21–22/10: [D11E](../architecture/D11E-andrex-native-integration.md)
+califica el subconjunto secuencial PF/SQL/COBOL y sus reaperturas en un laboratorio
+PG autorizado nuevo, sin sustituir aceptación del sistema instalado. Concurrencia
+no observada, deadline batch y RC completo abiertos; no push ni cierre F11/F06/F09.
+El checkpoint D11D anterior ya no describe el estado actual de las pruebas PG.

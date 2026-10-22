@@ -1,5 +1,40 @@
 # Punto de reanudación
 
+## D11E — Andrex, integración parcial nativa, 21–22/10/2026
+
+[D11E](../architecture/D11E-andrex-native-integration.md) registra el avance real:
+build userspace jobs1, auditoría oficial de pins/locks y Rust1.99.1, gate rápido
+PASS1276 Rust (l400880/clc89/TUI307), Python210, formato/stubs/Clippy l400 y TUI.
+Primer bloque nativo PASS86 compilación/70 módulosCOBOL/67DDS/32D11A. No sumar
+los reintentos ni presentar todos esos bloques como un único SDK congelado:
+el RC parcial recompiló binarios, y después se calificaron PG y TUI finales.
+
+PostgreSQL18.6 real en fixture explícitamente autorizado, nuevo/aislado/cacheado:
+PASS70 controles del wrapper, D11C17 secuenciales y tres reaperturas de snapshots
+idénticos con peer PID nuevo y UID/GID1000 iguales (orderly/runtime-kill/PG-kill).
+Stock/ledger/spool/control/inputs/IDs persistentes, sin replay observado. No es
+servicio operativo, ISO instalada/IPL o powerloss, ni aceptación multiUID global.
+Cortes reales dentro de carga/COMMIT/spool/recibo y checkpoint coordinado pendientes.
+
+FALLOS ABIERTOS: concurrencia D11 no observó Running/PID en1,5s (primero Queued,
+luego Starting/POSTGRESQL al liberar la nueva cola); no aceptar como overlap ni
+ampliar lock_timeout. Regresión PG combinada: deadline1s sin el primer efecto41
+esperado; no causa cierta ni arreglo declarado. Se conservan observaciones y
+se mejora captura antes de asserts, ramas diagnósticas aún sin ejecutar.
+TUI corregida por recorte CPU/RSS tras prioridad; aserción COBOL exige CBL+ELF
+real. Marcador sintético y release de cola sólo en la nueva raíz de laboratorio.
+
+RC all detenido antes del paso eBPF que crea output/ previamente bloqueado;
+sin reintento ni ruta alternativa. Auto-review rechazó revertir su guard dentro
+de una acción combinada, que no ejecutó; PG independiente sí aprobado. Aclaración
+para el destino original pendiente. Sin push: RC/regresión/concurrencia abiertos.
+PR17 sigue draft/develop, permanentes intactas. LLVM opcional22/llvm-sys221 frente
+a231 sigue excepción pendiente, con plan en DEPENDENCIES, no upgrade/gate aceptado.
+Franja pesada liberada22/10 a00:17UTC para RENT. Cierre, candidato y evidencia
+bajo punto recuperable D11B/integration-9b20aaf; no borrar archivos anteriores.
+F05–F13 siguen parciales: clientes/artículos/cabecera-detalle-stock, RPG/DSPF/PRTF,
+recuperación coordinada, cgroups/retención/registry/operación aún no completados.
+
 ## D11D — Andrex, evidencia de recuperación/concurrencia, 21/10/2026
 
 D11C preservado en commit firmado `811877f1435bbaafb898859b01391fa6456064f6`,

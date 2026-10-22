@@ -90,7 +90,7 @@ int main(void) {
             'scope': 'native cloud service integration; not execution inside ISO; CALL limit unchanged'}
 
 
-def exercise_lifecycle(session, check, connect):
+def exercise_lifecycle(session, check, connect, outcomes=None):
     """Existing native DB program under captured bounds and detached submission."""
     def row(number):
         table=monitor.call('WRKJOB',f'JOB({number})',structured=True)['tables'][0]
@@ -105,7 +105,8 @@ def exercise_lifecycle(session, check, connect):
         raise TimeoutError('bounded batch lifecycle')
     session.call('L400CRTCLS','CLS(QGPL/SHORTCLS)','CPUSEC(1)','MEMMB(64)','TIMEOUT(1)')
     session.call('L400CRTJOBD','JOBD(QGPL/SHORTJOB)','CLS(QGPL/SHORTCLS)','CURLIB(QGPL)','INLLIBL(QGPL QSYS)')
-    outcomes=[]
+    if outcomes is None:
+        outcomes = []
     for mode, expected in [('deadline','Failed'),('disconnect','Completed'),('end','Ended')]:
         # A dedicated observer stays within the unchanged interactive history bound.
         monitor=connect()
@@ -128,14 +129,18 @@ def exercise_lifecycle(session, check, connect):
             check('actual DB batch can be held before ENDJOB',row(number)['STATE'],'RunningHeld')
             monitor.call('ENDJOB',f'JOB({number})','OPTION(*IMMED)')
         final=terminal(number)
+        # Retain the terminal job, log and exact SQL response before any
+        # assertion: a short deadline may expire before the first SQL effect.
+        value=monitor.sql('SELECT value FROM qgpl.batchdb WHERE id=1')
+        outcome={'mode':mode,'job':final,'database_result':value,
+                 'log':monitor.call('DSPJOBLOG',f'JOB({number})')['message']}
+        outcomes.append(outcome)
+        print('BATCH_LIFECYCLE_OBSERVATION', repr(outcome), flush=True)
         check(f'actual DB batch {mode} terminal state',final['STATE'],expected)
         active=monitor.call('WRKACTJOB',structured=True)['tables'][0]
         check(f'actual DB batch {mode} absent from active jobs',all(r[0]!=str(number) for r in active['rows']))
         check(f'actual DB batch {mode} clears live metrics',final['PROCESS_OBSERVATION']=='NOT_APPLICABLE' and final['CPU_MS'] is None)
-        value=monitor.sql('SELECT value FROM qgpl.batchdb WHERE id=1')
         check(f'actual DB batch {mode} committed effects remain visible',str(42 if mode=='disconnect' else 41) in value)
-        outcomes.append({'mode':mode,'job':final,'database_result':value,
-                         'log':monitor.call('DSPJOBLOG',f'JOB({number})')['message']})
         monitor.close()
     return outcomes
 

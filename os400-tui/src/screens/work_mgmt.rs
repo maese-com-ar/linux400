@@ -822,7 +822,18 @@ impl WorkManagement {
         self.table.render(frame, area);
 
         if let Some(detail) = &self.detail {
-            let height = if self.detail_open { 8 } else { 5 }.min(area.height);
+            // Durable jobs also include priority and process observations.
+            // Size the detail to its content so those lines remain visible.
+            let desired = if self.detail_open {
+                detail
+                    .lines()
+                    .count()
+                    .saturating_add(2)
+                    .min(u16::MAX as usize) as u16
+            } else {
+                5
+            };
+            let height = desired.min(area.height);
             let popup = Rect::new(
                 area.x.saturating_add(2),
                 area.y.saturating_add(area.height.saturating_sub(height)),
@@ -1002,6 +1013,27 @@ mod tests {
         assert!(!screen.child_open);
         assert!(screen.queued.is_empty());
         assert!(screen.detail.as_deref().unwrap().contains("disappeared"));
+    }
+    #[test]
+    fn expanded_details_show_process_metrics_after_priority_lines() {
+        for (width, height) in [(80, 24), (132, 27)] {
+            let mut screen = fixture();
+            screen.auto_refresh = false;
+            screen.detail_open = true;
+            screen.detail = Some("Job: DBDEMO\nCommand: CALL\nResult: Pending\nProcess observation: CURRENT\nBudget: 30s\nPriority requested: 20\nPriority effective: 0\nLinux state: S CPU ms(process): 5\nRSS KiB(estimate): 100 Virtual KiB: 200".into());
+            let mut terminal =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+            terminal.draw(|frame| screen.render(frame)).unwrap();
+            let text: String = terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect();
+            assert!(text.contains("CPU ms(process)"), "{text}");
+            assert!(text.contains("RSS KiB(estimate)"), "{text}");
+        }
     }
     #[test]
     fn automatic_refresh_preserves_unsubmitted_options() {

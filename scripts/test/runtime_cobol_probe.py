@@ -31,10 +31,13 @@ def exercise(session, directory, toolchain, env, run, check, admin, wait_until):
           "id\tamount\nCOMMIT\t9007199254740992.03\n1 row(s)\n")
     check("COBOL exit rolls back unfinished transaction and removes QTEMP",
           "EXIT" not in session.sql("SELECT id FROM qgpl.cobresult"))
+    # CBL is the catalog language attribute; ELF is the actual binary format.
+    # Check both, rather than accepting the obsolete generic ELF attribute.
     check("COBOL executable is cataloged with toolchain provenance",
           os.getxattr(program, "user.l400.objtype") == b"*PGM"
-          and os.getxattr(program, "user.l400.objattr") == b"ELF"
-          and os.getxattr(program, "user.l400.toolchain") == b"cob400c")
+          and os.getxattr(program, "user.l400.objattr") == b"CBL"
+          and os.getxattr(program, "user.l400.toolchain") == b"cob400c"
+          and program.read_bytes().startswith(b"\x7fELF"))
     before = hashlib.sha256(program.read_bytes()).hexdigest()
     bad = directory / "invalid.cob"
     bad.write_text("identification division.\nprogram-id. invalid.\nprocedure division.\nthis is invalid.\n")

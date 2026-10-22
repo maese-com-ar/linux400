@@ -31,7 +31,7 @@ RUN llvm-config --version
 # 2. Instalar Rust via rustup
 # Se usa el PATH definido en ENV para que rustup sea reconocido inmediatamente
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y \
-    --default-toolchain 1.99.0 && \
+    --default-toolchain 1.99.1 && \
     # Usamos la ruta completa o confiamos en el ENV PATH definido arriba
     /usr/local/cargo/bin/rustup component add rust-src
 

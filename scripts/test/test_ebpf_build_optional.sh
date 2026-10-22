@@ -6,12 +6,13 @@ set -euo pipefail
 L400_SRC_DIR="${L400_SRC_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
 LOG_DIR="${LOG_DIR:-${L400_SRC_DIR}/output/test-logs}"
 
-mkdir -p "${LOG_DIR}"
-
 if ! command -v bpf-linker >/dev/null 2>&1; then
     echo "Skipping eBPF build: bpf-linker is not available."
     exit 0
 fi
+
+# A skipped optional build produces no log and must not create output paths.
+mkdir -p "${LOG_DIR}"
 
 run_build() {
     local log_file="$1"

@@ -7,6 +7,7 @@ failed request or cleans up partial objects. --verify-restart is read-only.
 """
 import argparse
 import json
+import re
 import time
 from pathlib import Path
 from test_order_close_application import expected
@@ -22,7 +23,10 @@ def main():
                         help="Compare a previous PASS snapshot after an externally managed restart; no mutations")
     parser.add_argument("--concurrency", action="store_true",
                         help="Prepare B06 and require two overlapping native batch jobs; existing queue must permit two slots")
+    parser.add_argument("--concurrency-jobq", help="Existing unqualified test queue with two active slots; never reconfigured by this probe")
     args = parser.parse_args()
+    if args.concurrency_jobq is not None and (not args.concurrency or re.fullmatch(r"[A-Z][A-Z0-9_]{0,9}", args.concurrency_jobq) is None):
+        parser.error("--concurrency-jobq requires --concurrency and an explicit canonical queue name")
     if args.concurrency and args.verify_restart:
         parser.error("Restart comparison is read-only; --concurrency is a separate mutating integration phase")
     args.evidence.parent.mkdir(parents=True, exist_ok=True)
@@ -80,7 +84,7 @@ def main():
                         raise ValueError("Restart cannot adopt an incomplete concurrency run")
                     old_jobs = prior_race["terminal"]
                     concurrent_terminals(old_jobs, prior_race["job_logs"])
-                    fields = ["NUMBER", "UID", "STATE", "RESULT", "SESSION_ID", "COMMAND", "DATABASE_CONTEXT"]
+                    fields = ["NUMBER", "UID", "STATE", "RESULT", "SESSION_ID", "COMMAND", "DATABASE_CONTEXT", "JOBQ"]
                     reopened = []
                     for old in old_jobs:
                         table = call("WRKJOB", f"JOB({old['NUMBER']})")["tables"][0]
@@ -189,7 +193,7 @@ def main():
                 if args.concurrency:
                     call("STRSQL", "INSERT INTO orddemo.orders(batch,ordid,sku,quantity,price) SELECT 'B06',ordid,sku,quantity,price FROM orddemo.orders WHERE batch='B01'")
                     before_race = snapshot()
-                    race = {"result": "FAIL", "submitted_jobs": [], "overlap": None}
+                    race = {"result": "FAIL", "submitted_jobs": [], "overlap": None, "jobq": args.concurrency_jobq or "QBATCH"}
                     report["concurrency"] = race
                     blocker = None
                     try:
@@ -201,7 +205,7 @@ def main():
                         blocker_call("STRCMTCTL")
                         blocker_call("STRSQL", "SELECT quantity FROM orddemo.ordstock WHERE sku='NUT' FOR UPDATE")
                         for name in ["ORDRACE1", "ORDRACE2"]:
-                            response = call("SBMJOB", "CMD(CALL PGM(ORDDEMO/ORDRUN) PARM(B06 DB))", f"JOB({name})")
+                            response = call("SBMJOB", "CMD(CALL PGM(ORDDEMO/ORDRUN) PARM(B06 DB))", f"JOB({name})", f"JOBQ({race['jobq']})")
                             number = response["message"].split()[1]
                             if not number.isascii() or not number.isdecimal() or int(number) <= 0:
                                 raise ValueError("Submission receipt missing; inspect retained response, no retry")
@@ -226,7 +230,9 @@ def main():
                         # Release only our read/lock transaction; no timeout,
                         # queue limit or runtime policy is changed for the test.
                         blocker_call("ROLLBACK")
-                        check("two distinct native PostgreSQL batch jobs overlap before stock lock release", race["overlap"] is not None)
+                        # Even if overlap was not observed, collect the owned
+                        # jobs' terminal evidence after releasing our lock.
+                        # Do not turn a failed overlap into an uncertain early exit.
                         deadline = time.monotonic() + 30
                         while time.monotonic() < deadline:
                             terminal = [job(number) for number in race["submitted_jobs"]]
@@ -238,8 +244,10 @@ def main():
                         race["terminal"] = terminal
                         logs = {number: call("DSPJOBLOG", f"JOB({number})")["message"] for number in race["submitted_jobs"]}
                         race["job_logs"] = logs
-                        concurrent_terminals(terminal, logs)
                         after_race = snapshot()
+                        race["observed_after_release"] = after_race
+                        check("two distinct native PostgreSQL batch jobs overlap before stock lock release", race["overlap"] is not None)
+                        concurrent_terminals(terminal, logs)
                         receipt = concurrent_effects(before_race, after_race, race["submitted_jobs"], session.info["uid"])
                         check("concurrent same-batch close retains one stock effect intent report and original producer", True)
                         check("concurrent receipt content is the independent decimal oracle", call("DSPSPLF", f"SPLF({receipt})")["tables"][0]["rows"][0][1] == expected("B06"))

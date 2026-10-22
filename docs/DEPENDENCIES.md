@@ -1,5 +1,32 @@
 # Versiones estables y excepciones verificadas
 
+## Integración Andrex21–22/10/2026 — pins actualizados, calificación parcial
+
+Metadata oficial recuperada mediante el auditor: Rust stable1.99.1 (manifiesto
+15/10), cc1.9.0, libc0.2.191, serde_json1.0.154, sha2 directa0.11.1,
+tokio1.54.1 e Inkwell0.11.0. Se actualizan declaraciones compatibles y ambos
+lockfiles como bloque; la integración y sus resultados se registran en resume.
+Build userspace, gate rápido y recorridos nativos/PG acotados PASS según [D11E](architecture/D11E-andrex-native-integration.md). RC completo, concurrencia y regresión batch siguen abiertos; no es calificación completa de todas las features.
+El alias stable instalado informa exactamente Rust1.99.1; se usa con observación
+registrada y RUSTUP_TOOLCHAIN=stable para evitar instalar otra copia nominal.
+El pin del proyecto y Dockerfile pasan a1.99.1; no se cambia el default del host.
+
+**Excepción actualizada, no upgrade/gate aceptado:** Inkwell0.11.0 ya soporta
+LLVM23 y conserva llvm22-1, según su metadata oficial. Se retiene llvm-sys221.1.0
+con la selección opcional LLVM22; latest estable es231.0.1, que exige cambiar
+el ABI seleccionado y preparar LLVM23 nativo. El host sólo tiene LLVM18/21,
+sin LLVM22/23 apropiado. No se instala LLVM ni se certifica el backend opcional.
+Plan: preparar LLVM23 autorizado, cambiar conjuntamente feature/llvm-sys,
+adaptar build.rs/lowering y validar compilación/CALL nativos por ese backend.
+El motivo histórico «Inkwell no soporta23» de la tabla inferior queda superado;
+el auditor ya no lo repite y sólo reconoce esta excepción para selección22/221
+frente a231. Usuariospace C predeterminado y requisitos eBPF se califican aparte.
+
+Fuentes de versiones: manifiesto oficial Rust y APIs crates.io usadas por el
+auditor; features de [Inkwell0.11.0](https://crates.io/api/v1/crates/inkwell/0.11.0)
+y [llvm-sys231.0.1](https://crates.io/api/v1/crates/llvm-sys/231.0.1).
+La evidencia conserva respuestas oficiales, errores iniciales y logs separados.
+
 Revisión: 2026-10-20. Aplicar la regla de [AGENTS.md](../AGENTS.md): comprobar
 fuentes oficiales, actualizar declaraciones/lockfiles compatibles en bloques,
 adaptar código y probar funcionalidades importantes al cerrar. Latest no

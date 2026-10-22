@@ -85,7 +85,13 @@ def main():
     parser.add_argument("--batch", action="store_true", help="Verify native SBMJOB -> PostgreSQL -> WRKACTJOB within 30s")
     parser.add_argument("--long-batch", action="store_true", help="Opt-in45s host fixture, >30s native jobs and SQL cancellation")
     parser.add_argument("--decimal-data-areas", action="store_true", help="Decimal area/PF namespace collision and independent filesystem journal versus SQL rollback")
+    parser.add_argument("--order-close", action="store_true", help="Compile D11C and run D11D against this isolated PostgreSQL fixture, including runtime/database crash reopen")
+    parser.add_argument("--order-close-concurrency", action="store_true", help="Also require the independent D11D two-worker overlap case; requires --order-close")
     args = parser.parse_args()
+    if args.order_close_concurrency and not args.order_close:
+        parser.error("--order-close-concurrency requires --order-close")
+    if args.order_close and (not args.call or not args.cobol or args.evidence is None):
+        parser.error("--order-close requires --call --cobol and a new --evidence path")
     if args.journal_receivers and not args.journal:
         parser.error("--journal-receivers requires --journal")
     if args.long_batch and not args.batch:
@@ -220,6 +226,14 @@ def main():
             evidence["image"] = run("docker", "inspect", "--format", "{{.Image}}", container).stdout.strip()
             env = {**os.environ, "L400_ROOT": str(root), "L400_RUN_DIR": str(directory / "run")}
             run(str(binaries / "l400-bootstrap"), "--root", str(root), "--quiet", env=env)
+            if args.order_close:
+                # Same explicit synthetic-spool laboratory contract as D11A.
+                # Only this newly created private root; never an installed root
+                # or a marker created/adopted by the application installer.
+                fd = os.open(root / ".synthetic-spool-fixture", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "wb") as marker:
+                    marker.write(b"linux400-test-only")
+                evidence["synthetic_spool_fixture"] = True
             if args.authorities:
                 # Install the unchanged version-1 catalog and a real PF before
                 # the new runtime opens it. The migration must preserve records.
@@ -374,13 +388,48 @@ def main():
                     return json.loads(output.stdout)
                 evidence["batch"] = exercise_batch(first,check,capture_batch,capture_completed)
                 from runtime_batch_database_probe import exercise_lifecycle
-                evidence["batch_lifecycle"] = exercise_lifecycle(first,check,connect)
+                evidence["batch_lifecycle"] = []
+                exercise_lifecycle(first,check,connect,evidence["batch_lifecycle"])
                 if args.long_batch:
                     from runtime_batch_database_probe import exercise_long
                     evidence["long_batch"] = exercise_long(first,check,connect,admin)
             if args.call:
                 from runtime_call_probe import exercise as exercise_call
                 exercise_call(first, second, check)
+
+            if args.order_close:
+                repository = Path(__file__).resolve().parents[2]
+                application_env = dict(env, L400_RUNTIME_SOCKET=str(runtime_socket))
+                application_env.pop("L400_RUNTIME_FD", None)
+                application = {"phases": [], "scope": "Current-UID native order close on the existing disposable PostgreSQL fixture; not installed/full acceptance"}
+                evidence["order_close"] = application
+                install = run(str(binaries / "l400-order-close-demo"), "--source-dir", str(repository / "examples/order_close"), "--install", "--database", env=application_env)
+                application["install"] = json.loads(install.stdout)
+                check("order-close sources compile and activate against configured fixture PostgreSQL", application["install"]["status"] == "INSTALLED" and application["install"]["database"])
+                if args.order_close_concurrency:
+                    sid = first.call("L400CRTSBSD", "SBS(QSYS/ORDTESTSBS)", structured=True)["tables"][0]["rows"][0][2]
+                    qid = first.call("L400CRTJOBQ", "JOBQ(QSYS/ORDTESTQ)", structured=True)["tables"][0]["rows"][0][2]
+                    first.call("L400ADDSBSD", "SBS(QSYS/ORDTESTSBS)", f"OBJID({sid})", "MAXACT(2)")
+                    first.call("L400ADDJOBQE", "JOBQ(QSYS/ORDTESTQ)", f"OBJID({qid})", "SBS(QSYS/ORDTESTSBS)", f"SBSID({sid})", "MAXACT(2)")
+                    first.call("STRSBS", "SBS(ORDTESTSBS)")
+                    first.call("RLSJOBQ", "JOBQ(ORDTESTQ)")
+                    application["private_batch_objects"] = {"subsystem": "ORDTESTSBS", "subsystem_id": sid, "jobq": "ORDTESTQ", "jobq_id": qid, "max_active": 2, "bootstrap_limits_changed": False}
+                initial_application_evidence = args.evidence.with_name(args.evidence.stem + "-order-close-initial.json")
+                def order_close_phase(label, previous=None):
+                    target = args.evidence.with_name(args.evidence.stem + "-order-close-" + label + ".json")
+                    argv = ["python3", str(repository / "scripts/test/test_order_close_database.py"), "--runtime-socket", str(runtime_socket), "--evidence", str(target)]
+                    if previous is not None:
+                        argv += ["--verify-restart", str(previous)]
+                    elif args.order_close_concurrency:
+                        argv += ["--concurrency", "--concurrency-jobq", "ORDTESTQ"]
+                    with target.with_suffix(".log").open("x") as log:
+                        result = subprocess.run(argv, env=application_env, text=True, stdout=log, stderr=subprocess.STDOUT, timeout=120)
+                    application["phases"].append({"phase": label, "exit": result.returncode, "evidence": str(target)})
+                    if result.returncode:
+                        raise AssertionError(f"order-close {label} failed; inspect {target}, no automatic retry")
+                    report = json.loads(target.read_text())
+                    check("order-close " + label + " real application evidence", report["result"] == "PASS")
+                order_close_phase("initial")
 
             first.call("CRTPF", "FILE(QGPL/ACCOUNTS)", "FIELDS(ID:CHAR:12,TEAM:CHAR:8,BAL:DEC:31:2)", "KEY(ID)", "UNIQUE(*YES)")
             first.call("CRTPF", "FILE(QGPL/ENTRIES)")
@@ -528,6 +577,8 @@ def main():
             runtime_log.write_text("")
             start()
             crash_job = connect()
+            if args.order_close:
+                order_close_phase("orderly-reopen", initial_application_evidence)
             if args.journal_receivers:
                 from runtime_journal_receiver_probe import verify_reopened as verify_receivers_reopened
                 verify_receivers_reopened(crash_job, receiver_state, admin, check)
@@ -581,6 +632,8 @@ def main():
             runtime_log.write_text("")
             start()
             recovered = connect()
+            if args.order_close:
+                order_close_phase("runtime-crash-reopen", initial_application_evidence)
             check("runtime crash preserves commit and rolls back active job", "77.77" in recovered.sql("SELECT bal FROM qgpl.accounts") and "55.55" not in recovered.sql("SELECT bal FROM qgpl.accounts"))
             check("restart removes stale QTEMP", admin("SELECT count(*) FROM l400_catalog.objects WHERE scope <> ''"), "0")
             check("committed second file survives", "COMMITTED" in recovered.sql("SELECT * FROM qgpl.entries"))
@@ -606,6 +659,8 @@ def main():
             runtime_log.write_text("")
             start()
             durable = connect()
+            if args.order_close:
+                order_close_phase("database-crash-reopen", initial_application_evidence)
             if args.journal_receivers:
                 verify_receivers_reopened(durable, receiver_state, admin, check, crash=True)
             if args.journal:

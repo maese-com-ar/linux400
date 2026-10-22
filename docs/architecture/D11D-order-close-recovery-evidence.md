@@ -1,5 +1,10 @@
 # D11D — Evidencia de proceso nuevo y concurrencia del cierre
 
+Actualización21–22/10: [D11E](D11E-andrex-native-integration.md) ejecutó el cierre
+secuencial y tres reaperturas reales. La concurrencia falló (Queued/Starting,
+sin Running/PID observado); los apartados siguientes conservan el estado D11D
+anterior y no acreditan ese caso.
+
 Después de [D11C](D11C-order-close-pf-input.md), se revisaron las dependencias
 reales del mapa F05–F13 y las pruebas preparadas de A04/A05/A09. No se añadió otra
 semántica de negocio encima de un bloque todavía sin integración nativa. Siguen
@@ -33,7 +38,11 @@ La evidencia v1 sin observación de peer se rechaza; no hay adopción automátic
 
 `--concurrency` es una fase optativa mutante del ensayo inicial; no puede combinarse
 con `--verify-restart`, que sigue siendo de sólo lectura. Sólo en el runtime de
-prueba dedicado y con dos slots batch existentes disponibles:
+prueba dedicado y con dos slots batch existentes disponibles. QBATCH y su
+subsistema de bootstrap tienen un slot predeterminado; para este caso el fixture
+puede crear/registrar otros objetos nuevos en su propia raíz privada y pasarlos
+con `--concurrency-jobq ORDTESTQ`. El probe sólo selecciona esa cola, no modifica
+QBATCH ni reconfigura límites existentes:
 
 1. Copia explícitamente las tres entradas B01 a B06 y captura estado previo.
 2. Otra sesión autenticada propia retiene un lock de lectura/actualización sobre
