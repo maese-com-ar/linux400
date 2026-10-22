@@ -1,5 +1,34 @@
 # Punto de reanudación
 
+## D07AQ — Adaptadores Crossterm/Ratatui para DSPF, 22/10/2026
+
+Base `5d4a1674b794e3584106cff8957771f9d2b919f0`, mismo Cloud. Una desconexión
+rechazó una lectura antes de iniciarla; volvió el mismo entorno con HEAD/fuentes
+limpios y toolchain privado conservado. No se cambió de máquina ni se repitió
+ninguna mutación incierta. Los cinco archivos F09 permanecen intactos.
+
+[D07AQ](../architecture/D07AQ-dspf-tui-adapters.md) añade dspf_tui. Session ya
+resolvía edición/navegación, por eso se adapta la entrada real KeyEvent y la
+imagen Frame a Buffer Ratatui en vez de duplicarlas. Normalización compartida de
+os400-tui/src/keyboard.rs incluida por ruta, sin enlazar el crate TUI/libl400.
+Release/acciones repetidas ignoradas, modificadores no soportados rechazados,
+viewport completo sin recorte, cursor desplazado y estilos limpios por repaint.
+
+PASS: 14 pruebas nuevas y 2 compartidas, Clippy all-targets -D warnings, formato
+y ejemplo offline. Se carga manifiesto D07AP; teclas y buffers reales conducen
+ORDAPP en memoria por búsqueda de siete artículos, páginas, QTY=-1 rechazado,
+corrección y reporte de cinco líneas/QTY15/NET15.55 en dos páginas. Ejemplo:
+página2/3 A4/A5/A6 y cursor absoluto104,6. No se repiten suites cerradas sin cambio.
+No TTY real/backend, servicio/F09, CALL/c400c, spool, ARM64 o ISO/full ejecutados.
+
+Estables Crossterm0.29.0/ratatui-core0.1.2 verificadas en metadatos oficiales,
+iguales al lock raíz. Fetch normal acotado sin retries; no cambios de accesos,
+herramientas del host ni locks ajenos. Compilación dentro del presupuesto.
+Siguen independientes metadata de referencias de programa y otros bindings de
+lenguajes, previa revisión. Integraciones instaladas/event loop/catálogo/CALL/
+persistencia/spool siguen pendientes y no se atribuyen todas a F09. Publicación
+sólo WIP existente/PR17 draft/develop, sin editar PR, merge, tags o CI externo.
+
 ## D07AP — Modelos/manifiestos de archivos y referencias, 22/10/2026
 
 Base `9423d537816e72af6ce4f812f642bf0b64840f94`, mismo Cloud y worktree independiente.

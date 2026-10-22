@@ -1,3 +1,10 @@
+[D07AQ](architecture/D07AQ-dspf-tui-adapters.md) adapta KeyEvent Crossterm a los
+eventos DSPF existentes y pinta Frame en Buffer Ratatui real, conservando campos,
+cursor y estilos. Reutiliza el normalizador de teclas; no duplica edición ni
+validación. PASS: 14 pruebas nuevas/2 compartidas, Clippy/formato y ejemplo;
+recorrido ORDAPP por teclas y buffers con QTY=15/NET=15.55. No abre TTY/backend
+ni integra event loop instalado, runtime/F09, CALL, catálogo o spool.
+
 [D07AP](architecture/D07AP-compiled-format-files.md) reúne los modelos DSPF/PRTF
 y contratos de registros en archivos compilados con nombre calificado, tipo *FILE
 y atributo DSPF/PRTF. Manifiestos con fuente exacta, carga por recompilación y
