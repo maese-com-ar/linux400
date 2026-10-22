@@ -3,7 +3,7 @@ import copy
 from decimal import Decimal
 from order_close_observations import blocked_workers, concurrent_overlap, require_new_runtime
 
-CONTRACT="order-entry-faults-v1"
+CONTRACT="order-entry-faults-v2"
 OBJECTS="CUSTOMER ARTICLES STOCK STKMOVE ORDHDR ORDLINE ORDMOVE ORDSRC ORDPUT ORDRUN MASPUT MASTRUN RECEIVE ORDEND ENDPUT ENDRUN".split()
 QUERIES={
  "customers":"SELECT cid,name,active,rev FROM ordapp.customer ORDER BY cid",
@@ -98,7 +98,7 @@ def event(text,stage,uid):
  if len(fields)!=4 or fields[0]!=stage:raise ValueError("Malformed gate stage")
  native,owner,backend=fields[1:]
  if not integer(native) or integer(owner)!=uid or not integer(backend):raise ValueError("Gate identity/backend")
- return {'native':native,'uid':owner,'backend':backend}
+ return {'native':native,'uid':owner,'backend':backend,'stage':stage}
 
 def live(job,e,uid):
  expected={'STATE':'Running','PROCESS_OBSERVATION':'CURRENT','DATABASE_CONTEXT':'POSTGRESQL','UID':str(uid),'PID':e['native']}
@@ -109,7 +109,9 @@ def race_effect(r,uid):
  if not concurrent_overlap(jobs,uid) or len(events)!=2:raise ValueError("Distinct simultaneous jobs missing")
  by_pid={e['native']:e for e in events}
  if len(by_pid)!=2:raise ValueError("Duplicate gate PID")
- for job in jobs:live(job,by_pid[job['PID']],uid)
+ for job in jobs:
+  if by_pid[job['PID']]['stage']!='BEGIN':raise ValueError('Wrong race gate stage')
+  live(job,by_pid[job['PID']],uid)
  if not blocked_workers(r['blocked'],[e['backend'] for e in events],r['blocker']):raise ValueError("Actual backends not blocked by owned lock")
  if r.get('numbers')!=[j['NUMBER'] for j in jobs] or r['numbers']!=[j['NUMBER'] for j in r['terminal']]:raise ValueError("Terminal jobs are not the observed workers")
  if any(j['UID']!=str(uid) or j['DATABASE_CONTEXT']!='POSTGRESQL' for j in r['terminal']):raise ValueError("Terminal identity/context changed")
@@ -127,6 +129,8 @@ def race_effect(r,uid):
 
 def cut_effect(r,uid):
  live(r['active'],r['event'],uid)
+ live(r['control_identity'],r['event'],uid)
+ if r['event']['stage']!=r['phase'] or not r['control_acknowledged']:raise ValueError('Missing exact boundary/control acknowledgement')
  if r['terminal']['NUMBER']!=r['active']['NUMBER'] or r['terminal']['STATE']!='Ended' or r['terminal']['RESULT']!='Signal(9)':raise ValueError("Owned immediate termination unproved")
  if any(r['terminal'][k]!=r['active'][k] for k in ['UID','SESSION_ID','COMMAND','DATABASE_CONTEXT','JOBQ']):raise ValueError("Cut durable identity/context changed")
  if marker(r['op']) in r['log']:raise ValueError("Application already acknowledged")
@@ -137,7 +141,9 @@ def cut_effect(r,uid):
   expected=apply(r['before'],r['op'])
   if r['xid_at_gate']!=0:raise ValueError("Commit not finished")
  else:raise ValueError("Unknown cut")
- if r['at_gate']!=expected or r['after']!=expected or r['xid_after']!=0:raise ValueError("Partial/lost effect or live transaction remains")
+ # Keep the gate critical section bounded: no catalog/data snapshot while
+ # the native worker waits. Full before/after snapshots still prove effects.
+ if r['after']!=expected or r['xid_after']!=0:raise ValueError("Partial/lost effect or live transaction remains")
 
 def durable(job):return {k:job[k] for k in FIELDS}
 

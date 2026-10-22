@@ -9,12 +9,17 @@ def instrument(source,phase):
 #include <unistd.h>
 extern uint32_t l400_command_buffer(const unsigned char*,uint32_t);
 static char probe_backend[16];
-static uint32_t probe_real(const char *s){return l400_command_buffer((const unsigned char*)s,(uint32_t)strlen(s));}
+static uint32_t probe_real(const char *s){
+ uint32_t code=l400_command_buffer((const unsigned char*)s,(uint32_t)strlen(s));
+ if(code){unsigned char detail[2048];uint32_t n=0;if(!l400_result_message(detail,sizeof detail,&n)&&n<sizeof detail)fprintf(stderr,"PROBE_RPC %u %.*s\n",code,(int)n,(const char*)detail);}
+ return code;
+}
 static uint32_t probe_gate(const char *stage) {
  char text[192];unsigned char token[8];uint32_t n=0;
  int size=snprintf(text,sizeof text,"SNDDTAQ DTAQ(ORDPROBE/READY) MSG('%s:%lu:%lu:%s')",stage,(unsigned long)getpid(),(unsigned long)getuid(),probe_backend);
  if(size<0||(unsigned)size>=sizeof text||probe_real(text)||probe_real("RCVDTAQ DTAQ(ORDPROBE/GO) WAIT(10)")||
     l400_result_message(token,sizeof token,&n)||n!=1||token[0]!='G') {
+  fprintf(stderr,"PROBE_GATE_NO_TOKEN STAGE(%s) PID(%lu)\n",stage,(unsigned long)getpid());
   l400_set_status_cpf("CPF9898");return 9898;
  }
  return 0;
@@ -66,6 +71,6 @@ def artifacts(manifest):
    for chunk in iter(lambda:stream.read(1024*1024),b''):h.update(chunk)
   if h.hexdigest()!=expected:raise ValueError('Candidate artifact changed: '+path.name)
   out[name]=expected
- required={'l400-runtime','l400-bootstrap','l400cmd','l400-order-entry-demo','c400c','clc','libl400.so'}
+ required={'l400-runtime','l400-bootstrap','l400cmd','l400-order-entry-demo','c400c','clc','libl400.a'}
  if len(out)!=7 or {Path(n).name for n in out}!=required:raise ValueError('Incomplete or ambiguous userspace artifact manifest')
  return out

@@ -1,5 +1,31 @@
 # Punto de reanudación
 
+## D11K — Checkpoint nativo parcial, matriz/reaperturas pendientes22/10/2026
+
+[D11K](../architecture/D11K-native-order-integration.md) preserva HEAD5c339e6 y
+negocio d143528 sin cambios productivos. PASS build9s,1276Rust, Clippy, auditoría,
+323offline y RC all67,182s/1303Rust; BPF sólo compilado, QEMU/install omitidos.
+SDK13archivos congelado, hashes idénticos tras RC. C/CL/PG real:32controles
+lifecycle PASS; faults1 aporta11carreras y16cortes (9BEFORE+7AFTER), NO matriz
+completa ni tres reaperturas calificadas. Sólo UID1000/fixture aislado.
+
+Corregidos harness .so→.a, presupuesto global600/900s y JSON parcial; refresh de
+observadores al mismo peer sin subir timeout300s del runtime. faults1 cancel39
+salió Exit1 antes de ENDJOB (no se envió); V2 retira snapshot/checkpoint pesado del
+gate y exige identidad/XID/control antes de snapshot final completo. Límites8/10/
+30/lock/contención intactos. faults2 no obtuvo READY2 en edit3/4 y el predicado no
+había guardado WRKJOB: causa desconocida, no calificar ni atribuir a permisos.
+Nueva captura de estados/logs y RPC/gate preparada,32offline/9Csyntax PASS.
+
+Evidencia de intentos en output/d11k-6dozauon, backups/runner/checkpoint en punto
+D11B/integration-9b20aaf/d11k-20261022T-native-qualification. Revisar active-checkpoint
+antes de repetir procesos. Siguiente: ensayo de arranque/matriz V2 y3peers nuevos,
+corregir sólo lo demostrado; sin push hasta revisión del checkpoint coherente.
+No ISO/full/ARM64/cgroups/multiUID/Oracle/in-flight COMMIT. Franja liberada para
+LCC, sin procesos propios pesados activos; siguiente ensayo nativo en nueva
+asignación, con estados/logs de arranque capturados. No iniciar pantallas/recovery
+más amplios ni tocar servicios reales.
+
 ## D11J — Probes preparados, no ejecutados22/10/2026
 
 [D11J](../architecture/D11J-reference-fault-preparation.md) conserva d143528 firmado

@@ -73,7 +73,7 @@ las18 decisiones siguen tal como resultaron del corte, incluidos efectos ausente
 ## Persistencia y candidato
 
 El wrapper registrará SHA256 de siete artefactos públicos exactos (runtime,
-bootstrap, l400cmd, instalador, c400c, clc, libl400.so), nunca config/password/env.
+bootstrap, l400cmd, instalador, c400c, clc, libl400.a), nunca config/password/env.
 Esos hashes se revalidan en cada fase junto al SHA productivo y los hashes de las
 nueve fuentes generadas. Esto congela los archivos usados; no demuestra por sí
 solo que un binario provenga del SHA: build/gates/proveniencia quedan pendientes.

@@ -33,9 +33,13 @@ def main():
          'automatic_retries':False,'explicit_business_retries':False,'jobq':args.jobq,'submitted':[],'steps':[]}
  session=None
  with args.evidence.open('x') as evidence:
+  def checkpoint():
+   evidence.seek(0);json.dump(report,evidence,indent=2);evidence.truncate();evidence.flush()
+  checkpoint()
   def check(label,value):
    report['checks'].append({'label':label,'pass':bool(value)})
    print(('PASS ' if value else 'FAIL ')+label,flush=True)
+   checkpoint()
    if not value:raise AssertionError(label)
   def call(command,*arguments,client=None):
    client=session if client is None else client
@@ -80,7 +84,7 @@ def main():
    number=response['message'].split()[1]
    if not number.isascii() or not number.isdecimal() or str(int(number))!=number or int(number)<=0:raise ValueError('Uncertain submission; inspect response, do not retry')
    if number in submitted:raise ValueError('Duplicate submission identity')
-   submitted.append(number);report['submitted'].append(number)
+   submitted.append(number);report['submitted'].append(number);checkpoint()
    return number
   def queue_event(stage):
    return event(call('RCVDTAQ','DTAQ(ORDPROBE/READY)')['message'],stage,uid)
@@ -144,8 +148,28 @@ def main():
       number=response['message'].split()[1]
       if not number.isascii() or not number.isdecimal() or str(int(number))!=number or int(number)<=0:raise ValueError('Uncertain second submission')
       if number in submitted:raise ValueError('Duplicate second submission identity')
-      numbers.append(number);submitted.append(number);report['submitted'].append(number)
-      wait(lambda:count('READY')==2 and concurrent_overlap([job(n) for n in numbers],uid),'two current native gate workers',8)
+      numbers.append(number);submitted.append(number);report['submitted'].append(number);checkpoint()
+      ready=False;deadline=time.monotonic()+8;startup=time.monotonic()
+      record['startup_samples']=[]
+      while time.monotonic()<deadline:
+       # Observe jobs unconditionally, as in qualified D11F; READY alone must
+       # not short-circuit liveness/failed/queued diagnostics.
+       observed=[job(n) for n in numbers];ready_count=count('READY')
+       record['startup_samples'].append({'elapsed':time.monotonic()-startup,'jobs':observed,'ready_count':ready_count})
+       if concurrent_overlap(observed,uid) and ready_count==2:
+        ready=True;break
+       if any(j['STATE'] in END_STATES for j in observed):break
+       time.sleep(.05)
+      if not ready:
+       record['startup_failure_logs']={}
+       for number in numbers:
+        try:record['startup_failure_logs'][number]=call('DSPJOBLOG',f'JOB({number})')['message']
+        except Exception as error:record.setdefault('startup_log_errors',{})[number]=repr(error)
+       for command,arguments in [('WRKJOBQ',[f'JOBQ({args.jobq})']),('WRKACTJOB',[])]:
+        try:record.setdefault('startup_dispatch_diagnostics',{})[command]=call(command,*arguments)
+        except Exception as error:record.setdefault('startup_dispatch_errors',{})[command]=repr(error)
+       checkpoint()
+       raise TimeoutError('two current native gate workers; states/logs captured, no resubmit or cancellation')
       record['events']=[queue_event('BEGIN'),queue_event('BEGIN')]
       active=[job(n) for n in numbers]
       identities={e['native']:e for e in record['events']}
@@ -171,7 +195,7 @@ def main():
       record['terminal'],record['logs']=terminal(numbers);record['after']=snapshot()
       check('both gate releases consumed exactly once',count('GO')==0)
       race_effect(record,uid);record['result']='PASS'
-      report['steps'].append({'kind':'race','index':len(report['races'])-1})
+      report['steps'].append({'kind':'race','index':len(report['races'])-1});checkpoint()
      finally:
       if blocker is not None:blocker.close()
     for phase in ['BEFORE','AFTER']:
@@ -183,13 +207,19 @@ def main():
       record={'label':label,'phase':phase,'op':operation,'before':snapshot()};report['cuts'].append(record)
       number=submit(operation,phase);record['number']=number
       wait(lambda:count('READY')==1,'known COMMIT boundary',8)
+      gate_observed=time.monotonic()
       record['event']=queue_event(phase);record['active']=job(number)
       live(record['active'],record['event'],uid)
-      record['xid_at_gate']=xid(record['event']['backend']);record['at_gate']=snapshot()
+      record['xid_at_gate']=xid(record['event']['backend'])
       # Only this just-observed, authenticated, submitted worker may be ended.
       # No host signal, service restart, foreign PID or stale job lookup.
-      live(job(number),record['event'],uid)
+      record['control_identity']=job(number)
+      live(record['control_identity'],record['event'],uid)
+      record['control_acknowledged']=False
       call('ENDJOB',f'JOB({number})','OPTION(*IMMED)')
+      record['control_acknowledged']=True
+      record['observed_event_to_control_seconds']=time.monotonic()-gate_observed
+      checkpoint()
       jobs,logs=terminal([number]);record['terminal']=jobs[0];record['log']=logs[number]
       record['xid_after']=xid(record['event']['backend']);record['after']=snapshot()
       cut_effect(record,uid);record['result']='PASS'
@@ -203,7 +233,7 @@ def main():
   except Exception as error:report['error']=repr(error)
   finally:
    if session is not None:session.close()
-   json.dump(report,evidence,indent=2);evidence.write('\n')
+   checkpoint()
  if report['result']!='PASS':raise SystemExit(report.get('error','FAIL'))
 
 if __name__=='__main__':main()

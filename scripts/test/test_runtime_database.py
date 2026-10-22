@@ -451,6 +451,24 @@ def main():
                 entry_env.pop("L400_RUNTIME_FD", None)
                 entry = {"phases": [], "scope": "D11G/H/I current-UID ORDAPP from sources; isolated configured PG/C/CL, no installed/full or concurrency acceptance"}
                 evidence["order_entry"] = entry
+                # No application unit is carried by the generic observers here.
+                # A long external scenario can exceed the unchanged300s idle
+                # socket timeout. Close idle observers deliberately, not by
+                # raising that limit or treating reconnection as a restart.
+                from order_close_observations import runtime_peer
+                entry_peer = runtime_peer(first.socket)
+                for observer in (first, second):
+                    observer.call("STRCMTCTL")
+                    observer.call("ROLLBACK")
+                    observer.close()
+                entry["observer_refresh"] = []
+                def refresh_entry_observers(label):
+                    one, two = connect(), connect()
+                    peers = [runtime_peer(one.socket), runtime_peer(two.socket)]
+                    if any(peer != entry_peer for peer in peers):
+                        raise AssertionError("Observer refresh changed runtime process/identity; not a valid same-process reconnect")
+                    entry["observer_refresh"].append({"after": label, "before": entry_peer, "after_peers": peers, "restart_claimed": False})
+                    return one, two
                 installed = run(str(binaries / "l400-order-entry-demo"), "--source-dir", str(entry_repository / "examples/order_entry"), "--install", env=entry_env)
                 entry["install"] = json.loads(installed.stdout)
                 check("order-entry consolidated sources compile and activate", entry["install"]["status"] == "INSTALLED" and len(entry["install"]["sources"]) == 7)
@@ -463,7 +481,9 @@ def main():
                     if previous is not None:
                         argv += ["--verify-restart", str(previous)]
                     with target.with_suffix(".log").open("x") as log:
-                        result = subprocess.run(argv, env=entry_env, stdout=log, stderr=subprocess.STDOUT, timeout=120)
+                        # Whole sequential scenario includes many independent native calls/snapshots.
+                        # This harness bound does not alter any job/SQL/lock limit.
+                        result = subprocess.run(argv, env=entry_env, stdout=log, stderr=subprocess.STDOUT, timeout=600)
                     entry["phases"].append({"phase": label, "exit": result.returncode, "evidence": str(target)})
                     if result.returncode:
                         raise AssertionError(f"order-entry {label} failed; inspect {target}, no automatic retry")
@@ -471,12 +491,13 @@ def main():
                     check("order-entry " + label + " real lifecycle evidence", report["result"] == "PASS" and report["contract"] == "order-entry-lifecycle-v3")
                     last_entry_evidence = target
                 order_entry_phase("initial")
+                first, second = refresh_entry_observers("initial-lifecycle")
                 if args.order_entry_faults:
                     # Hash only public build artifacts; never database config,
                     # session environment or credentials. Same files on reopen.
                     import hashlib
                     names = [binaries / n for n in ("l400-runtime", "l400-bootstrap", "l400cmd", "l400-order-entry-demo")]
-                    names += [toolchain / n for n in ("c400c", "clc", "libl400.so")]
+                    names += [toolchain / n for n in ("c400c", "clc", "libl400.a")]
                     artifact_hashes = {}
                     for path in names:
                         digest = hashlib.sha256()
@@ -508,14 +529,20 @@ def main():
                         if previous is not None:
                             argv += ["--verify-restart", str(previous)]
                         with target.with_suffix(".log").open("x") as log:
-                            result = subprocess.run(argv, env=entry_env, stdout=log, stderr=subprocess.STDOUT, timeout=240)
+                            # Aggregate40-worker matrix; individual execution/SQL/lock limits stay intact.
+                            result = subprocess.run(argv, env=entry_env, stdout=log, stderr=subprocess.STDOUT, timeout=900)
                         entry["faults"]["phases"].append({"phase": label, "exit": result.returncode, "evidence": str(target)})
                         if result.returncode:
                             raise AssertionError(f"order-entry faults {label} failed; inspect {target}, no retry")
                         report = json.loads(target.read_text())
-                        check("order-entry faults " + label + " candidate evidence", report["result"] == "PASS" and report["contract"] == "order-entry-faults-v1")
+                        check("order-entry faults " + label + " candidate evidence", report["result"] == "PASS" and report["contract"] == "order-entry-faults-v2")
                         last_fault_evidence = target
+                    for observer in (first, second):
+                        observer.call("STRCMTCTL")
+                        observer.call("ROLLBACK")
+                        observer.close()
                     order_entry_fault_phase("initial")
+                    first, second = refresh_entry_observers("initial-fault-matrix")
 
             first.call("CRTPF", "FILE(QGPL/ACCOUNTS)", "FIELDS(ID:CHAR:12,TEAM:CHAR:8,BAL:DEC:31:2)", "KEY(ID)", "UNIQUE(*YES)")
             first.call("CRTPF", "FILE(QGPL/ENTRIES)")

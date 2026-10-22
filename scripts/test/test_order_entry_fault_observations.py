@@ -45,9 +45,10 @@ def proof():
    r={'label':label,'phase':phase,'op':operation,'before':state,'number':str(n),'active':active,
       'event':event(f'{phase}:{n+500}:1000:{n+700}',phase,1000),
       'terminal':{**active,'STATE':'Ended','RESULT':'Signal(9)'},'log':'owned test termination',
+      'control_identity':copy.deepcopy(active),'control_acknowledged':True,
       'xid_at_gate':1 if phase=='BEFORE' else 0,'xid_after':0,'result':'PASS'}
    state=state if phase=='BEFORE' else apply(state,operation)
-   r.update(at_gate=state,after=state);p['cuts'].append(r);p['steps'].append({'kind':'cut','index':index})
+   r.update(after=state);p['cuts'].append(r);p['steps'].append({'kind':'cut','index':index})
    p['jobs'].append(durable(r['terminal']));p['job_logs'][str(n)]=r['log']
  p['snapshot']=state
  return p
@@ -104,6 +105,12 @@ class FaultEvidence(unittest.TestCase):
   with self.assertRaises(ValueError):race_effect(r,1000)
  def test_before_cut_requires_live_write_transaction(self):
   r=self.p['cuts'][0];r['xid_at_gate']=0
+  with self.assertRaises(ValueError):cut_effect(r,1000)
+ def test_gate_stage_cannot_be_relabelled(self):
+  r=self.p['cuts'][0];r['event']['stage']='AFTER'
+  with self.assertRaises(ValueError):cut_effect(r,1000)
+ def test_termination_control_must_be_acknowledged(self):
+  r=self.p['cuts'][0];r['control_acknowledged']=False
   with self.assertRaises(ValueError):cut_effect(r,1000)
  def test_after_cut_requires_commit_finished(self):
   r=self.p['cuts'][9];r['xid_at_gate']=1

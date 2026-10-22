@@ -1,6 +1,7 @@
 # Clientes, artículos y pedidos: circuito D11G/H/I de §8/A04
 
-Código en desarrollo, todavía sin calificación Rust/CL/PostgreSQL. Usa el runtime
+Checkpoint D11K parcial: instalador Rust compilado y32controles C/CL/PostgreSQL
+reales PASS; matriz/reaperturas completas pendientes. Usa el runtime
 autenticado y sus PF/SQL; no crea un backend alternativo. ORDAPP inicia el modelo
 de clientes/artículos/pedidos/stock/movimientos. ORDDEMO y el cierre D11F permanecen
 como circuito calificado independiente; no se debe enviar este inventario al
@@ -179,3 +180,17 @@ jobs/logs y peer nuevo en cada reapertura son condiciones obligatorias de PASS.
 Una reconexión al mismo proceso se rechaza. Esperar que RENT libere la franja,
 compilar/gates y seguir [D11J](../../docs/architecture/D11J-reference-fault-preparation.md).
 No se ejecutó ese wrapper ni se modificaron servicios/seguridad; sin push.
+
+## Estado nativo D11K y franja
+
+[Checkpoint D11K](../../docs/architecture/D11K-native-order-integration.md): build,
+Clippy,1303Rust RC y323offline PASS;32controles nativos secuenciales; un prefijo
+11carreras/16cortes real, sin matriz/reapertura completas. Las notas anteriores
+D11G/H/I/J conservan lo observado en su fecha, no describen el build vigente.
+Contrato de faults ahora v2: identidad/XID/control dentro de la barrera; snapshots
+íntegros antes/después. La nueva captura de arranque conserva WRKJOB/logs incluso
+si READY=0; no tiene aún validación nativa completa. No ampliar tiempos para
+aceptar una muestra sin procesos activos. No es corte durante COMMIT.
+
+Franja liberada a LCC al cerrar este checkpoint; nuevo ensayo en próxima franja,
+sin publicar ni presentar aplicación/ISO/F11 terminadas.

@@ -21,9 +21,16 @@ def main():
               "scope": "Bounded ORDAPP configured PostgreSQL/C/CL test only; no private fallback, global checkpoint, multiUID, RPG/DSPF/PRTF or installed/full acceptance"}
     session = None
     with args.evidence.open("x") as evidence:
+        def checkpoint():
+            # This newly reserved file remains FAIL until the entire phase ends.
+            # Preserve completed observations even if the outer harness dies.
+            evidence.seek(0);json.dump(report,evidence,indent=2)
+            evidence.truncate();evidence.flush()
+        checkpoint()
         def check(label, value):
             report["checks"].append({"label": label, "status": "PASS" if value else "FAIL"})
             print(("PASS " if value else "FAIL ") + label, flush=True)
+            checkpoint()
             if not value: raise AssertionError(label)
         def call(command, *arguments, success=True):
             response = session.call(command, *arguments, succeeds=success, structured=True)
@@ -166,7 +173,7 @@ def main():
         except Exception as error: report["error"]=repr(error)
         finally:
             if session is not None: session.close()
-            json.dump(report,evidence,indent=2);evidence.write("\n")
+            checkpoint()
     if report["result"]!="PASS": raise SystemExit(report.get("error","FAIL"))
 
 if __name__=="__main__": main()
