@@ -4,6 +4,18 @@ Biblioteca Rust y header C independientes del runtime Linux/400. Compilan el
 formato desde DDS, describen sus campos y validan buffers L400TXT1 con decimales
 exactos y espacios finales preservados. [Contrato y límites](../docs/architecture/D07AN-format-record-bindings.md).
 
+`l400-format-bindgen` genera un header C11 por formato con tipo, metadatos,
+inicialización y accesores por nombre; evita escribir offsets a mano.
+[Contrato, ejemplo y prueba C reproducible](../docs/architecture/D07AO-generated-c-records.md).
+Los setters manejan borradores ASCII; llamar al validador antes de consumir un
+registro completo. No agrega semántica decimal distinta de la del modelo Rust.
+
+```sh
+cargo run --manifest-path format_bindings/Cargo.toml --offline --bin l400-format-bindgen -- \
+  --kind dspf --format ITEM --prefix ordapp_item \
+  < examples/order_entry_memory/display.dds > /tmp/ordapp_item.h
+```
+
 Pruebas Rust aisladas:
 
 ```sh

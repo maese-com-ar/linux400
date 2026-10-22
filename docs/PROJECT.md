@@ -1,3 +1,12 @@
+[D07AO](architecture/D07AO-generated-c-records.md) genera declaraciones C11 y
+accesores por formato DSPF/PRTF compilado, eliminando offsets escritos a mano.
+CLI acotado por stdin, headers deterministas, buffers sin truncado y validación
+completa compartida con Rust. PASS: 21 tests Rust, Clippy/formato y 78 controles
+C nativos; rechazo esperado de namespace incompatible. No modifica los modelos
+DSPF/PRTF ni ejecuta runtime/F09, catálogo, jobs, historial, spool o terminal.
+Quedan modelos de archivos compilados, transporte e integración instalada;
+F07/A04/A07 y aceptación ISO/full continúan parciales.
+
 [D07AN](architecture/D07AN-format-record-bindings.md) implementa registros
 tipados DSPF/PRTF y binding C independiente del runtime. Descriptores, esquema
 versionado, buffers completos y decimales exactos; conserva espacios finales y

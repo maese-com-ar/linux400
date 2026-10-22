@@ -1,5 +1,29 @@
 # Punto de reanudación
 
+## D07AO — Declaraciones y accesores C de formatos, 22/10/2026
+
+Base `5a3da2e61b34ec280af53fa2152f311dece93399`, mismo Cloud y worktree independiente.
+[D07AO](../architecture/D07AO-generated-c-records.md) cierra la escritura manual de
+slots del consumidor C: generador determinista de headers por formato, CLI stdin,
+tipos/metadatos, get/set sin truncar e inicialización idéntica al binding Rust.
+La validación decimal completa sigue en el validador real; getters/setters admiten
+borradores. Contratos incompatibles con el mismo prefijo se rechazan al compilar.
+
+PASS: 21 tests Rust del paquete aislado (8 nuevos, 13 regresiones), Clippy,
+formato, build CLI/staticlib y 78 controles C11 enlazados con esa biblioteca.
+Rechazo esperado de dos headers incompatibles con el mismo prefijo PASS.
+El primer fixture C seleccionaba una etiqueta QTY; se corrigió la selección del
+campo DDS y se conservó evidencia del fallo. Las suites DSPF/PRTF/ORDAPP cerradas
+no se repitieron; sus fuentes no cambiaron. Sin ejecución runtime/F09, terminal,
+catálogo instalado, spool, ARM64 ni ISO. Los cinco archivos F09 siguen intactos.
+
+Independientes siguientes: modelo/manifest de archivos compilados y referencias
+de formatos; adaptación pura de eventos/imágenes de pantalla; declaraciones de
+otros lenguajes según sus subconjuntos. Requieren componentes/integración adicional
+fuera de esta tanda: CRTDSPF/CRTPRTF por servicio, CALL con job/historial, aplicación
+persistente y spool. El ensayo F09 detenido no se reintenta ni se reformula.
+Publicación de checkpoints sólo en WIP existente/PR17 draft/develop, sin editar PR.
+
 ## D07AN — Registros tipados y C nativo aislado, 22/10/2026
 
 Base `834a69a7a3072262d1d2123991c91a3bd08269e6`, revalidada por fetch normal.
