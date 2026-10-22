@@ -787,3 +787,142 @@ fn aggregate_named_value_budget_is_checked_before_copying_record_data() {
         }
     }
 }
+
+#[test]
+fn application_validation_runs_before_close_and_keeps_drafts_on_rejection() {
+    let definition = parse(&source()).unwrap();
+    let mut session = Session::new(&definition, plan(), values(), rows(1)).unwrap();
+    finish_number(&mut session);
+    let mut calls = 0;
+    let result = session
+        .submit_with(|candidate| {
+            calls += 1;
+            assert_eq!(candidate.values["NAME"], "Same");
+            assert_eq!(candidate.rows[0].id, "R1");
+            Ok(vec![l400_dspf::FieldError {
+                target: Target::Field("NAME".into()),
+                message: "Choose a different name".into(),
+            }])
+        })
+        .unwrap();
+    assert_eq!(calls, 1);
+    assert!(matches!(result, Outcome::ValidationErrors(_)));
+    assert!(!session.render().closed);
+    assert_eq!(focused(&session), Some(Target::Field("NAME".into())));
+    session.event(Event::Replace("Other".into())).unwrap();
+    let Outcome::Submit(candidate) = session.submit_with(|_| Ok(vec![])).unwrap() else {
+        panic!("corrected candidate")
+    };
+    assert_eq!(candidate.values["NAME"], "Other");
+}
+
+#[test]
+fn typed_errors_prevent_application_validation_from_running() {
+    let definition = parse(&source()).unwrap();
+    let mut session = Session::new(&definition, plan(), values(), rows(1)).unwrap();
+    let result = session
+        .submit_with(|_| panic!("Typed values must pass first"))
+        .unwrap();
+    assert!(matches!(result, Outcome::ValidationErrors(_)));
+    assert!(!session.render().closed);
+}
+
+#[test]
+fn application_failure_preserves_the_open_form_and_current_drafts() {
+    let definition = parse(&source()).unwrap();
+    let mut session = Session::new(&definition, plan(), values(), rows(1)).unwrap();
+    finish_number(&mut session);
+    let before = session.render();
+    assert!(
+        session
+            .submit_with(|_| Err(l400_dspf::DisplayError("Invalid report binding".into())))
+            .is_err()
+    );
+    assert_eq!(session.render(), before);
+    session.event(Event::Replace("Changed".into())).unwrap();
+    assert!(!session.render().closed);
+}
+
+#[test]
+fn application_errors_must_reference_editable_fields_with_valid_messages() {
+    let definition = parse(&source()).unwrap();
+    let mut session = Session::new(&definition, plan(), values(), rows(1)).unwrap();
+    finish_number(&mut session);
+    let mut cases = Vec::new();
+    for target in [
+        Target::Field("TITLE".into()),
+        Target::Field("MISSING".into()),
+    ] {
+        cases.push(vec![l400_dspf::FieldError {
+            target,
+            message: "Error".into(),
+        }]);
+    }
+    for message in [
+        "".into(),
+        "x".repeat(257),
+        "é".into(),
+        "bad\nmessage".into(),
+    ] {
+        cases.push(vec![l400_dspf::FieldError {
+            target: Target::Field("NAME".into()),
+            message,
+        }]);
+    }
+    let duplicate = l400_dspf::FieldError {
+        target: Target::Field("NAME".into()),
+        message: "Error".into(),
+    };
+    cases.push(vec![duplicate.clone(), duplicate]);
+    for errors in cases {
+        let before = session.render();
+        assert!(session.submit_with(|_| Ok(errors)).is_err());
+        assert_eq!(session.render(), before);
+    }
+}
+
+#[test]
+fn successful_application_validation_returns_the_actual_candidate_once() {
+    let definition = parse(&source()).unwrap();
+    let mut session = Session::new(&definition, plan(), values(), rows(1)).unwrap();
+    finish_number(&mut session);
+    let Outcome::Submit(candidate) = session
+        .submit_with(|c| {
+            assert_eq!(c.rows[0].values["NET"], "0.10");
+            Ok(vec![])
+        })
+        .unwrap()
+    else {
+        panic!("validated candidate")
+    };
+    assert_eq!(candidate.values["TITLE"], "View");
+    assert!(session.render().closed);
+    assert!(
+        session
+            .submit_with(|_| panic!("Closed form must not call validator"))
+            .is_err()
+    );
+}
+
+#[test]
+fn application_errors_can_focus_an_off_page_row_without_losing_other_edits() {
+    let definition = parse(&source()).unwrap();
+    let mut session = Session::new(&definition, plan(), values(), rows(5)).unwrap();
+    finish_number(&mut session);
+    session.replace_input(&target("R1", "NET"), "1.10").unwrap();
+    let result = session
+        .submit_with(|_| {
+            Ok(vec![l400_dspf::FieldError {
+                target: target("R5", "NET"),
+                message: "Choose another amount".into(),
+            }])
+        })
+        .unwrap();
+    assert!(matches!(result, Outcome::ValidationErrors(_)));
+    assert_eq!(session.render().page, 3);
+    assert_eq!(focused(&session), Some(target("R5", "NET")));
+    let Outcome::Submit(candidate) = session.submit_with(|_| Ok(vec![])).unwrap() else {
+        panic!("accepted")
+    };
+    assert_eq!(candidate.rows[0].values["NET"], "1.10");
+}

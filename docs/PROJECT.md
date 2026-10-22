@@ -1,3 +1,12 @@
+[D11O](architecture/D11O-ordapp-memory-ui-report.md) compone DSPF y PRTF reales
+en un recorrido ORDAPP con catálogo sintético en memoria: búsqueda exacta,
+subfile, cantidades editables y reporte consistente. Validación de aplicación
+antes del cierre conserva borradores; coeficientes decimales compartidos sin
+float. PASS: 15 integración, 35 DSPF y 33 PRTF, Clippy/formato y demostración.
+Siete coincidencias en tres páginas; cinco líneas, QTY 15, NET 15.55 y dos páginas
+PRTF. No integra terminal, catálogo, productores nativos, SQL, jobs, historial o
+spool. CRTDSPF/CRTPRTF/transporte/bindings faltan; F09 sigue detenido sin ejecutar.
+
 [D07AM](architecture/D07AM-dspf-subfiles.md) incorpora formatos DSPF aislados,
 campos I/O/B, borradores validados, imágenes 24×80/27×132 y subfiles por ID con
 selección, páginas, foco y entrada de datos. Reutiliza parser/tipos/decimales PRTF;

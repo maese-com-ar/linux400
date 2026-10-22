@@ -112,6 +112,22 @@ impl Field {
         }
         Ok(())
     }
+    /// Exact scaled coefficient, using this validated field's precision/scale.
+    pub fn decimal_value(&self, value: &str) -> Result<i128, RenderError> {
+        let DataType::Decimal { precision, scale } = self.kind else {
+            return Err(RenderError("Field is not decimal".into()));
+        };
+        decimal::decode(value, precision, scale)
+    }
+    /// Convert a scaled coefficient without rounding or exceeding this field.
+    pub fn decimal_text(&self, coefficient: i128) -> Result<String, RenderError> {
+        let DataType::Decimal { scale, .. } = self.kind else {
+            return Err(RenderError("Field is not decimal".into()));
+        };
+        let text = decimal::encode(coefficient, scale);
+        self.validate_value(&text)?;
+        Ok(text)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

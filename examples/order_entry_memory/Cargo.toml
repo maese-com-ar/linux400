@@ -1,0 +1,12 @@
+[package]
+name = "l400-ordapp-memory"
+version = "0.1.0"
+edition = "2024"
+description = "In-process ORDAPP display/report integration over synthetic data"
+publish = false
+
+[dependencies]
+l400-dspf = { path = "../../dspf_compiler" }
+l400-prtf = { path = "../../prtf_compiler" }
+
+[workspace]

@@ -753,3 +753,36 @@ fn repeated_rendering_is_deterministic_and_keeps_inputs_unchanged() {
     assert_eq!(first, second);
     assert_eq!(rows, original);
 }
+
+#[test]
+fn typed_decimal_bridge_keeps_exact_coefficients_and_field_precision() {
+    let definition = parse(&source(18, 2, 31)).unwrap();
+    let amount = definition.formats()["DETAIL"]
+        .fields()
+        .iter()
+        .find(|f| f.name() == Some("AMOUNT"))
+        .unwrap();
+    let coefficient = amount.decimal_value("9999999999999999.99").unwrap();
+    assert_eq!(coefficient, 999999999999999999_i128);
+    assert_eq!(
+        amount.decimal_text(coefficient).unwrap(),
+        "9999999999999999.99"
+    );
+    assert!(amount.decimal_text(coefficient + 1).is_err());
+    assert!(amount.decimal_value("-0.00").is_err());
+    assert_eq!(amount.decimal_text(0).unwrap(), "0.00");
+}
+
+#[test]
+fn decimal_bridge_rejects_non_decimal_fields_and_extreme_coefficients() {
+    let definition = parse(&source(6, 2, 10)).unwrap();
+    let character = &definition.formats()["DETAIL"].fields()[0];
+    assert!(character.decimal_value("1").is_err());
+    assert!(character.decimal_text(1).is_err());
+    for generated in definition.formats()["HEADER"].fields() {
+        assert!(generated.decimal_text(1).is_err());
+    }
+    let amount = &definition.formats()["DETAIL"].fields()[1];
+    assert!(amount.decimal_text(i128::MIN).is_err());
+    assert!(amount.decimal_text(i128::MAX).is_err());
+}

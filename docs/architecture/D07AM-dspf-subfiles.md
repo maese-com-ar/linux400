@@ -73,6 +73,12 @@ Un campo de salida o destino inexistente devuelve error sin cambiar datos.
 - Una sesión cerrada permite inspeccionar su imagen; rechaza eventos/ediciones
   posteriores. La salida válida tampoco modifica datos del llamador.
 
+[D11O](D11O-ordapp-memory-ui-report.md) añade `Session::submit_with`: validación
+de aplicación después de los tipos y antes de cerrar. Rechazos por campo mantienen
+borradores editables y enfocan la primera fila afectada. Errores del validador o
+de preparación del informe no cierran la sesión. El validador es puro y recibe
+un candidato completo; no debe ejecutar efectos externos.
+
 `Frame` contiene líneas de ancho/alto exactos, regiones con uso, foco, selección y
 error, posición de cursor y número/cantidad de páginas. No emite escapes ANSI ni
 lee teclado. Un subfile vacío informa página 0 de 0; no inventa una fila vacía.

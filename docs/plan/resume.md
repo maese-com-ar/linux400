@@ -1,5 +1,37 @@
 # Punto de reanudación
 
+## D11O — Recorrido ORDAPP con DSPF/PRTF en memoria, 22/10/2026
+
+Base Cloud `82c902e0fd3b6924182ad43d9521481792270749`, misma rama WIP y checkout
+independiente. [Contrato](../architecture/D11O-ordapp-memory-ui-report.md) y
+[ejemplo reproducible](../../examples/order_entry_memory/README.md). Se contrastó
+con F07/F11/§8: los componentes anteriores estaban separados; el visor de capturas
+no ejecuta el flujo de búsqueda/edición/informe. No se duplicó ni modificó ese visor.
+
+Nuevo crate local l400-ordapp-memory usa los parsers/modelos DSPF y PRTF reales.
+Catálogo sintético inmutable, búsqueda exacta, navegación por IDs, QTY editable,
+validación de tipo/negocio y reporte con sumas verificadas. Se agrega submit_with
+a DSPF para validar antes de cerrar, conservando borradores al rechazar una
+cantidad; errores del componente dejan el formulario abierto. PRTF comparte
+coeficientes escalados tipados para calcular precio×cantidad sin parser duplicado.
+Bindings de nombres/tipos/usos se comprueban antes de abrir el formulario.
+
+PASS aislado Rust 1.99.1: 15 integración en proceso, 35 DSPF y 33 PRTF (83 total),
+Clippy all-targets de los tres crates, formato y ejemplo. Las mismas entradas
+de código se conservaron entre esas verificaciones; no repetir suites sin cambio.
+Demostración: siete artículos Same, tres páginas DSPF, QTY=-1 rechazado en A4 y
+corregido; selección de cinco líneas con cantidades 2/1/3/4/5, total QTY 15 y
+NET 15.55, dos páginas PRTF. Se probaron exactitud más allá de f64, overflow
+DEC18:2 antes del cierre, inactivos, grupo vacío, cancelación y fuentes incompatibles.
+
+No crea pedidos persistentes, stock, SQL/LF, jobs, spool o historial, ni maneja
+terminal real. Los cinco archivos F09 permanecen separados, sin ejecutar o
+reintentar. Sin accesos 403 nuevos, permisos/host/credenciales, backups o CI.
+Próximo enlace requiere componentes no implementados: CRTDSPF/CRTPRTF y catálogo,
+transporte de pantalla y bindings de productores (RPG también pendiente). La
+calificación completa por runtime tocaría el circuito de historial F09 detenido;
+no se inicia automáticamente. G07/G11/A04/A07 completos siguen abiertos.
+
 ## D07AM — DSPF/subfiles aislados, 22/10/2026
 
 Base Cloud `d908a2be99ba3ec898e1fc0363a1957948f5be4e`, misma WIP y checkout

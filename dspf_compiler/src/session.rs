@@ -414,6 +414,55 @@ impl<'a> Session<'a> {
         self.closed = true;
     }
 
+    fn reject_submission(&mut self, errors: Vec<FieldError>) -> Result<Outcome, DisplayError> {
+        if errors.is_empty() || errors.len() > 65536 {
+            return Err(fail("Validation requires 1-65536 field errors"));
+        }
+        let mut targets = BTreeSet::new();
+        for error in &errors {
+            if !self.resolve(&error.target)?.0.usage.editable() {
+                return Err(fail("Validation errors must target an editable field"));
+            }
+            if !targets.insert(&error.target)
+                || error.message.is_empty()
+                || error.message.len() > 256
+                || !error.message.bytes().all(|b| (32..=126).contains(&b))
+            {
+                return Err(fail(
+                    "Validation requires unique targets and printable ASCII messages of 1-256 characters",
+                ));
+            }
+        }
+        self.focus(errors[0].target.clone())?;
+        self.errors = errors;
+        Ok(Outcome::ValidationErrors(self.errors.clone()))
+    }
+
+    /// Run pure application validation before closing a typed, complete form.
+    /// Field errors keep drafts editable; an application error leaves it open.
+    pub fn submit_with(
+        &mut self,
+        validator: impl FnOnce(&Submission) -> Result<Vec<FieldError>, DisplayError>,
+    ) -> Result<Outcome, DisplayError> {
+        self.ensure_open()?;
+        let errors = self.validate();
+        if !errors.is_empty() {
+            return self.reject_submission(errors);
+        }
+        let candidate = Submission {
+            values: self.values.clone(),
+            rows: self.rows.clone(),
+            selected_id: self.selected.map(|i| self.rows[i].id.clone()),
+        };
+        let errors = validator(&candidate)?;
+        if !errors.is_empty() {
+            return self.reject_submission(errors);
+        }
+        self.errors.clear();
+        self.closed = true;
+        Ok(Outcome::Submit(candidate))
+    }
+
     pub fn event(&mut self, event: Event) -> Result<Outcome, DisplayError> {
         self.ensure_open()?;
         match event {
@@ -469,19 +518,7 @@ impl<'a> Session<'a> {
             | Event::PageDown
             | Event::Home
             | Event::End => self.navigate(&event)?,
-            Event::Enter => {
-                self.errors = self.validate();
-                if !self.errors.is_empty() {
-                    self.focus(self.errors[0].target.clone())?;
-                    return Ok(Outcome::ValidationErrors(self.errors.clone()));
-                }
-                self.closed = true;
-                return Ok(Outcome::Submit(Submission {
-                    values: self.values.clone(),
-                    rows: self.rows.clone(),
-                    selected_id: self.selected.map(|i| self.rows[i].id.clone()),
-                }));
-            }
+            Event::Enter => return self.submit_with(|_| Ok(Vec::new())),
             Event::Function(1) => {
                 let message = if let Some(target) = &self.focus {
                     let field = self.resolve(target)?.0;

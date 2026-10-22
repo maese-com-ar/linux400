@@ -77,6 +77,11 @@ la altura declarada; sus líneas no conservan espacios finales. `Report::text()`
 termina cada página con LF y separa páginas con FF seguido de LF. No entrega esos
 bytes a ningún destino externo.
 
+La integración [D11O](D11O-ordapp-memory-ui-report.md) comparte coeficientes
+tipados mediante `Field::decimal_value` y `decimal_text`. Ambos usan la precisión
+y escala del campo compilado; rechazan tipos no decimales y overflow. No añaden
+un parser monetario ni redondeo en la aplicación.
+
 ## Ejemplo y verificación aislada
 
 `prtf_compiler/examples/ordapp.dds` define HEADER, DETAIL y TOTAL. El ejemplo

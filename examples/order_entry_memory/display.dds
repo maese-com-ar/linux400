@@ -1,0 +1,22 @@
+     A          R QUERY
+     A                                  1  1'ORDAPP - SELECCION EN MEMORIA'
+     A                                  3  1'Nombre:'
+     A            NAME          64A  B  3 10
+     A                                 25  1'Enter=buscar nombre exacto   F3=salir   F12=cancelar'
+     A          R BROWSE
+     A                                  1  1'ORDAPP - EDITAR CANTIDADES / SIN EFECTOS OPERATIVOS'
+     A                                  3  1'Nombre:'
+     A            NAME          64A  O  3 10
+     A            COUNT         30A  O  4  1
+     A                                  5  1'ID'
+     A                                  5 13'NOMBRE'
+     A                                  5 80'PRECIO'
+     A                                  5 93'QTY'
+     A                                  5108'ACT'
+     A                                 25  1'QTY 0=excluir   Flechas/PgUp/PgDn=filas   Enter=informe   F12=buscar   F3=salir'
+     A          R ITEM
+     A            ID            10A  O  1  1
+     A            NAME          64A  O  1 13
+     A            PRICE          8S 2O  1 80
+     A            QTY           10S 0B  1 93
+     A            ACTIVE         1A  O  1108
