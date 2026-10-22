@@ -1,4 +1,4 @@
-"""Read-only lookup evidence contract. Never opens a runtime or compiles code."""
+"""ORDAPP page protocol and terminal presentation of captured search results."""
 import json
 import re
 
@@ -59,3 +59,125 @@ def parse_output(text,query):
  if footer['more'] and (not rows or len(rows)!=query['limit']):raise ValueError('Invalid lookahead claim')
  if footer['after']!=expected:raise ValueError('Invalid continuation')
  return {'rows':rows,'page':footer}
+
+
+# Presentation of a complete, already captured page. These functions are pure.
+TITLES = {"C": "Clientes", "A": "Articulos", "O": "Pedidos"}
+COLUMNS = {
+    "C": [("id", "ID"), ("name", "NOMBRE"), ("active", "ACTIVO"), ("rev", "REV")],
+    "A": [("id", "ID"), ("name", "NOMBRE"), ("price", "PRECIO"),
+          ("active", "ACTIVO"), ("rev", "REV")],
+    "O": [("id", "ID"), ("cid", "CLIENTE"), ("net", "NETO"),
+          ("lines", "LINEAS"), ("state", "ESTADO"), ("rev", "REV")],
+}
+MAX_VIEW_INPUT = 65536
+NAME_WIDTH = 32
+
+
+def next_command(query, page):
+    """Return the next CALL text, or None at the end of the group."""
+    if not page["more"]:
+        return None
+
+    def literal(value):
+        return "'" + value.replace("'", "''") + "'"
+
+    values = [query["type"], query["key"], page["after"], str(query["limit"])]
+    return "CALL PGM(ORDAPP/FINDRUN) PARM(" + " ".join(map(literal, values)) + ")"
+
+
+def render_page(text, kind, key, after="", limit="10"):
+    """Validate the entire captured page before producing its terminal view."""
+    if not isinstance(text, str) or len(text) > MAX_VIEW_INPUT:
+        raise ValueError("La salida capturada debe tener hasta 65536 caracteres")
+    if text.lstrip().startswith("{"):
+        captured = json.loads(text, object_pairs_hook=unique_object)
+        if (not isinstance(captured, dict) or type(captured.get("version")) is not int
+                or captured["version"] != 1 or captured.get("code") != "CPF0000"
+                or not isinstance(captured.get("message"), str)):
+            raise ValueError("La captura JSON debe ser una respuesta version 1 exitosa con message")
+        text = captured["message"]
+    query = request(kind, key, after, limit)
+    result = parse_output(text, query)
+    kind = query["type"]
+    group = "cliente" if kind == "O" else "nombre exacto"
+    lines = [TITLES[kind] + " | " + group + ": " + json.dumps(query["key"], ensure_ascii=True)]
+    if query["after"]:
+        lines.append("Despues del ID: " + query["after"])
+    lines.append("Filas: " + str(len(result["rows"])) + " | Limite: " + str(query["limit"]))
+    if not result["rows"]:
+        lines.append("Sin resultados para esta consulta.")
+    else:
+        columns = COLUMNS[kind]
+        cells = []
+        shortened = False
+        for row in result["rows"]:
+            values = []
+            for field, _ in columns:
+                value = row[field]
+                if field == "name" and len(value) > NAME_WIDTH:
+                    value = value[:NAME_WIDTH - 3] + "..."
+                    shortened = True
+                values.append(value)
+            cells.append(values)
+        widths = [max(len(title), *(len(row[i]) for row in cells))
+                  for i, (_, title) in enumerate(columns)]
+        numeric = {"price", "net", "lines", "rev"}
+
+        def aligned(values):
+            return "  ".join(value.rjust(width) if field in numeric else value.ljust(width)
+                             for (field, _), value, width in zip(columns, values, widths)).rstrip()
+
+        lines.extend([aligned([title for _, title in columns]),
+                      "  ".join("-" * width for width in widths)])
+        lines.extend(aligned(row) for row in cells)
+        if shortened:
+            lines.append("NOMBRE abreviado; el valor completo aparece en la clave del grupo.")
+    continuation = next_command(query, result["page"])
+    if continuation:
+        lines.extend(["Hay mas resultados. Continuar despues del ID: " + result["page"]["after"],
+                      "Siguiente consulta:", continuation])
+    else:
+        lines.append("Fin de los resultados del grupo.")
+    return "\n".join(lines) + "\n"
+
+
+def main(argv=None, *, input_stream=None, output_stream=None, error_stream=None):
+    """Format stdin only; the suggested continuation is displayed as text."""
+    import argparse
+    import contextlib
+    import sys
+
+    input_stream = sys.stdin if input_stream is None else input_stream
+    output_stream = sys.stdout if output_stream is None else output_stream
+    error_stream = sys.stderr if error_stream is None else error_stream
+    parser = argparse.ArgumentParser(
+        prog="ordapp-search-view",
+        description="Presenta una pagina ORDSEARCH guardada, en texto o respuesta JSON, "
+                    "y su continuacion por ID.",
+        epilog="Ejemplo: python3 scripts/test/order_entry_search_support.py "
+               "--type C --key Same --limit 20 < salida.txt")
+    parser.add_argument("--type", choices=["C", "A", "O"], required=True, dest="kind",
+                        help="C: clientes; A: articulos; O: pedidos de un cliente")
+    parser.add_argument("--key", required=True, help="Nombre exacto o ID de cliente consultado")
+    parser.add_argument("--after", default="", help="ID exclusivo usado para esta pagina")
+    parser.add_argument("--limit", default="10", help="Limite de esta consulta, entero canonico 1-20")
+    with contextlib.redirect_stdout(output_stream), contextlib.redirect_stderr(error_stream):
+        try:
+            args = parser.parse_args(argv)
+        except SystemExit as status:
+            return int(status.code)
+    try:
+        # Reject bad parameters before reading a potentially interactive stream.
+        request(args.kind, args.key, args.after, args.limit)
+        text = input_stream.read(MAX_VIEW_INPUT + 1)
+        view = render_page(text, args.kind, args.key, args.after, args.limit)
+    except ValueError as error:
+        error_stream.write("Entrada invalida: " + str(error) + "\n")
+        return 2
+    output_stream.write(view)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

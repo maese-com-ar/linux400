@@ -258,3 +258,19 @@ C nativos y PG/reaperturas preparados, no corridos. Para futura integración usa
 runtime dedicado nuevo, instalar --with-search y el probe con --prepare-fixture;
 --verify-restart sólo compara un PASS previo desde un proceso nuevo. No ejecutar
 pruebas C/discovery ni builds sin franja. Sin nueva aceptación F11/ISO/full/RPG.
+
+## Presentación de resultados guardados
+
+El [formateador de páginas](../../docs/ordapp-search-view.md) muestra la búsqueda
+ORDAPP como tabla de clientes, artículos o pedidos, con importes exactos y
+continuación por ID. Acepta líneas ORDSEARCH o el JSON de respuesta capturado.
+
+```sh
+python3 scripts/test/order_entry_search_support.py \
+  --type C --key Same --limit 20 < salida.txt
+```
+
+Usar los mismos tipo, clave, límite y AFTER de la consulta guardada. La vista
+indica el siguiente ID y muestra el CALL correspondiente como texto, o el final
+del grupo. Para otra página, pasar su captura y `--after <ID>`. `--help` contiene
+las opciones; el protocolo mantiene igualdad de grupo y continuación exclusiva.
