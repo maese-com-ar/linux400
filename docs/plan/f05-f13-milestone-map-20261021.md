@@ -102,3 +102,17 @@ ni publicar. Corregir/ensayar sólo dentro de este circuito antes de ampliar UI.
 
 Checkpoint D11K: franja liberada a LCC sin procesos pesados propios; siguiente
 ensayo nativo espera nueva asignación. No publicación mientras integración incompleta.
+
+## Cierre D11N en Cloud22/10
+
+Búsqueda LF real de la aplicación de referencia calificada sobre PG17.11 y SDK
+release propio, no sólo sintaxis: tres LF, default7/with-search9, grupos exactos,
+páginas/AFTER y unidad/cursor del llamador;35controles/once casos conservados en
+3reaperturas con peers distintos.1303Rust/378offline y RC compuesto PASS.
+Los siete escritores D11M siguen exactos; no recontar11races/18cuts de18.6 como
+ensayo Cloud nuevo. El próximo faltante de integración sigue siendo recuperación
+coordinada y experiencia RPG/DSPF, no otra variante de búsqueda. Registrar además
+la brecha F09 observada al cortar durante publicación de historial interactivo:
+el fixture ahora exige cierres durables para sus cortes quiescentes; el runtime
+conserva rechazo de entradas inesperadas, no hay reparación/adopción automática.
+ISO/full/ARM64/multiUID/Oracle/debug8s y demás filas continúan abiertas.

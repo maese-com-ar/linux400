@@ -1,3 +1,13 @@
+[D11N](architecture/D11N-reference-lf-search.md) califica SEARCH/FINDRUN y tres LF
+ORDAPP en Cloud release:1303Rust/378offline (incluye17C/RPC),build/Clippy/formato/PTY
+PASS y RC compuesto4,503s. C/CL/PostgreSQL17.11:35controles iniciales/once casos,
+41por reapertura orderly/runtimecrash/databasecrash, siete artefactos congelados,
+8PF/21IDs y cuatro peers distintos. Páginas20+lookahead/AFTER, quoting/duplicados,
+cursor y transacción del llamador conservados. No se recontó D11M11races/18cuts
+ni se certificó PG18.6 aquí. Fixture Rust corrige frontera de cierre durable antes
+de SIGKILL; crash durante publicación interactiva sigue abierto. No ISO/full,
+debug8s/ARM64/Oracle/multiUID o recovery global. Sin nuevo bundle o copia SDK.
+
 [D11A](architecture/D11A-order-close-application.md) agrega un kit de cierre de
 órdenes e importador autenticado desde cuatro fuentes catalogadas. Compila C,
 COBOL con copybook explícito y driver CL, ejecuta batch y publica informe decimal

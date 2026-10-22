@@ -147,3 +147,10 @@ restauración en cierre Cloud. El
 [mapa actualizado](f05-f13-milestone-map-20261021.md) compara los nueve circuitos
 y prioriza persistencia/recuperación tras este kit. Subconjunto de aplicación
 F11, no PF/SQL de negocio, stock transaccional, RPG/DSPF/PRTF ni aceptación ISO/full.
+
+[D11N](../architecture/D11N-reference-lf-search.md) ya calificado en Cloud release:
+SEARCH/FINDRUN C/CL con tres LF/PG17.11, once casos de páginas y tres reaperturas
+quiescentes,8PF/21IDs y siete artefactos congelados.1303Rust/378offline/RC compuesto
+PASS; sin recontar carreras/cortes D11M18.6 ni afirmar ISO/full. La carrera de cierre
+de historial del fixture quedó explicitada; crash durante su publicación continúa
+como brecha F09. Código GitHub prioritario, sin nuevo bundle repetitivo.

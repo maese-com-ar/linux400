@@ -82,7 +82,14 @@ impl Runtime {
         BufReader::new(self.child.stdout.take().unwrap())
             .read_line(&mut ready)
             .unwrap();
-        assert!(ready.contains("runtime ready"), "{ready}");
+        assert!(
+            ready.contains("runtime ready"),
+            "{ready}; interactive entries: {:?}",
+            std::fs::read_dir(self.root.join(".interactive-logs")).map(|entries| entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.file_name())
+                .collect::<Vec<_>>())
+        );
     }
 
     fn connect(&self) -> Client {
@@ -913,8 +920,34 @@ fn source_members_preserve_text_reject_stale_writes_and_survive_restart() {
             .message
             .contains("Balance definition")
     );
+    // Closing a socket does not acknowledge the service's durable history
+    // closure. This source-persistence test cuts an idle runtime, not an
+    // interactive-history atomic write; keep that boundary observable.
+    let session_ids =
+        [&mut first, &mut second].map(|client| call(client, "SESSION").session.unwrap().job_id);
     drop(first);
     drop(second);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let closed = session_ids.iter().all(|id| {
+            let path = runtime
+                .root
+                .join(".interactive-logs")
+                .join(format!("{id}.json"));
+            std::fs::read(path)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+                .is_some_and(|history| history["closure"] == true)
+        });
+        if closed {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Interactive session closure was not persisted"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
     runtime.crash_and_restart();
     let document = source_document(&mut runtime.connect(), "QGPL/QDDSSRC", "BALANCE", None);
     assert!(document.succeeded(), "{}", document.message);

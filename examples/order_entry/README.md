@@ -1,9 +1,25 @@
 # Clientes, artículos y pedidos: circuito D11G/H/I de §8/A04
 
-D11N añade búsqueda LF C/CL y --with-search en fuentes, todavía sin compilar ni
-calificar. D11M cd00e04 publicado conserva la calificación del kit anterior;
-no usar su ejecutable antiguo para probar el nuevo flag. Ver el contrato nuevo
-[D11N](../../docs/architecture/D11N-reference-lf-search.md).
+D11N está calificado en Codex Cloud release: build/Rust1.99.1,1303Rust,
+378offline (incluye17contratos SEARCH), C/CL/PostgreSQL17.11 real y tres
+reaperturas quiescentes PASS. --with-search instala SEARCH/FINDRUN y tres LF;
+preflight compilados default7 y opcional9 PASS. Ver
+[D11N](../../docs/architecture/D11N-reference-lf-search.md) y su runner reproducible:
+
+```sh
+python3 scripts/test/test_order_search_local.py \
+  --bin-dir /ruta/al/sdk-release \
+  --postgres-bin-dir /ruta/a/postgresql/bin \
+  --evidence-dir /ruta/nueva/de/evidencia
+```
+
+El runner usa procesos propios y una base nueva por socket Unix privado, sin
+Docker, /proc, instalación o configuración de servicios del host. Congela siete
+artefactos, compara LF con SQL y guarda once páginas/casos antes de reaperturas
+orderly/runtimecrash/databasecrash. Al pasar elimina su fixture. Los cortes esperan
+cierre durable de sesiones: no certifican el crash durante publicación de historial,
+transacciones en vuelo, potencia, migración, ISO/full o debug. La versión17.11
+Cloud no sustituye la evidencia18.6 de D11M.
 
 Resultado vigente D11M:32controles C/CL/PostgreSQL,11carreras,18cortes y
 tres reaperturas reales PASS con SDK release/UID1000; RC all PASS1303Rust/166,363s, sin instalación.
@@ -20,7 +36,7 @@ de pedidos/estado terminal), importa C/CL y activa ORDRUN al final. No adopta
 bibliotecas, reemplaza objetos o reintenta instalaciones parciales. Un fallo
 conserva los objetos parciales para inspección; no hay rollback global del instalador.
 
-## Operación prevista, pendiente de ejecutar nativamente
+## Operación del kit
 
 ```text
 CALL PGM(ORDAPP/ORDRUN) PARM(O1 C1 0 'TAPE:7,NUT:2')

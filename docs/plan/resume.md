@@ -1,5 +1,39 @@
 # Punto de reanudación
 
+## D11N — Calificación Cloud release de búsqueda LF, 22/10/2026
+
+Remoto `87e6b97ff3cbc4634d83efd527e9fd4528d5bf03` verificado por fetch normal;
+checkout codex/cloud-tested-20261020 actualizado por fast-forward, sin reset/clean.
+Los11archivos staged de reconstructed-functional quedan intactos: sus bloques
+están contenidos salvo schema53 superado por87; sólo sessions.rs coincide completo.
+No reaplicar ni descartar snapshots distintos por una equivalencia parcial.
+
+[D11N](../architecture/D11N-reference-lf-search.md) ya compila en Cloud release:
+Rust1.99.1/lock existente, build normal286,280s,1303Rust/378offline/Clippy/formato/PTY
+PASS. RC compuesto4,503s con core congelado; eBPF opcional sin bpf-linker e ISO
+instalada no ejecutados. C/RPC17 incluido en378. Kit default7/opcional9 y C/CL/PG17.11
+real PASS,35controles iniciales/once casos y41por cada una de tres reaperturas.
+Wrapper19controles/24,449s; no sumar repetición como casos nuevos. LF coincide con
+SQL, preserva8PF/21IDs, cursor/unidad externa y11casos tras peers21839→22033→22064→22105.
+Siete SDK congelados sin copia nueva; fixture privada eliminada tras PASS.
+D11M mantiene sus11carreras/18cortes sobre escritores idénticos, sin recontarlos.
+
+Fallo inicial Rust preservado: fuente reiniciada antes de observar cierre durable
+interactivo, `Unexpected interactive history entry`. Focal pasó pero no se adoptó
+como arreglo. Barrera explícita de cierres en el fixture de fuentes y runner nuevo,
+sin borrar/adoptar staging o cambiar el runtime/seguridad; SIGKILL y checks originales
+conservados. Crash durante publicación del historial sigue pendiente F09, no
+presentarlo como corregido por pasar cortes quiescentes. PG17.11 de este Cloud
+es distinto de18.6 D11M; no rootfs/ISO/full/debug8s/ARM64/Oracle/multiUID/soak.
+
+Se retiró sólo un history.bundle extraído byte-idéntico a su miembro canónico
+comprimido conservado, mediante lease/flock/journal;55.468.032bytes netos workspace.
+Código/historia/evidencia/índices intactos, cero bundles nuevos. El reinicio ya había
+vaciado temporales antiguos de /tmp: no atribuirlos a una limpieza nuestra.
+Rust/PG se prepararon en /tmp sin tocar defaults/servicios/cuentas del host.
+Publicación sólo en WIP/PR17draft/develop tras gates/SHA/cuotas; resultado en cierre
+Cloud. Sin Andrex, force/merge/tags/release/deploy o CI nuevo/manual.
+
 ## D11N — Búsqueda LF C/CL implementada, sin compilar/calificar22/10/2026
 
 [D11N](../architecture/D11N-reference-lf-search.md) parte de D11M cd00e04 ya

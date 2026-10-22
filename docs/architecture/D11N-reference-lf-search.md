@@ -1,11 +1,60 @@
-# D11N — Búsqueda LF de ORDAPP implementada, sin calificar22/10/2026
+# D11N — Consulta LF de ORDAPP calificada en Cloud release, 22/10/2026
 
-Base D11M cd00e0460acd79e94c3df19f97d79e71d5627b57 publicada y conservada con
-bundle/SDK/evidencias independientes. Este incremento cambia el instalador y
-añade búsqueda C/CL; no hereda la calificación de sus nuevos artefactos. Los siete
-fuentes de escritores D11G/H/I quedan exactos respecto de d143528. Sin cambios
-core/ABI/CMD/protocolo/Cargo/locks, permisos, servicios, seguridad o credenciales.
-LCC mantiene la franja pesada: no compiladores ni integración en este bloque.
+Entrada remota `87e6b97ff3cbc4634d83efd527e9fd4528d5bf03`, verificada con fetch
+normal y fast-forward en el Cloud existente. D11M `cd00e046` conserva su
+calificación anterior; no se adoptaron sus binarios como si incluyeran SEARCH.
+Los siete escritores C/CL siguen byte-idénticos a `d143528`. No cambian core
+productivo, ABI, CMD, formatos, locks, servicios del host o seguridad.
+
+## Calificación ejecutada en este Cloud
+
+Build userspace release normal con Rust1.99.1, locked/offline, lib/bins/examples,
+workspace sin eBPF y jobs1 PASS286,280s. Formato, Clippy release all-targets,
+1303Rust,378pruebas offline Python/C-RPC y PTY real PASS. Las378 incluyen los
+17contratos SEARCH C/RPC; no se suman otra vez. RC compuesto: core congelado más
+doctests, stubs, DDS, smokes, soporte y backup/upgrade PASS4,503s. QEMU instalación
+y eBPF opcional no ejecutados; falta bpf-linker. No es aceptación ISO/full/debug.
+
+Nuevo runner reproducible [test_order_search_local.py](../../scripts/test/test_order_search_local.py):
+usa SDK precompilado y PostgreSQL local suministrado, crea una base y namespace
+nuevos, compila C/CL reales y ejecuta el probe existente sin cambiar sus oráculos.
+No instala software, usa Docker ni consulta /proc; controla sólo hijos propios.
+La preparación Cloud extrajo paquetes Debian17.11 verificados con metadata
+firmada y SHA, en /tmp, sin instalar servicios o cuentas del host. Rust1.99.1
+se preparó también en /tmp sin cambiar el default del host. PostgreSQL17.11 de
+este ensayo es distinto de PostgreSQL18.6 usado por D11M en Andrex.
+
+- PASS19controles del wrapper,24,449s: preflight compilado7/default y9/with-search,
+  importación autenticada y tres reaperturas con artefactos congelados.
+- PASS35controles iniciales del probe: tres LF/base/claves,11casos de páginas,
+  22nombres duplicados, quoting, inactivos/estados terminales, lookahead20+1,
+  AFTER, cursor preexistente, cambios propios y unidad exterior sin COMMIT.
+  Cada consulta compara contra SQL del PF y conserva ocho PF/21IDs.
+- PASS41controles en cada reapertura de los mismos11casos, sin contarlos como
+  capacidades nuevas: orderly, runtime SIGKILL y postmaster SIGKILL/reinicio.
+  Peers SO_PEERCRED21839→22033→22064→22105, UID/GID1000 constantes y únicos.
+  Postmaster21814→22095; SIGKILL confirmado con salida-9. El runtime se detiene
+  antes del corte de DB: no es caída con transacción SQL activa ni corte en vuelo.
+- Siete artefactos reales, bytes/modos/SHA idénticos antes/después. No copia SDK
+  adicional ni bundle nuevo. La fixture sintética se eliminó después de guardar
+  evidencias y cerrar ambos procesos propios.
+
+### Fallo inicial y frontera de los cortes
+
+La primera corrida Rust falló al reiniciar la prueba de persistencia de fuentes:
+`Unexpected interactive history entry`. La repetición focalizada pasó y no se
+aceptó como arreglo. El fixture cerraba sockets y cortaba el proceso sin observar
+el cierre durable del historial. La escritura atómica usa staging no JSON y el
+arranque lo rechaza deliberadamente si queda pendiente; ese mecanismo se infiere
+del código y el fixture nuevo, sin atribuir un nombre no capturado al fallo inicial.
+
+La prueba Rust ahora observa los dos cierres persistidos antes del SIGKILL,
+con timeout y aserción; conserva todos los checks de fuentes/revisión/reinicio.
+El runner PG observa también cierres durables antes de cada corte. Se añadió
+inventario al diagnóstico de arranque fallido. No se ignoraron archivos,
+reparó/adoptó staging, bajó seguridad o alteró el runtime. La segunda corrida
+completa PASS1303Rust/Clippy/formato. El crash DURANTE publicación del historial
+interactivo sigue pendiente en F09; estos cortes son quiescentes.
 
 ## Contrato funcional
 
@@ -52,12 +101,11 @@ incierto se informa y no se reintenta ni se infiere ownership/cierre.
 --with-search selecciona nueve fuentes (4C/5CL) y añade tres LF más dos PGM:
 21objetos frente a16 del kit predeterminado. El modo predeterminado conserva sus
 siete fuentes/ocho PF y escrituras existentes; el JSON declara with_search y
-search_driver. La ayuda fuente del instalador incluye el nuevo flag; aún no se
-compiló ese ejecutable. --install exige NUEVA ORDAPP y conserva instalación parcial;
+search_driver. El ejecutable release compilado incluye el nuevo flag y pasó ambos preflight. --install exige NUEVA ORDAPP y conserva instalación parcial;
 no migra/adopta un namespace D11M existente. --with-search sin --install sólo
-comprueba el kit en disco cuando se compile el nuevo instalador.
+comprueba el kit en disco sin conectarse al runtime.
 
-Ejemplos previstos DESPUÉS de compilar/calificar este candidato:
+Ejemplos en un runtime de desarrollo dedicado:
 
 ```text
 l400-order-entry-demo --source-dir examples/order_entry --with-search
@@ -72,40 +120,24 @@ KEY tiene LEN64, AFTER LEN10, TYPE LEN1, LIMIT LEN2 en el driver CL; el binding
 CL existente rechaza argumentos que exceden su ancho. C acepta padding final.
 No se registró un CMD nuevo ni se declara integración F4/menús/pantallas/RPG.
 
-## Chequeos ejecutados y preparados
+## Reproducción y pendientes
 
-PASS22 casos Python puros de contrato/protocolo en0,004s y48 de evidencia/candidato
-en0,169s. Los48 preservan exactamente los siete escritores y exigen que el guard
-rechace d143528 como candidato de producto para esta extensión: hace falta un
-nuevo SHA completo al calificar, no adoptar el SDK D11M como si contuviera SEARCH.
-PASS cuatro guards/help del probe: modo obligatorio, modos incompatibles, evidence
-existente conservada antes de abrir Session y --help. AST de cinco scripts, fuentes
-UTF-8/1–30000bytes/sin NUL y formato Rust/diff PASS. Son chequeos offline;
-no ejecutan SEARCH, instalador Rust, compilador CL o índices PostgreSQL.
+```sh
+python3 scripts/test/test_order_search_local.py \
+  --bin-dir /ruta/al/sdk-release \
+  --postgres-bin-dir /ruta/a/postgresql/bin \
+  --evidence-dir /ruta/nueva/de/evidencia
+```
 
-17 contratos C/RPC están preparados en test_order_search_contract.py, NO ejecutados:
-compilan un DSO al correr ese módulo. Cubren límite20+lookahead, duplicados, quoting,
-AFTER, EOF/status/filas inválidos, ausencia de runtime, cursor preexistente y
-fallos OPEN/READ/CLOSE preservando CPF/sin resultados parciales. No ejecutar discovery
-general mientras otra tarea tenga la franja: incluiría esos compiladores.
+El runner exige UID normal y directorio de evidencia nuevo, sin adoptar DB/ORDAPP
+existentes. Usa sólo socket Unix privado y sin escucha TCP. Registra versión PG,
+manifest de siete artefactos, fuentes/metadata del probe y procesos distintos.
+En fallo conserva la fixture para diagnóstico; en PASS elimina sólo su raíz temporal.
 
-Probe test_order_search_database.py preparado, NO ejecutado. Se conecta a runtime
-aislado ya instalado con --with-search; --prepare-fixture exige kit inicial nuevo.
-Comprueba DSPFD LF/base/claves ascendentes y conserva metadata en reaperturas.
-Crea mediante escritores existentes22 clientes con mismo nombre y claves distintas,
-artículos/recepciones/pedidos/estados. Compara LF nativo con SQL del PF usando el
-orden real, páginas20+lookahead/continuación, quoting, filas inactivas/terminales,
-lectura de cambios propios sin terminar la unidad y cursor del llamador. Snapshot
-de ocho PF/21 IDs antes/después de cada consulta. --verify-restart sólo lee,
-exige PASS previo/mismo contrato/fuentes y peer nuevo respecto de toda la historia.
-No prueba por sí solo un SDK congelado ni checkpoint global.
-
-Próximo gate coordinado: build userspace release/instalador y contratos C17/CL;
-preflight default7 y opcional9; fixture PG nuevo y probe completo, tres reaperturas
-en peers distintos con artefactos congelados; corregir lo demostrado y repetir
-lo afectado; gates Rust l400/clc/TUI, Clippy, offline y RC según el cambio. No push
-hasta controles obligatorios. La limitación debug8s D11M y la aceptación ISO/full/
-ARM64/multiUID/Oracle/RPG/DSPF/PRTF/recovery global siguen separadas y pendientes.
-
-Respaldo/chequeos ligeros en el punto D11B/integration-9b20aaf/
-d11n-20261022T-lf-search; D11N-checkpoint.json registra commit/bundle recuperable.
+Las11carreras/18cortes D11M no se repitieron ni recontaron: escritores idénticos.
+D11N no añade DSPF/subfile/RPG, búsqueda por prefijo/LIKE, token firmado, retención
+completa, checkpoint global o migración. ARM64protegido/RestrictSUIDSGID real,
+ISO/full/BPF/ZFS/cgroups/multiUID, Oracle, PG18.6 en este Cloud, LLVM opcional,
+powerloss/soak y debug8s D11M no se califican. El código se preserva mediante
+GitHub en la WIP/PR17 draft/develop, con cuotas/remoto/SHA revalidados; sin nuevos
+bundles repetitivos, force, merge, tags, release, deploy o CI nuevo/manual.
