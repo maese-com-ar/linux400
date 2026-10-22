@@ -1,0 +1,9 @@
+[package]
+name = "l400-prtf"
+version = "0.1.0"
+edition = "2024"
+description = "Isolated DDS printer-format parser and exact text report renderer"
+publish = false
+
+# Standalone while the format API is developed; no runtime or service dependency.
+[workspace]

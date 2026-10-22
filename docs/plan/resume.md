@@ -1,5 +1,28 @@
 # Punto de reanudación
 
+## D07AL — DDS/PRTF y paginación aislados, 22/10/2026
+
+Base Cloud `0115c3d469654f6ed76824b4da7f06aab9c7d834`, checkout independiente
+codex/ordapp-search-view-20261022. [Contrato](../architecture/D07AL-prtf-layout.md):
+crate prtf_compiler/l400-prtf sin dependencias ni enlace al servicio; parser DDS
+de columnas fijas, formatos/campos A/S/constantes/PAGNBR, diagnóstico de lo no
+soportado, plan propio de cabecera/detalle/total, páginas completas y sumas i128
+escaladas exactas. No se inventan keywords DDS de roles/sumas ni semántica WRITE.
+
+Rust 1.99.1 del toolchain existente: 31 tests aislados PASS, Clippy all-targets sin
+warnings y formato. Ejemplo real de la biblioteca: tres formatos DDS, diez filas
+sintéticas, dos páginas de 8×80 y total 1.00. Sólo este nuevo crate se compiló;
+no se ejecutó runtime, suites globales ni los cinco archivos F09 pendientes.
+Sin nuevas dependencias, alteraciones de procesos ajenos, cambios de permisos
+o configuración del host, ni backups.
+
+Pendientes de desarrollo: CRTPRTF y fuentes/catalogación, productores C/CL/COBOL/RPG,
+integración de salida/spool y resto DSPF/subfiles/A07. No habilitar esas conexiones
+por este parcial. Historial F09 continúa detenido por alerta del servicio; no se
+reintentó su reproducción/corrección. ISO/full, multiUID y aceptación instalada
+siguen sin ejecutarse aquí. Publicación sólo de esta tanda a la WIP existente,
+PR17 draft/develop sin editar metadata/comentarios; sin merge/tag/deploy/CI nuevo.
+
 ## D11N — Calificación Cloud release de búsqueda LF, 22/10/2026
 
 Remoto `87e6b97ff3cbc4634d83efd527e9fd4528d5bf03` verificado por fetch normal;

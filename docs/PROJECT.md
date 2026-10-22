@@ -1,3 +1,12 @@
+[D07AL](architecture/D07AL-prtf-layout.md) implementa el parser/modelo DDS-PRTF y
+renderizado aislado de informes de texto: formatos A/S, constantes/PAGNBR,
+cabecera repetida, bloques paginados y totales decimales exactos hasta 31 dígitos.
+Biblioteca Rust independiente sin dependencias; 31 tests, Clippy y formato PASS.
+Ejemplo DDS de tres formatos: 10 filas de 0.10, dos páginas y total 1.00. Subconjunto
+explícito, no compatibilidad DDS/WRITE general. No integra CRTPRTF/catálogo,
+productores multilenguaje, spool/jobs/historial ni instalación; F07/A07 siguen
+parciales. Los cinco archivos F09 detenidos no se ejecutaron ni modificaron.
+
 [D11N](architecture/D11N-reference-lf-search.md) califica SEARCH/FINDRUN y tres LF
 ORDAPP en Cloud release:1303Rust/378offline (incluye17C/RPC),build/Clippy/formato/PTY
 PASS y RC compuesto4,503s. C/CL/PostgreSQL17.11:35controles iniciales/once casos,
