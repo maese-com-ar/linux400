@@ -32,37 +32,43 @@ fn load(directory: &Path) -> Result<Vec<Asset>, String> {
     if !fs::symlink_metadata(directory).is_ok_and(|m| m.is_dir()) {
         return Err("Source kit must be a real directory".into());
     }
-    [("put.c", "PUT", "C"), ("put.clp", "RUN", "CLP")]
-        .into_iter()
-        .map(|(name, member, kind)| {
-            let file = fs::OpenOptions::new()
-                .read(true)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                .open(directory.join(name))
-                .map_err(|e| format!("{name}: {e}"))?;
-            if !file.metadata().is_ok_and(|m| m.is_file()) {
-                return Err(format!("{name}: regular source required"));
-            }
-            let mut bytes = Vec::new();
-            file.take(30001)
-                .read_to_end(&mut bytes)
-                .map_err(|e| format!("{name}: {e}"))?;
-            if bytes.is_empty() || bytes.len() > 30000 || bytes.contains(&0) {
-                return Err(format!("{name}: expected1..30000 UTF-8 bytes without NUL"));
-            }
-            let sha256 = Sha256::digest(&bytes)
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect();
-            let content = String::from_utf8(bytes).map_err(|e| format!("{name}: {e}"))?;
-            Ok(Asset {
-                member,
-                kind,
-                content,
-                sha256,
-            })
+    [
+        ("put.c", "PUT", "C"),
+        ("put.clp", "RUN", "CLP"),
+        ("master.c", "MASTER", "C"),
+        ("master.clp", "MASTRUN", "CLP"),
+        ("receive.clp", "RECEIVE", "CLP"),
+    ]
+    .into_iter()
+    .map(|(name, member, kind)| {
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(directory.join(name))
+            .map_err(|e| format!("{name}: {e}"))?;
+        if !file.metadata().is_ok_and(|m| m.is_file()) {
+            return Err(format!("{name}: regular source required"));
+        }
+        let mut bytes = Vec::new();
+        file.take(30001)
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("{name}: {e}"))?;
+        if bytes.is_empty() || bytes.len() > 30000 || bytes.contains(&0) {
+            return Err(format!("{name}: expected1..30000 UTF-8 bytes without NUL"));
+        }
+        let sha256 = Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let content = String::from_utf8(bytes).map_err(|e| format!("{name}: {e}"))?;
+        Ok(Asset {
+            member,
+            kind,
+            content,
+            sha256,
         })
-        .collect()
+    })
+    .collect()
 }
 fn quoted(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
@@ -139,13 +145,22 @@ fn install(assets: &[Asset]) -> Result<(), String> {
         )?;
     }
     for (name, fields, key) in [
-        ("CUSTOMER", "CID:CHAR:10,NAME:CHAR:64,ACTIVE:CHAR:1", "CID"),
+        (
+            "CUSTOMER",
+            "CID:CHAR:10,NAME:CHAR:64,ACTIVE:CHAR:1,REV:INT",
+            "CID",
+        ),
         (
             "ARTICLES",
-            "SKU:CHAR:10,NAME:CHAR:64,PRICE:DEC:8:2,ACTIVE:CHAR:1",
+            "SKU:CHAR:10,NAME:CHAR:64,PRICE:DEC:8:2,ACTIVE:CHAR:1,REV:INT",
             "SKU",
         ),
         ("STOCK", "SKU:CHAR:10,QTY:INT", "SKU"),
+        (
+            "STKMOVE",
+            "RID:CHAR:10,SKU:CHAR:10,QTY:INT,BALANCE:INT",
+            "RID",
+        ),
         (
             "ORDHDR",
             "OID:CHAR:10,CID:CHAR:10,REV:INT,NET:DEC:18:2,LINES:INT,STATE:CHAR:8",
@@ -174,8 +189,8 @@ fn install(assets: &[Asset]) -> Result<(), String> {
         )?;
     }
     for statement in [
-        "INSERT INTO ordapp.customer(cid,name,active) VALUES('C1','Reference customer one','Y'),('C2','Reference customer two','Y')",
-        "INSERT INTO ordapp.articles(sku,name,price,active) VALUES('NUT','Reference nut',1.25,'Y'),('TAPE','Reference tape',0.10,'Y'),('WIDGET','Reference widget',19.99,'Y')",
+        "INSERT INTO ordapp.customer(cid,name,active,rev) VALUES('C1','Reference customer one','Y',1),('C2','Reference customer two','Y',1)",
+        "INSERT INTO ordapp.articles(sku,name,price,active,rev) VALUES('NUT','Reference nut',1.25,'Y',1),('TAPE','Reference tape',0.10,'Y',1),('WIDGET','Reference widget',19.99,'Y',1)",
         "INSERT INTO ordapp.stock(sku,qty) VALUES('NUT',100),('TAPE',100),('WIDGET',100)",
     ] {
         command(&mut session, "STRSQL", &[statement.into()])?;
@@ -189,6 +204,26 @@ fn install(assets: &[Asset]) -> Result<(), String> {
             "SRCMBR(PUT)".into(),
         ],
     )?;
+    command(
+        &mut session,
+        "CRTPGM",
+        &[
+            "PGM(ORDAPP/MASPUT)".into(),
+            "SRCFILE(ORDAPP/ORDSRC)".into(),
+            "SRCMBR(MASTER)".into(),
+        ],
+    )?;
+    for (program, member) in [("MASTRUN", "MASTRUN"), ("RECEIVE", "RECEIVE")] {
+        command(
+            &mut session,
+            "CRTCLPGM",
+            &[
+                format!("PGM(ORDAPP/{program})"),
+                "SRCFILE(ORDAPP/ORDSRC)".into(),
+                format!("SRCMBR({member})"),
+            ],
+        )?;
+    }
     // Advertise the CL entry only after all producers/data have been installed.
     command(
         &mut session,

@@ -1,5 +1,29 @@
 # Punto de reanudación
 
+## D11H — Maestros y recepción implementados, aún sin calificar22/10/2026
+
+[D11H](../architecture/D11H-reference-masters-stock.md) continúa D11G firmado
+`9c74aa4`, conservado con bundle incremental verificado sobre D11F6673044. Añade
+MASTRUN clientes/artículos con revisión y activar/desactivar; alta artículo crea
+stock0 atómico. RECEIVE admite RID único, incrementa stock acotado y registra su
+balance histórico en la misma unidad propia. C/CL nuevos, instalador ahora cinco
+fuentes/siete PF (REV de maestros y STKMOVE). Sin cambio a put.c/clp, core/ABI o
+manifests/locks; sólo instalación nueva, sin migrar/adoptar un ORDAPP existente.
+
+PASS21 métodos ligeros C/RPC maestros/recepción; no atomicidad/durabilidad PG.
+Los26 contratos de pedidos siguen separados. Probe PG v2 ampliado, NO ejecutado.
+Rust sólo formato/sintaxis, sin build/typecheck; C/CL reales, instalación, PG,
+concurrencia/reinicio/cortes y gates rápidos/RC aún faltan. LCC conserva franja
+pesada; no procesos de compilación/test pesados iniciados ni servicios modificados.
+
+Siguiente desarrollo real: cancelación/cierre del nuevo modelo, búsqueda LF y
+RPG/DSPF/subfiles, COBOL/PRTF y recuperación coordinada. Pruebas pendientes del
+código actual: build jobs1/gate rápido; nuevo kit y probe PG; dos sesiones para
+revisiones/RID/stock compartido, rollback real, tres reaperturas y cortes COMMIT;
+regresiones/RC según cambios. A04/F11 siguen parciales; no heredar calificación
+D11F ni publicar este código sin gates. Commit y respaldos locales recuperables,
+sin push/merge/tag/CI nuevo ni acciones denegadas reintentadas.
+
 ## D11G — Andrex, alta/edición de pedidos implementada, sin calificar22/10/2026
 
 Base D11F publicado `6673044`, preservado. Transporte y lectura confirmados al

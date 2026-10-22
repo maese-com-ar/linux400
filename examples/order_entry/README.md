@@ -7,9 +7,9 @@ como circuito calificado independiente; no se debe enviar este inventario al
 cierre ORDDEMO ni descontarlo otra vez.
 
 El instalador nuevo l400-order-entry-demo requiere --source-dir examples/order_entry.
-Sin --install sólo lee/valida dos fuentes y sus hashes. --install exige PostgreSQL
-configurado, preflight de unidad propia vacía y ORDAPP ausente. Crea maestros,
-stock y tres PF de negocio vacíos, importa C/CL y activa ORDRUN al final. No adopta
+Sin --install sólo lee/valida cinco fuentes y sus hashes. --install exige PostgreSQL
+configurado, preflight de unidad propia vacía y ORDAPP ausente. Crea siete PF (maestros con REV, stock, movimientos de recepción y los tres PF
+de pedidos), importa C/CL y activa ORDRUN al final. No adopta
 bibliotecas, reemplaza objetos o reintenta instalaciones parciales. Un fallo
 conserva los objetos parciales para inspección; no hay rollback global del instalador.
 
@@ -51,8 +51,8 @@ No se añaden FKs/triggers ni autoridad nueva: referencias/reglas de negocio las
 valida este programa. Las modificaciones SQL/nativas autorizadas por fuera de la
 operación pueden romperlas; el programa detecta estados actuales inconsistentes,
 no ofrece auditoría criptográfica ni impide esas escrituras. Identificadores con
-movimientos retenidos no se reutilizan aunque falte su cabecera. Falta gestión
-completa de maestros/cancelación, concurrencia PG real del nuevo modelo, interfaz
+movimientos retenidos no se reutilizan aunque falte su cabecera. La gestión básica de maestros/recepción se incorpora en D11H abajo. Faltan
+cancelación/cierre de pedidos, concurrencia PG real del nuevo modelo, interfaz
 RPG/DSPF/subfile, batch COBOL/PRTF y recovery coordinado; A04/F11 siguen abiertos.
 
 ## Chequeos
@@ -64,3 +64,45 @@ runtime PG dedicado y compara alta/edición/reprecio/stock/movimientos/rollback,
 revisión repetida y unidad exterior. --verify-restart es sólo lectura y exige
 peer nuevo. No inicia ni configura servicios; todavía NO EJECUTADO. Rust del
 instalador sólo tiene formato/sintaxis, sin build/check ni invocación real del CL.
+
+## Maestros y recepción de stock D11H, implementados sin calificar
+
+```text
+CALL PGM(ORDAPP/MASTRUN) PARM(C C3 0 'Customer three' Y 0.00)
+CALL PGM(ORDAPP/MASTRUN) PARM(A BOLT 0 'Reference bolt' Y 2.35)
+CALL PGM(ORDAPP/RECEIVE) PARM(R01 BOLT 10)
+CALL PGM(ORDAPP/ORDRUN) PARM(O3 C3 0 'BOLT:2')
+CALL PGM(ORDAPP/MASTRUN) PARM(A BOLT 1 'Reference bolt' N 2.40)
+```
+
+MASTRUN admite C(customer) o A(article), ID, revisión esperada, nombre, activoY/N
+y precio. REV0 exige alta nueva; una edición comprueba su revisión bloqueada y
+la incrementa. El nombre es ASCII imprimible de1–64 bytes (apóstrofes escapados),
+no soporte Unicode general. C exige precio0.00; A admite DEC8:2 exacto no negativo.
+El alta A crea STOCK0 dentro de la misma unidad; las ediciones nunca fijan stock.
+Activar/desactivar conserva la identidad y las referencias; no hay borrado físico.
+Los pedidos nuevos/ediciones requieren maestros activos. Una edición de maestro
+no repricia pedidos ya guardados: se reprician al editar explícitamente el pedido.
+
+RECEIVE admite ID de recepción y SKU, tokens1–10, más cantidad positiva INT.
+Requiere artículo activo. STKMOVE(RID único,SKU,QTY,BALANCE) se admite antes de
+incrementar stock; el resultado y el incremento se confirman juntos. Repetir RID
+falla antes de aplicar, no declara éxito idempotente. Un choque único entre dos
+recepciones concurrentes debe fallar/revertir; falta probarlo nativamente. Los
+predicados impiden exceder INT_MAX. No hay ajuste negativo/reversión/borrado ni
+registro de proveedores/contabilidad: es la entrada de stock mínima para usar un
+artículo nuevo. ORDMOVE registra salidas/devoluciones de pedidos; STKMOVE conserva
+recepciones históricas, no el balance corriente tras futuros pedidos. Las semillas
+stock100 son datos iniciales sintéticos reproducibles, no recepciones auditadas.
+
+Mismas reglas de unidad propia, CPF, rollback y COMMIT incierto que ORDRUN.
+Sólo comandos SQL internos sobre runtime autenticado; no se toca autoridad ni
+servicios. Escritores SQL/nativos externos autorizados pueden violar las reglas:
+no se añaden FKs/triggers o seguridad adicional. No se migra/adopta un ORDAPP
+anterior; el kit actualizado exige instalación nueva y falla si ya existe.
+
+21 métodos C/RPC de maestros/recepción PASS, más26 de pedidos. No equivalen a47
+controles PG. El probe preparado v2 incluye revisiones de maestros, recepción,
+duplicado/overflow, alta de pedido con nuevo SKU, desactivación/reactivación y
+unidad exterior, con snapshot de los siete PF y13 objetos tras peer nuevo.
+NO ejecutado. Build Rust, CL real, PG, concurrencia y reinicio quedan pendientes.
