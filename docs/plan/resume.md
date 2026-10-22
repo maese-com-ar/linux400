@@ -1,5 +1,33 @@
 # Punto de reanudación
 
+## D07AM — DSPF/subfiles aislados, 22/10/2026
+
+Base Cloud `d908a2be99ba3ec898e1fc0363a1957948f5be4e`, misma WIP y checkout
+codex/ordapp-search-view-20261022. [Contrato](../architecture/D07AM-dspf-subfiles.md).
+Brecha contrastada con F07/R10/A04: SubfileTable administrativo ya paginaba tablas
+Rust; faltaba definición por formato y entrada tipada de programa. Nuevo crate
+dspf_compiler/l400-dspf sin dependencias externas, con parser/validación decimal
+compartidos de l400-prtf por dependencia local. No cambia la tabla existente.
+
+Implementa campos I/O/B y constantes, pantallas 24×80/27×132, plan de subfile,
+IDs únicos, borradores por campo/fila, Tab/BackTab y navegación acotada, F1/F3/F12,
+validación íntegra al enviar y devolución de datos en memoria. O es no editable;
+F3/F12 descartan borradores. Rechaza colisiones, exceso de capacidad/ancho, datos
+inválidos y keywords fuera del subconjunto. No afirma SFLCTL/EXFMT/CF/CA IBM.
+Límites explícitos: 4096 filas, 65536 valores nombrados y página que cabe completa.
+
+Rust 1.99.1 existente: 29 pruebas DSPF y 31 regresiones PRTF PASS; Clippy all-targets
+de ambos componentes y formato PASS. Ejemplo de dos formatos: siete artículos
+sintéticos, página 2/2, A6 seleccionado, OPT=5 devuelto sin ejecutar opción.
+Sólo estos dos crates se compilaron/ejecutaron; no runtime ni suites F09/globales.
+No hubo reintento HTTP403, cambios de permisos/host o control de procesos ajenos.
+
+Pendientes: keywords/semántica DDS adicional verificada, CRTDSPF/catalogación,
+productores multilenguaje, transporte de pantalla y flujo ORDAPP vivo/multiusuario.
+No conecta jobs, historial o spool. Cinco archivos F09 detenidos preservados y
+sin ejecutar. No acepta G07/A04, ISO/full o terminal instalado. Publicación sólo
+checkpoint WIP/PR17 draft/develop, sin editar PR ni merge/tag/deploy/CI o backups.
+
 ## D07AL — DDS/PRTF y paginación aislados, 22/10/2026
 
 Base Cloud `0115c3d469654f6ed76824b4da7f06aab9c7d834`, checkout independiente

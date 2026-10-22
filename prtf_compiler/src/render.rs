@@ -105,20 +105,9 @@ fn check_values(record: &RecordFormat, values: &Values, context: &str) -> Result
             continue;
         };
         let value = &values[name];
-        match field.kind {
-            DataType::Character { length } => {
-                if value.len() > length || !value.bytes().all(|b| (32..=126).contains(&b)) {
-                    return Err(fail(format!(
-                        "{context}.{name}: expected printable ASCII fitting {length} columns; no truncation"
-                    )));
-                }
-            }
-            DataType::Decimal { precision, scale } => {
-                decimal::decode(value, precision, scale)
-                    .map_err(|e| fail(format!("{context}.{name}: {e}")))?;
-            }
-            _ => unreachable!("only input fields are named"),
-        }
+        field
+            .validate_value(value)
+            .map_err(|e| fail(format!("{context}.{name}: {e}")))?;
     }
     Ok(())
 }

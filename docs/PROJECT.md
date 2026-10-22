@@ -1,3 +1,11 @@
+[D07AM](architecture/D07AM-dspf-subfiles.md) incorpora formatos DSPF aislados,
+campos I/O/B, borradores validados, imágenes 24×80/27×132 y subfiles por ID con
+selección, páginas, foco y entrada de datos. Reutiliza parser/tipos/decimales PRTF;
+29 pruebas nuevas y 31 regresiones PRTF, Clippy/formato y ejemplo PASS. La tabla
+administrativa Rust existente permanece igual. Los planes y eventos son API
+Linux/400, no SFLCTL/EXFMT/CF/CA de IBM. No integra catálogo, productores, terminal,
+jobs, historial ni spool: F07/A04 siguen parciales y F09 continúa detenido.
+
 [D07AL](architecture/D07AL-prtf-layout.md) implementa el parser/modelo DDS-PRTF y
 renderizado aislado de informes de texto: formatos A/S, constantes/PAGNBR,
 cabecera repetida, bloques paginados y totales decimales exactos hasta 31 dígitos.

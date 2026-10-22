@@ -88,6 +88,30 @@ impl Field {
     pub fn kind(&self) -> &DataType {
         &self.kind
     }
+    pub fn width(&self) -> usize {
+        self.kind.width()
+    }
+    /// Validate a named field's logical text value, shared by report and form APIs.
+    pub fn validate_value(&self, value: &str) -> Result<(), RenderError> {
+        match self.kind {
+            DataType::Character { length } => {
+                if value.len() > length || !value.bytes().all(|b| (32..=126).contains(&b)) {
+                    return Err(RenderError(format!(
+                        "Expected printable ASCII fitting {length} columns; no truncation"
+                    )));
+                }
+            }
+            DataType::Decimal { precision, scale } => {
+                decimal::decode(value, precision, scale)?;
+            }
+            _ => {
+                return Err(RenderError(
+                    "Generated fields do not accept input values".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
