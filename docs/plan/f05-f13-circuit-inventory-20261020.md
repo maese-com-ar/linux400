@@ -1,17 +1,17 @@
 # F05–F13: inventario por circuitos,20/10/2026
 
-Estado actualizado22/10/2026 desde D11F publicado `6673044` y D11G/H/I/J/K con integración parcial.
+Estado actualizado22/10/2026 desde D11F publicado `6673044` y D11M con32lifecycle/11carreras/18cortes/3reaperturas release locales (RC all PASS1303Rust/166,363s, sin instalación).
 Todos los circuitos siguen parciales. El historial inferior conserva restricciones
 y evidencias de cada fecha; el [mapa vigente](f05-f13-milestone-map-20261021.md)
-distingue calificación D11F de implementación D11G/H/I aún sin integrar.
+distingue D11F publicado y D11G/H/I calificado nativamente en D11M, aún local.
 
 | Circuito/fases | Desarrollo pendiente en Cloud | Prueba/aceptación externa pendiente |
 | --- | --- | --- |
 | Jobs y recursos (F05/F08/F11) | registry interactivo/batch completo,reconciliación operacional,políticas y cuotas agregadas,contabilidad/cgroups integrada,operación de logs | enforcement cgroups/perfil full/UIDs reales,soak/carga/powerloss y operación instalada |
 | Mensajes,MSGF,MSGQ,data areas,DTAQ (F05/F09) | escape MSGF/destinos generales,cursor/selección/retención operacional completa,cuotas globales/perfil,tipos/ABI/locks/transacciones/migración;restauración de otros objetos/bibliotecas y backup coordinado del catálogo/componentes | multiusuario real,enforcement/persistencia instalada,backend/host/identidad de recuperación reales |
 | Spool,writers,pantallas yreportes (F05/F07/F08/F09) | retención/routing/lifecycle operacional,destinos reales,DDS DSPF/PRTF con campos/indicadores/subfiles ypaginas/totales conducidos por programas | dispositivos/destinos autorizados,terminales yoperadores de referencia,enforcement real |
-| PF/LF,SQL,commitment yjournal (F06/F09) | accesspaths/rebuild/reorganización/overrides completos,JRN/JRNRCV activo/vínculo/rotación/retención/replay/puntos de recovery,migración ytransacciones de aplicación completas; D11G/H/I implementan alta/edición/cancelación/cierre de pedidos, maestros con revisión y recepción de stock, D11K pasa32controles nativos; matriz/reaperturas completas aún pendientes | D11F ya calificó concurrencia/reaperturas en PG18.6 aislado; faltan concurrencia/reinicio del nuevo ORDAPP, servicio operativo, cortes internos/powerloss y migración con datos y dominios autorizados |
-| Fuentes,toolchain yapp multilenguaje (F07/F11) | operaciones de fuentes masivas/proyecto,campos editables ysecuencias,módulos/ILE/SRVPGM/binding/activación,ABI por referencia,RPG/SQL embebido/debugger, app general §8/A04; calificar D11G cabecera/detalle/stock/movimientos y completar sus pantallas/maestros/informes | toolchains enrootfs real inclGnuCOBOL/ARM64,VM/hardware/lenguajes ygates independientes;LLVM opcional bloqueado |
+| PF/LF,SQL,commitment yjournal (F06/F09) | accesspaths/rebuild/reorganización/overrides completos,JRN/JRNRCV activo/vínculo/rotación/retención/replay/puntos de recovery,migración ytransacciones de aplicación completas; D11G/H/I implementan alta/edición/cancelación/cierre de pedidos, maestros con revisión y recepción de stock, D11M pasa32controles nativos,11carreras/18cortes/3reaperturas del modelo acotado release; recovery global pendiente | D11F ya calificó concurrencia/reaperturas en PG18.6 aislado; ORDAPP release tiene concurrencia/reinicio local D11M; faltan servicio operativo, cortes COMMIT en vuelo/powerloss y migración con datos y dominios autorizados |
+| Fuentes,toolchain yapp multilenguaje (F07/F11) | operaciones de fuentes masivas/proyecto,campos editables ysecuencias,módulos/ILE/SRVPGM/binding/activación,ABI por referencia,RPG/SQL embebido/debugger, app general §8/A04; extender D11G/H/I ya calificado localmente en release con búsqueda/pantallas/informes y requisitos generales | toolchains enrootfs real inclGnuCOBOL/ARM64,VM/hardware/lenguajes ygates independientes;LLVM opcional bloqueado |
 | Consola yadministración integrada (F08/F12) | menús porrol/GO,ayuda con causa/recuperación,multiselección yoperaciones integradas,administración almacenamiento/red/servicios/valores yshutdown | terminal local/remota real,operadores/admin/programadores ajenos ala implementación,A01-A11 sin shell |
 | Save/restore,migración yPTF (F09/F10/F11) | SAVOBJ/SAVLIB/SAVSYS/RST,consistencia coordinada catálogoFS/DB/jobs/mensajes/spool,restore selectivo/remapeo revisado,migración,PTF firmado/aplicar/remover/recovery | otra máquina/disco/boot,cortes porfase,RPO/RTO datasetreal,raíz deconfianza yfirma autorizadas;sin claves nuevas |
 | ISO/instalación/IPL/rescate (F10/F11) | completar circuito autenticación→C→batch/WRKACTJOB→PG→install→persist→reboot,rescate integrado,bootstrap/migración/PTF/jobs enorden ycomponentes versionados | QEMU/ARM64 protegido/BPF/LSM/ZFS/UID/cgroups yOracle/hardware bloqueados;SignOn ytests históricos no acreditan ISO |
@@ -24,7 +24,8 @@ Sin alcance v2, claves, permisos, servicios o promoción nuevos. Andrex es ahora
 el entorno de desarrollo autorizado; el transporte respondió22/10 al retomar D11G.
 D11F6673044 está publicado en WIP/PR17 draft/develop. Descripción PR denegada y
 Actions404 no se reintentan; no ampliar su alcance a publicación estable/CI.
-D11G/H/I sólo tienen chequeos ligeros y queda local hasta pasar controles obligatorios.
+D11M aporta calificación nativa release real; RC all PASS1303Rust/166,363s, sin instalación. Todo queda local
+hasta revisión del checkpoint; no hay push autorizado.
 No se atribuyen al nuevo código las suites de D11F. Las restricciones históricas
 siguientes no sustituyen este estado ni autorizan modificar el host.
 

@@ -1,7 +1,8 @@
 # Clientes, artículos y pedidos: circuito D11G/H/I de §8/A04
 
-Checkpoint D11K parcial: instalador Rust compilado y32controles C/CL/PostgreSQL
-reales PASS; matriz/reaperturas completas pendientes. Usa el runtime
+Resultado vigente D11M:32controles C/CL/PostgreSQL,11carreras,18cortes y
+tres reaperturas reales PASS con SDK release/UID1000; RC all PASS1303Rust/166,363s, sin instalación.
+Las notas de D11G–K inferiores conservan los resultados históricos de cada bloque. Usa el runtime
 autenticado y sus PF/SQL; no crea un backend alternativo. ORDAPP inicia el modelo
 de clientes/artículos/pedidos/stock/movimientos. ORDDEMO y el cierre D11F permanecen
 como circuito calificado independiente; no se debe enviar este inventario al
@@ -194,3 +195,13 @@ aceptar una muestra sin procesos activos. No es corte durante COMMIT.
 
 Franja liberada a LCC al cerrar este checkpoint; nuevo ensayo en próxima franja,
 sin publicar ni presentar aplicación/ISO/F11 terminadas.
+
+## Resultado nativo vigente D11M
+
+[D11M](../../docs/architecture/D11M-release-order-qualification.md): wrapper original
+completo PASS102,135s en fixture nuevo, SDK release congelado.11 carreras/18 cortes
+y tres peers nuevos con negocio/IDs/40jobs/logs exactos. READY0,0134–0,0807s;
+ningún límite/check desactivado. Debug85MB mostró coste de checksum previo al
+spawn que excedió startup8s: esa limitación sigue registrada, no es un fix debug.
+Los cortes son antes/después de COMMIT confirmado, nunca en vuelo. RC all PASS1303Rust/166,363s, sin instalación; sin push. F11/A04 generales, búsqueda/pantallas/COBOL/PRTF/recovery global
+y aceptación instalada siguen pendientes. No iniciar alcance nuevo antes de revisión.

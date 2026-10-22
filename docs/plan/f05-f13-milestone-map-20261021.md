@@ -6,22 +6,23 @@ Todas estas fases siguen parciales: muchas verificaciones locales no equivalen
 a aceptación de una ISO completa.
 
 Estado vigente22/10/2026: D11F está calificado y publicado en `6673044`.
-D11G/H/I son desarrollo local todavía sin calificación integrada; las notas D11A–E
-inferiores son historial de checkpoints, no bloqueos actuales de D11F.
+D11M califica el circuito acotado D11G/H/I nativo release:32lifecycle,11carreras,
+18cortes y3reaperturas; RC all PASS1303Rust/166,363s, sin instalación, sin push. Las notas D11A–L inferiores
+son historial; F11 y la aplicación general todavía no están completos.
 
 | Prioridad / circuito | Evidencia local vigente | Brecha relevante y siguiente paso |
 | --- | --- | --- |
-| 1. F11 con F07/F05: aplicación de referencia | D11F: cierre C/CL/COBOL desde fuentes/PF/SQL, stock/informe transaccionales, spool/recibo, dos backends concurrentes y tres reaperturas PG calificados; RC completo sin instalación. | **D11G §8/A04:** implementa alta/edición de pedidos con CUSTOMER/ARTICLES/ORDHDR/ORDLINE/STOCK/ORDMOVE en ORDAPP, revisión, importes exactos y una unidad propia. D11H añade maestros/recepción; D11I cancelación con devolución y cierre sin segundo descuento, ambos con replay de registro terminal. PASS72 métodos C/RPC consolidados; D11K compila el instalador y pasa32controles C/CL/PG y RC. La matriz completa V2/reaperturas nuevas siguen NO calificadas; no sumar prefijos de intentos distintos. Próximo gate: build y alta/edición/rollback nativos, luego concurrencia y reinicio del nuevo modelo. Ciclo básico del nuevo modelo implementado, sin calificar; probe secuencial/reaperturas consolidado preparado. D11J prepara11 carreras y18 cortes, sin ejecutarlos;30 validadores Python offline PASS. Búsqueda LF/RPG/DSPF/subfiles/COBOL/PRTF y recovery más amplio quedan pausados hasta este checkpoint. No cierra F11. |
+| 1. F11 con F07/F05: aplicación de referencia | D11F6673044 publicado; cierre C/CL/COBOL independiente. D11M: ORDAPP C/CL release con32lifecycle,11carreras,18cortes antes/después de COMMIT y3reaperturas de procesos distintos,40jobs/logs y datos/IDs exactos; RC all PASS1303Rust/166,363s, sin instalación. | D11G/H/I implementan maestros, recepción, cabecera/detalle, stock/movimientos y cancelación/cierre con replay. Calificación local acotada a SDK release/UID1000, no sistema instalado. Debug startup8s mantiene fallo documentado. Búsqueda LF/RPG/DSPF/subfiles/COBOL/PRTF y recovery global siguen pendientes y pausados hasta revisión del checkpoint. No cierra F11/A04 generales ni autoriza push. |
 | 2. F06/F09: recuperación y migración | D11F prueba snapshots de negocio/spool/IDs/jobs tras runtime orderly/kill y PG kill/reopen en fixture aislado. Captura/restauración fría de componentes ya calificada. | Falta checkpoint consistente catálogo/DB/jobs/mensajes/spool/writers, JRN/JRNRCV activo/enlaces/rotación/replay, migración y cortes internos de carga/COMMIT/spool/recibo. La reapertura de D11F no implementa ese coordinador. PostgreSQL estuvo disponible en laboratorio autorizado; no se declara disponible el servicio operativo. |
 | 3. F07/F08: lenguajes e interfaz | C/CL/COBOL y módulos acotados; fuentes, terminal y vistas verificadas; cierre D11F integrado. | RPG/SQL, ABI/ILE general, módulos/servicios restantes, DSPF/PRTF con subfiles y circuitos completos de usuario siguen siendo desarrollo pendiente. Spool textual D11F no equivale a PRTF. |
 | 4. F05/F10/F12/F13: operación | Límites, políticas, historial, prioridades/aging, JOBPTY/RUNPTY y administración tienen evidencia específica. | Registry operativo, políticas/retención/cuotas agregadas, contabilidad/cgroups integrada, menús por rol y mantenimiento firmado conservan pendientes de código. Separar éstos del enforcement cgroups y aceptación multiUID reales; fixtures UID actual no acreditan multiUID global. |
 | Aceptación externa transversal | RC D11F y recorridos PG/nativos aislados; SignOn histórico. | ISO: autenticación, C, batch/WRKACTJOB, PostgreSQL, instalación, persistencia e IPL juntos; ARM64 con RestrictSUIDSGID real, BPF/ZFS/cgroups, soak/powerloss y roles independientes. No ejecutados ni aprobados por D11F/G; no modificar el host. |
 
-Desarrollo siguiente: completar y calificar el incremento original §8/A04 antes
-de extender su alcance. D11G usa el mismo runtime/PF/SQL y otra biblioteca de
+Siguiente: revisar el checkpoint D11M y sus gates del incremento acotado §8/A04
+antes de extender su alcance. D11G usa el mismo runtime/PF/SQL y otra biblioteca de
 aplicación; no es un backend alternativo ni reutiliza el stock del cierre D11F.
-La limitación actual de franja permite fuentes y chequeos ligeros; no es una
-denegación de permisos de desarrollo ni una aceptación de código sin compilar.
+La franja asignada permitió build y calificación nativa; el estado externo indica
+si sigue en uso. No implica aceptación instalada ni autorización de publicación.
 
 Criterio permanente: priorizar brechas de integración de la aplicación y de
 persistencia/recuperación, con presupuesto y contrato verificables. No marcar F11 completa por un dataset fijo ni producir una alternativa

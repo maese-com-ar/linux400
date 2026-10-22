@@ -1,5 +1,28 @@
 # Punto de reanudación
 
+## D11M — Matriz release, tres reaperturas y RC PASS22/10/2026
+
+[D11M](../architecture/D11M-release-order-qualification.md) conserva7c50aac y
+negocio d143528 exacto. Wrapper original con SDK release congelado PASS102,135s:
+32 lifecycle,11 carreras,18 cortes (9BEFORE/9AFTER) y tres reaperturas reales.
+Peers710268→711786→711800→712092;40jobs/logs/contextos y snapshot/IDs íntegros.
+Cortes antes de envío COMMIT/después de retorno confirmado, nunca en vuelo.
+
+READY0/Starting quedó acotado al coste CPU de checksum del ELF debug~85MB;
+marcas temporales identificaron verificación dominante. Fuente restaurada exacta,
+SDK debug conservado; limitación debug8s retenida, no prometer fix de ese perfil.
+Release normal jobs1 PASS396,785s; READY0,0134–0,0807s con límites intactos.
+338offline/Clippy/formato/PTY/auditoría PASS; RC all PASS166,363s/1303Rust más
+DDS/smokes/backup/restore/metadata y eBPF sólo compilado; QEMU/install omitidos.
+No push autorizado en este turno.
+
+Evidencia output/d11m-13t0nqhp; respaldo/runner en punto D11B/integration-9b20aaf/
+d11m-20261022T-ready-native, D11M-checkpoint.json. Franja liberada y verificada
+10:46:57UTC: cero procesos propios pesados/contenedores de prueba. GDB attach no ejecutado
+(ptrace ENOTTY), sin retry/cambio de seguridad; diagnóstico por timings sí ejecutado.
+F11/A04 generales siguen parciales; no iniciar pantallas/recovery más amplios
+hasta revisión de este checkpoint. Sin ISO/full/ARM64/multiUID/Oracle probados.
+
 ## D11L — Diagnóstico de READY preparado, sin ensayo nativo22/10/2026
 
 [D11L](../architecture/D11L-startup-observation-diagnostics.md) conserva e54f678
