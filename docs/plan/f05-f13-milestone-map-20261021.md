@@ -5,22 +5,32 @@ original y el [inventario por circuitos](f05-f13-circuit-inventory-20261020.md).
 Todas estas fases siguen parciales: muchas verificaciones locales no equivalen
 a aceptación de una ISO completa.
 
-| Prioridad / circuito | Ya cerrado localmente | Brecha relevante y siguiente paso |
-| --- | --- | --- |
-| 1. F11 con F07/F05: aplicación de referencia | Fuentes catalogadas; C/CL/COBOL, módulos/copybooks; jobs, CPF, DTAQ/DTAARA y spool sintético probados por separado. D07AI–AK completan controles CL concretos. | **D11A elegido:** cierre de órdenes reproducible desde fuentes, compilación real, aritmética decimal, batch y recibos, reparación/reintento y reinicio. Aporta un circuito usable, sin otra ampliación de sintaxis secundaria. Es un subconjunto de la aplicación clientes/artículos/pedidos/stock del plan §8; D11B/C implementan entradas PF/SQL y stock/informe transaccionales, aún sin calificación nativa. Antes de ampliar clientes/artículos/cabecera-detalle-stock generales, integrar y corregir ese circuito. |
-| 2. F06/F09: recuperación y migración | Captura/restauración fría independiente de mensajes, DTAQ, DTAARA, spool/writers y envoltorios de catálogo. | Falta checkpoint consistente catálogo/DB/jobs/mensajes/spool/writers, journaling y replay coordinados, migración y prueba de fallo/powerloss. Desarrollar el contrato entre componentes; los ensayos con PostgreSQL actual requieren su servicio autorizado disponible. No sustituirlo por una base privada. |
-| 3. F07/F08: lenguajes e interfaz | C/CL/COBOL y módulos acotados; edición de fuentes, terminal y vistas de trabajo verificadas localmente. | RPG/SQL, ABI/ILE general, módulos/servicios restantes, DSPF/PRTF y circuitos de usuario completos. El informe D11A es spool textual autenticado, no una implementación PRTF. |
-| 4. F05/F10/F12/F13: operación | Límites, políticas, historial, prioridades/aging, JOBPTY/RUNPTY y administración tienen parciales con fixtures y evidencias específicas. | Recursos/cgroups reales, registry/políticas/retención integral, multiusuario/roles independientes, menús/administración y mantenimiento firmado requieren completar sus contratos y aceptación. No extender fixtures UID actual a una afirmación multiUID. |
-| Aceptación externa transversal | SignOn histórico; core Rust/Python y circuitos nativos privados. | ISO: autenticación, C, SBMJOB/WRKACTJOB, PostgreSQL, instalación, persistencia e IPL juntos; ARM64 con RestrictSUIDSGID real, BPF/ZFS/cgroups, soak y powerloss. No ejecutados aquí por hardware/acceso; no modificar el host ni trasladar pruebas a Andrex. |
+Estado vigente22/10/2026: D11F está calificado y publicado en `6673044`.
+D11G es desarrollo local todavía sin calificación integrada; las notas D11A–E
+inferiores son historial de checkpoints, no bloqueos actuales de D11F.
 
-Tras D11A, priorizar una brecha de integración de persistencia/recuperación que
-acerque la aplicación de referencia al hito original, con presupuesto y contrato
-verificables. No marcar F11 completa por un dataset fijo ni producir una alternativa
+| Prioridad / circuito | Evidencia local vigente | Brecha relevante y siguiente paso |
+| --- | --- | --- |
+| 1. F11 con F07/F05: aplicación de referencia | D11F: cierre C/CL/COBOL desde fuentes/PF/SQL, stock/informe transaccionales, spool/recibo, dos backends concurrentes y tres reaperturas PG calificados; RC completo sin instalación. | **D11G §8/A04:** implementa alta/edición de pedidos con CUSTOMER/ARTICLES/ORDHDR/ORDLINE/STOCK/ORDMOVE en ORDAPP, revisión, importes exactos y una unidad propia. PASS26 métodos C con RPC simulado; instalador Rust, CL y PostgreSQL nuevos NO calificados. Próximo gate: build y alta/edición/rollback nativos, luego concurrencia y reinicio del nuevo modelo. Faltan maestros completos, cancelación y flujo RPG/DSPF/subfiles/COBOL/PRTF. No cierra F11. |
+| 2. F06/F09: recuperación y migración | D11F prueba snapshots de negocio/spool/IDs/jobs tras runtime orderly/kill y PG kill/reopen en fixture aislado. Captura/restauración fría de componentes ya calificada. | Falta checkpoint consistente catálogo/DB/jobs/mensajes/spool/writers, JRN/JRNRCV activo/enlaces/rotación/replay, migración y cortes internos de carga/COMMIT/spool/recibo. La reapertura de D11F no implementa ese coordinador. PostgreSQL estuvo disponible en laboratorio autorizado; no se declara disponible el servicio operativo. |
+| 3. F07/F08: lenguajes e interfaz | C/CL/COBOL y módulos acotados; fuentes, terminal y vistas verificadas; cierre D11F integrado. | RPG/SQL, ABI/ILE general, módulos/servicios restantes, DSPF/PRTF con subfiles y circuitos completos de usuario siguen siendo desarrollo pendiente. Spool textual D11F no equivale a PRTF. |
+| 4. F05/F10/F12/F13: operación | Límites, políticas, historial, prioridades/aging, JOBPTY/RUNPTY y administración tienen evidencia específica. | Registry operativo, políticas/retención/cuotas agregadas, contabilidad/cgroups integrada, menús por rol y mantenimiento firmado conservan pendientes de código. Separar éstos del enforcement cgroups y aceptación multiUID reales; fixtures UID actual no acreditan multiUID global. |
+| Aceptación externa transversal | RC D11F y recorridos PG/nativos aislados; SignOn histórico. | ISO: autenticación, C, batch/WRKACTJOB, PostgreSQL, instalación, persistencia e IPL juntos; ARM64 con RestrictSUIDSGID real, BPF/ZFS/cgroups, soak/powerloss y roles independientes. No ejecutados ni aprobados por D11F/G; no modificar el host. |
+
+Desarrollo siguiente: completar y calificar el incremento original §8/A04 antes
+de extender su alcance. D11G usa el mismo runtime/PF/SQL y otra biblioteca de
+aplicación; no es un backend alternativo ni reutiliza el stock del cierre D11F.
+La limitación actual de franja permite fuentes y chequeos ligeros; no es una
+denegación de permisos de desarrollo ni una aceptación de código sin compilar.
+
+Criterio permanente: priorizar brechas de integración de la aplicación y de
+persistencia/recuperación, con presupuesto y contrato verificables. No marcar F11 completa por un dataset fijo ni producir una alternativa
 de almacenamiento para esquivar dependencias. No incorporar el alcance diferido
 a v2. La publicación autorizada sigue en la WIP existente y PR17 draft/develop;
 sin merge, tags, release, deploy ni nuevos controles CI.
 
-Continuación Andrex: [D11B](../architecture/D11B-order-close-persistence.md)
+Historial al implementar D11B, anterior a la calificación D11F:
+[D11B](../architecture/D11B-order-close-persistence.md)
 implementa un modo DB optativo con stock e informe pendiente transaccionales y
 recuperación explícita de salida/control. Sólo tiene chequeos ligeros de contrato;
 PostgreSQL, reinicio y compilación nativa quedan para la batería posterior.
@@ -50,3 +60,10 @@ el oráculo batch1s y pasa RC completo sin instalación. Cierra los blockers D11
 F11/F06/F09 siguen parciales. Siguiente trabajo original: cortes internos y contrato
 de recuperación coordinada, luego ampliar clientes/artículos/cabecera-detalle-stock
 generales y restantes lenguajes/interfaz/operación, sin sumar sintaxis secundaria.
+
+[D11G](../architecture/D11G-reference-order-entry.md) desarrolla el siguiente bloque
+original de aplicación: alta/edición cabecera-detalle-stock-movimientos con maestros
+activos y revisión explícita. No se agregan sintaxis secundaria ni servicios.
+26 métodos C/RPC PASS; prueba PG secuencial/reapertura preparada, NO ejecutada.
+La tabla superior es el inventario vigente; integración/reinicio/concurrencia nuevos
+siguen pendientes y no heredan automáticamente las pruebas del modelo D11F.

@@ -1,5 +1,29 @@
 # Punto de reanudación
 
+## D11G — Andrex, alta/edición de pedidos implementada, sin calificar22/10/2026
+
+Base D11F publicado `6673044`, preservado. Transporte y lectura confirmados al
+retomar; los avisos stream-fd acompañan comandos exit0, no son denegación de fuentes.
+[D11G](../architecture/D11G-reference-order-entry.md) avanza §8/A04: nueva ORDAPP
+sobre runtime/PF/SQL existentes con maestros CUSTOMER/ARTICLES, cabecera/detalle,
+stock y movimientos. CALL C conducido por CL, revisión explícita, aritmética exacta
+y una unidad propia. Sin nueva sintaxis/backend/servicio ni doble uso del stock
+ORDDEMO. Instalador optativo exige namespace nuevo, conserva instalación parcial.
+
+PASS26 métodos ligeros C/RPC y C17 Wall/Wextra/Werror; no son evidencia PostgreSQL.
+Instalador Rust sólo formato/sintaxis, no compilado/tipado. Probe PG alta/edición/
+reprecio/rollback/unidad exterior/SQL-PF/reapertura preparado, NO ejecutado.
+LCC tiene franja pesada: no Cargo build/check/tests ni suites integrales/nativos
+C/CL/PG/reinicio/concurrencia reales en este tramo. La tabla vigente F05–F13 y el
+inventario se actualizan para separar D11F calificado de D11G nuevo sin calificar.
+
+Siguiente: build/gate rápido jobs1 al liberar franja, instalación/probe nuevo PG,
+dos sesiones/stock compartido/revisión/rollback, reaperturas y cortes de COMMIT;
+luego regresiones/RC según cambios. A04/F11 siguen parciales: maestros completos,
+RPG/DSPF/subfiles/COBOL/PRTF y recovery coordinado aún faltan. No publicar este
+incremento sin controles obligatorios; sin merge/tag/CI nuevo ni acciones externas
+denegadas repetidas. No cambios de servicios/credenciales/permisos/montajes.
+
 ## D11F — Andrex, bloque integrado calificado,22/10/2026
 
 [D11F](../architecture/D11F-concurrency-batch-rc.md) resuelve los tres controles
