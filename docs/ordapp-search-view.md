@@ -34,8 +34,30 @@ página muestra `Fin de los resultados del grupo`; un grupo vacío muestra adem�
 - `--type C`: clientes por nombre exacto; columnas ID/NOMBRE/ACTIVO/REV.
 - `--type A`: artículos por nombre exacto; agrega PRECIO.
 - `--type O`: pedidos de un cliente; columnas ID/CLIENTE/NETO/LINEAS/ESTADO/REV.
-- `--limit`: entero canónico1–20, el mismo usado en la consulta capturada.
-- `--after`: ID usado para obtener esa página, vacío en la primera consulta.
+- `--key`: para C/A, nombre exacto ASCII imprimible de 1–64 caracteres;
+  para O, ID de cliente de 1–10 caracteres `A-Z`, `0-9` o `_`.
+- `--limit`: entero 1–20, sin signo ni ceros iniciales; predeterminado `10`.
+  Debe ser el mismo límite usado en la consulta capturada.
+- `--after`: ID exclusivo de 1–10 caracteres `A-Z`, `0-9` o `_` usado para
+  obtener esa página; se omite o se pasa vacío en la primera consulta.
+
+Se conserva el uso de mayúsculas de los nombres: la búsqueda es exacta, no por
+prefijo. Los espacios internos se conservan; el padding de espacios finales de
+argumentos CL se elimina. Para un nombre que comienza con guion, usar
+`--key=-Nombre`.
+
+Después de obtener y guardar la nueva página del ejemplo inicial:
+
+```sh
+python3 scripts/test/order_entry_search_support.py \
+  --type C --key Same --after C1 --limit 1 < siguiente.txt
+```
+
+No se vuelve a pasar `salida.txt` con otro AFTER: se presenta la captura de la
+consulta correspondiente. El ID de continuación no necesita seguir existiendo.
+Las páginas no forman un snapshot: cambios entre consultas pueden alterar sus
+filas. Si una continuación devuelve cero filas, la vista muestra el final del
+grupo con el ID usado para llegar a él.
 
 Importes y revisiones conservan sus strings exactos. Los nombres de más de32
 caracteres se abrevian en las filas; la clave completa aparece encima de la tabla.
@@ -43,9 +65,12 @@ Los identificadores, importes y estados se muestran completos. Los apóstrofes
 se duplican en el texto de continuación CL.
 
 Se valida toda la página antes de imprimir: grupo, filas, tipos, conteo,
-continuación y JSON completo. Una entrada inválida produce un mensaje y código2,
-sin tabla parcial. La captura admite hasta65536caracteres. `--help` describe las
-opciones. Es una vista de datos guardados; el `CALL` sugerido es texto para el usuario.
+continuación y JSON completo. Los argumentos inválidos se rechazan antes de leer
+la captura, con la opción y su formato esperado. Una entrada inválida produce un
+mensaje y código 2, sin tabla parcial. Si el JSON está incompleto, el mensaje pide
+la página completa. La captura admite hasta 65536 caracteres. `--help` describe las
+opciones, sus valores predeterminados y ejemplos de primera página y continuación.
+Es una vista de datos guardados; el `CALL` sugerido es texto para el usuario.
 
 Validación pura:
 

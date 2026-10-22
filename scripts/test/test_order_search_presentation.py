@@ -196,6 +196,98 @@ class SearchPresentation(unittest.TestCase):
             render_page('{"version":1,"code":"CPF0006","code":"CPF0000","message":""}',
                         "C", "Same")
 
+    def test_invalid_key_or_after_explains_the_option_before_reading_input(self):
+        cases = [
+            (["--type", "C", "--key", ""], "--key", "1-64"),
+            (["--type", "A", "--key", "N" * 65], "--key", "1-64"),
+            (["--type", "C", "--key", "Café"], "--key", "ASCII"),
+            (["--type", "O", "--key", "customer"], "--key", "1-10"),
+            (["--type", "O", "--key", "C" * 11], "--key", "1-10"),
+            (["--type", "C", "--key", "Same", "--after", "c1"], "--after", "1-10"),
+            (["--type", "C", "--key", "Same", "--after", "C" * 11], "--after", "1-10"),
+        ]
+        for arguments, option, constraint in cases:
+            with self.subTest(arguments=arguments):
+                out, error = io.StringIO(), io.StringIO()
+                code = main(arguments, input_stream=NoInput(),
+                            output_stream=out, error_stream=error)
+                self.assertEqual((code, out.getvalue()), (2, ""))
+                self.assertIn(option, error.getvalue())
+                self.assertIn(constraint, error.getvalue())
+                self.assertIn("--help", error.getvalue())
+
+    def test_limit_error_identifies_the_option_and_canonical_range(self):
+        code, out, error = self.cli("", "--limit", "01")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("--limit", error)
+        self.assertIn("1-20", error)
+        self.assertIn("ceros iniciales", error)
+
+    def test_maximum_key_and_identifier_lengths_remain_usable(self):
+        for kind, key in [("C", "N" * 64), ("A", "N" * 64), ("O", "C123456789")]:
+            with self.subTest(kind=kind):
+                view = render_page(page([row(kind, "R123456789", key)], kind, key),
+                                   kind, key, after="R000000000", limit="20")
+                self.assertIn(key, view)
+                self.assertIn("R123456789", view)
+                self.assertIn("Despues del ID: R000000000", view)
+
+    def test_two_captured_pages_follow_the_same_group_for_each_search_type(self):
+        for kind, key in [("C", "Same"), ("A", "Same"), ("O", "C1")]:
+            with self.subTest(kind=kind):
+                first = render_page(page([row(kind, "R1", key), row(kind, "R2", key)],
+                                         kind, key, more=True), kind, key, limit="2")
+                second = render_page(page([row(kind, "R3", key)], kind, key),
+                                    kind, key, after="R2", limit="2")
+                self.assertIn("PARM('" + kind + "' '" + key + "' 'R2' '2')", first)
+                self.assertIn("Despues del ID: R2", second)
+                self.assertIn("R3", second)
+                self.assertIn("Filas: 1 | Limite: 2", second)
+                self.assertIn("Fin de los resultados", second)
+                self.assertNotIn("Siguiente consulta", second)
+
+    def test_an_empty_continued_page_is_a_normal_end_of_group(self):
+        view = render_page(page([]), "C", "Same", after="C1", limit="1")
+        self.assertIn("Despues del ID: C1", view)
+        self.assertIn("Sin resultados", view)
+        self.assertIn("Fin de los resultados", view)
+        self.assertNotIn("CALL", view)
+
+    def test_help_explains_parameter_formats_defaults_and_next_capture(self):
+        out = io.StringIO()
+        code = main(["--help"], input_stream=NoInput(),
+                    output_stream=out, error_stream=io.StringIO())
+        self.assertEqual(code, 0)
+        help_text = " ".join(out.getvalue().split())
+        for detail in ["1-64", "1-10", "1-20", "por defecto: 10", "sin signo ni ceros iniciales",
+                       "primera pagina", "su nueva captura", "--after C20", "--key=-Nombre",
+                       "no un prefijo", "sin total de paginas ni snapshot"]:
+            with self.subTest(detail=detail):
+                self.assertIn(detail, help_text)
+
+    def test_a_name_starting_with_a_dash_uses_the_documented_cli_syntax(self):
+        out, error = io.StringIO(), io.StringIO()
+        code = main(["--type", "C", "--key=-Nombre"],
+                    input_stream=io.StringIO(page([row(key="-Nombre")], key="-Nombre")),
+                    output_stream=out, error_stream=error)
+        self.assertEqual((code, error.getvalue()), (0, ""))
+        self.assertIn('nombre exacto: "-Nombre"', out.getvalue())
+
+    def test_cl_padding_is_removed_but_internal_name_spaces_are_kept(self):
+        view = render_page(page([row(key="Two  spaces")], key="Two  spaces"),
+                           "C ", "Two  spaces   ", "   ", "10 ")
+        self.assertIn('nombre exacto: "Two  spaces"', view)
+        self.assertNotIn("Despues del ID", view)
+
+    def test_malformed_json_has_a_complete_capture_hint_without_partial_output(self):
+        for text in ['{"version":', 'ORDSEARCH_PAGE {"type":']:
+            with self.subTest(text=text):
+                code, out, error = self.cli(text)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("JSON incompleto o invalido", error)
+                self.assertIn("pagina completa", error)
+                self.assertIn("--help", error)
+
 
 if __name__ == "__main__":
     unittest.main()

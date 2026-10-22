@@ -15,9 +15,15 @@ def integer(s,maximum):return isinstance(s,str) and re.fullmatch('[1-9][0-9]{0,1
 def money(s,digits):return isinstance(s,str) and re.fullmatch(r'(?:0|[1-9][0-9]{0,'+str(digits-1)+r'})\.[0-9]{2}',s) is not None
 
 def request(kind,key,after='',limit='10'):
- if any(not isinstance(s,str) or len(s)>2000 for s in [kind,key,after,limit]):raise ValueError('Character arguments required')
+ for option,value in [('--type',kind),('--key',key),('--after',after),('--limit',limit)]:
+  if not isinstance(value,str):raise ValueError(option+' requiere texto')
+  if len(value)>2000:raise ValueError(option+' supera los 2000 caracteres de entrada')
  kind,key,after,limit=(s.rstrip(' ') for s in [kind,key,after,limit])
- if kind not in FILES or not (ident(key) if kind=='O' else name(key)) or (after and not ident(after)) or not integer(limit,20):raise ValueError('Invalid lookup arguments')
+ if kind not in FILES:raise ValueError('--type debe ser C, A u O')
+ if kind=='O' and not ident(key):raise ValueError('--key para O debe ser un ID de cliente de 1-10 caracteres A-Z, 0-9 o _')
+ if kind!='O' and not name(key):raise ValueError('--key para C/A debe ser un nombre exacto de 1-64 caracteres ASCII imprimibles; no puede quedar vacio')
+ if after and not ident(after):raise ValueError('--after debe ser un ID exclusivo de 1-10 caracteres A-Z, 0-9 o _; omitirlo en la primera pagina')
+ if not integer(limit,20):raise ValueError('--limit debe ser un entero de 1-20, sin signo ni ceros iniciales')
  def literal(value):return "'"+value.replace("'","''")+"'"
  def keys(values):return literal(json.dumps(values,ensure_ascii=True,separators=(',',':')))
  commands=[f'L400RCD OP(OPEN) ID(OASEARCH) FILE(ORDAPP/{FILES[kind][0]}) MODE(*INPUT)',
@@ -153,15 +159,31 @@ def main(argv=None, *, input_stream=None, output_stream=None, error_stream=None)
     error_stream = sys.stderr if error_stream is None else error_stream
     parser = argparse.ArgumentParser(
         prog="ordapp-search-view",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
         description="Presenta una pagina ORDSEARCH guardada, en texto o respuesta JSON, "
                     "y su continuacion por ID.",
-        epilog="Ejemplo: python3 scripts/test/order_entry_search_support.py "
-               "--type C --key Same --limit 20 < salida.txt")
+        epilog="Primera pagina:\n"
+               "  python3 scripts/test/order_entry_search_support.py "
+               "--type C --key Same --limit 20 < salida.txt\n"
+               "Pagina siguiente, con su nueva captura:\n"
+               "  python3 scripts/test/order_entry_search_support.py "
+               "--type C --key Same --after C20 --limit 20 < siguiente.txt\n\n"
+               "Tipo, clave, AFTER y limite deben coincidir con la consulta capturada.\n"
+               "C/A buscan un nombre exacto, no un prefijo; se conserva el uso de mayusculas.\n"
+               "Se ignora el padding de espacios finales de argumentos CL.\n"
+               "Para un nombre que empieza con guion use --key=-Nombre.\n"
+               "La continuacion es exclusiva por ID, sin total de paginas ni snapshot entre ellas.")
     parser.add_argument("--type", choices=["C", "A", "O"], required=True, dest="kind",
                         help="C: clientes; A: articulos; O: pedidos de un cliente")
-    parser.add_argument("--key", required=True, help="Nombre exacto o ID de cliente consultado")
-    parser.add_argument("--after", default="", help="ID exclusivo usado para esta pagina")
-    parser.add_argument("--limit", default="10", help="Limite de esta consulta, entero canonico 1-20")
+    parser.add_argument("--key", required=True,
+                        help="C/A: nombre ASCII imprimible de 1-64 caracteres; "
+                             "O: ID de cliente de 1-10 caracteres A-Z, 0-9 o _")
+    parser.add_argument("--after", default="",
+                        help="ID exclusivo de 1-10 caracteres A-Z, 0-9 o _; "
+                             "por defecto vacio (primera pagina); no necesita seguir existiendo")
+    parser.add_argument("--limit", default="10",
+                        help="Limite de esta consulta, entero 1-20 sin signo ni ceros iniciales "
+                             "(por defecto: 10)")
     with contextlib.redirect_stdout(output_stream), contextlib.redirect_stderr(error_stream):
         try:
             args = parser.parse_args(argv)
@@ -172,8 +194,13 @@ def main(argv=None, *, input_stream=None, output_stream=None, error_stream=None)
         request(args.kind, args.key, args.after, args.limit)
         text = input_stream.read(MAX_VIEW_INPUT + 1)
         view = render_page(text, args.kind, args.key, args.after, args.limit)
+    except json.JSONDecodeError:
+        error_stream.write("Entrada invalida: la captura contiene JSON incompleto o invalido. "
+                           "Use la pagina completa; consulte --help.\n")
+        return 2
     except ValueError as error:
         error_stream.write("Entrada invalida: " + str(error) + "\n")
+        error_stream.write("Consulte --help y use los parametros de la consulta capturada.\n")
         return 2
     output_stream.write(view)
     return 0
