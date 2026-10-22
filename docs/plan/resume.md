@@ -1,5 +1,30 @@
 # Punto de reanudación
 
+## D11J — Probes preparados, no ejecutados22/10/2026
+
+[D11J](../architecture/D11J-reference-fault-preparation.md) conserva d143528 firmado
+como candidato productivo exacto y prepara11 carreras/18 cortes (40workers) para
+D11G/H/I. Fuentes/core/Rust/ABI/manifests/locks intactos. Nuevos scripts de fuentes
+instrumentadas, oráculos, probe y validadores; wrapper --order-entry-faults exige
+--order-entry, candidato SHA exacto y evidencia nueva. Sin LD_PRELOAD ni cambio
+productivo/seguridad/servicios. Fuentes C generadas todavía NO compiladas.
+
+PASS30 validadores Python offline0,120s + AST/diff; son datos sintéticos, no carreras,
+COMMITs ni reinicios reales. No se ejecutó compilador, runtime, socket o PostgreSQL.
+El probe exigirá procesos/backends distintos/CURRENT, lock observado hacia sesión
+propia, efecto único íntegro, registro/stock/movimientos exactos y worker propio
+Ended/Signal9. BEFORE=antes de enviar COMMIT; AFTER=tras su retorno confirmado
+antes del ack de aplicación, sin afirmar corte in-flight/powerloss.
+
+Reaperturas preparadas verifican hash de7 artefactos/9 fuentes,8 PF/16IDs más12IDs
+de prueba y40jobs/contextos/logs. Cobertura/cadena de snapshots completa; cada peer
+debe ser nuevo respecto del anterior y de toda su historia, no simple reconnect.
+Sin retries automáticos ni reparaciones. LCC tiene franja y RENT va después:
+quedar listo para build jobs1/gates, mismo candidato/fixture nuevo, probe completo,
+correcciones reales y regresiones/RC antes de push. No iniciar pantallas/recovery
+más amplios. D11F/G/H/I y sus respaldos intactos; sin nueva calificación/push/merge/
+tag/CI, seguridad/permisos/credenciales/servicios o acciones denegadas repetidas.
+
 ## D11I — Cancelación/cierre y circuito consolidado, sin calificar22/10/2026
 
 [D11I](../architecture/D11I-reference-order-lifecycle.md) sobre D11H firmado

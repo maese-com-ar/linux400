@@ -157,9 +157,25 @@ orderly/runtime-kill/PG-kill. Exige --call y evidencia nueva; nunca reintenta un
 fase fallida. El probe comprueba devoluciones, cierre sin doble descuento, replay,
 revisión/acción opuestas, rechazo de edición terminal, unidad exterior y rollback
 tras overflow del segundo SKU, seguido de reparación de datos sintéticos explícita.
-Ese comando NO se ejecutó aquí. No prepara una prueba real de concurrencia todavía.
+Ese comando NO se ejecutó aquí. D11J añade probes reales de concurrencia/cortes preparados, aún no ejecutados.
 
 Al liberar LCC: recursos/toolchains, build targeted jobs1 y gates rápidos obligatorios,
-kit nuevo/probe secuencial/reaperturas, casos concurrentes aún por preparar/ejecutar,
+kit nuevo/probe secuencial/reaperturas, casos concurrentes/cortes D11J preparados por ejecutar,
 cortes COMMIT y regresiones D11F/RC. No iniciar pantallas ni recovery más amplio
 antes de consolidar este checkpoint; no push hasta gates. A04/F11 siguen abiertos.
+
+## Probes D11J preparados, NO ejecutados
+
+Once carreras y18 cortes de workers antes de enviar COMMIT / después de retorno
+confirmado antes del ack de aplicación;40 jobs en namespace ORDPROBE nuevo. No
+corte in-flight, pérdida de ack de transporte o powerloss. Fuentes de negocio
+exactas d143528 permanecen intactas; C generados sin compilar. PASS30 validadores
+Python de evidencia sintética, no ejecución real de esos casos.
+
+El wrapper --order-entry-faults --order-entry-candidate SHA exige --order-entry;
+creará únicamente objetos batch de laboratorio y registrará hashes públicos del
+candidato. Procesos/backends/locks reales, efecto único, todos los snapshots/IDs/
+jobs/logs y peer nuevo en cada reapertura son condiciones obligatorias de PASS.
+Una reconexión al mismo proceso se rechaza. Esperar franja de LCC y luego RENT,
+compilar/gates y seguir [D11J](../../docs/architecture/D11J-reference-fault-preparation.md).
+No se ejecutó ese wrapper ni se modificaron servicios/seguridad; sin push.

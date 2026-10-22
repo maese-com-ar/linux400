@@ -88,7 +88,16 @@ def main():
     parser.add_argument("--order-close", action="store_true", help="Compile D11C and run D11D against this isolated PostgreSQL fixture, including runtime/database crash reopen")
     parser.add_argument("--order-close-concurrency", action="store_true", help="Also require the independent D11D two-worker overlap case; requires --order-close")
     parser.add_argument("--order-entry", action="store_true", help="Compile consolidated D11G/H/I ORDAPP and exercise lifecycle plus three real reopen phases in this isolated fixture")
+    parser.add_argument("--order-entry-faults", action="store_true", help="Opt-in prepared D11J native races and worker cuts before/after COMMIT; requires --order-entry and exact candidate")
+    parser.add_argument("--order-entry-candidate", help="Exact40-hex business source commit, required with --order-entry-faults")
     args = parser.parse_args()
+    if args.order_entry_faults and (not args.order_entry or args.order_entry_candidate is None):
+        parser.error("--order-entry-faults requires --order-entry and --order-entry-candidate")
+    if args.order_entry_candidate and not args.order_entry_faults:
+        parser.error("--order-entry-candidate requires --order-entry-faults")
+    if args.order_entry_faults:
+        from order_entry_fault_sources import source_manifest
+        source_manifest(Path(__file__).resolve().parents[2], args.order_entry_candidate)
     if args.order_entry and (not args.call or args.evidence is None):
         parser.error("--order-entry requires --call and a NEW --evidence path")
     if args.order_entry and args.evidence.exists():
@@ -446,7 +455,9 @@ def main():
                 entry["install"] = json.loads(installed.stdout)
                 check("order-entry consolidated sources compile and activate", entry["install"]["status"] == "INSTALLED" and len(entry["install"]["sources"]) == 7)
                 initial_entry_evidence = args.evidence.with_name(args.evidence.stem + "-order-entry-initial.json")
+                last_entry_evidence = None
                 def order_entry_phase(label, previous=None):
+                    nonlocal last_entry_evidence
                     target = args.evidence.with_name(args.evidence.stem + "-order-entry-" + label + ".json")
                     argv = ["python3", str(entry_repository / "scripts/test/test_order_entry_database.py"), "--runtime-socket", str(runtime_socket), "--evidence", str(target)]
                     if previous is not None:
@@ -458,7 +469,53 @@ def main():
                         raise AssertionError(f"order-entry {label} failed; inspect {target}, no automatic retry")
                     report = json.loads(target.read_text())
                     check("order-entry " + label + " real lifecycle evidence", report["result"] == "PASS" and report["contract"] == "order-entry-lifecycle-v3")
+                    last_entry_evidence = target
                 order_entry_phase("initial")
+                if args.order_entry_faults:
+                    # Hash only public build artifacts; never database config,
+                    # session environment or credentials. Same files on reopen.
+                    import hashlib
+                    names = [binaries / n for n in ("l400-runtime", "l400-bootstrap", "l400cmd", "l400-order-entry-demo")]
+                    names += [toolchain / n for n in ("c400c", "clc", "libl400.so")]
+                    artifact_hashes = {}
+                    for path in names:
+                        digest = hashlib.sha256()
+                        with path.open("rb") as source:
+                            for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                                digest.update(chunk)
+                        artifact_hashes[str(path)] = digest.hexdigest()
+                    entry_fault_manifest = args.evidence.with_name(args.evidence.stem + "-order-entry-candidate.json")
+                    with entry_fault_manifest.open("x") as manifest:
+                        json.dump({"commit": args.order_entry_candidate, "files": artifact_hashes}, manifest, indent=2)
+                    sid = first.call("L400CRTSBSD", "SBS(QSYS/OAPROBES)", structured=True)["tables"][0]["rows"][0][2]
+                    qid = first.call("L400CRTJOBQ", "JOBQ(QSYS/OAPROBEQ)", structured=True)["tables"][0]["rows"][0][2]
+                    first.call("L400ADDSBSD", "SBS(QSYS/OAPROBES)", f"OBJID({sid})", "MAXACT(2)")
+                    first.call("L400ADDJOBQE", "JOBQ(QSYS/OAPROBEQ)", f"OBJID({qid})", "SBS(QSYS/OAPROBES)", f"SBSID({sid})", "MAXACT(2)")
+                    first.call("STRSBS", "SBS(OAPROBES)")
+                    first.call("RLSJOBQ", "JOBQ(OAPROBEQ)")
+                    entry["faults"] = {"phases": [], "candidate_manifest": str(entry_fault_manifest),
+                                       "private_batch_objects": {"sbs": sid, "jobq": qid, "max_active": 2},
+                                       "scope": "New logical batch objects in this disposable root; host services and execution limits unchanged"}
+                    initial_fault_evidence = args.evidence.with_name(args.evidence.stem + "-order-entry-faults-initial.json")
+                    last_fault_evidence = None
+                    def order_entry_fault_phase(label, previous=None):
+                        nonlocal last_fault_evidence
+                        target = args.evidence.with_name(args.evidence.stem + "-order-entry-faults-" + label + ".json")
+                        argv = ["python3", str(entry_repository / "scripts/test/test_order_entry_faults.py"),
+                                "--runtime-socket", str(runtime_socket), "--evidence", str(target),
+                                "--candidate", args.order_entry_candidate, "--candidate-manifest", str(entry_fault_manifest),
+                                "--jobq", "OAPROBEQ"]
+                        if previous is not None:
+                            argv += ["--verify-restart", str(previous)]
+                        with target.with_suffix(".log").open("x") as log:
+                            result = subprocess.run(argv, env=entry_env, stdout=log, stderr=subprocess.STDOUT, timeout=240)
+                        entry["faults"]["phases"].append({"phase": label, "exit": result.returncode, "evidence": str(target)})
+                        if result.returncode:
+                            raise AssertionError(f"order-entry faults {label} failed; inspect {target}, no retry")
+                        report = json.loads(target.read_text())
+                        check("order-entry faults " + label + " candidate evidence", report["result"] == "PASS" and report["contract"] == "order-entry-faults-v1")
+                        last_fault_evidence = target
+                    order_entry_fault_phase("initial")
 
             first.call("CRTPF", "FILE(QGPL/ACCOUNTS)", "FIELDS(ID:CHAR:12,TEAM:CHAR:8,BAL:DEC:31:2)", "KEY(ID)", "UNIQUE(*YES)")
             first.call("CRTPF", "FILE(QGPL/ENTRIES)")
@@ -609,7 +666,10 @@ def main():
             if args.order_close:
                 order_close_phase("orderly-reopen", initial_application_evidence)
             if args.order_entry:
-                order_entry_phase("orderly-reopen", initial_entry_evidence)
+                if args.order_entry_faults:
+                    order_entry_fault_phase("orderly-reopen", last_fault_evidence)
+                else:
+                    order_entry_phase("orderly-reopen", last_entry_evidence)
             if args.journal_receivers:
                 from runtime_journal_receiver_probe import verify_reopened as verify_receivers_reopened
                 verify_receivers_reopened(crash_job, receiver_state, admin, check)
@@ -666,7 +726,10 @@ def main():
             if args.order_close:
                 order_close_phase("runtime-crash-reopen", initial_application_evidence)
             if args.order_entry:
-                order_entry_phase("runtime-crash-reopen", initial_entry_evidence)
+                if args.order_entry_faults:
+                    order_entry_fault_phase("runtime-crash-reopen", last_fault_evidence)
+                else:
+                    order_entry_phase("runtime-crash-reopen", last_entry_evidence)
             check("runtime crash preserves commit and rolls back active job", "77.77" in recovered.sql("SELECT bal FROM qgpl.accounts") and "55.55" not in recovered.sql("SELECT bal FROM qgpl.accounts"))
             check("restart removes stale QTEMP", admin("SELECT count(*) FROM l400_catalog.objects WHERE scope <> ''"), "0")
             check("committed second file survives", "COMMITTED" in recovered.sql("SELECT * FROM qgpl.entries"))
@@ -695,7 +758,10 @@ def main():
             if args.order_close:
                 order_close_phase("database-crash-reopen", initial_application_evidence)
             if args.order_entry:
-                order_entry_phase("database-crash-reopen", initial_entry_evidence)
+                if args.order_entry_faults:
+                    order_entry_fault_phase("database-crash-reopen", last_fault_evidence)
+                else:
+                    order_entry_phase("database-crash-reopen", last_entry_evidence)
             if args.journal_receivers:
                 verify_receivers_reopened(durable, receiver_state, admin, check, crash=True)
             if args.journal:
