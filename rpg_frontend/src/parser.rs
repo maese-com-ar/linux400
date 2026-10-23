@@ -4,7 +4,7 @@ use crate::{
     normalize, runtime,
 };
 use l400_prtf::DecimalType;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) fn parse(source: &str) -> Result<Program, Diagnostic> {
     parse_profile(source, false)
@@ -20,6 +20,9 @@ pub(crate) fn parse_profile(source: &str, allow_sql: bool) -> Result<Program, Di
         allow_sql,
         sql_count: 0,
         loops: 0,
+        local_names: BTreeSet::new(),
+        local_scope: false,
+        result: None,
     };
     while p.word("DCL-S") || p.word("DCL-DS") {
         p.declaration()?;
@@ -43,18 +46,75 @@ pub(crate) fn parse_profile(source: &str, allow_sql: bool) -> Result<Program, Di
             return Err(fail(span, "At most 32 internal procedures"));
         }
         p.expect_mark(";")?;
+        let globals = p.symbols.clone();
+        p.local_names.clear();
+        p.local_scope = true;
+        p.result = None;
+        let mut parameters = vec![];
         if p.eat_word("DCL-PI") {
             p.expect_mark("*")?;
             p.expect_word("N")?;
+            if !p.mark(";") {
+                p.result = Some(p.data_type()?);
+            }
             p.expect_mark(";")?;
+            while !p.word("END-PI") {
+                let (name, at) = p.name()?;
+                let kind = p.data_type()?;
+                if !p.eat_word("VALUE") {
+                    return Err(fail(
+                        at,
+                        "Parameters require explicit VALUE; reference/CONST are not supported",
+                    ));
+                }
+                if p.word("INZ") {
+                    return Err(fail(at, "Parameter defaults are unsupported"));
+                }
+                if parameters.len() >= 16 {
+                    return Err(fail(at, "At most 16 VALUE parameters"));
+                }
+                p.declare(name.clone(), kind, at)?;
+                parameters.push(name);
+            }
             p.expect_word("END-PI")?;
             p.expect_mark(";")?;
+        }
+        while p.word("DCL-S") {
+            p.declaration()?;
+        }
+        if p.word("DCL-DS") {
+            return Err(fail(
+                p.peek().span,
+                "Local data structures are not supported",
+            ));
         }
         p.loops = 0;
         let body = p.block(0, &["END-PROC"])?;
         p.expect_word("END-PROC")?;
         p.expect_mark(";")?;
-        procedures.push(crate::Procedure { name, body, span });
+        if p.result.is_some() && !must_return(&body) {
+            return Err(fail(
+                span,
+                "Typed procedure must return a value on every fallthrough path",
+            ));
+        }
+        let locals = p
+            .local_names
+            .iter()
+            .map(|name| (name.clone(), p.symbols[name].clone()))
+            .collect();
+        procedures.push(crate::Procedure {
+            name,
+            body,
+            span,
+            parameters,
+            locals,
+            result: p.result,
+        });
+        p.symbols = globals;
+        p.local_names.clear();
+        p.local_scope = false;
+        p.result = None;
     }
     if p.peek().kind != TokenKind::End {
         return Err(fail(
@@ -68,9 +128,19 @@ pub(crate) fn parse_profile(source: &str, allow_sql: bool) -> Result<Program, Di
         body,
         procedures,
     };
-    validate_calls(&program.body, &program)?;
+    validate_calls(&program.body, &program, &program.symbols)?;
     for proc in &program.procedures {
-        validate_calls(&proc.body, &program)?;
+        for (name, symbol) in &proc.locals {
+            if program.procedures.iter().any(|p| p.name == *name) {
+                return Err(fail(
+                    symbol.span,
+                    "Local/parameter name conflicts with a procedure",
+                ));
+            }
+        }
+        let mut symbols = program.symbols.clone();
+        symbols.extend(proc.locals.clone());
+        validate_calls(&proc.body, &program, &symbols)?;
     }
     Ok(program)
 }
@@ -84,6 +154,9 @@ struct Parser {
     allow_sql: bool,
     sql_count: usize,
     loops: usize,
+    local_names: BTreeSet<String>,
+    local_scope: bool,
+    result: Option<Type>,
 }
 impl Parser {
     fn peek(&self) -> &Token {
@@ -264,8 +337,17 @@ impl Parser {
         if self.symbols.len() >= 256 {
             return Err(fail(span, "Program exceeds 256 variables/subfields"));
         }
-        if self.symbols.contains_key(&name) {
-            return Err(fail(span, format!("Duplicate declaration {name}")));
+        if (self.symbols.contains_key(&name)
+            && (!self.local_scope || self.local_names.contains(&name)))
+            || (self.local_scope && self.structures.contains_key(&name))
+        {
+            return Err(fail(
+                span,
+                format!("Duplicate/conflicting declaration {name}"),
+            ));
+        }
+        if self.local_scope {
+            self.local_names.insert(name.clone());
         }
         if let Type::Character(length) = kind {
             self.characters += length;
@@ -386,7 +468,14 @@ impl Parser {
                     ));
                 }
                 self.take();
-                body.push(Statement::Sql(crate::sql::compile(raw, &self.symbols)?));
+                let instruction = crate::sql::compile(raw, &self.symbols)?;
+                if self.local_scope && sql_uses_locals(&instruction, &self.local_names) {
+                    return Err(fail(
+                        instruction.span(),
+                        "SQL hosts local to a procedure need an activation binding; only global hosts supported",
+                    ));
+                }
+                body.push(Statement::Sql(instruction));
             } else if self.eat_word("IF") {
                 let condition = self.expression(0, 0)?;
                 if condition.class != Class::Boolean {
@@ -438,14 +527,28 @@ impl Parser {
                         "LEAVE/ITER requires an enclosing loop in this procedure",
                     ));
                 }
-                self.expect_mark(";")?;
-                body.push(if leave {
-                    Statement::Leave(span)
-                } else if iterate {
-                    Statement::Iterate(span)
+                if leave || iterate {
+                    self.expect_mark(";")?;
+                    body.push(if leave {
+                        Statement::Leave(span)
+                    } else {
+                        Statement::Iterate(span)
+                    });
                 } else {
-                    Statement::Return(span)
-                });
+                    let value = if self.mark(";") {
+                        None
+                    } else {
+                        Some(self.expression(0, 0)?)
+                    };
+                    if value.as_ref().map(|e| e.class) != self.result.map(|t| t.class()) {
+                        return Err(fail(
+                            span,
+                            "RETURN value does not match the procedure result",
+                        ));
+                    }
+                    self.expect_mark(";")?;
+                    body.push(Statement::Return { value, span });
+                }
             } else if matches!(self.peek().kind, TokenKind::Word(_))
                 && self
                     .tokens
@@ -453,10 +556,14 @@ impl Parser {
                     .is_some_and(|t| t.kind == TokenKind::Mark("("))
             {
                 let (name, span) = self.name()?;
-                self.expect_mark("(")?;
-                self.expect_mark(")")?;
+                let args = self.arguments()?;
                 self.expect_mark(";")?;
-                body.push(Statement::Call { name, span });
+                body.push(Statement::Call {
+                    name,
+                    args,
+                    target: None,
+                    span,
+                });
             } else {
                 let (name, span) = self.reference()?;
                 let kind = self.symbols[&name].kind;
@@ -465,6 +572,24 @@ impl Parser {
                     TokenKind::Mark(op @ ("=" | "+=" | "-=" | "*=")) => op,
                     _ => return Err(fail(t.span, "Expected assignment =, +=, -= or *=")),
                 };
+                if op == "="
+                    && matches!(self.peek().kind, TokenKind::Word(_))
+                    && self
+                        .tokens
+                        .get(self.at + 1)
+                        .is_some_and(|t| t.kind == TokenKind::Mark("("))
+                {
+                    let (callee, at) = self.name()?;
+                    let args = self.arguments()?;
+                    self.expect_mark(";")?;
+                    body.push(Statement::Call {
+                        name: callee,
+                        args,
+                        target: Some(name),
+                        span: at,
+                    });
+                    continue;
+                }
                 let value = self.expression(0, 0)?;
                 self.expect_mark(";")?;
                 if value.class != kind.class() || (op != "=" && kind.class() != Class::Number) {
@@ -482,6 +607,23 @@ impl Parser {
             }
         }
         Ok(body)
+    }
+    fn arguments(&mut self) -> Result<Vec<Expr>, Diagnostic> {
+        self.expect_mark("(")?;
+        let mut args = vec![];
+        if !self.mark(")") {
+            loop {
+                args.push(self.expression(0, 0)?);
+                if args.len() > 16 {
+                    return Err(fail(self.peek().span, "At most 16 call arguments"));
+                }
+                if !self.eat_mark(":") {
+                    break;
+                }
+            }
+        }
+        self.expect_mark(")")?;
+        Ok(args)
     }
     fn expression(&mut self, min: u8, level: usize) -> Result<Expr, Diagnostic> {
         if level > 32 {
@@ -613,21 +755,70 @@ impl Parser {
     }
 }
 
-fn validate_calls(body: &[Statement], program: &Program) -> Result<(), Diagnostic> {
+fn validate_calls(
+    body: &[Statement],
+    program: &Program,
+    symbols: &BTreeMap<String, Symbol>,
+) -> Result<(), Diagnostic> {
     for statement in body {
         match statement {
-            Statement::Call { name, span }
-                if !program.procedures.iter().any(|p| p.name == *name) =>
-            {
-                return Err(fail(*span, format!("Unknown internal procedure {name}")));
+            Statement::Call {
+                name,
+                args,
+                target,
+                span,
+            } => {
+                let proc = program
+                    .procedures
+                    .iter()
+                    .find(|p| p.name == *name)
+                    .ok_or_else(|| fail(*span, format!("Unknown internal procedure {name}")))?;
+                if args.len() != proc.parameters.len()
+                    || args
+                        .iter()
+                        .zip(&proc.parameters)
+                        .any(|(arg, name)| arg.class != proc.locals[name].kind.class())
+                {
+                    return Err(fail(
+                        *span,
+                        "VALUE argument count/type does not match procedure interface",
+                    ));
+                }
+                let actual = target.as_ref().map(|n| symbols[n].kind.class());
+                if actual != proc.result.map(|t| t.class()) {
+                    return Err(fail(
+                        *span,
+                        "Procedure result must match an assignment target, or both must be void",
+                    ));
+                }
             }
             Statement::If { yes, no, .. } => {
-                validate_calls(yes, program)?;
-                validate_calls(no, program)?;
+                validate_calls(yes, program, symbols)?;
+                validate_calls(no, program, symbols)?;
             }
-            Statement::Loop { body, .. } => validate_calls(body, program)?,
+            Statement::Loop { body, .. } => validate_calls(body, program, symbols)?,
             _ => (),
         }
     }
     Ok(())
+}
+fn must_return(body: &[Statement]) -> bool {
+    body.iter().any(|s| match s {
+        Statement::Return { value: Some(_), .. } => true,
+        Statement::If { yes, no, .. } => must_return(yes) && must_return(no),
+        _ => false,
+    })
+}
+fn sql_uses_locals(instruction: &crate::sql::SqlInstruction, names: &BTreeSet<String>) -> bool {
+    use crate::sql::InstructionKind as I;
+    let hosts: Vec<_> = match instruction.kind() {
+        I::Statement(p) | I::DeclareCursor { query: p, .. } => {
+            p.parameters().iter().chain(p.targets()).collect()
+        }
+        I::FetchCursor { output, .. } => output.targets().iter().collect(),
+        _ => vec![],
+    };
+    hosts
+        .iter()
+        .any(|h| names.contains(&h.name) || h.indicator.as_ref().is_some_and(|n| names.contains(n)))
 }

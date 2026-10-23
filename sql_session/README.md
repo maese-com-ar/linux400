@@ -147,4 +147,14 @@ las decisiones de CLOSE/COMMIT/ROLLBACK siguen siendo explícitas del caller.
 CHAR(5) opt-in para terminar DOW al recibir02000. ReadLine() obtiene la fila y
 Accumulate() calcula el importe, sin reabrir sesión o transacción. Fixture en
 proceso: Total25.00 y NULL/EOF; motor real/Db2/instalación no calificados. No se
-amplía la emisión nativa, parámetros/locales de procedimientos o ILE.
+amplió en D07BA la emisión nativa o parámetros/locales. D07BB agrega esos contratos
+internos, manteniendo SQL nativo e ILE pendientes.
+
+
+[D07BB](../docs/architecture/D07BB-rpg-typed-procedures.md) permite cálculos
+interpretados con parámetros VALUE, locales automáticas y retornos tipados sobre
+los datos recibidos por SQL. El ejemplo sql_typed_procedures.rpgle mantiene SQL
+en ReadLine() con hosts globales, y llama Amount(Price:Qty) con Cost local.
+La batería de contrato devuelve Total25.00, sin validar un motor. Los hosts SQL
+locales se rechazan al precompilar; no se reutiliza por error un global homónimo.
+El backend nativo califica programas sin SQL; SQL nativo/Db2/job instalado pendientes.

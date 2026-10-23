@@ -170,3 +170,89 @@ fn native_record_schema_duplicate_and_malformed_input_checks_remain_active() {
         .unwrap();
     assert!(wrong.encode_record(&detail).is_err());
 }
+
+#[test]
+fn native_typed_value_calls_locals_and_recursive_returns_match_interpreter() {
+    for (price, qty) in [("12.50", "2"), ("0.01", "100"), ("999999.99", "-2")] {
+        compare(
+            include_str!("../../examples/typed_procedures.rpgle"),
+            compiled::typed_procedures::program().unwrap(),
+            BTreeMap::from([("Price".into(), price.into()), ("Qty".into(), qty.into())]),
+        );
+    }
+    let result = compiled::typed_procedures::program()
+        .unwrap()
+        .execute(&BTreeMap::new())
+        .unwrap();
+    assert_eq!(result.text("Total").unwrap(), "25.00");
+    assert_eq!(result.text("Sum").unwrap(), "6");
+    assert_eq!(result.text("Name").unwrap(), "ok   ");
+    assert_eq!(result.text("Flag").unwrap(), "*ON");
+    assert_eq!(result.text("Original").unwrap(), "3");
+    assert_eq!(result.text("First").unwrap(), "10");
+    assert_eq!(result.text("Second").unwrap(), "10");
+    assert_eq!(result.text("N").unwrap(), "5");
+    assert_eq!(result.text("Probe").unwrap(), "104");
+}
+#[test]
+fn native_loops_leave_iter_until_and_main_return_match() {
+    compare(
+        include_str!("../fixtures/loops.rpgle"),
+        compiled::loops::program().unwrap(),
+        BTreeMap::new(),
+    );
+}
+#[test]
+fn native_step_and_call_limits_share_interpreted_diagnostics() {
+    use l400_rpg_frontend::ExecutionLimits;
+    for (source, native) in [
+        (
+            include_str!("../fixtures/loop_limit.rpgle"),
+            compiled::loop_limit::program().unwrap(),
+        ),
+        (
+            include_str!("../fixtures/call_limit.rpgle"),
+            compiled::call_limit::program().unwrap(),
+        ),
+    ] {
+        let program = Program::compile(source).unwrap();
+        let limits = ExecutionLimits {
+            steps: 16,
+            call_depth: 2,
+        };
+        assert_eq!(
+            program
+                .execute_with_limits(&BTreeMap::new(), limits)
+                .unwrap_err(),
+            native
+                .execute_with_limits(&BTreeMap::new(), limits)
+                .unwrap_err()
+        );
+    }
+}
+#[test]
+fn native_return_coercion_error_is_at_the_same_return_site() {
+    compare(
+        include_str!("../fixtures/return_error.rpgle"),
+        compiled::return_error::program().unwrap(),
+        BTreeMap::new(),
+    );
+}
+
+#[test]
+fn native_single_iteration_groups_preserve_iter_leave_return_and_step_sites() {
+    compare(
+        include_str!("../fixtures/once_loops.rpgle"),
+        compiled::once_loops::program().unwrap(),
+        BTreeMap::new(),
+    );
+    assert_eq!(
+        compiled::once_loops::program()
+            .unwrap()
+            .execute(&BTreeMap::new())
+            .unwrap()
+            .text("N")
+            .unwrap(),
+        "2"
+    );
+}

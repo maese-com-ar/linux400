@@ -1,5 +1,39 @@
 # Punto de reanudación
 
+## D07BB — Procedimientos tipados y backend nativo, 23/10/2026
+
+Base `834d3fb9b7acafd519f92e4d4ff21ef52e3fe4c6`, mismo Cloud.
+[D07BB](../architecture/D07BB-rpg-typed-procedures.md) añade hasta16 parámetros
+VALUE explícitos, DCL-S locales automáticas por llamada y DCL-PI/RETURN tipados.
+Clases/nombres/firmas y todos los caminos de retorno se validan; conversiones
+exactas de entrada/retorno/destino, sin copy-out. Calls void como Nombre(args)
+o asignación completa Dest=Nombre(args), con separador colon. No referencia/
+CONST, llamadas generales de expresión, locales STATIC/estructuras o ILE.
+
+Backend Rust nativo ahora baja DOW/DOU/LEAVE/ITER/RETURN/procedimientos tipados a
+funciones y locales propios, con estado global y presupuesto compartidos. No
+interpreta AST. Grupos demostrablemente de una vuelta usan bloques etiquetados
+con los mismos pasos; errores/límites y ABI C global existente verificados.
+132 tests PASS (69 frontend,49 sesión,14 nativo;13 nuevos), Clippy/formato en tres
+crates y core sin features PASS. Se corrigieron hallazgos de Clippy del código
+generado sin deshabilitar Clippy. typed_procedures.rpgle compila/ejecuta Total25.00,
+Sum6, VALUE sin copy-out, locales reiniciadas y scope léxico Probe104.
+
+SQL sigue interpretado sobre Session: sql_typed_procedures.rpgle llama un cálculo
+VALUE/local/RETURN entre FETCH y Total25.00. Hosts SQL locales se rechazan para
+no ligar globals homónimos por error. Dos PG live ignorados; respuestas SQL son
+fixtures de protocolo, no motor. Sin búsqueda de endpoint, credenciales o conexión.
+Driver PG opcional y Db2 sin calificación; programas con SQL rechazados por emisor
+nativo, incluso en procedimientos/bucles no alcanzados.
+
+Próximos gaps originales: referencia/CONST/expresiones de llamada generales,
+activación de hosts SQL locales/nativo SQL, I/O, prototipos/ABI/ILE e integración
+con job/PF/LF/SQL/aislamiento/locks y motor real. No aceptar F07/ISO/full/ARM64 por
+esto ni atribuir todo a F09. Cinco archivos excluidos intactos, ensayo/código
+sin reintento; libxml heredado sin cambios y XML no calificado. Misma WIP y PR
+17 draft/develop intacto, sin merge/tags/CI externo/backups nuevos. Sólo target
+regenerable propio se elimina al cierre, con reservas y SHA remoto verificados.
+
 ## D07BA — Bucles y procedimientos internos, 23/10/2026
 
 Base `41c25b0f572371ae02b98ee216ee8ee8f1c3aef8`, mismo Cloud.

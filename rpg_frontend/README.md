@@ -29,8 +29,9 @@ con total 9999999899000000.21. CHAR se rellena con espacios hasta su longitud.
 Bindings y ejecución son estructurales, sin servicio, CALL instalado, jobs,
 historial, terminal o spool. SQL embebido usa el dispatcher explícito D07AZ sobre
 Session para el perfil interpretado actual; su integración instalada sigue pendiente.
-D07BA añade DOW/DOU y procedimientos internos void sin parámetros al intérprete.
-Formato fijo, FOR, parámetros/locales/retorno de valor, arrays e I/O no se admiten.
+D07BB admite DOW/DOU y procedimientos internos con VALUE, locales y retornos
+en intérprete y nativo sin SQL. Formato fijo, FOR, referencia/CONST, llamadas de
+expresión generales, arrays e I/O siguen fuera del perfil.
 [Contrato, límites y evidencia](../docs/architecture/D07AS-rpg-record-frontend.md).
 
 SQL embebido tiene una entrada separada de precompilación; estos comandos sólo
@@ -102,5 +103,20 @@ ExecutionLimits. El límite produce diagnóstico; no modifica la seguridad del h
 
 El ejemplo [sql_procedures.rpgle](examples/sql_procedures.rpgle) consume el cursor
 hasta EOF mediante DOW y dos procedimientos. Sus tests usan respuestas sintéticas
-y componentes reales; no validan un motor. Nativo de estas construcciones se
-rechaza explícitamente y sigue pendiente, al igual que nativo SQL/ILE/instalación.
+y componentes reales; no validan un motor. El soporte nativo de estas construcciones se
+añadió en D07BB para programas sin SQL. SQL nativo/ILE/instalación siguen pendientes.
+
+
+[D07BB](../docs/architecture/D07BB-rpg-typed-procedures.md) añade parámetros VALUE
+(máximo16), DCL-S locales por activación y resultados tipados en DCL-PI/RETURN.
+Llamada void como Nombre(args); o Destino=Nombre(args);, argumentos separados
+por dos puntos. Las conversiones son exactas; no hay copy-out, referencia/CONST,
+llamadas dentro de expresiones o locales STATIC/estructuras locales. Los hosts
+SQL locales se rechazan antes de ligarlos a un global incorrecto.
+
+El backend genera funciones Rust nativas para el control de flujo/procedimientos,
+con límites compartidos, sin ejecutar AST. La paridad compilada incluye recursión,
+locales/lexical scope, caracteres/indicadores, límites y el caller C global existente.
+[typed_procedures.rpgle](examples/typed_procedures.rpgle) muestra el perfil sin SQL;
+[sql_typed_procedures.rpgle](examples/sql_typed_procedures.rpgle) usa el intérprete
+con Session y hosts globales. SQL nativo, motor real, Db2 e ILE no están calificados.

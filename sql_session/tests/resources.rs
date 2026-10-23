@@ -974,3 +974,42 @@ fn sql_error_inside_procedure_retains_location_and_never_confirms_or_retries() {
     b.step(2, &mut f).unwrap();
     assert_eq!(t.borrow().events.len(), 3);
 }
+
+#[test]
+fn sql_cursor_calls_typed_computation_with_automatic_locals_without_local_sql_hosts() {
+    let p = SqlProgram::precompile(include_str!(
+        "../../rpg_frontend/examples/sql_typed_procedures.rpgle"
+    ))
+    .unwrap();
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(
+        Idle,
+        vec![
+            ok("Begin", Active),
+            ok("open", Active),
+            rows(&[Some("4"), Some("12.50")]),
+            rows(&[Some("5"), None]),
+            Step(
+                "fetch",
+                Active,
+                Ok(Reply::Rows {
+                    columns: 2,
+                    rows: vec![],
+                }),
+            ),
+            ok("close", Active),
+            ok("Commit", Idle),
+        ],
+    );
+    let report = s
+        .bind_program(&p)
+        .execute_body_with_status(&mut f, "State")
+        .unwrap();
+    assert_eq!(f.text("Total").unwrap(), "25.00");
+    assert_eq!(f.text("Price").unwrap(), "12.50");
+    assert_eq!(f.text("Qty").unwrap(), "2");
+    assert!(f.text("Cost").is_err());
+    assert_eq!(report.completed.len(), 8);
+    assert_eq!(t.borrow().events.len(), 7);
+    assert!(t.borrow().steps.is_empty());
+}

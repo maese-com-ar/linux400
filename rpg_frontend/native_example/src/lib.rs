@@ -26,3 +26,27 @@ pub mod empty {
 pub mod smallint {
     include!(concat!(env!("OUT_DIR"), "/smallint.rs"));
 }
+
+pub mod typed_procedures {
+    include!(concat!(env!("OUT_DIR"), "/typed_procedures.rs"));
+}
+
+pub mod loops {
+    include!(concat!(env!("OUT_DIR"), "/loops.rs"));
+}
+
+pub mod loop_limit {
+    include!(concat!(env!("OUT_DIR"), "/loop_limit.rs"));
+}
+
+pub mod call_limit {
+    include!(concat!(env!("OUT_DIR"), "/call_limit.rs"));
+}
+
+pub mod return_error {
+    include!(concat!(env!("OUT_DIR"), "/return_error.rs"));
+}
+
+pub mod once_loops {
+    include!(concat!(env!("OUT_DIR"), "/once_loops.rs"));
+}

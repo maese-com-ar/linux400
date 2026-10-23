@@ -1,3 +1,11 @@
+[D07BB](architecture/D07BB-rpg-typed-procedures.md) implementa VALUE, locales
+por activación y retornos tipados, además de backend Rust nativo para bucles y
+procedimientos sin SQL. Paridad compilada de recursión/lexical scope/errores/límites
+y caller C existente PASS; ejecución SQL sólo mediante Session interpretada.
+PASS:132 tests (69 frontend,49 sesión,14 nativo;13 nuevos), Clippy/formato/check.
+Dos live ignorados. Referencia/CONST, llamadas de expresión, hosts SQL locales,
+SQL nativo/real, Db2/ILE/instalación pendientes; F09 intacto.
+
 [D07BA](architecture/D07BA-rpg-loop-procedure.md) añade DOW/DOU, LEAVE/ITER y
 procedimientos internos void sin argumentos al perfil interpretado. Presupuesto
 compartido100000 pasos/profundidad32; errores sin control transaccional implícito.

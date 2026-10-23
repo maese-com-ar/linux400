@@ -121,11 +121,16 @@ pub(crate) enum Statement {
     },
     Call {
         name: String,
+        args: Vec<Expr>,
+        target: Option<String>,
         span: Span,
     },
     Leave(Span),
     Iterate(Span),
-    Return(Span),
+    Return {
+        value: Option<Expr>,
+        span: Span,
+    },
     Sql(sql::SqlInstruction),
     Assign {
         name: String,
@@ -145,6 +150,9 @@ pub(crate) struct Procedure {
     name: String,
     body: Vec<Statement>,
     span: Span,
+    parameters: Vec<String>,
+    locals: BTreeMap<String, Symbol>,
+    result: Option<Type>,
 }
 /// Local interpreter budget, shared by the main body, loops and all calls.
 #[derive(Debug, Clone, Copy)]

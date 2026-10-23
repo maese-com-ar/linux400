@@ -21,6 +21,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("text_error", root.join("fixtures/text_error.rpgle")),
         ("empty", root.join("fixtures/empty.rpgle")),
         ("smallint", root.join("fixtures/smallint.rpgle")),
+        (
+            "typed_procedures",
+            root.join("../examples/typed_procedures.rpgle"),
+        ),
+        ("loops", root.join("fixtures/loops.rpgle")),
+        ("once_loops", root.join("fixtures/once_loops.rpgle")),
+        ("loop_limit", root.join("fixtures/loop_limit.rpgle")),
+        ("call_limit", root.join("fixtures/call_limit.rpgle")),
+        ("return_error", root.join("fixtures/return_error.rpgle")),
     ] {
         println!("cargo:rerun-if-changed={}", source.display());
         let program = Program::compile(&fs::read_to_string(source)?)?;

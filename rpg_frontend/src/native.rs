@@ -154,10 +154,19 @@ impl NativeProgram {
         self.layout.bind_record(structure, binding)
     }
     pub fn execute(&self, inputs: &BTreeMap<String, String>) -> Result<Execution, Diagnostic> {
+        self.execute_with_limits(inputs, crate::ExecutionLimits::default())
+    }
+    pub fn execute_with_limits(
+        &self,
+        inputs: &BTreeMap<String, String>,
+        limits: crate::ExecutionLimits,
+    ) -> Result<Execution, Diagnostic> {
+        runtime::Budget::new(limits)?;
         let values = runtime::initialize(&self.layout, inputs)?;
         (self.entry)(Frame {
             layout: self.layout.clone(),
             values,
+            limits,
         })
     }
     pub fn execute_records(
@@ -172,8 +181,12 @@ impl NativeProgram {
 pub struct Frame {
     layout: Program,
     values: BTreeMap<String, Value>,
+    limits: crate::ExecutionLimits,
 }
 impl Frame {
+    pub fn execution_limits(&self) -> crate::ExecutionLimits {
+        self.limits
+    }
     pub fn character(&self, name: &str) -> Result<String, Diagnostic> {
         match self.values.get(name) {
             Some(Value::Text(s)) => Ok(s.clone()),
@@ -275,4 +288,21 @@ pub fn negate(value: Decimal, site: Site) -> Result<Decimal, Diagnostic> {
 }
 pub fn compare(a: Decimal, b: Decimal) -> Ordering {
     runtime::compare(a.0, b.0)
+}
+
+/// Shared bounded control flow for generated native functions. No AST execution.
+pub struct ControlBudget(runtime::Budget);
+impl ControlBudget {
+    pub fn new(limits: crate::ExecutionLimits) -> Result<Self, Diagnostic> {
+        runtime::Budget::new(limits).map(Self)
+    }
+    pub fn step(&mut self, site: Site) -> Result<(), Diagnostic> {
+        self.0.tick(site.span())
+    }
+    pub fn enter(&mut self, site: Site) -> Result<(), Diagnostic> {
+        self.0.enter(site.span())
+    }
+    pub fn leave(&mut self) {
+        self.0.leave();
+    }
 }

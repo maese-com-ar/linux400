@@ -61,7 +61,6 @@ fn malformed_loops_calls_interfaces_and_unsupported_scope_are_diagnosed() {
         "dcl-proc P export;end-proc;",
         "dcl-proc P;dcl-pi *n int(5);end-pi;end-proc;",
         "dcl-proc P;dcl-pi *n;N int(5);end-pi;end-proc;",
-        "dcl-proc P;dcl-s Local int(5);end-proc;",
         "dcl-proc P;return 1;end-proc;",
         "dcl-proc P;leave;end-proc;",
         "dcl-proc P;end-proc;dcl-proc p;end-proc;",
@@ -143,7 +142,7 @@ fn invalid_limits_and_procedure_count_are_rejected() {
     );
 }
 #[test]
-fn native_backend_rejects_unimplemented_control_flow_instead_of_dropping_it() {
+fn native_backend_emits_supported_control_flow_without_a_fallback_interpreter() {
     for body in [
         "dow *off;enddo;",
         "if *off;return;endif;",
@@ -151,15 +150,13 @@ fn native_backend_rejects_unimplemented_control_flow_instead_of_dropping_it() {
         "P();dcl-proc P;end-proc;",
     ] {
         let p = Program::compile(&format!("**free\n{body}")).unwrap();
-        assert!(
-            p.emit_rust_module()
-                .unwrap_err()
-                .message
-                .contains("interpreted")
-        );
-        assert!(p.emit_c_module("sample").is_err());
+        let module = p.emit_rust_module().unwrap();
+        assert!(module.contains("ControlBudget"));
+        assert!(!module.contains("Program::compile"));
+        assert!(p.emit_c_module("sample").is_ok());
     }
 }
+
 #[test]
 fn sql_in_loops_and_unused_procedures_is_discovered_before_ordinary_or_native_execution() {
     let p=SqlProgram::precompile("**free\ndcl-s N int(5);\nN=99999;dow *off;exec sql begin;enddo;dcl-proc P;exec sql rollback;end-proc;").unwrap();
