@@ -1,3 +1,13 @@
+[D07BW](architecture/D07BW-visual-rpg-debugger.md) implementa la vista de
+depuración R08/F07 sobre el intérprete puro: fuente/variables/globales/pila,
+breakpoints previos y pasos reales, sin replay/continuación. PASS: 252 Rust,
+14 nuevas, Clippy/formato y Frame real + intérprete; N3 y TOTAL9007199254740992.05.
+Foco de error en expresión corregido con reproducción antes/después. Componente
+en proceso; faltan entrada/driver SEU instalado, autoridad/revisión compilada,
+depuración nativa/SQL/I/O y referencias externas/multilenguaje. R08/G07 parcial.
+F09/cinco archivos intactos sin equivalente, DDS403 sin reintento, SLS/TIMI
+excluidos y Db2 pendiente; sin aceptación instalada ni gate general cerrado.
+
 [D07BV](architecture/D07BV-source-tools-sql-io.md) conecta perfiles SQL/I/O RPG
 al navegador source_tools: elección explícita, símbolos/FILE/CURSOR con filtro
 por identidad, páginas y salto validado al buffer actual. RPGLE/SQLRPGLE aceptados

@@ -1,5 +1,28 @@
 # Punto de reanudación
 
+## D07BW — depurador visual RPG puro, 23/10/2026
+
+Base `3d938115fa886bd13640d5c290bdd53e81b78aed`, mismo linux400 Codex Cloud.
+[D07BW](../architecture/D07BW-visual-rpg-debugger.md) cubre el adaptador visual
+R08/F07 sobre Program::debug existente: fuente, variables visibles/globales,
+pila, breakpoints previos y step/next/out/continue/stop reales. Una invocación
+síncrona sin replay/continuación. Sólo RPGLE/Free/Column; Options/input existentes.
+Report::global_variables reutiliza conversión del motor para finales/parciales;
+terminar borra snapshot/pila activos. No loop de terminal o hook SEU instalado.
+
+PASS: 252 Rust (47tools/205frontend),14 nuevas, Clippy all-targets -D warnings,
+formato y ejemplo Frame real + intérprete. Pausas5/12/13/6, PRICE9007199254740992.03,
+N3/TOTAL9007199254740992.05. Error visual reproducido línea3 vs error en expresión
+línea4, corregido y regresión PASS; diagnóstico/valores parciales conservados.
+Code graphs sin libl400; sin repetir/sumar suites nativas o COBOL sin cambios.
+
+R08 parcial: motor+vista puros cubiertos, faltan entrada/driver SEU con revisión/
+programa compilado/autoridad, depuración nativa/SQL/I/O y referencias externas/
+multilenguaje/resolución instalada. G07/aceptación instalada sin calificar. F09/
+cinco archivos intactos sin equivalente; DDS403 sin reintento/semántica supuesta,
+SLS/TIMI excluidos, Db2 pendiente. Misma WIP/PR17 draft/develop, sin editar PR,
+merge/tags/Actions, accesos/seguridad/credenciales/host ni backups.
+
 ## D07BV — navegador de buffer SQL/I/O RPG, 23/10/2026
 
 Base `c93d4a51d84626fc4450dc9d5adb4ad922ced321`, mismo linux400 Codex Cloud.

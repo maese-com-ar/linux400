@@ -100,6 +100,13 @@ pub struct Report {
     /// Final/partial globals; inspectable values, never a resumable checkpoint.
     pub globals: Execution,
 }
+impl Report {
+    /// Owned typed final/partial globals, converted exactly like paused snapshots.
+    /// This is inspection only, never a continuation or an execution operation.
+    pub fn global_variables(&self) -> Result<BTreeMap<String, Variable>, Diagnostic> {
+        variables(&self.globals, None)
+    }
+}
 impl Program {
     pub fn debug_sites(&self) -> Vec<Site> {
         fn block(body: &[Statement], procedure: Option<&str>, out: &mut Vec<Site>) {
