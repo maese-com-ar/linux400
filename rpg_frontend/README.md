@@ -29,7 +29,8 @@ con total 9999999899000000.21. CHAR se rellena con espacios hasta su longitud.
 Bindings y ejecución son estructurales, sin servicio, CALL instalado, jobs,
 historial, terminal o spool. SQL embebido usa el dispatcher explícito D07AZ sobre
 Session para el perfil interpretado actual; su integración instalada sigue pendiente.
-Formato fijo, procedimientos, bucles, arrays y operaciones de archivo no se admiten.
+D07BA añade DOW/DOU y procedimientos internos void sin parámetros al intérprete.
+Formato fijo, FOR, parámetros/locales/retorno de valor, arrays e I/O no se admiten.
 [Contrato, límites y evidencia](../docs/architecture/D07AS-rpg-record-frontend.md).
 
 SQL embebido tiene una entrada separada de precompilación; estos comandos sólo
@@ -91,3 +92,15 @@ bucles, I/O de archivos ni código nativo SQL.
 El ejemplo [sql_body.rpgle](examples/sql_body.rpgle) se ejecuta en proceso mediante
 Session::bind_program/execute_body_with_status. Con respuestas de protocolo
 sintéticas comprueba Total25.00, NULL y EOF; no prueba ejecución de un motor real.
+
+
+[D07BA](../docs/architecture/D07BA-rpg-loop-procedure.md) incorpora DOW/DOU,
+LEAVE/ITER y DCL-PROC/END-PROC internos sin argumentos/resultado, interfaz vacía
+opcional y RETURN. Se ejecutan sobre los globales tipados, con llamadas anticipadas
+y un presupuesto compartido de100000 pasos/profundidad32, reducible con
+ExecutionLimits. El límite produce diagnóstico; no modifica la seguridad del host.
+
+El ejemplo [sql_procedures.rpgle](examples/sql_procedures.rpgle) consume el cursor
+hasta EOF mediante DOW y dos procedimientos. Sus tests usan respuestas sintéticas
+y componentes reales; no validan un motor. Nativo de estas construcciones se
+rechaza explícitamente y sigue pendiente, al igual que nativo SQL/ILE/instalación.

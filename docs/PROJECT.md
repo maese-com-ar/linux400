@@ -1,3 +1,11 @@
+[D07BA](architecture/D07BA-rpg-loop-procedure.md) añade DOW/DOU, LEAVE/ITER y
+procedimientos internos void sin argumentos al perfil interpretado. Presupuesto
+compartido100000 pasos/profundidad32; errores sin control transaccional implícito.
+Ejemplo con DOW→ReadLine→Accumulate consume cursor hasta EOF y Total25.00.
+PASS:110 tests (13 nuevos), Clippy/formato/check default. Respuestas sintéticas;
+dos live ignorados. Nativo de estas construcciones rechazado y pendiente, motor
+real/Db2/integración instalada sin calificar; F09 intacto.
+
 [D07AZ](architecture/D07AZ-rpg-sql-body.md) ejecuta el cuerpo interpretado del
 perfil RPG existente con EXEC SQL sobre Session: asignaciones/IF reales, sólo
 SQL alcanzado y errores con ubicación/prefijo conservado. SQLSTATE CHAR(5) opt-in

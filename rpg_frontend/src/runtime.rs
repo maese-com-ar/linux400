@@ -261,13 +261,67 @@ fn eval(expr: &Expr, values: &BTreeMap<String, Value>) -> Result<Value, Diagnost
         }
     }
 }
+#[derive(PartialEq, Eq)]
+enum Flow {
+    Next,
+    Leave,
+    Iterate,
+    Return,
+}
+struct Budget {
+    remaining: u64,
+    depth: usize,
+    max_depth: usize,
+}
+impl Budget {
+    fn new(limits: crate::ExecutionLimits) -> Result<Self, Diagnostic> {
+        if !(1..=100_000).contains(&limits.steps) || !(1..=32).contains(&limits.call_depth) {
+            return Err(fail(
+                Span::START,
+                "Execution limits require 1..100000 steps and 1..32 call depth",
+            ));
+        }
+        Ok(Self {
+            remaining: limits.steps,
+            depth: 0,
+            max_depth: limits.call_depth,
+        })
+    }
+    fn tick(&mut self, span: Span) -> Result<(), Diagnostic> {
+        if self.remaining == 0 {
+            return Err(fail(span, "Execution step budget exhausted"));
+        }
+        self.remaining -= 1;
+        Ok(())
+    }
+}
+fn statement_span(s: &Statement) -> Span {
+    match s {
+        Statement::Sql(s) => s.span(),
+        Statement::Assign { span, .. }
+        | Statement::Loop { span, .. }
+        | Statement::Call { span, .. } => *span,
+        Statement::If { condition, .. } => condition.span,
+        Statement::Leave(at) | Statement::Iterate(at) | Statement::Return(at) => *at,
+    }
+}
+fn condition(expr: &Expr, frame: &HostFrame) -> Result<bool, Diagnostic> {
+    match eval(expr, &frame.inner.values)? {
+        Value::Boolean(b) => Ok(b),
+        _ => Err(fail(expr.span, "Control flow requires an indicator")),
+    }
+}
 fn run<E>(
     body: &[Statement],
     program: &Program,
     frame: &mut HostFrame,
     dispatch: &mut impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
-) -> Result<(), BodyError<E>> {
+    budget: &mut Budget,
+) -> Result<Flow, BodyError<E>> {
     for statement in body {
+        budget
+            .tick(statement_span(statement))
+            .map_err(BodyError::Rpg)?;
         match statement {
             Statement::Sql(instruction) => {
                 dispatch(instruction, frame).map_err(|error| BodyError::Sql {
@@ -298,21 +352,80 @@ fn run<E>(
                 let result = calculate.map_err(BodyError::Rpg)?;
                 frame.inner.values.insert(name.clone(), result);
             }
-            Statement::If { condition, yes, no } => {
-                let Value::Boolean(test) =
-                    eval(condition, &frame.inner.values).map_err(BodyError::Rpg)?
-                else {
-                    return Err(BodyError::Rpg(fail(
-                        condition.span,
-                        "IF requires an indicator",
-                    )));
-                };
-                run(if test { yes } else { no }, program, frame, dispatch)?;
+            Statement::If {
+                condition: expr,
+                yes,
+                no,
+            } => {
+                let test = condition(expr, frame).map_err(BodyError::Rpg)?;
+                let flow = run(
+                    if test { yes } else { no },
+                    program,
+                    frame,
+                    dispatch,
+                    budget,
+                )?;
+                if flow != Flow::Next {
+                    return Ok(flow);
+                }
             }
+            Statement::Loop {
+                condition: expr,
+                until,
+                body,
+                span,
+            } => loop {
+                if !until {
+                    budget.tick(*span).map_err(BodyError::Rpg)?;
+                    if !condition(expr, frame).map_err(BodyError::Rpg)? {
+                        break;
+                    }
+                }
+                match run(body, program, frame, dispatch, budget)? {
+                    Flow::Return => return Ok(Flow::Return),
+                    Flow::Leave => break,
+                    Flow::Next | Flow::Iterate => (),
+                }
+                if *until {
+                    budget.tick(*span).map_err(BodyError::Rpg)?;
+                    if condition(expr, frame).map_err(BodyError::Rpg)? {
+                        break;
+                    }
+                }
+            },
+            Statement::Call { name, span } => {
+                if budget.depth >= budget.max_depth {
+                    return Err(BodyError::Rpg(fail(
+                        *span,
+                        "Procedure call depth limit exceeded",
+                    )));
+                }
+                let procedure = program
+                    .procedures
+                    .iter()
+                    .find(|p| p.name == *name)
+                    .ok_or_else(|| BodyError::Rpg(fail(*span, "Unknown internal procedure")))?;
+                budget.depth += 1;
+                let result = run(&procedure.body, program, frame, dispatch, budget);
+                budget.depth -= 1;
+                match result? {
+                    Flow::Next | Flow::Return => (),
+                    _ => {
+                        return Err(BodyError::Rpg(fail(
+                            *span,
+                            "Loop control cannot escape a procedure",
+                        )));
+                    }
+                }
+            }
+            Statement::Leave(_) => return Ok(Flow::Leave),
+            Statement::Iterate(_) => return Ok(Flow::Iterate),
+            Statement::Return(_) => return Ok(Flow::Return),
         }
     }
-    Ok(())
+    Ok(Flow::Next)
 }
+
 fn validate_frame(program: &Program, frame: &HostFrame) -> Result<(), Diagnostic> {
     if program.symbols.len() != frame.inner.symbols.len()
         || !program.symbols.iter().all(|(name, s)| {
@@ -333,10 +446,12 @@ fn validate_frame(program: &Program, frame: &HostFrame) -> Result<(), Diagnostic
 pub(crate) fn execute_sql<E>(
     program: &Program,
     frame: &mut HostFrame,
+    limits: crate::ExecutionLimits,
     dispatch: &mut impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
 ) -> Result<(), BodyError<E>> {
     validate_frame(program, frame).map_err(BodyError::Rpg)?;
-    run(&program.body, program, frame, dispatch)
+    let mut budget = Budget::new(limits).map_err(BodyError::Rpg)?;
+    run(&program.body, program, frame, dispatch, &mut budget).map(|_| ())
 }
 pub(crate) fn initialize(
     program: &Program,
@@ -365,6 +480,7 @@ pub(crate) fn initialize(
 pub(crate) fn execute(
     program: &Program,
     inputs: &BTreeMap<String, String>,
+    limits: crate::ExecutionLimits,
 ) -> Result<Execution, Diagnostic> {
     if let Some(plan) = crate::sql::instructions(program).first() {
         return Err(fail(
@@ -372,6 +488,7 @@ pub(crate) fn execute(
             "SQL execution is not connected; cannot execute a precompiled program",
         ));
     }
+    let mut budget = Budget::new(limits)?;
     let mut frame = HostFrame {
         inner: Execution {
             symbols: program.symbols.clone(),
@@ -385,7 +502,14 @@ pub(crate) fn execute(
                 "SQL execution is not connected; ordinary execution cannot dispatch SQL",
             ))
         };
-    run(&program.body, program, &mut frame, &mut disconnected).map_err(|e| match e {
+    run(
+        &program.body,
+        program,
+        &mut frame,
+        &mut disconnected,
+        &mut budget,
+    )
+    .map_err(|e| match e {
         BodyError::Rpg(e) | BodyError::Sql { error: e, .. } => e,
     })?;
     Ok(frame.inner)

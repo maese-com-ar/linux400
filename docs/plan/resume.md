@@ -1,5 +1,34 @@
 # Punto de reanudación
 
+## D07BA — Bucles y procedimientos internos, 23/10/2026
+
+Base `41c25b0f572371ae02b98ee216ee8ee8f1c3aef8`, mismo Cloud.
+[D07BA](../architecture/D07BA-rpg-loop-procedure.md) añade DOW/DOU/ENDDO, LEAVE/
+ITER y procedimientos DCL-PROC internos void sin argumentos, interfaz vacía
+opcional y RETURN. Llamadas anticipadas/recursión acotada sobre globales tipados;
+no locales/parámetros/retorno de valor/ILE. DOW prueba antes; DOU al final incluso
+con ITER. LEAVE sólo bucle interno; RETURN vuelve al caller o termina main.
+
+ExecutionLimits comparte100000 pasos y32 niveles por default, admite reducirlos
+y valida antes de efectos. Bucles vacíos también consumen pasos. Agotamiento/
+errores conservan frame/prefijo y no terminan transacciones. Embedded propaga
+el mismo presupuesto mediante nuevas entradas explícitas con límites. Colector
+SQL incluye bucles y procedimientos no llamados: guardas conservadas. Emisión
+nativa de lo nuevo se rechaza antes del lowering; no se omite código.
+
+PASS:110 tests (62 frontend,48 sesión;13 nuevos), Clippy/formato/core default.
+El ejemplo sql_procedures.rpgle usa DOW y dos procedimientos hasta EOF; Total25.00,
+NULL conservado, CLOSE/COMMIT explícitos. Respuestas de protocolo predefinidas,
+NO motor. Dos PG live ignorados; sin buscar endpoint o crear acceso. Nativo con
+bucles/procedimientos y SQL, parámetros/locales/retornos, I/O y Db2 pendientes;
+además de la conexión del job/PF/LF/SQL/aislamiento/locks/instalación. No atribuir
+todo ello a F09 ni aceptar F07/ISO/full/ARM64 por tests interpretados.
+
+F09 cinco archivos intactos y ensayo/código excluido sin ejecutar. Sin cambios
+host/libxml, XML no calificado. Publicar bloque coherente en misma WIP y verificar
+SHA/PR draft develop intacto; sin merge/tags/CI externo/backups nuevos. Reservas
+conservadas y sólo target regenerable propio se retira al cierre.
+
 ## D07AZ — Cuerpo RPG con SQL sobre Session, 23/10/2026
 
 Base `9b8d04ef4a92fc3d0991b378c0ab86f9b4d0f2c8`, mismo Cloud.

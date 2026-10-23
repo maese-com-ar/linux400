@@ -878,3 +878,99 @@ fn sqlstate_output_cannot_alias_into_data_and_schema_error_precedes_body_effects
     assert_eq!(f.text("N").unwrap(), "0");
     assert!(t.borrow().events.is_empty());
 }
+
+#[test]
+fn loop_and_procedure_body_consumes_cursor_until_eof_and_accumulates_exact_totals() {
+    let p = SqlProgram::precompile(include_str!(
+        "../../rpg_frontend/examples/sql_procedures.rpgle"
+    ))
+    .unwrap();
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(
+        Idle,
+        vec![
+            ok("Begin", Active),
+            ok("open", Active),
+            rows(&[Some("4"), Some("12.50")]),
+            rows(&[Some("5"), None]),
+            Step(
+                "fetch",
+                Active,
+                Ok(Reply::Rows {
+                    columns: 2,
+                    rows: vec![],
+                }),
+            ),
+            ok("close", Active),
+            ok("Commit", Idle),
+        ],
+    );
+    let report = s
+        .bind_program(&p)
+        .execute_body_with_status(&mut f, "State")
+        .unwrap();
+    assert_eq!(f.text("Total").unwrap(), "25.00");
+    assert_eq!(f.text("NullFlag").unwrap(), "-1");
+    assert_eq!(f.text("Done").unwrap(), "*ON");
+    assert_eq!(
+        report.completed.iter().map(|c| c.index).collect::<Vec<_>>(),
+        [0, 1, 2, 5, 5, 5, 3, 4]
+    );
+    assert_eq!(t.borrow().events.len(), 7);
+    assert!(t.borrow().steps.is_empty());
+}
+#[test]
+fn shared_body_budget_stops_before_unrequested_sql_and_preserves_transaction() {
+    let p = embedded_program(
+        "exec sql begin;dow *on;P();enddo;exec sql commit;exec sql rollback;dcl-proc P;N+=1;end-proc;",
+    );
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(Idle, vec![ok("Begin", Active), ok("Rollback", Idle)]);
+    let mut b = s.bind_program(&p);
+    let e = b
+        .execute_body_with_limits(
+            &mut f,
+            l400_rpg_frontend::ExecutionLimits {
+                steps: 16,
+                call_depth: 2,
+            },
+        )
+        .unwrap_err();
+    assert!(
+        matches!(e.cause,l400_rpg_frontend::sql::BodyError::Rpg(ref d) if d.message.contains("budget"))
+    );
+    assert_eq!(e.completed.len(), 1);
+    assert_eq!(t.borrow().events.len(), 1);
+    assert_eq!(t.borrow().state, Active);
+    b.step(2, &mut f).unwrap();
+    assert_eq!(t.borrow().events.len(), 2);
+}
+#[test]
+fn sql_error_inside_procedure_retains_location_and_never_confirms_or_retries() {
+    let p = embedded_program(
+        "exec sql begin;P();exec sql commit;exec sql rollback;dcl-proc P;exec sql select 1 into :N;N=99;end-proc;",
+    );
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(
+        Idle,
+        vec![
+            ok("Begin", Active),
+            Step(
+                "execute",
+                Failed,
+                Err(error("22012", Effect::ServerReported)),
+            ),
+            ok("Rollback", Idle),
+        ],
+    );
+    let mut b = s.bind_program(&p);
+    let e = b.execute_body(&mut f).unwrap_err();
+    assert_eq!(e.completed.len(), 1);
+    assert!(
+        matches!(e.cause,l400_rpg_frontend::sql::BodyError::Sql{error:Failure{state:Some(code),..},..} if code.as_str()=="22012")
+    );
+    assert_eq!(f.text("N").unwrap(), "7");
+    assert_eq!(t.borrow().events.len(), 2);
+    b.step(2, &mut f).unwrap();
+    assert_eq!(t.borrow().events.len(), 3);
+}

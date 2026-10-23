@@ -85,6 +85,7 @@ impl NativeProgram {
             symbols: BTreeMap::new(),
             structures: BTreeMap::new(),
             body: vec![],
+            procedures: vec![],
         };
         for s in structures {
             let at = s.site.span();

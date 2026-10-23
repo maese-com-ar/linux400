@@ -286,7 +286,20 @@ impl SqlProgram {
         frame: &mut HostFrame,
         mut dispatch: impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
     ) -> Result<(), BodyError<E>> {
-        crate::runtime::execute_sql(&self.program, frame, &mut dispatch)
+        crate::runtime::execute_sql(
+            &self.program,
+            frame,
+            crate::ExecutionLimits::default(),
+            &mut dispatch,
+        )
+    }
+    pub fn execute_with_limits<E>(
+        &self,
+        frame: &mut HostFrame,
+        limits: crate::ExecutionLimits,
+        mut dispatch: impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
+    ) -> Result<(), BodyError<E>> {
+        crate::runtime::execute_sql(&self.program, frame, limits, &mut dispatch)
     }
     pub fn bind_record(
         &self,
@@ -301,6 +314,7 @@ pub(crate) fn instructions(program: &Program) -> Vec<&SqlInstruction> {
         for s in body {
             match s {
                 Statement::Sql(p) => out.push(p),
+                Statement::Loop { body, .. } => walk(body, out),
                 Statement::If { yes, no, .. } => {
                     walk(yes, out);
                     walk(no, out);
@@ -311,6 +325,9 @@ pub(crate) fn instructions(program: &Program) -> Vec<&SqlInstruction> {
     }
     let mut out = vec![];
     walk(&program.body, &mut out);
+    for procedure in &program.procedures {
+        walk(&procedure.body, &mut out);
+    }
     out
 }
 
@@ -324,6 +341,8 @@ mod tests {
             "exec sql begin;",
             "exec sql declare c cursor for select 1;",
             "if N=0; exec sql rollback; endif;",
+            "dow *off; exec sql begin; enddo;",
+            "dcl-proc Unused; exec sql rollback; end-proc;",
         ] {
             let p = SqlProgram::precompile(&format!("**free\ndcl-s N int(5);\nN=99999;\n{body}"))
                 .unwrap();

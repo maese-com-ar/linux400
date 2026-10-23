@@ -19,16 +19,60 @@ pub(crate) fn parse_profile(source: &str, allow_sql: bool) -> Result<Program, Di
         statements: 0,
         allow_sql,
         sql_count: 0,
+        loops: 0,
     };
     while p.word("DCL-S") || p.word("DCL-DS") {
         p.declaration()?;
     }
-    let body = p.block(0, false)?;
-    Ok(Program {
+    let body = p.block(0, &["DCL-PROC"])?;
+    let mut procedures = vec![];
+    while p.eat_word("DCL-PROC") {
+        let (name, span) = p.name()?;
+        if p.symbols.contains_key(&name)
+            || p.structures.contains_key(&name)
+            || procedures
+                .iter()
+                .any(|proc: &crate::Procedure| proc.name == name)
+        {
+            return Err(fail(
+                span,
+                "Procedure name conflicts with another declaration",
+            ));
+        }
+        if procedures.len() >= 32 {
+            return Err(fail(span, "At most 32 internal procedures"));
+        }
+        p.expect_mark(";")?;
+        if p.eat_word("DCL-PI") {
+            p.expect_mark("*")?;
+            p.expect_word("N")?;
+            p.expect_mark(";")?;
+            p.expect_word("END-PI")?;
+            p.expect_mark(";")?;
+        }
+        p.loops = 0;
+        let body = p.block(0, &["END-PROC"])?;
+        p.expect_word("END-PROC")?;
+        p.expect_mark(";")?;
+        procedures.push(crate::Procedure { name, body, span });
+    }
+    if p.peek().kind != TokenKind::End {
+        return Err(fail(
+            p.peek().span,
+            "Only procedure declarations may follow the main body",
+        ));
+    }
+    let program = Program {
         symbols: p.symbols,
         structures: p.structures,
         body,
-    })
+        procedures,
+    };
+    validate_calls(&program.body, &program)?;
+    for proc in &program.procedures {
+        validate_calls(&proc.body, &program)?;
+    }
+    Ok(program)
 }
 struct Parser {
     tokens: Vec<Token>,
@@ -39,6 +83,7 @@ struct Parser {
     statements: usize,
     allow_sql: bool,
     sql_count: usize,
+    loops: usize,
 }
 impl Parser {
     fn peek(&self) -> &Token {
@@ -106,6 +151,16 @@ impl Parser {
                     | "IND"
                     | "INT"
                     | "INZ"
+                    | "DCL-PROC"
+                    | "END-PROC"
+                    | "DCL-PI"
+                    | "END-PI"
+                    | "DOW"
+                    | "DOU"
+                    | "ENDDO"
+                    | "LEAVE"
+                    | "ITER"
+                    | "RETURN"
                     | "IF"
                     | "ELSE"
                     | "ENDIF"
@@ -294,17 +349,23 @@ impl Parser {
         }
         Ok((name, t.span))
     }
-    fn block(&mut self, depth: usize, nested: bool) -> Result<Vec<Statement>, Diagnostic> {
+    fn block(&mut self, depth: usize, stops: &[&str]) -> Result<Vec<Statement>, Diagnostic> {
         if depth > 32 {
             return Err(fail(self.peek().span, "Block nesting exceeds 32"));
         }
         let mut body = vec![];
         while self.peek().kind != TokenKind::End {
-            if self.word("ELSE") || self.word("ENDIF") {
-                if nested {
-                    break;
-                }
-                return Err(fail(self.peek().span, "Unexpected block terminator"));
+            if stops.iter().any(|s| self.word(s)) {
+                break;
+            }
+            if ["ELSE", "ENDIF", "ENDDO", "END-PROC", "DCL-PROC"]
+                .iter()
+                .any(|s| self.word(s))
+            {
+                return Err(fail(
+                    self.peek().span,
+                    "Unexpected block terminator or nested procedure",
+                ));
             }
             self.statements += 1;
             if self.statements > 2048 {
@@ -335,16 +396,67 @@ impl Parser {
                     ));
                 }
                 self.expect_mark(";")?;
-                let yes = self.block(depth + 1, true)?;
+                let yes = self.block(depth + 1, &["ELSE", "ENDIF"])?;
                 let no = if self.eat_word("ELSE") {
                     self.expect_mark(";")?;
-                    self.block(depth + 1, true)?
+                    self.block(depth + 1, &["ENDIF"])?
                 } else {
                     vec![]
                 };
                 self.expect_word("ENDIF")?;
                 self.expect_mark(";")?;
                 body.push(Statement::If { condition, yes, no });
+            } else if self.word("DOW") || self.word("DOU") {
+                let until = self.word("DOU");
+                let span = self.take().span;
+                let condition = self.expression(0, 0)?;
+                if condition.class != Class::Boolean {
+                    return Err(fail(
+                        condition.span,
+                        "DOW/DOU requires an indicator or comparison",
+                    ));
+                }
+                self.expect_mark(";")?;
+                self.loops += 1;
+                let nested = self.block(depth + 1, &["ENDDO"])?;
+                self.loops -= 1;
+                self.expect_word("ENDDO")?;
+                self.expect_mark(";")?;
+                body.push(Statement::Loop {
+                    condition,
+                    until,
+                    body: nested,
+                    span,
+                });
+            } else if self.word("LEAVE") || self.word("ITER") || self.word("RETURN") {
+                let leave = self.word("LEAVE");
+                let iterate = self.word("ITER");
+                let span = self.take().span;
+                if (leave || iterate) && self.loops == 0 {
+                    return Err(fail(
+                        span,
+                        "LEAVE/ITER requires an enclosing loop in this procedure",
+                    ));
+                }
+                self.expect_mark(";")?;
+                body.push(if leave {
+                    Statement::Leave(span)
+                } else if iterate {
+                    Statement::Iterate(span)
+                } else {
+                    Statement::Return(span)
+                });
+            } else if matches!(self.peek().kind, TokenKind::Word(_))
+                && self
+                    .tokens
+                    .get(self.at + 1)
+                    .is_some_and(|t| t.kind == TokenKind::Mark("("))
+            {
+                let (name, span) = self.name()?;
+                self.expect_mark("(")?;
+                self.expect_mark(")")?;
+                self.expect_mark(";")?;
+                body.push(Statement::Call { name, span });
             } else {
                 let (name, span) = self.reference()?;
                 let kind = self.symbols[&name].kind;
@@ -499,4 +611,23 @@ impl Parser {
             depth: 1,
         })
     }
+}
+
+fn validate_calls(body: &[Statement], program: &Program) -> Result<(), Diagnostic> {
+    for statement in body {
+        match statement {
+            Statement::Call { name, span }
+                if !program.procedures.iter().any(|p| p.name == *name) =>
+            {
+                return Err(fail(*span, format!("Unknown internal procedure {name}")));
+            }
+            Statement::If { yes, no, .. } => {
+                validate_calls(yes, program)?;
+                validate_calls(no, program)?;
+            }
+            Statement::Loop { body, .. } => validate_calls(body, program)?,
+            _ => (),
+        }
+    }
+    Ok(())
 }

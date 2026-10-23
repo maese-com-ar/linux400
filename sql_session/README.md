@@ -131,3 +131,20 @@ cuerpo es otra petición explícita; no usarlo como replay de efectos inciertos.
 El caller puede elegir un step ROLLBACK presente en el fuente o tomar los handles
 con into_cursors para su gestión explícita. Programas nativos SQL, motor real,
 Db2 e integración instalada siguen pendientes; F09 permanece excluido.
+
+
+## Bucles y procedimientos del cuerpo interpretado
+
+[D07BA](../docs/architecture/D07BA-rpg-loop-procedure.md) integra DOW/DOU,
+LEAVE/ITER y procedimientos internos sin argumentos/retorno sobre el mismo frame
+y Session. execute_body utiliza el presupuesto default del intérprete, compartido
+por todas las llamadas. execute_body_with_limits y
+execute_body_with_status_and_limits permiten reducir pasos/profundidad con
+ExecutionLimits (máximos100000/32). Un límite detiene el cuerpo con error RPG;
+las decisiones de CLOSE/COMMIT/ROLLBACK siguen siendo explícitas del caller.
+
+[sql_procedures.rpgle](../rpg_frontend/examples/sql_procedures.rpgle) usa el SQLSTATE
+CHAR(5) opt-in para terminar DOW al recibir02000. ReadLine() obtiene la fila y
+Accumulate() calcula el importe, sin reabrir sesión o transacción. Fixture en
+proceso: Total25.00 y NULL/EOF; motor real/Db2/instalación no calificados. No se
+amplía la emisión nativa, parámetros/locales de procedimientos o ILE.

@@ -113,6 +113,19 @@ pub(crate) enum ExprKind {
 }
 #[derive(Debug, Clone)]
 pub(crate) enum Statement {
+    Loop {
+        condition: Expr,
+        until: bool,
+        body: Vec<Statement>,
+        span: Span,
+    },
+    Call {
+        name: String,
+        span: Span,
+    },
+    Leave(Span),
+    Iterate(Span),
+    Return(Span),
     Sql(sql::SqlInstruction),
     Assign {
         name: String,
@@ -128,10 +141,31 @@ pub(crate) enum Statement {
 }
 
 #[derive(Debug, Clone)]
+pub(crate) struct Procedure {
+    name: String,
+    body: Vec<Statement>,
+    span: Span,
+}
+/// Local interpreter budget, shared by the main body, loops and all calls.
+#[derive(Debug, Clone, Copy)]
+pub struct ExecutionLimits {
+    pub steps: u64,
+    pub call_depth: usize,
+}
+impl Default for ExecutionLimits {
+    fn default() -> Self {
+        Self {
+            steps: 100_000,
+            call_depth: 32,
+        }
+    }
+}
+#[derive(Debug, Clone)]
 pub struct Program {
     symbols: BTreeMap<String, Symbol>,
     structures: BTreeMap<String, Span>,
     body: Vec<Statement>,
+    procedures: Vec<Procedure>,
 }
 impl Program {
     pub fn compile(source: &str) -> Result<Self, Diagnostic> {
@@ -142,7 +176,14 @@ impl Program {
     }
     /// Each execution starts with fresh initialized values and preserves inputs.
     pub fn execute(&self, inputs: &BTreeMap<String, String>) -> Result<Execution, Diagnostic> {
-        runtime::execute(self, inputs)
+        runtime::execute(self, inputs, ExecutionLimits::default())
+    }
+    pub fn execute_with_limits(
+        &self,
+        inputs: &BTreeMap<String, String>,
+        limits: ExecutionLimits,
+    ) -> Result<Execution, Diagnostic> {
+        runtime::execute(self, inputs, limits)
     }
     /// Emit a Rust module with native control flow, typed locals and record bindings.
     /// Compile the module with this exact crate version; this does not install a *PGM.

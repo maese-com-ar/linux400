@@ -85,6 +85,11 @@ fn assigned(body: &[Statement], out: &mut BTreeSet<String>) {
     for s in body {
         match s {
             Statement::Sql(_) => {}
+            Statement::Loop { body, .. } => assigned(body, out),
+            Statement::Call { .. }
+            | Statement::Leave(_)
+            | Statement::Iterate(_)
+            | Statement::Return(_) => (),
             Statement::Assign { name, .. } => {
                 out.insert(name.clone());
             }
@@ -105,6 +110,13 @@ fn body(
     let pad = "    ".repeat(depth);
     for s in statements {
         match s {
+            Statement::Loop { .. }
+            | Statement::Call { .. }
+            | Statement::Leave(_)
+            | Statement::Iterate(_)
+            | Statement::Return(_) => {
+                unreachable!("emit rejects unsupported interpreted control flow")
+            }
             Statement::Sql(_) => unreachable!("emit rejects embedded SQL before lowering"),
             Statement::Assign {
                 name,
@@ -148,11 +160,40 @@ fn body(
         }
     }
 }
+fn interpreted(body: &[Statement]) -> Option<Span> {
+    for s in body {
+        match s {
+            Statement::Loop { span, .. }
+            | Statement::Call { span, .. }
+            | Statement::Leave(span)
+            | Statement::Iterate(span)
+            | Statement::Return(span) => return Some(*span),
+            Statement::If { yes, no, .. } => {
+                if let Some(at) = interpreted(yes).or_else(|| interpreted(no)) {
+                    return Some(at);
+                }
+            }
+            _ => (),
+        }
+    }
+    None
+}
 pub(crate) fn emit(program: &Program) -> Result<String, Diagnostic> {
     if let Some(plan) = crate::sql::instructions(program).first() {
         return Err(crate::fail(
             plan.span(),
             "Native SQL execution is not connected; cannot emit this program",
+        ));
+    }
+    if let Some(at) = program
+        .procedures
+        .first()
+        .map(|p| p.span)
+        .or_else(|| interpreted(&program.body))
+    {
+        return Err(crate::fail(
+            at,
+            "Loops/procedures/RETURN currently require interpreted execution; native lowering is not implemented",
         ));
     }
     let names = program

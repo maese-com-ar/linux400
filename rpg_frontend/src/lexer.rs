@@ -108,7 +108,10 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                     end += 1;
                 }
                 let candidate = body[start..end].to_ascii_uppercase();
-                if matches!(candidate.as_str(), "DCL-S" | "DCL-DS" | "END-DS") {
+                if matches!(
+                    candidate.as_str(),
+                    "DCL-S" | "DCL-DS" | "END-DS" | "DCL-PROC" | "END-PROC" | "DCL-PI" | "END-PI"
+                ) {
                     index = end;
                 }
             }

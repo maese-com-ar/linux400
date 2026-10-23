@@ -174,7 +174,7 @@ impl<D: Driver> Embedded<'_, D> {
     /// Execute the supported RPG body, dispatching only SQL reached by its
     /// assignments/IF control flow. Stops at first error, retaining frame/resources.
     pub fn execute_body(&mut self, frame: &mut HostFrame) -> Result<BodyReport, BodyFailure> {
-        self.execute_body_inner(frame, None)
+        self.execute_body_inner(frame, None, l400_rpg_frontend::ExecutionLimits::default())
     }
     /// Opt in to a declared CHAR(5) diagnostic output. No variable is synthesized.
     /// Unknown server SQLSTATE stays absent in Failure and leaves this host intact.
@@ -183,12 +183,32 @@ impl<D: Driver> Embedded<'_, D> {
         frame: &mut HostFrame,
         sqlstate_host: &str,
     ) -> Result<BodyReport, BodyFailure> {
-        self.execute_body_inner(frame, Some(sqlstate_host))
+        self.execute_body_inner(
+            frame,
+            Some(sqlstate_host),
+            l400_rpg_frontend::ExecutionLimits::default(),
+        )
+    }
+    pub fn execute_body_with_limits(
+        &mut self,
+        frame: &mut HostFrame,
+        limits: l400_rpg_frontend::ExecutionLimits,
+    ) -> Result<BodyReport, BodyFailure> {
+        self.execute_body_inner(frame, None, limits)
+    }
+    pub fn execute_body_with_status_and_limits(
+        &mut self,
+        frame: &mut HostFrame,
+        host: &str,
+        limits: l400_rpg_frontend::ExecutionLimits,
+    ) -> Result<BodyReport, BodyFailure> {
+        self.execute_body_inner(frame, Some(host), limits)
     }
     fn execute_body_inner(
         &mut self,
         frame: &mut HostFrame,
         status_host: Option<&str>,
+        limits: l400_rpg_frontend::ExecutionLimits,
     ) -> Result<BodyReport, BodyFailure> {
         if let Some(host) = status_host {
             frame
@@ -221,7 +241,7 @@ impl<D: Driver> Embedded<'_, D> {
         }
         let program = self.program.clone();
         let mut completed = vec![];
-        let result = program.execute_with(frame, |instruction, frame| {
+        let result = program.execute_with_limits(frame, limits, |instruction, frame| {
             let index = self
                 .instructions
                 .iter()
