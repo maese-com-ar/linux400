@@ -2,6 +2,26 @@
 set -euo pipefail
 
 L400_SRC_DIR="${L400_SRC_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
+# Component-only path: no common runtime preparation, support-host scan or F09.
+run_rpg_artifacts() {
+    : "${RPG_TOOLCHAIN_PACKAGE:?RPG_TOOLCHAIN_PACKAGE is required for native-musl RPG qualification}"
+    : "${RPG_RUSTC_PATH:?RPG_RUSTC_PATH must name the actual native-musl Rustc}"
+    : "${L400_RPG_BUILD_RECEIPT:?L400_RPG_BUILD_RECEIPT must name Cargo release evidence}"
+    local report_args=()
+    if [[ -n "${L400_RC_EVIDENCE_DIR:-}" ]]; then
+        report_args=(--report "${L400_RC_EVIDENCE_DIR}/rpg-artifact-gate.json")
+    fi
+    python3 -B "${L400_SRC_DIR}/scripts/build/rpg_release.py" "${report_args[@]}" gate \
+        --source "${L400_SRC_DIR}" --package "${RPG_TOOLCHAIN_PACKAGE}" --build-receipt "${L400_RPG_BUILD_RECEIPT}" \
+        --rustc "${RPG_RUSTC_PATH}" --readelf "${L400_RPG_READELF:-/usr/bin/readelf}" \
+        --target "${TARGET_TRIPLE:-x86_64-unknown-linux-musl}"
+}
+if [[ "${L400_RELEASE_GATE:-all}" == "rpg-package" ]]; then
+    run_rpg_artifacts
+    echo "=== RPG artifact component passed; full RC NOT QUALIFIED ==="
+    exit 0
+fi
+
 source "${L400_SRC_DIR}/scripts/test/common.sh"
 cd "${L400_SRC_DIR}"
 RUN_E2E_INSTALL="${RUN_E2E_INSTALL:-0}"
@@ -103,6 +123,7 @@ case "${L400_RELEASE_GATE}" in
         run_dev_fast
         ;;
     userspace)
+        run_rpg_artifacts
         run_dev_fast
         run_userspace
         ;;
@@ -116,6 +137,7 @@ case "${L400_RELEASE_GATE}" in
         run_upgrade_restore
         ;;
     all)
+        run_rpg_artifacts
         run_dev_fast
         run_userspace
         run_kernel_optional
@@ -124,7 +146,7 @@ case "${L400_RELEASE_GATE}" in
         ;;
     *)
         echo "ERROR: L400_RELEASE_GATE no soportado: ${L400_RELEASE_GATE}" >&2
-        echo "Use: dev-fast, userspace, kernel-optional, install-qemu, upgrade-restore, all" >&2
+        echo "Use: rpg-package, dev-fast, userspace, kernel-optional, install-qemu, upgrade-restore, all" >&2
         exit 2
         ;;
 esac

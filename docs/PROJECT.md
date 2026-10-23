@@ -1,5 +1,14 @@
 ## D07CH — productor input/output y enlace RPG real, 23/10/2026
 
+[D07CK](architecture/D07CK-rpg-native-musl-release-gate.md) implementa receta native-musl/release offline, recibos Cargo y
+gate de artefactos con inspección ABI real sin ejecutar ELF. RC parcial/interna
+ya no se anuncia como release calificada; evidencia anterior se preserva.
+PASS24Python y281 inputs de producción verificados. Una fixture GNU release
+real fue rechazada por ABI; no califica Linux/400 ni musl. Este Cloud sólo tiene
+Rustc GNU y carece de std musl (E0463 real): build/gate musl bloqueados por insumos,
+sin nuevos permisos/descargas. F09 e integración instalada siguen excluidos.
+
+
 [D07CJ](architecture/D07CJ-rpg-toolchain-package.md) añade paquete RPG offline con pins/inventario completo,
 tar determinista, provisión nueva verificada y config candidata sin activación.
 Hooks opcionales userspace/Alpine rechazan target incompatible. PASS28Python y

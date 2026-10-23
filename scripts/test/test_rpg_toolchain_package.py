@@ -171,6 +171,29 @@ class RpgPackageTests(unittest.TestCase):
                     PKG.check_link(root, "/not-invoked/rustc", report)
             self.assertIn("lib*.rlib required", report[-1]["compiler_diagnostics"]["rustc.stderr"])
 
+    def test_link_inspector_observes_both_live_artifacts_without_executing_them(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "package"
+            manifest = self.fixture(root)
+            observed = []
+
+            def compiler(argv, work, commands):
+                output = Path(argv[argv.index("--output") + 1])
+                output.write_bytes((root / "bin/rpg400c").read_bytes())
+                return b""
+
+            def inspect(path, target):
+                self.assertTrue(path.is_file())
+                self.assertEqual(target, manifest["rustc"]["host"])
+                observed.append(path)
+                return {"synthetic_callback_contract": True}
+
+            with mock.patch.object(PKG, "rustc_identity", return_value=manifest["rustc"]), mock.patch.object(PKG, "run", side_effect=compiler):
+                result = PKG.check_link(root, "/not-invoked/rustc", [], inspect=inspect)
+            self.assertEqual(len(result), 2)
+            self.assertTrue(all(p["abi"]["synthetic_callback_contract"] for p in result))
+            self.assertTrue(all(not path.exists() for path in observed))
+
     def test_cli_keeps_reports_and_archives_outside_package_and_preserves_old_report(self):
         import sys
         with tempfile.TemporaryDirectory() as temporary:

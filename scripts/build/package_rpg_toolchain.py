@@ -147,7 +147,7 @@ def verify(root, target=None):
     return manifest
 
 
-def check_link(root, rustc, report, manifest=None):
+def check_link(root, rustc, report, manifest=None, inspect=None):
     """Compile to disposable ELF files and inspect headers; never invoke them."""
     root = Path(root).absolute()
     manifest = verify(root) if manifest is None else manifest
@@ -174,11 +174,14 @@ def check_link(root, rustc, report, manifest=None):
                 raise
             data = read_regular(program, 128 * 1024**2)
             elf(data, identity["host"])
-            programs.append({"profile": profile, "bytes": len(data), "sha256": digest(data), "executed": False})
+            evidence = {"profile": profile, "bytes": len(data), "sha256": digest(data), "executed": False}
+            if inspect is not None:
+                evidence["abi"] = inspect(program, identity["host"])
+            programs.append(evidence)
         return programs
 
 
-def build(args, report):
+def build(args, report, inspect=None):
     root = Path(args.destination).absolute()
     if root.exists() or root.is_symlink():
         raise ValueError("Package destination already exists")
@@ -236,7 +239,7 @@ def build(args, report):
                     "mode": stat.S_IMODE((root / name).stat().st_mode)} for name in scan(root)}
     manifest = {"schema": SCHEMA, "source_commit": args.source_commit, "rustc": identity, "files": files,
                 "compatibility": {"method": "actual-capture-and-native-link", "profiles": list(PROFILES), "ELFs_executed": False}}
-    programs = check_link(root, args.rustc, report, manifest)
+    programs = check_link(root, args.rustc, report, manifest, inspect)
     # A failed link leaves unqualified staging, never a passing manifest.
     new_file(root / "manifest.json", canonical(manifest))
     verify(root, args.target)
