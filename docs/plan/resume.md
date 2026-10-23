@@ -1,5 +1,30 @@
 # Punto de reanudación
 
+## D07CE — fuente RPG a artefacto nativo reutilizable, 23/10/2026
+
+Base publicada `634402e4b7dd3cbb7ce011cd805b25a94fbdd77c` (D07CD).
+[D07CE](../architecture/D07CE-rpg-native-compiler.md) cierra la construcción ordinaria pendiente de R09/F07:
+`rpg-compile` toma una fuente arbitraria FREE1/COLUMN1 y genera biblioteca estática
+nativa + header C del mismo programa, sin editar la fixture Cargo. Toolchain/
+rlib/deps explícitos; valida antes de crear salida, rechaza overwrite y preserva
+logs de fallo sin BUILD_OK. No descarga, instala ni ejecuta el programa.
+
+PASS:22 controles del driver/Rustc/linker/callers C reales,220 Rust del frontend,
+Clippy all-targets -D warnings y formato, offline/deps sin cambios. Procedimiento
+con DS local y decimal exacto18014398509481984.06; columnas con loops/RETURN y
+error en línea22. Entradas/overflow conservan salidas. Warning inicial de Clippy
+corregido. No se repitieron regresiones ajenas ni se suman cifras históricas.
+
+PF/LF tienen CRUD persistente real en db.rs; no todo es F09. Puente con RPG sigue
+pendiente: schema KEY/DATA vs L400TXT1 tipado, autoridades/catálogo y atomicidad
+PF→LF/migración/recuperación sin contrato suficiente. No se agregó otra store ni
+se extrajo una ruta que eluda F09. El compilador independiente no acepta por sí
+solo R07/R08/R09/G07: *PGM/*MODULE/PDM/SEU/CALL instalados, ABI/ILE general,
+debug nativo/SQL/I/O, Db2 real, ISO/full/ARM64 siguen pendientes. F09/cinco archivos
+intactos sin equivalente, SLS/TIMI excluidos, Code for IBM i/TN5250 futuros fuera
+del cierre actual. Misma WIP/PR17 draft/develop, sin editar PR/merge/tags/Actions,
+backups ni cambios de host/credenciales/acceso.
+
 ## D07CD — buffers de registros privados RPG, 23/10/2026
 
 Base publicada `041becc2975571da86accb5bfa89e02fdb7ae476` (D07CC).

@@ -336,6 +336,8 @@ Progreso original R09/F07 D07CC (23/10/2026): [estructuras calificadas locales](
 
 Progreso R09/F07 D07CD (23/10/2026): [buffers locales para I/O por registro](../architecture/D07CD-rpg-local-record-buffers.md), schema/ámbito explícitos, siete operaciones y coherencia interpretada/nativa con posiciones compartidas y buffers privados;290 Rust/12 nuevos. Sólo memoria; SQL sintético, sin aceptación PF/LF/Db2/instalada o cierre G07. R16/R17 siguen diferidos.
 
+Progreso R09/F07 D07CE (23/10/2026): [driver de compilación nativa](../architecture/D07CE-rpg-native-compiler.md) de fuente FREE1/COLUMN1 arbitraria a staticlib + header C, sin editar Cargo ni instalar objetos.22 controles reales Rustc/C y220 Rust, Clippy/formato. R07 PF/LF persistentes se revisó sólo en código: formato tipado/autoridad y atomicidad/migración/recuperación pendientes; no store alternativo ni F09. Sin cierre G07, Db2/ISO/full/ARM64 aún pendientes; R16/R17 futuros.
+
 ### F08 — Experiencia de operación y administración integral
 
 **Trabajo:**

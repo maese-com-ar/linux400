@@ -1,5 +1,13 @@
 # Frontend RPG libre y bindings de registros
 
+[D07CE](../docs/architecture/D07CE-rpg-native-compiler.md) añade `rpg-compile`:
+fuente libre o RPG-COLUMN1 arbitrario → biblioteca estática nativa y header C
+del mismo programa, sin modificar las fixtures de Cargo. Toolchain/rlib/deps
+explícitos, salida nueva sin overwrite, fallo con logs y sin BUILD_OK.
+Incluye caller C real reproducible; no instala *PGM/*MODULE ni integra SQL/I/O
+o el runtime. PF/LF persistentes siguen pendientes de formato/atomicidad e
+integración con autoridades/catálogo existentes.
+
 [D07BS](../docs/architecture/D07BS-rpg-dds-response-build.md) enlaza CF/CA de DDS
 con DS de control/principal/fila en RPG interpretado y compilado. Selección
 explícita de fila, metadata tipada, CA sin datos, contratos de build capturados
