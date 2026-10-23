@@ -1,5 +1,11 @@
 # Bindings de registros DSPF/PRTF
 
+[D07BS](../docs/architecture/D07BS-rpg-dds-response-build.md) incorpora al CLI
+--kind dspf-response: el mismo header/COPY D07BR, con pareja opcional
+--row-format NAME --max-rows 1..4096 y --language/--part existentes. Las opciones
+se validan antes de leer stdin; no cambia los modos dspf/prtf. El enlace RPG
+y build usan ese mismo codec, sin runtime o terminal instalados.
+
 `ResponseBinding` ([D07BR](../docs/architecture/D07BR-dds-response-language-bindings.md))
 conecta respuestas reales CF/CA con principal/subfile/selección L400TXT1. Genera
 header C y COPY COBOL; ambos usan el mismo validador SDK en memoria. CF conserva

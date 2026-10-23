@@ -1,5 +1,11 @@
 # Frontend RPG libre y bindings de registros
 
+[D07BS](../docs/architecture/D07BS-rpg-dds-response-build.md) enlaza CF/CA de DDS
+con DS de control/principal/fila en RPG interpretado y compilado. Selección
+explícita de fila, metadata tipada, CA sin datos, contratos de build capturados
+y CLI response-capture/check/emit. PASS279Rust/14nuevos y puentes C nativos con
+paridad byte a byte; sólo en proceso, sin EXFMT/*IN ni integración instalada.
+
 `l400-rpg-frontend` compila el perfil explícito RPG-FREE1 a un AST tipado y lo
 evalúa en memoria. Incluye declaraciones CHAR/PACKED/IND, estructuras QUALIFIED,
 INZ literal, asignaciones, cálculo decimal exacto y condiciones. Su backend Rust

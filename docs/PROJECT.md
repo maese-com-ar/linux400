@@ -1,3 +1,12 @@
+[D07BS](architecture/D07BS-rpg-dds-response-build.md) completa el binding de
+respuesta DDS para RPG interpretado/nativo y soporte de build: control/principal/
+fila tipados, CF/CA, selección, manifiesto con contrato de teclas y CLI; reutiliza
+L4DRSP1/L400TXT1/L400RPGCALL1. PASS279Rust/14nuevos, Clippy/formato y puentes C
+con/sin subfile (mínimo120controles); registros idénticos al intérprete. No EXFMT,
+*IN o aceptación instalada. Próximo faltante real: validación de aplicación
+multilenguaje por campo/fila antes de cerrar CF. F09 y cinco archivos intactos,
+PDM/SEU completo excluido, SLS/TIMI excluidos y Db2 pendiente.
+
 [D07BR](architecture/D07BR-dds-response-language-bindings.md) entrega el binding
 SDK de respuestas CF/CA para C/COBOL: principal, filas, selección e indicador,
 codec L4DRSP1/L400TXT1 y validación común; CA no transporta datos. PASS64Rust/

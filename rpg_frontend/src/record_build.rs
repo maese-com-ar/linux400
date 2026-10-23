@@ -173,11 +173,11 @@ impl RecordBuild {
         Ok(build)
     }
 }
-struct Cursor<'a> {
-    text: &'a str,
+pub(crate) struct Cursor<'a> {
+    pub(crate) text: &'a str,
 }
 impl<'a> Cursor<'a> {
-    fn line(&mut self) -> Result<&'a str, Diagnostic> {
+    pub(crate) fn line(&mut self) -> Result<&'a str, Diagnostic> {
         let (line, rest) = self
             .text
             .split_once('\n')
@@ -185,7 +185,7 @@ impl<'a> Cursor<'a> {
         self.text = rest;
         Ok(line)
     }
-    fn take(&mut self, n: usize) -> Result<&'a str, Diagnostic> {
+    pub(crate) fn take(&mut self, n: usize) -> Result<&'a str, Diagnostic> {
         let value = self
             .text
             .get(..n)

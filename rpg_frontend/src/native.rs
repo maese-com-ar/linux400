@@ -158,6 +158,24 @@ impl NativeProgram {
     ) -> Result<RecordAdapter, Diagnostic> {
         self.layout.bind_record(structure, binding)
     }
+    pub fn bind_response(
+        &self,
+        binding: &l400_format_bindings::ResponseBinding,
+        control: &str,
+        main: &str,
+        row: Option<&str>,
+    ) -> Result<crate::response::ResponseAdapter, Diagnostic> {
+        self.layout.bind_response(binding, control, main, row)
+    }
+    pub fn execute_response(
+        &self,
+        adapter: &crate::response::ResponseAdapter,
+        wire: &[u8],
+        selection: crate::response::RowSelection,
+    ) -> Result<Execution, Diagnostic> {
+        adapter.check(&self.layout)?;
+        self.execute(&adapter.inputs(wire, selection)?)
+    }
     pub fn execute(&self, inputs: &BTreeMap<String, String>) -> Result<Execution, Diagnostic> {
         self.execute_with_limits(inputs, crate::ExecutionLimits::default())
     }

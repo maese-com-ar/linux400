@@ -5,10 +5,41 @@ use l400_rpg_frontend::{
     record_build::{Binding, RecordBuild},
 };
 use std::{env, fs, path::PathBuf, process::Command};
+#[path = "../examples/support/response_build.rs"]
+mod response_demo;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").ok_or("Missing manifest directory")?);
     let output = PathBuf::from(env::var_os("OUT_DIR").ok_or("Missing output directory")?);
+    for path in [
+        "../examples/dds_response.rpgle",
+        "../examples/response_output.dds",
+        "../../format_bindings/tests/response_native/display.dds",
+        "../examples/support/response_build.rs",
+        "../../format_bindings/include/l400_dspf_response_v1.h",
+    ] {
+        println!("cargo:rerun-if-changed={}", root.join(path).display());
+    }
+    let (response, catalog) = response_demo::build(response_demo::SOURCE, response_demo::DISPLAY)?;
+    let manifest = response.manifest();
+    let response =
+        l400_rpg_frontend::response_build::ResponseBuild::from_manifest(&manifest, &catalog)?;
+    fs::write(output.join("dds_response.rpg-build"), manifest)?;
+    fs::write(
+        output.join("dds_response.rs"),
+        response.rust_module("handle")?,
+    )?;
+    fs::write(output.join("dds_response.h"), response.header("handle")?)?;
+    let no_rows = l400_rpg_frontend::response_build::ResponseBuild::compile(
+        response.base().clone(),
+        "Reply",
+        None,
+        &catalog,
+    )?;
+    fs::write(
+        output.join("dds_response_no_rows.h"),
+        no_rows.header("handle")?,
+    )?;
     for (name, source) in [
         ("arithmetic", root.join("fixtures/arithmetic.rpgle")),
         ("debug_values", root.join("../examples/debug_values.rpgle")),
@@ -170,7 +201,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-env-changed=CC");
     println!("cargo:rerun-if-env-changed=AR");
     let mut objects = vec![];
-    for name in ["native_call", "record_bridge"] {
+    for name in [
+        "native_call",
+        "record_bridge",
+        "response_bridge",
+        "response_no_row_bridge",
+    ] {
         let source = root.join(format!("tests/{name}.c"));
         println!("cargo:rerun-if-changed={}", source.display());
         let object = output.join(format!("{name}.o"));

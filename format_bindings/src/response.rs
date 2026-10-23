@@ -3,7 +3,8 @@ mod c;
 mod cobol;
 mod ffi;
 use crate::{BindingError, Kind, RecordBinding, Status, error};
-use l400_dspf::{FunctionKey, FunctionKind, FunctionResponse, Record, Submission};
+pub use l400_dspf::{FunctionKey, FunctionKind, FunctionResponse};
+use l400_dspf::{Record, Submission};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const HEADER_BYTES: usize = 28;
@@ -96,6 +97,37 @@ impl ResponseBinding {
     }
     pub fn max_rows(&self) -> usize {
         self.max_rows
+    }
+    /// Logical binding compatibility, not source identity/authority. Includes
+    /// main/subfile layouts, capacity and the complete declared key metadata.
+    pub fn contract(&self) -> String {
+        use std::fmt::Write;
+        let mut out = format!(
+            "L4DRSP1|MAIN:{}|ROW:{}|MAX:{}",
+            self.main.signature(),
+            self.row.as_ref().map_or("-", |r| r.signature()),
+            self.max_rows
+        );
+        for key in self.keys.values() {
+            write!(
+                out,
+                "|K:{}:{}:{}:",
+                key.number,
+                if key.kind == FunctionKind::Command {
+                    1
+                } else {
+                    2
+                },
+                key.indicator.unwrap_or(0)
+            )
+            .unwrap();
+            if let Some(text) = &key.text {
+                for byte in text.bytes() {
+                    write!(out, "{byte:02X}").unwrap();
+                }
+            }
+        }
+        out
     }
 
     pub fn encode(&self, response: &FunctionResponse) -> Result<Vec<u8>, BindingError> {

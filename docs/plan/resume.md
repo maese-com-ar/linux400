@@ -1,5 +1,36 @@
 # Punto de reanudación
 
+## D07BS — enlace RPG de respuestas DDS y build, 23/10/2026
+
+Base `49edf2fc3ad12a8c81810e5f408649668248a514`, mismo linux400 Codex Cloud.
+[D07BS](../architecture/D07BS-rpg-dds-response-build.md) cierra el pendiente
+R09/R10 de respuesta DDS en RPG: Program/NativeProgram bind/execute_response,
+DS tipadas de control/principal/fila, selección explícita y mismo L4DRSP1/L400TXT1.
+CA sólo carga metadata y conserva defaults nuevos; no sintaxis EXFMT/*IN.
+ResponseBuild compone RecordBuild y captura contrato de teclas/layout/capacidad;
+rechaza CF→CA con campos iguales. CLI response-capture/check/emit y format-bindgen
+--kind dspf-response; modos antiguos intactos, sin dependencias/locks nuevos.
+
+PASS279Rust (186frontend,50nativo default,43bindings;14nuevos), Clippy all-targets
+-D warnings/formato y ejemplo. Session real CF17/A2/QTY5→9007199254740997.09,
+A1 explícita→9007199254741002.54, sin fila→9007199254740992.04, CA→777.77,
+CF18 indicador0. Paridad de todas las variables/registros con RPG compilado;
+puentes C con/sin subfile y aliasing, mínimo120controles (15×8casos). No mock de
+resultado, no aceptación instalada. GnuCOBOL41 D07BR sin cambios no repetido,
+CLI COPY=API; sin nueva prueba XML/SQLreal/Db2/ARM64/rootfs/ISO/full.
+
+Siguiente objetivo original: devolver validación de aplicación RPG/C/COBOL por
+campo/fila a Session::function_with antes del cierre CF; hoy sólo FnOnce Rust.
+Conservar borradores/foco/página y cerrar tras corrección. Contrato de FieldError
+existente; falta binding de resultado validado. No se inicia aquí ni se inventa
+otra variante CLI. Persisten DDS general/SFLCTL y otros faltantes del inventario.
+PDM/SEU completo/instalación y runtime dependiente de F09 pendientes; sin extraer
+vía alternativa. Cinco archivos intactos; SLS/TIMI excluidos, Db2 objetivo pendiente,
+PostgreSQL soporte actual. Sin nuevas lecturas denegadas/backups/host/credenciales/
+permisos. Misma WIP/PR17 draft/develop sin editar PR/merge/tags/Actions; publicación
+con cuota/refs/SHA verificados, reservas256/512MiB y limpieza sólo del target propio.
+
+
 ## D07BR — bindings C/COBOL de respuestas DDS, 23/10/2026
 
 Base `ab7d1c0a632dcdfa277affb9fef342184a0e2d0c`, mismo linux400 Codex Cloud.

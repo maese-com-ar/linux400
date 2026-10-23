@@ -1,4 +1,7 @@
 //! RPG source is lowered by build.rs and compiled by Rust, before execution.
+pub mod dds_response {
+    include!(concat!(env!("OUT_DIR"), "/dds_response.rs"));
+}
 pub mod records {
     include!(concat!(env!("OUT_DIR"), "/records.rs"));
 }
