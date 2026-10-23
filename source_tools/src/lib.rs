@@ -475,3 +475,5 @@ fn symbol_label(symbol: &SymbolId) -> String {
         symbol.name
     )
 }
+
+pub mod source_refs;

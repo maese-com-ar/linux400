@@ -1,5 +1,27 @@
 # Punto de reanudación
 
+## D07BY — referencias fuente/prototipos nativos, 23/10/2026
+
+Base `b03c10c482a55a1309214707234d13307af993e6`, mismo linux400 Codex Cloud.
+[D07BY](../architecture/D07BY-source-prototypes.md) conecta declaraciones y sitios
+de llamada de GCC con el índice nativo D07BX. Reutiliza parser GCC y contratos
+RecordBuild/C/COBOL/RPG existentes; misma CLI --source LABEL AUX CI, sin ABI nueva.
+Preserva prototipos N/O/I, linkage/posiciones y calls locales/indirectos/no observados
+en ELF, sin inferir fuente original, procedencia o compatibilidad por nombre.
+
+PASS: 72 Rust tools/12 nuevas, Clippy/formato/sintaxis y compiladores reales;
+134 sitios/665 declaraciones. COBOL→C puente queda OC sin prototipo, posición en
+C generado; C header→RPG conserva NC y candidato real. GCC rechaza caller C con
+argumento incompatible. No ejecución de caller/runtime ni suites históricas
+recontadas. caller.i contenido en fixture; COPY labels conocidos relativos se
+validan con aliases explícitos, sin lecturas de paths inferidos.
+
+R08/G07 parcial: navegación multifuente/revisión y metadata de build aún pueden
+progresar independientemente; equivalencia de prototipos/ILE general necesita
+contrato, resolver/autoridad/SEU instalado y aceptación real siguen pendientes.
+F09/cinco archivos intactos sin equivalente; fuentes denegadas sin reintento,
+SLS/TIMI excluidos, Db2 e ISO/full pendientes. Sin PR edits/merge/tags/Actions/backups.
+
 ## D07BX — referencias externas nativas, 23/10/2026
 
 Base `6d21d3961d0f7d7aa67b877eb5e7e82eb8d086e1`, mismo linux400 Codex Cloud.

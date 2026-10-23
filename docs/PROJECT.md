@@ -1,3 +1,14 @@
+[D07BY](architecture/D07BY-source-prototypes.md) conecta prototipos y llamadas
+de fuente observados por GCC con candidatos nativos, sin nueva ABI/autoridad ni
+fuente original supuesta. PASS: 72 Rust tools/12 nuevas, Clippy/formato/sintaxis;
+compiladores reales producen134sitios/665declaraciones. COBOL caller externo OC
+sin prototipo conservado; header C→RPG NC; GCC rechaza caller incompatible.
+No ejecución de runtime ni aceptación instalada. R08/G07 parcial: navegación
+multifuente/revisión, metadata build, contratos generales de prototipos/ILE y
+resolver/SEU instalados pendientes; no todos dependen de F09. F09/cinco archivos
+intactos sin equivalente, fuentes denegadas sin reintento, SLS/TIMI excluidos,
+Db2 e ISO/full pendientes; warning libxml212/209/XML sin calificar.
+
 [D07BX](architecture/D07BX-native-symbol-references.md) implementa referencias
 externas de objetos nativos mediante observaciones readelf explícitas, nombres
 exactos, candidatos/ambigüedad y frontera no resuelta. PASS: 60 Rust (13 nuevas),
