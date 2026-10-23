@@ -1,5 +1,36 @@
 # Punto de reanudación
 
+## D07AT — Backend nativo RPG-FREE1, 23/10/2026
+
+Base `a4102b76d45b3ecb33420028b067a36d27ac7539`, mismo Cloud. Se elige el backend
+del frontend existente antes de nuevos contratos SQL: [D07AT](../architecture/D07AT-rpg-native-backend.md)
+añade emisión Rust determinista desde el AST tipado, CLI rpg-rust y funciones
+enlazadas con locales/IF/operaciones nativas. No vuelven a analizar o interpretar
+el fuente al ejecutarse. Reutilizan aritmética comprobada y bindings SDK; se
+mantienen precisiones, ubicaciones de error y entradas intactas.
+
+El ejemplo autónomo usa build.rs para compilar fuentes RPG a módulos antes de
+ejecutar las funciones nativas. La misma aplicación sintética de D07AS conduce
+buffers DSPF/PRTF reales, dos páginas y total9999999899000000.21. Paridad con
+intérprete y asserts de resultados conocidos, sin afirmar aceptación instalada.
+PASS: 26 tests (16 regresiones por inicialización/decodificación compartidas,
+3 nuevas de metadata/emisión y 7 de código nativo compilado), Clippy all-targets
+-D warnings, formato, CLI y ejemplo. Se corrigieron dos hallazgos iniciales de
+Clippy. Dependencias locales/offline; ningún runtime/historial o recurso externo.
+
+El contrato generado requiere esta versión del crate Rust; no es ABI C/ILE,
+layout packed ni *PGM catalogado. No hay SQL embebido, I/O RPG o CALL instalado,
+release/otros targets/ARM64, terminal/spool, PostgreSQL o ISO/full. Procedimientos,
+formato fijo, tipos/arrays/bucles, SQL/cursores y demás brechas originales siguen
+abiertas, sin diferirlas a v2 ni atribuirlas todas a F09. Referencias persistibles
+no requeridas por este módulo puro; evaluar su integración aparte.
+
+Cinco archivos F09 intactos, operación denegada sin reintentos. Sin cambios de
+bibliotecas del host; aviso COBOL libxml212/209 heredado no resuelto y XML no
+validado. Publicar sólo a WIP/PR17 draft develop, sin editar PR, merge/tags/CI
+externo o nuevos backups. Retirar únicamente el target propio regenerable al
+verificar publicación y fuentes calificadas.
+
 ## D07AS — Frontend RPG libre y registros, 23/10/2026
 
 Base `0344886ede5194ae79c68d1db548f5c73267d911`, mismo Cloud. No había frontend

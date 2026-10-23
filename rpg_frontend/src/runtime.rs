@@ -108,7 +108,7 @@ pub(crate) fn text(kind: Type, value: &Value, at: Span) -> Result<String, Diagno
         _ => Err(fail(at, "Execution value does not match declaration")),
     }
 }
-fn arithmetic(op: &str, a: Number, b: Number, at: Span) -> Result<Number, Diagnostic> {
+pub(crate) fn arithmetic(op: &str, a: Number, b: Number, at: Span) -> Result<Number, Diagnostic> {
     let reduce = |mut n: Number| {
         if n.coefficient == 0 {
             n.scale = 0;
@@ -166,7 +166,7 @@ fn arithmetic(op: &str, a: Number, b: Number, at: Span) -> Result<Number, Diagno
     .ok_or_else(|| fail(at, "Decimal intermediate overflow"))?;
     Ok(Number { coefficient, scale })
 }
-fn compare(a: Number, b: Number) -> Ordering {
+pub(crate) fn compare(a: Number, b: Number) -> Ordering {
     if a.coefficient == 0 || b.coefficient == 0 || a.coefficient.signum() != b.coefficient.signum()
     {
         return a.coefficient.signum().cmp(&b.coefficient.signum());
@@ -275,10 +275,10 @@ fn run(
     }
     Ok(())
 }
-pub(crate) fn execute(
+pub(crate) fn initialize(
     program: &Program,
     inputs: &BTreeMap<String, String>,
-) -> Result<Execution, Diagnostic> {
+) -> Result<BTreeMap<String, Value>, Diagnostic> {
     let mut values = program
         .symbols
         .iter()
@@ -297,6 +297,13 @@ pub(crate) fn execute(
             .ok_or_else(|| fail(Span::START, format!("Unknown input {name}")))?;
         values.insert(name, input(symbol.kind, text, symbol.span)?);
     }
+    Ok(values)
+}
+pub(crate) fn execute(
+    program: &Program,
+    inputs: &BTreeMap<String, String>,
+) -> Result<Execution, Diagnostic> {
+    let mut values = initialize(program, inputs)?;
     run(&program.body, program, &mut values)?;
     Ok(Execution {
         symbols: program.symbols.clone(),

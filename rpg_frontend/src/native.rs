@@ -1,0 +1,264 @@
+//! Runtime support for generated native Rust modules. No source/AST evaluation.
+//! This is a versioned Rust module contract, not a stable C/ILE ABI.
+use crate::{
+    Diagnostic, Execution, Number, Program, RecordAdapter, Span, Symbol, Type, Value, fail,
+    normalize, runtime,
+};
+use l400_format_bindings::RecordBinding;
+use l400_prtf::DecimalType;
+use std::{cmp::Ordering, collections::BTreeMap};
+
+#[derive(Debug, Clone, Copy)]
+pub struct Site {
+    pub line: usize,
+    pub column: usize,
+}
+impl Site {
+    pub const fn new(line: usize, column: usize) -> Self {
+        Self { line, column }
+    }
+    fn span(self) -> Span {
+        Span {
+            line: self.line,
+            column: self.column,
+        }
+    }
+}
+#[derive(Debug, Clone, Copy)]
+pub enum Kind {
+    Character(usize),
+    Packed(u32, u32),
+    Indicator,
+}
+impl Kind {
+    fn checked(self, at: Span) -> Result<Type, Diagnostic> {
+        match self {
+            Self::Character(n) if (1..=4096).contains(&n) => Ok(Type::Character(n)),
+            Self::Character(_) => Err(fail(at, "CHAR requires length 1-4096")),
+            Self::Packed(p, s) => DecimalType::new(p, s)
+                .map(Type::Packed)
+                .map_err(|e| fail(at, e.to_string())),
+            Self::Indicator => Ok(Type::Indicator),
+        }
+    }
+}
+#[derive(Debug, Clone, Copy)]
+pub struct Field<'a> {
+    pub name: &'a str,
+    pub kind: Kind,
+    pub initial: &'a str,
+    pub site: Site,
+}
+#[derive(Debug, Clone, Copy)]
+pub struct Structure<'a> {
+    pub name: &'a str,
+    pub site: Site,
+}
+
+type Entry = fn(Frame) -> Result<Execution, Diagnostic>;
+#[derive(Debug, Clone)]
+pub struct NativeProgram {
+    layout: Program,
+    entry: Entry,
+}
+impl NativeProgram {
+    /// Build validated static declarations, without parsing source or an AST body.
+    pub fn new(
+        fields: &[Field<'_>],
+        structures: &[Structure<'_>],
+        entry: Entry,
+    ) -> Result<Self, Diagnostic> {
+        if fields.len() > 256 || structures.len() > 32 {
+            return Err(fail(
+                Span::START,
+                "Native layout exceeds field/structure limits",
+            ));
+        }
+        let mut layout = Program {
+            symbols: BTreeMap::new(),
+            structures: BTreeMap::new(),
+            body: vec![],
+        };
+        for s in structures {
+            let at = s.site.span();
+            let name = normalize(s.name)
+                .filter(|n| !n.contains('.'))
+                .ok_or_else(|| fail(at, "Invalid native DS name"))?;
+            if layout.structures.insert(name, at).is_some() {
+                return Err(fail(at, "Duplicate native DS"));
+            }
+        }
+        let mut characters = 0;
+        for f in fields {
+            let at = f.site.span();
+            let name = normalize(f.name).ok_or_else(|| fail(at, "Invalid native field name"))?;
+            if layout.structures.contains_key(&name) {
+                return Err(fail(at, "Native field conflicts with a DS"));
+            }
+            if let Some((ds, _)) = name.split_once('.')
+                && !layout.structures.contains_key(ds)
+            {
+                return Err(fail(at, "Unknown native DS"));
+            }
+            let kind = f.kind.checked(at)?;
+            if let Type::Character(n) = kind {
+                characters += n;
+            }
+            if characters > 65536 {
+                return Err(fail(at, "Native CHAR storage exceeds 65536 bytes"));
+            }
+            let initial = runtime::input(kind, f.initial, at)?;
+            if layout
+                .symbols
+                .insert(
+                    name,
+                    Symbol {
+                        kind,
+                        span: at,
+                        initial,
+                    },
+                )
+                .is_some()
+            {
+                return Err(fail(at, "Duplicate native field"));
+            }
+        }
+        for (ds, at) in &layout.structures {
+            let count = layout
+                .symbols
+                .keys()
+                .filter(|n| n.starts_with(&format!("{ds}.")))
+                .count();
+            if !(1..=128).contains(&count) {
+                return Err(fail(*at, "Native DS requires 1-128 fields"));
+            }
+        }
+        Ok(Self { layout, entry })
+    }
+    pub fn variables(&self) -> Vec<String> {
+        self.layout.variables()
+    }
+    pub fn bind_record(
+        &self,
+        structure: &str,
+        binding: &RecordBinding,
+    ) -> Result<RecordAdapter, Diagnostic> {
+        self.layout.bind_record(structure, binding)
+    }
+    pub fn execute(&self, inputs: &BTreeMap<String, String>) -> Result<Execution, Diagnostic> {
+        let values = runtime::initialize(&self.layout, inputs)?;
+        (self.entry)(Frame {
+            layout: self.layout.clone(),
+            values,
+        })
+    }
+    pub fn execute_records(
+        &self,
+        records: &[(&RecordAdapter, &[u8])],
+    ) -> Result<Execution, Diagnostic> {
+        self.execute(&self.layout.record_inputs(records)?)
+    }
+}
+
+/// Frame used only at the input/output boundary of the generated function.
+pub struct Frame {
+    layout: Program,
+    values: BTreeMap<String, Value>,
+}
+impl Frame {
+    pub fn character(&self, name: &str) -> Result<String, Diagnostic> {
+        match self.values.get(name) {
+            Some(Value::Text(s)) => Ok(s.clone()),
+            _ => Err(fail(Span::START, "Native CHAR variable not found")),
+        }
+    }
+    pub fn decimal(&self, name: &str) -> Result<Decimal, Diagnostic> {
+        match self.values.get(name) {
+            Some(Value::Number(n)) => Ok(Decimal(*n)),
+            _ => Err(fail(Span::START, "Native PACKED variable not found")),
+        }
+    }
+    pub fn indicator(&self, name: &str) -> Result<bool, Diagnostic> {
+        match self.values.get(name) {
+            Some(Value::Boolean(b)) => Ok(*b),
+            _ => Err(fail(Span::START, "Native IND variable not found")),
+        }
+    }
+    fn put(&mut self, name: &str, value: Value) -> Result<(), Diagnostic> {
+        let s = self
+            .layout
+            .symbols
+            .get(name)
+            .ok_or_else(|| fail(Span::START, "Unknown native output variable"))?;
+        self.values
+            .insert(name.to_string(), runtime::coerce(s.kind, value, s.span)?);
+        Ok(())
+    }
+    pub fn put_character(&mut self, name: &str, value: String) -> Result<(), Diagnostic> {
+        self.put(name, Value::Text(value))
+    }
+    pub fn put_decimal(&mut self, name: &str, value: Decimal) -> Result<(), Diagnostic> {
+        self.put(name, Value::Number(value.0))
+    }
+    pub fn put_indicator(&mut self, name: &str, value: bool) -> Result<(), Diagnostic> {
+        self.put(name, Value::Boolean(value))
+    }
+    pub fn finish(self) -> Execution {
+        Execution {
+            symbols: self.layout.symbols,
+            values: self.values,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Decimal(Number);
+pub fn number(coefficient: i128, scale: u32, site: Site) -> Result<Decimal, Diagnostic> {
+    if scale > 31 {
+        return Err(fail(site.span(), "Native decimal scale exceeds 31"));
+    }
+    Ok(Decimal(Number { coefficient, scale }))
+}
+pub fn packed(
+    value: Decimal,
+    precision: u32,
+    scale: u32,
+    site: Site,
+) -> Result<Decimal, Diagnostic> {
+    let at = site.span();
+    let kind = Kind::Packed(precision, scale).checked(at)?;
+    match runtime::coerce(kind, Value::Number(value.0), at)? {
+        Value::Number(n) => Ok(Decimal(n)),
+        _ => unreachable!("PACKED coercion returns a number"),
+    }
+}
+pub fn character(value: String, length: usize, site: Site) -> Result<String, Diagnostic> {
+    let at = site.span();
+    match runtime::coerce(Kind::Character(length).checked(at)?, Value::Text(value), at)? {
+        Value::Text(s) => Ok(s),
+        _ => unreachable!("CHAR coercion returns text"),
+    }
+}
+pub fn add(a: Decimal, b: Decimal, site: Site) -> Result<Decimal, Diagnostic> {
+    runtime::arithmetic("+", a.0, b.0, site.span()).map(Decimal)
+}
+pub fn subtract(a: Decimal, b: Decimal, site: Site) -> Result<Decimal, Diagnostic> {
+    runtime::arithmetic("-", a.0, b.0, site.span()).map(Decimal)
+}
+pub fn multiply(a: Decimal, b: Decimal, site: Site) -> Result<Decimal, Diagnostic> {
+    runtime::arithmetic("*", a.0, b.0, site.span()).map(Decimal)
+}
+pub fn negate(value: Decimal, site: Site) -> Result<Decimal, Diagnostic> {
+    let coefficient = value
+        .0
+        .coefficient
+        .checked_neg()
+        .ok_or_else(|| fail(site.span(), "Decimal intermediate overflow"))?;
+    Ok(Decimal(Number {
+        coefficient,
+        scale: value.0.scale,
+    }))
+}
+pub fn compare(a: Decimal, b: Decimal) -> Ordering {
+    runtime::compare(a.0, b.0)
+}

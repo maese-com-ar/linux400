@@ -85,6 +85,12 @@ impl Program {
         &self,
         records: &[(&RecordAdapter, &[u8])],
     ) -> Result<Execution, Diagnostic> {
+        self.execute(&self.record_inputs(records)?)
+    }
+    pub(crate) fn record_inputs(
+        &self,
+        records: &[(&RecordAdapter, &[u8])],
+    ) -> Result<BTreeMap<String, String>, Diagnostic> {
         if records.len() > 32 {
             return Err(fail(
                 Span::START,
@@ -109,7 +115,7 @@ impl Program {
                 inputs.insert(format!("{}.{name}", adapter.structure), text);
             }
         }
-        self.execute(&inputs)
+        Ok(inputs)
     }
 }
 impl Execution {

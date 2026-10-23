@@ -1,0 +1,162 @@
+#[path = "../../examples/support/record_demo.rs"]
+mod demo;
+use l400_rpg_frontend::{Program, native::NativeProgram};
+use l400_rpg_native_example as compiled;
+use std::collections::BTreeMap;
+
+fn compare(source: &str, native: NativeProgram, inputs: BTreeMap<String, String>) {
+    let program = Program::compile(source).unwrap();
+    assert_eq!(program.variables(), native.variables());
+    let before = inputs.clone();
+    match (program.execute(&inputs), native.execute(&inputs)) {
+        (Ok(a), Ok(b)) => {
+            for name in program.variables() {
+                assert_eq!(a.text(&name), b.text(&name), "{name}");
+            }
+        }
+        (Err(a), Err(b)) => assert_eq!(a, b),
+        result => panic!("Native/interpreted mismatch: {result:?}"),
+    }
+    assert_eq!(inputs, before);
+}
+
+#[test]
+fn native_source_drives_actual_record_buffers_screens_reports_and_exact_totals() {
+    let p = compiled::records::program().unwrap();
+    let native = demo::run_with(
+        |name, binding| p.bind_record(name, binding),
+        |records| p.execute_records(records),
+    )
+    .unwrap();
+    let interpreted = demo::run().unwrap();
+    assert_eq!(native.qty, "10000000001");
+    assert_eq!(native.net, "9999999899000000.21");
+    assert_eq!(
+        (native.qty, native.net, native.names),
+        (interpreted.qty, interpreted.net, interpreted.names)
+    );
+    assert_eq!((native.screen_pages, native.report_pages), (2, 2));
+    assert!(native.rejected);
+}
+#[test]
+fn native_arithmetic_strings_comparisons_and_compound_assignments_match() {
+    compare(
+        include_str!("../fixtures/arithmetic.rpgle"),
+        compiled::arithmetic::program().unwrap(),
+        BTreeMap::new(),
+    );
+    let out = compiled::arithmetic::program()
+        .unwrap()
+        .execute(&BTreeMap::new())
+        .unwrap();
+    assert_eq!(out.text("N").unwrap(), "37");
+    assert_eq!(out.text("Result").unwrap(), "9999999899000000.01");
+    assert!(out.indicator("Same").unwrap());
+    assert!(out.indicator("Ordered").unwrap());
+}
+#[test]
+fn native_short_circuit_and_nested_branches_match_without_evaluating_overflow() {
+    compare(
+        include_str!("../fixtures/conditions.rpgle"),
+        compiled::conditions::program().unwrap(),
+        BTreeMap::new(),
+    );
+    assert_eq!(
+        compiled::conditions::program()
+            .unwrap()
+            .execute(&BTreeMap::new())
+            .unwrap()
+            .text("N")
+            .unwrap(),
+        "7"
+    );
+    let inputs = BTreeMap::from([("SELECT".into(), "*OFF".into())]);
+    compare(
+        include_str!("../fixtures/conditions.rpgle"),
+        compiled::conditions::program().unwrap(),
+        inputs.clone(),
+    );
+    assert_eq!(
+        compiled::conditions::program()
+            .unwrap()
+            .execute(&inputs)
+            .unwrap()
+            .text("N")
+            .unwrap(),
+        "9"
+    );
+}
+#[test]
+fn native_decimal_loss_and_intermediate_overflow_match_positioned_errors() {
+    compare(
+        include_str!("../fixtures/precision_error.rpgle"),
+        compiled::precision_error::program().unwrap(),
+        BTreeMap::new(),
+    );
+    compare(
+        include_str!("../fixtures/arithmetic_error.rpgle"),
+        compiled::arithmetic_error::program().unwrap(),
+        BTreeMap::new(),
+    );
+}
+#[test]
+fn native_assignment_errors_preserve_inputs_and_exact_source_diagnostics() {
+    let source = include_str!("../fixtures/overflow.rpgle");
+    for value in ["0", "98", "99", "01", "-0", "bad"] {
+        compare(
+            source,
+            compiled::overflow::program().unwrap(),
+            BTreeMap::from([("N".into(), value.into())]),
+        );
+    }
+    compare(
+        include_str!("../fixtures/text_error.rpgle"),
+        compiled::text_error::program().unwrap(),
+        BTreeMap::new(),
+    );
+}
+#[test]
+fn native_input_validation_and_fresh_storage_match() {
+    let p = compiled::overflow::program().unwrap();
+    let source = include_str!("../fixtures/overflow.rpgle");
+    for inputs in [
+        BTreeMap::from([("N".into(), "1".into()), ("n".into(), "2".into())]),
+        BTreeMap::from([("MISSING".into(), "1".into())]),
+    ] {
+        compare(source, p.clone(), inputs);
+    }
+    assert_eq!(p.execute(&BTreeMap::new()).unwrap().text("N").unwrap(), "1");
+    assert_eq!(p.execute(&BTreeMap::new()).unwrap().text("N").unwrap(), "1");
+    compare(
+        include_str!("../fixtures/empty.rpgle"),
+        compiled::empty::program().unwrap(),
+        BTreeMap::new(),
+    );
+}
+#[test]
+fn native_record_schema_duplicate_and_malformed_input_checks_remain_active() {
+    let p = compiled::records::program().unwrap();
+    let (display, printer) = demo::files().unwrap();
+    let item = p.bind_record("Item", &display.records()["ITEM"]).unwrap();
+    let detail = p
+        .bind_record("Detail", &printer.records()["DETAIL"])
+        .unwrap();
+    let mut bytes = item
+        .binding()
+        .encode(&demo::row("A1", "0.10", "1"))
+        .unwrap();
+    let before = bytes.clone();
+    assert!(
+        p.execute_records(&[(&item, &bytes), (&item, &bytes)])
+            .is_err()
+    );
+    assert_eq!(bytes, before);
+    bytes[6] ^= 1;
+    assert!(p.execute_records(&[(&item, &bytes)]).is_err());
+    assert!(p.bind_record("Detail", item.binding()).is_err());
+    let wrong = compiled::empty::program()
+        .unwrap()
+        .execute(&BTreeMap::new())
+        .unwrap();
+    assert!(wrong.encode_record(&detail).is_err());
+}

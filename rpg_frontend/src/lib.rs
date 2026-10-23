@@ -1,8 +1,11 @@
-//! Typed RPG free subset evaluated in memory. No native *PGM, service or I/O.
+//! Typed RPG free subset: in-memory evaluation and native Rust module emission.
+//! No installed *PGM, service or I/O.
 mod lexer;
+pub mod native;
 mod parser;
 mod records;
 mod runtime;
+mod rust_backend;
 
 use l400_prtf::DecimalType;
 pub use records::RecordAdapter;
@@ -136,6 +139,11 @@ impl Program {
     /// Each execution starts with fresh initialized values and preserves inputs.
     pub fn execute(&self, inputs: &BTreeMap<String, String>) -> Result<Execution, Diagnostic> {
         runtime::execute(self, inputs)
+    }
+    /// Emit a Rust module with native control flow, typed locals and record bindings.
+    /// Compile the module with this exact crate version; this does not install a *PGM.
+    pub fn emit_rust_module(&self) -> Result<String, Diagnostic> {
+        rust_backend::emit(self)
     }
 }
 #[derive(Debug, Clone)]

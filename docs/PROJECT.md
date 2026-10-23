@@ -1,3 +1,11 @@
+[D07AT](architecture/D07AT-rpg-native-backend.md) compila RPG-FREE1 mediante un
+backend Rust con locales tipadas y control de flujo nativo, sin interpretar el
+AST durante la función generada. El ejemplo enlazado transforma buffers reales
+DSPF/PRTF y produce dos páginas con NET9999999899000000.21. PASS: 26 pruebas
+(10 nuevas y 16 regresiones), CLI, ejemplo, Clippy y formato. No acredita *PGM
+catalogado, ABI C/ILE, SQL embebido o integración instalada. F09 permanece
+detenido; libxml212/209 heredado sigue sin resolver y XML no está validado.
+
 [D07AS](architecture/D07AS-rpg-record-frontend.md) añade frontend RPG-FREE1,
 AST tipado y evaluación en memoria con declaraciones, estructuras, cálculo
 decimal y condiciones; bindings estructurales con registros DSPF/PRTF. Fuente RPG

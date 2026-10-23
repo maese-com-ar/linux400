@@ -1,6 +1,8 @@
+use l400_format_bindings::RecordBinding;
 use l400_format_file::{CompiledFile, FileName, Kind};
 use l400_prtf::{PageSize, ReportPlan, SumBinding, Values};
 use l400_rpg_frontend::Program;
+use l400_rpg_frontend::{Diagnostic, Execution, RecordAdapter};
 
 pub const SOURCE: &str = include_str!("../line_amount.rpgle");
 pub fn files() -> Result<(CompiledFile, CompiledFile), Box<dyn std::error::Error>> {
@@ -35,20 +37,27 @@ pub struct Summary {
     pub names: Vec<String>,
 }
 pub fn run() -> Result<Summary, Box<dyn std::error::Error>> {
-    let (display, printer) = files()?;
     let program = Program::compile(SOURCE)?;
-    let item = program.bind_record("Item", &display.records()["ITEM"])?;
-    let detail = program.bind_record("Detail", &printer.records()["DETAIL"])?;
+    run_with(
+        |name, binding| program.bind_record(name, binding),
+        |records| program.execute_records(records),
+    )
+}
+pub fn run_with(
+    bind: impl Fn(&str, &RecordBinding) -> Result<RecordAdapter, Diagnostic>,
+    execute: impl Fn(&[(&RecordAdapter, &[u8])]) -> Result<Execution, Diagnostic>,
+) -> Result<Summary, Box<dyn std::error::Error>> {
+    let (display, printer) = files()?;
+    let item = bind("Item", &display.records()["ITEM"])?;
+    let detail = bind("Detail", &printer.records()["DETAIL"])?;
     let bad = item.binding().encode(&row("BAD", "0.10", "-1"))?;
-    let rejected = program
-        .execute_records(&[(&item, &bad)])?
-        .indicator("Rejected")?;
+    let rejected = execute(&[(&item, &bad)])?.indicator("Rejected")?;
     let mut rows = vec![];
     let mut details = vec![];
     let mut names = vec![];
     for (id, price, qty) in [("A1", "0.10", "1"), ("A2", "999999.99", "9999999998")] {
         let bytes = item.binding().encode(&row(id, price, qty))?;
-        let result = program.execute_records(&[(&item, &bytes)])?;
+        let result = execute(&[(&item, &bytes)])?;
         let changed = item.binding().decode(&result.encode_record(&item)?)?;
         let output = detail.binding().decode(&result.encode_record(&detail)?)?;
         names.push(output["NAME"].clone());
