@@ -1,4 +1,4 @@
-//! Direct symbolic references of the typed pure RPG AST, without execution.
+//! Direct symbolic/resource references of the typed RPG AST, without execution.
 use crate::{Diagnostic, Expr, ExprKind, Passing, Procedure, Program, Span, Statement, Type, fail};
 use std::collections::BTreeMap;
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -51,6 +51,17 @@ pub enum Usage {
     Call,
     ReferenceArgument,
     ConstArgument,
+    /// SQL host occurrence, not a guarantee that dispatch will read/write it.
+    SqlInput,
+    SqlOutput,
+    SqlNullInput,
+    SqlNullOutput,
+    /// Cursor binding is declared here, read later by OPEN; not a read at DECLARE.
+    CursorInput,
+    CursorNullInput,
+    /// A complete DS operand, not fabricated occurrences of its implicit fields.
+    RecordInput,
+    RecordOutput,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reference {
@@ -61,12 +72,61 @@ pub struct Reference {
     /// Direct variable occurrence in this parameter's argument, not transitive dataflow.
     pub parameter: Option<SymbolId>,
 }
+/// Files/cursors occupy separate namespaces from variables/procedures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ResourceKind {
+    File,
+    Cursor,
+}
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ResourceId {
+    pub kind: ResourceKind,
+    pub name: String,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResourceDefinition {
+    pub resource: ResourceId,
+    pub position: Position,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ResourceUsage {
+    Chain,
+    Setll,
+    Read,
+    Reade,
+    Write,
+    Update,
+    Delete,
+    FoundStatus,
+    EqualStatus,
+    EofStatus,
+    Open,
+    Fetch,
+    Close,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResourceReference {
+    pub resource: ResourceId,
+    pub position: Position,
+    pub caller: Option<String>,
+    pub usage: ResourceUsage,
+}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Index {
     pub definitions: BTreeMap<SymbolId, Definition>,
     pub references: Vec<Reference>,
+    pub resources: BTreeMap<ResourceId, ResourceDefinition>,
+    pub resource_references: Vec<ResourceReference>,
 }
 impl Index {
+    pub fn references_to_resource<'a>(
+        &'a self,
+        resource: &'a ResourceId,
+    ) -> impl Iterator<Item = &'a ResourceReference> {
+        self.resource_references
+            .iter()
+            .filter(move |r| &r.resource == resource)
+    }
     pub fn references_to<'a>(
         &'a self,
         symbol: &'a SymbolId,
@@ -121,6 +181,30 @@ impl Index {
                 .unwrap();
             }
         }
+        if filter.is_none() {
+            for (id, d) in &self.resources {
+                writeln!(
+                    out,
+                    "RESDEF\t*GLOBAL\t{}\t{}\t{}\t{:?}\t{:?}/{}\t-",
+                    id.name, d.position.line, d.position.column, id.kind, id.kind, id.name
+                )
+                .unwrap();
+            }
+            for r in &self.resource_references {
+                writeln!(
+                    out,
+                    "RESREF\t{}\t{}\t{}\t{}\t{:?}\t{:?}/{}\t-",
+                    r.caller.as_deref().unwrap_or("*GLOBAL"),
+                    r.resource.name,
+                    r.position.line,
+                    r.position.column,
+                    r.usage,
+                    r.resource.kind,
+                    r.resource.name
+                )
+                .unwrap();
+            }
+        }
         Ok(out)
     }
 }
@@ -128,15 +212,11 @@ impl Program {
     /// Symbols/declarations/direct occurrences, including unreachable source.
     /// No calls, side effects, alias propagation or unused-symbol claims are evaluated.
     pub fn cross_reference(&self) -> Result<Index, Diagnostic> {
-        if !self.files.is_empty() || !crate::sql::instructions(self).is_empty() {
-            return Err(fail(
-                Span::START,
-                "Symbol references currently support pure RPG only; SQL/file-I/O references are not inferred",
-            ));
-        }
         let mut index = Index {
             definitions: BTreeMap::new(),
             references: vec![],
+            resources: BTreeMap::new(),
+            resource_references: vec![],
         };
         let mut define =
             |name: &str, scope: Option<&str>, at: Span, declaration, data_type, parameter_mode| {
@@ -197,6 +277,37 @@ impl Program {
                 );
             }
         }
+        for (name, file) in &self.files {
+            let resource = resource_id(ResourceKind::File, name);
+            index.resources.insert(
+                resource.clone(),
+                ResourceDefinition {
+                    resource,
+                    position: file.span.into(),
+                },
+            );
+        }
+        for instruction in crate::sql::instructions(self) {
+            if let crate::sql::InstructionKind::DeclareCursor { name, .. } = instruction.kind() {
+                let resource = resource_id(ResourceKind::Cursor, name);
+                let at = instruction
+                    .resource_span
+                    .ok_or_else(|| fail(instruction.span(), "Cursor source position missing"))?;
+                if index
+                    .resources
+                    .insert(
+                        resource.clone(),
+                        ResourceDefinition {
+                            resource,
+                            position: at.into(),
+                        },
+                    )
+                    .is_some()
+                {
+                    return Err(fail(at, "Duplicate cursor resource"));
+                }
+            }
+        }
         let mut walker = Walker {
             program: self,
             index,
@@ -214,7 +325,21 @@ impl Program {
                 &b.parameter,
             ))
         });
+        walker.index.resource_references.sort_by(|a, b| {
+            (a.position, &a.caller, a.usage, &a.resource).cmp(&(
+                b.position,
+                &b.caller,
+                b.usage,
+                &b.resource,
+            ))
+        });
         Ok(walker.index)
+    }
+}
+fn resource_id(kind: ResourceKind, name: &str) -> ResourceId {
+    ResourceId {
+        kind,
+        name: name.into(),
     }
 }
 fn id(scope: Option<&str>, name: &str) -> SymbolId {
@@ -331,12 +456,117 @@ impl Walker<'_> {
                 self.expression(b, scope, parameter)?;
             }
             ExprKind::Literal(_) => (),
-            ExprKind::FileStatus { .. } => {
-                return Err(fail(
-                    e.span,
-                    "File references are outside this cross-reference profile",
-                ));
+            ExprKind::FileStatus {
+                file,
+                status,
+                file_span,
+            } => {
+                let usage = match status {
+                    crate::io::Status::Found => ResourceUsage::FoundStatus,
+                    crate::io::Status::Equal => ResourceUsage::EqualStatus,
+                    crate::io::Status::Eof => ResourceUsage::EofStatus,
+                };
+                self.resource(ResourceKind::File, file, *file_span, scope, usage)?;
             }
+        }
+        Ok(())
+    }
+    fn resource(
+        &mut self,
+        kind: ResourceKind,
+        name: &str,
+        at: Span,
+        scope: Option<&Procedure>,
+        usage: ResourceUsage,
+    ) -> Result<(), Diagnostic> {
+        let resource = resource_id(kind, name);
+        if !self.index.resources.contains_key(&resource) {
+            return Err(fail(at, "Resource differs from typed declarations"));
+        }
+        self.index.resource_references.push(ResourceReference {
+            resource,
+            position: at.into(),
+            caller: scope.map(|p| p.name.clone()),
+            usage,
+        });
+        Ok(())
+    }
+    fn host(
+        &mut self,
+        host: &crate::sql::Host,
+        scope: Option<&Procedure>,
+        usage: Usage,
+        indicator_usage: Usage,
+    ) -> Result<(), Diagnostic> {
+        self.record(
+            id(host.scope.as_deref(), &host.name),
+            host.name_span,
+            scope,
+            usage,
+            None,
+        )?;
+        if let Some(name) = &host.indicator {
+            let at = host
+                .indicator_span
+                .ok_or_else(|| fail(host.name_span, "NULL indicator position missing"))?;
+            self.record(
+                id(host.indicator_scope.as_deref(), name),
+                at,
+                scope,
+                indicator_usage,
+                None,
+            )?;
+        }
+        Ok(())
+    }
+    fn sql(
+        &mut self,
+        instruction: &crate::sql::SqlInstruction,
+        scope: Option<&Procedure>,
+    ) -> Result<(), Diagnostic> {
+        use crate::sql::InstructionKind as I;
+        let query = match instruction.kind() {
+            I::Statement(p) => Some((p, false)),
+            I::DeclareCursor { query, .. } => Some((query, true)),
+            _ => None,
+        };
+        if let Some((query, deferred)) = query {
+            for host in query.parameters() {
+                self.host(
+                    host,
+                    scope,
+                    if deferred {
+                        Usage::CursorInput
+                    } else {
+                        Usage::SqlInput
+                    },
+                    if deferred {
+                        Usage::CursorNullInput
+                    } else {
+                        Usage::SqlNullInput
+                    },
+                )?;
+            }
+            for host in query.targets() {
+                self.host(host, scope, Usage::SqlOutput, Usage::SqlNullOutput)?;
+            }
+        }
+        let reference = match instruction.kind() {
+            I::OpenCursor { name } => Some((name, ResourceUsage::Open)),
+            I::FetchCursor { name, output } => {
+                for host in output.targets() {
+                    self.host(host, scope, Usage::SqlOutput, Usage::SqlNullOutput)?;
+                }
+                Some((name, ResourceUsage::Fetch))
+            }
+            I::CloseCursor { name } => Some((name, ResourceUsage::Close)),
+            _ => None,
+        };
+        if let Some((name, usage)) = reference {
+            let at = instruction
+                .resource_span
+                .ok_or_else(|| fail(instruction.span(), "Cursor source position missing"))?;
+            self.resource(ResourceKind::Cursor, name, at, scope, usage)?;
         }
         Ok(())
     }
@@ -391,12 +621,45 @@ impl Walker<'_> {
                 Statement::Return { value: None, .. }
                 | Statement::Leave(_)
                 | Statement::Iterate(_) => (),
-                Statement::Input(_) | Statement::Sql(_) => {
-                    return Err(fail(
-                        Span::START,
-                        "SQL/file I/O is outside this cross-reference profile",
-                    ));
+                Statement::Input(input) => {
+                    use crate::io::Operation as O;
+                    let usage = match input.op {
+                        O::Chain => ResourceUsage::Chain,
+                        O::Setll => ResourceUsage::Setll,
+                        O::Read => ResourceUsage::Read,
+                        O::Reade => ResourceUsage::Reade,
+                        O::Write => ResourceUsage::Write,
+                        O::Update => ResourceUsage::Update,
+                        O::Delete => ResourceUsage::Delete,
+                    };
+                    self.resource(
+                        ResourceKind::File,
+                        &input.file,
+                        input.file_span,
+                        scope,
+                        usage,
+                    )?;
+                    for key in &input.key {
+                        self.expression(key, scope, None)?;
+                    }
+                    if let Some(target) = &input.target {
+                        let at = input
+                            .target_span
+                            .ok_or_else(|| fail(input.span, "Record operand position missing"))?;
+                        self.record(
+                            id(None, target),
+                            at,
+                            scope,
+                            if input.op.writes_record() {
+                                Usage::RecordInput
+                            } else {
+                                Usage::RecordOutput
+                            },
+                            None,
+                        )?;
+                    }
                 }
+                Statement::Sql(sql) => self.sql(sql, scope)?,
             }
         }
         Ok(())

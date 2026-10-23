@@ -90,8 +90,10 @@ pub(crate) fn compile(
     symbols: &BTreeMap<String, Symbol>,
 ) -> Result<SqlInstruction, Diagnostic> {
     let at = raw.tokens.first().map_or(raw.at, |t| t.at);
+    let mut resource_span = None;
     let kind = if keyword(&raw, 0, "DECLARE") {
         let name = name(&raw, 1)?;
+        resource_span = Some(raw.tokens[1].at);
         let mut i = 2;
         if keyword(&raw, i, "NO") {
             require(&raw, i + 1, "SCROLL")?;
@@ -125,6 +127,7 @@ pub(crate) fn compile(
         }
     } else if keyword(&raw, 0, "OPEN") || keyword(&raw, 0, "CLOSE") {
         let name = name(&raw, 1)?;
+        resource_span = Some(raw.tokens[1].at);
         end(&raw, 2)?;
         if keyword(&raw, 0, "OPEN") {
             I::OpenCursor { name }
@@ -140,6 +143,7 @@ pub(crate) fn compile(
             i += 1;
         }
         let name = name(&raw, i)?;
+        resource_span = Some(raw.tokens[i].at);
         require(&raw, i + 1, "INTO")?;
         I::FetchCursor {
             name,
@@ -169,7 +173,11 @@ pub(crate) fn compile(
     } else {
         I::Statement(parse::compile(raw, symbols, false)?)
     };
-    Ok(SqlInstruction { kind, at })
+    Ok(SqlInstruction {
+        kind,
+        at,
+        resource_span,
+    })
 }
 pub(crate) fn validate(program: &Program) -> Result<(), Diagnostic> {
     let mut names = BTreeSet::new();

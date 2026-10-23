@@ -596,6 +596,7 @@ impl Parser {
                 "CHAIN/SETLL/READE require KEYED; relative record access is unsupported",
             ));
         }
+        let mut target_span = None;
         let target = if matches!(operation, Operation::Setll | Operation::Delete) {
             None
         } else {
@@ -606,6 +607,7 @@ impl Parser {
                     "Input target requires an explicit global QUALIFIED data structure",
                 ));
             }
+            target_span = Some(at);
             Some(name)
         };
         self.expect_mark(";")?;
@@ -615,6 +617,8 @@ impl Parser {
             key,
             target,
             span: op.span,
+            file_span: at,
+            target_span,
         }))
     }
     fn declaration(&mut self) -> Result<(), Diagnostic> {
@@ -967,7 +971,11 @@ impl Parser {
                 ));
             }
             return Ok(Expr {
-                kind: ExprKind::FileStatus { file, status },
+                kind: ExprKind::FileStatus {
+                    file,
+                    status,
+                    file_span: at,
+                },
                 class: Class::Boolean,
                 span: t.span,
                 depth: 1,

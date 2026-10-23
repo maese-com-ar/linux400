@@ -117,8 +117,15 @@ pub(crate) struct Expr {
 }
 #[derive(Debug, Clone)]
 pub(crate) enum ExprKind {
-    FileStatus { file: String, status: io::Status },
-    Call { name: String, args: Vec<Expr> },
+    FileStatus {
+        file: String,
+        status: io::Status,
+        file_span: Span,
+    },
+    Call {
+        name: String,
+        args: Vec<Expr>,
+    },
     Literal(Value),
     Variable(String),
     Unary(&'static str, Box<Expr>),

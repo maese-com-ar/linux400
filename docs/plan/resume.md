@@ -1,5 +1,28 @@
 # Punto de reanudación
 
+## D07BU — referencias RPG SQL/I/O, 23/10/2026
+
+Base `f270254230a16d1b5cc14510e4652f12d0d6fc30`, mismo linux400 Codex Cloud.
+[D07BU](../architecture/D07BU-rpg-sql-io-references.md) cubre el faltante R08/F07
+de referencias SQL/I/O desde AST: hosts/NULL con ámbitos y coordenadas exactas,
+cursores/enlace diferido, DCL-F/operaciones/status y DS de entrada/salida. Recursos
+separados de símbolos; no posiciones de campos implícitos, tablas SQL inferidas
+o efectos de ejecución. CLI --profile pure|sql|io|sql-io, pure/fixed previos intactos.
+
+PASS: 255 Rust (205 frontend + 50 nativas default), 15 nuevas, Clippy all-targets
+-D warnings y formato. Módulos RPG nativos recompilados por cambio de metadata;
+protocolo SQL sintético/registros en memoria, sin motor real. Ejemplo sql_records:
+ORDERS3:7, cursor C24:18, NEXTROW/FETCH58:28, NULLFLAG58:66. Sin dependencia libl400.
+
+DDS condicionado/SFLCTL no implementado: nuevas lecturas web.open IBM SFLSIZ,
+SFLPAG, SFLDSPCTL y SFLDSP dieron403; extractos indexados insuficientes para
+contrato completo. Sin reintento/otras versiones/PDF ni URLs CF/CA previas. Otro
+requisito independiente avanzó; el bloqueo DDS no se atribuye a F09. Próximo paso
+útil: perfiles/recursos nuevos en navegador source_tools sin ejecución instalada.
+F09/cinco archivos intactos sin equivalente, SLS/TIMI excluidos, Db2 pendiente.
+No aceptación instalada/ISO/full; misma WIP/PR17 draft/develop, sin editar PR,
+merge/tags/Actions, cambios de seguridad/credenciales/host ni backups nuevos.
+
 ## D07BT — validación multilenguaje antes de CF, 23/10/2026
 
 Base `d90a244b3aa9c02f29c967669c0bfe5b44a6f76d`, mismo linux400 Codex Cloud.

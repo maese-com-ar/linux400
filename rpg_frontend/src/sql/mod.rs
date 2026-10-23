@@ -50,8 +50,10 @@ pub struct Host {
     pub indicator: Option<String>,
     at: Span,
     native: Type,
-    scope: Option<String>,
-    indicator_scope: Option<String>,
+    pub(crate) scope: Option<String>,
+    pub(crate) indicator_scope: Option<String>,
+    pub(crate) name_span: Span,
+    pub(crate) indicator_span: Option<Span>,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -92,6 +94,7 @@ pub enum InstructionKind {
 pub struct SqlInstruction {
     kind: InstructionKind,
     at: Span,
+    pub(crate) resource_span: Option<Span>,
 }
 impl SqlInstruction {
     pub fn kind(&self) -> &InstructionKind {
@@ -345,6 +348,10 @@ pub struct SqlProgram {
     pub(crate) program: Program,
 }
 impl SqlProgram {
+    /// Direct typed source occurrences only; no SQL/record dispatch or execution.
+    pub fn cross_reference(&self) -> Result<crate::xref::Index, Diagnostic> {
+        self.program.cross_reference()
+    }
     /// Internal native-module compatibility descriptor, not a stable external ABI.
     pub fn native_contract(&self) -> String {
         format!("RPG-FREE1-NATIVE-SQL-1\n{:?}", self.program)

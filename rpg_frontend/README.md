@@ -354,4 +354,17 @@ con el módulo compilado verifica valores, no depuración de ese módulo.
 lectura/escritura, llamadas y argumentos VALUE/referencia/CONST se resuelven por
 ámbito desde el AST. TSV estable y filtro exacto; incluye fuente no alcanzada,
 sin evaluar llamadas ni inferir efectos transitivos/aliases o símbolos sin uso.
-No SQL/I/O, programa instalado, cambios de debugger o F09. --help enumera límites.
+Ese perfil puro no infiere SQL/I/O ni programa instalado. --help enumera límites.
+
+[D07BU](../docs/architecture/D07BU-rpg-sql-io-references.md) añade análisis tipado
+mediante `SqlProgram::cross_reference`, `IoProgram::cross_reference` y
+`rpg-xref --source PATH --profile sql|io|sql-io`. Los perfiles son explícitos:
+hosts/NULL locales y globales, cursores y DCL-F/operaciones/status, y DS completas
+con coordenadas del AST. Declarar un parámetro de cursor indica enlace diferido,
+sin fabricar una lectura en OPEN. Recursos File/Cursor usan identidad separada;
+no se infieren tablas SQL ni se expanden campos implícitos de un operando DS.
+El TSV conserva DEF/REF y añade RESDEF/RESREF; filtro --symbol sólo muestra ese
+símbolo exacto. Sin ejecutar fuente, archivos, sesiones SQL o runtime instalado.
+`--fixed` y `--profile` son mutuamente excluyentes; pure sigue siendo el default.
+Regenerar módulos SQL/I/O nativos tras el cambio de metadata interna. Sin cambios
+de ABI C, debugger, F09 o aceptación instalada.

@@ -53,7 +53,7 @@ fn expression(
 ) -> String {
     let at = site(expr.span);
     match &expr.kind {
-        ExprKind::FileStatus { file, status } => {
+        ExprKind::FileStatus { file, status, .. } => {
             format!("_ctx.status({file:?},l400_rpg_frontend::io::Status::{status:?})?")
         }
         ExprKind::Call { name, args } => call_expression(

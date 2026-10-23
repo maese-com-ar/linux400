@@ -1,3 +1,13 @@
+[D07BU](architecture/D07BU-rpg-sql-io-references.md) añade referencias tipadas
+SQL/I/O RPG: hosts/NULL y ámbitos, cursores con enlace diferido, DCL-F/operaciones/
+status y DS completas, con posiciones físicas y recursos separados de símbolos.
+API/CLI de análisis sin ejecutar fuente; PASS: 255 Rust, 15 nuevas, Clippy/formato
+y regresión nativa default. SQL sintético/registros en memoria; no motor real o
+integración instalada. DDS condicionado/SFLCTL queda pendiente de contrato:
+cuatro lecturas IBM nuevas403, sin reintento ni alternativas. Próximo desarrollo
+independiente: perfiles/recursos en source_tools. F09/cinco archivos intactos sin
+equivalente; SLS/TIMI excluidos, Db2 pendiente; ningún gate general cerrado.
+
 [D07BT](architecture/D07BT-dds-application-validation.md) conecta validación de
 aplicación C/GnuCOBOL/RPG interpretado/nativo antes de cerrar CF: un veredicto por
 principal/fila, recorrido completo, mensajes1..256, errores validados antes de

@@ -567,7 +567,7 @@ where
     fn eval(&mut self, expr: &Expr, scope: &mut Scope) -> Result<Value, BodyError<E>> {
         match &expr.kind {
             ExprKind::Literal(v) => Ok(v.clone()),
-            ExprKind::FileStatus { file, status } => self
+            ExprKind::FileStatus { file, status, .. } => self
                 .input
                 .as_ref()
                 .map(|i| Value::Boolean(i.status(file, *status)))

@@ -63,11 +63,13 @@ pub(super) fn host(
     if explicit {
         end += 1;
     }
+    let mut indicator_span = None;
     let indicator = if tokens.get(end).is_some_and(|t| t.kind == Kind::Colon) {
         let marker = &tokens[end];
         if !tokens.get(end + 1).is_some_and(|t| t.start == marker.end) {
             return Err(fail(marker.at, "Indicator name must follow ':'"));
         }
+        indicator_span = Some(tokens[end + 1].at);
         let (indicator, next) = parse_name(tokens, end + 1)?;
         end = next;
         let s = symbols
@@ -101,6 +103,8 @@ pub(super) fn host(
             native: symbol.kind,
             scope: None,
             indicator_scope: None,
+            name_span: tokens[at + 1].at,
+            indicator_span,
         },
         end,
     ))

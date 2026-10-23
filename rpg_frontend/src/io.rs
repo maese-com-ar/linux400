@@ -85,6 +85,8 @@ pub(crate) struct InputOperation {
     pub key: Vec<Expr>,
     pub target: Option<String>,
     pub span: Span,
+    pub file_span: Span,
+    pub target_span: Option<Span>,
 }
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FileStatus {
@@ -97,6 +99,10 @@ pub struct IoProgram {
     pub(crate) program: Program,
 }
 impl IoProgram {
+    /// Direct typed source occurrences only; no SQL/record dispatch or execution.
+    pub fn cross_reference(&self) -> Result<crate::xref::Index, Diagnostic> {
+        self.program.cross_reference()
+    }
     pub fn compile(source: &str) -> Result<Self, Diagnostic> {
         let program = parser::parse_input(source)?;
         if program.files.is_empty() {
@@ -739,6 +745,8 @@ mod mutation_tests {
                 None
             },
             span: Span::START,
+            file_span: Span::START,
+            target_span: None,
         }
     }
     fn row() -> Record {
