@@ -1,8 +1,9 @@
 # D07CN: carga de fuentes SEU y firmas del runtime musl
 
 Base D07CM: `a08f5f3db306f0a5836ed2020a873b1c70c1bc1f`, 23/10/2026.
-La instalación privada y los diagnósticos de rustc/Cargo siguen pendientes de
-aprobación. Esta tanda no los ejecuta. El trabajo funcional independiente
+Estado histórico D07CN: la instalación privada y los diagnósticos de rustc/Cargo
+estaban pendientes de aprobación. [D07CO](D07CO-source-budget-native-versions.md)
+registra la aprobación posterior, ensamblado y dos versiones completadas. Esta tanda no los ejecuta. El trabajo funcional independiente
 corresponde a los controles de edición de fuentes originales de R08/F07.
 
 ## Defecto funcional reproducido y corregido

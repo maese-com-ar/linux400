@@ -1,5 +1,5 @@
 //! Buffer-only line edits. Validate the complete plan before cloning any payload.
-const MAX_BYTES: usize = 65536;
+use super::buffer::{MAX_BYTES, validate_lines};
 const MAX_ROWS: usize = MAX_BYTES + 1;
 
 pub(super) struct Edit {
@@ -124,6 +124,7 @@ pub(super) fn apply(
         .into_iter()
         .map(|index| index.map(|i| source[i].clone()).unwrap_or_default())
         .collect();
+    validate_lines(&lines)?;
     if lines == source {
         return Ok(None);
     }
@@ -135,6 +136,15 @@ mod tests {
     use super::*;
     fn source(text: &str) -> Vec<String> {
         text.split('\n').map(str::to_owned).collect()
+    }
+    #[test]
+    fn a_line_result_cannot_introduce_or_retain_nul_source() {
+        let s = source("a\0b\ngood");
+        assert!(apply(&s, 0, "R").is_err());
+        assert!(apply(&s, 1, "M B1").is_err());
+        let edit = apply(&s, 0, "D").unwrap().unwrap();
+        assert_eq!(edit.lines, ["good"]);
+        assert_eq!(s, source("a\0b\ngood"));
     }
     #[test]
     fn all_five_operations_preserve_original_destination_anchors_and_row_order() {

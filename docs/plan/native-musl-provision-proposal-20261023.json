@@ -1,7 +1,7 @@
 {
-  "status": "PREPARED_SIGNATURES_VERIFIED_INSTALL_EXECUTION_PENDING",
-  "purpose": "Completed official native-musl archive inspection and concrete private installation/initial execution proposal, not executed",
-  "instruction_source": "Parent clarification: public official file download/inspection needs no further approval; new software installation/execution remains excluded pending a concrete proposal.",
+  "status": "PRIVATE_ASSEMBLY_TWO_APPROVED_VERSIONS_PASS_BUILD_NOT_AUTHORIZED",
+  "purpose": "Private musl toolchain assembled and two approved version commands completed;next metadata-only compile proposal remains separate",
+  "instruction_source": "User approved the exact private assembly and only two version diagnostic commands after APK signature verification (Sentinel_e743ee4f61908191a6250f9978ee324b). Further native invocations/builds are outside this approval.",
   "official_manifest": {
     "url": "https://static.rust-lang.org/dist/channel-rust-stable.toml",
     "date": "2026-10-15",
@@ -38,16 +38,13 @@
   "compressed_archive_bytes": 162591252,
   "proposed_new_prefix": "/tmp/linux400-native-musl-1.99.1",
   "minimal_operation_requiring_approval": [
-    "Assemble the 152 files declared by the three official manifest.in files into /tmp/linux400-native-musl-1.99.1/toolchain, using archive paths, verified SHA256 and private executable modes. Do not execute install.sh or ldconfig.",
-    "Place the two already-inspected official Alpine runtime payloads into /tmp/linux400-native-musl-1.99.1/runtime only: lib/ld-musl-x86_64.so.1,usr/lib/libgcc_s.so.1, and internal libc.musl-x86_64.so.1 and libc.so links to that private loader. No APK script/package manager,host loader,/lib,/usr,/etc writes.",
-    "Execute only the two explicit private-loader version diagnostic argv arrays below; do not run Cargo build, installed Linux400, generated programs, F09 or release qualification. Review actual diagnostics before proposing any further execution."
+    "Separate approval for exactly the bounded metadata-only Rust compilation in native-musl-next-probe-20261023.json;no new invocation/build was performed beyond the two already-approved version commands."
   ],
   "not_authorized_or_executed": [
-    "assembly/private installation or enabling executable modes",
-    "new native compiler/Cargo/loader execution",
-    "install.sh/ldconfig,APK scripts/global package manager,host loader or /lib,/usr,/etc configuration changes",
-    "Rustup/HOME/credentials/identity/access changes",
-    "Docker pull/run,F09,installed Linux400 activation,build/release qualification or generated program execution"
+    "Any further new native compiler/Cargo/loader invocation beyond the two completed version diagnostics",
+    "Metadata compilation,linker/proc-macro execution,Cargo build or Linux400 release qualification",
+    "Install.sh,APK scripts,ldconfig,global package manager,/lib,/usr,/etc or Rustup/HOME configuration changes",
+    "New credentials/identity/access,Docker,F09,installed Linux400 activation,CALL or generated program execution"
   ],
   "budget": {
     "maximum_new_tmp_bytes_for_inspection": 3221225472,
@@ -62,7 +59,8 @@
       "x86_64-unknown-linux-gnu"
     ],
     "matching_cached_container_images": "none in rust:*,alpine:*,*linux400*,*l400* filters; not a global claim",
-    "native_loader_requirements": "Observed native ELF requires dynamic musl/libgcc; pinned official private runtime payloads inspected, not installed or executed."
+    "native_loader_requirements": "Private musl loader/libc/libgcc installed and used only for the two approved version commands. The absolute host /lib musl interpreter remains absent;recipe/child-process execution and compilation/linking remain unqualified.",
+    "private_native_host_version_verified": "x86_64-unknown-linux-musl Rustc1.99.1 and Cargo1.99.1,via private loader"
   },
   "primary_docs": [
     "https://doc.rust-lang.org/rustc/platform-support.html",
@@ -107,7 +105,7 @@
     "unknown": "Native-tool execution/link behavior not tested. GNU libgcc or GNU cache is not a substitute."
   },
   "proposed_private_install_prefix": "/tmp/linux400-native-musl-1.99.1/toolchain",
-  "local_preparation_state": "Five pinned compressed archives retained. The190 extracted inspection files were independently reconstructed from them and matched byte-for-byte, then the redundant inspection directory was removed. ELF/manifests/control output and hashes retained locally; no backup or installer execution.",
+  "local_preparation_state": "Five pinned compressed archives plus the approved private toolchain/runtime retained for the next authorized stage.152Rust files,2runtime files,2private links. No inspection duplicate,install.sh,APK script,ldconfig or host configuration changes.",
   "runtime_preparation": [
     {
       "package": "libgcc",
@@ -161,5 +159,16 @@
     "bootstrap": "Official alpinelinux.org HTTPS validated using existing system CA roots. No pre-existing Alpine trusted keyring in the two checked project paths, no offline/out-of-band key anchor or rotation/revocation attestation claimed.",
     "keyring_modified": false
   },
-  "approval_status": "Parent requested approval for private assembly and only rustc -Vv/cargo -V; no answer received here. Neither installation nor new software execution performed."
+  "approval_status": "User approved private assembly and only rustc -Vv/cargo -V;both passed. Further native software invocations/builds remain outside that approval.",
+  "approved_operation_completed": {
+    "approval_reference": "Sentinel_e743ee4f61908191a6250f9978ee324b",
+    "scope": "Private toolchain/runtime assembly and only rustc -Vv,cargo -V by private loader",
+    "operations": [
+      "Assemble the 152 files declared by the three official manifest.in files into /tmp/linux400-native-musl-1.99.1/toolchain, using archive paths, verified SHA256 and private executable modes. Do not execute install.sh or ldconfig.",
+      "Place the two already-inspected official Alpine runtime payloads into /tmp/linux400-native-musl-1.99.1/runtime only: lib/ld-musl-x86_64.so.1,usr/lib/libgcc_s.so.1, and internal libc.musl-x86_64.so.1 and libc.so links to that private loader. No APK script/package manager,host loader,/lib,/usr,/etc writes.",
+      "Execute only the two explicit private-loader version diagnostic argv arrays below; do not run Cargo build, installed Linux400, generated programs, F09 or release qualification. Review actual diagnostics before proposing any further execution."
+    ],
+    "result": "PASS",
+    "private_installation_report": "native-musl-private-installation-20261023.json"
+  }
 }

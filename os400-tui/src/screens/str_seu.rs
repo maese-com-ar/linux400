@@ -13,6 +13,7 @@ use crate::screens::{Screen, ScreenId, ScreenResult, classic};
 use crate::style::*;
 use crate::widgets::help_bar::{CpfMessage, HelpAction, HelpBar};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+mod buffer;
 mod line_commands;
 mod record_view;
 
@@ -64,7 +65,7 @@ impl StrSeu {
         return_to: ScreenId,
         return_data: Option<String>,
     ) -> Self {
-        let (mut lines, load_error) = match std::fs::read_to_string(&path) {
+        let (mut lines, load_error) = match buffer::read_local(&path) {
             Ok(content) => (content.split('\n').map(str::to_string).collect(), None),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => (Vec::new(), None),
             Err(error) => (Vec::new(), Some(source_load_error(&error))),
@@ -174,6 +175,10 @@ impl StrSeu {
         if self.refuse_failed_load() {
             return false;
         }
+        if let Err(error) = buffer::validate_lines(&self.lines) {
+            self.status_msg = Some(format!("CPF0006 {error}; source was not saved."));
+            return false;
+        }
         let content = self.lines.join("\n");
         let result = if let Some(session) = &self.runtime {
             (|| {
@@ -212,9 +217,12 @@ impl StrSeu {
     fn reload(&mut self) {
         self.diagnostic_index = None;
         if let Some(session) = &self.runtime {
-            let result = (|| {
+            let result: Result<_, String> = (|| {
                 let (library, file, member) = self.member_parts().ok_or("Invalid source member")?;
-                session.source_document(&format!("{library}/{file}"), member, None)
+                let document =
+                    session.source_document(&format!("{library}/{file}"), member, None)?;
+                buffer::validate_text(&document.content).map_err(str::to_string)?;
+                Ok(document)
             })();
             match result {
                 Ok(document) => {
@@ -236,7 +244,7 @@ impl StrSeu {
             }
             return;
         }
-        match std::fs::read_to_string(&self.path) {
+        match buffer::read_local(&self.path) {
             Ok(content) => {
                 self.lines = content.split('\n').map(str::to_string).collect();
                 if self.lines.is_empty() {
@@ -458,6 +466,16 @@ impl StrSeu {
             self.undo_snapshot = Some(self.lines.clone());
         }
         self.modified = true;
+    }
+
+    fn admit_growth(&mut self, added: usize) -> bool {
+        match buffer::check_growth(&self.lines, added) {
+            Ok(()) => true,
+            Err(error) => {
+                self.status_msg = Some(format!("CPF0006 {error}; source unchanged."));
+                false
+            }
+        }
     }
 
     fn prompt_active(&self) -> bool {
@@ -1182,6 +1200,9 @@ impl Screen for StrSeu {
                 ScreenResult::none()
             }
             KeyCode::Enter => {
+                if !self.admit_growth(1) {
+                    return ScreenResult::none();
+                }
                 self.begin_edit();
                 let remainder = self.lines[self.cursor_row].split_off(self.cursor_col);
                 self.cursor_row += 1;
@@ -1232,6 +1253,10 @@ impl Screen for StrSeu {
                 ScreenResult::none()
             }
             KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                if c == '\0' {
+                    self.status_msg = Some("CPF0006 Source contains NUL; source unchanged.".into());
+                    return ScreenResult::none();
+                }
                 if self.overwrite {
                     if !self.fixed_columns_available() {
                         return ScreenResult::none();
@@ -1243,6 +1268,11 @@ impl Screen for StrSeu {
                         );
                         return ScreenResult::none();
                     }
+                }
+                if (!self.overwrite || self.cursor_col == self.lines[self.cursor_row].len())
+                    && !self.admit_growth(c.len_utf8())
+                {
+                    return ScreenResult::none();
                 }
                 self.begin_edit();
                 let ch = if self.member_type() == "CLP" {
@@ -1396,6 +1426,150 @@ impl StrSeu {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn source_byte_limit_rejects_insert_before_changing_buffer_cursor_or_undo() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut editor = StrSeu::new(
+            directory.path().join("NEW.C"),
+            "SYNTHETIC".into(),
+            ScreenId::WrkMbrPdm,
+            None,
+        );
+        editor.source_type = Some("C".into());
+        editor.lines = vec!["A".repeat(65536)];
+        let before = editor.lines.clone();
+        editor.handle_key(KeyEvent::from(KeyCode::Char('z')));
+        assert_eq!(
+            editor.lines, before,
+            "An oversized insertion must leave the source unchanged"
+        );
+        assert_eq!(editor.cursor_col, 0);
+        assert!(!editor.modified);
+        assert!(editor.undo_snapshot.is_none());
+    }
+
+    #[test]
+    fn source_byte_budget_counts_utf8_and_enter_without_partial_changes() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut editor = StrSeu::new(
+            directory.path().join("NEW.C"),
+            "SYNTHETIC".into(),
+            ScreenId::WrkMbrPdm,
+            None,
+        );
+        editor.source_type = Some("C".into());
+        editor.lines = vec!["é".repeat(32766), "x".into()];
+        let before = editor.lines.clone();
+        editor.handle_key(KeyEvent::from(KeyCode::Char('界')));
+        assert_eq!(editor.lines, before);
+        assert!(!editor.modified);
+        assert!(editor.undo_snapshot.is_none());
+        editor.handle_key(KeyEvent::from(KeyCode::Char('é')));
+        assert_eq!(buffer::validate_lines(&editor.lines), Ok(65536));
+        let accepted = editor.lines.clone();
+        let undo = editor.undo_snapshot.clone();
+        let cursor = (editor.cursor_row, editor.cursor_col);
+        editor.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(editor.lines, accepted);
+        assert_eq!(editor.undo_snapshot, undo);
+        assert_eq!((editor.cursor_row, editor.cursor_col), cursor);
+        editor.handle_key(KeyEvent::from(KeyCode::Backspace));
+        assert_eq!(buffer::validate_lines(&editor.lines), Ok(65534));
+        editor.handle_key(KeyEvent::from(KeyCode::Enter));
+        editor.handle_key(KeyEvent::from(KeyCode::Char('x')));
+        assert_eq!(buffer::validate_lines(&editor.lines), Ok(65536));
+        let before = editor.lines.clone();
+        editor.handle_key(KeyEvent::from(KeyCode::Char('\0')));
+        assert_eq!(editor.lines, before);
+        assert!(editor.status_msg.as_deref().unwrap().contains("NUL"));
+        editor.undo();
+        assert_eq!(editor.lines, vec!["é".repeat(32766), "x".into()]);
+    }
+
+    #[test]
+    fn overwrite_and_shrinking_remain_usable_at_the_source_byte_limit() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut editor = StrSeu::new(
+            directory.path().join("NEW.C"),
+            "SYNTHETIC".into(),
+            ScreenId::WrkMbrPdm,
+            None,
+        );
+        editor.source_type = Some("C".into());
+        editor.lines = vec!["A".repeat(65536)];
+        editor.overwrite = true;
+        editor.handle_key(KeyEvent::from(KeyCode::Char('Z')));
+        assert!(editor.lines[0].starts_with('Z'));
+        assert_eq!(editor.lines[0].len(), 65536);
+        editor.cursor_col = 65536;
+        let before = editor.lines.clone();
+        let undo = editor.undo_snapshot.clone();
+        editor.handle_key(KeyEvent::from(KeyCode::Char('x')));
+        assert_eq!(editor.lines, before);
+        assert_eq!(editor.cursor_col, 65536);
+        assert_eq!(editor.undo_snapshot, undo);
+        editor.cursor_col = 0;
+        editor.handle_key(KeyEvent::from(KeyCode::Delete));
+        assert_eq!(editor.lines[0].len(), 65536);
+        assert!(editor.lines[0].starts_with(' '));
+        editor.handle_key(KeyEvent::from(KeyCode::Insert));
+        editor.handle_key(KeyEvent::from(KeyCode::Delete));
+        assert_eq!(buffer::validate_lines(&editor.lines), Ok(65535));
+        editor.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(buffer::validate_lines(&editor.lines), Ok(65536));
+    }
+
+    #[test]
+    fn local_load_and_save_reject_oversize_or_nul_source_without_replacing_bytes() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("SOURCE.C");
+        for bytes in [vec![b'x'; 65537], b"a\0b".to_vec()] {
+            std::fs::write(&path, &bytes).unwrap();
+            let mut editor =
+                StrSeu::new(path.clone(), "SYNTHETIC".into(), ScreenId::WrkMbrPdm, None);
+            assert!(editor.load_error.is_some());
+            assert!(!editor.save());
+            assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        }
+        std::fs::write(&path, vec![b'x'; 65536]).unwrap();
+        let mut editor = StrSeu::new(path.clone(), "SYNTHETIC".into(), ScreenId::WrkMbrPdm, None);
+        assert!(editor.load_error.is_none());
+        assert_eq!(buffer::validate_lines(&editor.lines), Ok(65536));
+        let original = std::fs::read(&path).unwrap();
+        for invalid in ["x".repeat(65537), "a\0b".into()] {
+            editor.lines = vec![invalid];
+            editor.modified = true;
+            assert!(!editor.save());
+            assert!(editor.modified);
+            assert!(editor.load_error.is_none());
+            assert_eq!(std::fs::read(&path).unwrap(), original);
+        }
+        editor.lines = vec!["fixed".into(), "".into()];
+        assert!(editor.save());
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "fixed\n");
+    }
+
+    #[test]
+    fn nul_key_is_rejected_before_first_change_in_insert_and_overwrite_modes() {
+        let directory = tempfile::tempdir().unwrap();
+        for overwrite in [false, true] {
+            let mut editor = StrSeu::new(
+                directory.path().join("NEW.C"),
+                "SYNTHETIC".into(),
+                ScreenId::WrkMbrPdm,
+                None,
+            );
+            editor.lines = vec!["abc".into()];
+            editor.cursor_col = 1;
+            editor.overwrite = overwrite;
+            editor.handle_key(KeyEvent::from(KeyCode::Char('\0')));
+            assert_eq!(editor.lines, ["abc"]);
+            assert_eq!(editor.cursor_col, 1);
+            assert!(!editor.modified);
+            assert!(editor.undo_snapshot.is_none());
+        }
+    }
+
     #[test]
     fn failed_text_load_does_not_become_an_empty_editable_member() {
         use super::*;

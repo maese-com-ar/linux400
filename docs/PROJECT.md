@@ -1,3 +1,16 @@
+## D07CO — buffer fuente acotado y versiones musl, 23/10/2026
+
+[D07CO](architecture/D07CO-source-budget-native-versions.md) completa el contrato original de65536bytes/NUL-free en lectura,
+edición y guardado SEU: cuenta UTF-8/LF antes de cambiar texto/cursor/undo,
+conserva OVR/borrado y rechaza entradas sin truncar. PASS32Rust/9nuevos,
+Clippy/formato; handlers sin render, root sintético vacío, no QHST nuevo.
+
+Aprobación de Andrés aplicada exactamente: toolchain/runtime privados ensamblados
+(154 archivos,2enlaces); rustc1.99.1 hostx86_64-musl y Cargo1.99.1 exit0 por loader
+privado. No builds,linker,otros binarios nuevos o instalación del sistema.
+Siguiente sonda metadata-only preparada pero no autorizada/ejecutada; release,
+procesos hijos y aceptación instalada pendientes. F09 intacto, futuros diferidos.
+
 ## D07CN — carga de fuentes SEU y firmas APK, 23/10/2026
 
 [D07CN](architecture/D07CN-seu-load-and-apk-signatures.md) corrige un defecto R08/F07 reproducido: una carga de texto
