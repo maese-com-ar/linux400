@@ -1,11 +1,13 @@
 //! Runtime support for generated native Rust modules. No source/AST evaluation.
 //! This is a versioned Rust module contract, not a stable C/ILE ABI.
 pub mod c;
+mod io;
 mod sql;
 use crate::{
     Diagnostic, Execution, Number, Program, RecordAdapter, Span, Symbol, Type, Value, fail,
     normalize, runtime,
 };
+pub use io::{IoContext, IoEntry, IoKey, IoScope, NativeIoProgram};
 use l400_format_bindings::RecordBinding;
 use l400_prtf::DecimalType;
 pub use sql::{NativeSqlProgram, SqlBinding, SqlContext, SqlEntry, SqlScope};

@@ -294,14 +294,12 @@ fn instruction_limits_keep_the_consumed_record_prefix_and_invalid_limits_do_noth
 fn file_declarations_operations_and_backends_reject_outside_the_explicit_profile() {
     assert!(Program::compile(demo::SOURCE).is_err());
     assert!(SqlProgram::precompile(demo::SOURCE).is_err());
-    assert!(
-        IoProgram::compile(demo::SOURCE)
-            .unwrap()
-            .emit_rust_module()
-            .unwrap_err()
-            .message
-            .contains("Native file input")
-    );
+    let module = IoProgram::compile(demo::SOURCE)
+        .unwrap()
+        .emit_rust_module()
+        .unwrap();
+    assert!(module.contains("NativeIoProgram"));
+    assert!(!module.contains("execute_input") && !module.contains("IoProgram::compile"));
     for source in [
         "dcl-f Orders;",
         "dcl-f Orders usage(*input) usage(*input);",
@@ -356,4 +354,52 @@ fn input_checker_cli_accepts_the_declared_profile_without_running_or_binding_fil
             .unwrap()
             .contains("PASS RPG-FREE1 typed AST")
     );
+}
+
+#[test]
+fn native_input_emitter_cli_requires_explicit_profile_and_precompiled_metadata() {
+    fn run(args: &[&str]) -> std::process::Output {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rpg-rust"))
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(demo::SOURCE.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
+    }
+    let output = run(&["--input"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let module = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        module,
+        IoProgram::compile(demo::SOURCE)
+            .unwrap()
+            .emit_rust_module()
+            .unwrap()
+    );
+    assert!(module.contains("NativeIoProgram::new") && module.contains("_scope.operate"));
+    for forbidden in [
+        "IoProgram::compile",
+        "execute_input",
+        "execute_with_limits",
+        "parse_input",
+    ] {
+        assert!(!module.contains(forbidden), "{forbidden}");
+    }
+    for args in [vec![], vec!["--sql"], vec!["--sql", "--input"]] {
+        let output = run(&args);
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+    }
 }

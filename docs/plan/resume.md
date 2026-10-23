@@ -1,5 +1,32 @@
 # Punto de reanudación
 
+## D07BG — I/O RPG compilado sobre registros en memoria, 23/10/2026
+
+Base `1ad72182e53088fb6aacccc9f21c039007154c95`, mismo linux400 Codex Cloud.
+[D07BG](../architecture/D07BG-native-rpg-record-io.md) conecta las siete operaciones
+I/O existentes y estados al cuerpo Rust generado/compilado, con el mismo modelo
+de registros, cursores y helper de transferencia que el intérprete. Emisión
+`IoProgram::emit_rust_module`/`rpg-rust --input`, enlace al mismo programa tipado y
+`InputSession::execute_native[_with_limits]`. Orden de claves/expresiones,
+referencia/CONST/locales, límites, diagnóstico y prefijo de efectos coinciden;
+ninguna evaluación del cuerpo AST en el entry nativo. La sesión conserva posición.
+
+PASS:204 tests (115 frontend,54 sesión,35 nativo;10 nuevos), Clippy all-targets
+-D warnings/formato tres crates, sesión core y dos ejemplos. Nueve tests compilan
+fuentes RPG reales: lectura/mutación, errores, cap4096,99 combinaciones de límites,
+reutilización/rewind, claves/celdas de procedimientos, rechazo de programa/frame
+incompatible y copia sin clave→con clave entre dos archivos. PRTF real conserva
+5.00/17.50 y6.00/13.00. Sin dependencia libl400 ni endpoints externos en las pruebas.
+
+Persistencia PF/LF, catálogo/CALL, locks/transacciones, mezcla SQL/I/O y ABI C de
+archivos siguen pendientes, además de operaciones/tipos restantes. Integración
+instalada, ISO/full, SQL real/Db2 no ejecutados; dos PG live ignorados. F09 y sus
+cinco archivos permanecen intactos. I/O nativo en memoria sí implementado/probado;
+no debe seguir listándose como ausencia total ni confundirse con PF/LF instalado.
+Publicación en la misma WIP/PR17 draft/develop, sin editar PR, merge, tags o Actions.
+Evidencia mínima local D07BG y recuperabilidad verificada por blobs Git remotos,
+sin nuevos backups/bundles. Respetadas reservas256MiB workspace/512MiB tmp.
+
 ## D07BF — WRITE/UPDATE/DELETE de registros en memoria, 23/10/2026
 
 Base `0c4e6501493b42726d131f8315925e166a6b45e0`, mismo linux400 Codex Cloud.

@@ -1,3 +1,14 @@
+[D07BG](architecture/D07BG-native-rpg-record-io.md) conecta I/O RPG al cuerpo
+nativo: CHAIN/SETLL/READ/READE/WRITE/UPDATE/DELETE y estados sobre los mismos
+registros en memoria del intérprete. Emisión --input, descriptor de programa
+exacto, celdas/ámbitos compartidos, límites y prefijo de efectos coincidentes.
+PASS:204 tests (115 frontend,54 sesión,35 nativo;10 nuevos), Clippy/formato/core
+y ejemplos. Fuentes generadas/compiladas comparan CRUD, cursores, errores,
+procedimientos,99 combinaciones de límites y copia entre archivos sin/con clave;
+SDK/PRTF real conserva5.00/17.50 y6.00/13.00. Dos PG live ignorados. PF/LF persistente,
+locks/transacciones, mezcla SQL, ABI C I/O y catálogo/instalación siguen pendientes.
+No califica SQL real/Db2/ISO/full ni F09; sus cinco archivos siguen intactos.
+
 [D07BF](architecture/D07BF-rpg-record-mutations.md) amplía USAGE y agrega
 WRITE/UPDATE/DELETE actual sobre los registros en memoria de D07BE. Valida el
 registro completo/clave/capacidad e índice candidato antes de cambiar datos;

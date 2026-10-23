@@ -70,6 +70,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             program.emit_rust_module()?,
         )?;
     }
+    for (name, path) in [
+        ("record_input", "../examples/record_input.rpgle"),
+        ("record_mutations", "../examples/record_mutations.rpgle"),
+        ("record_edges", "fixtures/record_edges.rpgle"),
+        ("record_files", "fixtures/record_files.rpgle"),
+    ] {
+        let source = root.join(path);
+        println!("cargo:rerun-if-changed={}", source.display());
+        let program = l400_rpg_frontend::io::IoProgram::compile(&fs::read_to_string(source)?)?;
+        fs::write(
+            output.join(format!("{name}.rs")),
+            program.emit_rust_module()?,
+        )?;
+    }
     for (name, kind, format, source) in [
         (
             "orditem",

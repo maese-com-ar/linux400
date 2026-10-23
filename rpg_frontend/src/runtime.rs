@@ -453,6 +453,43 @@ fn same_view(a: &HostFrame, b: &HostFrame) -> bool {
             _ => false,
         }
 }
+/// Shared record transfer; callers already evaluated the typed key expressions.
+/// The native caller supplies compiled scalar cells, without AST evaluation.
+pub(crate) fn dispatch_record(
+    program: &Program,
+    frame: &mut HostFrame,
+    scope: &mut Scope,
+    input: &mut crate::io::Inputs,
+    i: &crate::io::InputOperation,
+    keys: Vec<Value>,
+) -> Result<(), Diagnostic> {
+    let record = if i.op.writes_record() {
+        let prefix = format!(
+            "{}.",
+            i.target.as_ref().expect("Write/update record operand")
+        );
+        Some(
+            program
+                .symbols
+                .keys()
+                .filter_map(|name| {
+                    name.strip_prefix(&prefix)
+                        .map(|field| (field.into(), scope.get(frame, name)))
+                })
+                .collect(),
+        )
+    } else {
+        None
+    };
+    if let Some(row) = input.operate(i, keys, record)? {
+        let target = i.target.as_ref().expect("Read has a target");
+        // Bind validated the complete layout before either execution backend.
+        for (name, value) in row {
+            scope.put(frame, &format!("{target}.{name}"), value);
+        }
+    }
+    Ok(())
+}
 pub(crate) fn dispatch_sql<E>(
     program: &Program,
     frame: &mut HostFrame,
@@ -661,34 +698,11 @@ where
                     for key in &i.key {
                         keys.push(self.eval(key, scope)?);
                     }
-                    let record = if i.op.writes_record() {
-                        let prefix = format!(
-                            "{}.",
-                            i.target.as_ref().expect("Write/update record operand")
-                        );
-                        Some(
-                            self.program
-                                .symbols
-                                .keys()
-                                .filter_map(|name| {
-                                    name.strip_prefix(&prefix)
-                                        .map(|field| (field.into(), scope.get(self.frame, name)))
-                                })
-                                .collect(),
-                        )
-                    } else {
-                        None
-                    };
                     let input = self.input.as_mut().ok_or_else(|| {
                         BodyError::Rpg(fail(i.span, "File input is not connected"))
                     })?;
-                    if let Some(row) = input.operate(i, keys, record).map_err(BodyError::Rpg)? {
-                        let target = i.target.as_ref().expect("Read has a target");
-                        // The snapshot and every target layout were validated at bind.
-                        for (name, value) in row {
-                            scope.put(self.frame, &format!("{target}.{name}"), value);
-                        }
-                    }
+                    dispatch_record(self.program, self.frame, scope, input, i, keys)
+                        .map_err(BodyError::Rpg)?;
                 }
                 Statement::Assign {
                     name,

@@ -78,3 +78,17 @@ pub mod sql_alias_outputs {
 pub mod sql_expression {
     include!(concat!(env!("OUT_DIR"), "/sql_expression.rs"));
 }
+
+pub mod record_input {
+    include!(concat!(env!("OUT_DIR"), "/record_input.rs"));
+}
+pub mod record_mutations {
+    include!(concat!(env!("OUT_DIR"), "/record_mutations.rs"));
+}
+pub mod record_edges {
+    include!(concat!(env!("OUT_DIR"), "/record_edges.rs"));
+}
+
+pub mod record_files {
+    include!(concat!(env!("OUT_DIR"), "/record_files.rs"));
+}

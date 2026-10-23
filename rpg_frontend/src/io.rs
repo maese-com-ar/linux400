@@ -94,7 +94,7 @@ pub struct FileStatus {
 }
 #[derive(Debug, Clone)]
 pub struct IoProgram {
-    program: Program,
+    pub(crate) program: Program,
 }
 impl IoProgram {
     pub fn compile(source: &str) -> Result<Self, Diagnostic> {
@@ -208,9 +208,12 @@ impl IoProgram {
             files: Inputs(files),
         })
     }
-    /// Native file I/O is a separate pending implementation; never omit it.
+    /// Lower typed RPG control flow to Rust against the same in-memory records.
     pub fn emit_rust_module(&self) -> Result<String, Diagnostic> {
-        self.program.emit_rust_module()
+        crate::rust_backend::emit_io(&self.program)
+    }
+    pub(crate) fn native_contract(&self) -> String {
+        format!("RPG-FREE1-NATIVE-IO-1\n{:?}", self.program)
     }
 }
 fn simple(name: &str) -> Result<String, Diagnostic> {
@@ -377,6 +380,23 @@ impl InputSession {
         limits: crate::ExecutionLimits,
     ) -> Result<(), Diagnostic> {
         runtime::execute_input(&self.program, frame, limits, &mut self.files)
+    }
+    /// Execute a generated/compiled body against these same working records.
+    /// This does not open, install or persist a PF/LF.
+    pub fn execute_native(
+        &mut self,
+        native: &crate::native::NativeIoProgram,
+        frame: &mut HostFrame,
+    ) -> Result<(), Diagnostic> {
+        self.execute_native_with_limits(native, frame, crate::ExecutionLimits::default())
+    }
+    pub fn execute_native_with_limits(
+        &mut self,
+        native: &crate::native::NativeIoProgram,
+        frame: &mut HostFrame,
+        limits: crate::ExecutionLimits,
+    ) -> Result<(), Diagnostic> {
+        native.execute(&self.program, frame, limits, &mut self.files)
     }
     pub fn file_status(&self, file: &str) -> Result<FileStatus, Diagnostic> {
         let file = simple(file)?;
@@ -648,6 +668,28 @@ impl InputFile {
             })
             .collect()
     }
+}
+
+pub(crate) fn instructions(program: &Program) -> Vec<&InputOperation> {
+    fn walk<'a>(body: &'a [Statement], out: &mut Vec<&'a InputOperation>) {
+        for statement in body {
+            match statement {
+                Statement::Input(i) => out.push(i),
+                Statement::If { yes, no, .. } => {
+                    walk(yes, out);
+                    walk(no, out);
+                }
+                Statement::Loop { body, .. } => walk(body, out),
+                _ => (),
+            }
+        }
+    }
+    let mut out = vec![];
+    walk(&program.body, &mut out);
+    for procedure in &program.procedures {
+        walk(&procedure.body, &mut out);
+    }
+    out
 }
 
 #[cfg(test)]

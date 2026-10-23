@@ -156,7 +156,8 @@ completo y exige reconstruir el módulo si cambia; no es ABI persistida/ILE.
 cursores, transacciones y SQLSTATE del adaptador. Los ejemplos SQL existentes
 se compilan/ejecutan en native_example con respuestas sintéticas: motor real/Db2
 y job instalado pendientes. D07BE incorpora DCL-F y lectura interpretada de
-registros en un perfil separado; mezcla SQL y backend I/O nativo pendientes.
+registros en un perfil separado; D07BG conecta su backend nativo en memoria.
+La mezcla SQL/I/O sigue pendiente.
 
 
 [D07BE](../docs/architecture/D07BE-rpg-record-input.md) agrega `io::IoProgram`
@@ -166,8 +167,8 @@ El caller enlaza el RecordBinding/codec L400TXT1 existente y claves completas,
 y proporciona registros a InputFile/InputSession. Los snapshots se validan antes
 del cuerpo; el adaptador realiza búsqueda/posicionamiento reales en memoria,
 con claves decimales exactas y duplicados estables. No representa un PF/LF
-instalado. D07BF agrega mutaciones en memoria; I/O nativo y SQL combinado
-siguen pendientes.
+instalado. D07BF agrega mutaciones en memoria y D07BG su ejecución nativa.
+SQL combinado sigue pendiente.
 
 ```sh
 cargo run --manifest-path rpg_frontend/Cargo.toml --offline --bin rpg-check -- \
@@ -204,5 +205,36 @@ cargo test --manifest-path rpg_frontend/Cargo.toml --offline --test record_mutat
 
 El nuevo ejemplo usa cuatro registros sintéticos, produce subtotal6.00/total13.00
 y una página PRTF real en proceso. DELETE por clave, formatos/opciones/tipos y
-parciales restantes, PF/LF persistente/locks/transacciones, I/O nativo e integración
-instalada/SQL siguen pendientes. No califica durabilidad ante caídas ni F09.
+parciales restantes, PF/LF persistente/locks/transacciones e integración
+instalada/SQL siguen pendientes. D07BG añade I/O nativo en memoria. No califica durabilidad ante caídas ni F09.
+
+
+[D07BG](../docs/architecture/D07BG-native-rpg-record-io.md) conecta las siete
+operaciones de registros y %FOUND/%EQUAL/%EOF al cuerpo RPG generado/compilado.
+`IoProgram::emit_rust_module()` y `rpg-rust --input` emiten funciones Rust; su
+`program(&metadata)` exige el mismo IoProgram precompilado. El caller valida
+bindings y archivos con `bind_inputs`, luego llama a
+`InputSession::execute_native(&native, &mut frame)`; la variante
+`execute_native_with_limits` recibe el mismo ExecutionLimits del intérprete.
+No se analiza fuente ni se interpreta el cuerpo AST en ese entry compilado.
+
+Se reutilizan los registros/índices/cursor y validaciones de D07BE/BF, junto con
+las celdas tipadas del backend y los ámbitos de procedimientos. La evaluación
+nativa conserva orden de claves/argumentos, referencia/CONST/locales, límites,
+diagnósticos y efectos anteriores a un error. La sesión conserva posición entre
+llamadas: sólo `rewind` del caller la reinicia. Archivo sin clave y copia a otro
+con clave están probados. El contrato interno incluye cuerpo/declaraciones,
+requiere reconstrucción si cambia y no representa ABI estable C/ILE.
+
+```sh
+cargo run --manifest-path rpg_frontend/Cargo.toml --offline --bin rpg-rust -- \
+  --input < rpg_frontend/examples/record_mutations.rpgle > /tmp/record_mutations.rs
+cargo test --manifest-path rpg_frontend/native_example/Cargo.toml --offline --test native_io
+```
+
+El primer comando sólo emite; el segundo genera, compila y ejecuta los cuerpos
+reales con datos sintéticos en memoria, compara todos los campos/registros/estados
+con el intérprete y renderiza PRTF real. Lectura:5.00/17.50; mutaciones:6.00/13.00.
+Persistencia PF/LF, locks/transacciones de registros, mezcla SQL, catálogo/CALL,
+ABI C para I/O e integración instalada siguen pendientes. No califica un motor
+SQL/Db2, ISO/full, ni la operación F09 excluida.

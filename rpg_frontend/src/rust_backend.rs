@@ -1,6 +1,24 @@
 use crate::{Class, Diagnostic, Expr, ExprKind, Program, Span, Statement, Type, Value, runtime};
 use std::{collections::BTreeMap, fmt::Write};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Ordinary,
+    Sql,
+    RecordIo,
+}
+impl Mode {
+    fn has_context(self) -> bool {
+        self != Self::Ordinary
+    }
+    fn context(self) -> &'static str {
+        match self {
+            Self::Ordinary => "",
+            Self::Sql => "SqlContext",
+            Self::RecordIo => "IoContext",
+        }
+    }
+}
 fn site(at: Span) -> String {
     format!("native::Site::new({}, {})", at.line, at.column)
 }
@@ -24,12 +42,12 @@ fn expression(
     names: &BTreeMap<String, String>,
     types: &BTreeMap<String, Type>,
     program: &Program,
-    sql: bool,
+    mode: Mode,
 ) -> String {
     let at = site(expr.span);
     match &expr.kind {
-        ExprKind::FileStatus { .. } => {
-            unreachable!("File input is rejected before native lowering")
+        ExprKind::FileStatus { file, status } => {
+            format!("_ctx.status({file:?},l400_rpg_frontend::io::Status::{status:?})?")
         }
         ExprKind::Call { name, args } => call_expression(
             name,
@@ -38,7 +56,7 @@ fn expression(
             names,
             types,
             program,
-            CallOptions { sql, tick: true },
+            CallOptions { mode, tick: true },
         ),
         ExprKind::Literal(Value::Text(s)) => format!("{s:?}.to_string()"),
         ExprKind::Literal(Value::Number(n)) => {
@@ -50,7 +68,7 @@ fn expression(
             format!("{n}.get()")
         }
         ExprKind::Unary(op, value) => {
-            let value = expression(value, names, types, program, sql);
+            let value = expression(value, names, types, program, mode);
             match *op {
                 "NOT" => format!("(!{value})"),
                 "-" => format!("native::negate({value}, {at})?"),
@@ -59,8 +77,8 @@ fn expression(
             }
         }
         ExprKind::Binary(op, left, right) => {
-            let a = expression(left, names, types, program, sql);
-            let b = expression(right, names, types, program, sql);
+            let a = expression(left, names, types, program, mode);
+            let b = expression(right, names, types, program, mode);
             match *op {
                 "+" => format!("native::add({a}, {b}, {at})?"),
                 "-" => format!("native::subtract({a}, {b}, {at})?"),
@@ -97,9 +115,9 @@ fn bare_expression(
     names: &BTreeMap<String, String>,
     types: &BTreeMap<String, Type>,
     program: &Program,
-    sql: bool,
+    mode: Mode,
 ) -> String {
-    let mut text = expression(expr, names, types, program, sql);
+    let mut text = expression(expr, names, types, program, mode);
     if matches!(
         &expr.kind,
         ExprKind::Unary("NOT", _)
@@ -162,7 +180,7 @@ fn literal(value: &Value) -> String {
     }
 }
 struct CallOptions {
-    sql: bool,
+    mode: Mode,
     tick: bool,
 }
 fn call_expression(
@@ -198,7 +216,7 @@ fn call_expression(
                 "native::Var::new({})",
                 coerced(
                     kind,
-                    expression(arg, names, types, program, options.sql),
+                    expression(arg, names, types, program, options.mode),
                     arg.span
                 )
             )
@@ -212,7 +230,11 @@ fn call_expression(
     writeln!(
         text,
         "let _call=proc{id}(_state,_budget{}{args});\n_budget.leave();\n_call?\n}}",
-        if options.sql { ", _ctx" } else { "" }
+        if options.mode.has_context() {
+            ", _ctx"
+        } else {
+            ""
+        }
     )
     .unwrap();
     text
@@ -223,7 +245,7 @@ struct Lower<'a> {
     types: BTreeMap<String, Type>,
     result: Option<Type>,
     label: usize,
-    sql: bool,
+    mode: Mode,
 }
 impl Lower<'_> {
     fn body(
@@ -255,7 +277,7 @@ impl Lower<'_> {
                     span,
                 } => {
                     let target = &self.names[name];
-                    let rhs = expression(value, &self.names, &self.types, self.program, self.sql);
+                    let rhs = expression(value, &self.names, &self.types, self.program, self.mode);
                     writeln!(out, "{pad}{{ let _rhs = {rhs};").unwrap();
                     let value = if *op != "=" {
                         let f = match *op {
@@ -284,7 +306,7 @@ impl Lower<'_> {
                             &self.names,
                             &self.types,
                             self.program,
-                            self.sql
+                            self.mode
                         )
                     )
                     .unwrap();
@@ -315,7 +337,7 @@ impl Lower<'_> {
                             out,
                             "{pad}    _budget.step({})?;\n{pad}    let _condition = {};\n{pad}    if !_condition {{ break 'loop{id}; }}",
                             site(*span),
-                            bare_expression(condition, &self.names, &self.types, self.program, self.sql)
+                            bare_expression(condition, &self.names, &self.types, self.program, self.mode)
                         )
                         .unwrap();
                     }
@@ -327,7 +349,7 @@ impl Lower<'_> {
                             out,
                             "{pad}    _budget.step({})?;\n{pad}    let _condition = {};\n{pad}    if _condition {{ break 'loop{id}; }}",
                             site(*span),
-                            bare_expression(condition, &self.names, &self.types, self.program, self.sql)
+                            bare_expression(condition, &self.names, &self.types, self.program, self.mode)
                         )
                         .unwrap();
                     }
@@ -349,14 +371,24 @@ impl Lower<'_> {
                     (Some(kind), Some(expr)) => {
                         let value = coerced(
                             kind,
-                            bare_expression(expr, &self.names, &self.types, self.program, self.sql),
+                            bare_expression(
+                                expr,
+                                &self.names,
+                                &self.types,
+                                self.program,
+                                self.mode,
+                            ),
                             *span,
                         );
                         if let Some(result) = value.strip_suffix('?') {
                             writeln!(
                                 out,
                                 "{pad}return {result}{};",
-                                if self.sql { ".map_err(Into::into)" } else { "" }
+                                if self.mode == Mode::Sql {
+                                    ".map_err(Into::into)"
+                                } else {
+                                    ""
+                                }
                             )
                             .unwrap();
                         } else {
@@ -380,7 +412,7 @@ impl Lower<'_> {
                         &self.types,
                         self.program,
                         CallOptions {
-                            sql: self.sql,
+                            mode: self.mode,
                             tick: false,
                         },
                     );
@@ -396,8 +428,34 @@ impl Lower<'_> {
                         writeln!(out, "{pad}{value};").unwrap();
                     }
                 }
-                Statement::Input(_) => {
-                    unreachable!("File input is rejected before native lowering")
+                Statement::Input(i) => {
+                    let index = crate::io::instructions(self.program)
+                        .iter()
+                        .position(|s| s.span == i.span)
+                        .expect("record instruction metadata");
+                    writeln!(out, "{pad}{{").unwrap();
+                    // Evaluate keys in source order before borrowing the context
+                    // for transfer. Procedure calls may themselves change records.
+                    for (n, key) in i.key.iter().enumerate() {
+                        let value =
+                            expression(key, &self.names, &self.types, self.program, self.mode);
+                        let kind = if key.class == Class::Text {
+                            "character"
+                        } else {
+                            "decimal"
+                        };
+                        writeln!(out, "{pad}let _key{n}=native::IoKey::{kind}({value});").unwrap();
+                    }
+                    let keys = (0..i.key.len())
+                        .map(|n| format!("_key{n}"))
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    writeln!(
+                        out,
+                        "{pad}_scope.operate(_ctx,{index},&[{keys}])?;
+{pad}}}"
+                    )
+                    .unwrap();
                 }
                 Statement::Sql(i) => {
                     let index = crate::sql::instructions(self.program)
@@ -412,10 +470,13 @@ impl Lower<'_> {
 }
 const GENERATED_ALLOW: &str = "#[allow(unused_mut, unused_assignments, unused_parens, unused_labels, unreachable_code, dead_code)]\n";
 pub(crate) fn emit(program: &Program) -> Result<String, Diagnostic> {
-    emit_profile(program, false)
+    emit_profile(program, Mode::Ordinary)
 }
 pub(crate) fn emit_sql(program: &Program) -> Result<String, Diagnostic> {
-    emit_profile(program, true)
+    emit_profile(program, Mode::Sql)
+}
+pub(crate) fn emit_io(program: &Program) -> Result<String, Diagnostic> {
+    emit_profile(program, Mode::RecordIo)
 }
 fn cell_bindings(names: &BTreeMap<String, String>, types: &BTreeMap<String, Type>) -> String {
     names
@@ -428,14 +489,18 @@ fn cell_bindings(names: &BTreeMap<String, String>, types: &BTreeMap<String, Type
         })
         .collect()
 }
-fn emit_profile(program: &Program, sql: bool) -> Result<String, Diagnostic> {
-    if let Some(decl) = program.files.values().next() {
+fn emit_profile(program: &Program, mode: Mode) -> Result<String, Diagnostic> {
+    if mode != Mode::RecordIo
+        && let Some(decl) = program.files.values().next()
+    {
         return Err(crate::fail(
             decl.span,
-            "Native file input is not implemented; cannot emit this program",
+            "Native file input requires the explicit IoProgram emitter",
         ));
     }
-    if !sql && let Some(sql) = crate::sql::instructions(program).first() {
+    if mode != Mode::Sql
+        && let Some(sql) = crate::sql::instructions(program).first()
+    {
         return Err(crate::fail(
             sql.span(),
             "Native SQL execution is not connected; cannot emit this program",
@@ -455,19 +520,29 @@ fn emit_profile(program: &Program, sql: bool) -> Result<String, Diagnostic> {
     let mut out = String::from(
         "// Generated by l400-rpg-frontend: native typed control flow, no AST execution.\n",
     );
-    out.push_str(if sql {
-        "use l400_rpg_frontend::{native,Diagnostic,sql::{SqlProgram,BodyError}};\n"
-    } else {
-        "use l400_rpg_frontend::{native,Diagnostic,Execution};\n"
+    out.push_str(match mode {
+        Mode::Sql => "use l400_rpg_frontend::{native,Diagnostic,sql::{SqlProgram,BodyError}};\n",
+        Mode::RecordIo => "use l400_rpg_frontend::{native,Diagnostic,io::IoProgram};\n",
+        Mode::Ordinary => "use l400_rpg_frontend::{native,Diagnostic,Execution};\n",
     });
-    let error = if sql { "BodyError<()>" } else { "Diagnostic" };
+    let error = if mode == Mode::Sql {
+        "BodyError<()>"
+    } else {
+        "Diagnostic"
+    };
 
     out.push_str("struct Globals {\n");
     for (i, s) in program.symbols.values().enumerate() {
         writeln!(out, "    g{i}: native::Var<{}>,", rust_type(s.kind)).unwrap();
     }
     out.push_str("}\n");
-    if sql {
+    if mode == Mode::RecordIo {
+        let contract = crate::io::IoProgram {
+            program: program.clone(),
+        }
+        .native_contract();
+        writeln!(out,"pub fn program(metadata:&IoProgram)->Result<native::NativeIoProgram,Diagnostic>{{ native::NativeIoProgram::new(metadata,{contract:?},execute) }}").unwrap();
+    } else if mode == Mode::Sql {
         let contract = crate::sql::SqlProgram {
             program: program.clone(),
         }
@@ -497,8 +572,8 @@ fn emit_profile(program: &Program, sql: bool) -> Result<String, Diagnostic> {
         out.push_str("], execute) }\n");
     }
     out.push_str(GENERATED_ALLOW);
-    if sql {
-        out.push_str("fn execute(_ctx:&mut native::SqlContext<'_>,_limits:l400_rpg_frontend::ExecutionLimits)->Result<(),BodyError<()>> {\nlet mut _state=Globals {\n");
+    if mode.has_context() {
+        writeln!(out,"fn execute(_ctx:&mut native::{}<'_>,_limits:l400_rpg_frontend::ExecutionLimits)->Result<(),{error}> {{\nlet mut _state=Globals {{",mode.context()).unwrap();
         for (i, (name, s)) in program.symbols.iter().enumerate() {
             writeln!(
                 out,
@@ -536,13 +611,13 @@ fn emit_profile(program: &Program, sql: bool) -> Result<String, Diagnostic> {
         out.push_str("Ok(frame.finish())\n}\n");
     }
     out.push_str(GENERATED_ALLOW);
-    let context = if sql {
-        ",_ctx:&mut native::SqlContext<'_>"
+    let context = if mode.has_context() {
+        format!(",_ctx:&mut native::{}<'_>", mode.context())
     } else {
-        ""
+        String::new()
     };
     writeln!(out,"fn main_body(_state:&mut Globals,_budget:&mut native::ControlBudget{context})->Result<(),{error}> {{").unwrap();
-    if sql {
+    if mode.has_context() {
         writeln!(
             out,
             "let mut _scope=_ctx.scope(None,&[{}])?;",
@@ -557,7 +632,7 @@ fn emit_profile(program: &Program, sql: bool) -> Result<String, Diagnostic> {
         types: types.clone(),
         result: None,
         label: 0,
-        sql,
+        mode,
     }
     .body(&mut out, &program.body, 1, None);
     out.push_str("Ok(())\n}\n");
@@ -593,7 +668,7 @@ fn emit_profile(program: &Program, sql: bool) -> Result<String, Diagnostic> {
             names.insert(name.clone(), format!("_local{n}"));
             scoped_types.insert(name.clone(), s.kind);
         }
-        if sql {
+        if mode.has_context() {
             writeln!(
                 out,
                 "let mut _scope=_ctx.scope(Some({:?}),&[{}])?;",
@@ -608,7 +683,7 @@ fn emit_profile(program: &Program, sql: bool) -> Result<String, Diagnostic> {
             types: scoped_types,
             result: proc.result,
             label: 0,
-            sql,
+            mode,
         }
         .body(&mut out, &proc.body, 1, None);
         if proc.result.is_some() {
@@ -618,7 +693,7 @@ fn emit_profile(program: &Program, sql: bool) -> Result<String, Diagnostic> {
                 proc.span.line,
                 proc.span.column,
                 "Missing typed procedure result",
-                if sql { ".into()" } else { "" }
+                if mode == Mode::Sql { ".into()" } else { "" }
             )
             .unwrap();
         } else {
