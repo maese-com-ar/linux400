@@ -1,5 +1,15 @@
 # Punto de reanudación
 
+[D07CL](../architecture/D07CL-working-record-debugger.md) completa depuración RPG de registros de trabajo en memoria:
+InputSession::debug e IoDebugger/View con sitios I/O, pasos/breakpoints, scopes,
+variables y flags de archivo. Mismo Engine/codec/CRUD; no nuevo store ni runtime.
+PASS344Rust(237frontend+107SourceTools),10nuevos; ejemplo real,Clippy/formato y
+check de integración TUI. No aceptación instalada/SQL/nativa/persistente.
+Musl oficial1.99.1 revalidado; no instalado aquí. Propuesta de obtención/inspección
+155.06MiB pendiente de aprobación, sin descargar archivos de software ni cambiar
+acceso. F09 y cinco archivos intactos; Code for IBM i/TN5250 futuros.
+
+
 [D07CK](../architecture/D07CK-rpg-native-musl-release-gate.md) implementa receta native-musl/release offline, recibos Cargo y
 gate de artefactos con inspección ABI real sin ejecutar ELF. RC parcial/interna
 ya no se anuncia como release calificada; evidencia anterior se preserva.

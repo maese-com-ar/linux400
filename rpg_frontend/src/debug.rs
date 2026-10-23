@@ -24,6 +24,7 @@ pub enum SiteKind {
     Return,
     Leave,
     Iterate,
+    RecordIo,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Site {
@@ -87,6 +88,8 @@ pub struct Stop {
     pub stack: Vec<Frame>,
     pub variables: BTreeMap<String, Variable>,
     pub globals: BTreeMap<String, Variable>,
+    /// Owned flags from explicitly bound in-memory records, before this site.
+    pub files: BTreeMap<String, crate::io::FileStatus>,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
@@ -119,6 +122,7 @@ impl Program {
                     Statement::Return { .. } => SiteKind::Return,
                     Statement::Leave(_) => SiteKind::Leave,
                     Statement::Iterate(_) => SiteKind::Iterate,
+                    Statement::Input(_) => SiteKind::RecordIo,
                     _ => continue,
                 };
                 out.push(Site {
@@ -169,9 +173,43 @@ impl Program {
         })
     }
 }
+pub(crate) fn input_session(
+    program: &Program,
+    frame: &mut HostFrame,
+    files: &mut crate::io::Inputs,
+    options: &Options,
+    mut handler: impl FnMut(&Stop) -> Command,
+) -> Result<Report, Diagnostic> {
+    let mut controller = Controller::new(program, options, &mut handler)?;
+    let result = crate::runtime::execute_input_debug(
+        program,
+        frame,
+        options.limits,
+        files,
+        Some(&mut controller),
+    );
+    let status = if controller.stopped {
+        Status::Stopped
+    } else {
+        match result {
+            Ok(()) => Status::Completed,
+            Err(e) => Status::Failed(e),
+        }
+    };
+    Ok(Report {
+        status,
+        globals: frame.inner.clone(),
+    })
+}
 pub(crate) trait Hooks {
     fn wants_snapshot(&mut self, at: Span) -> bool;
-    fn paused(&mut self, at: Span, view: HostFrame, globals: Execution) -> Result<(), Diagnostic>;
+    fn paused(
+        &mut self,
+        at: Span,
+        view: HostFrame,
+        globals: Execution,
+        files: BTreeMap<String, crate::io::FileStatus>,
+    ) -> Result<(), Diagnostic>;
     fn enter(&mut self, name: &str, call_site: Span);
     fn leave(&mut self);
 }
@@ -258,7 +296,13 @@ impl<F: FnMut(&Stop) -> Command> Hooks for Controller<'_, F> {
             false
         }
     }
-    fn paused(&mut self, at: Span, view: HostFrame, globals: Execution) -> Result<(), Diagnostic> {
+    fn paused(
+        &mut self,
+        at: Span,
+        view: HostFrame,
+        globals: Execution,
+        files: BTreeMap<String, crate::io::FileStatus>,
+    ) -> Result<(), Diagnostic> {
         let site = self
             .sites
             .get(&at.into())
@@ -272,6 +316,7 @@ impl<F: FnMut(&Stop) -> Command> Hooks for Controller<'_, F> {
             stack: self.frames.clone(),
             variables: visible,
             globals,
+            files,
         };
         self.mode = match (self.handler)(&snapshot) {
             Command::Continue => Mode::Run,

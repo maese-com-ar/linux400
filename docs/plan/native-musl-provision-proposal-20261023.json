@@ -1,0 +1,72 @@
+{
+  "status": "PENDING_APPROVAL_NOT_EXECUTED",
+  "purpose": "Inspect the official native-musl toolchain before proposing its exact isolated installation; do not confuse target stdlib with host tools",
+  "instruction_source": "Current delegation: Si requiere instalar software o modificar acceso que no est\u00e9 autorizado, describ\u00ed la operaci\u00f3n m\u00ednima para pedir aprobaci\u00f3n, no la ejecutes.",
+  "official_manifest": {
+    "url": "https://static.rust-lang.org/dist/channel-rust-stable.toml",
+    "date": "2026-10-15",
+    "rustc_version": "1.99.1 (58cf8f9c3 2026-10-13)",
+    "sha256": "fb152be80975c194aa5fc684b2aec3a6e14e2b855efe2faa4e5f8ae6e590f463",
+    "cached_manifest_byte_identical_to_current": true
+  },
+  "components": [
+    {
+      "component": "rustc",
+      "url": "https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-x86_64-unknown-linux-musl.tar.xz",
+      "sha256": "034e2cfea9551483c8cedbf89e52d045b89dcf860ab73aae618c89b1a87b0f18",
+      "status": 200,
+      "compressed_bytes": "108931484",
+      "method": "HEAD, no archive body downloaded"
+    },
+    {
+      "component": "rust-std",
+      "url": "https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-x86_64-unknown-linux-musl.tar.xz",
+      "sha256": "1dd241eaeb19ff3b5180461c77bdee93d6cafc669eda9de834e7c06b0ec3ca95",
+      "status": 200,
+      "compressed_bytes": "41325128",
+      "method": "HEAD, no archive body downloaded"
+    },
+    {
+      "component": "cargo",
+      "url": "https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-x86_64-unknown-linux-musl.tar.xz",
+      "sha256": "f70f6f9b251a2d9cbb0f5792c612fde478e06cfa76abb639aceaada2c6453b1f",
+      "status": 200,
+      "compressed_bytes": "12334640",
+      "method": "HEAD, no archive body downloaded"
+    }
+  ],
+  "compressed_archive_bytes": 162591252,
+  "proposed_new_prefix": "/tmp/linux400-native-musl-1.99.1",
+  "minimal_operation_requiring_approval": [
+    "download only the three listed official archives, up to162591252compressed bytes",
+    "verify their pinned SHA256 values and inspect tar paths/manifests before extracting to the new isolated prefix",
+    "inspect rustc/cargo ELF interpreter and required libraries using readelf, without executing the new compiler or install scripts",
+    "return exact private-prefix installation/runtime/linker requirements before any further software installation or access change"
+  ],
+  "not_authorized_or_executed": [
+    "software archive body download/extraction/installation",
+    "rustup or changes under HOME/RUSTUP_HOME",
+    "install.sh/ldconfig or writes to /lib,/usr,/etc",
+    "Docker pull/run, new credentials/identity/access",
+    "execution of new native-musl compiler or generated program, F09 or installed Linux400 activation"
+  ],
+  "budget": {
+    "maximum_new_tmp_bytes_for_inspection": 3221225472,
+    "preserve_tmp_reserve_bytes": 536870912,
+    "preserve_workspace_reserve_bytes": 268435456,
+    "expanded_size": "not measured without archives; enforce budget and stop if exceeded"
+  },
+  "quota_scope": "HTTP200/HEAD sizes prove availability, not an account quota. No large transfer or Docker Hub pull made; no quota assumption for future download. GitHub quota checked separately before code publication.",
+  "current_environment": {
+    "existing_Rustc_host": "x86_64-unknown-linux-gnu",
+    "current_rustlib_targets": [
+      "x86_64-unknown-linux-gnu"
+    ],
+    "matching_cached_container_images": "none in rust:*,alpine:*,*linux400*,*l400* filters; not a global claim",
+    "native_loader_requirements": "unknown until ELF inspected; existing /lib musl loader absent in checked paths"
+  },
+  "primary_docs": [
+    "https://doc.rust-lang.org/rustc/platform-support.html",
+    "https://rust-lang.github.io/rustup/cross-compilation.html"
+  ]
+}

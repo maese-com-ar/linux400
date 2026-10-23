@@ -565,7 +565,15 @@ where
         {
             let view = scope.view(self.program, self.frame);
             debug
-                .paused(at, view, self.frame.inner.clone())
+                .paused(
+                    at,
+                    view,
+                    self.frame.inner.clone(),
+                    self.input
+                        .as_deref()
+                        .map(crate::io::Inputs::statuses)
+                        .unwrap_or_default(),
+                )
                 .map_err(BodyError::Rpg)?;
         }
         Ok(())
@@ -971,6 +979,16 @@ pub(crate) fn execute_input(
     limits: crate::ExecutionLimits,
     input: &mut crate::io::Inputs,
 ) -> Result<(), Diagnostic> {
+    execute_input_debug(program, frame, limits, input, None)
+}
+
+pub(crate) fn execute_input_debug(
+    program: &Program,
+    frame: &mut HostFrame,
+    limits: crate::ExecutionLimits,
+    input: &mut crate::io::Inputs,
+    debug: Option<&mut dyn crate::debug::Hooks>,
+) -> Result<(), Diagnostic> {
     if let Some(sql) = crate::sql::instructions(program).first() {
         return Err(fail(
             sql.span(),
@@ -991,7 +1009,7 @@ pub(crate) fn execute_input(
         dispatch: &mut disconnected,
         input: Some(input),
         budget,
-        debug: None,
+        debug,
     }
     .run(&program.body, &mut Scope::default())
     .map_err(|e| match e {

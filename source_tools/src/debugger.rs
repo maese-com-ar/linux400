@@ -1,4 +1,4 @@
-//! Visual adapter for the existing synchronous pure-RPG debugger.
+//! Visual adapters for synchronous pure-RPG and bound working-record debugging.
 //! Owns only the current stop and final values: no replay, trace or continuation.
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use l400_rpg_frontend::{
@@ -29,6 +29,7 @@ pub enum Pane {
     Visible,
     Globals,
     Stack,
+    Files,
 }
 impl Pane {
     fn index(self) -> usize {
@@ -37,6 +38,7 @@ impl Pane {
             Self::Visible => 1,
             Self::Globals => 2,
             Self::Stack => 3,
+            Self::Files => 4,
         }
     }
 }
@@ -61,7 +63,9 @@ pub struct View {
     options: Options,
     phase: Phase,
     pane: Pane,
-    selection: [usize; 4],
+    selection: [usize; 5],
+    record_mode: bool,
+    final_files: BTreeMap<String, l400_rpg_frontend::io::FileStatus>,
     page_size: usize,
     value_offset: usize,
     stop: Option<Stop>,
@@ -77,6 +81,87 @@ fn error(message: impl Into<String>) -> Diagnostic {
         message: message.into(),
     }
 }
+fn source_buffer(lines: &[String], source_type: &str) -> Result<String, String> {
+    if !source_type.eq_ignore_ascii_case("RPGLE") {
+        return Err("Source debugging supports explicit RPGLE only".into());
+    }
+    if lines
+        .iter()
+        .try_fold(lines.len().saturating_sub(1), |n, s| {
+            n.checked_add(s.len()).filter(|n| *n <= 65536)
+        })
+        .is_none()
+    {
+        return Err("Debugger source exceeds 65536 bytes".into());
+    }
+    Ok(lines.join("\n"))
+}
+
+/// Owns one explicitly bound in-memory working set. No installed file/runtime.
+pub struct IoDebugger {
+    session: l400_rpg_frontend::io::InputSession,
+    view: View,
+}
+impl IoDebugger {
+    pub fn new(
+        lines: &[String],
+        source_type: &str,
+        options: Options,
+        records: Vec<l400_rpg_frontend::io::InputFile>,
+    ) -> Result<Self, String> {
+        let source = source_buffer(lines, source_type)?;
+        let program =
+            l400_rpg_frontend::io::IoProgram::compile(&source).map_err(|e| e.to_string())?;
+        let sites = program.debug_sites();
+        let session = program.bind_inputs(records).map_err(|e| e.to_string())?;
+        let mut view = View::new(source, Profile::Free, sites, options);
+        view.record_mode = true;
+        view.final_files = session.file_statuses();
+        Ok(Self { session, view })
+    }
+    pub fn view(&self) -> &View {
+        &self.view
+    }
+    pub fn view_mut(&mut self) -> &mut View {
+        &mut self.view
+    }
+    pub fn records(&self, file: &str) -> Result<Vec<Vec<u8>>, Diagnostic> {
+        self.session.records(file)
+    }
+    pub fn run(
+        &mut self,
+        current_lines: &[String],
+        inputs: &BTreeMap<String, String>,
+        mut driver: impl FnMut(&mut View) -> Command,
+    ) -> Result<Report, Diagnostic> {
+        self.view.before_run(current_lines)?;
+        let mut frame = match self.session.host_frame(inputs) {
+            Ok(frame) => frame,
+            Err(e) => {
+                self.view.setup_failed(e.clone());
+                return Err(e);
+            }
+        };
+        let options = self.view.options.clone();
+        let view = &mut self.view;
+        let result = self.session.debug(&mut frame, &options, |stop| {
+            view.paused(stop);
+            driver(view)
+        });
+        view.final_files = self.session.file_statuses();
+        match result {
+            Ok(report) => {
+                view.finish(report.status.clone(), report.global_variables()?);
+                Ok(report)
+            }
+            Err(e) => {
+                view.setup_failed(e.clone());
+                Err(e)
+            }
+        }
+    }
+}
+
 impl Debugger {
     /// Snapshot only; compilation never starts execution. RPGLE plus an explicit
     /// pure profile is required. SQL/file I/O remains rejected by Program.
@@ -86,52 +171,16 @@ impl Debugger {
         profile: Profile,
         options: Options,
     ) -> Result<Self, String> {
-        if !source_type.eq_ignore_ascii_case("RPGLE") {
-            return Err("Visual debugging supports pure RPGLE only".into());
-        }
-        if lines
-            .iter()
-            .try_fold(lines.len().saturating_sub(1), |n, s| {
-                n.checked_add(s.len()).filter(|n| *n <= 65536)
-            })
-            .is_none()
-        {
-            return Err("Debugger source exceeds 65536 bytes".into());
-        }
-        let source = lines.join("\n");
+        let source = source_buffer(lines, source_type)?;
         let program = match profile {
             Profile::Free => Program::compile(&source),
             Profile::Column => Program::compile_fixed(&source),
         }
         .map_err(|e| e.to_string())?;
-        let line_offsets = std::iter::once(0)
-            .chain(
-                source
-                    .bytes()
-                    .enumerate()
-                    .filter_map(|(i, b)| (b == b'\n').then_some(i + 1)),
-            )
-            .collect();
         let sites = program.debug_sites();
         Ok(Self {
             program,
-            view: View {
-                source,
-                line_offsets,
-                profile,
-                sites,
-                options,
-                phase: Phase::Ready,
-                pane: Pane::Source,
-                selection: [0; 4],
-                page_size: 7,
-                value_offset: 0,
-                stop: None,
-                status: None,
-                setup_error: None,
-                final_values: BTreeMap::new(),
-                notice: String::new(),
-            },
+            view: View::new(source, profile, sites, options),
         })
     }
     pub fn view(&self) -> &View {
@@ -149,21 +198,7 @@ impl Debugger {
         inputs: &BTreeMap<String, String>,
         mut driver: impl FnMut(&mut View) -> Command,
     ) -> Result<Report, Diagnostic> {
-        if self.view.phase != Phase::Ready {
-            return Err(error(
-                "This debugger run already ended; create a new debugger to run again",
-            ));
-        }
-        if !self
-            .view
-            .source
-            .split('\n')
-            .eq(current_lines.iter().map(String::as_str))
-        {
-            let e = error("Source buffer changed; rebuild debugger before starting");
-            self.view.setup_failed(e.clone());
-            return Err(e);
-        }
+        self.view.before_run(current_lines)?;
         let options = self.view.options.clone();
         let view = &mut self.view;
         match self.program.debug(inputs, &options, |stop| {
@@ -182,6 +217,55 @@ impl Debugger {
     }
 }
 impl View {
+    fn new(source: String, profile: Profile, sites: Vec<Site>, options: Options) -> Self {
+        let line_offsets = std::iter::once(0)
+            .chain(
+                source
+                    .bytes()
+                    .enumerate()
+                    .filter_map(|(i, b)| (b == b'\n').then_some(i + 1)),
+            )
+            .collect();
+        Self {
+            source,
+            line_offsets,
+            profile,
+            sites,
+            options,
+            phase: Phase::Ready,
+            pane: Pane::Source,
+            selection: [0; 5],
+            record_mode: false,
+            final_files: BTreeMap::new(),
+            page_size: 7,
+            value_offset: 0,
+            stop: None,
+            status: None,
+            setup_error: None,
+            final_values: BTreeMap::new(),
+            notice: String::new(),
+        }
+    }
+    fn before_run(&mut self, current_lines: &[String]) -> Result<(), Diagnostic> {
+        if self.phase != Phase::Ready {
+            return Err(error(
+                "This debugger run already ended; create a new debugger to run again",
+            ));
+        }
+        if !self
+            .source
+            .split('\n')
+            .eq(current_lines.iter().map(String::as_str))
+        {
+            let e = error("Source buffer changed; rebuild debugger before starting");
+            self.setup_failed(e.clone());
+            return Err(e);
+        }
+        Ok(())
+    }
+    pub fn file_statuses(&self) -> &BTreeMap<String, l400_rpg_frontend::io::FileStatus> {
+        self.stop.as_ref().map_or(&self.final_files, |s| &s.files)
+    }
     pub fn phase(&self) -> Phase {
         self.phase
     }
@@ -210,7 +294,7 @@ impl View {
         self.sites.get(self.selection[0])
     }
     pub fn help(&self) -> Vec<String> {
-        [
+        let mut lines: Vec<String> = [
         "Pure RPG source debugger, one explicit interpreter run over this snapshot.",
         "Before starting: Source arrows select an executable site; F9 toggles its breakpoint; F5 starts.",
         "Paused: F11=step into, F10=next, F6=out, F5=continue, F12/F3=end this run.",
@@ -220,7 +304,18 @@ impl View {
         "Breakpoints are fixed when execution starts; inspection never assigns or evaluates expressions.",
         "Completed/stopped/failed runs cannot resume or replay. F12 closes the finished view.",
         "No native attach, SQL/file-I/O or installed runtime debugging.",
-    ].into_iter().map(str::to_string).collect()
+    ].into_iter().map(str::to_string).collect();
+        if self.record_mode {
+            lines[0] = "RPG working-record debugger, one explicit interpreter run.".into();
+            lines[3] =
+                "Tab cycles source, visible variables, globals, stack and file flags.".into();
+            lines[8] = "No native attach, SQL, persistence or installed runtime debugging.".into();
+            lines.push(
+                "Working records stay in memory; ending the run does not undo completed changes."
+                    .into(),
+            );
+        }
+        lines
     }
     fn paused(&mut self, stop: &Stop) {
         self.phase = Phase::Paused;
@@ -234,6 +329,7 @@ impl View {
         self.selection[1] = self.selection[1].min(stop.variables.len().saturating_sub(1));
         self.selection[2] = self.selection[2].min(stop.globals.len().saturating_sub(1));
         self.selection[3] = stop.stack.len().saturating_sub(1);
+        self.selection[4] = self.selection[4].min(stop.files.len().saturating_sub(1));
         self.stop = Some(stop.clone());
     }
     fn finish(&mut self, status: Status, values: BTreeMap<String, Variable>) {
@@ -256,6 +352,7 @@ impl View {
         self.selection[1] = self.selection[1].min(self.final_values.len().saturating_sub(1));
         self.selection[2] = self.selection[2].min(self.final_values.len().saturating_sub(1));
         self.selection[3] = 0;
+        self.selection[4] = self.selection[4].min(self.final_files.len().saturating_sub(1));
     }
     fn setup_failed(&mut self, e: Diagnostic) {
         self.phase = Phase::Finished;
@@ -277,6 +374,7 @@ impl View {
             Pane::Source => self.sites.len(),
             Pane::Visible | Pane::Globals => self.variables().len(),
             Pane::Stack => self.stop.as_ref().map_or(0, |s| s.stack.len()),
+            Pane::Files => self.file_statuses().len(),
         }
     }
     fn selected_variable(&self) -> Option<(&String, &Variable)> {
@@ -366,7 +464,8 @@ impl View {
                     Pane::Source => Pane::Visible,
                     Pane::Visible => Pane::Globals,
                     Pane::Globals => Pane::Stack,
-                    Pane::Stack => Pane::Source,
+                    Pane::Stack if self.record_mode => Pane::Files,
+                    Pane::Stack | Pane::Files => Pane::Source,
                 };
                 self.value_offset = 0;
             }
@@ -479,7 +578,16 @@ impl View {
                 }
             }
         };
-        put(buffer, 0, "RPG debugger - source snapshot", false);
+        put(
+            buffer,
+            0,
+            if self.record_mode {
+                "RPG debugger - working records in memory"
+            } else {
+                "RPG debugger - source snapshot"
+            },
+            false,
+        );
         put(
             buffer,
             1,
@@ -617,6 +725,34 @@ impl View {
                     );
                 } else {
                     put(buffer, 5, "No values in this state", false);
+                }
+            }
+            Pane::Files => {
+                put(
+                    buffer,
+                    4,
+                    "File             FOUND EQUAL EOF    (working memory only)",
+                    false,
+                );
+                for (i, (file, flags)) in self
+                    .file_statuses()
+                    .iter()
+                    .enumerate()
+                    .skip(start)
+                    .take(self.page_size)
+                {
+                    put(
+                        buffer,
+                        5 + (i - start) as u16,
+                        &format!(
+                            "{:<16.16} {:<5} {:<5} {}",
+                            file, flags.found, flags.equal, flags.eof
+                        ),
+                        i == selected,
+                    );
+                }
+                if self.file_statuses().is_empty() {
+                    put(buffer, 5, "No bound working records", false);
                 }
             }
             Pane::Stack => {

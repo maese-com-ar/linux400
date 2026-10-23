@@ -101,6 +101,9 @@ pub struct IoProgram {
     pub(crate) program: Program,
 }
 impl IoProgram {
+    pub fn debug_sites(&self) -> Vec<crate::debug::Site> {
+        self.program.debug_sites()
+    }
     /// Direct typed source occurrences only; no SQL/record dispatch or execution.
     pub fn cross_reference(&self) -> Result<crate::xref::Index, Diagnostic> {
         self.program.cross_reference()
@@ -407,6 +410,25 @@ pub struct InputSession {
     files: Inputs,
 }
 impl InputSession {
+    pub fn host_frame(&self, inputs: &BTreeMap<String, String>) -> Result<HostFrame, Diagnostic> {
+        Ok(HostFrame::new(crate::Execution {
+            symbols: self.program.symbols.clone(),
+            values: runtime::initialize(&self.program, inputs)?,
+        }))
+    }
+    /// One cooperative interpreter invocation over these working records.
+    /// Completed mutations stay in memory; ending a run neither rewinds nor rolls back.
+    pub fn debug(
+        &mut self,
+        frame: &mut HostFrame,
+        options: &crate::debug::Options,
+        handler: impl FnMut(&crate::debug::Stop) -> crate::debug::Command,
+    ) -> Result<crate::debug::Report, Diagnostic> {
+        crate::debug::input_session(&self.program, frame, &mut self.files, options, handler)
+    }
+    pub fn file_statuses(&self) -> BTreeMap<String, FileStatus> {
+        self.files.statuses()
+    }
     pub(crate) fn inputs_for(&mut self, program: &Program) -> Result<&mut Inputs, Diagnostic> {
         if format!("{:?}", self.program) != format!("{program:?}") {
             return Err(fail(Span::START, "Record session and SQL program differ"));
@@ -474,6 +496,12 @@ impl InputSession {
 }
 pub(crate) struct Inputs(BTreeMap<String, InputFile>);
 impl Inputs {
+    pub fn statuses(&self) -> BTreeMap<String, FileStatus> {
+        self.0
+            .iter()
+            .map(|(name, f)| (name.clone(), f.status))
+            .collect()
+    }
     pub fn status(&self, file: &str, status: Status) -> bool {
         let s = self.0[file].status;
         match status {
