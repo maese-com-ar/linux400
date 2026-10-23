@@ -24,8 +24,8 @@ Completed no significa commit. Un resultado incierto bloquea nuevos despachos.
 Los fragmentos/slots host son neutrales; cada driver genera sus placeholders.
 El query previo del frontend es sólo preview PostgreSQL. Otra implementación
 debe resolver dialecto y conversión de resultados reales; no hay driver Db2 ni
-prueba Db2. Tampoco integración con job/CALL instalado o ejecución de todo el
-programa RPG con SQL.
+prueba Db2. La ejecución del perfil RPG interpretado usa execute_body (D07AZ);
+la emisión nativa SQL y la integración con job/CALL instalado siguen pendientes.
 
 [Contrato, evidencia y límites](../docs/architecture/D07AW-sql-session-state.md).
 

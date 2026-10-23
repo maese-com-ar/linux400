@@ -27,11 +27,13 @@ importes. Los renderizadores existentes generan dos páginas de pantalla e infor
 con total 9999999899000000.21. CHAR se rellena con espacios hasta su longitud.
 
 Bindings y ejecución son estructurales, sin servicio, CALL instalado, jobs,
-historial, terminal o spool. Ejecución SQL embebida, formato fijo, procedimientos, bucles,
-arrays y operaciones de archivo siguen pendientes; se rechazan explícitamente.
+historial, terminal o spool. SQL embebido usa el dispatcher explícito D07AZ sobre
+Session para el perfil interpretado actual; su integración instalada sigue pendiente.
+Formato fijo, procedimientos, bucles, arrays y operaciones de archivo no se admiten.
 [Contrato, límites y evidencia](../docs/architecture/D07AS-rpg-record-frontend.md).
 
-SQL embebido tiene una entrada separada de precompilación, sin ejecución:
+SQL embebido tiene una entrada separada de precompilación; estos comandos sólo
+preparan/inspeccionan bindings, sin ejecutar SQL:
 
 ```sh
 cargo run --manifest-path rpg_frontend/Cargo.toml --offline --bin rpg-sql-plan \
@@ -62,8 +64,8 @@ llamada mediante un Driver y devuelve SQLSTATE/origen/estado explícitos. Los
 fragmentos y slots host son neutrales; query sigue siendo preview PostgreSQL
 compatible, no la elección de backend del adaptador. El driver libpq es opcional.
 Sus contratos y carga de biblioteca fueron probados; no hubo conexión/consulta
-real ni validación Db2. La ejecución del cuerpo RPG con SQL y el contexto de job
-instalado siguen pendientes.
+real ni validación Db2. D07AZ ejecuta el cuerpo del perfil interpretado mediante
+Session; la emisión nativa SQL y el contexto de job instalado siguen pendientes.
 
 [D07AY](../docs/architecture/D07AY-rpg-exec-resources.md) añade la sintaxis EXEC SQL
 DECLARE CURSOR/OPEN/FETCH INTO/CLOSE y BEGIN/START TRANSACTION/COMMIT/ROLLBACK.
