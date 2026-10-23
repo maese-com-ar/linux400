@@ -92614,6 +92614,14 @@
     "vitest.config.ts": "10afb00667e07dc8bf9d04aad2ffcc51c8a62bc29c9872f21781ff33bb700959",
     "webpack.config.js": "351b7603fe3ba795bf30c600987c1594850148a87fb12acba2fbf9da48cc2c1b"
   },
+  "delivery_scope": "FUTURE_OUT_OF_CURRENT_RELEASE",
+  "current_release_gate": false,
+  "scope_decision": {
+    "date": "2026-10-23",
+    "source": "Sentinel_cbb31a827b7c819195c11dc670d389eb",
+    "instruction": "guardalo como un feature futura",
+    "future_100_percent_intent_preserved": true
+  },
   "extension_manifest": {
     "activationEvents": [
       "onStartupFinished",

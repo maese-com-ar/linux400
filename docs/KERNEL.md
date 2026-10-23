@@ -147,8 +147,8 @@ DAX no es requisito de V1 ni condicion de arquitectura. Si se incorpora algun di
 ## No objetivos
 
 - Compatibilidad binaria con IBM i.
-- Emulación de hardware/periféricos IBM fuera del alcance explícito; **TN5250 real TCP/IP sí es obligatorio** por R17, sin winax/SNA/APPC. La TUI SSH sola no satisface el requisito.
-- Reimplementar TIMI/SLS/LIC o todos los comandos históricos. Los encodings/EBCDIC y APIs necesarios para R16/R17 sí requieren contratos interoperables, sin implicar compatibilidad binaria IBM.
+- Emulacion completa de 5250.
+- Reimplementar TIMI, EBCDIC o todos los comandos historicos.
 - Requerir un fork permanente del kernel.
 - Ocultar o bloquear herramientas Linux nativas fuera de la frontera Linux/400.
 - Requerir DAX, PMEM, CXL o storage byte-addressable para operar la Version 1.
@@ -166,8 +166,8 @@ Linux/400 cumple su objetivo inicial cuando una persona puede instalarlo, entrar
 7. revisar jobs, logs, auditoria, spool y estado de sistema;
 8. aplicar mantenimiento/PTF con precheck y rollback;
 9. hacer backup/restore y verificar integridad;
-10. reiniciar y conservar estado persistente;
-11. operar desde VS Code con **el 100% de la funcionalidad de la extensión oficial `HalcyonTechLtd.code-for-ibmi`** contra Linux/400 (R16/A12);
-12. operar mediante **TN5250 real sobre TCP/IP**, sin winax/SNA/APPC, con cliente interoperable, negociación y flujo 5250 probados (R17/A13).
+10. reiniciar y conservar estado persistente.
 
-[Requisitos explícitos de Andrés del 23/10/2026 y criterios de aceptación](plan/client-compatibility-requirements-20261023.md) amplían la visión inicial y prevalecen sobre exclusiones históricas de interoperabilidad. Los subconjuntos locales, una pantalla verde y pruebas sintéticas no certifican esas dos condiciones. Implementación/aceptación real pendientes; SLS/TIMI, cambios de acceso y el circuito F09 excluido no se autorizan por inferencia.
+## Funcionalidades futuras diferidas
+
+Por instrucción posterior de Andrés del 23/10/2026, Code for IBM i al 100% (R16) y TN5250 real TCP/IP sin winax/SNA/APPC (R17) quedan **fuera del alcance y cierre de la versión actual**. La intención futura se conserva completa, sin promesa de implementación o aceptación presente. [Backlog y trazabilidad](plan/future-client-features.md). Los modelos/terminal actuales conservan sus límites originales; SLS/TIMI y F09 excluido siguen sin autorización.

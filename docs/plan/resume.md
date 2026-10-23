@@ -1,13 +1,32 @@
 # Punto de reanudación
 
-## D07CA — requisitos obligatorios de cliente y TN5250, 23/10/2026
+## D07CB — features de cliente diferidos por el usuario, 23/10/2026
+
+Base publicada `0ad4949bb1cee06948ea0661cb5f2e82e63884b0` (D07CA).
+Decisión posterior de Andrés: «guardalo como un feature futura»
+(Sentinel_cbb31a827b7c819195c11dc670d389eb). **R16/R17 y A12/A13 quedan fuera
+del alcance y criterio de cierre de la versión actual**. Se preservan íntegros
+el objetivo futuro 100% Code for IBM i oficial y TN5250 real TCP/IP sin winax/
+SNA/APPC, pin, inventario, referencias, análisis y matrices; no se cancelan.
+[Backlog futuro](future-client-features.md) distingue intención futura de los R01–R15/A01–A11 actuales.
+
+Se detuvo la nueva implementación relacionada: no se agregó codec, servidor,
+listener ni cambio de SSH/auth/servicios. La revisión semántica sólo produjo
+notas parciales preservadas; no se declara cierre semántico o aceptación real.
+Matrices A12/A13 siguen NOT_EXECUTED con scope futuro explícito. Los controles
+documentales no sustituyen pruebas del producto. Se retoma revisión de pendientes
+originales independientes; F09/cinco archivos intactos, sin equivalente, fuentes
+denegadas sin reintento, SLS/TIMI excluidos, Db2/ISO/full pendientes.
+
+## D07CA — registro histórico, diferido posteriormente por D07CB
+
+El alcance obligatorio de esta entrada histórica fue reemplazado por el diferimiento D07CB.
 
 Base publicada `847050209b167dcf31e1cf28492b09b297adc5fa` (D07BZ).
 [R16/R17 y A12/A13](client-compatibility-requirements-20261023.md) incorporan dos instrucciones explícitas:
 **100% de la extensión oficial Code for IBM i** contra Linux/400 y **TN5250
-real sobre TCP/IP sin winax/SNA/APPC**. Ambos condicionan funcionalidad/G12/G13;
-reemplazan las exclusiones históricas incompatibles, sin rebajar el 100% a un
-subconjunto. Referencia oficial 3.0.13/`371833c4322563f109beb7003ad96aa32127f48f`,
+real sobre TCP/IP sin winax/SNA/APPC**. D07CA los había incorporado al cierre; D07CB los difirió
+por instrucción posterior. El objetivo futuro 100% se conserva completo. Referencia oficial 3.0.13/`371833c4322563f109beb7003ad96aa32127f48f`,
 VSIX y Mapepire verificados por digest/manifiesto, sin instalar ni ejecutar.
 Inventario completo del manifiesto (150 comandos/32 acciones), índice de fuente,
 dependencias/servicios, brechas y pruebas A12/A13 trazados y regenerables.

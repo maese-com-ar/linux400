@@ -1,37 +1,37 @@
-test_id	requirement	acceptance	reference	procedure	expected	status	blocker_or_dependency
-TN-NEG-01	R17	A13	RFC1205§2/RFC1091	TTYPE conocido y modelo/dimensiones correctos	TTYPE negociado antes de operar; cliente y servidor coinciden	NOT_EXECUTED	perfil/modelos por definir
-TN-NEG-02	R17	A13	RFC1205§2/RFC856	BINARY ambas direcciones; aceptar y rechazar	No datos5250 sin acuerdo; rechazo visible sin fallback falso	NOT_EXECUTED	codec ausente
-TN-NEG-03	R17	A13	RFC1205§2/RFC885	EOR ambas direcciones	Records completos separados por IAC EOR; no por readTCP	NOT_EXECUTED	codec ausente
-TN-NEG-04	R17	A13	RFC854/RFC1143	Opciones desconocidas/repetidas/cruzadas	Rechazo conforme y sin bucle; no asumir Q-method obligatorio	NOT_EXECUTED	codec ausente
-TN-NEG-05	R17	A13	RFC854/RFC1091	IAC SB/SE/TTYPE fragmentados y coalescidos	Parser incremental sin perder estado ni bytes	NOT_EXECUTED	codec ausente
-TN-NEG-06	R17	A13	RFC1572/RFC4777§§3–4	NEW-ENVIRON/USERVAR y escaping	Atributos/valores bien delimitados, límites y diagnóstico	NOT_EXECUTED	perfil de extensiones pendiente
-TN-NEG-07	R17	A13	RFC4777§§7,10	DEVNAME solicitado, colisión y respuesta startup	Nombre real/responsecode/retry definido, nunca identidad inferida	NOT_EXECUTED	identidad/política pendiente
-TN-FRM-01	R17	A13	RFC1205§3	Longitud/headerGDS/opcode/variableheader	Longitudbigendian según bytesTN antesescape; EOR no contado	NOT_EXECUTED	encoder/decoder ausentes
-TN-FRM-02	R17	A13	RFC854/RFC1205§3	DatosIAC, IACduplicado y múltiplesrecordsTCP	Bytes originales exactos, boundaries conservados	NOT_EXECUTED	encoder/decoder ausentes
-TN-FRM-03	R17	A13	RFC1205§3	Record byteporbyte y splits en cada frontera	Igual resultado que record completo; sin efecto antes validar	NOT_EXECUTED	encoder/decoder ausentes
-TN-FRM-04	R17	A13	RFC1205§3	Length truncada/excesiva/header inválido/EORprematuro	Rechazo diagnosticado y acotado, sin datos/estado parcial	NOT_EXECUTED	límites por fijar
-TN-DSP-01	R17	A13	SC30cap15	Clearunit/alternate y WriteToDisplay/control	Pantalla/cursor/estado cliente coinciden con orden real	NOT_EXECUTED	adaptador wire ausente
-TN-DSP-02	R17	A13	SC30cap15	SBA/IC/RA/erase/atributos/transparentdata	Direcciones/límites/bytes y atributos correctos	NOT_EXECUTED	adaptador wire ausente
-TN-DSP-03	R17	A13	SC30cap15	SF/FFW/FCW y campos protegidos/editables	Formato/longitud/numéricos/protección validables en cliente	NOT_EXECUTED	adaptador wire ausente
-TN-DSP-04	R17	A13	SC30cap15	Readinput/readmodified/MDT/cursor	Sólo datos esperados y cursor/AID correctos al programa	NOT_EXECUTED	adaptador wire ausente
-TN-DSP-05	R17	A13	SC30cap15	Readimmediate/save/restore/roll según perfil	Estado/semántica coherentes o capacidad no anunciada	NOT_EXECUTED	perfil de capacidades pendiente
-TN-DSP-06	R17	A13	SC30cap15	Structuredfields/query/stationstate/extendedattrs	Respuesta de capacidades veraz; rechazo correcto no soportado	NOT_EXECUTED	perfil de capacidades pendiente
-TN-DSP-07	R17	A13	RFC1205§2/SC30cap15	Modelos24x80 y27x132/color según TTYPE	No truncado/silentfallback; no anunciar modelo no implementado	NOT_EXECUTED	modelos por decidir/probar
-TN-INP-01	R17	A13	SC30cap16	Enter y teclasF1–F24/AIDs	AID/cursor/datos exactos; acción observable por programa	NOT_EXECUTED	entrada wire ausente
-TN-INP-02	R17	A13	SC30cap16	Help/RollUp/RollDown	AID correcto y navegación real sin sustituir por ANSI	NOT_EXECUTED	entrada wire ausente
-TN-INP-03	R17	A13	SC30cap16	Tab/backtab/insert/delete/backspace y límites	Edición real cliente, protección y resultado de campos	NOT_EXECUTED	entrada wire ausente
-TN-INP-04	R17	A13	SC30cap16/RFC1205§§3–4	Reset/Attention/keyboardinhibit/error	Control y recuperación de teclado conforme, sin procesos externos	NOT_EXECUTED	entrada wire ausente
-TN-INP-05	R17	A13	SC30cap15–16	Validación campo/fila y cancelación CA/CF definida	No aceptar escritura inválida; transferencias según contrato	NOT_EXECUTED	contrato wire/DDS por enlazar
-TN-ENC-01	R17	A13	RFC4777§4/SC30cap15	CCSID/mapa,acentos/numéricos/bytesIAC	Roundtrip campo↔bytes sin corrupción; no UTF8 supuesto	NOT_EXECUTED	tabla/modelo por decidir
-TN-ENC-02	R17	A13	RFC1205§2/RFC4777§4	Encoding/modelo/DBCS no soportado	Negociación/rechazo explícitos; no anuncio falso ni éxito simulado	NOT_EXECUTED	perfil/capacidades pendiente
-TN-SES-01	R17	A13	RFC854/RFC1205	Aplicación sintética de puntaapunta	Cliente real ve pantalla y retorna campos; target verifica resultado	NOT_EXECUTED	integración instalada pendiente
-TN-SES-02	R17	A13	RFC854/RFC4777	Dos sesiones con estado/cursor/device separados	Sin mezcla de pantallas/entrada/identidad	NOT_EXECUTED	sesión/autoridad pendiente
-TN-SES-03	R17	A13	RFC854/RFC1205	Desconexión normal/record incompleto/cliente inválido	Liberación de estado de sesión definida; error visible	NOT_EXECUTED	sesión/protocolo pendiente
-TN-SES-04	R17	A13	RFC4777§§8–11	Display/printer/associations/opciones extendidas	Capacidades declaradas veraces; impresora no se confunde con display	NOT_EXECUTED	perfil/impresión pendiente
-TN-SEC-01	R17	A13	RFC4777§§5–6	Método de signon/auto-signon y credencial sintética	Política aprobada; no habilitar cifrado histórico por inferencia	NOT_EXECUTED	DECISION/AUTH previa requerida
-TN-SEC-02	R17	A13	ADRseguridad pendiente	TLS/certtrust/endpoint/bind y claro	Diseño y aprobación antes de listener; evidencia protocolo real seguro	NOT_EXECUTED	DECISION/ACCESO previa requerida
-TN-IDE-01	R17	A13	CodeforiTerminal.ts@371833c	VSIXoficial→SSHshell→tn5250→TCPservidor	Tramo TN real capturado y resultado de aplicación; no TUI directa	NOT_EXECUTED	R16 canal y cliente no habilitados
-TN-IDE-02	R17	A13	CodeforiTerminal.ts@371833c	map/env.TERM/env.DEVNAME/connectionString	Configuraciones reales funcionan en todo dominio definidoR16	NOT_EXECUTED	R16/A12 pendiente
-TN-IDE-03	R17	A13	CodeforiTerminal.ts@371833c	reset/attention/backspace/dimensiones en VSCode	Teclas y vista reales coherentes con cliente/modelo wire	NOT_EXECUTED	R16/A12 pendiente
-TN-ACC-01	R17	A13	R17/A13/R01/R10	Cliente tn5250 fijado y fixture sintética reproducible	Versiones/digests/config/transcript/expectedactual independientes	NOT_EXECUTED	cliente no construido/ejecutado
-TN-ACC-02	R17	A13	R16/A12/R17/A13	Candidato instalado/perfil y revisión por usuario	No sustituir ISO/full o aceptación independiente por unitarias	NOT_EXECUTED	instalación/aceptación pendientes
+test_id	requirement	acceptance	reference	procedure	expected	status	blocker_or_dependency	delivery_scope
+TN-NEG-01	R17	A13	RFC1205§2/RFC1091	TTYPE conocido y modelo/dimensiones correctos	TTYPE negociado antes de operar; cliente y servidor coinciden	NOT_EXECUTED	perfil/modelos por definir	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-NEG-02	R17	A13	RFC1205§2/RFC856	BINARY ambas direcciones; aceptar y rechazar	No datos5250 sin acuerdo; rechazo visible sin fallback falso	NOT_EXECUTED	codec ausente	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-NEG-03	R17	A13	RFC1205§2/RFC885	EOR ambas direcciones	Records completos separados por IAC EOR; no por readTCP	NOT_EXECUTED	codec ausente	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-NEG-04	R17	A13	RFC854/RFC1143	Opciones desconocidas/repetidas/cruzadas	Rechazo conforme y sin bucle; no asumir Q-method obligatorio	NOT_EXECUTED	codec ausente	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-NEG-05	R17	A13	RFC854/RFC1091	IAC SB/SE/TTYPE fragmentados y coalescidos	Parser incremental sin perder estado ni bytes	NOT_EXECUTED	codec ausente	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-NEG-06	R17	A13	RFC1572/RFC4777§§3–4	NEW-ENVIRON/USERVAR y escaping	Atributos/valores bien delimitados, límites y diagnóstico	NOT_EXECUTED	perfil de extensiones pendiente	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-NEG-07	R17	A13	RFC4777§§7,10	DEVNAME solicitado, colisión y respuesta startup	Nombre real/responsecode/retry definido, nunca identidad inferida	NOT_EXECUTED	identidad/política pendiente	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-FRM-01	R17	A13	RFC1205§3	Longitud/headerGDS/opcode/variableheader	Longitudbigendian según bytesTN antesescape; EOR no contado	NOT_EXECUTED	encoder/decoder ausentes	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-FRM-02	R17	A13	RFC854/RFC1205§3	DatosIAC, IACduplicado y múltiplesrecordsTCP	Bytes originales exactos, boundaries conservados	NOT_EXECUTED	encoder/decoder ausentes	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-FRM-03	R17	A13	RFC1205§3	Record byteporbyte y splits en cada frontera	Igual resultado que record completo; sin efecto antes validar	NOT_EXECUTED	encoder/decoder ausentes	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-FRM-04	R17	A13	RFC1205§3	Length truncada/excesiva/header inválido/EORprematuro	Rechazo diagnosticado y acotado, sin datos/estado parcial	NOT_EXECUTED	límites por fijar	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-DSP-01	R17	A13	SC30cap15	Clearunit/alternate y WriteToDisplay/control	Pantalla/cursor/estado cliente coinciden con orden real	NOT_EXECUTED	adaptador wire ausente	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-DSP-02	R17	A13	SC30cap15	SBA/IC/RA/erase/atributos/transparentdata	Direcciones/límites/bytes y atributos correctos	NOT_EXECUTED	adaptador wire ausente	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-DSP-03	R17	A13	SC30cap15	SF/FFW/FCW y campos protegidos/editables	Formato/longitud/numéricos/protección validables en cliente	NOT_EXECUTED	adaptador wire ausente	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-DSP-04	R17	A13	SC30cap15	Readinput/readmodified/MDT/cursor	Sólo datos esperados y cursor/AID correctos al programa	NOT_EXECUTED	adaptador wire ausente	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-DSP-05	R17	A13	SC30cap15	Readimmediate/save/restore/roll según perfil	Estado/semántica coherentes o capacidad no anunciada	NOT_EXECUTED	perfil de capacidades pendiente	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-DSP-06	R17	A13	SC30cap15	Structuredfields/query/stationstate/extendedattrs	Respuesta de capacidades veraz; rechazo correcto no soportado	NOT_EXECUTED	perfil de capacidades pendiente	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-DSP-07	R17	A13	RFC1205§2/SC30cap15	Modelos24x80 y27x132/color según TTYPE	No truncado/silentfallback; no anunciar modelo no implementado	NOT_EXECUTED	modelos por decidir/probar	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-INP-01	R17	A13	SC30cap16	Enter y teclasF1–F24/AIDs	AID/cursor/datos exactos; acción observable por programa	NOT_EXECUTED	entrada wire ausente	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-INP-02	R17	A13	SC30cap16	Help/RollUp/RollDown	AID correcto y navegación real sin sustituir por ANSI	NOT_EXECUTED	entrada wire ausente	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-INP-03	R17	A13	SC30cap16	Tab/backtab/insert/delete/backspace y límites	Edición real cliente, protección y resultado de campos	NOT_EXECUTED	entrada wire ausente	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-INP-04	R17	A13	SC30cap16/RFC1205§§3–4	Reset/Attention/keyboardinhibit/error	Control y recuperación de teclado conforme, sin procesos externos	NOT_EXECUTED	entrada wire ausente	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-INP-05	R17	A13	SC30cap15–16	Validación campo/fila y cancelación CA/CF definida	No aceptar escritura inválida; transferencias según contrato	NOT_EXECUTED	contrato wire/DDS por enlazar	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-ENC-01	R17	A13	RFC4777§4/SC30cap15	CCSID/mapa,acentos/numéricos/bytesIAC	Roundtrip campo↔bytes sin corrupción; no UTF8 supuesto	NOT_EXECUTED	tabla/modelo por decidir	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-ENC-02	R17	A13	RFC1205§2/RFC4777§4	Encoding/modelo/DBCS no soportado	Negociación/rechazo explícitos; no anuncio falso ni éxito simulado	NOT_EXECUTED	perfil/capacidades pendiente	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-SES-01	R17	A13	RFC854/RFC1205	Aplicación sintética de puntaapunta	Cliente real ve pantalla y retorna campos; target verifica resultado	NOT_EXECUTED	integración instalada pendiente	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-SES-02	R17	A13	RFC854/RFC4777	Dos sesiones con estado/cursor/device separados	Sin mezcla de pantallas/entrada/identidad	NOT_EXECUTED	sesión/autoridad pendiente	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-SES-03	R17	A13	RFC854/RFC1205	Desconexión normal/record incompleto/cliente inválido	Liberación de estado de sesión definida; error visible	NOT_EXECUTED	sesión/protocolo pendiente	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-SES-04	R17	A13	RFC4777§§8–11	Display/printer/associations/opciones extendidas	Capacidades declaradas veraces; impresora no se confunde con display	NOT_EXECUTED	perfil/impresión pendiente	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-SEC-01	R17	A13	RFC4777§§5–6	Método de signon/auto-signon y credencial sintética	Política aprobada; no habilitar cifrado histórico por inferencia	NOT_EXECUTED	DECISION/AUTH previa requerida	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-SEC-02	R17	A13	ADRseguridad pendiente	TLS/certtrust/endpoint/bind y claro	Diseño y aprobación antes de listener; evidencia protocolo real seguro	NOT_EXECUTED	DECISION/ACCESO previa requerida	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-IDE-01	R17	A13	CodeforiTerminal.ts@371833c	VSIXoficial→SSHshell→tn5250→TCPservidor	Tramo TN real capturado y resultado de aplicación; no TUI directa	NOT_EXECUTED	R16 canal y cliente no habilitados	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-IDE-02	R17	A13	CodeforiTerminal.ts@371833c	map/env.TERM/env.DEVNAME/connectionString	Configuraciones reales funcionan en todo dominio definidoR16	NOT_EXECUTED	R16/A12 pendiente	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-IDE-03	R17	A13	CodeforiTerminal.ts@371833c	reset/attention/backspace/dimensiones en VSCode	Teclas y vista reales coherentes con cliente/modelo wire	NOT_EXECUTED	R16/A12 pendiente	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-ACC-01	R17	A13	R17/A13/R01/R10	Cliente tn5250 fijado y fixture sintética reproducible	Versiones/digests/config/transcript/expectedactual independientes	NOT_EXECUTED	cliente no construido/ejecutado	FUTURE_OUT_OF_CURRENT_RELEASE
+TN-ACC-02	R17	A13	R16/A12/R17/A13	Candidato instalado/perfil y revisión por usuario	No sustituir ISO/full o aceptación independiente por unitarias	NOT_EXECUTED	instalación/aceptación pendientes	FUTURE_OUT_OF_CURRENT_RELEASE

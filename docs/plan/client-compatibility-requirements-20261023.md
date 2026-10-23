@@ -1,22 +1,24 @@
-# R16/R17 — Code for IBM i completo y TN5250 TCP/IP real
+# Features futuros R16/R17 — Code for IBM i completo y TN5250 TCP/IP real
 
-Revisión D07CA, 23/10/2026. Base de Linux/400 inspeccionada:
+Estado vigente D07CB, 23/10/2026: **DIFERIDOS / FUERA DE LA VERSIÓN ACTUAL**, por instrucción posterior del usuario «guardalo como un feature futura» (Sentinel_cbb31a827b7c819195c11dc670d389eb). Se conserva la intención futura del 100% y TN5250 real, no se cancela. [Backlog y prioridad](future-client-features.md). No son criterios de funcionalidad/cierre actuales y se detiene su implementación.
+
+Análisis histórico D07CA, 23/10/2026. Base de Linux/400 inspeccionada:
 `847050209b167dcf31e1cf28492b09b297adc5fa` (D07BZ). Este documento cambia los
 requisitos y su trazabilidad; no certifica interoperabilidad ni activa servicios.
 
-## Instrucciones de producto y precedencia
+## Intención futura conservada y trazabilidad histórica
 
-| ID | Fuente explícita de Andrés, 23/10/2026 | Obligación y aceptación |
+| ID | Fuente explícita de Andrés, 23/10/2026 | Capacidad y aceptación futuras, diferidas |
 | --- | --- | --- |
-| R16 | Sentinel_d9b016fdcba881918901118dd4a74362: «la solucion es funcional cuando desde vscode con el extension `ext install HalcyonTechLtd.code-for-ibmi` […] logra cubrir al 100% la funcionalidad de la extension»; referencia indicada: <https://github.com/codefori/vscode-ibmi>. | Linux/400 sólo es funcional cuando la extensión oficial real funciona al **100%**, con resultados correctos contra Linux/400. A12 obligatorio; no basta un fork, demo, subconjunto, mocks, features deshabilitadas o tests de componentes. |
-| R17 | Sentinel_f3f612406e5c8191bced60baeb119e09: «linux/400, debe implementar el protocolo TN5250 sobre TCP/IP, prescindiendo de winax sna/appc». | Implementar servidor/protocolo TN5250 real por TCP/IP y demostrar interoperabilidad con cliente real. A13 obligatorio; sin dependencia de winax/SNA/APPC. Una TUI por SSH no lo satisface. |
+| R16 | Sentinel_d9b016fdcba881918901118dd4a74362: «la solucion es funcional cuando desde vscode con el extension `ext install HalcyonTechLtd.code-for-ibmi` […] logra cubrir al 100% la funcionalidad de la extension»; referencia indicada: <https://github.com/codefori/vscode-ibmi>. | Cuando se retome R16, su meta exige que la extensión oficial real funcione al **100%**, con resultados correctos contra Linux/400. A12 futura, fuera del cierre actual; no basta un fork, demo, subconjunto, mocks, features deshabilitadas o tests de componentes. |
+| R17 | Sentinel_f3f612406e5c8191bced60baeb119e09: «linux/400, debe implementar el protocolo TN5250 sobre TCP/IP, prescindiendo de winax sna/appc». | Implementar servidor/protocolo TN5250 real por TCP/IP y demostrar interoperabilidad con cliente real. A13 futura, fuera del cierre actual; sin dependencia de winax/SNA/APPC. Una TUI por SSH no lo satisface. |
 
-R16/R17 se agregan a R01–R15, no los reemplazan. Reabren requisitos/diseño F01–F03
-y afectan F04/F07/F08/F10–F13 y G07/G11/G12/G13. La exclusión histórica de
-interoperabilidad/TN5250 deja de valer para estas obligaciones. Los subconjuntos
-de lenguajes locales no permiten omitir funciones de la extensión. Los gates
-anteriores, A01–A11 y los requisitos de ISO/full continúan pendientes donde no
-hay evidencia real. Un SignOn o los tests históricos Rust/PostgreSQL no los cierran.
+R16/R17 quedan en backlog futuro, separados de R01–R15 y A01–A11 actuales.
+No reabren ni condicionan ahora G07/G11/G12/G13. Cuando se retomen requerirán
+requisitos/diseño propios y resolverán sus conflictos de interoperabilidad,
+sin reducir el 100% a un subconjunto. Los gates actuales y requisitos ISO/full
+conservan su estado real: el diferimiento tampoco convierte pruebas pendientes
+de la versión actual en PASS.
 
 No se autoriza por inferencia SLS, LIC/TIMI, compatibilidad binaria IBM, el circuito
 F09 detenido ni una ruta equivalente. No se cambian SSH, permisos, autenticación,
@@ -118,7 +120,7 @@ en el inventario. No se instalaron ni se ejecutaron sus scripts. El JSON conserv
 transitivas/servicios son obligaciones de integración y revisión de licencias,
 no permiso para generar accesos o aceptar licencias por el usuario.
 
-## A12: ejecución y evidencia exigidas
+## A12 futura: ejecución y evidencia previstas
 
 1. Cerrar semánticamente el índice: revisar todos los módulos de producción,
    bindings dinámicos, APIs/export público efectivo, callbacks y comportamiento
@@ -146,8 +148,8 @@ no permiso para generar accesos o aceptar licencias por el usuario.
    expected/actual independiente, defecto, retest y responsable. `PASS`, `FAIL`,
    `NOT_EXECUTED` y `BLOCKED` deben distinguirse; blocked/no ejecutado no pasa.
    Mantener evidencia mínima única, sin secretos ni copias completas repetitivas.
-7. F11 revisa cierre completo y F12 acepta con usuarios independientes. Cualquier
-   función faltante impide llamar funcional a Linux/400 o cerrar G12/G13. Una
+7. F11 revisa cierre completo y F12 acepta con usuarios independientes. En el futuro R16 completo, cualquier
+   función faltante impedirá aceptar ese feature; hoy A12 no condiciona G12/G13. Una
    actualización de extensión reabre diferencias y aceptación afectada. Ningún
    conteo estático, test sintético o subconjunto sustituye el 100% real.
 
@@ -161,8 +163,8 @@ no permiso para generar accesos o aceptar licencias por el usuario.
 | Sesión TN5250, modelos, datos y seguridad | [R17 y matriz A13](../architecture/TN5250-requirement-and-gaps.md). Separar codec/protocolo de activación de listener, identidad, TLS y certificados. |
 | Dependencias de F09 y aceptación instalada | Joblog/spool/ejecución o recuperación que toquen la operación detenida siguen excluidos y bloqueados. No extraer ni reformular una ruta equivalente. Documentar brecha no la resuelve. |
 
-Estado D07CA: **registro y análisis implementados**; comprobación estática de
-pin/VSIX/inventario **PASS**. A12/A13 reales **NOT_EXECUTED**; R16/R17 no cumplidos.
+Estado D07CB: **features diferidos por el usuario**, con registro/análisis D07CA conservados; comprobación estática de
+pin/VSIX/inventario **PASS**. A12/A13 reales **NOT_EXECUTED**; R16/R17 no implementados/aceptados y fuera del cierre actual.
 No se atribuye todo bloqueo a F09: faltan servidor TN, transporte/codec, servicios
 IBM, política de acceso y debug por razones arquitectónicas propias. SLS/TIMI
 permanecen excluidos. Db2 y aceptación instalada/ISO/full permanecen pendientes.

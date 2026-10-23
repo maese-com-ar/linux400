@@ -1,8 +1,7 @@
-# R17 — TN5250 real sobre TCP/IP: contrato, brechas y A13
+# Feature futuro R17 — TN5250 real sobre TCP/IP: contrato, brechas y A13
 
 23/10/2026, D07CA. [Requisito y fuente de Andrés](../plan/client-compatibility-requirements-20261023.md).
-Es obligatorio interoperar con un cliente TN5250 real, sin winax/SNA/APPC. Esta
-revisión especifica trabajo/pruebas; no implementa un servidor ni abre sockets.
+Estado vigente D07CB: **diferido por el usuario**, fuera del alcance y criterio de cierre de la versión actual. [Decisión y backlog](../plan/future-client-features.md). Se conserva como meta futura interoperar con un cliente TN5250 real sin winax/SNA/APPC; no se cancela ni se implementa ahora. Este análisis especifica pruebas futuras; no implementa servidor/codec ni abre sockets.
 
 ## Referencias y alcance técnico
 
@@ -23,7 +22,7 @@ supone que los cifrados históricos del RFC4777 sean una política segura vigent
 
 El record-type histórico `0x12A0` se describe como SNA GDS en RFC1205. Es un campo
 del registro transportado por Telnet/TCP: **no exige implementar SNA/APPC**.
-Tampoco se precisa winax. Compatibilidad de cable y nombres/CCSID es una obligación
+Tampoco se precisa winax. Compatibilidad de cable y nombres/CCSID sería una obligación futura
 distinta de copiar SLS/LIC/TIMI o ejecutar binarios IBM; éstos siguen excluidos.
 
 ## Capas que se deben implementar y verificar
@@ -43,11 +42,11 @@ distinta de copiar SLS/LIC/TIMI o ejecutar binarios IBM; éstos siguen excluidos
 La búsqueda estática de `tn5250`, `telnet`, `winax`, SNA y APPC en los tipos de
 fuente anteriores no encontró implementación al commit base. Es evidencia negativa
 acotada, no una prueba de interoperabilidad ni garantía sobre todas las dependencias.
-R01/R10 actuales son componentes aprovechables; R17 sigue **sin implementar**.
+R01/R10 actuales son componentes aprovechables; R17 sigue **diferido y sin implementar**, fuera de la versión actual.
 
 Las órdenes/structured fields y funciones opcionales de hardware del manual deben
 quedar clasificadas en una matriz de capacidades con referencia y prueba, con
-rechazos/negociación correctos. R17 no ordena emular todos los periféricos IBM;
+rechazos/negociación correctos. El R17 futuro no ordena emular todos los periféricos IBM;
 sí exige TN5250 real. Esa distinción no permite recortar el **100% de R16**, omitir
 configuraciones terminal del cliente oficial o anunciar modelos/capacidades falsos.
 El perfil interoperable de producto y decisiones pendientes deben fijarse antes
@@ -67,7 +66,7 @@ decisión explícita de acceso de desarrollo para su cliente/terminal; no se
 desactiva la restricción ni se reemplaza una operación F09 denegada. Instalar
 servicios, modificar firewall o ampliar acceso exige aprobación específica previa.
 
-## A13: interoperabilidad real y evidencia
+## A13 futura: interoperabilidad real y evidencia
 
 La [matriz de casos](../plan/client-compatibility/tn5250-acceptance.tsv) enumera
 negociación, framing, pantallas, entradas, modelos, encoding, sesión y enlace IDE.
