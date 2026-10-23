@@ -329,3 +329,13 @@ El build del recorrido C/COBOL→RPG ya usa esa descripción recargada. CLI sin
 stdout parcial ante error; sin descubrimiento de rutas, runtime, registro de un
 *PGM o F09. Los formatos/versiones/límites y comandos reproducibles están en el
 contrato; no es un manifiesto de ejecutable ni una firma de procedencia.
+
+## Depuración por fuente del intérprete
+
+[D07BN](../docs/architecture/D07BN-rpg-source-debugger.md) añade debug_sites/debug
+y `rpg-debug --source PATH [--fixed] [--break LINE[:COLUMN]]`. Entrada, breakpoints,
+step/next/out/continue, valores tipados exactos, locales/globales/ref/CONST y stack
+se inspeccionan sobre el Engine real. Comandos por stdin; EOF/quit detienen sin
+completar. [Fuente reproducible](examples/debug_values.rpgle); --help enumera
+comandos/límites. No debugger nativo/instalado, SQL/I/O, procesos o F09. La paridad
+con el módulo compilado verifica valores, no depuración de ese módulo.

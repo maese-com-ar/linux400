@@ -2,6 +2,7 @@
 //! No installed *PGM or service. File input uses an explicit in-process adapter.
 mod c_backend;
 pub mod cobol_sql;
+pub mod debug;
 mod fixed;
 pub mod io;
 mod lexer;

@@ -1,5 +1,34 @@
 # Punto de reanudación
 
+## D07BN — debugger RPG y revisión de fuente Db2, 23/10/2026
+
+Base `d7df3dad798133605fffe35777ce3d843c6cd253`, mismo linux400 Codex Cloud.
+[D07BN](../architecture/D07BN-rpg-source-debugger.md) implementa el faltante
+R08/F07 de breakpoints/paso/variables para el intérprete puro RPG. debug_sites,
+debug y CLI rpg-debug usan el mismo Engine; step/next/out distinguen invocaciones,
+breakpoints prevalecen, snapshot de texto tipado/ref/CONST/local/global y stack.
+DOU/DOW conservan tests y presupuesto; EOF/quit no completan operaciones pendientes.
+Sin modificación de variables, señales, attach, terminal o procesos externos.
+
+PASS285Rust (164frontend,55sesión,66nativo;15 nuevos), Clippy all-targets
+-D warnings/formato/core de tres crates. Fuente real muestra referencia y local
+PACKED9007199254740992.03→.05, y N3; paridad con RPG compilado, no debugger del
+binario. Dos PG live ignorados, SQL sintético. format_file sin cambios no repetido
+(PASS22 D07BM). No debugger instalado/PDM/SEU, SQL/I/O o aceptación R08/ISO/full.
+Libxml212/209 preexistente, XML sin calificar. F09/cinco archivos intactos/excluidos.
+
+[Db2: fuente y verificación pendiente](db2-decision-source-review-20261023.md):
+D04D/b892336a cita mensaje Sentinel_fddea5fb517481918a37432ae8726c6c del19/10
+como origen de «sigamos con postgres y pongamos eso como un feature posible».
+No pudo cotejarse conversación: Personal context is unavailable for this
+conversation. Hasta confirmarla, PostgreSQL soporte actual y DB2 Community no
+productivo pendiente del objetivo, sin asumir opcionalidad o instalación/migración.
+Documentos históricos conservados. El debugger es independiente de ese motor.
+
+Mismo WIP/PR17 draft/develop sin editar PR/merge/tags/Actions ni backups nuevos.
+Mantener reservas256MiB workspace/512MiB tmp; limpiar sólo target propio después
+de publicación y verificación de fuentes. No reintentar F09 ni accesos denegados.
+
 ## D07BM — referencias de formatos en construcción RPG, 23/10/2026
 
 Base `ee95e142a1180d4b283875cbfe2661a9c1533fcd`, mismo linux400 Codex Cloud.

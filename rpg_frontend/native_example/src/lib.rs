@@ -103,3 +103,7 @@ pub mod column_records {
 pub mod column_control {
     include!(concat!(env!("OUT_DIR"), "/column_control.rs"));
 }
+
+pub mod debug_values {
+    include!(concat!(env!("OUT_DIR"), "/debug_values.rs"));
+}

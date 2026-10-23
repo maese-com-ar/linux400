@@ -1,3 +1,13 @@
+[D07BN](architecture/D07BN-rpg-source-debugger.md) añade depuración de fuente al
+intérprete RPG: breakpoints/pasos, stack y variables exactas/ref/CONST/locales/
+globales, CLI y mismos presupuestos. PASS285Rust/15nuevos, Clippy/formato/core;
+paridad de valores con RPG compilado. No debugger instalado/nativo ni SQL/I/O,
+ISO/full o F09. Dos PG live ignorados; SQL de regresión sintético.
+[Revalidación Db2](plan/db2-decision-source-review-20261023.md): cita posterior
+registrada en D04D, conversación primaria no disponible. Hasta confirmarla,
+PostgreSQL soporte actual y DB2 Community no productivo objetivo pendiente;
+no asumir opcionalidad, instalar o migrar por conveniencia. F09 intacto/excluido.
+
 [D07BM](architecture/D07BM-rpg-format-build-references.md) añade referencias de
 formatos recargables para construir el perfil RPG de registros: fuente exacta,
 DS→formato, DDS reales, CLI capture/check/emit y generación conjunta del módulo/

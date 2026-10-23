@@ -11,6 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let output = PathBuf::from(env::var_os("OUT_DIR").ok_or("Missing output directory")?);
     for (name, source) in [
         ("arithmetic", root.join("fixtures/arithmetic.rpgle")),
+        ("debug_values", root.join("../examples/debug_values.rpgle")),
         ("conditions", root.join("fixtures/conditions.rpgle")),
         ("overflow", root.join("fixtures/overflow.rpgle")),
         (

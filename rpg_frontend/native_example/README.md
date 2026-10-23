@@ -86,3 +86,7 @@ y recarga RecordBuild contra los DDS reales, después emite el módulo/header.
 El script C/COBOL ahora comprueba además la CLI capture/check/emit y headers
 idénticos. Productos regenerables en OUT_DIR/fixture, sin catálogo del servicio.
 [Contrato y alcance](../../docs/architecture/D07BM-rpg-format-build-references.md).
+
+D07BN compila también debug_values.rpgle y compara sus valores/diagnósticos con
+la ejecución observada por el debugger del intérprete (tests/debugger.rs). No
+instrumenta ni depura el binario nativo; no añade SQL real o servicio instalado.

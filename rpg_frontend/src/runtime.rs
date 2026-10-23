@@ -423,7 +423,7 @@ impl Scope {
         }
     }
 }
-fn statement_span(s: &Statement) -> Span {
+pub(crate) fn statement_span(s: &Statement) -> Span {
     match s {
         Statement::Sql(s) => s.span(),
         Statement::Input(i) => i.span,
@@ -538,17 +538,29 @@ pub(crate) fn dispatch_sql<E>(
         error,
     })
 }
-struct Engine<'a, F> {
+struct Engine<'a, 'd, F> {
     program: &'a Program,
     frame: &'a mut HostFrame,
     dispatch: &'a mut F,
     input: Option<&'a mut crate::io::Inputs>,
     budget: Budget,
+    debug: Option<&'d mut dyn crate::debug::Hooks>,
 }
-impl<F, E> Engine<'_, F>
+impl<F, E> Engine<'_, '_, F>
 where
     F: FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
 {
+    fn observe(&mut self, at: Span, scope: &Scope) -> Result<(), BodyError<E>> {
+        if let Some(debug) = self.debug.as_deref_mut()
+            && debug.wants_snapshot(at)
+        {
+            let view = scope.view(self.program, self.frame);
+            debug
+                .paused(at, view, self.frame.inner.clone())
+                .map_err(BodyError::Rpg)?;
+        }
+        Ok(())
+    }
     fn local<T>(&self, error: Diagnostic) -> Result<T, BodyError<E>> {
         Err(BodyError::Rpg(error))
     }
@@ -675,7 +687,13 @@ where
             local.values.insert(param.clone(), place);
         }
         self.budget.enter(at).map_err(BodyError::Rpg)?;
+        if let Some(debug) = self.debug.as_deref_mut() {
+            debug.enter(name, at);
+        }
         let result = self.run(&proc.body, &mut local);
+        if let Some(debug) = self.debug.as_deref_mut() {
+            debug.leave();
+        }
         self.budget.leave();
         match result? {
             Flow::Next => Ok(None),
@@ -691,6 +709,9 @@ where
             self.budget
                 .tick(statement_span(s))
                 .map_err(BodyError::Rpg)?;
+            if !matches!(s, Statement::Loop { .. }) {
+                self.observe(statement_span(s), scope)?;
+            }
             match s {
                 Statement::Sql(i) => self.sql(i, scope)?,
                 Statement::Input(i) => {
@@ -744,6 +765,7 @@ where
                 } => loop {
                     if !until {
                         self.budget.tick(*span).map_err(BodyError::Rpg)?;
+                        self.observe(*span, scope)?;
                         if !self.test(condition, scope)? {
                             break;
                         }
@@ -755,6 +777,7 @@ where
                     }
                     if *until {
                         self.budget.tick(*span).map_err(BodyError::Rpg)?;
+                        self.observe(*span, scope)?;
                         if self.test(condition, scope)? {
                             break;
                         }
@@ -844,6 +867,7 @@ pub(crate) fn execute_sql_records<E>(
         dispatch,
         input,
         budget,
+        debug: None,
     }
     .run(&program.body, &mut Scope::default())
     .map(|_| ())
@@ -873,11 +897,11 @@ pub(crate) fn initialize(
     Ok(values)
 }
 
-pub(crate) fn execute(
+pub(crate) fn detached_frame(
     program: &Program,
     inputs: &BTreeMap<String, String>,
     limits: crate::ExecutionLimits,
-) -> Result<Execution, Diagnostic> {
+) -> Result<(HostFrame, Budget), Diagnostic> {
     if let Some(decl) = program.files.values().next() {
         return Err(fail(
             decl.span,
@@ -891,24 +915,44 @@ pub(crate) fn execute(
         ));
     }
     let budget = Budget::new(limits)?;
-    let mut frame = HostFrame::new(Execution {
-        symbols: program.symbols.clone(),
-        values: initialize(program, inputs)?,
-    });
-    let mut disconnected = |sql: &SqlInstruction, _: &mut HostFrame| -> Result<(), Diagnostic> {
-        Err(fail(sql.span(), "SQL execution is not connected"))
+    Ok((
+        HostFrame::new(Execution {
+            symbols: program.symbols.clone(),
+            values: initialize(program, inputs)?,
+        }),
+        budget,
+    ))
+}
+pub(crate) fn run_detached(
+    program: &Program,
+    frame: &mut HostFrame,
+    budget: Budget,
+    debug: Option<&mut dyn crate::debug::Hooks>,
+) -> Result<(), Diagnostic> {
+    let mut disconnected = |s: &SqlInstruction, _: &mut HostFrame| -> Result<(), Diagnostic> {
+        Err(fail(s.span(), "SQL execution is not connected"))
     };
     Engine {
         program,
-        frame: &mut frame,
+        frame,
         dispatch: &mut disconnected,
         input: None,
         budget,
+        debug,
     }
     .run(&program.body, &mut Scope::default())
     .map_err(|e| match e {
         BodyError::Rpg(d) | BodyError::Sql { error: d, .. } => d,
-    })?;
+    })
+    .map(|_| ())
+}
+pub(crate) fn execute(
+    program: &Program,
+    inputs: &BTreeMap<String, String>,
+    limits: crate::ExecutionLimits,
+) -> Result<Execution, Diagnostic> {
+    let (mut frame, budget) = detached_frame(program, inputs, limits)?;
+    run_detached(program, &mut frame, budget, None)?;
     Ok(frame.inner)
 }
 
@@ -938,6 +982,7 @@ pub(crate) fn execute_input(
         dispatch: &mut disconnected,
         input: Some(input),
         budget,
+        debug: None,
     }
     .run(&program.body, &mut Scope::default())
     .map_err(|e| match e {
