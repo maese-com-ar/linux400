@@ -1,5 +1,33 @@
 # Punto de reanudación
 
+## D07AS — Frontend RPG libre y registros, 23/10/2026
+
+Base `0344886ede5194ae79c68d1db548f5c73267d911`, mismo Cloud. No había frontend
+RPG; se elige primero ese faltante original independiente. SQL embebido y backend
+nativo siguen pendientes, sin atribuirlos globalmente al bloqueo del historial.
+[D07AS](../architecture/D07AS-rpg-record-frontend.md) añade AST tipado/evaluador en
+memoria, DCL-S/DS QUALIFIED, CHAR/PACKED/IND/INZ, asignaciones, cálculo exacto y
+condiciones. Comparación/errores de tipos y rangos, sin truncado o redondeo implícito.
+Perfil explícito RPG-FREE1, no compatibilidad RPG completa ni objeto *PGM nativo.
+
+DecimalType expone el codec existente de PRTF sin modificarlo. RecordAdapter valida
+DS contra contratos de registros y conserva L400TXT1. El fuente .rpgle transforma
+dos registros y rechaza QTY negativo; los modelos reales producen dos páginas de
+pantalla/informe y neto9999999899000000.21. CHAR fijo se rellena hasta su longitud.
+No se requiere metadata persistible de programa para este caso en proceso.
+
+PASS: 16 tests RPG/binding y 3 decimal compartido, Clippy de RPG/PRTF all-targets,
+formato, CLI rpg-check y ejemplo. Se reutilizan suites ajenas sin cambios; datos
+de entrada preservados ante fallos y límites de fuente/AST/almacenamiento probados.
+Intermedios i128/escala31 explícitos, no aritmética RPG general. Sin formato fijo,
+loops/procedimientos/arrays/IO/SQL/native codegen completados en este incremento.
+
+Libxml212/209 de D07AR sigue sin resolver; RPG no enlaza libcob/XML ni modifica
+bibliotecas host. F09 y sus cinco archivos intactos, sin reintentos. No servicio,
+CALL instalado, jobs/historial/spool/TTY, PostgreSQL, ARM64 o ISO/full ejecutados.
+Restan desarrollo RPG/SQL y sus integraciones, no todo dependiente de F09.
+Publicación sólo WIP existente/PR17 draft/develop, sin editar PR, merge, tags o CI.
+
 ## D07AR — Binding COBOL de registros DSPF/PRTF, 23/10/2026
 
 Base `c45f9d0c4a91e7875592e6780679465f6e4801e0`, mismo Cloud, checkout independiente.

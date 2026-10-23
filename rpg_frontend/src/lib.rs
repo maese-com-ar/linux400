@@ -1,0 +1,162 @@
+//! Typed RPG free subset evaluated in memory. No native *PGM, service or I/O.
+mod lexer;
+mod parser;
+mod records;
+mod runtime;
+
+use l400_prtf::DecimalType;
+pub use records::RecordAdapter;
+use std::{collections::BTreeMap, fmt};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Span {
+    pub line: usize,
+    pub column: usize,
+}
+impl Span {
+    pub const START: Self = Self { line: 1, column: 1 };
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Diagnostic {
+    pub line: usize,
+    pub column: usize,
+    pub message: String,
+}
+impl fmt::Display for Diagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "RPG line {}, column {}: {}",
+            self.line, self.column, self.message
+        )
+    }
+}
+impl std::error::Error for Diagnostic {}
+pub(crate) fn fail(span: Span, message: impl Into<String>) -> Diagnostic {
+    Diagnostic {
+        line: span.line,
+        column: span.column,
+        message: message.into(),
+    }
+}
+pub(crate) fn normalize(name: &str) -> Option<String> {
+    let mut parts = name.split('.');
+    let first = parts.next()?;
+    let valid = |s: &str| {
+        !s.is_empty()
+            && s.len() <= 32
+            && s.as_bytes()[0].is_ascii_alphabetic()
+            && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    };
+    if !valid(first) || !parts.clone().all(valid) || parts.clone().count() > 1 {
+        return None;
+    }
+    Some(name.to_ascii_uppercase())
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Type {
+    Character(usize),
+    Packed(DecimalType),
+    Indicator,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Class {
+    Text,
+    Number,
+    Boolean,
+}
+impl Type {
+    fn class(self) -> Class {
+        match self {
+            Self::Character(_) => Class::Text,
+            Self::Packed(_) => Class::Number,
+            Self::Indicator => Class::Boolean,
+        }
+    }
+}
+#[derive(Debug, Clone)]
+pub(crate) struct Symbol {
+    kind: Type,
+    span: Span,
+    initial: Value,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Value {
+    Text(String),
+    Number(Number),
+    Boolean(bool),
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Number {
+    coefficient: i128,
+    scale: u32,
+}
+#[derive(Debug, Clone)]
+pub(crate) struct Expr {
+    kind: ExprKind,
+    class: Class,
+    span: Span,
+    depth: usize,
+}
+#[derive(Debug, Clone)]
+pub(crate) enum ExprKind {
+    Literal(Value),
+    Variable(String),
+    Unary(&'static str, Box<Expr>),
+    Binary(&'static str, Box<Expr>, Box<Expr>),
+}
+#[derive(Debug, Clone)]
+pub(crate) enum Statement {
+    Assign {
+        name: String,
+        op: &'static str,
+        value: Expr,
+        span: Span,
+    },
+    If {
+        condition: Expr,
+        yes: Vec<Statement>,
+        no: Vec<Statement>,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct Program {
+    symbols: BTreeMap<String, Symbol>,
+    structures: BTreeMap<String, Span>,
+    body: Vec<Statement>,
+}
+impl Program {
+    pub fn compile(source: &str) -> Result<Self, Diagnostic> {
+        parser::parse(source)
+    }
+    pub fn variables(&self) -> Vec<String> {
+        self.symbols.keys().cloned().collect()
+    }
+    /// Each execution starts with fresh initialized values and preserves inputs.
+    pub fn execute(&self, inputs: &BTreeMap<String, String>) -> Result<Execution, Diagnostic> {
+        runtime::execute(self, inputs)
+    }
+}
+#[derive(Debug, Clone)]
+pub struct Execution {
+    symbols: BTreeMap<String, Symbol>,
+    values: BTreeMap<String, Value>,
+}
+impl Execution {
+    pub fn text(&self, name: &str) -> Result<String, Diagnostic> {
+        let name = normalize(name).ok_or_else(|| fail(Span::START, "Invalid variable name"))?;
+        let symbol = self
+            .symbols
+            .get(&name)
+            .ok_or_else(|| fail(Span::START, format!("Unknown variable {name}")))?;
+        runtime::text(symbol.kind, &self.values[&name], symbol.span)
+    }
+    pub fn indicator(&self, name: &str) -> Result<bool, Diagnostic> {
+        let name = normalize(name).ok_or_else(|| fail(Span::START, "Invalid indicator name"))?;
+        match self.values.get(&name) {
+            Some(Value::Boolean(value)) => Ok(*value),
+            _ => Err(fail(Span::START, "Expected a declared indicator")),
+        }
+    }
+}

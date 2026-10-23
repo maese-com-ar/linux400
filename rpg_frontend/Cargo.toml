@@ -1,0 +1,16 @@
+[package]
+name = "l400-rpg-frontend"
+version = "0.1.0"
+edition = "2024"
+description = "Typed RPG free subset and record bindings, without the Linux/400 service"
+publish = false
+
+[dependencies]
+l400-prtf = { path = "../prtf_compiler" }
+l400-format-bindings = { path = "../format_bindings" }
+
+[dev-dependencies]
+l400-format-file = { path = "../format_file" }
+l400-dspf = { path = "../dspf_compiler" }
+
+[workspace]

@@ -1,0 +1,469 @@
+use crate::lexer::{Token, TokenKind, lex};
+use crate::{
+    Class, Diagnostic, Expr, ExprKind, Program, Span, Statement, Symbol, Type, Value, fail,
+    normalize, runtime,
+};
+use l400_prtf::DecimalType;
+use std::collections::BTreeMap;
+
+pub(crate) fn parse(source: &str) -> Result<Program, Diagnostic> {
+    let mut p = Parser {
+        tokens: lex(source)?,
+        at: 0,
+        symbols: BTreeMap::new(),
+        structures: BTreeMap::new(),
+        characters: 0,
+        statements: 0,
+    };
+    while p.word("DCL-S") || p.word("DCL-DS") {
+        p.declaration()?;
+    }
+    let body = p.block(0, false)?;
+    Ok(Program {
+        symbols: p.symbols,
+        structures: p.structures,
+        body,
+    })
+}
+struct Parser {
+    tokens: Vec<Token>,
+    at: usize,
+    symbols: BTreeMap<String, Symbol>,
+    structures: BTreeMap<String, Span>,
+    characters: usize,
+    statements: usize,
+}
+impl Parser {
+    fn peek(&self) -> &Token {
+        &self.tokens[self.at]
+    }
+    fn take(&mut self) -> Token {
+        let t = self.peek().clone();
+        if t.kind != TokenKind::End {
+            self.at += 1;
+        }
+        t
+    }
+    fn word(&self, w: &str) -> bool {
+        matches!(&self.peek().kind,TokenKind::Word(s)if s==w)
+    }
+    fn eat_word(&mut self, w: &str) -> bool {
+        if self.word(w) {
+            self.take();
+            true
+        } else {
+            false
+        }
+    }
+    fn mark(&self, m: &str) -> bool {
+        matches!(&self.peek().kind,TokenKind::Mark(s)if *s==m)
+    }
+    fn eat_mark(&mut self, m: &str) -> bool {
+        if self.mark(m) {
+            self.take();
+            true
+        } else {
+            false
+        }
+    }
+    fn expect_mark(&mut self, m: &str) -> Result<(), Diagnostic> {
+        if self.eat_mark(m) {
+            Ok(())
+        } else {
+            Err(fail(self.peek().span, format!("Expected '{m}'")))
+        }
+    }
+    fn expect_word(&mut self, w: &str) -> Result<(), Diagnostic> {
+        if self.eat_word(w) {
+            Ok(())
+        } else {
+            Err(fail(self.peek().span, format!("Expected {w}")))
+        }
+    }
+    fn name(&mut self) -> Result<(String, Span), Diagnostic> {
+        let t = self.take();
+        let TokenKind::Word(name) = t.kind else {
+            return Err(fail(t.span, "Expected an identifier"));
+        };
+        if normalize(&name).is_none()
+            || matches!(
+                name.as_str(),
+                "DCL"
+                    | "END"
+                    | "DCL-S"
+                    | "DCL-DS"
+                    | "END-DS"
+                    | "QUALIFIED"
+                    | "CHAR"
+                    | "PACKED"
+                    | "IND"
+                    | "INZ"
+                    | "IF"
+                    | "ELSE"
+                    | "ENDIF"
+                    | "AND"
+                    | "OR"
+                    | "NOT"
+                    | "ON"
+                    | "OFF"
+            )
+        {
+            return Err(fail(
+                t.span,
+                "Identifier requires 1-32 letters/digits/underscore, beginning with a letter, and must not be reserved",
+            ));
+        }
+        Ok((name, t.span))
+    }
+    fn unsigned(&mut self) -> Result<u32, Diagnostic> {
+        let t = self.take();
+        match t.kind {
+            TokenKind::Number(n) if n.bytes().all(|b| b.is_ascii_digit()) => n
+                .parse()
+                .map_err(|_| fail(t.span, "Type parameter is too large")),
+            _ => Err(fail(
+                t.span,
+                "Expected a constant unsigned integer type parameter",
+            )),
+        }
+    }
+    fn data_type(&mut self) -> Result<Type, Diagnostic> {
+        let t = self.take();
+        match t.kind {
+            TokenKind::Word(ref w) if w == "CHAR" => {
+                self.expect_mark("(")?;
+                let n = self.unsigned()?;
+                self.expect_mark(")")?;
+                if !(1..=4096).contains(&n) {
+                    return Err(fail(t.span, "CHAR requires length 1-4096"));
+                }
+                Ok(Type::Character(n as usize))
+            }
+            TokenKind::Word(ref w) if w == "PACKED" => {
+                self.expect_mark("(")?;
+                let p = self.unsigned()?;
+                self.expect_mark(":")?;
+                let s = self.unsigned()?;
+                self.expect_mark(")")?;
+                Ok(Type::Packed(
+                    DecimalType::new(p, s).map_err(|e| fail(t.span, e.to_string()))?,
+                ))
+            }
+            TokenKind::Word(ref w) if w == "IND" => Ok(Type::Indicator),
+            _ => Err(fail(
+                t.span,
+                "Supported types are CHAR(n), PACKED(p:s) and IND",
+            )),
+        }
+    }
+    fn constant(&mut self) -> Result<Value, Diagnostic> {
+        let negative = self.eat_mark("-");
+        let positive = !negative && self.eat_mark("+");
+        let signed = negative || positive;
+        let t = self.take();
+        let value = match t.kind {
+            TokenKind::Text(text) if !signed => Value::Text(text),
+            TokenKind::Number(text) => {
+                let mut n = runtime::literal(&text, t.span)?;
+                if negative {
+                    n.coefficient = -n.coefficient;
+                }
+                Value::Number(n)
+            }
+            TokenKind::Mark("*") if !signed => {
+                if self.eat_word("ON") {
+                    Value::Boolean(true)
+                } else if self.eat_word("OFF") {
+                    Value::Boolean(false)
+                } else {
+                    return Err(fail(t.span, "Expected *ON or *OFF"));
+                }
+            }
+            _ => {
+                return Err(fail(
+                    t.span,
+                    "INZ requires a numeric, character or indicator literal",
+                ));
+            }
+        };
+        Ok(value)
+    }
+    fn declare(&mut self, name: String, kind: Type, span: Span) -> Result<(), Diagnostic> {
+        if self.symbols.len() >= 256 {
+            return Err(fail(span, "Program exceeds 256 variables/subfields"));
+        }
+        if self.symbols.contains_key(&name) {
+            return Err(fail(span, format!("Duplicate declaration {name}")));
+        }
+        if let Type::Character(length) = kind {
+            self.characters += length;
+            if self.characters > 65536 {
+                return Err(fail(span, "Program exceeds 65536 character-storage bytes"));
+            }
+        }
+        let initial = if self.eat_word("INZ") {
+            self.expect_mark("(")?;
+            let value = self.constant()?;
+            self.expect_mark(")")?;
+            runtime::coerce(kind, value, span)?
+        } else {
+            runtime::default_value(kind)
+        };
+        self.expect_mark(";")?;
+        self.symbols.insert(
+            name,
+            Symbol {
+                kind,
+                span,
+                initial,
+            },
+        );
+        Ok(())
+    }
+    fn declaration(&mut self) -> Result<(), Diagnostic> {
+        let scalar = self.eat_word("DCL-S");
+        if !scalar {
+            self.expect_word("DCL-DS")?;
+        }
+        let (name, span) = self.name()?;
+        if self.structures.contains_key(&name) || self.symbols.contains_key(&name) {
+            return Err(fail(span, format!("Duplicate declaration {name}")));
+        }
+        if scalar {
+            let kind = self.data_type()?;
+            return self.declare(name, kind, span);
+        }
+        if self.structures.len() >= 32 {
+            return Err(fail(span, "Program exceeds 32 structures"));
+        }
+        self.expect_word("QUALIFIED")?;
+        self.expect_mark(";")?;
+        self.structures.insert(name.clone(), span);
+        let mut count = 0;
+        while !self.word("END-DS") {
+            let (member, at) = self.name()?;
+            let kind = self.data_type()?;
+            self.declare(format!("{name}.{member}"), kind, at)?;
+            count += 1;
+            if count > 128 {
+                return Err(fail(at, "Structure exceeds 128 subfields"));
+            }
+        }
+        self.take();
+        self.expect_mark(";")?;
+        if count == 0 {
+            return Err(fail(span, "Structure requires at least one subfield"));
+        }
+        Ok(())
+    }
+    fn reference(&mut self) -> Result<(String, Span), Diagnostic> {
+        let t = self.take();
+        let TokenKind::Word(mut name) = t.kind else {
+            return Err(fail(t.span, "Expected a declared variable"));
+        };
+        if self.eat_mark(".") {
+            let member = self.take();
+            let TokenKind::Word(field) = member.kind else {
+                return Err(fail(member.span, "Expected a qualified subfield"));
+            };
+            name.push('.');
+            name.push_str(&field);
+        }
+        if !self.symbols.contains_key(&name) {
+            return Err(fail(
+                t.span,
+                format!("Unsupported statement or undeclared variable {name}"),
+            ));
+        }
+        Ok((name, t.span))
+    }
+    fn block(&mut self, depth: usize, nested: bool) -> Result<Vec<Statement>, Diagnostic> {
+        if depth > 32 {
+            return Err(fail(self.peek().span, "Block nesting exceeds 32"));
+        }
+        let mut body = vec![];
+        while self.peek().kind != TokenKind::End {
+            if self.word("ELSE") || self.word("ENDIF") {
+                if nested {
+                    break;
+                }
+                return Err(fail(self.peek().span, "Unexpected block terminator"));
+            }
+            self.statements += 1;
+            if self.statements > 2048 {
+                return Err(fail(self.peek().span, "Program exceeds 2048 statements"));
+            }
+            if self.eat_word("IF") {
+                let condition = self.expression(0, 0)?;
+                if condition.class != Class::Boolean {
+                    return Err(fail(
+                        condition.span,
+                        "IF requires an indicator or comparison",
+                    ));
+                }
+                self.expect_mark(";")?;
+                let yes = self.block(depth + 1, true)?;
+                let no = if self.eat_word("ELSE") {
+                    self.expect_mark(";")?;
+                    self.block(depth + 1, true)?
+                } else {
+                    vec![]
+                };
+                self.expect_word("ENDIF")?;
+                self.expect_mark(";")?;
+                body.push(Statement::If { condition, yes, no });
+            } else {
+                let (name, span) = self.reference()?;
+                let kind = self.symbols[&name].kind;
+                let t = self.take();
+                let op = match t.kind {
+                    TokenKind::Mark(op @ ("=" | "+=" | "-=" | "*=")) => op,
+                    _ => return Err(fail(t.span, "Expected assignment =, +=, -= or *=")),
+                };
+                let value = self.expression(0, 0)?;
+                self.expect_mark(";")?;
+                if value.class != kind.class() || (op != "=" && kind.class() != Class::Number) {
+                    return Err(fail(
+                        span,
+                        "Assignment type does not match its target; compound assignment requires PACKED",
+                    ));
+                }
+                body.push(Statement::Assign {
+                    name,
+                    op,
+                    value,
+                    span,
+                });
+            }
+        }
+        Ok(body)
+    }
+    fn expression(&mut self, min: u8, level: usize) -> Result<Expr, Diagnostic> {
+        if level > 32 {
+            return Err(fail(self.peek().span, "Expression nesting exceeds 32"));
+        }
+        let mut left = self.primary(level)?;
+        loop {
+            let op = match &self.peek().kind {
+                TokenKind::Word(w) if w == "OR" => ("OR", 1),
+                TokenKind::Word(w) if w == "AND" => ("AND", 2),
+                TokenKind::Mark(op @ ("=" | "<>" | "<" | "<=" | ">" | ">=")) => (*op, 3),
+                TokenKind::Mark(op @ ("+" | "-")) => (*op, 4),
+                TokenKind::Mark("*") => ("*", 5),
+                _ => break,
+            };
+            if op.1 < min {
+                break;
+            }
+            let at = self.take().span;
+            let right = self.expression(op.1 + 1, level + 1)?;
+            let class = match op.0 {
+                "+" | "-" | "*" if left.class == Class::Number && right.class == Class::Number => {
+                    Class::Number
+                }
+                "AND" | "OR" if left.class == Class::Boolean && right.class == Class::Boolean => {
+                    Class::Boolean
+                }
+                "=" | "<>" if left.class == right.class => Class::Boolean,
+                "<" | "<=" | ">" | ">="
+                    if left.class == right.class && left.class != Class::Boolean =>
+                {
+                    Class::Boolean
+                }
+                _ => return Err(fail(at, "Operator operands have incompatible types")),
+            };
+            let depth = left.depth.max(right.depth) + 1;
+            if depth > 32 {
+                return Err(fail(at, "Expression tree exceeds depth 32"));
+            }
+            left = Expr {
+                kind: ExprKind::Binary(op.0, Box::new(left), Box::new(right)),
+                class,
+                span: at,
+                depth,
+            };
+        }
+        Ok(left)
+    }
+    fn primary(&mut self, level: usize) -> Result<Expr, Diagnostic> {
+        let t = self.peek().clone();
+        if self.eat_mark("(") {
+            let value = self.expression(0, level + 1)?;
+            self.expect_mark(")")?;
+            return Ok(value);
+        }
+        let unary = if self.eat_mark("-") {
+            Some("-")
+        } else if self.eat_mark("+") {
+            Some("+")
+        } else if self.eat_word("NOT") {
+            Some("NOT")
+        } else {
+            None
+        };
+        if let Some(op) = unary {
+            let value = self.expression(if op == "NOT" { 3 } else { 6 }, level + 1)?;
+            if value.class
+                != if op == "NOT" {
+                    Class::Boolean
+                } else {
+                    Class::Number
+                }
+            {
+                return Err(fail(t.span, "Unary operator has an incompatible operand"));
+            }
+            let depth = value.depth + 1;
+            if depth > 32 {
+                return Err(fail(t.span, "Expression tree exceeds depth 32"));
+            }
+            let class = value.class;
+            return Ok(Expr {
+                kind: ExprKind::Unary(op, Box::new(value)),
+                class,
+                span: t.span,
+                depth,
+            });
+        }
+        let (kind, class) = match t.kind {
+            TokenKind::Text(text) => {
+                self.take();
+                (ExprKind::Literal(Value::Text(text)), Class::Text)
+            }
+            TokenKind::Number(text) => {
+                self.take();
+                (
+                    ExprKind::Literal(Value::Number(runtime::literal(&text, t.span)?)),
+                    Class::Number,
+                )
+            }
+            TokenKind::Mark("*") => {
+                self.take();
+                let on = if self.eat_word("ON") {
+                    true
+                } else if self.eat_word("OFF") {
+                    false
+                } else {
+                    return Err(fail(t.span, "Expected *ON or *OFF"));
+                };
+                (ExprKind::Literal(Value::Boolean(on)), Class::Boolean)
+            }
+            TokenKind::Word(_) => {
+                let (name, _) = self.reference()?;
+                let class = self.symbols[&name].kind.class();
+                (ExprKind::Variable(name), class)
+            }
+            _ => {
+                return Err(fail(
+                    t.span,
+                    "Expected an expression; calls, builtins and other operations are unsupported",
+                ));
+            }
+        };
+        Ok(Expr {
+            kind,
+            class,
+            span: t.span,
+            depth: 1,
+        })
+    }
+}

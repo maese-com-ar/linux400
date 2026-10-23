@@ -4,6 +4,8 @@
 //! See docs/architecture/D07AL-prtf-layout.md for the supported source and limits.
 
 mod decimal;
+mod logical;
+pub use logical::DecimalType;
 mod parser;
 mod render;
 

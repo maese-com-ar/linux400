@@ -1,3 +1,11 @@
+[D07AS](architecture/D07AS-rpg-record-frontend.md) añade frontend RPG-FREE1,
+AST tipado y evaluación en memoria con declaraciones, estructuras, cálculo
+decimal y condiciones; bindings estructurales con registros DSPF/PRTF. Fuente RPG
+real conduce dos páginas de pantalla/informe con NET9999999899000000.21. PASS:
+19 pruebas nuevas, Clippy/formato, CLI y ejemplo. No emite *PGM nativo ni ejecuta
+SQL, I/O RPG, servicio/CALL/jobs/historial/spool o terminal instalada. Backend
+nativo, resto de RPG/SQL e integración siguen abiertos; F09 permanece detenido.
+
 [D07AR](architecture/D07AR-cobol-format-bindings.md) genera copybooks COBOL de
 registros DSPF/PRTF con metadata, layout y helpers en memoria. Caso nativo real
 GnuCOBOL3.2/C/SDK: cálculo COMP-3, registros modificados y dos páginas de pantalla

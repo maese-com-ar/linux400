@@ -1,0 +1,305 @@
+use crate::{
+    Diagnostic, Execution, Expr, ExprKind, Number, Program, Span, Statement, Type, Value, fail,
+    normalize,
+};
+use l400_prtf::DecimalType;
+use std::{
+    cmp::Ordering,
+    collections::{BTreeMap, BTreeSet},
+};
+
+pub(crate) fn literal(raw: &str, at: Span) -> Result<Number, Diagnostic> {
+    let (whole, fraction) = raw.split_once('.').unwrap_or((raw, ""));
+    if fraction.len() > 31 {
+        return Err(fail(at, "Numeric literal scale exceeds 31"));
+    }
+    let whole = whole.trim_start_matches('0');
+    let whole = if whole.is_empty() { "0" } else { whole };
+    let canonical = if fraction.is_empty() {
+        whole.into()
+    } else {
+        format!("{whole}.{fraction}")
+    };
+    let scale = fraction.len() as u32;
+    let coefficient = DecimalType::new(31, scale)
+        .expect("bounded scale")
+        .decode(&canonical)
+        .map_err(|e| fail(at, e.to_string()))?;
+    Ok(Number { coefficient, scale })
+}
+pub(crate) fn default_value(kind: Type) -> Value {
+    match kind {
+        Type::Character(n) => Value::Text(" ".repeat(n)),
+        Type::Packed(d) => Value::Number(Number {
+            coefficient: 0,
+            scale: d.scale(),
+        }),
+        Type::Indicator => Value::Boolean(false),
+    }
+}
+fn scaled(value: Number, scale: u32, at: Span) -> Result<Number, Diagnostic> {
+    if value.coefficient == 0 {
+        return Ok(Number {
+            coefficient: 0,
+            scale,
+        });
+    }
+    let coefficient = if scale >= value.scale {
+        value
+            .coefficient
+            .checked_mul(10_i128.pow(scale - value.scale))
+            .ok_or_else(|| fail(at, "Decimal intermediate overflow"))?
+    } else {
+        let factor = 10_i128.pow(value.scale - scale);
+        if value.coefficient % factor != 0 {
+            return Err(fail(
+                at,
+                "Assignment would lose decimal digits; rounding is unsupported",
+            ));
+        }
+        value.coefficient / factor
+    };
+    Ok(Number { coefficient, scale })
+}
+pub(crate) fn coerce(kind: Type, value: Value, at: Span) -> Result<Value, Diagnostic> {
+    match (kind, value) {
+        (Type::Character(n), Value::Text(mut text)) => {
+            if text.len() > n || !text.bytes().all(|b| (32..=126).contains(&b)) {
+                return Err(fail(
+                    at,
+                    format!("CHAR({n}) requires complete printable ASCII; no truncation"),
+                ));
+            }
+            text.extend(std::iter::repeat_n(' ', n - text.len()));
+            Ok(Value::Text(text))
+        }
+        (Type::Packed(d), Value::Number(number)) => {
+            let number = scaled(number, d.scale(), at)?;
+            d.encode(number.coefficient)
+                .map_err(|e| fail(at, e.to_string()))?;
+            Ok(Value::Number(number))
+        }
+        (Type::Indicator, Value::Boolean(b)) => Ok(Value::Boolean(b)),
+        _ => Err(fail(at, "Value type does not match declaration")),
+    }
+}
+pub(crate) fn input(kind: Type, text: &str, at: Span) -> Result<Value, Diagnostic> {
+    let value = match kind {
+        Type::Character(_) => Value::Text(text.into()),
+        Type::Packed(d) => Value::Number(Number {
+            coefficient: d.decode(text).map_err(|e| fail(at, e.to_string()))?,
+            scale: d.scale(),
+        }),
+        Type::Indicator => Value::Boolean(match text {
+            "*ON" => true,
+            "*OFF" => false,
+            _ => return Err(fail(at, "Indicator input requires *ON or *OFF")),
+        }),
+    };
+    coerce(kind, value, at)
+}
+pub(crate) fn text(kind: Type, value: &Value, at: Span) -> Result<String, Diagnostic> {
+    match (kind, value) {
+        (Type::Character(_), Value::Text(text)) => Ok(text.clone()),
+        (Type::Packed(d), Value::Number(n)) => {
+            d.encode(n.coefficient).map_err(|e| fail(at, e.to_string()))
+        }
+        (Type::Indicator, Value::Boolean(b)) => Ok(if *b { "*ON" } else { "*OFF" }.into()),
+        _ => Err(fail(at, "Execution value does not match declaration")),
+    }
+}
+fn arithmetic(op: &str, a: Number, b: Number, at: Span) -> Result<Number, Diagnostic> {
+    let reduce = |mut n: Number| {
+        if n.coefficient == 0 {
+            n.scale = 0;
+        }
+        while n.scale > 0 && n.coefficient % 10 == 0 {
+            n.coefficient /= 10;
+            n.scale -= 1;
+        }
+        n
+    };
+    let a = reduce(a);
+    let b = reduce(b);
+    if op == "*" {
+        if a.coefficient == 0 || b.coefficient == 0 {
+            return Ok(Number {
+                coefficient: 0,
+                scale: 0,
+            });
+        }
+        let scale = a.scale + b.scale;
+        if scale > 31 {
+            return Err(fail(at, "Intermediate decimal scale exceeds 31"));
+        }
+        return Ok(Number {
+            coefficient: a
+                .coefficient
+                .checked_mul(b.coefficient)
+                .ok_or_else(|| fail(at, "Decimal intermediate overflow"))?,
+            scale,
+        });
+    }
+    if b.coefficient == 0 {
+        return Ok(a);
+    }
+    if a.coefficient == 0 {
+        return Ok(Number {
+            coefficient: if op == "-" {
+                b.coefficient
+                    .checked_neg()
+                    .ok_or_else(|| fail(at, "Decimal intermediate overflow"))?
+            } else {
+                b.coefficient
+            },
+            scale: b.scale,
+        });
+    }
+    let scale = a.scale.max(b.scale);
+    let a = scaled(a, scale, at)?;
+    let b = scaled(b, scale, at)?;
+    let coefficient = if op == "+" {
+        a.coefficient.checked_add(b.coefficient)
+    } else {
+        a.coefficient.checked_sub(b.coefficient)
+    }
+    .ok_or_else(|| fail(at, "Decimal intermediate overflow"))?;
+    Ok(Number { coefficient, scale })
+}
+fn compare(a: Number, b: Number) -> Ordering {
+    if a.coefficient == 0 || b.coefficient == 0 || a.coefficient.signum() != b.coefficient.signum()
+    {
+        return a.coefficient.signum().cmp(&b.coefficient.signum());
+    }
+    let mut x = a.coefficient.unsigned_abs().to_string();
+    let mut y = b.coefficient.unsigned_abs().to_string();
+    let exponent = (x.len() as i32 - a.scale as i32).cmp(&(y.len() as i32 - b.scale as i32));
+    let ordering = if exponent != Ordering::Equal {
+        exponent
+    } else {
+        let width = x.len().max(y.len());
+        x.extend(std::iter::repeat_n('0', width - x.len()));
+        y.extend(std::iter::repeat_n('0', width - y.len()));
+        x.cmp(&y)
+    };
+    if a.coefficient < 0 {
+        ordering.reverse()
+    } else {
+        ordering
+    }
+}
+fn eval(expr: &Expr, values: &BTreeMap<String, Value>) -> Result<Value, Diagnostic> {
+    match &expr.kind {
+        ExprKind::Literal(v) => Ok(v.clone()),
+        ExprKind::Variable(name) => Ok(values[name].clone()),
+        ExprKind::Unary(op, value) => match (op, eval(value, values)?) {
+            (&"NOT", Value::Boolean(b)) => Ok(Value::Boolean(!b)),
+            (&"+", v) => Ok(v),
+            (&"-", Value::Number(n)) => Ok(Value::Number(Number {
+                coefficient: n
+                    .coefficient
+                    .checked_neg()
+                    .ok_or_else(|| fail(expr.span, "Decimal intermediate overflow"))?,
+                scale: n.scale,
+            })),
+            _ => Err(fail(expr.span, "Invalid unary operation")),
+        },
+        ExprKind::Binary(op, left, right) => {
+            let a = eval(left, values)?;
+            if (*op == "AND" && a == Value::Boolean(false))
+                || (*op == "OR" && a == Value::Boolean(true))
+            {
+                return Ok(a);
+            }
+            let b = eval(right, values)?;
+            if matches!(*op, "+" | "-" | "*") {
+                let (Value::Number(a), Value::Number(b)) = (a, b) else {
+                    return Err(fail(expr.span, "Expected numbers"));
+                };
+                return Ok(Value::Number(arithmetic(op, a, b, expr.span)?));
+            }
+            if matches!(*op, "AND" | "OR") {
+                return Ok(b);
+            }
+            let ordering = match (a, b) {
+                (Value::Number(a), Value::Number(b)) => compare(a, b),
+                (Value::Text(a), Value::Text(b)) => {
+                    a.trim_end_matches(' ').cmp(b.trim_end_matches(' '))
+                }
+                (Value::Boolean(a), Value::Boolean(b)) => a.cmp(&b),
+                _ => return Err(fail(expr.span, "Comparison type mismatch")),
+            };
+            Ok(Value::Boolean(match *op {
+                "=" => ordering == Ordering::Equal,
+                "<>" => ordering != Ordering::Equal,
+                "<" => ordering == Ordering::Less,
+                "<=" => ordering != Ordering::Greater,
+                ">" => ordering == Ordering::Greater,
+                ">=" => ordering != Ordering::Less,
+                _ => return Err(fail(expr.span, "Unknown comparison")),
+            }))
+        }
+    }
+}
+fn run(
+    body: &[Statement],
+    program: &Program,
+    values: &mut BTreeMap<String, Value>,
+) -> Result<(), Diagnostic> {
+    for statement in body {
+        match statement {
+            Statement::Assign {
+                name,
+                op,
+                value,
+                span,
+            } => {
+                let mut result = eval(value, values)?;
+                if *op != "=" {
+                    let (Value::Number(a), Value::Number(b)) = (values[name].clone(), result)
+                    else {
+                        return Err(fail(*span, "Compound assignment requires numbers"));
+                    };
+                    result = Value::Number(arithmetic(&op[..1], a, b, *span)?);
+                }
+                let result = coerce(program.symbols[name].kind, result, *span)?;
+                values.insert(name.clone(), result);
+            }
+            Statement::If { condition, yes, no } => {
+                let Value::Boolean(test) = eval(condition, values)? else {
+                    return Err(fail(condition.span, "IF requires an indicator"));
+                };
+                run(if test { yes } else { no }, program, values)?;
+            }
+        }
+    }
+    Ok(())
+}
+pub(crate) fn execute(
+    program: &Program,
+    inputs: &BTreeMap<String, String>,
+) -> Result<Execution, Diagnostic> {
+    let mut values = program
+        .symbols
+        .iter()
+        .map(|(name, s)| (name.clone(), s.initial.clone()))
+        .collect::<BTreeMap<_, _>>();
+    let mut seen = BTreeSet::new();
+    for (name, text) in inputs {
+        let name =
+            normalize(name).ok_or_else(|| fail(Span::START, "Invalid input variable name"))?;
+        if !seen.insert(name.clone()) {
+            return Err(fail(Span::START, format!("Duplicate input {name}")));
+        }
+        let symbol = program
+            .symbols
+            .get(&name)
+            .ok_or_else(|| fail(Span::START, format!("Unknown input {name}")))?;
+        values.insert(name, input(symbol.kind, text, symbol.span)?);
+    }
+    run(&program.body, program, &mut values)?;
+    Ok(Execution {
+        symbols: program.symbols.clone(),
+        values,
+    })
+}
