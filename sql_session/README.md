@@ -60,8 +60,8 @@ salida para FETCH. Los handles no se pueden usar en otra sesión o después de
 CLOSE/fin de transacción. Si la conversión de una fila recibida falla, los hosts
 se conservan pero la fila ya fue consumida; no se la recupera o repite.
 
-Esto es una API Rust explícita, no parsing nuevo de DECLARE/OPEN/FETCH/CLOSE o
-control transaccional en fuente RPG. No ejecuta todo el cuerpo del programa.
+D07AX define la API Rust explícita. D07AY añade parsing y enlace por instrucción
+de DECLARE/OPEN/FETCH/CLOSE/control en RPG, sin ejecutar todo el cuerpo del programa.
 El driver libpq emite las órdenes explícitas y verifica su command tag. Sólo
 se calificaron contrato/modelo y compilación del driver; ambas pruebas live
 siguen ignoradas por falta de endpoint sintético autorizado. Db2 no validado.
@@ -69,3 +69,36 @@ Al extraer el driver, sus recursos siguen bajo responsabilidad del caller;
 una sesión nueva no adopta handles ni cierra cursores anteriores. Los nombres
 reservados l400_sql_cursor_* no sobreescriben un cursor preexistente: el backend
 debe rechazar la colisión, que se entrega como error.
+
+
+## Enlace de instrucciones EXEC SQL
+
+[D07AY](../docs/architecture/D07AY-rpg-exec-resources.md) permite usar la sintaxis
+precompilada con la misma Session y el mismo driver:
+
+```rust,ignore
+let program = SqlProgram::precompile(include_str!("../rpg_frontend/examples/sql_cursor.rpgle"))?;
+let mut frame = program.host_frame(&BTreeMap::new())?;
+let mut binding = session.bind_program(&program); // No SQL se envía aquí.
+binding.step(0, &mut frame)?; // DECLARE: sólo metadata local.
+binding.step(1, &mut frame)?; // BEGIN explícito.
+binding.step(2, &mut frame)?; // OPEN: captura parámetros.
+loop {
+    let StepCompletion::Fetched(row) = binding.step(3, &mut frame)? else { unreachable!() };
+    if row.state == SqlState::NO_DATA { break; }
+    // Consumir Id/Name/NullFlag en frame.
+}
+binding.step(4, &mut frame)?; // CLOSE explícito.
+binding.step(5, &mut frame)?; // COMMIT explícito.
+```
+
+Es el camino exitoso; ante error el caller conserva el control y decide la
+instrucción siguiente. Los índices son léxicos, también dentro de IF/ELSE, y
+step no ejecuta esas ramas ni asignaciones RPG. No se debe recorrer instructions
+como si fuera el cuerpo ejecutable de un programa. into_cursors transfiere los
+handles si el caller necesita conservarlos después del binding, sin cerrar ni
+terminar transacciones. fetch_next_into acepta un RowBinding precompilado cuando
+se usan handles explícitos sin Embedded.
+
+Calificación: contrato y modelo en proceso; no hay motor real probado en este
+incremento. Las pruebas live continúan ignoradas y no se busca otro endpoint.

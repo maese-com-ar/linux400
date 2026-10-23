@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{Diagnostic, Span, Symbol, Type, fail, normalize};
 use std::collections::{BTreeMap, BTreeSet};
-fn word(t: &Token, name: &str) -> bool {
+pub(super) fn word(t: &Token, name: &str) -> bool {
     matches!(&t.kind,Kind::Word(w) if w==name)
 }
 fn parse_name(tokens: &[Token], at: usize) -> Result<(String, usize), Diagnostic> {
@@ -45,7 +45,7 @@ fn parse_name(tokens: &[Token], at: usize) -> Result<(String, usize), Diagnostic
     let value = normalize(&value).ok_or_else(|| fail(token.at, "Invalid RPG host name"))?;
     Ok((value, end))
 }
-fn host(
+pub(super) fn host(
     raw: &Raw,
     at: usize,
     symbols: &BTreeMap<String, Symbol>,
@@ -103,23 +103,36 @@ fn host(
         end,
     ))
 }
-pub(crate) fn compile(raw: Raw, symbols: &BTreeMap<String, Symbol>) -> Result<SqlPlan, Diagnostic> {
+pub(super) fn compile(
+    raw: Raw,
+    symbols: &BTreeMap<String, Symbol>,
+    cursor: bool,
+) -> Result<SqlPlan, Diagnostic> {
     let tokens = &raw.tokens;
     let first = tokens
         .first()
         .ok_or_else(|| fail(raw.at, "Empty EXEC SQL statement"))?;
     let mode = match &first.kind {
-        Kind::Word(s) if s == "SELECT" => Mode::SelectInto,
+        Kind::Word(s) if s == "SELECT" => {
+            if cursor {
+                Mode::CursorSelect
+            } else {
+                Mode::SelectInto
+            }
+        }
         Kind::Word(s) if s == "INSERT" => Mode::Insert,
         Kind::Word(s) if s == "UPDATE" => Mode::Update,
         Kind::Word(s) if s == "DELETE" => Mode::Delete,
         _ => {
             return Err(fail(
                 first.at,
-                "SQL host profile supports SELECT INTO/INSERT/UPDATE/DELETE; cursors/transactions are not connected",
+                "SQL data profile supports SELECT INTO/INSERT/UPDATE/DELETE",
             ));
         }
     };
+    if mode == Mode::CursorSelect && tokens.len() < 2 {
+        return Err(fail(first.at, "Cursor SELECT list is missing"));
+    }
     let mut depth = 0;
     let mut into = None;
     let mut i = 0;
@@ -144,6 +157,12 @@ pub(crate) fn compile(raw: Raw, symbols: &BTreeMap<String, Symbol>) -> Result<Sq
                 depth -= 1;
             }
             _ => {}
+        }
+        if depth == 0 && word(t, "INTO") && mode == Mode::CursorSelect {
+            return Err(fail(
+                t.at,
+                "DECLARE query has no INTO; put host targets in FETCH",
+            ));
         }
         if depth == 0 && word(t, "INTO") && mode == Mode::SelectInto && into.replace(i).is_some() {
             return Err(fail(t.at, "Multiple top-level INTO clauses"));

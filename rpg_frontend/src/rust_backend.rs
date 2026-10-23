@@ -149,7 +149,7 @@ fn body(
     }
 }
 pub(crate) fn emit(program: &Program) -> Result<String, Diagnostic> {
-    if let Some(plan) = crate::sql::plans(program).first() {
+    if let Some(plan) = crate::sql::instructions(program).first() {
         return Err(crate::fail(
             plan.span(),
             "Native SQL execution is not connected; cannot emit this program",

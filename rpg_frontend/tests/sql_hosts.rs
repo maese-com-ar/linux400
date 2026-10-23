@@ -182,8 +182,8 @@ fn unsupported_statements_unknown_hosts_and_ambiguous_output_roles_fail_explicit
         "exec sql select n into :Mark:Mark from fixture;",
         "exec sql select price into :Price from fixture where x=$1;",
         "exec sql fetch next from c into :Text;",
-        "exec sql commit;",
-        "exec sql begin;",
+        "exec sql commit and chain;",
+        "exec sql begin atomic;",
         "exec sql insert into fixture values(:Text) returning id;",
         "exec sql select 'unterminated;",
         "exec sql select $$unterminated;",
@@ -323,7 +323,7 @@ fn sql_cli_reports_precompilation_only_and_returns_no_partial_plan_on_error() {
     assert!(text.contains("SelectInto"));
     for (args, source) in [
         (vec!["--unknown"], "".into()),
-        (vec![], format!("{DECL}exec sql commit;")),
+        (vec![], format!("{DECL}exec sql commit and chain;")),
         (vec![], " ".repeat(65537)),
     ] {
         let out = run(&args, &source);

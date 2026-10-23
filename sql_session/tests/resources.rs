@@ -444,3 +444,229 @@ fn failed_open_is_not_registered_or_retried_and_dml_is_not_a_cursor() {
     );
     assert_eq!(t.borrow().events.len(), 2);
 }
+
+fn embedded_program(body: &str) -> SqlProgram {
+    SqlProgram::precompile(&format!("**free\ndcl-s N int(5) inz(7);\ndcl-s Filter int(5) inz(1);\ndcl-s Text char(8) inz('Keep');\ndcl-s Flag int(5);\n{body}")).unwrap()
+}
+#[test]
+fn source_instructions_drive_explicit_cursor_null_eof_and_commit_protocol() {
+    use l400_sql_session::StepCompletion as C;
+    let p = embedded_program(
+        "exec sql declare c cursor for select n from synthetic where n>=:Filter;exec sql begin;exec sql open c;exec sql fetch next from c into :N :Flag;exec sql close c;exec sql commit;",
+    );
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(
+        Idle,
+        vec![
+            ok("Begin", Active),
+            ok("open", Active),
+            rows(&[Some("3")]),
+            rows(&[None]),
+            Step(
+                "fetch",
+                Active,
+                Ok(Reply::Rows {
+                    columns: 1,
+                    rows: vec![],
+                }),
+            ),
+            ok("close", Active),
+            ok("Commit", Idle),
+        ],
+    );
+    let mut b = s.bind_program(&p);
+    assert!(t.borrow().events.is_empty());
+    assert!(matches!(b.step(0, &mut f).unwrap(), C::Declared { .. }));
+    assert!(t.borrow().events.is_empty());
+    assert!(matches!(b.step(1, &mut f).unwrap(), C::Transaction(_)));
+    assert!(matches!(b.step(2, &mut f).unwrap(), C::Opened { .. }));
+    f.set("Filter", "99").unwrap();
+    assert!(matches!(b.step(3, &mut f).unwrap(), C::Fetched(_)));
+    assert_eq!(f.text("N").unwrap(), "3");
+    b.step(3, &mut f).unwrap();
+    assert_eq!(f.text("N").unwrap(), "3");
+    assert_eq!(f.text("Flag").unwrap(), "-1");
+    let C::Fetched(done) = b.step(3, &mut f).unwrap() else {
+        panic!()
+    };
+    assert_eq!(done.state, SqlState::NO_DATA);
+    b.step(4, &mut f).unwrap();
+    b.step(5, &mut f).unwrap();
+    assert!(b.into_cursors().is_empty());
+    let t = t.borrow();
+    assert_eq!(t.events.len(), 7);
+    assert!(t.steps.is_empty());
+    assert_eq!(t.events[1].params, [Some("1".into())]);
+    assert!(t.events[1].sql.contains("?slot1"));
+    assert!(!t.events[1].sql.to_ascii_uppercase().contains("INTO"));
+}
+#[test]
+fn fetch_uses_each_source_into_schema_and_not_declaration_outputs() {
+    let p = embedded_program(
+        "exec sql declare c cursor for select n from synthetic;exec sql open c;exec sql fetch c into :N;exec sql fetch c into :Text;",
+    );
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(
+        Active,
+        vec![
+            ok("open", Active),
+            rows(&[Some("2")]),
+            rows(&[Some("Second")]),
+        ],
+    );
+    let mut b = s.bind_program(&p);
+    b.step(1, &mut f).unwrap();
+    b.step(2, &mut f).unwrap();
+    b.step(3, &mut f).unwrap();
+    assert_eq!(f.text("N").unwrap(), "2");
+    assert_eq!(f.text("Text").unwrap(), "Second  ");
+    assert_eq!(t.borrow().events.len(), 3);
+}
+#[test]
+fn duplicate_open_closed_fetch_and_invalid_index_do_not_send_commands() {
+    let p = embedded_program(
+        "exec sql declare c cursor for select 1;exec sql open c;exec sql fetch c into :N;exec sql close c;",
+    );
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(Active, vec![ok("open", Active), ok("close", Active)]);
+    let mut b = s.bind_program(&p);
+    assert_eq!(b.step(2, &mut f).unwrap_err().state, Some(SqlState::CURSOR));
+    b.step(1, &mut f).unwrap();
+    assert_eq!(b.step(1, &mut f).unwrap_err().effect, Effect::NotSent);
+    assert_eq!(
+        b.step(99, &mut f).unwrap_err().state,
+        Some(SqlState::ARGUMENT)
+    );
+    b.step(3, &mut f).unwrap();
+    assert_eq!(b.step(2, &mut f).unwrap_err().effect, Effect::NotSent);
+    assert_eq!(t.borrow().events.len(), 2);
+}
+#[test]
+fn named_cursor_reopens_after_explicit_transaction_end_without_reviving_old_handle() {
+    let p = embedded_program(
+        "exec sql declare c cursor for select 1;exec sql open c;exec sql commit;exec sql begin;exec sql fetch c into :N;",
+    );
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(
+        Active,
+        vec![
+            ok("open", Active),
+            ok("Commit", Idle),
+            ok("Begin", Active),
+            ok("open", Active),
+        ],
+    );
+    let mut b = s.bind_program(&p);
+    b.step(1, &mut f).unwrap();
+    b.step(2, &mut f).unwrap();
+    b.step(3, &mut f).unwrap();
+    assert_eq!(b.step(4, &mut f).unwrap_err().state, Some(SqlState::CURSOR));
+    b.step(1, &mut f).unwrap();
+    assert_eq!(t.borrow().events[3].op, "open:l400_sql_cursor_2");
+}
+#[test]
+fn source_commit_in_failed_transaction_requires_caller_to_dispatch_rollback() {
+    let p = embedded_program(
+        "exec sql declare c cursor for select 1;exec sql open c;exec sql fetch c into :N;exec sql commit;exec sql rollback;",
+    );
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(
+        Active,
+        vec![
+            ok("open", Active),
+            Step("fetch", Failed, Err(error("22012", Effect::ServerReported))),
+            ok("Rollback", Idle),
+        ],
+    );
+    let mut b = s.bind_program(&p);
+    b.step(1, &mut f).unwrap();
+    let e = b.step(2, &mut f).unwrap_err();
+    assert_eq!(e.state.unwrap().as_str(), "22012");
+    assert_eq!(b.step(3, &mut f).unwrap_err().effect, Effect::NotSent);
+    assert_eq!(t.borrow().events.len(), 2);
+    b.step(4, &mut f).unwrap();
+    assert!(b.into_cursors().is_empty());
+    assert_eq!(t.borrow().events.len(), 3);
+}
+#[test]
+fn dispatcher_does_not_execute_surrounding_rpg_assignments_or_branch_decisions() {
+    let p = embedded_program("N=99999;if N=0;exec sql begin;else;exec sql rollback;endif;");
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(Idle, vec![ok("Begin", Active)]);
+    let mut b = s.bind_program(&p);
+    assert_eq!(f.text("N").unwrap(), "7");
+    b.step(0, &mut f).unwrap();
+    assert_eq!(f.text("N").unwrap(), "7");
+    assert_eq!(t.borrow().events.len(), 1);
+}
+#[test]
+fn binding_handle_handoff_preserves_explicit_lifecycle_without_drop_commands() {
+    let p = embedded_program(
+        "exec sql declare c cursor for select 1;exec sql open c;exec sql fetch c into :N;",
+    );
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(
+        Active,
+        vec![ok("open", Active), rows(&[Some("4")]), ok("close", Active)],
+    );
+    let mut b = s.bind_program(&p);
+    b.step(1, &mut f).unwrap();
+    let handles = b.into_cursors();
+    assert_eq!(t.borrow().events.len(), 1);
+    let l400_rpg_frontend::sql::InstructionKind::FetchCursor { output, .. } =
+        p.instructions()[2].kind()
+    else {
+        panic!()
+    };
+    s.fetch_next_into(&handles["C"], output, &mut f).unwrap();
+    assert_eq!(f.text("N").unwrap(), "4");
+    s.close_cursor(&handles["C"]).unwrap();
+    assert_eq!(t.borrow().events.len(), 3);
+}
+#[test]
+fn declaration_query_cannot_be_run_as_an_unbounded_direct_statement() {
+    let p =
+        embedded_program("exec sql declare c cursor for select n from synthetic;exec sql open c;");
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(Active, vec![ok("open", Active)]);
+    let l400_rpg_frontend::sql::InstructionKind::DeclareCursor { query, .. } =
+        p.instructions()[0].kind()
+    else {
+        panic!()
+    };
+    assert_eq!(s.run(query, &mut f).unwrap_err().effect, Effect::NotSent);
+    assert!(t.borrow().events.is_empty());
+    let c = s.open_cursor(query, &f).unwrap();
+    assert_eq!(
+        s.fetch_next(&c, &mut f).unwrap_err().effect,
+        Effect::NotSent
+    );
+    assert_eq!(t.borrow().events.len(), 1);
+}
+
+#[test]
+fn fetch_source_output_limit_is_checked_before_advancing_the_cursor() {
+    let p = embedded_program(
+        "exec sql declare c cursor for select n,name from synthetic;exec sql open c;exec sql fetch c into :N,:Text;",
+    );
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (s, t) = fixture(Active, vec![ok("open", Active)]);
+    let mut s = Session::with_limits(
+        s.into_driver(),
+        Limits {
+            columns: 1,
+            ..Limits::default()
+        },
+    )
+    .unwrap();
+    let mut binding = s.bind_program(&p);
+    binding.step(1, &mut f).unwrap();
+    let e = binding.step(2, &mut f).unwrap_err();
+    assert_eq!(
+        (e.state, e.effect),
+        (Some(SqlState::LIMIT), Effect::NotSent)
+    );
+    assert_eq!(t.borrow().events.len(), 1);
+    assert_eq!(f.text("N").unwrap(), "7");
+    assert_eq!(f.text("Text").unwrap(), "Keep    ");
+}

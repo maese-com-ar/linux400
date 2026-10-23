@@ -113,7 +113,7 @@ pub(crate) enum ExprKind {
 }
 #[derive(Debug, Clone)]
 pub(crate) enum Statement {
-    Sql(sql::SqlPlan),
+    Sql(sql::SqlInstruction),
     Assign {
         name: String,
         op: &'static str,

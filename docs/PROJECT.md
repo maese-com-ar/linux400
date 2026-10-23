@@ -1,3 +1,10 @@
+[D07AY](architecture/D07AY-rpg-exec-resources.md) añade sintaxis EXEC SQL de
+cursores/transacciones y enlace a la sesión por instrucción explícita. DECLARE
+sin despacho, OPEN con parámetros y FETCH INTO tipado, sin ejecutar ramas o
+asignaciones RPG automáticamente. PASS:84 tests Rust (19 nuevos), Clippy/formato
+/check sin features. Dos live ignorados; NO SQL de motor real ni job instalado
+calificado. El cuerpo RPG SQL completo y Db2 siguen pendientes; F09 intacto.
+
 [D07AX](architecture/D07AX-sql-cursor-transaction.md) añade cursores de avance
 por fila y BEGIN/COMMIT/ROLLBACK explícitos en la API de sesión. Parámetros al
 abrir, handles por sesión/transacción, NULL/EOF y confirmación de command tag;

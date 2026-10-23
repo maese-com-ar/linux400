@@ -64,3 +64,16 @@ compatible, no la elección de backend del adaptador. El driver libpq es opciona
 Sus contratos y carga de biblioteca fueron probados; no hubo conexión/consulta
 real ni validación Db2. La ejecución del cuerpo RPG con SQL y el contexto de job
 instalado siguen pendientes.
+
+[D07AY](../docs/architecture/D07AY-rpg-exec-resources.md) añade la sintaxis EXEC SQL
+DECLARE CURSOR/OPEN/FETCH INTO/CLOSE y BEGIN/START TRANSACTION/COMMIT/ROLLBACK.
+El ejemplo [sql_cursor.rpgle](examples/sql_cursor.rpgle) puede inspeccionarse con
+rpg-sql-plan. instructions() incluye todas las órdenes en orden léxico;
+statements() sigue exponiendo sólo SQL directo SELECT INTO/DML. Se rechazan
+opciones fuera del perfil, nombres no declarados y listas de hosts inválidas.
+
+[Session::bind_program](../sql_session/README.md) enlaza cada instrucción con el
+contrato de sesión. El caller elige un step; no se ejecuta automáticamente el
+cuerpo RPG ni sus IF/asignaciones. Las guardas impiden intérprete/nativo parcial.
+Las pruebas son de parsing, binding y protocolo en proceso, no ejecución en motor
+real ni job instalado. Db2 pendiente y F09 excluido, sin cambios de bibliotecas.

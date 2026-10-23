@@ -11,13 +11,15 @@ fn cli(args: &[&str], source: &str) -> std::process::Output {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(source.as_bytes())
-        .unwrap();
-    child.wait_with_output().unwrap()
+    let write = child.stdin.take().unwrap().write_all(source.as_bytes());
+    let output = child.wait_with_output().unwrap();
+    if let Err(error) = write {
+        // An option rejected before reading stdin may close the pipe first.
+        // Never hide another I/O error or a truncated successful invocation.
+        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
+        assert!(!output.status.success());
+    }
+    output
 }
 #[test]
 fn exported_names_require_valid_c_namespace_and_layout_contract_is_explicit() {

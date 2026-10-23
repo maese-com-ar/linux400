@@ -1,12 +1,13 @@
 //! Embedded SQL precompilation and host binding only. No database execution.
 mod bind;
 mod parse;
+mod resource;
 pub(crate) mod scan;
 use crate::{
     Diagnostic, Execution, Program, Span, Statement, Type, fail, normalize, parser, runtime,
 };
 use l400_format_bindings::RecordBinding;
-pub(crate) use parse::compile;
+pub(crate) use resource::compile;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,9 +50,56 @@ pub struct Host {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     SelectInto,
+    /// SELECT in a DECLARE CURSOR, without output hosts until FETCH.
+    CursorSelect,
     Insert,
     Update,
     Delete,
+}
+/// Compile-time output host schema for one FETCH; no database access.
+#[derive(Debug, Clone)]
+pub struct RowBinding {
+    targets: Vec<Host>,
+    at: Span,
+}
+impl RowBinding {
+    pub fn targets(&self) -> &[Host] {
+        &self.targets
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransactionControl {
+    Begin,
+    Commit,
+    Rollback,
+}
+#[derive(Debug, Clone)]
+pub enum InstructionKind {
+    Statement(SqlPlan),
+    DeclareCursor { name: String, query: SqlPlan },
+    OpenCursor { name: String },
+    FetchCursor { name: String, output: RowBinding },
+    CloseCursor { name: String },
+    Transaction(TransactionControl),
+}
+#[derive(Debug, Clone)]
+pub struct SqlInstruction {
+    kind: InstructionKind,
+    at: Span,
+}
+impl SqlInstruction {
+    pub fn kind(&self) -> &InstructionKind {
+        &self.kind
+    }
+    pub fn line(&self) -> usize {
+        self.at.line
+    }
+    pub fn column(&self) -> usize {
+        self.at.column
+    }
+    pub(crate) fn span(&self) -> Span {
+        self.at
+    }
 }
 #[derive(Debug, Clone)]
 pub struct SqlPlan {
@@ -81,8 +129,17 @@ impl SqlPlan {
     pub fn column(&self) -> usize {
         self.at.column
     }
-    pub(crate) fn span(&self) -> Span {
-        self.at
+    /// Retarget this real SELECT query to a FETCH host schema. This does not
+    /// execute the query, rebind its parameters or construct synthetic SQL.
+    pub fn for_fetch(&self, output: &RowBinding) -> Result<Self, Diagnostic> {
+        if !matches!(self.mode, Mode::SelectInto | Mode::CursorSelect) {
+            return Err(fail(output.at, "FETCH requires a SELECT cursor query"));
+        }
+        let mut plan = self.clone();
+        plan.mode = Mode::SelectInto;
+        plan.targets = output.targets.clone();
+        plan.at = output.at;
+        Ok(plan)
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,14 +198,28 @@ pub struct SqlProgram {
 impl SqlProgram {
     pub fn precompile(source: &str) -> Result<Self, Diagnostic> {
         let program = parser::parse_profile(source, true)?;
-        if plans(&program).is_empty() {
+        if instructions(&program).is_empty() {
             return Err(fail(Span::START, "No EXEC SQL statements found"));
         }
+        resource::validate(&program)?;
         Ok(Self { program })
     }
+    /// Direct SELECT INTO/DML plans only; declarations and resource commands
+    /// are exposed by instructions(), never mistaken for standalone data SQL.
     pub fn statements(&self) -> Vec<&SqlPlan> {
-        plans(&self.program)
+        self.instructions()
+            .into_iter()
+            .filter_map(|s| match s.kind() {
+                InstructionKind::Statement(p) => Some(p),
+                _ => None,
+            })
+            .collect()
     }
+    /// Lexical order, including branches: not an executable RPG control flow.
+    pub fn instructions(&self) -> Vec<&SqlInstruction> {
+        instructions(&self.program)
+    }
+
     pub fn host_frame(&self, inputs: &BTreeMap<String, String>) -> Result<HostFrame, Diagnostic> {
         let values = runtime::initialize(&self.program, inputs)?;
         Ok(HostFrame {
@@ -166,8 +237,8 @@ impl SqlProgram {
         self.program.bind_record(structure, binding)
     }
 }
-pub(crate) fn plans(program: &Program) -> Vec<&SqlPlan> {
-    fn walk<'a>(body: &'a [Statement], out: &mut Vec<&'a SqlPlan>) {
+pub(crate) fn instructions(program: &Program) -> Vec<&SqlInstruction> {
+    fn walk<'a>(body: &'a [Statement], out: &mut Vec<&'a SqlInstruction>) {
         for s in body {
             match s {
                 Statement::Sql(p) => out.push(p),
@@ -187,6 +258,27 @@ pub(crate) fn plans(program: &Program) -> Vec<&SqlPlan> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn resource_only_and_nested_sql_are_rejected_before_any_rpg_body_execution() {
+        for body in [
+            "exec sql commit;",
+            "exec sql begin;",
+            "exec sql declare c cursor for select 1;",
+            "if N=0; exec sql rollback; endif;",
+        ] {
+            let p = SqlProgram::precompile(&format!("**free\ndcl-s N int(5);\nN=99999;\n{body}"))
+                .unwrap();
+            assert!(
+                p.program
+                    .execute(&BTreeMap::new())
+                    .unwrap_err()
+                    .message
+                    .contains("SQL execution is not connected")
+            );
+            assert!(p.program.emit_rust_module().is_err());
+            assert!(p.program.emit_c_module("example").is_err());
+        }
+    }
     #[test]
     fn executable_backends_reject_embedded_plans_before_running_any_body() {
         let p = SqlProgram::precompile(

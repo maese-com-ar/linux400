@@ -1,5 +1,33 @@
 # Punto de reanudación
 
+## D07AY — Sintaxis EXEC SQL y enlace explícito, 23/10/2026
+
+Base `52438d85ac890f057f4e64fe46ca76c9e481a3bb`, mismo Cloud.
+[D07AY](../architecture/D07AY-rpg-exec-resources.md) añade DECLARE CURSOR, OPEN,
+FETCH INTO, CLOSE y BEGIN/START TRANSACTION/COMMIT/ROLLBACK al precompilador.
+Nombres/límites/opciones y hosts validados con ubicación. DECLARE SELECT no tiene
+INTO; OPEN captura sus parámetros y cada FETCH usa su esquema de salida tipado.
+statements() conserva sólo planes directos; instructions() expone todo en orden
+léxico. El visor muestra las nuevas instrucciones sin ejecutarlas.
+
+Session::bind_program y Embedded::step enlazan una instrucción elegida por caller
+con la API D07AX. No ejecuta IF/asignaciones RPG o un contador de programa; no
+recorrer todas las instrucciones como si fueran un cuerpo ejecutable. Control,
+NULL/EOF, ciclo de nombres y handoff de handles explícitos. Guardas de intérprete/
+nativo revisan también programas sólo de control y SQL anidado antes de ejecutar.
+PASS:84 tests (46 frontend,38 sesión;19 nuevos), Clippy/formato/check default.
+Se corrigió lint y una carrera BrokenPipe del helper CLI, conservando el fallo
+inicial. Dos pruebas PG live ignoradas; no motor ejecutado, búsqueda de endpoint,
+credenciales o conexiones nuevas. Driver PG opcional y Db2 pendiente sin cambios.
+
+Sigue pendiente ejecución integral RPG con SQL y control de flujo, adaptador de
+conexión del job, PF/LF/SQL integrado, motor/aislamiento/locks y calificación
+instalada. El parsing/modelo no acepta F07/ISO/full. F09 y sus cinco archivos
+intactos; no ejecutar ensayo/código excluido. Reservas conservadas, sin cambios
+PR, merge/tags/CI externo o backups nuevos. Fuentes publicadas en la misma WIP
+con verificación remota y recuperación por blobs; sólo target propio regenerable
+se retira al cierre.
+
 ## D07AX — Cursores y control transaccional explícito, 23/10/2026
 
 Base `706dde674e4af0742098902e95e344812167ba96`, mismo Cloud.

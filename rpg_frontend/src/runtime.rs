@@ -328,7 +328,7 @@ pub(crate) fn execute(
     program: &Program,
     inputs: &BTreeMap<String, String>,
 ) -> Result<Execution, Diagnostic> {
-    if let Some(plan) = crate::sql::plans(program).first() {
+    if let Some(plan) = crate::sql::instructions(program).first() {
         return Err(fail(
             plan.span(),
             "SQL execution is not connected; cannot execute a precompiled program",

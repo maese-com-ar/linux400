@@ -1,6 +1,6 @@
 //! Explicit session resources; never a transaction or cursor operation in Drop.
 use crate::{Completion, Driver, Effect, Failure, Origin, Request, Session, SqlState};
-use l400_rpg_frontend::sql::{HostFrame, Mode, SqlPlan};
+use l400_rpg_frontend::sql::{HostFrame, Mode, RowBinding, SqlPlan};
 use std::{fmt, sync::Arc};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,10 +139,10 @@ impl<D: Driver> Session<D> {
     }
     fn open_inner(&mut self, plan: &SqlPlan, frame: &HostFrame) -> Result<Cursor, Failure> {
         self.active()?;
-        if plan.mode() != Mode::SelectInto {
+        if !matches!(plan.mode(), Mode::SelectInto | Mode::CursorSelect) {
             return Err(local(
                 SqlState::ARGUMENT,
-                "Only SELECT INTO plans can define this cursor",
+                "Only SELECT plans can define this cursor",
             ));
         }
         if self.cursors.len() >= 64 {
@@ -162,7 +162,7 @@ impl<D: Driver> Session<D> {
             Request {
                 query: query.trim(),
                 parameters: &parameters,
-                mode: Mode::SelectInto,
+                mode: plan.mode(),
                 expected_columns: plan.targets().len(),
                 limits: self.limits,
             },
@@ -175,6 +175,9 @@ impl<D: Driver> Session<D> {
             owner: self.owner.clone(),
             name,
         })
+    }
+    pub(crate) fn has_cursor(&self, cursor: &Cursor) -> bool {
+        Arc::ptr_eq(&self.owner, &cursor.owner) && self.cursors.contains_key(&cursor.name)
     }
     fn cursor_plan(&self, cursor: &Cursor) -> Result<SqlPlan, Failure> {
         if !Arc::ptr_eq(&self.owner, &cursor.owner) {
@@ -198,6 +201,28 @@ impl<D: Driver> Session<D> {
         let result = self.fetch_inner(cursor, frame);
         self.finish(result)
     }
+    /// FETCH into a schema from the precompiled FETCH statement. Parameters of
+    /// the declared query are still captured only by OPEN.
+    pub fn fetch_next_into(
+        &mut self,
+        cursor: &Cursor,
+        output: &RowBinding,
+        frame: &mut HostFrame,
+    ) -> Result<Completion, Failure> {
+        let result = (|| {
+            self.available()?;
+            let plan = self.cursor_plan(cursor)?.for_fetch(output).map_err(|e| {
+                Failure::new(
+                    Some(SqlState::ARGUMENT),
+                    Origin::HostBinding,
+                    Effect::NotSent,
+                    e.to_string(),
+                )
+            })?;
+            self.fetch_plan(cursor, &plan, frame)
+        })();
+        self.finish(result)
+    }
     fn fetch_inner(
         &mut self,
         cursor: &Cursor,
@@ -205,7 +230,27 @@ impl<D: Driver> Session<D> {
     ) -> Result<Completion, Failure> {
         self.available()?;
         let plan = self.cursor_plan(cursor)?;
+        self.fetch_plan(cursor, &plan, frame)
+    }
+    fn fetch_plan(
+        &mut self,
+        cursor: &Cursor,
+        plan: &SqlPlan,
+        frame: &mut HostFrame,
+    ) -> Result<Completion, Failure> {
         self.active()?;
+        if plan.targets().is_empty() {
+            return Err(local(
+                SqlState::ARGUMENT,
+                "FETCH requires a nonempty INTO list",
+            ));
+        }
+        if plan.targets().len() > self.limits.columns {
+            return Err(local(
+                SqlState::LIMIT,
+                "FETCH INTO exceeds the session column limit",
+            ));
+        }
         plan.validate_frame(frame).map_err(|e| {
             Failure::new(
                 Some(SqlState::DATA),
@@ -220,7 +265,7 @@ impl<D: Driver> Session<D> {
         if self.driver.transaction_state() != TransactionState::Active {
             return Err(unexpected());
         }
-        self.complete(&plan, frame, reply)
+        self.complete(plan, frame, reply)
     }
     pub fn close_cursor(&mut self, cursor: &Cursor) -> Result<Completion, Failure> {
         let result = self.close_inner(cursor);

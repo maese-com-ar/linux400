@@ -1,5 +1,7 @@
 //! Session dispatch for typed SQL plans. No installed job/catalog/authority context.
+mod embedded;
 mod resource;
+pub use embedded::{Embedded, StepCompletion};
 mod state;
 pub use resource::{Cursor, CursorName, Transaction, TransactionCompletion, TransactionState};
 pub use state::{Effect, Failure, Origin, SqlState, StateError};
@@ -222,6 +224,14 @@ impl<D: Driver> Session<D> {
         Ok((query, bound.parameters))
     }
     fn run_inner(&mut self, plan: &SqlPlan, frame: &mut HostFrame) -> Result<Completion, Failure> {
+        if plan.mode() == Mode::CursorSelect {
+            return Err(Failure::new(
+                Some(SqlState::ARGUMENT),
+                Origin::Session,
+                Effect::NotSent,
+                "Cursor declaration is not a standalone query; use OPEN and FETCH INTO",
+            ));
+        }
         let (query, parameters) = self.prepare(plan, frame)?;
         let reply = self.driver.execute(Request {
             query: query.trim(),
