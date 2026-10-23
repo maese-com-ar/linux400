@@ -1,5 +1,29 @@
 # Punto de reanudación
 
+## D07BO — referencias simbólicas RPG, 23/10/2026
+
+Base `9774a60d2ee40a87e4aa67af837e16c62580bf4b`, mismo linux400 Codex Cloud.
+[D07BO](../architecture/D07BO-rpg-symbol-references.md) completa el índice directo
+RPG de R08/F07: Program::cross_reference, definiciones por ámbito/tipo/modo,
+lecturas/escrituras/calls/argumentos y coordenadas físicas. CLI rpg-xref entrega
+TSV y filtro exacto, sin ejecutar fuente ni inferir efectos transitivos. Campos,
+locales homónimas y CONST temporal se distinguen; no otra ampliación del debugger.
+
+PASS177Rust frontend (13nuevos), Clippy all-targets -D warnings/formato/ejemplo.
+COMPUTE en5:7, N en5:15 enlazado a COMPUTE/ARG; cuerpo ARG escrito en12:5.
+Corregida carrera de helper anterior: BrokenPipe al CLI que rechaza argumentos
+antes de leer stdin sólo se acepta con salida fallida; otros errores no se
+ocultan. Fallo inicial conservado. Crates/SQL/native sin cambios no repetidos,
+sin nueva aceptación de motor, instalación o ISO/full.
+
+Pendientes referencias SQL/I/O, multilenguaje/externas/transitivas y PDM/SEU/
+programa instalado; R08 general parcial. F09/cinco archivos y operación intactos,
+sin equivalente de persistencia/recuperación. No SLS/TIMI ni cambios de exclusiones.
+Db2 objetivo pendiente hasta cotejo de cita posterior, PostgreSQL soporte actual,
+sin opcionalidad supuesta. Sin dependencias nuevas/host/credenciales/backups.
+Mismo WIP/PR17 draft/develop sin editar PR/merge/tags/Actions; cuotas GitHub antes
+de publicar y fuentes remotas verificadas. Reservas256MiB workspace/512MiB tmp.
+
 ## D07BN — debugger RPG y revisión de fuente Db2, 23/10/2026
 
 Base `d7df3dad798133605fffe35777ce3d843c6cd253`, mismo linux400 Codex Cloud.

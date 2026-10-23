@@ -1,3 +1,12 @@
+[D07BO](architecture/D07BO-rpg-symbol-references.md) añade referencias cruzadas
+simbólicas de RPG desde AST: ámbitos, declaraciones/tipos, lecturas/escrituras,
+llamadas y parámetros, coordenadas físicas y CLI TSV/filtro exacto. PASS177Rust
+frontend/13nuevos, Clippy/formato/ejemplo; fixture BrokenPipe corregido. No ejecución
+del análisis ni inferencia de efectos transitivos, referencias instaladas o
+aceptación R08/F07 general. SQL/I/O y PDM/SEU pendientes; otras suites sin cambios
+no repetidas. F09/SLS/TIMI intactos/excluidos. Db2 objetivo pendiente hasta cotejo,
+PostgreSQL soporte actual, sin suponer opcionalidad.
+
 [D07BN](architecture/D07BN-rpg-source-debugger.md) añade depuración de fuente al
 intérprete RPG: breakpoints/pasos, stack y variables exactas/ref/CONST/locales/
 globales, CLI y mismos presupuestos. PASS285Rust/15nuevos, Clippy/formato/core;

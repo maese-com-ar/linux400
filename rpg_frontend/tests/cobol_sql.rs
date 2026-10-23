@@ -155,8 +155,16 @@ fn cli_generates_complete_source_and_rejects_before_writing() {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        c.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
-        c.wait_with_output().unwrap()
+        let write_result = c.stdin.take().unwrap().write_all(input.as_bytes());
+        let output = c.wait_with_output().unwrap();
+        if let Err(error) = write_result {
+            assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
+            assert!(
+                !output.status.success(),
+                "successful CLI must consume its input"
+            );
+        }
+        output
     };
     let good = run(SOURCE, &["--prefix", "CSQL", "--part", "cobol"]);
     assert!(good.status.success());

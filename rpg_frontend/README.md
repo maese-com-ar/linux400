@@ -339,3 +339,13 @@ se inspeccionan sobre el Engine real. Comandos por stdin; EOF/quit detienen sin
 completar. [Fuente reproducible](examples/debug_values.rpgle); --help enumera
 comandos/límites. No debugger nativo/instalado, SQL/I/O, procesos o F09. La paridad
 con el módulo compilado verifica valores, no depuración de ese módulo.
+
+## Referencias cruzadas de símbolos
+
+[D07BO](../docs/architecture/D07BO-rpg-symbol-references.md) añade
+`Program::cross_reference` y `rpg-xref --source PATH [--fixed]
+[--symbol '*GLOBAL/NAME'|PROCEDURE/NAME]`. Definiciones tipadas y posiciones de
+lectura/escritura, llamadas y argumentos VALUE/referencia/CONST se resuelven por
+ámbito desde el AST. TSV estable y filtro exacto; incluye fuente no alcanzada,
+sin evaluar llamadas ni inferir efectos transitivos/aliases o símbolos sin uso.
+No SQL/I/O, programa instalado, cambios de debugger o F09. --help enumera límites.

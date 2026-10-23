@@ -14,6 +14,7 @@ mod records;
 mod runtime;
 mod rust_backend;
 pub mod sql;
+pub mod xref;
 
 use l400_prtf::DecimalType;
 pub use records::RecordAdapter;
