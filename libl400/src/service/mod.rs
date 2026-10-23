@@ -949,7 +949,13 @@ impl Session {
         let mut raw = request.arguments.join(" ");
         if matches!(
             command.as_str(),
-            "CRTPGM" | "CRTCMOD" | "CRTCLMOD" | "CRTCBLMOD" | "CRTCLPGM" | "CRTCBLPGM"
+            "CRTPGM"
+                | "CRTCMOD"
+                | "CRTCLMOD"
+                | "CRTCBLMOD"
+                | "CRTCLPGM"
+                | "CRTCBLPGM"
+                | "CRTRPGPGM"
         ) {
             let result = crate::context::with_context(&self.context, || {
                 let toolchain = self
@@ -1759,6 +1765,7 @@ fn execute_request_inner(
             | "CRTCBLMOD"
             | "CRTCLPGM"
             | "CRTCBLPGM"
+            | "CRTRPGPGM"
             | "CRTSRCPF"
             | "ADDPFM"
             | "L400SRC"

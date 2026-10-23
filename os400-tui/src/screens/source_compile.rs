@@ -26,8 +26,11 @@ fn fields(command: &str) -> Result<(String, BTreeMap<String, String>), String> {
         .first()
         .ok_or("Compile command required")?
         .to_ascii_uppercase();
-    if !matches!(name.as_str(), "CRTPGM" | "CRTCLPGM" | "CRTCBLPGM") {
-        return Err("Options prompt supports C/CL/COBOL program compilation".into());
+    if !matches!(
+        name.as_str(),
+        "CRTPGM" | "CRTCLPGM" | "CRTCBLPGM" | "CRTRPGPGM"
+    ) {
+        return Err("Options prompt supports C/CL/COBOL/RPG program compilation".into());
     }
     let fields = l400::cl::parse_fields(&tokens[1..].join(" ")).map_err(|e| e.to_string())?;
     let meta =
@@ -42,6 +45,7 @@ fn fields(command: &str) -> Result<(String, BTreeMap<String, String>), String> {
 }
 
 fn validate_options(name: &str, fields: &BTreeMap<String, String>) -> Result<(), String> {
+    l400::compiler::rpg::validate_options(name, fields)?;
     let get = |key: &str| fields.get(key).map(String::as_str).unwrap_or("").trim();
     let includes = !get("INCSRCFILE").is_empty();
     if includes != !get("INCSRCMBR").is_empty() {
@@ -180,6 +184,7 @@ pub(super) fn command(
         "LF" => ("CRTLF", "FILE"),
         "CLP" | "CLLE" => ("CRTCLPGM", "PGM"),
         "C" => ("CRTPGM", "PGM"),
+        "RPGLE" => ("CRTRPGPGM", "PGM"),
         "CBL" | "CBLLE" | "COB" | "COBOL" => ("CRTCBLPGM", "PGM"),
         _ => return None,
     };
@@ -230,8 +235,33 @@ mod tests {
     }
 
     #[test]
+    fn rpg_dispatch_and_options_use_explicit_existing_subset_without_runtime() {
+        let raw = command("QGPL", "QRPGLESRC", "INVOICE.RPGLE", "RPGLE").unwrap();
+        let (name, values) = fields(&raw).unwrap();
+        assert_eq!(name, "CRTRPGPGM");
+        assert_eq!(values["PGM"], "QGPL/INVOICE");
+        assert_eq!(values["SRCMBR"], "INVOICE.RPGLE");
+        let (name, values) =
+            fields(&(raw + " SRCFMT(*COLUMN) PARMVAR(QTY PRICE) RESULTVAR(TOTAL)")).unwrap();
+        validate_options(&name, &values).unwrap();
+        for raw in [
+            "CRTRPGPGM SRCFMT(*FIXED)",
+            "CRTRPGPGM PARMVAR(A A)",
+            "CRTRPGPGM PARMVAR(A,B)",
+            "CRTRPGPGM RESULTVAR()",
+        ] {
+            let (name, values) = fields(raw).unwrap();
+            assert!(validate_options(&name, &values).is_err(), "{raw}");
+        }
+        for kind in ["RPG", "SQLRPGLE", "SQLRPG"] {
+            assert!(command("QGPL", "SRC", "M", kind).is_none());
+        }
+        assert!(fields("CRTRPGPGM MODULE(QGPL/M)").is_err());
+    }
+
+    #[test]
     fn compiling_programs_replaces_the_previous_generation() {
-        for kind in ["C", "CLP", "CLLE", "CBL", "CBLLE", "COB", "COBOL"] {
+        for kind in ["C", "CLP", "CLLE", "CBL", "CBLLE", "COB", "COBOL", "RPGLE"] {
             assert!(
                 command("QGPL", "SRC", "MAIN", kind)
                     .unwrap()

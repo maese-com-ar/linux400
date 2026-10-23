@@ -30,6 +30,7 @@ struct CompileInputs<'a> {
     format: &'a str,
     module: bool,
     module_entry: Option<&'a str>,
+    rpg: Option<&'a crate::compiler::rpg_descriptor::EntryDescriptor>,
 }
 impl<'a> CompileInputs<'a> {
     fn program(
@@ -44,6 +45,7 @@ impl<'a> CompileInputs<'a> {
             format,
             module: false,
             module_entry: None,
+            rpg: None,
         }
     }
 }
@@ -66,6 +68,7 @@ pub(super) struct Toolchain {
     c: Option<PathBuf>,
     cl: Option<PathBuf>,
     cobol: Option<PathBuf>,
+    rpg: Option<crate::compiler::rpg::Toolchain>,
 }
 
 /// Privileged deployments accept only root-controlled paths. Development
@@ -112,6 +115,7 @@ impl Toolchain {
             c: config.c.map(|p| trusted(&p, false)).transpose()?,
             cl: config.cl.map(|p| trusted(&p, false)).transpose()?,
             cobol: config.cobol.map(|p| trusted(&p, false)).transpose()?,
+            rpg: config.rpg.map(|c| c.canonicalize(trusted)).transpose()?,
         };
         trusted(&canonical.library_directory.join("libl400.a"), false)?;
         if canonical
@@ -168,10 +172,13 @@ impl Toolchain {
             "INCSRCMBR",
             "MODULE",
             "ENTRY",
+            "PARMVAR",
+            "RESULTVAR",
         ];
         if fields.keys().any(|k| !allowed.contains(&k.as_str())) {
             return Err(invalid("Unsupported compilation parameter"));
         }
+        crate::compiler::rpg::validate_options(command, &fields).map_err(invalid)?;
         let required = |key| {
             fields
                 .get(key)
@@ -193,7 +200,7 @@ impl Toolchain {
         if module_output && fields.contains_key("PGM") {
             return Err(invalid("Module compilation requires MODULE, not PGM"));
         }
-        if catalog_binding {
+        if catalog_binding || command == crate::compiler::rpg::COMMAND {
             super::command_catalog::authorize_compiled(session, command)?;
         }
         let root = object::resolve_l400_root();
@@ -271,32 +278,58 @@ impl Toolchain {
             return Err(invalid("Invalid program text"));
         }
         let (tool, extension, attribute, compiler) = match command {
-            "CRTPGM" | "CRTCMOD" => (&self.c, "c", "C", "c400c"),
-            "CRTCLPGM" | "CRTCLMOD" => (&self.cl, "clp", "CL", "clc"),
-            "CRTCBLPGM" | "CRTCBLMOD" => (&self.cobol, "cob", "CBL", "cob400c"),
+            "CRTPGM" | "CRTCMOD" => (self.c.as_ref(), "c", "C", "c400c"),
+            "CRTCLPGM" | "CRTCLMOD" => (self.cl.as_ref(), "clp", "CL", "clc"),
+            "CRTCBLPGM" | "CRTCBLMOD" => (self.cobol.as_ref(), "cob", "CBL", "cob400c"),
+            "CRTRPGPGM" => (
+                self.rpg.as_ref().map(|c| &c.compiler),
+                "rpgle",
+                "RPGLE",
+                "rpg400c",
+            ),
             _ => return Err(invalid("Unsupported compiler command")),
         };
-        let tool = tool
-            .as_ref()
-            .ok_or_else(|| invalid("Requested compiler is not configured"))?;
+        let tool = tool.ok_or_else(|| invalid("Requested compiler is not configured"))?;
         trusted(tool, false)?;
         let format = fields
             .get("SRCFMT")
             .map(String::as_str)
             .unwrap_or("*FREE")
             .to_ascii_uppercase();
-        if (fields.contains_key("SRCFMT") && !matches!(command, "CRTCBLPGM" | "CRTCBLMOD"))
-            || !matches!(format.as_str(), "*FREE" | "*FIXED")
+        if command != crate::compiler::rpg::COMMAND
+            && ((fields.contains_key("SRCFMT") && !matches!(command, "CRTCBLPGM" | "CRTCBLMOD"))
+                || !matches!(format.as_str(), "*FREE" | "*FIXED"))
         {
             return Err(invalid("SRCFMT(*FREE|*FIXED) applies only to COBOL"));
         }
         let source_file = required("SRCFILE")?;
         let member = required("SRCMBR")?;
         let source = super::source::read_for_compilation(source_file, member).map_err(invalid)?;
+        let rpg_descriptor = if command == crate::compiler::rpg::COMMAND {
+            Some(
+                crate::compiler::rpg::descriptor(
+                    &fields,
+                    &crate::spool::digest(source.content.as_bytes()),
+                )
+                .map_err(invalid)?,
+            )
+        } else {
+            None
+        };
         let includes = inputs::read(&fields, command)?;
         let modules = modules::read(&fields, command)?;
         let source_manifest = inputs::manifest(&source, &includes)?;
         let mut input_manifest = modules::manifest(&modules, source_manifest)?;
+        if let Some(descriptor) = &rpg_descriptor {
+            input_manifest
+                .as_mut()
+                .ok_or_else(|| invalid("Missing RPG source provenance"))?
+                .push_str(&format!(
+                    "rpg_entry_schema=L400RPGARGV1\nrpg_entry_sha256={}\nrpg_source_format={}\n",
+                    crate::spool::digest(descriptor.manifest().as_bytes()),
+                    descriptor.profile
+                ));
+        }
         if let Some(entry) = &module_entry {
             let manifest = input_manifest
                 .as_mut()
@@ -336,6 +369,7 @@ impl Toolchain {
             }
         };
         let mut compile_inputs = CompileInputs::program(&source.content, &includes, &format);
+        compile_inputs.rpg = rpg_descriptor.as_ref();
         compile_inputs.module = module_output;
         compile_inputs.module_entry = module_entry.as_deref();
         compile_inputs.modules = &modules;
@@ -469,6 +503,7 @@ impl Toolchain {
             format,
             module,
             module_entry,
+            rpg,
         } = inputs;
         let daemon_uid = unsafe { libc::geteuid() };
         if daemon_uid != 0 && peer.uid != daemon_uid {
@@ -512,6 +547,19 @@ impl Toolchain {
             }
         }
         drop(input);
+        if let Some(descriptor) = rpg {
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(work.join(crate::compiler::rpg::BINDINGS_FILE))?;
+            descriptor.validate().map_err(invalid)?;
+            file.write_all(descriptor.manifest().as_bytes())?;
+            if daemon_uid == 0 && unsafe { libc::fchown(file.as_raw_fd(), uid, gid) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
+
         if !includes.is_empty() {
             let path = work.join("includes");
             fs::create_dir(&path)?;
@@ -573,6 +621,13 @@ impl Toolchain {
             .stdout(log.try_clone()?)
             .stderr(log)
             .process_group(0);
+        if rpg.is_some() {
+            let config = self
+                .rpg
+                .as_ref()
+                .ok_or_else(|| invalid("RPG compiler not configured"))?;
+            process.args(config.arguments());
+        }
         if !includes.is_empty() {
             process.args(["--include", "includes"]);
         }
@@ -727,6 +782,7 @@ mod tests {
             c: Some(tool.clone()),
             cl: None,
             cobol: None,
+            rpg: None,
         };
         let peer = PeerCredentials {
             uid: unsafe { libc::geteuid() },

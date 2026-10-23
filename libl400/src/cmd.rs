@@ -18,7 +18,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 87;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 88;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -32,20 +32,20 @@ impl CommandMetadata {
             | "L400RNMOUTQ" | "DLTSPLF" | "CHGSPLFA" | "DSPFFD" | "CRTSRCPF" | "WRKMBRPDM"
             | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM" | "OVRDBF"
             | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCMOD" | "CRTCLMOD"
-            | "CRTCBLMOD" | "CRTCBLPGM" | "CALL" | "SNDPGMMSG" | "RCVMSG" | "DSPMSG" | "SNDRPY"
-            | "L400ACKMSG" | "L400DLTMSG" | "L400RTNMSG" | "L400WAITMSG" | "L400DSPGRANT"
-            | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR" | "L400STARTWTR" | "L400DSPDEF"
-            | "L400DLTCLS" | "L400DLTJOBD" | "L400DSPLEG" | "L400RCVLEG" | "L400WRKSBS"
-            | "L400DSPSBS" | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD" | "L400ADDJOBQE"
-            | "L400RMVSBSD" | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ" | "L400DSPCUR"
-            | "L400CTLCUR" | "L400DSPSER" | "L400CTLSER" | "L400CHGBUD" | "L400DSPBUD"
-            | "L400CRTRTG" | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD"
-            | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR"
-            | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPSESSIONLOG"
-            | "L400DSPWAIT" | "L400DSPJRN" | "L400JRNRCV" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ"
-            | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL"
-            | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD"
-            | "RCVJOB" | "DSPJOBLOG" => "L2",
+            | "CRTCBLMOD" | "CRTCBLPGM" | "CRTRPGPGM" | "CALL" | "SNDPGMMSG" | "RCVMSG"
+            | "DSPMSG" | "SNDRPY" | "L400ACKMSG" | "L400DLTMSG" | "L400RTNMSG" | "L400WAITMSG"
+            | "L400DSPGRANT" | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR" | "L400STARTWTR"
+            | "L400DSPDEF" | "L400DLTCLS" | "L400DLTJOBD" | "L400DSPLEG" | "L400RCVLEG"
+            | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD"
+            | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ"
+            | "L400DSPCUR" | "L400CTLCUR" | "L400DSPSER" | "L400CTLSER" | "L400CHGBUD"
+            | "L400DSPBUD" | "L400CRTRTG" | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS"
+            | "L400REVJOBD" | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD"
+            | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN"
+            | "L400DSPSESSIONLOG" | "L400DSPWAIT" | "L400DSPJRN" | "L400JRNRCV" | "L400SPOOL"
+            | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ"
+            | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ"
+            | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -78,6 +78,9 @@ impl CommandMetadata {
             ],
             "WRKCMD" => &["WRKCMD CMD(WRK*)", "WRKCMD AUTH(*ALL)"],
             "CALL" => &["CALL PGM(QGPL/HELLO)"],
+            "CRTRPGPGM" => &[
+                "CRTRPGPGM PGM(QGPL/INVOICE) SRCFILE(QGPL/QRPGLESRC) SRCMBR(INVOICE.RPGLE) SRCFMT(*FREE) PARMVAR(PRICE QTY) RESULTVAR(TOTAL)",
+            ],
             "CRTCMOD" => &["CRTCMOD MODULE(QGPL/HELPER) SRCFILE(QGPL/QCSRC) SRCMBR(HELPER)"],
             "CRTCBLMOD" => &["CRTCBLMOD MODULE(QGPL/HELPER) SRCFILE(QGPL/QCBLSRC) SRCMBR(HELPER)"],
             "CRTCLMOD" => &[
@@ -883,6 +886,36 @@ const CLPGM_PARAMS: &[CommandParameter] = &[
         required: false,
         values: "1..8 explicit member names; requires INCSRCFILE",
         default: "",
+    },
+];
+const RPGPGM_PARAMS: &[CommandParameter] = &[
+    CLPGM_PARAMS[0],
+    CLPGM_PARAMS[1],
+    CLPGM_PARAMS[2],
+    CLPGM_PARAMS[3],
+    CLPGM_PARAMS[4],
+    CLPGM_PARAMS[5],
+    CLPGM_PARAMS[6],
+    CommandParameter {
+        name: "SRCFMT",
+        type_: "CHAR",
+        required: false,
+        values: "*FREE,*COLUMN (Linux/400 subset, not traditional fixed RPG)",
+        default: "*FREE",
+    },
+    CommandParameter {
+        name: "PARMVAR",
+        type_: "CHAR",
+        required: false,
+        values: "*NONE or1..64 ordered distinct global/qualified field names for text arguments",
+        default: "*NONE",
+    },
+    CommandParameter {
+        name: "RESULTVAR",
+        type_: "CHAR",
+        required: false,
+        values: "*NONE or1..64 ordered distinct global/qualified field names for text result messages",
+        default: "*NONE",
     },
 ];
 const fn c_program_parameters() -> [CommandParameter; CLPGM_PARAMS.len() + 1] {
@@ -4313,6 +4346,12 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         parameters: CLPGM_PARAMS,
     },
     CommandMetadata {
+        name: "CRTRPGPGM",
+        text: "Create native RPG program from authorized source (free/column subset)",
+        authority: "*CHANGE",
+        parameters: RPGPGM_PARAMS,
+    },
+    CommandMetadata {
         name: "CRTCBLPGM",
         text: "Create COBOL program from source and explicit static native modules",
         authority: "*CHANGE",
@@ -4617,6 +4656,7 @@ mod tests {
         "CRTCBLMOD",
         "CRTCLPGM",
         "CRTCBLPGM",
+        "CRTRPGPGM",
         "CALL",
         "GO",
         "SIGNOFF",

@@ -123,7 +123,13 @@ impl SessionContext {
     ) -> Result<l400::service::Response, String> {
         let compilation = matches!(
             command.to_ascii_uppercase().as_str(),
-            "CRTPGM" | "CRTCLPGM" | "CRTCBLPGM" | "CRTCMOD" | "CRTCLMOD" | "CRTCBLMOD"
+            "CRTPGM"
+                | "CRTCLPGM"
+                | "CRTCBLPGM"
+                | "CRTRPGPGM"
+                | "CRTCMOD"
+                | "CRTCLMOD"
+                | "CRTCBLMOD"
         );
         if compilation && let Ok(mut records) = self.compiler_diagnostics.lock() {
             records.clear();

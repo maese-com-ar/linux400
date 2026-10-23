@@ -1,5 +1,16 @@
 # Punto de reanudación
 
+[D07CI](../architecture/D07CI-rpg-authenticated-compiler.md) integra el productor RPG con configuración opcional cerrada,
+descriptor compartido, staging/argv del worker existente, metadata88 CRTRPGPGM
+y despacho RPGLE PDM/SEU. Conserva controles de autoridad, revisión y reemplazo.
+Pruebas puras y enlace real local son distintos de activación/publicación/CALL
+instalados, no ejecutados. F09 sigue excluido; futuros y gates reales pendientes.
+PASS:7 contratos puros Root,4 despacho TUI,103 SourceTools;17 comprobaciones
+de transporte/enlace real y14 de regresión del productor; build,Clippy y formato.
+Se corrigió un prefijo incompatible detectado en el enlace real; cero fallos
+pendientes. Ningún ELF final, worker instalado, publicación o CALL ejecutado.
+
+
 ## D07CH — productor input/output y enlace RPG real, 23/10/2026
 
 Base publicada `10f0c130f289e6d5192415ca09fd8dde706c4c5b` (D07CG).

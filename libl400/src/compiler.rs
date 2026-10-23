@@ -2,6 +2,8 @@
 //! assigns final catalog metadata itself; temporary compiler xattrs are untrusted.
 use std::ffi::OsStr;
 pub mod diagnostics;
+pub mod rpg;
+pub mod rpg_descriptor;
 
 pub const CL_MODULE_ABI: &str = "l400-cl-text-v1";
 /// Describes the configured GnuCOBOL native convention, not a portable ILE ABI.
