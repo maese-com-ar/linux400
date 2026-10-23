@@ -1,5 +1,51 @@
 # Punto de reanudación
 
+## D07BE — DCL-F y lectura por clave/secuencial, 23/10/2026
+
+Base `a430eaa48b9792ac9ce93305257c1d73438fe405`, mismo linux400 Codex Cloud.
+[D07BE](../architecture/D07BE-rpg-record-input.md) implementa DCL-F KEYED opcional
+y USAGE(*INPUT) explícito; CHAIN/SETLL/READ/READE con DS global QUALIFIED y estados
+%FOUND/%EQUAL/%EOF nombrados. IoProgram y rpg-check --input separan esta entrada
+del perfil ordinario/SQL. Se reutilizan RecordAdapter, L400TXT1 y decimales del SDK;
+la declaración no importa automáticamente un formato de PF externo.
+
+InputFile valida todos los buffers antes de crear snapshot; bind_inputs exige
+exactamente una entrada por DCL-F y valida formatos/claves de todas las operaciones,
+incluso ramas/procedimientos no alcanzados. Claves completas CHAR/PACKED, máximo16;
+índice ascendente con orden decimal exacto y duplicados estables por ordinal.
+Unkeyed conserva orden de entrada.16 archivos/4096 registros por archivo/16MiB
+acumulados. Archivo/posición/estados son reales del adaptador en memoria; no son
+respuestas guionadas ni un PF/LF persistente. Cada archivo es independiente.
+
+CHAIN miss/lectura sin datos conservan buffer. CHAIN/SETLL exitosos limpian EOF;
+fallidos no lo alteran. READ/READE no cambian FOUND/EQUAL. El perfil exige
+reposicionar con éxito tras EOF o CHAIN miss; no promete posición posterior al
+límite de grupo. Rewind es explícito del caller; ejecutar el cuerpo no reinicia
+cursores. Scope/procedimientos y presupuestos compartidos conservan prefijo.
+Se corrigió la aceptación accidental de KEYED duplicado hallada en un negativo
+y, con reproducción antes/después, la confusión de clave escalar parentizada
+con tupla; sólo colon exterior define la lista y se permiten llamadas internas.
+
+Ejemplo record_input.rpgle: CHAIN encuentra1.25, READE suma dos duplicados a5.00,
+READ recorre cuatro registros y suma17.50; SDK codifica resumen y PRTF renderiza
+una página en proceso. PASS:177 tests (97 frontend,54 sesión,26 nativo;16 nuevos),
+Clippy all-targets -D warnings/formato tres crates, core sin features y ejemplo.
+Regresión nativa/C/SQL existente PASS, sin afirmar I/O nativo. Cero dependencias
+nuevas. Dos PG live ignorados, motor SQL/Db2 no validado.
+
+Desarrollo original pendiente: WRITE/UPDATE/DELETE, uso output/update, formatos
+externos/más tipos/opciones, claves parciales/RRN/figurativos/descendentes,
+backend I/O nativo y mezcla SQL. Integración/pruebas pendientes: adaptador PF/LF
+persistente, contexto del job/autoridad, locks/aislamiento/concurrencia/transacción,
+aplicación instalada e ISO/full/ARM64. No atribuir todo a F09. Los cinco archivos
+F09 y su ensayo permanecen intactos, sin ejecución ni ruta equivalente.
+
+Misma WIP y PR17 draft/develop, sin editar PR, merge, tags, Actions o backups
+nuevos. Fuentes verificadas por blobs Git al cierre; sólo target propio regenerable
+se retira tras finalizar Cargo. Reservas256MiB workspace/512MiB tmp conservadas.
+libxml heredado intacto y XML no calificado; ninguna biblioteca/permisos del host
+modificados. Todo desarrollo y pruebas permanecen en este Cloud.
+
 ## D07BD — Cuerpo nativo con SQL explícito, 23/10/2026
 
 Base `ed9c34c684e6ab46aaeda48b1843c3bb0abc7c85`, mismo linux400 Codex Cloud.

@@ -1,15 +1,15 @@
-use l400_rpg_frontend::Program;
+use l400_rpg_frontend::{Program, io::IoProgram};
 use std::io::Read;
 fn main() -> std::process::ExitCode {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     if args == ["--help"] {
         println!(
-            "Usage: rpg-check < source.rpgle\nCheck the RPG-FREE1 source and typed AST; no native output or program execution."
+            "Usage: rpg-check [--input] < source.rpgle\n--input checks the explicit DCL-F input profile (layout binding is separate).\nCheck the RPG-FREE1 source and typed AST; no native output or program execution."
         );
         return std::process::ExitCode::SUCCESS;
     }
-    if !args.is_empty() {
-        eprintln!("Usage: rpg-check < source.rpgle");
+    if !args.is_empty() && args != ["--input"] {
+        eprintln!("Usage: rpg-check [--input] < source.rpgle");
         return std::process::ExitCode::from(2);
     }
     let mut source = String::new();
@@ -21,11 +21,16 @@ fn main() -> std::process::ExitCode {
         eprintln!("rpg-check: cannot read bounded source: {e}");
         return std::process::ExitCode::from(2);
     }
-    match Program::compile(&source) {
+    let result = if args == ["--input"] {
+        IoProgram::compile(&source).map(|p| p.variables().len())
+    } else {
+        Program::compile(&source).map(|p| p.variables().len())
+    };
+    match result {
         Ok(program) => {
             println!(
                 "PASS RPG-FREE1 typed AST: {} variables/subfields; no native output or execution",
-                program.variables().len()
+                program
             );
             std::process::ExitCode::SUCCESS
         }

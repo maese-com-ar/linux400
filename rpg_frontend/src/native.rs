@@ -84,6 +84,7 @@ impl NativeProgram {
             ));
         }
         let mut layout = Program {
+            files: BTreeMap::new(),
             symbols: BTreeMap::new(),
             structures: BTreeMap::new(),
             body: vec![],

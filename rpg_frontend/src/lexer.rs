@@ -110,7 +110,14 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                 let candidate = body[start..end].to_ascii_uppercase();
                 if matches!(
                     candidate.as_str(),
-                    "DCL-S" | "DCL-DS" | "END-DS" | "DCL-PROC" | "END-PROC" | "DCL-PI" | "END-PI"
+                    "DCL-F"
+                        | "DCL-S"
+                        | "DCL-DS"
+                        | "END-DS"
+                        | "DCL-PROC"
+                        | "END-PROC"
+                        | "DCL-PI"
+                        | "END-PI"
                 ) {
                     index = end;
                 }
@@ -180,6 +187,7 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                 index += 1;
                 TokenKind::Mark(match b {
                     b';' => ";",
+                    b'%' => "%",
                     b'(' => "(",
                     b')' => ")",
                     b':' => ":",

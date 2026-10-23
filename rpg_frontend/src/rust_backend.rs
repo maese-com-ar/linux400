@@ -28,6 +28,9 @@ fn expression(
 ) -> String {
     let at = site(expr.span);
     match &expr.kind {
+        ExprKind::FileStatus { .. } => {
+            unreachable!("File input is rejected before native lowering")
+        }
         ExprKind::Call { name, args } => call_expression(
             name,
             args,
@@ -241,6 +244,7 @@ impl Lower<'_> {
                 | Statement::Iterate(span) => *span,
                 Statement::If { condition, .. } => condition.span,
                 Statement::Sql(i) => i.span(),
+                Statement::Input(i) => i.span,
             };
             writeln!(out, "{pad}_budget.step({})?;", site(at)).unwrap();
             match statement {
@@ -392,6 +396,9 @@ impl Lower<'_> {
                         writeln!(out, "{pad}{value};").unwrap();
                     }
                 }
+                Statement::Input(_) => {
+                    unreachable!("File input is rejected before native lowering")
+                }
                 Statement::Sql(i) => {
                     let index = crate::sql::instructions(self.program)
                         .iter()
@@ -422,6 +429,12 @@ fn cell_bindings(names: &BTreeMap<String, String>, types: &BTreeMap<String, Type
         .collect()
 }
 fn emit_profile(program: &Program, sql: bool) -> Result<String, Diagnostic> {
+    if let Some(decl) = program.files.values().next() {
+        return Err(crate::fail(
+            decl.span,
+            "Native file input is not implemented; cannot emit this program",
+        ));
+    }
     if !sql && let Some(sql) = crate::sql::instructions(program).first() {
         return Err(crate::fail(
             sql.span(),

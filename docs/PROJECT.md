@@ -1,3 +1,13 @@
+[D07BE](architecture/D07BE-rpg-record-input.md) implementa el perfil DCL-F
+USAGE(*INPUT), CHAIN/SETLL/READ/READE y %FOUND/%EQUAL/%EOF por archivo sobre
+snapshots L400TXT1 tipados. Claves compuestas/completas, orden decimal exacto,
+duplicados estables, formatos antes de efectos y prefijo de ejecución conservado.
+Fuente RPG suma dos duplicados a5.00 y cuatro registros a17.50; SDK/PRTF producen
+una página. PASS:177 tests (97 frontend,54 sesión,26 nativo;16 nuevos), Clippy,
+formato/core/ejemplo. Corregido KEYED duplicado. Escritura, I/O nativo, PF/LF
+persistente y mezcla SQL pendientes; datos sintéticos en memoria, sin integración
+instalada calificada. Dos PG live ignorados; F09 intacto.
+
 [D07BD](architecture/D07BD-native-rpg-sql-dispatch.md) conecta el cuerpo RPG
 compilado a SQL explícito sobre el mismo dispatcher/Session: emisión --sql,
 metadata exacta, ámbitos/alias/CONST y prefijo conservado ante error. Seis módulos

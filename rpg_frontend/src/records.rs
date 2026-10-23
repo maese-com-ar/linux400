@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Debug, Clone)]
 pub struct RecordAdapter {
     structure: String,
-    fields: BTreeMap<String, Type>,
+    pub(crate) fields: BTreeMap<String, Type>,
     binding: RecordBinding,
     span: Span,
 }
@@ -18,7 +18,7 @@ impl RecordAdapter {
     pub fn binding(&self) -> &RecordBinding {
         &self.binding
     }
-    fn check(&self, symbols: &BTreeMap<String, Symbol>) -> Result<(), Diagnostic> {
+    pub(crate) fn check(&self, symbols: &BTreeMap<String, Symbol>) -> Result<(), Diagnostic> {
         let prefix = format!("{}.", self.structure);
         let members = symbols
             .iter()

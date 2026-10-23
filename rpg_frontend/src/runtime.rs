@@ -426,6 +426,7 @@ impl Scope {
 fn statement_span(s: &Statement) -> Span {
     match s {
         Statement::Sql(s) => s.span(),
+        Statement::Input(i) => i.span,
         Statement::Assign { span, .. }
         | Statement::Loop { span, .. }
         | Statement::Call { span, .. }
@@ -504,6 +505,7 @@ struct Engine<'a, F> {
     program: &'a Program,
     frame: &'a mut HostFrame,
     dispatch: &'a mut F,
+    input: Option<&'a mut crate::io::Inputs>,
     budget: Budget,
 }
 impl<F, E> Engine<'_, F>
@@ -516,6 +518,11 @@ where
     fn eval(&mut self, expr: &Expr, scope: &mut Scope) -> Result<Value, BodyError<E>> {
         match &expr.kind {
             ExprKind::Literal(v) => Ok(v.clone()),
+            ExprKind::FileStatus { file, status } => self
+                .input
+                .as_ref()
+                .map(|i| Value::Boolean(i.status(file, *status)))
+                .ok_or_else(|| BodyError::Rpg(fail(expr.span, "File input is not connected"))),
             ExprKind::Variable(n) => Ok(scope.get(self.frame, n)),
             ExprKind::Call { name, args } => {
                 self.budget.tick(expr.span).map_err(BodyError::Rpg)?;
@@ -649,6 +656,22 @@ where
                 .map_err(BodyError::Rpg)?;
             match s {
                 Statement::Sql(i) => self.sql(i, scope)?,
+                Statement::Input(i) => {
+                    let mut keys = vec![];
+                    for key in &i.key {
+                        keys.push(self.eval(key, scope)?);
+                    }
+                    let input = self.input.as_mut().ok_or_else(|| {
+                        BodyError::Rpg(fail(i.span, "File input is not connected"))
+                    })?;
+                    if let Some(row) = input.operate(i, keys).map_err(BodyError::Rpg)? {
+                        let target = i.target.as_ref().expect("Read has a target");
+                        // The snapshot and every target layout were validated at bind.
+                        for (name, value) in row {
+                            scope.put(self.frame, &format!("{target}.{name}"), value);
+                        }
+                    }
+                }
                 Statement::Assign {
                     name,
                     op,
@@ -771,6 +794,7 @@ pub(crate) fn execute_sql<E>(
         program,
         frame,
         dispatch,
+        input: None,
         budget,
     }
     .run(&program.body, &mut Scope::default())
@@ -806,6 +830,12 @@ pub(crate) fn execute(
     inputs: &BTreeMap<String, String>,
     limits: crate::ExecutionLimits,
 ) -> Result<Execution, Diagnostic> {
+    if let Some(decl) = program.files.values().next() {
+        return Err(fail(
+            decl.span,
+            "File input requires an explicitly bound io::InputSession",
+        ));
+    }
     if let Some(sql) = crate::sql::instructions(program).first() {
         return Err(fail(
             sql.span(),
@@ -824,6 +854,7 @@ pub(crate) fn execute(
         program,
         frame: &mut frame,
         dispatch: &mut disconnected,
+        input: None,
         budget,
     }
     .run(&program.body, &mut Scope::default())
@@ -831,4 +862,32 @@ pub(crate) fn execute(
         BodyError::Rpg(d) | BodyError::Sql { error: d, .. } => d,
     })?;
     Ok(frame.inner)
+}
+
+pub(crate) fn execute_input(
+    program: &Program,
+    frame: &mut HostFrame,
+    limits: crate::ExecutionLimits,
+    input: &mut crate::io::Inputs,
+) -> Result<(), Diagnostic> {
+    validate_frame(program, frame)?;
+    let budget = Budget::new(limits)?;
+    let mut disconnected = |s: &SqlInstruction, _: &mut HostFrame| -> Result<(), Diagnostic> {
+        Err(fail(
+            s.span(),
+            "SQL and record input are not combined in this profile",
+        ))
+    };
+    Engine {
+        program,
+        frame,
+        dispatch: &mut disconnected,
+        input: Some(input),
+        budget,
+    }
+    .run(&program.body, &mut Scope::default())
+    .map_err(|e| match e {
+        BodyError::Rpg(d) | BodyError::Sql { error: d, .. } => d,
+    })
+    .map(|_| ())
 }

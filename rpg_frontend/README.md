@@ -32,7 +32,9 @@ Session para el perfil interpretado y, por D07BD, para el cuerpo compilado; su
 integración instalada sigue pendiente.
 D07BC admite DOW/DOU y procedimientos internos con VALUE/referencia/CONST,
 locales y retornos, también llamadas en expresiones, en intérprete y nativo.
-D07BD añade la ruta explícita compilada para SQL. Formato fijo, FOR, arrays e I/O siguen fuera del perfil.
+D07BD añade la ruta explícita compilada para SQL. D07BE añade un perfil de
+lectura de archivos en memoria. Formato fijo, FOR, arrays, escritura e I/O
+instalado siguen pendientes.
 [Contrato, límites y evidencia](../docs/architecture/D07AS-rpg-record-frontend.md).
 
 SQL embebido tiene una entrada separada de precompilación; estos comandos sólo
@@ -153,4 +155,28 @@ completo y exige reconstruir el módulo si cambia; no es ABI persistida/ILE.
 `Session::bind_program(...).execute_native_body_with_status(...)` comparte
 cursores, transacciones y SQLSTATE del adaptador. Los ejemplos SQL existentes
 se compilan/ejecutan en native_example con respuestas sintéticas: motor real/Db2
-y job instalado pendientes. DCL-F/I/O de registros continúa fuera del perfil.
+y job instalado pendientes. D07BE incorpora DCL-F y lectura interpretada de
+registros en un perfil separado; mezcla SQL y backend I/O nativo pendientes.
+
+
+[D07BE](../docs/architecture/D07BE-rpg-record-input.md) agrega `io::IoProgram`
+para DCL-F con USAGE(*INPUT), KEYED opcional y CHAIN/SETLL/READ/READE. Una lectura
+requiere DS QUALIFIED global; %FOUND/%EQUAL/%EOF requieren archivo explícito.
+El caller enlaza el RecordBinding/codec L400TXT1 existente y claves completas,
+y proporciona registros a InputFile/InputSession. Los snapshots se validan antes
+del cuerpo; el adaptador realiza búsqueda/posicionamiento reales en memoria,
+con claves decimales exactas y duplicados estables. No representa un PF/LF
+instalado. I/O nativo, escritura y SQL combinado siguen pendientes.
+
+```sh
+cargo run --manifest-path rpg_frontend/Cargo.toml --offline --bin rpg-check -- \
+  --input < rpg_frontend/examples/record_input.rpgle
+cargo run --manifest-path rpg_frontend/Cargo.toml --offline --example input_records
+```
+
+El ejemplo lee cuatro registros sintéticos, suma dos duplicados a5.00 y el total
+a17.50, y genera una página con el modelo PRTF real. Sin salida de spool o runtime.
+READ/READE conservan el buffer al no encontrar datos. Tras EOF o CHAIN miss el
+perfil exige reposicionar con éxito; ejecutar otro cuerpo no rebobina archivos.
+`InputSession::rewind` permite reset explícito al caller. Máximo16 archivos,
+4096 registros por archivo y16MiB de bytes de entrada acumulados.

@@ -1,6 +1,7 @@
 //! Typed RPG free subset: in-memory evaluation and native Rust module emission.
-//! No installed *PGM, service or I/O.
+//! No installed *PGM or service. File input uses an explicit in-process adapter.
 mod c_backend;
+pub mod io;
 mod lexer;
 pub mod native;
 mod parser;
@@ -106,6 +107,7 @@ pub(crate) struct Expr {
 }
 #[derive(Debug, Clone)]
 pub(crate) enum ExprKind {
+    FileStatus { file: String, status: io::Status },
     Call { name: String, args: Vec<Expr> },
     Literal(Value),
     Variable(String),
@@ -133,6 +135,7 @@ pub(crate) enum Statement {
         span: Span,
     },
     Sql(sql::SqlInstruction),
+    Input(io::InputOperation),
     Assign {
         name: String,
         op: &'static str,
@@ -178,6 +181,7 @@ impl Default for ExecutionLimits {
 }
 #[derive(Debug, Clone)]
 pub struct Program {
+    files: BTreeMap<String, io::FileDeclaration>,
     symbols: BTreeMap<String, Symbol>,
     structures: BTreeMap<String, Span>,
     body: Vec<Statement>,

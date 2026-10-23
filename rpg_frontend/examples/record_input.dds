@@ -1,0 +1,9 @@
+     A          R LINE
+     A            DEPT           1A     1  1
+     A            ID             5S 0   1  3
+     A            AMOUNT         8S 2   1 12
+     A          R SUMMARY
+     A            ROWS           5S 0   1  1
+     A            ALLROWS        5S 0   1 10
+     A            SUBTOTAL      10S 2   1 20
+     A            GRAND         10S 2   1 36

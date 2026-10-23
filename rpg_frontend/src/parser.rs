@@ -10,10 +10,18 @@ pub(crate) fn parse(source: &str) -> Result<Program, Diagnostic> {
     parse_profile(source, false)
 }
 pub(crate) fn parse_profile(source: &str, allow_sql: bool) -> Result<Program, Diagnostic> {
+    parse_options(source, allow_sql, false)
+}
+pub(crate) fn parse_input(source: &str) -> Result<Program, Diagnostic> {
+    parse_options(source, false, true)
+}
+fn parse_options(source: &str, allow_sql: bool, allow_input: bool) -> Result<Program, Diagnostic> {
     let mut p = Parser {
         tokens: lex(source)?,
         at: 0,
         symbols: BTreeMap::new(),
+        files: BTreeMap::new(),
+        allow_input,
         structures: BTreeMap::new(),
         characters: 0,
         statements: 0,
@@ -56,8 +64,12 @@ pub(crate) fn parse_profile(source: &str, allow_sql: bool) -> Result<Program, Di
         p.signatures.insert(name, result);
     }
     p.at = 0;
-    while p.word("DCL-S") || p.word("DCL-DS") {
-        p.declaration()?;
+    while p.word("DCL-S") || p.word("DCL-DS") || p.word("DCL-F") {
+        if p.word("DCL-F") {
+            p.file_declaration()?;
+        } else {
+            p.declaration()?;
+        }
     }
     let body = p.block(0, &["DCL-PROC"])?;
     let mut procedures = vec![];
@@ -161,11 +173,27 @@ pub(crate) fn parse_profile(source: &str, allow_sql: bool) -> Result<Program, Di
         ));
     }
     let program = Program {
+        files: p.files,
         symbols: p.symbols,
         structures: p.structures,
         body,
         procedures,
     };
+    for (name, decl) in &program.files {
+        if program.symbols.contains_key(name)
+            || program.structures.contains_key(name)
+            || program.procedures.iter().any(|p| p.name == *name)
+            || program
+                .procedures
+                .iter()
+                .any(|p| p.locals.contains_key(name))
+        {
+            return Err(fail(
+                decl.span,
+                "File name conflicts with another declaration",
+            ));
+        }
+    }
     validate_calls(&program.body, &program, &program.symbols, &BTreeSet::new())?;
     for proc in &program.procedures {
         for (name, symbol) in &proc.locals {
@@ -192,6 +220,8 @@ struct Parser {
     tokens: Vec<Token>,
     at: usize,
     symbols: BTreeMap<String, Symbol>,
+    files: BTreeMap<String, crate::io::FileDeclaration>,
+    allow_input: bool,
     structures: BTreeMap<String, Span>,
     characters: usize,
     statements: usize,
@@ -261,6 +291,7 @@ impl Parser {
                 name.as_str(),
                 "DCL"
                     | "END"
+                    | "DCL-F"
                     | "DCL-S"
                     | "DCL-DS"
                     | "END-DS"
@@ -420,6 +451,144 @@ impl Parser {
         );
         Ok(())
     }
+    fn file_declaration(&mut self) -> Result<(), Diagnostic> {
+        let at = self.take().span;
+        if !self.allow_input {
+            return Err(fail(
+                at,
+                "DCL-F requires io::IoProgram::compile; ordinary/SQL execution has no file adapter",
+            ));
+        }
+        let (name, span) = self.name()?;
+        let mut keyed = false;
+        let mut usage = false;
+        while !self.mark(";") {
+            if !keyed && self.eat_word("KEYED") {
+                keyed = true;
+            } else if !usage && self.eat_word("USAGE") {
+                self.expect_mark("(")?;
+                self.expect_mark("*")?;
+                self.expect_word("INPUT")?;
+                self.expect_mark(")")?;
+                usage = true;
+            } else {
+                return Err(fail(
+                    self.peek().span,
+                    "DCL-F supports KEYED and explicit USAGE(*INPUT) once each",
+                ));
+            }
+        }
+        self.expect_mark(";")?;
+        if !usage {
+            return Err(fail(span, "DCL-F requires explicit USAGE(*INPUT)"));
+        }
+        if self.files.len() >= crate::io::MAX_FILES {
+            return Err(fail(span, "At most 16 input files"));
+        }
+        if self
+            .files
+            .insert(name, crate::io::FileDeclaration { keyed, span })
+            .is_some()
+        {
+            return Err(fail(span, "Duplicate file declaration"));
+        }
+        Ok(())
+    }
+    fn input_operation(&mut self) -> Result<Statement, Diagnostic> {
+        use crate::io::{InputOperation, Operation};
+        let op = self.take();
+        let TokenKind::Word(name) = op.kind else {
+            unreachable!()
+        };
+        if !self.allow_input {
+            return Err(fail(
+                op.span,
+                "Record input requires io::IoProgram::compile",
+            ));
+        }
+        let operation = match name.as_str() {
+            "CHAIN" => Operation::Chain,
+            "SETLL" => Operation::Setll,
+            "READ" => Operation::Read,
+            _ => Operation::Reade,
+        };
+        let mut key = vec![];
+        if operation != Operation::Read {
+            // A parenthesized scalar is still a complete expression, including
+            // operators after ')'. Only a colon at the outer level denotes a
+            // composite key; colons inside procedure arguments do not.
+            let mut tuple = false;
+            if self.mark("(") {
+                let mut level = 0;
+                for token in &self.tokens[self.at..] {
+                    match token.kind {
+                        TokenKind::Mark("(") => level += 1,
+                        TokenKind::Mark(")") => {
+                            level -= 1;
+                            if level == 0 {
+                                break;
+                            }
+                        }
+                        TokenKind::Mark(":") if level == 1 => {
+                            tuple = true;
+                            break;
+                        }
+                        _ => (),
+                    }
+                }
+            }
+            if tuple {
+                self.take();
+            }
+            key.push(self.expression(0, 0)?);
+            if tuple {
+                while self.eat_mark(":") {
+                    if key.len() >= 16 {
+                        return Err(fail(op.span, "At most 16 key components"));
+                    }
+                    key.push(self.expression(0, 0)?);
+                }
+                self.expect_mark(")")?;
+            }
+            if key.iter().any(|k| k.class == Class::Boolean) {
+                return Err(fail(
+                    op.span,
+                    "Record keys require numeric or character expressions",
+                ));
+            }
+        }
+        let (file, at) = self.name()?;
+        let decl = self
+            .files
+            .get(&file)
+            .ok_or_else(|| fail(at, "Unknown DCL-F file"))?;
+        if operation != Operation::Read && !decl.keyed {
+            return Err(fail(
+                at,
+                "CHAIN/SETLL/READE require KEYED; relative record access is unsupported",
+            ));
+        }
+        let target = if operation == Operation::Setll {
+            None
+        } else {
+            let (name, at) = self.name()?;
+            if !self.structures.contains_key(&name) {
+                return Err(fail(
+                    at,
+                    "Input target requires an explicit global QUALIFIED data structure",
+                ));
+            }
+            Some(name)
+        };
+        self.expect_mark(";")?;
+        Ok(Statement::Input(InputOperation {
+            op: operation,
+            file,
+            key,
+            target,
+            span: op.span,
+        }))
+    }
     fn declaration(&mut self) -> Result<(), Diagnostic> {
         let scalar = self.eat_word("DCL-S");
         if !scalar {
@@ -519,6 +688,12 @@ impl Parser {
                     instruction.bind_scope(name, &self.local_names);
                 }
                 body.push(Statement::Sql(instruction));
+            } else if self.allow_input
+                && ["CHAIN", "SETLL", "READ", "READE"]
+                    .iter()
+                    .any(|n| self.word(n))
+            {
+                body.push(self.input_operation()?);
             } else if self.eat_word("IF") {
                 let condition = self.expression(0, 0)?;
                 if condition.class != Class::Boolean {
@@ -736,6 +911,38 @@ impl Parser {
                 depth,
             });
         }
+        if self.eat_mark("%") {
+            if !self.allow_input {
+                return Err(fail(t.span, "File status requires io::IoProgram::compile"));
+            }
+            let status = if self.eat_word("EOF") {
+                crate::io::Status::Eof
+            } else if self.eat_word("FOUND") {
+                crate::io::Status::Found
+            } else if self.eat_word("EQUAL") {
+                crate::io::Status::Equal
+            } else {
+                return Err(fail(t.span, "Only %EOF/%FOUND/%EQUAL(file) are supported"));
+            };
+            self.expect_mark("(")?;
+            let (file, at) = self.name()?;
+            self.expect_mark(")")?;
+            if !self.files.contains_key(&file) {
+                return Err(fail(at, "File status requires a declared DCL-F file"));
+            }
+            if matches!(status, crate::io::Status::Equal) && !self.files[&file].keyed {
+                return Err(fail(
+                    at,
+                    "%EQUAL requires a KEYED file in this input profile",
+                ));
+            }
+            return Ok(Expr {
+                kind: ExprKind::FileStatus { file, status },
+                class: Class::Boolean,
+                span: t.span,
+                depth: 1,
+            });
+        }
         if matches!(t.kind, TokenKind::Word(_))
             && self
                 .tokens
@@ -895,6 +1102,11 @@ fn validate_calls(
                 }
                 if target.as_ref().is_some_and(|t| readonly.contains(t)) {
                     return Err(fail(*span, "CONST cannot be assigned"));
+                }
+            }
+            Statement::Input(i) => {
+                for key in &i.key {
+                    validate_expr(key, program, symbols, readonly)?;
                 }
             }
             Statement::Assign {
