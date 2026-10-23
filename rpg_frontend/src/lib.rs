@@ -7,6 +7,8 @@ mod fixed;
 pub mod io;
 mod lexer;
 pub mod native;
+#[path = "../../libl400/src/compiler/elf.rs"]
+pub mod native_elf;
 mod parser;
 pub mod record_build;
 mod record_c;
@@ -266,6 +268,16 @@ impl Program {
     /// Emit the native Rust module and its exported C entry point.
     pub fn emit_c_module(&self, prefix: &str) -> Result<String, Diagnostic> {
         c_backend::module(self, prefix)
+    }
+    /// Emit an unlinked native program entry using explicit text bindings and
+    /// existing Linux/400 FFI declarations. Does not register or execute a program.
+    pub fn emit_entry_module(
+        &self,
+        prefix: &str,
+        parameters: &[&str],
+        results: &[&str],
+    ) -> Result<String, Diagnostic> {
+        native::entry::emit(self, prefix, parameters, results)
     }
 }
 #[derive(Debug, Clone)]

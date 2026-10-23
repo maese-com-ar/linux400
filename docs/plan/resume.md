@@ -1,5 +1,35 @@
 # Punto de reanudación
 
+## D07CG — entrada RPG y objeto ELF de enlace, 23/10/2026
+
+Base publicada `c71ff4743d2d5c884905ac6d00fc118f2793f305` (D07CF).
+[D07CG](../architecture/D07CG-rpg-entry-object.md) implementa la parte independiente R08/R09/F07 de entrada:
+bindings explícitos de argv/globales y resultados tipados, INZ/defaults,
+validación completa antes del cuerpo y emisión de main que declara las FFI
+existentes. Sin cliente/broker/job/contexto alternativo. `--artifact entry-object`
+produce ELF ET_REL real, sin enlace final ni ejecución; no es *PGM/*MODULE aceptado.
+El predicate de header ELF se comparte moviendo su lógica sin cambios y
+reexportando los mismos nombres; archivo/autoridad/catálogo/versiones intactos.
+
+PASS:231 Rust/8 nuevos,17 controles de objetos y22 del modo archive con callers C
+puros, Clippy/formato. ELF FREE77808/COLUMN82448 bytes x86_64, main y export C
+presentes; cuatro FFI reales sin resolver, sin reemplazos ficticios. Bindings
+puros verifican25.00/18014398509481984.06, orden, límites, defaults y rechazos.
+La fixture inicial sobrepasaba el tope original de almacenamiento CHAR; se
+corrigió sin ampliarlo. No se ejecutó main nuevo/FFI ni runtime instalado.
+
+Próximo hito: miembro catalogado → PDM/SEU compilar/corregir → CALL sin shell.
+Falta enlace real con toolchain/frontend/stdlib/runtime compatibles y validación
+del ELF final/contexto/CPF. Después, adaptar productor input/output y transporte
+de bindings, registro/metadata y despacho; se mantienen desactivados para no
+presentar el relocatable como programa listo. Revisión/autoridad/versión,
+publicación/listados/CALL instalados aún no ejecutados. No hay libl400 provista/
+verificada para ese enlace en las rutas acotadas revisadas, sin afirmar ausencia
+global ni construir una sustituta. F09/cinco archivos intactos sin equivalente,
+PF/LF tipados/atomicidad y Db2/ISO/full/ARM64 pendientes; SLS/TIMI excluidos y
+Code for IBM i/TN5250 futuros fuera del cierre. Misma WIP/PR17 draft/develop;
+sin editar PR/merge/tags/Actions, backups, host/credenciales/permisos o Andrex.
+
 ## D07CF — error, localización y corrección de build RPG, 23/10/2026
 
 Base publicada `6a25ea231d94682067b81c3d86240dc35e81eeff` (D07CE).

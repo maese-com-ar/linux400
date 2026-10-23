@@ -1,6 +1,7 @@
 //! Runtime support for generated native Rust modules. No source/AST evaluation.
 //! This is a versioned Rust module contract, not a stable C/ILE ABI.
 pub mod c;
+pub mod entry;
 mod io;
 mod sql;
 use crate::{

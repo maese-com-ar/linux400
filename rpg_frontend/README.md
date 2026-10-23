@@ -1,5 +1,11 @@
 # Frontend RPG libre y bindings de registros
 
+[D07CG](../docs/architecture/D07CG-rpg-entry-object.md) añade `--artifact entry-object`:
+objeto ELF con entrada y bindings de texto explícitos (`--parameters`, `--results`).
+Reutiliza tipos/INZ y declara las FFI existentes; no reconstruye contexto ni
+registra compiladores. Los objetos se compilan e inspeccionan, sin enlace final,
+ejecución o instalación. El modo archive y su ABI C siguen disponibles.
+
 [D07CF](../docs/architecture/D07CF-rpg-compile-diagnostics.md) conecta los errores
 de `rpg-compile` con el formato de diagnósticos PDM/SEU y la localización del F21
 existente. El circuito reproducible falla, localiza, corrige, construye y llama

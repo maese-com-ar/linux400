@@ -340,6 +340,8 @@ Progreso R09/F07 D07CE (23/10/2026): [driver de compilación nativa](../architec
 
 Progreso R08/F07 D07CF (23/10/2026): [circuito local de diagnóstico y corrección](../architecture/D07CF-rpg-compile-diagnostics.md), formato compatible con el parser PDM/SEU y Enter al error en el F21 existente; fallo real6:7, edición localizada, compilación/caller C y conservación del artefacto ante recompilación inválida.223 frontend/98source_tools y8 pasos reales PASS. No instala RPG ni cierra G07/A03: faltan artefacto/entrada ELF, registro y flujo autenticado de catálogo/revisión/autoridad/CALL; F09 excluido y R16/R17 futuros.
 
+Progreso R08/R09/F07 D07CG (23/10/2026): [entrada y objeto ELF RPG](../architecture/D07CG-rpg-entry-object.md) con argv/resultados explícitos y FFI existentes, sin reconstruir contexto. ELF ET_REL real inspeccionado, no enlazado/ejecutado ni catalogado;231 Rust/17 controles objeto/22 archive PASS. Registro RPG/metadata/PDM permanece desactivado hasta completar productor ELF final/input-output y validar contexto/autoridad/versiones/CALL sin depender de F09 excluido. No cierra G07/A03; R16/R17 futuros.
+
 ### F08 — Experiencia de operación y administración integral
 
 **Trabajo:**

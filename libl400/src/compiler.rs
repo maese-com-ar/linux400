@@ -28,34 +28,8 @@ pub const MAX_NATIVE_MODULE: usize = 16 * 1024 * 1024;
 pub const MAX_NATIVE_MODULES: usize = 8;
 pub const MAX_MODULE_INPUT_BYTES: usize = 64 * 1024 * 1024;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NativeArtifact {
-    Program,
-    Module,
-}
-
-/// Native ELF header sanity only. The linker/loader must validate the rest;
-/// neither this predicate nor a constructor manifest certifies an ABI/signature.
-pub fn native_elf(bytes: &[u8], kind: NativeArtifact) -> bool {
-    let machine = if cfg!(target_arch = "x86_64") {
-        62
-    } else if cfg!(target_arch = "aarch64") {
-        183
-    } else {
-        return false;
-    };
-    bytes.len() >= 64
-        && &bytes[..7] == b"\x7fELF\x02\x01\x01"
-        && u16::from_le_bytes([bytes[18], bytes[19]]) == machine
-        && u32::from_le_bytes(bytes[20..24].try_into().unwrap()) == 1
-        && u16::from_le_bytes([bytes[52], bytes[53]]) == 64
-        && match kind {
-            NativeArtifact::Program => {
-                matches!(u16::from_le_bytes([bytes[16], bytes[17]]), 2 | 3)
-            }
-            NativeArtifact::Module => u16::from_le_bytes([bytes[16], bytes[17]]) == 1,
-        }
-}
+mod elf;
+pub use elf::{NativeArtifact, native_elf};
 
 /// Read a bounded native relocatable without importing file metadata or following
 /// its final symlink. The caller separately supplies catalog authority, if any.
