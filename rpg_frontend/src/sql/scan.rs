@@ -35,6 +35,12 @@ pub(crate) fn advance(mut at: Span, text: &str) -> Span {
 }
 /// Scan one SQL statement, ending only at a semicolon outside quotes/comments.
 pub(crate) fn scan(source: &str, at: Span) -> Result<(Raw, usize), Diagnostic> {
+    scan_terminated(source, at, false)
+}
+pub(crate) fn scan_cobol(source: &str, at: Span) -> Result<(Raw, usize), Diagnostic> {
+    scan_terminated(source, at, true)
+}
+fn scan_terminated(source: &str, at: Span, cobol: bool) -> Result<(Raw, usize), Diagnostic> {
     if let Some(bad) = source
         .bytes()
         .position(|b| !b.is_ascii() || (b < 32 && !b.is_ascii_whitespace()))
@@ -52,14 +58,28 @@ pub(crate) fn scan(source: &str, at: Span) -> Result<(Raw, usize), Diagnostic> {
         let start = i;
         let pos = here;
         let b = bytes[i];
-        if b == b';' {
+        let end_exec = cobol
+            && source
+                .get(i..i + 8)
+                .is_some_and(|s| s.eq_ignore_ascii_case("END-EXEC"))
+            && (i == 0 || bytes[i - 1].is_ascii_whitespace())
+            && !bytes
+                .get(i + 8)
+                .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_');
+        if cobol && b == b';' {
+            return Err(fail(
+                pos,
+                "COBOL SQL uses END-EXEC; multiple SQL statements/semicolons are unsupported",
+            ));
+        }
+        if end_exec || (!cobol && b == b';') {
             return Ok((
                 Raw {
                     text: source[..i].into(),
                     tokens,
                     at,
                 },
-                i + 1,
+                i + if end_exec { 8 } else { 1 },
             ));
         }
         if b.is_ascii_whitespace() {
@@ -199,5 +219,12 @@ pub(crate) fn scan(source: &str, at: Span) -> Result<(Raw, usize), Diagnostic> {
         }
         here = advance(here, &source[start..i]);
     }
-    Err(fail(here, "EXEC SQL requires a terminating semicolon"))
+    Err(fail(
+        here,
+        if cobol {
+            "EXEC SQL requires END-EXEC"
+        } else {
+            "EXEC SQL requires a terminating semicolon"
+        },
+    ))
 }

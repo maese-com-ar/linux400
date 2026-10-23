@@ -218,3 +218,14 @@ produce una página. Pruebas nativas/interpretadas con protocolo SQL sintético,
 no motor real/Db2. Cap4096, errores SQL y límites conservan datos/recursos según
 el contrato. Integración instalada/transacción compartida/SQL real siguen
 pendientes; F09 intacto y excluido.
+
+## Caller COBOL compilado
+
+`cobol::with_cobol(&program, &mut session, |context| ...)` presta el contexto
+COBSQL1 a un entry GnuCOBOL compilado con el puente C del mismo fuente/prefijo.
+No elegir otro programa, retener punteros, reentrar o cambiar de hilo. El caller
+foreign garantiza spans válidos y respeta la ABI local. Report.steps conserva
+Completion/Failure originales; el cuerpo consulta PREFIX-STATUS y SQLSTATE.
+Sin conexiones ni commits/rollback/retry implícitos. [Perfil, ABI, ejemplos y
+pruebas](../docs/architecture/D07BK-cobol-embedded-sql.md). Motor real/Db2 e
+integración instalada pendientes; protocolo sintético calificado en esta tanda.

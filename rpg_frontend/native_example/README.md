@@ -64,3 +64,13 @@ columns comparan registros/páginas/cálculos con el intérprete y diez límites
 los errores conservan coordenadas del fuente físico. Es RPG-COLUMN1 (C fijo y
 sentencias libres limitadas a columnas), sin D tradicional ni RPG fijo general.
 [Perfil y rechazos](../../docs/architecture/D07BJ-rpg-column-frontend.md).
+
+## COBOL SQL opt-in
+
+`cargo test --manifest-path rpg_frontend/native_example/Cargo.toml --offline
+--features cobol-sql-native` compila los dos ejemplos COBSQL1 mediante GnuCOBOL
+y los puentes C generados; enlaza libcob existente y Session en proceso. Requiere
+`cobc`/libcob, cc/ar; admite L400_COBOL_COMPILER/L400_COBOL_LIBDIR. El build normal
+sin ese feature no requiere GnuCOBOL. Control de flujo y decimales COBOL reales,
+SQL de protocolo sintético. [Contrato y pendientes](../../docs/architecture/D07BK-cobol-embedded-sql.md).
+No valida PostgreSQL/Db2 real, integración instalada o F09.

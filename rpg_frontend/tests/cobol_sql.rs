@@ -1,0 +1,179 @@
+use l400_rpg_frontend::{cobol_sql::CobolSqlProgram, sql::HostType};
+use std::{
+    collections::BTreeMap,
+    io::Write,
+    process::{Command, Stdio},
+};
+const SOURCE: &str = include_str!("../examples/sql_hosts.cob");
+fn parse(s: &str) -> CobolSqlProgram {
+    CobolSqlProgram::precompile(s, "CSQL").unwrap()
+}
+#[test]
+fn real_source_preserves_cobol_flow_and_uses_shared_typed_plans() {
+    let p = parse(SOURCE);
+    assert_eq!(p.hosts().len(), 4);
+    assert_eq!(p.sql_program().statements().len(), 2);
+    assert_eq!(
+        p.hosts()[1].kind,
+        HostType::Decimal {
+            precision: 18,
+            scale: 2
+        }
+    );
+    let generated = p.generated_source();
+    assert!(generated.contains("add 0.02 to PRICE end-add"));
+    assert!(!generated.contains("exec sql"));
+    assert!(generated.contains("PERFORM CSQL-STMT-0"));
+    assert!(generated.contains("PROCEDURE DIVISION USING CSQL-CONTEXT."));
+    assert!(p.c_source().contains("memcmp(ctx->contract"));
+}
+#[test]
+fn codec_roundtrip_retains_exact_decimal_char_and_signed_indicator() {
+    let p = parse(SOURCE);
+    let mut f = p.sql_program().host_frame(&BTreeMap::new()).unwrap();
+    f.set("H0", "x';--").unwrap();
+    f.set("H1", "9007199254740992.03").unwrap();
+    f.set("H2", "-32768").unwrap();
+    f.set("H3", "02000").unwrap();
+    let b = p.encode_frame(&f).unwrap();
+    let round = p.decode_frame(&b).unwrap();
+    assert_eq!(round.text("H1").unwrap(), "9007199254740992.03");
+    assert_eq!(round.text("H0").unwrap(), "x';--   ");
+    assert_eq!(round.text("H2").unwrap(), "-32768");
+    let bound = p.sql_program().statements()[1].bind(&round).unwrap();
+    assert_eq!(bound.parameters[0].text, None);
+    assert!(!bound.query.contains("x';--"));
+    let mut bad = b;
+    bad[0] ^= 1;
+    assert!(p.decode_frame(&bad).is_err());
+}
+#[test]
+fn hyphenated_hosts_and_literals_comments_casts_keep_raw_sql() {
+    let s = SOURCE
+        .replace(
+            "select amount into",
+            "select ':END-EXEC;No' || $q$END-EXEC :No;$q$ /* END-EXEC :No */ into",
+        )
+        .replace(
+            "customer=:CUST-ID",
+            "customer=:CUST-ID::text -- END-EXEC :No\n",
+        );
+    let p = parse(&s);
+    let plan = p.sql_program().statements()[0];
+    assert_eq!(plan.parameters().len(), 1);
+    assert!(plan.query().contains("$q$END-EXEC :No;$q$"));
+    assert!(plan.query().contains("::text -- END-EXEC :No"));
+    assert!(plan.line() > 10);
+}
+#[test]
+fn unsupported_resources_are_rejected_without_output() {
+    for sql in [
+        "commit",
+        "rollback",
+        "begin",
+        "declare c cursor for select amount from t",
+        "open c",
+        "fetch c into :PRICE",
+        "close c",
+        "include SQLCA",
+        "whenever sqlerror continue",
+    ] {
+        let s=SOURCE.replacen("select amount into :PRICE :NULL-FLAG\n        from synthetic_orders where customer=:CUST-ID",sql,1);
+        assert!(CobolSqlProgram::precompile(&s, "CSQL").is_err(), "{sql}");
+    }
+}
+#[test]
+fn unsupported_or_ambiguous_storage_and_declared_state_are_rejected() {
+    for (from, to) in [
+        ("01 PRICE", "05 PRICE"),
+        ("comp-3.", "comp-3 value 1."),
+        ("x(8)", "x(256)"),
+        ("s9(16)v9(2)", "s9(31)v9(2)"),
+        ("s9(4) comp-5", "s9(8) comp-5"),
+        ("01 SQLSTATE pic x(5)", "01 SQLSTATE pic x(6)"),
+        ("01 NULL-FLAG", "01 PRICE"),
+        (
+            "working-storage section.",
+            "working-storage section.\ncopy 'no'.",
+        ),
+        ("procedure division.", "procedure division using arg."),
+        (
+            "program-id. COBSQLCASE.",
+            "program-id. COBSQLCASE.\n01 CSQL-WIRE-RECORD pic x(1).",
+        ),
+    ] {
+        assert!(
+            CobolSqlProgram::precompile(&SOURCE.replacen(from, to, 1), "CSQL").is_err(),
+            "{to}"
+        );
+    }
+}
+#[test]
+fn malformed_hosts_sqlstate_targets_and_multiple_statements_are_rejected() {
+    for (from, to) in [
+        (":CUST-ID", ": MISSING"),
+        (":CUST-ID", ":UNKNOWN"),
+        (":CUST-ID", ":CUST-ID OF REC"),
+        (":CUST-ID", ":CUST-ID(1)"),
+        (":PRICE :NULL-FLAG", ":SQLSTATE"),
+        ("end-exec\n    if CSQL", "; end-exec\n    if CSQL"),
+        ("exec sql begin declare section end-exec.", ""),
+        ("end program COBSQLCASE.", ""),
+        (
+            "exec sql\n        select",
+            "exec sql\n        select /* unterminated",
+        ),
+    ] {
+        assert!(
+            CobolSqlProgram::precompile(&SOURCE.replacen(from, to, 1), "CSQL").is_err(),
+            "{to}"
+        );
+    }
+}
+#[test]
+fn prefix_and_source_limits_are_explicit() {
+    for p in ["bad", "CSQL-TOO-LONG-PREFIX", "CSQL_", "0SQL"] {
+        assert!(CobolSqlProgram::precompile(SOURCE, p).is_err(), "{p}");
+    }
+    assert!(
+        CobolSqlProgram::precompile(&format!("{}{}", SOURCE, " ".repeat(65536)), "CSQL").is_err()
+    );
+    assert!(CobolSqlProgram::precompile(&SOURCE.replace("C001", "é001"), "CSQL").is_err());
+}
+#[test]
+fn exact_source_and_prefix_form_bridge_contract() {
+    let p = parse(SOURCE);
+    let q = parse(&format!("{SOURCE}\n*> distinct source\n"));
+    assert_ne!(p.contract(), q.contract());
+    let q = CobolSqlProgram::precompile(&SOURCE.replace("CSQL-STATUS", "OTHER-STATUS"), "OTHER")
+        .unwrap();
+    assert_ne!(p.contract(), q.contract());
+}
+#[test]
+fn cli_generates_complete_source_and_rejects_before_writing() {
+    let run = |input: &str, args: &[&str]| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_cobol-sql"))
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        c.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+        c.wait_with_output().unwrap()
+    };
+    let good = run(SOURCE, &["--prefix", "CSQL", "--part", "cobol"]);
+    assert!(good.status.success());
+    assert_eq!(
+        String::from_utf8(good.stdout).unwrap(),
+        parse(SOURCE).generated_source()
+    );
+    for (input, args) in [
+        (SOURCE, vec!["--prefix", "CSQL", "--part", "other"]),
+        ("not a program", vec!["--prefix", "CSQL", "--part", "c"]),
+    ] {
+        let out = run(input, &args);
+        assert!(!out.status.success());
+        assert!(out.stdout.is_empty());
+    }
+}

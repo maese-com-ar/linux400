@@ -1,4 +1,5 @@
 //! Session dispatch for typed SQL plans. No installed job/catalog/authority context.
+pub mod cobol;
 mod embedded;
 mod resource;
 pub use embedded::{BodyFailure, BodyReport, Embedded, ExecutedInstruction, StepCompletion};

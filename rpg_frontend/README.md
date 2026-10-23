@@ -303,3 +303,14 @@ cargo test --manifest-path rpg_frontend/native_example/Cargo.toml --offline --te
 El fuente de columnas se genera/compila de verdad y produce los mismos registros,
 dos páginas DSPF/PRTF y NET9999999899000000.21 del ejemplo libre. No integra el
 compilador instalado, catálogo/CALL, SQL, jobs/historial/spool ni F09.
+
+## COBOL SQL compilado, perfil explícito COBSQL1
+
+[D07BK](../docs/architecture/D07BK-cobol-embedded-sql.md) añade una entrada
+separada `cobol_sql::CobolSqlProgram` / `cobol-sql --prefix CSQL --part cobol|c`.
+Los ejemplos [SELECT/UPDATE](examples/sql_hosts.cob) e
+[INSERT/DELETE](examples/sql_dml.cob) conservan control de flujo GnuCOBOL real,
+con hosts X/COMP-3/COMP-5, NULL y SQLSTATE sobre Session. Sin cursores,
+transacciones/SQLCA, COPY, arrays o hosts cualificados; límites en el contrato.
+Las pruebas compilan COBOL/C; respuestas SQL sintéticas, sin motor real/Db2,
+catálogo instalado o F09. No completa COBOL SQL general.

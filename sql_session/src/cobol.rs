@@ -1,0 +1,215 @@
+//! Scoped COBSQL1 dispatch for a real compiled COBOL caller. No installed runtime.
+use crate::{Completion, Driver, Failure, Session};
+use l400_rpg_frontend::{cobol_sql::CobolSqlProgram, sql::InstructionKind};
+use std::{
+    ffi::c_void,
+    marker::PhantomData,
+    panic::{AssertUnwindSafe, catch_unwind},
+};
+
+/// C layout shared with generated bridge. Fields cannot be constructed by safe callers.
+#[repr(C)]
+pub struct Context {
+    abi_version: u32,
+    contract: *const u8,
+    contract_length: u32,
+    data: *mut c_void,
+    step: unsafe extern "C" fn(*mut c_void, u32, *mut u8, u32) -> u32,
+}
+/// Borrowed same-thread context, valid only inside `with_cobol`'s closure.
+pub struct NativeContext<'a> {
+    raw: Context,
+    _borrow: PhantomData<&'a mut ()>,
+}
+impl NativeContext<'_> {
+    /// Passing this to foreign code is unsafe: do not retain, transfer threads,
+    /// reenter dispatch, mutate the context, or supply invalid/aliased record spans.
+    pub fn as_ptr(&self) -> *const Context {
+        &self.raw
+    }
+}
+#[derive(Debug)]
+pub struct Step {
+    pub index: usize,
+    pub result: Result<Completion, Failure>,
+}
+#[derive(Debug)]
+pub struct Report<T> {
+    pub returned: T,
+    pub steps: Vec<Step>,
+    /// Bridge/host errors are separate from backend statement results.
+    pub local_errors: Vec<String>,
+}
+struct State<'a, D> {
+    program: &'a CobolSqlProgram,
+    session: &'a mut Session<D>,
+    steps: Vec<Step>,
+    errors: Vec<String>,
+    unavailable: bool,
+}
+/// Uses precisely the supplied session. No connect/commit/rollback/retry/close is
+/// added by the bridge. The callback closure invokes the compiled program's ABI.
+pub fn with_cobol<D: Driver, T>(
+    program: &CobolSqlProgram,
+    session: &mut Session<D>,
+    call: impl FnOnce(&NativeContext<'_>) -> T,
+) -> Report<T> {
+    let contract = program.contract();
+    let mut state = State {
+        program,
+        session,
+        steps: vec![],
+        errors: vec![],
+        unavailable: false,
+    };
+    let context = NativeContext {
+        raw: Context {
+            abi_version: 1,
+            contract: contract.as_ptr(),
+            contract_length: contract.len() as u32,
+            data: (&mut state as *mut State<'_, D>).cast(),
+            step: dispatch::<D>,
+        },
+        _borrow: PhantomData,
+    };
+    let returned = call(&context);
+    Report {
+        returned,
+        steps: state.steps,
+        local_errors: state.errors,
+    }
+}
+unsafe extern "C" fn dispatch<D: Driver>(
+    data: *mut c_void,
+    index: u32,
+    record: *mut u8,
+    length: u32,
+) -> u32 {
+    if data.is_null() {
+        return 3;
+    }
+    // SAFETY: generated bridge forwards the scoped caller-owned context unchanged.
+    let state = unsafe { &mut *data.cast::<State<'_, D>>() };
+    if state.unavailable {
+        return 3;
+    }
+    // A Rust unwind must never cross the C ABI. This is boundary containment,
+    // not a replay or recovery mechanism; the session is unavailable afterward.
+    match catch_unwind(AssertUnwindSafe(|| {
+        step(state, index as usize, record, length as usize)
+    })) {
+        Ok(code) => code,
+        Err(_) => {
+            state.unavailable = true;
+            state.session.usable = false;
+            state.session.cursors.clear();
+            state
+                .errors
+                .push("Rust unwind contained at foreign-call boundary; session unavailable".into());
+            3
+        }
+    }
+}
+fn step<D: Driver>(state: &mut State<'_, D>, index: usize, record: *mut u8, length: usize) -> u32 {
+    let local = |state: &mut State<'_, D>, message: String| {
+        state.errors.push(message);
+        2
+    };
+    if record.is_null() || length != state.program.record().record_len() {
+        return local(state, "Invalid COBSQL1 record span".into());
+    }
+    let instructions = state.program.sql_program().instructions();
+    let Some(instruction) = instructions.get(index) else {
+        return local(state, "Invalid COBSQL1 statement index".into());
+    };
+    let InstructionKind::Statement(plan) = instruction.kind() else {
+        return local(state, "Unsupported COBSQL1 resource instruction".into());
+    };
+    // SAFETY: foreign caller guarantees exclusive writable storage of `length`
+    // bytes, valid for this call; shape is checked above before constructing view.
+    let bytes = unsafe { std::slice::from_raw_parts_mut(record, length) };
+    let mut frame = match state.program.decode_frame(bytes) {
+        Ok(f) => f,
+        Err(e) => return local(state, e.to_string()),
+    };
+    let result = state.session.run(plan, &mut frame);
+    let sqlstate = match &result {
+        Ok(c) => Some(c.state),
+        Err(e) => e.state,
+    };
+    if let Some(s) = sqlstate
+        && let Err(e) = frame.set(state.program.sqlstate_alias(), s.as_str())
+    {
+        state.steps.push(Step { index, result });
+        return local(state, e.to_string());
+    }
+    let output = state.program.encode_frame(&frame);
+    let code = u32::from(result.is_err());
+    state.steps.push(Step { index, result });
+    match output {
+        Ok(output) => {
+            bytes.copy_from_slice(&output);
+            code
+        }
+        Err(e) => {
+            state
+                .errors
+                .push(format!("COBSQL1 output binding after dispatch: {e}"));
+            3
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{HostType, Reply, Request};
+    use std::collections::BTreeMap;
+    struct NoDispatch;
+    impl Driver for NoDispatch {
+        fn backend(&self) -> &str {
+            "no-dispatch"
+        }
+        fn placeholder(&self, _: usize, _: HostType) -> Result<String, Failure> {
+            unreachable!("must not bind malformed record")
+        }
+        fn execute(&mut self, _: Request<'_>) -> Result<Reply, Failure> {
+            unreachable!("must not execute malformed record")
+        }
+    }
+    #[test]
+    fn invalid_record_index_and_signed_indicator_never_dispatch_or_mutate_bytes() {
+        let program = CobolSqlProgram::precompile(
+            include_str!("../../rpg_frontend/examples/sql_hosts.cob"),
+            "CSQL",
+        )
+        .unwrap();
+        let frame = program.sql_program().host_frame(&BTreeMap::new()).unwrap();
+        let original = program.encode_frame(&frame).unwrap();
+        let mut session = Session::new(NoDispatch);
+        let report = with_cobol(&program, &mut session, |c| {
+            let mut bytes = original.clone();
+            bytes[0] ^= 1;
+            let saved = bytes.clone();
+            let invoke = |i, b: &mut [u8]| unsafe {
+                (c.raw.step)(c.raw.data, i, b.as_mut_ptr(), b.len() as u32)
+            };
+            assert_eq!(invoke(0, &mut bytes), 2);
+            assert_eq!(bytes, saved);
+            let mut bytes = original.clone();
+            assert_eq!(invoke(999, &mut bytes), 2);
+            assert_eq!(bytes, original);
+            let mut bytes = original.clone();
+            let field = &program.record().fields()[2];
+            let offset = field.offset();
+            bytes[offset..offset + 2].copy_from_slice(&5u16.to_le_bytes());
+            bytes[offset + 2..offset + 7].copy_from_slice(b"32768");
+            let saved = bytes.clone();
+            assert_eq!(invoke(0, &mut bytes), 2);
+            assert_eq!(bytes, saved);
+        });
+        assert!(report.steps.is_empty());
+        assert_eq!(report.local_errors.len(), 3);
+        assert!(session.is_usable());
+    }
+}

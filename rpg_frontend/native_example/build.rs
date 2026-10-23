@@ -170,6 +170,56 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         objects.push(object);
     }
+    if env::var_os("CARGO_FEATURE_COBOL_SQL_NATIVE").is_some() {
+        for key in [
+            "L400_COBOL_COMPILER",
+            "L400_COBOL_LIBDIR",
+            "COB_CFLAGS",
+            "COB_CONFIG_DIR",
+        ] {
+            println!("cargo:rerun-if-env-changed={key}");
+        }
+        for (name, prefix) in [("sql_hosts", "CSQL"), ("sql_dml", "CSDML")] {
+            let source = root.join(format!("../examples/{name}.cob"));
+            println!("cargo:rerun-if-changed={}", source.display());
+            let program = l400_rpg_frontend::cobol_sql::CobolSqlProgram::precompile(
+                &fs::read_to_string(source)?,
+                prefix,
+            )?;
+            let cobol = output.join(format!("{name}.cob"));
+            let c = output.join(format!("{name}_bridge.c"));
+            fs::write(&cobol, program.generated_source())?;
+            fs::write(&c, program.c_source())?;
+            let cobol_object = output.join(format!("{name}.o"));
+            let bridge_object = output.join(format!("{name}_bridge.o"));
+            let status =
+                Command::new(env::var_os("L400_COBOL_COMPILER").unwrap_or_else(|| "cobc".into()))
+                    .args(["-free", "-Wall", "-Wextra", "-Werror", "-c"])
+                    .arg(cobol)
+                    .arg("-o")
+                    .arg(&cobol_object)
+                    .status()?;
+            if !status.success() {
+                return Err("Generated COBSQL1 fixture compilation failed".into());
+            }
+            let status = Command::new(env::var_os("CC").unwrap_or_else(|| "cc".into()))
+                .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-c"])
+                .arg(c)
+                .arg("-o")
+                .arg(&bridge_object)
+                .status()?;
+            if !status.success() {
+                return Err("Generated COBSQL1 C bridge compilation failed".into());
+            }
+            objects.extend([cobol_object, bridge_object]);
+        }
+        if let Some(dir) = env::var_os("L400_COBOL_LIBDIR") {
+            let dir = PathBuf::from(dir);
+            println!("cargo:rustc-link-search=native={}", dir.display());
+            println!("cargo:rustc-link-arg=-Wl,-rpath,{}", dir.display());
+        }
+        println!("cargo:rustc-link-lib=cob");
+    }
     let status = Command::new(env::var_os("AR").unwrap_or_else(|| "ar".into()))
         .arg("crs")
         .arg(output.join("libl400_rpg_c_fixture.a"))

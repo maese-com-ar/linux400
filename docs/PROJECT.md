@@ -1,3 +1,12 @@
+[D07BK](architecture/D07BK-cobol-embedded-sql.md) añade el primer perfil COBOL SQL:
+precompilación y cuerpo GnuCOBOL real, SELECT INTO/INSERT/UPDATE/DELETE,
+hosts X/COMP-3/COMP-5, NULL/SQLSTATE y Session parametrizada compartida.
+PASS248Rust (138frontend,55sesión,55nativo;19 nuevos), Clippy/formato/core.
+Compilador COBOL/C real y SQL sintético; dos PG live ignorados. Cursores y
+transacciones del frontend COBOL, más tipos, Db2/motor real y binding instalado
+siguen pendientes; no cierra R09/F07/ISO/full. F09 intacto/excluido,
+libxml212/209 sin cambio y XML no calificado.
+
 [D07BJ](architecture/D07BJ-rpg-column-frontend.md) añade el frontend explícito
 RPG-COLUMN1: C fijo y declaraciones/sentencias libres de columnas, coordenadas
 físicas y comprobador/AST/backend existentes. Compilación nativa de registros,

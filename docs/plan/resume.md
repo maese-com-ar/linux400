@@ -1,5 +1,29 @@
 # Punto de reanudación
 
+## D07BK — COBOL SQL compilado, 23/10/2026
+
+Base `f40d22b8d29fc34b2054e527420021a4eb6ec251`, mismo linux400 Codex Cloud.
+[D07BK](../architecture/D07BK-cobol-embedded-sql.md) cubre el primer perfil
+COBOL SQL de R09/F07: precompilador libre, SELECT INTO/INSERT/UPDATE/DELETE,
+X/COMP-3/COMP-5, NULL/SQLSTATE. El cuerpo se compila con GnuCOBOL y despacha
+cada sentencia a la misma Session; contrato/record codec existentes, sin packed
+reinterpretado, ni conexión/commit/rollback/retry implícitos. Errores y estados
+originales, salida por temporales antes de copiar hosts.
+
+PASS248Rust (138frontend,55sesión,55nativo;19 nuevos), Clippy all-targets
+-D warnings/formato/core de tres crates. GnuCOBOL3.2/C11 reales con warnings como
+errores: cálculo exacto9007199254740992.03→.05, NULL/EOF, cuatro operaciones,
+Failure original y rechazo de contrato distinto. SQL usa protocolo sintético;
+dos PG live ignorados. No motor real/Db2/integración instalada/ISO/full.
+Persiste advertencia libxml212/209, XML no validado, sin cambios de bibliotecas.
+
+COBOL SQL general sigue parcial: cursores/transacciones de su frontend, más
+tipos, Db2 y programa instalado pendientes. No inferir RPG D tradicional ante
+fuentes denegadas. F09/cinco archivos intactos y excluidos, sin ejecución ni
+rutas equivalentes. Mismo WIP/PR17 draft/develop, sin editar PR/merge/tags/Actions;
+sin backups nuevos. Sólo limpiar target propio regenerable tras verificar
+publicación, respetando reservas256MiB workspace/512MiB tmp.
+
 ## D07BJ — frontend RPG de columnas, 23/10/2026
 
 Base `fec49106c75424d613bafc31d854662e85af4688`, mismo linux400 Codex Cloud.
