@@ -1,6 +1,7 @@
 //! Compiled-file descriptions and catalog preflight, entirely in memory.
 //! No object publication, runtime, job, filesystem, terminal or spool operations.
 mod manifest;
+mod reference;
 
 pub use l400_format_bindings::{Kind, RecordBinding};
 use std::{

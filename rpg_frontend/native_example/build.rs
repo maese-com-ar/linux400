@@ -1,12 +1,15 @@
 use l400_format_bindings::{Kind, RecordBinding};
-use l400_rpg_frontend::Program;
+use l400_format_file::{Catalog, CompiledFile, FileName};
+use l400_rpg_frontend::{
+    Program,
+    record_build::{Binding, RecordBuild},
+};
 use std::{env, fs, path::PathBuf, process::Command};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").ok_or("Missing manifest directory")?);
     let output = PathBuf::from(env::var_os("OUT_DIR").ok_or("Missing output directory")?);
     for (name, source) in [
-        ("records", root.join("../examples/line_amount.rpgle")),
         ("arithmetic", root.join("fixtures/arithmetic.rpgle")),
         ("conditions", root.join("fixtures/conditions.rpgle")),
         ("overflow", root.join("fixtures/overflow.rpgle")),
@@ -37,9 +40,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ] {
         println!("cargo:rerun-if-changed={}", source.display());
         let program = Program::compile(&fs::read_to_string(source)?)?;
-        let module = if matches!(name, "records" | "arithmetic" | "empty" | "smallint") {
+        let module = if matches!(name, "arithmetic" | "empty" | "smallint") {
             let prefix = match name {
-                "records" => "ordline",
                 "arithmetic" => "ordmath",
                 "smallint" => "ordsmall",
                 _ => "ordempty",
@@ -119,27 +121,45 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let binding = RecordBinding::compile(kind, &fs::read_to_string(source)?, format)?;
         fs::write(output.join(format!("{name}.h")), binding.c_header(name)?)?;
     }
-    let program = Program::compile(&fs::read_to_string(
-        root.join("../examples/line_amount.rpgle"),
-    )?)?;
-    let input = RecordBinding::compile(
+    let source_path = root.join("../examples/line_amount.rpgle");
+    println!("cargo:rerun-if-changed={}", source_path.display());
+    let display = CompiledFile::compile(
+        FileName::new("ORDAPP", "ORDDSP")?,
         Kind::Display,
         &fs::read_to_string(root.join("../../examples/order_entry_memory/display.dds"))?,
-        "ITEM",
     )?;
-    let output_record = RecordBinding::compile(
+    let printer = CompiledFile::compile(
+        FileName::new("ORDAPP", "ORDPRT")?,
         Kind::Printer,
         &fs::read_to_string(root.join("../../examples/order_entry_memory/report.dds"))?,
-        "DETAIL",
     )?;
+    let input = Binding {
+        structure: "Item".into(),
+        reference: display.reference("ITEM")?,
+    };
+    let out = Binding {
+        structure: "Detail".into(),
+        reference: printer.reference("DETAIL")?,
+    };
+    fs::write(output.join("orddsp.format-file"), display.manifest())?;
+    fs::write(output.join("ordprt.format-file"), printer.manifest())?;
+    let catalog = Catalog::new([display, printer])?;
+    let captured = RecordBuild::compile(
+        FileName::new("ORDAPP", "ORDLINE")?,
+        &fs::read_to_string(source_path)?,
+        input,
+        out,
+        &catalog,
+    )?
+    .manifest();
+    fs::write(output.join("ordline.rpg-record-build"), &captured)?;
+    let loaded = RecordBuild::from_manifest(&captured, &catalog)?;
+    fs::write(output.join("records.rs"), loaded.rust_module("ordline")?)?;
     fs::write(
-        output.join("ordline_records.h"),
-        program.c_record_header(
-            "ordline",
-            &program.bind_record("Item", &input)?,
-            &program.bind_record("Detail", &output_record)?,
-        )?,
+        output.join("ordline.h"),
+        loaded.program().c_header("ordline")?,
     )?;
+    fs::write(output.join("ordline_records.h"), loaded.header("ordline")?)?;
     for path in [
         root.join("../include/l400_rpg_v1.h"),
         root.join("../../format_bindings/include/l400_format_v1.h"),

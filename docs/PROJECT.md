@@ -1,3 +1,12 @@
+[D07BM](architecture/D07BM-rpg-format-build-references.md) añade referencias de
+formatos recargables para construir el perfil RPG de registros: fuente exacta,
+DS→formato, DDS reales, CLI capture/check/emit y generación conjunta del módulo/
+header usados por C/COBOL→RPG. PASS292Rust/12nuevos, Clippy/formato/core de cuatro
+crates y script GnuCOBOL/C real:13controles, dos páginas y NET9999999899000000.21.
+Datos en memoria; dos PG live ignorados y SQL sintético. No manifiesto del *PGM
+instalado, identidad/procedencia o aceptación general R08/F07/ISO/full. PostgreSQL
+vigente por D04D; Db2 opcional. F09 y sus cinco archivos intactos/excluidos.
+
 [D07BL](architecture/D07BL-cobol-sql-resources.md) amplía COBOL SQL a COBSQL2:
 DECLARE metadata, cursores forward-only WITHOUT HOLD y transacciones explícitas
 sobre Session/Embedded. NULL/EOF/SQLSTATE, handles devueltos sin cleanup implícito

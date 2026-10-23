@@ -1,5 +1,32 @@
 # Punto de reanudación
 
+## D07BM — referencias de formatos en construcción RPG, 23/10/2026
+
+Base `ee95e142a1180d4b283875cbfe2661a9c1533fcd`, mismo linux400 Codex Cloud.
+[D07BM](../architecture/D07BM-rpg-format-build-references.md) resuelve el faltante
+explícito D07AP/AQ/AR de R08/F07: referencias recargables de formatos en la
+construcción del programa, sin repetir otra ampliación COBOL SQL. RecordBuild
+captura fuente RPG exacta y una entrada/salida DS→LIB/FILE/FORMAT; recompila y
+preflight contra DDS reales antes de emitir módulo/header. La CLI
+rpg-record-build capture/check/emit no emite salida parcial ni abre dependencias
+por rutas inferidas. El build C/COBOL→RPG existente usa el modelo recargado.
+
+PASS292Rust (22format_file,150frontend,55sesión,65nativo;12 nuevos), Clippy
+all-targets -D warnings/formato de cuatro crates, core y script nativo. C/GnuCOBOL
+real,13controles C, mismos registros que el intérprete y dos páginas DSPF/PRTF con
+NET9999999899000000.21/QTY10000000001. Datos en memoria; dos PG live ignorados,
+SQL de regresión sintético, no motor nuevo/ISO/full/instalación. Primer fallo en
+helper de test corregido; libxml212/209 continúa, XML no validado.
+
+No manifiesto de ejecutable/identidad/procedencia ni *PGM instalado: sólo inputs
+de construcción. Perfiles/ABI/límites documentados, dependencia local existente,
+sin crates terceros nuevos. El corte enumera integración/lenguajes/operación
+pendientes. PostgreSQL vigente por D04D, Db2 opcional futuro, no prerrequisito.
+F09/cinco archivos intactos y excluidos, sin persistencia/recuperación equivalente.
+Mismo WIP/PR17 draft/develop, sin editar PR/merge/tags/Actions ni backups nuevos.
+Limpiar sólo target/fixture propios regenerables tras publicación verificada;
+reservas256MiB workspace/512MiB tmp.
+
 ## D07BL — cursores/transacciones COBOL SQL, 23/10/2026
 
 Base `c74218f148f5d40b4e031cdadf2210fdf396f9e8`, mismo linux400 Codex Cloud.

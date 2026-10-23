@@ -19,6 +19,7 @@ l400-prtf = { path = "../../prtf_compiler" }
 l400-dspf = { path = "../../dspf_compiler" }
 
 [build-dependencies]
+l400-format-file = { path = "../../format_file" }
 l400-rpg-frontend = { path = ".." }
 l400-format-bindings = { path = "../../format_bindings" }
 

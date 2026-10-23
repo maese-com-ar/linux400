@@ -80,3 +80,9 @@ DECLARE/OPEN/FETCH/CLOSE, bucle NULL/EOF, controles explícitos y handoff de han
 El mismo feature compila ejemplos de cursor/transacciones y la fixture handoff;
 Session/Embedded usa SQL de protocolo sintético. No transacción PF/LF, motor
 real/Db2 ni F09. [Alcance y resultados](../../docs/architecture/D07BL-cobol-sql-resources.md).
+
+D07BM cambia el origen de records.rs/ordline.h/ordline_records.h: el build captura
+y recarga RecordBuild contra los DDS reales, después emite el módulo/header.
+El script C/COBOL ahora comprueba además la CLI capture/check/emit y headers
+idénticos. Productos regenerables en OUT_DIR/fixture, sin catálogo del servicio.
+[Contrato y alcance](../../docs/architecture/D07BM-rpg-format-build-references.md).

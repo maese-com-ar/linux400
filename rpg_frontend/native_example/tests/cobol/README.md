@@ -35,3 +35,8 @@ COMP-3/ILE compartido ni un endpoint SQL. El aviso heredado libxml212/209 perman
 XML/rootfs/ARM64 y el sistema instalado no están calificados.
 
 [Contrato y evidencia D07BI](../../../../docs/architecture/D07BI-cross-language-record-bridge.md).
+
+D07BM recarga referencias de archivo y fuente mediante RecordBuild. `prepare`
+emite también los dos manifiestos DDS y la descripción de construcción; check.sh
+captura la misma descripción por CLI, la comprueba y compara el header emitido.
+El módulo enlazado se genera desde la descripción recargada, sin código F09.

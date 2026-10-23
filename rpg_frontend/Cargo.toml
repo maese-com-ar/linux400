@@ -8,9 +8,9 @@ publish = false
 [dependencies]
 l400-prtf = { path = "../prtf_compiler" }
 l400-format-bindings = { path = "../format_bindings" }
+l400-format-file = { path = "../format_file" }
 
 [dev-dependencies]
-l400-format-file = { path = "../format_file" }
 l400-dspf = { path = "../dspf_compiler" }
 
 [workspace]

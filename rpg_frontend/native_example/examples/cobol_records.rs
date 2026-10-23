@@ -1,7 +1,11 @@
 //! Independent native COBOL -> generated C record adapter -> native RPG fixture.
 use l400_format_bindings::{Kind, RecordBinding};
+use l400_format_file::{Catalog, CompiledFile, FileName};
 use l400_prtf::{PageSize, ReportPlan, SumBinding, Values};
-use l400_rpg_frontend::Program;
+use l400_rpg_frontend::{
+    Program,
+    record_build::{Binding, RecordBuild},
+};
 use std::{fs, path::Path};
 const SOURCE: &str = include_str!("../../examples/line_amount.rpgle");
 const DISPLAY: &str = include_str!("../../../examples/order_entry_memory/display.dds");
@@ -14,17 +18,36 @@ fn bindings() -> Result<(RecordBinding, RecordBinding)> {
     ))
 }
 fn prepare(dir: &Path) -> Result<()> {
-    let p = Program::compile(SOURCE)?;
     let (i, o) = bindings()?;
+    let display =
+        CompiledFile::compile(FileName::new("ORDAPP", "ORDDSP")?, Kind::Display, DISPLAY)?;
+    let printer =
+        CompiledFile::compile(FileName::new("ORDAPP", "ORDPRT")?, Kind::Printer, PRINTER)?;
+    let input = Binding {
+        structure: "Item".into(),
+        reference: display.reference("ITEM")?,
+    };
+    let output = Binding {
+        structure: "Detail".into(),
+        reference: printer.reference("DETAIL")?,
+    };
+    let display_bytes = display.manifest();
+    let printer_bytes = printer.manifest();
+    let catalog = Catalog::new([display, printer])?;
+    let captured = RecordBuild::compile(
+        FileName::new("ORDAPP", "ORDLINE")?,
+        SOURCE,
+        input,
+        output,
+        &catalog,
+    )?
+    .manifest();
+    let loaded = RecordBuild::from_manifest(&captured, &catalog)?;
     fs::create_dir(dir)?; // A previous fixture is never overwritten.
-    fs::write(
-        dir.join("ordline_records.h"),
-        p.c_record_header(
-            "ordline",
-            &p.bind_record("Item", &i)?,
-            &p.bind_record("Detail", &o)?,
-        )?,
-    )?;
+    fs::write(dir.join("ordline.rpg-record-build"), captured)?;
+    fs::write(dir.join("orddsp.format-file"), display_bytes)?;
+    fs::write(dir.join("ordprt.format-file"), printer_bytes)?;
+    fs::write(dir.join("ordline_records.h"), loaded.header("ordline")?)?;
     for (stem, prefix, binding) in [("item", "ORD-ITEM", &i), ("detail", "ORD-DETAIL", &o)] {
         let copy = binding.cobol_bindings(prefix)?;
         for (part, source) in [

@@ -318,3 +318,14 @@ SQLCA/COPY/arrays/hosts cualificados; límites y nombres en el contrato. Regener
 y recompilar los puentes COBSQL1 para COBSQL2. SQL de pruebas sintético,
 sin motor real/Db2, PF/LF compartido, catálogo instalado o F09; COBOL SQL general
 permanece parcial.
+
+## Construcción con referencias a formatos
+
+[D07BM](../docs/architecture/D07BM-rpg-format-build-references.md) añade
+`record_build::RecordBuild` y `rpg-record-build capture|check|emit`. Captura fuente
+RPG-FREE1 exacta y una referencia de entrada/salida DS→LIB/FILE/FORMAT; recarga
+contra manifiestos DDS reales antes de generar el header y módulo nativos.
+El build del recorrido C/COBOL→RPG ya usa esa descripción recargada. CLI sin
+stdout parcial ante error; sin descubrimiento de rutas, runtime, registro de un
+*PGM o F09. Los formatos/versiones/límites y comandos reproducibles están en el
+contrato; no es un manifiesto de ejecutable ni una firma de procedencia.

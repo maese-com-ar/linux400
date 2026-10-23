@@ -7,6 +7,7 @@ pub mod io;
 mod lexer;
 pub mod native;
 mod parser;
+pub mod record_build;
 mod record_c;
 mod records;
 mod runtime;

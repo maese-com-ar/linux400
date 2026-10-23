@@ -21,3 +21,9 @@ Sólo usa dependencias locales DSPF, PRTF y bindings; no enlaza libl400.
 [Caso nativo COBOL](tests/cobol/README.md): genera bindings desde los registros
 compilados, transforma datos con COMP-3 y carga/renderiza sus resultados mediante
 los modelos DSPF/PRTF. No usa catálogo instalado, jobs o historial.
+
+`FormatReference::manifest` y `Catalog::reference_from_manifest` (D07BM)
+permiten capturar referencias y recargarlas sólo contra un catálogo candidato
+real. El resultado valida el contrato completo antes de ser usado; no representa
+identidad, autoridad o generación de un objeto instalado. [Construcción RPG y
+CLI con referencias](../docs/architecture/D07BM-rpg-format-build-references.md).

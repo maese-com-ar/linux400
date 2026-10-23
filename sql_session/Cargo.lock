@@ -18,6 +18,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "l400-format-file"
+version = "0.1.0"
+dependencies = [
+ "l400-dspf",
+ "l400-format-bindings",
+ "l400-prtf",
+]
+
+[[package]]
 name = "l400-prtf"
 version = "0.1.0"
 
@@ -26,6 +35,7 @@ name = "l400-rpg-frontend"
 version = "0.1.0"
 dependencies = [
  "l400-format-bindings",
+ "l400-format-file",
  "l400-prtf",
 ]
 
