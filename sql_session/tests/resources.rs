@@ -670,3 +670,211 @@ fn fetch_source_output_limit_is_checked_before_advancing_the_cursor() {
     assert_eq!(f.text("N").unwrap(), "7");
     assert_eq!(f.text("Text").unwrap(), "Keep    ");
 }
+
+#[test]
+fn whole_body_assignments_select_and_branches_bind_actual_reached_values() {
+    let p = embedded_program(
+        "Filter=2;exec sql begin;exec sql select n into :N from synthetic where n>=:Filter;if N=4;N*=3;exec sql insert into synthetic values(:N);else;N=99999;exec sql rollback;endif;exec sql commit;",
+    );
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(
+        Idle,
+        vec![
+            ok("Begin", Active),
+            Step(
+                "execute",
+                Active,
+                Ok(Reply::Rows {
+                    columns: 1,
+                    rows: vec![vec![Some("4".into())]],
+                }),
+            ),
+            Step("execute", Active, Ok(Reply::Command { affected_rows: 1 })),
+            ok("Commit", Idle),
+        ],
+    );
+    let mut b = s.bind_program(&p);
+    let report = b.execute_body(&mut f).unwrap();
+    assert_eq!(f.text("N").unwrap(), "12");
+    assert_eq!(
+        report.completed.iter().map(|x| x.index).collect::<Vec<_>>(),
+        [0, 1, 2, 4]
+    );
+    let t = t.borrow();
+    assert_eq!(t.events.len(), 4);
+    assert_eq!(t.events[1].params, [Some("2".into())]);
+    assert_eq!(t.events[2].params, [Some("12".into())]);
+    assert!(t.steps.is_empty());
+}
+#[test]
+fn whole_cursor_body_status_routes_eof_and_retains_explicit_close_commit() {
+    let p =
+        SqlProgram::precompile(include_str!("../../rpg_frontend/examples/sql_body.rpgle")).unwrap();
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(
+        Idle,
+        vec![
+            ok("Begin", Active),
+            ok("open", Active),
+            rows(&[Some("4"), Some("12.50")]),
+            rows(&[Some("5"), None]),
+            Step(
+                "fetch",
+                Active,
+                Ok(Reply::Rows {
+                    columns: 2,
+                    rows: vec![],
+                }),
+            ),
+            ok("close", Active),
+            ok("Commit", Idle),
+        ],
+    );
+    let mut b = s.bind_program(&p);
+    let report = b.execute_body_with_status(&mut f, "state").unwrap();
+    assert_eq!(f.text("N").unwrap(), "5");
+    assert_eq!(f.text("Done").unwrap(), "*ON");
+    assert_eq!(f.text("State").unwrap(), "00000");
+    assert_eq!(f.text("Price").unwrap(), "12.50");
+    assert_eq!(f.text("Total").unwrap(), "25.00");
+    assert_eq!(f.text("NullFlag").unwrap(), "-1");
+    assert_eq!(report.completed.len(), 8);
+    assert_eq!(
+        report.completed[5].completion.sqlstate(),
+        Some(SqlState::NO_DATA)
+    );
+    assert!(b.into_cursors().is_empty());
+    assert_eq!(t.borrow().events.len(), 7);
+    assert!(t.borrow().steps.is_empty());
+}
+
+#[test]
+fn body_sql_failure_preserves_structured_state_prefix_and_requires_explicit_cleanup() {
+    use l400_rpg_frontend::sql::BodyError;
+    let p=SqlProgram::precompile("**free\ndcl-s N int(5);\ndcl-s State char(5) inz('HELLO');\nN=3;\nexec sql begin;\nexec sql insert into synthetic values(:N);\nN=9;exec sql commit;exec sql rollback;").unwrap();
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(
+        Idle,
+        vec![
+            ok("Begin", Active),
+            Step(
+                "execute",
+                Failed,
+                Err(error("23505", Effect::ServerReported)),
+            ),
+            ok("Rollback", Idle),
+        ],
+    );
+    let mut b = s.bind_program(&p);
+    let fail = b.execute_body_with_status(&mut f, "State").unwrap_err();
+    let BodyError::Sql {
+        line,
+        column,
+        error,
+    } = fail.cause
+    else {
+        panic!()
+    };
+    assert_eq!((line, column), (6, 10));
+    assert_eq!(error.state.unwrap().as_str(), "23505");
+    assert_eq!(fail.completed.len(), 1);
+    assert_eq!(f.text("State").unwrap(), "23505");
+    assert_eq!(f.text("N").unwrap(), "3");
+    assert_eq!(t.borrow().events.len(), 2);
+    b.step(3, &mut f).unwrap();
+    assert_eq!(t.borrow().events.len(), 3);
+}
+#[test]
+fn local_body_error_after_sql_keeps_frame_and_does_not_end_transaction() {
+    use l400_rpg_frontend::sql::BodyError;
+    let p = embedded_program("exec sql begin;N=3;N=99999;exec sql commit;exec sql rollback;");
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(Idle, vec![ok("Begin", Active), ok("Rollback", Idle)]);
+    let mut b = s.bind_program(&p);
+    let failure = b.execute_body(&mut f).unwrap_err();
+    assert!(matches!(failure.cause, BodyError::Rpg(_)));
+    assert_eq!(failure.completed.len(), 1);
+    assert_eq!(f.text("N").unwrap(), "3");
+    assert_eq!(t.borrow().state, Active);
+    assert_eq!(t.borrow().events.len(), 1);
+    b.step(2, &mut f).unwrap();
+    assert_eq!(t.borrow().events.len(), 2);
+}
+#[test]
+fn status_binding_is_opt_in_typed_preflight_and_does_not_invent_unknown_codes() {
+    let p = SqlProgram::precompile("**free\ndcl-s State char(5) inz('HELLO');\nexec sql commit;")
+        .unwrap();
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(Active, vec![ok("Commit", Idle)]);
+    s.bind_program(&p).execute_body(&mut f).unwrap();
+    assert_eq!(f.text("State").unwrap(), "HELLO");
+    assert_eq!(t.borrow().events.len(), 1);
+    for decl in [
+        "dcl-s State char(4);",
+        "dcl-s State int(5);",
+        "dcl-s Other char(5);",
+    ] {
+        let p = SqlProgram::precompile(&format!("**free\n{decl}\nexec sql begin;")).unwrap();
+        let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+        let (mut s, t) = fixture(Idle, vec![]);
+        assert!(
+            s.bind_program(&p)
+                .execute_body_with_status(&mut f, "State")
+                .is_err()
+        );
+        assert!(t.borrow().events.is_empty());
+    }
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(
+        Active,
+        vec![Step(
+            "Commit",
+            Unknown,
+            Err(Failure::new(
+                None,
+                Origin::Transport,
+                Effect::Unknown,
+                "No structured code",
+            )),
+        )],
+    );
+    let mut b = s.bind_program(&p);
+    let failure = b.execute_body_with_status(&mut f, "State").unwrap_err();
+    assert!(matches!(
+        failure.cause,
+        l400_rpg_frontend::sql::BodyError::Sql {
+            error: Failure { state: None, .. },
+            ..
+        }
+    ));
+    assert_eq!(f.text("State").unwrap(), "HELLO");
+    assert_eq!(b.step(0, &mut f).unwrap_err().effect, Effect::NotSent);
+    assert_eq!(t.borrow().events.len(), 1);
+}
+#[test]
+fn declaration_metadata_does_not_overwrite_sqlstate_and_unreached_sql_is_skipped() {
+    let p=SqlProgram::precompile("**free\ndcl-s State char(5) inz('HELLO');\ndcl-s Flag ind;\nexec sql declare c cursor for select 1;if Flag;exec sql open c;else;Flag=*on;endif;").unwrap();
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(Idle, vec![]);
+    let report = s
+        .bind_program(&p)
+        .execute_body_with_status(&mut f, "State")
+        .unwrap();
+    assert_eq!(report.completed.len(), 1);
+    assert_eq!(f.text("State").unwrap(), "HELLO");
+    assert_eq!(f.text("Flag").unwrap(), "*ON");
+    assert!(t.borrow().events.is_empty());
+}
+#[test]
+fn sqlstate_output_cannot_alias_into_data_and_schema_error_precedes_body_effects() {
+    let p=SqlProgram::precompile("**free\ndcl-s State char(5) inz('HELLO');\ndcl-s N int(5);\nN=4;exec sql select 'hello' into :State;").unwrap();
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(Idle, vec![]);
+    assert!(
+        s.bind_program(&p)
+            .execute_body_with_status(&mut f, "State")
+            .is_err()
+    );
+    assert_eq!(f.text("N").unwrap(), "0");
+    assert!(t.borrow().events.is_empty());
+}

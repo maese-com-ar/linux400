@@ -1,10 +1,11 @@
-//! One explicit precompiled instruction per call. Never an RPG program executor.
+//! Explicit instruction dispatch and supported RPG body execution on one Session.
 use crate::{
     Completion, Cursor, Driver, Effect, Failure, Origin, Session, SqlState, Transaction,
     TransactionCompletion,
 };
 use l400_rpg_frontend::sql::{
-    HostFrame, InstructionKind as I, SqlInstruction, SqlPlan, SqlProgram, TransactionControl as T,
+    BodyError, HostFrame, InstructionKind as I, SqlInstruction, SqlPlan, SqlProgram,
+    TransactionControl as T,
 };
 use std::collections::BTreeMap;
 #[derive(Debug, Clone)]
@@ -21,11 +22,50 @@ pub enum StepCompletion {
     Closed(Completion),
     Transaction(TransactionCompletion),
 }
+impl StepCompletion {
+    /// DECLARE is metadata, not a dispatched SQL operation or new SQLSTATE.
+    pub fn sqlstate(&self) -> Option<SqlState> {
+        match self {
+            Self::Declared { .. } => None,
+            Self::Statement(c) | Self::Fetched(c) | Self::Closed(c) => Some(c.state),
+            Self::Transaction(c) => Some(c.state),
+            Self::Opened { .. } => Some(SqlState::SUCCESS),
+        }
+    }
+}
+#[derive(Debug, Clone)]
+pub struct ExecutedInstruction {
+    pub index: usize,
+    pub line: usize,
+    pub column: usize,
+    pub completion: StepCompletion,
+}
+#[derive(Debug, Clone)]
+pub struct BodyReport {
+    pub completed: Vec<ExecutedInstruction>,
+}
+#[derive(Debug, Clone)]
+pub struct BodyFailure {
+    pub cause: BodyError<Failure>,
+    /// Successful reached instructions only; the failing instruction is in cause.
+    pub completed: Vec<ExecutedInstruction>,
+}
+impl std::fmt::Display for BodyFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.cause.fmt(f)
+    }
+}
+impl std::error::Error for BodyFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.cause)
+    }
+}
 /// Holds the name-to-handle mapping while borrowing the same physical session.
-/// SQL instructions are in lexical order, not evaluated RPG control flow.
+/// step uses lexical indices; execute_body follows the typed RPG control flow.
 pub struct Embedded<'a, D> {
     session: &'a mut Session<D>,
     instructions: Vec<SqlInstruction>,
+    program: SqlProgram,
     declarations: BTreeMap<String, SqlPlan>,
     open: BTreeMap<String, Cursor>,
 }
@@ -43,6 +83,7 @@ impl<D: Driver> Session<D> {
         Embedded {
             session: self,
             instructions,
+            program: program.clone(),
             declarations,
             open: BTreeMap::new(),
         }
@@ -52,8 +93,20 @@ impl<D: Driver> Embedded<'_, D> {
     /// Caller chooses the instruction and handles SQLSTATE/error/02000. Does not
     /// advance a program counter, execute RPG assignments, branches, or retry.
     pub fn step(&mut self, index: usize, frame: &mut HostFrame) -> Result<StepCompletion, Failure> {
+        let instruction = self.instructions.get(index).cloned().ok_or_else(|| {
+            let mut e = local(SqlState::ARGUMENT, "Instruction index out of range");
+            e.backend = Some(self.session.backend().into());
+            e
+        })?;
+        self.dispatch(&instruction, frame)
+    }
+    fn dispatch(
+        &mut self,
+        instruction: &SqlInstruction,
+        frame: &mut HostFrame,
+    ) -> Result<StepCompletion, Failure> {
         self.prune();
-        let result = self.step_inner(index, frame);
+        let result = self.dispatch_inner(instruction, frame);
         self.prune();
         result.map_err(|mut e| {
             e.backend = Some(self.session.backend().into());
@@ -63,16 +116,11 @@ impl<D: Driver> Embedded<'_, D> {
     fn prune(&mut self) {
         self.open.retain(|_, c| self.session.has_cursor(c));
     }
-    fn step_inner(
+    fn dispatch_inner(
         &mut self,
-        index: usize,
+        instruction: &SqlInstruction,
         frame: &mut HostFrame,
     ) -> Result<StepCompletion, Failure> {
-        let instruction = self
-            .instructions
-            .get(index)
-            .ok_or_else(|| local(SqlState::ARGUMENT, "Instruction index out of range"))?
-            .clone();
         match instruction.kind() {
             I::Statement(plan) => self.session.run(plan, frame).map(StepCompletion::Statement),
             I::DeclareCursor { name, .. } => Ok(StepCompletion::Declared { name: name.clone() }),
@@ -121,6 +169,95 @@ impl<D: Driver> Embedded<'_, D> {
                 self.open.remove(name);
                 Ok(StepCompletion::Closed(completion))
             }
+        }
+    }
+    /// Execute the supported RPG body, dispatching only SQL reached by its
+    /// assignments/IF control flow. Stops at first error, retaining frame/resources.
+    pub fn execute_body(&mut self, frame: &mut HostFrame) -> Result<BodyReport, BodyFailure> {
+        self.execute_body_inner(frame, None)
+    }
+    /// Opt in to a declared CHAR(5) diagnostic output. No variable is synthesized.
+    /// Unknown server SQLSTATE stays absent in Failure and leaves this host intact.
+    pub fn execute_body_with_status(
+        &mut self,
+        frame: &mut HostFrame,
+        sqlstate_host: &str,
+    ) -> Result<BodyReport, BodyFailure> {
+        self.execute_body_inner(frame, Some(sqlstate_host))
+    }
+    fn execute_body_inner(
+        &mut self,
+        frame: &mut HostFrame,
+        status_host: Option<&str>,
+    ) -> Result<BodyReport, BodyFailure> {
+        if let Some(host) = status_host {
+            frame
+                .validate_sqlstate_host(host)
+                .map_err(|d| BodyFailure {
+                    cause: BodyError::Rpg(d),
+                    completed: vec![],
+                })?;
+            for instruction in &self.instructions {
+                let targets = match instruction.kind() {
+                    I::Statement(plan) => plan.targets(),
+                    I::FetchCursor { output, .. } => output.targets(),
+                    _ => &[],
+                };
+                if targets
+                    .iter()
+                    .any(|target| target.name.eq_ignore_ascii_case(host))
+                {
+                    return Err(BodyFailure {
+                        cause: BodyError::Rpg(l400_rpg_frontend::Diagnostic {
+                            line: instruction.line(),
+                            column: instruction.column(),
+                            message: "Explicit SQLSTATE host cannot also be an INTO data target"
+                                .into(),
+                        }),
+                        completed: vec![],
+                    });
+                }
+            }
+        }
+        let program = self.program.clone();
+        let mut completed = vec![];
+        let result = program.execute_with(frame, |instruction, frame| {
+            let index = self
+                .instructions
+                .iter()
+                .position(|s| s.line() == instruction.line() && s.column() == instruction.column())
+                .ok_or_else(|| {
+                    local(
+                        SqlState::ARGUMENT,
+                        "Instruction is not part of this program binding",
+                    )
+                })?;
+            let result = self.dispatch(instruction, frame);
+            let state = match &result {
+                Ok(c) => c.sqlstate(),
+                Err(e) => e.state,
+            };
+            if let (Some(host), Some(state)) = (status_host, state) {
+                frame.set(host, state.as_str()).map_err(|d| {
+                    Failure::new(
+                        Some(SqlState::DATA),
+                        Origin::HostBinding,
+                        Effect::Completed,
+                        d.to_string(),
+                    )
+                })?;
+            }
+            completed.push(ExecutedInstruction {
+                index,
+                line: instruction.line(),
+                column: instruction.column(),
+                completion: result?,
+            });
+            Ok(())
+        });
+        match result {
+            Ok(()) => Ok(BodyReport { completed }),
+            Err(cause) => Err(BodyFailure { cause, completed }),
         }
     }
     /// Explicit handoff of handles, e.g. before releasing this program binding.

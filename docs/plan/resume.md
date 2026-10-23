@@ -1,5 +1,31 @@
 # Punto de reanudación
 
+## D07AZ — Cuerpo RPG con SQL sobre Session, 23/10/2026
+
+Base `9b8d04ef4a92fc3d0991b378c0ab86f9b4d0f2c8`, mismo Cloud.
+[D07AZ](../architecture/D07AZ-rpg-sql-body.md) añade execute_with al frontend y
+execute_body a Embedded. Reutiliza el intérprete de asignaciones/IF/decimales
+exactos y despacha sólo SQL alcanzado por esas ramas. BodyReport/BodyFailure
+conservan ubicación, índices/prefijo y causa original; frame y recursos no se
+revierten ni cierran automáticamente. Guardas de ejecución ordinaria/nativo
+SQL permanecen. Validación de esquema antes del cuerpo y tras callback exitoso.
+
+SQLSTATE sólo se asigna si el caller pide execute_body_with_status sobre CHAR(5)
+declarado sin alias INTO; DECLARE no lo cambia y código ausente conserva None.
+El ejemplo sql_body.rpgle completo produce Total25.00, mantiene Price12.50 con
+NULL y decide Done=*ON por 02000, antes de CLOSE/COMMIT explícitos en el fuente.
+Respuestas SQL son fixtures de contrato; no motor. PASS:97 tests (52 frontend,
+45 sesión;13 nuevos), Clippy/formato/check default. Dos PG live ignorados; no
+búsquedas de endpoint, conexión, nuevas credenciales o bibliotecas host.
+
+Ahora se ejecuta todo el cuerpo del perfil interpretado existente; RPG completo,
+bucles/procedimientos/I/O, emisión nativa SQL y conexión del job siguen pendientes.
+Falta calificación del motor sintético autorizado y PF/LF/SQL/aislamiento/locks;
+Db2 no validado. Esos límites no equivalen todos al bloqueo F09. No entrar al
+código/ensayo excluido ni afirmar aceptación instalada/ISO/full/ARM64. Cinco
+archivos F09 intactos; aviso XML/libxml heredado sin cambios. Publicación de la
+misma WIP con SHA verificado, PR intacto, sin merge/tags/CI externo/backups nuevos.
+
 ## D07AY — Sintaxis EXEC SQL y enlace explícito, 23/10/2026
 
 Base `52438d85ac890f057f4e64fe46ca76c9e481a3bb`, mismo Cloud.

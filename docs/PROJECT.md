@@ -1,3 +1,11 @@
+[D07AZ](architecture/D07AZ-rpg-sql-body.md) ejecuta el cuerpo interpretado del
+perfil RPG existente con EXEC SQL sobre Session: asignaciones/IF reales, sólo
+SQL alcanzado y errores con ubicación/prefijo conservado. SQLSTATE CHAR(5) opt-in
+permite decidir por EOF sin crear variables o control transaccional implícitos.
+Ejemplo: Total25.00, NULL y EOF mediante bindings reales y respuestas sintéticas.
+PASS:97 tests (13 nuevos), Clippy/formato/check default; dos live ignorados.
+NO motor real, Db2, nativo SQL o job instalado calificado; F09 intacto.
+
 [D07AY](architecture/D07AY-rpg-exec-resources.md) añade sintaxis EXEC SQL de
 cursores/transacciones y enlace a la sesión por instrucción explícita. DECLARE
 sin despacho, OPEN con parámetros y FETCH INTO tipado, sin ejecutar ramas o

@@ -169,7 +169,7 @@ impl BoundStatement {
 /// A typed initialized host snapshot. It does not run any RPG/SQL statements.
 #[derive(Debug, Clone)]
 pub struct HostFrame {
-    inner: Execution,
+    pub(crate) inner: Execution,
 }
 impl HostFrame {
     pub fn text(&self, name: &str) -> Result<String, Diagnostic> {
@@ -186,11 +186,60 @@ impl HostFrame {
         self.inner.values.insert(name, value);
         Ok(())
     }
+    /// Validate an explicit diagnostic output binding; never creates a variable.
+    pub fn validate_sqlstate_host(&self, name: &str) -> Result<(), Diagnostic> {
+        let name =
+            normalize(name).ok_or_else(|| fail(Span::START, "Invalid SQLSTATE host name"))?;
+        if !self
+            .inner
+            .symbols
+            .get(&name)
+            .is_some_and(|s| s.kind == Type::Character(5))
+        {
+            return Err(fail(
+                Span::START,
+                "Explicit SQLSTATE host requires a declared CHAR(5)",
+            ));
+        }
+        Ok(())
+    }
     pub fn encode_record(&self, adapter: &crate::RecordAdapter) -> Result<Vec<u8>, Diagnostic> {
         self.inner.encode_record(adapter)
     }
 }
-/// Parsed SQL plans and host declarations; intentionally no execute/native API.
+/// Body execution stops at the first local or dispatched SQL error. The caller
+/// retains its frame; no transaction, retry or rollback is added by this layer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BodyError<E> {
+    Rpg(Diagnostic),
+    Sql {
+        line: usize,
+        column: usize,
+        error: E,
+    },
+}
+impl<E: std::fmt::Display> std::fmt::Display for BodyError<E> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Rpg(e) => e.fmt(f),
+            Self::Sql {
+                line,
+                column,
+                error,
+            } => write!(f, "RPG SQL line {line}, column {column}: {error}"),
+        }
+    }
+}
+impl<E: std::error::Error + 'static> std::error::Error for BodyError<E> {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Rpg(e) => Some(e),
+            Self::Sql { error, .. } => Some(error),
+        }
+    }
+}
+/// Parsed SQL and host declarations. Body execution requires an explicit SQL
+/// dispatcher; native SQL emission and ordinary execution remain unavailable.
 #[derive(Debug, Clone)]
 pub struct SqlProgram {
     program: Program,
@@ -228,6 +277,16 @@ impl SqlProgram {
                 values,
             },
         })
+    }
+    /// Execute the entire supported RPG body with an explicit dispatcher for
+    /// every SQL instruction reached by its control flow. Does not open a driver
+    /// or handle SQL errors automatically. Frame schema is checked before effects.
+    pub fn execute_with<E>(
+        &self,
+        frame: &mut HostFrame,
+        mut dispatch: impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
+    ) -> Result<(), BodyError<E>> {
+        crate::runtime::execute_sql(&self.program, frame, &mut dispatch)
     }
     pub fn bind_record(
         &self,

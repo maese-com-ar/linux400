@@ -1,3 +1,4 @@
+use crate::sql::{BodyError, HostFrame, SqlInstruction};
 use crate::{
     Diagnostic, Execution, Expr, ExprKind, Number, Program, Span, Statement, Type, Value, fail,
     normalize,
@@ -260,18 +261,21 @@ fn eval(expr: &Expr, values: &BTreeMap<String, Value>) -> Result<Value, Diagnost
         }
     }
 }
-fn run(
+fn run<E>(
     body: &[Statement],
     program: &Program,
-    values: &mut BTreeMap<String, Value>,
-) -> Result<(), Diagnostic> {
+    frame: &mut HostFrame,
+    dispatch: &mut impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
+) -> Result<(), BodyError<E>> {
     for statement in body {
         match statement {
-            Statement::Sql(plan) => {
-                return Err(fail(
-                    plan.span(),
-                    "SQL execution is not connected; this API cannot run precompiled SQL",
-                ));
+            Statement::Sql(instruction) => {
+                dispatch(instruction, frame).map_err(|error| BodyError::Sql {
+                    line: instruction.line(),
+                    column: instruction.column(),
+                    error,
+                })?;
+                validate_frame(program, frame).map_err(BodyError::Rpg)?;
             }
             Statement::Assign {
                 name,
@@ -279,26 +283,60 @@ fn run(
                 value,
                 span,
             } => {
-                let mut result = eval(value, values)?;
-                if *op != "=" {
-                    let (Value::Number(a), Value::Number(b)) = (values[name].clone(), result)
-                    else {
-                        return Err(fail(*span, "Compound assignment requires numbers"));
-                    };
-                    result = Value::Number(arithmetic(&op[..1], a, b, *span)?);
-                }
-                let result = coerce(program.symbols[name].kind, result, *span)?;
-                values.insert(name.clone(), result);
+                let calculate = (|| {
+                    let mut result = eval(value, &frame.inner.values)?;
+                    if *op != "=" {
+                        let (Value::Number(a), Value::Number(b)) =
+                            (frame.inner.values[name].clone(), result)
+                        else {
+                            return Err(fail(*span, "Compound assignment requires numbers"));
+                        };
+                        result = Value::Number(arithmetic(&op[..1], a, b, *span)?);
+                    }
+                    coerce(program.symbols[name].kind, result, *span)
+                })();
+                let result = calculate.map_err(BodyError::Rpg)?;
+                frame.inner.values.insert(name.clone(), result);
             }
             Statement::If { condition, yes, no } => {
-                let Value::Boolean(test) = eval(condition, values)? else {
-                    return Err(fail(condition.span, "IF requires an indicator"));
+                let Value::Boolean(test) =
+                    eval(condition, &frame.inner.values).map_err(BodyError::Rpg)?
+                else {
+                    return Err(BodyError::Rpg(fail(
+                        condition.span,
+                        "IF requires an indicator",
+                    )));
                 };
-                run(if test { yes } else { no }, program, values)?;
+                run(if test { yes } else { no }, program, frame, dispatch)?;
             }
         }
     }
     Ok(())
+}
+fn validate_frame(program: &Program, frame: &HostFrame) -> Result<(), Diagnostic> {
+    if program.symbols.len() != frame.inner.symbols.len()
+        || !program.symbols.iter().all(|(name, s)| {
+            frame
+                .inner
+                .symbols
+                .get(name)
+                .is_some_and(|f| f.kind == s.kind)
+        })
+    {
+        return Err(fail(
+            Span::START,
+            "Host frame does not match the complete program declarations",
+        ));
+    }
+    Ok(())
+}
+pub(crate) fn execute_sql<E>(
+    program: &Program,
+    frame: &mut HostFrame,
+    dispatch: &mut impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
+) -> Result<(), BodyError<E>> {
+    validate_frame(program, frame).map_err(BodyError::Rpg)?;
+    run(&program.body, program, frame, dispatch)
 }
 pub(crate) fn initialize(
     program: &Program,
@@ -334,10 +372,21 @@ pub(crate) fn execute(
             "SQL execution is not connected; cannot execute a precompiled program",
         ));
     }
-    let mut values = initialize(program, inputs)?;
-    run(&program.body, program, &mut values)?;
-    Ok(Execution {
-        symbols: program.symbols.clone(),
-        values,
-    })
+    let mut frame = HostFrame {
+        inner: Execution {
+            symbols: program.symbols.clone(),
+            values: initialize(program, inputs)?,
+        },
+    };
+    let mut disconnected =
+        |instruction: &SqlInstruction, _: &mut HostFrame| -> Result<(), Diagnostic> {
+            Err(fail(
+                instruction.span(),
+                "SQL execution is not connected; ordinary execution cannot dispatch SQL",
+            ))
+        };
+    run(&program.body, program, &mut frame, &mut disconnected).map_err(|e| match e {
+        BodyError::Rpg(e) | BodyError::Sql { error: e, .. } => e,
+    })?;
+    Ok(frame.inner)
 }

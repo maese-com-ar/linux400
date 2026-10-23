@@ -77,3 +77,15 @@ contrato de sesión. El caller elige un step; no se ejecuta automáticamente el
 cuerpo RPG ni sus IF/asignaciones. Las guardas impiden intérprete/nativo parcial.
 Las pruebas son de parsing, binding y protocolo en proceso, no ejecución en motor
 real ni job instalado. Db2 pendiente y F09 excluido, sin cambios de bibliotecas.
+
+[D07AZ](../docs/architecture/D07AZ-rpg-sql-body.md) permite interpretar el cuerpo
+completo del perfil actual con SQL, asignaciones e IF/ELSE reales. execute_with
+requiere un dispatcher explícito y ejecuta sólo SQL alcanzado por las ramas;
+no abre conexiones ni añade control transaccional. Conserva el frame al fallar y
+distingue BodyError RPG/SQL con ubicación. Program::execute ordinario y la emisión
+nativa mantienen la guarda contra SQL; el nuevo recorrido no agrega RPG completo,
+bucles, I/O de archivos ni código nativo SQL.
+
+El ejemplo [sql_body.rpgle](examples/sql_body.rpgle) se ejecuta en proceso mediante
+Session::bind_program/execute_body_with_status. Con respuestas de protocolo
+sintéticas comprueba Total25.00, NULL y EOF; no prueba ejecución de un motor real.

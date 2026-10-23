@@ -102,3 +102,32 @@ se usan handles explícitos sin Embedded.
 
 Calificación: contrato y modelo en proceso; no hay motor real probado en este
 incremento. Las pruebas live continúan ignoradas y no se busca otro endpoint.
+
+## Cuerpo RPG interpretado con SQL
+
+[D07AZ](../docs/architecture/D07AZ-rpg-sql-body.md) añade el recorrido completo
+del perfil soportado, incluyendo asignaciones/IF y sólo las órdenes SQL alcanzadas:
+
+```rust,ignore
+let program = SqlProgram::precompile(include_str!("../rpg_frontend/examples/sql_body.rpgle"))?;
+let mut frame = program.host_frame(&BTreeMap::new())?;
+let mut binding = session.bind_program(&program);
+let report = binding.execute_body_with_status(&mut frame, "State")?;
+assert_eq!(frame.text("Total")?, "25.00");
+// El fuente contiene BEGIN, OPEN, FETCH, CLOSE y COMMIT explícitos.
+```
+
+El ejemplo presupone un driver autorizado que entrega las filas del fuente; en
+esta calificación sólo se usaron respuestas sintéticas de contrato. No se ejecutó
+SQL real. execute_body sin sufijo mantiene SQLSTATE sólo en los resultados;
+with_status requiere CHAR(5) declarado y reservado como salida diagnóstica, sin
+alias INTO. DECLARE no lo modifica y un SQLSTATE desconocido no se inventa.
+
+BodyReport y BodyFailure conservan el prefijo de instrucciones completadas; el
+segundo contiene error RPG o Failure SQL original con línea/columna. El frame
+queda en manos del caller y las variables anteriores al fallo se conservan.
+No hay retry, rollback o cierre automático. Un nuevo intento de ejecutar un
+cuerpo es otra petición explícita; no usarlo como replay de efectos inciertos.
+El caller puede elegir un step ROLLBACK presente en el fuente o tomar los handles
+con into_cursors para su gestión explícita. Programas nativos SQL, motor real,
+Db2 e integración instalada siguen pendientes; F09 permanece excluido.
