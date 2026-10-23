@@ -1,5 +1,31 @@
 # Punto de reanudación
 
+## D07BZ — cierre local multifuente y revisión/build, 23/10/2026
+
+Base `55166211281e0cd7155c4da302bc4967e3cad0ab`, mismo linux400 Codex Cloud.
+[D07BZ](../architecture/D07BZ-build-source-navigation.md) cierra los dos pendientes
+independientes: recibo L400BUILD1 de inputs/outputs explícitos con SHA256 y revisión
+canónica, más navegador multifuente de snapshots/aliases sellados. Misma
+infraestructura GCC/RecordBuild/Ratatui; API/CLI build-references y widget real,
+sin ABI general, paths inferidos, ejecución instalada o autoridad supuesta.
+Cada salto/vuelta verifica el conjunto completo, incluyendo outputs y dependencias.
+
+PASS:89Rust/17nuevas, Clippy/formato/sintaxis. Integración con compiladores reales:
+22archivos, recibo4165bytes,850filas/217mapeadas/633no disponibles/0inválidas;
+HEADER378:14→CGEN141:11→vuelta, Frame real. Python/hashlib confirma22digests y revisión;
+negativos source/header/output/dependency/incomplete/unmapped pasan. Regresión
+reproduce/corrige nodo global confundido con static; filtro conserva declaración.
+sha2=0.11.1 estable verificado, siete paquetes nuevos del lock desde caché con
+checksums;0descargas/sin upgrades ajenos. No ejecución de caller/runtime.
+
+R08 consolidado: componentes locales de referencias/revisión/build y debugger puro
+cubiertos en sus contratos. Faltan driver/selección de objeto/versión/autoridad
+instalados, depuración nativa/SQL/I/O y contratos generales COBOL/C/ILE. G07 sigue
+abierto; los componentes no prueban flujo catalogado completo, PF/SQL/spool ni
+aceptación instalada. F09/cinco archivos intactos sin equivalente; fuentes denegadas
+sin reintento, SLS/TIMI excluidos, Db2 e ISO/full pendientes. Misma WIP/PR17
+draft/develop, sin PR edits/merge/tags/Actions/credenciales/host ni backups.
+
 ## D07BY — referencias fuente/prototipos nativos, 23/10/2026
 
 Base `b03c10c482a55a1309214707234d13307af993e6`, mismo linux400 Codex Cloud.

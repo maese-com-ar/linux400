@@ -1,3 +1,16 @@
+[D07BZ](architecture/D07BZ-build-source-navigation.md) cierra navegación multifuente
+con snapshots/revisión y asociación verificable de inputs/outputs explícitos:
+L400BUILD1/SHA256, verificación completa antes de salto/vuelta, CLI y Frame real.
+PASS:89Rust/17nuevas, Clippy/formato/sintaxis; compiladores reales/RecordBuild,
+22archivos/850filas/217mapeadas/633no disponibles. HEADER378:14→CGEN141:11→vuelta;
+Python/hashlib verifica digests y revisión; cambios/missing/unmapped rechazados.
+Regresión de función global clasificada como static corregida. Los dos componentes
+locales están cubiertos; R08/G07 siguen parciales: integración/autoridad/revisión
+instaladas, debugger nativo/SQL/I/O y ABI/prototipos generales pendientes. Sin
+causalidad de build/autoridad/cierre de headers sistema ni runtime aceptados.
+F09 intacto sin equivalente, fuentes denegadas sin reintento, SLS/TIMI excluidos,
+Db2/ISO/full pendientes; sin aceptación instalada por estas pruebas locales.
+
 [D07BY](architecture/D07BY-source-prototypes.md) conecta prototipos y llamadas
 de fuente observados por GCC con candidatos nativos, sin nueva ABI/autoridad ni
 fuente original supuesta. PASS: 72 Rust tools/12 nuevas, Clippy/formato/sintaxis;
