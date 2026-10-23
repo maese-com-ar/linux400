@@ -54,6 +54,9 @@ fn scan_terminated(source: &str, at: Span, cobol: bool) -> Result<(Raw, usize), 
     let mut i = 0;
     let mut here = at;
     let mut tokens = vec![];
+    // Comments separate SQL tokens just like whitespace. Track that boundary
+    // rather than inspecting the final byte of a skipped block comment.
+    let mut separated = true;
     while i < bytes.len() {
         let start = i;
         let pos = here;
@@ -62,7 +65,7 @@ fn scan_terminated(source: &str, at: Span, cobol: bool) -> Result<(Raw, usize), 
             && source
                 .get(i..i + 8)
                 .is_some_and(|s| s.eq_ignore_ascii_case("END-EXEC"))
-            && (i == 0 || bytes[i - 1].is_ascii_whitespace())
+            && separated
             && !bytes
                 .get(i + 8)
                 .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_');
@@ -85,6 +88,7 @@ fn scan_terminated(source: &str, at: Span, cobol: bool) -> Result<(Raw, usize), 
         if b.is_ascii_whitespace() {
             i += 1;
             here = advance(here, &source[start..i]);
+            separated = true;
             continue;
         }
         if source[i..].starts_with("--") {
@@ -92,6 +96,7 @@ fn scan_terminated(source: &str, at: Span, cobol: bool) -> Result<(Raw, usize), 
                 i += 1;
             }
             here = advance(here, &source[start..i]);
+            separated = true;
             continue;
         }
         if source[i..].starts_with("/*") {
@@ -115,6 +120,7 @@ fn scan_terminated(source: &str, at: Span, cobol: bool) -> Result<(Raw, usize), 
                 return Err(fail(pos, "Unterminated SQL comment"));
             }
             here = advance(here, &source[start..i]);
+            separated = true;
             continue;
         }
         let escape = (b == b'E' || b == b'e') && bytes.get(i + 1) == Some(&b'\'');
@@ -218,6 +224,7 @@ fn scan_terminated(source: &str, at: Span, cobol: bool) -> Result<(Raw, usize), 
             return Err(fail(pos, "SQL statement exceeds 8192 tokens"));
         }
         here = advance(here, &source[start..i]);
+        separated = false;
     }
     Err(fail(
         here,
@@ -227,4 +234,56 @@ fn scan_terminated(source: &str, at: Span, cobol: bool) -> Result<(Raw, usize), 
             "EXEC SQL requires a terminating semicolon"
         },
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cobol_terminator_consumes_exact_comment_separated_statement() {
+        let source = "select 1/* outer END-EXEC /* nested */ tail */EnD-ExEc. next";
+        let (raw, used) = scan_cobol(source, Span { line: 3, column: 9 }).unwrap();
+        assert_eq!(raw.text, "select 1/* outer END-EXEC /* nested */ tail */");
+        assert_eq!(&source[used..], ". next");
+        assert_eq!(raw.tokens.len(), 2);
+        assert_eq!(raw.tokens[0].at, Span { line: 3, column: 9 });
+        assert_eq!(
+            raw.tokens[1].at,
+            Span {
+                line: 3,
+                column: 16
+            }
+        );
+        let (raw, used) = scan_cobol(
+            "select 1-- END-EXEC
+END-EXEC",
+            Span::START,
+        )
+        .unwrap();
+        assert_eq!(
+            raw.text,
+            "select 1-- END-EXEC
+"
+        );
+        assert_eq!(used, "select 1-- END-EXEC\nEND-EXEC".len());
+    }
+
+    #[test]
+    fn cobol_terminator_is_not_a_substring_or_quoted_comment_content() {
+        for source in [
+            "select 1END-EXEC",
+            "select 1 END-EXECUTE",
+            "select 1 END-EXEC_1",
+            "select 1 END-EXEC-NO",
+            "select 'END-EXEC'",
+            "select 1/*END-EXEC*/",
+            "select 1-- END-EXEC",
+        ] {
+            assert!(scan_cobol(source, Span::START).is_err(), "{source}");
+        }
+        let (raw, used) = scan("select 1/* ; */; tail", Span::START).unwrap();
+        assert_eq!(raw.text, "select 1/* ; */");
+        assert_eq!(&"select 1/* ; */; tail"[used..], " tail");
+    }
 }

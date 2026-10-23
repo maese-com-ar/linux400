@@ -42,5 +42,7 @@
     "generated executable,installed runtime/CALL,F09,host configuration or new access"
   ],
   "limits": "Metadata alone does not prove linker/CRT,child-process launch or release. Existing recipes expect directly executable rustc/Cargo paths;private-loader/child tool integration must be designed and separately qualified before using them.",
-  "official_reference": "https://doc.rust-lang.org/rustc/command-line-arguments.html#--emit-specifies-the-types-of-output-files-to-generate"
+  "official_reference": "https://doc.rust-lang.org/rustc/command-line-arguments.html#--emit-specifies-the-types-of-output-files-to-generate",
+  "superseded_by_grouped_proposal": "native-musl-qualification-proposal-20261023.json",
+  "supersession_reason": "Parent requested one bounded authorization covering metadata,link and isolated own tests;neither proposal has been executed."
 }

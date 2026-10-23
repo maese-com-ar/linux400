@@ -16,7 +16,7 @@ procedure division.
     exec sql
         select amount into :PRICE :NULL-FLAG
         from synthetic_orders where customer=:CUST-ID
-    end-exec
+    /* boundary */end-exec
     if CSQL-STATUS not = 0
         if CSQL-STATUS = 1
             if PRICE not = 777.77 goback returning 33 end-if
@@ -31,7 +31,7 @@ procedure division.
     exec sql
         update synthetic_orders set amount=:PRICE :NULL-FLAG
         where customer=:CUST-ID
-    end-exec
+    /* boundary */end-exec
     if CSQL-STATUS not = 0 goback returning 31 end-if
     goback returning 0.
 end program COBSQLCASE.

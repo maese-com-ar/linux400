@@ -1,3 +1,17 @@
+## D07CP — COBOL SQL y propuesta musl agrupada, 23/10/2026
+
+[D07CP](../architecture/D07CP-cobol-sql-boundaries-musl-proposal.md) corrige el terminador COBSQL2 después de comentarios de bloque,
+conservando consultas/hosts y rechazos explícitos. Fallo antes reproducido;
+PASS322Rust(246frontend,19GnuCOBOL/recursos,57Session),4nuevos,Clippy/formato.
+Compilación/control GnuCOBOL real,SQL sintético;advertencia libxml intacta,XML no
+calificado. Sólo toolchain GNU previa para estas pruebas.
+
+Propuesta musl agrupada preparada, pendiente y no ejecutada: lanzadores privados,
+metadata,enlace y pruebas propias aisladas/offline;2GiBtmp/32MiBworkspace,unjob,
+reservas512/256MiB. No incluye F09/equivalentes,instalación/activación,CALL/worker,
+servicios/credenciales/host ni lecturas denegadas. Ninguna ejecución musl adicional
+a las dos versiones ya aprobadas. F09 intacto,futuros diferidos,Db2 pendiente.
+
 ## D07CO — buffer fuente acotado y versiones musl, 23/10/2026
 
 [D07CO](../architecture/D07CO-source-budget-native-versions.md) completa el contrato original de65536bytes/NUL-free en lectura,

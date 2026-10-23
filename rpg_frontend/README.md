@@ -349,7 +349,9 @@ Report entrega handles abiertos sin cleanup implícito. Sin SCROLL/HOLD,
 SQLCA/COPY/arrays/hosts cualificados; límites y nombres en el contrato. Regenerar
 y recompilar los puentes COBSQL1 para COBSQL2. SQL de pruebas sintético,
 sin motor real/Db2, PF/LF compartido, catálogo instalado o F09; COBOL SQL general
-permanece parcial.
+permanece parcial. Los comentarios SQL de bloque (también anidados) separan
+`END-EXEC` sin exigir un espacio adicional: `select 1/**/end-exec`. El terminador
+no se reconoce dentro de comentarios/literales ni como prefijo de otro nombre.
 
 ## Construcción con referencias a formatos
 

@@ -268,3 +268,55 @@ fn declared_query_hosts_and_fetch_outputs_keep_original_cobol_slots() {
     assert_eq!(output.targets()[0].indicator.as_deref(), Some("H2"));
     assert_eq!(output.targets()[1].name, "H3");
 }
+
+#[test]
+fn block_comments_separate_cobol_sql_terminators_and_preserve_plans() {
+    let base = parse(SOURCE);
+    for comment in [
+        "/**/",
+        "/* END-EXEC :UNKNOWN ; */",
+        "/* outer /* inner */ tail */",
+    ] {
+        let input = SOURCE.replace("end-exec", &format!("{comment}EnD-ExEc"));
+        let changed = parse(&input);
+        assert_eq!(changed.hosts().len(), base.hosts().len());
+        assert_eq!(changed.sql_program().statements().len(), 2);
+        for (after, before) in changed
+            .sql_program()
+            .statements()
+            .iter()
+            .zip(base.sql_program().statements())
+        {
+            let schema = |hosts: &[l400_rpg_frontend::sql::Host]| {
+                hosts
+                    .iter()
+                    .map(|h| (h.name.clone(), h.kind, h.indicator.clone()))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(schema(after.parameters()), schema(before.parameters()));
+            assert_eq!(schema(after.targets()), schema(before.targets()));
+            assert!(after.query().ends_with(comment));
+        }
+        assert!(
+            changed
+                .generated_source()
+                .contains("add 0.02 to PRICE end-add")
+        );
+        assert!(!changed.generated_source().contains("EnD-ExEc"));
+    }
+}
+
+#[test]
+fn cobol_sql_terminators_require_boundaries_and_do_not_end_comments_or_literals() {
+    for suffix in ["END-EXECUTE", "END-EXEC_1", "END-EXEC-NO"] {
+        let source = SOURCE.replace("end-exec", suffix);
+        assert!(CobolSqlProgram::precompile(&source, "CSQL").is_err());
+    }
+    let source = SOURCE.replace("end-exec", "/* unterminated END-EXEC");
+    assert!(
+        CobolSqlProgram::precompile(&source, "CSQL")
+            .unwrap_err()
+            .message
+            .contains("Unterminated SQL comment")
+    );
+}
