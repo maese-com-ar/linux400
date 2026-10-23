@@ -1,6 +1,7 @@
 //! Current-buffer SEU tools and cooperative pure-RPG debugger.
 //! No files, terminal I/O or installed runtime service.
 pub mod debugger;
+pub mod native_refs;
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use l400_rpg_frontend::{
     Program,

@@ -1,5 +1,26 @@
 # Punto de reanudación
 
+## D07BX — referencias externas nativas, 23/10/2026
+
+Base `6d21d3961d0f7d7aa67b877eb5e7e82eb8d086e1`, mismo linux400 Codex Cloud.
+[D07BX](../architecture/D07BX-native-symbol-references.md) aporta índice/CLI R08
+sobre observaciones readelf explícitas: nombres externos exactos, candidatos,
+ambiguos, weak/common/unique/IFUNC, recorrido por unidad y frontera no resuelta.
+Reutiliza parser GNU y fixture C/COBOL→adaptador→RPG; no parser general C ni
+resolución instalada, ABI/autoridad/procedencia o grafo de llamadas ejecutadas.
+
+PASS: 60 Rust tools (13 nuevas), Clippy/formato; fixture real GnuCOBOL/C/RPG,
+13 checks C, paridad y 2 páginas. Índice con 3 objetos reales detecta COBOL→BRIDGE→RPG,
+Missing al omitir RPG y ambigüedad al duplicarlo; runtime fuera del conjunto sigue
+visible. Informe completo limitado8MiB antes de stdout. Warning libxml212/209
+conservado; XML no probado. Suites frontend205/native50 no recontadas.
+
+R08/G07 parcial: faltan referencias fuente/prototipos externas, resolver instalado
+con versión/autoridad y editor con revisión compilada; driver SEU de depuración y
+nativo/SQL/I/O, aceptación instalada/full/ISO. F09/cinco archivos intactos sin
+equivalente, DDS denegadas sin reintento, SLS/TIMI excluidos y Db2 pendiente.
+Misma WIP/PR17 draft/develop; sin PR edits/merge/tags/Actions ni nuevos backups.
+
 ## D07BW — depurador visual RPG puro, 23/10/2026
 
 Base `3d938115fa886bd13640d5c290bdd53e81b78aed`, mismo linux400 Codex Cloud.

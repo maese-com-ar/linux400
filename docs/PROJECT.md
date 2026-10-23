@@ -1,3 +1,14 @@
+[D07BX](architecture/D07BX-native-symbol-references.md) implementa referencias
+externas de objetos nativos mediante observaciones readelf explícitas, nombres
+exactos, candidatos/ambigüedad y frontera no resuelta. PASS: 60 Rust (13 nuevas),
+Clippy/formato y observaciones reales COBOL→C→RPG de la fixture multilenguaje
+existente (13 checks C/paridad/2 páginas). No es resolver instalado, validación
+ABI/autoridad/procedencia ni grafo de llamadas. R08/G07 parcial: referencias de
+fuente/prototipos entre lenguajes, catálogo/versiones/autoridad y enlace al editor,
+driver SEU/debug nativo/SQL/I/O y aceptación instalada pendientes. F09 intacto
+sin equivalente, DDS denegadas sin reintento, SLS/TIMI excluidos y Db2 pendiente;
+warning libxml212/209 conservado, XML sin calificar.
+
 [D07BW](architecture/D07BW-visual-rpg-debugger.md) implementa la vista de
 depuración R08/F07 sobre el intérprete puro: fuente/variables/globales/pila,
 breakpoints previos y pasos reales, sin replay/continuación. PASS: 252 Rust,
