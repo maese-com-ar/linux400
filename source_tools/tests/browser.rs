@@ -199,7 +199,10 @@ fn invalid_sources_and_sql_or_file_io_in_pure_profile_produce_no_partial_rows() 
         assert!(view.error().is_some(), "{source}");
         assert_eq!(view.entries().count(), 0);
         assert!(view.selected().is_none());
-        assert_eq!(key(&mut view, KeyCode::Enter, &current), Action::Continue);
+        let Action::Locate { row, column } = key(&mut view, KeyCode::Enter, &current) else {
+            panic!("Expected the error location, not a partial reference listing");
+        };
+        assert!(row < current.len() && column <= current[row].len());
         assert!(text(&image(&mut view, Rect::new(0, 0, 80, 24))).contains("No reference listing"));
     }
 }
@@ -339,6 +342,65 @@ fn failure_diagnostic_is_printable_and_help_distinguishes_build_references() {
     assert!(help.contains("F7"));
     assert!(help.contains("3=RPG SQL"));
     assert!(help.contains("wrong profiles fail without partial rows"));
+}
+
+#[test]
+fn real_frontend_failure_can_be_located_without_a_reference_listing_or_save() {
+    let (mut view, current) = open("**free\ndcl-s Qty int(5);\nQty=;\n", '1');
+    assert!(view.error().unwrap().contains("line 3, column 5"));
+    assert_eq!(view.entries().count(), 0);
+    assert!(text(&image(&mut view, Rect::new(0, 0, 80, 16))).contains("Enter locates the error"));
+    assert_eq!(
+        key(&mut view, KeyCode::Enter, &current),
+        Action::Locate { row: 2, column: 4 }
+    );
+    assert_eq!(key(&mut view, KeyCode::F(12), &current), Action::Cancel);
+    assert_eq!(current[2], "Qty=;");
+}
+
+#[test]
+fn stale_diagnostic_cannot_jump_or_revive_until_analysis_is_reopened() {
+    let (mut view, original) = open("**free\ndcl-s Qty int(5);\nQty=;\n", '1');
+    let mut edited = original.clone();
+    edited[1] = edited[1].replace("Qty", "New"); // Same byte length.
+    assert_eq!(key(&mut view, KeyCode::Enter, &edited), Action::Continue);
+    assert!(view.error().unwrap().contains("Buffer changed"));
+    assert_eq!(key(&mut view, KeyCode::Enter, &original), Action::Continue);
+    assert!(!text(&image(&mut view, Rect::new(0, 0, 80, 16))).contains("Enter locates the error"));
+    key(&mut view, KeyCode::F(4), &original);
+    key(&mut view, KeyCode::Char('1'), &original);
+    assert_eq!(
+        key(&mut view, KeyCode::Enter, &original),
+        Action::Locate { row: 2, column: 4 }
+    );
+}
+
+#[test]
+fn error_columns_on_tabs_or_unicode_are_line_only_and_column_profile_is_physical() {
+    for source in [
+        "**free\ndcl-s N int(5);\n\tN=;\n",
+        "**free\ndcl-s N int(5);\nN=é;\n",
+    ] {
+        let (mut view, current) = open(source, '1');
+        assert!(view.error().is_some());
+        assert_eq!(
+            key(&mut view, KeyCode::Enter, &current),
+            Action::Locate { row: 2, column: 0 }
+        );
+    }
+    let source = "00001  dcl-s N int(5);\n00002C                   EVAL      N=\n";
+    let d = l400_rpg_frontend::Program::compile_fixed(source).unwrap_err();
+    let (mut view, current) = open(source, '2');
+    assert_eq!(
+        key(&mut view, KeyCode::Enter, &current),
+        Action::Locate {
+            row: d.line - 1,
+            column: d.column - 1
+        }
+    );
+    let mut release = KeyEvent::from(KeyCode::Enter);
+    release.kind = KeyEventKind::Release;
+    assert_eq!(view.handle(release, &current), Action::Continue);
 }
 
 #[test]

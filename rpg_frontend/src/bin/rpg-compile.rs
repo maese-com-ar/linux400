@@ -1,5 +1,5 @@
 //! Build the existing pure RPG C ABI as a native archive, without installation.
-use l400_rpg_frontend::Program;
+use l400_rpg_frontend::{Diagnostic, Program};
 use std::{
     collections::BTreeMap,
     ffi::OsString,
@@ -17,8 +17,33 @@ Writes libNAME.a, NAME.h, NAME.rs, l400_rpg_v1.h, compiler logs and BUILD_OK.
 NEW_DIR must not exist. Source/type/argument errors create no output directory.
 Compiler failures preserve the new directory/logs without BUILD_OK; no overwrite,
 automatic retry, cleanup of user files, object catalog, jobs or runtime service.
+Source diagnostics use SOURCE:LINE:COLUMN: error: MESSAGE for known-alias readers.
 This artifact is not an installed *PGM/*MODULE. SQL/file-I/O bodies are rejected.
 Native link libraries reported by Rustc are in rustc.stderr; same host ABI required.";
+
+#[derive(Debug)]
+struct SourceError {
+    source: PathBuf,
+    diagnostic: Diagnostic,
+}
+impl std::fmt::Display for SourceError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(report) = self
+            .diagnostic
+            .compiler_output(&self.source.to_string_lossy())
+        {
+            f.write_str(&report)
+        } else {
+            write!(
+                f,
+                "rpg-compile: {}: {}",
+                self.source.display(),
+                self.diagnostic
+            )
+        }
+    }
+}
+impl std::error::Error for SourceError {}
 
 struct Options {
     profile: String,
@@ -105,7 +130,10 @@ fn compile(options: Options) -> Result<PathBuf, Box<dyn std::error::Error>> {
     } else {
         Program::compile(source)
     }
-    .map_err(|e| format!("{}: {e}", options.source.display()))?;
+    .map_err(|diagnostic| SourceError {
+        source: options.source.clone(),
+        diagnostic,
+    })?;
     // Prefix and complete layout validation precede any output/compiler action.
     let header = program.c_header(&options.prefix)?;
     let module = program.emit_c_module(&options.prefix)?;
@@ -211,7 +239,11 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(error) => {
-            eprintln!("rpg-compile: {error}");
+            if error.is::<SourceError>() {
+                eprintln!("{error}");
+            } else {
+                eprintln!("rpg-compile: {error}");
+            }
             ExitCode::from(2)
         }
     }

@@ -338,6 +338,8 @@ Progreso R09/F07 D07CD (23/10/2026): [buffers locales para I/O por registro](../
 
 Progreso R09/F07 D07CE (23/10/2026): [driver de compilación nativa](../architecture/D07CE-rpg-native-compiler.md) de fuente FREE1/COLUMN1 arbitraria a staticlib + header C, sin editar Cargo ni instalar objetos.22 controles reales Rustc/C y220 Rust, Clippy/formato. R07 PF/LF persistentes se revisó sólo en código: formato tipado/autoridad y atomicidad/migración/recuperación pendientes; no store alternativo ni F09. Sin cierre G07, Db2/ISO/full/ARM64 aún pendientes; R16/R17 futuros.
 
+Progreso R08/F07 D07CF (23/10/2026): [circuito local de diagnóstico y corrección](../architecture/D07CF-rpg-compile-diagnostics.md), formato compatible con el parser PDM/SEU y Enter al error en el F21 existente; fallo real6:7, edición localizada, compilación/caller C y conservación del artefacto ante recompilación inválida.223 frontend/98source_tools y8 pasos reales PASS. No instala RPG ni cierra G07/A03: faltan artefacto/entrada ELF, registro y flujo autenticado de catálogo/revisión/autoridad/CALL; F09 excluido y R16/R17 futuros.
+
 ### F08 — Experiencia de operación y administración integral
 
 **Trabajo:**

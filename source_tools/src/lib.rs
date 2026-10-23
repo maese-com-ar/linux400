@@ -89,7 +89,10 @@ impl Format {
 enum Phase {
     Choose,
     Listing(Format),
-    Error(String),
+    Error {
+        message: String,
+        position: Option<(usize, usize)>,
+    },
 }
 
 /// A bounded immutable snapshot. SEU keeps editing suspended while this is open.
@@ -142,6 +145,8 @@ impl RpgReferences {
             "Tab toggles exact symbol/resource identity / all references. Enter locates the source token.",
             "F3/F12/Esc return without changing or saving source; read-only browsing is allowed.",
             "Positions are physical source line/column; wrong profiles fail without partial rows.",
+            "On an analysis error, Enter locates its source line after checking the current buffer.",
+            "Error columns on Unicode/tab lines are line-only, matching the installed diagnostic policy.",
             "FILE/name, CURSOR/name and scope/name are different filter identities.",
             "Cursor parameters bind at DECLARE; SQL outputs are conditional, not runtime effects.",
             "Static direct references include unreachable code, not runtime effects or transitive aliases.",
@@ -161,7 +166,7 @@ impl RpgReferences {
     }
     pub fn error(&self) -> Option<&str> {
         match &self.phase {
-            Phase::Error(message) => Some(message),
+            Phase::Error { message, .. } => Some(message),
             _ => None,
         }
     }
@@ -185,7 +190,12 @@ impl RpgReferences {
         self.filter = None;
         self.selected = 0;
         match result {
-            Err(error) => self.phase = Phase::Error(error.to_string()),
+            Err(error) => {
+                self.phase = Phase::Error {
+                    message: error.to_string(),
+                    position: Some((error.line, error.column)),
+                }
+            }
             Ok(index) => {
                 for (symbol, definition) in index.definitions {
                     self.entries.push(Entry {
@@ -285,6 +295,16 @@ impl RpgReferences {
             }
             return Action::Continue;
         }
+        if let Phase::Error {
+            position: Some((line, column)),
+            ..
+        } = &self.phase
+        {
+            if key.code == KeyCode::Enter {
+                return self.locate_error(current_lines, *line, *column);
+            }
+            return Action::Continue;
+        }
         if !matches!(self.phase, Phase::Listing(_)) {
             return Action::Continue;
         }
@@ -337,15 +357,39 @@ impl RpgReferences {
                     {
                         return Action::Locate { row, column };
                     }
-                    self.phase = Phase::Error(
-                        "Buffer changed or position invalid; close and reopen F21".into(),
-                    );
+                    self.phase = Phase::Error {
+                        message: "Buffer changed or position invalid; close and reopen F21".into(),
+                        position: None,
+                    };
                     self.entries.clear();
                     self.visible.clear();
                 }
             }
             _ => {}
         }
+        Action::Continue
+    }
+
+    fn locate_error(&mut self, current: &[String], line: usize, column: usize) -> Action {
+        if self
+            .source
+            .split('\n')
+            .eq(current.iter().map(String::as_str))
+            && let Some(row) = line.checked_sub(1)
+            && let Some(text) = current.get(row)
+        {
+            // Same conservative rule as STRSEU's installed compiler diagnostics.
+            // Never guess a compiler/display column on Unicode or tabbed lines.
+            let column = column
+                .checked_sub(1)
+                .filter(|c| text.is_ascii() && !text.contains('\t') && *c <= text.len())
+                .unwrap_or(0);
+            return Action::Locate { row, column };
+        }
+        self.phase = Phase::Error {
+            message: "Buffer changed or position invalid; close and reopen F21".into(),
+            position: None,
+        };
         Action::Continue
     }
 
@@ -393,9 +437,17 @@ impl RpgReferences {
                 text(buffer, 4, "5=RPG SQL + record I/O", false);
                 text(buffer, 6, "Choose profile; source is never run.", false);
             }
-            Phase::Error(message) => {
+            Phase::Error { message, position } => {
                 text(buffer, 2, "No reference listing: analysis failed", false);
                 text(buffer, 3, message, false);
+                if position.is_some() {
+                    text(
+                        buffer,
+                        5,
+                        "Enter locates the error; F4 chooses again",
+                        false,
+                    );
+                }
             }
             Phase::Listing(format) => {
                 self.page_size = usize::from(area.height - 7);

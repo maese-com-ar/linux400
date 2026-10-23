@@ -783,7 +783,7 @@ impl Screen for StrSeu {
                     self.cursor_row = row;
                     self.cursor_col = column;
                     self.adjust_scroll(self.visible_rows);
-                    self.status_msg = Some("Located local RPG symbol in current buffer.".into());
+                    self.status_msg = Some("Located RPG source position in current buffer.".into());
                 }
             }
             return ScreenResult::none();

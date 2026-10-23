@@ -1,3 +1,29 @@
+## D07CF — error, localización y corrección de build RPG, 23/10/2026
+
+Base publicada `6a25ea231d94682067b81c3d86240dc35e81eeff` (D07CE).
+[D07CF](architecture/D07CF-rpg-compile-diagnostics.md) cierra el circuito local R08/F07: el driver emite diagnóstico
+con alias/línea/columna compatible con el parser PDM/SEU existente; el F21 ya
+integrado en SEU permite Enter al error, sin referencias parciales y tras
+verificar el buffer completo. Unicode/tabs conservan localización sólo por línea;
+fuente modificada invalida el salto. STRSEU sólo cambia su texto de estado.
+
+Circuito real PASS: error6:7/offset190 → Frame/F21 → edición localizada → Rustc →
+linker/caller C con18014398509481984.06. Una recompilación inválida conserva
+los hashes del artefacto anterior, que sigue siendo llamable.223 frontend +98
+source_tools,8 tests nuevos y2 existentes del parser puro;22 controles del driver,
+Clippy/formato. Dos expectativas antiguas sobre Enter en error se actualizaron;
+regresión final sin fallos. Sin cambios de dependencias/locks; build offline.
+
+Próximo hito de producto: miembro catalogado → compilar/corregir → CALL desde
+PDM/SEU sin shell. Dependencias exactas: artefacto/entrada/contexto ELF RPG (la
+staticlib no sirve al importador actual), registro de compilador/metadata,
+revisión/autoridad/catálogo/versiones y validación instalada de publicación/CALL/
+listados. No se inventaron esos contratos ni se suplió el runtime por otra ruta.
+G07/A03 siguen abiertos; PF/LF tipados/atomicidad y Db2 real, ISO/full/ARM64 siguen
+pendientes. F09/cinco archivos intactos sin equivalente, SLS/TIMI excluidos,
+Code for IBM i/TN5250 futuros fuera del cierre actual. Misma WIP/PR17 draft/develop;
+sin editar PR, merge/tags/Actions, backups, cambios de host/acceso ni Andrex.
+
 ## D07CE — fuente RPG a artefacto nativo reutilizable, 23/10/2026
 
 Base publicada `634402e4b7dd3cbb7ce011cd805b25a94fbdd77c` (D07CD).

@@ -48,6 +48,32 @@ impl fmt::Display for Diagnostic {
     }
 }
 impl std::error::Error for Diagnostic {}
+impl Diagnostic {
+    /// A known-alias compiler observation understood by the existing PDM/SEU parser.
+    /// The alias is caller-supplied data, never a path to resolve or object authority.
+    pub fn compiler_output(&self, source_alias: &str) -> Option<String> {
+        if source_alias.is_empty()
+            || source_alias.len() > 4096
+            || source_alias.chars().any(char::is_control)
+            || !(1..=65537).contains(&self.line)
+            || !(1..=65537).contains(&self.column)
+        {
+            return None;
+        }
+        let mut message = String::new();
+        for c in self.message.chars() {
+            let c = if c.is_control() { ' ' } else { c };
+            if message.len() + c.len_utf8() > 2048 {
+                break;
+            }
+            message.push(c);
+        }
+        Some(format!(
+            "{source_alias}:{}:{}: error: {message}",
+            self.line, self.column
+        ))
+    }
+}
 pub(crate) fn fail(span: Span, message: impl Into<String>) -> Diagnostic {
     Diagnostic {
         line: span.line,

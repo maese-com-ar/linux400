@@ -1,5 +1,11 @@
 # Frontend RPG libre y bindings de registros
 
+[D07CF](../docs/architecture/D07CF-rpg-compile-diagnostics.md) conecta los errores
+de `rpg-compile` con el formato de diagnósticos PDM/SEU y la localización del F21
+existente. El circuito reproducible falla, localiza, corrige, construye y llama
+el artefacto desde C real; una recompilación inválida conserva el resultado
+anterior. Es un circuito local, sin compilador/objeto/CALL instalados ni F09.
+
 [D07CE](../docs/architecture/D07CE-rpg-native-compiler.md) añade `rpg-compile`:
 fuente libre o RPG-COLUMN1 arbitrario → biblioteca estática nativa y header C
 del mismo programa, sin modificar las fixtures de Cargo. Toolchain/rlib/deps

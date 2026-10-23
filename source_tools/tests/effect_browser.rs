@@ -162,7 +162,10 @@ fn wrong_profile_clears_all_rows_and_explicit_reselection_recovers() {
         assert!(v.error().is_some());
         assert_eq!(v.entries().count(), 0);
         assert!(v.selected().is_none());
-        assert_eq!(key(&mut v, KeyCode::Enter, &current), Action::Continue);
+        let Action::Locate { row, column } = key(&mut v, KeyCode::Enter, &current) else {
+            panic!("Expected the located profile error, without reference rows");
+        };
+        assert!(row < current.len() && column <= current[row].len());
         key(&mut v, KeyCode::F(4), &current);
         key(&mut v, KeyCode::Char(correct), &current);
         assert!(v.error().is_none());
