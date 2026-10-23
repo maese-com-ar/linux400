@@ -18,6 +18,23 @@ fn quantity(app: &mut App<'_>, id: &str, value: &str) {
 }
 
 #[test]
+fn fixed_workflow_rejects_unbound_declared_actions_during_preflight() {
+    let source = include_str!("../display.dds").replacen(
+        "     A          R QUERY",
+        &format!("{:<44}CF05(05)", "     A          R QUERY"),
+        1,
+    );
+    let result = Program::parse(&source, include_str!("../report.dds"));
+    assert!(
+        result
+            .err()
+            .unwrap()
+            .0
+            .contains("does not bind declared CF/CA")
+    );
+}
+
+#[test]
 fn scripted_flow_uses_real_frames_validation_and_exact_report_pages() {
     let run = demonstrate().unwrap();
     assert_eq!((run.search.page, run.search.pages), (1, 3));

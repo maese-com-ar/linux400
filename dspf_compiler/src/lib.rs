@@ -1,9 +1,11 @@
 //! Pure DSPF model and screen images, without a terminal or runtime connection.
 //! Source and event semantics are an explicit Linux/400 subset; see D07AM.
 
+mod function_keys;
 mod parser;
 mod session;
 
+pub use function_keys::{FunctionKey, FunctionKind, FunctionResponse};
 pub use l400_prtf::{DataType, Values};
 pub use parser::parse;
 pub use session::{Event, FieldError, Frame, Outcome, Region, Session, Submission, Target};
@@ -82,8 +84,12 @@ pub struct RecordFormat {
     fields: Vec<Field>,
     height: usize,
     width: usize,
+    function_keys: BTreeMap<u8, FunctionKey>,
 }
 impl RecordFormat {
+    pub fn function_keys(&self) -> &BTreeMap<u8, FunctionKey> {
+        &self.function_keys
+    }
     pub fn fields(&self) -> &[Field] {
         &self.fields
     }

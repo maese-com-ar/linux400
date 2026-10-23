@@ -17,6 +17,8 @@ pub fn parse(source: &str) -> Result<DisplayFile, Diagnostic> {
     let mut normalized = Vec::new();
     let mut usages = BTreeMap::new();
     let mut format_name = String::new();
+    let mut keys: BTreeMap<String, BTreeMap<u8, crate::FunctionKey>> = BTreeMap::new();
+    let mut key_kinds = BTreeMap::new();
     for (index, line) in source.lines().enumerate() {
         if let Some(column) = line.bytes().position(|b| !b.is_ascii()) {
             return Err(error(
@@ -30,7 +32,63 @@ pub fn parse(source: &str) -> Result<DisplayFile, Diagnostic> {
         if padded.as_bytes()[5] == b'A' && padded.as_bytes()[6] != b'*' {
             if padded.as_bytes()[16] == b'R' {
                 format_name = padded[18..28].trim().into();
-            } else if padded.as_bytes()[16] == b' ' {
+            }
+            let keyword = padded[44..].trim();
+            if (keyword.starts_with("CF") || keyword.starts_with("CA"))
+                && (padded.as_bytes()[16] == b'R' || padded[6..44].trim().is_empty())
+            {
+                if padded.len() > 132 || !padded.bytes().all(|b| (32..=126).contains(&b)) {
+                    return Err(error(
+                        index + 1,
+                        45,
+                        "Key declarations require printable ASCII within 132 columns",
+                    ));
+                }
+                if !padded[..5].bytes().all(|b| b == b' ' || b.is_ascii_digit()) {
+                    return Err(error(
+                        index + 1,
+                        1,
+                        "Sequence columns accept only spaces and digits",
+                    ));
+                }
+                if format_name.is_empty() {
+                    return Err(error(
+                        index + 1,
+                        45,
+                        "Only record-level CF/CA declarations are supported",
+                    ));
+                }
+                let key = crate::function_keys::parse(keyword, index + 1)?;
+                if key_kinds
+                    .get(&key.number)
+                    .is_some_and(|kind| kind != &key.kind)
+                {
+                    return Err(error(
+                        index + 1,
+                        45,
+                        "A key cannot be both CF and CA in one display file",
+                    ));
+                }
+                key_kinds.insert(key.number, key.kind);
+                let format_keys = keys.entry(format_name.clone()).or_default();
+                if format_keys.insert(key.number, key).is_some() {
+                    return Err(error(
+                        index + 1,
+                        45,
+                        "Duplicate function key in record format",
+                    ));
+                }
+                if padded.as_bytes()[16] == b'R' {
+                    line = padded[..44].trim_end().into();
+                } else {
+                    // Retain the physical line number after fully validating a
+                    // declaration-only prefix. No source columns are discarded as code.
+                    line = format!("{}A*", &padded[..5]);
+                }
+                normalized.push(line);
+                continue;
+            }
+            if padded.as_bytes()[16] == b' ' {
                 let name = padded[18..28].trim().to_owned();
                 if name.is_empty() && padded[44..].trim() == "PAGNBR" {
                     return Err(error(
@@ -88,6 +146,7 @@ pub fn parse(source: &str) -> Result<DisplayFile, Diagnostic> {
                 fields,
                 height: record.height(),
                 width: record.width(),
+                function_keys: keys.remove(name).unwrap_or_default(),
             },
         );
     }

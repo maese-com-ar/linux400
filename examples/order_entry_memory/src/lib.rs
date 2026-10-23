@@ -119,6 +119,16 @@ impl Program {
             display: l400_dspf::parse(display).map_err(error)?,
             printer: l400_prtf::parse(printer).map_err(error)?,
         };
+        if program
+            .display
+            .formats()
+            .values()
+            .any(|f| !f.function_keys().is_empty())
+        {
+            return Err(error(
+                "ORDAPP's fixed Enter/F1/F3/F12 workflow does not bind declared CF/CA actions",
+            ));
+        }
         for (format, name, kind, usage) in [
             (
                 "QUERY",
@@ -512,6 +522,9 @@ impl<'a> App<'a> {
                     session.event(event).map_err(error)?
                 };
                 match outcome {
+                    Outcome::Function(_) => {
+                        return Err(error("No ORDAPP handler for declared CF/CA"));
+                    }
                     Outcome::Submit(_) => {
                         let (query, session, count) =
                             browse.expect("search built before form closes");
@@ -545,6 +558,9 @@ impl<'a> App<'a> {
                     session.event(event).map_err(error)?
                 };
                 match outcome {
+                    Outcome::Function(_) => {
+                        return Err(error("No ORDAPP handler for declared CF/CA"));
+                    }
                     Outcome::Submit(_) => (
                         Step::Reported,
                         Some(State::Report(

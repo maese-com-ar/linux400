@@ -20,3 +20,9 @@ Se reutiliza por ruta el módulo puro `os400-tui/src/keyboard.rs` sin modificarl
 compilar desde el checkout completo. No se enlaza el crate os400-tui/libl400.
 
 [Contrato de teclas, viewport y límites](../docs/architecture/D07AQ-dspf-tui-adapters.md).
+
+[D07BQ](../docs/architecture/D07BQ-dspf-declared-function-keys.md) amplía el
+adaptador a F1..F24/Shift+F1..F12 para las teclas CF/CA declaradas en el modelo.
+La sesión valida si están habilitadas; releases y repeticiones no despachan
+acciones. CF devuelve datos validados, CA respuesta sin datos. No cambia el
+flujo fijo ORDAPP ni conecta un servicio o una terminal instalada.

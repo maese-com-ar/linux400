@@ -1,3 +1,12 @@
+[D07BQ](architecture/D07BQ-dspf-declared-function-keys.md) implementa el faltante
+R10/F07 de CF/CA declaradas en DSPF: datos validados para CF, respuesta sin datos
+para CA, indicadores01..99, rechazo de teclas no declaradas y teclado F1..24.
+PASS137Rust/21nuevos, Clippy/formato de cinco componentes, manifiestos y Buffer
+Ratatui reales. CF17 conserva9007199254740992.03 exacto; CA12 no transmite datos.
+Sólo modelo en proceso, sin TUI/PDM/SEU completo ni terminal/EXFMT/WRITE instalados.
+Condicionamiento DDS y protocolo general pendientes; dos páginas IBM403 no
+reintentadas. F09 intacto/sin equivalente, SLS/TIMI excluidos y Db2 pendiente.
+
 [D07BP](architecture/D07BP-seu-rpg-symbol-navigation.md) conecta referencias
 RPG del buffer a SEU F21/Shift+F9: formato explícito, selección/páginas, filtro
 léxico y salto validado, también sobre cambios sin guardar y lectura. Modelo y

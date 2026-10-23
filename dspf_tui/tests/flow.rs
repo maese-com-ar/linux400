@@ -32,6 +32,53 @@ fn quantity(app: &mut App<'_>, text: &str) {
 }
 
 #[test]
+fn declared_second_bank_key_runs_loaded_model_validation_and_response_without_terminal() {
+    let source = include_str!("../../dspf_compiler/examples/function_keys.dds");
+    let file = CompiledFile::compile(
+        FileName::new("DEMO", "KEYS").unwrap(),
+        Kind::Display,
+        source,
+    )
+    .unwrap();
+    let loaded = CompiledFile::from_manifest(&file.manifest()).unwrap();
+    let definition = loaded.display().unwrap();
+    let mut s = Session::new(
+        definition,
+        DisplayPlan {
+            size: ScreenSize::new(24, 80).unwrap(),
+            format: "FORM".into(),
+            subfile: None,
+        },
+        Values::from([("NUMBER".into(), "bad".into())]),
+        vec![],
+    )
+    .unwrap();
+    let event = translate_key(KeyEvent::new(KeyCode::F(5), KeyModifiers::SHIFT))
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        s.event(event.clone()).unwrap(),
+        Outcome::ValidationErrors(_)
+    ));
+    let mut buffer = Buffer::empty(Rect::new(0, 0, 80, 24));
+    paint(&s.render(), buffer.area, &mut buffer, Palette::default()).unwrap();
+    assert_eq!(buffer[(3, 1)].bg, Color::Red);
+    s.replace_input(
+        &l400_dspf::Target::Field("NUMBER".into()),
+        "9007199254740992.03",
+    )
+    .unwrap();
+    let Outcome::Function(r) = s.event(event).unwrap() else {
+        panic!("CF17 response")
+    };
+    assert!(r.indicator(91).unwrap());
+    assert!(!r.indicator(12).unwrap());
+    assert_eq!(r.data.unwrap().values["NUMBER"], "9007199254740992.03");
+    assert!(s.render().closed);
+    paint(&s.render(), buffer.area, &mut buffer, Palette::default()).unwrap();
+}
+
+#[test]
 fn manifest_loaded_display_accepts_actual_keys_and_paints_an_offset_buffer() {
     let compiled = CompiledFile::compile(
         FileName::new("ORDAPP", "ORDDSP").unwrap(),
@@ -157,7 +204,6 @@ fn unsupported_input_is_rejected_before_the_application_changes() {
     send(&mut app, KeyCode::Char('S'));
     let before = app.frame();
     for key in [
-        KeyEvent::new(KeyCode::F(3), KeyModifiers::SHIFT),
         KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL),
         KeyEvent::from(KeyCode::Esc),
     ] {
@@ -165,6 +211,14 @@ fn unsupported_input_is_rejected_before_the_application_changes() {
         assert_eq!(app.frame(), before);
         assert_eq!(app.stage(), Stage::Query);
     }
+    // Shift+F3 now decodes F15; this form does not declare it and must
+    // reject it at the model boundary without changing its draft or stage.
+    let event = translate_key(KeyEvent::new(KeyCode::F(3), KeyModifiers::SHIFT))
+        .unwrap()
+        .unwrap();
+    assert!(app.event(event).is_err());
+    assert_eq!(app.frame(), before);
+    assert_eq!(app.stage(), Stage::Query);
     assert!(matches!(send(&mut app, KeyCode::F(1)), Step::Help(_)));
     assert_eq!(app.frame(), before);
 }

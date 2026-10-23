@@ -28,8 +28,8 @@ pub fn translate_key(key: KeyEvent) -> Result<Option<Event>, AdapterError> {
         KeyCode::Home => Event::Home,
         KeyCode::End => Event::End,
         KeyCode::Enter => Event::Enter,
-        KeyCode::F(number @ (1 | 3 | 12)) => Event::Function(number),
-        _ => return Err(AdapterError("Unsupported DSPF key; use printable ASCII, Backspace, Tab/Shift+Tab, row navigation, Enter or F1/F3/F12".into())),
+        KeyCode::F(number @ 1..=24) => Event::Function(number),
+        _ => return Err(AdapterError("Unsupported DSPF key; use printable ASCII, Backspace, Tab/Shift+Tab, row navigation, Enter or F1..F24 (validated by the display)".into())),
     };
     // Key repeat edits/navigates, but must not submit or close a subsequent form.
     if key.kind == KeyEventKind::Repeat && matches!(event, Event::Enter | Event::Function(_)) {

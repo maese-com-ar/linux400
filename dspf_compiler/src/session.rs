@@ -43,6 +43,7 @@ pub struct Submission {
 pub enum Outcome {
     Continue,
     Submit(Submission),
+    Function(crate::FunctionResponse),
     ValidationErrors(Vec<FieldError>),
     Help {
         target: Option<Target>,
@@ -174,6 +175,11 @@ impl<'a> Session<'a> {
                 return Err(fail("Subfile first line is outside screen"));
             }
             let record = get_format(definition, &subfile.format)?;
+            if !record.function_keys().is_empty() {
+                return Err(fail(
+                    "Declare CF/CA on the main format; keys on subfile rows are unsupported",
+                ));
+            }
             if record.width() > plan.size.columns
                 || subfile.first_line - 1 + record.height() * subfile.page_size > plan.size.lines
             {
@@ -465,6 +471,11 @@ impl<'a> Session<'a> {
 
     pub fn event(&mut self, event: Event) -> Result<Outcome, DisplayError> {
         self.ensure_open()?;
+        if let Event::Function(number) = event
+            && !self.function_keys().is_empty()
+        {
+            return self.function_with(number, |_| Ok(Vec::new()));
+        }
         match event {
             Event::Replace(text) => {
                 let target = self
@@ -554,6 +565,41 @@ impl<'a> Session<'a> {
             }
         }
         Ok(Outcome::Continue)
+    }
+
+    pub fn function_keys(&self) -> &std::collections::BTreeMap<u8, crate::FunctionKey> {
+        get_format(self.definition, &self.plan.format)
+            .expect("plan validated")
+            .function_keys()
+    }
+
+    /// Dispatch a declared key with pure application validation for CF only.
+    /// CA bypasses input validation and returns no data; no external effects occur.
+    pub fn function_with(
+        &mut self,
+        number: u8,
+        validator: impl FnOnce(&Submission) -> Result<Vec<FieldError>, DisplayError>,
+    ) -> Result<Outcome, DisplayError> {
+        self.ensure_open()?;
+        let key = self.function_keys().get(&number).cloned().ok_or_else(|| {
+            fail(format!(
+                "Function key F{number} is not declared on the main format"
+            ))
+        })?;
+        if key.kind == crate::FunctionKind::Attention {
+            self.discard();
+            return Ok(Outcome::Function(crate::FunctionResponse {
+                key,
+                data: None,
+            }));
+        }
+        match self.submit_with(validator)? {
+            Outcome::Submit(data) => Ok(Outcome::Function(crate::FunctionResponse {
+                key,
+                data: Some(data),
+            })),
+            other => Ok(other),
+        }
     }
 
     pub fn render(&self) -> Frame {

@@ -1,0 +1,3 @@
+     A          R FORM                      CF17(91 'Check amount')
+     A                                      CA12(12 'Back')
+     A            NUMBER        18S 2I  2  4

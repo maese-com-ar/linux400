@@ -1,5 +1,34 @@
 # Punto de reanudación
 
+## D07BQ — CF/CA declaradas en DSPF, 23/10/2026
+
+Base `641c42dd224c2005392f3a5c23e094d0687af1f8`, mismo linux400 Codex Cloud.
+[D07BQ](../architecture/D07BQ-dspf-declared-function-keys.md) cubre el faltante
+original R10/F07 de teclas/indicadores declarados por programa: CF01..24 devuelve
+registro completo validado; CA01..24 devuelve respuesta sin datos, con indicador
+opcional01..99. Parser/modelo reales, rechazo explícito de sintaxis/subconjuntos,
+validación de aplicación CF, filas fuera de página y cierre sin datos parciales.
+Teclado puro traduce F1..24/Shift+F1..12 y filtra repeat/release; manifiestos
+conservan teclas. ORDAPP fijo rechaza definiciones de acciones sin handler.
+
+PASS137Rust (52DSPF,18adaptador,28bindings,23archivos,16ORDAPP;21nuevos), Clippy
+all-targets -D warnings/formato de cinco crates y ejemplo CF17/91 devuelve
+NUMBER9007199254740992.03; CA12/12 no devuelve datos. Regresión inicial conservada:
+expectativa vieja rechazaba Shift+F3; ahora F15 llega al modelo y, no declarada,
+se rechaza conservando estado. Corregida esa expectativa y batería completa PASS.
+RPG/SQL/native/PRTF sin cambios no repetidos. Sin aceptación de motor o instalada.
+
+Es desarrollo independiente real: grafos sin libl400, sin TUI completo/PDM/SEU,
+terminal, jobs, spool, historial ni persistencia/recuperación. F09/cinco archivos
+intactos, sin equivalente. Fuentes IBM indexadas previas respaldan contrato CF/CA;
+dos aperturas7.6 devolvieron403, detenidas sin reintento ni alternativa. No se
+infiere condicionamiento DDS/SFLCTL/protocolo5250 ni compatibilidad completa.
+Quedan esos modelos, bindings de respuesta y sentencias/transporte instalados.
+SLS/TIMI excluidos; Db2 objetivo pendiente, PostgreSQL soporte actual. WIP/PR17
+draft/develop sin editar PR/merge/tags/Actions; cuotas/refs/SHA verificados al
+publicar. Reservas256MiB workspace/512MiB tmp, limpieza sólo del target propio.
+
+
 ## D07BP — referencias RPG del buffer conectadas a SEU, 23/10/2026
 
 Base `24bdad8fe2f5b299b356ad001faed94737316e5d`, mismo linux400 Codex Cloud.

@@ -30,6 +30,23 @@ fn change_field(source: &str, name: &str, column: usize, value: u8) -> String {
 }
 
 #[test]
+fn manifest_roundtrip_keeps_real_declared_key_model_and_record_layout() {
+    let source = include_str!("../../dspf_compiler/examples/function_keys.dds");
+    let file = CompiledFile::compile(key("KEYS"), Kind::Display, source).unwrap();
+    let loaded = CompiledFile::from_manifest(&file.manifest()).unwrap();
+    assert_eq!(loaded.manifest(), file.manifest());
+    assert_eq!(loaded.source(), source);
+    assert_eq!(loaded.records().len(), file.records().len());
+    for (name, record) in loaded.records() {
+        assert_eq!(record.signature(), file.records()[name].signature());
+        assert_eq!(record.record_len(), file.records()[name].record_len());
+    }
+    let keys = loaded.display().unwrap().formats()["FORM"].function_keys();
+    assert_eq!(keys[&17].indicator, Some(91));
+    assert_eq!(keys[&12].kind, l400_dspf::FunctionKind::Attention);
+}
+
+#[test]
 fn exact_names_do_not_perform_implicit_resolution_or_case_folding() {
     for (library, object) in [
         ("ORDAPP", "ORDDSP"),

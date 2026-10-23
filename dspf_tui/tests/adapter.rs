@@ -87,7 +87,7 @@ fn both_shift_tab_encodings_use_existing_field_navigation() {
 }
 
 #[test]
-fn unsupported_modifiers_and_second_function_bank_are_explicit_errors() {
+fn unsupported_modifiers_remain_errors_and_second_bank_is_translated() {
     for modifiers in [
         KeyModifiers::ALT,
         KeyModifiers::CONTROL,
@@ -98,7 +98,13 @@ fn unsupported_modifiers_and_second_function_bank_are_explicit_errors() {
         assert!(translate_key(KeyEvent::new(KeyCode::F(3), modifiers)).is_err());
     }
     for code in [KeyCode::F(1), KeyCode::F(3), KeyCode::F(12)] {
-        assert!(translate_key(KeyEvent::new(code, KeyModifiers::SHIFT)).is_err());
+        let KeyCode::F(number) = code else {
+            unreachable!()
+        };
+        assert_eq!(
+            translate_key(KeyEvent::new(code, KeyModifiers::SHIFT)).unwrap(),
+            Some(Event::Function(number + 12))
+        );
     }
 }
 
@@ -109,7 +115,7 @@ fn unsupported_editor_keys_and_control_characters_are_not_reinterpreted() {
         KeyCode::Delete,
         KeyCode::Left,
         KeyCode::Right,
-        KeyCode::F(4),
+        KeyCode::F(25),
         KeyCode::Char('\n'),
         KeyCode::Char('\0'),
         KeyCode::Char('é'),
@@ -120,6 +126,26 @@ fn unsupported_editor_keys_and_control_characters_are_not_reinterpreted() {
         translate_key(KeyEvent::from(KeyCode::Char(' '))).unwrap(),
         Some(Event::Character(' '))
     );
+}
+
+#[test]
+fn all_function_keys_translate_and_repeat_release_do_not_dispatch() {
+    for number in 1..=24 {
+        let press = KeyEvent::from(KeyCode::F(number));
+        assert_eq!(translate_key(press).unwrap(), Some(Event::Function(number)));
+        for kind in [KeyEventKind::Repeat, KeyEventKind::Release] {
+            let mut key = press;
+            key.kind = kind;
+            assert_eq!(translate_key(key).unwrap(), None);
+        }
+    }
+    for number in 1..=12 {
+        assert_eq!(
+            translate_key(KeyEvent::new(KeyCode::F(number), KeyModifiers::SHIFT)).unwrap(),
+            Some(Event::Function(number + 12))
+        );
+    }
+    assert!(translate_key(KeyEvent::from(KeyCode::F(0))).is_err());
 }
 
 #[test]
