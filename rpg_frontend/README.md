@@ -261,3 +261,19 @@ cargo test --manifest-path rpg_frontend/native_example/Cargo.toml --offline --te
 cargo run --manifest-path rpg_frontend/Cargo.toml --offline --bin rpg-rust -- \
   --sql --input < rpg_frontend/examples/sql_records.rpgle > /tmp/sql_records.rs
 ```
+
+
+[D07BI](../docs/architecture/D07BI-cross-language-record-bridge.md) conecta
+registros SDK a la ABI RPG nativa existente.
+`Program::c_record_header(prefix, &input_adapter, &output_adapter)` genera un
+header C11 autocontenido con `prefix_records`: una DS entrada y otra salida,
+descriptores/IDs/getters/setters generados, bytes y longitud de salida intactos
+al fallar. Input/output pueden compartir storage válido. Otras variables usan
+sus defaults; los flags ajenos a la DS se consultan por la ABI C existente.
+
+El [caller COBOL real](native_example/tests/cobol/README.md) usa ese adaptador
+sin convertir campos manualmente; compilación nativa, SDK y DSPF/PRTF verifican
+los mismos registros del intérprete y total9999999899000000.21. No ABI ILE, SQL,
+CALL/catalogación/jobs o datos persistentes instalados. El
+[corte de alcance](../docs/plan/scope-cut-20261023.md) separa componentes completos,
+familias parciales, desarrollo ausente y pruebas reales aún pendientes.

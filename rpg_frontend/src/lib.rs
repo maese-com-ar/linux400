@@ -5,6 +5,7 @@ pub mod io;
 mod lexer;
 pub mod native;
 mod parser;
+mod record_c;
 mod records;
 mod runtime;
 mod rust_backend;

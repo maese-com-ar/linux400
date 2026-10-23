@@ -48,3 +48,11 @@ registro de *PGM o contexto de job instalado.
 ```sh
 cargo test --manifest-path rpg_frontend/native_example/Cargo.toml --offline --test native_sql
 ```
+
+
+D07BI añade el adaptador generado `Program::c_record_header`, probado con38
+controles C en tests/record_bridge.rs y un caller GnuCOBOL real con13 controles
+adicionales. El [script y límites](tests/cobol/README.md) compilan/enlazan
+COBOL→C→RPG con los registros DSPF/PRTF existentes, sin offsets/IDs manuales.
+Salida completa comparada con el intérprete y dos páginas reales,
+NET9999999899000000.21. No requiere servicio instalado ni ejecuta F09.

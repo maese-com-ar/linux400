@@ -1,5 +1,36 @@
 # Punto de reanudación
 
+## D07BI — corte de alcance y enlace COBOL/C→RPG por registros, 23/10/2026
+
+Base `7ad3e52ec764296dffe42b169ec2319e4a03805c`, mismo linux400 Codex Cloud.
+El [corte R01–R15/F05–F13](scope-cut-20261023.md) contrasta el plan original leído
+desde Git con código/documentos publicados. Ninguna familia/gate está aceptada
+entera; componentes puros completos, integración instalada/operación parciales,
+contratos/lenguajes y pruebas externas faltantes se enumeran por separado.
+No duplicar módulos/listados ya existentes ni atribuir todo lo pendiente a F09.
+
+[D07BI](../architecture/D07BI-cross-language-record-bridge.md) cierra el enlace
+reutilizable de registros SDK C/COBOL→RPG nativo: header autocontenido generado
+por Program::c_record_header sobre RecordAdapter y las dos ABI existentes. Una
+DS entrada/salida, descriptores y copias generadas, sin cambios parciales de salida
+ante error. GnuCOBOL3.2 real llama el export C que delega al programa RPG compilado;
+registros completos coinciden con intérprete y conducen dos páginas DSPF/PRTF,
+QTY10000000001/NET9999999899000000.21. Sin repetir aritmética/offsets del programa.
+
+PASS218Rust (121frontend,54sesión,43nativo;cuatro nuevos),38controles C del nuevo
+adaptador y13 del caller GnuCOBOL real, Clippy all-targets -D warnings/formato,
+sesión core y sintaxis de script. Dos PG live ignorados, sin motor SQL/Db2. Aviso
+libxml212/209 heredado sin cambios; XML no calificado. Corregidos fixtures de vida
+de modelo, ID CHAR frente a token DSPF y DS vacía no admitida; logs conservados.
+
+R09/R10/G07 general, lenguaje fijo/COBOL SQL/debugger/ILE, PF/LF/transacción
+compartida y catálogo/CALL/terminal/spool instalados continúan pendientes según
+el mapa. F09 y sus cinco archivos intactos/excluidos. ISO/full/ARM64/GnuCOBOL
+rootfs y aceptación externa no ejecutados. Publicar sólo misma WIP/PR17 draft
+contra develop, PR sin editar; sin merge/tags/Actions/backups nuevos. Verificar
+recuperabilidad por blobs remotos y retirar sólo target propio con lock Cargo;
+reservas256MiB workspace/512MiB tmp conservadas.
+
 ## D07BH — SQL e I/O RPG combinado en proceso, 23/10/2026
 
 Base `a4d03265046548065baa5a118adaf7ec8c0be616`, mismo linux400 Codex Cloud.

@@ -1,3 +1,13 @@
+[D07BI](architecture/D07BI-cross-language-record-bridge.md) publica el
+[corte R01–R15/F05–F13](plan/scope-cut-20261023.md): todas las familias siguen
+parciales; distingue componentes completos, desarrollo ausente y pruebas reales.
+Cierra el adaptador reutilizable SDK C/COBOL→RPG nativo sobre ABI existentes,
+sin offsets/IDs manuales ni cambios parciales de salida. GnuCOBOL3.2 real,
+registros iguales byte a byte al intérprete y dos páginas DSPF/PRTF con
+NET9999999899000000.21. PASS218Rust/51controles C nuevos, Clippy/formato/core y
+script nativo. Dos PG live ignorados. R09/R10 general e integración instalada
+siguen abiertas; no motor SQL/Db2/ISO/full/ARM64/rootfs. F09 intacto/excluido.
+
 [D07BH](architecture/D07BH-rpg-sql-record-integration.md) une SQL e I/O RPG en
 un mismo cuerpo interpretado o compilado: perfil/enlace explícitos al programa
 exacto, dispatcher y registros en memoria. Fuente RPG con referencia/CONST,

@@ -107,36 +107,61 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let binding = RecordBinding::compile(kind, &fs::read_to_string(source)?, format)?;
         fs::write(output.join(format!("{name}.h")), binding.c_header(name)?)?;
     }
-    let source = root.join("tests/native_call.c");
+    let program = Program::compile(&fs::read_to_string(
+        root.join("../examples/line_amount.rpgle"),
+    )?)?;
+    let input = RecordBinding::compile(
+        Kind::Display,
+        &fs::read_to_string(root.join("../../examples/order_entry_memory/display.dds"))?,
+        "ITEM",
+    )?;
+    let output_record = RecordBinding::compile(
+        Kind::Printer,
+        &fs::read_to_string(root.join("../../examples/order_entry_memory/report.dds"))?,
+        "DETAIL",
+    )?;
+    fs::write(
+        output.join("ordline_records.h"),
+        program.c_record_header(
+            "ordline",
+            &program.bind_record("Item", &input)?,
+            &program.bind_record("Detail", &output_record)?,
+        )?,
+    )?;
     for path in [
-        &source,
-        &root.join("../include/l400_rpg_v1.h"),
-        &root.join("../../format_bindings/include/l400_format_v1.h"),
+        root.join("../include/l400_rpg_v1.h"),
+        root.join("../../format_bindings/include/l400_format_v1.h"),
     ] {
         println!("cargo:rerun-if-changed={}", path.display());
     }
     println!("cargo:rerun-if-env-changed=CC");
     println!("cargo:rerun-if-env-changed=AR");
-    let object = output.join("native_call.o");
-    let status = Command::new(env::var_os("CC").unwrap_or_else(|| "cc".into()))
-        .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-c"])
-        .arg(&source)
-        .arg("-I")
-        .arg(&output)
-        .arg("-I")
-        .arg(root.join("../include"))
-        .arg("-I")
-        .arg(root.join("../../format_bindings/include"))
-        .arg("-o")
-        .arg(&object)
-        .status()?;
-    if !status.success() {
-        return Err("C ABI fixture compilation failed".into());
+    let mut objects = vec![];
+    for name in ["native_call", "record_bridge"] {
+        let source = root.join(format!("tests/{name}.c"));
+        println!("cargo:rerun-if-changed={}", source.display());
+        let object = output.join(format!("{name}.o"));
+        let status = Command::new(env::var_os("CC").unwrap_or_else(|| "cc".into()))
+            .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-c"])
+            .arg(source)
+            .arg("-I")
+            .arg(&output)
+            .arg("-I")
+            .arg(root.join("../include"))
+            .arg("-I")
+            .arg(root.join("../../format_bindings/include"))
+            .arg("-o")
+            .arg(&object)
+            .status()?;
+        if !status.success() {
+            return Err("C ABI fixture compilation failed".into());
+        }
+        objects.push(object);
     }
     let status = Command::new(env::var_os("AR").unwrap_or_else(|| "ar".into()))
         .arg("crs")
         .arg(output.join("libl400_rpg_c_fixture.a"))
-        .arg(object)
+        .args(objects)
         .status()?;
     if !status.success() {
         return Err("C ABI fixture archive failed".into());
