@@ -1,7 +1,10 @@
 //! Optional Linux libpq adapter. It does not create a server, role or credentials.
-//! Connection ownership is explicit; no reconnect, replay or transaction control.
-use crate::{Driver, Effect, Failure, Origin, Reply, Request, SqlState};
-use l400_rpg_frontend::sql::HostType;
+//! Connection ownership and transaction control are explicit; no reconnect/replay.
+use crate::{
+    CursorName, Driver, Effect, Failure, Limits, Origin, Reply, Request, SqlState, Transaction,
+    TransactionState,
+};
+use l400_rpg_frontend::sql::{HostType, Parameter};
 use std::{
     ffi::{CStr, CString, c_char, c_int, c_uint, c_void},
     ptr::{self, NonNull},
@@ -52,6 +55,7 @@ unsafe extern "C" {
     fn PQgetisnull(result: *const PGresult, row: c_int, column: c_int) -> c_int;
     fn PQgetlength(result: *const PGresult, row: c_int, column: c_int) -> c_int;
     fn PQgetvalue(result: *const PGresult, row: c_int, column: c_int) -> *mut c_char;
+    fn PQcmdStatus(result: *mut PGresult) -> *mut c_char;
     fn PQcmdTuples(result: *mut PGresult) -> *mut c_char;
 }
 pub fn library_version() -> i32 {
@@ -208,7 +212,110 @@ impl Driver for LibpqDriver {
             HostType::Boolean => format!("{base}::boolean"),
         })
     }
+    fn transaction_state(&self) -> TransactionState {
+        if !self.usable {
+            return TransactionState::Unknown;
+        }
+        // SAFETY: accessor on the exclusively owned PGconn, no SQL is sent.
+        match unsafe { PQtransactionStatus(self.connection.as_ptr()) } {
+            0 => TransactionState::Idle,
+            2 => TransactionState::Active,
+            3 => TransactionState::Failed,
+            _ => TransactionState::Unknown,
+        }
+    }
+    fn transaction(&mut self, operation: Transaction) -> Result<(), Failure> {
+        let text = transaction_sql(operation);
+        self.command(text, text)
+    }
+    fn open_cursor(&mut self, name: CursorName, request: Request<'_>) -> Result<(), Failure> {
+        let query = cursor_sql(name, Some(request.query));
+        let reply = self.exchange(
+            &query,
+            request.parameters,
+            0,
+            request.limits,
+            Some("DECLARE CURSOR"),
+        )?;
+        command_reply(reply)
+    }
+    fn fetch_cursor(
+        &mut self,
+        name: CursorName,
+        columns: usize,
+        limits: Limits,
+    ) -> Result<Reply, Failure> {
+        self.exchange(&cursor_sql(name, None), &[], columns, limits, None)
+    }
+    fn close_cursor(&mut self, name: CursorName) -> Result<(), Failure> {
+        self.command(&format!("CLOSE \"{name}\""), "CLOSE CURSOR")
+    }
     fn execute(&mut self, request: Request<'_>) -> Result<Reply, Failure> {
+        self.exchange(
+            request.query,
+            request.parameters,
+            request.expected_columns,
+            request.limits,
+            None,
+        )
+    }
+}
+fn transaction_sql(operation: Transaction) -> &'static str {
+    match operation {
+        Transaction::Begin => "BEGIN",
+        Transaction::Commit => "COMMIT",
+        Transaction::Rollback => "ROLLBACK",
+    }
+}
+fn cursor_sql(name: CursorName, query: Option<&str>) -> String {
+    match query {
+        Some(query) => format!("DECLARE \"{name}\" NO SCROLL CURSOR WITHOUT HOLD FOR {query}"),
+        None => format!("FETCH NEXT FROM \"{name}\""),
+    }
+}
+fn control_tag(expected: &str, tag: Option<&str>) -> Result<(), Failure> {
+    if tag == Some(expected) {
+        return Ok(());
+    }
+    if expected == "COMMIT" && tag == Some("ROLLBACK") {
+        return Err(error(
+            Some(SqlState::TRANSACTION),
+            Origin::Backend,
+            Effect::Completed,
+            "COMMIT returned ROLLBACK; no commit was acknowledged",
+        ));
+    }
+    Err(error(
+        Some(SqlState::PROTOCOL),
+        Origin::Transport,
+        Effect::Unknown,
+        "Unexpected control command tag",
+    ))
+}
+fn command_reply(reply: Reply) -> Result<(), Failure> {
+    match reply {
+        Reply::Command { affected_rows: 0 } => Ok(()),
+        _ => Err(error(
+            Some(SqlState::PROTOCOL),
+            Origin::Transport,
+            Effect::Unknown,
+            "Unexpected explicit control response",
+        )),
+    }
+}
+impl LibpqDriver {
+    fn command(&mut self, query: &str, tag: &str) -> Result<(), Failure> {
+        let reply = self.exchange(query, &[], 0, Limits::default(), Some(tag))?;
+        command_reply(reply)
+    }
+    fn exchange(
+        &mut self,
+        sql: &str,
+        parameters: &[Parameter],
+        expected_columns: usize,
+        limits: Limits,
+        expected_tag: Option<&str>,
+    ) -> Result<Reply, Failure> {
         if !self.usable {
             return Err(error(
                 Some(SqlState::CLOSED),
@@ -221,7 +328,7 @@ impl Driver for LibpqDriver {
             self.usable = false;
             return Err(e);
         }
-        if request.query.len() > 131072 || request.parameters.len() > 256 {
+        if sql.len() > 131072 || parameters.len() > 256 {
             return Err(error(
                 Some(SqlState::LIMIT),
                 Origin::Session,
@@ -229,9 +336,8 @@ impl Driver for LibpqDriver {
                 "Request exceeds bounded query/parameter limits",
             ));
         }
-        let query = CString::new(request.query).map_err(|_| nul())?;
-        let values = request
-            .parameters
+        let query = CString::new(sql).map_err(|_| nul())?;
+        let values = parameters
             .iter()
             .map(|p| {
                 p.text
@@ -294,8 +400,8 @@ impl Driver for LibpqDriver {
                 9 | 2 => {
                     let count = unsafe { PQnfields(r) };
                     if count < 0
-                        || count as usize > request.limits.columns
-                        || count as usize != request.expected_columns
+                        || count as usize > limits.columns
+                        || count as usize != expected_columns
                     {
                         return Err(self.stopped(
                             SqlState::COUNT,
@@ -325,13 +431,13 @@ impl Driver for LibpqDriver {
                             continue;
                         }
                         let length = unsafe { PQgetlength(r, 0, c) };
-                        if length < 0 || length as usize > request.limits.cell_bytes {
+                        if length < 0 || length as usize > limits.cell_bytes {
                             return Err(self.stopped(SqlState::LIMIT, "Result cell exceeds limit"));
                         }
                         bytes = bytes
                             .checked_add(length as usize)
                             .ok_or_else(|| self.stopped(SqlState::LIMIT, "Result size overflow"))?;
-                        if bytes > request.limits.result_bytes {
+                        if bytes > limits.result_bytes {
                             return Err(self.stopped(SqlState::LIMIT, "Result bytes exceed limit"));
                         }
                         let value = unsafe { PQgetvalue(r, 0, c) };
@@ -360,12 +466,31 @@ impl Driver for LibpqDriver {
                         return Err(self.stopped(SqlState::PROTOCOL, "Missing command row count"));
                     }
                     let text = unsafe { CStr::from_ptr(value) }.to_bytes();
-                    let count = std::str::from_utf8(text)
-                        .ok()
-                        .and_then(|s| s.parse::<u64>().ok())
-                        .ok_or_else(|| {
-                            self.stopped(SqlState::PROTOCOL, "Invalid command row count")
-                        })?;
+                    if let Some(expected) = expected_tag {
+                        let raw_tag = unsafe { PQcmdStatus(r) };
+                        let tag = if raw_tag.is_null() {
+                            None
+                        } else {
+                            unsafe { CStr::from_ptr(raw_tag) }.to_str().ok()
+                        };
+                        if let Err(e) = control_tag(expected, tag) {
+                            if e.effect == Effect::Unknown {
+                                self.usable = false;
+                                return Err(e);
+                            }
+                            failure = Some(e);
+                        }
+                    }
+                    let count = if text.is_empty() && expected_tag.is_some() {
+                        0
+                    } else {
+                        std::str::from_utf8(text)
+                            .ok()
+                            .and_then(|s| s.parse::<u64>().ok())
+                            .ok_or_else(|| {
+                                self.stopped(SqlState::PROTOCOL, "Invalid command row count")
+                            })?
+                    };
                     command = Some(count);
                     terminal = true;
                 }
@@ -439,6 +564,40 @@ impl Driver for LibpqDriver {
                 columns: columns.unwrap_or(0),
                 rows,
             })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn explicit_transaction_text_has_no_chaining_or_additional_commands() {
+        assert_eq!(transaction_sql(Transaction::Begin), "BEGIN");
+        assert_eq!(transaction_sql(Transaction::Commit), "COMMIT");
+        assert_eq!(transaction_sql(Transaction::Rollback), "ROLLBACK");
+    }
+    #[test]
+    fn acknowledgement_validates_command_identity_without_claiming_commit_on_rollback() {
+        for tag in [
+            "BEGIN",
+            "COMMIT",
+            "ROLLBACK",
+            "DECLARE CURSOR",
+            "CLOSE CURSOR",
+        ] {
+            control_tag(tag, Some(tag)).unwrap();
+        }
+        let e = control_tag("COMMIT", Some("ROLLBACK")).unwrap_err();
+        assert_eq!(
+            (e.state, e.effect),
+            (Some(SqlState::TRANSACTION), Effect::Completed)
+        );
+        for actual in [None, Some(""), Some("BEGIN"), Some("commit")] {
+            assert_eq!(
+                control_tag("COMMIT", actual).unwrap_err().effect,
+                Effect::Unknown
+            );
         }
     }
 }

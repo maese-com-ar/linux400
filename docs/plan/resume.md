@@ -1,5 +1,30 @@
 # Punto de reanudación
 
+## D07AX — Cursores y control transaccional explícito, 23/10/2026
+
+Base `706dde674e4af0742098902e95e344812167ba96`, mismo Cloud.
+[D07AX](../architecture/D07AX-sql-cursor-transaction.md) añade a sql_session
+BEGIN/COMMIT/ROLLBACK pedidos por caller, estado transaccional observado y
+cursores forward-only WITHOUT HOLD. Rechaza anidamiento/fin fuera de transacción
+y COMMIT en Failed antes de enviar. Captura parámetros al abrir; FETCH de una
+fila usa binding atómico, NULL/EOF y no repite una fila con conversión fallida.
+CLOSE/fin de transacción invalida handles, con máximo64 y ownership por sesión.
+
+Driver PG opcional emite órdenes explícitas en la misma conexión del caller y
+verifica command tags; COMMIT→ROLLBACK no se presenta como éxito. PASS:29 tests
+Rust (16 nuevos,12 regresiones y1 carga cliente), Clippy/formato/check default.
+Contratos con respuestas predefinidas, no motor SQL. NO EJECUTADO: dos live PG;
+no se identificó endpoint sintético autorizado y no hubo intento de conexión,
+credenciales nuevas, servidores o cambios host. Db2 NO VALIDADO.
+
+Próximo desarrollo independiente: parsing declarativo de cursores/control en
+EXEC SQL y enlace explícito con la API, sin prometer ejecución de cuerpo RPG
+completo. Calificación real requiere endpoint sintético autorizado y adaptador
+sobre conexión del job actual, no sustituirla por un cliente nuevo. Aislamiento,
+locks, integración PF/LF/SQL e instalación siguen pendientes. No aceptar F07,
+ISO/full/ARM64 por estos tests. Cinco archivos F09 intactos, ensayo excluido
+sin reintento. Sin nuevos backups, cambios PR, merge/tags/CI externo.
+
 ## D07AW — Sesión parametrizada y SQLSTATE, 23/10/2026
 
 Base `2be82349442b94f233123a5ad759a5d2b2e933ad`, mismo Cloud.

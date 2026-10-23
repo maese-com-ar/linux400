@@ -1,3 +1,11 @@
+[D07AX](architecture/D07AX-sql-cursor-transaction.md) añade cursores de avance
+por fila y BEGIN/COMMIT/ROLLBACK explícitos en la API de sesión. Parámetros al
+abrir, handles por sesión/transacción, NULL/EOF y confirmación de command tag;
+sin operaciones implícitas. PASS:29 tests de contrato/regresión/carga, Clippy,
+formato y core sin features. Dos live ignorados: driver PG compilado, NO SQL real
+calificado; Db2 pendiente. Parsing de las nuevas órdenes en RPG e integración
+con la conexión del job siguen abiertos; cinco archivos F09 intactos.
+
 [D07AW](architecture/D07AW-sql-session-state.md) añade adaptador de sesión
 parametrizada, slots neutrales por driver y SQLSTATE con origen/efecto explícitos.
 Driver PostgreSQL/libpq opcional, sin control transaccional o reconexión implícitos.

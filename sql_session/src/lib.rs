@@ -1,6 +1,9 @@
 //! Session dispatch for typed SQL plans. No installed job/catalog/authority context.
+mod resource;
 mod state;
+pub use resource::{Cursor, CursorName, Transaction, TransactionCompletion, TransactionState};
 pub use state::{Effect, Failure, Origin, SqlState, StateError};
+use std::{collections::BTreeMap, sync::Arc};
 #[cfg(feature = "postgres-libpq")]
 pub mod libpq;
 use l400_rpg_frontend::sql::{HostFrame, HostType, Mode, Parameter, QueryPart, SqlPlan};
@@ -43,6 +46,24 @@ pub trait Driver {
     fn backend(&self) -> &str;
     fn placeholder(&self, ordinal: usize, kind: HostType) -> Result<String, Failure>;
     fn execute(&mut self, request: Request<'_>) -> Result<Reply, Failure>;
+    /// Metadata only. Unknown means explicit resource operations are unsupported.
+    fn transaction_state(&self) -> TransactionState {
+        TransactionState::Unknown
+    }
+    /// Dispatch exactly one caller-requested operation; acknowledge its actual outcome.
+    fn transaction(&mut self, _: Transaction) -> Result<(), Failure> {
+        resource::unsupported()
+    }
+    /// Forward-only, WITHOUT HOLD; bind parameters at OPEN, not FETCH.
+    fn open_cursor(&mut self, _: CursorName, _: Request<'_>) -> Result<(), Failure> {
+        resource::unsupported()
+    }
+    fn fetch_cursor(&mut self, _: CursorName, _: usize, _: Limits) -> Result<Reply, Failure> {
+        resource::unsupported()
+    }
+    fn close_cursor(&mut self, _: CursorName) -> Result<(), Failure> {
+        resource::unsupported()
+    }
     fn is_usable(&self) -> bool {
         true
     }
@@ -58,6 +79,9 @@ pub struct Session<D> {
     driver: D,
     limits: Limits,
     usable: bool,
+    owner: Arc<()>,
+    cursors: BTreeMap<CursorName, SqlPlan>,
+    next_cursor: u64,
 }
 impl<D: Driver> Session<D> {
     pub fn new(driver: D) -> Self {
@@ -65,6 +89,9 @@ impl<D: Driver> Session<D> {
             driver,
             limits: Limits::default(),
             usable: true,
+            owner: Arc::new(()),
+            cursors: BTreeMap::new(),
+            next_cursor: 1,
         }
     }
     pub fn with_limits(driver: D, limits: Limits) -> Result<Self, Failure> {
@@ -86,6 +113,9 @@ impl<D: Driver> Session<D> {
             driver,
             limits,
             usable: true,
+            owner: Arc::new(()),
+            cursors: BTreeMap::new(),
+            next_cursor: 1,
         })
     }
     pub fn backend(&self) -> &str {
@@ -99,15 +129,22 @@ impl<D: Driver> Session<D> {
     }
     pub fn run(&mut self, plan: &SqlPlan, frame: &mut HostFrame) -> Result<Completion, Failure> {
         let result = self.run_inner(plan, frame);
+        self.finish(result)
+    }
+    fn finish<T>(&mut self, result: Result<T, Failure>) -> Result<T, Failure> {
+        if self.driver.transaction_state() == TransactionState::Idle {
+            self.cursors.clear();
+        }
         result.map_err(|mut e| {
             if e.effect == Effect::Unknown || !self.driver.is_usable() {
                 self.usable = false;
+                self.cursors.clear();
             }
             e.backend = Some(self.driver.backend().to_string());
             e
         })
     }
-    fn run_inner(&mut self, plan: &SqlPlan, frame: &mut HostFrame) -> Result<Completion, Failure> {
+    fn available(&self) -> Result<(), Failure> {
         if !self.is_usable() {
             return Err(Failure::new(
                 Some(SqlState::CLOSED),
@@ -116,6 +153,14 @@ impl<D: Driver> Session<D> {
                 "Session unavailable; no new request or replay was sent",
             ));
         }
+        Ok(())
+    }
+    fn prepare(
+        &self,
+        plan: &SqlPlan,
+        frame: &HostFrame,
+    ) -> Result<(String, Vec<Parameter>), Failure> {
+        self.available()?;
         plan.validate_frame(frame).map_err(|e| {
             Failure::new(
                 Some(SqlState::DATA),
@@ -174,13 +219,25 @@ impl<D: Driver> Session<D> {
                 ));
             }
         }
+        Ok((query, bound.parameters))
+    }
+    fn run_inner(&mut self, plan: &SqlPlan, frame: &mut HostFrame) -> Result<Completion, Failure> {
+        let (query, parameters) = self.prepare(plan, frame)?;
         let reply = self.driver.execute(Request {
             query: query.trim(),
-            parameters: &bound.parameters,
+            parameters: &parameters,
             mode: plan.mode(),
             expected_columns: plan.targets().len(),
             limits: self.limits,
         })?;
+        self.complete(plan, frame, reply)
+    }
+    fn complete(
+        &self,
+        plan: &SqlPlan,
+        frame: &mut HostFrame,
+        reply: Reply,
+    ) -> Result<Completion, Failure> {
         let (state, affected, assigned) = match (plan.mode(), reply) {
             (Mode::SelectInto, Reply::Rows { columns, rows }) => {
                 if columns != plan.targets().len() || rows.iter().any(|r| r.len() != columns) {

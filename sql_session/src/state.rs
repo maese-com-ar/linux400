@@ -14,6 +14,11 @@ impl SqlState {
     pub const CONNECTION: Self = Self(*b"08006");
     pub const CLOSED: Self = Self(*b"08003");
     pub const PROTOCOL: Self = Self(*b"08P01");
+    pub const TRANSACTION: Self = Self(*b"25000");
+    pub const ACTIVE_TRANSACTION: Self = Self(*b"25001");
+    pub const NO_TRANSACTION: Self = Self(*b"25P01");
+    pub const FAILED_TRANSACTION: Self = Self(*b"25P02");
+    pub const CURSOR: Self = Self(*b"24000");
     pub const LIMIT: Self = Self(*b"54000");
     pub fn parse(value: &str) -> Result<Self, StateError> {
         if value.len() != 5
