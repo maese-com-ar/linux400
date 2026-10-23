@@ -1,3 +1,13 @@
+[D07BV](architecture/D07BV-source-tools-sql-io.md) conecta perfiles SQL/I/O RPG
+al navegador source_tools: elección explícita, símbolos/FILE/CURSOR con filtro
+por identidad, páginas y salto validado al buffer actual. RPGLE/SQLRPGLE aceptados
+sin inferir perfil. PASS: 33 Rust, 13 nuevas, Clippy/formato y Frame real sobre
+buffer sintético sin guardar. FETCH59:28 → row58/column27; fuente intacta. Sólo
+componente en proceso, no aceptación de SEU/PDM/terminal instalado. R08 conserva
+depuración visual, referencias externas/multilenguaje e instalación pendientes.
+F09/cinco archivos intactos sin equivalente, fuentes DDS403 sin reintento,
+SLS/TIMI excluidos y Db2 pendiente; ningún gate general cerrado.
+
 [D07BU](architecture/D07BU-rpg-sql-io-references.md) añade referencias tipadas
 SQL/I/O RPG: hosts/NULL y ámbitos, cursores con enlace diferido, DCL-F/operaciones/
 status y DS completas, con posiciones físicas y recursos separados de símbolos.

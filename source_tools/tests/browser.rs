@@ -41,7 +41,7 @@ fn current_unsaved_buffer_drives_real_typed_index_without_mutating_source() {
     let (mut view, current) = open(&edited, '1');
     assert!(view.error().is_none());
     assert_eq!(view.entries().count(), 11);
-    assert_eq!(view.selected().unwrap().symbol.name, "N");
+    assert_eq!(view.selected().unwrap().symbol().unwrap().name, "N");
     assert_eq!(
         key(&mut view, KeyCode::Enter, &current),
         Action::Locate { row: 2, column: 6 }
@@ -83,7 +83,7 @@ fn filter_toggles_exact_lexical_identity_and_preserves_selected_occurrence() {
     assert!(selected.detail.contains("COMPUTE/ARG"));
     key(&mut view, KeyCode::Tab, &current);
     assert_eq!(view.entries().count(), 3);
-    assert!(view.entries().all(|e| e.symbol == selected.symbol));
+    assert!(view.entries().all(|e| e.identity == selected.identity));
     assert_eq!(view.selected(), Some(&selected));
     key(&mut view, KeyCode::Tab, &current);
     assert_eq!(view.entries().count(), 11);
@@ -94,16 +94,23 @@ fn filter_toggles_exact_lexical_identity_and_preserves_selected_occurrence() {
 fn shadowed_names_are_not_combined_by_navigation_filter() {
     let source = include_str!("../../rpg_frontend/examples/typed_procedures.rpgle");
     let (mut view, current) = open(source, '1');
-    while !(view.selected().unwrap().symbol.procedure.as_deref() == Some("OUTER")
-        && view.selected().unwrap().symbol.name == "N")
+    while !(view
+        .selected()
+        .unwrap()
+        .symbol()
+        .unwrap()
+        .procedure
+        .as_deref()
+        == Some("OUTER")
+        && view.selected().unwrap().symbol().unwrap().name == "N")
     {
         key(&mut view, KeyCode::Down, &current);
     }
     key(&mut view, KeyCode::Tab, &current);
-    assert!(
-        view.entries()
-            .all(|e| e.symbol.procedure.as_deref() == Some("OUTER") && e.symbol.name == "N")
-    );
+    assert!(view.entries().all(
+        |e| e.symbol().unwrap().procedure.as_deref() == Some("OUTER")
+            && e.symbol().unwrap().name == "N"
+    ));
     assert!(view.entries().count() >= 2);
 }
 
@@ -149,7 +156,7 @@ fn column_format_is_explicit_and_keeps_physical_positions() {
 }
 
 #[test]
-fn invalid_sources_and_unsupported_sql_or_file_io_produce_no_partial_rows() {
+fn invalid_sources_and_sql_or_file_io_in_pure_profile_produce_no_partial_rows() {
     for source in [
         "**free\ndcl-s N int(5);\nN=Unknown;",
         "**free\ndcl-s N int(5);\nexec sql SELECT 1 INTO :N;",
@@ -228,7 +235,7 @@ fn second_bank_mapping_and_releases_preserve_seu_shortcut_and_selection() {
 
 #[test]
 fn language_and_total_utf8_byte_limits_are_checked_before_snapshot_allocation() {
-    for kind in ["RPG", "SQLRPGLE", "CBL", "CLP", ""] {
+    for kind in ["RPG", "CBL", "CLP", ""] {
         assert!(RpgReferences::new(&lines(SOURCE), kind).is_err());
     }
     assert!(RpgReferences::new(&["é".repeat(32768)], "RPGLE").is_ok());
@@ -297,7 +304,8 @@ fn failure_diagnostic_is_printable_and_help_distinguishes_build_references() {
     let help = view.help().join("\n");
     assert!(help.contains("unsaved"));
     assert!(help.contains("F7"));
-    assert!(help.contains("SQL and file I/O are rejected"));
+    assert!(help.contains("3=RPG SQL"));
+    assert!(help.contains("wrong profiles fail without partial rows"));
 }
 
 #[test]

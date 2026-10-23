@@ -2,7 +2,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use l400_rpg_frontend::{
     Program,
-    xref::{Position, SymbolId},
+    xref::{Position, ResourceId, ResourceKind, SymbolId, Usage},
 };
 use ratatui_core::{
     buffer::Buffer,
@@ -18,24 +18,65 @@ pub enum Action {
     Locate { row: usize, column: usize },
 }
 
+/// A source symbol and a file/cursor never share a navigation/filter identity.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EntryIdentity {
+    Symbol(SymbolId),
+    Resource(ResourceId),
+}
+impl EntryIdentity {
+    pub fn label(&self) -> String {
+        match self {
+            Self::Symbol(symbol) => symbol_label(symbol),
+            Self::Resource(resource) => format!(
+                "{}/{}",
+                match resource.kind {
+                    ResourceKind::File => "FILE",
+                    ResourceKind::Cursor => "CURSOR",
+                },
+                resource.name
+            ),
+        }
+    }
+}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
-    pub symbol: SymbolId,
+    pub identity: EntryIdentity,
     pub position: Position,
     pub kind: String,
     pub detail: String,
 }
 
+impl Entry {
+    pub fn symbol(&self) -> Option<&SymbolId> {
+        match &self.identity {
+            EntryIdentity::Symbol(s) => Some(s),
+            _ => None,
+        }
+    }
+    pub fn resource(&self) -> Option<&ResourceId> {
+        match &self.identity {
+            EntryIdentity::Resource(r) => Some(r),
+            _ => None,
+        }
+    }
+}
 #[derive(Debug, Clone, Copy)]
 enum Format {
     Free,
     Column,
+    Sql,
+    RecordIo,
+    SqlRecordIo,
 }
 impl Format {
     fn name(self) -> &'static str {
         match self {
             Self::Free => "RPG-FREE1",
             Self::Column => "RPG-COLUMN1",
+            Self::Sql => "RPG SQL",
+            Self::RecordIo => "RPG record I/O",
+            Self::SqlRecordIo => "RPG SQL + I/O",
         }
     }
 }
@@ -55,12 +96,18 @@ pub struct RpgReferences {
     visible: Vec<usize>,
     selected: usize,
     page_size: usize,
-    filter: Option<SymbolId>,
+    filter: Option<EntryIdentity>,
 }
 impl RpgReferences {
     pub fn new(lines: &[String], source_type: &str) -> Result<Self, String> {
-        if !source_type.eq_ignore_ascii_case("RPGLE") {
-            return Err("Local symbol references support RPGLE only; RPG/SQL/other languages are not inferred".into());
+        if !["RPGLE", "SQLRPGLE"]
+            .iter()
+            .any(|kind| source_type.eq_ignore_ascii_case(kind))
+        {
+            return Err(
+                "Local RPG source references support RPGLE/SQLRPGLE; choose a profile explicitly"
+                    .into(),
+            );
         }
         let length = lines
             .iter()
@@ -83,12 +130,15 @@ impl RpgReferences {
 
     pub fn help(&self) -> Vec<String> {
         [
-            "F21: local RPGLE symbols from the current buffer, including unsaved edits.",
-            "Choose 1=RPG-FREE1 or 2=RPG-COLUMN1 explicitly; F4 chooses again.",
+            "F21: RPGLE/SQLRPGLE references from the current buffer, including unsaved edits.",
+            "Choose explicitly: 1=RPG free, 2=RPG columns, 3=RPG SQL, 4=RPG record I/O, 5=RPG SQL + I/O.",
+            "F4 chooses again. Member type never selects a profile or starts execution.",
             "Arrows/Home/End/Page Up/Down select a declaration or direct occurrence.",
-            "Tab toggles the selected exact lexical symbol / all symbols. Enter locates it.",
+            "Tab toggles exact symbol/resource identity / all references. Enter locates the source token.",
             "F3/F12/Esc return without changing or saving source; read-only browsing is allowed.",
-            "Positions are physical source line/column. SQL and file I/O are rejected.",
+            "Positions are physical source line/column; wrong profiles fail without partial rows.",
+            "FILE/name, CURSOR/name and scope/name are different filter identities.",
+            "Cursor parameters bind at DECLARE; SQL outputs are conditional, not runtime effects.",
             "Static direct references include unreachable code, not runtime effects or transitive aliases.",
             "F7 recorded saved-build references are separate; no installed program is queried here.",
         ]
@@ -97,7 +147,7 @@ impl RpgReferences {
         .collect()
     }
 
-    /// Rows in source order, restricted to the exact lexical symbol when filtered.
+    /// Rows in source order, restricted to the exact symbol/resource when filtered.
     pub fn entries(&self) -> impl Iterator<Item = &Entry> {
         self.visible.iter().map(|i| &self.entries[*i])
     }
@@ -112,10 +162,19 @@ impl RpgReferences {
     }
     fn analyze(&mut self, format: Format) {
         let result = match format {
-            Format::Free => Program::compile(&self.source),
-            Format::Column => Program::compile_fixed(&self.source),
-        }
-        .and_then(|p| p.cross_reference());
+            Format::Free => Program::compile(&self.source).and_then(|p| p.cross_reference()),
+            Format::Column => {
+                Program::compile_fixed(&self.source).and_then(|p| p.cross_reference())
+            }
+            Format::Sql => l400_rpg_frontend::sql::SqlProgram::precompile(&self.source)
+                .and_then(|p| p.cross_reference()),
+            Format::RecordIo => l400_rpg_frontend::io::IoProgram::compile(&self.source)
+                .and_then(|p| p.cross_reference()),
+            Format::SqlRecordIo => {
+                l400_rpg_frontend::sql::SqlProgram::precompile_with_records(&self.source)
+                    .and_then(|p| p.cross_reference())
+            }
+        };
         self.entries.clear();
         self.visible.clear();
         self.filter = None;
@@ -125,7 +184,7 @@ impl RpgReferences {
             Ok(index) => {
                 for (symbol, definition) in index.definitions {
                     self.entries.push(Entry {
-                        symbol,
+                        identity: EntryIdentity::Symbol(symbol),
                         position: definition.position,
                         kind: format!("DEF/{:?}", definition.declaration),
                         detail: format!(
@@ -139,18 +198,50 @@ impl RpgReferences {
                 }
                 for reference in index.references {
                     self.entries.push(Entry {
-                        symbol: reference.symbol,
+                        identity: EntryIdentity::Symbol(reference.symbol),
                         position: reference.position,
                         kind: format!("{:?}", reference.usage),
                         detail: format!(
-                            "caller={} parameter={}",
+                            "caller={} parameter={}{}",
                             reference.caller.as_deref().unwrap_or("*GLOBAL"),
-                            reference.parameter.as_ref().map_or("-".into(), label)
+                            reference
+                                .parameter
+                                .as_ref()
+                                .map_or("-".into(), symbol_label),
+                            match reference.usage {
+                                Usage::CursorInput | Usage::CursorNullInput =>
+                                    " | DECLARE binding, read at OPEN",
+                                Usage::SqlOutput | Usage::SqlNullOutput =>
+                                    " | conditional SQL output",
+                                Usage::RecordInput => " | whole DS record source",
+                                Usage::RecordOutput => " | whole DS record destination",
+                                _ => "",
+                            }
+                        ),
+                    });
+                }
+                for (resource, definition) in index.resources {
+                    let kind = format!("DEF/{:?}", resource.kind);
+                    self.entries.push(Entry {
+                        identity: EntryIdentity::Resource(resource),
+                        position: definition.position,
+                        kind,
+                        detail: "source resource, not installed object".into(),
+                    });
+                }
+                for reference in index.resource_references {
+                    self.entries.push(Entry {
+                        identity: EntryIdentity::Resource(reference.resource),
+                        position: reference.position,
+                        kind: format!("RES/{:?}", reference.usage),
+                        detail: format!(
+                            "caller={} | source resource occurrence",
+                            reference.caller.as_deref().unwrap_or("*GLOBAL")
                         ),
                     });
                 }
                 self.entries.sort_by(|a, b| {
-                    (&a.position, &a.symbol, &a.kind).cmp(&(&b.position, &b.symbol, &b.kind))
+                    (&a.position, &a.identity, &a.kind).cmp(&(&b.position, &b.identity, &b.kind))
                 });
                 self.visible = (0..self.entries.len()).collect();
                 self.phase = Phase::Listing(format);
@@ -181,6 +272,9 @@ impl RpgReferences {
                 match key.code {
                     KeyCode::Char('1') => self.analyze(Format::Free),
                     KeyCode::Char('2') => self.analyze(Format::Column),
+                    KeyCode::Char('3') => self.analyze(Format::Sql),
+                    KeyCode::Char('4') => self.analyze(Format::RecordIo),
+                    KeyCode::Char('5') => self.analyze(Format::SqlRecordIo),
                     _ => {}
                 }
             }
@@ -205,13 +299,13 @@ impl RpgReferences {
                     self.filter = if self.filter.is_some() {
                         None
                     } else {
-                        Some(entry.symbol.clone())
+                        Some(entry.identity.clone())
                     };
                     self.visible = self
                         .entries
                         .iter()
                         .enumerate()
-                        .filter(|(_, e)| self.filter.as_ref().is_none_or(|f| &e.symbol == f))
+                        .filter(|(_, e)| self.filter.as_ref().is_none_or(|f| &e.identity == f))
                         .map(|(i, _)| i)
                         .collect();
                     self.selected = self
@@ -285,26 +379,14 @@ impl RpgReferences {
             );
             return;
         }
-        text(
-            buffer,
-            0,
-            "SEU RPG symbols - current buffer (not saved build)",
-            false,
-        );
+        text(buffer, 0, "SEU RPG references - current buffer", false);
         match &self.phase {
             Phase::Choose => {
-                text(
-                    buffer,
-                    2,
-                    "Choose format: 1=RPG-FREE1   2=RPG-COLUMN1",
-                    false,
-                );
-                text(
-                    buffer,
-                    4,
-                    "Pure typed RPG subset only. No execution or save.",
-                    false,
-                );
+                text(buffer, 1, "Choose format / profile:", false);
+                text(buffer, 2, "1=RPG free    2=RPG columns", false);
+                text(buffer, 3, "3=RPG SQL     4=RPG record I/O", false);
+                text(buffer, 4, "5=RPG SQL + record I/O", false);
+                text(buffer, 6, "Choose profile; source is never run.", false);
             }
             Phase::Error(message) => {
                 text(buffer, 2, "No reference listing: analysis failed", false);
@@ -318,7 +400,9 @@ impl RpgReferences {
                     &format!(
                         "{} | {} | {}/{}",
                         format.name(),
-                        self.filter.as_ref().map_or("ALL symbols".into(), label),
+                        self.filter
+                            .as_ref()
+                            .map_or("ALL references".into(), EntryIdentity::label),
                         if self.visible.is_empty() {
                             0
                         } else {
@@ -338,22 +422,22 @@ impl RpgReferences {
                     text(
                         buffer,
                         3,
-                        &format!("{} {}", label(&e.symbol), e.detail),
+                        &format!("{} {}", e.identity.label(), e.detail),
                         false,
                     );
                 }
-                text(buffer, 4, "Line:Col Kind             Lexical symbol", false);
+                text(buffer, 4, "Line:Col Kind             Reference", false);
                 let start = self.selected / self.page_size * self.page_size;
                 for (offset, e) in self.entries().skip(start).take(self.page_size).enumerate() {
                     text(
                         buffer,
                         5 + offset as u16,
                         &format!(
-                            "{:>4}:{:<3} {:<16} {}",
+                            "{:>4}:{:<3} {:<16.16} {}",
                             e.position.line,
                             e.position.column,
                             e.kind,
-                            label(&e.symbol)
+                            e.identity.label()
                         ),
                         start + offset == self.selected,
                     );
@@ -362,7 +446,7 @@ impl RpgReferences {
                     text(
                         buffer,
                         5,
-                        "No declared symbols or direct occurrences",
+                        "No declared symbols/resources or occurrences",
                         false,
                     );
                 }
@@ -371,7 +455,7 @@ impl RpgReferences {
         text(
             buffer,
             area.height - 1,
-            "Enter=Locate Tab=Symbol/all PgUp/Dn F4=Format F12=Back",
+            "Enter=Locate Tab=Filter F4=Pick F12=Back",
             false,
         );
     }
@@ -381,7 +465,7 @@ impl Widget for &mut RpgReferences {
         self.paint(area, buffer);
     }
 }
-fn label(symbol: &SymbolId) -> String {
+fn symbol_label(symbol: &SymbolId) -> String {
     format!(
         "{}/{}",
         symbol.procedure.as_deref().unwrap_or("*GLOBAL"),

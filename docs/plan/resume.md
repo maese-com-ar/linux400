@@ -1,5 +1,27 @@
 # Punto de reanudación
 
+## D07BV — navegador de buffer SQL/I/O RPG, 23/10/2026
+
+Base `c93d4a51d84626fc4450dc9d5adb4ad922ced321`, mismo linux400 Codex Cloud.
+[D07BV](../architecture/D07BV-source-tools-sql-io.md) conecta el índice D07BU a
+source_tools: perfiles explícitos 1free/2columnas/3SQL/4I/O/5SQL+I/O, RPGLE y
+SQLRPGLE sin inferencia, identidad separada de símbolos/FILE/CURSOR, filtro exacto,
+páginas y salto con snapshot validado. Perfiles erróneos dan diagnóstico sin filas;
+menú y F12 caben en40×10. Hook SEU revisado con interfaces intactas, no ejecutado.
+
+PASS: 33 Rust, 13 nuevas, Clippy all-targets -D warnings/formato y ejemplo Frame
+real de Ratatui sin terminal. Buffer sin guardar: CURSOR/C con cuatro filas,
+FETCH de NEXTROW59:28 → row58/column27, fuente intacta. Graph69paquetes/6path sin
+libl400, deps/locks sin cambios. No se recontaron suites frontend/nativas previas.
+
+Navegador de componentes implementado; aceptación instalada PDM/SEU/TUI/terminal,
+SQLreal/Db2/ARM64/ISO/full sin calificar. F09/cinco archivos intactos sin equivalente,
+SLS/TIMI excluidos, Db2 pendiente; DDS condicionado/SFLCTL sigue sin contrato por
+fuentes403 previas, sin reintento. R08 conserva depuración visual pura, referencias
+externas/multilenguaje e integración instalada, con dependencias propias. Sin
+inventar otra variante de listado. Misma WIP/PR17 draft/develop, sin editar PR,
+merge/tags/Actions, nuevos accesos/host/credenciales ni backups.
+
 ## D07BU — referencias RPG SQL/I/O, 23/10/2026
 
 Base `f270254230a16d1b5cc14510e4652f12d0d6fc30`, mismo linux400 Codex Cloud.
