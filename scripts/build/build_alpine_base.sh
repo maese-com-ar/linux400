@@ -85,6 +85,7 @@ COMMAND_BINARIES=(
     CRTCBLMOD
     CRTCLPGM
     CRTCBLPGM
+    CRTRPGPGM
     CALL
     GO
     SIGNOFF
@@ -341,6 +342,27 @@ ensure_default_user() {
     fi
 }
 
+stage_optional_rpg_toolchain() {
+    [ -e "${USERSPACE_DIR}/rpg" ] || return 0
+    local expected_target
+    case "${ARCH}" in
+        x86_64) expected_target=x86_64-unknown-linux-musl ;;
+        aarch64) expected_target=aarch64-unknown-linux-musl ;;
+        *) echo "ERROR: unsupported native RPG architecture ${ARCH}." >&2; return 1 ;;
+    esac
+    : "${RPG_RUSTC_PATH:?RPG_RUSTC_PATH must name the intended installed Rustc explicitly}"
+    # Verify the native ABI before copying; a GNU Cloud package is not Alpine.
+    python3 "${L400_SRC_DIR}/scripts/build/package_rpg_toolchain.py" verify \
+        --package "${USERSPACE_DIR}/rpg" --target "${expected_target}" || return
+    mkdir -p "${ROOTFS_DIR}/opt/l400"
+    python3 "${L400_SRC_DIR}/scripts/build/package_rpg_toolchain.py" stage \
+        --package "${USERSPACE_DIR}/rpg" --destination "${ROOTFS_DIR}/opt/l400/rpg" \
+        --target "${expected_target}" || return
+    python3 "${L400_SRC_DIR}/scripts/build/package_rpg_toolchain.py" candidate \
+        --package "${ROOTFS_DIR}/opt/l400/rpg" --prefix /opt/l400/rpg \
+        --rustc-path "${RPG_RUSTC_PATH}" --output "${ROOTFS_DIR}/opt/l400/rpg-toolchain.candidate.json"
+}
+
 install_userspace() {
     echo ">> Instalando userspace Linux/400..."
     local binary
@@ -361,6 +383,7 @@ install_userspace() {
 
     cp "${RUNTIME_DIR}/live-demo-toolchain.json" "${ROOTFS_DIR}/opt/l400/live-demo-toolchain.json"
     chmod 600 "${ROOTFS_DIR}/opt/l400/live-demo-toolchain.json"
+    stage_optional_rpg_toolchain
     cp "${USERSPACE_DIR}/profile" "${ROOTFS_DIR}/opt/l400/profile"
     cp "${RUNTIME_DIR}/l400_live_demo.py" "${ROOTFS_DIR}/usr/local/bin/l400-live-demo"
     chmod +x "${ROOTFS_DIR}/usr/local/bin/l400-live-demo"

@@ -1,5 +1,13 @@
 ## D07CH — productor input/output y enlace RPG real, 23/10/2026
 
+[D07CJ](architecture/D07CJ-rpg-toolchain-package.md) añade paquete RPG offline con pins/inventario completo,
+tar determinista, provisión nueva verificada y config candidata sin activación.
+Hooks opcionales userspace/Alpine rechazan target incompatible. PASS28Python y
+11 controles reales;5 programas ligados, ninguno ejecutado;163 payloads GNU.
+GNU→musl rechazado correctamente; native-musl/release y hito instalado pendientes.
+F09/cinco archivos intactos y excluidos; fronteras por circuito documentadas.
+
+
 [D07CI](architecture/D07CI-rpg-authenticated-compiler.md) integra el productor RPG con configuración opcional cerrada,
 descriptor compartido, staging/argv del worker existente, metadata88 CRTRPGPGM
 y despacho RPGLE PDM/SEU. Conserva controles de autoridad, revisión y reemplazo.

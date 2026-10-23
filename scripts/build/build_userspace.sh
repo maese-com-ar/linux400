@@ -92,6 +92,7 @@ COMMAND_BINARIES=(
     CRTCBLMOD
     CRTCLPGM
     CRTCBLPGM
+    CRTRPGPGM
     CALL
     GO
     SIGNOFF
@@ -232,6 +233,18 @@ fi
 for command_name in "${COMMAND_BINARIES[@]}"; do
     ln -sf l400cmd "${BIN_DIR}/${command_name}"
 done
+
+# Optional native RPG component: verified immutable staging + candidate only.
+# Do not merge this fragment into the active runtime config or bootstrap QSYS.
+if [ -n "${RPG_TOOLCHAIN_PACKAGE:-}" ]; then
+    : "${RPG_RUSTC_PATH:?RPG_RUSTC_PATH must name the intended installed Rustc explicitly}"
+    python3 "${L400_SRC_DIR}/scripts/build/package_rpg_toolchain.py" stage \
+        --package "${RPG_TOOLCHAIN_PACKAGE}" --destination "${USERSPACE_DIR}/rpg" \
+        --target "${TARGET_TRIPLE}"
+    python3 "${L400_SRC_DIR}/scripts/build/package_rpg_toolchain.py" candidate \
+        --package "${USERSPACE_DIR}/rpg" --prefix /opt/l400/rpg \
+        --rustc-path "${RPG_RUSTC_PATH}" --output "${USERSPACE_DIR}/rpg-toolchain.candidate.json"
+fi
 
 # Only full images require kernel bytecode. Other profiles can opt in explicitly.
 BUILD_EBPF="${BUILD_EBPF:-0}"
