@@ -1,5 +1,11 @@
 # Bindings de registros DSPF/PRTF
 
+`--language cobol --part record|storage|procedures` genera copybooks free-format
+con layout L400TXT1, metadata y helpers INIT/CHECK/GET/SET, usando el mismo binding
+compilado. [Contrato y caso nativo COBOL](../docs/architecture/D07AR-cobol-format-bindings.md).
+Caso reproducible: `bash format_file/tests/cobol/check.sh`, con target privado y
+GnuCOBOL 3.2 disponible; transforma registros y conduce DSPF/PRTF reales en memoria.
+
 Biblioteca Rust y header C independientes del runtime Linux/400. Compilan el
 formato desde DDS, describen sus campos y validan buffers L400TXT1 con decimales
 exactos y espacios finales preservados. [Contrato y límites](../docs/architecture/D07AN-format-record-bindings.md).

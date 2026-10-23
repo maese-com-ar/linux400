@@ -17,3 +17,7 @@ modelos DSPF/PRTF reales después de cargar sus manifiestos, con total exacto 0.
 Sólo usa dependencias locales DSPF, PRTF y bindings; no enlaza libl400.
 
 [Formato del manifiesto, API y límites](../docs/architecture/D07AP-compiled-format-files.md).
+
+[Caso nativo COBOL](tests/cobol/README.md): genera bindings desde los registros
+compilados, transforma datos con COMP-3 y carga/renderiza sus resultados mediante
+los modelos DSPF/PRTF. No usa catálogo instalado, jobs o historial.

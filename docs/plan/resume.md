@@ -1,5 +1,33 @@
 # Punto de reanudación
 
+## D07AR — Binding COBOL de registros DSPF/PRTF, 23/10/2026
+
+Base `c45f9d0c4a91e7875592e6780679465f6e4801e0`, mismo Cloud, checkout independiente.
+[D07AR](../architecture/D07AR-cobol-format-bindings.md) añade copybooks free-format
+de registros/working-storage/procedimientos y opción --language cobol/--part al
+generador existente. Layout PIC X L400TXT1, metadata exacta y helpers de longitud,
+esquema/ASCII/capacidad; los validadores lógicos siguen compartidos en SDK.
+
+Caso completo del subconjunto: GnuCOBOL privado ya existente, verificado por hash,
+transforma dos registros mediante COMP-3; C valida antes/después con SDK y los
+resultados cargados conducen los DSPF/PRTF reales. QTY total10000000001 y neto
+9999999899000000.21, dos páginas de pantalla/informe y resultado decimal exacto.
+Son límites del tipo DDS, no aceptación de las reglas de negocio ORDAPP/INT_MAX.
+La metadata persistible de referencias *PGM no era dependencia de este caso.
+
+PASS: 11 tests Rust afectados (7 nuevos/4 CLI), Clippy de ambos crates, formato,
+CLI/API, 46 checks C y checks COBOL. Compilación C/COBOL con -Werror; corregidos
+nombres terminados en _, terminadores y avisos de refmod de un carácter. Se
+conserva primer gate estricto fallido y cierre corregido. El cache libcob emite
+libxml212/209; caso de memoria/cálculo pasó, XML no probado ni bibliotecas host
+modificadas. Native sólo GnuCOBOL3.2/glibc/x86_64, no ABI universal ni rootfs/ISO.
+
+No TTY/terminal instalada, servicio/CALL, jobs/historial/spool o F09 ejecutados.
+Los cinco archivos excluidos siguen intactos; no reintento/reformulación. Restan
+RPG/SQL embebido, referencias de programa e integración catalogada/instalada,
+previa revisión de código real; no todos dependen de F09. Publicación sólo en
+WIP existente/PR17 draft/develop, sin editar PR, merge, tags ni CI externo.
+
 ## D07AQ — Adaptadores Crossterm/Ratatui para DSPF, 22/10/2026
 
 Base `5d4a1674b794e3584106cff8957771f9d2b919f0`, mismo Cloud. Una desconexión

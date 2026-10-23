@@ -1,3 +1,11 @@
+[D07AR](architecture/D07AR-cobol-format-bindings.md) genera copybooks COBOL de
+registros DSPF/PRTF con metadata, layout y helpers en memoria. Caso nativo real
+GnuCOBOL3.2/C/SDK: cálculo COMP-3, registros modificados y dos páginas de pantalla
+e informe, NET=9999999899000000.21. PASS: 11 Rust afectados, 46 controles C más
+checks COBOL, compilación -Werror, Clippy/formato. Se conserva aviso libxml2.12/2.9
+del toolchain privado; XML no calificado. No servicio/CALL/jobs/historial/spool,
+terminal instalada, rootfs, ARM64 o ISO; F07 sigue parcial y F09 detenido.
+
 [D07AQ](architecture/D07AQ-dspf-tui-adapters.md) adapta KeyEvent Crossterm a los
 eventos DSPF existentes y pinta Frame en Buffer Ratatui real, conservando campos,
 cursor y estilos. Reutiliza el normalizador de teclas; no duplica edición ni

@@ -1,12 +1,14 @@
 //! L400TXT1 typed record buffers; no command, catalog, runtime or terminal I/O.
 mod c_api;
 mod c_source;
+mod cobol_source;
 
 use l400_prtf::{DataType, Values};
 use std::fmt;
 
 pub use c_api::{CField, CRequest};
 pub use c_source::validate_c_prefix;
+pub use cobol_source::{CobolSources, validate_cobol_prefix};
 
 #[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
