@@ -1,5 +1,37 @@
 # Punto de reanudación
 
+## D07AW — Sesión parametrizada y SQLSTATE, 23/10/2026
+
+Base `2be82349442b94f233123a5ad759a5d2b2e933ad`, mismo Cloud.
+[D07AW](../architecture/D07AW-sql-session-state.md) añade Driver/Session por plan,
+resultado/cardinalidad/NULL y SQLSTATE validado sin analizar mensajes. La plantilla
+conserva fragmentos/slots neutrales; cada driver renderiza placeholders, sin usar
+el preview PostgreSQL como destino obligatorio. D04D mantiene PG actual/Db2
+opcional; Db2 NO VALIDADO, no se migra ni elige destino definitivo.
+
+Driver libpq opcional: sesión exclusiva recibida/creada por caller explícito,
+parámetros separados, single-row mode, SQLSTATE estructurado y buffers ligados
+sólo tras respuesta completa. Verifica metadata/estado sin cambiar settings;
+no BEGIN/COMMIT/ROLLBACK, reconnect o replay implícitos. Resultado incierto impide
+despachar de nuevo; Completed no prueba commit de una transacción.
+
+PASS: 49 pruebas (13 nuevas de contrato/carga y 36 regresiones frontend), Clippy
+-D warnings y formato. Libpq cliente170011 cargó sin conexión. Los 12 contratos
+usan respuestas predefinidas explícitas, no motor SQL. postgres_live ignorado:
+no se identificó endpoint sintético autorizado; no se crearon credenciales,
+servidores o pruebas de conexión. NO hay consulta PG/Db2 real aprobada.
+
+Continuación: calificar contra endpoint existente autorizado; integrar un Driver
+sobre la conexión del job actual, sin reemplazarla por libpq; definir cursores/
+transacciones/SQLSTATE de servidor y mantener su ownership/contexto. No ejecutar
+prueba live por inferencia. No es ejecución completa de cuerpo RPG SQL, CALL/ILE,
+catálogo, ISO/full, ARM64, terminal/jobs/historial/spool o prueba de caída.
+
+Cinco archivos F09 intactos; ninguna operación denegada reintentada. Bibliotecas
+host intactas, libxml212/209 heredado pendiente y XML no validado. Sin backups
+nuevos, PR editado, merge/tags/CI externo. Publicar tanda cerrada en WIP existente,
+comprobar SHA y retirar sólo el target propio regenerable.
+
 ## D07AV — SQL host/NULL: parsing y binding, 23/10/2026
 
 Base `a281a5c9b9559a7a506a105851248714ad148c5e`, mismo Cloud. Se implementan las

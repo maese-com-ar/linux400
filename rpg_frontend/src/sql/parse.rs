@@ -1,5 +1,5 @@
 use super::{
-    Host, HostType, Mode, SqlPlan,
+    Host, HostType, Mode, QueryPart, SqlPlan,
     scan::{Kind, Raw, Token},
 };
 use crate::{Diagnostic, Span, Symbol, Type, fail, normalize};
@@ -213,6 +213,7 @@ pub(crate) fn compile(raw: Raw, symbols: &BTreeMap<String, Symbol>) -> Result<Sq
         removed = Some((tokens[into].start, tokens[i - 1].end));
     }
     let mut query = String::new();
+    let mut parts = vec![];
     let mut copied = 0;
     let mut i = 0;
     let mut parameters = vec![];
@@ -223,6 +224,7 @@ pub(crate) fn compile(raw: Raw, symbols: &BTreeMap<String, Symbol>) -> Result<Sq
         {
             query.push_str(&raw.text[copied..begin]);
             query.push(' ');
+            parts.push(QueryPart::Text(format!("{} ", &raw.text[copied..begin])));
             copied = end;
             while i < tokens.len() && tokens[i].start < end {
                 i += 1;
@@ -232,6 +234,8 @@ pub(crate) fn compile(raw: Raw, symbols: &BTreeMap<String, Symbol>) -> Result<Sq
         if t.kind == Kind::Colon {
             let (value, end) = host(&raw, i, symbols)?;
             query.push_str(&raw.text[copied..t.start]);
+            parts.push(QueryPart::Text(raw.text[copied..t.start].into()));
+            parts.push(QueryPart::Parameter(parameters.len()));
             parameters.push(value);
             if parameters.len() > 256 {
                 return Err(fail(t.at, "SQL statement exceeds 256 parameters"));
@@ -250,11 +254,13 @@ pub(crate) fn compile(raw: Raw, symbols: &BTreeMap<String, Symbol>) -> Result<Sq
         }
     }
     query.push_str(&raw.text[copied..]);
+    parts.push(QueryPart::Text(raw.text[copied..].into()));
     if query.len() > 131072 {
         return Err(fail(first.at, "Prepared SQL exceeds 128 KiB"));
     }
     Ok(SqlPlan {
         query: query.trim().into(),
+        parts,
         mode,
         parameters,
         targets,

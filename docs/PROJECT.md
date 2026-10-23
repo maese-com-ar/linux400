@@ -1,3 +1,11 @@
+[D07AW](architecture/D07AW-sql-session-state.md) añade adaptador de sesión
+parametrizada, slots neutrales por driver y SQLSTATE con origen/efecto explícitos.
+Driver PostgreSQL/libpq opcional, sin control transaccional o reconexión implícitos.
+PASS: 49 pruebas de contrato/regresión/carga, Clippy y formato; biblioteca cliente
+existente17.11 cargada. Una prueba live ignorada: NO hubo conexión/ejecución SQL
+real ni validación Db2. La sesión del job instalado, cursores y transacciones
+siguen pendientes. F09 permanece intacto; no se eligió otro backend definitivo.
+
 [D07AV](architecture/D07AV-sql-host-null.md) añade precompilación SQL y binding
 host/NULL separados de ejecución. Extrae INTO, prepara parámetros TEXT tipados y
 aplica una fila provista con asignación conjunta; distingue NULL/vacío y preserva

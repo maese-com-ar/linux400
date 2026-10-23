@@ -56,3 +56,11 @@ C del mismo fuente. [ABI local y ejemplo C](../docs/architecture/D07AU-rpg-c-abi
 parámetros opcionales por ID de variable, resultados por referencia, esquema
 completo comprobado y buffers sin cambios parciales al fallar. No son parámetros
 formales DCL-PI, SQL NULL ni ejecución SQL embebida.
+
+El crate separado [sql_session](../sql_session/README.md) despacha un plan por
+llamada mediante un Driver y devuelve SQLSTATE/origen/estado explícitos. Los
+fragmentos y slots host son neutrales; query sigue siendo preview PostgreSQL
+compatible, no la elección de backend del adaptador. El driver libpq es opcional.
+Sus contratos y carga de biblioteca fueron probados; no hubo conexión/consulta
+real ni validación Db2. La ejecución del cuerpo RPG con SQL y el contexto de job
+instalado siguen pendientes.

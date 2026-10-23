@@ -35,6 +35,13 @@ fn indicator(frame: &HostFrame, host: &Host) -> Option<i128> {
         })
 }
 impl SqlPlan {
+    /// Check input and output declarations before dispatching to a database.
+    pub fn validate_frame(&self, frame: &HostFrame) -> Result<(), Diagnostic> {
+        for host in self.parameters.iter().chain(&self.targets) {
+            symbol(frame, host)?;
+        }
+        Ok(())
+    }
     /// Bind a typed host snapshot to positional TEXT parameters. Does not send SQL.
     pub fn bind(&self, frame: &HostFrame) -> Result<BoundStatement, Diagnostic> {
         let mut parameters = vec![];
@@ -63,6 +70,7 @@ impl SqlPlan {
         Ok(BoundStatement {
             query: self.query.clone(),
             parameters,
+            parts: self.parts.clone(),
         })
     }
     /// Apply one explicitly supplied row. Row acquisition/cardinality belongs to

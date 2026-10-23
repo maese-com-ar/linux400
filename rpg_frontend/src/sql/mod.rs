@@ -56,6 +56,7 @@ pub enum Mode {
 #[derive(Debug, Clone)]
 pub struct SqlPlan {
     query: String,
+    parts: Vec<QueryPart>,
     mode: Mode,
     parameters: Vec<Host>,
     targets: Vec<Host>,
@@ -92,8 +93,21 @@ pub struct Parameter {
 }
 #[derive(Debug, Clone)]
 pub struct BoundStatement {
+    /// PostgreSQL preview retained for compatibility; sessions render `parts`.
     pub query: String,
     pub parameters: Vec<Parameter>,
+    parts: Vec<QueryPart>,
+}
+/// SQL source fragments and host slots; contains no backend placeholder syntax.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QueryPart {
+    Text(String),
+    Parameter(usize),
+}
+impl BoundStatement {
+    pub fn parts(&self) -> &[QueryPart] {
+        &self.parts
+    }
 }
 /// A typed initialized host snapshot. It does not run any RPG/SQL statements.
 #[derive(Debug, Clone)]
