@@ -1,5 +1,6 @@
 use super::source::{Block, Token};
 use super::*;
+use crate::sql::InstructionKind;
 use std::fmt::Write;
 pub(super) fn cobol(
     p: &CobolSqlProgram,
@@ -16,7 +17,7 @@ pub(super) fn cobol(
         .cobol_bindings(&wire)
         .map_err(|e| fail(Span::START, e.to_string()))?;
     let mut storage = format!(
-        "\n*> Generated COBSQL1 working storage, no connection or transaction ownership.\n{}{}01 {prefix}-STATUS BINARY-LONG UNSIGNED VALUE 0.\n",
+        "\n*> Generated COBSQL2 working storage, no connection or transaction ownership.\n{}{}01 {prefix}-STATUS BINARY-LONG UNSIGNED VALUE 0.\n",
         copy.record, copy.storage
     );
     for h in &p.hosts {
@@ -85,7 +86,11 @@ pub(super) fn cobol(
     }
     paragraphs.push_str("    .\n");
     let c = prefix.to_ascii_lowercase().replace('-', "_");
-    for n in 0..sql.len() {
+    let instructions = p.metadata.instructions();
+    for (n, instruction) in instructions.iter().enumerate() {
+        if matches!(instruction.kind(), InstructionKind::DeclareCursor { .. }) {
+            continue;
+        }
         writeln!(paragraphs,"{prefix}-STMT-{n}.\n    PERFORM {prefix}-PACK\n    IF {prefix}-STATUS = 0\n        CALL STATIC \"{c}_sql_step\" USING\n            BY VALUE {prefix}-CONTEXT\n            BY VALUE SIZE 4 {n}\n            BY REFERENCE {wire}-RECORD\n            BY VALUE SIZE 4 {wire}-RECORD-BYTES\n            RETURNING {prefix}-STATUS\n        END-CALL\n        IF {prefix}-STATUS < 2 PERFORM {prefix}-UNPACK END-IF\n    END-IF.\n").unwrap();
     }
     let mut edits = vec![];
@@ -103,7 +108,15 @@ pub(super) fn cobol(
         edits.push((b.start, end, String::new()));
     }
     for (n, b) in sql.iter().enumerate() {
-        edits.push((b.start, b.end, format!("PERFORM {prefix}-STMT-{n}")));
+        let text = if matches!(
+            instructions[n].kind(),
+            InstructionKind::DeclareCursor { .. }
+        ) {
+            "CONTINUE".into()
+        } else {
+            format!("PERFORM {prefix}-STMT-{n}")
+        };
+        edits.push((b.start, b.end, text));
     }
     edits.push((tokens[procedure].start,tokens[procedure+2].end,format!("{storage}\nLINKAGE SECTION.\n01 {prefix}-CONTEXT USAGE POINTER.\nPROCEDURE DIVISION USING {prefix}-CONTEXT")));
     // The original period after PROCEDURE DIVISION remains part of its replacement.
@@ -136,7 +149,7 @@ fn numeric(h: &Host) -> Option<(u32, u32)> {
 pub(super) fn c_bridge(p: &CobolSqlProgram) -> String {
     let n = p.prefix.to_ascii_lowercase().replace('-', "_");
     let mut out = String::from(
-        "/* Generated borrowed, same-thread COBSQL1 bridge. Context/bytes are valid caller-owned spans; no retained pointers or installed runtime. */\n#include <stdint.h>\n#include <string.h>\ntypedef uint32_t (*l400_cobsql_step_fn)(void *,uint32_t,uint8_t *,uint32_t);\ntypedef struct {uint32_t abi_version;const uint8_t *contract;uint32_t contract_length;void *data;l400_cobsql_step_fn step;} l400_cobsql_context_v1;\n",
+        "/* Generated borrowed, same-thread COBSQL2 bridge. Context/bytes are valid caller-owned spans; no retained pointers or installed runtime. */\n#include <stdint.h>\n#include <string.h>\ntypedef uint32_t (*l400_cobsql_step_fn)(void *,uint32_t,uint8_t *,uint32_t);\ntypedef struct {uint32_t abi_version;const uint8_t *contract;uint32_t contract_length;void *data;l400_cobsql_step_fn step;} l400_cobsql_context_v1;\n",
     );
     writeln!(out, "static const uint8_t {n}_contract[] = {{").unwrap();
     for bytes in p.contract().bytes().collect::<Vec<_>>().chunks(24) {

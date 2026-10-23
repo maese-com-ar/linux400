@@ -1,7 +1,8 @@
-//! Scoped COBSQL1 dispatch for a real compiled COBOL caller. No installed runtime.
-use crate::{Completion, Driver, Failure, Session};
-use l400_rpg_frontend::{cobol_sql::CobolSqlProgram, sql::InstructionKind};
+//! Scoped COBSQL2 dispatch for a real compiled COBOL caller. No installed runtime.
+use crate::{Cursor, Driver, Embedded, Failure, Session, StepCompletion};
+use l400_rpg_frontend::cobol_sql::CobolSqlProgram;
 use std::{
+    collections::BTreeMap,
     ffi::c_void,
     marker::PhantomData,
     panic::{AssertUnwindSafe, catch_unwind},
@@ -31,7 +32,7 @@ impl NativeContext<'_> {
 #[derive(Debug)]
 pub struct Step {
     pub index: usize,
-    pub result: Result<Completion, Failure>,
+    pub result: Result<StepCompletion, Failure>,
 }
 #[derive(Debug)]
 pub struct Report<T> {
@@ -39,10 +40,12 @@ pub struct Report<T> {
     pub steps: Vec<Step>,
     /// Bridge/host errors are separate from backend statement results.
     pub local_errors: Vec<String>,
+    /// Explicit handoff; no CLOSE/COMMIT/ROLLBACK on return or Drop.
+    pub open_cursors: BTreeMap<String, Cursor>,
 }
 struct State<'a, D> {
     program: &'a CobolSqlProgram,
-    session: &'a mut Session<D>,
+    binding: Embedded<'a, D>,
     steps: Vec<Step>,
     errors: Vec<String>,
     unavailable: bool,
@@ -57,7 +60,7 @@ pub fn with_cobol<D: Driver, T>(
     let contract = program.contract();
     let mut state = State {
         program,
-        session,
+        binding: session.bind_program(program.sql_program()),
         steps: vec![],
         errors: vec![],
         unavailable: false,
@@ -77,6 +80,7 @@ pub fn with_cobol<D: Driver, T>(
         returned,
         steps: state.steps,
         local_errors: state.errors,
+        open_cursors: state.binding.into_cursors(),
     }
 }
 unsafe extern "C" fn dispatch<D: Driver>(
@@ -101,8 +105,8 @@ unsafe extern "C" fn dispatch<D: Driver>(
         Ok(code) => code,
         Err(_) => {
             state.unavailable = true;
-            state.session.usable = false;
-            state.session.cursors.clear();
+            state.binding.session.usable = false;
+            state.binding.session.cursors.clear();
             state
                 .errors
                 .push("Rust unwind contained at foreign-call boundary; session unavailable".into());
@@ -116,15 +120,11 @@ fn step<D: Driver>(state: &mut State<'_, D>, index: usize, record: *mut u8, leng
         2
     };
     if record.is_null() || length != state.program.record().record_len() {
-        return local(state, "Invalid COBSQL1 record span".into());
+        return local(state, "Invalid COBSQL2 record span".into());
     }
-    let instructions = state.program.sql_program().instructions();
-    let Some(instruction) = instructions.get(index) else {
-        return local(state, "Invalid COBSQL1 statement index".into());
-    };
-    let InstructionKind::Statement(plan) = instruction.kind() else {
-        return local(state, "Unsupported COBSQL1 resource instruction".into());
-    };
+    if index >= state.program.sql_program().instructions().len() {
+        return local(state, "Invalid COBSQL2 instruction index".into());
+    }
     // SAFETY: foreign caller guarantees exclusive writable storage of `length`
     // bytes, valid for this call; shape is checked above before constructing view.
     let bytes = unsafe { std::slice::from_raw_parts_mut(record, length) };
@@ -132,9 +132,9 @@ fn step<D: Driver>(state: &mut State<'_, D>, index: usize, record: *mut u8, leng
         Ok(f) => f,
         Err(e) => return local(state, e.to_string()),
     };
-    let result = state.session.run(plan, &mut frame);
+    let result = state.binding.step(index, &mut frame);
     let sqlstate = match &result {
-        Ok(c) => Some(c.state),
+        Ok(c) => c.sqlstate(),
         Err(e) => e.state,
     };
     if let Some(s) = sqlstate
@@ -154,7 +154,7 @@ fn step<D: Driver>(state: &mut State<'_, D>, index: usize, record: *mut u8, leng
         Err(e) => {
             state
                 .errors
-                .push(format!("COBSQL1 output binding after dispatch: {e}"));
+                .push(format!("COBSQL2 output binding after dispatch: {e}"));
             3
         }
     }

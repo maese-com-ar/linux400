@@ -179,8 +179,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ] {
             println!("cargo:rerun-if-env-changed={key}");
         }
-        for (name, prefix) in [("sql_hosts", "CSQL"), ("sql_dml", "CSDML")] {
-            let source = root.join(format!("../examples/{name}.cob"));
+        for (name, prefix, path) in [
+            ("sql_hosts", "CSQL", "../examples/sql_hosts.cob"),
+            ("sql_dml", "CSDML", "../examples/sql_dml.cob"),
+            ("sql_cursor", "CCUR", "../examples/sql_cursor.cob"),
+            (
+                "sql_transactions",
+                "CTX",
+                "../examples/sql_transactions.cob",
+            ),
+            (
+                "sql_cursor_handoff",
+                "CHAND",
+                "fixtures/sql_cursor_handoff.cob",
+            ),
+        ] {
+            let source = root.join(path);
             println!("cargo:rerun-if-changed={}", source.display());
             let program = l400_rpg_frontend::cobol_sql::CobolSqlProgram::precompile(
                 &fs::read_to_string(source)?,
@@ -200,7 +214,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .arg(&cobol_object)
                     .status()?;
             if !status.success() {
-                return Err("Generated COBSQL1 fixture compilation failed".into());
+                return Err("Generated COBSQL2 fixture compilation failed".into());
             }
             let status = Command::new(env::var_os("CC").unwrap_or_else(|| "cc".into()))
                 .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-c"])
@@ -209,7 +223,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .arg(&bridge_object)
                 .status()?;
             if !status.success() {
-                return Err("Generated COBSQL1 C bridge compilation failed".into());
+                return Err("Generated COBSQL2 C bridge compilation failed".into());
             }
             objects.extend([cobol_object, bridge_object]);
         }

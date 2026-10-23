@@ -1,5 +1,31 @@
 # Punto de reanudación
 
+## D07BL — cursores/transacciones COBOL SQL, 23/10/2026
+
+Base `c74218f148f5d40b4e031cdadf2210fdf396f9e8`, mismo linux400 Codex Cloud.
+[D07BL](../architecture/D07BL-cobol-sql-resources.md) amplía el perfil COBOL SQL
+con DECLARE/OPEN/FETCH/CLOSE y BEGIN/COMMIT/ROLLBACK explícitos, usando el mismo
+Session/Embedded. DECLARE es metadata sin llamada/cambio de estado. Parámetros al
+OPEN, FETCH atómico respecto de hosts, NULL/EOF y estados originales. Retorno de
+handles abiertos sin CLOSE/COMMIT/ROLLBACK implícitos; WITHOUT HOLD invalidado
+tras fin transaccional confirmado. Report usa StepCompletion y open_cursors.
+
+Contrato COBSQL2 (layout C ABI1): regenerar/recompilar juntos fuente y puente;
+COBSQL1 incompatible se rechaza antes de despacho. Sin SCROLL/HOLD, SQLCA,
+SQL dinámico/arrays, aislamiento nuevo o tipos fuera del perfil anterior.
+PASS262Rust (142frontend,55sesión,65nativo;14 nuevos), Clippy all-targets
+-D warnings/formato/core. Diez tests nuevos ejecutan GnuCOBOL3.2/C11 compilados:
+bucle con total exacto9007199254740992.13, NULL/EOF, errores/controles explícitos
+y handoff. SQL de protocolo sintético; dos PG live ignorados. No motor real/Db2,
+PF/LF compartido, catálogo/CALL instalado o ISO/full; XML/libxml212/209 pendiente.
+ROLLBACK SQL no deshace variables COBOL ni se afirma que deshaga PF/LF.
+
+F09/cinco archivos y operación detenida intactos/excluidos, sin rutas equivalentes
+de persistencia/recuperación. Sólo Cloud, mismo WIP/PR17 draft/develop sin editar
+PR/merge/tags/Actions. Cuota GitHub core comprobada antes de publicación, sin
+billing403/referencias denegadas/endpoints nuevos. Limpiar sólo target propio
+regenerable tras verificar publicación; reservas256MiB workspace/512MiB tmp.
+
 ## D07BK — COBOL SQL compilado, 23/10/2026
 
 Base `f40d22b8d29fc34b2054e527420021a4eb6ec251`, mismo linux400 Codex Cloud.

@@ -222,10 +222,17 @@ pendientes; F09 intacto y excluido.
 ## Caller COBOL compilado
 
 `cobol::with_cobol(&program, &mut session, |context| ...)` presta el contexto
-COBSQL1 a un entry GnuCOBOL compilado con el puente C del mismo fuente/prefijo.
+COBSQL2 a un entry GnuCOBOL compilado con el puente C del mismo fuente/prefijo.
 No elegir otro programa, retener punteros, reentrar o cambiar de hilo. El caller
 foreign garantiza spans válidos y respeta la ABI local. Report.steps conserva
-Completion/Failure originales; el cuerpo consulta PREFIX-STATUS y SQLSTATE.
+StepCompletion/Failure originales; el cuerpo consulta PREFIX-STATUS y SQLSTATE.
 Sin conexiones ni commits/rollback/retry implícitos. [Perfil, ABI, ejemplos y
 pruebas](../docs/architecture/D07BK-cobol-embedded-sql.md). Motor real/Db2 e
 integración instalada pendientes; protocolo sintético calificado en esta tanda.
+
+D07BL reutiliza Embedded para los recursos COBOL: DECLARE es metadata sin llamada,
+OPEN/FETCH/CLOSE y transacciones usan los handles/estados existentes.
+`Report.open_cursors` entrega handles aún válidos sin operaciones automáticas al
+retornar o descartar el reporte. COMMIT/ROLLBACK explícitos invalidan WITHOUT HOLD.
+[Contrato, ejemplos y pruebas compiladas](../docs/architecture/D07BL-cobol-sql-resources.md).
+Driver de protocolo sintético; no motor real ni atomicidad compartida PF/LF.

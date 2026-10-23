@@ -64,7 +64,7 @@ impl std::error::Error for BodyFailure {
 /// Holds the name-to-handle mapping while borrowing the same physical session.
 /// step uses lexical indices; execute_body follows the typed RPG control flow.
 pub struct Embedded<'a, D> {
-    session: &'a mut Session<D>,
+    pub(super) session: &'a mut Session<D>,
     instructions: Vec<SqlInstruction>,
     program: SqlProgram,
     declarations: BTreeMap<String, SqlPlan>,

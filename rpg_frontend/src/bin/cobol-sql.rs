@@ -2,7 +2,7 @@ use l400_rpg_frontend::cobol_sql::CobolSqlProgram;
 use std::io::{Read, Write};
 fn main() -> std::process::ExitCode {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
-    let help = "Usage: cobol-sql --prefix NAME --part cobol|c < source.cob\nPrecompile explicit COBSQL1 free source; no database/connection/program execution.\nSELECT INTO/DML; scalar X, signed COMP-3 and S9(4) COMP-5 hosts, explicit SQLSTATE.\nCursor/transaction/SQLCA/WHENEVER/arrays/qualified hosts/COPY are unsupported.";
+    let help = "Usage: cobol-sql --prefix NAME --part cobol|c < source.cob\nPrecompile explicit COBSQL2 free source; no database/connection/program execution.\nSELECT INTO/DML, forward-only WITHOUT HOLD cursors, explicit BEGIN/COMMIT/ROLLBACK; scalar X, signed COMP-3 and S9(4) COMP-5 hosts, explicit SQLSTATE.\nSCROLL/HOLD, SQLCA/WHENEVER/arrays/qualified hosts/COPY are unsupported.";
     if args == ["--help"] {
         println!("{help}");
         return std::process::ExitCode::SUCCESS;

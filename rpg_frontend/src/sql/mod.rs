@@ -7,7 +7,7 @@ use crate::{
     Diagnostic, Execution, Program, Span, Statement, Type, fail, normalize, parser, runtime,
 };
 use l400_format_bindings::RecordBinding;
-pub(crate) use resource::compile;
+pub(crate) use resource::{compile, validate};
 use std::{
     cell::Cell,
     collections::{BTreeMap, BTreeSet},

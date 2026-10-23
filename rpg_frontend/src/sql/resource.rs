@@ -171,7 +171,7 @@ pub(crate) fn compile(
     };
     Ok(SqlInstruction { kind, at })
 }
-pub(super) fn validate(program: &Program) -> Result<(), Diagnostic> {
+pub(crate) fn validate(program: &Program) -> Result<(), Diagnostic> {
     let mut names = BTreeSet::new();
     for instruction in super::instructions(program) {
         match instruction.kind() {

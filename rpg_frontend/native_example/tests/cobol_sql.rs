@@ -2,7 +2,7 @@
 extern crate l400_rpg_native_example;
 use l400_rpg_frontend::{cobol_sql::CobolSqlProgram, sql::HostType};
 use l400_sql_session::{
-    Driver, Effect, Failure, Origin, Reply, Request, Session, SqlState,
+    Driver, Effect, Failure, Origin, Reply, Request, Session, SqlState, StepCompletion,
     cobol::{self, Context},
 };
 use std::{
@@ -74,7 +74,10 @@ fn actual_compiled_cobol_adds_exact_decimal_then_dml_uses_same_session() {
         d.calls[1].1,
         [Some("9007199254740992.05".into()), Some("C001    ".into())]
     );
-    assert_eq!(r.steps[1].result.as_ref().unwrap().affected_rows, 1);
+    let StepCompletion::Statement(c) = r.steps[1].result.as_ref().unwrap() else {
+        panic!("expected DML completion")
+    };
+    assert_eq!(c.affected_rows, 1);
 }
 #[test]
 fn null_preserves_packed_host_and_passes_null_indicator_to_dml() {
@@ -95,7 +98,10 @@ fn no_data_sets_sqlstate_and_actual_cobol_skips_dml() {
     assert_eq!(r.returned, 20);
     assert!(r.local_errors.is_empty());
     assert_eq!(d.calls.len(), 1);
-    assert_eq!(r.steps[0].result.as_ref().unwrap().state, SqlState::NO_DATA);
+    assert_eq!(
+        r.steps[0].result.as_ref().unwrap().sqlstate(),
+        Some(SqlState::NO_DATA)
+    );
 }
 #[test]
 fn backend_failure_metadata_survives_without_implicit_operations() {

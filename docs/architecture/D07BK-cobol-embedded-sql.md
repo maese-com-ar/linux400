@@ -1,5 +1,9 @@
 # D07BK — primer perfil COBOL SQL compilado
 
+Perfil histórico COBSQL1; [D07BL](D07BL-cobol-sql-resources.md) amplía recursos
+y define el contrato vigente COBSQL2. Los límites y resultados de abajo son los
+verificados en este cierre inicial.
+
 23/10/2026, linux400 Codex Cloud; base
 `f40d22b8d29fc34b2054e527420021a4eb6ec251` (D07BJ). Requisito original R09/F07,
 COBOL con SQL embebido, identificado como ausente en el corte R01–R15. Se reutilizan

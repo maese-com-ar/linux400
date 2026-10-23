@@ -5,7 +5,7 @@ mod source;
 use crate::{
     Diagnostic, Number, Program, Span, Statement, Symbol, Type, Value, fail, runtime,
     sql::{
-        self, HostFrame, HostType, InstructionKind, SqlProgram,
+        self, HostFrame, HostType, SqlProgram,
         scan::{Kind as K, Raw, Token as SqlToken},
     },
 };
@@ -203,23 +203,14 @@ impl CobolSqlProgram {
         let record = RecordBinding::compile(Kind::Printer, &dds, "HOSTS")
             .map_err(|e| fail(Span::START, e.to_string()))?;
         if sql_blocks.is_empty() || sql_blocks.len() > 256 {
-            return Err(fail(
-                Span::START,
-                "Requires 1..256 direct EXEC SQL statements",
-            ));
+            return Err(fail(Span::START, "Requires 1..256 EXEC SQL instructions"));
         }
         let mut body = vec![];
         for b in &sql_blocks {
             let raw = alias_hosts(b.raw.clone(), &hosts)?;
             let instruction = sql::compile(raw, &symbols)?;
-            let InstructionKind::Statement(plan) = instruction.kind() else {
-                return Err(fail(
-                    b.raw.at,
-                    "COBOL SQL profile supports SELECT INTO/INSERT/UPDATE/DELETE only; resources/transactions are unsupported",
-                ));
-            };
-            if plan
-                .targets()
+            if instruction
+                .output_hosts()
                 .iter()
                 .any(|h| h.name == state || h.indicator.as_ref() == Some(&state))
             {
@@ -236,6 +227,7 @@ impl CobolSqlProgram {
                 procedures: vec![],
             },
         };
+        sql::validate(&metadata.program)?;
         let mut program = Self {
             prefix: prefix.into(),
             source: source.into(),
@@ -271,7 +263,7 @@ impl CobolSqlProgram {
         &self.state
     }
     pub fn contract(&self) -> String {
-        format!("L400COBSQL1|{}\n{}", self.prefix, self.source)
+        format!("L400COBSQL2|{}\n{}", self.prefix, self.source)
     }
     pub fn c_source(&self) -> String {
         generate::c_bridge(self)

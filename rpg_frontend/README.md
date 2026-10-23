@@ -304,13 +304,17 @@ El fuente de columnas se genera/compila de verdad y produce los mismos registros
 dos páginas DSPF/PRTF y NET9999999899000000.21 del ejemplo libre. No integra el
 compilador instalado, catálogo/CALL, SQL, jobs/historial/spool ni F09.
 
-## COBOL SQL compilado, perfil explícito COBSQL1
+## COBOL SQL compilado, perfil explícito COBSQL2
 
-[D07BK](../docs/architecture/D07BK-cobol-embedded-sql.md) añade una entrada
-separada `cobol_sql::CobolSqlProgram` / `cobol-sql --prefix CSQL --part cobol|c`.
-Los ejemplos [SELECT/UPDATE](examples/sql_hosts.cob) e
-[INSERT/DELETE](examples/sql_dml.cob) conservan control de flujo GnuCOBOL real,
-con hosts X/COMP-3/COMP-5, NULL y SQLSTATE sobre Session. Sin cursores,
-transacciones/SQLCA, COPY, arrays o hosts cualificados; límites en el contrato.
-Las pruebas compilan COBOL/C; respuestas SQL sintéticas, sin motor real/Db2,
-catálogo instalado o F09. No completa COBOL SQL general.
+[D07BK](../docs/architecture/D07BK-cobol-embedded-sql.md) añade la entrada
+`cobol_sql::CobolSqlProgram` / `cobol-sql --prefix CSQL --part cobol|c`.
+[D07BL](../docs/architecture/D07BL-cobol-sql-resources.md) amplía SELECT/DML con
+DECLARE/OPEN/FETCH/CLOSE y BEGIN/COMMIT/ROLLBACK explícitos sobre Session/Embedded.
+Los ejemplos [SELECT/UPDATE](examples/sql_hosts.cob), [INSERT/DELETE](examples/sql_dml.cob),
+[cursor](examples/sql_cursor.cob) y [transacciones](examples/sql_transactions.cob)
+ejecutan control de flujo GnuCOBOL real, hosts X/COMP-3/COMP-5, NULL/SQLSTATE.
+Report entrega handles abiertos sin cleanup implícito. Sin SCROLL/HOLD,
+SQLCA/COPY/arrays/hosts cualificados; límites y nombres en el contrato. Regenerar
+y recompilar los puentes COBSQL1 para COBSQL2. SQL de pruebas sintético,
+sin motor real/Db2, PF/LF compartido, catálogo instalado o F09; COBOL SQL general
+permanece parcial.

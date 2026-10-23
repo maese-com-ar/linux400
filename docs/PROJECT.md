@@ -1,3 +1,12 @@
+[D07BL](architecture/D07BL-cobol-sql-resources.md) amplía COBOL SQL a COBSQL2:
+DECLARE metadata, cursores forward-only WITHOUT HOLD y transacciones explícitas
+sobre Session/Embedded. NULL/EOF/SQLSTATE, handles devueltos sin cleanup implícito
+e invalidación por fin transaccional. PASS262Rust (142frontend,55sesión,65nativo;
+14 nuevos), Clippy/formato/core. Diez tests nuevos GnuCOBOL/C reales, SQL sintético,
+total exacto9007199254740992.13; dos PG live ignorados. No motor real/Db2 ni
+atomicidad compartida PF/LF; COBOL SQL general, integración instalada e ISO/full
+pendientes. F09/cinco archivos intactos, sin operación equivalente ni ensayos.
+
 [D07BK](architecture/D07BK-cobol-embedded-sql.md) añade el primer perfil COBOL SQL:
 precompilación y cuerpo GnuCOBOL real, SELECT INTO/INSERT/UPDATE/DELETE,
 hosts X/COMP-3/COMP-5, NULL/SQLSTATE y Session parametrizada compartida.

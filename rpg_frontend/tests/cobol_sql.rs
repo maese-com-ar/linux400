@@ -66,12 +66,8 @@ fn hyphenated_hosts_and_literals_comments_casts_keep_raw_sql() {
     assert!(plan.line() > 10);
 }
 #[test]
-fn unsupported_resources_are_rejected_without_output() {
+fn unresolved_resources_and_unsupported_sql_are_rejected_without_output() {
     for sql in [
-        "commit",
-        "rollback",
-        "begin",
-        "declare c cursor for select amount from t",
         "open c",
         "fetch c into :PRICE",
         "close c",
@@ -176,4 +172,91 @@ fn cli_generates_complete_source_and_rejects_before_writing() {
         assert!(!out.status.success());
         assert!(out.stdout.is_empty());
     }
+}
+
+const CURSOR: &str = include_str!("../examples/sql_cursor.cob");
+#[test]
+fn cursor_model_uses_shared_resources_and_declaration_has_no_runtime_call() {
+    use l400_rpg_frontend::sql::{InstructionKind as I, TransactionControl as T};
+    let p = CobolSqlProgram::precompile(CURSOR, "CCUR").unwrap();
+    let instructions = p.sql_program().instructions();
+    assert_eq!(instructions.len(), 6);
+    assert!(matches!(instructions[0].kind(),I::DeclareCursor{name,..} if name=="ORDERS"));
+    assert!(matches!(instructions[1].kind(), I::Transaction(T::Begin)));
+    assert!(matches!(instructions[2].kind(), I::OpenCursor { .. }));
+    let I::FetchCursor { output, .. } = instructions[3].kind() else {
+        panic!("fetch expected")
+    };
+    assert_eq!(output.targets().len(), 2);
+    assert!(matches!(instructions[4].kind(), I::CloseCursor { .. }));
+    assert!(matches!(instructions[5].kind(), I::Transaction(T::Commit)));
+    assert!(p.generated_source().contains("CONTINUE"));
+    assert!(!p.generated_source().contains("CCUR-STMT-0"));
+    assert!(p.generated_source().contains("CCUR-STMT-3"));
+    assert!(p.contract().starts_with("L400COBSQL2|"));
+}
+#[test]
+fn cobol_resource_names_must_be_unique_declared_before_use_and_bounded() {
+    for s in [CURSOR.replace("open ORDERS","open MISSING"),CURSOR.replace("exec sql begin work", "exec sql declare ORDERS cursor for select amount from t end-exec\n    exec sql begin work"),CURSOR.replace("    exec sql declare ORDERS", "    exec sql open ORDERS end-exec\n    exec sql declare ORDERS"),CURSOR.replace("ORDERS","BAD-NAME")] {
+        assert!(CobolSqlProgram::precompile(&s,"CCUR").is_err());
+    }
+    let declarations = (0..65)
+        .map(|i| format!("exec sql declare C{i} cursor for select amount from t end-exec\n"))
+        .collect::<String>();
+    let s = SOURCE.replace(
+        "procedure division.",
+        &format!("procedure division.\n{declarations}"),
+    );
+    assert!(
+        CobolSqlProgram::precompile(&s, "CSQL")
+            .unwrap_err()
+            .message
+            .contains("64 cursor")
+    );
+}
+#[test]
+fn unsupported_cursor_transaction_variants_do_not_silently_degrade() {
+    for (from, to) in [
+        ("no scroll", "scroll"),
+        ("without hold", "with hold"),
+        ("fetch next from", "fetch prior from"),
+        ("into :PRICE :NULL-FLAG, :LABEL-TEXT", "into :PRICE, :PRICE"),
+        (
+            "into :PRICE :NULL-FLAG, :LABEL-TEXT",
+            "into :PRICE :NULL-FLAG, :SQLSTATE",
+        ),
+        ("begin work", "begin isolation level serializable"),
+        ("commit work", "commit and chain"),
+        ("close ORDERS", "close ORDERS release"),
+    ] {
+        assert!(
+            CobolSqlProgram::precompile(&CURSOR.replace(from, to), "CCUR").is_err(),
+            "{to}"
+        );
+    }
+}
+#[test]
+fn declared_query_hosts_and_fetch_outputs_keep_original_cobol_slots() {
+    use l400_rpg_frontend::sql::InstructionKind as I;
+    let p = CobolSqlProgram::precompile(CURSOR, "CCUR").unwrap();
+    let mut f = p.sql_program().host_frame(&BTreeMap::new()).unwrap();
+    f.set("H0", "C001").unwrap();
+    let instructions = p.sql_program().instructions();
+    let I::DeclareCursor { query, .. } = instructions[0].kind() else {
+        panic!("declare expected")
+    };
+    let bound = query.bind(&f).unwrap();
+    assert_eq!(bound.parameters[0].text.as_deref(), Some("C001    "));
+    assert!(
+        bound
+            .parts()
+            .iter()
+            .any(|p| matches!(p, l400_rpg_frontend::sql::QueryPart::Parameter(0)))
+    );
+    let I::FetchCursor { output, .. } = instructions[3].kind() else {
+        panic!("fetch expected")
+    };
+    assert_eq!(output.targets()[0].name, "H1");
+    assert_eq!(output.targets()[0].indicator.as_deref(), Some("H2"));
+    assert_eq!(output.targets()[1].name, "H3");
 }

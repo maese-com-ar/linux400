@@ -68,9 +68,15 @@ sentencias libres limitadas a columnas), sin D tradicional ni RPG fijo general.
 ## COBOL SQL opt-in
 
 `cargo test --manifest-path rpg_frontend/native_example/Cargo.toml --offline
---features cobol-sql-native` compila los dos ejemplos COBSQL1 mediante GnuCOBOL
+--features cobol-sql-native` compila los ejemplos COBSQL2 mediante GnuCOBOL
 y los puentes C generados; enlaza libcob existente y Session en proceso. Requiere
 `cobc`/libcob, cc/ar; admite L400_COBOL_COMPILER/L400_COBOL_LIBDIR. El build normal
 sin ese feature no requiere GnuCOBOL. Control de flujo y decimales COBOL reales,
 SQL de protocolo sintético. [Contrato y pendientes](../../docs/architecture/D07BK-cobol-embedded-sql.md).
 No valida PostgreSQL/Db2 real, integración instalada o F09.
+
+D07BL añade `tests/cobol_resources.rs`: diez pruebas GnuCOBOL reales para
+DECLARE/OPEN/FETCH/CLOSE, bucle NULL/EOF, controles explícitos y handoff de handles.
+El mismo feature compila ejemplos de cursor/transacciones y la fixture handoff;
+Session/Embedded usa SQL de protocolo sintético. No transacción PF/LF, motor
+real/Db2 ni F09. [Alcance y resultados](../../docs/architecture/D07BL-cobol-sql-resources.md).
