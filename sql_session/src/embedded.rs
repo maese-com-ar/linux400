@@ -211,6 +211,12 @@ impl<D: Driver> Embedded<'_, D> {
         limits: l400_rpg_frontend::ExecutionLimits,
     ) -> Result<BodyReport, BodyFailure> {
         if let Some(host) = status_host {
+            self.program
+                .validate_global_status_host(host)
+                .map_err(|d| BodyFailure {
+                    cause: BodyError::Rpg(d),
+                    completed: vec![],
+                })?;
             frame
                 .validate_sqlstate_host(host)
                 .map_err(|d| BodyFailure {
@@ -252,6 +258,27 @@ impl<D: Driver> Embedded<'_, D> {
                         "Instruction is not part of this program binding",
                     )
                 })?;
+            if let Some(host) = status_host {
+                let targets = match instruction.kind() {
+                    I::Statement(p) => p.targets(),
+                    I::FetchCursor { output, .. } => output.targets(),
+                    _ => &[],
+                };
+                if targets.iter().any(|target| {
+                    frame.aliases(&target.name, host)
+                        || target
+                            .indicator
+                            .as_ref()
+                            .is_some_and(|n| frame.aliases(n, host))
+                }) {
+                    return Err(Failure::new(
+                        Some(SqlState::ARGUMENT),
+                        Origin::HostBinding,
+                        Effect::NotSent,
+                        "SQL output aliases the explicit global SQLSTATE host",
+                    ));
+                }
+            }
             let result = self.dispatch(instruction, frame);
             let state = match &result {
                 Ok(c) => c.sqlstate(),

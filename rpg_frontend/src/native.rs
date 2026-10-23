@@ -306,3 +306,18 @@ impl ControlBudget {
         self.0.leave();
     }
 }
+
+/// Typed scalar storage for generated live reference aliases; no AST evaluation.
+#[derive(Clone)]
+pub struct Var<T: Clone>(std::rc::Rc<std::cell::RefCell<T>>);
+impl<T: Clone> Var<T> {
+    pub fn new(value: T) -> Self {
+        Self(std::rc::Rc::new(std::cell::RefCell::new(value)))
+    }
+    pub fn get(&self) -> T {
+        self.0.borrow().clone()
+    }
+    pub fn put(&self, value: T) {
+        *self.0.borrow_mut() = value;
+    }
+}

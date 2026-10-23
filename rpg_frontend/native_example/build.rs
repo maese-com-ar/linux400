@@ -27,6 +27,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ),
         ("loops", root.join("fixtures/loops.rpgle")),
         ("once_loops", root.join("fixtures/once_loops.rpgle")),
+        (
+            "reference_expressions",
+            root.join("../examples/reference_expressions.rpgle"),
+        ),
         ("loop_limit", root.join("fixtures/loop_limit.rpgle")),
         ("call_limit", root.join("fixtures/call_limit.rpgle")),
         ("return_error", root.join("fixtures/return_error.rpgle")),

@@ -208,70 +208,6 @@ pub(crate) fn compare(a: Number, b: Number) -> Ordering {
         ordering
     }
 }
-fn eval(
-    expr: &Expr,
-    values: &BTreeMap<String, Value>,
-    locals: &BTreeMap<String, Value>,
-) -> Result<Value, Diagnostic> {
-    match &expr.kind {
-        ExprKind::Literal(v) => Ok(v.clone()),
-        ExprKind::Variable(name) => Ok(locals.get(name).unwrap_or_else(|| &values[name]).clone()),
-        ExprKind::Unary(op, value) => match (op, eval(value, values, locals)?) {
-            (&"NOT", Value::Boolean(b)) => Ok(Value::Boolean(!b)),
-            (&"+", v) => Ok(v),
-            (&"-", Value::Number(n)) => Ok(Value::Number(Number {
-                coefficient: n
-                    .coefficient
-                    .checked_neg()
-                    .ok_or_else(|| fail(expr.span, "Decimal intermediate overflow"))?,
-                scale: n.scale,
-            })),
-            _ => Err(fail(expr.span, "Invalid unary operation")),
-        },
-        ExprKind::Binary(op, left, right) => {
-            let a = eval(left, values, locals)?;
-            if (*op == "AND" && a == Value::Boolean(false))
-                || (*op == "OR" && a == Value::Boolean(true))
-            {
-                return Ok(a);
-            }
-            let b = eval(right, values, locals)?;
-            if matches!(*op, "+" | "-" | "*") {
-                let (Value::Number(a), Value::Number(b)) = (a, b) else {
-                    return Err(fail(expr.span, "Expected numbers"));
-                };
-                return Ok(Value::Number(arithmetic(op, a, b, expr.span)?));
-            }
-            if matches!(*op, "AND" | "OR") {
-                return Ok(b);
-            }
-            let ordering = match (a, b) {
-                (Value::Number(a), Value::Number(b)) => compare(a, b),
-                (Value::Text(a), Value::Text(b)) => {
-                    a.trim_end_matches(' ').cmp(b.trim_end_matches(' '))
-                }
-                (Value::Boolean(a), Value::Boolean(b)) => a.cmp(&b),
-                _ => return Err(fail(expr.span, "Comparison type mismatch")),
-            };
-            Ok(Value::Boolean(match *op {
-                "=" => ordering == Ordering::Equal,
-                "<>" => ordering != Ordering::Equal,
-                "<" => ordering == Ordering::Less,
-                "<=" => ordering != Ordering::Greater,
-                ">" => ordering == Ordering::Greater,
-                ">=" => ordering != Ordering::Less,
-                _ => return Err(fail(expr.span, "Unknown comparison")),
-            }))
-        }
-    }
-}
-#[derive(PartialEq, Eq)]
-enum Flow {
-    Next,
-    Leave,
-    Iterate,
-    Return(Option<Value>),
-}
 pub(crate) struct Budget {
     remaining: u64,
     depth: usize,
@@ -309,238 +245,437 @@ impl Budget {
         Ok(())
     }
 }
-fn statement_span(s: &Statement) -> Span {
-    match s {
-        Statement::Sql(s) => s.span(),
-        Statement::Assign { span, .. }
-        | Statement::Loop { span, .. }
-        | Statement::Call { span, .. } => *span,
-        Statement::If { condition, .. } => condition.span,
-        Statement::Leave(at) | Statement::Iterate(at) | Statement::Return { span: at, .. } => *at,
-    }
+
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+#[derive(PartialEq, Eq)]
+enum Flow {
+    Next,
+    Leave,
+    Iterate,
+    Return(Option<Value>),
 }
-fn condition(expr: &Expr, frame: &HostFrame, scope: &Scope) -> Result<bool, Diagnostic> {
-    match eval(expr, &frame.inner.values, &scope.values)? {
-        Value::Boolean(b) => Ok(b),
-        _ => Err(fail(expr.span, "Control flow requires an indicator")),
+#[derive(Clone)]
+enum Place {
+    Global(String),
+    Local(Rc<RefCell<Value>>),
+}
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum PlaceId {
+    Global(String),
+    Local(usize),
+}
+impl Place {
+    fn get(&self, frame: &HostFrame) -> Value {
+        match self {
+            Self::Global(n) => frame.inner.values[n].clone(),
+            Self::Local(c) => c.borrow().clone(),
+        }
+    }
+    fn put(&self, frame: &mut HostFrame, value: Value) {
+        match self {
+            Self::Global(n) => {
+                frame.inner.values.insert(n.clone(), value);
+            }
+            Self::Local(c) => {
+                *c.borrow_mut() = value;
+            }
+        }
+    }
+    fn id(&self) -> PlaceId {
+        match self {
+            Self::Global(n) => PlaceId::Global(n.clone()),
+            Self::Local(c) => PlaceId::Local(Rc::as_ptr(c) as usize),
+        }
     }
 }
 #[derive(Default)]
 struct Scope {
     symbols: BTreeMap<String, crate::Symbol>,
-    values: BTreeMap<String, Value>,
+    values: BTreeMap<String, Place>,
     result: Option<Type>,
+    name: Option<String>,
+    lease: Option<Rc<Cell<bool>>>,
+    readonly: BTreeSet<String>,
 }
-impl Scope {
-    fn kind(&self, program: &Program, name: &str) -> Type {
-        self.symbols
-            .get(name)
-            .unwrap_or_else(|| &program.symbols[name])
-            .kind
-    }
-    fn get(&self, frame: &HostFrame, name: &str) -> Value {
-        self.values
-            .get(name)
-            .unwrap_or_else(|| &frame.inner.values[name])
-            .clone()
-    }
-    fn put(&mut self, frame: &mut HostFrame, name: &str, value: Value) {
-        if self.symbols.contains_key(name) {
-            self.values.insert(name.into(), value);
-        } else {
-            frame.inner.values.insert(name.into(), value);
+impl Drop for Scope {
+    fn drop(&mut self) {
+        if let Some(lease) = &self.lease {
+            lease.set(false);
         }
     }
 }
-fn run<E>(
-    body: &[Statement],
-    program: &Program,
-    frame: &mut HostFrame,
-    dispatch: &mut impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
-    budget: &mut Budget,
-    scope: &mut Scope,
-) -> Result<Flow, BodyError<E>> {
-    for statement in body {
-        budget
-            .tick(statement_span(statement))
-            .map_err(BodyError::Rpg)?;
-        match statement {
-            Statement::Sql(instruction) => {
-                dispatch(instruction, frame).map_err(|error| BodyError::Sql {
+impl Scope {
+    fn kind(&self, p: &Program, n: &str) -> Type {
+        self.symbols.get(n).unwrap_or_else(|| &p.symbols[n]).kind
+    }
+    fn place(&self, n: &str) -> Place {
+        self.values
+            .get(n)
+            .cloned()
+            .unwrap_or_else(|| Place::Global(n.into()))
+    }
+    fn get(&self, f: &HostFrame, n: &str) -> Value {
+        self.place(n).get(f)
+    }
+    fn put(&self, f: &mut HostFrame, n: &str, v: Value) {
+        self.place(n).put(f, v);
+    }
+    fn view(&self, p: &Program, f: &HostFrame) -> HostFrame {
+        let mut symbols = p.symbols.clone();
+        symbols.extend(self.symbols.clone());
+        let values = symbols
+            .keys()
+            .map(|n| (n.clone(), self.get(f, n)))
+            .collect();
+        let mut groups: BTreeMap<PlaceId, Vec<String>> = BTreeMap::new();
+        for n in symbols.keys() {
+            groups
+                .entry(self.place(n).id())
+                .or_default()
+                .push(n.clone());
+        }
+        let mut aliases = BTreeMap::new();
+        for names in groups.values().filter(|n| n.len() > 1) {
+            for n in names {
+                aliases.insert(n.clone(), names.clone());
+            }
+        }
+        HostFrame {
+            inner: Execution { symbols, values },
+            scope: self.name.clone(),
+            locals: self.symbols.keys().cloned().collect(),
+            readonly: self.readonly.clone(),
+            lease: self.lease.clone(),
+            aliases,
+        }
+    }
+}
+fn statement_span(s: &Statement) -> Span {
+    match s {
+        Statement::Sql(s) => s.span(),
+        Statement::Assign { span, .. }
+        | Statement::Loop { span, .. }
+        | Statement::Call { span, .. }
+        | Statement::Return { span, .. } => *span,
+        Statement::If { condition, .. } => condition.span,
+        Statement::Leave(at) | Statement::Iterate(at) => *at,
+    }
+}
+fn same_view(a: &HostFrame, b: &HostFrame) -> bool {
+    a.inner.symbols.len() == b.inner.symbols.len()
+        && a.inner.symbols.iter().all(|(n, s)| {
+            b.inner
+                .symbols
+                .get(n)
+                .is_some_and(|other| other.kind == s.kind)
+        })
+        && a.scope == b.scope
+        && a.locals == b.locals
+        && a.readonly == b.readonly
+        && a.aliases == b.aliases
+        && match (&a.lease, &b.lease) {
+            (None, None) => true,
+            (Some(a), Some(b)) => Rc::ptr_eq(a, b) && a.get(),
+            _ => false,
+        }
+}
+struct Engine<'a, F> {
+    program: &'a Program,
+    frame: &'a mut HostFrame,
+    dispatch: &'a mut F,
+    budget: Budget,
+}
+impl<F, E> Engine<'_, F>
+where
+    F: FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
+{
+    fn local<T>(&self, error: Diagnostic) -> Result<T, BodyError<E>> {
+        Err(BodyError::Rpg(error))
+    }
+    fn eval(&mut self, expr: &Expr, scope: &mut Scope) -> Result<Value, BodyError<E>> {
+        match &expr.kind {
+            ExprKind::Literal(v) => Ok(v.clone()),
+            ExprKind::Variable(n) => Ok(scope.get(self.frame, n)),
+            ExprKind::Call { name, args } => {
+                self.budget.tick(expr.span).map_err(BodyError::Rpg)?;
+                self.call(name, args, expr.span, scope)?
+                    .ok_or_else(|| BodyError::Rpg(fail(expr.span, "Void procedure in expression")))
+            }
+            ExprKind::Unary(op, value) => match (op, self.eval(value, scope)?) {
+                (&"NOT", Value::Boolean(b)) => Ok(Value::Boolean(!b)),
+                (&"+", v) => Ok(v),
+                (&"-", Value::Number(n)) => Ok(Value::Number(Number {
+                    coefficient: n.coefficient.checked_neg().ok_or_else(|| {
+                        BodyError::Rpg(fail(expr.span, "Decimal intermediate overflow"))
+                    })?,
+                    scale: n.scale,
+                })),
+                _ => self.local(fail(expr.span, "Invalid unary operation")),
+            },
+            ExprKind::Binary(op, a, b) => {
+                let a = self.eval(a, scope)?;
+                if (*op == "AND" && a == Value::Boolean(false))
+                    || (*op == "OR" && a == Value::Boolean(true))
+                {
+                    return Ok(a);
+                }
+                let b = self.eval(b, scope)?;
+                if matches!(*op, "+" | "-" | "*") {
+                    let (Value::Number(a), Value::Number(b)) = (a, b) else {
+                        return self.local(fail(expr.span, "Expected numbers"));
+                    };
+                    return arithmetic(op, a, b, expr.span)
+                        .map(Value::Number)
+                        .map_err(BodyError::Rpg);
+                }
+                if matches!(*op, "AND" | "OR") {
+                    return Ok(b);
+                }
+                let order = match (a, b) {
+                    (Value::Number(a), Value::Number(b)) => compare(a, b),
+                    (Value::Text(a), Value::Text(b)) => {
+                        a.trim_end_matches(' ').cmp(b.trim_end_matches(' '))
+                    }
+                    (Value::Boolean(a), Value::Boolean(b)) => a.cmp(&b),
+                    _ => return self.local(fail(expr.span, "Comparison type mismatch")),
+                };
+                Ok(Value::Boolean(match *op {
+                    "=" => order == Ordering::Equal,
+                    "<>" => order != Ordering::Equal,
+                    "<" => order == Ordering::Less,
+                    "<=" => order != Ordering::Greater,
+                    ">" => order == Ordering::Greater,
+                    ">=" => order != Ordering::Less,
+                    _ => return self.local(fail(expr.span, "Unknown comparison")),
+                }))
+            }
+        }
+    }
+    fn test(&mut self, e: &Expr, s: &mut Scope) -> Result<bool, BodyError<E>> {
+        match self.eval(e, s)? {
+            Value::Boolean(b) => Ok(b),
+            _ => self.local(fail(e.span, "Control flow requires an indicator")),
+        }
+    }
+    fn call(
+        &mut self,
+        name: &str,
+        args: &[Expr],
+        at: Span,
+        caller: &mut Scope,
+    ) -> Result<Option<Value>, BodyError<E>> {
+        let proc = self
+            .program
+            .procedures
+            .iter()
+            .find(|p| p.name == name)
+            .ok_or_else(|| BodyError::Rpg(fail(at, "Unknown internal procedure")))?;
+        let mut local = Scope {
+            symbols: proc.locals.clone(),
+            result: proc.result,
+            name: Some(proc.name.clone()),
+            lease: Some(Rc::new(Cell::new(true))),
+            readonly: proc
+                .modes
+                .iter()
+                .filter(|(_, m)| **m == crate::Passing::Const)
+                .map(|(n, _)| n.clone())
+                .collect(),
+            values: BTreeMap::new(),
+        };
+        for (n, s) in &proc.locals {
+            local.values.insert(
+                n.clone(),
+                Place::Local(Rc::new(RefCell::new(s.initial.clone()))),
+            );
+        }
+        for (arg, param) in args.iter().zip(&proc.parameters) {
+            let mode = proc.modes[param];
+            let kind = proc.locals[param].kind;
+            let alias = match &arg.kind {
+                ExprKind::Variable(n)
+                    if mode != crate::Passing::Value && caller.kind(self.program, n) == kind =>
+                {
+                    Some(caller.place(n))
+                }
+                _ => None,
+            };
+            let place = if let Some(alias) = alias {
+                alias
+            } else {
+                let value = self.eval(arg, caller)?;
+                let value = coerce(kind, value, arg.span).map_err(BodyError::Rpg)?;
+                Place::Local(Rc::new(RefCell::new(value)))
+            };
+            local.values.insert(param.clone(), place);
+        }
+        self.budget.enter(at).map_err(BodyError::Rpg)?;
+        let result = self.run(&proc.body, &mut local);
+        self.budget.leave();
+        match result? {
+            Flow::Next => Ok(None),
+            Flow::Return(v) => Ok(v),
+            _ => self.local(fail(at, "Loop control cannot escape a procedure")),
+        }
+    }
+    fn sql(&mut self, instruction: &SqlInstruction, scope: &mut Scope) -> Result<(), BodyError<E>> {
+        let expected = scope.view(self.program, self.frame);
+        let mut view = expected.clone();
+        let result = (self.dispatch)(instruction, &mut view);
+        if !same_view(&view, &expected) {
+            if let Err(error) = result {
+                return Err(BodyError::Sql {
                     line: instruction.line(),
                     column: instruction.column(),
                     error,
-                })?;
-                validate_frame(program, frame).map_err(BodyError::Rpg)?;
+                });
             }
-            Statement::Assign {
-                name,
-                op,
-                value,
-                span,
-            } => {
-                let calculate = (|| {
-                    let mut result = eval(value, &frame.inner.values, &scope.values)?;
-                    if *op != "=" {
-                        let (Value::Number(a), Value::Number(b)) = (scope.get(frame, name), result)
-                        else {
-                            return Err(fail(*span, "Compound assignment requires numbers"));
-                        };
-                        result = Value::Number(arithmetic(&op[..1], a, b, *span)?);
-                    }
-                    coerce(scope.kind(program, name), result, *span)
-                })();
-                let result = calculate.map_err(BodyError::Rpg)?;
-                scope.put(frame, name, result);
-            }
-            Statement::If {
-                condition: expr,
-                yes,
-                no,
-            } => {
-                let test = condition(expr, frame, scope).map_err(BodyError::Rpg)?;
-                let flow = run(
-                    if test { yes } else { no },
-                    program,
-                    frame,
-                    dispatch,
-                    budget,
-                    scope,
-                )?;
-                if flow != Flow::Next {
-                    return Ok(flow);
+            return self.local(fail(
+                instruction.span(),
+                "SQL dispatcher changed the lexical host frame schema/context",
+            ));
+        }
+        // Public setters and row binding synchronize aliases. Verify before any
+        // real host is changed, including when the SQL callback returned an error.
+        let mut changed: BTreeMap<PlaceId, (Place, Value)> = BTreeMap::new();
+        for (n, value) in &view.inner.values {
+            if expected.inner.values[n] != *value {
+                let place = scope.place(n);
+                let key = place.id();
+                if changed.get(&key).is_some_and(|(_, v)| v != value) {
+                    return self.local(fail(
+                        instruction.span(),
+                        "Conflicting writes through SQL host aliases",
+                    ));
                 }
-            }
-            Statement::Loop {
-                condition: expr,
-                until,
-                body,
-                span,
-            } => loop {
-                if !until {
-                    budget.tick(*span).map_err(BodyError::Rpg)?;
-                    if !condition(expr, frame, scope).map_err(BodyError::Rpg)? {
-                        break;
-                    }
-                }
-                match run(body, program, frame, dispatch, budget, scope)? {
-                    flow @ Flow::Return(_) => return Ok(flow),
-                    Flow::Leave => break,
-                    Flow::Next | Flow::Iterate => (),
-                }
-                if *until {
-                    budget.tick(*span).map_err(BodyError::Rpg)?;
-                    if condition(expr, frame, scope).map_err(BodyError::Rpg)? {
-                        break;
-                    }
-                }
-            },
-            Statement::Call {
-                name,
-                args,
-                target,
-                span,
-            } => {
-                let procedure = program
-                    .procedures
-                    .iter()
-                    .find(|p| p.name == *name)
-                    .ok_or_else(|| BodyError::Rpg(fail(*span, "Unknown internal procedure")))?;
-                let values = args
-                    .iter()
-                    .zip(&procedure.parameters)
-                    .map(|(arg, name)| {
-                        coerce(
-                            procedure.locals[name].kind,
-                            eval(arg, &frame.inner.values, &scope.values)?,
-                            arg.span,
-                        )
-                    })
-                    .collect::<Result<Vec<_>, Diagnostic>>()
-                    .map_err(BodyError::Rpg)?;
-                let mut local = Scope {
-                    symbols: procedure.locals.clone(),
-                    result: procedure.result,
-                    values: procedure
-                        .locals
-                        .iter()
-                        .map(|(n, s)| (n.clone(), s.initial.clone()))
-                        .collect(),
-                };
-                for (name, value) in procedure.parameters.iter().zip(values) {
-                    local.values.insert(name.clone(), value);
-                }
-                budget.enter(*span).map_err(BodyError::Rpg)?;
-                let result = run(
-                    &procedure.body,
-                    program,
-                    frame,
-                    dispatch,
-                    budget,
-                    &mut local,
-                );
-                budget.leave();
-                let result = match result? {
-                    Flow::Next => None,
-                    Flow::Return(value) => value,
-                    _ => {
-                        return Err(BodyError::Rpg(fail(
-                            *span,
-                            "Loop control cannot escape a procedure",
-                        )));
-                    }
-                };
-                match (procedure.result, result, target) {
-                    (None, None, None) => (),
-                    (Some(kind), Some(value), Some(target)) => {
-                        let value = coerce(kind, value, *span)
-                            .and_then(|v| coerce(scope.kind(program, target), v, *span))
-                            .map_err(BodyError::Rpg)?;
-                        scope.put(frame, target, value);
-                    }
-                    _ => {
-                        return Err(BodyError::Rpg(fail(
-                            *span,
-                            "Procedure result is missing or incompatible",
-                        )));
-                    }
-                }
-            }
-            Statement::Leave(_) => return Ok(Flow::Leave),
-            Statement::Iterate(_) => return Ok(Flow::Iterate),
-            Statement::Return { value, span } => {
-                let result = value
-                    .as_ref()
-                    .map(|v| eval(v, &frame.inner.values, &scope.values))
-                    .transpose()
-                    .map_err(BodyError::Rpg)?;
-                let result = match (scope.result, result) {
-                    (Some(kind), Some(value)) => {
-                        Some(coerce(kind, value, *span).map_err(BodyError::Rpg)?)
-                    }
-                    (None, None) => None,
-                    _ => return Err(BodyError::Rpg(fail(*span, "Incompatible RETURN value"))),
-                };
-                return Ok(Flow::Return(result));
+                changed.insert(key, (place, value.clone()));
             }
         }
+        for (_, (place, value)) in changed {
+            place.put(self.frame, value);
+        }
+        result.map_err(|error| BodyError::Sql {
+            line: instruction.line(),
+            column: instruction.column(),
+            error,
+        })
     }
-    Ok(Flow::Next)
+    fn run(&mut self, body: &[Statement], scope: &mut Scope) -> Result<Flow, BodyError<E>> {
+        for s in body {
+            self.budget
+                .tick(statement_span(s))
+                .map_err(BodyError::Rpg)?;
+            match s {
+                Statement::Sql(i) => self.sql(i, scope)?,
+                Statement::Assign {
+                    name,
+                    op,
+                    value,
+                    span,
+                } => {
+                    let mut value = self.eval(value, scope)?;
+                    if *op != "=" {
+                        let (Value::Number(a), Value::Number(b)) =
+                            (scope.get(self.frame, name), value)
+                        else {
+                            return self.local(fail(*span, "Compound assignment requires numbers"));
+                        };
+                        value = Value::Number(
+                            arithmetic(&op[..1], a, b, *span).map_err(BodyError::Rpg)?,
+                        );
+                    }
+                    let value = coerce(scope.kind(self.program, name), value, *span)
+                        .map_err(BodyError::Rpg)?;
+                    scope.put(self.frame, name, value);
+                }
+                Statement::If { condition, yes, no } => {
+                    let branch = if self.test(condition, scope)? {
+                        yes
+                    } else {
+                        no
+                    };
+                    let flow = self.run(branch, scope)?;
+                    if flow != Flow::Next {
+                        return Ok(flow);
+                    }
+                }
+                Statement::Loop {
+                    condition,
+                    until,
+                    body,
+                    span,
+                } => loop {
+                    if !until {
+                        self.budget.tick(*span).map_err(BodyError::Rpg)?;
+                        if !self.test(condition, scope)? {
+                            break;
+                        }
+                    }
+                    match self.run(body, scope)? {
+                        f @ Flow::Return(_) => return Ok(f),
+                        Flow::Leave => break,
+                        Flow::Next | Flow::Iterate => (),
+                    }
+                    if *until {
+                        self.budget.tick(*span).map_err(BodyError::Rpg)?;
+                        if self.test(condition, scope)? {
+                            break;
+                        }
+                    }
+                },
+                Statement::Call {
+                    name,
+                    args,
+                    target,
+                    span,
+                } => {
+                    let result = self.call(name, args, *span, scope)?;
+                    match (target, result) {
+                        (Some(n), Some(v)) => {
+                            let v = coerce(scope.kind(self.program, n), v, *span)
+                                .map_err(BodyError::Rpg)?;
+                            scope.put(self.frame, n, v);
+                        }
+                        (None, None) => (),
+                        _ => return self.local(fail(*span, "Incompatible procedure result")),
+                    }
+                }
+                Statement::Return { value, span } => {
+                    let value = if let Some(v) = value {
+                        Some(self.eval(v, scope)?)
+                    } else {
+                        None
+                    };
+                    let result = match (scope.result, value) {
+                        (Some(k), Some(v)) => Some(coerce(k, v, *span).map_err(BodyError::Rpg)?),
+                        (None, None) => None,
+                        _ => return self.local(fail(*span, "Incompatible RETURN value")),
+                    };
+                    return Ok(Flow::Return(result));
+                }
+                Statement::Leave(_) => return Ok(Flow::Leave),
+                Statement::Iterate(_) => return Ok(Flow::Iterate),
+            }
+        }
+        Ok(Flow::Next)
+    }
 }
-
-fn validate_frame(program: &Program, frame: &HostFrame) -> Result<(), Diagnostic> {
-    if program.symbols.len() != frame.inner.symbols.len()
-        || !program.symbols.iter().all(|(name, s)| {
-            frame
-                .inner
+fn validate_frame(p: &Program, f: &HostFrame) -> Result<(), Diagnostic> {
+    if f.scope.is_some()
+        || p.symbols.len() != f.inner.symbols.len()
+        || !p.symbols.iter().all(|(n, s)| {
+            f.inner
                 .symbols
-                .get(name)
-                .is_some_and(|f| f.kind == s.kind)
+                .get(n)
+                .is_some_and(|other| s.kind == other.kind)
         })
     {
         return Err(fail(
             Span::START,
-            "Host frame does not match the complete program declarations",
+            "Host frame does not match the complete global program declarations",
         ));
     }
     Ok(())
@@ -552,15 +687,14 @@ pub(crate) fn execute_sql<E>(
     dispatch: &mut impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
 ) -> Result<(), BodyError<E>> {
     validate_frame(program, frame).map_err(BodyError::Rpg)?;
-    let mut budget = Budget::new(limits).map_err(BodyError::Rpg)?;
-    run(
-        &program.body,
+    let budget = Budget::new(limits).map_err(BodyError::Rpg)?;
+    Engine {
         program,
         frame,
         dispatch,
-        &mut budget,
-        &mut Scope::default(),
-    )
+        budget,
+    }
+    .run(&program.body, &mut Scope::default())
     .map(|_| ())
 }
 pub(crate) fn initialize(
@@ -587,41 +721,35 @@ pub(crate) fn initialize(
     }
     Ok(values)
 }
+
 pub(crate) fn execute(
     program: &Program,
     inputs: &BTreeMap<String, String>,
     limits: crate::ExecutionLimits,
 ) -> Result<Execution, Diagnostic> {
-    if let Some(plan) = crate::sql::instructions(program).first() {
+    if let Some(sql) = crate::sql::instructions(program).first() {
         return Err(fail(
-            plan.span(),
+            sql.span(),
             "SQL execution is not connected; cannot execute a precompiled program",
         ));
     }
-    let mut budget = Budget::new(limits)?;
-    let mut frame = HostFrame {
-        inner: Execution {
-            symbols: program.symbols.clone(),
-            values: initialize(program, inputs)?,
-        },
+    let budget = Budget::new(limits)?;
+    let mut frame = HostFrame::new(Execution {
+        symbols: program.symbols.clone(),
+        values: initialize(program, inputs)?,
+    });
+    let mut disconnected = |sql: &SqlInstruction, _: &mut HostFrame| -> Result<(), Diagnostic> {
+        Err(fail(sql.span(), "SQL execution is not connected"))
     };
-    let mut disconnected =
-        |instruction: &SqlInstruction, _: &mut HostFrame| -> Result<(), Diagnostic> {
-            Err(fail(
-                instruction.span(),
-                "SQL execution is not connected; ordinary execution cannot dispatch SQL",
-            ))
-        };
-    run(
-        &program.body,
+    Engine {
         program,
-        &mut frame,
-        &mut disconnected,
-        &mut budget,
-        &mut Scope::default(),
-    )
+        frame: &mut frame,
+        dispatch: &mut disconnected,
+        budget,
+    }
+    .run(&program.body, &mut Scope::default())
     .map_err(|e| match e {
-        BodyError::Rpg(e) | BodyError::Sql { error: e, .. } => e,
+        BodyError::Rpg(d) | BodyError::Sql { error: d, .. } => d,
     })?;
     Ok(frame.inner)
 }

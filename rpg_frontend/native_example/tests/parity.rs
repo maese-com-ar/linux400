@@ -256,3 +256,57 @@ fn native_single_iteration_groups_preserve_iter_leave_return_and_step_sites() {
         "2"
     );
 }
+
+#[test]
+fn native_live_aliases_const_temporaries_and_expression_calls_match() {
+    compare(
+        include_str!("../../examples/reference_expressions.rpgle"),
+        compiled::reference_expressions::program().unwrap(),
+        BTreeMap::new(),
+    );
+    let e = compiled::reference_expressions::program()
+        .unwrap()
+        .execute(&BTreeMap::new())
+        .unwrap();
+    for (name, value) in [
+        ("Alias", "4"),
+        ("Temp", "5"),
+        ("Expr", "4"),
+        ("Nested", "7"),
+        ("N", "6"),
+        ("Calls", "0"),
+        ("Recursive", "4"),
+        ("Compound", "22"),
+        ("LoopCount", "5"),
+        ("Label", "B  "),
+        ("Saw", "B  "),
+        ("Ready", "*ON"),
+    ] {
+        assert_eq!(e.text(name).unwrap(), value);
+    }
+}
+
+#[test]
+fn native_expression_calls_preserve_shared_budget_sites() {
+    use l400_rpg_frontend::ExecutionLimits;
+    let interpreted =
+        Program::compile(include_str!("../../examples/reference_expressions.rpgle")).unwrap();
+    let native = compiled::reference_expressions::program().unwrap();
+    for steps in [1, 16, 32, 64, 96, 128, 192, 1000] {
+        for call_depth in [1, 2, 32] {
+            let limits = ExecutionLimits { steps, call_depth };
+            match (
+                interpreted.execute_with_limits(&BTreeMap::new(), limits),
+                native.execute_with_limits(&BTreeMap::new(), limits),
+            ) {
+                (Err(a), Err(b)) => assert_eq!(a, b, "{limits:?}"),
+                (Ok(a), Ok(b)) => {
+                    for name in interpreted.variables() {
+                        assert_eq!(a.text(&name), b.text(&name), "{limits:?}/{name}");
+                    }
+                }
+                mismatch => panic!("{limits:?}: {mismatch:?}"),
+            }
+        }
+    }
+}

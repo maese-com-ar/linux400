@@ -29,9 +29,9 @@ con total 9999999899000000.21. CHAR se rellena con espacios hasta su longitud.
 Bindings y ejecución son estructurales, sin servicio, CALL instalado, jobs,
 historial, terminal o spool. SQL embebido usa el dispatcher explícito D07AZ sobre
 Session para el perfil interpretado actual; su integración instalada sigue pendiente.
-D07BB admite DOW/DOU y procedimientos internos con VALUE, locales y retornos
-en intérprete y nativo sin SQL. Formato fijo, FOR, referencia/CONST, llamadas de
-expresión generales, arrays e I/O siguen fuera del perfil.
+D07BC admite DOW/DOU y procedimientos internos con VALUE/referencia/CONST,
+locales y retornos, también llamadas en expresiones, en intérprete y nativo sin
+SQL. Formato fijo, FOR, arrays e I/O siguen fuera del perfil.
 [Contrato, límites y evidencia](../docs/architecture/D07AS-rpg-record-frontend.md).
 
 SQL embebido tiene una entrada separada de precompilación; estos comandos sólo
@@ -110,9 +110,8 @@ añadió en D07BB para programas sin SQL. SQL nativo/ILE/instalación siguen pen
 [D07BB](../docs/architecture/D07BB-rpg-typed-procedures.md) añade parámetros VALUE
 (máximo16), DCL-S locales por activación y resultados tipados en DCL-PI/RETURN.
 Llamada void como Nombre(args); o Destino=Nombre(args);, argumentos separados
-por dos puntos. Las conversiones son exactas; no hay copy-out, referencia/CONST,
-llamadas dentro de expresiones o locales STATIC/estructuras locales. Los hosts
-SQL locales se rechazan antes de ligarlos a un global incorrecto.
+por dos puntos. Las conversiones son exactas; no hay copy-out ni locales
+STATIC/estructuras locales. D07BC amplía modos, expresiones y hosts SQL locales.
 
 El backend genera funciones Rust nativas para el control de flujo/procedimientos,
 con límites compartidos, sin ejecutar AST. La paridad compilada incluye recursión,
@@ -120,3 +119,22 @@ locales/lexical scope, caracteres/indicadores, límites y el caller C global exi
 [typed_procedures.rpgle](examples/typed_procedures.rpgle) muestra el perfil sin SQL;
 [sql_typed_procedures.rpgle](examples/sql_typed_procedures.rpgle) usa el intérprete
 con Session y hosts globales. SQL nativo, motor real, Db2 e ILE no están calificados.
+
+[D07BC](../docs/architecture/D07BC-rpg-reference-expression-local-sql.md) añade
+referencia mutable por defecto (variable del tipo exacto) y CONST (alias exacto
+de lectura o temporal convertido), con alias en vivo y forwarding. Permite
+llamadas en argumentos, cálculo, condiciones y RETURN. El perfil evalúa de
+izquierda a derecha, conserva cortocircuito y evalúa RHS antes del destino en
+compound; ese orden explícito no es una garantía de compatibilidad IBM.
+[reference_expressions.rpgle](examples/reference_expressions.rpgle) verifica la
+misma semántica en intérprete y funciones Rust compiladas, sin AST en ejecución.
+
+Los hosts/indicadores SQL locales se ligan a la activación correcta; no se pueden
+usar después de finalizarla ni contra un global homónimo. Referencias reciben
+las salidas SQL; CONST y destinos físicamente aliasados se rechazan antes del
+envío. OPEN captura inputs y FETCH no los vuelve a ligar. El ejemplo
+[sql_local_hosts.rpgle](examples/sql_local_hosts.rpgle) calcula Total25.00 con
+locals, NULL/EOF y estado global observado por CONST; conserva global N100.
+Las pruebas usan respuestas de protocolo en proceso, sin motor real. SQLSTATE
+opt-in requiere global CHAR(5) sin shadow/alias de INTO; SQL nativo e instalación
+siguen pendientes.

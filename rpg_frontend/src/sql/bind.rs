@@ -1,6 +1,10 @@
 use super::{BoundStatement, Host, HostFrame, HostType, Mode, Parameter, SqlPlan};
 use crate::{Diagnostic, Number, Symbol, Type, Value, fail, runtime};
 fn symbol<'a>(frame: &'a HostFrame, host: &Host) -> Result<&'a Symbol, Diagnostic> {
+    frame.check_host_scope(&host.name, host.scope.as_deref())?;
+    if let Some(name) = &host.indicator {
+        frame.check_host_scope(name, host.indicator_scope.as_deref())?;
+    }
     let s = frame
         .inner
         .symbols
@@ -39,6 +43,29 @@ impl SqlPlan {
     pub fn validate_frame(&self, frame: &HostFrame) -> Result<(), Diagnostic> {
         for host in self.parameters.iter().chain(&self.targets) {
             symbol(frame, host)?;
+        }
+        self.validate_output_frame(frame)
+    }
+    pub fn validate_output_frame(&self, frame: &HostFrame) -> Result<(), Diagnostic> {
+        let mut outputs = std::collections::BTreeSet::new();
+        for host in &self.targets {
+            symbol(frame, host)?;
+            for name in std::iter::once(&host.name).chain(host.indicator.iter()) {
+                if !outputs.insert(frame.alias_root(name)) {
+                    return Err(fail(
+                        host.at,
+                        "SQL output hosts/indicators physically alias",
+                    ));
+                }
+            }
+            if frame.readonly.contains(&host.name)
+                || host
+                    .indicator
+                    .as_ref()
+                    .is_some_and(|n| frame.readonly.contains(n))
+            {
+                return Err(fail(host.at, "SQL output cannot modify CONST"));
+            }
         }
         Ok(())
     }
@@ -86,13 +113,14 @@ impl SqlPlan {
                 "Row binding requires SELECT INTO and the exact target count",
             ));
         }
-        let mut values = frame.inner.values.clone();
+        self.validate_output_frame(frame)?;
+        let mut staged = frame.clone();
         for (host, cell) in self.targets.iter().zip(row) {
             symbol(frame, host)?;
             let is_null = cell.is_none();
             if let Some(text) = cell {
                 let value = output(host, text)?;
-                values.insert(host.name.clone(), value);
+                staged.put_value(&host.name, value);
             } else if host.indicator.is_none() {
                 return Err(fail(
                     host.at,
@@ -100,8 +128,8 @@ impl SqlPlan {
                 ));
             }
             if let Some(name) = &host.indicator {
-                values.insert(
-                    name.clone(),
+                staged.put_value(
+                    name,
                     Value::Number(Number {
                         coefficient: if is_null { -1 } else { 0 },
                         scale: 0,
@@ -109,7 +137,7 @@ impl SqlPlan {
                 );
             }
         }
-        frame.inner.values = values;
+        frame.inner.values = staged.inner.values;
         Ok(())
     }
 }

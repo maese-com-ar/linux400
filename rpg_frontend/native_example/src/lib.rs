@@ -50,3 +50,7 @@ pub mod return_error {
 pub mod once_loops {
     include!(concat!(env!("OUT_DIR"), "/once_loops.rs"));
 }
+
+pub mod reference_expressions {
+    include!(concat!(env!("OUT_DIR"), "/reference_expressions.rs"));
+}

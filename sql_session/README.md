@@ -155,6 +155,15 @@ internos, manteniendo SQL nativo e ILE pendientes.
 interpretados con parámetros VALUE, locales automáticas y retornos tipados sobre
 los datos recibidos por SQL. El ejemplo sql_typed_procedures.rpgle mantiene SQL
 en ReadLine() con hosts globales, y llama Amount(Price:Qty) con Cost local.
-La batería de contrato devuelve Total25.00, sin validar un motor. Los hosts SQL
-locales se rechazan al precompilar; no se reutiliza por error un global homónimo.
+La batería de contrato devuelve Total25.00, sin validar un motor. D07BC añade
+hosts SQL locales ligados a su activación, sin reutilizar un global homónimo.
 El backend nativo califica programas sin SQL; SQL nativo/Db2/job instalado pendientes.
+
+[D07BC](../docs/architecture/D07BC-rpg-reference-expression-local-sql.md) mantiene
+los alias de referencia/CONST y las locales del intérprete en el dispatcher.
+INTO/FETCH sobre CONST o destinos/indicadores físicamente aliasados se rechazan
+antes del envío. OPEN captura inputs; FETCH sólo valida sus salidas, sin volver
+a ligar inputs locales de una activación terminada. SQLSTATE explícito sigue
+siendo global CHAR(5), sin shadow local ni alias con salidas SQL. CLOSE/COMMIT/
+ROLLBACK continúan siendo explícitos. El ejemplo sql_local_hosts.rpgle verifica
+Total25.00 y global N100 con respuestas sintéticas: no valida un motor/Db2.

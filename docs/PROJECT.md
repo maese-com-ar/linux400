@@ -1,3 +1,13 @@
+[D07BC](architecture/D07BC-rpg-reference-expression-local-sql.md) implementa
+referencia mutable/CONST con alias en vivo, temporales exactos y llamadas dentro
+de expresiones, coherentes en intérprete y Rust nativo. Hosts SQL e indicadores
+locales se ligan a su activación; salidas por referencia, NULL/EOF y SQLSTATE
+explícito sobre Session. Ejemplo sintético Total25.00 y global homónimo N100;
+no motor SQL. PASS:149 tests (79 frontend,54 sesión,16 nativo;17 nuevos), Clippy,
+formato y core sin features. Dos live ignorados; caller C compilado conservado.
+SQL nativo/real, Db2, I/O RPG, prototipos/ABI/ILE e integración instalada siguen
+pendientes; F09 intacto. Orden de evaluación propio explícito, no garantía IBM.
+
 [D07BB](architecture/D07BB-rpg-typed-procedures.md) implementa VALUE, locales
 por activación y retornos tipados, además de backend Rust nativo para bucles y
 procedimientos sin SQL. Paridad compilada de recursión/lexical scope/errores/límites

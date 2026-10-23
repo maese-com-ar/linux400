@@ -19,9 +19,17 @@ fn family(t: Type) -> &'static str {
         Type::Indicator => "indicator",
     }
 }
-fn expression(expr: &Expr, names: &BTreeMap<String, String>) -> String {
+fn expression(
+    expr: &Expr,
+    names: &BTreeMap<String, String>,
+    types: &BTreeMap<String, Type>,
+    program: &Program,
+) -> String {
     let at = site(expr.span);
     match &expr.kind {
+        ExprKind::Call { name, args } => {
+            call_expression(name, args, expr.span, names, types, program, true)
+        }
         ExprKind::Literal(Value::Text(s)) => format!("{s:?}.to_string()"),
         ExprKind::Literal(Value::Number(n)) => {
             format!("native::number({}i128, {}, {at})?", n.coefficient, n.scale)
@@ -29,14 +37,10 @@ fn expression(expr: &Expr, names: &BTreeMap<String, String>) -> String {
         ExprKind::Literal(Value::Boolean(b)) => b.to_string(),
         ExprKind::Variable(name) => {
             let n = &names[name];
-            if expr.class == Class::Text {
-                format!("({n}).clone()")
-            } else {
-                n.clone()
-            }
+            format!("{n}.get()")
         }
         ExprKind::Unary(op, value) => {
-            let value = expression(value, names);
+            let value = expression(value, names, types, program);
             match *op {
                 "NOT" => format!("(!{value})"),
                 "-" => format!("native::negate({value}, {at})?"),
@@ -45,8 +49,8 @@ fn expression(expr: &Expr, names: &BTreeMap<String, String>) -> String {
             }
         }
         ExprKind::Binary(op, left, right) => {
-            let a = expression(left, names);
-            let b = expression(right, names);
+            let a = expression(left, names, types, program);
+            let b = expression(right, names, types, program);
             match *op {
                 "+" => format!("native::add({a}, {b}, {at})?"),
                 "-" => format!("native::subtract({a}, {b}, {at})?"),
@@ -78,8 +82,13 @@ fn expression(expr: &Expr, names: &BTreeMap<String, String>) -> String {
         }
     }
 }
-fn bare_expression(expr: &Expr, names: &BTreeMap<String, String>) -> String {
-    let mut text = expression(expr, names);
+fn bare_expression(
+    expr: &Expr,
+    names: &BTreeMap<String, String>,
+    types: &BTreeMap<String, Type>,
+    program: &Program,
+) -> String {
+    let mut text = expression(expr, names, types, program);
     if matches!(
         &expr.kind,
         ExprKind::Unary("NOT", _)
@@ -141,6 +150,53 @@ fn literal(value: &Value) -> String {
         ),
     }
 }
+fn call_expression(
+    name: &str,
+    args: &[Expr],
+    at: Span,
+    names: &BTreeMap<String, String>,
+    types: &BTreeMap<String, Type>,
+    program: &Program,
+    tick: bool,
+) -> String {
+    let id = program
+        .procedures
+        .iter()
+        .position(|p| p.name == name)
+        .expect("validated procedure");
+    let proc = &program.procedures[id];
+    let mut text = String::from("{\n");
+    if tick {
+        writeln!(text, "_budget.step({})?;", site(at)).unwrap();
+    }
+    for (i, (arg, param)) in args.iter().zip(&proc.parameters).enumerate() {
+        let mode = proc.modes[param];
+        let kind = proc.locals[param].kind;
+        let alias = match &arg.kind {
+            ExprKind::Variable(n) if mode != crate::Passing::Value && types[n] == kind => {
+                Some(format!("{}.clone()", names[n]))
+            }
+            _ => None,
+        };
+        let value = alias.unwrap_or_else(|| {
+            format!(
+                "native::Var::new({})",
+                coerced(kind, expression(arg, names, types, program), arg.span)
+            )
+        });
+        writeln!(text, "let _arg{i} = {value};").unwrap();
+    }
+    writeln!(text, "_budget.enter({})?;", site(at)).unwrap();
+    let args = (0..args.len())
+        .map(|n| format!(", _arg{n}"))
+        .collect::<String>();
+    writeln!(
+        text,
+        "let _call=proc{id}(_state,_budget{args});\n_budget.leave();\n_call?\n}}"
+    )
+    .unwrap();
+    text
+}
 struct Lower<'a> {
     program: &'a Program,
     names: BTreeMap<String, String>,
@@ -177,25 +233,33 @@ impl Lower<'_> {
                     span,
                 } => {
                     let target = &self.names[name];
-                    let mut rhs = expression(value, &self.names);
-                    if *op != "=" {
-                        let fun = match *op {
+                    let rhs = expression(value, &self.names, &self.types, self.program);
+                    writeln!(out, "{pad}{{ let _rhs = {rhs};").unwrap();
+                    let value = if *op != "=" {
+                        let f = match *op {
                             "+=" => "add",
                             "-=" => "subtract",
                             "*=" => "multiply",
                             _ => unreachable!(),
                         };
-                        rhs = format!("native::{fun}({target}, {rhs}, {})?", site(*span));
-                    }
+                        format!("native::{f}({target}.get(), _rhs, {})?", site(*span))
+                    } else {
+                        "_rhs".into()
+                    };
                     writeln!(
                         out,
-                        "{pad}{target} = {};",
-                        coerced(self.types[name], rhs, *span)
+                        "{pad}    {target}.put({}); }}",
+                        coerced(self.types[name], value, *span)
                     )
                     .unwrap();
                 }
                 Statement::If { condition, yes, no } => {
-                    writeln!(out, "{pad}if {} {{", expression(condition, &self.names)).unwrap();
+                    writeln!(
+                        out,
+                        "{pad}let _condition = {};\n{pad}if _condition {{",
+                        bare_expression(condition, &self.names, &self.types, self.program)
+                    )
+                    .unwrap();
                     self.body(out, yes, depth + 1, labels);
                     if !no.is_empty() {
                         writeln!(out, "{pad}}} else {{").unwrap();
@@ -221,9 +285,9 @@ impl Lower<'_> {
                     if !until {
                         writeln!(
                             out,
-                            "{pad}    _budget.step({})?;\n{pad}    if !({}) {{ break 'loop{id}; }}",
+                            "{pad}    _budget.step({})?;\n{pad}    let _condition = {};\n{pad}    if !_condition {{ break 'loop{id}; }}",
                             site(*span),
-                            bare_expression(condition, &self.names)
+                            bare_expression(condition, &self.names, &self.types, self.program)
                         )
                         .unwrap();
                     }
@@ -233,9 +297,9 @@ impl Lower<'_> {
                     if *until {
                         writeln!(
                             out,
-                            "{pad}    _budget.step({})?;\n{pad}    if {} {{ break 'loop{id}; }}",
+                            "{pad}    _budget.step({})?;\n{pad}    let _condition = {};\n{pad}    if _condition {{ break 'loop{id}; }}",
                             site(*span),
-                            expression(condition, &self.names)
+                            bare_expression(condition, &self.names, &self.types, self.program)
                         )
                         .unwrap();
                     }
@@ -255,7 +319,11 @@ impl Lower<'_> {
                 .unwrap(),
                 Statement::Return { value, span } => match (self.result, value) {
                     (Some(kind), Some(expr)) => {
-                        let value = coerced(kind, bare_expression(expr, &self.names), *span);
+                        let value = coerced(
+                            kind,
+                            bare_expression(expr, &self.names, &self.types, self.program),
+                            *span,
+                        );
                         if let Some(result) = value.strip_suffix('?') {
                             writeln!(out, "{pad}return {result};").unwrap();
                         } else {
@@ -271,46 +339,26 @@ impl Lower<'_> {
                     target,
                     span,
                 } => {
-                    let id = self
-                        .program
-                        .procedures
-                        .iter()
-                        .position(|p| p.name == *name)
-                        .expect("validated call");
-                    let proc = &self.program.procedures[id];
-                    writeln!(out, "{pad}{{").unwrap();
-                    for (n, (arg, param)) in args.iter().zip(&proc.parameters).enumerate() {
-                        writeln!(
-                            out,
-                            "{pad}    let _arg{n} = {};",
-                            coerced(
-                                proc.locals[param].kind,
-                                expression(arg, &self.names),
-                                arg.span
-                            )
-                        )
-                        .unwrap();
-                    }
-                    writeln!(out, "{pad}    _budget.enter({})?;", site(*span)).unwrap();
-                    let args = (0..args.len())
-                        .map(|n| format!(", _arg{n}"))
-                        .collect::<String>();
-                    writeln!(out,"{pad}    let _call = proc{id}(_state, _budget{args});\n{pad}    _budget.leave();").unwrap();
-                    if target.is_some() {
-                        writeln!(out, "{pad}    let _returned = _call?;").unwrap();
-                    } else {
-                        writeln!(out, "{pad}    _call?;").unwrap();
-                    }
+                    let value = call_expression(
+                        name,
+                        args,
+                        *span,
+                        &self.names,
+                        &self.types,
+                        self.program,
+                        false,
+                    );
                     if let Some(target) = target {
                         writeln!(
                             out,
-                            "{pad}    {} = {};",
+                            "{pad}{}.put({});",
                             self.names[target],
-                            coerced(self.types[target], "_returned".into(), *span)
+                            coerced(self.types[target], value, *span)
                         )
                         .unwrap();
+                    } else {
+                        writeln!(out, "{pad}{value};").unwrap();
                     }
-                    writeln!(out, "{pad}}}").unwrap();
                 }
                 Statement::Sql(_) => unreachable!(),
             }
@@ -341,7 +389,7 @@ pub(crate) fn emit(program: &Program) -> Result<String, Diagnostic> {
     );
     out.push_str("struct Globals {\n");
     for (i, s) in program.symbols.values().enumerate() {
-        writeln!(out, "    g{i}: {},", rust_type(s.kind)).unwrap();
+        writeln!(out, "    g{i}: native::Var<{}>,", rust_type(s.kind)).unwrap();
     }
     out.push_str("}\n");
     out.push_str("pub fn program() -> Result<native::NativeProgram,Diagnostic> { native::NativeProgram::new(&[\n");
@@ -368,11 +416,21 @@ pub(crate) fn emit(program: &Program) -> Result<String, Diagnostic> {
     out.push_str(GENERATED_ALLOW);
     out.push_str("fn execute(mut frame:native::Frame)->Result<Execution,Diagnostic> {\nlet mut _state=Globals {\n");
     for (i, (name, s)) in program.symbols.iter().enumerate() {
-        writeln!(out, "g{i}: frame.{}({name:?})?,", family(s.kind)).unwrap();
+        writeln!(
+            out,
+            "g{i}: native::Var::new(frame.{}({name:?})?),",
+            family(s.kind)
+        )
+        .unwrap();
     }
     out.push_str("};\nlet mut _budget=native::ControlBudget::new(frame.execution_limits())?;\nmain_body(&mut _state,&mut _budget)?;\n");
     for (i, (name, s)) in program.symbols.iter().enumerate() {
-        writeln!(out, "frame.put_{}({name:?},_state.g{i})?;", family(s.kind)).unwrap();
+        writeln!(
+            out,
+            "frame.put_{}({name:?},_state.g{i}.get())?;",
+            family(s.kind)
+        )
+        .unwrap();
     }
     out.push_str("Ok(frame.finish())\n}\n");
     out.push_str(GENERATED_ALLOW);
@@ -394,7 +452,12 @@ pub(crate) fn emit(program: &Program) -> Result<String, Diagnostic> {
         )
         .unwrap();
         for (i, name) in proc.parameters.iter().enumerate() {
-            write!(out, ", _arg{i}: {}", rust_type(proc.locals[name].kind)).unwrap();
+            write!(
+                out,
+                ", _arg{i}: native::Var<{}>",
+                rust_type(proc.locals[name].kind)
+            )
+            .unwrap();
         }
         writeln!(
             out,
@@ -405,11 +468,10 @@ pub(crate) fn emit(program: &Program) -> Result<String, Diagnostic> {
         let mut names = globals.clone();
         let mut scoped_types = types.clone();
         for (n, (name, s)) in proc.locals.iter().enumerate() {
-            let init = proc
-                .parameters
-                .iter()
-                .position(|p| p == name)
-                .map_or_else(|| literal(&s.initial), |i| format!("_arg{i}"));
+            let init = proc.parameters.iter().position(|p| p == name).map_or_else(
+                || format!("native::Var::new({})", literal(&s.initial)),
+                |i| format!("_arg{i}"),
+            );
             writeln!(out, "let mut _local{n} = {init};").unwrap();
             names.insert(name.clone(), format!("_local{n}"));
             scoped_types.insert(name.clone(), s.kind);

@@ -99,6 +99,8 @@ pub(super) fn host(
             indicator,
             at: colon.at,
             native: symbol.kind,
+            scope: None,
+            indicator_scope: None,
         },
         end,
     ))

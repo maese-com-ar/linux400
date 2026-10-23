@@ -106,6 +106,7 @@ pub(crate) struct Expr {
 }
 #[derive(Debug, Clone)]
 pub(crate) enum ExprKind {
+    Call { name: String, args: Vec<Expr> },
     Literal(Value),
     Variable(String),
     Unary(&'static str, Box<Expr>),
@@ -145,12 +146,19 @@ pub(crate) enum Statement {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Passing {
+    Value,
+    Reference,
+    Const,
+}
 #[derive(Debug, Clone)]
 pub(crate) struct Procedure {
     name: String,
     body: Vec<Statement>,
     span: Span,
     parameters: Vec<String>,
+    modes: BTreeMap<String, Passing>,
     locals: BTreeMap<String, Symbol>,
     result: Option<Type>,
 }

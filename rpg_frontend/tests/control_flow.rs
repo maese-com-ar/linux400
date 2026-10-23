@@ -60,7 +60,7 @@ fn malformed_loops_calls_interfaces_and_unsupported_scope_are_diagnosed() {
         "P(1);dcl-proc P;end-proc;",
         "dcl-proc P export;end-proc;",
         "dcl-proc P;dcl-pi *n int(5);end-pi;end-proc;",
-        "dcl-proc P;dcl-pi *n;N int(5);end-pi;end-proc;",
+        "dcl-proc P;dcl-pi *n;N int(5) options(*nopass);end-pi;end-proc;",
         "dcl-proc P;return 1;end-proc;",
         "dcl-proc P;leave;end-proc;",
         "dcl-proc P;end-proc;dcl-proc p;end-proc;",

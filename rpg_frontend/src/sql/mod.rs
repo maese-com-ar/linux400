@@ -8,7 +8,11 @@ use crate::{
 };
 use l400_format_bindings::RecordBinding;
 pub(crate) use resource::compile;
-use std::collections::BTreeMap;
+use std::{
+    cell::Cell,
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HostType {
@@ -46,6 +50,8 @@ pub struct Host {
     pub indicator: Option<String>,
     at: Span,
     native: Type,
+    scope: Option<String>,
+    indicator_scope: Option<String>,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -96,6 +102,36 @@ impl SqlInstruction {
     }
     pub fn column(&self) -> usize {
         self.at.column
+    }
+    pub(crate) fn output_hosts(&self) -> Vec<&Host> {
+        match &self.kind {
+            InstructionKind::Statement(p) => p.targets.iter().collect(),
+            InstructionKind::FetchCursor { output, .. } => output.targets.iter().collect(),
+            _ => vec![],
+        }
+    }
+    pub(crate) fn bind_scope(&mut self, name: &str, locals: &BTreeSet<String>) {
+        let bind = |h: &mut Host| {
+            if locals.contains(&h.name) {
+                h.scope = Some(name.into());
+            }
+            if h.indicator.as_ref().is_some_and(|n| locals.contains(n)) {
+                h.indicator_scope = Some(name.into());
+            }
+        };
+        match &mut self.kind {
+            InstructionKind::Statement(p) | InstructionKind::DeclareCursor { query: p, .. } => {
+                for h in p.parameters.iter_mut().chain(&mut p.targets) {
+                    bind(h);
+                }
+            }
+            InstructionKind::FetchCursor { output, .. } => {
+                for h in &mut output.targets {
+                    bind(h);
+                }
+            }
+            _ => (),
+        }
     }
     pub(crate) fn span(&self) -> Span {
         self.at
@@ -170,20 +206,79 @@ impl BoundStatement {
 #[derive(Debug, Clone)]
 pub struct HostFrame {
     pub(crate) inner: Execution,
+    pub(crate) scope: Option<String>,
+    pub(crate) locals: BTreeSet<String>,
+    pub(crate) readonly: BTreeSet<String>,
+    pub(crate) aliases: BTreeMap<String, Vec<String>>,
+    pub(crate) lease: Option<Rc<Cell<bool>>>,
 }
 impl HostFrame {
+    pub(crate) fn new(inner: Execution) -> Self {
+        Self {
+            inner,
+            scope: None,
+            locals: BTreeSet::new(),
+            readonly: BTreeSet::new(),
+            aliases: BTreeMap::new(),
+            lease: None,
+        }
+    }
+    pub fn aliases(&self, a: &str, b: &str) -> bool {
+        a.eq_ignore_ascii_case(b)
+            || self
+                .aliases
+                .get(&a.to_ascii_uppercase())
+                .is_some_and(|names| names.iter().any(|n| n.eq_ignore_ascii_case(b)))
+    }
+    pub(crate) fn alias_root<'a>(&'a self, name: &'a str) -> &'a str {
+        self.aliases
+            .get(name)
+            .and_then(|v| v.first())
+            .map_or(name, String::as_str)
+    }
+    pub(crate) fn put_value(&mut self, name: &str, value: crate::Value) {
+        if let Some(group) = self.aliases.get(name) {
+            for alias in group {
+                self.inner.values.insert(alias.clone(), value.clone());
+            }
+        } else {
+            self.inner.values.insert(name.into(), value);
+        }
+    }
+    pub(crate) fn check_host_scope(
+        &self,
+        name: &str,
+        scope: Option<&str>,
+    ) -> Result<(), Diagnostic> {
+        let actual = self
+            .locals
+            .contains(name)
+            .then_some(self.scope.as_deref())
+            .flatten();
+        if actual != scope || (scope.is_some() && !self.lease.as_ref().is_some_and(|l| l.get())) {
+            return Err(fail(
+                Span::START,
+                "SQL host requires its active lexical procedure scope",
+            ));
+        }
+        Ok(())
+    }
+
     pub fn text(&self, name: &str) -> Result<String, Diagnostic> {
         self.inner.text(name)
     }
     pub fn set(&mut self, name: &str, text: &str) -> Result<(), Diagnostic> {
         let name = normalize(name).ok_or_else(|| fail(Span::START, "Invalid host name"))?;
+        if self.readonly.contains(&name) {
+            return Err(fail(Span::START, "Cannot modify a CONST SQL host"));
+        }
         let s = self
             .inner
             .symbols
             .get(&name)
             .ok_or_else(|| fail(Span::START, "Unknown host variable"))?;
         let value = runtime::input(s.kind, text, s.span)?;
-        self.inner.values.insert(name, value);
+        self.put_value(&name, value);
         Ok(())
     }
     /// Validate an explicit diagnostic output binding; never creates a variable.
@@ -271,12 +366,10 @@ impl SqlProgram {
 
     pub fn host_frame(&self, inputs: &BTreeMap<String, String>) -> Result<HostFrame, Diagnostic> {
         let values = runtime::initialize(&self.program, inputs)?;
-        Ok(HostFrame {
-            inner: Execution {
-                symbols: self.program.symbols.clone(),
-                values,
-            },
-        })
+        Ok(HostFrame::new(Execution {
+            symbols: self.program.symbols.clone(),
+            values,
+        }))
     }
     /// Execute the entire supported RPG body with an explicit dispatcher for
     /// every SQL instruction reached by its control flow. Does not open a driver
@@ -300,6 +393,22 @@ impl SqlProgram {
         mut dispatch: impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
     ) -> Result<(), BodyError<E>> {
         crate::runtime::execute_sql(&self.program, frame, limits, &mut dispatch)
+    }
+    /// Explicit diagnostic bindings stay global and may not be shadowed in a callee.
+    pub fn validate_global_status_host(&self, name: &str) -> Result<(), Diagnostic> {
+        let name = normalize(name).ok_or_else(|| fail(Span::START, "Invalid SQLSTATE binding"))?;
+        if self
+            .program
+            .procedures
+            .iter()
+            .any(|p| p.locals.contains_key(&name))
+        {
+            return Err(fail(
+                Span::START,
+                "Global SQLSTATE binding must not be shadowed by a procedure local/parameter",
+            ));
+        }
+        Ok(())
     }
     pub fn bind_record(
         &self,

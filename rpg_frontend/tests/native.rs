@@ -130,7 +130,8 @@ if *on; Text='safe'; endif;
     let first = program.emit_rust_module().unwrap();
     assert_eq!(first, program.emit_rust_module().unwrap());
     assert!(first.contains("\\\""));
-    assert!(first.contains("if true {"));
+    assert!(first.contains("let _condition = true;"));
+    assert!(first.contains("if _condition {"));
     assert!(!first.contains("Program::compile"));
     assert!(!first.contains("ExprKind"));
 }

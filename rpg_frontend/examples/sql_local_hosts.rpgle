@@ -1,0 +1,36 @@
+**free
+// SQL stays abstract; local hosts and reference/CONST aliases use the active scope.
+dcl-s N int(5) inz(100);
+dcl-s Total packed(10:2);
+dcl-s State char(5) inz('HELLO');
+exec sql begin;
+Process(7:Total:State);
+exec sql commit;
+return;
+exec sql rollback;
+dcl-proc Process;
+    dcl-pi *n;
+        Start int(5) value;
+        Out packed(10:2);
+        Diag char(5) const;
+    end-pi;
+    dcl-s N int(5);
+    dcl-s Price packed(8:2);
+    dcl-s NullFlag int(5);
+    exec sql declare C cursor for select n,price from synthetic where n>=:Start;
+    exec sql open C;
+    dow Diag='00000';
+        exec sql fetch next from C into :N,:Price :NullFlag;
+        if Diag='00000' and NullFlag>=0;
+            Out+=Amount(Price:2);
+        endif;
+    enddo;
+    exec sql close C;
+end-proc;
+dcl-proc Amount;
+    dcl-pi *n packed(10:2);
+        Price packed(8:2) const;
+        Qty int(5) value;
+    end-pi;
+    return Price*Qty;
+end-proc;

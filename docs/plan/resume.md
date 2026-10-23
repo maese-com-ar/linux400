@@ -1,5 +1,47 @@
 # Punto de reanudación
 
+## D07BC — Referencias, expresiones y SQL local, 23/10/2026
+
+Base `5983a711e03f6f8967274430bb33f40b44215340`, mismo linux400 Codex Cloud.
+[D07BC](../architecture/D07BC-rpg-reference-expression-local-sql.md) cierra los
+tres gaps internos de D07BB: parámetros por referencia/CONST, llamadas generales
+en expresiones y hosts SQL de la activación. Referencia mutable requiere variable
+del tipo exacto; CONST exacto comparte celda de lectura y conversiones/expresiones
+crean temporal. Se rechazan escrituras/forwarding mutable/salidas SQL sobre CONST.
+Alias repetidos y reenviados permanecen en vivo, sin copy-out. VALUE conserva
+su contrato. DCL-S local ahora también puede ocultar un global escalar; se corrigió
+el precheck que lo rechazaba antes de llegar a la validación de ámbito.
+
+Llamadas en argumentos, cálculo, condiciones DOW/DOU/IF y RETURN, con firmas
+anticipadas y presupuesto común. El perfil evalúa izquierda a derecha y RHS antes
+del destino compound; el orden no es una promesa de compatibilidad IBM. Backend
+nativo genera funciones/celdas Rust, sin AST en ejecución; mismos valores y sitios
+de agotamiento en24 combinaciones de pasos/profundidad. Se corrigieron condiciones
+generadas para Clippy sin deshabilitar sus lints. Paridad de alias CHAR/IND/entero,
+CONST temporal, recursión y cortocircuito; caller C global existente PASS.
+
+SQL interpretado: planes marcan ámbito de hosts/indicadores, la vista activa
+conserva alias y los resultados se aplican a las celdas reales. Rechaza root global
+homónimo, vista local expirada, salidas físicamente solapadas o alias del SQLSTATE
+global explícito antes del envío. OPEN captura inputs; FETCH no los vuelve a ligar
+si terminó la activación. El cursor del ejemplo sql_local_hosts.rpgle produce
+Total25.00 mediante procedimiento y cálculo, NULL/EOF, CLOSE/COMMIT explícitos;
+conserva global N100. Ocho instrucciones completadas/siete operaciones Driver.
+Respuestas SQL sintéticas, sin endpoint, conexión, nuevas credenciales o motor.
+
+PASS:149 tests (79 frontend,54 sesión,16 nativo;17 nuevos), Clippy all-targets
+-D warnings/formato de tres crates y core sin features. Dos PG live ignorados.
+Sin dependencias nuevas; bibliotecas host y libxml heredado intactos, XML no
+calificado. SQL nativo/real, Db2, I/O RPG (CHAIN/SETLL/READ/READE/escritura),
+prototipos externos/ABI/ILE e integración de job/PF/LF/aislamiento/locks pendientes.
+No atribuir todos esos gaps a F09 ni aceptar F07/ISO/full/ARM64 por esta batería.
+
+Cinco archivos F09 intactos, código/ensayo excluido sin ejecutar. Misma WIP y
+PR17 draft/develop, sin editar PR, merge, tags, CI externo o backups nuevos.
+Publicación y recuperación de fuentes por blobs Git verificadas en el recibo
+local del cierre; sólo target propio regenerable se retira tras terminar Cargo,
+conservando reservas de256MiB workspace y512MiB /tmp.
+
 ## D07BB — Procedimientos tipados y backend nativo, 23/10/2026
 
 Base `834d3fb9b7acafd519f92e4d4ff21ef52e3fe4c6`, mismo Cloud.

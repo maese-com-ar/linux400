@@ -60,12 +60,10 @@ fn argument_and_return_coercion_errors_preserve_the_callers_assignment_target() 
 fn malformed_interfaces_and_unsupported_call_forms_reject_before_execution() {
     for source in [
         "R=F(1);dcl-proc F;dcl-pi *n int(5);N int(5);end-pi;return N;end-proc;",
-        "R=F(1);dcl-proc F;dcl-pi *n int(5);N int(5) const;end-pi;return N;end-proc;",
         "R=F();dcl-proc F;dcl-pi *n int(5);end-pi;end-proc;",
         "R=F('x');dcl-proc F;dcl-pi *n int(5);N int(5) value;end-pi;return N;end-proc;",
         "F();dcl-proc F;dcl-pi *n int(5);end-pi;return 1;end-proc;",
         "R=F();dcl-proc F;return;end-proc;",
-        "R=F()+1;dcl-proc F;dcl-pi *n int(5);end-pi;return 1;end-proc;",
         "R=F();dcl-proc F;dcl-pi *n int(5);end-pi;dcl-s F int(5);return F;end-proc;",
     ] {
         assert!(
@@ -75,13 +73,26 @@ fn malformed_interfaces_and_unsupported_call_forms_reject_before_execution() {
     }
 }
 #[test]
-fn sql_local_hosts_are_rejected_instead_of_binding_a_shadowed_global() {
-    for sql in [
-        "select :N into :Global",
-        "select 1 into :N",
-        "declare c cursor for select :N",
-    ] {
-        let e=SqlProgram::precompile(&format!("**free\ndcl-s N int(5);\ndcl-s Global int(5);\nF(1);dcl-proc F;dcl-pi *n;N int(5) value;end-pi;exec sql {sql};end-proc;")).unwrap_err();
-        assert!(e.message.contains("local to a procedure"));
-    }
+fn sql_local_hosts_require_a_live_scope_instead_of_a_homonymous_global() {
+    let p=SqlProgram::precompile("**free\ndcl-s N int(5) inz(100);\ndcl-s R int(5);\nR=F(7);dcl-proc F;dcl-pi *n int(5);N int(5) value;end-pi;exec sql select :N+1 into :N;return N;end-proc;").unwrap();
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let plan = p.statements()[0];
+    assert!(plan.bind(&f).is_err());
+    let mut saved = None;
+    p.execute_with(&mut f, |instruction, active| {
+        let l400_rpg_frontend::sql::InstructionKind::Statement(plan) = instruction.kind() else {
+            panic!()
+        };
+        assert_eq!(
+            plan.bind(active).unwrap().parameters[0].text.as_deref(),
+            Some("7")
+        );
+        plan.apply_row(active, &[Some("8".into())]).unwrap();
+        saved = Some(active.clone());
+        Ok::<_, &str>(())
+    })
+    .unwrap();
+    assert_eq!(f.text("N").unwrap(), "100");
+    assert_eq!(f.text("R").unwrap(), "8");
+    assert!(plan.bind(saved.as_ref().unwrap()).is_err());
 }

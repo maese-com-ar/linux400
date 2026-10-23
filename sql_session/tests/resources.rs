@@ -1013,3 +1013,139 @@ fn sql_cursor_calls_typed_computation_with_automatic_locals_without_local_sql_ho
     assert_eq!(t.borrow().events.len(), 7);
     assert!(t.borrow().steps.is_empty());
 }
+
+#[test]
+fn local_cursor_hosts_const_status_alias_and_reference_output_form_one_body() {
+    let p = SqlProgram::precompile(include_str!(
+        "../../rpg_frontend/examples/sql_local_hosts.rpgle"
+    ))
+    .unwrap();
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(
+        Idle,
+        vec![
+            ok("Begin", Active),
+            ok("open", Active),
+            rows(&[Some("8"), Some("12.50")]),
+            rows(&[Some("9"), None]),
+            Step(
+                "fetch",
+                Active,
+                Ok(Reply::Rows {
+                    columns: 2,
+                    rows: vec![],
+                }),
+            ),
+            ok("close", Active),
+            ok("Commit", Idle),
+        ],
+    );
+    let report = s
+        .bind_program(&p)
+        .execute_body_with_status(&mut f, "State")
+        .unwrap();
+    assert_eq!(f.text("Total").unwrap(), "25.00");
+    assert_eq!(f.text("N").unwrap(), "100");
+    assert_eq!(f.text("State").unwrap(), "00000");
+    assert!(f.text("Price").is_err());
+    assert_eq!(t.borrow().events[1].params, [Some("7".into())]);
+    assert_eq!(report.completed.len(), 8);
+    assert_eq!(t.borrow().events.len(), 7);
+    assert!(t.borrow().steps.is_empty());
+}
+#[test]
+fn direct_step_cannot_bind_a_procedure_local_host_to_a_global_homonym() {
+    let p=SqlProgram::precompile("**free\ndcl-s N int(5) inz(100);\ndcl-s R int(5);\nR=F(7);dcl-proc F;dcl-pi *n int(5);N int(5) value;end-pi;exec sql select :N+1 into :N;return N;end-proc;").unwrap();
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(
+        Idle,
+        vec![Step(
+            "execute",
+            Idle,
+            Ok(Reply::Rows {
+                columns: 1,
+                rows: vec![vec![Some("8".into())]],
+            }),
+        )],
+    );
+    let mut b = s.bind_program(&p);
+    assert_eq!(b.step(0, &mut f).unwrap_err().effect, Effect::NotSent);
+    assert!(t.borrow().events.is_empty());
+    b.execute_body(&mut f).unwrap();
+    assert_eq!(f.text("N").unwrap(), "100");
+    assert_eq!(f.text("R").unwrap(), "8");
+    assert_eq!(t.borrow().events[0].params, [Some("7".into())]);
+}
+#[test]
+fn physically_aliased_sql_outputs_stop_before_dispatch_without_partial_write() {
+    let p=SqlProgram::precompile("**free\ndcl-s N int(5) inz(1);\nexec sql begin;P(N:N);exec sql commit;exec sql rollback;dcl-proc P;dcl-pi *n;A int(5);B int(5);end-pi;exec sql select 1,2 into :A,:B;end-proc;").unwrap();
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(Idle, vec![ok("Begin", Active), ok("Rollback", Idle)]);
+    let mut b = s.bind_program(&p);
+    let e = b.execute_body(&mut f).unwrap_err();
+    assert!(matches!(
+        e.cause,
+        l400_rpg_frontend::sql::BodyError::Sql {
+            error: Failure {
+                effect: Effect::NotSent,
+                ..
+            },
+            ..
+        }
+    ));
+    assert_eq!(f.text("N").unwrap(), "1");
+    assert_eq!(t.borrow().events.len(), 1);
+    b.step(2, &mut f).unwrap();
+    assert_eq!(t.borrow().events.len(), 2);
+}
+#[test]
+fn fetch_into_global_targets_does_not_rebind_expired_local_open_parameters() {
+    let p=SqlProgram::precompile("**free\ndcl-s N int(5) inz(100);\nexec sql begin;Open(7);dcl-proc Open;dcl-pi *n;Start int(5) value;end-pi;exec sql declare C cursor for select n from synthetic where n>=:Start;exec sql open C;end-proc;").unwrap();
+    let output=SqlProgram::precompile("**free\ndcl-s N int(5);\nexec sql declare C cursor for select n from synthetic;exec sql fetch C into :N;").unwrap();
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(
+        Idle,
+        vec![
+            ok("Begin", Active),
+            ok("open", Active),
+            rows(&[Some("9")]),
+            ok("close", Active),
+            ok("Rollback", Idle),
+        ],
+    );
+    let mut b = s.bind_program(&p);
+    b.execute_body(&mut f).unwrap();
+    let cursors = b.into_cursors();
+    let l400_rpg_frontend::sql::InstructionKind::FetchCursor { output, .. } =
+        output.instructions()[1].kind()
+    else {
+        panic!()
+    };
+    s.fetch_next_into(&cursors["C"], output, &mut f).unwrap();
+    assert_eq!(f.text("N").unwrap(), "9");
+    assert_eq!(t.borrow().events[1].params, [Some("7".into())]);
+    s.close_cursor(&cursors["C"]).unwrap();
+    s.transaction(Transaction::Rollback).unwrap();
+}
+#[test]
+fn explicit_status_binding_rejects_dynamic_alias_output_before_sql_is_sent() {
+    let p=SqlProgram::precompile("**free\ndcl-s State char(5) inz('HELLO');\nP(State);dcl-proc P;dcl-pi *n;A char(5);end-pi;exec sql select 'data' into :A;end-proc;").unwrap();
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut s, t) = fixture(Idle, vec![]);
+    let e = s
+        .bind_program(&p)
+        .execute_body_with_status(&mut f, "State")
+        .unwrap_err();
+    assert!(matches!(
+        e.cause,
+        l400_rpg_frontend::sql::BodyError::Sql {
+            error: Failure {
+                effect: Effect::NotSent,
+                ..
+            },
+            ..
+        }
+    ));
+    assert_eq!(f.text("State").unwrap(), "HELLO");
+    assert!(t.borrow().events.is_empty());
+}

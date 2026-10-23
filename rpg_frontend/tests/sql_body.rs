@@ -107,5 +107,5 @@ fn callback_cannot_replace_schema_and_trigger_unchecked_following_assignment() {
         })
         .unwrap_err();
     assert!(matches!(e, BodyError::Rpg(_)));
-    assert!(f.text("N").is_err());
+    assert_eq!(f.text("N").unwrap(), "0");
 }

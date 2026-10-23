@@ -251,7 +251,7 @@ impl<D: Driver> Session<D> {
                 "FETCH INTO exceeds the session column limit",
             ));
         }
-        plan.validate_frame(frame).map_err(|e| {
+        plan.validate_output_frame(frame).map_err(|e| {
             Failure::new(
                 Some(SqlState::DATA),
                 Origin::HostBinding,
