@@ -18,6 +18,7 @@ mod record_view;
 
 pub struct StrSeu {
     read_only: bool,
+    load_error: Option<String>,
     visible_rows: usize,
     horizontal_scroll: usize,
     runtime: Option<crate::session::SessionContext>,
@@ -63,14 +64,10 @@ impl StrSeu {
         return_to: ScreenId,
         return_data: Option<String>,
     ) -> Self {
-        let mut lines = if path.exists() {
-            std::fs::read_to_string(&path)
-                .unwrap_or_default()
-                .split('\n')
-                .map(|line| line.to_string())
-                .collect::<Vec<_>>()
-        } else {
-            Vec::new()
+        let (mut lines, load_error) = match std::fs::read_to_string(&path) {
+            Ok(content) => (content.split('\n').map(str::to_string).collect(), None),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (Vec::new(), None),
+            Err(error) => (Vec::new(), Some(source_load_error(&error))),
         };
         if lines.is_empty() {
             lines.push(String::new());
@@ -78,6 +75,8 @@ impl StrSeu {
 
         Self {
             read_only: false,
+            status_msg: load_error.clone(),
+            load_error,
             visible_rows: 10,
             horizontal_scroll: 0,
             runtime: None,
@@ -90,7 +89,6 @@ impl StrSeu {
             cursor_col: 0,
             scroll_offset: 0,
             modified: false,
-            status_msg: None,
             diagnostic_index: None,
             undo_snapshot: None,
             find_mode: false,
@@ -173,6 +171,9 @@ impl StrSeu {
     }
 
     fn save(&mut self) -> bool {
+        if self.refuse_failed_load() {
+            return false;
+        }
         let content = self.lines.join("\n");
         let result = if let Some(session) = &self.runtime {
             (|| {
@@ -225,10 +226,12 @@ impl StrSeu {
                     self.scroll_offset = 0;
                     self.modified = false;
                     self.undo_snapshot = None;
+                    self.load_error = None;
                     self.status_msg = Some("Member reloaded.".into());
                 }
                 Err(error) => {
-                    self.status_msg = Some(error);
+                    self.load_error = Some(source_load_error(&error));
+                    self.status_msg = self.load_error.clone();
                 }
             }
             return;
@@ -244,11 +247,22 @@ impl StrSeu {
                 self.scroll_offset = 0;
                 self.modified = false;
                 self.undo_snapshot = None;
+                self.load_error = None;
                 self.status_msg = Some("Member reloaded.".to_string());
             }
             Err(error) => {
-                self.status_msg = Some(format!("Error reloading member: {}", error));
+                self.load_error = Some(source_load_error(&error));
+                self.status_msg = self.load_error.clone();
             }
+        }
+    }
+
+    fn refuse_failed_load(&mut self) -> bool {
+        if let Some(error) = &self.load_error {
+            self.status_msg = Some(error.clone());
+            true
+        } else {
+            false
         }
     }
 
@@ -310,6 +324,9 @@ impl StrSeu {
     }
 
     fn run_toolchain_command(&mut self, command: String) {
+        if self.refuse_failed_load() {
+            return;
+        }
         if self.modified && !self.save() {
             return;
         }
@@ -578,6 +595,10 @@ fn diagnostic_column(line: &str, column: Option<usize>) -> usize {
         .unwrap_or(0)
 }
 
+fn source_load_error(error: &impl std::fmt::Display) -> String {
+    format!("CPF0006 Source not loaded: {error}. F5=Reload F12=Return; saving is disabled.")
+}
+
 fn ascii_columns(line: &str) -> bool {
     line.is_ascii() && !line.chars().any(char::is_control)
 }
@@ -607,6 +628,14 @@ impl Screen for StrSeu {
         }
         if let Some(prompt) = &self.compile_prompt {
             return prompt.help();
+        }
+        if let Some(error) = &self.load_error {
+            return vec![
+                "STRSEU - Source unavailable".into(),
+                error.clone(),
+                "F5 retries loading; F3/F12 return. Existing buffer and undo data are preserved on a failed reload.".into(),
+                "Editing, saving and compilation stay disabled until a successful load.".into(),
+            ];
         }
         let mut help = vec![
             format!(
@@ -673,7 +702,9 @@ impl Screen for StrSeu {
             frame,
             area,
             "STRSEU",
-            if self.read_only {
+            if self.load_error.is_some() {
+                "Source unavailable"
+            } else if self.read_only {
                 "Display Source"
             } else {
                 "Edit Source"
@@ -839,6 +870,27 @@ impl Screen for StrSeu {
             return ScreenResult::none();
         }
         self.status_msg = None;
+
+        if self.load_error.is_some()
+            && !matches!(
+                key.code,
+                KeyCode::F(3)
+                    | KeyCode::F(5)
+                    | KeyCode::F(12)
+                    | KeyCode::Esc
+                    | KeyCode::Up
+                    | KeyCode::Down
+                    | KeyCode::Left
+                    | KeyCode::Right
+                    | KeyCode::PageUp
+                    | KeyCode::PageDown
+                    | KeyCode::Home
+                    | KeyCode::End
+            )
+        {
+            self.refuse_failed_load();
+            return ScreenResult::none();
+        }
 
         if self.prompt_active() {
             return match key.code {
@@ -1243,7 +1295,7 @@ impl StrSeu {
                     Span::styled(format!("{:04}.00 ", row + 1), STYLE_NORMAL),
                     Span::styled(
                         visible,
-                        if self.read_only {
+                        if self.read_only || self.load_error.is_some() {
                             STYLE_NORMAL
                         } else {
                             STYLE_INPUT_ACTIVE
@@ -1267,7 +1319,11 @@ impl StrSeu {
     }
 
     fn render_status(&self, frame: &mut Frame, area: Rect) {
-        let message = self.status_msg.clone().unwrap_or_default();
+        let message = self
+            .status_msg
+            .clone()
+            .or_else(|| self.load_error.clone())
+            .unwrap_or_default();
         let cpf = CpfMessage::from_status(message);
         cpf.render(frame, area);
     }
@@ -1287,6 +1343,16 @@ impl StrSeu {
                 .actions(vec![
                     HelpAction::new("Enter", "Confirm"),
                     HelpAction::new("F12", "Cancel"),
+                ])
+                .render(frame, area);
+            return;
+        }
+        if self.load_error.is_some() {
+            HelpBar::new()
+                .actions(vec![
+                    HelpAction::new("F5", "Reload"),
+                    HelpAction::new("F3", "Exit"),
+                    HelpAction::new("F12", "Return"),
                 ])
                 .render(frame, area);
             return;
@@ -1330,6 +1396,167 @@ impl StrSeu {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn failed_text_load_does_not_become_an_empty_editable_member() {
+        use super::*;
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("SOURCE.C");
+        let original = b"\xfforiginal\n";
+        std::fs::write(&path, original).unwrap();
+        let mut editor = StrSeu::new(
+            path.clone(),
+            "QGPL/QSRC/SOURCE.C".into(),
+            ScreenId::WrkMbrPdm,
+            None,
+        );
+        editor.handle_key(KeyEvent::from(KeyCode::Char('x')));
+        assert!(
+            !editor.modified,
+            "Failed text input must not become editable empty source"
+        );
+        assert_eq!(std::fs::read(path).unwrap(), original);
+        assert!(
+            editor
+                .status_msg
+                .as_deref()
+                .is_some_and(|s| s.contains("not loaded"))
+        );
+    }
+
+    #[test]
+    fn failed_load_blocks_all_edit_entries_and_save_without_changing_file_or_role() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("SOURCE.C");
+        let original = b"\xffsource\n";
+        std::fs::write(&path, original).unwrap();
+        // No derivable compile target: even a broken guard cannot invoke a tool.
+        let mut editor = StrSeu::new(path.clone(), "SYNTHETIC".into(), ScreenId::WrkMbrPdm, None);
+        for code in [
+            KeyCode::Char('x'),
+            KeyCode::Enter,
+            KeyCode::Backspace,
+            KeyCode::Delete,
+            KeyCode::Insert,
+            KeyCode::F(6),
+            KeyCode::F(4),
+            KeyCode::F(14),
+            KeyCode::F(17),
+        ] {
+            editor.handle_key(KeyEvent::from(code));
+            assert!(!editor.modified);
+            assert!(editor.load_error.is_some());
+            assert!(
+                editor
+                    .status_msg
+                    .as_deref()
+                    .is_some_and(|s| s.contains("not loaded"))
+            );
+        }
+        assert!(!editor.read_only);
+        assert!(!editor.save());
+        assert!(!editor.prompt_active() && editor.compile_prompt.is_none());
+        assert!(editor.undo_snapshot.is_none());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert_eq!(
+            editor.handle_key(KeyEvent::from(KeyCode::F(3))).next,
+            Some(ScreenId::WrkMbrPdm)
+        );
+        assert_eq!(std::fs::read(path).unwrap(), original);
+    }
+
+    #[test]
+    fn failed_reload_keeps_working_buffer_and_undo_until_valid_source_is_loaded() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("SOURCE.C");
+        std::fs::write(&path, "original\n").unwrap();
+        let mut editor = StrSeu::new(path.clone(), "SYNTHETIC".into(), ScreenId::WrkMbrPdm, None);
+        editor.source_type = Some("C".into());
+        editor.handle_key(KeyEvent::from(KeyCode::Char('x')));
+        let before = editor.lines.clone();
+        let undo = editor.undo_snapshot.clone();
+        let cursor = (editor.cursor_row, editor.cursor_col);
+        std::fs::write(&path, b"\xffdifferent").unwrap();
+        editor.reload();
+        assert_eq!(editor.lines, before);
+        assert_eq!(editor.undo_snapshot, undo);
+        assert_eq!((editor.cursor_row, editor.cursor_col), cursor);
+        assert!(editor.modified);
+        assert!(!editor.save());
+        assert_eq!(std::fs::read(&path).unwrap(), b"\xffdifferent");
+        editor.handle_key(KeyEvent::from(KeyCode::F(12)));
+        assert!(editor.pending_discard.is_some());
+        editor.handle_key(KeyEvent::from(KeyCode::F(12)));
+        assert!(editor.pending_discard.is_none());
+        assert_eq!(editor.lines, before);
+        std::fs::write(&path, "replacement\n").unwrap();
+        editor.handle_key(KeyEvent::from(KeyCode::F(5)));
+        assert!(editor.pending_discard.is_some());
+        editor.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert!(editor.load_error.is_none());
+        assert_eq!(editor.lines, ["replacement", ""]);
+        assert!(!editor.modified);
+        assert!(editor.undo_snapshot.is_none());
+        editor.handle_key(KeyEvent::from(KeyCode::Char('z')));
+        assert!(editor.save());
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "zreplacement\n");
+    }
+
+    #[test]
+    fn genuinely_new_source_stays_editable_but_missing_reload_cannot_recreate_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("NEW.C");
+        let mut editor = StrSeu::new(path.clone(), "SYNTHETIC".into(), ScreenId::WrkMbrPdm, None);
+        editor.source_type = Some("C".into());
+        assert!(editor.load_error.is_none());
+        editor.handle_key(KeyEvent::from(KeyCode::Char('x')));
+        assert!(editor.save());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "x");
+        std::fs::remove_file(&path).unwrap();
+        editor.reload();
+        assert!(editor.load_error.is_some());
+        assert_eq!(editor.lines, ["x"]);
+        assert!(!editor.save());
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn unavailable_source_has_persistent_rendered_error_and_retry_preserves_readonly_mode() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("SOURCE.C");
+        std::fs::write(&path, b"\xff").unwrap();
+        let mut editor = StrSeu::new(path.clone(), "SYNTHETIC".into(), ScreenId::WrkMbrPdm, None)
+            .with_read_only(true);
+        editor.handle_key(KeyEvent::from(KeyCode::Right));
+        assert!(editor.status_msg.is_none());
+        assert!(editor.load_error.is_some());
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| editor.render(frame)).unwrap();
+        let text = terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(text.contains("Source unavailable"));
+        assert!(text.contains("Source not loaded"));
+        assert!(
+            editor
+                .contextual_help()
+                .iter()
+                .any(|s| s.contains("saving and compilation stay disabled"))
+        );
+        std::fs::write(&path, "read only\n").unwrap();
+        editor.handle_key(KeyEvent::from(KeyCode::F(5)));
+        assert!(editor.load_error.is_none());
+        assert!(editor.read_only);
+        editor.handle_key(KeyEvent::from(KeyCode::Char('x')));
+        assert_eq!(editor.lines, ["read only", ""]);
+        assert!(!editor.modified);
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "read only\n");
+    }
+
     #[test]
     fn modal_line_commands_preserve_invalid_cancelled_readonly_state_and_support_undo() {
         use super::*;

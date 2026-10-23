@@ -1,3 +1,16 @@
+## D07CN — carga de fuentes SEU y firmas APK, 23/10/2026
+
+[D07CN](../architecture/D07CN-seu-load-and-apk-signatures.md) corrige un defecto R08/F07 reproducido: una carga de texto
+fallida ya no se convierte en un buffer vacío editable/guardable. Error persistente,
+guards y recarga explícita conservan buffer/undo y read-only. PASS26Rust locales,
+5 nuevos, Clippy/formato; TestBackend/fixtures, no ejecución instalada.
+
+Firmas RSA del índice oficial y ambos APK musl/libgcc PASS con OpenSSL existente;
+cadena índice→control→payload y rechazos de alteraciones verificados. Bootstrap
+por clave oficial HTTPS, sin keyring/offline anchor previo acreditado. Propuesta
+privada sigue esperando aprobación: no instalación ni nuevos comandos ejecutados.
+F09/cinco archivos intactos, Db2/ISO/full/ARM64 pendientes, futuros diferidos.
+
 ## D07CM — depuración RPG/SQL y preparación musl, 23/10/2026
 
 [D07CM](../architecture/D07CM-rpg-sql-debugger.md) completa el debugger en proceso de los perfiles SQL ya existentes:

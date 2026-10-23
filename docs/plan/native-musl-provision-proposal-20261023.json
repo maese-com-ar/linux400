@@ -1,5 +1,5 @@
 {
-  "status": "DOWNLOAD_INSPECTION_COMPLETE_INSTALL_EXECUTION_NOT_AUTHORIZED",
+  "status": "PREPARED_SIGNATURES_VERIFIED_INSTALL_EXECUTION_PENDING",
   "purpose": "Completed official native-musl archive inspection and concrete private installation/initial execution proposal, not executed",
   "instruction_source": "Parent clarification: public official file download/inspection needs no further approval; new software installation/execution remains excluded pending a concrete proposal.",
   "official_manifest": {
@@ -81,7 +81,7 @@
     "runtime_packages_inspected": 2,
     "runtime_package_compressed_bytes": 495814,
     "runtime_control_digest_and_payload_hash_verified": true,
-    "runtime_signature_verified": false
+    "runtime_signature_verified": true
   },
   "inspection_findings": {
     "rustc_Cargo_interpreter": "/lib/ld-musl-x86_64.so.1",
@@ -118,7 +118,7 @@
       "sha256": "393dcd32629f06d7d85409c272d142d0c082772d10b87ef55ee82f47de3be637",
       "official_index_control_Q1_verified": true,
       "payload_datahash_verified": true,
-      "signature_validation": "NOT VERIFIED; official HTTPS/index control digest equality only, no signed acceptance claim"
+      "signature_validation": "PASS: official key RSA control signature; signed index Q1 matches control, signed PKGINFO datahash matches payload; trust bootstrap is official HTTPS, no offline key anchor claim"
     },
     {
       "package": "musl",
@@ -129,7 +129,7 @@
       "sha256": "e142255d0fa397f14318996bc10378093dcc069dc3dd1b6818c8f28a789c21da",
       "official_index_control_Q1_verified": true,
       "payload_datahash_verified": true,
-      "signature_validation": "NOT VERIFIED; official HTTPS/index control digest equality only, no signed acceptance claim"
+      "signature_validation": "PASS: official key RSA control signature; signed index Q1 matches control, signed PKGINFO datahash matches payload; trust bootstrap is official HTTPS, no offline key anchor claim"
     }
   ],
   "runtime_total_compressed_bytes": 495814,
@@ -151,5 +151,15 @@
       "-V"
     ]
   ],
-  "execution_limits": "Proposal only. Explicit private loader is a possible private installation route, not observed execution or permission to bypass a denial. No host interpreter path or global configuration is changed. Child linker/proc-macro/sysroot behavior remains unqualified."
+  "execution_limits": "Proposal only. Explicit private loader is a possible private installation route, not observed execution or permission to bypass a denial. No host interpreter path or global configuration is changed. Child linker/proc-macro/sysroot behavior remains unqualified.",
+  "runtime_signature_evidence": "native-musl-apk-signatures-20261023.json",
+  "official_signing_key": {
+    "name": "alpine-devel@lists.alpinelinux.org-6165ee59.rsa.pub",
+    "official_url": "https://alpinelinux.org/keys/alpine-devel@lists.alpinelinux.org-6165ee59.rsa.pub",
+    "PEM_sha256": "207e4696d3c05f7cb05966aee557307151f1f00217af4143c1bcaf33b8df733f",
+    "SPKI_DER_sha256": "8a70fc55f1a6fb2a392ad5a3e71aff82a637b2b33659c046f6b6a909bb5d1ab7",
+    "bootstrap": "Official alpinelinux.org HTTPS validated using existing system CA roots. No pre-existing Alpine trusted keyring in the two checked project paths, no offline/out-of-band key anchor or rotation/revocation attestation claimed.",
+    "keyring_modified": false
+  },
+  "approval_status": "Parent requested approval for private assembly and only rustc -Vv/cargo -V; no answer received here. Neither installation nor new software execution performed."
 }

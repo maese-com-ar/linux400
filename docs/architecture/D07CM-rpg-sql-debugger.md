@@ -74,6 +74,10 @@ sin ejecutar su código pendiente, su ensayo o una operación equivalente.
 
 ## Inspección oficial musl completada, sin instalación ni ejecución
 
+Actualización posterior: [D07CN](D07CN-seu-load-and-apk-signatures.md) completó
+la verificación de firmas APK y su cadena. Las menciones «firma no verificada»
+debajo describen el cierre histórico D07CM. Instalación/ejecución aún pendientes.
+
 La aclaración posterior del encargo autoriza descargar e inspeccionar archivos
 públicos oficiales; reemplaza la espera de aprobación para esa preparación de
 D07CL. Instalación y ejecución de software nuevo siguen separadas.
