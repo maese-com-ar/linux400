@@ -39,6 +39,7 @@ pub struct StrSeu {
     line_command_mode: bool,
     compile_prompt: Option<super::source_compile::CompilePrompt>,
     references: Option<super::source_references::SourceReferences>,
+    symbols: Option<l400_source_tools::RpgReferences>,
     records: Option<record_view::RecordView>,
     overwrite: bool,
     cobol_fixed: bool,
@@ -98,6 +99,7 @@ impl StrSeu {
             line_command_mode: false,
             compile_prompt: None,
             references: None,
+            symbols: None,
             records: None,
             overwrite: false,
             cobol_fixed: false,
@@ -594,6 +596,9 @@ impl Default for StrSeu {
 
 impl Screen for StrSeu {
     fn contextual_help(&self) -> Vec<String> {
+        if let Some(view) = &self.symbols {
+            return view.help();
+        }
         if let Some(view) = &self.records {
             return view.help();
         }
@@ -616,6 +621,7 @@ impl Screen for StrSeu {
             "F13 goes to a line; F16 finds text and wraps to the beginning.".into(),
             "F19 positions within an ASCII line (including its end); it never pads source.".into(),
             "F7 shows direct recorded program references to the saved source member.".into(),
+            "F21 (Shift+F9) browses local RPGLE symbols in the current buffer; no save or execution. Select free/column format explicitly.".into(),
             "F20 displays UTC record dates and ordinal sequences for the saved source revision."
                 .into(),
         ];
@@ -645,6 +651,11 @@ impl Screen for StrSeu {
     }
 
     fn render(&mut self, frame: &mut Frame) {
+        if let Some(view) = &mut self.symbols {
+            let area = crate::screens::screen_area(frame);
+            frame.render_widget(view, area);
+            return;
+        }
         if let Some(view) = &mut self.records {
             view.render(frame);
             return;
@@ -763,6 +774,20 @@ impl Screen for StrSeu {
     }
 
     fn handle_key(&mut self, key: KeyEvent) -> ScreenResult {
+        if let Some(view) = &mut self.symbols {
+            match view.handle(key, &self.lines) {
+                l400_source_tools::Action::Continue => {}
+                l400_source_tools::Action::Cancel => self.symbols = None,
+                l400_source_tools::Action::Locate { row, column } => {
+                    self.symbols = None;
+                    self.cursor_row = row;
+                    self.cursor_col = column;
+                    self.adjust_scroll(self.visible_rows);
+                    self.status_msg = Some("Located local RPG symbol in current buffer.".into());
+                }
+            }
+            return ScreenResult::none();
+        }
         if let Some(view) = &mut self.records {
             match view.handle(key) {
                 record_view::RecordAction::Continue => {}
@@ -944,6 +969,13 @@ impl Screen for StrSeu {
                 };
                 match view {
                     Ok(view) => self.records = Some(view),
+                    Err(error) => self.status_msg = Some(format!("CPF0006 {error}")),
+                }
+                ScreenResult::none()
+            }
+            KeyCode::F(21) => {
+                match l400_source_tools::RpgReferences::new(&self.lines, &self.member_type()) {
+                    Ok(view) => self.symbols = Some(view),
                     Err(error) => self.status_msg = Some(format!("CPF0006 {error}")),
                 }
                 ScreenResult::none()
@@ -1266,6 +1298,7 @@ impl StrSeu {
                     HelpAction::new("F13", "Line"),
                     HelpAction::new("F19", "Column"),
                     HelpAction::new("F7", "Refs"),
+                    HelpAction::new("F21", "Symbols"),
                     HelpAction::new("F20", "Dates"),
                     HelpAction::new("F16", "Find"),
                     HelpAction::new("F12", "Cancel"),
@@ -1285,6 +1318,7 @@ impl StrSeu {
                 HelpAction::new("F20", "Dates"),
                 HelpAction::new("F16", "Find"),
                 HelpAction::new("F7", "Refs"),
+                HelpAction::new("F21", "Symbols"),
                 HelpAction::new("F19", "Col"),
                 HelpAction::new("F8", "Fmt"),
                 HelpAction::new("F4", "Options"),

@@ -508,3 +508,23 @@ exacta y F12 retorna. La revisión no cambia historia ni configura política.
 Aplicar desde el comando existente conserva requisitos explícitos de hash,
 clave y confirmación; F6 no los completa ni ejecuta automáticamente.
 [Contrato D08G](architecture/D08G-message-retention-prompt.md).
+
+## D07BP — referencias locales en SEU
+
+El código de SEU incorpora F21 (Shift+F9) para miembros RPGLE abiertos por PDM
+(opciones2/5). Consulta el buffer actual, incluidos cambios sin guardar; también
+funciona en modo de sólo lectura. Primero se elige 1=RPG-FREE1 o 2=RPG-COLUMN1;
+no se deduce formato ni compatibilidad con RPG histórico. Flechas/Home/End/PgUp/
+PgDn seleccionan; Tab alterna el símbolo léxico exacto/todos y conserva la fila;
+Enter vuelve a su línea/columna. F4 cambia formato; F3/F12/Esc sólo cierran la
+consulta, sin guardar ni salir del editor. F7 conserva sus referencias de
+compilación guardadas y no es la misma operación.
+
+La consulta está limitada a65536bytes y RPG puro: SQL, archivos y otros tipos de
+miembro se rechazan sin filas parciales. Es análisis estático directo; no afirma
+efectos de ejecución ni alias transitivos. Las coordenadas se comprueban contra
+el buffer antes del salto. PASS20tests aislados (18nuevos y2del teclado compartido),
+widget Ratatui real en Frame/TestBackend, Clippy/formato. El hook SEU se revisó y
+formateó; no se compiló/ejecutó el binario TUI completo por la exclusión F09.
+No aceptación de terminal instalada/PDM autenticado/ISO/full. Ver
+[D07BP](architecture/D07BP-seu-rpg-symbol-navigation.md).

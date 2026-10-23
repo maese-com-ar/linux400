@@ -1,6 +1,16 @@
 [workspace]
 resolver = "2"
 
+# Standalone source/model tools retain their own test graphs without the service.
+exclude = [
+    "source_tools",
+    "rpg_frontend",
+    "format_file",
+    "format_bindings",
+    "dspf_compiler",
+    "prtf_compiler",
+]
+
 members = [
     "l400-ebpf",
     "l400-ebpf-common",

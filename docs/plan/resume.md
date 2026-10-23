@@ -1,5 +1,31 @@
 # Punto de reanudación
 
+## D07BP — referencias RPG del buffer conectadas a SEU, 23/10/2026
+
+Base `24bdad8fe2f5b299b356ad001faed94737316e5d`, mismo linux400 Codex Cloud.
+[D07BP](../architecture/D07BP-seu-rpg-symbol-navigation.md) resuelve un enlace
+original R08/F07: SEU F21/Shift+F9 abre referencias del buffer RPGLE actual,
+con selección explícita libre/columnas, paginación, filtro léxico y salto a
+línea/columna. No consulta *PGM ni guarda: F7 conserva referencias de build.
+El navegador usa Program::cross_reference y Widget/Frame Ratatui reales en un
+crate independiente del servicio; rechaza SQL/I/O/tipos no soportados, más de
+65536bytes y coordenadas de un snapshot que cambió.
+
+PASS20Rust del nuevo componente (18nuevos y2del teclado compartido), Clippy
+all-targets -D warnings y formato. Navegación 5:15→COMPUTE/ARG en Frame/TestBackend,
+columnas físicas, ámbitos homónimos, errores y tamaños de viewport comprobados.
+No se repiten177tests del frontend sin cambios. Hook SEU y manifiestos revisados,
+formato PASS; el TUI completo no se compiló ni ejecutó por la exclusión F09:
+la integración instalada/terminal autenticada permanece sin calificar. No motor
+SQL/Db2, nativo, ISO/full, ARM64 ni aceptación general R08 en esta tanda.
+
+F09/cinco archivos intactos y excluidos, sin equivalentes. SLS/TIMI excluidos;
+Db2 objetivo pendiente hasta cotejo de cita, PostgreSQL soporte actual. Sólo
+cachés existentes, sin nuevas dependencias de registro/host/credenciales/backups.
+WIP/PR17 draft/develop, sin editar PR/merge/tags/Actions; push con cuota, refs y
+fuentes verificadas. Reservas256MiB workspace/512MiB tmp y limpieza propia.
+
+
 ## D07BO — referencias simbólicas RPG, 23/10/2026
 
 Base `9774a60d2ee40a87e4aa67af837e16c62580bf4b`, mismo linux400 Codex Cloud.

@@ -5,6 +5,7 @@ edition = "2024"
 description = "OS/400-style Green Screen TUI for Linux/400"
 
 [dependencies]
+l400-source-tools = { path = "../source_tools" }
 ratatui = "0.30.2"
 crossterm = "0.29.0"
 l400 = { path = "../libl400" }

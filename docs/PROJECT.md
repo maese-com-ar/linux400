@@ -1,3 +1,12 @@
+[D07BP](architecture/D07BP-seu-rpg-symbol-navigation.md) conecta referencias
+RPG del buffer a SEU F21/Shift+F9: formato explícito, selección/páginas, filtro
+léxico y salto validado, también sobre cambios sin guardar y lectura. Modelo y
+widget/Frame reales sin servicio: PASS20Rust (18nuevos+2teclado), Clippy/formato.
+F7 guardado intacto. Hook TUI revisado/formateado, binario completo no compilado
+ni ejecutado por F09 excluido; integración instalada/R08/ISO/full sin aceptar.
+SQL/I/O/otros lenguajes rechazados, sin efectos de ejecución inferidos. Db2
+objetivo pendiente, PostgreSQL soporte actual; SLS/TIMI y F09 intactos/excluidos.
+
 [D07BO](architecture/D07BO-rpg-symbol-references.md) añade referencias cruzadas
 simbólicas de RPG desde AST: ámbitos, declaraciones/tipos, lecturas/escrituras,
 llamadas y parámetros, coordenadas físicas y CLI TSV/filtro exacto. PASS177Rust

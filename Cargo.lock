@@ -1180,6 +1180,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "l400-dspf"
+version = "0.1.0"
+dependencies = [
+ "l400-prtf",
+]
+
+[[package]]
 name = "l400-ebpf"
 version = "0.2.0"
 dependencies = [
@@ -1190,6 +1197,23 @@ dependencies = [
 [[package]]
 name = "l400-ebpf-common"
 version = "0.2.0"
+
+[[package]]
+name = "l400-format-bindings"
+version = "0.1.0"
+dependencies = [
+ "l400-dspf",
+ "l400-prtf",
+]
+
+[[package]]
+name = "l400-format-file"
+version = "0.1.0"
+dependencies = [
+ "l400-dspf",
+ "l400-format-bindings",
+ "l400-prtf",
+]
 
 [[package]]
 name = "l400-loader"
@@ -1209,6 +1233,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "l400-prtf"
+version = "0.1.0"
+
+[[package]]
 name = "l400-ptf-create"
 version = "0.2.0"
 dependencies = [
@@ -1222,6 +1250,24 @@ dependencies = [
 [[package]]
 name = "l400-ptf-server"
 version = "0.2.0"
+
+[[package]]
+name = "l400-rpg-frontend"
+version = "0.1.0"
+dependencies = [
+ "l400-format-bindings",
+ "l400-format-file",
+ "l400-prtf",
+]
+
+[[package]]
+name = "l400-source-tools"
+version = "0.1.0"
+dependencies = [
+ "crossterm",
+ "l400-rpg-frontend",
+ "ratatui-core",
+]
 
 [[package]]
 name = "lab"
@@ -1522,6 +1568,7 @@ dependencies = [
  "crossterm",
  "l400",
  "l400-ebpf-common",
+ "l400-source-tools",
  "libc",
  "ratatui",
  "serde_json",
