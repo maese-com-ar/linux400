@@ -1,5 +1,7 @@
 # D07BB — VALUE, locales, retornos y backend nativo RPG
 
+Actualización posterior: [D07CC](D07CC-rpg-local-structures.md) incorpora estructuras calificadas locales usando las mismas activaciones/tipos. Las restricciones de D07BB sobre su ausencia son históricas; no cambia aquí la ABI/ILE ni la integración instalada.
+
 Base 834d3fb9b7acafd519f92e4d4ff21ef52e3fe4c6, mismo linux400 Codex Cloud,
 23/10/2026. Continúa procedimientos F07/R09 del [plan original](../plan/implementation_plan.md),
 sobre el control de flujo D07BA. No es compatibilidad completa de fuentes IBM i,

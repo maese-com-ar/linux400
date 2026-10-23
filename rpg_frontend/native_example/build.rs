@@ -43,6 +43,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (name, source) in [
         ("arithmetic", root.join("fixtures/arithmetic.rpgle")),
         ("debug_values", root.join("../examples/debug_values.rpgle")),
+        (
+            "local_structures",
+            root.join("../examples/local_structures.rpgle"),
+        ),
         ("conditions", root.join("fixtures/conditions.rpgle")),
         ("overflow", root.join("fixtures/overflow.rpgle")),
         (
@@ -102,6 +106,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     for (name, path) in [
         ("sql_local_hosts", "../examples/sql_local_hosts.rpgle"),
+        (
+            "local_structure_sql",
+            "../examples/local_structure_sql.rpgle",
+        ),
         ("sql_body", "../examples/sql_body.rpgle"),
         ("sql_procedures", "../examples/sql_procedures.rpgle"),
         ("sql_effects", "fixtures/sql_effects.rpgle"),

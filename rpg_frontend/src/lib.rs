@@ -180,6 +180,7 @@ pub(crate) struct Procedure {
     parameters: Vec<String>,
     modes: BTreeMap<String, Passing>,
     locals: BTreeMap<String, Symbol>,
+    structures: BTreeMap<String, Span>,
     result: Option<Type>,
 }
 /// Local interpreter budget, shared by the main body, loops and all calls.

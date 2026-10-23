@@ -332,6 +332,8 @@ MSGF/colas/destinos generales de escape y aceptación G05/A06 siguen abiertos.
 
 **G07:** un programador crea, compila, depura y ejecuta la aplicación desde fuentes catalogadas sin shell. Hay llamadas entre lenguajes, SQL y acceso nativo sobre el mismo PF, errores capturados por CL, subfiles y reporte PRTF en spool. Un error de compilación conserva el programa anterior utilizable y produce diagnóstico navegable.
 
+Progreso original R09/F07 D07CC (23/10/2026): [estructuras calificadas locales](../architecture/D07CC-rpg-local-structures.md) con activaciones privadas, referencias por ámbito y generación nativa coherente;286 Rust/11 nuevos, SQL sintético. No cierra G07/aceptación instalada. R16/R17 siguen diferidos y no condicionan el cierre actual.
+
 ### F08 — Experiencia de operación y administración integral
 
 **Trabajo:**

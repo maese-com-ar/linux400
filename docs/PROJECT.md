@@ -1,3 +1,27 @@
+## D07CC — estructuras calificadas locales RPG, 23/10/2026
+
+Base publicada `748014217728669b2c4d00e1b646893c6854118a` (D07CB).
+[D07CC](architecture/D07CC-rpg-local-structures.md) cierra una brecha original R09/F07: DCL-DS QUALIFIED
+local antes del cuerpo, con los mismos tipos/INZ, almacenamiento automático por
+llamada y campos para expresiones/REF/CONST/retornos. Metadata y referencias por
+ámbito; debugger puro y navegador real muestran/ubican los campos. No se filtran
+a globales; recursión y estructuras homónimas entre procedimientos son privadas.
+Hosts SQL locales mantienen el scope vivo; I/O por registro conserva buffers
+globales y rechaza DS local. No se agrega ABI/ILE ni almacenamiento alternativo.
+
+PASS: 213 frontend +52 nativo +21 navegador =286 Rust,11 nuevos; Clippy all-targets
+-D warnings y formato, locks/deps sin cambios, builds offline. Rust compila y
+ejecuta módulos generados: mismos resultados/errores que intérprete. SQL usa
+respuestas sintéticas sobre contratos existentes, **no motor real/Db2**.
+Reproducción previa de rechazo LocalDS conservada y corregida; un error inicial
+del test de SqlInstruction/SqlPlan se corrigió antes de esa reproducción.
+
+R09/R08/G07 instalados, ABI/ILE/debug nativo/SQL/I/O y aceptación general siguen
+pendientes. **R16/R17 y A12/A13 permanecen futuros**, fuera del cierre actual;
+no codec/TN/Codefori nuevo. F09/cinco archivos intactos sin equivalente, SLS/TIMI
+excluidos, fuentes denegadas sin reintento, Db2/ISO/full/ARM64 pendientes. Misma
+WIP/PR17 draft/develop, sin PR edits/merge/tags/Actions/backups o cambios de acceso.
+
 ## D07CB — features de cliente diferidos por el usuario, 23/10/2026
 
 Base publicada `0ad4949bb1cee06948ea0661cb5f2e82e63884b0` (D07CA).

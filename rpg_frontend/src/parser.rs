@@ -42,6 +42,7 @@ fn parse_tokens(
         sql_count: 0,
         loops: 0,
         local_names: BTreeSet::new(),
+        local_structures: BTreeMap::new(),
         local_scope: false,
         result: None,
         signatures: BTreeMap::new(),
@@ -104,7 +105,9 @@ fn parse_tokens(
         }
         p.expect_mark(";")?;
         let globals = p.symbols.clone();
+        let global_structures = p.structures.clone();
         p.local_names.clear();
+        p.local_structures.clear();
         p.local_scope = true;
         p.result = None;
         let mut parameters = vec![];
@@ -140,14 +143,8 @@ fn parse_tokens(
             p.expect_word("END-PI")?;
             p.expect_mark(";")?;
         }
-        while p.word("DCL-S") {
+        while p.word("DCL-S") || p.word("DCL-DS") {
             p.declaration()?;
-        }
-        if p.word("DCL-DS") {
-            return Err(fail(
-                p.peek().span,
-                "Local data structures are not supported",
-            ));
         }
         p.loops = 0;
         let body = p.block(0, &["END-PROC"])?;
@@ -171,9 +168,11 @@ fn parse_tokens(
             parameters,
             modes,
             locals,
+            structures: std::mem::take(&mut p.local_structures),
             result: p.result,
         });
         p.symbols = globals;
+        p.structures = global_structures;
         p.local_names.clear();
         p.local_scope = false;
         p.procedure_name = None;
@@ -199,7 +198,7 @@ fn parse_tokens(
             || program
                 .procedures
                 .iter()
-                .any(|p| p.locals.contains_key(name))
+                .any(|p| p.locals.contains_key(name) || p.structures.contains_key(name))
         {
             return Err(fail(
                 decl.span,
@@ -242,6 +241,7 @@ struct Parser {
     sql_count: usize,
     loops: usize,
     local_names: BTreeSet<String>,
+    local_structures: BTreeMap<String, Span>,
     local_scope: bool,
     result: Option<Type>,
     signatures: BTreeMap<String, Option<Type>>,
@@ -601,7 +601,7 @@ impl Parser {
             None
         } else {
             let (name, at) = self.name()?;
-            if !self.structures.contains_key(&name) {
+            if !self.structures.contains_key(&name) || self.local_structures.contains_key(&name) {
                 return Err(fail(
                     at,
                     "Input target requires an explicit global QUALIFIED data structure",
@@ -634,12 +634,21 @@ impl Parser {
             let kind = self.data_type()?;
             return self.declare(name, kind, span);
         }
+        if self.local_scope && self.signatures.contains_key(&name) {
+            return Err(fail(
+                span,
+                "Local structure name conflicts with a procedure",
+            ));
+        }
         if self.structures.len() >= 32 {
             return Err(fail(span, "Program exceeds 32 structures"));
         }
         self.expect_word("QUALIFIED")?;
         self.expect_mark(";")?;
         self.structures.insert(name.clone(), span);
+        if self.local_scope {
+            self.local_structures.insert(name.clone(), span);
+        }
         let mut count = 0;
         while !self.word("END-DS") {
             let (member, at) = self.name()?;

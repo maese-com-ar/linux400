@@ -258,6 +258,9 @@ impl Program {
                 Some(p.result.map_or("VOID".into(), type_name)),
                 None,
             );
+            for (n, span) in &p.structures {
+                define(n, Some(&p.name), *span, Declaration::Structure, None, None);
+            }
             for (n, s) in &p.locals {
                 define(
                     n,
@@ -265,6 +268,8 @@ impl Program {
                     s.span,
                     if p.modes.contains_key(n) {
                         Declaration::Parameter
+                    } else if n.contains('.') {
+                        Declaration::Field
                     } else {
                         Declaration::Local
                     },

@@ -6,6 +6,39 @@ use ratatui_core::{buffer::Buffer, layout::Rect, style::Color, widgets::Widget};
 mod keyboard;
 
 const SOURCE: &str = include_str!("../../rpg_frontend/examples/debug_values.rpgle");
+#[test]
+fn procedure_local_qualified_fields_keep_distinct_scopes_in_source_navigation() {
+    let source = include_str!("../../rpg_frontend/examples/local_structures.rpgle");
+    let (mut view, current) = open(source, '1');
+    assert!(view.error().is_none());
+    let field = view
+        .entries()
+        .find(|e| {
+            e.symbol().is_some_and(|id| {
+                id.procedure.as_deref() == Some("LINE") && id.name == "DETAIL.QTY"
+            })
+        })
+        .unwrap()
+        .clone();
+    let count = view.entries().count();
+    for _ in 0..count {
+        if view.selected() == Some(&field) {
+            break;
+        }
+        key(&mut view, KeyCode::Down, &current);
+    }
+    assert_eq!(view.selected(), Some(&field));
+    key(&mut view, KeyCode::Tab, &current);
+    assert!(view.entries().all(|e| e.identity == field.identity));
+    assert_eq!(
+        key(&mut view, KeyCode::Enter, &current),
+        Action::Locate {
+            row: field.position.line - 1,
+            column: field.position.column - 1
+        }
+    );
+    assert_eq!(current.join("\n"), source);
+}
 fn lines(source: &str) -> Vec<String> {
     source.split('\n').map(str::to_string).collect()
 }
