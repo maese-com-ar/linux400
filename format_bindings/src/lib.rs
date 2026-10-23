@@ -2,6 +2,7 @@
 mod c_api;
 mod c_source;
 mod cobol_source;
+pub mod response;
 
 use l400_prtf::{DataType, Values};
 use std::fmt;
@@ -9,6 +10,7 @@ use std::fmt;
 pub use c_api::{CField, CRequest};
 pub use c_source::validate_c_prefix;
 pub use cobol_source::{CobolSources, validate_cobol_prefix};
+pub use response::ResponseBinding;
 
 #[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

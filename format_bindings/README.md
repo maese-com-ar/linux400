@@ -1,5 +1,20 @@
 # Bindings de registros DSPF/PRTF
 
+`ResponseBinding` ([D07BR](../docs/architecture/D07BR-dds-response-language-bindings.md))
+conecta respuestas reales CF/CA con principal/subfile/selección L400TXT1. Genera
+header C y COPY COBOL; ambos usan el mismo validador SDK en memoria. CF conserva
+datos exactos; CA no transporta registros. No abre runtime o terminal instalada.
+La generación de respuestas usa la API Rust; el CLI de registros descrito abajo
+mantiene su contrato. Prueba nativa reproducible:
+
+```sh
+export CARGO_TARGET_DIR=/tmp/l400-response-own-build
+bash format_bindings/tests/response_native/check.sh
+```
+
+El directorio de fixture debe ser nuevo. Ver D07BR para herramientas privadas,
+ABI, errores/capacidad, alcance de C/GnuCOBOL real y pendientes de integración.
+
 `--language cobol --part record|storage|procedures` genera copybooks free-format
 con layout L400TXT1, metadata y helpers INIT/CHECK/GET/SET, usando el mismo binding
 compilado. [Contrato y caso nativo COBOL](../docs/architecture/D07AR-cobol-format-bindings.md).

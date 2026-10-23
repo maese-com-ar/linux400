@@ -1,3 +1,13 @@
+[D07BR](architecture/D07BR-dds-response-language-bindings.md) entrega el binding
+SDK de respuestas CF/CA para C/COBOL: principal, filas, selección e indicador,
+codec L4DRSP1/L400TXT1 y validación común; CA no transporta datos. PASS64Rust/
+13nuevos, Clippy/formato y41controles de consumidores C/GnuCOBOL reales. La sesión
+real produce A2/QTY15; COBOL transforma9007199254740992.03→.04 exactamente.
+API en proceso, generación header/COPY; no aceptación instalada o de R09/R10
+completos. Quedan RPG/validación multilenguaje/build, DDS general/EXFMT/WRITE y
+terminal/runtime. PDM/SEU completo y F09 intactos/excluidos, sin ruta equivalente;
+SLS/TIMI excluidos y Db2 pendiente. Libxml212/209, XML no calificado.
+
 [D07BQ](architecture/D07BQ-dspf-declared-function-keys.md) implementa el faltante
 R10/F07 de CF/CA declaradas en DSPF: datos validados para CF, respuesta sin datos
 para CA, indicadores01..99, rechazo de teclas no declaradas y teclado F1..24.

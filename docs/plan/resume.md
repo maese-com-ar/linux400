@@ -1,5 +1,34 @@
 # Punto de reanudación
 
+## D07BR — bindings C/COBOL de respuestas DDS, 23/10/2026
+
+Base `ab7d1c0a632dcdfa277affb9fef342184a0e2d0c`, mismo linux400 Codex Cloud.
+[D07BR](../architecture/D07BR-dds-response-language-bindings.md) conecta el
+FunctionResponse CF/CA real con programas C/COBOL, según R09/R10/F07. Codec
+L4DRSP1, registros L400TXT1 existentes principal/subfile, IDs/selección y datos
+exactos; CA sólo cabecera. ResponseBinding encode/decode/header/COPY y API C
+BY REFERENCE comparten validación, límites y salidas intactas ante error.
+Sin nuevas dependencias o semántica DDS; no reutiliza un circuito F09.
+
+PASS64Rust (41bindings,23archivos;13nuevos), Clippy all-targets -D warnings/formato
+y41controles C/GnuCOBOL reales con warnings como errores. Session real→C→COBOL,
+A2 seleccionada, QTY15 y9007199254740992.03→.04 exacto; CF17/18, CA12 sin datos,
+subfile vacío, errores/capacidad y salida intacta. Fallos iniciales conservados:
+préstamo de test, terminadores COMPUTE/ADD de COPY y línea larga con prefijo
+máximo; corregidos y recorrido final recompilado PASS. Libxml212/209 preexistente,
+XML no calificado; host intacto. No se recontaron suites RPG/SQL/DSPF/PRTF/TUI.
+
+Componente SDK en proceso completo para el contrato C/COBOL. Aún pendientes
+RPG/sentencias de respuesta, callbacks de validación multilenguaje, herramientas
+build/CLI, DDS general y rendimiento máximo. Instalación/EXFMT/WRITE/terminal,
+PDM/SEU completo y runtime dependiente de F09 siguen pendientes: no se ejecutan,
+extraen o reemplazan. F09/cinco archivos intactos; SLS/TIMI excluidos, Db2 objetivo
+pendiente y PostgreSQL soporte actual. Sin nuevas lecturas de fuentes denegadas,
+backups, host/credenciales/permisos. WIP/PR17 draft/develop, push con cuota/refs/
+SHA verificados, sin editar PR/merge/tags/Actions. Reservas256MiB workspace/512MiB
+/tmp; limpieza sólo de target/fixtures propios regenerables tras publicación.
+
+
 ## D07BQ — CF/CA declaradas en DSPF, 23/10/2026
 
 Base `641c42dd224c2005392f3a5c23e094d0687af1f8`, mismo linux400 Codex Cloud.

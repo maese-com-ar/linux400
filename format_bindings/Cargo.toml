@@ -13,3 +13,8 @@ l400-dspf = { path = "../dspf_compiler" }
 l400-prtf = { path = "../prtf_compiler" }
 
 [workspace]
+
+[[example]]
+name = "response_fixture"
+crate-type = ["staticlib"]
+test = false
