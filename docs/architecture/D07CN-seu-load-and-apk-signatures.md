@@ -38,11 +38,20 @@ archivo nuevo, archivo ausente, error renderizado y read-only conservado.
 Se probaron eventos y el render real con TestBackend, no una terminal instalada.
 
 Las pruebas usan archivos temporales sintéticos y un L400_ROOT de fixtures
-vacío. No llaman al runtime, l400cmd o compiladores de programas. Se corrigieron
+inicialmente vacío. No llaman al runtime, l400cmd o compiladores de programas. Se corrigieron
 dos detalles de fixtures: el método de ayuda se llama contextual_help y un
 miembro sin tipo explícito usa CLP/mayúsculas; los casos de C ahora lo declaran.
 Las 467 pruebas de componentes del cierre anterior no se repiten ni se suman
 como nuevas: el cambio de código de esta tanda está limitado a STRSEU.
+
+Al cerrar se observó que el render CPF preexistente llama audit_event y escribió
+957 bytes (nueve eventos TUI_CPF) en QSYS/QHST del root sintético. Se conserva
+ese log mínimo como evidencia: estas pruebas no son libres de efectos de disco.
+La ruta audit_event de audit.rs no invoca service::interactive_log ni el ensayo
+F09; la cola sintética QUSRSYS/QEZJOBLOG no existía. No se alteró ese hook ni
+se repitió/suprimió para presentar una prueba pura. No hubo servicio instalado,
+catálogo o usuario real involucrado.
+
 
 ## Firmas APK verificadas con herramientas existentes
 
