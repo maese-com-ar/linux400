@@ -1,3 +1,17 @@
+## D07CM — depuración RPG/SQL y preparación musl, 23/10/2026
+
+[D07CM](architecture/D07CM-rpg-sql-debugger.md) completa el debugger en proceso de los perfiles SQL ya existentes:
+sitios EXEC SQL, pasos/breakpoints, hosts locales/NULL, errores tipados y vista
+SQLRPGLE, con Session/SQLSTATE y registros de trabajo explícitos. Sin SQL de
+cleanup, reintentos ni atomicidad inventada. PASS467Rust/15nuevos, Clippy/formato
+y check TUI; driver SQL sintético, regresiones nativas GNU, no aceptación instalada.
+
+Preparación musl autorizada completada: tres archivos Rust oficiales y dos
+runtime APK Alpine, hashes/control/payload/rutas/ELF inspeccionados; nada nuevo
+instalado o ejecutado. Loader/libc/libgcc identificados y propuesta privada con
+argv exactos para aprobación de instalación/diagnósticos. Firma APK no validada.
+F09/cinco archivos intactos, Db2/ISO/full/ARM64 pendientes, futuros diferidos.
+
 ## D07CH — productor input/output y enlace RPG real, 23/10/2026
 
 [D07CL](architecture/D07CL-working-record-debugger.md) completa depuración RPG de registros de trabajo en memoria:

@@ -348,6 +348,39 @@ pub struct SqlProgram {
     pub(crate) program: Program,
 }
 impl SqlProgram {
+    pub fn debug_sites(&self) -> Vec<crate::debug::Site> {
+        self.program.debug_sites()
+    }
+    /// One cooperative body invocation over an explicit SQL dispatcher. No
+    /// driver is opened, no instruction replayed, and no cleanup SQL is added.
+    pub fn debug_with<E>(
+        &self,
+        frame: &mut HostFrame,
+        options: &crate::debug::Options,
+        dispatch: impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
+        handler: impl FnMut(&crate::debug::Stop) -> crate::debug::Command,
+    ) -> Result<crate::debug::SqlReport<E>, Diagnostic> {
+        crate::debug::sql_session(&self.program, frame, None, options, dispatch, handler)
+    }
+    /// Records remain independent working data, outside SQL transaction control.
+    pub fn debug_with_records<E>(
+        &self,
+        frame: &mut HostFrame,
+        records: &mut crate::io::InputSession,
+        options: &crate::debug::Options,
+        dispatch: impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
+        handler: impl FnMut(&crate::debug::Stop) -> crate::debug::Command,
+    ) -> Result<crate::debug::SqlReport<E>, Diagnostic> {
+        let input = records.inputs_for(&self.program)?;
+        crate::debug::sql_session(
+            &self.program,
+            frame,
+            Some(input),
+            options,
+            dispatch,
+            handler,
+        )
+    }
     /// Direct typed source occurrences only; no SQL/record dispatch or execution.
     pub fn cross_reference(&self) -> Result<crate::xref::Index, Diagnostic> {
         self.program.cross_reference()

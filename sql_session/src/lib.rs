@@ -2,7 +2,9 @@
 pub mod cobol;
 mod embedded;
 mod resource;
-pub use embedded::{BodyFailure, BodyReport, Embedded, ExecutedInstruction, StepCompletion};
+pub use embedded::{
+    BodyFailure, BodyReport, DebugBodyReport, Embedded, ExecutedInstruction, StepCompletion,
+};
 mod state;
 pub use resource::{Cursor, CursorName, Transaction, TransactionCompletion, TransactionState};
 pub use state::{Effect, Failure, Origin, SqlState, StateError};

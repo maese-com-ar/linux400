@@ -869,6 +869,16 @@ pub(crate) fn execute_sql_records<E>(
     input: Option<&mut crate::io::Inputs>,
     dispatch: &mut impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
 ) -> Result<(), BodyError<E>> {
+    execute_sql_records_debug(program, frame, limits, input, dispatch, None)
+}
+pub(crate) fn execute_sql_records_debug<E>(
+    program: &Program,
+    frame: &mut HostFrame,
+    limits: crate::ExecutionLimits,
+    input: Option<&mut crate::io::Inputs>,
+    dispatch: &mut impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
+    debug: Option<&mut dyn crate::debug::Hooks>,
+) -> Result<(), BodyError<E>> {
     if !program.files.is_empty() && input.is_none() {
         return Err(fail(
             Span::START,
@@ -884,7 +894,7 @@ pub(crate) fn execute_sql_records<E>(
         dispatch,
         input,
         budget,
-        debug: None,
+        debug,
     }
     .run(&program.body, &mut Scope::default())
     .map(|_| ())

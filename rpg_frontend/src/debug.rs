@@ -1,4 +1,4 @@
-//! Cooperative source debugging for the pure interpreter, no installed runtime.
+//! Cooperative source debugging for explicit interpreter invocations, no installed runtime.
 use crate::sql::HostFrame;
 use crate::{Diagnostic, Execution, ExecutionLimits, Program, Span, Statement, Type, fail};
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,6 +25,7 @@ pub enum SiteKind {
     Leave,
     Iterate,
     RecordIo,
+    Sql,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Site {
@@ -110,6 +111,43 @@ impl Report {
         variables(&self.globals, None)
     }
 }
+/// SQL errors keep their original type, location and effect information. Ending
+/// a debug invocation never confirms, undoes or closes caller-owned resources.
+#[derive(Debug)]
+pub enum SqlStatus<E> {
+    Completed,
+    Stopped,
+    Failed(crate::sql::BodyError<E>),
+}
+#[derive(Debug)]
+pub struct SqlReport<E> {
+    pub status: SqlStatus<E>,
+    pub globals: Execution,
+}
+impl<E> SqlReport<E> {
+    pub fn global_variables(&self) -> Result<BTreeMap<String, Variable>, Diagnostic> {
+        variables(&self.globals, None)
+    }
+}
+impl<E: std::fmt::Display> SqlReport<E> {
+    /// A display-only projection. The typed error remains in this report.
+    pub fn visual_status(&self) -> Status {
+        match &self.status {
+            SqlStatus::Completed => Status::Completed,
+            SqlStatus::Stopped => Status::Stopped,
+            SqlStatus::Failed(crate::sql::BodyError::Rpg(d)) => Status::Failed(d.clone()),
+            SqlStatus::Failed(crate::sql::BodyError::Sql {
+                line,
+                column,
+                error,
+            }) => Status::Failed(Diagnostic {
+                line: *line,
+                column: *column,
+                message: error.to_string(),
+            }),
+        }
+    }
+}
 impl Program {
     pub fn debug_sites(&self) -> Vec<Site> {
         fn block(body: &[Statement], procedure: Option<&str>, out: &mut Vec<Site>) {
@@ -123,7 +161,7 @@ impl Program {
                     Statement::Leave(_) => SiteKind::Leave,
                     Statement::Iterate(_) => SiteKind::Iterate,
                     Statement::Input(_) => SiteKind::RecordIo,
-                    _ => continue,
+                    Statement::Sql(_) => SiteKind::Sql,
                 };
                 out.push(Site {
                     location: crate::runtime::statement_span(s).into(),
@@ -172,6 +210,36 @@ impl Program {
             globals: frame.inner,
         })
     }
+}
+pub(crate) fn sql_session<E>(
+    program: &Program,
+    frame: &mut HostFrame,
+    files: Option<&mut crate::io::Inputs>,
+    options: &Options,
+    mut dispatch: impl FnMut(&crate::sql::SqlInstruction, &mut HostFrame) -> Result<(), E>,
+    mut handler: impl FnMut(&Stop) -> Command,
+) -> Result<SqlReport<E>, Diagnostic> {
+    let mut controller = Controller::new(program, options, &mut handler)?;
+    let result = crate::runtime::execute_sql_records_debug(
+        program,
+        frame,
+        options.limits,
+        files,
+        &mut dispatch,
+        Some(&mut controller),
+    );
+    let status = if controller.stopped {
+        SqlStatus::Stopped
+    } else {
+        match result {
+            Ok(()) => SqlStatus::Completed,
+            Err(e) => SqlStatus::Failed(e),
+        }
+    };
+    Ok(SqlReport {
+        status,
+        globals: frame.inner.clone(),
+    })
 }
 pub(crate) fn input_session(
     program: &Program,

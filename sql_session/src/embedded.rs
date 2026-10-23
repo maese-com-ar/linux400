@@ -45,6 +45,11 @@ pub struct ExecutedInstruction {
 pub struct BodyReport {
     pub completed: Vec<ExecutedInstruction>,
 }
+#[derive(Debug)]
+pub struct DebugBodyReport {
+    pub execution: l400_rpg_frontend::debug::SqlReport<Failure>,
+    pub completed: Vec<ExecutedInstruction>,
+}
 #[derive(Debug, Clone)]
 pub struct BodyFailure {
     pub cause: BodyError<Failure>,
@@ -268,6 +273,37 @@ impl<D: Driver> Embedded<'_, D> {
     ) -> Result<BodyReport, BodyFailure> {
         self.execute_body_inner(frame, status_host, limits, None, Some(records))
     }
+    /// The same explicit session/SQLSTATE dispatch with source-level pauses.
+    /// Pausing/ending adds no transaction, cursor or retry operation. Resources
+    /// remain owned here and can be handed off explicitly with into_cursors.
+    pub fn debug_body(
+        &mut self,
+        frame: &mut HostFrame,
+        records: Option<&mut InputSession>,
+        status_host: Option<&str>,
+        options: &l400_rpg_frontend::debug::Options,
+        handler: impl FnMut(&l400_rpg_frontend::debug::Stop) -> l400_rpg_frontend::debug::Command,
+    ) -> Result<DebugBodyReport, l400_rpg_frontend::Diagnostic> {
+        self.validate_body_status(frame, status_host)
+            .map_err(|e| match e.cause {
+                BodyError::Rpg(d) => d,
+                BodyError::Sql { .. } => unreachable!("status validation never executes SQL"),
+            })?;
+        let program = self.program.clone();
+        let mut completed = vec![];
+        let dispatch = |instruction: &SqlInstruction, frame: &mut HostFrame| {
+            completed.push(self.dispatch_body(instruction, frame, status_host)?);
+            Ok(())
+        };
+        let execution = match records {
+            Some(records) => program.debug_with_records(frame, records, options, dispatch, handler),
+            None => program.debug_with(frame, options, dispatch, handler),
+        }?;
+        Ok(DebugBodyReport {
+            execution,
+            completed,
+        })
+    }
     pub fn execute_native_body_with_records(
         &mut self,
         native: &NativeSqlProgram,
@@ -294,6 +330,33 @@ impl<D: Driver> Embedded<'_, D> {
                     completed: vec![],
                 })?;
         }
+        self.validate_body_status(frame, status_host)?;
+        let program = self.program.clone();
+        let mut completed = vec![];
+        let mut dispatch = |instruction: &SqlInstruction, frame: &mut HostFrame| {
+            completed.push(self.dispatch_body(instruction, frame, status_host)?);
+            Ok(())
+        };
+        let result = match (native, records) {
+            (Some(native), Some(records)) => {
+                native.execute_with_records(frame, records, limits, &mut dispatch)
+            }
+            (None, Some(records)) => {
+                program.execute_with_records(frame, records, limits, &mut dispatch)
+            }
+            (Some(native), None) => native.execute_with_limits(frame, limits, &mut dispatch),
+            (None, None) => program.execute_with_limits(frame, limits, &mut dispatch),
+        };
+        match result {
+            Ok(()) => Ok(BodyReport { completed }),
+            Err(cause) => Err(BodyFailure { cause, completed }),
+        }
+    }
+    fn validate_body_status(
+        &self,
+        frame: &HostFrame,
+        status_host: Option<&str>,
+    ) -> Result<(), BodyFailure> {
         if let Some(host) = status_host {
             self.program
                 .validate_global_status_host(host)
@@ -329,77 +392,66 @@ impl<D: Driver> Embedded<'_, D> {
                 }
             }
         }
-        let program = self.program.clone();
-        let mut completed = vec![];
-        let mut dispatch = |instruction: &SqlInstruction, frame: &mut HostFrame| {
-            let index = self
-                .instructions
-                .iter()
-                .position(|s| s.line() == instruction.line() && s.column() == instruction.column())
-                .ok_or_else(|| {
-                    local(
-                        SqlState::ARGUMENT,
-                        "Instruction is not part of this program binding",
-                    )
-                })?;
-            if let Some(host) = status_host {
-                let targets = match instruction.kind() {
-                    I::Statement(p) => p.targets(),
-                    I::FetchCursor { output, .. } => output.targets(),
-                    _ => &[],
-                };
-                if targets.iter().any(|target| {
-                    frame.aliases(&target.name, host)
-                        || target
-                            .indicator
-                            .as_ref()
-                            .is_some_and(|n| frame.aliases(n, host))
-                }) {
-                    return Err(Failure::new(
-                        Some(SqlState::ARGUMENT),
-                        Origin::HostBinding,
-                        Effect::NotSent,
-                        "SQL output aliases the explicit global SQLSTATE host",
-                    ));
-                }
-            }
-            let result = self.dispatch(instruction, frame);
-            let state = match &result {
-                Ok(c) => c.sqlstate(),
-                Err(e) => e.state,
+        Ok(())
+    }
+    fn dispatch_body(
+        &mut self,
+        instruction: &SqlInstruction,
+        frame: &mut HostFrame,
+        status_host: Option<&str>,
+    ) -> Result<ExecutedInstruction, Failure> {
+        let index = self
+            .instructions
+            .iter()
+            .position(|s| s.line() == instruction.line() && s.column() == instruction.column())
+            .ok_or_else(|| {
+                local(
+                    SqlState::ARGUMENT,
+                    "Instruction is not part of this program binding",
+                )
+            })?;
+        if let Some(host) = status_host {
+            let targets = match instruction.kind() {
+                I::Statement(p) => p.targets(),
+                I::FetchCursor { output, .. } => output.targets(),
+                _ => &[],
             };
-            if let (Some(host), Some(state)) = (status_host, state) {
-                frame.set(host, state.as_str()).map_err(|d| {
-                    Failure::new(
-                        Some(SqlState::DATA),
-                        Origin::HostBinding,
-                        Effect::Completed,
-                        d.to_string(),
-                    )
-                })?;
+            if targets.iter().any(|target| {
+                frame.aliases(&target.name, host)
+                    || target
+                        .indicator
+                        .as_ref()
+                        .is_some_and(|n| frame.aliases(n, host))
+            }) {
+                return Err(Failure::new(
+                    Some(SqlState::ARGUMENT),
+                    Origin::HostBinding,
+                    Effect::NotSent,
+                    "SQL output aliases the explicit global SQLSTATE host",
+                ));
             }
-            completed.push(ExecutedInstruction {
-                index,
-                line: instruction.line(),
-                column: instruction.column(),
-                completion: result?,
-            });
-            Ok(())
-        };
-        let result = match (native, records) {
-            (Some(native), Some(records)) => {
-                native.execute_with_records(frame, records, limits, &mut dispatch)
-            }
-            (None, Some(records)) => {
-                program.execute_with_records(frame, records, limits, &mut dispatch)
-            }
-            (Some(native), None) => native.execute_with_limits(frame, limits, &mut dispatch),
-            (None, None) => program.execute_with_limits(frame, limits, &mut dispatch),
-        };
-        match result {
-            Ok(()) => Ok(BodyReport { completed }),
-            Err(cause) => Err(BodyFailure { cause, completed }),
         }
+        let result = self.dispatch(instruction, frame);
+        let state = match &result {
+            Ok(c) => c.sqlstate(),
+            Err(e) => e.state,
+        };
+        if let (Some(host), Some(state)) = (status_host, state) {
+            frame.set(host, state.as_str()).map_err(|d| {
+                Failure::new(
+                    Some(SqlState::DATA),
+                    Origin::HostBinding,
+                    Effect::Completed,
+                    d.to_string(),
+                )
+            })?;
+        }
+        Ok(ExecutedInstruction {
+            index,
+            line: instruction.line(),
+            column: instruction.column(),
+            completion: result?,
+        })
     }
     /// Explicit handoff of handles, e.g. before releasing this program binding.
     /// No CLOSE, COMMIT, ROLLBACK or database operation is added on extraction/Drop.

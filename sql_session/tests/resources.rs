@@ -11,6 +11,181 @@ use std::{
     rc::Rc,
 };
 
+#[test]
+fn debug_body_uses_same_session_cursor_null_sqlstate_and_explicit_commit_contract() {
+    use l400_rpg_frontend::debug::{Command, Options, SiteKind, SqlStatus};
+    let p = SqlProgram::precompile(include_str!("../../rpg_frontend/examples/debug_sql.rpgle"))
+        .unwrap();
+    let (mut s, t) = fixture(
+        Idle,
+        vec![
+            ok("Begin", Active),
+            ok("open", Active),
+            rows(&[Some("2")]),
+            rows(&[None]),
+            rows(&[Some("5")]),
+            Step(
+                "fetch",
+                Active,
+                Ok(Reply::Rows {
+                    columns: 1,
+                    rows: vec![],
+                }),
+            ),
+            ok("close", Active),
+            ok("Commit", Idle),
+        ],
+    );
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let mut stops = vec![];
+    let report = s
+        .bind_program(&p)
+        .debug_body(&mut f, None, Some("State"), &Options::default(), |stop| {
+            stops.push(stop.clone());
+            Command::StepInto
+        })
+        .unwrap();
+    assert!(matches!(report.execution.status, SqlStatus::Completed));
+    assert_eq!(report.completed.len(), 9);
+    assert_eq!(t.borrow().events.len(), 8);
+    assert!(t.borrow().steps.is_empty());
+    assert_eq!(f.text("Total").unwrap(), "7.00");
+    assert_eq!(f.text("State").unwrap(), "00000");
+    assert_eq!(s.transaction_state(), Idle);
+    assert!(stops.iter().any(|x| x.globals["STATE"].text == "02000"));
+    assert!(
+        stops.iter().any(
+            |x| x.site.kind == SiteKind::Sql && x.site.procedure.as_deref() == Some("NEXTLINE")
+        )
+    );
+}
+#[test]
+fn debug_end_before_fetch_preserves_active_cursor_and_adds_no_cleanup_on_handoff() {
+    use l400_rpg_frontend::debug::{Breakpoint, Command, Options, SqlStatus};
+    let source = include_str!("../../rpg_frontend/examples/debug_sql.rpgle");
+    let p = SqlProgram::precompile(source).unwrap();
+    let line = source
+        .lines()
+        .position(|s| s.contains("exec sql fetch"))
+        .unwrap()
+        + 1;
+    let options = Options {
+        stop_at_entry: false,
+        breakpoints: vec![Breakpoint { line, column: None }],
+        ..Options::default()
+    };
+    let (mut s, t) = fixture(Idle, vec![ok("Begin", Active), ok("open", Active)]);
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let mut binding = s.bind_program(&p);
+    let report = binding
+        .debug_body(&mut f, None, Some("State"), &options, |_| Command::Stop)
+        .unwrap();
+    assert!(matches!(report.execution.status, SqlStatus::Stopped));
+    assert_eq!(report.completed.len(), 3);
+    let handles = binding.into_cursors();
+    assert_eq!(handles.len(), 1);
+    assert_eq!(s.transaction_state(), Active);
+    drop(handles);
+    assert_eq!(t.borrow().events.len(), 2);
+    assert!(t.borrow().steps.is_empty());
+}
+#[test]
+fn debug_backend_failure_preserves_effect_sqlstate_and_active_resources_without_retry() {
+    use l400_rpg_frontend::{
+        debug::{Command, Options, SqlStatus},
+        sql::BodyError,
+    };
+    let source = include_str!("../../rpg_frontend/examples/debug_sql.rpgle");
+    let p = SqlProgram::precompile(source).unwrap();
+    let line = source
+        .lines()
+        .position(|s| s.contains("exec sql fetch"))
+        .unwrap()
+        + 1;
+    let (mut s, t) = fixture(
+        Idle,
+        vec![
+            ok("Begin", Active),
+            ok("open", Active),
+            Step("fetch", Failed, Err(error("22012", Effect::ServerReported))),
+        ],
+    );
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let mut binding = s.bind_program(&p);
+    let report = binding
+        .debug_body(&mut f, None, Some("State"), &Options::default(), |_| {
+            Command::StepInto
+        })
+        .unwrap();
+    assert!(
+        matches!(&report.execution.status,SqlStatus::Failed(BodyError::Sql{line:l,error:Failure{state:Some(code),effect:Effect::ServerReported,..},..}) if *l==line&&code.as_str()=="22012")
+    );
+    assert_eq!(f.text("State").unwrap(), "22012");
+    assert_eq!(report.completed.len(), 3);
+    assert_eq!(binding.into_cursors().len(), 1);
+    assert_eq!(s.transaction_state(), Failed);
+    assert_eq!(t.borrow().events.len(), 3);
+}
+#[test]
+fn debug_bad_status_host_or_breakpoint_has_no_session_operations() {
+    use l400_rpg_frontend::debug::{Breakpoint, Options};
+    let p = SqlProgram::precompile(include_str!("../../rpg_frontend/examples/debug_sql.rpgle"))
+        .unwrap();
+    let (mut s, t) = fixture(Idle, vec![]);
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let mut binding = s.bind_program(&p);
+    assert!(
+        binding
+            .debug_body(&mut f, None, Some("N"), &Options::default(), |_| panic!())
+            .is_err()
+    );
+    let bad = Options {
+        breakpoints: vec![Breakpoint {
+            line: 999,
+            column: None,
+        }],
+        ..Options::default()
+    };
+    assert!(
+        binding
+            .debug_body(&mut f, None, Some("State"), &bad, |_| panic!())
+            .is_err()
+    );
+    assert!(t.borrow().events.is_empty());
+    assert_eq!(f.text("State").unwrap(), "HELLO");
+}
+#[test]
+fn debug_budget_failure_after_explicit_begin_does_not_end_transaction() {
+    use l400_rpg_frontend::{
+        ExecutionLimits,
+        debug::{Options, SqlStatus},
+        sql::BodyError,
+    };
+    let p = SqlProgram::precompile(include_str!("../../rpg_frontend/examples/debug_sql.rpgle"))
+        .unwrap();
+    let (mut s, t) = fixture(Idle, vec![ok("Begin", Active)]);
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let options = Options {
+        stop_at_entry: false,
+        limits: ExecutionLimits {
+            steps: 2,
+            ..Default::default()
+        },
+        ..Options::default()
+    };
+    let r = s
+        .bind_program(&p)
+        .debug_body(&mut f, None, Some("State"), &options, |_| panic!())
+        .unwrap();
+    assert!(matches!(
+        r.execution.status,
+        SqlStatus::Failed(BodyError::Rpg(_))
+    ));
+    assert_eq!(r.completed.len(), 2);
+    assert_eq!(t.borrow().events.len(), 1);
+    assert_eq!(s.transaction_state(), Active);
+}
+
 struct Step(&'static str, TransactionState, Result<Reply, Failure>);
 #[derive(Debug)]
 struct Event {

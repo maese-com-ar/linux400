@@ -68,6 +68,11 @@ las fixtures manteniendo el parser; luego todas las pruebas pasaron.
 
 ## Investigación musl admitida en este mismo Cloud
 
+Actualización posterior: [D07CM](D07CM-rpg-sql-debugger.md) registra la aclaración
+que permite descargar/inspeccionar archivos públicos sin nueva aprobación y
+su preparación efectivamente completada. La espera descrita debajo corresponde
+al cierre histórico D07CL; instalación y ejecución nuevas siguen separadas.
+
 La [documentación oficial de plataformas](https://doc.rust-lang.org/rustc/platform-support.html)
 incluye x86_64 y aarch64 musl con host tools. Eso significa que hay compiladores
 para ejecutarse como herramientas musl, además de targets de salida.

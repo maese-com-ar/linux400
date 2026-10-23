@@ -1,7 +1,7 @@
 {
-  "status": "PENDING_APPROVAL_NOT_EXECUTED",
-  "purpose": "Inspect the official native-musl toolchain before proposing its exact isolated installation; do not confuse target stdlib with host tools",
-  "instruction_source": "Current delegation: Si requiere instalar software o modificar acceso que no est\u00e9 autorizado, describ\u00ed la operaci\u00f3n m\u00ednima para pedir aprobaci\u00f3n, no la ejecutes.",
+  "status": "DOWNLOAD_INSPECTION_COMPLETE_INSTALL_EXECUTION_NOT_AUTHORIZED",
+  "purpose": "Completed official native-musl archive inspection and concrete private installation/initial execution proposal, not executed",
+  "instruction_source": "Parent clarification: public official file download/inspection needs no further approval; new software installation/execution remains excluded pending a concrete proposal.",
   "official_manifest": {
     "url": "https://static.rust-lang.org/dist/channel-rust-stable.toml",
     "date": "2026-10-15",
@@ -16,7 +16,7 @@
       "sha256": "034e2cfea9551483c8cedbf89e52d045b89dcf860ab73aae618c89b1a87b0f18",
       "status": 200,
       "compressed_bytes": "108931484",
-      "method": "HEAD, no archive body downloaded"
+      "method": "GET completed, official URL and full SHA256 verified; data inspected without execution"
     },
     {
       "component": "rust-std",
@@ -24,7 +24,7 @@
       "sha256": "1dd241eaeb19ff3b5180461c77bdee93d6cafc669eda9de834e7c06b0ec3ca95",
       "status": 200,
       "compressed_bytes": "41325128",
-      "method": "HEAD, no archive body downloaded"
+      "method": "GET completed, official URL and full SHA256 verified; data inspected without execution"
     },
     {
       "component": "cargo",
@@ -32,23 +32,22 @@
       "sha256": "f70f6f9b251a2d9cbb0f5792c612fde478e06cfa76abb639aceaada2c6453b1f",
       "status": 200,
       "compressed_bytes": "12334640",
-      "method": "HEAD, no archive body downloaded"
+      "method": "GET completed, official URL and full SHA256 verified; data inspected without execution"
     }
   ],
   "compressed_archive_bytes": 162591252,
   "proposed_new_prefix": "/tmp/linux400-native-musl-1.99.1",
   "minimal_operation_requiring_approval": [
-    "download only the three listed official archives, up to162591252compressed bytes",
-    "verify their pinned SHA256 values and inspect tar paths/manifests before extracting to the new isolated prefix",
-    "inspect rustc/cargo ELF interpreter and required libraries using readelf, without executing the new compiler or install scripts",
-    "return exact private-prefix installation/runtime/linker requirements before any further software installation or access change"
+    "Assemble the 152 files declared by the three official manifest.in files into /tmp/linux400-native-musl-1.99.1/toolchain, using archive paths, verified SHA256 and private executable modes. Do not execute install.sh or ldconfig.",
+    "Place the two already-inspected official Alpine runtime payloads into /tmp/linux400-native-musl-1.99.1/runtime only: lib/ld-musl-x86_64.so.1,usr/lib/libgcc_s.so.1, and internal libc.musl-x86_64.so.1 and libc.so links to that private loader. No APK script/package manager,host loader,/lib,/usr,/etc writes.",
+    "Execute only the two explicit private-loader version diagnostic argv arrays below; do not run Cargo build, installed Linux400, generated programs, F09 or release qualification. Review actual diagnostics before proposing any further execution."
   ],
   "not_authorized_or_executed": [
-    "software archive body download/extraction/installation",
-    "rustup or changes under HOME/RUSTUP_HOME",
-    "install.sh/ldconfig or writes to /lib,/usr,/etc",
-    "Docker pull/run, new credentials/identity/access",
-    "execution of new native-musl compiler or generated program, F09 or installed Linux400 activation"
+    "assembly/private installation or enabling executable modes",
+    "new native compiler/Cargo/loader execution",
+    "install.sh/ldconfig,APK scripts/global package manager,host loader or /lib,/usr,/etc configuration changes",
+    "Rustup/HOME/credentials/identity/access changes",
+    "Docker pull/run,F09,installed Linux400 activation,build/release qualification or generated program execution"
   ],
   "budget": {
     "maximum_new_tmp_bytes_for_inspection": 3221225472,
@@ -56,17 +55,101 @@
     "preserve_workspace_reserve_bytes": 268435456,
     "expanded_size": "not measured without archives; enforce budget and stop if exceeded"
   },
-  "quota_scope": "HTTP200/HEAD sizes prove availability, not an account quota. No large transfer or Docker Hub pull made; no quota assumption for future download. GitHub quota checked separately before code publication.",
+  "quota_scope": "Three public Rust archives 162591252 bytes plus Alpine index 528418 bytes and two public runtime APKs 495814 bytes read successfully without account credentials or paid service; no quota assumed for future operations. GitHub quota checked independently before publication.",
   "current_environment": {
     "existing_Rustc_host": "x86_64-unknown-linux-gnu",
     "current_rustlib_targets": [
       "x86_64-unknown-linux-gnu"
     ],
     "matching_cached_container_images": "none in rust:*,alpine:*,*linux400*,*l400* filters; not a global claim",
-    "native_loader_requirements": "unknown until ELF inspected; existing /lib musl loader absent in checked paths"
+    "native_loader_requirements": "Observed native ELF requires dynamic musl/libgcc; pinned official private runtime payloads inspected, not installed or executed."
   },
   "primary_docs": [
     "https://doc.rust-lang.org/rustc/platform-support.html",
     "https://rust-lang.github.io/rustup/cross-compilation.html"
-  ]
+  ],
+  "phase1_authorization": "Parent clarified public official downloads/read-only inspection/extraction are authorized; no additional approval needed.",
+  "phase1_result": {
+    "archive_hashes_verified": 3,
+    "tar_headers_inspected": 224,
+    "regular_files": 188,
+    "ELF_files_inspected": 22,
+    "expanded_regular_bytes": 803668934,
+    "links_in_archives": 0,
+    "install_scripts_or_new_software_executed": false,
+    "host_configuration_changed": false,
+    "runtime_packages_inspected": 2,
+    "runtime_package_compressed_bytes": 495814,
+    "runtime_control_digest_and_payload_hash_verified": true,
+    "runtime_signature_verified": false
+  },
+  "inspection_findings": {
+    "rustc_Cargo_interpreter": "/lib/ld-musl-x86_64.so.1",
+    "rustc_NEEDED": [
+      "librustc_driver-a656f903fc971be6.so",
+      "libc.so"
+    ],
+    "rustc_driver_Cargo_NEEDED": [
+      "libgcc_s.so.1",
+      "libc.so"
+    ],
+    "rustc_rpath": "$ORIGIN/../lib",
+    "runtime_missing_from_three_archives": [
+      "dynamic musl loader/libc.so",
+      "musl-compatible libgcc_s.so.1"
+    ],
+    "self_contained_stdlib_CRT": "present for link inputs; not a runnable compiler loader/runtime",
+    "loader_absent_in_checked_host_paths": [
+      "/lib/ld-musl-x86_64.so.1",
+      "/usr/lib/ld-musl-x86_64.so.1",
+      "/lib/libc.musl-x86_64.so.1"
+    ],
+    "unknown": "Native-tool execution/link behavior not tested. GNU libgcc or GNU cache is not a substitute."
+  },
+  "proposed_private_install_prefix": "/tmp/linux400-native-musl-1.99.1/toolchain",
+  "local_preparation_state": "Five pinned compressed archives retained. The190 extracted inspection files were independently reconstructed from them and matched byte-for-byte, then the redundant inspection directory was removed. ELF/manifests/control output and hashes retained locally; no backup or installer execution.",
+  "runtime_preparation": [
+    {
+      "package": "libgcc",
+      "version": "15.2.0-r5",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/libgcc-15.2.0-r5.apk",
+      "path": "/tmp/linux400-native-musl-1.99.1/archives/libgcc-15.2.0-r5.apk",
+      "bytes": 80348,
+      "sha256": "393dcd32629f06d7d85409c272d142d0c082772d10b87ef55ee82f47de3be637",
+      "official_index_control_Q1_verified": true,
+      "payload_datahash_verified": true,
+      "signature_validation": "NOT VERIFIED; official HTTPS/index control digest equality only, no signed acceptance claim"
+    },
+    {
+      "package": "musl",
+      "version": "1.2.6-r3",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/musl-1.2.6-r3.apk",
+      "path": "/tmp/linux400-native-musl-1.99.1/archives/musl-1.2.6-r3.apk",
+      "bytes": 415466,
+      "sha256": "e142255d0fa397f14318996bc10378093dcc069dc3dd1b6818c8f28a789c21da",
+      "official_index_control_Q1_verified": true,
+      "payload_datahash_verified": true,
+      "signature_validation": "NOT VERIFIED; official HTTPS/index control digest equality only, no signed acceptance claim"
+    }
+  ],
+  "runtime_total_compressed_bytes": 495814,
+  "proposed_initial_execution_argv": [
+    [
+      "/tmp/linux400-native-musl-1.99.1/runtime/lib/ld-musl-x86_64.so.1",
+      "--library-path",
+      "/tmp/linux400-native-musl-1.99.1/toolchain/lib:/tmp/linux400-native-musl-1.99.1/runtime/lib:/tmp/linux400-native-musl-1.99.1/runtime/usr/lib",
+      "/tmp/linux400-native-musl-1.99.1/toolchain/bin/rustc",
+      "--sysroot",
+      "/tmp/linux400-native-musl-1.99.1/toolchain",
+      "-Vv"
+    ],
+    [
+      "/tmp/linux400-native-musl-1.99.1/runtime/lib/ld-musl-x86_64.so.1",
+      "--library-path",
+      "/tmp/linux400-native-musl-1.99.1/toolchain/lib:/tmp/linux400-native-musl-1.99.1/runtime/lib:/tmp/linux400-native-musl-1.99.1/runtime/usr/lib",
+      "/tmp/linux400-native-musl-1.99.1/toolchain/bin/cargo",
+      "-V"
+    ]
+  ],
+  "execution_limits": "Proposal only. Explicit private loader is a possible private installation route, not observed execution or permission to bypass a denial. No host interpreter path or global configuration is changed. Child linker/proc-macro/sysroot behavior remains unqualified."
 }

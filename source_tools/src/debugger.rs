@@ -1,4 +1,4 @@
-//! Visual adapters for synchronous pure-RPG and bound working-record debugging.
+//! Visual adapters for synchronous RPG interpreter debugging with explicit effects.
 //! Owns only the current stop and final values: no replay, trace or continuation.
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use l400_rpg_frontend::{
@@ -65,6 +65,7 @@ pub struct View {
     pane: Pane,
     selection: [usize; 5],
     record_mode: bool,
+    sql_mode: bool,
     final_files: BTreeMap<String, l400_rpg_frontend::io::FileStatus>,
     page_size: usize,
     value_offset: usize,
@@ -85,6 +86,9 @@ fn source_buffer(lines: &[String], source_type: &str) -> Result<String, String> 
     if !source_type.eq_ignore_ascii_case("RPGLE") {
         return Err("Source debugging supports explicit RPGLE only".into());
     }
+    checked_buffer(lines)
+}
+fn checked_buffer(lines: &[String]) -> Result<String, String> {
     if lines
         .iter()
         .try_fold(lines.len().saturating_sub(1), |n, s| {
@@ -95,6 +99,109 @@ fn source_buffer(lines: &[String], source_type: &str) -> Result<String, String> 
         return Err("Debugger source exceeds 65536 bytes".into());
     }
     Ok(lines.join("\n"))
+}
+
+/// SQL effects belong exclusively to the explicit caller dispatcher. This view
+/// does not create a connection or manage SQL transactions/cursors on exit.
+pub struct SqlDebugger {
+    program: l400_rpg_frontend::sql::SqlProgram,
+    records: Option<l400_rpg_frontend::io::InputSession>,
+    view: View,
+}
+impl SqlDebugger {
+    pub fn new(
+        lines: &[String],
+        source_type: &str,
+        options: Options,
+        records: Option<Vec<l400_rpg_frontend::io::InputFile>>,
+    ) -> Result<Self, String> {
+        if !source_type.eq_ignore_ascii_case("SQLRPGLE") {
+            return Err("SQL debugging requires explicit SQLRPGLE source type".into());
+        }
+        let source = checked_buffer(lines)?;
+        let program = if records.is_some() {
+            l400_rpg_frontend::sql::SqlProgram::precompile_with_records(&source)
+        } else {
+            l400_rpg_frontend::sql::SqlProgram::precompile(&source)
+        }
+        .map_err(|e| e.to_string())?;
+        let records = records
+            .map(|files| program.bind_records(files))
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        let mut view = View::new(source, Profile::Free, program.debug_sites(), options);
+        view.sql_mode = true;
+        view.record_mode = records.is_some();
+        if let Some(records) = &records {
+            view.final_files = records.file_statuses();
+        }
+        Ok(Self {
+            program,
+            records,
+            view,
+        })
+    }
+    /// Read-only syntax for binding the caller's existing dispatcher/session.
+    pub fn program(&self) -> &l400_rpg_frontend::sql::SqlProgram {
+        &self.program
+    }
+    pub fn view(&self) -> &View {
+        &self.view
+    }
+    pub fn view_mut(&mut self) -> &mut View {
+        &mut self.view
+    }
+    pub fn records(&self, file: &str) -> Result<Vec<Vec<u8>>, Diagnostic> {
+        self.records
+            .as_ref()
+            .ok_or_else(|| error("No working records bound"))?
+            .records(file)
+    }
+    pub fn run<E: std::fmt::Display>(
+        &mut self,
+        current_lines: &[String],
+        inputs: &BTreeMap<String, String>,
+        dispatch: impl FnMut(
+            &l400_rpg_frontend::sql::SqlInstruction,
+            &mut l400_rpg_frontend::sql::HostFrame,
+        ) -> Result<(), E>,
+        mut driver: impl FnMut(&mut View) -> Command,
+    ) -> Result<l400_rpg_frontend::debug::SqlReport<E>, Diagnostic> {
+        self.view.before_run(current_lines)?;
+        let mut frame = match self.program.host_frame(inputs) {
+            Ok(frame) => frame,
+            Err(e) => {
+                self.view.setup_failed(e.clone());
+                return Err(e);
+            }
+        };
+        let options = self.view.options.clone();
+        let view = &mut self.view;
+        let handler = |stop: &Stop| {
+            view.paused(stop);
+            driver(view)
+        };
+        let result = if let Some(records) = &mut self.records {
+            self.program
+                .debug_with_records(&mut frame, records, &options, dispatch, handler)
+        } else {
+            self.program
+                .debug_with(&mut frame, &options, dispatch, handler)
+        };
+        if let Some(records) = &self.records {
+            view.final_files = records.file_statuses();
+        }
+        match result {
+            Ok(report) => {
+                view.finish(report.visual_status(), report.global_variables()?);
+                Ok(report)
+            }
+            Err(e) => {
+                view.setup_failed(e.clone());
+                Err(e)
+            }
+        }
+    }
 }
 
 /// Owns one explicitly bound in-memory working set. No installed file/runtime.
@@ -236,6 +343,7 @@ impl View {
             pane: Pane::Source,
             selection: [0; 5],
             record_mode: false,
+            sql_mode: false,
             final_files: BTreeMap::new(),
             page_size: 7,
             value_offset: 0,
@@ -314,6 +422,14 @@ impl View {
                 "Working records stay in memory; ending the run does not undo completed changes."
                     .into(),
             );
+        }
+        if self.sql_mode {
+            lines[0] = "SQLRPGLE debugger, one invocation over an explicit SQL dispatcher.".into();
+            lines[8] =
+                "No native attach, connection setup, persistence or installed runtime debugging."
+                    .into();
+            lines.push("Ending or failing never retries SQL, closes cursors, commits or rolls back. The caller owns effects/resources.".into());
+            lines.push("SQLSTATE/NULL indicators are ordinary declared hosts; SQL errors retain their original type and source location.".into());
         }
         lines
     }
@@ -591,7 +707,15 @@ impl View {
         put(
             buffer,
             1,
-            &format!("{:?} | {state} | {:?}", self.profile, self.pane),
+            &format!(
+                "{} | {state} | {:?}",
+                if self.sql_mode {
+                    "SQLRPGLE".into()
+                } else {
+                    format!("{:?}", self.profile)
+                },
+                self.pane
+            ),
             false,
         );
         if let Some(stop) = &self.stop {
