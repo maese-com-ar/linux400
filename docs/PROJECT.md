@@ -1,3 +1,13 @@
+[D07BJ](architecture/D07BJ-rpg-column-frontend.md) añade el frontend explícito
+RPG-COLUMN1: C fijo y declaraciones/sentencias libres de columnas, coordenadas
+físicas y comprobador/AST/backend existentes. Compilación nativa de registros,
+DSPF/PRTF y bucles; mismos valores/errores/diez límites que el intérprete.
+PASS229Rust (129frontend,54sesión,46nativo;once nuevos), Clippy/formato/core.
+D tradicional y RPG fijo general siguen pendientes; HTTP403 de referencias de
+detalle no se reintentó ni se sustituyó por inferencia. SQL/DCL-F y construcciones
+no admitidas se rechazan. Dos PG live ignorados; no aceptación instalada/ISO/full,
+motor SQL/Db2 o F09. Sus cinco archivos permanecen intactos.
+
 [D07BI](architecture/D07BI-cross-language-record-bridge.md) publica el
 [corte R01–R15/F05–F13](plan/scope-cut-20261023.md): todas las familias siguen
 parciales; distingue componentes completos, desarrollo ausente y pruebas reales.

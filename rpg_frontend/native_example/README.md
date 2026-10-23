@@ -56,3 +56,11 @@ adicionales. El [script y límites](tests/cobol/README.md) compilan/enlazan
 COBOL→C→RPG con los registros DSPF/PRTF existentes, sin offsets/IDs manuales.
 Salida completa comparada con el intérprete y dos páginas reales,
 NET9999999899000000.21. No requiere servicio instalado ni ejecuta F09.
+
+
+D07BJ compila column_records.rpgle y column_control.rpgle con
+Program::compile_fixed; no pasa por un intérprete en el entry nativo. Los tests
+columns comparan registros/páginas/cálculos con el intérprete y diez límites;
+los errores conservan coordenadas del fuente físico. Es RPG-COLUMN1 (C fijo y
+sentencias libres limitadas a columnas), sin D tradicional ni RPG fijo general.
+[Perfil y rechazos](../../docs/architecture/D07BJ-rpg-column-frontend.md).

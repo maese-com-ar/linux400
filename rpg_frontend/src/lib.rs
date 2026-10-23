@@ -1,6 +1,7 @@
 //! Typed RPG free subset: in-memory evaluation and native Rust module emission.
 //! No installed *PGM or service. File input uses an explicit in-process adapter.
 mod c_backend;
+mod fixed;
 pub mod io;
 mod lexer;
 pub mod native;
@@ -194,6 +195,11 @@ impl Program {
     }
     pub fn variables(&self) -> Vec<String> {
         self.symbols.keys().cloned().collect()
+    }
+    /// Compile the explicit RPG-COLUMN1 fixed C / column-limited free subset.
+    /// Diagnostics and emitted native sites retain physical source coordinates.
+    pub fn compile_fixed(source: &str) -> Result<Self, Diagnostic> {
+        parser::parse_fixed(source)
     }
     /// Each execution starts with fresh initialized values and preserves inputs.
     pub fn execute(&self, inputs: &BTreeMap<String, String>) -> Result<Execution, Diagnostic> {

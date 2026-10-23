@@ -55,6 +55,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         fs::write(output.join(format!("{name}.rs")), module)?;
     }
     for (name, path) in [
+        ("column_records", "../examples/column_records.rpgle"),
+        ("column_control", "fixtures/column_control.rpgle"),
+    ] {
+        let source = root.join(path);
+        println!("cargo:rerun-if-changed={}", source.display());
+        let program = Program::compile_fixed(&fs::read_to_string(source)?)?;
+        fs::write(
+            output.join(format!("{name}.rs")),
+            program.emit_rust_module()?,
+        )?;
+    }
+    for (name, path) in [
         ("sql_local_hosts", "../examples/sql_local_hosts.rpgle"),
         ("sql_body", "../examples/sql_body.rpgle"),
         ("sql_procedures", "../examples/sql_procedures.rpgle"),

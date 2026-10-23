@@ -1,5 +1,34 @@
 # Punto de reanudación
 
+## D07BJ — frontend RPG de columnas, 23/10/2026
+
+Base `fec49106c75424d613bafc31d854662e85af4688`, mismo linux400 Codex Cloud.
+[D07BJ](../architecture/D07BJ-rpg-column-frontend.md) cubre un parcial original
+R09/F07: cálculos C fijos con declaraciones/sentencias libres de columnas.
+Program::compile_fixed y --fixed explícitos en rpg-check/rpg-rust; ningún
+fallback. Tokens conservan línea/columna físicas y se usa el mismo parser/AST
+comprobado; backend nativo e intérprete compartidos. C EVAL, IF/ELSE/ENDIF,
+DOW/DOU/ENDDO, LEAVE/ITER/RETURN sin valor, con límites/rechazos documentados.
+
+No admite D/H/F/I/O/P tradicionales, ciclo/indicadores/factor1, extenders,
+continuaciones C, directivas, SQL/DCL-F o flags mezclados. Sólo8–80 para libres,
+C opcode26–35/expresión36–80 y campos anteriores blancos; ASCII, sin truncar.
+Referencias IBM detalladas devolvieron HTTP403; targets en reference-access.json,
+sin reintento/identidad/mirror alternativos. No inferir D tradicional ni afirmar
+RPG fijo general completo. COBOL SQL y el resto del corte siguen pendientes.
+
+PASS229Rust (129frontend,54sesión,46nativo;once nuevos), Clippy all-targets
+-D warnings/formato de tres crates y sesión core. Dos PG live ignorados. Fuente
+real del perfil genera/compila y conduce registros/páginas SDK/DSPF/PRTF,
+NET9999999899000000.21, idéntico al intérprete libre. Bucles y diez límites coinciden,
+error nativo línea22/col36. No motor SQL/Db2 ni integración instalada/ISO/full.
+No hubo fallos finales; no se repitió el circuito COBOL sin cambios de D07BI.
+
+F09/cinco archivos intactos, sin ejecutar ni reformular su operación. Sin backups
+nuevos, mismo WIP/PR17 draft/develop sin editar PR/merge/tags/Actions. Verificar
+fuentes en blobs remotos y limpiar sólo target propio con lock, sin rebajar
+reservas256MiB workspace/512MiB tmp. Toda edición/prueba permanece en este Cloud.
+
 ## D07BI — corte de alcance y enlace COBOL/C→RPG por registros, 23/10/2026
 
 Base `7ad3e52ec764296dffe42b169ec2319e4a03805c`, mismo linux400 Codex Cloud.

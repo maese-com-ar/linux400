@@ -4,12 +4,12 @@ fn main() -> std::process::ExitCode {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     if args == ["--help"] {
         println!(
-            "Usage: rpg-check [--input] < source.rpgle\n--input checks the explicit DCL-F record I/O profile (layout binding is separate).\nCheck the RPG-FREE1 source and typed AST; no native output or program execution."
+            "Usage: rpg-check [--input | --fixed] < source.rpgle\n--input checks the explicit DCL-F record I/O profile (layout binding is separate).\n--fixed checks RPG-COLUMN1 fixed C / column-limited free source.\nCheck the RPG-FREE1 source and typed AST; no native output or program execution."
         );
         return std::process::ExitCode::SUCCESS;
     }
-    if !args.is_empty() && args != ["--input"] {
-        eprintln!("Usage: rpg-check [--input] < source.rpgle");
+    if !args.is_empty() && args != ["--input"] && args != ["--fixed"] {
+        eprintln!("Usage: rpg-check [--input | --fixed] < source.rpgle");
         return std::process::ExitCode::from(2);
     }
     let mut source = String::new();
@@ -23,13 +23,20 @@ fn main() -> std::process::ExitCode {
     }
     let result = if args == ["--input"] {
         IoProgram::compile(&source).map(|p| p.variables().len())
+    } else if args == ["--fixed"] {
+        Program::compile_fixed(&source).map(|p| p.variables().len())
     } else {
         Program::compile(&source).map(|p| p.variables().len())
     };
     match result {
         Ok(program) => {
             println!(
-                "PASS RPG-FREE1 typed AST: {} variables/subfields; no native output or execution",
+                "PASS {} typed AST: {} variables/subfields; no native output or execution",
+                if args == ["--fixed"] {
+                    "RPG-COLUMN1"
+                } else {
+                    "RPG-FREE1"
+                },
                 program
             );
             std::process::ExitCode::SUCCESS

@@ -34,7 +34,8 @@ D07BC admite DOW/DOU y procedimientos internos con VALUE/referencia/CONST,
 locales y retornos, también llamadas en expresiones, en intérprete y nativo.
 D07BD añade la ruta explícita compilada para SQL. D07BE añade un perfil de
 lectura de archivos en memoria y D07BF agrega WRITE/UPDATE/DELETE actual.
-Formato fijo, FOR, arrays e I/O instalado siguen pendientes.
+D07BJ añade cálculos C fijos con declaraciones libres de columnas; D tradicional,
+RPG fijo general, FOR, arrays e I/O instalado siguen pendientes.
 [Contrato, límites y evidencia](../docs/architecture/D07AS-rpg-record-frontend.md).
 
 SQL embebido tiene una entrada separada de precompilación; estos comandos sólo
@@ -277,3 +278,28 @@ los mismos registros del intérprete y total9999999899000000.21. No ABI ILE, SQL
 CALL/catalogación/jobs o datos persistentes instalados. El
 [corte de alcance](../docs/plan/scope-cut-20261023.md) separa componentes completos,
 familias parciales, desarrollo ausente y pruebas reales aún pendientes.
+
+
+[D07BJ](../docs/architecture/D07BJ-rpg-column-frontend.md) añade RPG-COLUMN1:
+`Program::compile_fixed(source)`, `rpg-check --fixed` y `rpg-rust --fixed`.
+Admite cálculos C en columnas (opcode26–35, expresión36–80) y sentencias libres
+con6–7 blancos/código8–80, incluidas declaraciones y procedimientos existentes.
+No requiere **FREE y no detecta formato automáticamente. Conserva coordenadas
+físicas en errores y código nativo; ambos frontends comparten comprobador/AST.
+
+C admite EVAL, IF/ELSE/ENDIF, DOW/DOU/ENDDO, LEAVE/ITER y RETURN sin valor, con
+operandos/opciones acotados. Rechaza D/H/F/I/O/P tradicionales, indicadores/ciclo,
+factor1, extenders, continuaciones C, directivas, código después de80, SQL/DCL-F
+(o sus flags combinados), tabs/controles y construcciones restantes. D tradicional
+requiere detalle semántico aún no acreditado por las referencias IBM bloqueadas;
+no se lo acepta por aproximación. No representa RPG fijo/IBM general.
+
+```sh
+cargo run --manifest-path rpg_frontend/Cargo.toml --offline --bin rpg-check -- \
+  --fixed < rpg_frontend/examples/column_records.rpgle
+cargo test --manifest-path rpg_frontend/native_example/Cargo.toml --offline --test columns
+```
+
+El fuente de columnas se genera/compila de verdad y produce los mismos registros,
+dos páginas DSPF/PRTF y NET9999999899000000.21 del ejemplo libre. No integra el
+compilador instalado, catálogo/CALL, SQL, jobs/historial/spool ni F09.

@@ -96,3 +96,10 @@ pub mod record_files {
 pub mod sql_records {
     include!(concat!(env!("OUT_DIR"), "/sql_records.rs"));
 }
+
+pub mod column_records {
+    include!(concat!(env!("OUT_DIR"), "/column_records.rs"));
+}
+pub mod column_control {
+    include!(concat!(env!("OUT_DIR"), "/column_control.rs"));
+}

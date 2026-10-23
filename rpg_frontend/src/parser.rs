@@ -19,8 +19,18 @@ pub(crate) fn parse_sql_input(source: &str) -> Result<Program, Diagnostic> {
     parse_options(source, true, true)
 }
 fn parse_options(source: &str, allow_sql: bool, allow_input: bool) -> Result<Program, Diagnostic> {
+    parse_tokens(lex(source)?, allow_sql, allow_input)
+}
+pub(crate) fn parse_fixed(source: &str) -> Result<Program, Diagnostic> {
+    parse_tokens(crate::fixed::lex(source)?, false, false)
+}
+fn parse_tokens(
+    tokens: Vec<Token>,
+    allow_sql: bool,
+    allow_input: bool,
+) -> Result<Program, Diagnostic> {
     let mut p = Parser {
-        tokens: lex(source)?,
+        tokens,
         at: 0,
         symbols: BTreeMap::new(),
         files: BTreeMap::new(),
