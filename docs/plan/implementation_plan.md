@@ -1,17 +1,16 @@
 # Linux/400: plan maestro de implementación waterfall
 
-Fecha de revisión: 2026-10-02. Estado: propuesta de línea base; los gates de este plan aún no están certificados.
+Fecha de línea base: 2026-10-02; ampliación explícita de requisitos: 2026-10-23. Los gates de este plan aún no están certificados.
 
-Decisión2026-10-19: [D04D](../architecture/D04D-db2-optional.md) mantiene
-PostgreSQL como backend actual. Db2 Community es una posibilidad futura
-opcional; su propuesta histórica no añade un requisito ni una migración al
-alcance obligatorio de este plan.
+[R16/R17 y A12/A13](client-compatibility-requirements-20261023.md) agregan como condiciones obligatorias el 100% de la extensión oficial Code for IBM i y TN5250 real sobre TCP/IP sin winax/SNA/APPC. Reemplazan las exclusiones históricas incompatibles con estos dos requisitos, sin autorizar SLS/TIMI ni cambiar accesos/seguridad o el circuito F09 detenido.
+
+PostgreSQL es el backend actual. Db2 Community queda como objetivo pendiente conforme a la instrucción vigente, sin suponer opcionalidad a partir de [D04D histórico](../architecture/D04D-db2-optional.md). R16 añade además contratos de Db2 **for i** consumidos por la extensión: ni PostgreSQL ni Db2 Community/LUW los satisfacen automáticamente; la decisión de arquitectura y validación sigue abierta.
 
 ## 1. Objetivo y criterio de producto terminado
 
 Construir una distribución Linux cuyo modo habitual de trabajar sea reconocible para un operador, administrador y programador de AS/400: ingreso al sistema, menús, comandos, bibliotecas, programas, archivos, base de datos, trabajos, mensajes, spool y mantenimiento integrados. La shell queda para desarrollo interno y rescate excepcional. La pantalla verde es una parte de esa experiencia; también deben coincidir sus reglas de operación y sus resultados.
 
-Decisión explícita de Andrés (2026-10-10 14:25 UTC): no se exige compatibilidad binaria ni interoperabilidad IBM como requisito; se priorizan forma de trabajo, look and feel y UX coherentes. El usuario no debe necesitar conocer Linux ni ver sus detalles en flujos normales; los fallos se informan y el diagnóstico técnico queda disponible para administración autorizada. No se requiere ejecutar binarios IBM ni importar aplicaciones sin adaptación. Sí se requiere que una persona familiarizada con AS/400 pueda realizar el trabajo cotidiano con conceptos, nombres, navegación y secuencias conocidas, sin aprender administración Linux para completar los procedimientos soportados.
+Decisión histórica de Andrés (2026-10-10 14:25 UTC), ampliada por R16/R17 el 23/10/2026: no se exige compatibilidad binaria IBM; la antigua exclusión de interoperabilidad deja de aplicar a los contratos requeridos por Code for IBM i/TN5250; se priorizan forma de trabajo, look and feel y UX coherentes. El usuario no debe necesitar conocer Linux ni ver sus detalles en flujos normales; los fallos se informan y el diagnóstico técnico queda disponible para administración autorizada. No se requiere ejecutar binarios IBM ni importar aplicaciones sin adaptación. Sí se requiere que una persona familiarizada con AS/400 pueda realizar el trabajo cotidiano con conceptos, nombres, navegación y secuencias conocidas, sin aprender administración Linux para completar los procedimientos soportados.
 
 El producto se considerará logrado cuando pueda instalarse en una máquina vacía y operar una aplicación de negocio multiusuario completa: desarrollarla en CL/RPG/COBOL/C y SQL dentro del ambiente, usar pantallas y reportes definidos por la aplicación, ejecutar cierres batch, administrar permisos, diagnosticar fallos, respaldar, recuperar, actualizar y reiniciar conservando la consistencia de los datos.
 
@@ -44,10 +43,12 @@ Los identificadores siguientes son estables. F01 descompone cada familia en requ
 | R13 | Guardar/restaurar objetos, bibliotecas y sistema, copia consistente con actividad controlada, validación, restauración selectiva y recuperación en otra máquina. | F09, F10 | A09 |
 | R14 | Mantenimiento firmado, PTFs, dependencias, precheck, aplicación, inventario, migraciones, reversión o recuperación documentada y rescate. | F09, F10 | A10 |
 | R15 | Distribución instalable, IPL, persistencia, actualización, soporte, documentación y perfiles `dev`, `degraded`, `full` observables. | F10, F13 | A01, A10, A11 |
+| R16 | Linux/400 sólo es funcional cuando VS Code con la extensión oficial `HalcyonTechLtd.code-for-ibmi` cubre el **100%** de su funcionalidad contra Linux/400. Referencia versionada, inventario completo, dependencias y evidencia real; sin reducir a un subconjunto o mocks. | F01–F03, F04, F07, F08, F10–F13 | A12 |
+| R17 | Implementar **TN5250 real sobre TCP/IP**, sin winax/SNA/APPC, con negociación Telnet y flujo de datos 5250 e interoperabilidad de cliente real; la TUI por SSH no basta. | F01–F03, F04, F07, F08, F10–F13 | A13 |
 
 ### 2.2 Contrato mínimo de lenguajes y aplicaciones
 
-Se preserva el modelo de programación, sin prometer compatibilidad general de fuentes IBM. La lista exacta de sentencias, operaciones, APIs y palabras clave se congela en F01; los elementos no soportados deben diagnosticarse con ubicación y explicación.
+Se preserva el modelo de programación, sin prometer compatibilidad general de fuentes IBM. Este límite no permite omitir acciones/lenguajes/contratos exigidos por el 100% de R16: las 32 acciones default y 10 plantillas locales inventariadas necesitan fixtures positivas y diagnóstico real; devolver siempre «no soportado» no acepta esa funcionalidad. La lista exacta de sentencias, operaciones, APIs y palabras clave se congela en F01; los elementos no soportados deben diagnosticarse con ubicación y explicación.
 
 | Lenguaje o definición | Mínimo del producto objetivo |
 | --- | --- |
@@ -64,9 +65,9 @@ Un ejemplo trivial que imprime texto no valida un lenguaje. Cada uno debe partic
 ### 2.3 Límites y diferencias admitidas
 
 - Linux conserva su kernel, procesos, memoria virtual, drivers y sistema de archivos. No se implementan TIMI, almacenamiento de nivel único ni compatibilidad binaria IBM i.
-- No se exige compatibilidad general EBCDIC, protocolos SNA, todo RPG histórico ni todos los comandos/APIs IBM. Encoding, ordenamiento, fechas y conversión de datos tendrán contratos explícitos.
+- No se exige SNA/APPC ni winax, todo RPG histórico ni compatibilidad IBM fuera de las obligaciones explícitas. **Sí se requieren** encodings/EBCDIC, comandos/APIs y semánticas que necesiten R16/R17; no quedan globalmente excluidos. Encoding, ordenamiento, fechas y conversión de datos tendrán contratos explícitos y pruebas interoperables.
 - La referencia operacional es AS/400/IBM i de pantalla verde; IBM i 7.6 documenta la semántica elegida. Las diferencias históricas relevantes se registran por requisito.
-- Se exige comportamiento de terminal familiar; un servidor TN5250 compatible con clientes IBM no es condición de cierre. Consola y acceso remoto seguro deben cubrir los mismos procedimientos y teclas.
+- Se exige comportamiento de terminal familiar **y servidor TN5250 real TCP/IP (R17/A13)**. La TUI SSH es un canal distinto. El 100% de Code for IBM i (R16/A12) y su terminal real también son condiciones de funcionalidad; transporte seguro/autenticación requieren diseño y aprobación específicos antes de cambiar acceso.
 - Alta disponibilidad entre nodos, particionamiento equivalente a LPAR, cinta/ópticos y periféricos IBM específicos quedan como ampliaciones posteriores. No se posterga la recuperación de un nodo.
 - No se requiere DAX/PMEM/CXL, un fork permanente del kernel ni una cuenta de nube. Backup local y operación sin Internet son obligatorios.
 - Rutas Linux, ejecutables nativos y motores de terceros pueden sostener el sistema. Deben quedar integrados detrás de los contratos de objetos, jobs, autoridad y comandos.
@@ -124,7 +125,7 @@ La dependencia es `G00 → G01 → … → G13`. Cada gate requiere todos los an
 - Registro mínimo de gate: versión/commit y diff del árbol probado, perfil/hardware, requisitos cubiertos, pruebas y resultados, artefactos, defectos abiertos, decisión, fecha y responsables.
 - Estados de fase: pendiente, en ejecución, en verificación, aceptada o reabierta. El estado inicial de todas las fases nuevas es pendiente; no se hereda un porcentaje de avance.
 - No cierra un gate con pérdida de datos, escalada de autoridad, inconsistencia transaccional, recuperación fallida o incumplimiento de un requisito obligatorio. Defectos menores sólo con impacto, responsable y fecha de resolución; no pueden ocultar una capacidad ausente.
-- Un cambio de alcance registra motivo, requisitos afectados, impacto en datos/ABI/comandos, costo, plazo y gates que deben repetirse. Quitar una familia R01–R15 cambia el objetivo y requiere una decisión explícita de producto.
+- Un cambio de alcance registra motivo, requisitos afectados, impacto en datos/ABI/comandos, costo, plazo y gates que deben repetirse. Quitar una familia R01–R17 cambia el objetivo y requiere una decisión explícita de producto.
 - F03 construye la WBS estimada por paquete, con esfuerzo optimista/probable/pesimista, capacidad real del equipo y reserva por riesgos. No se fijan fechas confiables antes de resolver motor de datos, compiladores y distribución.
 - No usar cantidad de archivos, pantallas o comandos como porcentaje de producto. Medir requisitos aceptados y escenarios completos.
 
@@ -152,6 +153,8 @@ F02 cierra cada decisión en un ADR con alternativas, prueba, selección, consec
 | D08: terminal y archivos externos | Consola local/remota, modelo DSPF/PRTF, subfiles, teclas/ayuda y automatización de terminal; nombres y opciones Linux/400 frente a IBM. Prototipo de formulario y subfile conducidos por un programa. |
 | D09: distribución y mantenimiento | Evaluar base Alpine existente, libc/toolchains, init, arquitectura inicial, kernel, eBPF, ZFS y formatos de paquetes. Prototipo mínimo de instalación/arranque/persistencia/recuperación. Inventario de licencias y redistribución de componentes. |
 | D10: durabilidad y recuperación | Límites transaccionales entre metadata, DB, jobs y spool; backup consistente, journal, checkpoints, versiones de datos/ABI, migraciones y política de downgrade. No confundir WAL del motor, journal visible y auditoría de seguridad. |
+| D11: interoperabilidad Code for IBM i (R16) | Resolver endpoint SSH exec/SFTP/PASE y autoridad frente al perfil interactivo restringido; QSYS/IFS/CCSID, Mapepire/JDBC/servicios Db2 for i, CL/toolchains/diagnósticos y debug. Fijar versión oficial e inventario semántico completo; A12 exige 100% real, no una fachada de respuestas ni un subconjunto. Cambios de acceso/licencias/seguridad requieren aprobación específica. |
+| D12: TN5250 TCP/IP (R17) | Definir codec Telnet/TN, modelo de pantalla/campos/AIDs, encodings/capacidades y sesión; interoperar con cliente real y el lanzado por Code for IBM i. TLS/auth/listeners separados de protocolo y sujetos a diseño/aprobación; sin winax/SNA/APPC, SLS/TIMI o rutas equivalentes F09. |
 
 El código de prototipo sólo entra al producto después de pasar los criterios del diseño. Si una prueba esencial falla, se cambia la solución y se repite G02 antes de multiplicar funcionalidades sobre ella.
 
@@ -173,7 +176,7 @@ Las entradas y responsables de cada fase son los de la tabla anterior. Las prueb
 
 **Entregables:** inventario técnico, matriz de madurez revisada, mapa de datos/interfaces, resultados iniciales y lista de reutilización/adaptación/reemplazo con evidencia.
 
-**G00:** cada familia R01–R15 tiene evidencia o ausencia explícita; ningún cierre previo depende únicamente de documentación, mocks o presencia de tipos. Los riesgos estructurales tienen dueño.
+**G00:** cada familia R01–R17 tiene evidencia o ausencia explícita; ningún cierre previo depende únicamente de documentación, mocks o presencia de tipos. Los riesgos estructurales tienen dueño.
 
 ### F01 — Requisitos y especificación de experiencia
 
@@ -183,7 +186,7 @@ Las entradas y responsables de cada fase son los de la tabla anterior. Las prueb
 
 - Definir tareas y permisos de operador, administrador de seguridad, programador, usuario de aplicación y soporte.
 - Especificar menús, pantallas, teclas, ayudas, mensajes, secuencias de recuperación y vocabulario; distinguir uso tradicional y extensiones Linux/400.
-- Descomponer R01–R15, cerrar subconjuntos de lenguajes/DDS/SQL/comandos y casos explícitamente no soportados.
+- Descomponer R01–R17, cerrar subconjuntos de lenguajes/DDS/SQL/comandos y casos explícitamente no soportados.
 - Especificar la aplicación de aceptación de ventas/inventario de la sección 8 antes de desarrollar sus capacidades.
 - Acordar hardware, carga, tiempos, persistencia, seguridad, objetivos de recuperación y fidelidad de las secciones 7/8.
 - Reconciliar KERNEL, PROJECT, README y documentación operativa con la meta completa; conservar las notas históricas como tales.
@@ -233,7 +236,7 @@ Las entradas y responsables de cada fase son los de la tabla anterior. Las prueb
 - Implementar el catálogo y bootstrap idempotente; bibliotecas del sistema/usuario, identidad por tipo, metadata, dependencias y operaciones de objetos.
 - Resolver `LIB/OBJ`, `*LIBL`, `*CURLIB`, `*ALL`, `*ALLUSR` y contexto heredado; implementar `QTEMP` aislado, su vida útil y limpieza al terminar el job.
 - Completar autenticación, credenciales, bloqueo/cambio de contraseña, grupos, perfiles iniciales, menú/programa inicial y cierre de sesión.
-- Template implementado, ocho fixtures PTY y E2E OpenSSH/TUI real offline (23 comprobaciones) verificados; login posterior de perfil/runtime, integración ISO y deployment SSH pendientes. Requisito explícito (Andrés, 2026-10-10 14:26 UTC): SSH entra directamente a la terminal del producto, con experiencia tipo5250 sin exigir interoperabilidad5250. Exit/fallo nunca devuelve bash/sh; cierra conexión o permanece en flujo del producto. Diseñar identidad/sesión y política de administración/mantenimiento explícita antes de aplicar configuración: no implica autorización de cambiar sshd, shells, permisos o accesos reales ni crear entradas alternativas.
+- Template implementado, ocho fixtures PTY y E2E OpenSSH/TUI real offline (23 comprobaciones) verificados; login posterior de perfil/runtime, integración ISO y deployment SSH pendientes. Requisito explícito (Andrés, 2026-10-10 14:26 UTC): SSH entra directamente a la terminal del producto, con experiencia tipo5250; la exclusión histórica de interoperabilidad5250 queda reemplazada por R17 (23/10/2026). El contrato SSH interactivo sigue vigente; R16 requiere diseñar/aprobar un canal de desarrollo exec/SFTP sin relajar éste automáticamente. Exit/fallo nunca devuelve bash/sh; cierra conexión o permanece en flujo del producto. Diseñar identidad/sesión y política de administración/mantenimiento explícita antes de aplicar configuración: no implica autorización de cambiar sshd, shells, permisos o accesos reales ni crear entradas alternativas.
 - Completar `CRT/CHG/DLT/DSP/WRKUSRPRF`, ownership, `GRTOBJAUT`, `RVKOBJAUT`, `DSPOBJAUT`, `CHKOBJAUT` y `*AUTL`; especificar `*ALLOBJ`, `*SECADM`, `*JOBCTL`, `*SPLCTL`, `*SAVSYS`, `*SERVICE`, `*AUDIT` y `*IOSYSCFG` con sus límites, sin tratarlas como sinónimos de root.
 - Implementar el evaluador único de autoridad; acceso por biblioteca, objeto y operación, precedencia de grants/denegaciones y autoridad adoptada sólo bajo contrato explícito y verificable.
 - Unificar invocación de comandos, metadata `*CMD`, validación, mensajes estructurados y auditoría. F4 y ayuda usan el mismo catálogo.
@@ -307,10 +310,11 @@ MSGF/colas/destinos generales de escape y aceptación G05/A06 siguen abiertos.
 - Implementar DDS DSPF y PRTF, comandos de creación, formatos, campos protegidos/editables, teclas, indicadores, subfiles, errores de validación y paginación. Las pantallas las conduce el programa, no una pantalla Rust creada para cada demo.
 - Integrar compilación desde miembros, listados en spool, referencias cruzadas, diagnóstico con línea/columna, depuración con breakpoints/paso/variables y autoridad correspondiente.
 - Construir la aplicación de aceptación: transacciones de negocio, menú/pantallas, reportes, jobs CL y módulos RPG/COBOL/C, con fuentes y datos de prueba incluidos.
+- Cerrar las brechas R16 de la extensión oficial completa (SSH/SFTP/PASE/Mapepire/Db2 for i/CL/IFS/QSYS/CCSID/debug/deploy) y R17 de Telnet/TN5250/cliente real, con arquitectura y autorizaciones de acceso definidas. No sustituirlos por componentes locales ni reimplementar la operación F09 excluida.
 
 **Entregables:** toolchains instalables, runtime de pantallas/reportes, entorno de desarrollo, catálogo de diferencias de lenguajes y aplicación demostradora completa.
 
-**G07:** un programador crea, compila, depura y ejecuta la aplicación desde fuentes catalogadas sin shell. Hay llamadas entre lenguajes, SQL y acceso nativo sobre el mismo PF, errores capturados por CL, subfiles y reporte PRTF en spool. Un error de compilación conserva el programa anterior utilizable y produce diagnóstico navegable.
+**G07:** un programador crea, compila, depura y ejecuta la aplicación desde fuentes catalogadas sin shell. El cierre también requiere las capacidades de desarrollo R16 y pantalla/terminal R17 verificables; A12/A13 completos siguen siendo condiciones de G11–G13. Hay llamadas entre lenguajes, SQL y acceso nativo sobre el mismo PF, errores capturados por CL, subfiles y reporte PRTF en spool. Un error de compilación conserva el programa anterior utilizable y produce diagnóstico navegable.
 
 ### F08 — Experiencia de operación y administración integral
 
@@ -377,14 +381,14 @@ MSGF/colas/destinos generales de escape y aceptación G05/A06 siguen abiertos.
 
 **Trabajo:**
 
-- Ejecutar A01–A11 sobre el mismo candidato, por operador, administrador y programador que no hayan implementado esos recorridos.
+- Ejecutar A01–A13 sobre el mismo candidato, por operador, administrador y programador que no hayan implementado esos recorridos.
 - Medir autonomía, reconocimiento de conceptos/teclas, pasos inesperados, errores y consultas de ayuda; recoger diferencias que obligan a pensar como administrador Linux.
 - Probar una jornada normal y una jornada con fallos: job bloqueado, permiso denegado, error de aplicación, pérdida de datos recuperable y mantenimiento fallido.
 - Corregir defectos y repetir las pruebas afectadas; un cambio de contrato vuelve al gate de diseño correspondiente.
 
 **Entregables:** actas de aceptación por rol, métricas de fidelidad, manual de diferencias y aceptación explícita del objetivo.
 
-**G12:** todos los recorridos críticos se completan sin shell; se alcanza la autonomía acordada; los usuarios de referencia reconocen el modo de trabajo y no encuentran huecos funcionales obligatorios. La apariencia visual sola no permite aprobar.
+**G12:** A12 acredita el **100%** de la extensión oficial real y A13 interoperabilidad **TN5250 TCP/IP real**, además de A01–A11. Sin ellos Linux/400 no se declara funcional. Todos los recorridos críticos de operación se completan sin shell; se alcanza la autonomía acordada; los usuarios de referencia reconocen el modo de trabajo y no encuentran huecos funcionales obligatorios. La apariencia visual sola no permite aprobar.
 
 ### F13 — Release y operación sostenida
 
@@ -398,7 +402,7 @@ MSGF/colas/destinos generales de escape y aceptación G05/A06 siguen abiertos.
 
 **Entregables:** distribución soportable, evidencia de aceptación, documentación y transferencia a operación.
 
-**G13:** un operador distinto del equipo constructor instala, ejecuta los procedimientos y recupera el sistema usando sólo la entrega publicada. Se declara logrado el objetivo con sus subconjuntos y diferencias documentados; las ampliaciones futuras no sustituyen obligaciones pendientes.
+**G13:** un operador distinto del equipo constructor instala, ejecuta los procedimientos y recupera el sistema usando sólo la entrega publicada. Mantiene A12/R16 al 100% con la versión oficial fijada y A13/R17 con cliente TN5250 real; ninguna etiqueta V1/V2, subconjunto de lenguajes o prueba sintética rebaja estos requisitos. Se declara logrado el objetivo con sus subconjuntos y diferencias documentados; las ampliaciones futuras no sustituyen obligaciones pendientes.
 
 ## 7. Calidad, perfiles y verificación
 
@@ -482,6 +486,8 @@ El reparto mínimo prueba integración: CL controla compilación/ejecución/cier
 | A09 | Guardar bajo carga consistente, borrar un objeto de prueba, restaurarlo selectivamente y comparar. Corromper una copia y comprobar rechazo. Recuperar en máquina limpia y validar journal, datos, autoridades y recursos dependientes. |
 | A10 | Cargar/aplicar PTF válido, rechazar firma/requisito inválido, interrumpir apply, recuperar o revertir y reiniciar. Migrar una versión anterior, probar la política de vuelta atrás y verificar inventario/servicios/datos. |
 | A11 | Operar una jornada usando estado del sistema, mensajes, valores, almacenamiento, servicios, soporte y apagado. Repetir recorridos críticos en perfiles certificados; fallos de capacidad se muestran con causa y acción de recuperación. |
+| A12 | Ejecutar el **100% de las funciones de Code for IBM i oficial** con VS Code real contra Linux/400: todos los comandos, providers, configuraciones, acciones, APIs, deployment, debug y terminal en sus modos/condiciones, verificando UI y estado remoto independiente. Referencia/inventario versionados y cierre semántico/runtime; sin mocks, features omitidas o sólo tests en proceso. Véase [R16 y matriz](client-compatibility-requirements-20261023.md). |
+| A13 | Cliente TN5250 real conecta por TCP/IP, negocia Telnet/BINARY/EOR/TTYPE y opera flujo de datos 5250, campos/teclas/modelos/encoding/sesión/aplicación; también desde el cliente lanzado por Code for IBM i. Captura de protocolo y resultados, sin winax/SNA/APPC ni sustitución por TUI SSH. [Contrato y matriz](../architecture/TN5250-requirement-and-gaps.md). |
 
 F11 verifica automáticamente donde sea posible y F12 repite desde la experiencia humana. Se conservan sesiones/logs y comparaciones de datos, no sólo capturas de pantalla. Los porcentajes de autonomía no excusan el fracaso de ningún recorrido crítico.
 
@@ -540,6 +546,9 @@ Referencias consultadas para esta revisión; la trazabilidad detallada se comple
 | Respaldo operacional | [GO SAVE menu options — IBM i 7.6](https://www.ibm.com/docs/en/i/7.6?topic=command-go-save-menu-options) | R13; alcance y condiciones de los procedimientos de guardado. |
 | Instalación y actualización | [Installing, upgrading, or deleting IBM i and related software — 7.6, PDF](https://www.ibm.com/docs/en/ssw_ibm_i_76/pdf/sc415120.pdf) | R14/R15; ciclo de mantenimiento e instalación integrada. |
 | Correcciones/PTFs | [Recommended fixes — IBM Support](https://www.ibm.com/support/pages/ibm-i-support-recommended-fixes) | R14; inventario y organización del mantenimiento, no paquetes binarios para Linux/400. |
+
+| Cliente oficial IDE | [Code for IBM i3.0.13, commit371833c](https://github.com/codefori/vscode-ibmi/tree/371833c4322563f109beb7003ad96aa32127f48f) | R16/A12; [pin, inventario, brechas y criterio100%](client-compatibility-requirements-20261023.md). |
+| TN5250 TCP/IP | [RFC1205](https://www.rfc-editor.org/rfc/rfc1205.html), [RFC4777](https://www.rfc-editor.org/rfc/rfc4777.html) y [contrato/manual de flujo5250](../architecture/TN5250-requirement-and-gaps.md) | R17/A13; negociación Telnet y datos5250 con cliente real, sin winax/SNA/APPC. |
 
 Progreso F05/R05 D05AE (2026-10-11): causas de interrupción separadas, procesos
 acotados y recuperación terminal comprobados; timeout cliente/sesión distinguido

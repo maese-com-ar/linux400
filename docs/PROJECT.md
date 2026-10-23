@@ -1,3 +1,26 @@
+## D07CA — requisitos obligatorios de cliente y TN5250, 23/10/2026
+
+Base publicada `847050209b167dcf31e1cf28492b09b297adc5fa` (D07BZ).
+[R16/R17 y A12/A13](plan/client-compatibility-requirements-20261023.md) incorporan dos instrucciones explícitas:
+**100% de la extensión oficial Code for IBM i** contra Linux/400 y **TN5250
+real sobre TCP/IP sin winax/SNA/APPC**. Ambos condicionan funcionalidad/G12/G13;
+reemplazan las exclusiones históricas incompatibles, sin rebajar el 100% a un
+subconjunto. Referencia oficial 3.0.13/`371833c4322563f109beb7003ad96aa32127f48f`,
+VSIX y Mapepire verificados por digest/manifiesto, sin instalar ni ejecutar.
+Inventario completo del manifiesto (150 comandos/32 acciones), índice de fuente,
+dependencias/servicios, brechas y pruebas A12/A13 trazados y regenerables.
+2.096 filas estructurales **no son porcentaje funcional**; cierre semántico/runtime
+pendiente. A12/A13 reales **NOT_EXECUTED**; TN5250 no implementado.
+
+Decisiones abiertas propias: SSH exec/SFTP requerido vs perfil interactivo que
+lo rechaza; Mapepire/JDBC/servicios **Db2 for i** distintos de PG o Db2 LUW;
+IFS/QSYS/CCSID, toolchains/debug y servidor/codec TN. Db2 objetivo pendiente,
+no supuesto opcional. TLS/auth/puertos/licencias/acceso requieren aprobación
+específica antes de activación. No se cambió seguridad ni abrió servicios.
+F09/cinco archivos intactos sin equivalente; SLS/TIMI excluidos. A01–A11,
+aceptación instalada/ISO/full y R08/G07 generales siguen abiertos. Trabajo sólo
+Cloud, misma WIP/PR17 draft/develop, sin editar PR/merge/tags/Actions/backups.
+
 [D07BZ](architecture/D07BZ-build-source-navigation.md) cierra navegación multifuente
 con snapshots/revisión y asociación verificable de inputs/outputs explícitos:
 L400BUILD1/SHA256, verificación completa antes de salto/vuelta, CLI y Frame real.

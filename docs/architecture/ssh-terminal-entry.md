@@ -1,5 +1,7 @@
 # Entrada SSH a la terminal Linux/400
 
+Actualización 23/10/2026: [R16/R17](../plan/client-compatibility-requirements-20261023.md) exigen 100% de Code for IBM i oficial y **TN5250 TCP/IP real**. La antigua exclusión de interoperabilidad no aplica a esos requisitos. Este documento describe el **perfil SSH interactivo existente**: su rechazo de exec/SFTP/shell sigue vigente. La extensión requiere esos canales y un cliente tn5250 remoto; hay una brecha de arquitectura/acceso que exige decisión y aprobación explícitas. No se relaja esta política ni se habilitan servicios por registrar el requisito. La evidencia SSH/TUI siguiente no prueba TN5250.
+
 Decisión de Andrés, 2026-10-10T14:26:51.868Z: experiencia tipo5250 por SSH,
 sin compatibilidad/interoperabilidad IBM ni salida a bash/sh en el flujo normal.
 
