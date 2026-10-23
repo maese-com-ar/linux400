@@ -1,5 +1,6 @@
+use l400_format_bindings::{Kind, RecordBinding};
 use l400_rpg_frontend::Program;
-use std::{env, fs, path::PathBuf};
+use std::{env, fs, path::PathBuf, process::Command};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").ok_or("Missing manifest directory")?);
@@ -22,10 +23,75 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ] {
         println!("cargo:rerun-if-changed={}", source.display());
         let program = Program::compile(&fs::read_to_string(source)?)?;
-        fs::write(
-            output.join(format!("{name}.rs")),
-            program.emit_rust_module()?,
-        )?;
+        let module = if matches!(name, "records" | "arithmetic" | "empty") {
+            let prefix = match name {
+                "records" => "ordline",
+                "arithmetic" => "ordmath",
+                _ => "ordempty",
+            };
+            fs::write(
+                output.join(format!("{prefix}.h")),
+                program.c_header(prefix)?,
+            )?;
+            program.emit_c_module(prefix)?
+        } else {
+            program.emit_rust_module()?
+        };
+        fs::write(output.join(format!("{name}.rs")), module)?;
     }
+    for (name, kind, format, source) in [
+        (
+            "orditem",
+            Kind::Display,
+            "ITEM",
+            root.join("../../examples/order_entry_memory/display.dds"),
+        ),
+        (
+            "orddetail",
+            Kind::Printer,
+            "DETAIL",
+            root.join("../../examples/order_entry_memory/report.dds"),
+        ),
+    ] {
+        println!("cargo:rerun-if-changed={}", source.display());
+        let binding = RecordBinding::compile(kind, &fs::read_to_string(source)?, format)?;
+        fs::write(output.join(format!("{name}.h")), binding.c_header(name)?)?;
+    }
+    let source = root.join("tests/native_call.c");
+    for path in [
+        &source,
+        &root.join("../include/l400_rpg_v1.h"),
+        &root.join("../../format_bindings/include/l400_format_v1.h"),
+    ] {
+        println!("cargo:rerun-if-changed={}", path.display());
+    }
+    println!("cargo:rerun-if-env-changed=CC");
+    println!("cargo:rerun-if-env-changed=AR");
+    let object = output.join("native_call.o");
+    let status = Command::new(env::var_os("CC").unwrap_or_else(|| "cc".into()))
+        .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-c"])
+        .arg(&source)
+        .arg("-I")
+        .arg(&output)
+        .arg("-I")
+        .arg(root.join("../include"))
+        .arg("-I")
+        .arg(root.join("../../format_bindings/include"))
+        .arg("-o")
+        .arg(&object)
+        .status()?;
+    if !status.success() {
+        return Err("C ABI fixture compilation failed".into());
+    }
+    let status = Command::new(env::var_os("AR").unwrap_or_else(|| "ar".into()))
+        .arg("crs")
+        .arg(output.join("libl400_rpg_c_fixture.a"))
+        .arg(object)
+        .status()?;
+    if !status.success() {
+        return Err("C ABI fixture archive failed".into());
+    }
+    println!("cargo:rustc-link-search=native={}", output.display());
+    println!("cargo:rustc-link-lib=static=l400_rpg_c_fixture");
     Ok(())
 }

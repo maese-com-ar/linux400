@@ -1,5 +1,6 @@
 //! Runtime support for generated native Rust modules. No source/AST evaluation.
 //! This is a versioned Rust module contract, not a stable C/ILE ABI.
+pub mod c;
 use crate::{
     Diagnostic, Execution, Number, Program, RecordAdapter, Span, Symbol, Type, Value, fail,
     normalize, runtime,
@@ -58,10 +59,14 @@ pub struct Structure<'a> {
 type Entry = fn(Frame) -> Result<Execution, Diagnostic>;
 #[derive(Debug, Clone)]
 pub struct NativeProgram {
-    layout: Program,
+    pub(crate) layout: Program,
     entry: Entry,
 }
 impl NativeProgram {
+    /// Full structural signature for the optional version 1 C argument bridge.
+    pub fn c_contract(&self) -> String {
+        crate::c_backend::contract(&self.layout)
+    }
     /// Build validated static declarations, without parsing source or an AST body.
     pub fn new(
         fields: &[Field<'_>],

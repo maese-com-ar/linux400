@@ -1,5 +1,34 @@
 # Punto de reanudación
 
+## D07AU — ABI de argumentos C/RPG en proceso, 23/10/2026
+
+Base `4a2a173d8f6833d8bd512066b50a29ec3d731701`, mismo Cloud. Se elige primero
+la dependencia entre lenguajes del backend nativo: [D07AU](../architecture/D07AU-rpg-c-abi.md)
+añade export C y header/CLI desde el frontend RPG real, schema completo por IDs
+de variables y texto tipado exacto CHAR/PACKED/IND. No es firma DCL-PI o ABI ILE.
+Inputs omitidos usan defaults; resultados se validan juntos antes de escribir
+buffers/length. Errores no dejan salidas parciales. Alias de datos in/out probado.
+
+Caller C11 con -Wall -Wextra -Werror -pedantic enlazado a las funciones RPG
+generadas. Produce 934 bytes de buffers L400TXT1 reales: SDK los decodifica y los
+modelos DSPF/PRTF muestran dos páginas y NET9999999899000000.21. Driver C separado
+también enlazó la staticlib y ejecutó los exports. PASS: 30 tests Rust (4 nuevos,
+26 regresiones), 88 asserts C, CLI/API idénticos, Clippy all-targets -D warnings
+y formato. Corregido comentario C que -Werror rechazaba inicialmente.
+
+Contrato sólo local C del mismo target/arquitectura. No SQL NULL/indicador NULL:
+IND de RPG es booleano. SQL embebido continúa pendiente de análisis, variables
+host con nulabilidad/direcciones, cursores, SQLSTATE y transacciones con backend
+real. Resto de RPG/procedimientos/llamadas en sentido inverso, catálogo instalado
+y ABI general siguen abiertos. No se inventa compatibilidad IBM ni motor SQL.
+
+Sin ejecución de servicio/CALL/jobs/historial/spool instalado o pruebas de fallo.
+Cinco archivos F09 intactos, sin reintento o equivalente a la operación denegada.
+Libxml212/209 COBOL heredado sigue sin resolver; XML no validado y ninguna
+biblioteca del host modificada. Sin ISO/full/ARM64/release, nuevos backups,
+ediciones PR, merge/tags o CI externo. Publicar tanda probada a WIP existente y
+verificar SHA; limpiar sólo su target regenerable después de conservar evidencia.
+
 ## D07AT — Backend nativo RPG-FREE1, 23/10/2026
 
 Base `a4102b76d45b3ecb33420028b067a36d27ac7539`, mismo Cloud. Se elige el backend

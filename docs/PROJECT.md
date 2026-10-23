@@ -1,3 +1,11 @@
+[D07AU](architecture/D07AU-rpg-c-abi.md) añade llamada C a RPG nativo por
+argumentos de texto tipados, contrato estructural completo y salidas por
+referencia sin cambios parciales ante errores. El caller C real genera 934 bytes
+de registros que SDK/DSPF/PRTF muestran en dos páginas con NET9999999899000000.21.
+PASS: 30 tests Rust, 88 asserts C, consumidor C enlazado con staticlib, CLI,
+Clippy y formato. ABI local v1, no DCL-PI/ILE/CALL instalado o SQL embebido.
+NULL/cursores/transacciones SQL siguen por definir/implementar; F09 intacto.
+
 [D07AT](architecture/D07AT-rpg-native-backend.md) compila RPG-FREE1 mediante un
 backend Rust con locales tipadas y control de flujo nativo, sin interpretar el
 AST durante la función generada. El ejemplo enlazado transforma buffers reales

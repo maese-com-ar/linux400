@@ -3,8 +3,9 @@
 `l400-rpg-frontend` compila el perfil explícito RPG-FREE1 a un AST tipado y lo
 evalúa en memoria. Incluye declaraciones CHAR/PACKED/IND, estructuras QUALIFIED,
 INZ literal, asignaciones, cálculo decimal exacto y condiciones. Su backend Rust
-emite funciones que Cargo compila a código nativo; no registra programas en
-Linux/400 ni implementa todavía una ABI C/ILE o un *PGM instalado.
+emite funciones que Cargo compila a código nativo. El adaptador C local v1 usa
+argumentos de texto tipado; no registra programas en Linux/400 ni implementa
+una ABI IBM/ILE o un *PGM instalado.
 
 ```sh
 cargo test --manifest-path rpg_frontend/Cargo.toml --offline
@@ -16,6 +17,8 @@ cargo run --manifest-path rpg_frontend/Cargo.toml --offline --bin rpg-rust \
   < rpg_frontend/examples/line_amount.rpgle > /tmp/line_amount.rs
 cargo test --manifest-path rpg_frontend/native_example/Cargo.toml --offline
 cargo run --manifest-path rpg_frontend/native_example/Cargo.toml --offline
+cargo run --manifest-path rpg_frontend/Cargo.toml --offline --bin rpg-c-bindgen -- \
+  --prefix ordline --part header < rpg_frontend/examples/line_amount.rpgle
 ```
 
 El programa [.rpgle](examples/line_amount.rpgle) transforma registros DSPF/PRTF
@@ -32,3 +35,9 @@ El ejemplo nativo usa `build.rs` para generar y compilar el módulo antes de
 ejecutarlo. El cuerpo generado contiene locales tipadas y control de flujo Rust;
 no vuelve a analizar ni interpretar el AST. El informe y pantalla se producen con
 los mismos bindings/modelos reales. [Backend y límites](../docs/architecture/D07AT-rpg-native-backend.md).
+
+`Program::c_header` y `emit_c_module` generan el contrato de argumentos y export
+C del mismo fuente. [ABI local y ejemplo C](../docs/architecture/D07AU-rpg-c-abi.md):
+parámetros opcionales por ID de variable, resultados por referencia, esquema
+completo comprobado y buffers sin cambios parciales al fallar. No son parámetros
+formales DCL-PI, SQL NULL ni ejecución SQL embebida.

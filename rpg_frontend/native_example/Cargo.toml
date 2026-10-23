@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[lib]
+crate-type = ["rlib", "staticlib"]
+
 [dependencies]
 l400-rpg-frontend = { path = ".." }
 l400-format-bindings = { path = "../../format_bindings" }
@@ -13,5 +16,6 @@ l400-dspf = { path = "../../dspf_compiler" }
 
 [build-dependencies]
 l400-rpg-frontend = { path = ".." }
+l400-format-bindings = { path = "../../format_bindings" }
 
 [workspace]

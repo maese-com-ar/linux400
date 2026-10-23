@@ -1,5 +1,6 @@
 //! Typed RPG free subset: in-memory evaluation and native Rust module emission.
 //! No installed *PGM, service or I/O.
+mod c_backend;
 mod lexer;
 pub mod native;
 mod parser;
@@ -144,6 +145,14 @@ impl Program {
     /// Compile the module with this exact crate version; this does not install a *PGM.
     pub fn emit_rust_module(&self) -> Result<String, Diagnostic> {
         rust_backend::emit(self)
+    }
+    /// Generate a C11 argument contract for this exact variable layout.
+    pub fn c_header(&self, prefix: &str) -> Result<String, Diagnostic> {
+        c_backend::header(self, prefix)
+    }
+    /// Emit the native Rust module and its exported C entry point.
+    pub fn emit_c_module(&self, prefix: &str) -> Result<String, Diagnostic> {
+        c_backend::module(self, prefix)
     }
 }
 #[derive(Debug, Clone)]
