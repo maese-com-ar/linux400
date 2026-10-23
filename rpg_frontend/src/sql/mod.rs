@@ -409,6 +409,20 @@ impl SqlProgram {
         }
         .bind_file(file, structure, binding, keys)
     }
+    /// Explicit local/global record schema prototype; no SQL transaction coupling.
+    pub fn bind_file_scoped(
+        &self,
+        file: &str,
+        procedure: Option<&str>,
+        structure: &str,
+        binding: &RecordBinding,
+        keys: &[&str],
+    ) -> Result<crate::io::FileBinding, Diagnostic> {
+        crate::io::IoProgram {
+            program: self.program.clone(),
+        }
+        .bind_file_scoped(file, procedure, structure, binding, keys)
+    }
     /// Explicit SQL dispatch and record data, with one shared execution budget.
     /// No transaction couples these records to a database driver.
     pub fn execute_with_records<E>(

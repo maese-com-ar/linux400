@@ -463,6 +463,15 @@ pub(crate) fn dispatch_record(
     i: &crate::io::InputOperation,
     keys: Vec<Value>,
 ) -> Result<(), Diagnostic> {
+    if i.target_scope
+        .as_ref()
+        .is_some_and(|expected| scope.name.as_ref() != Some(expected))
+    {
+        return Err(fail(
+            i.span,
+            "Record target is not in the active procedure scope",
+        ));
+    }
     let record = if i.op.writes_record() {
         let prefix = format!(
             "{}.",
@@ -470,7 +479,7 @@ pub(crate) fn dispatch_record(
         );
         Some(
             program
-                .symbols
+                .record_symbols(i.target_scope.as_deref())?
                 .keys()
                 .filter_map(|name| {
                     name.strip_prefix(&prefix)

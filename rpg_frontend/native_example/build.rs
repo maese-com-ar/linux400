@@ -126,6 +126,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     for (name, path) in [
         ("record_input", "../examples/record_input.rpgle"),
+        (
+            "local_record_buffers",
+            "../examples/local_record_buffers.rpgle",
+        ),
         ("record_mutations", "../examples/record_mutations.rpgle"),
         ("record_edges", "fixtures/record_edges.rpgle"),
         ("record_files", "fixtures/record_files.rpgle"),
@@ -138,11 +142,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             program.emit_rust_module()?,
         )?;
     }
-    let source = root.join("../examples/sql_records.rpgle");
-    println!("cargo:rerun-if-changed={}", source.display());
-    let program =
-        l400_rpg_frontend::sql::SqlProgram::precompile_with_records(&fs::read_to_string(source)?)?;
-    fs::write(output.join("sql_records.rs"), program.emit_rust_module()?)?;
+    for (name, path) in [
+        ("sql_records", "../examples/sql_records.rpgle"),
+        ("local_record_sql", "../examples/local_record_sql.rpgle"),
+    ] {
+        let source = root.join(path);
+        println!("cargo:rerun-if-changed={}", source.display());
+        let program = l400_rpg_frontend::sql::SqlProgram::precompile_with_records(
+            &fs::read_to_string(source)?,
+        )?;
+        fs::write(
+            output.join(format!("{name}.rs")),
+            program.emit_rust_module()?,
+        )?;
+    }
     for (name, kind, format, source) in [
         (
             "orditem",

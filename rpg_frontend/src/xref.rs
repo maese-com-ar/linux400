@@ -652,7 +652,7 @@ impl Walker<'_> {
                             .target_span
                             .ok_or_else(|| fail(input.span, "Record operand position missing"))?;
                         self.record(
-                            id(None, target),
+                            id(input.target_scope.as_deref(), target),
                             at,
                             scope,
                             if input.op.writes_record() {

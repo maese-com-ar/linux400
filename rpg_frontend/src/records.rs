@@ -45,11 +45,43 @@ impl Program {
         structure: &str,
         binding: &RecordBinding,
     ) -> Result<RecordAdapter, Diagnostic> {
+        self.bind_record_in_scope(None, structure, binding)
+    }
+    pub(crate) fn record_procedure(&self, name: &str) -> Result<&crate::Procedure, Diagnostic> {
+        let name = normalize(name)
+            .filter(|s| !s.contains('.'))
+            .ok_or_else(|| fail(Span::START, "Expected a simple procedure name"))?;
+        self.procedures
+            .iter()
+            .find(|p| p.name == name)
+            .ok_or_else(|| fail(Span::START, format!("Unknown record procedure {name}")))
+    }
+    pub(crate) fn record_symbols(
+        &self,
+        procedure: Option<&str>,
+    ) -> Result<&BTreeMap<String, Symbol>, Diagnostic> {
+        match procedure {
+            Some(name) => Ok(&self.record_procedure(name)?.locals),
+            None => Ok(&self.symbols),
+        }
+    }
+    pub(crate) fn bind_record_in_scope(
+        &self,
+        procedure: Option<&str>,
+        structure: &str,
+        binding: &RecordBinding,
+    ) -> Result<RecordAdapter, Diagnostic> {
+        let (structures, symbols) = match procedure {
+            Some(name) => {
+                let p = self.record_procedure(name)?;
+                (&p.structures, &p.locals)
+            }
+            None => (&self.structures, &self.symbols),
+        };
         let structure = normalize(structure)
             .filter(|s| !s.contains('.'))
             .ok_or_else(|| fail(Span::START, "Expected a simple DS name"))?;
-        let span = *self
-            .structures
+        let span = *structures
             .get(&structure)
             .ok_or_else(|| fail(Span::START, format!("Unknown qualified DS {structure}")))?;
         let fields = binding
@@ -78,7 +110,7 @@ impl Program {
             binding: binding.clone(),
             span,
         };
-        adapter.check(&self.symbols)?;
+        adapter.check(symbols)?;
         Ok(adapter)
     }
     pub fn execute_records(

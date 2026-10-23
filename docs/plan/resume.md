@@ -1,5 +1,29 @@
 # Punto de reanudación
 
+## D07CD — buffers de registros privados RPG, 23/10/2026
+
+Base publicada `041becc2975571da86accb5bfa89e02fdb7ae476` (D07CC).
+[D07CD](../architecture/D07CD-rpg-local-record-buffers.md) cierra el enlace original R09/F07 entre I/O por registro
+y estructuras locales: prototipo léxico explícito con bind_file_scoped, ámbitos
+validados antes de ejecutar y buffers privados por llamada/recursión. Reutiliza
+las siete operaciones, codec, índices y backends existentes; posición del archivo
+compartida, buffer de cada rutina independiente. Referencias y navegador R08
+usan identidad procedimiento/DS, sin mezclar homónimos.
+
+PASS: 290 Rust/12 nuevos (220 frontend,56 nativo,14 navegador), Clippy all-targets
+-D warnings y formato. Registros en memoria reales y código generado compilado:
+grupos duplicados 2 filas/5.00; CRUD y recursión 4 filas/21.25. Paridad de efectos y
+errores bajo 32 budgets. SQL con respuestas sintéticas conserva scope local y
+separa ROLLBACK SQL de filas en memoria; **no motor/Db2 ni persistencia PF/LF**.
+Correcciones de metadata/expectativas de tests conservadas en evidencia.
+
+R09/R08/G07 y aceptación instalados siguen parciales: ABI/ILE/prototipos, driver/
+autoridad/revisión PDM/SEU, debug nativo/SQL/I/O, Db2/ISO/full/ARM64 pendientes.
+F09/cinco archivos intactos sin equivalente, SLS/TIMI excluidos y fuentes denegadas
+sin reintento. **Code for IBM i/TN5250 siguen futuros**, fuera del cierre actual,
+sin cambios en sus artefactos. Misma WIP/PR17 draft/develop, sin PR edits/merge/
+tags/Actions/backups o cambios de host/credenciales/acceso.
+
 ## D07CC — estructuras calificadas locales RPG, 23/10/2026
 
 Base publicada `748014217728669b2c4d00e1b646893c6854118a` (D07CB).

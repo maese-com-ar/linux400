@@ -147,9 +147,12 @@ fn local_structures_keep_existing_shape_type_initialization_and_resource_limits(
 }
 
 #[test]
-fn record_io_targets_still_require_global_structures_and_namespaces_cannot_collide() {
-    let error = IoProgram::compile("**free\ndcl-f Orders usage(*input);P();dcl-proc P;dcl-ds Detail qualified;N int(5);end-ds;read Orders Detail;end-proc;").unwrap_err();
-    assert!(error.message.contains("global QUALIFIED"), "{error}");
+fn record_io_requires_declared_structures_and_namespaces_cannot_collide() {
+    let error = IoProgram::compile(
+        "**free\ndcl-f Orders usage(*input);P();dcl-proc P;read Orders Missing;end-proc;",
+    )
+    .unwrap_err();
+    assert!(error.message.contains("explicit QUALIFIED"), "{error}");
     assert!(IoProgram::compile("**free\ndcl-f Orders usage(*input);P();dcl-proc P;dcl-ds Orders qualified;N int(5);end-ds;end-proc;").is_err());
 }
 

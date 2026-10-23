@@ -9,6 +9,31 @@ use ratatui_core::{buffer::Buffer, layout::Rect, widgets::Widget};
 const COMBINED: &str = include_str!("../../rpg_frontend/examples/sql_records.rpgle");
 const SQL: &str = include_str!("../../rpg_frontend/examples/sql_local_hosts.rpgle");
 const IO: &str = include_str!("../../rpg_frontend/examples/record_mutations.rpgle");
+#[test]
+fn local_record_operands_navigate_to_their_own_procedure_structure() {
+    let source = include_str!("../../rpg_frontend/examples/local_record_buffers.rpgle");
+    let (mut v, current) = open(source, '4');
+    assert!(v.error().is_none());
+    seek(&mut v, &current, |e| {
+        e.kind == "RecordOutput"
+            && e.symbol()
+                .is_some_and(|s| s.procedure.as_deref() == Some("SCAN") && s.name == "ROW")
+    });
+    let selected = v.selected().unwrap().clone();
+    key(&mut v, KeyCode::Tab, &current);
+    assert!(v.entries().all(|e| e.identity == selected.identity));
+    assert!(v.entries().any(|e| e.kind == "DEF/Structure"));
+    assert_eq!(
+        key(&mut v, KeyCode::Enter, &current),
+        Action::Locate {
+            row: selected.position.line - 1,
+            column: selected.position.column - 1
+        }
+    );
+    assert_eq!(current.join("\n"), source);
+    let rendered = text(&image(&mut v, 80, 18));
+    assert!(rendered.contains("SCAN/ROW"), "{rendered}");
+}
 fn lines(s: &str) -> Vec<String> {
     s.split('\n').map(str::to_string).collect()
 }

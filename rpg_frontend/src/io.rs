@@ -84,6 +84,8 @@ pub(crate) struct InputOperation {
     pub file: String,
     pub key: Vec<Expr>,
     pub target: Option<String>,
+    /// Lexical DS owner; None is a global buffer, not an inferred caller scope.
+    pub target_scope: Option<String>,
     pub span: Span,
     pub file_span: Span,
     pub target_span: Option<Span>,
@@ -140,13 +142,28 @@ impl IoProgram {
         binding: &RecordBinding,
         keys: &[&str],
     ) -> Result<FileBinding, Diagnostic> {
+        self.bind_file_scoped(file, None, structure, binding, keys)
+    }
+    /// Explicit schema prototype in one lexical procedure, or the global scope.
+    /// This creates metadata only; local buffers are initialized by each call.
+    pub fn bind_file_scoped(
+        &self,
+        file: &str,
+        procedure: Option<&str>,
+        structure: &str,
+        binding: &RecordBinding,
+        keys: &[&str],
+    ) -> Result<FileBinding, Diagnostic> {
         let file = simple(file)?;
+        let procedure = procedure.map(simple).transpose()?;
         let decl = self
             .program
             .files
             .get(&file)
             .ok_or_else(|| fail(Span::START, "File is not declared"))?;
-        let record = self.program.bind_record(structure, binding)?;
+        let record = self
+            .program
+            .bind_record_in_scope(procedure.as_deref(), structure, binding)?;
         if keys.len() > 16 || decl.keyed == keys.is_empty() {
             return Err(fail(
                 decl.span,
@@ -168,6 +185,7 @@ impl IoProgram {
         }
         Ok(FileBinding {
             file,
+            procedure,
             record,
             keys: fields,
         })
@@ -190,7 +208,10 @@ impl IoProgram {
                 .files
                 .get(&name)
                 .ok_or_else(|| fail(Span::START, "Input supplied for undeclared file"))?;
-            input.binding.record.check(&self.program.symbols)?;
+            input.binding.record.check(
+                self.program
+                    .record_symbols(input.binding.procedure.as_deref())?,
+            )?;
             if decl.keyed == input.binding.keys.is_empty() {
                 return Err(fail(decl.span, "Input key layout differs from DCL-F"));
             }
@@ -231,6 +252,7 @@ fn simple(name: &str) -> Result<String, Diagnostic> {
 #[derive(Debug, Clone)]
 pub struct FileBinding {
     file: String,
+    procedure: Option<String>,
     record: RecordAdapter,
     keys: Vec<(String, Type)>,
 }
@@ -240,6 +262,10 @@ impl FileBinding {
     }
     pub fn record(&self) -> &RecordAdapter {
         &self.record
+    }
+    /// Lexical owner of the schema prototype, independent of file position/state.
+    pub fn procedure(&self) -> Option<&str> {
+        self.procedure.as_deref()
     }
     pub fn keys(&self) -> Vec<&str> {
         self.keys.iter().map(|(n, _)| n.as_str()).collect()
@@ -358,8 +384,12 @@ fn validate_operations(
                     }
                 }
                 if let Some(target) = &i.target {
-                    p.bind_record(target, binding.record.binding())
-                        .map_err(|e| fail(i.span, e.message))?;
+                    p.bind_record_in_scope(
+                        i.target_scope.as_deref(),
+                        target,
+                        binding.record.binding(),
+                    )
+                    .map_err(|e| fail(i.span, e.message))?;
                 }
             }
             Statement::If { yes, no, .. } => {
@@ -738,6 +768,7 @@ mod mutation_tests {
         InputOperation {
             op,
             file: "ORDERS".into(),
+            target_scope: None,
             key: vec![],
             target: if op.writes_record() {
                 Some("ROW".into())

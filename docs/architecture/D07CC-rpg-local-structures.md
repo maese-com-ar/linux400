@@ -1,5 +1,7 @@
 # D07CC — estructuras calificadas locales de procedimientos RPG
 
+Actualización posterior: [D07CD](D07CD-rpg-local-record-buffers.md) incorpora operandos DS locales al adaptador de registros en memoria mediante schema/ámbito explícitos. La restricción global-only de D07CC es histórica; no implica PF/LF persistente o aceptación instalada.
+
 23/10/2026. Base `748014217728669b2c4d00e1b646893c6854118a` (D07CB), mismo
 linux400 Codex Cloud. Retoma **R09/F07 originales**: estructuras, procedimientos
 y tipos exactos. Code for IBM i/TN5250 continúan [diferidos](../plan/future-client-features.md).

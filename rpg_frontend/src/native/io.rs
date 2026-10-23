@@ -181,3 +181,54 @@ pub(super) fn operate(
         keys.iter().map(|key| key.0.clone()).collect(),
     )
 }
+
+#[cfg(test)]
+mod local_scope_tests {
+    use super::*;
+    use crate::io::InputFile;
+    use l400_format_bindings::{Kind, RecordBinding};
+    use l400_prtf::Values;
+
+    fn wrong_scope(context: &mut IoContext<'_>, _: ExecutionLimits) -> Result<(), Diagnostic> {
+        let mut global = context.scope(None, &[])?;
+        global.operate(context, 0, &[])
+    }
+
+    #[test]
+    fn native_record_operand_in_a_different_scope_fails_before_cursor_or_data_changes() {
+        let p = IoProgram::compile("**free\ndcl-f Orders usage(*input);P();dcl-proc P;dcl-ds Row qualified;DEPT char(1);ID packed(5:0);AMOUNT packed(8:2);end-ds;read Orders Row;end-proc;").unwrap();
+        let layout = RecordBinding::compile(
+            Kind::Printer,
+            include_str!("../../examples/record_input.dds"),
+            "LINE",
+        )
+        .unwrap();
+        let row = layout
+            .encode(&Values::from([
+                ("DEPT".into(), "A".into()),
+                ("ID".into(), "1".into()),
+                ("AMOUNT".into(), "2.50".into()),
+            ]))
+            .unwrap();
+        let binding = p
+            .bind_file_scoped("Orders", Some("P"), "Row", &layout, &[])
+            .unwrap();
+        let mut session = p
+            .bind_inputs(vec![
+                InputFile::from_records(&binding, std::slice::from_ref(&row)).unwrap(),
+            ])
+            .unwrap();
+        let mut frame = p.host_frame(&BTreeMap::new()).unwrap();
+        let native = NativeIoProgram::new(&p, &p.native_contract(), wrong_scope).unwrap();
+        let before = session.file_status("Orders").unwrap();
+        let error = session.execute_native(&native, &mut frame).unwrap_err();
+        assert!(error.message.contains("active procedure scope"), "{error}");
+        assert_eq!(session.file_status("Orders").unwrap(), before);
+        assert_eq!(session.records("Orders").unwrap(), [row]);
+        // The failed wrong-scope dispatch did not consume the first row.
+        session.execute(&mut frame).unwrap();
+        assert!(!session.file_status("Orders").unwrap().eof);
+        session.execute(&mut frame).unwrap();
+        assert!(session.file_status("Orders").unwrap().eof);
+    }
+}

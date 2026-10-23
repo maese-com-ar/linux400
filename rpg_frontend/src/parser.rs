@@ -597,15 +597,19 @@ impl Parser {
             ));
         }
         let mut target_span = None;
+        let mut target_scope = None;
         let target = if matches!(operation, Operation::Setll | Operation::Delete) {
             None
         } else {
             let (name, at) = self.name()?;
-            if !self.structures.contains_key(&name) || self.local_structures.contains_key(&name) {
+            if !self.structures.contains_key(&name) {
                 return Err(fail(
                     at,
-                    "Input target requires an explicit global QUALIFIED data structure",
+                    "Record target requires an explicit QUALIFIED data structure",
                 ));
+            }
+            if self.local_structures.contains_key(&name) {
+                target_scope = self.procedure_name.clone();
             }
             target_span = Some(at);
             Some(name)
@@ -616,6 +620,7 @@ impl Parser {
             file,
             key,
             target,
+            target_scope,
             span: op.span,
             file_span: at,
             target_span,

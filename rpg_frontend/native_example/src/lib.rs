@@ -1,4 +1,10 @@
 //! RPG source is lowered by build.rs and compiled by Rust, before execution.
+pub mod local_record_buffers {
+    include!(concat!(env!("OUT_DIR"), "/local_record_buffers.rs"));
+}
+pub mod local_record_sql {
+    include!(concat!(env!("OUT_DIR"), "/local_record_sql.rs"));
+}
 pub mod local_structures {
     include!(concat!(env!("OUT_DIR"), "/local_structures.rs"));
 }

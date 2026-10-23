@@ -334,6 +334,8 @@ MSGF/colas/destinos generales de escape y aceptación G05/A06 siguen abiertos.
 
 Progreso original R09/F07 D07CC (23/10/2026): [estructuras calificadas locales](../architecture/D07CC-rpg-local-structures.md) con activaciones privadas, referencias por ámbito y generación nativa coherente;286 Rust/11 nuevos, SQL sintético. No cierra G07/aceptación instalada. R16/R17 siguen diferidos y no condicionan el cierre actual.
 
+Progreso R09/F07 D07CD (23/10/2026): [buffers locales para I/O por registro](../architecture/D07CD-rpg-local-record-buffers.md), schema/ámbito explícitos, siete operaciones y coherencia interpretada/nativa con posiciones compartidas y buffers privados;290 Rust/12 nuevos. Sólo memoria; SQL sintético, sin aceptación PF/LF/Db2/instalada o cierre G07. R16/R17 siguen diferidos.
+
 ### F08 — Experiencia de operación y administración integral
 
 **Trabajo:**
