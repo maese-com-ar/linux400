@@ -342,6 +342,8 @@ Progreso R08/F07 D07CF (23/10/2026): [circuito local de diagnóstico y correcci�
 
 Progreso R08/R09/F07 D07CG (23/10/2026): [entrada y objeto ELF RPG](../architecture/D07CG-rpg-entry-object.md) con argv/resultados explícitos y FFI existentes, sin reconstruir contexto. ELF ET_REL real inspeccionado, no enlazado/ejecutado ni catalogado;231 Rust/17 controles objeto/22 archive PASS. Registro RPG/metadata/PDM permanece desactivado hasta completar productor ELF final/input-output y validar contexto/autoridad/versiones/CALL sin depender de F09 excluido. No cierra G07/A03; R16/R17 futuros.
 
+Progreso R08/R09/F07 D07CH (23/10/2026): [productor input/output y enlace real](../architecture/D07CH-rpg-compiler-producer.md), bindings source-SHA256, FFI del runtime reconstruido offline y ELF finales inspeccionados sin ejecutar/instalar.231 frontend/103 source_tools y15 controles productor PASS; lock raíz sólo agrega relación ya declarada source_tools→sha2. Biblioteca/enlace resueltos; falta integrar Toolchain/worker/metadata/PDM y validar publicación/CALL/contexto con autoridades/versiones existentes sin entrar a F09 excluido. No cierra G07/A03; R16/R17 futuros.
+
 ### F08 — Experiencia de operación y administración integral
 
 **Trabajo:**

@@ -1,5 +1,11 @@
 # Frontend RPG libre y bindings de registros
 
+[D07CH](../docs/architecture/D07CH-rpg-compiler-producer.md) añade el productor
+`source_tools/rpg400c`: contrato input/output, descriptor de bindings ligado al
+SHA256 del fuente y enlace final con frontend/runtime reales y compatibles.
+Dos ELF fueron enlazados e inspeccionados, sin ejecutarlos ni instalarlos.
+Toolchain/worker/metadata y despacho PDM siguen pendientes de integración.
+
 [D07CG](../docs/architecture/D07CG-rpg-entry-object.md) añade `--artifact entry-object`:
 objeto ELF con entrada y bindings de texto explícitos (`--parameters`, `--results`).
 Reutiliza tipos/INZ y declara las FFI existentes; no reconstruye contexto ni

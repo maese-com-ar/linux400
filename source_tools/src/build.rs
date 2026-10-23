@@ -18,7 +18,7 @@ impl Revision {
     pub fn hex(self) -> String {
         self.0.iter().map(|b| format!("{b:02x}")).collect()
     }
-    fn parse(s: &str) -> Result<Self, Error> {
+    pub fn from_hex(s: &str) -> Result<Self, Error> {
         if s.len() != 64
             || !s
                 .bytes()
@@ -280,7 +280,7 @@ impl Receipt {
                         id: (*id).into(),
                         role: Role::parse(role)?,
                         bytes: size.parse().map_err(|_| err("Invalid build file size"))?,
-                        revision: Revision::parse(hash)?,
+                        revision: Revision::from_hex(hash)?,
                     };
                     if files.insert((*id).into(), file).is_some() {
                         return Err(err("Duplicate build file id"));

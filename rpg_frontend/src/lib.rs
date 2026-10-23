@@ -279,6 +279,16 @@ impl Program {
     ) -> Result<String, Diagnostic> {
         native::entry::emit(self, prefix, parameters, results)
     }
+    /// Link the same entry to the actual l400 crate, whose metadata/signatures
+    /// Rustc must verify. This does not execute or install the generated program.
+    pub fn emit_linked_entry_module(
+        &self,
+        prefix: &str,
+        parameters: &[&str],
+        results: &[&str],
+    ) -> Result<String, Diagnostic> {
+        native::entry::emit_linked(self, prefix, parameters, results)
+    }
 }
 #[derive(Debug, Clone)]
 pub struct Execution {

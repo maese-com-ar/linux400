@@ -132,17 +132,42 @@ pub(crate) fn emit(
     parameters: &[&str],
     results: &[&str],
 ) -> Result<String, Diagnostic> {
+    emit_mode(program, prefix, parameters, results, false)
+}
+pub(crate) fn emit_linked(
+    program: &Program,
+    prefix: &str,
+    parameters: &[&str],
+    results: &[&str],
+) -> Result<String, Diagnostic> {
+    emit_mode(program, prefix, parameters, results, true)
+}
+fn emit_mode(
+    program: &Program,
+    prefix: &str,
+    parameters: &[&str],
+    results: &[&str],
+    linked: bool,
+) -> Result<String, Diagnostic> {
     let mut module = program.emit_c_module(prefix)?;
     let bindings = Bindings::for_program(program, parameters, results)?;
     use std::fmt::Write;
     writeln!(module, "\n// Explicit Linux/400 text entry profile; unlinked, not installed.\nconst ENTRY_PARAMETERS: &[&str] = &{:?};\nconst ENTRY_RESULTS: &[&str] = &{:?};", bindings.parameter_names().collect::<Vec<_>>(), bindings.result_names().collect::<Vec<_>>()).unwrap();
-    module.push_str(r#"
+    if linked {
+        module.push_str("\nextern crate l400 as __l400_runtime;\nuse __l400_runtime::ffi::{l400_clear_status, l400_set_status_cpf, l400_sndpgmmsg, l400_finish_program};\n");
+    } else {
+        module.push_str(
+            r#"
 unsafe extern "C" {
     fn l400_clear_status();
     fn l400_set_status_cpf(code: *const std::ffi::c_char);
     fn l400_sndpgmmsg(message: *const std::ffi::c_char);
     fn l400_finish_program() -> u32;
 }
+"#,
+        );
+    }
+    module.push_str(r#"
 fn entry_messages() -> Result<Vec<std::ffi::CString>, Diagnostic> {
     let compiled = program()?;
     let bindings = native::entry::Bindings::for_native(&compiled, ENTRY_PARAMETERS, ENTRY_RESULTS)?;
@@ -152,9 +177,19 @@ fn entry_messages() -> Result<Vec<std::ffi::CString>, Diagnostic> {
         std::ffi::CString::new(text).map_err(|_| Diagnostic { line: 1, column: 1, message: "Entry message contains NUL".into() })
     }).collect()
 }
-fn main() -> std::process::ExitCode {
-    // Existing FFI owns status/context/return; no broker, socket or job fallback.
-    unsafe { l400_clear_status() };
+"#);
+    let clear = if linked {
+        "l400_clear_status()"
+    } else {
+        "unsafe { l400_clear_status() }"
+    };
+    let finish = if linked {
+        "l400_finish_program()"
+    } else {
+        "unsafe { l400_finish_program() }"
+    };
+    writeln!(module, "fn main() -> std::process::ExitCode {{\n    // Existing FFI owns status/context/return; no broker, socket or job fallback.\n    {clear};").unwrap();
+    module.push_str(r#"
     match entry_messages() {
         Ok(messages) => for message in messages {
             unsafe { l400_sndpgmmsg(message.as_ptr()) };
@@ -167,8 +202,11 @@ fn main() -> std::process::ExitCode {
             unsafe { l400_set_status_cpf(c"CPF0006".as_ptr()) };
         }
     }
-    std::process::ExitCode::from(unsafe { l400_finish_program() } as u8)
-}
 "#);
+    writeln!(
+        module,
+        "    std::process::ExitCode::from({finish} as u8)\n}}"
+    )
+    .unwrap();
     Ok(module)
 }

@@ -1,6 +1,7 @@
 //! Current-buffer SEU tools and cooperative pure-RPG debugger.
 //! No files, terminal I/O or installed runtime service.
 pub mod build;
+pub mod compiler;
 pub mod debugger;
 pub mod multifile;
 pub mod native_refs;
