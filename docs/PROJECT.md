@@ -1,3 +1,12 @@
+[D07BD](architecture/D07BD-native-rpg-sql-dispatch.md) conecta el cuerpo RPG
+compilado a SQL explícito sobre el mismo dispatcher/Session: emisión --sql,
+metadata exacta, ámbitos/alias/CONST y prefijo conservado ante error. Seis módulos
+generados/compilados; Total25.00, NULL/EOF, SQLSTATE y llamadas SQL en expresiones.
+PASS:161 tests (81 frontend,54 sesión,26 nativo;12 nuevos), Clippy/formato/core.
+27 combinaciones de límites coinciden con intérprete; caller C existente PASS.
+Dos live ignorados: SQL real/Db2 no calificados. DCL-F/I/O RPG e integración
+instalada pendientes; F09 intacto. Inventario y límites documentados en D07BD.
+
 [D07BC](architecture/D07BC-rpg-reference-expression-local-sql.md) implementa
 referencia mutable/CONST con alias en vivo, temporales exactos y llamadas dentro
 de expresiones, coherentes en intérprete y Rust nativo. Hosts SQL e indicadores

@@ -259,23 +259,27 @@ enum Flow {
 }
 #[derive(Clone)]
 enum Place {
+    Native(crate::native::SqlBinding),
     Global(String),
     Local(Rc<RefCell<Value>>),
 }
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum PlaceId {
+    Native(u8, usize),
     Global(String),
     Local(usize),
 }
 impl Place {
     fn get(&self, frame: &HostFrame) -> Value {
         match self {
+            Self::Native(c) => c.value(),
             Self::Global(n) => frame.inner.values[n].clone(),
             Self::Local(c) => c.borrow().clone(),
         }
     }
     fn put(&self, frame: &mut HostFrame, value: Value) {
         match self {
+            Self::Native(c) => c.put(value),
             Self::Global(n) => {
                 frame.inner.values.insert(n.clone(), value);
             }
@@ -286,13 +290,17 @@ impl Place {
     }
     fn id(&self) -> PlaceId {
         match self {
+            Self::Native(c) => {
+                let (kind, id) = c.id();
+                PlaceId::Native(kind, id)
+            }
             Self::Global(n) => PlaceId::Global(n.clone()),
             Self::Local(c) => PlaceId::Local(Rc::as_ptr(c) as usize),
         }
     }
 }
 #[derive(Default)]
-struct Scope {
+pub(crate) struct Scope {
     symbols: BTreeMap<String, crate::Symbol>,
     values: BTreeMap<String, Place>,
     result: Option<Type>,
@@ -308,6 +316,68 @@ impl Drop for Scope {
     }
 }
 impl Scope {
+    pub(crate) fn native(
+        program: &Program,
+        name: Option<&str>,
+        bindings: &[crate::native::SqlBinding],
+    ) -> Result<Self, Diagnostic> {
+        let mut scope = Self::default();
+        if let Some(name) = name {
+            let proc = program
+                .procedures
+                .iter()
+                .find(|p| p.name == name)
+                .ok_or_else(|| fail(Span::START, "Unknown native SQL procedure scope"))?;
+            scope.symbols = proc.locals.clone();
+            scope.name = Some(name.into());
+            scope.lease = Some(Rc::new(Cell::new(true)));
+            scope.readonly = proc
+                .modes
+                .iter()
+                .filter(|(_, m)| **m == crate::Passing::Const)
+                .map(|(n, _)| n.clone())
+                .collect();
+        }
+        let mut symbols = program.symbols.clone();
+        symbols.extend(scope.symbols.clone());
+        if symbols.len() != bindings.len() {
+            return Err(fail(
+                Span::START,
+                "Native SQL cells differ from lexical declarations",
+            ));
+        }
+        for binding in bindings {
+            let symbol = symbols
+                .get(binding.name())
+                .ok_or_else(|| fail(Span::START, "Unknown native SQL cell"))?;
+            let value = binding.value();
+            if coerce(symbol.kind, value.clone(), symbol.span)? != value {
+                return Err(fail(
+                    symbol.span,
+                    "Native SQL cell is not canonical for its declaration",
+                ));
+            }
+            if scope
+                .values
+                .insert(binding.name().into(), Place::Native(binding.clone()))
+                .is_some()
+            {
+                return Err(fail(Span::START, "Duplicate native SQL cell"));
+            }
+        }
+        Ok(scope)
+    }
+    pub(crate) fn global_values(
+        &self,
+        program: &Program,
+        frame: &HostFrame,
+    ) -> BTreeMap<String, Value> {
+        program
+            .symbols
+            .keys()
+            .map(|n| (n.clone(), self.get(frame, n)))
+            .collect()
+    }
     fn kind(&self, p: &Program, n: &str) -> Type {
         self.symbols.get(n).unwrap_or_else(|| &p.symbols[n]).kind
     }
@@ -381,6 +451,54 @@ fn same_view(a: &HostFrame, b: &HostFrame) -> bool {
             (Some(a), Some(b)) => Rc::ptr_eq(a, b) && a.get(),
             _ => false,
         }
+}
+pub(crate) fn dispatch_sql<E>(
+    program: &Program,
+    frame: &mut HostFrame,
+    scope: &mut Scope,
+    instruction: &SqlInstruction,
+    dispatch: &mut impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
+) -> Result<(), BodyError<E>> {
+    let expected = scope.view(program, frame);
+    let mut view = expected.clone();
+    let result = dispatch(instruction, &mut view);
+    if !same_view(&view, &expected) {
+        if let Err(error) = result {
+            return Err(BodyError::Sql {
+                line: instruction.line(),
+                column: instruction.column(),
+                error,
+            });
+        }
+        return Err(BodyError::Rpg(fail(
+            instruction.span(),
+            "SQL dispatcher changed the lexical host frame schema/context",
+        )));
+    }
+    // Public setters and row binding synchronize aliases. Verify before any
+    // real host is changed, including when the SQL callback returned an error.
+    let mut changed: BTreeMap<PlaceId, (Place, Value)> = BTreeMap::new();
+    for (n, value) in &view.inner.values {
+        if expected.inner.values[n] != *value {
+            let place = scope.place(n);
+            let key = place.id();
+            if changed.get(&key).is_some_and(|(_, v)| v != value) {
+                return Err(BodyError::Rpg(fail(
+                    instruction.span(),
+                    "Conflicting writes through SQL host aliases",
+                )));
+            }
+            changed.insert(key, (place, value.clone()));
+        }
+    }
+    for (_, (place, value)) in changed {
+        place.put(frame, value);
+    }
+    result.map_err(|error| BodyError::Sql {
+        line: instruction.line(),
+        column: instruction.column(),
+        error,
+    })
 }
 struct Engine<'a, F> {
     program: &'a Program,
@@ -522,46 +640,7 @@ where
         }
     }
     fn sql(&mut self, instruction: &SqlInstruction, scope: &mut Scope) -> Result<(), BodyError<E>> {
-        let expected = scope.view(self.program, self.frame);
-        let mut view = expected.clone();
-        let result = (self.dispatch)(instruction, &mut view);
-        if !same_view(&view, &expected) {
-            if let Err(error) = result {
-                return Err(BodyError::Sql {
-                    line: instruction.line(),
-                    column: instruction.column(),
-                    error,
-                });
-            }
-            return self.local(fail(
-                instruction.span(),
-                "SQL dispatcher changed the lexical host frame schema/context",
-            ));
-        }
-        // Public setters and row binding synchronize aliases. Verify before any
-        // real host is changed, including when the SQL callback returned an error.
-        let mut changed: BTreeMap<PlaceId, (Place, Value)> = BTreeMap::new();
-        for (n, value) in &view.inner.values {
-            if expected.inner.values[n] != *value {
-                let place = scope.place(n);
-                let key = place.id();
-                if changed.get(&key).is_some_and(|(_, v)| v != value) {
-                    return self.local(fail(
-                        instruction.span(),
-                        "Conflicting writes through SQL host aliases",
-                    ));
-                }
-                changed.insert(key, (place, value.clone()));
-            }
-        }
-        for (_, (place, value)) in changed {
-            place.put(self.frame, value);
-        }
-        result.map_err(|error| BodyError::Sql {
-            line: instruction.line(),
-            column: instruction.column(),
-            error,
-        })
+        dispatch_sql(self.program, self.frame, scope, instruction, self.dispatch)
     }
     fn run(&mut self, body: &[Statement], scope: &mut Scope) -> Result<Flow, BodyError<E>> {
         for s in body {
@@ -663,7 +742,7 @@ where
         Ok(Flow::Next)
     }
 }
-fn validate_frame(p: &Program, f: &HostFrame) -> Result<(), Diagnostic> {
+pub(crate) fn validate_frame(p: &Program, f: &HostFrame) -> Result<(), Diagnostic> {
     if f.scope.is_some()
         || p.symbols.len() != f.inner.symbols.len()
         || !p.symbols.iter().all(|(n, s)| {

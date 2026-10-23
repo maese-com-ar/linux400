@@ -54,3 +54,27 @@ pub mod once_loops {
 pub mod reference_expressions {
     include!(concat!(env!("OUT_DIR"), "/reference_expressions.rs"));
 }
+
+pub mod sql_local_hosts {
+    include!(concat!(env!("OUT_DIR"), "/sql_local_hosts.rs"));
+}
+
+pub mod sql_body {
+    include!(concat!(env!("OUT_DIR"), "/sql_body.rs"));
+}
+
+pub mod sql_procedures {
+    include!(concat!(env!("OUT_DIR"), "/sql_procedures.rs"));
+}
+
+pub mod sql_effects {
+    include!(concat!(env!("OUT_DIR"), "/sql_effects.rs"));
+}
+
+pub mod sql_alias_outputs {
+    include!(concat!(env!("OUT_DIR"), "/sql_alias_outputs.rs"));
+}
+
+pub mod sql_expression {
+    include!(concat!(env!("OUT_DIR"), "/sql_expression.rs"));
+}

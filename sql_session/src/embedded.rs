@@ -3,6 +3,7 @@ use crate::{
     Completion, Cursor, Driver, Effect, Failure, Origin, Session, SqlState, Transaction,
     TransactionCompletion,
 };
+use l400_rpg_frontend::native::NativeSqlProgram;
 use l400_rpg_frontend::sql::{
     BodyError, HostFrame, InstructionKind as I, SqlInstruction, SqlPlan, SqlProgram,
     TransactionControl as T,
@@ -174,7 +175,12 @@ impl<D: Driver> Embedded<'_, D> {
     /// Execute the supported RPG body, dispatching only SQL reached by its
     /// assignments/IF control flow. Stops at first error, retaining frame/resources.
     pub fn execute_body(&mut self, frame: &mut HostFrame) -> Result<BodyReport, BodyFailure> {
-        self.execute_body_inner(frame, None, l400_rpg_frontend::ExecutionLimits::default())
+        self.execute_body_inner(
+            frame,
+            None,
+            l400_rpg_frontend::ExecutionLimits::default(),
+            None,
+        )
     }
     /// Opt in to a declared CHAR(5) diagnostic output. No variable is synthesized.
     /// Unknown server SQLSTATE stays absent in Failure and leaves this host intact.
@@ -187,6 +193,7 @@ impl<D: Driver> Embedded<'_, D> {
             frame,
             Some(sqlstate_host),
             l400_rpg_frontend::ExecutionLimits::default(),
+            None,
         )
     }
     pub fn execute_body_with_limits(
@@ -194,7 +201,7 @@ impl<D: Driver> Embedded<'_, D> {
         frame: &mut HostFrame,
         limits: l400_rpg_frontend::ExecutionLimits,
     ) -> Result<BodyReport, BodyFailure> {
-        self.execute_body_inner(frame, None, limits)
+        self.execute_body_inner(frame, None, limits, None)
     }
     pub fn execute_body_with_status_and_limits(
         &mut self,
@@ -202,14 +209,66 @@ impl<D: Driver> Embedded<'_, D> {
         host: &str,
         limits: l400_rpg_frontend::ExecutionLimits,
     ) -> Result<BodyReport, BodyFailure> {
-        self.execute_body_inner(frame, Some(host), limits)
+        self.execute_body_inner(frame, Some(host), limits, None)
+    }
+    /// Execute the compiled RPG body against this same session and resource map.
+    pub fn execute_native_body(
+        &mut self,
+        native: &NativeSqlProgram,
+        frame: &mut HostFrame,
+    ) -> Result<BodyReport, BodyFailure> {
+        self.execute_body_inner(
+            frame,
+            None,
+            l400_rpg_frontend::ExecutionLimits::default(),
+            Some(native),
+        )
+    }
+    pub fn execute_native_body_with_status(
+        &mut self,
+        native: &NativeSqlProgram,
+        frame: &mut HostFrame,
+        host: &str,
+    ) -> Result<BodyReport, BodyFailure> {
+        self.execute_native_body_with_status_and_limits(
+            native,
+            frame,
+            host,
+            l400_rpg_frontend::ExecutionLimits::default(),
+        )
+    }
+    pub fn execute_native_body_with_limits(
+        &mut self,
+        native: &NativeSqlProgram,
+        frame: &mut HostFrame,
+        limits: l400_rpg_frontend::ExecutionLimits,
+    ) -> Result<BodyReport, BodyFailure> {
+        self.execute_body_inner(frame, None, limits, Some(native))
+    }
+    pub fn execute_native_body_with_status_and_limits(
+        &mut self,
+        native: &NativeSqlProgram,
+        frame: &mut HostFrame,
+        host: &str,
+        limits: l400_rpg_frontend::ExecutionLimits,
+    ) -> Result<BodyReport, BodyFailure> {
+        self.execute_body_inner(frame, Some(host), limits, Some(native))
     }
     fn execute_body_inner(
         &mut self,
         frame: &mut HostFrame,
         status_host: Option<&str>,
         limits: l400_rpg_frontend::ExecutionLimits,
+        native: Option<&NativeSqlProgram>,
     ) -> Result<BodyReport, BodyFailure> {
+        if let Some(native) = native {
+            native
+                .validate_program(&self.program)
+                .map_err(|d| BodyFailure {
+                    cause: BodyError::Rpg(d),
+                    completed: vec![],
+                })?;
+        }
         if let Some(host) = status_host {
             self.program
                 .validate_global_status_host(host)
@@ -247,7 +306,7 @@ impl<D: Driver> Embedded<'_, D> {
         }
         let program = self.program.clone();
         let mut completed = vec![];
-        let result = program.execute_with_limits(frame, limits, |instruction, frame| {
+        let mut dispatch = |instruction: &SqlInstruction, frame: &mut HostFrame| {
             let index = self
                 .instructions
                 .iter()
@@ -301,7 +360,11 @@ impl<D: Driver> Embedded<'_, D> {
                 completion: result?,
             });
             Ok(())
-        });
+        };
+        let result = match native {
+            Some(native) => native.execute_with_limits(frame, limits, &mut dispatch),
+            None => program.execute_with_limits(frame, limits, &mut dispatch),
+        };
         match result {
             Ok(()) => Ok(BodyReport { completed }),
             Err(cause) => Err(BodyFailure { cause, completed }),

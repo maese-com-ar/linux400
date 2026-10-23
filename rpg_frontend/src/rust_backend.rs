@@ -24,12 +24,19 @@ fn expression(
     names: &BTreeMap<String, String>,
     types: &BTreeMap<String, Type>,
     program: &Program,
+    sql: bool,
 ) -> String {
     let at = site(expr.span);
     match &expr.kind {
-        ExprKind::Call { name, args } => {
-            call_expression(name, args, expr.span, names, types, program, true)
-        }
+        ExprKind::Call { name, args } => call_expression(
+            name,
+            args,
+            expr.span,
+            names,
+            types,
+            program,
+            CallOptions { sql, tick: true },
+        ),
         ExprKind::Literal(Value::Text(s)) => format!("{s:?}.to_string()"),
         ExprKind::Literal(Value::Number(n)) => {
             format!("native::number({}i128, {}, {at})?", n.coefficient, n.scale)
@@ -40,7 +47,7 @@ fn expression(
             format!("{n}.get()")
         }
         ExprKind::Unary(op, value) => {
-            let value = expression(value, names, types, program);
+            let value = expression(value, names, types, program, sql);
             match *op {
                 "NOT" => format!("(!{value})"),
                 "-" => format!("native::negate({value}, {at})?"),
@@ -49,8 +56,8 @@ fn expression(
             }
         }
         ExprKind::Binary(op, left, right) => {
-            let a = expression(left, names, types, program);
-            let b = expression(right, names, types, program);
+            let a = expression(left, names, types, program, sql);
+            let b = expression(right, names, types, program, sql);
             match *op {
                 "+" => format!("native::add({a}, {b}, {at})?"),
                 "-" => format!("native::subtract({a}, {b}, {at})?"),
@@ -87,8 +94,9 @@ fn bare_expression(
     names: &BTreeMap<String, String>,
     types: &BTreeMap<String, Type>,
     program: &Program,
+    sql: bool,
 ) -> String {
-    let mut text = expression(expr, names, types, program);
+    let mut text = expression(expr, names, types, program, sql);
     if matches!(
         &expr.kind,
         ExprKind::Unary("NOT", _)
@@ -150,6 +158,10 @@ fn literal(value: &Value) -> String {
         ),
     }
 }
+struct CallOptions {
+    sql: bool,
+    tick: bool,
+}
 fn call_expression(
     name: &str,
     args: &[Expr],
@@ -157,7 +169,7 @@ fn call_expression(
     names: &BTreeMap<String, String>,
     types: &BTreeMap<String, Type>,
     program: &Program,
-    tick: bool,
+    options: CallOptions,
 ) -> String {
     let id = program
         .procedures
@@ -166,7 +178,7 @@ fn call_expression(
         .expect("validated procedure");
     let proc = &program.procedures[id];
     let mut text = String::from("{\n");
-    if tick {
+    if options.tick {
         writeln!(text, "_budget.step({})?;", site(at)).unwrap();
     }
     for (i, (arg, param)) in args.iter().zip(&proc.parameters).enumerate() {
@@ -181,7 +193,11 @@ fn call_expression(
         let value = alias.unwrap_or_else(|| {
             format!(
                 "native::Var::new({})",
-                coerced(kind, expression(arg, names, types, program), arg.span)
+                coerced(
+                    kind,
+                    expression(arg, names, types, program, options.sql),
+                    arg.span
+                )
             )
         });
         writeln!(text, "let _arg{i} = {value};").unwrap();
@@ -192,7 +208,8 @@ fn call_expression(
         .collect::<String>();
     writeln!(
         text,
-        "let _call=proc{id}(_state,_budget{args});\n_budget.leave();\n_call?\n}}"
+        "let _call=proc{id}(_state,_budget{}{args});\n_budget.leave();\n_call?\n}}",
+        if options.sql { ", _ctx" } else { "" }
     )
     .unwrap();
     text
@@ -203,6 +220,7 @@ struct Lower<'a> {
     types: BTreeMap<String, Type>,
     result: Option<Type>,
     label: usize,
+    sql: bool,
 }
 impl Lower<'_> {
     fn body(
@@ -222,7 +240,7 @@ impl Lower<'_> {
                 | Statement::Leave(span)
                 | Statement::Iterate(span) => *span,
                 Statement::If { condition, .. } => condition.span,
-                Statement::Sql(_) => unreachable!("SQL is rejected before lowering"),
+                Statement::Sql(i) => i.span(),
             };
             writeln!(out, "{pad}_budget.step({})?;", site(at)).unwrap();
             match statement {
@@ -233,7 +251,7 @@ impl Lower<'_> {
                     span,
                 } => {
                     let target = &self.names[name];
-                    let rhs = expression(value, &self.names, &self.types, self.program);
+                    let rhs = expression(value, &self.names, &self.types, self.program, self.sql);
                     writeln!(out, "{pad}{{ let _rhs = {rhs};").unwrap();
                     let value = if *op != "=" {
                         let f = match *op {
@@ -257,7 +275,13 @@ impl Lower<'_> {
                     writeln!(
                         out,
                         "{pad}let _condition = {};\n{pad}if _condition {{",
-                        bare_expression(condition, &self.names, &self.types, self.program)
+                        bare_expression(
+                            condition,
+                            &self.names,
+                            &self.types,
+                            self.program,
+                            self.sql
+                        )
                     )
                     .unwrap();
                     self.body(out, yes, depth + 1, labels);
@@ -287,7 +311,7 @@ impl Lower<'_> {
                             out,
                             "{pad}    _budget.step({})?;\n{pad}    let _condition = {};\n{pad}    if !_condition {{ break 'loop{id}; }}",
                             site(*span),
-                            bare_expression(condition, &self.names, &self.types, self.program)
+                            bare_expression(condition, &self.names, &self.types, self.program, self.sql)
                         )
                         .unwrap();
                     }
@@ -299,7 +323,7 @@ impl Lower<'_> {
                             out,
                             "{pad}    _budget.step({})?;\n{pad}    let _condition = {};\n{pad}    if _condition {{ break 'loop{id}; }}",
                             site(*span),
-                            bare_expression(condition, &self.names, &self.types, self.program)
+                            bare_expression(condition, &self.names, &self.types, self.program, self.sql)
                         )
                         .unwrap();
                     }
@@ -321,11 +345,16 @@ impl Lower<'_> {
                     (Some(kind), Some(expr)) => {
                         let value = coerced(
                             kind,
-                            bare_expression(expr, &self.names, &self.types, self.program),
+                            bare_expression(expr, &self.names, &self.types, self.program, self.sql),
                             *span,
                         );
                         if let Some(result) = value.strip_suffix('?') {
-                            writeln!(out, "{pad}return {result};").unwrap();
+                            writeln!(
+                                out,
+                                "{pad}return {result}{};",
+                                if self.sql { ".map_err(Into::into)" } else { "" }
+                            )
+                            .unwrap();
                         } else {
                             writeln!(out, "{pad}return Ok({value});").unwrap();
                         }
@@ -346,7 +375,10 @@ impl Lower<'_> {
                         &self.names,
                         &self.types,
                         self.program,
-                        false,
+                        CallOptions {
+                            sql: self.sql,
+                            tick: false,
+                        },
                     );
                     if let Some(target) = target {
                         writeln!(
@@ -360,14 +392,37 @@ impl Lower<'_> {
                         writeln!(out, "{pad}{value};").unwrap();
                     }
                 }
-                Statement::Sql(_) => unreachable!(),
+                Statement::Sql(i) => {
+                    let index = crate::sql::instructions(self.program)
+                        .iter()
+                        .position(|s| s.span() == i.span())
+                        .expect("instruction metadata");
+                    writeln!(out, "{pad}_scope.dispatch(_ctx,{index})?;").unwrap();
+                }
             }
         }
     }
 }
 const GENERATED_ALLOW: &str = "#[allow(unused_mut, unused_assignments, unused_parens, unused_labels, unreachable_code, dead_code)]\n";
 pub(crate) fn emit(program: &Program) -> Result<String, Diagnostic> {
-    if let Some(sql) = crate::sql::instructions(program).first() {
+    emit_profile(program, false)
+}
+pub(crate) fn emit_sql(program: &Program) -> Result<String, Diagnostic> {
+    emit_profile(program, true)
+}
+fn cell_bindings(names: &BTreeMap<String, String>, types: &BTreeMap<String, Type>) -> String {
+    names
+        .iter()
+        .map(|(name, cell)| {
+            format!(
+                "native::SqlBinding::{}({name:?},&{cell}),\n",
+                family(types[name])
+            )
+        })
+        .collect()
+}
+fn emit_profile(program: &Program, sql: bool) -> Result<String, Diagnostic> {
+    if !sql && let Some(sql) = crate::sql::instructions(program).first() {
         return Err(crate::fail(
             sql.span(),
             "Native SQL execution is not connected; cannot emit this program",
@@ -385,62 +440,111 @@ pub(crate) fn emit(program: &Program) -> Result<String, Diagnostic> {
         .map(|(n, s)| (n.clone(), s.kind))
         .collect::<BTreeMap<_, _>>();
     let mut out = String::from(
-        "// Generated by l400-rpg-frontend: native typed control flow, no AST execution.\nuse l400_rpg_frontend::{native, Diagnostic, Execution};\n",
+        "// Generated by l400-rpg-frontend: native typed control flow, no AST execution.\n",
     );
+    out.push_str(if sql {
+        "use l400_rpg_frontend::{native,Diagnostic,sql::{SqlProgram,BodyError}};\n"
+    } else {
+        "use l400_rpg_frontend::{native,Diagnostic,Execution};\n"
+    });
+    let error = if sql { "BodyError<()>" } else { "Diagnostic" };
+
     out.push_str("struct Globals {\n");
     for (i, s) in program.symbols.values().enumerate() {
         writeln!(out, "    g{i}: native::Var<{}>,", rust_type(s.kind)).unwrap();
     }
     out.push_str("}\n");
-    out.push_str("pub fn program() -> Result<native::NativeProgram,Diagnostic> { native::NativeProgram::new(&[\n");
-    for (name, s) in &program.symbols {
-        writeln!(
-            out,
-            "native::Field {{name:{name:?},kind:{},initial:{:?},site:{}}},",
-            kind(s.kind),
-            runtime::text(s.kind, &s.initial, s.span)?,
-            site(s.span)
-        )
-        .unwrap();
+    if sql {
+        let contract = crate::sql::SqlProgram {
+            program: program.clone(),
+        }
+        .native_contract();
+        writeln!(out,"pub fn program(metadata:&SqlProgram)->Result<native::NativeSqlProgram,Diagnostic>{{ native::NativeSqlProgram::new(metadata,{contract:?},execute) }}").unwrap();
+    } else {
+        out.push_str("pub fn program() -> Result<native::NativeProgram,Diagnostic> { native::NativeProgram::new(&[\n");
+        for (name, s) in &program.symbols {
+            writeln!(
+                out,
+                "native::Field {{name:{name:?},kind:{},initial:{:?},site:{}}},",
+                kind(s.kind),
+                runtime::text(s.kind, &s.initial, s.span)?,
+                site(s.span)
+            )
+            .unwrap();
+        }
+        out.push_str("], &[\n");
+        for (name, span) in &program.structures {
+            writeln!(
+                out,
+                "native::Structure{{name:{name:?},site:{}}},",
+                site(*span)
+            )
+            .unwrap();
+        }
+        out.push_str("], execute) }\n");
     }
-    out.push_str("], &[\n");
-    for (name, span) in &program.structures {
-        writeln!(
-            out,
-            "native::Structure{{name:{name:?},site:{}}},",
-            site(*span)
-        )
-        .unwrap();
-    }
-    out.push_str("], execute) }\n");
     out.push_str(GENERATED_ALLOW);
-    out.push_str("fn execute(mut frame:native::Frame)->Result<Execution,Diagnostic> {\nlet mut _state=Globals {\n");
-    for (i, (name, s)) in program.symbols.iter().enumerate() {
+    if sql {
+        out.push_str("fn execute(_ctx:&mut native::SqlContext<'_>,_limits:l400_rpg_frontend::ExecutionLimits)->Result<(),BodyError<()>> {\nlet mut _state=Globals {\n");
+        for (i, (name, s)) in program.symbols.iter().enumerate() {
+            writeln!(
+                out,
+                "g{i}:native::Var::new(_ctx.{}({name:?})?),",
+                family(s.kind)
+            )
+            .unwrap();
+        }
+        out.push_str("};\nlet mut _budget=native::ControlBudget::new(_limits)?;\nlet _result=main_body(&mut _state,&mut _budget,_ctx);\n");
         writeln!(
             out,
-            "g{i}: native::Var::new(frame.{}({name:?})?),",
-            family(s.kind)
+            "_ctx.write_globals(&[{}])?;\n_result\n}}",
+            cell_bindings(&globals, &types)
         )
         .unwrap();
+    } else {
+        out.push_str("fn execute(mut frame:native::Frame)->Result<Execution,Diagnostic> {\nlet mut _state=Globals {\n");
+        for (i, (name, s)) in program.symbols.iter().enumerate() {
+            writeln!(
+                out,
+                "g{i}: native::Var::new(frame.{}({name:?})?),",
+                family(s.kind)
+            )
+            .unwrap();
+        }
+        out.push_str("};\nlet mut _budget=native::ControlBudget::new(frame.execution_limits())?;\nmain_body(&mut _state,&mut _budget)?;\n");
+        for (i, (name, s)) in program.symbols.iter().enumerate() {
+            writeln!(
+                out,
+                "frame.put_{}({name:?},_state.g{i}.get())?;",
+                family(s.kind)
+            )
+            .unwrap();
+        }
+        out.push_str("Ok(frame.finish())\n}\n");
     }
-    out.push_str("};\nlet mut _budget=native::ControlBudget::new(frame.execution_limits())?;\nmain_body(&mut _state,&mut _budget)?;\n");
-    for (i, (name, s)) in program.symbols.iter().enumerate() {
-        writeln!(
-            out,
-            "frame.put_{}({name:?},_state.g{i}.get())?;",
-            family(s.kind)
-        )
-        .unwrap();
-    }
-    out.push_str("Ok(frame.finish())\n}\n");
     out.push_str(GENERATED_ALLOW);
-    out.push_str("fn main_body(_state:&mut Globals,_budget:&mut native::ControlBudget)->Result<(),Diagnostic> {\n");
+    let context = if sql {
+        ",_ctx:&mut native::SqlContext<'_>"
+    } else {
+        ""
+    };
+    writeln!(out,"fn main_body(_state:&mut Globals,_budget:&mut native::ControlBudget{context})->Result<(),{error}> {{").unwrap();
+    if sql {
+        writeln!(
+            out,
+            "let mut _scope=_ctx.scope(None,&[{}])?;",
+            cell_bindings(&globals, &types)
+        )
+        .unwrap();
+    }
+
     Lower {
         program,
         names: globals.clone(),
         types: types.clone(),
         result: None,
         label: 0,
+        sql,
     }
     .body(&mut out, &program.body, 1, None);
     out.push_str("Ok(())\n}\n");
@@ -448,7 +552,7 @@ pub(crate) fn emit(program: &Program) -> Result<String, Diagnostic> {
         out.push_str(GENERATED_ALLOW);
         write!(
             out,
-            "fn proc{id}(_state:&mut Globals,_budget:&mut native::ControlBudget"
+            "fn proc{id}(_state:&mut Globals,_budget:&mut native::ControlBudget{context}"
         )
         .unwrap();
         for (i, name) in proc.parameters.iter().enumerate() {
@@ -461,7 +565,7 @@ pub(crate) fn emit(program: &Program) -> Result<String, Diagnostic> {
         }
         writeln!(
             out,
-            ") -> Result<{},Diagnostic> {{",
+            ") -> Result<{},{error}> {{",
             proc.result.map_or("()", rust_type)
         )
         .unwrap();
@@ -476,19 +580,32 @@ pub(crate) fn emit(program: &Program) -> Result<String, Diagnostic> {
             names.insert(name.clone(), format!("_local{n}"));
             scoped_types.insert(name.clone(), s.kind);
         }
+        if sql {
+            writeln!(
+                out,
+                "let mut _scope=_ctx.scope(Some({:?}),&[{}])?;",
+                proc.name,
+                cell_bindings(&names, &scoped_types)
+            )
+            .unwrap();
+        }
         Lower {
             program,
             names,
             types: scoped_types,
             result: proc.result,
             label: 0,
+            sql,
         }
         .body(&mut out, &proc.body, 1, None);
         if proc.result.is_some() {
             writeln!(
                 out,
-                "Err(Diagnostic{{line:{},column:{},message:{:?}.into()}})",
-                proc.span.line, proc.span.column, "Missing typed procedure result"
+                "Err(Diagnostic{{line:{},column:{},message:{:?}.into()}}{})",
+                proc.span.line,
+                proc.span.column,
+                "Missing typed procedure result",
+                if sql { ".into()" } else { "" }
             )
             .unwrap();
         } else {

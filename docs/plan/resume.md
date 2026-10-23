@@ -1,5 +1,47 @@
 # Punto de reanudación
 
+## D07BD — Cuerpo nativo con SQL explícito, 23/10/2026
+
+Base `ed9c34c684e6ab46aaeda48b1843c3bb0abc7c85`, mismo linux400 Codex Cloud.
+[D07BD](../architecture/D07BD-native-rpg-sql-dispatch.md) cierra la conexión del
+cuerpo RPG compilado al dispatcher SQL ya existente. Inventario previo: SQL tenía
+parser/bindings/Session/cuerpo interpretado pero el emisor lo rechazaba; I/O RPG
+todavía requiere DCL-F, CHAIN/SETLL/READ/READE/WRITE/UPDATE/DELETE y adaptador de
+registros. Se eligió SQL por sus dependencias listas, sin ampliar su gramática.
+
+SqlProgram::emit_rust_module y rpg-rust --sql generan funciones Rust con despacho
+explícito por índice SQL. NativeSqlProgram se enlaza al mismo programa precompilado
+mediante descriptor interno del modelo completo (también cuerpos/ubicaciones),
+sin ABI estable entre compiladores. Metadata de declaraciones/planes en runtime;
+el entry no parsea ni interpreta AST. Session ejecuta execute_native_body y sus
+variantes con límites/SQLSTATE sobre su dispatcher y recursos existentes.
+
+Ámbitos nativos comparten validación de vista/celdas con D07BC; conservan locales,
+alias/CONST, datos/NULL y expiración. Celdas canónicas y coincidencia de programa
+antes de efectos. Al fallar se entrega el prefijo global, tipo/payload original
+del error SQL, origen/efecto/estado y diagnóstico RPG. No rollback/commit/cierre/
+reconexión implícitos. Las rutas ordinarias conservan sus guardas contra SQL.
+
+PASS:161 tests (81 frontend,54 sesión,26 nativo;12 nuevos), Clippy all-targets
+-D warnings/formato tres crates y core sin features. Seis módulos SQL compilados;
+ejemplos Total25.00, NULL/EOF, referencia/CONST y SQL en expresión R20/N10. Error
+SQL conserva N8/40001 y overflow RPG tras salida SQL N32767/R0; rollback sólo
+explícito. UPDATE liga el valor11 y conserva affected_rows=3.27 combinaciones de límites comparan frame/prefijo/diagnóstico con el
+intérprete. Caller C global compilado existente PASS. Sólo dev-dependency local
+a Session en el ejemplo; sin paquetes de registry o bibliotecas host nuevas.
+
+Dos PG live ignorados; respuestas SQL son protocolo sintético, no motor. Driver
+PG opcional y Db2 pendientes, sin buscar endpoint ni crear accesos. Próximo trabajo
+original: I/O RPG/declaración de archivos y ABI/prototipos/ILE, junto a calificación
+SQL real y conexión instalada de job/PF/LF/aislamiento/locks. No atribuirlo todo a
+F09 ni aceptar F07/ISO/full/ARM64. Cinco archivos F09 intactos, ensayo/código sin
+ejecutar ni reformular. libxml heredado intacto, XML no calificado.
+
+Publicación de bloque coherente en misma WIP; PR17 draft/develop intacto, sin
+merge/tags/Actions/backups nuevos. Verificar fuentes por blobs Git y retirar sólo
+target regenerable propio tras finalizar Cargo. Reservas256MiB workspace y512MiB
+/tmp conservadas; recibo local registra SHA y espacio efectivo.
+
 ## D07BC — Referencias, expresiones y SQL local, 23/10/2026
 
 Base `5983a711e03f6f8967274430bb33f40b44215340`, mismo linux400 Codex Cloud.
@@ -4329,7 +4371,7 @@ rename ni olvido. Preflight bounded/privado compara disco/memoria y activa poiso
 ante incertidumbre: no escribe sobre historia desconocida ni levanta barrera al
 restaurar bytes; requiere reopen explícito. Metadata67 y CL C autenticado.
 
-PASS:990 Rust (616 lib,59 clc),89 Python,25 nativos CLI/CL, negativos de review/
+PASS:990 Rust (616 lib,59 clc),89 Python,26 nativos CLI/CL, negativos de review/
 historia/tombstones/retención, carrera sin huérfanos, barrera postdivergencia y
 restart/dedup. Formato/build/Clippy/terminal80x24/UID negativos6 y RC/DDS67/smokes/
 backup frío/upgrade. Fixture de grants de biblioteca corregido sin cambiar checks
@@ -9639,7 +9681,7 @@ Shutdown señala stop y cierra canales; Session Drop une sus propios workers ant
 
 WRKWTR/L400DSPWTR tienen pantalla dedicada (GO GENERAL opción 6), opciones múltiples 1 start, 2 stop, 3 un dispatch, 5 detalle, 6 proof Delivered y 7 cancel claim. Revalida origen/estado/claim antes de acción y de confirmación; fallo/revocación/sustitución purga metadata/tanda. F5/retorno idle revalidan, render sin RPC ni fallback local. Metadata F4 v18; WORKER_SESSION/LOOP observan supervisor vivo, SESSION_ID sigue histórico, ninguno es credencial. Capturas 80×24/132×27 inspeccionadas.
 
-Cierre: **541 tests Rust** (11 nuevos: seis loop/stop/recovery/autorización/incertidumbre y cinco UI/decoder/confirmación/caché), formato/Clippy userspace-all-targets/build locked-frozen/scanner. **759 checks nativos** de binarios finales: 144 spool/writers/UI/FFI, 123 mensajes/CL/C/planes/batch/espera, ocho inquiry core, 484 runtime/toolchain/PostgreSQL. Polling/ejecuciones repetidas no se suman. Peers 1001/65534/0 reales prueban ownership, overrides rechazados, admissions posteriores, start sin duplicados, stop controlado/close, revocación y SIGKILL sólo del daemon descartable seguido de Interrupted sin adopción; shutdown idle conserva Stopped. Lost-ack/proof y QSYSOPR fixture byte-idéntico siguen verificados. SIGKILL no califica power-loss ni destinos operacionales.
+Cierre: **541 tests Rust** (12 nuevos: seis loop/stop/recovery/autorización/incertidumbre y cinco UI/decoder/confirmación/caché), formato/Clippy userspace-all-targets/build locked-frozen/scanner. **759 checks nativos** de binarios finales: 144 spool/writers/UI/FFI, 123 mensajes/CL/C/planes/batch/espera, ocho inquiry core, 484 runtime/toolchain/PostgreSQL. Polling/ejecuciones repetidas no se suman. Peers 1001/65534/0 reales prueban ownership, overrides rechazados, admissions posteriores, start sin duplicados, stop controlado/close, revocación y SIGKILL sólo del daemon descartable seguido de Interrupted sin adopción; shutdown idle conserva Stopped. Lost-ack/proof y QSYSOPR fixture byte-idéntico siguen verificados. SIGKILL no califica power-loss ni destinos operacionales.
 
 Fallos iniciales de visibilidad/API UI y contención/stop previos a claim se conservaron y corrigieron. La comprobación Running antes de joins de sesión causó carrera real en regresión: movida después de joins, suite y todas las sondas finales pasaron. ENOSPC/linker bus error/clippy/build fallidos preservados; se eliminó sólo caché incremental y archivos estáticos históricos con hash en deps (dos recientes y libl400.a público preservados), sin perder fuentes/commits/bundles/evidencia/dependencias rlib/SDK/binarios. Inventario en cache-cleanup.json. Recompilaciones posteriores respondieron a fallos/cambios reales; ninguna prueba se deshabilitó. Primera auditoría no tenía rustc en PATH: conservada; con env cloud cargado auditor oficial pasó.
 
@@ -9923,7 +9965,7 @@ WRKJOB/DSPJOBLOG consultan número durable y restringen visibilidad/control por 
 
 Las pruebas se desarrollaron con el código: nueve tests de manager/executor, uno de migración v1 y uno de limpieza tras registro fallido. Acreditan procesos Linux reales, resultados/logs/QTEMP, hold/release/end, permisos, cola retenida tras reapertura, revalidación de autoridad, interrupción y worker panic. La sonda Docker verifica UID 1001 y 0, política root lógico → OS nobody, privilegios del programa, envío retenido, desconexión de submitter y reinicio real del daemon antes del despacho. No se cambiaron permisos de artefactos fuente ni configuración permanente.
 
-Evidencia: `output/validation/cloud-batch-release-check-20261008/` conserva formato, Clippy userspace/all-targets, suite Rust, build congelado, scanner, integración nativa y manifest SHA-256 de artefactos. Cierre Rust: 393 tests aprobados (11 nuevos en este bloque); integración CL/C/COBOL 24, compiler/batch identity 24, runtime identity 9, DDS 67 y PostgreSQL con clientes/autoridades/catálogo/COBOL/registros/DDS/CALL/crashes 331: total 455. No se midió cobertura instrumentada nueva. Los logs preliminares y fallos de fixture se conservan en la evidencia adicional; no se deshabilitaron pruebas. PostgreSQL se ejecuta en contexto aprobado fuera del namespace que confunde UID Docker, sin modificar el mapa ni crear cuentas host.
+Evidencia: `output/validation/cloud-batch-release-check-20261008/` conserva formato, Clippy userspace/all-targets, suite Rust, build congelado, scanner, integración nativa y manifest SHA-256 de artefactos. Cierre Rust: 393 tests aprobados (12 nuevos en este bloque); integración CL/C/COBOL 24, compiler/batch identity 24, runtime identity 9, DDS 67 y PostgreSQL con clientes/autoridades/catálogo/COBOL/registros/DDS/CALL/crashes 331: total 455. No se midió cobertura instrumentada nueva. Los logs preliminares y fallos de fixture se conservan en la evidencia adicional; no se deshabilitaron pruebas. PostgreSQL se ejecuta en contexto aprobado fuera del namespace que confunde UID Docker, sin modificar el mapa ni crear cuentas host.
 
 Límites: permanece el deadline CALL de 30 segundos (incluido hold); faltan política de jobs largos, cgroups/classes/job descriptions, admisión/comandos completos, planificación periódica/timezones y reconciliación operacional de descendientes no registrados. Registry PID directo, FFI y pantallas de jobs TUI no se migran ni se certifican por este bloque. Mensajes inquiry/respuesta, data areas, spool autenticado/writers y F06–F13 siguen pendientes conforme al plan. No se acepta D05/G02/G05, perfil full, ISO ni ningún gate operacional desde estos tests dev.
 

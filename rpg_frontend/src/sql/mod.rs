@@ -325,6 +325,11 @@ impl<E: std::fmt::Display> std::fmt::Display for BodyError<E> {
         }
     }
 }
+impl<E> From<Diagnostic> for BodyError<E> {
+    fn from(error: Diagnostic) -> Self {
+        Self::Rpg(error)
+    }
+}
 impl<E: std::error::Error + 'static> std::error::Error for BodyError<E> {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
@@ -334,12 +339,20 @@ impl<E: std::error::Error + 'static> std::error::Error for BodyError<E> {
     }
 }
 /// Parsed SQL and host declarations. Body execution requires an explicit SQL
-/// dispatcher; native SQL emission and ordinary execution remain unavailable.
+/// dispatcher. Native emission is explicit; ordinary execution remains unavailable.
 #[derive(Debug, Clone)]
 pub struct SqlProgram {
-    program: Program,
+    pub(crate) program: Program,
 }
 impl SqlProgram {
+    /// Internal native-module compatibility descriptor, not a stable external ABI.
+    pub fn native_contract(&self) -> String {
+        format!("RPG-FREE1-NATIVE-SQL-1\n{:?}", self.program)
+    }
+    /// Emit compiled RPG control flow with explicit SQL dispatch; never executes SQL.
+    pub fn emit_rust_module(&self) -> Result<String, Diagnostic> {
+        crate::rust_backend::emit_sql(&self.program)
+    }
     pub fn precompile(source: &str) -> Result<Self, Diagnostic> {
         let program = parser::parse_profile(source, true)?;
         if instructions(&program).is_empty() {

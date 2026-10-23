@@ -54,6 +54,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         fs::write(output.join(format!("{name}.rs")), module)?;
     }
+    for (name, path) in [
+        ("sql_local_hosts", "../examples/sql_local_hosts.rpgle"),
+        ("sql_body", "../examples/sql_body.rpgle"),
+        ("sql_procedures", "../examples/sql_procedures.rpgle"),
+        ("sql_effects", "fixtures/sql_effects.rpgle"),
+        ("sql_alias_outputs", "fixtures/sql_alias_outputs.rpgle"),
+        ("sql_expression", "fixtures/sql_expression.rpgle"),
+    ] {
+        let source = root.join(path);
+        println!("cargo:rerun-if-changed={}", source.display());
+        let program = l400_rpg_frontend::sql::SqlProgram::precompile(&fs::read_to_string(source)?)?;
+        fs::write(
+            output.join(format!("{name}.rs")),
+            program.emit_rust_module()?,
+        )?;
+    }
     for (name, kind, format, source) in [
         (
             "orditem",

@@ -34,3 +34,17 @@ el header generado, `rpg_frontend/include/l400_rpg_v1.h`, el archivo
 `libl400_rpg_native_example.a` del target y las bibliotecas nativas que informa
 Rust. No copiar flags de otra arquitectura. El driver ejecuta el mismo fixture
 C y una llamada directa; las evidencias D07AU/D07AV registran los comandos exactos Cloud.
+
+
+D07BD también genera seis módulos de cuerpo RPG con SQL usando la ruta explícita
+SqlProgram::emit_rust_module. `tests/native_sql.rs` enlaza la metadata exacta y
+conduce Session mediante execute_native_body: cursores, locales/ref/CONST,
+NULL/EOF/SQLSTATE, expresiones con SQL, prefijo ante error y límites.27 combinaciones
+de pasos/profundidad se comparan con el intérprete. Los resultados SQL son
+respuestas de protocolo sintéticas; no hay conexión o motor real/Db2 calificado.
+El entry compilado no analiza fuente ni interpreta AST. No agrega ABI C para SQL,
+registro de *PGM o contexto de job instalado.
+
+```sh
+cargo test --manifest-path rpg_frontend/native_example/Cargo.toml --offline --test native_sql
+```

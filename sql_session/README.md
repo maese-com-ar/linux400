@@ -25,7 +25,7 @@ Los fragmentos/slots host son neutrales; cada driver genera sus placeholders.
 El query previo del frontend es sólo preview PostgreSQL. Otra implementación
 debe resolver dialecto y conversión de resultados reales; no hay driver Db2 ni
 prueba Db2. La ejecución del perfil RPG interpretado usa execute_body (D07AZ);
-la emisión nativa SQL y la integración con job/CALL instalado siguen pendientes.
+D07BD añade el cuerpo compilado con despacho SQL; job/CALL instalado sigue pendiente.
 
 [Contrato, evidencia y límites](../docs/architecture/D07AW-sql-session-state.md).
 
@@ -148,7 +148,7 @@ CHAR(5) opt-in para terminar DOW al recibir02000. ReadLine() obtiene la fila y
 Accumulate() calcula el importe, sin reabrir sesión o transacción. Fixture en
 proceso: Total25.00 y NULL/EOF; motor real/Db2/instalación no calificados. No se
 amplió en D07BA la emisión nativa o parámetros/locales. D07BB agrega esos contratos
-internos, manteniendo SQL nativo e ILE pendientes.
+internos; D07BD agrega cuerpo nativo con despacho SQL. ILE sigue pendiente.
 
 
 [D07BB](../docs/architecture/D07BB-rpg-typed-procedures.md) permite cálculos
@@ -157,7 +157,7 @@ los datos recibidos por SQL. El ejemplo sql_typed_procedures.rpgle mantiene SQL
 en ReadLine() con hosts globales, y llama Amount(Price:Qty) con Cost local.
 La batería de contrato devuelve Total25.00, sin validar un motor. D07BC añade
 hosts SQL locales ligados a su activación, sin reutilizar un global homónimo.
-El backend nativo califica programas sin SQL; SQL nativo/Db2/job instalado pendientes.
+D07BD añade ejecución compilada con despacho SQL; Db2/job instalado pendientes.
 
 [D07BC](../docs/architecture/D07BC-rpg-reference-expression-local-sql.md) mantiene
 los alias de referencia/CONST y las locales del intérprete en el dispatcher.
@@ -167,3 +167,20 @@ a ligar inputs locales de una activación terminada. SQLSTATE explícito sigue
 siendo global CHAR(5), sin shadow local ni alias con salidas SQL. CLOSE/COMMIT/
 ROLLBACK continúan siendo explícitos. El ejemplo sql_local_hosts.rpgle verifica
 Total25.00 y global N100 con respuestas sintéticas: no valida un motor/Db2.
+
+
+## Cuerpo RPG compilado
+
+[D07BD](../docs/architecture/D07BD-native-rpg-sql-dispatch.md) agrega
+`Embedded::execute_native_body(&native, &mut frame)` y variantes con
+`_with_limits`, `_with_status` y `_with_status_and_limits`. El módulo se genera
+con `rpg-rust --sql`/`SqlProgram::emit_rust_module` y se enlaza pasando el mismo
+SqlProgram precompilado a generated::program. Un programa distinto se rechaza
+antes de efectos, aunque sus hosts y planes SQL coincidan.
+
+Se reutiliza el dispatcher y mapa de cursores existente. Cálculos, ramas, bucles
+y procedimientos del cuerpo son funciones Rust compiladas; la metadata proporciona
+declaraciones y planes SQL. Se conservan locales/ref/CONST, NULL, SQLSTATE explícito,
+payload/origen/efecto del error y prefijo global. COMMIT/ROLLBACK/CLOSE siguen
+siendo explícitos. El ejemplo nativo prueba esas rutas y límites con respuestas
+de protocolo sintéticas; no valida un motor real/Db2 o integración instalada.

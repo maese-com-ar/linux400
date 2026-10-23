@@ -18,4 +18,7 @@ l400-dspf = { path = "../../dspf_compiler" }
 l400-rpg-frontend = { path = ".." }
 l400-format-bindings = { path = "../../format_bindings" }
 
+[dev-dependencies]
+l400-sql-session = { path = "../../sql_session" }
+
 [workspace]

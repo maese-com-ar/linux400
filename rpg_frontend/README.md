@@ -28,10 +28,11 @@ con total 9999999899000000.21. CHAR se rellena con espacios hasta su longitud.
 
 Bindings y ejecución son estructurales, sin servicio, CALL instalado, jobs,
 historial, terminal o spool. SQL embebido usa el dispatcher explícito D07AZ sobre
-Session para el perfil interpretado actual; su integración instalada sigue pendiente.
+Session para el perfil interpretado y, por D07BD, para el cuerpo compilado; su
+integración instalada sigue pendiente.
 D07BC admite DOW/DOU y procedimientos internos con VALUE/referencia/CONST,
-locales y retornos, también llamadas en expresiones, en intérprete y nativo sin
-SQL. Formato fijo, FOR, arrays e I/O siguen fuera del perfil.
+locales y retornos, también llamadas en expresiones, en intérprete y nativo.
+D07BD añade la ruta explícita compilada para SQL. Formato fijo, FOR, arrays e I/O siguen fuera del perfil.
 [Contrato, límites y evidencia](../docs/architecture/D07AS-rpg-record-frontend.md).
 
 SQL embebido tiene una entrada separada de precompilación; estos comandos sólo
@@ -67,7 +68,8 @@ fragmentos y slots host son neutrales; query sigue siendo preview PostgreSQL
 compatible, no la elección de backend del adaptador. El driver libpq es opcional.
 Sus contratos y carga de biblioteca fueron probados; no hubo conexión/consulta
 real ni validación Db2. D07AZ ejecuta el cuerpo del perfil interpretado mediante
-Session; la emisión nativa SQL y el contexto de job instalado siguen pendientes.
+Session; D07BD permite despachar desde funciones compiladas. Motor SQL real, Db2
+y contexto de job instalado siguen pendientes.
 
 [D07AY](../docs/architecture/D07AY-rpg-exec-resources.md) añade la sintaxis EXEC SQL
 DECLARE CURSOR/OPEN/FETCH INTO/CLOSE y BEGIN/START TRANSACTION/COMMIT/ROLLBACK.
@@ -104,7 +106,8 @@ ExecutionLimits. El límite produce diagnóstico; no modifica la seguridad del h
 El ejemplo [sql_procedures.rpgle](examples/sql_procedures.rpgle) consume el cursor
 hasta EOF mediante DOW y dos procedimientos. Sus tests usan respuestas sintéticas
 y componentes reales; no validan un motor. El soporte nativo de estas construcciones se
-añadió en D07BB para programas sin SQL. SQL nativo/ILE/instalación siguen pendientes.
+añadió en D07BB para programas sin SQL y D07BD agrega despacho SQL desde el cuerpo
+compilado. Motor real/ILE/instalación siguen pendientes.
 
 
 [D07BB](../docs/architecture/D07BB-rpg-typed-procedures.md) añade parámetros VALUE
@@ -118,7 +121,8 @@ con límites compartidos, sin ejecutar AST. La paridad compilada incluye recursi
 locales/lexical scope, caracteres/indicadores, límites y el caller C global existente.
 [typed_procedures.rpgle](examples/typed_procedures.rpgle) muestra el perfil sin SQL;
 [sql_typed_procedures.rpgle](examples/sql_typed_procedures.rpgle) usa el intérprete
-con Session y hosts globales. SQL nativo, motor real, Db2 e ILE no están calificados.
+con Session y hosts globales. D07BD añade el cuerpo compilado con despacho SQL; motor real, Db2 e ILE no
+están calificados.
 
 [D07BC](../docs/architecture/D07BC-rpg-reference-expression-local-sql.md) añade
 referencia mutable por defecto (variable del tipo exacto) y CONST (alias exacto
@@ -136,5 +140,17 @@ envío. OPEN captura inputs y FETCH no los vuelve a ligar. El ejemplo
 [sql_local_hosts.rpgle](examples/sql_local_hosts.rpgle) calcula Total25.00 con
 locals, NULL/EOF y estado global observado por CONST; conserva global N100.
 Las pruebas usan respuestas de protocolo en proceso, sin motor real. SQLSTATE
-opt-in requiere global CHAR(5) sin shadow/alias de INTO; SQL nativo e instalación
-siguen pendientes.
+opt-in requiere global CHAR(5) sin shadow/alias de INTO; D07BD añade la ruta
+nativa explícita. Motor real e instalación siguen pendientes.
+
+
+[D07BD](../docs/architecture/D07BD-native-rpg-sql-dispatch.md) permite emitir el
+cuerpo compilado con `SqlProgram::emit_rust_module()` o `rpg-rust --sql`. El módulo
+requiere el mismo SqlProgram precompilado y un dispatcher explícito: el entry
+no analiza fuentes ni interpreta AST. Su descriptor interno compara el programa
+completo y exige reconstruir el módulo si cambia; no es ABI persistida/ILE.
+`NativeSqlProgram::execute_with` conserva tipos de error y prefijo de globales;
+`Session::bind_program(...).execute_native_body_with_status(...)` comparte
+cursores, transacciones y SQLSTATE del adaptador. Los ejemplos SQL existentes
+se compilan/ejecutan en native_example con respuestas sintéticas: motor real/Db2
+y job instalado pendientes. DCL-F/I/O de registros continúa fuera del perfil.
