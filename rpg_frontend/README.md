@@ -33,8 +33,8 @@ integración instalada sigue pendiente.
 D07BC admite DOW/DOU y procedimientos internos con VALUE/referencia/CONST,
 locales y retornos, también llamadas en expresiones, en intérprete y nativo.
 D07BD añade la ruta explícita compilada para SQL. D07BE añade un perfil de
-lectura de archivos en memoria. Formato fijo, FOR, arrays, escritura e I/O
-instalado siguen pendientes.
+lectura de archivos en memoria y D07BF agrega WRITE/UPDATE/DELETE actual.
+Formato fijo, FOR, arrays e I/O instalado siguen pendientes.
 [Contrato, límites y evidencia](../docs/architecture/D07AS-rpg-record-frontend.md).
 
 SQL embebido tiene una entrada separada de precompilación; estos comandos sólo
@@ -166,7 +166,8 @@ El caller enlaza el RecordBinding/codec L400TXT1 existente y claves completas,
 y proporciona registros a InputFile/InputSession. Los snapshots se validan antes
 del cuerpo; el adaptador realiza búsqueda/posicionamiento reales en memoria,
 con claves decimales exactas y duplicados estables. No representa un PF/LF
-instalado. I/O nativo, escritura y SQL combinado siguen pendientes.
+instalado. D07BF agrega mutaciones en memoria; I/O nativo y SQL combinado
+siguen pendientes.
 
 ```sh
 cargo run --manifest-path rpg_frontend/Cargo.toml --offline --bin rpg-check -- \
@@ -180,3 +181,28 @@ READ/READE conservan el buffer al no encontrar datos. Tras EOF o CHAIN miss el
 perfil exige reposicionar con éxito; ejecutar otro cuerpo no rebobina archivos.
 `InputSession::rewind` permite reset explícito al caller. Máximo16 archivos,
 4096 registros por archivo y16MiB de bytes de entrada acumulados.
+
+
+[D07BF](../docs/architecture/D07BF-rpg-record-mutations.md) amplía USAGE a listas
+*INPUT/*OUTPUT/*UPDATE/*DELETE y agrega `write archivo DS`, `update archivo DS`
+y `delete archivo` (actual). Update/delete incluyen lectura; output permite WRITE.
+La lectura establece una identidad actual estable; mutaciones exitosas consumen
+su elegibilidad. UPDATE permite cambiar claves y mantiene duplicados; DELETE
+actual no busca por la clave que el programa haya editado en el buffer.
+
+Antes de cambiar datos se valida el registro completo, claves/capacidad e índice
+candidato. Errores devueltos conservan el estado de esa operación; el prefijo de
+sentencias ya ejecutadas permanece. Las marcas de posición sobreviven inserciones,
+borrados y cambios de clave según el contrato D07BF. Los nombres InputFile/
+InputSession se conservan; contienen registros de trabajo en memoria. `records`
+exporta copias SDK propias; `rewind` reinicia el cursor sobre los datos actuales.
+
+```sh
+cargo run --manifest-path rpg_frontend/Cargo.toml --offline --example input_records -- --mutate
+cargo test --manifest-path rpg_frontend/Cargo.toml --offline --test record_mutations
+```
+
+El nuevo ejemplo usa cuatro registros sintéticos, produce subtotal6.00/total13.00
+y una página PRTF real en proceso. DELETE por clave, formatos/opciones/tipos y
+parciales restantes, PF/LF persistente/locks/transacciones, I/O nativo e integración
+instalada/SQL siguen pendientes. No califica durabilidad ante caídas ni F09.

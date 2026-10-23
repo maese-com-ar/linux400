@@ -32,8 +32,8 @@ pub struct ResultData {
     pub pages: usize,
     pub text: String,
 }
-pub fn run() -> Result<ResultData, Box<dyn std::error::Error>> {
-    let program = IoProgram::compile(SOURCE)?;
+pub fn run(source: Option<&str>) -> Result<ResultData, Box<dyn std::error::Error>> {
+    let program = IoProgram::compile(source.unwrap_or(SOURCE))?;
     let file = program.bind_file("Orders", "Row", &layout(), &["DEPT", "ID"])?;
     let input = InputFile::from_records(&file, &data())?;
     let mut session = program.bind_inputs(vec![input])?;

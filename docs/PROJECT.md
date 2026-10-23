@@ -1,3 +1,14 @@
+[D07BF](architecture/D07BF-rpg-record-mutations.md) amplía USAGE y agrega
+WRITE/UPDATE/DELETE actual sobre los registros en memoria de D07BE. Valida el
+registro completo/clave/capacidad e índice candidato antes de cambiar datos;
+identidad estable, elegibilidad de lectura y marcas de posición independientes.
+Ejemplo modifica/elimina/agrega y cambia clave; subtotal6.00/total13.00 en PRTF.
+PASS:194 tests (114 frontend,54 sesión,26 nativo;17 nuevos), Clippy/formato/core
+y dos ejemplos. Dos PG live ignorados. API exporta buffers propios y conserva
+prefijo ante error. Persistencia PF/LF, locks/transacciones, I/O nativo y mezcla
+SQL pendientes; F09 intacto. Atomicidad de validación por operación, sin afirmar
+durabilidad ante caídas o integración instalada.
+
 [D07BE](architecture/D07BE-rpg-record-input.md) implementa el perfil DCL-F
 USAGE(*INPUT), CHAIN/SETLL/READ/READE y %FOUND/%EQUAL/%EOF por archivo sobre
 snapshots L400TXT1 tipados. Claves compuestas/completas, orden decimal exacto,

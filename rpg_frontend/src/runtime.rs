@@ -661,10 +661,28 @@ where
                     for key in &i.key {
                         keys.push(self.eval(key, scope)?);
                     }
+                    let record = if i.op.writes_record() {
+                        let prefix = format!(
+                            "{}.",
+                            i.target.as_ref().expect("Write/update record operand")
+                        );
+                        Some(
+                            self.program
+                                .symbols
+                                .keys()
+                                .filter_map(|name| {
+                                    name.strip_prefix(&prefix)
+                                        .map(|field| (field.into(), scope.get(self.frame, name)))
+                                })
+                                .collect(),
+                        )
+                    } else {
+                        None
+                    };
                     let input = self.input.as_mut().ok_or_else(|| {
                         BodyError::Rpg(fail(i.span, "File input is not connected"))
                     })?;
-                    if let Some(row) = input.operate(i, keys).map_err(BodyError::Rpg)? {
+                    if let Some(row) = input.operate(i, keys, record).map_err(BodyError::Rpg)? {
                         let target = i.target.as_ref().expect("Read has a target");
                         // The snapshot and every target layout were validated at bind.
                         for (name, value) in row {

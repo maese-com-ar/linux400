@@ -1,4 +1,4 @@
-//! Explicit RPG input-file subset on validated L400TXT1 record snapshots.
+//! Explicit RPG record I/O on validated in-process L400TXT1 records.
 //! This adapter performs actual typed key/position operations in memory; it is
 //! separate from installed PF/LF storage, locks, SQL, jobs and catalog objects.
 use crate::{
@@ -10,11 +10,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_FILES: usize = 16;
 pub const MAX_RECORDS: usize = 4096;
+type Record = BTreeMap<String, Value>;
+
 pub const MAX_INPUT_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
 pub(crate) struct FileDeclaration {
     pub keyed: bool,
+    pub usage: Usage,
     pub span: Span,
 }
 #[derive(Debug, Clone, Copy)]
@@ -29,6 +32,51 @@ pub(crate) enum Operation {
     Setll,
     Read,
     Reade,
+    Write,
+    Update,
+    Delete,
+}
+impl Operation {
+    pub fn uses_key(self) -> bool {
+        matches!(self, Self::Chain | Self::Setll | Self::Reade)
+    }
+    pub fn writes_record(self) -> bool {
+        matches!(self, Self::Write | Self::Update)
+    }
+    pub fn mutates(self) -> bool {
+        matches!(self, Self::Write | Self::Update | Self::Delete)
+    }
+}
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Usage {
+    input: bool,
+    output: bool,
+    update: bool,
+    delete: bool,
+}
+impl Usage {
+    pub fn add(&mut self, mode: &str, at: Span) -> Result<(), Diagnostic> {
+        let flag = match mode {
+            "INPUT" => &mut self.input,
+            "OUTPUT" => &mut self.output,
+            "UPDATE" => &mut self.update,
+            "DELETE" => &mut self.delete,
+            _ => return Err(fail(at, "USAGE supports *INPUT/*OUTPUT/*UPDATE/*DELETE")),
+        };
+        if *flag {
+            return Err(fail(at, "Duplicate USAGE mode"));
+        }
+        *flag = true;
+        Ok(())
+    }
+    pub fn allows(self, op: Operation) -> bool {
+        match op {
+            Operation::Write => self.output,
+            Operation::Update => self.update,
+            Operation::Delete => self.delete,
+            _ => self.input || self.update || self.delete,
+        }
+    }
 }
 #[derive(Debug, Clone)]
 pub(crate) struct InputOperation {
@@ -123,7 +171,7 @@ impl IoProgram {
     pub fn bind_inputs(&self, inputs: Vec<InputFile>) -> Result<InputSession, Diagnostic> {
         let mut files = BTreeMap::new();
         let mut bytes = 0usize;
-        for input in inputs {
+        for mut input in inputs {
             bytes = bytes
                 .checked_add(input.bytes)
                 .ok_or_else(|| fail(Span::START, "Input size overflow"))?;
@@ -140,6 +188,7 @@ impl IoProgram {
             if decl.keyed == input.binding.keys.is_empty() {
                 return Err(fail(decl.span, "Input key layout differs from DCL-F"));
             }
+            input.usage = decl.usage;
             if files.insert(name, input).is_some() {
                 return Err(fail(decl.span, "Duplicate input file"));
             }
@@ -200,12 +249,22 @@ fn key(value: Value) -> Key {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+enum Position {
+    #[default]
+    Start,
+    Lower(Vec<Key>),
+    After((Vec<Key>, u64)),
+}
 #[derive(Debug, Clone)]
 pub struct InputFile {
     binding: FileBinding,
-    rows: Vec<BTreeMap<String, Value>>,
-    index: Vec<(Vec<Key>, usize)>,
-    position: usize,
+    rows: BTreeMap<u64, Record>,
+    index: Vec<(Vec<Key>, u64)>,
+    position: Position,
+    current: Option<u64>,
+    next_id: u64,
+    usage: Usage,
     status: FileStatus,
     reposition: bool,
     bytes: usize,
@@ -216,7 +275,7 @@ impl InputFile {
             return Err(fail(Span::START, "Input file exceeds 4096 records"));
         }
         let mut bytes = 0usize;
-        let mut rows = vec![];
+        let mut rows = BTreeMap::new();
         let mut index = vec![];
         for record in records {
             bytes = bytes
@@ -241,8 +300,9 @@ impl InputFile {
                 .iter()
                 .map(|(n, _)| key(row[n].clone()))
                 .collect();
-            index.push((keys, rows.len()));
-            rows.push(row);
+            let id = rows.len() as u64;
+            index.push((keys, id));
+            rows.insert(id, row);
         }
         // Numeric keys compare scaled coefficients of the same declared type.
         // Input ordinal breaks duplicate-key ties deterministically.
@@ -251,13 +311,17 @@ impl InputFile {
             binding: binding.clone(),
             rows,
             index,
-            position: 0,
+            position: Position::Start,
+            current: None,
+            next_id: records.len() as u64,
+            usage: Usage::default(),
             status: FileStatus::default(),
             reposition: false,
             bytes,
         })
     }
 }
+
 fn validate_operations(
     p: &Program,
     body: &[Statement],
@@ -267,11 +331,14 @@ fn validate_operations(
         match s {
             Statement::Input(i) => {
                 let binding = &files[&i.file].binding;
+                if !p.files[&i.file].usage.allows(i.op) {
+                    return Err(fail(i.span, "Operation is not allowed by DCL-F USAGE"));
+                }
                 if i.key.len()
-                    != if i.op == Operation::Read {
-                        0
-                    } else {
+                    != if i.op.uses_key() {
                         binding.keys.len()
+                    } else {
+                        0
                     }
                 {
                     return Err(fail(i.span, "Search requires the complete declared key"));
@@ -319,6 +386,15 @@ impl InputSession {
             .map(|f| f.status)
             .ok_or_else(|| fail(Span::START, "Unknown input file"))
     }
+    /// Export owned validated buffers in current access-path order. No disk write.
+    pub fn records(&self, file: &str) -> Result<Vec<Vec<u8>>, Diagnostic> {
+        let file = simple(file)?;
+        self.files
+            .0
+            .get(&file)
+            .ok_or_else(|| fail(Span::START, "Unknown record file"))?
+            .records()
+    }
     /// Explicit caller-owned snapshot reset; executing a body never rewinds it.
     pub fn rewind(&mut self, file: &str) -> Result<(), Diagnostic> {
         let file = simple(file)?;
@@ -327,7 +403,8 @@ impl InputSession {
             .0
             .get_mut(&file)
             .ok_or_else(|| fail(Span::START, "Unknown input file"))?;
-        f.position = 0;
+        f.position = Position::Start;
+        f.current = None;
         f.reposition = false;
         f.status = FileStatus::default();
         Ok(())
@@ -347,21 +424,34 @@ impl Inputs {
         &mut self,
         i: &InputOperation,
         values: Vec<Value>,
-    ) -> Result<Option<BTreeMap<String, Value>>, Diagnostic> {
+        record: Option<Record>,
+    ) -> Result<Option<Record>, Diagnostic> {
+        let total = self
+            .0
+            .values()
+            .try_fold(0usize, |sum, file| sum.checked_add(file.bytes))
+            .ok_or_else(|| fail(i.span, "Record size overflow"))?;
         let file = self
             .0
             .get_mut(&i.file)
             .ok_or_else(|| fail(i.span, "File input is not bound"))?;
+        if !file.usage.allows(i.op) {
+            return Err(fail(i.span, "Operation is not allowed by DCL-F USAGE"));
+        }
+        if i.op.mutates() {
+            file.mutate(i, record, total)?;
+            return Ok(None);
+        }
         let search = values
             .into_iter()
             .zip(&file.binding.keys)
             .map(|(v, (_, kind))| runtime::coerce(*kind, v, i.span).map(key))
             .collect::<Result<Vec<_>, _>>()?;
-        let lower = || file.index.partition_point(|(k, _)| k < &search);
         let row = match i.op {
             Operation::Setll => {
-                let pos = lower();
-                file.position = pos;
+                let pos = file.index.partition_point(|(k, _)| k < &search);
+                file.current = None;
+                file.position = Position::Lower(search.clone());
                 file.status.found = pos < file.index.len();
                 file.status.equal = file.index.get(pos).is_some_and(|(k, _)| *k == search);
                 if file.status.found {
@@ -371,17 +461,20 @@ impl Inputs {
                 return Ok(None);
             }
             Operation::Chain => {
-                let pos = lower();
+                let pos = file.index.partition_point(|(k, _)| k < &search);
                 let exists = file.index.get(pos).is_some_and(|(k, _)| *k == search);
                 file.status.found = exists;
                 if !exists {
+                    file.current = None;
                     file.reposition = true;
                     return Ok(None);
                 }
-                file.position = pos + 1;
+                let entry = file.index[pos].clone();
+                file.current = Some(entry.1);
+                file.position = Position::After(entry.clone());
                 file.status.eof = false;
                 file.reposition = false;
-                file.index[pos].1
+                entry.1
             }
             Operation::Read | Operation::Reade => {
                 if file.reposition {
@@ -390,20 +483,322 @@ impl Inputs {
                         "Reposition with successful CHAIN/SETLL after EOF or failed CHAIN",
                     ));
                 }
-                let next = file.index.get(file.position);
+                let pos = match &file.position {
+                    Position::Start => 0,
+                    Position::Lower(key) => file.index.partition_point(|(k, _)| k < key),
+                    Position::After(entry) => file.index.partition_point(|e| e <= entry),
+                };
+                let next = file.index.get(pos);
                 if next.is_none()
                     || (i.op == Operation::Reade && next.is_some_and(|(k, _)| *k != search))
                 {
+                    file.current = None;
                     file.status.eof = true;
                     file.reposition = true;
                     return Ok(None);
                 }
-                let row = next.expect("checked next record").1;
-                file.position += 1;
+                let entry = next.expect("checked next record").clone();
+                file.current = Some(entry.1);
+                file.position = Position::After(entry.clone());
                 file.status.eof = false;
-                row
+                entry.1
             }
+            _ => unreachable!("Mutations dispatched above"),
         };
-        Ok(Some(file.rows[row].clone()))
+        Ok(Some(file.rows[&row].clone()))
+    }
+}
+impl InputFile {
+    fn checked_record(&self, record: Record, at: Span) -> Result<(Record, Vec<Key>), Diagnostic> {
+        if record.len() != self.binding.record.fields.len() {
+            return Err(fail(at, "Record must contain the complete bound schema"));
+        }
+        let mut checked = Record::new();
+        let mut text = BTreeMap::new();
+        for (name, kind) in &self.binding.record.fields {
+            let value = record
+                .get(name)
+                .ok_or_else(|| fail(at, format!("Missing record field {name}")))?;
+            let value = runtime::coerce(*kind, value.clone(), at)?;
+            text.insert(name.clone(), runtime::text(*kind, &value, at)?);
+            checked.insert(name.clone(), value);
+        }
+        // Validate every field through the same wire codec before any row/index
+        // or bookkeeping changes; a key-valid but malformed payload cannot commit.
+        self.binding
+            .record
+            .binding()
+            .encode(&text)
+            .map_err(|e| fail(at, e.to_string()))?;
+        let keys = self
+            .binding
+            .keys
+            .iter()
+            .map(|(n, _)| key(checked[n].clone()))
+            .collect();
+        Ok((checked, keys))
+    }
+    fn mutate(
+        &mut self,
+        i: &InputOperation,
+        record: Option<Record>,
+        total: usize,
+    ) -> Result<(), Diagnostic> {
+        let id = if i.op == Operation::Write {
+            self.next_id
+        } else {
+            self.current
+                .filter(|id| self.rows.contains_key(id))
+                .ok_or_else(|| {
+                    fail(
+                        i.span,
+                        "UPDATE/DELETE requires a fresh successful read of the current record",
+                    )
+                })?
+        };
+        if i.op == Operation::Write && self.rows.len() >= MAX_RECORDS {
+            return Err(fail(i.span, "File exceeds 4096 live records"));
+        }
+        if i.op == Operation::Write && self.rows.contains_key(&id) {
+            return Err(fail(i.span, "Record identity is already in use"));
+        }
+        let next_id = if i.op == Operation::Write {
+            self.next_id
+                .checked_add(1)
+                .ok_or_else(|| fail(i.span, "Record identity capacity exhausted"))?
+        } else {
+            self.next_id
+        };
+        let staged = if i.op.writes_record() {
+            Some(self.checked_record(
+                record.ok_or_else(|| fail(i.span, "Mutation requires a complete record"))?,
+                i.span,
+            )?)
+        } else {
+            if record.is_some() {
+                return Err(fail(
+                    i.span,
+                    "DELETE current does not accept a record payload",
+                ));
+            }
+            None
+        };
+        let size = self.binding.record.binding().record_len();
+        let bytes = match i.op {
+            Operation::Write => self.bytes.checked_add(size),
+            Operation::Delete => self.bytes.checked_sub(size),
+            _ => Some(self.bytes),
+        }
+        .ok_or_else(|| fail(i.span, "Record byte accounting overflow"))?;
+        let total = total
+            .checked_sub(self.bytes)
+            .and_then(|v| v.checked_add(bytes))
+            .ok_or_else(|| fail(i.span, "Record byte accounting overflow"))?;
+        if total > MAX_INPUT_BYTES {
+            return Err(fail(i.span, "Live records exceed 16 MiB across files"));
+        }
+        let mut index = self.index.clone();
+        if i.op != Operation::Write {
+            let pos = index
+                .iter()
+                .position(|(_, row)| *row == id)
+                .ok_or_else(|| fail(i.span, "Current record is missing from its index"))?;
+            index.remove(pos);
+        }
+        if let Some((_, keys)) = &staged {
+            let entry = (keys.clone(), id);
+            let pos = index.binary_search(&entry).unwrap_or_else(|pos| pos);
+            index.insert(pos, entry);
+        }
+        // All Result-producing validation and index staging is complete. Commit
+        // exactly this row and index; earlier RPG statements are not rolled back.
+        match staged {
+            Some((row, _)) => {
+                self.rows.insert(id, row);
+            }
+            None => {
+                self.rows.remove(&id);
+            }
+        }
+        self.index = index;
+        self.bytes = bytes;
+        self.next_id = next_id;
+        self.current = None;
+        if i.op == Operation::Delete {
+            self.status.found = true;
+        }
+        Ok(())
+    }
+    fn records(&self) -> Result<Vec<Vec<u8>>, Diagnostic> {
+        self.index
+            .iter()
+            .map(|(_, id)| {
+                let values = self.rows[id]
+                    .iter()
+                    .map(|(name, value)| {
+                        runtime::text(self.binding.record.fields[name], value, Span::START)
+                            .map(|v| (name.clone(), v))
+                    })
+                    .collect::<Result<BTreeMap<_, _>, _>>()?;
+                self.binding
+                    .record
+                    .binding()
+                    .encode(&values)
+                    .map_err(|e| fail(Span::START, e.to_string()))
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod mutation_tests {
+    use super::*;
+    use l400_format_bindings::Kind;
+
+    fn fixture(usage: &str) -> InputSession {
+        let p=IoProgram::compile(&format!("**free\ndcl-f Orders keyed usage({usage});dcl-ds Row qualified;DEPT char(1);ID packed(5:0);AMOUNT packed(8:2);end-ds;chain ('A':1) Orders Row;")).unwrap();
+        let layout = RecordBinding::compile(
+            Kind::Printer,
+            include_str!("../examples/record_input.dds"),
+            "LINE",
+        )
+        .unwrap();
+        let binding = p
+            .bind_file("Orders", "Row", &layout, &["DEPT", "ID"])
+            .unwrap();
+        let bytes = layout
+            .encode(&BTreeMap::from([
+                ("DEPT".into(), "A".into()),
+                ("ID".into(), "1".into()),
+                ("AMOUNT".into(), "1.00".into()),
+            ]))
+            .unwrap();
+        let mut s = p
+            .bind_inputs(vec![InputFile::from_records(&binding, &[bytes]).unwrap()])
+            .unwrap();
+        let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+        s.execute(&mut f).unwrap();
+        s
+    }
+    fn op(op: Operation) -> InputOperation {
+        InputOperation {
+            op,
+            file: "ORDERS".into(),
+            key: vec![],
+            target: if op.writes_record() {
+                Some("ROW".into())
+            } else {
+                None
+            },
+            span: Span::START,
+        }
+    }
+    fn row() -> Record {
+        BTreeMap::from([
+            ("DEPT".into(), Value::Text("A".into())),
+            (
+                "ID".into(),
+                Value::Number(crate::Number {
+                    coefficient: 1,
+                    scale: 0,
+                }),
+            ),
+            (
+                "AMOUNT".into(),
+                Value::Number(crate::Number {
+                    coefficient: 950,
+                    scale: 2,
+                }),
+            ),
+        ])
+    }
+    fn state(s: &InputSession) -> String {
+        format!("{:?}", s.files.0)
+    }
+
+    #[test]
+    fn invalid_rows_leave_data_index_cursor_eligibility_and_counters_unchanged() {
+        let mut s = fixture("*UPDATE:*OUTPUT:*DELETE");
+        let mut bad_key = row();
+        bad_key.insert(
+            "ID".into(),
+            Value::Number(crate::Number {
+                coefficient: 100000,
+                scale: 0,
+            }),
+        );
+        let mut bad_amount = row();
+        bad_amount.insert("AMOUNT".into(), Value::Text("bad".into()));
+        let mut missing = row();
+        missing.remove("DEPT");
+        let mut extra = row();
+        extra.insert("EXTRA".into(), Value::Text("x".into()));
+        let mut text_key = row();
+        text_key.insert("DEPT".into(), Value::Text("AB".into()));
+        let mut fractional_key = row();
+        fractional_key.insert(
+            "ID".into(),
+            Value::Number(crate::Number {
+                coefficient: 15,
+                scale: 1,
+            }),
+        );
+        for operation in [Operation::Write, Operation::Update] {
+            for bad in [
+                &bad_key,
+                &bad_amount,
+                &missing,
+                &extra,
+                &text_key,
+                &fractional_key,
+            ] {
+                let before = state(&s);
+                assert!(
+                    s.files
+                        .operate(&op(operation), vec![], Some(bad.clone()))
+                        .is_err()
+                );
+                assert_eq!(state(&s), before);
+            }
+        }
+        s.files
+            .operate(&op(Operation::Update), vec![], Some(row()))
+            .unwrap();
+        let bytes = s.records("Orders").unwrap();
+        assert_eq!(demo_layout().decode(&bytes[0]).unwrap()["AMOUNT"], "9.50");
+    }
+    fn demo_layout() -> RecordBinding {
+        RecordBinding::compile(
+            Kind::Printer,
+            include_str!("../examples/record_input.dds"),
+            "LINE",
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn aggregate_capacity_failure_keeps_current_record_and_all_state() {
+        let mut s = fixture("*UPDATE:*OUTPUT:*DELETE");
+        let before = state(&s);
+        let file = s.files.0.get_mut("ORDERS").unwrap();
+        assert!(
+            file.mutate(&op(Operation::Write), Some(row()), MAX_INPUT_BYTES)
+                .is_err()
+        );
+        assert_eq!(state(&s), before);
+        s.files
+            .operate(&op(Operation::Delete), vec![], None)
+            .unwrap();
+        assert!(s.records("Orders").unwrap().is_empty());
+    }
+    #[test]
+    fn operation_contract_is_checked_at_the_model_boundary() {
+        let mut s = fixture("*INPUT");
+        for operation in [Operation::Write, Operation::Update, Operation::Delete] {
+            let before = state(&s);
+            let record = operation.writes_record().then(row);
+            assert!(s.files.operate(&op(operation), vec![], record).is_err());
+            assert_eq!(state(&s), before);
+        }
     }
 }

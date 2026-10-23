@@ -27,7 +27,7 @@ fn session(p: &IoProgram, rows: &[Vec<u8>], keys: &[&str]) -> (InputSession, Hos
 
 #[test]
 fn full_source_keyed_group_scan_and_actual_prtf_output_are_consistent() {
-    let r = demo::run().unwrap();
+    let r = demo::run(None).unwrap();
     for (name, value) in [
         ("Summary.ROWS", "2"),
         ("Summary.ALLROWS", "4"),
@@ -309,7 +309,7 @@ fn file_declarations_operations_and_backends_reject_outside_the_explicit_profile
         "dcl-f Orders usage(*input);dcl-s Orders int(5);",
         "dcl-f Orders usage(*input);dcl-proc Orders;end-proc;",
         "dcl-f Orders usage(*input);dcl-proc P;dcl-s Orders int(5);end-proc;",
-        "dcl-f Orders usage(*output);",
+        "dcl-f Orders usage(*output:*output);",
         "dcl-f Orders keyed keyed usage(*input);",
         "dcl-f Orders usage(*input);chain 1 Orders Row;",
         "dcl-f Orders usage(*input);read Missing Row;",

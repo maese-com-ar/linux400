@@ -1,5 +1,54 @@
 # Punto de reanudación
 
+## D07BF — WRITE/UPDATE/DELETE de registros en memoria, 23/10/2026
+
+Base `0c4e6501493b42726d131f8315925e166a6b45e0`, mismo linux400 Codex Cloud.
+[D07BF](../architecture/D07BF-rpg-record-mutations.md) amplía USAGE a lista explícita
+*INPUT/*OUTPUT/*UPDATE/*DELETE sin repeticiones; update/delete incluyen lectura.
+WRITE agrega registro completo; UPDATE sustituye el actual y permite cambiar
+claves; DELETE elimina el actual, independientemente de la clave editada en DS.
+El alias de archivo sigue ligado a un formato/DS global CHAR/PACKED explícito.
+Parser/enlace/modelo validan el contrato de operación incluso en ramas no alcanzadas.
+
+Cada registro tiene identidad estable, distinta de clave; los duplicados siguen
+permitidos y ordenados por ordinal. Una lectura válida otorga elegibilidad local;
+posicionamiento, no-data/CHAIN miss o mutación exitosa la invalidan. UPDATE/DELETE
+posteriores requieren nueva lectura. No hay locks PF/LF. La posición conserva una
+marca de inicio/límite inferior/clave-identidad anterior: inserción antes no repite,
+delete no salta el siguiente y cambio de clave no pierde la marca de acceso.
+WRITE/UPDATE conservan estados; DELETE exitoso establece FOUND. Rewind no revierte
+datos. Este contrato explícito no implica posicionamiento/locking IBM completo.
+
+Mutación prepara registro canónico completo, claves e índice candidato; valida
+codec,4096 registros vivos por archivo,16MiB de buffers vivos acumulados e identidad
+antes de commit. Error devuelto conserva archivo/índice/posición/elegibilidad/
+contadores; prefijo RPG anterior permanece, sin rollback automático. Los tests
+no simulan caída ni recuperación. InputSession::records exporta copias SDK en
+orden de acceso; InputFile/InputSession conservan nombres del API anterior y
+alojan registros de trabajo mutables, sin escritura al host/PF instalado.
+
+Ejemplo input_records --mutate usa record_mutations.rpgle: actualiza un duplicado,
+elimina B/1, agrega C/3 y cambia A/1 a D/4; quedan cuatro registros, subtotal6.00
+y total13.00, SDK/PRTF una página. Lector anterior sigue5.00/17.50. PASS:194 tests
+(114 frontend,54 sesión,26 nativo;17 nuevos:14 integración/3 límite del modelo),
+Clippy all-targets -D warnings/formato tres crates, core sin features y dos ejemplos.
+Incluye payloads inválidos, cap4096 sin cambios parciales, presupuesto agregado,
+cursor/duplicados/elegibilidad y4100 ciclos WRITE/DELETE sin acumular muertos.
+Clippy señaló posición del módulo de tests; se reubicó sin suprimir lints.
+
+Sin dependencias/bibliotecas nuevas; dos PG live ignorados. Pendiente original:
+DELETE por clave, opciones/tipos/formatos externos y parciales restantes, backend
+I/O nativo y mezcla SQL. Persistencia PF/LF/contexto del job/autoridad/locks/
+aislamiento/transacción/concurrencia y aplicación instalada siguen pendientes;
+SQL real/Db2 e ISO/full/ARM64 sin calificar. No atribuirlo todo a F09: sus cinco
+archivos/código/ensayo permanecen intactos y excluidos, sin rutas equivalentes.
+libxml heredado sin cambios, XML no calificado.
+
+Publicar bloque en misma WIP/PR17 draft develop, sin editar PR, merge, tags,
+Actions o backups nuevos. Verificar fuentes por blobs Git y retirar sólo target
+regenerable propio tras finalizar Cargo. Reservas256MiB workspace/512MiB tmp
+conservadas. Toda edición/prueba continúa en este mismo Cloud, sin Andrex.
+
 ## D07BE — DCL-F y lectura por clave/secuencial, 23/10/2026
 
 Base `a430eaa48b9792ac9ce93305257c1d73438fe405`, mismo linux400 Codex Cloud.

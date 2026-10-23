@@ -461,33 +461,41 @@ impl Parser {
         }
         let (name, span) = self.name()?;
         let mut keyed = false;
-        let mut usage = false;
+        let mut usage = None;
         while !self.mark(";") {
             if !keyed && self.eat_word("KEYED") {
                 keyed = true;
-            } else if !usage && self.eat_word("USAGE") {
+            } else if usage.is_none() && self.eat_word("USAGE") {
                 self.expect_mark("(")?;
-                self.expect_mark("*")?;
-                self.expect_word("INPUT")?;
+                let mut modes = crate::io::Usage::default();
+                loop {
+                    self.expect_mark("*")?;
+                    let token = self.take();
+                    let TokenKind::Word(mode) = token.kind else {
+                        return Err(fail(token.span, "Expected file USAGE mode"));
+                    };
+                    modes.add(&mode, token.span)?;
+                    if !self.eat_mark(":") {
+                        break;
+                    }
+                }
                 self.expect_mark(")")?;
-                usage = true;
+                usage = Some(modes);
             } else {
                 return Err(fail(
                     self.peek().span,
-                    "DCL-F supports KEYED and explicit USAGE(*INPUT) once each",
+                    "DCL-F supports KEYED and one explicit USAGE list",
                 ));
             }
         }
         self.expect_mark(";")?;
-        if !usage {
-            return Err(fail(span, "DCL-F requires explicit USAGE(*INPUT)"));
-        }
+        let usage = usage.ok_or_else(|| fail(span, "DCL-F requires explicit USAGE"))?;
         if self.files.len() >= crate::io::MAX_FILES {
             return Err(fail(span, "At most 16 input files"));
         }
         if self
             .files
-            .insert(name, crate::io::FileDeclaration { keyed, span })
+            .insert(name, crate::io::FileDeclaration { keyed, usage, span })
             .is_some()
         {
             return Err(fail(span, "Duplicate file declaration"));
@@ -510,10 +518,14 @@ impl Parser {
             "CHAIN" => Operation::Chain,
             "SETLL" => Operation::Setll,
             "READ" => Operation::Read,
-            _ => Operation::Reade,
+            "READE" => Operation::Reade,
+            "WRITE" => Operation::Write,
+            "UPDATE" => Operation::Update,
+            "DELETE" => Operation::Delete,
+            _ => unreachable!("known record operation"),
         };
         let mut key = vec![];
-        if operation != Operation::Read {
+        if operation.uses_key() {
             // A parenthesized scalar is still a complete expression, including
             // operators after ')'. Only a colon at the outer level denotes a
             // composite key; colons inside procedure arguments do not.
@@ -562,13 +574,16 @@ impl Parser {
             .files
             .get(&file)
             .ok_or_else(|| fail(at, "Unknown DCL-F file"))?;
-        if operation != Operation::Read && !decl.keyed {
+        if !decl.usage.allows(operation) {
+            return Err(fail(at, "Operation is not allowed by DCL-F USAGE"));
+        }
+        if operation.uses_key() && !decl.keyed {
             return Err(fail(
                 at,
                 "CHAIN/SETLL/READE require KEYED; relative record access is unsupported",
             ));
         }
-        let target = if operation == Operation::Setll {
+        let target = if matches!(operation, Operation::Setll | Operation::Delete) {
             None
         } else {
             let (name, at) = self.name()?;
@@ -689,9 +704,11 @@ impl Parser {
                 }
                 body.push(Statement::Sql(instruction));
             } else if self.allow_input
-                && ["CHAIN", "SETLL", "READ", "READE"]
-                    .iter()
-                    .any(|n| self.word(n))
+                && [
+                    "CHAIN", "SETLL", "READ", "READE", "WRITE", "UPDATE", "DELETE",
+                ]
+                .iter()
+                .any(|n| self.word(n))
             {
                 body.push(self.input_operation()?);
             } else if self.eat_word("IF") {
