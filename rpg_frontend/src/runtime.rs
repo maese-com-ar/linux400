@@ -820,13 +820,29 @@ pub(crate) fn execute_sql<E>(
     limits: crate::ExecutionLimits,
     dispatch: &mut impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
 ) -> Result<(), BodyError<E>> {
+    execute_sql_records(program, frame, limits, None, dispatch)
+}
+pub(crate) fn execute_sql_records<E>(
+    program: &Program,
+    frame: &mut HostFrame,
+    limits: crate::ExecutionLimits,
+    input: Option<&mut crate::io::Inputs>,
+    dispatch: &mut impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
+) -> Result<(), BodyError<E>> {
+    if !program.files.is_empty() && input.is_none() {
+        return Err(fail(
+            Span::START,
+            "SQL record body requires explicitly bound records",
+        )
+        .into());
+    }
     validate_frame(program, frame).map_err(BodyError::Rpg)?;
     let budget = Budget::new(limits).map_err(BodyError::Rpg)?;
     Engine {
         program,
         frame,
         dispatch,
-        input: None,
+        input,
         budget,
     }
     .run(&program.body, &mut Scope::default())
@@ -902,6 +918,12 @@ pub(crate) fn execute_input(
     limits: crate::ExecutionLimits,
     input: &mut crate::io::Inputs,
 ) -> Result<(), Diagnostic> {
+    if let Some(sql) = crate::sql::instructions(program).first() {
+        return Err(fail(
+            sql.span(),
+            "SQL record body requires an explicit SQL dispatcher",
+        ));
+    }
     validate_frame(program, frame)?;
     let budget = Budget::new(limits)?;
     let mut disconnected = |s: &SqlInstruction, _: &mut HostFrame| -> Result<(), Diagnostic> {

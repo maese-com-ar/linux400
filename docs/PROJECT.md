@@ -1,3 +1,14 @@
+[D07BH](architecture/D07BH-rpg-sql-record-integration.md) une SQL e I/O RPG en
+un mismo cuerpo interpretado o compilado: perfil/enlace explícitos al programa
+exacto, dispatcher y registros en memoria. Fuente RPG con referencia/CONST,
+CHAIN/UPDATE, cursor NULL/EOF, WRITE y scan produce cinco filas/22.50 mediante
+SDK/PRTF real; SQL usa protocolo sintético. PASS:214 tests (118 frontend,54 sesión,
+42 nativo;10 nuevos), Clippy/formato/core/ejemplos. Prefijos de efectos, consultas,
+recursos y36 combinaciones de límites coinciden. SQL ROLLBACK conserva los registros
+en memoria: persistencia/transacción compartida PF/LF/SQL, locks e integración
+instalada siguen pendientes. Dos PG live ignorados; no motor real/Db2/ISO/full.
+F09 y sus cinco archivos permanecen intactos y excluidos.
+
 [D07BG](architecture/D07BG-native-rpg-record-io.md) conecta I/O RPG al cuerpo
 nativo: CHAIN/SETLL/READ/READE/WRITE/UPDATE/DELETE y estados sobre los mismos
 registros en memoria del intérprete. Emisión --input, descriptor de programa

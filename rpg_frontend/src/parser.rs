@@ -15,6 +15,9 @@ pub(crate) fn parse_profile(source: &str, allow_sql: bool) -> Result<Program, Di
 pub(crate) fn parse_input(source: &str) -> Result<Program, Diagnostic> {
     parse_options(source, false, true)
 }
+pub(crate) fn parse_sql_input(source: &str) -> Result<Program, Diagnostic> {
+    parse_options(source, true, true)
+}
 fn parse_options(source: &str, allow_sql: bool, allow_input: bool) -> Result<Program, Diagnostic> {
     let mut p = Parser {
         tokens: lex(source)?,

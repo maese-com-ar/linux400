@@ -3,11 +3,11 @@ use crate::{
     Completion, Cursor, Driver, Effect, Failure, Origin, Session, SqlState, Transaction,
     TransactionCompletion,
 };
-use l400_rpg_frontend::native::NativeSqlProgram;
 use l400_rpg_frontend::sql::{
     BodyError, HostFrame, InstructionKind as I, SqlInstruction, SqlPlan, SqlProgram,
     TransactionControl as T,
 };
+use l400_rpg_frontend::{io::InputSession, native::NativeSqlProgram};
 use std::collections::BTreeMap;
 #[derive(Debug, Clone)]
 pub enum StepCompletion {
@@ -180,6 +180,7 @@ impl<D: Driver> Embedded<'_, D> {
             None,
             l400_rpg_frontend::ExecutionLimits::default(),
             None,
+            None,
         )
     }
     /// Opt in to a declared CHAR(5) diagnostic output. No variable is synthesized.
@@ -194,6 +195,7 @@ impl<D: Driver> Embedded<'_, D> {
             Some(sqlstate_host),
             l400_rpg_frontend::ExecutionLimits::default(),
             None,
+            None,
         )
     }
     pub fn execute_body_with_limits(
@@ -201,7 +203,7 @@ impl<D: Driver> Embedded<'_, D> {
         frame: &mut HostFrame,
         limits: l400_rpg_frontend::ExecutionLimits,
     ) -> Result<BodyReport, BodyFailure> {
-        self.execute_body_inner(frame, None, limits, None)
+        self.execute_body_inner(frame, None, limits, None, None)
     }
     pub fn execute_body_with_status_and_limits(
         &mut self,
@@ -209,7 +211,7 @@ impl<D: Driver> Embedded<'_, D> {
         host: &str,
         limits: l400_rpg_frontend::ExecutionLimits,
     ) -> Result<BodyReport, BodyFailure> {
-        self.execute_body_inner(frame, Some(host), limits, None)
+        self.execute_body_inner(frame, Some(host), limits, None, None)
     }
     /// Execute the compiled RPG body against this same session and resource map.
     pub fn execute_native_body(
@@ -222,6 +224,7 @@ impl<D: Driver> Embedded<'_, D> {
             None,
             l400_rpg_frontend::ExecutionLimits::default(),
             Some(native),
+            None,
         )
     }
     pub fn execute_native_body_with_status(
@@ -243,7 +246,7 @@ impl<D: Driver> Embedded<'_, D> {
         frame: &mut HostFrame,
         limits: l400_rpg_frontend::ExecutionLimits,
     ) -> Result<BodyReport, BodyFailure> {
-        self.execute_body_inner(frame, None, limits, Some(native))
+        self.execute_body_inner(frame, None, limits, Some(native), None)
     }
     pub fn execute_native_body_with_status_and_limits(
         &mut self,
@@ -252,7 +255,28 @@ impl<D: Driver> Embedded<'_, D> {
         host: &str,
         limits: l400_rpg_frontend::ExecutionLimits,
     ) -> Result<BodyReport, BodyFailure> {
-        self.execute_body_inner(frame, Some(host), limits, Some(native))
+        self.execute_body_inner(frame, Some(host), limits, Some(native), None)
+    }
+    /// One RPG body over explicit SQL resources and independent working records.
+    /// SQL transaction commands do not commit/undo the in-memory records.
+    pub fn execute_body_with_records(
+        &mut self,
+        frame: &mut HostFrame,
+        records: &mut InputSession,
+        status_host: Option<&str>,
+        limits: l400_rpg_frontend::ExecutionLimits,
+    ) -> Result<BodyReport, BodyFailure> {
+        self.execute_body_inner(frame, status_host, limits, None, Some(records))
+    }
+    pub fn execute_native_body_with_records(
+        &mut self,
+        native: &NativeSqlProgram,
+        frame: &mut HostFrame,
+        records: &mut InputSession,
+        status_host: Option<&str>,
+        limits: l400_rpg_frontend::ExecutionLimits,
+    ) -> Result<BodyReport, BodyFailure> {
+        self.execute_body_inner(frame, status_host, limits, Some(native), Some(records))
     }
     fn execute_body_inner(
         &mut self,
@@ -260,6 +284,7 @@ impl<D: Driver> Embedded<'_, D> {
         status_host: Option<&str>,
         limits: l400_rpg_frontend::ExecutionLimits,
         native: Option<&NativeSqlProgram>,
+        records: Option<&mut InputSession>,
     ) -> Result<BodyReport, BodyFailure> {
         if let Some(native) = native {
             native
@@ -361,9 +386,15 @@ impl<D: Driver> Embedded<'_, D> {
             });
             Ok(())
         };
-        let result = match native {
-            Some(native) => native.execute_with_limits(frame, limits, &mut dispatch),
-            None => program.execute_with_limits(frame, limits, &mut dispatch),
+        let result = match (native, records) {
+            (Some(native), Some(records)) => {
+                native.execute_with_records(frame, records, limits, &mut dispatch)
+            }
+            (None, Some(records)) => {
+                program.execute_with_records(frame, records, limits, &mut dispatch)
+            }
+            (Some(native), None) => native.execute_with_limits(frame, limits, &mut dispatch),
+            (None, None) => program.execute_with_limits(frame, limits, &mut dispatch),
         };
         match result {
             Ok(()) => Ok(BodyReport { completed }),

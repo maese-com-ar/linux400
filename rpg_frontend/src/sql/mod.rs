@@ -361,6 +361,59 @@ impl SqlProgram {
         resource::validate(&program)?;
         Ok(Self { program })
     }
+    /// Opt in to SQL and the existing in-memory record operations in one body.
+    /// Records are caller-owned working data, outside the SQL transaction.
+    pub fn precompile_with_records(source: &str) -> Result<Self, Diagnostic> {
+        let program = parser::parse_sql_input(source)?;
+        if program.files.is_empty() || instructions(&program).is_empty() {
+            return Err(fail(
+                Span::START,
+                "Combined profile requires DCL-F and EXEC SQL",
+            ));
+        }
+        resource::validate(&program)?;
+        Ok(Self { program })
+    }
+    /// Validate every file/layout/site before running either RPG or SQL effects.
+    pub fn bind_records(
+        &self,
+        files: Vec<crate::io::InputFile>,
+    ) -> Result<crate::io::InputSession, Diagnostic> {
+        if self.program.files.is_empty() {
+            return Err(fail(
+                Span::START,
+                "SQL program has no declared record files",
+            ));
+        }
+        crate::io::IoProgram {
+            program: self.program.clone(),
+        }
+        .bind_inputs(files)
+    }
+    pub fn bind_file(
+        &self,
+        file: &str,
+        structure: &str,
+        binding: &RecordBinding,
+        keys: &[&str],
+    ) -> Result<crate::io::FileBinding, Diagnostic> {
+        crate::io::IoProgram {
+            program: self.program.clone(),
+        }
+        .bind_file(file, structure, binding, keys)
+    }
+    /// Explicit SQL dispatch and record data, with one shared execution budget.
+    /// No transaction couples these records to a database driver.
+    pub fn execute_with_records<E>(
+        &self,
+        frame: &mut HostFrame,
+        records: &mut crate::io::InputSession,
+        limits: crate::ExecutionLimits,
+        mut dispatch: impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
+    ) -> Result<(), BodyError<E>> {
+        let input = records.inputs_for(&self.program)?;
+        runtime::execute_sql_records(&self.program, frame, limits, Some(input), &mut dispatch)
+    }
     /// Direct SELECT INTO/DML plans only; declarations and resource commands
     /// are exposed by instructions(), never mistaken for standalone data SQL.
     pub fn statements(&self) -> Vec<&SqlPlan> {

@@ -371,6 +371,12 @@ pub struct InputSession {
     files: Inputs,
 }
 impl InputSession {
+    pub(crate) fn inputs_for(&mut self, program: &Program) -> Result<&mut Inputs, Diagnostic> {
+        if format!("{:?}", self.program) != format!("{program:?}") {
+            return Err(fail(Span::START, "Record session and SQL program differ"));
+        }
+        Ok(&mut self.files)
+    }
     pub fn execute(&mut self, frame: &mut HostFrame) -> Result<(), Diagnostic> {
         self.execute_with_limits(frame, crate::ExecutionLimits::default())
     }

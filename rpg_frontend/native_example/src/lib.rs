@@ -92,3 +92,7 @@ pub mod record_edges {
 pub mod record_files {
     include!(concat!(env!("OUT_DIR"), "/record_files.rs"));
 }
+
+pub mod sql_records {
+    include!(concat!(env!("OUT_DIR"), "/sql_records.rs"));
+}

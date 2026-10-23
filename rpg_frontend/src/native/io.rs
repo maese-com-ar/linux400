@@ -141,26 +141,43 @@ impl IoScope {
             .instructions
             .get(index)
             .ok_or_else(|| fail(Span::START, "Native I/O instruction index out of range"))?;
-        if keys.len() != instruction.key.len()
-            || keys.iter().zip(&instruction.key).any(|(value, expr)| {
-                !matches!(
-                    (&value.0, expr.class),
-                    (Value::Text(_), Class::Text) | (Value::Number(_), Class::Number)
-                )
-            })
-        {
-            return Err(fail(
-                instruction.span,
-                "Native I/O key arguments differ from typed instruction",
-            ));
-        }
-        runtime::dispatch_record(
+        operate(
+            &mut self.0,
             context.program,
             context.frame,
-            &mut self.0,
             context.files,
             instruction,
-            keys.iter().map(|key| key.0.clone()).collect(),
+            keys,
         )
     }
+}
+pub(super) fn operate(
+    scope: &mut runtime::Scope,
+    program: &Program,
+    frame: &mut HostFrame,
+    files: &mut Inputs,
+    instruction: &InputOperation,
+    keys: &[IoKey],
+) -> Result<(), Diagnostic> {
+    if keys.len() != instruction.key.len()
+        || keys.iter().zip(&instruction.key).any(|(value, expr)| {
+            !matches!(
+                (&value.0, expr.class),
+                (Value::Text(_), Class::Text) | (Value::Number(_), Class::Number)
+            )
+        })
+    {
+        return Err(fail(
+            instruction.span,
+            "Native I/O key arguments differ from typed instruction",
+        ));
+    }
+    runtime::dispatch_record(
+        program,
+        frame,
+        scope,
+        files,
+        instruction,
+        keys.iter().map(|key| key.0.clone()).collect(),
+    )
 }

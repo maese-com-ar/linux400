@@ -1,5 +1,35 @@
 # Punto de reanudación
 
+## D07BH — SQL e I/O RPG combinado en proceso, 23/10/2026
+
+Base `a4d03265046548065baa5a118adaf7ec8c0be616`, mismo linux400 Codex Cloud.
+[D07BH](../architecture/D07BH-rpg-sql-record-integration.md) conecta SQL y registros
+en el mismo cuerpo interpretado/nativo con `precompile_with_records`, bindings
+validados y `execute[_native]_body_with_records`. El enlace exige programa tipado
+exacto, dispatcher y registros explícitos. Emisión `rpg-rust --sql --input`;
+no se interpreta AST al ejecutar el entry compilado. Mismos ámbitos/celdas,
+operaciones, presupuestos, reportes y diagnósticos de ambos componentes previos.
+
+Ejemplo RPG ajusta A/2 por SQL con referencia/CONST, hace UPDATE, lee cursor
+NULL/EOF y WRITE sólo no NULL; cinco registros, subtotal4.00/grand22.50 y una
+página SDK/PRTF idéntica. SQL usa protocolo sintético. SQL COMMIT/ROLLBACK no
+confirma/deshace los registros en memoria; no se afirma transacción compartida.
+No hay CLOSE/rollback/retry/rewind/reconexión automática en errores.
+
+PASS:214 tests (118 frontend,54 sesión,42 nativo;10 nuevos), Clippy all-targets
+-D warnings/formato de tres crates, sesión core y dos ejemplos previos. Paridad
+de campos/registros/estados/consultas/recursos/errores;36 combinaciones de límites,
+cap4096 tras SQL con cursor aún vivo, errores SQL en tres puntos y enlaces
+incompatibles rechazados antes de efectos. Dos PG live ignorados. Grafos locales
+sin libl400, Cargo offline; bibliotecas host intactas.
+
+Pendientes: PF/LF persistente, transacción compartida archivos/SQL, locks,
+catálogo/CALL/ABI C I/O y operaciones/tipos restantes. Motor real/Db2, XML, ISO/full
+e instalación no calificados. F09 y sus cinco archivos intactos/excluidos. Sin
+nuevos backups/bundles; sólo evidencia mínima y recuperación por blobs remotos.
+Publicación en la misma WIP/PR17 draft/develop, sin editar PR, merge, tags o Actions.
+Conservadas reservas256MiB workspace/512MiB tmp; limpieza sólo de target propio.
+
 ## D07BG — I/O RPG compilado sobre registros en memoria, 23/10/2026
 
 Base `1ad72182e53088fb6aacccc9f21c039007154c95`, mismo linux400 Codex Cloud.

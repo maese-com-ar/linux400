@@ -157,7 +157,7 @@ cursores, transacciones y SQLSTATE del adaptador. Los ejemplos SQL existentes
 se compilan/ejecutan en native_example con respuestas sintéticas: motor real/Db2
 y job instalado pendientes. D07BE incorpora DCL-F y lectura interpretada de
 registros en un perfil separado; D07BG conecta su backend nativo en memoria.
-La mezcla SQL/I/O sigue pendiente.
+D07BH conecta además el perfil SQL/I/O explícito en memoria.
 
 
 [D07BE](../docs/architecture/D07BE-rpg-record-input.md) agrega `io::IoProgram`
@@ -168,7 +168,7 @@ y proporciona registros a InputFile/InputSession. Los snapshots se validan antes
 del cuerpo; el adaptador realiza búsqueda/posicionamiento reales en memoria,
 con claves decimales exactas y duplicados estables. No representa un PF/LF
 instalado. D07BF agrega mutaciones en memoria y D07BG su ejecución nativa.
-SQL combinado sigue pendiente.
+D07BH añade el perfil SQL combinado explícito.
 
 ```sh
 cargo run --manifest-path rpg_frontend/Cargo.toml --offline --bin rpg-check -- \
@@ -206,7 +206,7 @@ cargo test --manifest-path rpg_frontend/Cargo.toml --offline --test record_mutat
 El nuevo ejemplo usa cuatro registros sintéticos, produce subtotal6.00/total13.00
 y una página PRTF real en proceso. DELETE por clave, formatos/opciones/tipos y
 parciales restantes, PF/LF persistente/locks/transacciones e integración
-instalada/SQL siguen pendientes. D07BG añade I/O nativo en memoria. No califica durabilidad ante caídas ni F09.
+instalada siguen pendientes. D07BG añade I/O nativo en memoria y D07BH SQL combinado. No califica durabilidad ante caídas ni F09.
 
 
 [D07BG](../docs/architecture/D07BG-native-rpg-record-io.md) conecta las siete
@@ -235,6 +235,29 @@ cargo test --manifest-path rpg_frontend/native_example/Cargo.toml --offline --te
 El primer comando sólo emite; el segundo genera, compila y ejecuta los cuerpos
 reales con datos sintéticos en memoria, compara todos los campos/registros/estados
 con el intérprete y renderiza PRTF real. Lectura:5.00/17.50; mutaciones:6.00/13.00.
-Persistencia PF/LF, locks/transacciones de registros, mezcla SQL, catálogo/CALL,
+Persistencia PF/LF, locks/transacciones compartidas con SQL, catálogo/CALL,
 ABI C para I/O e integración instalada siguen pendientes. No califica un motor
 SQL/Db2, ISO/full, ni la operación F09 excluida.
+
+
+[D07BH](../docs/architecture/D07BH-rpg-sql-record-integration.md) conecta SQL y
+registros en un mismo cuerpo interpretado o compilado. Requiere
+`SqlProgram::precompile_with_records`, `bind_file`/`bind_records` y registros
+tipados del programa exacto. `rpg-rust --sql --input` emite el módulo nativo;
+`Embedded::execute_body_with_records` o `execute_native_body_with_records` reciben
+frame, InputSession, SQLSTATE opt-in y límites explícitos. Las APIs de bajo nivel
+`execute_with_records` aceptan callback SQL; conservan su tipo de error original.
+
+[sql_records.rpgle](examples/sql_records.rpgle) actualiza un registro leído por
+clave usando un host SQL por referencia, incorpora sólo filas no NULL de un cursor
+y calcula cinco filas/22.50, con SDK/PRTF real. Las pruebas compilan el cuerpo y
+comparan campos/registros/estados, consultas/parámetros y errores con el intérprete.
+SQL usa respuestas sintéticas: no se ejecuta un motor/Db2. SQL COMMIT/ROLLBACK no
+confirma ni deshace esos registros en memoria; persistencia/transacción compartida
+PF/LF/SQL e integración instalada siguen pendientes. F09 permanece excluido.
+
+```sh
+cargo test --manifest-path rpg_frontend/native_example/Cargo.toml --offline --test sql_records
+cargo run --manifest-path rpg_frontend/Cargo.toml --offline --bin rpg-rust -- \
+  --sql --input < rpg_frontend/examples/sql_records.rpgle > /tmp/sql_records.rs
+```

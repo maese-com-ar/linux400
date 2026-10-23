@@ -1,8 +1,10 @@
 //! Compiled RPG entry and lexical cell bridge to an explicit SQL dispatcher.
 //! Uses precompiled metadata; never parses source or evaluates an AST body.
-use super::{Decimal, Var};
+use super::{Decimal, IoKey, Var};
 use crate::{
-    Diagnostic, ExecutionLimits, Span, Value, fail, runtime,
+    Diagnostic, ExecutionLimits, Span, Value, fail,
+    io::{InputOperation, InputSession, Inputs, Status},
+    runtime,
     sql::{BodyError, HostFrame, SqlInstruction, SqlProgram},
 };
 use std::{collections::BTreeMap, rc::Rc};
@@ -112,8 +114,35 @@ impl NativeSqlProgram {
         &self,
         frame: &mut HostFrame,
         limits: ExecutionLimits,
+        dispatch: impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
+    ) -> Result<(), BodyError<E>> {
+        self.execute_inner(frame, limits, None, dispatch)
+    }
+    /// Run against explicit in-memory records and SQL dispatch; no shared commit.
+    pub fn execute_with_records<E>(
+        &self,
+        frame: &mut HostFrame,
+        records: &mut InputSession,
+        limits: ExecutionLimits,
+        dispatch: impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
+    ) -> Result<(), BodyError<E>> {
+        let files = records.inputs_for(&self.metadata.program)?;
+        self.execute_inner(frame, limits, Some(files), dispatch)
+    }
+    fn execute_inner<E>(
+        &self,
+        frame: &mut HostFrame,
+        limits: ExecutionLimits,
+        files: Option<&mut Inputs>,
         mut dispatch: impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
     ) -> Result<(), BodyError<E>> {
+        if !self.metadata.program.files.is_empty() && files.is_none() {
+            return Err(fail(
+                Span::START,
+                "SQL record body requires explicitly bound records",
+            )
+            .into());
+        }
         runtime::validate_frame(&self.metadata.program, frame)?;
         runtime::Budget::new(limits)?;
         // The generated function has one object-safe callback signature. Retain
@@ -129,6 +158,11 @@ impl NativeSqlProgram {
                 program: &self.metadata,
                 instructions: self.metadata.instructions().into_iter().cloned().collect(),
                 frame,
+                records: crate::io::instructions(&self.metadata.program)
+                    .into_iter()
+                    .cloned()
+                    .collect(),
+                files,
                 dispatch: &mut adapter,
             };
             (self.entry)(&mut context, limits)
@@ -154,6 +188,8 @@ impl NativeSqlProgram {
 pub struct SqlContext<'a> {
     program: &'a SqlProgram,
     instructions: Vec<SqlInstruction>,
+    records: Vec<InputOperation>,
+    files: Option<&'a mut Inputs>,
     frame: &'a mut HostFrame,
     dispatch: &'a mut Dispatch<'a>,
 }
@@ -176,6 +212,19 @@ impl SqlContext<'_> {
             _ => Err(fail(Span::START, "Native SQL global IND not found")),
         }
     }
+    pub fn status(&self, file: &str, status: Status) -> Result<bool, Diagnostic> {
+        if !self.program.program.files.contains_key(file) {
+            return Err(fail(
+                Span::START,
+                "Native SQL record status file is not declared",
+            ));
+        }
+        let files = self
+            .files
+            .as_ref()
+            .ok_or_else(|| fail(Span::START, "SQL records are not bound"))?;
+        Ok(files.status(file, status))
+    }
     pub fn scope(
         &self,
         name: Option<&str>,
@@ -192,6 +241,32 @@ impl SqlContext<'_> {
 }
 pub struct SqlScope(runtime::Scope);
 impl SqlScope {
+    pub fn operate(
+        &mut self,
+        context: &mut SqlContext<'_>,
+        index: usize,
+        keys: &[IoKey],
+    ) -> Result<(), BodyError<()>> {
+        let instruction = context.records.get(index).ok_or_else(|| {
+            fail(
+                Span::START,
+                "Native SQL record instruction index out of range",
+            )
+        })?;
+        let files = context
+            .files
+            .as_mut()
+            .ok_or_else(|| fail(instruction.span, "SQL records are not bound"))?;
+        super::io::operate(
+            &mut self.0,
+            &context.program.program,
+            context.frame,
+            files,
+            instruction,
+            keys,
+        )?;
+        Ok(())
+    }
     pub fn dispatch(
         &mut self,
         context: &mut SqlContext<'_>,

@@ -184,3 +184,37 @@ declaraciones y planes SQL. Se conservan locales/ref/CONST, NULL, SQLSTATE expl�
 payload/origen/efecto del error y prefijo global. COMMIT/ROLLBACK/CLOSE siguen
 siendo explícitos. El ejemplo nativo prueba esas rutas y límites con respuestas
 de protocolo sintéticas; no valida un motor real/Db2 o integración instalada.
+
+
+## SQL e I/O RPG combinado en memoria
+
+[D07BH](../docs/architecture/D07BH-rpg-sql-record-integration.md) añade el perfil
+explícito `SqlProgram::precompile_with_records(source)`. Sus `bind_file` y
+`bind_records` validan archivos/formatos/claves/operaciones antes del cuerpo. El
+InputSession debe pertenecer al programa tipado exacto. Una API de ejecución sin
+registros rechaza ese programa antes de enviar SQL o ejecutar RPG.
+
+```rust,ignore
+let mut binding = session.bind_program(&program);
+let report = binding.execute_body_with_records(
+    &mut frame, &mut records, Some("State"), ExecutionLimits::default(),
+)?;
+// Alternativa compilada: generated::program(&program) y
+// binding.execute_native_body_with_records(&native, &mut frame, &mut records,
+//     Some("State"), ExecutionLimits::default()).
+```
+
+Ambas variantes comparten dispatcher, mapa de cursores, SQLSTATE opt-in, reporte
+y errores originales; no hay operaciones automáticas al fallar. El cuerpo nativo
+se emite con `rpg-rust --sql --input`, sin interpretar AST durante ejecución.
+Los registros son working data en memoria independientes de la transacción SQL:
+COMMIT/ROLLBACK no los confirma/deshace. No representa PF/LF persistente ni una
+transacción común archivos/base de datos. Se preserva cada prefijo de efectos;
+los recursos quedan para el caller, sin retry, reconexión o cierre implícitos.
+
+El ejemplo [sql_records.rpgle](../rpg_frontend/examples/sql_records.rpgle) tiene
+CHAIN/UPDATE, cursor con NULL/EOF, WRITE/scan y DML con total22.50; SDK/PRTF real
+produce una página. Pruebas nativas/interpretadas con protocolo SQL sintético,
+no motor real/Db2. Cap4096, errores SQL y límites conservan datos/recursos según
+el contrato. Integración instalada/transacción compartida/SQL real siguen
+pendientes; F09 intacto y excluido.

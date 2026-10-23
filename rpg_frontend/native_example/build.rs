@@ -84,6 +84,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             program.emit_rust_module()?,
         )?;
     }
+    let source = root.join("../examples/sql_records.rpgle");
+    println!("cargo:rerun-if-changed={}", source.display());
+    let program =
+        l400_rpg_frontend::sql::SqlProgram::precompile_with_records(&fs::read_to_string(source)?)?;
+    fs::write(output.join("sql_records.rs"), program.emit_rust_module()?)?;
     for (name, kind, format, source) in [
         (
             "orditem",
