@@ -1,0 +1,7 @@
+     A          R CHECKV1
+     A            REJECT         1A  O  1  1
+     A            FIELD         10A  O  2  1
+     A            FIELDLEN       2S 0O  3  1
+     A            MESSAGE1     128A  O  4  1
+     A            MESSAGE2     128A  O  5  1
+     A            MSGLEN         3S 0O  6  1

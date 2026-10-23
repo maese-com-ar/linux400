@@ -1,3 +1,13 @@
+[D07BT](architecture/D07BT-dds-application-validation.md) conecta validación de
+aplicación C/GnuCOBOL/RPG interpretado/nativo antes de cerrar CF: un veredicto por
+principal/fila, recorrido completo, mensajes1..256, errores validados antes de
+aplicarse. Conserva borradores/foco/página ante fallos; CA y tipos inválidos no
+llaman al programa. PASS298Rust/17nuevos, Clippy/formato, compiladores C/COBOL/RPG
+reales y foco A3/página3 tras corrección. En proceso, no aceptación instalada.
+Faltan DDS general/condicionamiento/SFLCTL y más integración; contratos propios
+pendientes sin reintentar fuentes denegadas. F09/cinco archivos intactos sin
+equivalente, SLS/TIMI excluidos, Db2 pendiente; libxml212/209/XML no calificado.
+
 [D07BS](architecture/D07BS-rpg-dds-response-build.md) completa el binding de
 respuesta DDS para RPG interpretado/nativo y soporte de build: control/principal/
 fila tipados, CF/CA, selección, manifiesto con contrato de teclas y CLI; reutiliza

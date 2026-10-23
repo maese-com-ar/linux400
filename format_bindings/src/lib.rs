@@ -11,6 +11,7 @@ pub use c_api::{CField, CRequest};
 pub use c_source::validate_c_prefix;
 pub use cobol_source::{CobolSources, validate_cobol_prefix};
 pub use response::ResponseBinding;
+pub use response::validation::ValidationBinding;
 
 #[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

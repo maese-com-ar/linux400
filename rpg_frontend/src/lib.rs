@@ -17,6 +17,7 @@ mod response_c;
 mod runtime;
 mod rust_backend;
 pub mod sql;
+pub mod validation;
 pub mod xref;
 
 use l400_prtf::DecimalType;

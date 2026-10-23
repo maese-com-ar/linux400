@@ -2,6 +2,7 @@
 mod c;
 mod cobol;
 mod ffi;
+pub mod validation;
 use crate::{BindingError, Kind, RecordBinding, Status, error};
 pub use l400_dspf::{FunctionKey, FunctionKind, FunctionResponse};
 use l400_dspf::{Record, Submission};

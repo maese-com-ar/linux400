@@ -167,6 +167,27 @@ impl NativeProgram {
     ) -> Result<crate::response::ResponseAdapter, Diagnostic> {
         self.layout.bind_response(binding, control, main, row)
     }
+    pub fn bind_validation(
+        &self,
+        response: &crate::response::ResponseAdapter,
+        output: &str,
+    ) -> Result<crate::validation::ValidationAdapter, Diagnostic> {
+        self.layout.bind_validation(response, output)
+    }
+    pub fn validate_function(
+        &self,
+        adapter: &crate::validation::ValidationAdapter,
+        session: &mut l400_format_bindings::response::validation::Session<'_>,
+        number: u8,
+    ) -> Result<
+        l400_format_bindings::response::validation::Outcome,
+        l400_format_bindings::response::validation::DisplayError,
+    > {
+        adapter
+            .check(&self.layout)
+            .map_err(|e| l400_format_bindings::response::validation::DisplayError(e.to_string()))?;
+        adapter.function_with(session, number, |inputs| self.execute(inputs))
+    }
     pub fn execute_response(
         &self,
         adapter: &crate::response::ResponseAdapter,

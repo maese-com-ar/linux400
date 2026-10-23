@@ -1,0 +1,47 @@
+**free
+// Explicit SDK response DS; this is not EXFMT or an IBM *IN array.
+dcl-ds Reply qualified;
+    KEY packed(2:0);
+    KIND packed(1:0);
+    INDICATOR packed(2:0);
+    HASDATA char(1);
+    ROWCOUNT packed(4:0);
+    SELECTED packed(5:0);
+    ROWINDEX packed(5:0);
+    ROWID char(10);
+end-ds;
+dcl-ds Main qualified;
+    TITLE char(8);
+    AMOUNT packed(18:2) inz(777.77);
+end-ds;
+dcl-ds Line qualified;
+    CODE char(10);
+    QTY packed(10:0);
+    NET packed(18:2);
+end-ds;
+dcl-ds Verdict qualified;
+    REJECT char(1) inz('0');
+    FIELD char(10);
+    FIELDLEN packed(2:0);
+    MESSAGE1 char(128);
+    MESSAGE2 char(128);
+    MSGLEN packed(3:0);
+end-ds;
+// Application rule, not DDS/IBM semantics. Return one error per context.
+if Reply.ROWINDEX=65535;
+    if Main.AMOUNT<0;
+        Verdict.REJECT='1';
+        Verdict.FIELD='AMOUNT';
+        Verdict.FIELDLEN=6;
+        Verdict.MESSAGE1='nonnegative';
+        Verdict.MSGLEN=11;
+    endif;
+else;
+    if Line.QTY<0;
+        Verdict.REJECT='1';
+        Verdict.FIELD='QTY';
+        Verdict.FIELDLEN=3;
+        Verdict.MESSAGE1='nonnegative';
+        Verdict.MSGLEN=11;
+    endif;
+endif;

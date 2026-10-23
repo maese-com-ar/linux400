@@ -47,6 +47,14 @@ impl ResponseAdapter {
     ) -> Result<BTreeMap<String, String>, Diagnostic> {
         let error = |e| fail(Span::START, format!("DDS response: {e}"));
         let response = self.binding.decode(wire).map_err(error)?;
+        self.inputs_decoded(&response, selection)
+    }
+    pub(crate) fn inputs_decoded(
+        &self,
+        response: &l400_format_bindings::response::FunctionResponse,
+        selection: RowSelection,
+    ) -> Result<BTreeMap<String, String>, Diagnostic> {
+        let error = |e| fail(Span::START, format!("DDS response: {e}"));
         let data = response.data.as_ref();
         let rows = data.map_or(&[][..], |d| d.rows.as_slice());
         let selected = data

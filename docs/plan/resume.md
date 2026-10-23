@@ -1,5 +1,30 @@
 # Punto de reanudación
 
+## D07BT — validación multilenguaje antes de CF, 23/10/2026
+
+Base `d90a244b3aa9c02f29c967669c0bfe5b44a6f76d`, mismo linux400 Codex Cloud.
+[D07BT](../architecture/D07BT-dds-application-validation.md) enlaza validación de
+aplicación C/GnuCOBOL/RPG interpretado/nativo al Session::function_with existente.
+CHECKV1/L400TXT1: veredicto explícito por principal/fila, campo editable, mensaje
+1..256 con longitudes/padding validados. SDK recorre todas las filas y prepara
+el conjunto antes de aplicar; CA/tipos inválidos no invocan. Error de programa,
+estado/longitud/veredicto conserva todos los borradores, errores, foco y página;
+tras corregir puede cerrar CF. Un error por contexto es el subconjunto explícito.
+
+PASS298Rust:53SDK,190frontend,52DSPF,3integraciones nativas;17nuevas. C/GnuCOBOL
+reales y RPG interpretado/compilado producen dos errores, corrección principal,
+foco A3/página3 y cierre tras corregir QTY;12callbacks por recorrido y cero por
+CA/tipo inválido. Rechazos tardíos/overflow sin resultados parciales. Clippy
+all-targets -D warnings/formato cuatro workspaces, sólo deps locales sin libl400.
+Libxml212/209 sigue, XML no calificado. No terminal/instalación/SQLreal/Db2/ISO/full.
+
+Siguiente desarrollo original independiente: condicionamiento DDS/indicadores y
+modelo SFLCTL/protocolo más amplio; falta fijar contrato respaldado, sin inferir
+semántica de fuentes denegadas. Referencias SQL/I/O/multilenguaje e ILE/ABI conservan
+sus propias brechas. Integración instalada que usa F09 sigue excluida, sin ruta
+alternativa; cinco archivos intactos. SLS/TIMI excluidos, Db2 pendiente. Misma WIP/
+PR17 draft/develop; push autorizado, sin editar PR, merge/tags/Actions ni backups.
+
 ## D07BS — enlace RPG de respuestas DDS y build, 23/10/2026
 
 Base `49edf2fc3ad12a8c81810e5f408649668248a514`, mismo linux400 Codex Cloud.

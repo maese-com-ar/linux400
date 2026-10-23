@@ -567,6 +567,14 @@ impl<'a> Session<'a> {
         Ok(Outcome::Continue)
     }
 
+    /// Read-only layout for independent typed bindings; no session state is exposed.
+    pub fn definition(&self) -> &DisplayFile {
+        self.definition
+    }
+    pub fn plan(&self) -> &DisplayPlan {
+        &self.plan
+    }
+
     pub fn function_keys(&self) -> &std::collections::BTreeMap<u8, crate::FunctionKey> {
         get_format(self.definition, &self.plan.format)
             .expect("plan validated")
