@@ -7,6 +7,9 @@ use l400_prtf::DecimalType;
 use std::collections::BTreeMap;
 
 pub(crate) fn parse(source: &str) -> Result<Program, Diagnostic> {
+    parse_profile(source, false)
+}
+pub(crate) fn parse_profile(source: &str, allow_sql: bool) -> Result<Program, Diagnostic> {
     let mut p = Parser {
         tokens: lex(source)?,
         at: 0,
@@ -14,6 +17,8 @@ pub(crate) fn parse(source: &str) -> Result<Program, Diagnostic> {
         structures: BTreeMap::new(),
         characters: 0,
         statements: 0,
+        allow_sql,
+        sql_count: 0,
     };
     while p.word("DCL-S") || p.word("DCL-DS") {
         p.declaration()?;
@@ -32,6 +37,8 @@ struct Parser {
     structures: BTreeMap<String, Span>,
     characters: usize,
     statements: usize,
+    allow_sql: bool,
+    sql_count: usize,
 }
 impl Parser {
     fn peek(&self) -> &Token {
@@ -97,6 +104,7 @@ impl Parser {
                     | "CHAR"
                     | "PACKED"
                     | "IND"
+                    | "INT"
                     | "INZ"
                     | "IF"
                     | "ELSE"
@@ -150,9 +158,18 @@ impl Parser {
                 ))
             }
             TokenKind::Word(ref w) if w == "IND" => Ok(Type::Indicator),
+            TokenKind::Word(ref w) if w == "INT" => {
+                self.expect_mark("(")?;
+                let digits = self.unsigned()?;
+                self.expect_mark(")")?;
+                if digits != 5 {
+                    return Err(fail(t.span, "Only INT(5), signed 16-bit, is supported"));
+                }
+                Ok(Type::Integer16)
+            }
             _ => Err(fail(
                 t.span,
-                "Supported types are CHAR(n), PACKED(p:s) and IND",
+                "Supported types are CHAR(n), PACKED(p:s), INT(5) and IND",
             )),
         }
     }
@@ -293,7 +310,23 @@ impl Parser {
             if self.statements > 2048 {
                 return Err(fail(self.peek().span, "Program exceeds 2048 statements"));
             }
-            if self.eat_word("IF") {
+            if let TokenKind::Sql(raw) = self.peek().kind.clone() {
+                if !self.allow_sql {
+                    return Err(fail(
+                        self.peek().span,
+                        "Embedded SQL requires sql::SqlProgram::precompile; ordinary execution is not connected",
+                    ));
+                }
+                self.sql_count += 1;
+                if self.sql_count > 256 {
+                    return Err(fail(
+                        self.peek().span,
+                        "Program exceeds 256 embedded SQL statements",
+                    ));
+                }
+                self.take();
+                body.push(Statement::Sql(crate::sql::compile(raw, &self.symbols)?));
+            } else if self.eat_word("IF") {
                 let condition = self.expression(0, 0)?;
                 if condition.class != Class::Boolean {
                     return Err(fail(
@@ -325,7 +358,7 @@ impl Parser {
                 if value.class != kind.class() || (op != "=" && kind.class() != Class::Number) {
                     return Err(fail(
                         span,
-                        "Assignment type does not match its target; compound assignment requires PACKED",
+                        "Assignment type does not match its target; compound assignment requires a number",
                     ));
                 }
                 body.push(Statement::Assign {

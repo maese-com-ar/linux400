@@ -25,6 +25,10 @@ fn actual_c_caller_invokes_compiled_rpg_and_returns_renderable_typed_records() {
         l400_rpg_native_example::empty::ordempty_invoke
             as unsafe extern "C" fn(*const l400_rpg_frontend::native::c::Call) -> u32,
     );
+    std::hint::black_box(
+        l400_rpg_native_example::smallint::ordsmall_invoke
+            as unsafe extern "C" fn(*const l400_rpg_frontend::native::c::Call) -> u32,
+    );
     let (display, printer) = demo::files().unwrap();
     let item = &display.records()["ITEM"];
     let detail = &printer.records()["DETAIL"];

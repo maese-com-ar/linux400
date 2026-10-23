@@ -3,6 +3,16 @@ mod demo;
 use l400_rpg_frontend::{Program, native::NativeProgram};
 use l400_rpg_native_example as compiled;
 use std::collections::BTreeMap;
+#[test]
+fn native_signed_int5_preserves_bounds_and_positioned_overflow() {
+    for value in ["-32768", "-1", "0", "32766", "32767", "32768", "-32769"] {
+        compare(
+            include_str!("../fixtures/smallint.rpgle"),
+            compiled::smallint::program().unwrap(),
+            BTreeMap::from([("N".into(), value.into())]),
+        );
+    }
+}
 
 fn compare(source: &str, native: NativeProgram, inputs: BTreeMap<String, String>) {
     let program = Program::compile(source).unwrap();

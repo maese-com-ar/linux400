@@ -1,3 +1,11 @@
+[D07AV](architecture/D07AV-sql-host-null.md) añade precompilación SQL y binding
+host/NULL separados de ejecución. Extrae INTO, prepara parámetros TEXT tipados y
+aplica una fila provista con asignación conjunta; distingue NULL/vacío y preserva
+host al recibir NULL. INT(5) lógico firmado se prueba en intérprete/nativo/C.
+PASS: 45 tests Rust, 95 asserts C sin SQL, CLI, Clippy y formato. NO ejecuta SQL
+real; no certifica gramática completa, cursores/transacciones o integración
+instalada. Falta adaptador parametrizado de la sesión PostgreSQL; F09 intacto.
+
 [D07AU](architecture/D07AU-rpg-c-abi.md) añade llamada C a RPG nativo por
 argumentos de texto tipados, contrato estructural completo y salidas por
 referencia sin cambios parciales ante errores. El caller C real genera 934 bytes

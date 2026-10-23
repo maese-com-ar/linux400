@@ -12,12 +12,13 @@ fn kind(t: Type) -> String {
         Type::Character(n) => format!("native::Kind::Character({n})"),
         Type::Packed(d) => format!("native::Kind::Packed({}, {})", d.precision(), d.scale()),
         Type::Indicator => "native::Kind::Indicator".into(),
+        Type::Integer16 => "native::Kind::Integer16".into(),
     }
 }
 fn family(t: Type) -> &'static str {
     match t {
         Type::Character(_) => "character",
-        Type::Packed(_) => "decimal",
+        Type::Packed(_) | Type::Integer16 => "decimal",
         Type::Indicator => "indicator",
     }
 }
@@ -83,6 +84,7 @@ fn expression(expr: &Expr, names: &BTreeMap<&str, usize>) -> String {
 fn assigned(body: &[Statement], out: &mut BTreeSet<String>) {
     for s in body {
         match s {
+            Statement::Sql(_) => {}
             Statement::Assign { name, .. } => {
                 out.insert(name.clone());
             }
@@ -103,6 +105,7 @@ fn body(
     let pad = "    ".repeat(depth);
     for s in statements {
         match s {
+            Statement::Sql(_) => unreachable!("emit rejects embedded SQL before lowering"),
             Statement::Assign {
                 name,
                 op,
@@ -129,6 +132,7 @@ fn body(
                         d.scale()
                     ),
                     Type::Indicator => rhs,
+                    Type::Integer16 => format!("native::integer16({rhs}, {at})?"),
                 };
                 writeln!(out, "{pad}v{n} = {rhs};").unwrap();
             }
@@ -145,6 +149,12 @@ fn body(
     }
 }
 pub(crate) fn emit(program: &Program) -> Result<String, Diagnostic> {
+    if let Some(plan) = crate::sql::plans(program).first() {
+        return Err(crate::fail(
+            plan.span(),
+            "Native SQL execution is not connected; cannot emit this program",
+        ));
+    }
     let names = program
         .symbols
         .keys()

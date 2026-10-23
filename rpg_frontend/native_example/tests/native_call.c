@@ -3,6 +3,7 @@
 #include "ordline.h"
 #include "ordmath.h"
 #include "ordempty.h"
+#include "ordsmall.h"
 #include "orditem.h"
 #include "orddetail.h"
 #define TEXT(s) (const uint8_t *)(s), (uint32_t)strlen(s)
@@ -124,6 +125,19 @@ uint32_t l400_rpg_c_fixture(uint8_t *payload, uint32_t capacity, uint32_t *writt
     CHECK(ORDEMPTY_VARIABLE_COUNT == 0);
     CHECK(ordempty_variable_id("ANY", 3) == UINT32_MAX);
     CHECK(ordempty_invoke(&call) == L400_RPG_OK);
+    call = ordsmall_call(); call.inputs = inputs; call.input_count = 1; call.outputs = outputs; call.output_count = 1;
+    inputs[0].variable = ordsmall_variable_id("N", 1);
+    inputs[0].data = (const uint8_t *)"-32768"; inputs[0].length = 6;
+    outputs[0].variable = ordsmall_variable_id("SAVED", 5); outputs[0].data = output_data[0]; outputs[0].capacity = 64;
+    CHECK(ordsmall_variables[inputs[0].variable].kind == L400_RPG_INT16_TEXT);
+    CHECK(ordsmall_variables[inputs[0].variable].max_bytes == 6);
+    CHECK(ordsmall_invoke(&call) == L400_RPG_OK);
+    CHECK(outputs[0].length == 6 && memcmp(output_data[0], "-32768", 6) == 0);
+    inputs[0].data = (const uint8_t *)"32767"; inputs[0].length = 5;
+    CHECK(ordsmall_invoke(&call) == L400_RPG_PROGRAM);
+    inputs[0].data = (const uint8_t *)"32768";
+    CHECK(ordsmall_invoke(&call) == L400_RPG_INPUT);
+    CHECK(outputs[0].length == 6 && memcmp(output_data[0], "-32768", 6) == 0);
     *written = required;
     return 0;
 }

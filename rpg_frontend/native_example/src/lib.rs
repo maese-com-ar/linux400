@@ -23,3 +23,6 @@ pub mod text_error {
 pub mod empty {
     include!(concat!(env!("OUT_DIR"), "/empty.rs"));
 }
+pub mod smallint {
+    include!(concat!(env!("OUT_DIR"), "/smallint.rs"));
+}

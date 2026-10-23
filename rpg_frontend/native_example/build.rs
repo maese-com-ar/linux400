@@ -20,13 +20,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ),
         ("text_error", root.join("fixtures/text_error.rpgle")),
         ("empty", root.join("fixtures/empty.rpgle")),
+        ("smallint", root.join("fixtures/smallint.rpgle")),
     ] {
         println!("cargo:rerun-if-changed={}", source.display());
         let program = Program::compile(&fs::read_to_string(source)?)?;
-        let module = if matches!(name, "records" | "arithmetic" | "empty") {
+        let module = if matches!(name, "records" | "arithmetic" | "empty" | "smallint") {
             let prefix = match name {
                 "records" => "ordline",
                 "arithmetic" => "ordmath",
+                "smallint" => "ordsmall",
                 _ => "ordempty",
             };
             fs::write(

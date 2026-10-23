@@ -6,6 +6,7 @@ pub(crate) fn maximum(kind: Type) -> usize {
     match kind {
         Type::Character(n) => n,
         Type::Indicator => 4,
+        Type::Integer16 => 6,
         Type::Packed(d) => {
             d.precision() as usize
                 + 1
@@ -21,6 +22,7 @@ pub(crate) fn contract(program: &Program) -> String {
             Type::Character(n) => format!("C{n}"),
             Type::Packed(d) => format!("D{},{}", d.precision(), d.scale()),
             Type::Indicator => "I".into(),
+            Type::Integer16 => "S16".into(),
         };
         write!(out, "|{id}:{name}:{kind}").unwrap();
     }
@@ -54,6 +56,7 @@ pub(crate) fn header(program: &Program, name: &str) -> Result<String, Diagnostic
             Type::Character(_) => (1, 0, 0),
             Type::Packed(d) => (2, d.precision(), d.scale()),
             Type::Indicator => (3, 0, 0),
+            Type::Integer16 => (4, 0, 0),
         };
         writeln!(
             out,

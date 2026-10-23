@@ -27,9 +27,24 @@ importes. Los renderizadores existentes generan dos páginas de pantalla e infor
 con total 9999999899000000.21. CHAR se rellena con espacios hasta su longitud.
 
 Bindings y ejecución son estructurales, sin servicio, CALL instalado, jobs,
-historial, terminal o spool. SQL embebido, formato fijo, procedimientos, bucles,
+historial, terminal o spool. Ejecución SQL embebida, formato fijo, procedimientos, bucles,
 arrays y operaciones de archivo siguen pendientes; se rechazan explícitamente.
 [Contrato, límites y evidencia](../docs/architecture/D07AS-rpg-record-frontend.md).
+
+SQL embebido tiene una entrada separada de precompilación, sin ejecución:
+
+```sh
+cargo run --manifest-path rpg_frontend/Cargo.toml --offline --bin rpg-sql-plan \
+  < rpg_frontend/examples/sql_hosts.rpgle
+cargo run --manifest-path rpg_frontend/Cargo.toml --offline --example sql_host_binding
+```
+
+`sql::SqlProgram` prepara parámetros TEXT tipados y aplica filas provistas por el
+caller a un HostFrame; el ejemplo etiqueta su fila como sintética. NULL usa un
+indicador firmado `INT(5)`, distinto del booleano IND. INT(5) lógico conserva
+-32768..32767 en intérprete, backend nativo y adaptador C. No implica ABI packed.
+`Program::compile` sigue rechazando EXEC SQL para evitar ejecutar una fuente
+parcialmente. [Parsing, binding y ejecución pendiente](../docs/architecture/D07AV-sql-host-null.md).
 
 El ejemplo nativo usa `build.rs` para generar y compilar el módulo antes de
 ejecutarlo. El cuerpo generado contiene locales tipadas y control de flujo Rust;

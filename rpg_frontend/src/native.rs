@@ -30,6 +30,7 @@ pub enum Kind {
     Character(usize),
     Packed(u32, u32),
     Indicator,
+    Integer16,
 }
 impl Kind {
     fn checked(self, at: Span) -> Result<Type, Diagnostic> {
@@ -40,6 +41,7 @@ impl Kind {
                 .map(Type::Packed)
                 .map_err(|e| fail(at, e.to_string())),
             Self::Indicator => Ok(Type::Indicator),
+            Self::Integer16 => Ok(Type::Integer16),
         }
     }
 }
@@ -235,6 +237,12 @@ pub fn packed(
     match runtime::coerce(kind, Value::Number(value.0), at)? {
         Value::Number(n) => Ok(Decimal(n)),
         _ => unreachable!("PACKED coercion returns a number"),
+    }
+}
+pub fn integer16(value: Decimal, site: Site) -> Result<Decimal, Diagnostic> {
+    match runtime::coerce(Type::Integer16, Value::Number(value.0), site.span())? {
+        Value::Number(n) => Ok(Decimal(n)),
+        _ => unreachable!("INT coercion returns a number"),
     }
 }
 pub fn character(value: String, length: usize, site: Site) -> Result<String, Diagnostic> {

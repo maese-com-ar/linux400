@@ -7,6 +7,7 @@ mod parser;
 mod records;
 mod runtime;
 mod rust_backend;
+pub mod sql;
 
 use l400_prtf::DecimalType;
 pub use records::RecordAdapter;
@@ -61,6 +62,7 @@ pub(crate) fn normalize(name: &str) -> Option<String> {
 pub(crate) enum Type {
     Character(usize),
     Packed(DecimalType),
+    Integer16,
     Indicator,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,7 +75,7 @@ impl Type {
     fn class(self) -> Class {
         match self {
             Self::Character(_) => Class::Text,
-            Self::Packed(_) => Class::Number,
+            Self::Packed(_) | Self::Integer16 => Class::Number,
             Self::Indicator => Class::Boolean,
         }
     }
@@ -111,6 +113,7 @@ pub(crate) enum ExprKind {
 }
 #[derive(Debug, Clone)]
 pub(crate) enum Statement {
+    Sql(sql::SqlPlan),
     Assign {
         name: String,
         op: &'static str,

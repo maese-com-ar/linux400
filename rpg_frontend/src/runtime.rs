@@ -35,6 +35,10 @@ pub(crate) fn default_value(kind: Type) -> Value {
             scale: d.scale(),
         }),
         Type::Indicator => Value::Boolean(false),
+        Type::Integer16 => Value::Number(Number {
+            coefficient: 0,
+            scale: 0,
+        }),
     }
 }
 fn scaled(value: Number, scale: u32, at: Span) -> Result<Number, Diagnostic> {
@@ -80,6 +84,13 @@ pub(crate) fn coerce(kind: Type, value: Value, at: Span) -> Result<Value, Diagno
             Ok(Value::Number(number))
         }
         (Type::Indicator, Value::Boolean(b)) => Ok(Value::Boolean(b)),
+        (Type::Integer16, Value::Number(number)) => {
+            let number = scaled(number, 0, at)?;
+            if i16::try_from(number.coefficient).is_err() {
+                return Err(fail(at, "INT(5) requires -32768..32767, without rounding"));
+            }
+            Ok(Value::Number(number))
+        }
         _ => Err(fail(at, "Value type does not match declaration")),
     }
 }
@@ -95,6 +106,13 @@ pub(crate) fn input(kind: Type, text: &str, at: Span) -> Result<Value, Diagnosti
             "*OFF" => false,
             _ => return Err(fail(at, "Indicator input requires *ON or *OFF")),
         }),
+        Type::Integer16 => Value::Number(Number {
+            coefficient: DecimalType::new(5, 0)
+                .expect("INT width")
+                .decode(text)
+                .map_err(|e| fail(at, e.to_string()))?,
+            scale: 0,
+        }),
     };
     coerce(kind, value, at)
 }
@@ -105,6 +123,7 @@ pub(crate) fn text(kind: Type, value: &Value, at: Span) -> Result<String, Diagno
             d.encode(n.coefficient).map_err(|e| fail(at, e.to_string()))
         }
         (Type::Indicator, Value::Boolean(b)) => Ok(if *b { "*ON" } else { "*OFF" }.into()),
+        (Type::Integer16, Value::Number(n)) => Ok(n.coefficient.to_string()),
         _ => Err(fail(at, "Execution value does not match declaration")),
     }
 }
@@ -248,6 +267,12 @@ fn run(
 ) -> Result<(), Diagnostic> {
     for statement in body {
         match statement {
+            Statement::Sql(plan) => {
+                return Err(fail(
+                    plan.span(),
+                    "SQL execution is not connected; this API cannot run precompiled SQL",
+                ));
+            }
             Statement::Assign {
                 name,
                 op,
@@ -303,6 +328,12 @@ pub(crate) fn execute(
     program: &Program,
     inputs: &BTreeMap<String, String>,
 ) -> Result<Execution, Diagnostic> {
+    if let Some(plan) = crate::sql::plans(program).first() {
+        return Err(fail(
+            plan.span(),
+            "SQL execution is not connected; cannot execute a precompiled program",
+        ));
+    }
     let mut values = initialize(program, inputs)?;
     run(&program.body, program, &mut values)?;
     Ok(Execution {

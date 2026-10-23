@@ -13,8 +13,10 @@ interpretado; el frontend no se vuelve a ejecutar dentro de su función nativa.
 También requiere `cc` y `ar` locales: compila `tests/native_call.c` con C11,
 -Wall -Wextra -Werror -pedantic y lo enlaza en proceso con los exports RPG
 generados. `tests/c_abi.rs` valida los buffers C resultantes mediante SDK y modelos
-DSPF/PRTF reales. Las 88 comprobaciones C incluyen tipos, capacidades, contrato,
+DSPF/PRTF reales. Las 95 comprobaciones C incluyen tipos, capacidades, contrato,
 errores sin cambios parciales y alias de datos in/out permitido.
+Incluyen el nuevo INT(5) lógico firmado, metadata C kind4, mínimo -32768 y overflow
+nativo sin cambios parciales. La fixture no contiene ni ejecuta SQL embebido.
 
 Las pruebas comparan resultados y diagnósticos de ambos motores, además de
 asserts de valores conocidos. La aritmética y validación de registros son helpers
@@ -31,4 +33,4 @@ la biblioteca con `cargo rustc --manifest-path rpg_frontend/native_example/Cargo
 el header generado, `rpg_frontend/include/l400_rpg_v1.h`, el archivo
 `libl400_rpg_native_example.a` del target y las bibliotecas nativas que informa
 Rust. No copiar flags de otra arquitectura. El driver ejecuta el mismo fixture
-C y una llamada directa; la evidencia D07AU registra los comandos exactos Cloud.
+C y una llamada directa; las evidencias D07AU/D07AV registran los comandos exactos Cloud.

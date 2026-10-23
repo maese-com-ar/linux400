@@ -5,6 +5,7 @@ pub(crate) enum TokenKind {
     Word(String),
     Number(String),
     Text(String),
+    Sql(crate::sql::scan::Raw),
     Mark(&'static str),
     End,
 }
@@ -71,6 +72,36 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                 index += 1;
             }
             let base = body[start..index].to_ascii_uppercase();
+            if base == "EXEC" {
+                let mut next = index;
+                while bytes.get(next).is_some_and(u8::is_ascii_whitespace) {
+                    next += 1;
+                }
+                if next > index
+                    && body
+                        .get(next..next + 3)
+                        .is_some_and(|s| s.eq_ignore_ascii_case("SQL"))
+                    && !bytes
+                        .get(next + 3)
+                        .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+                {
+                    let begin = next + 3;
+                    let sql_at = crate::sql::scan::advance(span, &body[start..begin]);
+                    let (raw, consumed) = crate::sql::scan::scan(&body[begin..], sql_at)?;
+                    index = begin + consumed;
+                    let end = crate::sql::scan::advance(span, &body[start..index]);
+                    line = end.line;
+                    column = end.column;
+                    tokens.push(Token {
+                        kind: TokenKind::Sql(raw),
+                        span,
+                    });
+                    if tokens.len() > 8192 {
+                        return Err(fail(span, "Source exceeds 8192 tokens"));
+                    }
+                    continue;
+                }
+            }
             if (base == "DCL" || base == "END") && bytes.get(index) == Some(&b'-') {
                 let mut end = index + 1;
                 while end < bytes.len() && bytes[end].is_ascii_alphabetic() {

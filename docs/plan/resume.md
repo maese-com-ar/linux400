@@ -1,5 +1,34 @@
 # Punto de reanudación
 
+## D07AV — SQL host/NULL: parsing y binding, 23/10/2026
+
+Base `a281a5c9b9559a7a506a105851248714ad148c5e`, mismo Cloud. Se implementan las
+variables host/NULL originales antes de ejecutar SQL: [D07AV](../architecture/D07AV-sql-host-null.md)
+añade SqlProgram::precompile, extracción INTO, placeholders TEXT tipados,
+HostFrame y binding atómico de una fila suministrada. INT(5) lógico firmado es
+la dependencia del indicador NULL; IND sigue booleano. Indicador negativo conserva
+host al recibirlo; el ejemplo etiqueta su fila como sintética.
+
+Program::compile ordinario rechaza EXEC SQL; el precompilador no expone execute
+o código nativo SQL. Guardas internas impiden ejecutar un cuerpo parcial.
+PASS: 45 tests Rust (15 nuevos, 30 regresiones), 95 asserts C sobre código RPG
+nativo sin SQL, Clippy all-targets -D warnings, formato, CLI y ejemplo. SDK real
+codifica/decodifica una fila sintética vinculada; esto NO acredita ejecución SQL.
+
+Parser acotado, no gramática/objetos/tipos PostgreSQL completos. Cursor/transaction/
+SQLSTATE no implementados, verbos rechazados. La ruta actual Job::sql usa
+simple_query sin parámetros; query parametrizado existe dentro de su conexión
+privada. Falta adaptar el contrato de servicio conservando sesión/autoridad/
+transacción y resolver cardinalidad, cursores y resultados reales; no interpolar
+valores ni suponer settings. No se atribuye automáticamente ese faltante a F09.
+
+Sin biblioteca host modificada o driver nuevo: seis crates locales/offline.
+Libxml212/209 heredado sigue sin resolver, XML no validado. Cinco archivos F09
+intactos, sin ensayo/reintento. No servicio/CALL/jobs/historial/spool, PostgreSQL,
+ISO/full/ARM64 o integración ILE instalados. Mantener publicación a WIP/PR17 draft
+develop sin editar PR/merge/tags/CI externo y sin backups nuevos; limpiar sólo
+el target propio regenerable después de comprobar fuentes/publicación.
+
 ## D07AU — ABI de argumentos C/RPG en proceso, 23/10/2026
 
 Base `4a2a173d8f6833d8bd512066b50a29ec3d731701`, mismo Cloud. Se elige primero

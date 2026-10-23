@@ -13,7 +13,7 @@ enum {
     L400_RPG_PROGRAM = 5,
     L400_RPG_INTERNAL = 6
 };
-enum { L400_RPG_CHAR = 1, L400_RPG_PACKED_TEXT = 2, L400_RPG_IND = 3 };
+enum { L400_RPG_CHAR = 1, L400_RPG_PACKED_TEXT = 2, L400_RPG_IND = 3, L400_RPG_INT16_TEXT = 4 };
 typedef struct {
     uint32_t variable;
     const uint8_t *data;
@@ -57,7 +57,8 @@ typedef struct {
    allowed. Outputs/data/lengths are untouched on any nonzero return, except the
    optional diagnostic. On success length is set and bytes beyond it are intact.
    Typed values are canonical ASCII, no terminator: CHAR padded, exact decimal
-   text, IND *ON or *OFF. SQL NULL and null indicators are not represented.
+   text, INT(5) signed integer text, IND *ON or *OFF. SQL NULL is not represented
+   by a special byte pattern in this ABI; embedded SQL uses a separate host binder.
    No pointer ownership transfer, retained addresses, catalog or job identity. */
 #ifdef __cplusplus
 }
