@@ -1,3 +1,19 @@
+## D05DB — registro calificado de jobs, componente en frío, 24/10/2026
+
+[D05DB](architecture/D05DB-qualified-job-registry.md) añade el codec de estado
+calificado biblioteca/nombre+OBJID y conversión explícita16→17 en bytes. Conserva
+jobs/resultados, contexto, referencias JOBD/CLS, routing, series, cursores y
+presupuestos; mismos nombres en bibliotecas distintas no colisionan. Registro y
+consulta exactos comparten decisiones existentes, sin reemplazo de IDs.
+El formato16 se lee como QSYS sin escritura/recovery. Sólo se serializa la
+conversión con estado sin claims activos o incertidumbre sin reconocer; ese
+predicado NO acredita quiescencia física. El caller de estos fixtures aporta
+inputs offline propios. El runtime instalado rechaza17 antes de recovery: no
+migración instalada, sesiones/pools/logs externos ni dispatcher alternativo.
+PASS17 pruebas únicas (5 nuevas/12 regresiones), Clippy estricto, formato y
+check TUI; límites en el contrato; F09/cinco archivos intactos, AUTL y
+caducidad/cuotas de recibos sin cambios, Db2/pools físicos y futuros fuera.
+
 ## D13E — inventario readonly PTF de staging, 24/10/2026
 
 [Contrato y límite](architecture/D13E-ptf-staging-inventory.md) conecta archives .tar.gz/.tgz del formato D13A/B

@@ -12,6 +12,7 @@ pub mod pools;
 pub mod priority;
 mod process_observation;
 pub mod queue_control;
+pub mod registry;
 pub use process_observation::ProcessSample;
 
 use serde::{Deserialize, Serialize};
@@ -107,8 +108,8 @@ fn catalog_id(id: &str) -> io::Result<()> {
 }
 impl QueueBinding {
     fn validate(&self) -> io::Result<()> {
-        name(&self.queue)?;
-        name(&self.subsystem)?;
+        registry::compatible_name(&self.queue)?;
+        registry::compatible_name(&self.subsystem)?;
         catalog_id(&self.queue_id)?;
         catalog_id(&self.subsystem_id)
     }
@@ -363,9 +364,10 @@ impl Default for Snapshot {
 
 impl Snapshot {
     fn validate(&self) -> io::Result<()> {
-        if self.version != VERSION || self.next_number == 0 {
+        if !matches!(self.version, VERSION | registry::VERSION) || self.next_number == 0 {
             return Err(invalid("Unsupported scheduler state version or sequence"));
         }
+        registry::validate_namespace(self)?;
         resources::validate(self)?;
         recurrence::validate(self)?;
         cursors::validate(self)?;
@@ -375,13 +377,13 @@ impl Snapshot {
             }
         }
         for (key, subsystem) in &self.subsystems {
-            name(key)?;
+            registry::compatible_name(key)?;
             if subsystem.max_active == 0 {
                 return Err(invalid("Subsystem limit must be positive"));
             }
         }
         for (key, queue) in &self.queues {
-            name(key)?;
+            registry::compatible_name(key)?;
             if queue.max_active == 0 || !self.subsystems.contains_key(&queue.subsystem) {
                 return Err(invalid("Invalid queue association or limit"));
             }
@@ -542,6 +544,11 @@ impl Scheduler {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Snapshot::default(),
             Err(error) => return Err(error),
         };
+        if state.version == registry::VERSION {
+            return Err(invalid(
+                "Qualified registry is an offline component; installed scheduler integration is not enabled",
+            ));
+        }
         let legacy_version = state.version;
         let migrated = matches!(state.version, 1..=15);
         if state.version < 16
@@ -845,46 +852,16 @@ impl Scheduler {
         id: &str,
         max_active: u32,
     ) -> io::Result<()> {
-        self.change(|state| {
-            if state.subsystems.contains_key(subsystem)
-                || state.catalog_subsystems.contains_key(subsystem)
-            {
-                return Err(invalid("Subsystem already configured; no replacement"));
-            }
-            state.subsystems.insert(
-                subsystem.into(),
-                Subsystem {
-                    active: false,
-                    max_active,
-                },
-            );
-            state.catalog_subsystems.insert(subsystem.into(), id.into());
-            Ok(())
-        })
+        self.change(|state| registry::insert_subsystem(state, subsystem, id, max_active))
     }
     pub fn register_catalog_queue(
         &mut self,
         binding: QueueBinding,
         max_active: u32,
     ) -> io::Result<()> {
-        self.change(|state| {
-            if state.queues.contains_key(&binding.queue)
-                || state.catalog_queues.contains_key(&binding.queue)
-            {
-                return Err(invalid("Queue already configured; no replacement"));
-            }
-            state.queues.insert(
-                binding.queue.clone(),
-                JobQueue {
-                    subsystem: binding.subsystem.clone(),
-                    held: true,
-                    max_active,
-                },
-            );
-            state.catalog_queues.insert(binding.queue.clone(), binding);
-            Ok(())
-        })
+        self.change(|state| registry::insert_queue(state, binding, max_active))
     }
+
     /// No history purge: every durable job reference prevents detachment.
     pub fn unregister_catalog_queue(&mut self, queue: &str, id: &str) -> io::Result<()> {
         self.change(|state| {

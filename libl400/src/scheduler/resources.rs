@@ -176,7 +176,7 @@ pub(super) fn validate(state: &Snapshot) -> io::Result<()> {
         (Scope::Subsystem, &state.resources.subsystems),
     ] {
         for (target, b) in map {
-            name(target)?;
+            registry::compatible_name(target)?;
             b.validate()?;
             if !pinned(state, scope, target) {
                 return Err(invalid("Budget target lacks pinned catalog identity"));

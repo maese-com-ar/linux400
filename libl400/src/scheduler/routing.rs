@@ -6,7 +6,7 @@
 //! Selection happens once; recovery must use the captured decision, never a
 //! fresh selection. Exact printable ASCII matching and 1..=9999 sequences are
 //! Linux/400 choices, not a certified implementation of IBM routing steps.
-use super::{DefinitionRef, ExecutionPolicy, QueueBinding, catalog_id, invalid, name};
+use super::{DefinitionRef, ExecutionPolicy, QueueBinding, catalog_id, invalid, registry};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, io};
 
@@ -32,7 +32,7 @@ impl RoutingAdmission {
     pub fn validate(&self) -> io::Result<()> {
         self.rule.validate()?;
         data(&self.data)?;
-        name(&self.subsystem)?;
+        registry::compatible_name(&self.subsystem)?;
         catalog_id(&self.subsystem_id)
     }
 
@@ -71,7 +71,7 @@ impl RoutingRule {
         self.reference.validate()?;
         self.class.validate()?;
         super::priority::validate(self.run_priority)?;
-        name(&self.subsystem)?;
+        registry::compatible_name(&self.subsystem)?;
         catalog_id(&self.subsystem_id)?;
         data(&self.comparison)?;
         if !(1..=9999).contains(&self.sequence)

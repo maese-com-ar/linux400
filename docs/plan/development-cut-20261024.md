@@ -1,4 +1,4 @@
-# Corte de desarrollo original después de D13E, D07DS, D07DR, D07DQ, D07DP, D07DO, D07DN, D07DM, D07DL, D07DK, D07DJ, D07DI, D07DH, D07DG, D07DF, D07DE, D07DD, D07DC y D05DA
+# Corte de desarrollo original después de D05DB, D13E, D07DS, D07DR, D07DQ, D07DP, D07DO, D07DN, D07DM, D07DL, D07DK, D07DJ, D07DI, D07DH, D07DG, D07DF, D07DE, D07DD, D07DC y D05DA
 
 24/10/2026. Contraste de R01–R15/F05–F13 con los cierres D07DC/D05DA, D07DD, D07DE y D07DF; D07DG precisa el bloqueo documental DDS y D07DH la frontera ABI local. Los cierres son componentes con contrato delimitado; ninguna
 familia ni gate queda aceptado de punta a punta. Los párrafos históricos del plan
@@ -8,7 +8,7 @@ que ya fue desarrollado esta noche.
 | Circuito original | Desarrollo existente y cierres de esta noche | Código todavía parcial o ausente | Aceptación o insumos distintos del desarrollo |
 | --- | --- | --- | --- |
 | R01–R04: consola, objetos, perfiles y CL | Catálogo/miembros, autoridades NSS, comandos/F4 y navegación; integración PDM/SEU por componentes | Administración/autoridad general y coherencia de todos los flujos por rol aún parciales; un tipo AUTL no completa sus reglas | MultiUID, revocación, protección Linux directa, BPF/ARM64 y terminal instalada no certificados; no se amplían permisos |
-| R05/R12: jobs, colas, recursos | D05CS/CT/CU cierran prioridad y consola JOBQ/presupuestos; D05CV–CY cierran decoder, árbol/capacidad/rutas, membresía persistente y administración lógica de pools | Provisión/join/enforcement físico no implementados; registry/recursos operativos integrales parciales | `require_physical_backend` permanece activo. No es sólo falta de tests; necesita adaptador y laboratorio autorizado |
+| R05/R12: jobs, colas, recursos | D05CS/CT/CU cierran prioridad y consola JOBQ/presupuestos; D05CV–CY cierran decoder, árbol/capacidad/rutas, membresía persistente y administración lógica de pools | Provisión/join/enforcement físico no implementados; D05DB añade codec/registro calificado y conversor frío16→17 del componente de estado; registry/recursos operativos integrales y migración instalada con sidecars aún parciales | `require_physical_backend` permanece activo. No es sólo falta de tests; necesita adaptador y laboratorio autorizado |
 | R06: mensajes, áreas y DTAQ | Componentes persistentes/typed/colas y selección/severidad existentes; D05CZ expone fuente y decisiones ya capturadas de mensajes vivos | Log operacional integral, contratos administrativos/retención/ABI generales aún parciales | Historial/crash F09 excluido, no se reemplaza con otro registro. No cerrar R06 por una vista de mensajes |
 | R07: datos y SQL | D04E–G cierran las23 interfaces y orquestación común D1, preservando PostgreSQL; SQL parametrizado/cursores/transacciones por componentes | Driver Db2 real, frontera tipada PF/LF uniforme, atomicidad y migración integral incompletos | [Db2](db2-driver-prerequisites-20261024.md): paquete/términos/SDK y contrato verificable faltan; sin repetir403. Fixtures SQL no aceptan motor |
 | R08/R09: entorno y lenguajes | Frontends y backends delimitados, referencias/debugger local y builds; D07CU/CV/CW cierran productor/módulo/contexto COBOL SQL; grupo musl de componentes aprobado y probado; D07DI núcleo residente A3/E2; D07DJ exports/firmas/binder estático formal; D07DK adaptador C nativo; D07DL servicios COBOL nativos con libcob explícita; D07DM exports RPG nativos y consumidor C real; D07DN consumidor RPG DCL-PR nativo; D07DO paquete C y ciclo CRT/DSP/enlace estático; D07DP paquetes COBOL/RPG y directorio local de pins; D07DQ loader C; D07DR loader local COBOL/RPG y SRVIMG; D07DS enlace de imports del cliente RPG desde BNDDIR | Imports dentro de productores y dependencias binarias generales, conexión instalada de imágenes, ABI/ILE general, RPG fijo tradicional y perfiles de datos instalados siguen parciales; no se inventan contratos | Código de worker/PDM/SEU/CALL ya existe. Su aceptación instalada sigue pendiente/excluida donde cruza el circuito detenido; no llamarlo código inexistente |
@@ -245,3 +245,16 @@ de APPLIED por texto de log y no se lanzan procesos desde F6/F7. El writer/proc 
 F09 no se ejecutan. Los imports de productores todavía requieren contrato
 versionado de contexto, distinto del consumidor D07DS; no se usa contexto implícito.
 [Detalle](../architecture/D13E-ptf-staging-inventory.md).
+
+## Actualización D05DB
+
+[Registro calificado](../architecture/D05DB-qualified-job-registry.md) cierra el
+componente de estado y su conversión en frío con biblioteca/nombre+OBJID, lectura
+compatible16 como QSYS, registro/consulta exactos y conservación de todos los
+campos históricos/referencias internos. No despacha ni reinterpreta comandos.
+El runtime sigue16 y rechaza17: convertir/activar una instalación todavía exige
+coordinación de sessions.json, pools, definiciones de catálogo y logs externos.
+No basta copiar el candidato sobre state.json. Ese código de integración no se
+declara completo ni se ejecuta; F09 sigue detenido, no se crea ruta equivalente.
+Imports acíclicos son el próximo bloque técnico seleccionado; AUTL necesita
+aprobación específica, recibos no caducan y PTF operativo queda sin habilitar.
