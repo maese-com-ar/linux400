@@ -16,13 +16,13 @@ fn response(code: &str, tables: Vec<ResultTable>) -> Response {
         tables,
     }
 }
-struct Backend {
-    _root: tempfile::TempDir,
-    store: Scheduler,
-    commands: Vec<(String, Vec<String>)>,
+pub(super) struct Backend {
+    pub(super) _root: tempfile::TempDir,
+    pub(super) store: Scheduler,
+    pub(super) commands: Vec<(String, Vec<String>)>,
 }
 impl Backend {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
         let mut store = Scheduler::open(&root.path().join("scheduler")).unwrap();
         store
@@ -63,10 +63,54 @@ impl Backend {
         }
     }
     // Trusted in-process scheduler adapter, not an authenticated service fixture.
-    fn send(&mut self, command: &str, arguments: &[String]) -> Result<Response, String> {
+    pub(super) fn send(&mut self, command: &str, arguments: &[String]) -> Result<Response, String> {
         self.commands.push((command.into(), arguments.into()));
         let result = (|| -> Result<Response, String> {
             let fields = l400::cl::parse_fields(&arguments.join(" ")).map_err(|e| e.to_string())?;
+            if matches!(command, "L400DSPBUD" | "L400CHGBUD") {
+                use l400::scheduler::resources::{Budget, Scope};
+                if fields.get("SCOPE").map(String::as_str) != Some("*JOBQ") {
+                    return Err("Queue budget scope required".into());
+                }
+                let queue = fields
+                    .get("OBJ")
+                    .and_then(|v| v.strip_prefix("QSYS/"))
+                    .ok_or("QSYS budget object required")?;
+                let id = fields.get("OBJID").ok_or("OBJID required")?;
+                if self
+                    .store
+                    .snapshot()
+                    .unwrap()
+                    .catalog_queues
+                    .get(queue)
+                    .is_none_or(|b| &b.queue_id != id)
+                {
+                    return Err("Reviewed budget queue identity changed".into());
+                }
+                if command == "L400CHGBUD" {
+                    if fields.get("CONFIRM").map(String::as_str) != Some("*YES") {
+                        return Err("Explicit budget confirmation required".into());
+                    }
+                    let limit = l400::service::JobQueueBudgetView::parse_limit(
+                        fields.get("ASMB").ok_or("ASMB required")?,
+                    )
+                    .map_err(|e| e.to_string())?;
+                    self.store
+                        .set_resource_budget(
+                            Scope::Queue,
+                            queue,
+                            limit.map(|n| Budget { declared_as_mb: n }),
+                        )
+                        .map_err(|e| e.to_string())?;
+                }
+                let view = l400::service::JobQueueBudgetView::from_snapshot(
+                    self.store.snapshot().unwrap(),
+                    queue,
+                    id,
+                )
+                .map_err(|e| e.to_string())?;
+                return Ok(response("CPF0000", vec![view.table().unwrap()]));
+            }
             let queue = fields.get("JOBQ").ok_or("JOBQ required")?;
             if command == "WRKJOBQ" {
                 return Ok(response(
@@ -101,10 +145,10 @@ impl Backend {
             ..response("CPF0001", vec![])
         }))
     }
-    fn press(&mut self, model: &mut Model, code: KeyCode) -> bool {
+    pub(super) fn press(&mut self, model: &mut Model, code: KeyCode) -> bool {
         model.key(key(code), &mut |c, a| self.send(c, a))
     }
-    fn load(&mut self) -> Model {
+    pub(super) fn load(&mut self) -> Model {
         let mut model = Model::new(Some("WRKJOBQ JOBQ(QBATCH)"));
         model.refresh(&mut |c, a| self.send(c, a));
         assert!(model.view.is_some(), "{}", model.status);

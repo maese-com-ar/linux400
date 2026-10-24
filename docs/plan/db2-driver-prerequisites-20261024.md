@@ -1,0 +1,70 @@
+# Db2: contrato, dependencias disponibles y límite de esta revisión
+
+Revisión de sólo lectura del24/10/2026, desde70ca0f0. D1 queda cerrado para
+las interfaces actuales de [D04G](../architecture/D04G-shared-data-orchestration.md);
+no se cambia esa frontera ni se añade un driver simulado. Db2 Community no
+productivo sigue siendo objetivo pendiente.
+
+## Fuentes oficiales revisadas
+
+El [manifiesto de ibmdb/rust-ibm_db](https://github.com/ibmdb/rust-ibm_db/blob/main/Cargo.toml)
+observado declara ibm_db1.0.8 y links=db2, con odbc-safe/odbc-sys y r2d2. Es un
+candidato, no una dependencia adoptada, ni una afirmación de última versión o
+SDK calificado. Se leyó main mediante documentación pública, sin fijar ni ejecutar
+un checkout de tercero.
+
+Su [build.rs](https://github.com/ibmdb/rust-ibm_db/blob/main/build.rs) busca lib bajo
+IBM_DB_HOME (o el directorio actual) y enlaza db2 en sistemas no Windows. El
+[README](https://github.com/ibmdb/rust-ibm_db) requiere el cliente IBM CLI y propone
+setup para descargarlo. No se ejecutó setup ni sus instrucciones de instalación,
+configuración persistente o conexión. La licencia del crate no acredita las
+condiciones del cliente/servidor IBM ni autoriza su redistribución.
+
+La lectura completa de estas páginas nuevas de IBM respondió **HTTP403**:
+
+| Acción denegada | Destino exacto | Resultado |
+| --- | --- | --- |
+| web.open | [SQLBindParameter](https://www.ibm.com/docs/en/db2/12.1.x?topic=cof-sqlbindparameter-function-bind-parameter-marker-buffer-lob-locator) | Denegada; no reintento ni otra ruta. |
+| web.open | [SQLGetDiagRec](https://www.ibm.com/docs/en/db2/12.1.x?topic=cof-sqlgetdiagrec-function-get-multiple-fields-settings-diagnostic-record) | Denegada; no reintento ni otra ruta. |
+| web.open | [SQLEndTran](https://www.ibm.com/docs/en/db2/12.1.x?topic=functions-sqlendtran-function-end-transactions-connection-environment) | Denegada; no reintento ni otra ruta. |
+
+Los snippets indexados anteriores a esas respuestas no bastan para fijar ABI,
+longitudes, indicadores NULL, diagnóstico, transacciones o resultado incierto.
+No se reintentaron las fuentes IBM previamente denegadas de edición/plataforma.
+
+## Inventario local acotado y conclusión
+
+En las rutas revisadas existe `/usr/lib/x86_64-linux-gnu/libodbc.so.2.0.0`.
+No se encontró `libdb2.so` en las bibliotecas revisadas, los SDK en `/opt/ibm/db2`
+o `/opt/ibm/clidriver`, ni sqlcli1.h en el sysroot. Tampoco existen los headers
+ODBC revisados `/usr/include/sql.h`, sqlext.h y sqltypes.h. IBM_DB_HOME no está
+configurado. Los caches Cargo revisados no contienen ibm_db, odbc-sys u odbc-safe,
+y el proyecto no los declara. Es un inventario de rutas/caches delimitados, no
+una afirmación de inexistencia en toda máquina o almacenamiento ajeno.
+
+El runtime unixODBC por sí solo no satisface el enlace db2 del candidato. No se
+lo cargó ni se intentó conectar un DSN o sustituirlo por otro driver. Con estos
+insumos no puede compilarse/calificarse el driver IBM nativo sin nuevos paquetes,
+y falta el contrato API completo. No se inventan constantes FFI o garantías.
+
+## Insumo mínimo pendiente y desarrollo posterior
+
+1. Seleccionar el paquete exacto IBM Data Server Driver for ODBC and CLI para
+   plataforma/libc/arquitectura calificadas, con biblioteca, SDK/headers, hashes,
+   procedencia y License Information revisables. Contar con la documentación API
+   completa por un acceso autorizado; ninguna denegación se elude.
+2. Resolver términos y autorización específica antes de preparar/instalar/ejecutar
+   software nuevo. Una eventual propuesta debe acotar carpeta privada, compilación,
+   enlace y pruebas ABI propias sin conexión. Nada de eso se ejecutó aquí.
+3. Implementar los23 hooks D04G y Engine/JobSession: el candidato de conectividad
+   no implementa el catálogo Linux/400, PF/LF/miembros, autoridad, locks/versiones,
+   journal, integridad o migración. Adaptar además el dialecto/binding y el wire
+   nativo todavía identificado PostgreSQL/job, conservando precisión/NULL.
+4. Aceptar el motor real y sus efectos por separado, sin nuevas credenciales ni
+   endpoints inferidos, sin afirmar atomicidad o durabilidad por mocks.
+
+El bloqueo es de insumos/contrato y acceso a esas páginas; no se atribuye a cuota
+GitHub ni se presenta como problema de todo Linux/400. Se continúa con el circuito
+original independiente [D05CU de JOBQ](../architecture/D05CU-jobq-declared-as-console.md).
+Sin instalación, licencias aceptadas, conexiones, F09 o equivalentes. SLS/TIMI
+excluidos y Code for IBM i/TN5250 futuros diferidos.

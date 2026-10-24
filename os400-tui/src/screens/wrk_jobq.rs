@@ -13,7 +13,9 @@ use ratatui::{
     widgets::{Paragraph, Wrap},
 };
 
-const HELP: &str = "WRKJOBQ JOBQ(name) uses a registered plain queue name (default QBATCH). 2 changes its maximum active jobs; 3 holds new dispatch; 6 releases it. Enter reviews then confirms a control; F12 cancels or returns; F5 refreshes without retrying a control. Queue USE is required to query, ALL to change. Current running jobs are not stopped. The subsystem also limits dispatch. A replaced queue requires reopening this screen. No local fallback, process control or recovery is performed.";
+mod budget;
+
+const HELP: &str = "WRKJOBQ JOBQ(name) uses a registered plain queue name (default QBATCH). 2 changes its maximum active jobs; 3 holds new dispatch; 6 releases it. 4 opens its declared class-AS budget (ALL required even for budget query). Enter reviews then confirms a control; F12 cancels or returns; F5 refreshes without retrying a control. Queue USE is required to query, ALL to change. Current running jobs are not stopped. The subsystem also limits dispatch. A replaced queue requires reopening this screen. No local fallback, process control or recovery is performed.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
@@ -32,6 +34,7 @@ struct Model {
     draft_error: bool,
     status: String,
     help: bool,
+    budget: Option<budget::Panel>,
 }
 impl Model {
     fn new(command: Option<&str>) -> Self {
@@ -70,9 +73,11 @@ impl Model {
             draft_error: false,
             status: String::new(),
             help: false,
+            budget: None,
         }
     }
     fn refresh(&mut self, send: &mut impl FnMut(&str, &[String]) -> Result<Response, String>) {
+        self.budget = None;
         self.view = None;
         self.mode = Mode::View;
         self.draft.clear();
@@ -158,8 +163,16 @@ impl Model {
             return false;
         }
         if key.code == KeyCode::F(3) {
+            self.budget = None;
             self.mode = Mode::View;
             return true;
+        }
+        if let Some(panel) = self.budget.as_mut() {
+            if panel.key(key, send) {
+                self.budget = None;
+                self.refresh(send);
+            }
+            return false;
         }
         if key.code == KeyCode::F(1) {
             self.help = !self.help;
@@ -185,6 +198,19 @@ impl Model {
             return false;
         }
         match (self.mode, key.code) {
+            (Mode::View, KeyCode::Char('4'))
+                if !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+            {
+                if let Some(view) = &self.view {
+                    let mut panel = budget::Panel::new(view);
+                    panel.refresh(send);
+                    self.budget = Some(panel);
+                } else {
+                    self.status = "F5 must load a current queue before its budget".into();
+                }
+            }
             (Mode::Confirm(change), KeyCode::Enter) => self.confirm(change, send),
             (Mode::EditMaximum, KeyCode::Enter) => match self.draft.parse::<u32>() {
                 Ok(maximum) if maximum > 0 && !self.draft_error => {
@@ -264,6 +290,10 @@ impl WrkJobQueue {
     }
 }
 fn render_model(model: &Model, frame: &mut Frame) {
+    if let Some(panel) = &model.budget {
+        panel.render(frame);
+        return;
+    }
     let parts = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -278,7 +308,7 @@ fn render_model(model: &Model, frame: &mut Frame) {
         HELP.into()
     } else if let Some(view) = &model.view {
         format!(
-            "Queue: {}\nSubsystem: {} ({})\nQueue dispatch: {}\nQueue maximum active jobs: {}\nSubsystem maximum active jobs: {}\n\n2=Change maximum   3=Hold dispatch   6=Release dispatch\nExisting active jobs keep running. Both limits apply.{}",
+            "Queue: {}\nSubsystem: {} ({})\nQueue dispatch: {}\nQueue maximum active jobs: {}\nSubsystem maximum active jobs: {}\n\n2=Change maximum   3=Hold dispatch   4=AS budget   6=Release dispatch\nExisting active jobs keep running. Both limits apply.{}",
             view.queue,
             view.subsystem,
             if view.subsystem_active {
@@ -319,7 +349,11 @@ fn render_model(model: &Model, frame: &mut Frame) {
 }
 impl Screen for WrkJobQueue {
     fn contextual_help(&self) -> Vec<String> {
-        vec![HELP.into()]
+        vec![if self.model.budget.is_some() {
+            budget::HELP.into()
+        } else {
+            HELP.into()
+        }]
     }
     fn render(&mut self, frame: &mut Frame) {
         render_model(&self.model, frame);

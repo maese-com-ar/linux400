@@ -1,3 +1,15 @@
+## D05CU — presupuesto declarado de JOBQ en consola,24/10/2026
+
+[D05CU](../architecture/D05CU-jobq-declared-as-console.md) conecta WRKJOBQ opción4 a consulta,
+edición/revisión/confirmación y retiro del presupuesto AS existente; ID fijado,
+reservas y jobs conservados, sin métricas físicas o reenvíos. PASS32Rust/13nuevos,
+Clippy/core/TUI,formato/checkTUI; scheduler/JSON y paneles reales en proceso,
+sin ejecutores/servicio/terminal. Aceptación instalada y recursos físicos pendientes.
+D1 sigue cerrado. [Revisión Db2](db2-driver-prerequisites-20261024.md): CLI/SDK/crates ausentes
+en rutas/caches revisados y3API oficiales HTTP403 sin reintentos. Driver real,
+paquete/términos/plataforma/contrato y aceptación pendientes; ningún Db2 simulado.
+F09/cinco archivos/equivalentes intactos; sin instalación/conexiones/seguridad.
+
 ## D04G — orquestación/modelos comunes y listado D1 cerrado,24/10/2026
 
 [D04G](../architecture/D04G-shared-data-orchestration.md) cierra el listado finito del contrato

@@ -143,29 +143,41 @@ pub(super) fn command(
     let snapshot = store.snapshot()?;
     let usage = resources::usage(snapshot, scope, name)?;
     let limit = resources::budget(snapshot, scope, name).map(|b| b.declared_as_mb.to_string());
-    let mut tables = vec![ResultTable {
-        columns: [
-            "SCOPE",
-            "OBJ",
-            "OBJID",
-            "ASMB",
-            "RESERVED_ASMB",
-            "UNCLASSIFIED",
-            "KIND",
-        ]
-        .into_iter()
-        .map(str::to_string)
-        .collect(),
-        rows: vec![vec![
-            Some(required("SCOPE")?.clone()),
-            Some(spec.clone()),
-            Some(id.clone()),
-            limit,
-            Some(usage.declared_as_mb.to_string()),
-            Some(usage.unclassified.to_string()),
-            Some("DECLARED_CLASS_AS_ONLY".into()),
-        ]],
-    }];
+    let table = if scope == Scope::Queue {
+        crate::service::JobQueueBudgetView {
+            queue: name.into(),
+            object_id: id.clone(),
+            declared_as_mb: resources::budget(snapshot, scope, name).map(|b| b.declared_as_mb),
+            reserved_as_mb: usage.declared_as_mb,
+            unclassified: usage.unclassified,
+        }
+        .table()?
+    } else {
+        ResultTable {
+            columns: [
+                "SCOPE",
+                "OBJ",
+                "OBJID",
+                "ASMB",
+                "RESERVED_ASMB",
+                "UNCLASSIFIED",
+                "KIND",
+            ]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+            rows: vec![vec![
+                Some(required("SCOPE")?.clone()),
+                Some(spec.clone()),
+                Some(id.clone()),
+                limit,
+                Some(usage.declared_as_mb.to_string()),
+                Some(usage.unclassified.to_string()),
+                Some("DECLARED_CLASS_AS_ONLY".into()),
+            ]],
+        }
+    };
+    let mut tables = vec![table];
     if let Some(uid) = uid {
         tables.push(ResultTable {
             columns: [

@@ -266,6 +266,15 @@ Las entradas y responsables de cada fase son los de la tabla anterior. Las prueb
 
 ### F05 — Trabajos, mensajes, colas y salida
 
+D05CU (24/10/2026) completa el circuito original de
+[presupuesto declarado de JOBQ en WRKJOBQ](../architecture/D05CU-jobq-declared-as-console.md):
+consulta y cambio confirmado por los comandos existentes, con ID fijado y sin
+reenvíos.32Rust/13nuevos,Clippy/core/TUI,formato/checkTUI PASS; admisión y JSON de
+scheduler real en fixtures, sin ejecutores. No memoria física/pools ni aceptación
+instalada. D1 cerrado; [Db2 requiere CLI/SDK y contrato verificable](db2-driver-prerequisites-20261024.md),
+no se implementa con mocks ni se reintentan las3API oficiales HTTP403.
+
+
 **Trabajo:**
 
 - Implementar scheduler persistente, jobs interactivos/batch y descripciones `*JOBD`, `*CLS`, `*SBSD`, `*JOBQ`; asociación de colas, prioridades, límites y cgroups según perfil.
