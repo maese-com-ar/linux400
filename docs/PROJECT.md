@@ -1,3 +1,20 @@
+## D07CY — productores de lenguajes y PRTF catalogado,24/10/2026
+
+[D07CY](architecture/D07CY-language-prtf-catalog.md) conecta colector L400TXT1, contexto prestado C/COBOL ABI1 y
+adaptador de Execution RPG con PRTF real y spool. L400DSPPRT lee el payload
+canónico L400FMTFILE1 de *FILE reales con NSS/USE/Read; L400PRTF revalida
+ID/digest y OUTQ vigente antes de admisión. CMD94, sin nuevo formato o permisos.
+C y GnuCOBOL nativos y RPG interpretado ejecutados bajo fixture hasta DSPSPLF:
+4filas/2páginas/NETSUM9007199254740992.20/QTYSUM10. Público RuntimeSession real
+con transporte privado a handlers reales; no daemon instalado ni historial.
+PASS20 Rust distintos/9 nuevos:6 flujos de lenguaje/catálogo,9 API/colector,
+2 regresiones del spool y3 metadata. Clippy estricto core,rustfmt y check
+TUI/binario PASS; calificación aislada, no aceptación instalada.
+Fallos iniciales de build y SIGSEGV del loader conservados; runtime COBOL retenido
+hasta fin del proceso arregla la corrida conjunta. Aviso libxml212/209 intacto, XML
+no validado. Creadores/publicación PRTF y glue/entrada/CALL instalados aún faltan;
+no se confunden con la lectura catalogada probada. F09/Db2/pools intactos.
+
 ## D07CX — registros PRTF al spool existente,24/10/2026
 
 [D07CX](architecture/D07CX-prtf-spool-integration.md) conecta buffers L400TXT1 con CompiledFile/renderer PRTF

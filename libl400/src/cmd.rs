@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 93;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 94;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -44,11 +44,10 @@ impl CommandMetadata {
             | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS" | "L400DSPCLS"
             | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR"
             | "L400AUTPLAN" | "L400DSPSESSIONLOG" | "L400DSPWAIT" | "L400DSPJRN" | "L400JRNRCV"
-            | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ"
-            | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ"
-            | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG" | "CHGJOB" => {
-                "L2"
-            }
+            | "L400DSPPRT" | "L400PRTF" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF"
+            | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB"
+            | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB"
+            | "DSPJOBLOG" | "CHGJOB" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -3683,6 +3682,74 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         text: "Reconcile interrupted synthetic effect explicitly; no replay",
         authority: "*ALL",
         parameters: WRITER_RECON_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400DSPPRT",
+        text: "Read an authorized canonical catalog PRTF",
+        authority: "CMD USE + library/object USE",
+        parameters: &[CommandParameter {
+            name: "PRTF",
+            type_: "QUAL",
+            required: true,
+            values: "catalog *FILE with L400FMTFILE1 PRTF payload",
+            default: "",
+        }],
+    },
+    CommandMetadata {
+        name: "L400PRTF",
+        text: "Admit rendered report with current PRTF identity/content and OUTQ authority",
+        authority: "CMD USE + library/PRTF USE + existing OUTQ CHANGE",
+        parameters: &[
+            CommandParameter {
+                name: "PRTF",
+                type_: "QUAL",
+                required: true,
+                values: "reviewed catalog PRTF",
+                default: "",
+            },
+            CommandParameter {
+                name: "OBJID",
+                type_: "CHAR",
+                required: true,
+                values: "captured PRTF identity",
+                default: "",
+            },
+            CommandParameter {
+                name: "DIGEST",
+                type_: "CHAR",
+                required: true,
+                values: "captured canonical PRTF SHA256",
+                default: "",
+            },
+            CommandParameter {
+                name: "OUTQ",
+                type_: "QUAL",
+                required: true,
+                values: "current authorized OUTQ",
+                default: "",
+            },
+            CommandParameter {
+                name: "KEY",
+                type_: "CHAR",
+                required: true,
+                values: "stable caller key",
+                default: "",
+            },
+            CommandParameter {
+                name: "NAME",
+                type_: "NAME",
+                required: true,
+                values: "spool label",
+                default: "",
+            },
+            CommandParameter {
+                name: "TEXT",
+                type_: "CHAR",
+                required: true,
+                values: "rendered report1..65536bytes; not server-side DDS execution",
+                default: "",
+            },
+        ],
     },
     CommandMetadata {
         name: "L400SPOOL",

@@ -390,6 +390,14 @@ no se renombra PostgreSQL/job como Db2 ni se entra a F09 excluido.
 
 ### F07 — Lenguajes, desarrollo y runtime de aplicaciones
 
+D07CY (24/10/2026) añade [productores y PRTF catalogado](../architecture/D07CY-language-prtf-catalog.md):
+colector/contexto C/COBOL prestado y puente RPG, lectura de payload canónico de
+*FILE con autoridades actuales y revisión ID/digest al admitir al spool existente.
+C/COBOL nativos y RPG interpretado ejecutados hasta consulta exacta de salida bajo
+fixture; no ABI general o runtime instalado. Creadores/lifecycle y entrada/glue
+instalados siguen desarrollo pendiente, no sólo aceptación. F09 intacto.
+
+
 D07CX (24/10/2026) conecta [PRTF tipado al spool existente](../architecture/D07CX-prtf-spool-integration.md):
 preparación completa con bindings/renderer reales, envío por sesión prestada y
 recibo de OUTQ verificado. Fixture recorre informe→admisión→consulta de bytes,

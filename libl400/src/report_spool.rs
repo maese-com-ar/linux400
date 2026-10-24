@@ -4,8 +4,14 @@ use crate::{
     service::{Response, RuntimeSession},
     spool::{QueueRef, State},
 };
+mod catalog;
+pub use catalog::CatalogedPrinter;
+mod collector;
+mod rpg;
+pub use collector::{NativeContext, RecordRole, ReportCollector};
 pub use l400_format_file::{CompiledFile, FileName, Kind};
 pub use l400_prtf::{PageSize, ReportPlan, SumBinding, Values};
+pub use rpg::RpgReportBindings;
 use std::io;
 
 const MAX_INPUT: usize = 4 * 1024 * 1024;
@@ -34,6 +40,7 @@ fn positive(value: &str) -> io::Result<u64> {
 #[derive(Debug)]
 pub struct PreparedReport {
     payload: String,
+    definition_digest: String,
     digest: String,
     pages: usize,
     rows: usize,
@@ -110,6 +117,7 @@ impl PreparedReport {
             ));
         }
         Ok(Self {
+            definition_digest: crate::spool::digest(&file.manifest()),
             digest: crate::spool::digest(payload.as_bytes()),
             payload,
             pages: report.pages.len(),

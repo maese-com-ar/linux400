@@ -3,6 +3,7 @@
 mod continuous;
 mod lifecycle;
 mod ownership;
+mod printer;
 mod writers;
 use super::{KernelGuard, Response, ResultTable, Session};
 use crate::{
@@ -123,6 +124,8 @@ impl Manager {
                 | "L400ENDWTR"
                 | "L400DSPWTR"
                 | "L400RECONWTR"
+                | "L400DSPPRT"
+                | "L400PRTF"
                 | "L400SPOOL"
                 | "WRKSPLF"
                 | "DSPSPLF"
@@ -246,6 +249,9 @@ impl Manager {
         catalog: &RwLock<()>,
         guard: Option<&KernelGuard>,
     ) -> io::Result<Response> {
+        if matches!(command, "L400DSPPRT" | "L400PRTF") {
+            return printer::execute(self, session, command, raw, catalog, guard);
+        }
         if command == "CHGOBJOWN" {
             return self.change_owner(session, raw, catalog, guard);
         }
@@ -827,3 +833,6 @@ mod tests {
 
 #[cfg(test)]
 mod report_tests;
+
+#[cfg(test)]
+mod language_report_tests;

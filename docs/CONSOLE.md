@@ -616,3 +616,23 @@ Un intento incierto no se reenvía automáticamente: revisar cola/key antes de
 construir otro. Payload máximo65536bytes; no se trunca ni reparte en salidas
 parciales. El puente Rust/glue no acredita archivo catalogado, llamada instalada
 C/COBOL/RPG, ABI ILE o consola instalada. [API, pruebas y fronteras](architecture/D07CX-prtf-spool-integration.md).
+
+## PRTF catalogado y productores C/COBOL/RPG
+
+`L400DSPPRT PRTF(ORDAPP/REPORT)` devuelve un snapshot de un *FILE con payload
+canónico L400FMTFILE1/PRTF: nombre, ID, digest y manifiesto. Requiere *USE vigente
+de biblioteca/objeto y Read. No crea un PRTF ni acepta PF/LF/DSPF por apariencia.
+`CatalogedPrinter::resolve` consume esa respuesta por la sesión del caller.
+
+`ReportCollector` reúne header/detalles de los bindings reales. C y COBOL usan
+el contexto prestado descrito por `libl400/include/l400_prtf_records_v1.h` y el
+helper C enlazable; RPG recoge DS calificadas de una Execution exitosa. El glue
+llama finish y submit_cataloged. `L400PRTF` exige OBJID/DIGEST revisados y revalida
+PRTF y OUTQ antes de delegar al spool existente; el SDK verifica luego el recibo.
+TEXT ya está renderizado por el caller, no es ejecución DDS en el servidor.
+
+Contexto nativo es intraproceso/scope/hilo únicos y no cruza exec ni se retiene.
+Un error conocido bloquea el informe entero. No hay envío/replay automático.
+La metadata CMD94 requiere bootstrap normal revisado en un root instalado viejo;
+no se activa aquí. CRTPRTF/CRTDSPF y entrada/glue del programa instalado siguen
+pendientes. [Contratos, evidencia y límites](architecture/D07CY-language-prtf-catalog.md).
