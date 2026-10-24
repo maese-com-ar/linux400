@@ -11,15 +11,6 @@ pub(super) struct Entry {
     level: i16,
 }
 
-pub(super) fn level(value: &str) -> Result<i16> {
-    match value {
-        "*EXCLUDE" => Ok(0),
-        "*USE" => Ok(1),
-        "*CHANGE" => Ok(2),
-        "*ALL" => Ok(3),
-        _ => Err(invalid("AUT requires *EXCLUDE, *USE, *CHANGE or *ALL")),
-    }
-}
 fn label(level: i16) -> &'static str {
     match level {
         0 => "*EXCLUDE",

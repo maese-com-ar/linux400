@@ -1,3 +1,13 @@
+## D04G — orquestación/modelos comunes y listado D1 cerrado,24/10/2026
+
+[D04G](architecture/D04G-shared-data-orchestration.md) cierra el listado finito del contrato
+integrado actual: FileDefinition/nombres/texto comunes,Operations con23 hooks
+obligatorios y frontend CL/DDS compartido; API PG anterior delegada y SQL intacto.
+PASS52Rust/13nuevos,Clippy/formato/checkCL/C/COBOL/TUI. No quedan interfaces de
+este listado aplazadas a otro refactor: el proveedor Db2 debe implementarlas y
+aceptarlas contra el motor real. R07/F06/migración y aceptación instalada siguen
+pendientes; no soporte Db2 por fixtures. F09/cinco archivos intactos y excluidos.
+
 ## D04F — motor y sesión por puertos internos,24/10/2026
 
 [D04F](architecture/D04F-data-engine-session-ports.md) conecta el servicio interactivo/batch,

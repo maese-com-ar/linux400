@@ -1,57 +1,7 @@
-//! Stable native temporal text and shared database range constraints.
+//! PostgreSQL temporal projections and SQL constraints.
 use super::*;
 
-fn date(value: &str) -> bool {
-    let b = value.as_bytes();
-    b.len() == 10
-        && b[4] == b'-'
-        && b[7] == b'-'
-        && b.iter()
-            .enumerate()
-            .all(|(i, c)| matches!(i, 4 | 7) || c.is_ascii_digit())
-        && &b[..4] != b"0000"
-}
-fn time(value: &str) -> bool {
-    let b = value.as_bytes();
-    b.len() == 8
-        && b[2] == b':'
-        && b[5] == b':'
-        && b.iter()
-            .enumerate()
-            .all(|(i, c)| matches!(i, 2 | 5) || c.is_ascii_digit())
-        && &b[..2] < b"24".as_slice()
-        && &b[3..5] < b"60".as_slice()
-        && &b[6..] < b"60".as_slice()
-}
 impl FieldType {
-    pub(super) fn validate_text(&self, value: &Option<String>) -> Result<()> {
-        let Some(value) = value else {
-            return Ok(());
-        };
-        let valid = match self {
-            Self::Char(length) => value.chars().count() <= *length as usize,
-            Self::Date => date(value),
-            Self::Time => time(value),
-            Self::Timestamp => {
-                value.is_ascii()
-                    && value.len() >= 19
-                    && date(&value[..10])
-                    && &value[10..11] == " "
-                    && time(&value[11..19])
-                    && (value.len() == 19
-                        || ((21..=26).contains(&value.len())
-                            && value.as_bytes()[19] == b'.'
-                            && value.as_bytes()[20..].iter().all(u8::is_ascii_digit)))
-            }
-            _ => true,
-        };
-        if !valid {
-            return Err(invalid(
-                "Value exceeds field length or requires canonical DATE, TIME or TIMESTAMP text",
-            ));
-        }
-        Ok(())
-    }
     pub(super) fn projection(&self, column: &str) -> String {
         match self {
             Self::Date => format!("to_char({column},'YYYY-MM-DD')"),

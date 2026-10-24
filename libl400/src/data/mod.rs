@@ -1,6 +1,12 @@
 //! Shared data contracts. No SQL dialect, connection, credentials or storage selection.
+pub(crate) mod commands;
 mod error;
 mod fields;
+mod model;
+pub(crate) mod operations;
+mod text;
+pub(crate) use model::name;
+pub use model::{FIRST_MEMBER, FileDefinition};
 mod session;
 pub use error::{BackendFailure, Error, Result, ServerDiagnostic};
 pub use fields::{Field, FieldType, Values};

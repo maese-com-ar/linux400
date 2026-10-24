@@ -31,30 +31,16 @@ mod embedded_sql;
 
 const CATALOG_VERSION: i32 = 7;
 const OWNER_LOCK: i64 = 0x4c34303044415441;
-pub const FIRST_MEMBER: &str = "PF_MEMBER";
+pub use crate::data::FIRST_MEMBER;
+use crate::data::name;
 
-pub use crate::data::{Error, Field, FieldType, Result, Values};
+pub use crate::data::{Error, Field, FieldType, FileDefinition, Result, Values};
 mod data_contracts;
+mod data_operations;
 mod data_session;
 
 fn invalid(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
-}
-
-fn name(value: &str) -> Result<String> {
-    let value = value.trim();
-    if value.is_empty()
-        || value.len() > 63
-        || !value.as_bytes()[0].is_ascii_alphabetic()
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-    {
-        return Err(invalid(
-            "Database names require 1–63 ASCII letters, digits or underscores, beginning with a letter",
-        ));
-    }
-    Ok(value.to_ascii_uppercase())
 }
 
 fn identifier(value: &str) -> String {
@@ -114,19 +100,6 @@ fn install_pf_interface(
         GRANT SELECT,INSERT,UPDATE,DELETE ON {physical},{}.{} TO {}",
         identifier(schema),identifier(&file.to_ascii_lowercase()),fields.iter().map(|field|identifier(&field.name.to_ascii_lowercase())).collect::<Vec<_>>().join(","),identifier(schema),identifier(&file.to_ascii_lowercase()),identifier(grantee)))?;
     Ok(())
-}
-
-#[derive(Clone, Debug)]
-pub struct FileDefinition {
-    id: i64,
-    library: String,
-    name: String,
-    fields: Vec<Field>,
-    keys: Vec<String>,
-    descending: Vec<String>,
-    base_id: Option<i64>,
-    owner_uid: i64,
-    dds_source: Option<String>,
 }
 
 impl FileDefinition {

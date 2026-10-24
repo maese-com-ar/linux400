@@ -293,6 +293,16 @@ MSGF/colas/destinos generales de escape y aceptación G05/A06 siguen abiertos.
 
 ### F06 — Base de datos integrada y transaccional
 
+D04G (24/10/2026) cierra el listado finito de
+[interfaces y orquestación compartida D1](../architecture/D04G-shared-data-orchestration.md):
+modelo lógico/texto,23 operaciones obligatorias y frontend CL/DDS reutilizable,
+con implementación PG delegada y consultas existentes preservadas.
+52Rust/13nuevos,Clippy/formato/checkCL/C/COBOL/TUI PASS. El siguiente desarrollo de
+Db2 debe implementar ese inventario, dialecto/binding y cliente real; no otra
+serie indefinida de refactors. R07/F06 y aceptación/migración no se cierran;
+F09 y sus cinco archivos siguen intactos y fuera de ejecución.
+
+
 D04F (24/10/2026) conecta la frontera del servicio a
 [puertos Engine/JobSession](../architecture/D04F-data-engine-session-ports.md),
 con adaptador delegado PostgreSQL, propiedad por job y23 rutas conservadas.
