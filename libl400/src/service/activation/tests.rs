@@ -7,12 +7,12 @@ mod native_provider {
     include!("counter_native.inc");
 }
 const SOURCE: &str = include_str!("counter.rpgle");
-struct Fixture {
-    root: tempfile::TempDir,
+pub(super) struct Fixture {
+    pub(super) root: tempfile::TempDir,
     sessions: Vec<Session>,
 }
 impl Fixture {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
         crate::bootstrap_l400_root(root.path()).unwrap();
         for name in [
@@ -64,7 +64,7 @@ impl Fixture {
         }
         Self { root, sessions }
     }
-    fn owner(&self, n: usize) -> Owner {
+    pub(super) fn owner(&self, n: usize) -> Owner {
         let s = &self.sessions[n];
         Owner::from_authenticated_parts(
             self.root.path().into(),
@@ -74,7 +74,7 @@ impl Fixture {
         )
         .unwrap()
     }
-    fn rights(&self, path: &str, level: L400Authority) {
+    pub(super) fn rights(&self, path: &str, level: L400Authority) {
         auth::set_object_authorities(
             &self.root.path().join(path),
             &[

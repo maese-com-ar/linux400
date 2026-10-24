@@ -21,6 +21,20 @@ Entradas inválidas/desbordamiento no admiten spool. Main ELF compilado e
 inspeccionado, nunca ejecutado. Worker/CALL, aceptación instalada, ISO/ARM64/Alpine,
 Db2 e integración transaccional SQL/PF/spool siguen pendientes; F09 intacto.
 
+## D07DJ — exports y binder estático local, 24/10/2026
+
+[Binder local](../architecture/D07DJ-static-service-binder.md) conecta manifiesto/artefacto autorizado, firma completa de import/export,
+resolución explícita y parámetros formales VALUE/COPY_OUT/COPY_IN_OUT al Manager
+A3/E2 residente. Valida tipos exactos y salida/retorno conjuntos; versiones
+registradas del mismo provider coexisten sin adoptar estado. Consumidor nativo
+Rust POST/READ real bajo fixtures, no un wrapper del main/global API RPG.
+No carga ni ejecuta bytes del catálogo: payload completo debe coincidir con el
+registro estático del host, sin atestación por hash. No ABI IBM ni adaptadores
+multilenguaje/loader ELF generales; esos siguen siendo desarrollo ausente.
+F09/Worker-CALL instalados, Db2 y pools físicos intactos; aceptación real aparte.
+PASS focalizado: 11 pruebas nuevas del binder y regresión de las20 de residencia;
+Clippy estricto de biblioteca y compilación TUI, sin aceptación instalada.
+
 ## 1. Objetivo y criterio de producto terminado
 
 Construir una distribución Linux cuyo modo habitual de trabajar sea reconocible para un operador, administrador y programador de AS/400: ingreso al sistema, menús, comandos, bibliotecas, programas, archivos, base de datos, trabajos, mensajes, spool y mantenimiento integrados. La shell queda para desarrollo interno y rescate excepcional. La pantalla verde es una parte de esa experiencia; también deben coincidir sus reglas de operación y sus resultados.

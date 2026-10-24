@@ -1,5 +1,6 @@
 //! A3/E2 in-process residence for trusted, explicitly supplied providers.
 //! No loader, command dispatch, history, credentials or installed job execution.
+pub mod binder;
 use crate::{
     auth::{self, L400Authority, L400Identity},
     object,

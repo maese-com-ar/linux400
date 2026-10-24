@@ -1,3 +1,17 @@
+## D07DJ — exports y binder estático local, 24/10/2026
+
+[Binder local](architecture/D07DJ-static-service-binder.md) conecta manifiesto/artefacto autorizado, firma completa de import/export,
+resolución explícita y parámetros formales VALUE/COPY_OUT/COPY_IN_OUT al Manager
+A3/E2 residente. Valida tipos exactos y salida/retorno conjuntos; versiones
+registradas del mismo provider coexisten sin adoptar estado. Consumidor nativo
+Rust POST/READ real bajo fixtures, no un wrapper del main/global API RPG.
+No carga ni ejecuta bytes del catálogo: payload completo debe coincidir con el
+registro estático del host, sin atestación por hash. No ABI IBM ni adaptadores
+multilenguaje/loader ELF generales; esos siguen siendo desarrollo ausente.
+F09/Worker-CALL instalados, Db2 y pools físicos intactos; aceptación real aparte.
+PASS focalizado: 11 pruebas nuevas del binder y regresión de las20 de residencia;
+Clippy estricto de biblioteca y compilación TUI, sin aceptación instalada.
+
 ## D07DI — servicios residentes A3 + E2, 24/10/2026
 
 [D07DI](architecture/D07DI-service-residence-a3-e2.md) implementa el diseño aprobado por Andrés a las 13:42:30 UTC:
