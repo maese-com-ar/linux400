@@ -6,6 +6,21 @@ Decisión vigente de Andrés (23/10/2026, Sentinel_cbb31a827b7c819195c11dc670d38
 
 PostgreSQL es el backend actual. Db2 Community queda como objetivo pendiente conforme a la instrucción vigente, sin suponer opcionalidad a partir de [D04D histórico](../architecture/D04D-db2-optional.md). El R16 futuro requeriría además contratos de Db2 **for i** consumidos por la extensión; ni PostgreSQL ni Db2 Community/LUW los satisfacen automáticamente. Esa interoperabilidad queda fuera de la versión actual.
 
+## D07DC — reportes RPG nativos,24/10/2026
+
+[Perfil nativo RPG PRTF](../architecture/native-rpg-reports.md) completa productor `rpg400c`, configuración
+PRTFPGM2, main generado, traslado de SRC autorizado y metadata CMD97.
+Reutiliza PRTF/catalogación/autoridades y spool existentes. El subconjunto free
+puro calcula una cabecera DS opcional y una lista ordenada explícita de DS detalle;
+no implementa WRITE dinámico, SQL/I/O de archivos, RPG general ni ABI ILE.
+La configuración y PARMVAR deben coincidir; RESULTVAR no se combina con reportes.
+El main recibe clave y parámetros tipados y sólo usa el canal heredado del job.
+C/COBOL mantienen el esquema PRTFPGM1. Fixture nativo en proceso:4filas/2páginas,
+NETSUM exacto9007199254740992.20/QTYSUM10; argumentos1.25/3 producen3.82/12.
+Entradas inválidas/desbordamiento no admiten spool. Main ELF compilado e
+inspeccionado, nunca ejecutado. Worker/CALL, aceptación instalada, ISO/ARM64/Alpine,
+Db2 e integración transaccional SQL/PF/spool siguen pendientes; F09 intacto.
+
 ## 1. Objetivo y criterio de producto terminado
 
 Construir una distribución Linux cuyo modo habitual de trabajar sea reconocible para un operador, administrador y programador de AS/400: ingreso al sistema, menús, comandos, bibliotecas, programas, archivos, base de datos, trabajos, mensajes, spool y mantenimiento integrados. La shell queda para desarrollo interno y rescate excepcional. La pantalla verde es una parte de esa experiencia; también deben coincidir sus reglas de operación y sus resultados.

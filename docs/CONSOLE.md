@@ -695,3 +695,15 @@ requiere reconstruir la configuración/programa. Las pruebas ejecutaron funcione
 productoras en proceso; main/Worker/CALL instalados siguen sin ejecutar. CMD96
 requiere bootstrap normal revisado del sistema instalado; no se activó aquí.
 [Configuración, ABI, pruebas y límites](architecture/D07DB-prtf-program-main.md).
+
+### Reportes nativos RPG (PRTFPGM2, CMD97)
+
+CRTRPGPGM admite RPTSRCFILE(LIB/SRC) y RPTSRCMBR(CONFIG) para la configuración
+[PRTFPGM2](architecture/native-rpg-reports.md). Requiere SRCFMT(*FREE), PARMVAR
+idéntico al orden declarado en la configuración y RESULTVAR(*NONE); no SQL,
+includes ni módulos. El programa recibe primero una clave explícita de envío y
+luego hasta63 parámetros tipados; los ausentes conservan INZ. Selecciona DS
+calificadas al terminar el cuerpo nativo, no WRITE dinámico ni RPG general.
+La definición PRTF debe conservar el contenido revisado al compilar y las
+autoridades actuales se comprueban al resolver y admitir. C/COBOL conservan
+PRTFPGM1. Desarrollo y fixture en proceso no certifican Worker/CALL instalado.

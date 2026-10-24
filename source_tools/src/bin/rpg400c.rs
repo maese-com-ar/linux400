@@ -17,7 +17,7 @@ use std::{
 };
 
 const HELP:&str="Usage: rpg400c --mode capture --input FILE --profile free|column --prefix NAME --parameters NAME,NAME --results NAME,NAME
-       rpg400c --input FILE --output NEW_FILE --bindings FILE --frontend-rlib FILE --frontend-dependencies DIR --frontend-sha256 HEX --runtime-rlib FILE --runtime-dependencies DIR --runtime-sha256 HEX [--rustc FILE]
+       rpg400c --input FILE --output NEW_FILE --bindings FILE --frontend-rlib FILE --frontend-dependencies DIR --frontend-sha256 HEX --runtime-rlib FILE --runtime-dependencies DIR --runtime-sha256 HEX [--rustc FILE] [--prtf-config FILE]
 capture prints canonical source-SHA256-bound L400RPGARGV1 options. Use - for empty lists.
 Default mode produces a final host ELF using actual matching Rust crates and existing FFI.
 Libraries are explicit SHA256-pinned inputs; Rustc checks compiler/crate metadata and signatures.
@@ -152,7 +152,7 @@ fn run(options: &BTreeMap<String, OsString>) -> Result<String, Box<dyn std::erro
         || options.keys().any(|k| {
             !required.contains(&k.as_str())
                 && k != "--mode"
-                && !(mode == "program" && k == "--rustc")
+                && !(mode == "program" && matches!(k.as_str(), "--rustc" | "--prtf-config"))
         })
     {
         return Err(HELP.into());
@@ -170,7 +170,14 @@ fn run(options: &BTreeMap<String, OsString>) -> Result<String, Box<dyn std::erro
         .manifest());
     }
     let spec = EntrySpec::from_manifest(&read(&path(options, "--bindings")?, MAX_BINDINGS)?)?;
-    let module = spec.linked_module(&source)?;
+    let module = if options.contains_key("--prtf-config") {
+        let config = l400_rpg_frontend::report::Config::decode(
+            read(&path(options, "--prtf-config")?, 65536)?.as_bytes(),
+        )?;
+        spec.report_module(&source, &config)?
+    } else {
+        spec.linked_module(&source)?
+    };
     let output = path(options, "--output")?;
     match output.symlink_metadata() {
         Ok(_) => return Err("Output already exists; no replacement attempted".into()),

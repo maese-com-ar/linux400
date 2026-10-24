@@ -90,6 +90,9 @@ pub fn compile(
     runtime: &Path,
     cobol: bool,
 ) -> io::Result<PathBuf> {
+    if config.rpg.is_some() {
+        return Err(invalid("PRTFPGM2 requires rpg400c, not C/COBOL"));
+    }
     let (model, plan) = config.validate()?;
     let canonical = config.encode()?;
     let original = read(source, 65536)?;

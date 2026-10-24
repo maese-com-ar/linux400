@@ -120,10 +120,99 @@ impl EntrySpec {
             )
             .map_err(Error::Source)
     }
+    pub fn report_module(
+        &self,
+        source: &str,
+        config: &l400_rpg_frontend::report::Config,
+    ) -> Result<String, Error> {
+        self.prepare(source)?;
+        let rpg = config
+            .rpg
+            .as_ref()
+            .ok_or_else(|| err("RPG report requires PRTFPGM2"))?;
+        if self.descriptor.profile != "free"
+            || self.descriptor.prefix != rpg.prefix
+            || self.descriptor.parameters != rpg.parameters
+            || !self.descriptor.results.is_empty()
+        {
+            return Err(err(
+                "RPG report requires matching free prefix/PARMVAR and empty RESULTVAR",
+            ));
+        }
+        l400_rpg_frontend::report::ReportBuild::compile(source, config)
+            .and_then(|b| b.linked_module())
+            .map_err(Error::Source)
+    }
     pub fn prefix(&self) -> &str {
         &self.descriptor.prefix
     }
     pub fn profile(&self) -> &str {
         &self.descriptor.profile
+    }
+}
+#[cfg(test)]
+mod report_tests {
+    use super::*;
+    use l400_format_file::{CompiledFile, FileName, Kind};
+    use l400_rpg_frontend::report::{Config, Rpg};
+    fn config() -> Config {
+        let f = CompiledFile::compile(
+            FileName::new("ORDAPP", "REPORT").unwrap(),
+            Kind::Printer,
+            "     A          R DETAIL\n     A            VALUE          5S 0   1  1\n",
+        )
+        .unwrap();
+        Config {
+            version: 2,
+            entry: "rpgentry_prtf_producer_v1".into(),
+            definition: String::from_utf8(f.manifest()).unwrap(),
+            layout: l400_format_file::program_config::Layout {
+                lines: 24,
+                columns: 80,
+                header: None,
+                detail: "DETAIL".into(),
+                total: None,
+                sums: vec![],
+            },
+            outq: "QGPL/REPORTQ".into(),
+            name: "REPORT".into(),
+            rpg: Some(Rpg {
+                prefix: "rpgentry".into(),
+                header: None,
+                details: vec!["ROW".into()],
+                parameters: vec!["ROW.VALUE".into()],
+            }),
+        }
+    }
+    #[test]
+    fn report_source_revision_parameters_results_and_prefix_are_bound_before_codegen() {
+        let source = "**free\ndcl-ds Row qualified;\n VALUE packed(5:0);\nend-ds;\n";
+        let spec = EntrySpec::capture(source, "free", "rpgentry", &["ROW.VALUE"], &[]).unwrap();
+        let config = config();
+        assert!(
+            spec.report_module(source, &config)
+                .unwrap()
+                .contains("report_main")
+        );
+        assert!(
+            spec.report_module(&(source.to_string() + "\n"), &config)
+                .is_err()
+        );
+        for (prefix, params, results) in [
+            ("other", vec!["ROW.VALUE"], vec![]),
+            ("rpgentry", vec![], vec![]),
+            ("rpgentry", vec!["ROW.VALUE"], vec!["ROW.VALUE"]),
+        ] {
+            let spec = EntrySpec::capture(source, "free", prefix, &params, &results).unwrap();
+            assert!(spec.report_module(source, &config).is_err());
+        }
+        let mut wrong = config;
+        wrong.rpg = Some(Rpg {
+            prefix: "rpgentry".into(),
+            header: None,
+            details: vec!["MISSING".into()],
+            parameters: vec!["ROW.VALUE".into()],
+        });
+        assert!(spec.report_module(source, &wrong).is_err());
     }
 }

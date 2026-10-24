@@ -589,3 +589,4 @@ fn public_catalog_client_resolves_and_submits_over_private_transport_to_real_han
 }
 
 mod program_main_tests;
+mod rpg_program_tests;

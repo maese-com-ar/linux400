@@ -327,3 +327,6 @@ impl Catalog {
             .collect()
     }
 }
+
+#[cfg(feature = "program-config")]
+pub mod program_config;

@@ -12,7 +12,7 @@ default = []
 berkeleydb = []
 
 [dependencies]
-l400-format-file = { path = "../format_file" }
+l400-format-file = { path = "../format_file", features=["program-config"] }
 l400-prtf = { path = "../prtf_compiler" }
 l400-sql-session = { path = "../sql_session" }
 l400-rpg-frontend = { path = "../rpg_frontend" }

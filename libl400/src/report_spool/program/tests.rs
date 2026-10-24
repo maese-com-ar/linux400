@@ -156,3 +156,16 @@ fn direct_configuration_cannot_exceed_the_embedded_profile_bound() {
     assert!(config.encode().is_err());
     assert!(run_with_transport(&config, "key", &mut Never, |_| panic!("no body")).is_err());
 }
+
+#[test]
+fn legacy_configuration_keeps_exact_v1_wire_shape() {
+    let c = config();
+    let bytes = c.encode().unwrap();
+    assert!(!std::str::from_utf8(&bytes).unwrap().contains("\"rpg\""));
+    let value = serde_json::to_value(&c).unwrap();
+    assert_eq!(value.as_object().unwrap().len(), 6);
+    assert_eq!(
+        Config::decode(&bytes).unwrap().main_source(false).unwrap(),
+        c.main_source(false).unwrap()
+    );
+}

@@ -13,7 +13,7 @@ fn selection<'a>(
     match (fields.get("RPTSRCFILE"), fields.get("RPTSRCMBR")) {
         (None, None) => Ok(None),
         (Some(file), Some(member)) => {
-            if !matches!(command, "CRTPGM" | "CRTCBLPGM")
+            if !matches!(command, "CRTPGM" | "CRTCBLPGM" | "CRTRPGPGM")
                 || ["INCSRCFILE", "INCSRCMBR", "MODULE"]
                     .iter()
                     .any(|k| fields.contains_key(*k))
@@ -25,7 +25,7 @@ fn selection<'a>(
                     .is_some_and(|s| !s.eq_ignore_ascii_case("*FREE"))
             {
                 return Err(invalid(
-                    "PRTFPGM1 applies to C/free COBOL programs only; no includes/modules/SQL profile",
+                    "Report profile requires C/free COBOL/free RPG programs; no includes/modules/SQL profile",
                 ));
             }
             let parts: Vec<_> = file.split('/').collect();
@@ -53,10 +53,36 @@ pub(super) fn read(
     };
     let source = source::read_for_compilation(file, member).map_err(invalid)?;
     let config = crate::report_spool::program::Config::decode(source.content.as_bytes())?;
+    validate_profile(fields, command, &config)?;
     Ok(Some(Snapshot {
         bytes: config.encode()?,
         source,
     }))
+}
+fn validate_profile(
+    fields: &BTreeMap<String, String>,
+    command: &str,
+    config: &crate::report_spool::program::Config,
+) -> io::Result<()> {
+    if command == "CRTRPGPGM" {
+        let rpg = config
+            .rpg
+            .as_ref()
+            .ok_or_else(|| invalid("CRTRPGPGM requires PRTFPGM2"))?;
+        let d = crate::compiler::rpg::descriptor(fields, &"0".repeat(64)).map_err(invalid)?;
+        if d.profile != "free"
+            || d.prefix != rpg.prefix
+            || d.parameters != rpg.parameters
+            || !d.results.is_empty()
+        {
+            return Err(invalid(
+                "Report prefix/PARMVAR must match config; free only, no RESULTVAR",
+            ));
+        }
+    } else if config.rpg.is_some() {
+        return Err(invalid("C/COBOL require PRTFPGM1"));
+    }
+    Ok(())
 }
 pub(super) fn revalidate(
     fields: &BTreeMap<String, String>,
@@ -87,7 +113,8 @@ pub(super) fn manifest(
         let text = manifest
             .as_mut()
             .ok_or_else(|| invalid("Missing source provenance"))?;
-        text.push_str(&format!("program_prtf_schema=PRTFPGM1\nprogram_prtf_source={}\nprogram_prtf_file_id={}\nprogram_prtf_source_sha256={}\nprogram_prtf_config_sha256={}\n",s.source.reference,s.source.file_id,crate::spool::digest(s.source.content.as_bytes()),crate::spool::digest(&s.bytes)));
+        let schema = crate::report_spool::program::Config::decode(&s.bytes)?.version;
+        text.push_str(&format!("program_prtf_schema=PRTFPGM{schema}\nprogram_prtf_source={}\nprogram_prtf_file_id={}\nprogram_prtf_source_sha256={}\nprogram_prtf_config_sha256={}\n",s.source.reference,s.source.file_id,crate::spool::digest(s.source.content.as_bytes()),crate::spool::digest(&s.bytes)));
         if text.len() > 2048 {
             return Err(invalid("Program input manifest exceeds2048 bytes"));
         }
@@ -110,7 +137,8 @@ mod tests {
         defaults.insert("SQLPREFIX".into(), "*NONE".into());
         defaults.insert("SRCFMT".into(), "*free".into());
         assert!(selection(&defaults, "CRTCBLPGM").unwrap().is_some());
-        for c in ["CRTCLPGM", "CRTRPGPGM", "CRTCMOD", "CRTCBLMOD"] {
+        assert!(selection(&f, "CRTRPGPGM").unwrap().is_some());
+        for c in ["CRTCLPGM", "CRTCMOD", "CRTCBLMOD"] {
             assert!(selection(&f, c).is_err());
         }
         for (k, v) in [
@@ -135,14 +163,26 @@ mod tests {
                 file_id: "source-id".into(),
                 content: "original".into(),
             },
-            bytes: b"canonical".to_vec(),
+            bytes: {
+                let f = crate::report_spool::tests::fixture();
+                crate::report_spool::program::Config::new(
+                    &f.file,
+                    &f.plan,
+                    "producer",
+                    "QGPL/REPORTQ",
+                    "ORDERPRT",
+                )
+                .unwrap()
+                .encode()
+                .unwrap()
+            },
         };
         let mut m = Some("inputs_version=1\n".into());
         manifest(Some(&snapshot), &mut m).unwrap();
         let m = m.unwrap();
         assert!(m.contains("program_prtf_schema=PRTFPGM1"));
         assert!(m.contains(&crate::spool::digest(b"original")));
-        assert!(m.contains(&crate::spool::digest(b"canonical")));
+        assert!(m.contains(&crate::spool::digest(&snapshot.bytes)));
     }
 }
 
@@ -191,6 +231,29 @@ mod source_tests {
             config.name = "CHANGED".into();
             std::fs::write(&member, config.encode().unwrap()).unwrap();
             assert!(revalidate(&fields, "CRTPGM", Some(&snapshot)).is_err());
+            let rpg = crate::report_spool::program::Config::new_rpg(
+                &input.file,
+                &input.plan,
+                crate::report_spool::program::Rpg {
+                    prefix: "rpgentry".into(),
+                    header: Some("HEADER".into()),
+                    details: vec!["ROW".into()],
+                    parameters: vec!["AMOUNT".into()],
+                },
+                "QGPL/REPORTQ",
+                "REPORT",
+            )
+            .unwrap();
+            std::fs::write(&member, rpg.encode().unwrap()).unwrap();
+            let mut rpg_fields = fields.clone();
+            rpg_fields.insert("PARMVAR".into(), "AMOUNT".into());
+            let snapshot = read(&rpg_fields, "CRTRPGPGM").unwrap().unwrap();
+            revalidate(&rpg_fields, "CRTRPGPGM", Some(&snapshot)).unwrap();
+            let mut provenance = Some("inputs_version=1\n".into());
+            manifest(Some(&snapshot), &mut provenance).unwrap();
+            assert!(provenance.unwrap().contains("program_prtf_schema=PRTFPGM2"));
+            assert!(read(&rpg_fields, "CRTCBLPGM").is_err());
+            std::fs::write(&member, config.encode().unwrap()).unwrap();
             xattr::set(&file, crate::object::L400_OWNER_ATTR, b"SYNTHETIC").unwrap();
             xattr::set(&file, crate::object::L400_OWNER_UID_ATTR, b"4294967294").unwrap();
             crate::auth::set_object_authorities(
@@ -207,5 +270,42 @@ mod source_tests {
             .unwrap();
             assert!(read(&fields, "CRTPGM").is_err());
         });
+    }
+}
+#[cfg(test)]
+mod rpg_profile_tests {
+    use super::*;
+    use crate::report_spool::program::{Config, Rpg};
+    #[test]
+    fn rpg_report_configuration_and_command_bindings_must_agree() {
+        let f = crate::report_spool::tests::fixture();
+        let c = Config::new_rpg(
+            &f.file,
+            &f.plan,
+            Rpg {
+                prefix: "rpgentry".into(),
+                header: Some("HEADER".into()),
+                details: vec!["ROW".into()],
+                parameters: vec!["AMOUNT".into()],
+            },
+            "QGPL/REPORTQ",
+            "REPORT",
+        )
+        .unwrap();
+        let fields = BTreeMap::from([("PARMVAR".into(), "AMOUNT".into())]);
+        validate_profile(&fields, "CRTRPGPGM", &c).unwrap();
+        assert!(validate_profile(&fields, "CRTPGM", &c).is_err());
+        for (key, value) in [
+            ("PARMVAR", "OTHER"),
+            ("RESULTVAR", "AMOUNT"),
+            ("SRCFMT", "*COLUMN"),
+        ] {
+            let mut bad = fields.clone();
+            bad.insert(key.into(), value.into());
+            assert!(validate_profile(&bad, "CRTRPGPGM", &c).is_err());
+        }
+        let v1 = Config::new(&f.file, &f.plan, "producer", "QGPL/REPORTQ", "REPORT").unwrap();
+        assert!(validate_profile(&fields, "CRTRPGPGM", &v1).is_err());
+        validate_profile(&BTreeMap::new(), "CRTCBLPGM", &v1).unwrap();
     }
 }

@@ -14,6 +14,7 @@ mod parser;
 pub mod record_build;
 mod record_c;
 mod records;
+pub mod report;
 pub mod response;
 pub mod response_build;
 mod response_c;

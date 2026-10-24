@@ -45,6 +45,24 @@ impl Transport for Inherited {
         crate::ffi::execute_inherited_command(&self.0, name, args).map_err(io::Error::other)
     }
 }
+/// Use only the inherited authenticated command channel; no connection or retry fallback.
+pub fn run_inherited(
+    config: &Config,
+    key: &str,
+    entry: impl FnOnce(*const *const NativeContext) -> i32,
+) -> io::Result<SpoolReceipt> {
+    let descriptor = std::env::var_os("L400_RUNTIME_FD").ok_or_else(|| {
+        invalid("Report program requires inherited authenticated job channel; no socket fallback")
+    })?;
+    run_with_transport(config, key, &mut Inherited(descriptor), |context| {
+        let result = entry(context);
+        if crate::ffi::l400_last_cpf_code() != 0 {
+            1
+        } else {
+            result
+        }
+    })
+}
 type Entry = unsafe extern "C" fn(*const *const NativeContext) -> i32;
 /// Register the borrowed report context in a generated main. Inherited job only.
 /// # Safety
@@ -72,17 +90,7 @@ pub unsafe extern "C" fn l400_prtf_program_run_v1(
         let key = std::str::from_utf8(unsafe { std::slice::from_raw_parts(key, key_len) })
             .map_err(invalid)?;
         let entry = entry.ok_or_else(|| invalid("Missing PRTFPGM1 native entry"))?;
-        let descriptor = std::env::var_os("L400_RUNTIME_FD").ok_or_else(|| {
-            invalid("PRTFPGM1 requires inherited authenticated job channel; no socket fallback")
-        })?;
-        run_with_transport(&config, key, &mut Inherited(descriptor), |context| {
-            let result = unsafe { entry(context) };
-            if crate::ffi::l400_last_cpf_code() != 0 {
-                1
-            } else {
-                result
-            }
-        })
+        run_inherited(&config, key, |context| unsafe { entry(context) })
     })();
     match result {
         Ok(_) => 0,

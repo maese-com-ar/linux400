@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 96;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 97;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -922,20 +922,22 @@ const RPGPGM_PARAMS: &[CommandParameter] = &[
         values: "*NONE or1..64 ordered distinct global/qualified field names for text result messages",
         default: "*NONE",
     },
+    REPORT_PARAMS[0],
+    REPORT_PARAMS[1],
 ];
 const REPORT_PARAMS: [CommandParameter; 2] = [
     CommandParameter {
         name: "RPTSRCFILE",
         type_: "QUAL",
         required: false,
-        values: "authorized LIB/SRC configuration; PRTFPGM1 only, C/free COBOL, no SQL/modules/includes",
+        values: "authorized LIB/SRC configuration; PRTFPGM1 C/free COBOL or PRTFPGM2 free RPG; no SQL/modules/includes",
         default: "",
     },
     CommandParameter {
         name: "RPTSRCMBR",
         type_: "NAME",
         required: false,
-        values: "PRTFPGM1 JSON member; requires RPTSRCFILE; main accepts one explicit submission key",
+        values: "report JSON member; requires RPTSRCFILE; key first, then declared RPG parameters",
         default: "",
     },
 ];
