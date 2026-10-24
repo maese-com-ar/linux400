@@ -1,6 +1,5 @@
-mod options;
 mod package;
-mod verify;
+use l400_ptf_create::{options, verify};
 
 use std::process::ExitCode;
 
@@ -14,7 +13,9 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     if args == ["--help"] || args == ["-h"] {
-        println!("Usage: l400-ptf-create --id ID --name NAME --target-version VERSION --files SOURCE:ABSOLUTE_DEST[:MODE] ... --output PRIVATE_DIR/PACKAGE.tar.gz\nOptional: --origin-version VERSION --release-date YYYY-MM-DD\nRead-only inspection: l400-ptf-create --verify-staging PACKAGE.tar.gz\nCreates or inspects an unsigned staging archive for review. Does not sign, install or apply maintenance. Inspection does not authorize application.");
+        println!(
+            "Usage: l400-ptf-create --id ID --name NAME --target-version VERSION --files SOURCE:ABSOLUTE_DEST[:MODE] ... --output PRIVATE_DIR/PACKAGE.tar.gz\nOptional: --origin-version VERSION --release-date YYYY-MM-DD\nRead-only inspection: l400-ptf-create --verify-staging PACKAGE.tar.gz\nCreates or inspects an unsigned staging archive for review. Does not sign, install or apply maintenance. Inspection does not authorize application."
+        );
         return ExitCode::SUCCESS;
     }
     if args.first().is_some_and(|arg| arg == "--verify-staging") {
@@ -24,7 +25,14 @@ fn main() -> ExitCode {
         }
         return match verify::verify(std::path::Path::new(&args[1])) {
             Ok(result) => {
-                println!("Unsigned staging integrity PASS: id={} version={} files={} payload_bytes={} archive_sha256={}; signature=UNVERIFIED application=NOT_AUTHORIZED", result.id, result.version, result.files, result.payload_bytes, result.archive_sha256);
+                println!(
+                    "Unsigned staging integrity PASS: id={} version={} files={} payload_bytes={} archive_sha256={}; signature=UNVERIFIED application=NOT_AUTHORIZED",
+                    result.id,
+                    result.version,
+                    result.files,
+                    result.payload_bytes,
+                    result.archive_sha256
+                );
                 ExitCode::SUCCESS
             }
             Err(error) => {

@@ -1,5 +1,8 @@
 //! Unsigned staging only: no trust decision, installation, script or host apply.
-use crate::options::{Input, Options};
+use l400_ptf_create::{
+    metadata::{MAX_ARCHIVE, MAX_FILE, MAX_TOTAL, manifest, stable},
+    options::{Input, Options},
+};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{File, Metadata, OpenOptions},
@@ -11,9 +14,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(crate) const MAX_FILE: u64 = 256 * 1024 * 1024;
-pub(crate) const MAX_TOTAL: u64 = 512 * 1024 * 1024;
-pub(crate) const MAX_ARCHIVE: u64 = MAX_TOTAL + 1024 * 1024;
 fn invalid(message: impl ToString) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.to_string())
 }
@@ -22,20 +22,6 @@ fn digest(bytes: &[u8]) -> String {
 }
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-fn quoted(value: &str) -> String {
-    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
-}
-pub(crate) fn stable(metadata: &Metadata) -> (u64, u64, u64, i64, i64, i64, i64) {
-    (
-        metadata.dev(),
-        metadata.ino(),
-        metadata.len(),
-        metadata.mtime(),
-        metadata.mtime_nsec(),
-        metadata.ctime(),
-        metadata.ctime_nsec(),
-    )
 }
 fn open_source(input: &Input) -> io::Result<(File, Metadata)> {
     let file = OpenOptions::new()
@@ -171,23 +157,12 @@ fn parent(output: &Path) -> io::Result<(File, PathBuf)> {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
                 "Output already exists; never overwritten",
-            ))
+            ));
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(e),
     }
     Ok((directory, destination))
-}
-pub(crate) fn manifest(options: &Options) -> String {
-    let mut manifest=format!("[package]\nid = {}\nname = {}\nversion = {}\norigin_version = {}\nrelease_date = {}\ndescription = \"Unsigned staging archive; requires independent trusted signature and reviewed application\"\n\n[files]\n",quoted(&options.id),quoted(&options.name),quoted(&options.target),quoted(&options.origin),quoted(&options.release_date));
-    for input in &options.files {
-        manifest.push_str(&format!(
-            "{} = {}\n",
-            quoted(&input.name),
-            quoted(&input.destination)
-        ));
-    }
-    manifest
 }
 pub(crate) fn build(options: &Options) -> io::Result<()> {
     let (directory, destination) = parent(&options.output)?;
@@ -278,7 +253,7 @@ pub(crate) fn build(options: &Options) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::{symlink, PermissionsExt};
+    use std::os::unix::fs::{PermissionsExt, symlink};
     fn options(root: &Path) -> Options {
         let source = root.join("input");
         std::fs::write(&source, b"synthetic\0payload").unwrap();

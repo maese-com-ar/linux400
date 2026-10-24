@@ -1,5 +1,5 @@
 //! Read-only integrity of the canonical unsigned D13A subset. Never extract or authorize.
-use crate::{options::Options, package};
+use crate::{metadata as package, options::Options};
 use sha2::{Digest, Sha256};
 use std::{
     fs::OpenOptions,
@@ -62,8 +62,12 @@ fn parse_manifest(bytes: &[u8]) -> io::Result<Options> {
             args.extend([flag.to_string(), value]);
         }
     }
-    if lines.next() != Some("description = \"Unsigned staging archive; requires independent trusted signature and reviewed application\"")
-        || lines.next() != Some("") || lines.next() != Some("[files]")
+    if lines.next()
+        != Some(
+            "description = \"Unsigned staging archive; requires independent trusted signature and reviewed application\"",
+        )
+        || lines.next() != Some("")
+        || lines.next() != Some("[files]")
     {
         return Err(invalid("Unsupported package description or files section"));
     }
@@ -182,9 +186,13 @@ impl<R: Read> Read for Hashed<R> {
         Ok(count)
     }
 }
-pub(crate) struct Verified {
+#[derive(Clone, Debug)]
+pub struct Verified {
     pub id: String,
     pub version: String,
+    pub name: String,
+    pub origin_version: String,
+    pub release_date: String,
     pub files: usize,
     pub payload_bytes: u64,
     pub archive_sha256: String,
@@ -228,7 +236,7 @@ fn stream(reader: &mut impl Read) -> io::Result<(Options, u64)> {
     }
     Ok((options, total))
 }
-pub(crate) fn verify(path: &Path) -> io::Result<Verified> {
+pub fn verify(path: &Path) -> io::Result<Verified> {
     let mut file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -278,6 +286,9 @@ pub(crate) fn verify(path: &Path) -> io::Result<Verified> {
     Ok(Verified {
         id: options.id,
         version: options.target,
+        name: options.name,
+        origin_version: options.origin,
+        release_date: options.release_date,
         files: options.files.len(),
         payload_bytes,
         archive_sha256: hex(&source.hash.finalize()),
@@ -330,24 +341,28 @@ mod tests {
             (0o644, 1, tar::EntryType::GNUSparse),
         ] {
             let raw = expected_header("files/alpha", mode, size, kind);
-            assert!(header(
+            assert!(
+                header(
+                    &mut raw.as_bytes().as_slice(),
+                    "files/alpha",
+                    package::MAX_FILE,
+                    None
+                )
+                .is_err()
+            );
+        }
+        let mut raw = expected_header("files/alpha", 0o644, 1, tar::EntryType::Regular);
+        raw.set_uid(1);
+        raw.set_cksum();
+        assert!(
+            header(
                 &mut raw.as_bytes().as_slice(),
                 "files/alpha",
                 package::MAX_FILE,
                 None
             )
-            .is_err());
-        }
-        let mut raw = expected_header("files/alpha", 0o644, 1, tar::EntryType::Regular);
-        raw.set_uid(1);
-        raw.set_cksum();
-        assert!(header(
-            &mut raw.as_bytes().as_slice(),
-            "files/alpha",
-            package::MAX_FILE,
-            None
-        )
-        .is_err());
+            .is_err()
+        );
         let valid = expected_header("files/alpha", 0, 0, tar::EntryType::Regular);
         assert_eq!(
             header(

@@ -53,99 +53,17 @@ pub fn read_ptf_history() -> Result<Vec<PtfRecord>, String> {
     Ok(records)
 }
 
-/// List pending PTFs from cache directory
+/// Canonical unsigned archives visible for review, never installed state.
+pub mod inventory;
 pub fn list_pending_ptfs() -> Result<Vec<PtfPackage>, String> {
-    let cache_dir = Path::new("/var/cache/l400/ptf");
-    if !cache_dir.exists() {
-        return Ok(Vec::new());
+    let report = inventory::inspect(Path::new("/var/cache/l400/ptf")).map_err(|e| e.to_string())?;
+    if !report.rejected.is_empty() {
+        return Err(format!(
+            "{} cache entries rejected; unsigned staging inventory requires review",
+            report.rejected.len()
+        ));
     }
-
-    let mut packages = Vec::new();
-    if let Ok(entries) = fs::read_dir(cache_dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir()
-                || path
-                    .extension()
-                    .is_some_and(|ext| ext == "tar.gz" || ext == "tgz")
-            {
-                // Try to read manifest
-                let manifest_path = if path.is_dir() {
-                    path.join("manifest.toml")
-                } else {
-                    // For archives, we'd need to extract - skip for now
-                    continue;
-                };
-
-                if manifest_path.exists()
-                    && let Ok(content) = fs::read_to_string(&manifest_path)
-                    && let Some(id) = extract_toml_value(&content, "package.id")
-                {
-                    let name = extract_toml_value(&content, "package.name")
-                        .unwrap_or_else(|| "Unknown".to_string());
-                    let target_version = extract_toml_value(&content, "package.version")
-                        .unwrap_or_else(|| "Unknown".to_string());
-
-                    packages.push(PtfPackage {
-                        id,
-                        name,
-                        version: target_version.clone(),
-                        origin_version: extract_toml_value(&content, "package.origin_version")
-                            .unwrap_or_default(),
-                        target_version,
-                        release_date: extract_toml_value(&content, "package.release_date")
-                            .unwrap_or_default(),
-                        description: extract_toml_value(&content, "package.description")
-                            .unwrap_or_default(),
-                    });
-                }
-            }
-        }
-    }
-
-    Ok(packages)
-}
-
-/// Extract value from TOML content, supporting both dotted keys (package.id = "...")
-/// and section-based keys ([package] \n id = "...")
-fn extract_toml_value(content: &str, key: &str) -> Option<String> {
-    // Handle dotted key format: package.id = "value"
-    for line in content.lines() {
-        let line = line.trim();
-        if line.starts_with(&format!("{key} = "))
-            && let Some(start) = line.find('"')
-            && let Some(end) = line.rfind('"')
-            && start != end
-        {
-            return Some(line[start + 1..end].to_string());
-        }
-    }
-
-    // Handle section-based format: [package] \n id = "value"
-    if let Some((section, subkey)) = key.split_once('.') {
-        let mut in_section = false;
-        for line in content.lines() {
-            let line = line.trim();
-            if line == format!("[{section}]") {
-                in_section = true;
-                continue;
-            }
-            if in_section {
-                if line.starts_with('[') {
-                    // Entered a new section
-                    break;
-                }
-                if line.starts_with(&format!("{subkey} = "))
-                    && let Some(start) = line.find('"')
-                    && let Some(end) = line.rfind('"')
-                    && start != end
-                {
-                    return Some(line[start + 1..end].to_string());
-                }
-            }
-        }
-    }
-    None
+    Ok(report.archives.into_iter().map(|a| a.package).collect())
 }
 
 /// A package identifier is a single opaque cache token, never a filesystem path.

@@ -23,6 +23,7 @@ native-service-package-tests = ["native-service-c-tests"]
 native-service-language-package-tests = ["native-service-package-tests", "native-service-cobol-tests"]
 
 [dependencies]
+l400-ptf-create = { path = "../l400-ptf-create" }
 l400-dspf = { path = "../dspf_compiler" }
 l400-format-bindings = { path = "../format_bindings" }
 l400-format-file = { path = "../format_file", features=["program-config"] }
@@ -50,3 +51,5 @@ tempfile = "3.27.0"
 cc = "1.9.0"
 
 [dev-dependencies]
+tar = "0.4.46"
+flate2 = "1.1.10"

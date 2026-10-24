@@ -1,4 +1,4 @@
-# Corte de desarrollo original después de D07DS, D07DR, D07DQ, D07DP, D07DO, D07DN, D07DM, D07DL, D07DK, D07DJ, D07DI, D07DH, D07DG, D07DF, D07DE, D07DD, D07DC y D05DA
+# Corte de desarrollo original después de D13E, D07DS, D07DR, D07DQ, D07DP, D07DO, D07DN, D07DM, D07DL, D07DK, D07DJ, D07DI, D07DH, D07DG, D07DF, D07DE, D07DD, D07DC y D05DA
 
 24/10/2026. Contraste de R01–R15/F05–F13 con los cierres D07DC/D05DA, D07DD, D07DE y D07DF; D07DG precisa el bloqueo documental DDS y D07DH la frontera ABI local. Los cierres son componentes con contrato delimitado; ninguna
 familia ni gate queda aceptado de punta a punta. Los párrafos históricos del plan
@@ -13,7 +13,7 @@ que ya fue desarrollado esta noche.
 | R07: datos y SQL | D04E–G cierran las23 interfaces y orquestación común D1, preservando PostgreSQL; SQL parametrizado/cursores/transacciones por componentes | Driver Db2 real, frontera tipada PF/LF uniforme, atomicidad y migración integral incompletos | [Db2](db2-driver-prerequisites-20261024.md): paquete/términos/SDK y contrato verificable faltan; sin repetir403. Fixtures SQL no aceptan motor |
 | R08/R09: entorno y lenguajes | Frontends y backends delimitados, referencias/debugger local y builds; D07CU/CV/CW cierran productor/módulo/contexto COBOL SQL; grupo musl de componentes aprobado y probado; D07DI núcleo residente A3/E2; D07DJ exports/firmas/binder estático formal; D07DK adaptador C nativo; D07DL servicios COBOL nativos con libcob explícita; D07DM exports RPG nativos y consumidor C real; D07DN consumidor RPG DCL-PR nativo; D07DO paquete C y ciclo CRT/DSP/enlace estático; D07DP paquetes COBOL/RPG y directorio local de pins; D07DQ loader C; D07DR loader local COBOL/RPG y SRVIMG; D07DS enlace de imports del cliente RPG desde BNDDIR | Imports dentro de productores y dependencias binarias generales, conexión instalada de imágenes, ABI/ILE general, RPG fijo tradicional y perfiles de datos instalados siguen parciales; no se inventan contratos | Código de worker/PDM/SEU/CALL ya existe. Su aceptación instalada sigue pendiente/excluida donde cruza el circuito detenido; no llamarlo código inexistente |
 | R10/R11: DDS, pantalla e informe/spool | D07CX/CY conectan registros al spool; CZ crea/consulta DSPF/PRTF; DA/DB/DC completan entrada/configuración/main y productores C/COBOL/RPG nativo. D05DA añade traslado de salida pendiente entre OUTQ; D07DD/DE/DF cubren intercambio, autoridad y roles de transporte en proceso | DDS condicionado/indicadores/SFLCTL sin definición suficiente; EXFMT/WRITE general, retención y destinos operativos completos no cerrados | Subconjunto de reportes acordado cerrado en código; no seguir agregándole variantes. Main ELF sólo compilados/inspeccionados. Pantalla/impresión/Worker/CALL instalados no aceptados |
-| R13/R14: journal, guardar/restaurar y PTF | Componentes de journal/backup; D13D planificación lógica de versiones; staging/integridad existentes | Consistencia/recuperación global, trust/firma, inventario instalado y apply/remove/migraciones PTF operativos ausentes o deshabilitados | No hay contrato/insumos suficientes para afirmar mantenimiento firmado. F09 denegado no se reintenta ni se reformula por otra persistencia |
+| R13/R14: journal, guardar/restaurar y PTF | Componentes de journal/backup; D13D planificación lógica de versiones; D13E conecta verificación de archives de staging con inventario/consola readonly | Consistencia/recuperación global, trust/firma, inventario instalado y apply/remove/migraciones PTF operativos ausentes o deshabilitados | No hay contrato/insumos suficientes para afirmar mantenimiento firmado. F09 denegado no se reintenta ni se reformula por otra persistencia |
 | R12/R15 y F10–F13: operación/distribución | Menús/comandos, rootfs/instalador/ISO y soporte existentes por componentes | Integración operacional completa, actualización/IPL/rescate y cierre del producto siguen parciales | Autenticación→C→batch→DB→instalación→persistencia/reboot, ISO/full/ARM64/Alpine requieren aceptación real. SignOn y builds no los certifican |
 
 ## D07DQ — loader C local en proceso, 24/10/2026
@@ -235,3 +235,13 @@ No significa imports dentro de productores de servicio, ABI/ILE general ni
 integración instalada; esos códigos/fronteras siguen pendientes según el
 [contrato](../architecture/D07DS-directory-service-imports.md). No se añaden
 variantes al loader D07DR ni se cambia F09.
+
+## Actualización D13E
+
+Inventario de staging PTF y su lectura en consola ya consumen el formato canónico
+con integridad comprobada y rechazos explícitos. Esto no implementa firma,
+inventario instalado, apply/remove o recuperación. Se retiró la falsa inferencia
+de APPLIED por texto de log y no se lanzan procesos desde F6/F7. El writer/proc y
+F09 no se ejecutan. Los imports de productores todavía requieren contrato
+versionado de contexto, distinto del consumidor D07DS; no se usa contexto implícito.
+[Detalle](../architecture/D13E-ptf-staging-inventory.md).

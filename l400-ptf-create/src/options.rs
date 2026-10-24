@@ -3,16 +3,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(crate) const MAX_FILES: usize = 128;
+pub const MAX_FILES: usize = 128;
 #[derive(Debug)]
-pub(crate) struct Input {
+pub struct Input {
     pub source: PathBuf,
     pub destination: String,
     pub name: String,
     pub mode: u32,
 }
 #[derive(Debug)]
-pub(crate) struct Options {
+pub struct Options {
     pub id: String,
     pub name: String,
     pub origin: String,

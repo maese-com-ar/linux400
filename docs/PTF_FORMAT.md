@@ -97,3 +97,12 @@ del subconjunto SERVICE acordado. Los paths históricos de caché/backup/auditor
 no constituyen evidencia de implementación. Las pruebas Cloud de D13A sólo
 inspeccionan archives sintéticos; no aplican/extraen al host, generan claves o
 certifican mantenimiento firmado.
+
+## Inventario de staging D13E
+
+La [biblioteca y pantalla](architecture/D13E-ptf-staging-inventory.md) consumen los
+archives canónicos mediante el mismo verificador readonly D13B. UNSIGNED significa
+integridad de staging, no firma ni origen acreditados. Entradas inválidas/legacy
+son visibles como REJECTED; no se omiten para simular un cache válido. La pantalla
+no ejecuta mantenimiento ni deduce instalación por texto de auditoría. El writer,
+apply/rollback, confianza firmada y aceptación instalada conservan sus fronteras.

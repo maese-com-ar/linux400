@@ -1,3 +1,14 @@
+## D13E — inventario readonly PTF de staging, 24/10/2026
+
+[Contrato y límite](../architecture/D13E-ptf-staging-inventory.md) conecta archives .tar.gz/.tgz del formato D13A/B
+con biblioteca y pantalla de inventario. Reutiliza el verificador acotado, conserva
+metadatos y muestra integridad de staging sin firma o rechazo explícito. No
+extrae/instala payloads ni deduce estado instalado de un log. F6/F7 no lanzan
+mantenimiento; D13C intacto.27 pruebas dirigidas PASS; Clippy estricto y formato
+PASS. Imports dentro de productores siguen pendientes de
+perfil de contexto explícito; no se amplía context:none ni se rodea F09.
+ISO/full/ARM64/musl, firmas/instalación, Db2 y pools físicos continúan separados.
+
 ## D07DS — imports RPG desde BNDDIR local, 24/10/2026
 
 [Contrato y frontera](../architecture/D07DS-directory-service-imports.md) conecta el consumidor RPG nativo con servicios
