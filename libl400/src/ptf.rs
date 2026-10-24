@@ -1,6 +1,9 @@
 use std::fs;
 use std::path::Path;
 
+/// Pure version-chain planning; never an installed inventory or permission to apply.
+pub mod planning;
+
 #[derive(Debug, Clone)]
 pub struct PtfRecord {
     pub timestamp: String,

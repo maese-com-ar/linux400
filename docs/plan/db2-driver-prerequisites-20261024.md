@@ -47,20 +47,29 @@ lo cargó ni se intentó conectar un DSN o sustituirlo por otro driver. Con esto
 insumos no puede compilarse/calificarse el driver IBM nativo sin nuevos paquetes,
 y falta el contrato API completo. No se inventan constantes FFI o garantías.
 
-## Insumo mínimo pendiente y desarrollo posterior
+## Única lista de insumos para revisión futura
 
-1. Seleccionar el paquete exacto IBM Data Server Driver for ODBC and CLI para
-   plataforma/libc/arquitectura calificadas, con biblioteca, SDK/headers, hashes,
-   procedencia y License Information revisables. Contar con la documentación API
-   completa por un acceso autorizado; ninguna denegación se elude.
-2. Resolver términos y autorización específica antes de preparar/instalar/ejecutar
-   software nuevo. Una eventual propuesta debe acotar carpeta privada, compilación,
-   enlace y pruebas ABI propias sin conexión. Nada de eso se ejecutó aquí.
-3. Implementar los23 hooks D04G y Engine/JobSession: el candidato de conectividad
+1. Paquete IBM Data Server Driver for ODBC and CLI exacto: versión, plataforma,
+   libc y arquitectura; biblioteca `libdb2`, SDK/headers, procedencia y hashes.
+2. License Information del paquete y condiciones revisables de uso/redistribución;
+   resolverlas antes de aceptar términos o preparar/ejecutar software nuevo.
+3. Contrato API completo por acceso autorizado, incluidos binding/NULL, longitudes,
+   diagnóstico y transacciones; las páginas403 anteriores no se reintentan/eluden.
+4. Autorización acotada para preparar carpeta privada, compilar/enlazar y ejecutar
+   pruebas ABI propias sin conexión, una vez revisados1–3. No implica endpoints,
+   credenciales, instalaciones del sistema o aceptación de motor real.
+
+Ningún insumo pendiente se considera recibido ni autorizado por esta lista.
+Es la referencia única para futuras revisiones; no repetir inventarios/descargas
+o generar copias de SDK/backups por cada incremento independiente.
+
+## Desarrollo y aceptación posteriores, todavía pendientes
+
+- Implementar los23 hooks D04G y Engine/JobSession: el candidato de conectividad
    no implementa el catálogo Linux/400, PF/LF/miembros, autoridad, locks/versiones,
    journal, integridad o migración. Adaptar además el dialecto/binding y el wire
    nativo todavía identificado PostgreSQL/job, conservando precisión/NULL.
-4. Aceptar el motor real y sus efectos por separado, sin nuevas credenciales ni
+- Aceptar el motor real y sus efectos por separado, sin nuevas credenciales ni
    endpoints inferidos, sin afirmar atomicidad o durabilidad por mocks.
 
 El bloqueo es de insumos/contrato y acceso a esas páginas; no se atribuye a cuota

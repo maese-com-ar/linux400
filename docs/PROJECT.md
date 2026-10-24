@@ -1,3 +1,16 @@
+## D13D — planificación lógica de versiones PTF,24/10/2026
+
+[D13D](architecture/D13D-ptf-version-planning.md) completa el componente puro R14 de cadenas explícitas
+origen→destino: revisión de aplicación ordenada, IDs activos únicos y retiro del
+último nivel; planes obsoletos rechazados, sin mutar el escenario recibido.
+PASS15Rust/11nuevos,Clippy estricto/formato y check de TUI/consumidor PTF existente.
+Sólo valores en memoria: no inventario instalado, firma, payload o rollback de
+datos; APYPTF/RMVPTF/precheck siguen no disponibles por D13C. F09/cinco archivos
+y equivalentes intactos. No servicios, instalación, procesos, cgroups o SDK.
+D1 cerrado; [lista única de insumos Db2](plan/db2-driver-prerequisites-20261024.md) pendiente,
+sin reintentos403. Recursos físicos/pools, mantenimiento operacional y aceptación
+instalada/ISO/ARM64/full siguen pendientes; futuros diferidos fuera del alcance.
+
 ## D05CU — presupuesto declarado de JOBQ en consola,24/10/2026
 
 [D05CU](architecture/D05CU-jobq-declared-as-console.md) conecta WRKJOBQ opción4 a consulta,

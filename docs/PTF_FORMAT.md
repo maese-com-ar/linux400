@@ -21,6 +21,13 @@ confianza firmada, inventario y recuperación. No hay apply/rollback habilitado;
 CONFIRM(*YES) o integridad D13B no sustituyen esos requisitos. El servidor HTTP
 prototipo continúa sin calificar y no debe interpretarse como distribución segura.
 
+[D13D](architecture/D13D-ptf-version-planning.md) implementa planificación pura
+de las versiones explícitas del manifest: origen exacto, cadena ordenada,
+IDs únicos activos y retiro inverso del último nivel. Devuelve valores en memoria
+con revisión protegida contra planes obsoletos; no es inventario instalado ni
+permiso/garantía de aplicación o rollback de archivos/datos. No habilita D13C.
+Dependencias generales y compatibilidad de upgrade/downgrade siguen pendientes.
+
 ## Staging construido y probado
 
 ```

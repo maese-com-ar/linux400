@@ -397,6 +397,14 @@ Progreso R08/R09/F07 D07CH (23/10/2026): [productor input/output y enlace real](
 
 ### F09 — Backup, restore, migraciones y PTFs
 
+D13D (24/10/2026) desarrolla el componente puro de
+[planificación de versiones PTF](../architecture/D13D-ptf-version-planning.md):
+cadena de orígenes/destinos exactos, IDs activos únicos, retiro inverso y revisión
+obsoleta rechazada.15Rust/11nuevos,Clippy/formato/checkTUI/consumidor PTF PASS.
+No inventario instalado ni apply/remove de archivos/datos; D13C sigue rechazando
+antes de efectos. Firma, dependencias generales, recuperación y aceptación real
+siguen pendientes originales. Ensayo F09 excluido/cinco archivos intactos.
+
 **Trabajo:**
 
 - Completar save files y `SAVOBJ`, `SAVLIB`, `SAVSYS`, `RSTOBJ`, `RSTLIB` y recuperación del sistema bajo nombres/semántica Linux/400 documentados.
