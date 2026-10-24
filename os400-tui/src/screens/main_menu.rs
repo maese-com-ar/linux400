@@ -104,6 +104,7 @@ impl MainMenu {
                 ("5", "Message queue inquiries", "DSPMSG"),
                 ("6", "Work with synthetic writers", "WRKWTR"),
                 ("7", "Work with job queue dispatch", "WRKJOBQ"),
+                ("8", "Work with logical pools", "WRKPOOL"),
                 ("90", "Power down system", "PWRDWNSYS"),
             ],
             "FILES" | "CMDOBJ" => vec![
@@ -328,6 +329,20 @@ mod tests {
             menu.route_command("WRKJOBQ").next,
             Some(ScreenId::WrkJobQueue)
         );
+    }
+    #[test]
+    fn system_menu_prefills_logical_pool_command_without_execution() {
+        let root = tempfile::tempdir().unwrap();
+        let session =
+            SessionContext::with_runtime(700101, root.path().join("never-connected.sock"));
+        let menu = MainMenu::command_menu("CMDSYS", session);
+        assert!(
+            menu.menu_items()
+                .contains(&("8", "Work with logical pools", "WRKPOOL"))
+        );
+        let route = menu.route_command("WRKPOOL");
+        assert_eq!(route.next, Some(ScreenId::CommandLine));
+        assert_eq!(route.data.as_deref(), Some("WRKPOOL"));
     }
     use super::*;
     fn key(code: KeyCode) -> KeyEvent {

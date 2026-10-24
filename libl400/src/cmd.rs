@@ -1,3 +1,4 @@
+mod pool_console;
 mod runtime_jobs;
 pub use runtime_jobs::{runtime_command_examples, runtime_command_metadata};
 
@@ -18,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 91;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 92;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -39,9 +40,9 @@ impl CommandMetadata {
             | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD"
             | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ"
             | "L400DSPCUR" | "L400CTLCUR" | "L400DSPSER" | "L400CTLSER" | "L400CHGBUD"
-            | "L400DSPBUD" | "L400CRTRTG" | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS"
-            | "L400REVJOBD" | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD"
-            | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN"
+            | "L400DSPBUD" | "WRKPOOL" | "L400CRTRTG" | "L400DSPRTG" | "L400DLTRTG"
+            | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD"
+            | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN"
             | "L400DSPSESSIONLOG" | "L400DSPWAIT" | "L400DSPJRN" | "L400JRNRCV" | "L400SPOOL"
             | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ"
             | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ"
@@ -3532,6 +3533,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         authority: "*USE",
         parameters: NO_PARAMS,
     },
+    pool_console::WRKPOOL,
     runtime_jobs::HLDJOBQ,
     runtime_jobs::RLSJOBQ,
     runtime_jobs::CHGJOBQ,
@@ -4605,6 +4607,7 @@ mod tests {
         "WRKUSRJOB",
         "WRKJOB",
         "WRKJOBQ",
+        "WRKPOOL",
         "L400WRKSBS",
         "L400DSPSBS",
         "L400DSPCUR",

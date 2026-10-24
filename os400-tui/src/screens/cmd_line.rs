@@ -59,6 +59,7 @@ pub struct CommandLine {
     initial_command: bool,
     standalone_prompt: bool,
     retention_query: Option<String>,
+    pool_query: Option<String>,
     output_scroll: u16,
     output_page_height: u16,
 }
@@ -87,6 +88,7 @@ impl CommandLine {
             initial_command: false,
             standalone_prompt: false,
             retention_query: None,
+            pool_query: None,
             output_scroll: 0,
             output_page_height: 10,
         }
@@ -161,6 +163,7 @@ impl CommandLine {
         }
 
         self.retention_query = None;
+        self.pool_query = None;
         self.output_scroll = 0;
         if let Err(error) = crate::cl_parser::checked_command(&cmd) {
             self.output = vec![error.to_string()];
@@ -192,7 +195,15 @@ impl CommandLine {
                             .and_then(|f| f.get("OP"))
                             .map(String::as_str)
                             == Some("*PLAN");
-                    if retention_plan {
+                    if tokens[0].eq_ignore_ascii_case("WRKPOOL") {
+                        match super::pool_console::project(&response) {
+                            Ok(lines) => {
+                                self.output = lines;
+                                self.pool_query = Some(cmd.clone());
+                            }
+                            Err(error) => self.output = vec![error],
+                        }
+                    } else if retention_plan {
                         match super::retention_plan::project(&response, fields.as_ref().unwrap()) {
                             Ok(lines) => {
                                 self.output = lines;
@@ -676,7 +687,9 @@ impl CommandLine {
 impl Screen for CommandLine {
     fn contextual_help(&self) -> Vec<String> {
         let name = self.prompt_command.as_deref().unwrap_or_else(|| {
-            if self.retention_query.is_some() {
+            if self.pool_query.is_some() {
+                "WRKPOOL"
+            } else if self.retention_query.is_some() {
                 "L400RTNMSG"
             } else {
                 self.command.split_whitespace().next().unwrap_or("")
@@ -724,6 +737,9 @@ impl Screen for CommandLine {
         );
         if self.collect_parameters {
             help.push("Enter validates compiler choices; the owner then saves/compiles once. Source fields are protected. F12 cancels without saving.".into());
+        }
+        if self.pool_query.is_some() {
+            help.push("Page Up/Down reviews all logical pool fields. F4 edits parameters; use the latest REVIEW and explicit CONFIRM(*YES). Physical dispatch remains unavailable.".into());
         }
         if self.retention_query.is_some() {
             help.push("Page Up/Down reviews every plan field and selected number. F4 reopens the exact reviewed query. Applying requires the explicit service hash/key/confirmation.".into());
@@ -781,7 +797,7 @@ impl Screen for CommandLine {
             return ScreenResult::none();
         }
 
-        if self.retention_query.is_some() {
+        if self.pool_query.is_some() || self.retention_query.is_some() {
             let max_scroll = self
                 .output
                 .len()
@@ -802,7 +818,12 @@ impl Screen for CommandLine {
                     return ScreenResult::none();
                 }
                 KeyCode::F(4) if self.command.is_empty() => {
-                    self.command = self.retention_query.clone().unwrap();
+                    self.command = self
+                        .pool_query
+                        .as_ref()
+                        .or(self.retention_query.as_ref())
+                        .unwrap()
+                        .clone();
                     self.cursor_position = self.command.len();
                 }
                 _ => (),
@@ -1033,7 +1054,7 @@ impl CommandLine {
         self.output_scroll = self.output_scroll.min(max_scroll);
         frame.render_widget(
             Paragraph::new(text).style(STYLE_NORMAL).scroll((
-                if self.retention_query.is_some() {
+                if self.pool_query.is_some() || self.retention_query.is_some() {
                     self.output_scroll
                 } else {
                     0
@@ -1045,9 +1066,13 @@ impl CommandLine {
     }
 
     fn render_help(&self, frame: &mut Frame, area: Rect) {
-        if self.retention_query.is_some() {
+        if self.pool_query.is_some() || self.retention_query.is_some() {
             HelpBar::new()
-                .command("L400RTNMSG")
+                .command(if self.pool_query.is_some() {
+                    "WRKPOOL"
+                } else {
+                    "L400RTNMSG"
+                })
                 .actions(vec![
                     HelpAction::new("F1", "Help"),
                     HelpAction::new("PgUp/Dn", "Review"),
@@ -1156,6 +1181,53 @@ mod tests {
     }
 
     use super::*;
+    #[test]
+    fn logical_pool_output_pages_all_fields_and_f4_never_executes() {
+        use ratatui::{Terminal, backend::TestBackend};
+        let temporary = tempfile::tempdir().unwrap();
+        let session = SessionContext::with_runtime(92, temporary.path().join("not-connected.sock"));
+        let mut screen = CommandLine::with_session(session);
+        screen.output =
+            super::super::pool_console::project(&super::super::pool_console::tests::fixture())
+                .unwrap();
+        screen.pool_query = Some("WRKPOOL".into());
+        screen.show_output = true;
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        let mut pages = String::new();
+        for _ in 0..16 {
+            terminal.draw(|frame| screen.render(frame)).unwrap();
+            pages.extend(
+                terminal
+                    .backend()
+                    .buffer()
+                    .content()
+                    .iter()
+                    .map(|c| c.symbol())
+                    .collect::<String>()
+                    .chars(),
+            );
+            screen.handle_key(KeyEvent::from(KeyCode::PageDown));
+        }
+        assert!(pages.contains(&"a".repeat(64)));
+        assert!(pages.contains("UNALLOC_MEM_BYTES"));
+        assert!(pages.contains("RETAIN_EXECUTOR_OR_UNCERTAINTY"));
+        for _ in 0..16 {
+            screen.handle_key(KeyEvent::from(KeyCode::PageUp));
+        }
+        assert_eq!(screen.output_scroll, 0);
+        screen.handle_key(KeyEvent::from(KeyCode::F(4)));
+        assert_eq!(screen.prompt_command.as_deref(), Some("WRKPOOL"));
+        assert_eq!(
+            screen
+                .prompt_fields
+                .iter()
+                .find(|p| p.name == "ACTION")
+                .unwrap()
+                .value,
+            "*DSP"
+        );
+        screen.handle_key(KeyEvent::from(KeyCode::F(12)));
+    }
     #[test]
     fn retention_plan_pages_all_numbers_and_reopens_exact_reviewed_parameters() {
         use ratatui::{Terminal, backend::TestBackend};

@@ -549,3 +549,35 @@ externas no entran en este perfil. Los adaptadores SQL/I/O en proceso existentes
 no se conectan ni se reemplazan por datos ficticios. Compilación y tests de
 componentes no equivalen al recorrido instalado sign-on/PDM/SEU;ver
 [alcance y aceptación](architecture/D07CR-seu-local-debug-dialog.md).
+
+## Pools lógicos y revisión conjunta de stores
+
+`GO CMDSYS`/`GO GENERAL`, opción8, abre `WRKPOOL`. Enter consulta sin crear
+configuración. F4 abre parámetros y ayuda; Page Up/Down recorre todos los campos,
+incluido REVIEW completo. La administración requiere *USE del CMD y *ALL actual
+de todas las JOBQ/SBSD registradas. Metadata CMD92 requiere bootstrap normal
+revisado antes de usar un root instalado antiguo; no se activa aquí.
+
+Cada cambio requiere el REVIEW obtenido de la última respuesta y CONFIRM(*YES).
+El token cambia si cambia cualquiera de los stores; volver a consultar tras error.
+Ejemplos de parámetros (sustituir tokens/generaciones por valores observados):
+
+```text
+WRKPOOL
+WRKPOOL ACTION(*CRT) POOL(SYSTEM) CPUUS(200000) MEMMB(256) HIGHMB(192) PIDS(128) CPUWGT(100) IOWGT(100) REVIEW(<token>) CONFIRM(*YES)
+WRKPOOL ACTION(*CRT) POOL(BATCH) PARENT(SYSTEM) PARGEN(<gen>) CPUUS(100000) MEMMB(128) HIGHMB(96) PIDS(64) CPUWGT(100) IOWGT(100) REVIEW(<nuevo-token>) CONFIRM(*YES)
+WRKPOOL ACTION(*ROUTE) JOBQ(QBATCH) POOL(BATCH) GEN(<gen>) REVIEW(<nuevo-token>) CONFIRM(*YES)
+WRKPOOL ACTION(*RECONCILE) JOB(<numero-durable>) REVIEW(<nuevo-token>) CONFIRM(*YES)
+```
+
+*CHG exige el conjunto completo de límites y GEN; *UNROUTE requiere JOBQ;
+*RMV requiere POOL/GEN y nodo drenado sin dependencias. No hay caps implícitos.
+CPUUS usa período fijo100000us; MEMMB/HIGHMB son MiB; PIDS limita tareas, no jobs.
+Capacidad sin asignar es diferencia de caps configurados, no RAM libre observada.
+
+*RECONCILE sólo libera una asociación exacta con Failed/LaunchError y sin proceso.
+RETAIN indica que no se puede inferir liberación: no reintenta, adjunta claims,
+inspecciona PIDs o ejecuta jobs. La configuración presente **bloquea dispatch**
+porque falta backend físico de join/enforcement, incluso después de retirar todos
+los nodos. No usar estos ejemplos como activación física. Alcance, pruebas y
+pendientes en [D05CY](architecture/D05CY-pool-console-reconciliation.md).

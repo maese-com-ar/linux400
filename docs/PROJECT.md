@@ -1,3 +1,16 @@
+## D05CY — consola de pools y revisión conjunta,24/10/2026
+
+[D05CY](architecture/D05CY-pool-console-reconciliation.md) cierra administración lógica desde WRKPOOL/F4/menú: árbol,
+caps/rutas, revisión de ambos stores y cambios confirmados con autoridades actuales.
+Reconciliación sólo de LaunchError sin proceso/contexto y binding exactos; resto
+retenido, sin replay ni escrituras del scheduler. Gate físico previo a claim intacto,
+aun con configuración vacía: join/enforcement todavía ausentes.63Rust/12nuevos,
+Clippy core/TUI,formato/checkTUI PASS. JSON/servicio reales en fixtures, recibos
+sintéticos y TestBackend; sin worker/CALL/F09/host/terminal instalado.
+Incluye corte R01–R15 que separa código faltante de aceptación/entorno; siguiente
+frente independiente a delimitar: log operacional/eventos/severidad, sin F09.
+Db2 objetivo pendiente, D1 cerrado, futuros diferidos y SLS/TIMI excluidos.
+
 ## D05CX — pools persistentes conectados al batch autenticado,24/10/2026
 
 [D05CX](architecture/D05CX-persistent-authenticated-pools.md) añade store de metadata v1 y conecta SBMJOB,

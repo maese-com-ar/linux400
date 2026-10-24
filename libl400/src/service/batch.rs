@@ -35,6 +35,7 @@ fn invalid(message: impl ToString) -> io::Error {
 }
 fn command_parameters(command: &str) -> &'static [&'static str] {
     match command {
+        "WRKPOOL" => pools::PARAMETERS,
         "L400DSPCUR" => &["CURSOR"],
         "L400CTLCUR" => &["CURSOR", "ACTION", "REVIEW", "CONFIRM"],
         "L400DSPSER" => &["SERIES"],
@@ -460,7 +461,8 @@ impl Manager {
     pub(super) fn handles(command: &str) -> bool {
         matches!(
             command,
-            "L400DSPCUR"
+            "WRKPOOL"
+                | "L400DSPCUR"
                 | "L400CTLCUR"
                 | "L400DSPSER"
                 | "L400CTLSER"
@@ -556,7 +558,7 @@ impl Manager {
         }
         crate::cl::validate_arguments(&request.arguments).map_err(invalid)?;
         let command = request.command.trim().to_ascii_uppercase();
-        if matches!(command.as_str(), "DSPJOBLOG" | "CHGJOB") {
+        if matches!(command.as_str(), "DSPJOBLOG" | "CHGJOB" | "WRKPOOL") {
             super::command_catalog::authorize_compiled(session, &command)?;
         }
         let fields = crate::cl::parse_fields(&request.arguments.join(" ")).map_err(invalid)?;
@@ -586,6 +588,9 @@ impl Manager {
             None
         };
         let mut store = locked(&self.store)?;
+        if command == "WRKPOOL" {
+            return pools::command(self, session, &mut store, &fields);
+        }
         if matches!(command.as_str(), "L400DSPCUR" | "L400CTLCUR") {
             return cursors::command(session, &mut store, &command, &fields);
         }

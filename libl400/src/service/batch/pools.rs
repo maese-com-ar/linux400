@@ -1,7 +1,9 @@
 //! Pool metadata hooks behind the existing authenticated batch authorities.
 //! No physical adapter is installed; configured pools stop dispatch before claim.
+mod console;
 use super::*;
 use crate::scheduler::pools::{Backend, FileBackend, PoolManager};
+pub(super) use console::{PARAMETERS, command};
 
 pub(super) fn open(root: &Path) -> io::Result<Option<FileBackend>> {
     let directory = root.join(".scheduler/pools");

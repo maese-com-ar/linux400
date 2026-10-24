@@ -116,7 +116,7 @@ pub struct CapacityReport {
 
 /// The file backend encodes an explicit versioned envelope. The directory key pins the
 /// single owned Scheduler's logical domain; it is not a kernel identity proof.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
 pub struct State {
     revision: u64,
     domain: Option<PathBuf>,
@@ -125,6 +125,9 @@ pub struct State {
     members: BTreeMap<u64, Membership>,
 }
 impl State {
+    pub(crate) fn belongs_to(&self, scheduler: &Scheduler) -> bool {
+        self.domain.as_ref() == Some(&scheduler.directory)
+    }
     pub fn revision(&self) -> u64 {
         self.revision
     }

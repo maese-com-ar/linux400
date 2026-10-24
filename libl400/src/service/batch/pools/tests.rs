@@ -291,3 +291,5 @@ fn cursor_materialization_rechecks_pool_route_without_advancing_an_unrouted_temp
     assert_eq!(after.jobs[&cancelled].state, JobState::Cancelled);
     assert_eq!(after.jobs[&(after.next_number - 1)].state, JobState::Queued);
 }
+
+mod console;

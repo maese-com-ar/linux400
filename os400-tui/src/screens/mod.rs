@@ -15,6 +15,7 @@ pub mod object_authority;
 pub mod object_browser;
 pub mod object_detail;
 pub mod pdm_browser;
+mod pool_console;
 pub mod power_down;
 pub mod ptf_maintenance;
 mod retention_plan;

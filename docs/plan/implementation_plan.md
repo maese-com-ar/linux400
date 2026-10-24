@@ -266,6 +266,15 @@ Las entradas y responsables de cada fase son los de la tabla anterior. Las prueb
 
 ### F05 — Trabajos, mensajes, colas y salida
 
+D05CY (24/10/2026) cierra [consola lógica de pools y revisión conjunta](../architecture/D05CY-pool-console-reconciliation.md):
+WRKPOOL/F4/menú, caps/rutas/generaciones, autoridad actual y review de ambos stores.
+Retiro explícito sólo de LaunchError sin proceso coincidente; incertidumbre retenida.
+63Rust/12nuevos,Clippy core/TUI/formato/checkTUI PASS; fixtures, no ejecución física.
+require_physical_backend sigue bloqueando antes de claim; no es recuperación general.
+El documento consolida huecos de desarrollo originales versus aceptación, para
+cambiar de frente después de este cierre lógico sin declarar F05 completo.
+
+
 D05CX (24/10/2026) conecta [pools persistentes al batch autenticado](../architecture/D05CX-persistent-authenticated-pools.md):
 store v1, admisión/cursor antes de secuencia, asociación de worker y settlement
 con recibo del owner.22Rust/10nuevos,Clippy/rustfmt/checkTUI PASS; fixtures de
