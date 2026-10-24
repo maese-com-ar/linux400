@@ -18,7 +18,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 90;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 91;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -1010,8 +1010,8 @@ const fn cobol_module_parameters() -> [CommandParameter; CBL_BASE_PARAMS.len() +
     result
 }
 const CBLMOD_PARAMS: [CommandParameter; CBL_BASE_PARAMS.len() + 1] = cobol_module_parameters();
-const fn cobol_program_parameters() -> [CommandParameter; CBL_BASE_PARAMS.len() + 1] {
-    let mut result = [CBL_BASE_PARAMS[0]; CBL_BASE_PARAMS.len() + 1];
+const fn cobol_program_parameters() -> [CommandParameter; CBL_BASE_PARAMS.len() + 2] {
+    let mut result = [CBL_BASE_PARAMS[0]; CBL_BASE_PARAMS.len() + 2];
     let mut i = 0;
     while i < CBL_BASE_PARAMS.len() {
         result[i] = CBL_BASE_PARAMS[i];
@@ -1024,9 +1024,16 @@ const fn cobol_program_parameters() -> [CommandParameter; CBL_BASE_PARAMS.len() 
         values: "1..8 explicit LIB/MODULE C, CL or native COBOL dependencies; COBOL main required",
         default: "",
     };
+    result[i + 1] = CommandParameter {
+        name: "SQLPREFIX",
+        type_: "CHAR",
+        required: false,
+        values: "*NONE or explicit COBSQL2 free prefix; inherited authenticated job SQL, no includes/modules",
+        default: "*NONE",
+    };
     result
 }
-const CBLPGM_PARAMS: [CommandParameter; CBL_BASE_PARAMS.len() + 1] = cobol_program_parameters();
+const CBLPGM_PARAMS: [CommandParameter; CBL_BASE_PARAMS.len() + 2] = cobol_program_parameters();
 const MENU_PARAMS: &[CommandParameter] = &[CommandParameter {
     name: "MENU",
     type_: "NAME",

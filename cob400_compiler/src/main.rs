@@ -25,8 +25,8 @@ struct Args {
     /// Emit a non-executable native COBOL relocatable instead of a program.
     #[arg(long, conflicts_with = "link")]
     module: bool,
-    /// Precompile the existing COBSQL2 free subset; requires --module and a borrowed context caller.
-    #[arg(long, requires = "module")]
+    /// Precompile COBSQL2 free source; programs borrow the authenticated job SQL context.
+    #[arg(long)]
     sql_prefix: Option<String>,
     /// Additional COBOL sources or native object files to link.
     #[arg(long)]
@@ -61,15 +61,14 @@ fn runtime_library() -> Result<PathBuf, String> {
 fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(prefix) = &args.sql_prefix {
         l400::compiler::cobol_sql::validate_prefix(prefix).map_err(std::io::Error::other)?;
-        if !args.module
-            || !matches!(args.source_format, Format::Free)
+        if !matches!(args.source_format, Format::Free)
             || !args.include.is_empty()
             || !args.link.is_empty()
         {
-            return Err("COBSQL2 requires --module, free source, no includes or links; installed SQL program adapter is not implemented".into());
+            return Err("COBSQL2 requires free source, no includes or links; native context is supplied by its caller/job".into());
         }
         if !l400::compiler::artifact_only_requested() {
-            return Err("COBSQL2 module metadata belongs to the authenticated source worker; standalone SQL compilation requires artifact-only mode".into());
+            return Err("COBSQL2 metadata belongs to the authenticated source worker; standalone SQL compilation requires artifact-only mode".into());
         }
     }
     // Compile and catalog in a private directory on the destination filesystem.
@@ -101,7 +100,7 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         };
         let output = l400_rpg_frontend::native_cobol::compile_module(
             l400_rpg_frontend::native_cobol::Options {
-                prefix,
+                prefix: prefix.clone(),
                 source: input.clone(),
                 output: temporary.path().join("sql"),
                 cobc: tool("COBC", "cobc")?,
@@ -110,7 +109,41 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
                 nm: tool("NM", "nm")?,
             },
         )?;
-        std::fs::rename(output, &executable)?;
+        if args.module {
+            std::fs::rename(output, &executable)?;
+        } else {
+            let source = std::fs::read_to_string(
+                output
+                    .parent()
+                    .ok_or("Missing producer directory")?
+                    .join("source.cob"),
+            )?;
+            let main = l400_rpg_frontend::native_cobol::program_main(&source, &prefix);
+            let main = main?;
+            let main_path = temporary.path().join("entry.c");
+            std::fs::write(&main_path, main)?;
+            let mut cc = std::process::Command::new(tool("CC", "cc")?);
+            cc.args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic"])
+                .arg(&main_path)
+                .arg(&output)
+                .arg(runtime_library()?);
+            if let Some(i) = std::env::var_os("L400_COBOL_INCLUDEDIR") {
+                cc.arg("-I").arg(i);
+            }
+            if let Some(d) = std::env::var_os("L400_COBOL_LIBDIR") {
+                cc.arg("-L").arg(d);
+            }
+            if !cc
+                .args(["-lcob", "-ldl", "-lpthread", "-lm", "-o"])
+                .arg(&executable)
+                .status()?
+                .success()
+            {
+                return Err(
+                    "COBSQL2 program link failed; runtime must provide l400_cobsql_run_v1".into(),
+                );
+            }
+        }
     } else {
         let mut command =
             std::process::Command::new(std::env::var_os("COBC").unwrap_or("cobc".into()));

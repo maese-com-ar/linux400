@@ -4,6 +4,7 @@ resolver = "2"
 # Standalone source/model tools retain their own test graphs without the service.
 exclude = [
     "source_tools",
+    "sql_session",
     "rpg_frontend",
     "format_file",
     "format_bindings",

@@ -246,3 +246,22 @@ pub fn compile_module(options: Options) -> Result<PathBuf, Box<dyn std::error::E
     )?;
     Ok(output.join("module.o"))
 }
+
+/// Main for the existing ABI1 COBSQL2 entry. It borrows the inherited job channel;
+/// it does not accept an endpoint, credentials, parameters or a substitute driver.
+pub fn program_main(source: &str, prefix: &str) -> Result<String, crate::Diagnostic> {
+    use std::fmt::Write;
+    let p = CobolSqlProgram::precompile(source, prefix)?;
+    let entry = p.c_entry_symbol()?;
+    let mut out = p.c_header()?;
+    out.push_str("\n#include <stddef.h>\n#include <stdio.h>\n#include <libcob.h>\nextern int l400_cobsql_run_v1(const uint8_t*,size_t,const uint8_t*,size_t,int (*)(const l400_cobsql_context_v1 **));\nextern void l400_clear_status(void);\nextern void l400_set_status_cpf(const char*);\nextern uint32_t l400_finish_program(void);\nstatic const uint8_t l400_source[]={");
+    for b in source.bytes() {
+        write!(out, "{b},").unwrap();
+    }
+    out.push_str("};\nstatic const uint8_t l400_prefix[]={");
+    for b in prefix.bytes() {
+        write!(out, "{b},").unwrap();
+    }
+    writeln!(out,"}};\nint main(int argc,char **argv){{\n l400_clear_status();\n if(argc!=1){{fputs(\"COBSQL2 entry does not declare CALL parameters\\n\",stderr);l400_set_status_cpf(\"CPF0006\");return (int)l400_finish_program();}}\n cob_init(argc,argv);\n int result=l400_cobsql_run_v1(l400_source,sizeof(l400_source),l400_prefix,sizeof(l400_prefix),{entry});\n uint32_t status=l400_finish_program();\n return result!=0?result:(int)status;\n}}").unwrap();
+    Ok(out)
+}

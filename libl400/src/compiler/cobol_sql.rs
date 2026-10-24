@@ -22,8 +22,8 @@ pub fn options(command: &str, fields: &BTreeMap<String, String>) -> Result<Optio
     let Some(p) = fields.get("SQLPREFIX") else {
         return Ok(None);
     };
-    if command != "CRTCBLMOD" {
-        return Err("SQLPREFIX applies only to CRTCBLMOD; the installed COBOL SQL program/session adapter is not implemented".into());
+    if !matches!(command, "CRTCBLMOD" | "CRTCBLPGM") {
+        return Err("SQLPREFIX applies only to CRTCBLMOD/CRTCBLPGM".into());
     }
     if p == "*NONE" {
         return Ok(None);
@@ -32,11 +32,12 @@ pub fn options(command: &str, fields: &BTreeMap<String, String>) -> Result<Optio
     if fields
         .get("SRCFMT")
         .is_some_and(|f| !f.eq_ignore_ascii_case("*FREE"))
-        || ["INCSRCFILE", "INCSRCMBR", "ENTRY", "PGM"]
+        || (command == "CRTCBLPGM" && fields.contains_key("MODULE"))
+        || ["INCSRCFILE", "INCSRCMBR", "ENTRY"]
             .iter()
             .any(|k| fields.contains_key(*k))
     {
-        return Err("COBSQL2 requires free source, no includes/entry/program binding".into());
+        return Err("COBSQL2 requires free source, no includes/entry/static module binding".into());
     }
     Ok(Some(p.clone()))
 }
@@ -53,14 +54,14 @@ pub fn arguments(prefix: Option<&str>) -> Result<Vec<OsString>, String> {
 mod tests {
     use super::*;
     #[test]
-    fn cobsql2_transport_is_explicit_and_module_only() {
+    fn cobsql2_transport_is_explicit_for_programs_and_modules() {
         let mut f = BTreeMap::from([("SQLPREFIX".into(), "CSQL".into())]);
         assert_eq!(options("CRTCBLMOD", &f).unwrap(), Some("CSQL".into()));
         assert_eq!(
             arguments(Some("C-SQL")).unwrap(),
             vec![OsString::from("--sql-prefix"), "C-SQL".into()]
         );
-        for c in ["CRTCBLPGM", "CRTPGM", "CRTRPGPGM"] {
+        for c in ["CRTPGM", "CRTRPGPGM"] {
             assert!(options(c, &f).is_err());
         }
         for (k, v) in [
@@ -68,12 +69,15 @@ mod tests {
             ("INCSRCFILE", "L/S"),
             ("INCSRCMBR", "M"),
             ("ENTRY", "X"),
-            ("PGM", "L/P"),
         ] {
             f.insert(k.into(), v.into());
             assert!(options("CRTCBLMOD", &f).is_err());
             f.remove(k);
         }
+        assert!(options("CRTCBLPGM", &f).unwrap().is_some());
+        f.insert("MODULE".into(), "L/M".into());
+        assert!(options("CRTCBLPGM", &f).is_err());
+        f.remove("MODULE");
         f.insert("SQLPREFIX".into(), "*NONE".into());
         assert_eq!(options("CRTCBLMOD", &f).unwrap(), None);
         assert!(options("CRTCBLPGM", &BTreeMap::new()).unwrap().is_none());

@@ -20,7 +20,7 @@ fn sql_program_fixed_include_and_bad_namespace_fail_before_any_output() {
     )
     .unwrap();
     for extra in [
-        vec!["--sql-prefix", "CPROD"],
+        vec!["--sql-prefix", "L400"],
         vec![
             "--module",
             "--sql-prefix",

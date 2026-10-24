@@ -193,6 +193,146 @@ impl JobConnection {
     }
 }
 
+// Project SELECT columns to text using generated aliases. Host values remain
+// extended-protocol parameters. This avoids lossy Rust numeric/JSON conversion.
+fn text_projection(sql: &str, columns: usize) -> String {
+    let aliases = (0..columns)
+        .map(|i| format!("l400_c{i}"))
+        .collect::<Vec<_>>();
+    format!(
+        "SELECT {} FROM (\n{sql}\n) AS l400_result({})",
+        aliases
+            .iter()
+            .map(|a| format!("l400_result.{a}::text"))
+            .collect::<Vec<_>>()
+            .join(","),
+        aliases.join(",")
+    )
+}
+impl JobConnection {
+    pub(super) fn is_usable(&self) -> bool {
+        !self.failed.get()
+    }
+    pub(super) fn embedded_execute(
+        &mut self,
+        q: &crate::embedded_sql::wire::Query,
+    ) -> Result<crate::embedded_sql::wire::Reply> {
+        use crate::embedded_sql::wire::Reply;
+        let parameters = q
+            .parameters
+            .iter()
+            .map(|p| p as &(dyn ToSql + Sync))
+            .collect::<Vec<_>>();
+        if !q.rows {
+            return self
+                .execute(&q.sql, &parameters)
+                .map(|affected_rows| Reply::Command { affected_rows });
+        }
+        let columns =
+            self.run(|c| Box::pin(async { Ok(c.prepare(&q.sql).await?.columns().len()) }))?;
+        if columns != q.columns || columns == 0 || columns > q.bounds.columns {
+            return Err(super::Error::EmbeddedSql(
+                crate::embedded_sql::wire::Fault::local(
+                    "07002",
+                    "SELECT output width differs from host contract; statement not executed",
+                ),
+            ));
+        }
+        self.embedded_rows(
+            &text_projection(&q.sql, columns),
+            &parameters,
+            columns,
+            &q.bounds,
+        )
+    }
+    pub(super) fn embedded_open(
+        &mut self,
+        name: &str,
+        q: &crate::embedded_sql::wire::Query,
+    ) -> Result<usize> {
+        let columns =
+            self.run(|c| Box::pin(async { Ok(c.prepare(&q.sql).await?.columns().len()) }))?;
+        if columns == 0 || columns > q.bounds.columns {
+            return Err(super::Error::EmbeddedSql(
+                crate::embedded_sql::wire::Fault::local(
+                    "07002",
+                    "Cursor output width exceeds host contract; cursor not opened",
+                ),
+            ));
+        }
+        let sql = format!(
+            "DECLARE \"{name}\" NO SCROLL CURSOR WITHOUT HOLD FOR {}",
+            text_projection(&q.sql, columns)
+        );
+        let parameters = q
+            .parameters
+            .iter()
+            .map(|p| p as &(dyn ToSql + Sync))
+            .collect::<Vec<_>>();
+        self.execute(&sql, &parameters)?;
+        Ok(columns)
+    }
+    pub(super) fn embedded_fetch(
+        &mut self,
+        name: &str,
+        columns: usize,
+        b: &crate::embedded_sql::wire::Bounds,
+    ) -> Result<crate::embedded_sql::wire::Reply> {
+        self.embedded_rows(&format!("FETCH NEXT FROM \"{name}\""), &[], columns, b)
+    }
+    fn embedded_rows(
+        &mut self,
+        sql: &str,
+        parameters: &[&(dyn ToSql + Sync)],
+        columns: usize,
+        b: &crate::embedded_sql::wire::Bounds,
+    ) -> Result<crate::embedded_sql::wire::Reply> {
+        let result = self.run(|c| {
+            Box::pin(async move {
+                let stream = c.query_raw(sql, parameters.iter().copied()).await?;
+                futures_util::pin_mut!(stream);
+                let mut rows = Vec::new();
+                let mut bytes = 0;
+                while let Some(row) = stream.next().await {
+                    let row = row?;
+                    if row.len() != columns || rows.len() >= 1000 {
+                        return Err(invalid("Embedded SQL result bound exceeded"));
+                    }
+                    let mut values = Vec::new();
+                    for i in 0..columns {
+                        let size = row.try_get::<_, Option<ColumnSize>>(i)?.map_or(0, |s| s.0);
+                        bytes += size;
+                        if size > b.cell_bytes || bytes > b.result_bytes {
+                            return Err(invalid("Embedded SQL result bound exceeded"));
+                        }
+                        values.push(row.try_get::<_, Option<String>>(i)?);
+                    }
+                    rows.push(values);
+                }
+                Ok(crate::embedded_sql::wire::Reply::Rows { columns, rows })
+            })
+        });
+        // Existing connection-stop mechanism, no replay or implicit transaction control.
+        if matches!(&result,Err(super::Error::Invalid(m)) if m.starts_with("Embedded SQL result bound"))
+        {
+            self.cancel_and_close();
+        }
+        result
+    }
+}
+#[cfg(test)]
+mod embedded_projection_tests {
+    use super::*;
+    #[test]
+    fn text_projection_uses_positions_and_never_inlines_host_parameters() {
+        let q = "SELECT ($1::text)::numeric, $2::text -- comment";
+        let out = text_projection(q, 2);
+        assert!(out.contains(q));
+        assert!(out.ends_with("\n) AS l400_result(l400_c0,l400_c1)"));
+        assert!(out.starts_with("SELECT l400_result.l400_c0::text,l400_result.l400_c1::text"));
+    }
+}
+
 impl Drop for JobConnection {
     fn drop(&mut self) {
         self.cancel_and_close();

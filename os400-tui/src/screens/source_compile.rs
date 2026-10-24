@@ -330,7 +330,8 @@ mod sql_tests {
             let (n, f) = fields(s).unwrap();
             assert!(validate_options(&n, &f).is_err());
         }
-        assert!(fields("CRTCBLPGM SQLPREFIX(CSQL)").is_err());
+        let (n, f) = fields("CRTCBLPGM SQLPREFIX(CSQL)").unwrap();
+        validate_options(&n, &f).unwrap();
         assert!(command("QGPL", "S", "M", "SQLCBL").is_none());
     }
 }

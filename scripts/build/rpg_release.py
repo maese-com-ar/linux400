@@ -97,7 +97,7 @@ def source_inputs(source):
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip()
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError("Verified source commit required")
-    roots = ("libl400/", "l400-ebpf-common/", "rpg_frontend/", "source_tools/", "format_file/", "format_bindings/", "dspf_compiler/", "prtf_compiler/")
+    roots = ("libl400/", "sql_session/", "l400-ebpf-common/", "rpg_frontend/", "source_tools/", "format_file/", "format_bindings/", "dspf_compiler/", "prtf_compiler/")
     files = subprocess.check_output(["git", "ls-files"], cwd=source, text=True).splitlines()
     workspace = tomllib.loads((source / "Cargo.toml").read_text())["workspace"]
     manifests = {"Cargo.toml", "Cargo.lock", *(m + "/Cargo.toml" for m in workspace["members"])}
@@ -127,7 +127,7 @@ def build(args, report):
     environment.update(RUSTC=str(rustc), CARGO_TARGET_DIR=str(destination / "cargo"), CARGO_INCREMENTAL="0", RUSTFLAGS="-C debuginfo=0")
     common = [str(cargo), "build", "--locked", "--offline", "--release", "--message-format=json-render-diagnostics",
               "--config", 'profile.release.panic="abort"']
-    builds = [("runtime", ["-p", "l400", "--lib"]), ("frontend", ["--manifest-path", "rpg_frontend/Cargo.toml", "--lib"]),
+    builds = [("runtime", ["-p", "l400", "--lib"]), ("frontend", ["-p", "l400-rpg-frontend", "--lib"]),
               ("producer", ["--manifest-path", "source_tools/Cargo.toml", "--lib", "--bin", "rpg400c"])]
     artifacts, logs = {}, {}
     for role, options in builds:

@@ -127,6 +127,29 @@ fn execute_command(
         .map_err(|e| e.to_string())
 }
 
+/// Borrow only the process's existing inherited channel, sharing the command mutex.
+/// Socket fallback and replacing a previously initialized context are forbidden.
+pub(crate) fn execute_inherited_command(
+    fd: &std::ffi::OsStr,
+    command: &str,
+    arguments: &[String],
+) -> Result<crate::service::Response, String> {
+    let session = COMMAND_SESSION
+        .get_or_init(|| std::sync::Mutex::new(crate::service::RuntimeSession::inherited_only()));
+    let mut session = session.lock().map_err(|_| "Command session unavailable")?;
+    let session = session
+        .as_mut()
+        .ok_or("Inherited job context unavailable")?;
+    if !session.matches_inherited(fd) {
+        return Err(
+            "Command session is not the supplied inherited job channel; no fallback".into(),
+        );
+    }
+    session
+        .structured(command, arguments)
+        .map_err(|e| e.to_string())
+}
+
 /// Execute keyword parameters through the process's persistent runtime session.
 /// Values are quoted by the runtime; they cannot introduce another parameter.
 ///

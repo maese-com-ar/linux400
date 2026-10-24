@@ -12,6 +12,8 @@ default = []
 berkeleydb = []
 
 [dependencies]
+l400-sql-session = { path = "../sql_session" }
+l400-rpg-frontend = { path = "../rpg_frontend" }
 xattr = "1.6.1"
 thiserror = "2.0.21"
 l400-ebpf-common = { path = "../l400-ebpf-common" }

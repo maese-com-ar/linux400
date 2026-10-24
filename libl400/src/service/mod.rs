@@ -980,7 +980,34 @@ impl Session {
                     raw = fields["SQL"].clone();
                     command = "STRSQL".into();
                 }
-                _ => return Response::status("CPF0006", "RUNSQL requires SQL(statement)"),
+                Ok(fields)
+                    if fields.len() == 1 && fields.contains_key("BIND") && request.structured =>
+                {
+                    let result = (|| {
+                        let input: crate::embedded_sql::wire::Request =
+                            crate::embedded_sql::wire::decode(&fields["BIND"])
+                                .map_err(|e| invalid(e.message))?;
+                        let library = self.context.current_library.clone();
+                        let database = self.database.as_mut().ok_or_else(|| {
+                            invalid("Parameterized job SQL requires the configured data backend")
+                        })?;
+                        let reply = database.embedded_exchange(input, &library);
+                        crate::embedded_sql::wire::encode(&reply).map_err(|e| invalid(e.message))
+                    })();
+                    return Response {
+                        session: Some(self.info()),
+                        ..match result {
+                            Ok(payload) => Response::status("CPF0000", payload),
+                            Err(e) => Response::status("CPF0001", e),
+                        }
+                    };
+                }
+                _ => {
+                    return Response::status(
+                        "CPF0006",
+                        "RUNSQL requires SQL(statement) or structured BIND(payload)",
+                    );
+                }
             }
         }
         if command == "DLTMSGQ" {

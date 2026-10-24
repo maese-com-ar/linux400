@@ -18,6 +18,7 @@ pub mod data_commands;
 pub mod db;
 pub mod dds;
 pub mod dtaq;
+pub mod embedded_sql;
 pub mod ffi;
 pub mod ffi_commands;
 mod ffi_result;

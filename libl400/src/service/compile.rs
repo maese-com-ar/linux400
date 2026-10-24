@@ -357,7 +357,9 @@ impl Toolchain {
                 .as_mut()
                 .ok_or_else(|| invalid("Missing COBSQL2 source provenance"))?
                 .push_str(&format!(
-                    "module_sql_profile=COBSQL2\nmodule_sql_prefix={prefix}\n"
+                    "{}_sql_profile=COBSQL2\n{}_sql_prefix={prefix}\n",
+                    if module_output { "module" } else { "program" },
+                    if module_output { "module" } else { "program" }
                 ));
         }
         let listing = match fields

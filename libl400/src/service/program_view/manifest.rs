@@ -112,6 +112,24 @@ pub(super) fn parse(text: &str, actual_size: u64, actual_sha: &str) -> io::Resul
             ]));
         }
     }
+    match (
+        fields.remove("program_sql_profile"),
+        fields.remove("program_sql_prefix"),
+    ) {
+        (None, None) => (),
+        (Some("COBSQL2"), Some(prefix))
+            if toolchain == "cob400c"
+                && sources.len() == 1
+                && !fields.contains_key("binding_version") =>
+        {
+            compiler::cobol_sql::validate_prefix(prefix).map_err(invalid)?;
+        }
+        _ => {
+            return Err(invalid(
+                "Incomplete/unsupported COBSQL2 program source record",
+            ));
+        }
+    }
     let mut modules = Vec::new();
     let mut references = BTreeSet::new();
     let mut identities = BTreeSet::new();
@@ -280,5 +298,35 @@ mod tests {
         assert!(parse(&base(), 65, &sha).is_err());
         assert!(parse(&base(), 64, &"b".repeat(64)).is_err());
         assert!(parse(&"x".repeat(8193), 64, &sha).is_err());
+    }
+}
+
+#[cfg(test)]
+mod sql_program_tests {
+    use super::*;
+    fn fixture() -> String {
+        format!(
+            "manifest_version=1\ntoolchain=cob400c\ntoolchain_version=0.2.0\nsize=64\nchecksum={}\nsource=L/S(M)\ninputs_version=1\ninput_count=1\ninput_0_source=L/S(M)\ninput_0_file_id=id\ninput_0_sha256={}\nprogram_sql_profile=COBSQL2\nprogram_sql_prefix=CPROD\n",
+            "a".repeat(64),
+            "b".repeat(64)
+        )
+    }
+    #[test]
+    fn cobsql2_program_requires_complete_source_bound_profile_record() {
+        let s = fixture();
+        assert!(parse(&s, 64, &"a".repeat(64)).is_ok());
+        for (a, b) in [
+            ("program_sql_prefix=CPROD\n", ""),
+            ("program_sql_profile=COBSQL2\n", ""),
+            ("COBSQL2", "COBSQL1"),
+            ("toolchain=cob400c", "toolchain=c400c"),
+            ("CPROD", "L400"),
+            ("input_count=1", "input_count=0"),
+        ] {
+            assert!(
+                parse(&s.replacen(a, b, 1), 64, &"a".repeat(64)).is_err(),
+                "{a}"
+            );
+        }
     }
 }

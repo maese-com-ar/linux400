@@ -1,0 +1,13 @@
+//! Parameterized SQL over the existing authenticated job channel. No connection setup.
+mod driver;
+mod entry;
+mod server;
+pub mod wire;
+pub use driver::{InheritedJob, JobDriver, Transport};
+pub use entry::{Context, Entry, run_with_transport};
+pub use l400_rpg_frontend::cobol_sql::CobolSqlProgram;
+pub use l400_sql_session as session;
+pub use server::{Backend, Server};
+
+#[cfg(test)]
+mod tests;

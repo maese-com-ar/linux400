@@ -16,6 +16,7 @@ enum State {
 pub struct RuntimeSession {
     socket: PathBuf,
     state: State,
+    inherited_descriptor: Option<String>,
 }
 
 impl RuntimeSession {
@@ -23,6 +24,7 @@ impl RuntimeSession {
         Self {
             socket: socket.into(),
             state: State::New,
+            inherited_descriptor: None,
         }
     }
 
@@ -31,11 +33,25 @@ impl RuntimeSession {
             return Some(Self {
                 socket: "<inherited job channel>".into(),
                 state: State::Inherited(fd.to_string_lossy().into_owned()),
+                inherited_descriptor: Some(fd.to_string_lossy().into_owned()),
             });
         }
         std::env::var_os("L400_RUNTIME_SOCKET").map(Self::new)
     }
 
+    pub(crate) fn inherited_only() -> Option<Self> {
+        let descriptor = std::env::var_os("L400_RUNTIME_FD")?
+            .to_string_lossy()
+            .into_owned();
+        Some(Self {
+            socket: "<inherited job channel>".into(),
+            state: State::Inherited(descriptor.clone()),
+            inherited_descriptor: Some(descriptor),
+        })
+    }
+    pub(crate) fn matches_inherited(&self, fd: &std::ffi::OsStr) -> bool {
+        self.inherited_descriptor.as_deref() == Some(fd.to_string_lossy().as_ref())
+    }
     pub fn socket(&self) -> &Path {
         &self.socket
     }
@@ -145,6 +161,7 @@ mod tests {
         let mut session = RuntimeSession {
             socket: "/must-not-connect".into(),
             state: State::Inherited(fd.to_string()),
+            inherited_descriptor: Some(fd.to_string()),
         };
         assert_eq!(
             session.command("SESSION", &[]).unwrap().message,
@@ -161,6 +178,7 @@ mod tests {
             let mut session = RuntimeSession {
                 socket: "/must-not-connect".into(),
                 state: State::Inherited(value.into()),
+                inherited_descriptor: Some(value.into()),
             };
             assert!(session.command("SESSION", &[]).is_err());
             assert!(matches!(session.state, State::Closed));
@@ -169,5 +187,22 @@ mod tests {
         assert!(Client::inherited(file.as_raw_fd()).is_err());
         let (datagram, _) = std::os::unix::net::UnixDatagram::pair().unwrap();
         assert!(Client::inherited(datagram.as_raw_fd()).is_err());
+    }
+}
+
+#[cfg(test)]
+mod provenance_tests {
+    use super::*;
+    #[test]
+    fn socket_context_never_adopts_an_inherited_descriptor_by_string_or_env() {
+        let ordinary = RuntimeSession::new("<inherited job channel>");
+        assert!(!ordinary.matches_inherited(std::ffi::OsStr::new("7")));
+        let inherited = RuntimeSession {
+            socket: "<inherited job channel>".into(),
+            state: State::Closed,
+            inherited_descriptor: Some("7".into()),
+        };
+        assert!(inherited.matches_inherited(std::ffi::OsStr::new("7")));
+        assert!(!inherited.matches_inherited(std::ffi::OsStr::new("8")));
     }
 }

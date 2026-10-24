@@ -38,6 +38,40 @@ class ReleaseGateContracts(unittest.TestCase):
             with self.assertRaises(ValueError):
                 REL.artifact(text, "probe", None)
 
+    def test_runtime_source_inventory_includes_sql_session_and_rejects_changes(self):
+        # Existing release constructor now consumes this crate through libl400.
+        # Git reads are a fixed snapshot fixture; selection/hash checking is real.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            snapshot = {
+                "Cargo.toml": b'[workspace]\nmembers=["libl400"]\nexclude=["sql_session"]\n',
+                "Cargo.lock": b"fixture registry pins\n",
+                "libl400/Cargo.toml": b"fixture manifest\n",
+                "libl400/src/lib.rs": b"pub mod embedded_sql;\n",
+                "sql_session/Cargo.toml": b"fixture SQL session manifest\n",
+                "sql_session/Cargo.lock": b"fixture SQL session pins\n",
+                "sql_session/src/lib.rs": b"pub trait Driver {}\n",
+            }
+            for name, data in snapshot.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+            commit = "1" * 40
+            def git(argv, **kwargs):
+                if argv[1:] == ["rev-parse", "HEAD"]:
+                    return commit + "\n"
+                if argv[1:] == ["ls-files"]:
+                    return "\n".join(snapshot) + "\n"
+                self.assertEqual(argv[:2], ["git", "show"])
+                return snapshot[argv[2].split(":", 1)[1]]
+            with mock.patch.object(REL.subprocess, "check_output", side_effect=git):
+                _, inputs = REL.source_inputs(root)
+                self.assertEqual(inputs["sql_session/src/lib.rs"], PKG.digest(snapshot["sql_session/src/lib.rs"]))
+                self.assertIn("sql_session/Cargo.lock", inputs)
+                (root / "sql_session/src/lib.rs").write_text("changed SQL driver\n")
+                with self.assertRaisesRegex(ValueError, "Build input differs"):
+                    REL.source_inputs(root)
+
     def receipt_fixture(self, directory):
         manifest = {"source_commit": "a" * 40, "rustc": {"host": "x86_64-unknown-linux-musl", "sha256": "b" * 64},
                     "files": {"bin/rpg400c": {"sha256": "1" * 64, "bytes": 64},

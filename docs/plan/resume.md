@@ -1,5 +1,12 @@
 ## D07CU — productor COBOL SQL nativo,24/10/2026
 
+[D07CW](../architecture/D07CW-cobol-authenticated-job-sql.md) implementa el adaptador SQL
+parametrizado al canal heredado del job y la entrada/contexto del programa COBSQL2.
+cob400c y CRTCBLPGM/F4 ya transportan SQLPREFIX y enlazan un programa final.
+Pruebas del driver en proceso y COBOL nativo con transporte en memoria; no motor
+SQL real ni aceptación instalada/Db2. Es código desarrollado, con aceptación
+real todavía pendiente; F09 y sus cinco archivos permanecen excluidos.
+
 [D07CV](../architecture/D07CV-cobol-sql-module-integration.md) integra el productor COBSQL2
 en cob400c, el transporte/registro del worker CRTCBLMOD y la selección explícita
 Ctrl+F4 en PDM/SEU. Compone un módulo ET_REL con su puente y contexto ABI1;

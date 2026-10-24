@@ -27,6 +27,7 @@ mod temporal;
 pub(crate) use copy::CopyTarget;
 pub mod commands;
 mod connection;
+mod embedded_sql;
 
 const CATALOG_VERSION: i32 = 7;
 const OWNER_LOCK: i64 = 0x4c34303044415441;
@@ -34,6 +35,8 @@ pub const FIRST_MEMBER: &str = "PF_MEMBER";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("Native SQL request failed: {0:?}")]
+    EmbeddedSql(crate::embedded_sql::wire::Fault),
     #[error("{0}")]
     Invalid(String),
     #[error("Database operation failed: {0}")]
@@ -374,6 +377,7 @@ impl Database {
             pid,
             cursors: HashMap::new(),
             overrides: overrides::Overrides::default(),
+            embedded: crate::embedded_sql::Server::default(),
         })
     }
 
@@ -438,6 +442,7 @@ pub struct Job {
     pid: i32,
     cursors: HashMap<String, records::Cursor>,
     overrides: overrides::Overrides,
+    embedded: crate::embedded_sql::Server,
 }
 
 impl Job {
