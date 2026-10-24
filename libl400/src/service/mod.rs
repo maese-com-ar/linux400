@@ -1060,9 +1060,21 @@ impl Session {
             }
             let result = crate::context::with_context(&self.context, || {
                 if message_file::handles(&command) {
-                    message_file::execute(self.database.as_mut(), &command, &raw)
+                    message_file::execute(
+                        self.database
+                            .as_ref()
+                            .map(|job| job as &dyn crate::data::CatalogLookup),
+                        &command,
+                        &raw,
+                    )
                 } else {
-                    data_area::execute(self.database.as_mut(), &command, &raw)
+                    data_area::execute(
+                        self.database
+                            .as_ref()
+                            .map(|job| job as &dyn crate::data::CatalogLookup),
+                        &command,
+                        &raw,
+                    )
                 }
             });
             return match result {
@@ -1107,7 +1119,13 @@ impl Session {
                 };
             }
             let result = crate::context::with_context(&self.context, || {
-                source::execute(self.database.as_mut(), &command, &raw)
+                source::execute(
+                    self.database
+                        .as_ref()
+                        .map(|job| job as &dyn crate::data::CatalogLookup),
+                    &command,
+                    &raw,
+                )
             });
             let mut response = match result {
                 Ok(output) => Response {

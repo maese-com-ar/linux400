@@ -3,8 +3,8 @@ pub(in crate::service) mod catalog;
 use super::{CommandOutput, ResultTable};
 use crate::{
     auth::{L400Authority, L400Identity},
+    data::{CatalogLookup, Error, Result, require_name_available},
     object,
-    postgres::{Error, Job, Result},
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs, os::unix::fs::MetadataExt, path::Path};
@@ -147,7 +147,11 @@ fn library(path: &Path, authority: L400Authority) -> Result<()> {
 pub(super) fn handles(command: &str) -> bool {
     matches!(command, "CRTMSGF" | "ADDMSGD" | "DSPMSGD")
 }
-pub(super) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result<CommandOutput> {
+pub(super) fn execute(
+    job: Option<&dyn CatalogLookup>,
+    command: &str,
+    raw: &str,
+) -> Result<CommandOutput> {
     let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
     let allowed: &[&str] = match command {
         "CRTMSGF" => &["MSGF", "TEXT"],
@@ -182,9 +186,7 @@ pub(super) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result
                 .file_name()
                 .and_then(|s| s.to_str())
                 .ok_or_else(|| invalid("Missing name"))?;
-            if job.contains_file(lib, name)? {
-                return Err(invalid("Name occupied by database file"));
-            }
+            require_name_available(Some(job), lib, name)?;
         }
         super::filesystem::create_message_file(&root, &path, text, &Catalog::empty().encode()?)?;
         return Ok("Message file created".to_string().into());

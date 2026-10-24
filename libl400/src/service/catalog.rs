@@ -2,7 +2,10 @@
 use super::{CommandOutput, ResultTable};
 use crate::auth::{L400Authority, L400Identity, check_authority_for_identity};
 use crate::object;
-use crate::postgres::{Error, Job, Result};
+use crate::{
+    data::{Error, Result},
+    postgres::Job,
+};
 use std::collections::BTreeMap;
 
 pub(crate) const COLUMNS: &[&str] = &[

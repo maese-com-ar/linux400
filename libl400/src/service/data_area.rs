@@ -5,8 +5,8 @@ mod decimal;
 use super::{CommandOutput, ResultTable};
 use crate::{
     auth::{L400Authority, L400Identity},
+    data::{CatalogLookup, Error, Result, require_name_available},
     object,
-    postgres::{Error, Job, Result},
 };
 use std::{collections::BTreeMap, fs, path::Path};
 pub(super) const VALUE_ATTR: &str = "user.l400.data_area";
@@ -170,7 +170,11 @@ fn library(path: &Path, authority: L400Authority) -> Result<()> {
         authority,
     )
 }
-pub(super) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result<CommandOutput> {
+pub(super) fn execute(
+    job: Option<&dyn CatalogLookup>,
+    command: &str,
+    raw: &str,
+) -> Result<CommandOutput> {
     let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
     let allowed: &[&str] = match command {
         "CRTDTAARA" => &["DTAARA", "TYPE", "LEN", "VALUE", "TEXT"],
@@ -226,9 +230,7 @@ pub(super) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result
                 .file_name()
                 .and_then(|s| s.to_str())
                 .ok_or_else(|| invalid("Missing name"))?;
-            if job.contains_file(lib, name)? {
-                return Err(invalid("Name occupied by database file"));
-            }
+            require_name_available(Some(job), lib, name)?;
         }
         super::filesystem::create_data_area(&root, &path, text, &area.encode())?;
         return Ok("Data area created".to_string().into());

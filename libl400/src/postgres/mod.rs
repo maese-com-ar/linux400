@@ -33,33 +33,8 @@ const CATALOG_VERSION: i32 = 7;
 const OWNER_LOCK: i64 = 0x4c34303044415441;
 pub const FIRST_MEMBER: &str = "PF_MEMBER";
 
-#[derive(Debug, thiserror::Error)]
-pub enum Error {
-    #[error("Native SQL request failed: {0:?}")]
-    EmbeddedSql(crate::embedded_sql::wire::Fault),
-    #[error("{0}")]
-    Invalid(String),
-    #[error("Database operation failed: {0}")]
-    Database(#[from] ::postgres::Error),
-    #[error("I/O operation failed: {0}")]
-    Io(#[from] std::io::Error),
-    #[error("Catalog format error: {0}")]
-    Json(#[from] serde_json::Error),
-}
-pub type Result<T> = std::result::Result<T, Error>;
-pub type Values = BTreeMap<String, Option<String>>;
-
-impl Error {
-    pub fn detail(&self) -> String {
-        match self {
-            Self::Database(error) => error
-                .as_db_error()
-                .map(|db| format!("SQLSTATE({}) {}", db.code().code(), db.message()))
-                .unwrap_or_else(|| error.to_string()),
-            other => other.to_string(),
-        }
-    }
-}
+pub use crate::data::{Error, Field, FieldType, Result, Values};
+mod data_contracts;
 
 fn invalid(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
@@ -138,43 +113,6 @@ fn install_pf_interface(
         GRANT SELECT,INSERT,UPDATE,DELETE ON {physical},{}.{} TO {}",
         identifier(schema),identifier(&file.to_ascii_lowercase()),fields.iter().map(|field|identifier(&field.name.to_ascii_lowercase())).collect::<Vec<_>>().join(","),identifier(schema),identifier(&file.to_ascii_lowercase()),identifier(grantee)))?;
     Ok(())
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub enum FieldType {
-    Char(u32),
-    Decimal { precision: u16, scale: u16 },
-    Int64,
-    Date,
-    Time,
-    Timestamp,
-}
-
-impl FieldType {
-    fn sql(&self) -> Result<String> {
-        match self {
-            Self::Char(length) if (1..=1_048_576).contains(length) => {
-                Ok(format!("varchar({length})"))
-            }
-            Self::Decimal { precision, scale }
-                if (1..=63).contains(precision) && scale <= precision =>
-            {
-                Ok(format!("numeric({precision},{scale})"))
-            }
-            Self::Int64 => Ok("bigint".into()),
-            Self::Date => Ok("date".into()),
-            Self::Time => Ok("time(0) without time zone".into()),
-            Self::Timestamp => Ok("timestamp(6) without time zone".into()),
-            _ => Err(invalid("Invalid field precision, scale or length")),
-        }
-    }
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Field {
-    pub name: String,
-    pub kind: FieldType,
-    pub nullable: bool,
 }
 
 #[derive(Clone, Debug)]

@@ -1,5 +1,5 @@
 //! Fixed-column DDS data definitions. Unsupported constructs are diagnosed.
-use crate::postgres::{Field, FieldType};
+use crate::data::{Field, FieldType};
 use std::collections::BTreeMap;
 
 #[derive(Debug, thiserror::Error)]

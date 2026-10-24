@@ -2,8 +2,9 @@
 use super::{CommandOutput, ResultTable};
 use crate::{
     auth::{self, L400Authority, L400Identity},
+    data::{Error, Result},
     object,
-    postgres::{Error, Job, Result},
+    postgres::Job,
 };
 
 pub(crate) fn ensure(condition: bool, message: &str) -> Result<()> {

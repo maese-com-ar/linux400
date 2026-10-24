@@ -5,7 +5,7 @@ fn fault(error: Error, sent: bool) -> Fault {
     match error {
         Error::EmbeddedSql(fault) => fault,
         Error::Database(e) => {
-            let state = e.as_db_error().map(|d| d.code().code().to_string());
+            let state = e.diagnostic().map(|d| d.sqlstate.clone());
             let reported = state.is_some();
             Fault {
                 state,
@@ -19,8 +19,8 @@ fn fault(error: Error, sent: bool) -> Fault {
                 }
                 .into(),
                 message: e
-                    .as_db_error()
-                    .map(|d| d.message().to_string())
+                    .diagnostic()
+                    .map(|d| d.message.clone())
                     .unwrap_or_else(|| e.to_string())
                     .chars()
                     .take(2048)
@@ -119,6 +119,32 @@ impl Job {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn neutral_diagnostic_preserves_server_state_and_unknown_transport_effect() {
+        let reported = fault(
+            Error::Database(crate::data::BackendFailure::new(
+                "synthetic-contract-only",
+                std::io::Error::other("native cause"),
+                Some(crate::data::ServerDiagnostic {
+                    sqlstate: "23505".into(),
+                    message: "unique violation".into(),
+                }),
+            )),
+            true,
+        );
+        assert_eq!(reported.state.as_deref(), Some("23505"));
+        assert_eq!(reported.origin, "Backend");
+        assert_eq!(reported.effect, "ServerReported");
+        assert_eq!(reported.message, "unique violation");
+        for sent in [true, false] {
+            // Actual driver parse error, without opening a connection.
+            let native = "port=bad".parse::<::postgres::Config>().unwrap_err();
+            let error = fault(Error::from(native), sent);
+            assert!(error.state.is_none());
+            assert_eq!(error.origin, "Transport");
+            assert_eq!(error.effect, if sent { "Unknown" } else { "NotSent" });
+        }
+    }
     #[test]
     fn known_preflight_failure_is_not_reported_as_an_uncertain_dispatched_statement() {
         let e = fault(

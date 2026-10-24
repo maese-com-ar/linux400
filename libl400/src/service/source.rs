@@ -2,8 +2,8 @@
 use super::{CommandOutput, ResultTable};
 use crate::{
     auth::{L400Authority, L400Identity},
+    data::{CatalogLookup, Error, Result},
     object,
-    postgres::{Error, Job, Result},
 };
 pub(super) mod catalog;
 pub(super) mod records;
@@ -245,7 +245,11 @@ fn state(value: Snapshot) -> CommandOutput {
         .join("\n");
     out
 }
-pub(crate) fn execute(job: Option<&mut Job>, command: &str, raw: &str) -> Result<CommandOutput> {
+pub(crate) fn execute(
+    job: Option<&dyn CatalogLookup>,
+    command: &str,
+    raw: &str,
+) -> Result<CommandOutput> {
     let mut fields = crate::cl::parse_fields(raw).map_err(invalid)?;
     let allowed: &[&str] = match command {
         "CRTSRCPF" => &["FILE", "TEXT"],

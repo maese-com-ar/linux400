@@ -1,3 +1,12 @@
+## D04E — frontera común de datos,24/10/2026
+
+[D04E](../architecture/D04E-data-provider-boundary.md) separa tipos/errores y el puerto de
+colisiones del proveedor, ya usado por DDS, fuentes, áreas de datos y mensajes.
+Conserva JSON/NULL/DEC63 y dialecto/consultas PostgreSQL; no instala ni conecta
+Db2. PASS39Rust/11nuevos,Clippy/formato y checkCL/C/COBOL/TUI. D1 sigue parcial:
+Job/motor/SQL/PF-LF/journal aún tienen acoplamientos PG; driver Db2 y aceptación
+real siguen pendientes. F09/cinco archivos intactos, sin equivalentes ni ejecución.
+
 ## D07CU — productor COBOL SQL nativo,24/10/2026
 
 [D07CW](../architecture/D07CW-cobol-authenticated-job-sql.md) implementa el adaptador SQL

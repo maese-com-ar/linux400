@@ -293,6 +293,14 @@ MSGF/colas/destinos generales de escape y aceptación G05/A06 siguen abiertos.
 
 ### F06 — Base de datos integrada y transaccional
 
+D04E (24/10/2026) implementa la primera frontera D1 de desacople del proveedor:
+[tipos, errores y puerto de colisiones](../architecture/D04E-data-provider-boundary.md),
+con consumidores reales DDS/fuentes/áreas/mensajes y adaptador PostgreSQL existente.
+39Rust/11nuevos,Clippy/formato y checkCL/C/COBOL/TUI PASS. No cambia SQL/DDL ni
+conecta motores. D1 completo, driver Db2 y aceptación real aún pendientes;
+no se renombra PostgreSQL/job como Db2 ni se entra a F09 excluido.
+
+
 **Trabajo:**
 
 - Completar sobre la persistencia de F04 la capa de datos del motor elegido, con catálogo común a PF/LF, DDS y SQL; miembros, formatos, campos, tipos, nulos, fechas y decimales exactos.
