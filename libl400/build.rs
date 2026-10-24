@@ -14,6 +14,28 @@ fn main() {
         .warnings_into_errors(true)
         .flag_if_supported("-std=c11")
         .compile("l400_prtf_records");
+    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_NATIVE_SERVICE_C_TESTS");
+    if std::env::var_os("CARGO_FEATURE_NATIVE_SERVICE_C_TESTS").is_some() {
+        for file in [
+            "include/l400_service_v1.h",
+            "src/service/activation/binder/c/fixture.c",
+            "src/service/activation/binder/c/fixture_post.h",
+            "src/service/activation/binder/c/fixture_read.h",
+            "src/service/activation/binder/c/fixture_echo.h",
+        ] {
+            println!("cargo:rerun-if-changed={file}");
+        }
+        cc::Build::new()
+            .file("src/service/activation/binder/c/fixture.c")
+            .include("include")
+            .include("src/service/activation/binder/c")
+            .pic(true)
+            .warnings(true)
+            .extra_warnings(true)
+            .warnings_into_errors(true)
+            .flag_if_supported("-std=c11")
+            .compile("l400_service_c_fixture");
+    }
     let has_berkeleydb = std::env::var_os("CARGO_FEATURE_BERKELEYDB").is_some();
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_BERKELEYDB");
     println!("cargo:rerun-if-changed=src/bdb_shim.c");

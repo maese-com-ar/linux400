@@ -505,6 +505,40 @@ impl<S> Manager<S> {
         output[..staged.len()].copy_from_slice(&staged);
         Ok(staged.len())
     }
+    /// Additional final boundary for an adapter's staged caller buffers. No
+    /// provider reentry/replay; the exclusive residence guard spans acceptance.
+    pub(crate) fn accept<R>(
+        &self,
+        owner: &Owner,
+        handle: &JobHandle<S>,
+        binding: &Binding<S>,
+        copy: impl FnOnce() -> R,
+    ) -> Result<R, Error> {
+        let job = self.job(owner, handle, false)?;
+        let bound = binding.job.upgrade().ok_or(Error::Closed)?;
+        if !Arc::ptr_eq(&job, &bound) {
+            return Err(Error::OwnerChanged);
+        }
+        let slot = binding.slot.upgrade().ok_or(Error::Closed)?;
+        {
+            let slots = lock(&job.slots)?;
+            if !slots
+                .get(&binding.version)
+                .is_some_and(|s| Arc::ptr_eq(s, &slot))
+            {
+                return Err(Error::Closed);
+            }
+        }
+        let state = lock(&slot.state)?;
+        if !matches!(*state, State::Ready(_)) {
+            return Err(Error::Unavailable);
+        }
+        revalidate(owner, &binding.version, &slot)?;
+        if job.closing.load(Ordering::Acquire) || slot.closing.load(Ordering::Acquire) {
+            return Err(Error::Closing);
+        }
+        Ok(copy())
+    }
     /// Drain starts even when busy: new calls/binds stop. Retry only this explicit
     /// reclamation once callers have finished; no native interruption or replay.
     /// Returned state belongs to the trusted host for explicit resource disposal.

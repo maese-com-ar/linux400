@@ -35,6 +35,18 @@ F09/Worker-CALL instalados, Db2 y pools físicos intactos; aceptación real apar
 PASS focalizado: 11 pruebas nuevas del binder y regresión de las20 de residencia;
 Clippy estricto de biblioteca y compilación TUI, sin aceptación instalada.
 
+## D07DK — adaptador C de servicios, 24/10/2026
+
+[Adaptador C](../architecture/D07DK-c-service-adapter.md) conecta productor y consumidor C reales con firmas/binder y A3/E2:
+headers generados, spans formales canónicos, estado residente privado y un guard
+final de autoridad antes de escribir bytes/longitudes C. No carga código del catálogo.
+POST/READ nativos comparten total/contador por job; ECHO transporta decimal exacto
+mayor que2^53 e indicador. Errores de contrato/capacidad/solapamiento/metadata nativa
+rechazados sin copy-out ni reversión de efectos previos. Feature de fixture explícita.
+PASS:8pruebas nuevas +31regresiones (39); generador ignored, no contado como producto.
+COBOL/RPG de servicio siguen sin generadores/thunks propios; no stubs ni ABI IBM
+general. Loader/CRTSRVPGM/BNDDIR e integración instalada aún pendientes; F09 intacto.
+
 ## 1. Objetivo y criterio de producto terminado
 
 Construir una distribución Linux cuyo modo habitual de trabajar sea reconocible para un operador, administrador y programador de AS/400: ingreso al sistema, menús, comandos, bibliotecas, programas, archivos, base de datos, trabajos, mensajes, spool y mantenimiento integrados. La shell queda para desarrollo interno y rescate excepcional. La pantalla verde es una parte de esa experiencia; también deben coincidir sus reglas de operación y sus resultados.

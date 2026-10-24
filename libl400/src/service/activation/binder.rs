@@ -1,5 +1,6 @@
 //! Static, host-registered procedure binding over A3/E2 residence.
 //! The bounded artifact is data, never dlopen/ELF execution or authentication.
+pub mod c;
 use super::{Binding, Error, Image, JobHandle, MAX_COPY_OUT, Manager, Owner, Version};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, sync::Arc};
@@ -385,14 +386,14 @@ pub struct Registry<S> {
     descriptor: Descriptor,
     payload: Vec<u8>,
     exports: Vec<LinkedExport<S>>,
-    factory: fn() -> Result<S, String>,
+    factory: Box<dyn Fn() -> Result<S, String> + Send + Sync>,
 }
 impl<S> Registry<S> {
     pub fn new(
         descriptor: Descriptor,
         payload: Vec<u8>,
         exports: Vec<LinkedExport<S>>,
-        factory: fn() -> Result<S, String>,
+        factory: impl Fn() -> Result<S, String> + Send + Sync + 'static,
     ) -> Result<Self, Error> {
         descriptor.validate()?;
         Artifact::encode(&descriptor, &payload)?;
@@ -410,7 +411,7 @@ impl<S> Registry<S> {
             descriptor,
             payload,
             exports,
-            factory,
+            factory: Box::new(factory),
         })
     }
     pub fn artifact(&self) -> Result<Vec<u8>, Error> {

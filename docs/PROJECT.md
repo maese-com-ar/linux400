@@ -1,3 +1,15 @@
+## D07DK — adaptador C de servicios, 24/10/2026
+
+[Adaptador C](architecture/D07DK-c-service-adapter.md) conecta productor y consumidor C reales con firmas/binder y A3/E2:
+headers generados, spans formales canónicos, estado residente privado y un guard
+final de autoridad antes de escribir bytes/longitudes C. No carga código del catálogo.
+POST/READ nativos comparten total/contador por job; ECHO transporta decimal exacto
+mayor que2^53 e indicador. Errores de contrato/capacidad/solapamiento/metadata nativa
+rechazados sin copy-out ni reversión de efectos previos. Feature de fixture explícita.
+PASS:8pruebas nuevas +31regresiones (39); generador ignored, no contado como producto.
+COBOL/RPG de servicio siguen sin generadores/thunks propios; no stubs ni ABI IBM
+general. Loader/CRTSRVPGM/BNDDIR e integración instalada aún pendientes; F09 intacto.
+
 ## D07DJ — exports y binder estático local, 24/10/2026
 
 [Binder local](architecture/D07DJ-static-service-binder.md) conecta manifiesto/artefacto autorizado, firma completa de import/export,

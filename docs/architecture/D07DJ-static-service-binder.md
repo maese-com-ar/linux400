@@ -1,5 +1,9 @@
 # D07DJ — exports, firmas y binder estático local
 
+Actualización posterior: [D07DK](D07DK-c-service-adapter.md) implementa el adaptador
+C de productor/consumidor sobre este núcleo. Las menciones siguientes a C ausente
+describen el corte D07DJ; COBOL/RPG de servicio y loader operacional siguen pendientes.
+
 24/10/2026, R08/R09/F07. Continúa el núcleo residente [D07DI](D07DI-service-residence-a3-e2.md)
 según el encargo de cerrar exports/firmas, binding y asociación de artefactos bajo
 fixtures. Conserva el diseño **A3 + E2 aprobado**. No amplía a ABI IBM/ILE,
