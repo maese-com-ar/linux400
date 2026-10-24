@@ -1166,6 +1166,8 @@ dependencies = [
  "clap",
  "futures-util",
  "l400-ebpf-common",
+ "l400-format-file",
+ "l400-prtf",
  "l400-rpg-frontend",
  "l400-sql-session",
  "libc",

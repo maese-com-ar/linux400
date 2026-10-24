@@ -602,3 +602,17 @@ La consulta sólo admite mensajes vivos de la cola actual; no reconstruye retira
 ni es un log operacional. No modifica envío, respuesta, confirmación o retención.
 CMD93 requiere bootstrap normal revisado en un root instalado antiguo; no se activa
 el servicio en este incremento. [Alcance y evidencia](architecture/D05CZ-message-decision-detail.md).
+
+## Reportes PRTF producidos por programas
+
+`l400::report_spool::PreparedReport` conecta el modelo PRTF y buffers L400TXT1
+con el comando L400SPOOL existente mediante la RuntimeSession del caller. Exige
+OUTQ calificada, key estable y nombre de salida explícitos; preserva páginas/FF,
+valida todos los registros y totales antes de enviar, y comprueba el recibo.
+El número confirmado selecciona WRKSPLF/DSPSPLF existentes. Ready/Held reflejan
+la política actual de la OUTQ, sin iniciar writers ni impresión.
+
+Un intento incierto no se reenvía automáticamente: revisar cola/key antes de
+construir otro. Payload máximo65536bytes; no se trunca ni reparte en salidas
+parciales. El puente Rust/glue no acredita archivo catalogado, llamada instalada
+C/COBOL/RPG, ABI ILE o consola instalada. [API, pruebas y fronteras](architecture/D07CX-prtf-spool-integration.md).

@@ -31,6 +31,7 @@ pub mod object;
 pub mod persistence;
 pub mod postgres;
 pub mod ptf;
+pub mod report_spool;
 pub mod runtime;
 pub mod scheduler;
 pub mod service;

@@ -390,6 +390,13 @@ no se renombra PostgreSQL/job como Db2 ni se entra a F09 excluido.
 
 ### F07 — Lenguajes, desarrollo y runtime de aplicaciones
 
+D07CX (24/10/2026) conecta [PRTF tipado al spool existente](../architecture/D07CX-prtf-spool-integration.md):
+preparación completa con bindings/renderer reales, envío por sesión prestada y
+recibo de OUTQ verificado. Fixture recorre informe→admisión→consulta de bytes,
+con páginas/decimales exactos y sin worker/historial/recovery. API Rust/glue, no
+ABI multilenguaje general o aceptación instalada; límites y pendientes explícitos.
+
+
 **Trabajo:**
 
 - Completar source physical files, miembros, tipo/fecha/texto, copy/delete/change y controles de edición; integrar PDM/SEU con búsqueda, comandos de línea, edición por columnas para formatos fijos, opciones de compilación y navegación a errores.

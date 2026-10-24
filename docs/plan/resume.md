@@ -1,3 +1,16 @@
+## D07CX — registros PRTF al spool existente,24/10/2026
+
+[D07CX](../architecture/D07CX-prtf-spool-integration.md) conecta buffers L400TXT1 con CompiledFile/renderer PRTF
+reales y L400SPOOL por RuntimeSession prestada. Valida el informe entero antes de
+enviar; conserva páginas/FF y totales exactos, limita bytes y verifica recibo
+OUTQ/actor/estado/longitud/digest. Un intento por objeto, sin replay automático.
+Circuito real bajo fixture hasta WRKSPLF/DSPSPLF Ready/Held; sin writer/worker,
+CALL, recuperación/historiador global o F09. API Rust/glue, no nueva ABI general.
+PASS8 pruebas Rust nuevas:6 API y2 integración de spool, sin fallos.
+Clippy estricto core,rustfmt y check completo TUI/binario PASS.
+Uso instalado multilenguaje/PRTF catalogado/impresión e ISO siguen pendientes.
+Pools, Db2 y cinco archivos F09 intactos; futuros diferidos y SLS/TIMI fuera.
+
 ## D05CZ — decisiones capturadas de mensajes vigentes,24/10/2026
 
 [D05CZ](../architecture/D05CZ-message-decision-detail.md) cubre un hueco R06 independiente: L400DSPMDE/F8 en detalle
