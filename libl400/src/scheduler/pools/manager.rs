@@ -1,25 +1,27 @@
 use super::*;
-use crate::scheduler::{JobResult, JobState};
+use crate::scheduler::{JobResult, JobState, ProcessIdentity};
+use std::borrow::{Borrow, BorrowMut};
 
-/// Single-owner connection to the real scheduler. No process executor, installed
+/// Owns or borrows the existing scheduler owner. No process executor, installed
 /// command, host backend or authorization layer is supplied by this component.
-pub struct PoolManager<B: Backend> {
-    scheduler: Scheduler,
+pub struct PoolManager<B: Backend, S = Scheduler> {
+    scheduler: S,
     backend: B,
 }
-impl<B: Backend> PoolManager<B> {
-    pub fn new(scheduler: Scheduler, mut backend: B) -> io::Result<Self> {
-        scheduler.snapshot()?;
+impl<B: Backend, S: Borrow<Scheduler> + BorrowMut<Scheduler>> PoolManager<B, S> {
+    pub fn new(scheduler: S, mut backend: B) -> io::Result<Self> {
+        let source: &Scheduler = scheduler.borrow();
+        source.snapshot()?;
         let mut state = backend.load()?;
         state.validate()?;
         if let Some(domain) = &state.domain {
-            if domain != &scheduler.directory {
+            if domain != &source.directory {
                 return Err(invalid(
                     "Pool backend belongs to a different scheduler domain",
                 ));
             }
         } else {
-            state.domain = Some(scheduler.directory.clone());
+            state.domain = Some(source.directory.clone());
             state.revision = 1;
             state.validate()?;
             backend.compare_exchange(0, state)?;
@@ -27,19 +29,19 @@ impl<B: Backend> PoolManager<B> {
         Ok(Self { scheduler, backend })
     }
     pub fn scheduler(&self) -> &Scheduler {
-        &self.scheduler
+        self.scheduler.borrow()
     }
     pub fn scheduler_mut(&mut self) -> &mut Scheduler {
-        &mut self.scheduler
+        self.scheduler.borrow_mut()
     }
-    pub fn into_parts(self) -> (Scheduler, B) {
+    pub fn into_parts(self) -> (S, B) {
         (self.scheduler, self.backend)
     }
     pub fn snapshot(&self) -> io::Result<State> {
-        self.scheduler.snapshot()?;
+        self.scheduler().snapshot()?;
         let state = self.backend.load()?;
         state.validate()?;
-        if state.domain.as_ref() != Some(&self.scheduler.directory) {
+        if state.domain.as_ref() != Some(&self.scheduler().directory) {
             return Err(invalid("Pool scheduler domain changed"));
         }
         Ok(state)
@@ -118,7 +120,7 @@ impl<B: Backend> PoolManager<B> {
     }
     fn current_binding(&self, expected: &QueueBinding) -> io::Result<()> {
         expected.validate()?;
-        let snapshot = self.scheduler.snapshot()?;
+        let snapshot = self.scheduler().snapshot()?;
         let queue = snapshot
             .queues
             .get(&expected.queue)
@@ -157,6 +159,24 @@ impl<B: Backend> PoolManager<B> {
             Ok(())
         })
     }
+    /// Admission preflight only; service caller supplies current authenticated
+    /// context and performs existing object authorities before this check.
+    pub fn review_route(&self, binding: &QueueBinding, context: &JobContext) -> io::Result<Route> {
+        context.validate()?;
+        self.current_binding(binding)?;
+        let state = self.snapshot()?;
+        let route = state.routes.get(&binding.queue).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "Queue has no configured pool route",
+            )
+        })?;
+        if &route.binding != binding {
+            return Err(invalid("Pool route queue identity changed"));
+        }
+        state.leaf(&route.pool)?;
+        Ok(route.clone())
+    }
     pub fn unroute_queue(&mut self, reviewed: &Route) -> io::Result<()> {
         self.change(|state| {
             if state.routes.get(&reviewed.binding.queue) != Some(reviewed) {
@@ -177,7 +197,7 @@ impl<B: Backend> PoolManager<B> {
     /// Does not claim/launch a job, move a PID or infer that a kernel join occurred.
     pub fn attach_claim(&mut self, number: u64) -> io::Result<Membership> {
         let job = self
-            .scheduler
+            .scheduler()
             .snapshot()?
             .jobs
             .get(&number)
@@ -222,7 +242,7 @@ impl<B: Backend> PoolManager<B> {
     /// finished. Real worker reap/detach requires a separately accepted backend.
     pub fn release_launch_failure(&mut self, number: u64) -> io::Result<()> {
         let job = self
-            .scheduler
+            .scheduler()
             .snapshot()?
             .jobs
             .get(&number)
@@ -243,6 +263,44 @@ impl<B: Backend> PoolManager<B> {
                 .ok_or_else(|| invalid("Pool membership missing"))?;
             if job.binding.as_ref() != Some(&member.binding) || job.context != member.context {
                 return Err(invalid("Captured pool job identity differs"));
+            }
+            state.members.remove(&number);
+            Ok(())
+        })
+    }
+    /// Trusted executor settlement only: caller must own and reap the execution
+    /// and confirm no remaining groups. This method never samples/signals PIDs.
+    pub(crate) fn release_terminal(
+        &mut self,
+        number: u64,
+        process: Option<&ProcessIdentity>,
+        result: &JobResult,
+    ) -> io::Result<()> {
+        let job = self
+            .scheduler()
+            .snapshot()?
+            .jobs
+            .get(&number)
+            .ok_or_else(|| invalid("Pool terminal job missing"))?
+            .clone();
+        if !matches!(
+            job.state,
+            JobState::Ended | JobState::Completed | JobState::Failed
+        ) || job.process.as_ref() != process
+            || job.result.as_ref() != Some(result)
+            || (process.is_none() && !matches!(result, JobResult::LaunchError(_)))
+        {
+            return Err(invalid(
+                "Pool settlement differs from verified executor outcome",
+            ));
+        }
+        self.change(|state| {
+            let member = state
+                .members
+                .get(&number)
+                .ok_or_else(|| invalid("Pool terminal membership missing"))?;
+            if job.binding.as_ref() != Some(&member.binding) || job.context != member.context {
+                return Err(invalid("Pool settlement captured identity changed"));
             }
             state.members.remove(&number);
             Ok(())

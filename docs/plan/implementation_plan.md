@@ -266,6 +266,12 @@ Las entradas y responsables de cada fase son los de la tabla anterior. Las prueb
 
 ### F05 — Trabajos, mensajes, colas y salida
 
+D05CX (24/10/2026) conecta [pools persistentes al batch autenticado](../architecture/D05CX-persistent-authenticated-pools.md):
+store v1, admisión/cursor antes de secuencia, asociación de worker y settlement
+con recibo del owner.22Rust/10nuevos,Clippy/rustfmt/checkTUI PASS; fixtures de
+servicio/archivos con executor sintético. El gate previo a claim exige backend
+físico aún no implementado; no se acepta enforcement/instalación/reboot ni F09.
+
 D05CW (24/10/2026) implementa [gestión de pools conectada al scheduler](../architecture/D05CW-pool-hierarchy-membership.md):
 árbol y capacidad configurada, rutas con IDs JOBQ/SBS, membresía de claims sin
 proceso y retiro por fallo conocido, sobre backend atómico en memoria. No

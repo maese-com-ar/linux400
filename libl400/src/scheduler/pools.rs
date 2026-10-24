@@ -1,5 +1,6 @@
 //! Integrated pool configuration and pre-launch membership over one scheduler.
-//! Only the atomic in-memory fixture backend is supplied. This module performs
+//! Fixture and locked-file metadata backends are supplied; no kernel adapter.
+//! This module performs
 //! no cgroup/process I/O and neither authenticates callers nor launches jobs.
 use super::{JobContext, QueueBinding, Scheduler, invalid, name};
 use crate::cgroup::pools::PoolPolicy;
@@ -11,12 +12,15 @@ use std::{
 
 mod fixture;
 mod manager;
+mod persistent;
 pub use fixture::FixtureBackend;
 pub use manager::PoolManager;
+pub use persistent::FileBackend;
 
 /// Logical configuration incarnation, not a catalog object or capability.
 /// A deleted/recreated label receives a new generation, never its old reference.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PoolRef {
     pub name: String,
     pub generation: u64,
@@ -30,18 +34,21 @@ impl PoolRef {
         Ok(())
     }
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Pool {
     pub identity: PoolRef,
     pub parent: Option<PoolRef>,
     pub policy: PoolPolicy,
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Route {
     pub binding: QueueBinding,
     pub pool: PoolRef,
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Membership {
     pub job_number: u64,
     pub context: JobContext,
@@ -107,7 +114,7 @@ pub struct CapacityReport {
     pub member_jobs: usize,
 }
 
-/// No serialization/durable format is introduced. The directory key pins the
+/// The file backend encodes an explicit versioned envelope. The directory key pins the
 /// single owned Scheduler's logical domain; it is not a kernel identity proof.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct State {
@@ -270,11 +277,20 @@ impl State {
     }
 }
 
-/// Atomic configuration-store contract only. An error must leave state unchanged.
-/// This does NOT model atomic kernel writes or install/enable any controllers.
+/// Configuration-store contract, not atomic kernel writes. Fixture errors leave
+/// state unchanged. If a persistent commit outcome is uncertain, the backend
+/// must refuse subsequent access; never continue from a possibly stale cache.
 pub trait Backend {
     fn load(&self) -> io::Result<State>;
     fn compare_exchange(&mut self, expected_revision: u64, next: State) -> io::Result<()>;
+}
+impl<B: Backend + ?Sized> Backend for &mut B {
+    fn load(&self) -> io::Result<State> {
+        (**self).load()
+    }
+    fn compare_exchange(&mut self, expected_revision: u64, next: State) -> io::Result<()> {
+        (**self).compare_exchange(expected_revision, next)
+    }
 }
 
 #[cfg(test)]

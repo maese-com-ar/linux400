@@ -1,3 +1,17 @@
+## D05CX — pools persistentes conectados al batch autenticado,24/10/2026
+
+[D05CX](../architecture/D05CX-persistent-authenticated-pools.md) añade store de metadata v1 y conecta SBMJOB,
+materialización de cursores, asociación previa a CALL y settlement/reap del owner.
+Autoridades/NSS y pins existentes, sin credenciales/permisos nuevos. CAS persistente
+bloquea acceso tras resultado incierto; no reintenta ni adopta metadata externa.
+PASS22Rust/10nuevos,Clippy estricto/rustfmt/checkTUI. Servicios/hooks y JSON reales
+en fixtures; imagen C compilada sólo para admisión, executor/PID sintéticos,
+sin *PGM/worker/historial/F09 ejecutados. La apertura posterior prueba metadata,
+no recuperación de scheduler activo o reboot. Gate físico explícito antes de
+claim: configuración presente requiere backend join/enforcement aún no implementado.
+Administración completa en consola, efectos físicos y aceptación instalada siguen
+pendientes. D1/Db2/F09 excluidos, sin reintentos403; sólo Cloud y futuros diferidos.
+
 ## D05CW — gestión jerárquica de pools y membresía en fixture,24/10/2026
 
 [D05CW](../architecture/D05CW-pool-hierarchy-membership.md) conecta un manager de pools al Scheduler real:

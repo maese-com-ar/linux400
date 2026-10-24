@@ -136,6 +136,20 @@ impl Manager {
             if original_session(&self.root, &cursor).is_err() {
                 continue;
             }
+            let binding = cursor
+                .binding
+                .as_ref()
+                .ok_or_else(|| invalid("Cursor pool binding missing"))?;
+            match super::pools::admission(
+                self,
+                &mut store,
+                binding,
+                &cursor.template.admission.context,
+            ) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => continue,
+                Err(error) => return Err(error),
+            }
             // Expected authorization/budget/capacity refusal leaves position
             // intact. A failed persistence poisons healthy state and propagates
             // through snapshot; it must never be silently retried in memory.

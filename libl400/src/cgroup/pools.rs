@@ -175,7 +175,8 @@ impl PoolReadback {
 
 /// Proposed finite pool policy. Not a physical-memory reservation or measured
 /// capacity. CPU bandwidth, memory caps and task caps are distinct from AS sums.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PoolPolicy {
     pub limits: Limits,
     pub cpu_weight: u64,

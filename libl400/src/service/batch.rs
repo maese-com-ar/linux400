@@ -6,6 +6,7 @@ mod legacy;
 mod log;
 pub(super) mod objects;
 mod output;
+mod pools;
 mod registry;
 mod resources;
 mod series;
@@ -316,6 +317,7 @@ type WorkerServices = (
 
 pub(super) struct Manager {
     store: Arc<Mutex<Scheduler>>,
+    pools: Mutex<Option<crate::scheduler::pools::FileBackend>>,
     controls: Mutex<BTreeMap<u64, Arc<Control>>>,
     workers: Mutex<Vec<JoinHandle<()>>>,
     worker_failed: AtomicBool,
@@ -399,6 +401,7 @@ impl Manager {
         super::private_directory(&root.join(".scheduler/logs"))?;
         Ok(Arc::new(Self {
             store: Arc::new(Mutex::new(store)),
+            pools: Mutex::new(pools::open(root)?),
             controls: Mutex::new(BTreeMap::new()),
             workers: Mutex::new(Vec::new()),
             worker_failed: AtomicBool::new(false),
@@ -662,6 +665,11 @@ impl Manager {
                 current_library: effective.current_library.clone(),
                 library_list: effective.library_list.clone(),
             };
+            // Existing USE/NSS/pin checks above remain authoritative. Pool
+            // route preflight precedes sequence allocation for every plan type.
+            let pool_binding = binding.clone();
+            pools::admission(self, &mut store, &pool_binding, &context)?;
+            let binding = Self::queue_binding(store.snapshot()?, queue)?;
             let priority = fields.get("JOBPTY").map_or(
                 Ok(definition.as_ref().map_or(50, |(d, _)| d.priority)),
                 |text| text.parse::<u8>().map_err(invalid),
@@ -1372,7 +1380,9 @@ impl Manager {
         if crate::cancellation::requested() {
             return Err(invalid("Worker association cancelled before commit"));
         }
-        locked(&self.store)?.bind_session_database(
+        let mut store = locked(&self.store)?;
+        pools::attach(self, &mut store, session, job.number)?;
+        store.bind_session_database(
             job.number,
             crate::scheduler::SessionId::try_from(session.job_id.clone())?,
             &job.context,
@@ -1448,6 +1458,7 @@ impl Manager {
         let mut store = locked(&self.store)?;
         self.require_worker_health()?;
         resources::verify_profile_pins(&self.root, store.snapshot()?)?;
+        pools::require_physical_backend(self)?;
         let job = match store.claim_next() {
             Ok(job) => job,
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => None,
@@ -1540,7 +1551,13 @@ impl Manager {
             if log.is_err() {
                 owner.worker_failed.store(true, Ordering::Release);
             }
-            let outcome = locked(&control.state).map(|processes| processes.outcome.clone());
+            let completion = locked(&control.state).map(|processes| {
+                (
+                    processes.outcome.clone(),
+                    processes.groups.is_empty(),
+                    processes.primary,
+                )
+            });
             let settlement = locked(&owner.store).and_then(|mut store| {
                 let result = (|| {
                     let current = store.snapshot()?.jobs[&job.number].state;
@@ -1548,8 +1565,10 @@ impl Manager {
                         || control.log_failed.load(Ordering::Acquire)
                         || stop.load(Ordering::Acquire)
                     {
-                        store.interrupt(job.number)
-                    } else if let Some(outcome) = outcome? {
+                        return store.interrupt(job.number);
+                    }
+                    let (outcome, groups_empty, primary) = completion?;
+                    let settled = if let Some(outcome) = outcome {
                         store.finish(job.number, outcome)
                     } else if current == JobState::Starting
                         && !control.launched.load(Ordering::Acquire)
@@ -1557,7 +1576,9 @@ impl Manager {
                         store.finish(job.number, JobResult::LaunchError(message))
                     } else {
                         store.interrupt(job.number)
-                    }
+                    };
+                    settled?;
+                    pools::reap(&owner, &mut store, job.number, groups_empty, primary)
                 })();
                 if result.is_err() {
                     owner.worker_failed.store(true, Ordering::Release);
@@ -1592,6 +1613,7 @@ impl Manager {
                     self.worker_failed.store(true, Ordering::Release);
                 }
                 result?;
+                pools::reap(self, &mut store, number, true, None)?;
                 return Err(error);
             }
         };
