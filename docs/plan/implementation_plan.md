@@ -411,6 +411,14 @@ no se renombra PostgreSQL/job como Db2 ni se entra a F09 excluido.
 
 ### F07 — Lenguajes, desarrollo y runtime de aplicaciones
 
+D07DD (24/10/2026) define e implementa [intercambio síncrono DSPF en proceso](../architecture/D07DD-dspf-program-exchange.md):
+programa propietario de registros, driver present/read explícito, stage privado,
+copia completa Enter/CF y preservación en CA/cancel/EOF/error; wire previo intacto.
+Fuentes primarias indexadas/limitaciones y decisiones locales trazadas a pruebas.
+24 Rust/11 nuevos y44 controles C reales PASS; ningún transporte de job/terminal,
+CPF instalado, Worker/CALL o F09 se implementa por inferencia. No cierra G07/A07.
+
+
 D07DB (24/10/2026) cierra [configuración/main PRTF C/COBOL](../architecture/D07DB-prtf-program-main.md):
 RPTSRCFILE/RPTSRCMBR autorizados, manifest/hashes/revalidación, frontends con
 --prtf-config, bindings, main y contexto PRTFPGM1 sobre canal heredado. Código

@@ -1,5 +1,12 @@
 # Bindings de registros DSPF/PRTF
 
+[D07DD](../docs/architecture/D07DD-dspf-program-exchange.md) añade
+`response::exchange::{Exchange, ProgramData, Transport}`: un intercambio síncrono
+del programa con Session, copia completa sólo en Enter/CF válidos y conservación
+en CA/cancel/EOF/error. Driver prestado explícito, sin transporte de job ni
+terminal instalada. Wire CF/CA y ABI existentes sin cambios. El documento incluye
+matriz de fuentes/decisiones/pruebas y consumidor C reproducible.
+
 [D07BS](../docs/architecture/D07BS-rpg-dds-response-build.md) incorpora al CLI
 --kind dspf-response: el mismo header/COPY D07BR, con pareja opcional
 --row-format NAME --max-rows 1..4096 y --language/--part existentes. Las opciones

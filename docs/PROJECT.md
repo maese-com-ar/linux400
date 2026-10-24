@@ -1,3 +1,19 @@
+## D07DD — intercambio DSPF del programa en proceso,24/10/2026
+
+[Contrato D07DD](architecture/D07DD-dspf-program-exchange.md) fija ownership, ciclo present/read, copia de registros,
+CA/cancel/EOF y errores usando Session/DisplayPlan y L400TXT1/L4DRSP1 existentes.
+API Rust Exchange con driver explícito: Enter/CF válidos publican el conjunto
+completo; CA y cualquier salida sin éxito conservan los registros del programa.
+Límite de eventos y preflight antes del driver; sin reconexión o reintento.
+PASS24 Rust distintos/11 nuevos y44 controles C reales; core/componente Clippy,
+formato y check TUI. Consumidor C aporta SDK, recibe CF/CA real y cálculo decimal
+exacto; no respuesta mock. Grafo de fixture sin libl400/historial.
+Matriz distingue referencias IBM indexadas disponibles (páginas403/PDF502 no
+reintentados) de decisiones locales; sin copiar código propietario o prometer
+compatibilidad DDS/EXFMT general. Job/terminal instalado, contexto/autoridad y
+mapping CPF siguen sin contrato operacional/código completos: no sólo tests.
+F09/cinco archivos, Worker/CALL, Db2/pools/writers/host intactos; futuros diferidos.
+
 ## D05DA — traslado autorizado de spool pendiente,24/10/2026
 
 [D05DA](architecture/D05DA-spool-routing.md) completa `CHGSPLFA SPLF(n) OUTQ(LIB/OUTQ)` para Ready/Held.

@@ -1,7 +1,6 @@
-# Corte de desarrollo original después de D07DC y D05DA
+# Corte de desarrollo original después de D07DD, D07DC y D05DA
 
-24/10/2026. Contraste de R01–R15/F05–F13 con código en `ea637678` y el
-incremento D05DA. Los cierres son componentes con contrato delimitado; ninguna
+24/10/2026. Contraste de R01–R15/F05–F13 con los cierres D07DC/D05DA y D07DD. Los cierres son componentes con contrato delimitado; ninguna
 familia ni gate queda aceptado de punta a punta. Los párrafos históricos del plan
 y `scope-cut-20261023` conservan su fecha, no vuelven a declarar ausente código
 que ya fue desarrollado esta noche.
@@ -17,7 +16,19 @@ que ya fue desarrollado esta noche.
 | R13/R14: journal, guardar/restaurar y PTF | Componentes de journal/backup; D13D planificación lógica de versiones; staging/integridad existentes | Consistencia/recuperación global, trust/firma, inventario instalado y apply/remove/migraciones PTF operativos ausentes o deshabilitados | No hay contrato/insumos suficientes para afirmar mantenimiento firmado. F09 denegado no se reintenta ni se reformula por otra persistencia |
 | R12/R15 y F10–F13: operación/distribución | Menús/comandos, rootfs/instalador/ISO y soporte existentes por componentes | Integración operacional completa, actualización/IPL/rescate y cierre del producto siguen parciales | Autenticación→C→batch→DB→instalación→persistencia/reboot, ISO/full/ARM64/Alpine requieren aceptación real. SignOn y builds no los certifican |
 
-## Bloque independiente elegido y cerrado
+## Actualización D07DD: intercambio DSPF en proceso
+
+[D07DD](../architecture/D07DD-dspf-program-exchange.md) aporta el contrato finito
+antes faltante de ownership/buffers, transporte explícito de eventos y estado
+para un intercambio del programa con Session. API y consumidor C reales bajo
+fixture, no sólo otro codec o mock. Con copia sólo en Enter/CF válidos, CA/cancel/
+EOF/error sin mutación del programa y sin reintento. Sustento primario indexado y
+decisiones locales separados; sin semántica SFLCTL o ABI/ILE inferida.
+El protocolo instalado terminal↔job, correlación, autenticación/reautorización,
+CPF/lifecycle y Worker/CALL siguen pendientes de contrato/integración, además
+de aceptación. No se declaran implementados por esta API segura en proceso.
+
+## Bloque independiente D05DA elegido y cerrado
 
 R11 exige routing de salidas. Antes de D05DA, `Store` separaba `admission_queue`
 de `queue`, pero no tenía operación de traslado y `CHGSPLFA` admitía sólo STATUS.

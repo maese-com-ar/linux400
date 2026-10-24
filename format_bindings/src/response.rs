@@ -1,6 +1,7 @@
 //! Versioned, bounded CF/CA response bytes for program bindings, entirely in memory.
 mod c;
 mod cobol;
+pub mod exchange;
 mod ffi;
 pub mod validation;
 use crate::{BindingError, Kind, RecordBinding, Status, error};
