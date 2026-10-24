@@ -1,7 +1,7 @@
 {
-  "status": "PROPOSED_NOT_AUTHORIZED_NOT_EXECUTED",
+  "status": "SUPERSEDED_APPROVED_GROUP_METADATA_COMPLETED",
   "purpose": "Smallest next check:actual native-musl library typecheck/stdlib metadata generation after version identity;no link or produced program execution",
-  "requires_new_approval": true,
+  "requires_new_approval": false,
   "new_work_directory": "/tmp/linux400-native-musl-probe-20261023",
   "source": {
     "path": "/tmp/linux400-native-musl-probe-20261023/probe.rs",
@@ -44,5 +44,6 @@
   "limits": "Metadata alone does not prove linker/CRT,child-process launch or release. Existing recipes expect directly executable rustc/Cargo paths;private-loader/child tool integration must be designed and separately qualified before using them.",
   "official_reference": "https://doc.rust-lang.org/rustc/command-line-arguments.html#--emit-specifies-the-types-of-output-files-to-generate",
   "superseded_by_grouped_proposal": "native-musl-qualification-proposal-20261023.json",
-  "supersession_reason": "Parent requested one bounded authorization covering metadata,link and isolated own tests;neither proposal has been executed."
+  "supersession_reason": "Grouped approval received and metadata compiled successfully in its approved root;old standalone probe directory never created.",
+  "execution_report": "native-musl-qualification-20261024.json"
 }

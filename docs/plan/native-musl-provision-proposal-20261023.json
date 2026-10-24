@@ -1,5 +1,5 @@
 {
-  "status": "PRIVATE_ASSEMBLY_TWO_APPROVED_VERSIONS_PASS_BUILD_NOT_AUTHORIZED",
+  "status": "PRIVATE_PROVISION_AND_APPROVED_GROUP_COMPONENT_QUALIFICATION_PASS",
   "purpose": "Private musl toolchain assembled and two approved version commands completed;next metadata-only compile proposal remains separate",
   "instruction_source": "User approved the exact private assembly and only two version diagnostic commands after APK signature verification (Sentinel_e743ee4f61908191a6250f9978ee324b). Further native invocations/builds are outside this approval.",
   "official_manifest": {
@@ -38,13 +38,15 @@
   "compressed_archive_bytes": 162591252,
   "proposed_new_prefix": "/tmp/linux400-native-musl-1.99.1",
   "minimal_operation_requiring_approval": [
-    "Separate approval for exactly the bounded metadata-only Rust compilation in native-musl-next-probe-20261023.json;no new invocation/build was performed beyond the two already-approved version commands."
+    "No additional approval needed for the completed group. Root runtime/release/installed acceptance remain outside that group and excluded/blocked as recorded."
   ],
   "not_authorized_or_executed": [
-    "Any further new native compiler/Cargo/loader invocation beyond the two completed version diagnostics",
-    "Metadata compilation,linker/proc-macro execution,Cargo build or Linux400 release qualification",
-    "Install.sh,APK scripts,ldconfig,global package manager,/lib,/usr,/etc or Rustup/HOME configuration changes",
-    "New credentials/identity/access,Docker,F09,installed Linux400 activation,CALL or generated program execution"
+    "F09 fivefiles/tests/denied history operation or equivalents,root/service/runtime installed,audit/history or interactive graph",
+    "Installed worker,object publication,CALL,compiler-produced installed *PGM entry,administrative activation/system installation",
+    "new credentials/access,ports/firewall/security/hostlibs,/proc/Rustup or denied documentation reads",
+    "PostgreSQL/libpq/Db2 engine or endpoint,rootfs/Alpine-system/ARM64/full/ISO/release",
+    "native_example and CLI/subprocess/entry tests,real terminal acquisition,signals/stress/soak",
+    "SLS/TIMI,Code for IBM i/TN5250 future features,merge/tags/Actions/deploy,Andrex,new backups"
   ],
   "budget": {
     "maximum_new_tmp_bytes_for_inspection": 3221225472,
@@ -149,7 +151,7 @@
       "-V"
     ]
   ],
-  "execution_limits": "Proposal only. Explicit private loader is a possible private installation route, not observed execution or permission to bypass a denial. No host interpreter path or global configuration is changed. Child linker/proc-macro/sysroot behavior remains unqualified.",
+  "execution_limits": "Bounded independent components qualified only;no host configuration or installed service/runtime/release acceptance. Prior denied actions/excluded graphs not retried or replaced.",
   "runtime_signature_evidence": "native-musl-apk-signatures-20261023.json",
   "official_signing_key": {
     "name": "alpine-devel@lists.alpinelinux.org-6165ee59.rsa.pub",
@@ -159,7 +161,7 @@
     "bootstrap": "Official alpinelinux.org HTTPS validated using existing system CA roots. No pre-existing Alpine trusted keyring in the two checked project paths, no offline/out-of-band key anchor or rotation/revocation attestation claimed.",
     "keyring_modified": false
   },
-  "approval_status": "User approved private assembly and only rustc -Vv/cargo -V;both passed. Further native software invocations/builds remain outside that approval.",
+  "approval_status": "Initial private assembly/two versions PASS;grouped compilation/link/own isolated component tests approved in Sentinel_87b34768ce448191ae3ab37b68c3670e and completed;see native-musl-qualification-20261024.json",
   "approved_operation_completed": {
     "approval_reference": "Sentinel_e743ee4f61908191a6250f9978ee324b",
     "scope": "Private toolchain/runtime assembly and only rustc -Vv,cargo -V by private loader",
@@ -170,5 +172,6 @@
     ],
     "result": "PASS",
     "private_installation_report": "native-musl-private-installation-20261023.json"
-  }
+  },
+  "grouped_qualification_report": "native-musl-qualification-20261024.json"
 }

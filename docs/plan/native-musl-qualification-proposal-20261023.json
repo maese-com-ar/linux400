@@ -1,7 +1,7 @@
 {
-  "status": "PROPOSED_PENDING_APPROVAL_NOT_EXECUTED",
+  "status": "APPROVED_GROUP_EXECUTED_PASS_COMPONENTS_ONLY",
   "supersedes": "native-musl-next-probe-20261023.json",
-  "previous_approval_completed": "Private assembly and only rustc -Vv/cargo -V completed in D07CO;no compilation or new execution yet",
+  "previous_approval_completed": "D07CO assembly/two versions remain historical;grouped approval now additionally completed as recorded in execution_report",
   "purpose": "One bounded technical qualification of the verified official native-musl toolchain and independent project component tests;not installation or release acceptance",
   "toolchain_root": "/tmp/linux400-native-musl-1.99.1/toolchain",
   "runtime_root": "/tmp/linux400-native-musl-1.99.1/runtime",
@@ -27,7 +27,7 @@
       "work": "Compile and link own no-network std fixtures and unit-test harness with bundled self-contained linker/CRT;inspect ELF machine,interpreter,DT_NEEDED and symbols;reject GNU substitutions",
       "flags": [
         "-C",
-        "linker-flavor=gnu-lld",
+        "linker-flavor=ld.lld",
         "-C",
         "link-self-contained=yes",
         "-C",
@@ -111,7 +111,7 @@
     "/workspace": 371982336,
     "/tmp": 7249809408
   },
-  "approval_reason": "The explicit approval received covered assembly plus only two version commands;this grouped proposal requests additional private compilation/link/test execution,not permission for excluded denied operations.",
+  "approval_reason": "Grouped approval received via Sentinel_87b34768ce448191ae3ab37b68c3670e;all exclusions remain. Original proposed bytes preserved in commit8d4ba168 and SHA256 in approval record.",
   "exact_command_templates": {
     "metadata": [
       "/tmp/linux400-native-musl-1.99.1/runtime/lib/ld-musl-x86_64.so.1",
@@ -139,7 +139,7 @@
       "-C",
       "linker=/tmp/linux400-native-musl-qualification-20261023/launch/rust-lld",
       "-C",
-      "linker-flavor=gnu-lld",
+      "linker-flavor=ld.lld",
       "-C",
       "link-self-contained=yes",
       "-C",
@@ -157,7 +157,7 @@
       "-C",
       "linker=/tmp/linux400-native-musl-qualification-20261023/launch/rust-lld",
       "-C",
-      "linker-flavor=gnu-lld",
+      "linker-flavor=ld.lld",
       "-C",
       "link-self-contained=yes",
       "-C",
@@ -225,9 +225,19 @@
     "RUSTDOC": "not invoked;no doctests in this scope",
     "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER": "/tmp/linux400-native-musl-qualification-20261023/launch/rust-lld",
     "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUNNER": "/tmp/linux400-native-musl-qualification-20261023/launch/test-runner",
-    "RUSTFLAGS": "-C debuginfo=0 -C linker-flavor=gnu-lld -C link-self-contained=yes",
+    "RUSTFLAGS": "-C debuginfo=0 -C linker-flavor=ld.lld -C link-self-contained=yes",
     "TMPDIR": "/tmp/linux400-native-musl-qualification-20261023/scratch",
     "PATH": "private launch directory then existing host tools;do not change global PATH/HOME/RUSTUP_HOME"
   },
-  "own_fixture_contract": "Only local std scalar/string/collections/formatting and bounded filesystem I/O under new_work_root. No sockets,signaling,service/catalog/history/audit calls,new accounts or user data. Read emitted ELF before choosing static direct execution versus private dynamic loader."
+  "own_fixture_contract": "Only local std scalar/string/collections/formatting and bounded filesystem I/O under new_work_root. No sockets,signaling,service/catalog/history/audit calls,new accounts or user data. Read emitted ELF before choosing static direct execution versus private dynamic loader.",
+  "approval": {
+    "reference": "Sentinel_87b34768ce448191ae3ab37b68c3670e",
+    "utc": "2026-10-24T00:05:15Z",
+    "approved_proposal_commit": "8d4ba16837a25a19d2e03774f98a2ce6d5d20154",
+    "approved_proposal_sha256": "9d60391804a656763c9899ed402d3ae251ca2491b4ea00a4786e9db0d17cc69f",
+    "scope": "Private native-musl metadata,link and own isolated tests,offline,onejob,2GiBtmp;exclusions preserved"
+  },
+  "execution_report": "native-musl-qualification-20261024.json",
+  "corrections": "ld.lld stable spelling;private -L directories before self-contained archives;libgcc_s.so alias to pinned runtime. Exact tested launcher sources in execution_report.",
+  "additional_reviewed_test_targets": "33explicit pure public-API unit-test targets from the seven approved manifests,reviewed before execution;no CLI/subprocess/installed-entry tests or blanket examples/workspace execution"
 }

@@ -1,3 +1,17 @@
+## D07CQ — componentes native-musl calificados,24/10/2026
+
+[D07CQ](../architecture/D07CQ-native-musl-component-qualification.md) aplica la aprobación agrupada de8d4ba168:metadata,enlace y
+387tests aislados PASS en siete componentes,42ejecutables propios inspeccionados,
+4macros musl dinámicas. Corregidos nombre estable del linker,libgcc privado y
+orden de búsqueda que causaba SIGSEGV del compilador;fallos/evidencia conservados.
+70archivos cacheados/3756fuentes verificados,offline/unjob,766.34MiBobservados,
+reservas intactas. Host base GNU,no Alpine/rootfs/release ni motor SQL real.
+
+F09/cinco archivos/equivalentes,worker/CALL/catálogo/audit/history instalados,
+activación/instalación y lecturas denegadas siguen fuera. Grupo aprobado completado;
+no permiso inferido para runtime/release. Db2/ARM64/ISO/full pendientes,futuros
+diferidos,SLS/TIMI excluidos. Misma WIP/PR17draft/develop,sin editar PR/merge/tags/Actions.
+
 ## D07CP — COBOL SQL y propuesta musl agrupada, 23/10/2026
 
 [D07CP](../architecture/D07CP-cobol-sql-boundaries-musl-proposal.md) corrige el terminador COBSQL2 después de comentarios de bloque,

@@ -1123,5 +1123,7 @@
   "installed_bytes": 804276890,
   "host_system_configuration_changed": false,
   "builds_linker_proc_macros_generated_programs_or_installed_acceptance_executed": false,
-  "proof_limit": "Native musl compiler/Cargo version execution only. Base host still GNU. No stdlib compile/link/release qualification or child tool execution proved."
+  "proof_limit": "Native musl compiler/Cargo version execution only. Base host still GNU. No stdlib compile/link/release qualification or child tool execution proved.",
+  "historical_scope_note": "This is the D07CO assembly/two-version receipt;its false build-executed field describes that checkpoint only. Later authorized builds/tests are recorded separately below.",
+  "subsequent_approved_qualification": "native-musl-qualification-20261024.json"
 }
