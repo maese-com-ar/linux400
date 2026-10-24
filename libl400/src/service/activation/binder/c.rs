@@ -1,5 +1,6 @@
 //! Same-host C ABI1 producer and borrowed consumer adapters for the static binder.
 //! No native loader, authentication, context discovery or installed CALL path.
+pub mod borrowed;
 use super::*;
 use std::{
     ffi::c_void,
@@ -150,7 +151,17 @@ fn invoke_native<S>(
         .iter()
         .find(|d| d.contract == *args.export)
         .ok_or("C provider association/signature mismatch")?;
-    let signature = definition.contract.signature().map_err(|e| e.to_string())?;
+    native_frame(args, 1, |call| {
+        // SAFETY: registry contract covers this entry/S and borrowed spans.
+        unsafe { (definition.entry)((&mut provider.state as *mut S).cast(), call) }
+    })
+}
+fn native_frame(
+    args: &mut Arguments<'_>,
+    abi_version: u32,
+    invoke: impl FnOnce(&Call) -> u32,
+) -> Result<Option<String>, String> {
+    let signature = args.export.signature().map_err(|e| e.to_string())?;
     let inputs = args
         .values
         .iter()
@@ -187,7 +198,7 @@ fn invoke_native<S>(
     };
     let mut result = result_buffer.as_mut().map(|b| output(u32::MAX, b));
     let call = Call {
-        abi_version: 1,
+        abi_version,
         signature: signature.as_ptr(),
         signature_length: signature.len() as u32,
         inputs: inputs.as_ptr(),
@@ -196,9 +207,7 @@ fn invoke_native<S>(
         output_count: outputs.len() as u32,
         result: result.as_mut().map_or(ptr::null_mut(), |r| r),
     };
-    // SAFETY: the registry's explicit unsafe contract covers the linked provider
-    // and S layout; these owned bounded spans remain alive exclusively for entry.
-    let rc = unsafe { (definition.entry)((&mut provider.state as *mut S).cast(), &call) };
+    let rc = invoke(&call);
     if rc != 0 {
         return Err(format!("C provider status {rc}"));
     }
@@ -375,6 +384,16 @@ fn stage(caller: Caller, reply: Reply) -> Result<Vec<PreparedCopy>, u32> {
     }
     Ok(copy)
 }
+unsafe fn copy_prepared(copy: Vec<PreparedCopy>) {
+    for c in copy {
+        // SAFETY: caller owns valid writable spans; all written ranges
+        // are disjoint and every length/capacity validated above.
+        unsafe {
+            ptr::copy_nonoverlapping(c.bytes.as_ptr(), c.out.data, c.bytes.len());
+            (*c.descriptor).length = c.bytes.len() as u32;
+        }
+    }
+}
 unsafe fn complete<S>(context: &Context<'_, S>, caller: Caller, reply: Reply) -> u32 {
     let staged = stage(caller, reply);
     // Decoding/capacity/range checks occur before this additional A3 boundary.
@@ -389,18 +408,8 @@ unsafe fn complete<S>(context: &Context<'_, S>, caller: Caller, reply: Reply) ->
                 match staged {
                     Err(status) => status,
                     Ok(copy) => {
-                        for c in copy {
-                            // SAFETY: caller owns valid writable spans; all written ranges
-                            // are disjoint and every length/capacity validated above.
-                            unsafe {
-                                ptr::copy_nonoverlapping(
-                                    c.bytes.as_ptr(),
-                                    c.out.data,
-                                    c.bytes.len(),
-                                );
-                                (*c.descriptor).length = c.bytes.len() as u32;
-                            }
-                        }
+                        // SAFETY: caller spans and staged disjoint copies were validated.
+                        unsafe { copy_prepared(copy) };
                         0
                     }
                 }
@@ -408,57 +417,66 @@ unsafe fn complete<S>(context: &Context<'_, S>, caller: Caller, reply: Reply) ->
         )
         .unwrap_or_else(status)
 }
+unsafe fn prepare_call(
+    call: *const Call,
+    export: &Export,
+    abi_version: u32,
+) -> Result<(Vec<String>, Caller), u32> {
+    if call.is_null() || !call.is_aligned() {
+        return Err(Status::Argument as u32);
+    }
+    // SAFETY: valid aligned readable call required, disjoint from all spans.
+    let call = unsafe { *call };
+    if call.abi_version != abi_version
+        || call.signature.is_null()
+        || call.signature_length > MAX_HEADER as u32
+    {
+        return Err(Status::Contract as u32);
+    }
+    // SAFETY: readable signature_length bytes required by caller contract.
+    let signature =
+        unsafe { slice::from_raw_parts(call.signature, call.signature_length as usize) };
+    if signature != export.signature().map_err(status)?.as_bytes() {
+        return Err(Status::Contract as u32);
+    }
+    // SAFETY: descriptor/data spans are valid and owned by the C caller.
+    let incoming = unsafe { descriptors(call.inputs, call.input_count) }?;
+    let expected = export
+        .parameters
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.mode != Mode::CopyOut)
+        .collect::<Vec<_>>();
+    if incoming.len() != expected.len() {
+        return Err(Status::Argument as u32);
+    }
+    let mut values = Vec::new();
+    for (input, (formal, p)) in incoming.iter().zip(expected) {
+        if input.formal != formal as u32
+            || input.length as usize > p.scalar.maximum().map_err(status)?
+            || (input.length > 0 && input.data.is_null())
+        {
+            return Err(Status::Argument as u32);
+        }
+        let bytes = if input.length == 0 {
+            &[][..]
+        } else {
+            // SAFETY: input.length readable bytes, bounded by scalar maximum.
+            unsafe { slice::from_raw_parts(input.data, input.length as usize) }
+        };
+        let value = std::str::from_utf8(bytes).map_err(|_| Status::Input as u32)?;
+        p.scalar.validate(value).map_err(|_| Status::Input as u32)?;
+        values.push(value.to_string());
+    }
+    // SAFETY: caller-owned output descriptors, no output bytes read or written.
+    let caller = unsafe { caller(&call, export) }?;
+    Ok((values, caller))
+}
 unsafe fn invoke_host<S>(context: &Context<'_, S>, call: *const Call) -> u32 {
     let run = || -> Result<u32, u32> {
-        if call.is_null() || !call.is_aligned() {
-            return Err(Status::Argument as u32);
-        }
-        // SAFETY: valid aligned readable call required, disjoint from all spans.
-        let call = unsafe { *call };
         let export = &context.procedure.registry.exports[context.procedure.export].contract;
-        if call.abi_version != 1
-            || call.signature.is_null()
-            || call.signature_length > MAX_HEADER as u32
-        {
-            return Err(Status::Contract as u32);
-        }
-        // SAFETY: readable signature_length bytes required by caller contract.
-        let signature =
-            unsafe { slice::from_raw_parts(call.signature, call.signature_length as usize) };
-        if signature != export.signature().map_err(status)?.as_bytes() {
-            return Err(Status::Contract as u32);
-        }
-        // SAFETY: descriptor/data spans are valid and owned by the C caller.
-        let incoming = unsafe { descriptors(call.inputs, call.input_count) }?;
-        let expected = export
-            .parameters
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| p.mode != Mode::CopyOut)
-            .collect::<Vec<_>>();
-        if incoming.len() != expected.len() {
-            return Err(Status::Argument as u32);
-        }
-        let mut values = Vec::new();
-        for (input, (formal, p)) in incoming.iter().zip(expected) {
-            if input.formal != formal as u32
-                || input.length as usize > p.scalar.maximum().map_err(status)?
-                || (input.length > 0 && input.data.is_null())
-            {
-                return Err(Status::Argument as u32);
-            }
-            let bytes = if input.length == 0 {
-                &[][..]
-            } else {
-                // SAFETY: input.length readable bytes, bounded by scalar maximum.
-                unsafe { slice::from_raw_parts(input.data, input.length as usize) }
-            };
-            let value = std::str::from_utf8(bytes).map_err(|_| Status::Input as u32)?;
-            p.scalar.validate(value).map_err(|_| Status::Input as u32)?;
-            values.push(value.to_string());
-        }
-        // SAFETY: caller-owned output descriptors, no output bytes read or written.
-        let caller = unsafe { caller(&call, export) }?;
+        // SAFETY: caller-owned aligned bounded spans remain live for this call.
+        let (values, caller) = unsafe { prepare_call(call, export, 1) }?;
         let input = values.iter().map(String::as_str).collect::<Vec<_>>();
         let mut wire = vec![0; MAX_COPY_OUT];
         let n = context
@@ -480,6 +498,9 @@ unsafe fn invoke_host<S>(context: &Context<'_, S>, call: *const Call) -> u32 {
 impl Export {
     pub fn c_header(&self, prefix: &str) -> Result<String, Error> {
         self.validate()?;
+        if self.context != "none" {
+            return Err(invalid("Legacy C header requires context:none"));
+        }
         l400_format_bindings::validate_c_prefix(prefix)
             .map_err(|_| invalid("Invalid C binding prefix"))?;
         let signature = self.signature()?;

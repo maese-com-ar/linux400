@@ -486,24 +486,34 @@ impl<S> Context<'_, '_, S> {
         inputs: &[&str],
         accept: impl FnOnce(Reply),
     ) -> Result<(), String> {
+        self.invoke_checked(alias, inputs, accept)
+            .map_err(|e| e.to_string())
+    }
+    pub(super) fn is_rejected(&self) -> bool {
+        self.budget.rejected
+    }
+    pub(super) fn invoke_checked(
+        &mut self,
+        alias: &str,
+        inputs: &[&str],
+        accept: impl FnOnce(Reply),
+    ) -> Result<(), Error> {
         let Some((i, target)) = self.graph.nodes[self.node]
             .edges
             .iter()
             .find(|(i, _)| i.alias == alias)
         else {
             self.budget.rejected = true;
-            return Err("Undeclared producer import".into());
+            return Err(invalid("Undeclared producer import"));
         };
-        self.graph
-            .run(
-                *target,
-                &i.export,
-                inputs,
-                MAX_COPY_OUT,
-                self.budget,
-                |_, reply| accept(reply),
-            )
-            .map_err(|e| e.to_string())
+        self.graph.run(
+            *target,
+            &i.export,
+            inputs,
+            MAX_COPY_OUT,
+            self.budget,
+            |_, reply| accept(reply),
+        )
     }
 }
 

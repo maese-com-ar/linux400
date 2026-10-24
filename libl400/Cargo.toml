@@ -12,6 +12,8 @@ default = []
 berkeleydb = []
 # Explicit isolated native C producer/consumer fixture; no installed runtime.
 native-service-c-tests = []
+# Own linked C producers with borrowed graph context; no installed runtime.
+native-service-borrowed-c-tests = ["native-service-c-tests"]
 # Own freestanding C images only, compiled inside isolated unit fixtures.
 native-service-image-tests = ["native-service-c-tests"]
 # Own managed language images and an existing explicitly configured libcob.

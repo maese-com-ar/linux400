@@ -1,3 +1,17 @@
+## D07DV — productores C con imports prestados,24/10/2026
+
+[Contrato D07DV](architecture/D07DV-c-borrowed-imports.md) completa headers y
+adaptador C ABI2 explícito para descriptor2/contexto prestado. Productor y
+consumidor C propios enlazados realmente llaman el mismo grafo con dependencias
+fijadas, A3/E2, estado privado y presupuesto compartido. Valida tablas completas,
+inputs y copias antes de publicar; errores/capacidad conservan efectos previos,
+sin rollback prometido. ABI1 se conserva y sus headers rechazan el perfil nuevo.
+45 pruebas únicas PASS (10 nuevas/35 regresiones),2 generadores ignorados;
+Clippy estricto, formato y check TUI en el recibo. No ABI IBM general ni sandbox C.
+COBOL prestado, mezcla de productores y empaquetado/integración instalados aún
+requieren código. F09/cinco archivos, AUTL y registro17/sidecars intactos;
+sin Worker/CALL, ISO/full/ARM64/musl, Db2 o pools físicos. Futuros diferidos fuera.
+
 ## D07DU — productores RPG con imports prestados,24/10/2026
 
 [Contrato D07DU](architecture/D07DU-rpg-borrowed-imports.md) completa el primer
