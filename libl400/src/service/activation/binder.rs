@@ -4,6 +4,7 @@
 pub mod c;
 pub mod cobol;
 pub mod image;
+pub mod imports;
 pub mod rpg;
 use super::{Binding, Error, Image, JobHandle, MAX_COPY_OUT, Manager, Owner, Version};
 use serde::{Deserialize, Serialize};
@@ -128,7 +129,7 @@ impl Export {
     fn validate(&self) -> Result<(), Error> {
         if !name(&self.name)
             || self.semantic_version == 0
-            || self.context != "none"
+            || !matches!(self.context.as_str(), "none" | imports::CONTEXT)
             || self.parameters.len() > 16
             || l400_format_bindings::validate_c_prefix(&self.native_symbol).is_err()
         {
@@ -179,9 +180,10 @@ impl Descriptor {
         }
     }
     pub fn validate(&self) -> Result<(), Error> {
-        if self.descriptor_version != 1
-            || self.abi != ABI
-            || !name(&self.provider)
+        if !matches!(
+            (self.descriptor_version, self.abi.as_str()),
+            (1, ABI) | (2, imports::ABI)
+        ) || !name(&self.provider)
             || self.producer.is_empty()
             || self.producer.len() > 96
             || !self.producer.bytes().all(|b| b.is_ascii_graphic())
@@ -195,6 +197,15 @@ impl Descriptor {
         let mut symbols = BTreeSet::new();
         for e in &self.exports {
             e.validate()?;
+            if e.context
+                != if self.descriptor_version == 1 {
+                    "none"
+                } else {
+                    imports::CONTEXT
+                }
+            {
+                return Err(invalid("Descriptor context/profile mismatch"));
+            }
             if !names.insert(&e.name) || !symbols.insert(&e.native_symbol) {
                 return Err(invalid("Duplicate export/symbol"));
             }
@@ -382,13 +393,22 @@ pub struct LinkedExport<S> {
     pub contract: Export,
     pub entry: Entry<S>,
 }
+enum EntryPoint<S> {
+    Plain(Entry<S>),
+    Borrowed(imports::Entry<S>),
+}
+struct ResolvedExport<S> {
+    contract: Export,
+    entry: EntryPoint<S>,
+}
 /// Host-owned immutable registrations. Function pointers are already resolved
 /// by the trusted host (static or explicitly approved own image); descriptor/
 /// payload association is an explicit trusted build assertion.
 pub struct Registry<S> {
     descriptor: Descriptor,
     payload: Vec<u8>,
-    exports: Vec<LinkedExport<S>>,
+    exports: Vec<ResolvedExport<S>>,
+    profile: Option<imports::Profile>,
     factory: Box<dyn Fn() -> Result<S, String> + Send + Sync>,
 }
 impl<S> Registry<S> {
@@ -399,6 +419,9 @@ impl<S> Registry<S> {
         factory: impl Fn() -> Result<S, String> + Send + Sync + 'static,
     ) -> Result<Self, Error> {
         descriptor.validate()?;
+        if descriptor.descriptor_version != 1 {
+            return Err(invalid("Borrowed profile requires typed registration"));
+        }
         Artifact::encode(&descriptor, &payload)?;
         if exports.len() != descriptor.exports.len()
             || !exports
@@ -413,7 +436,14 @@ impl<S> Registry<S> {
         Ok(Self {
             descriptor,
             payload,
-            exports,
+            exports: exports
+                .into_iter()
+                .map(|e| ResolvedExport {
+                    contract: e.contract,
+                    entry: EntryPoint::Plain(e.entry),
+                })
+                .collect(),
+            profile: None,
             factory: Box::new(factory),
         })
     }
@@ -515,6 +545,18 @@ impl<S> Binder<S> {
         reference: &str,
         expected: &Descriptor,
     ) -> Result<Service<S>, Error> {
+        if expected.descriptor_version != 1 {
+            return Err(invalid("Borrowed profile requires explicit graph linking"));
+        }
+        self.bind_registered(owner, job, reference, expected)
+    }
+    fn bind_registered(
+        &self,
+        owner: &Owner,
+        job: &Job<S>,
+        reference: &str,
+        expected: &Descriptor,
+    ) -> Result<Service<S>, Error> {
         expected.validate()?;
         let image = owner.image(reference)?;
         let artifact = Artifact::decode(image.bytes())?;
@@ -552,13 +594,16 @@ impl<S> Binder<S> {
         output: &mut [u8],
     ) -> Result<usize, Error> {
         let export = &procedure.registry.exports[procedure.export];
+        let EntryPoint::Plain(entry) = export.entry else {
+            return Err(invalid("Borrowed entry requires explicit graph context"));
+        };
         let mut args = Arguments::new(&export.contract, inputs)?;
         self.manager
             .invoke(owner, &job.handle, &procedure.binding, output, |resident| {
                 if !Arc::ptr_eq(&resident.registry, &procedure.registry) {
                     return Err("Resident provider association mismatch".into());
                 }
-                let result = (export.entry)(&mut resident.state, &mut args)?;
+                let result = entry(&mut resident.state, &mut args)?;
                 let reply = args.reply(result).map_err(|e| e.to_string())?;
                 serde_json::to_vec(&reply).map_err(|_| "Reply encoding".into())
             })

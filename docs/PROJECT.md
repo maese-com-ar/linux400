@@ -1,3 +1,20 @@
+## D07DT — imports acíclicos de productores Rust propios,24/10/2026
+
+[D07DT](architecture/D07DT-borrowed-producer-imports.md) añade descriptor2/ABI
+borrowed-imports-v1, entradas nativas tipadas con contexto prestado y perfil1
+incluido en el artefacto. Grafo explícito de dependencias fijadas por nombre/ID/
+digest/export completo, validado antes de factories; sin ciclos/reentrada,
+autoload o globals implícitos. Estado A3/E2 del manager existente, verificación
+del grafo en entrada/aceptación y presupuesto cooperativo compartido de trabajo,
+llamadas y profundidad durante una invocación. Agotamiento capturado no publica
+salidas; revocación retiene también errores privados, efectos anteriores quedan.
+Productores Rust compilados propios ejecutan raíz→intermedio→hoja y una ruta
+directa a la misma hoja. PASS40 pruebas únicas (9 nuevas/31 regresiones), Clippy
+estricto expandido y formato; check TUI en el recibo. No es ABI binaria IBM ni
+emisión C/COBOL/RPG de este perfil: esos adaptadores/contextos siguen pendientes.
+Registro17 instalado/sidecars, F09/cinco archivos, AUTL y recibos sin cambios;
+sin instalación/Worker/CALL, Db2/pools físicos ni futuros diferidos.
+
 ## D05DB — registro calificado de jobs, componente en frío, 24/10/2026
 
 [D05DB](architecture/D05DB-qualified-job-registry.md) añade el codec de estado

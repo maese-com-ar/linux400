@@ -453,6 +453,36 @@ impl<S> Manager<S> {
             version: image.version,
         })
     }
+    /// Read-only ticket/closing/authority boundary without locking provider state.
+    /// Used while an ancestor instance is exclusively borrowed. This never replaces
+    /// invoke/accept's exclusive guard for the actual callee or caller copy-out.
+    pub(crate) fn check_binding(
+        &self,
+        owner: &Owner,
+        handle: &JobHandle<S>,
+        binding: &Binding<S>,
+    ) -> Result<(), Error> {
+        let job = self.job(owner, handle, false)?;
+        let bound = binding.job.upgrade().ok_or(Error::Closed)?;
+        if !Arc::ptr_eq(&job, &bound) {
+            return Err(Error::OwnerChanged);
+        }
+        let slot = binding.slot.upgrade().ok_or(Error::Closed)?;
+        {
+            let slots = lock(&job.slots)?;
+            if !slots
+                .get(&binding.version)
+                .is_some_and(|s| Arc::ptr_eq(s, &slot))
+            {
+                return Err(Error::Closed);
+            }
+        }
+        revalidate(owner, &binding.version, &slot)?;
+        if job.closing.load(Ordering::Acquire) || slot.closing.load(Ordering::Acquire) {
+            return Err(Error::Closing);
+        }
+        Ok(())
+    }
     pub fn versions(&self, owner: &Owner, handle: &JobHandle<S>) -> Result<Vec<Version>, Error> {
         let job = self.job(owner, handle, true)?;
         let slots = lock(&job.slots)?;
