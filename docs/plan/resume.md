@@ -1,3 +1,12 @@
+## D04F — motor y sesión por puertos internos,24/10/2026
+
+[D04F](../architecture/D04F-data-engine-session-ports.md) conecta el servicio interactivo/batch,
+SQL/registros, catálogo e integridad a Engine/JobSession, con adaptador delegado
+PostgreSQL. Apertura y ownership por job,23 rutas y SQL/DDL existentes conservados.
+PASS37Rust/6nuevos,Clippy/formato y checkCL/C/COBOL/TUI; fixtures de contratos,
+ningún motor o sistema instalado. D1 sigue parcial dentro del proveedor;
+Db2 real pendiente. F09/cinco archivos intactos y sin ejecución/equivalentes.
+
 ## D04E — frontera común de datos,24/10/2026
 
 [D04E](../architecture/D04E-data-provider-boundary.md) separa tipos/errores y el puerto de

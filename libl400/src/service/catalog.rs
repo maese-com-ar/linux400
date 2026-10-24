@@ -1,11 +1,8 @@
 //! Authorized catalog queries shared by terminal clients and program commands.
 use super::{CommandOutput, ResultTable};
 use crate::auth::{L400Authority, L400Identity, check_authority_for_identity};
+use crate::data::{Error, JobSession, Result};
 use crate::object;
-use crate::{
-    data::{Error, Result},
-    postgres::Job,
-};
 use std::collections::BTreeMap;
 
 pub(crate) const COLUMNS: &[&str] = &[
@@ -22,7 +19,7 @@ pub(crate) const COLUMNS: &[&str] = &[
     "BACKEND",
     "ID",
 ];
-pub(crate) type CatalogRow = Vec<Option<String>>;
+pub(crate) use crate::data::CatalogRow;
 fn invalid(value: impl Into<String>) -> Error {
     Error::Invalid(value.into())
 }
@@ -92,7 +89,7 @@ fn output(rows: Vec<CatalogRow>) -> CommandOutput {
 }
 
 pub(crate) fn execute(
-    mut job: Option<&mut Job>,
+    mut job: Option<&mut dyn JobSession>,
     command: &str,
     raw: &str,
 ) -> Result<CommandOutput> {
@@ -293,13 +290,16 @@ pub(crate) fn execute(
                 "*NO" => false,
                 _ => return Err(invalid("DATA requires *YES or *NO")),
             };
-            if row[10].as_deref() == Some("postgresql") {
+            if job
+                .as_ref()
+                .is_some_and(|job| row[10].as_deref() == Some(job.catalog_backend()))
+            {
                 job.ok_or_else(|| invalid("Data service unavailable"))?
                     .copy_file(
                         library,
                         name,
                         id.parse().map_err(|_| invalid("Invalid source identity"))?,
-                        crate::postgres::CopyTarget {
+                        crate::data::CopyTarget {
                             library: target_library,
                             name: target_name,
                             data,

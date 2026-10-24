@@ -293,6 +293,14 @@ MSGF/colas/destinos generales de escape y aceptación G05/A06 siguen abiertos.
 
 ### F06 — Base de datos integrada y transaccional
 
+D04F (24/10/2026) conecta la frontera del servicio a
+[puertos Engine/JobSession](../architecture/D04F-data-engine-session-ports.md),
+con adaptador delegado PostgreSQL, propiedad por job y23 rutas conservadas.
+37Rust/6nuevos,Clippy/formato y checkCL/C/COBOL/TUI PASS; sin motor real/instalación.
+La orquestación/modelos dentro del proveedor siguen parciales para D1; Db2 real,
+wire/dialecto y aceptación aún pendientes. F09 permanece excluido e intacto.
+
+
 D04E (24/10/2026) implementa la primera frontera D1 de desacople del proveedor:
 [tipos, errores y puerto de colisiones](../architecture/D04E-data-provider-boundary.md),
 con consumidores reales DDS/fuentes/áreas/mensajes y adaptador PostgreSQL existente.

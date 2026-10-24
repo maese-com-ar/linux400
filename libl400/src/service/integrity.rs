@@ -2,9 +2,8 @@
 use super::{CommandOutput, ResultTable};
 use crate::{
     auth::{self, L400Authority, L400Identity},
-    data::{Error, Result},
+    data::{Error, JobSession, Result},
     object,
-    postgres::Job,
 };
 
 pub(crate) fn ensure(condition: bool, message: &str) -> Result<()> {
@@ -22,7 +21,7 @@ impl Report {
     pub(crate) fn pass(&mut self, check: &str, detail: &str) {
         self.checks.push((check.into(), detail.into()));
     }
-    fn output(self) -> CommandOutput {
+    pub(crate) fn output(self) -> CommandOutput {
         let table = ResultTable {
             columns: vec!["CHECK".into(), "RESULT".into(), "DETAIL".into()],
             rows: self
@@ -41,7 +40,7 @@ fn failure(error: impl std::fmt::Display) -> Error {
     Error::Invalid(error.to_string())
 }
 
-pub(crate) fn execute(mut job: Option<&mut Job>, raw: &str) -> Result<CommandOutput> {
+pub(crate) fn execute(mut job: Option<&mut dyn JobSession>, raw: &str) -> Result<CommandOutput> {
     let fields = crate::cl::parse_fields(raw).map_err(failure)?;
     ensure(
         fields
@@ -101,11 +100,10 @@ pub(crate) fn execute(mut job: Option<&mut Job>, raw: &str) -> Result<CommandOut
                 matches!(kind.as_str(), "*ALL" | "*FILE"),
                 "Object type differs",
             )?;
-            return Ok(job
+            return job
                 .as_deref_mut()
                 .ok_or_else(|| failure("Data service unavailable"))?
-                .check_integrity(&library, name, fields.get("OBJID").map(String::as_str))?
-                .output());
+                .check_integrity(&library, name, fields.get("OBJID").map(String::as_str));
         }
         if exists {
             // Reject symbolic links in every component before reading attributes.

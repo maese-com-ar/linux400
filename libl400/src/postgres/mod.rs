@@ -24,7 +24,7 @@ mod metadata;
 mod overrides;
 mod records;
 mod temporal;
-pub(crate) use copy::CopyTarget;
+pub(crate) use crate::data::CopyTarget;
 pub mod commands;
 mod connection;
 mod embedded_sql;
@@ -35,6 +35,7 @@ pub const FIRST_MEMBER: &str = "PF_MEMBER";
 
 pub use crate::data::{Error, Field, FieldType, Result, Values};
 mod data_contracts;
+mod data_session;
 
 fn invalid(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())

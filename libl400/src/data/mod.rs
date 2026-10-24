@@ -1,8 +1,12 @@
 //! Shared data contracts. No SQL dialect, connection, credentials or storage selection.
 mod error;
 mod fields;
+mod session;
 pub use error::{BackendFailure, Error, Result, ServerDiagnostic};
 pub use fields::{Field, FieldType, Values};
+pub(crate) use session::{
+    CatalogRow, CopyTarget, Engine, JobSession, open_session, routes_command,
+};
 
 /// Namespace collision lookup on the caller's existing data session.
 /// This does not grant read access, open a session, or reserve the name.

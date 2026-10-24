@@ -1,11 +1,6 @@
 //! Object copies publish catalog, data, privileges and audit in one snapshot.
 use super::*;
 
-pub(crate) struct CopyTarget<'a> {
-    pub library: &'a str,
-    pub name: &'a str,
-    pub data: bool,
-}
 impl Job {
     pub(crate) fn copy_file(
         &mut self,

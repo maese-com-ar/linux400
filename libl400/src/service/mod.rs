@@ -410,7 +410,7 @@ pub struct Service {
     batch: Arc<batch::Manager>,
     messages: Arc<messages::Manager>,
     interactive_log: Arc<interactive_log::Manager>,
-    database: Option<Arc<crate::postgres::Database>>,
+    database: Option<Arc<dyn crate::data::Engine>>,
     toolchain: Option<Arc<compile::Toolchain>>,
 }
 
@@ -683,7 +683,7 @@ struct Session {
     job_id: String,
     context: crate::context::ExecutionContext,
     directory: PathBuf,
-    database: Option<crate::postgres::Job>,
+    database: Option<Box<dyn crate::data::JobSession>>,
     toolchain: Option<Arc<compile::Toolchain>>,
     peer: PeerCredentials,
     call_depth: usize,
@@ -767,7 +767,7 @@ impl Session {
     fn create(
         root: &Path,
         peer: PeerCredentials,
-        database: Option<Arc<crate::postgres::Database>>,
+        database: Option<Arc<dyn crate::data::Engine>>,
     ) -> io::Result<Self> {
         let identity = crate::identity::account_identity(peer.uid, peer.gid)?;
         let mut random = [0u8; 16];
@@ -821,13 +821,8 @@ impl Session {
             )
         })
         .map_err(io::Error::other)?;
-        if let Some(database) = database {
-            session.database = Some(
-                database
-                    .open_job(peer.uid, &session.job_id)
-                    .map_err(io::Error::other)?,
-            );
-        }
+        session.database = crate::data::open_session(database, peer.uid, &session.job_id)
+            .map_err(io::Error::other)?;
         Ok(session)
     }
 
@@ -1063,7 +1058,7 @@ impl Session {
                     message_file::execute(
                         self.database
                             .as_ref()
-                            .map(|job| job as &dyn crate::data::CatalogLookup),
+                            .map(|job| job.as_ref() as &dyn crate::data::CatalogLookup),
                         &command,
                         &raw,
                     )
@@ -1071,7 +1066,7 @@ impl Session {
                     data_area::execute(
                         self.database
                             .as_ref()
-                            .map(|job| job as &dyn crate::data::CatalogLookup),
+                            .map(|job| job.as_ref() as &dyn crate::data::CatalogLookup),
                         &command,
                         &raw,
                     )
@@ -1122,7 +1117,7 @@ impl Session {
                 source::execute(
                     self.database
                         .as_ref()
-                        .map(|job| job as &dyn crate::data::CatalogLookup),
+                        .map(|job| job.as_ref() as &dyn crate::data::CatalogLookup),
                     &command,
                     &raw,
                 )
@@ -1155,9 +1150,20 @@ impl Session {
         ) {
             let result = crate::context::with_context(&self.context, || {
                 if command == "CHKOBJINT" {
-                    integrity::execute(self.database.as_mut(), &raw)
+                    integrity::execute(
+                        self.database
+                            .as_mut()
+                            .map(|job| job.as_mut() as &mut dyn crate::data::JobSession),
+                        &raw,
+                    )
                 } else {
-                    catalog::execute(self.database.as_mut(), &command, &raw)
+                    catalog::execute(
+                        self.database
+                            .as_mut()
+                            .map(|job| job.as_mut() as &mut dyn crate::data::JobSession),
+                        &command,
+                        &raw,
+                    )
                 }
             });
             let mut response = match result {
@@ -1174,44 +1180,10 @@ impl Session {
             return response;
         }
         if let Some(database) = self.database.as_mut()
-            && (!matches!(
-                command.as_str(),
-                "GRTOBJAUT" | "RVKOBJAUT" | "DSPOBJAUT" | "CHKOBJAUT"
-            ) || crate::postgres::commands::manages_authority(database, &raw))
-            && matches!(
-                command.as_str(),
-                "STRSQL"
-                    | "CRTPF"
-                    | "CRTLF"
-                    | "DSPPFM"
-                    | "DSPFFD"
-                    | "DSPFD"
-                    | "DSPDBR"
-                    | "L400DSPJRN"
-                    | "L400JRNRCV"
-                    | "WRTPFM"
-                    | "ADDPFM"
-                    | "CLRPFM"
-                    | "GRTOBJAUT"
-                    | "RVKOBJAUT"
-                    | "DSPOBJAUT"
-                    | "CHKOBJAUT"
-                    | "STRCMTCTL"
-                    | "L400RCD"
-                    | "OVRDBF"
-                    | "DLTOVR"
-                    | "DSPOVR"
-                    | "COMMIT"
-                    | "ROLLBACK"
-            )
+            && crate::data::routes_command(database.as_ref(), &command, &raw)
         {
             let result = crate::context::with_context(&self.context, || {
-                crate::postgres::commands::execute(
-                    database,
-                    &command,
-                    &raw,
-                    &self.context.current_library,
-                )
+                database.execute_command(&command, &raw, &self.context.current_library)
             });
             let response = match result {
                 Ok(output) => {
@@ -1418,7 +1390,7 @@ impl Drop for Session {
 fn serve_connection(
     mut stream: UnixStream,
     root: &Path,
-    database: Option<Arc<crate::postgres::Database>>,
+    database: Option<Arc<dyn crate::data::Engine>>,
     catalog_lock: Arc<std::sync::RwLock<()>>,
     kernel_guard: Option<KernelGuard>,
     toolchain: Option<Arc<compile::Toolchain>>,

@@ -309,7 +309,7 @@ fn catalog_identity(root: &Path, name: &str, kind: &str) -> io::Result<String> {
 }
 
 type WorkerServices = (
-    Option<Arc<crate::postgres::Database>>,
+    Option<Arc<dyn crate::data::Engine>>,
     Option<Arc<compile::Toolchain>>,
     Option<Arc<super::messages::Manager>>,
 );
@@ -1382,7 +1382,7 @@ impl Manager {
 
     pub(super) fn tick(
         self: &Arc<Self>,
-        database: Option<Arc<crate::postgres::Database>>,
+        database: Option<Arc<dyn crate::data::Engine>>,
         toolchain: Option<Arc<compile::Toolchain>>,
         catalog: Arc<RwLock<()>>,
         guard: Option<KernelGuard>,

@@ -1,0 +1,70 @@
+//! Delegate the existing integrated-data implementation without opening extra sessions.
+use super::{Database, Job};
+use crate::{
+    data::{CatalogRow, CopyTarget, Engine, JobSession, Result},
+    embedded_sql::wire,
+    service::CommandOutput,
+};
+use std::sync::Arc;
+
+impl Engine for Database {
+    fn open_session(self: Arc<Self>, uid: u32, job_id: &str) -> Result<Box<dyn JobSession>> {
+        self.open_job(uid, job_id)
+            .map(|job| Box::new(job) as Box<dyn JobSession>)
+    }
+}
+impl JobSession for Job {
+    fn catalog_backend(&self) -> &'static str {
+        "postgresql"
+    }
+    fn execute_command(
+        &mut self,
+        command: &str,
+        raw: &str,
+        library: &str,
+    ) -> Result<CommandOutput> {
+        super::commands::execute(self, command, raw, library)
+    }
+    fn manages_authority(&self, raw: &str) -> bool {
+        super::commands::manages_authority(self, raw)
+    }
+    fn embedded_exchange(&mut self, request: wire::Request, library: &str) -> wire::Envelope {
+        Job::embedded_exchange(self, request, library)
+    }
+    fn catalog_rows(&self, library: &str, filter: &str) -> Result<Vec<CatalogRow>> {
+        Job::catalog_rows(self, library, filter)
+    }
+    fn change_catalog(
+        &mut self,
+        library: &str,
+        name: &str,
+        expected_id: i64,
+        command: &str,
+        value: &str,
+    ) -> Result<()> {
+        Job::change_catalog(self, library, name, expected_id, command, value)
+    }
+    fn copy_file(
+        &mut self,
+        library: &str,
+        name: &str,
+        expected_id: i64,
+        target: CopyTarget<'_>,
+    ) -> Result<()> {
+        Job::copy_file(self, library, name, expected_id, target)
+    }
+    fn check_integrity(
+        &mut self,
+        library: &str,
+        name: &str,
+        expected: Option<&str>,
+    ) -> Result<CommandOutput> {
+        Job::check_integrity(self, library, name, expected).map(|report| report.output())
+    }
+    fn enter_call(&mut self) {
+        Job::enter_call(self);
+    }
+    fn leave_call(&mut self) {
+        Job::leave_call(self);
+    }
+}
