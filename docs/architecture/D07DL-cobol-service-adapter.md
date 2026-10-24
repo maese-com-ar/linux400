@@ -1,5 +1,7 @@
 # D07DL — procedimientos de servicio GnuCOBOL y lifecycle explícito
 
+Actualización D07DN: [consumidor RPG local DCL-PR](D07DN-rpg-service-client.md) implementado para el subconjunto escalar. Las referencias históricas a imports ausentes no incluyen ese nuevo perfil; drivers/comandos/loader siguen pendientes.
+
 Actualización D07DM: [productor de procedimientos RPG local y consumidor C](D07DM-rpg-service-adapter.md) implementados; las menciones históricas a RPG pendiente no incluyen ese nuevo subconjunto. Imports DCL-PR, modos/comandos SRVPGM y loader siguen ausentes.
 
 24/10/2026, R08/R09/F07. Continúa [D07DK](D07DK-c-service-adapter.md): productor y

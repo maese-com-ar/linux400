@@ -4,6 +4,7 @@ use std::{collections::BTreeMap, fmt::Write};
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Ordinary,
+    ServiceClient,
     Sql,
     RecordIo,
     SqlRecordIo,
@@ -16,11 +17,11 @@ impl Mode {
         matches!(self, Self::RecordIo | Self::SqlRecordIo)
     }
     fn has_context(self) -> bool {
-        self != Self::Ordinary
+        matches!(self, Self::Sql | Self::RecordIo | Self::SqlRecordIo)
     }
     fn context(self) -> &'static str {
         match self {
-            Self::Ordinary => "",
+            Self::Ordinary | Self::ServiceClient => "",
             Self::Sql | Self::SqlRecordIo => "SqlContext",
             Self::RecordIo => "IoContext",
         }
@@ -230,6 +231,9 @@ fn call_expression(
         });
         writeln!(text, "let _arg{i} = {value};").unwrap();
     }
+    if proc.external {
+        return external_call(text, proc, at);
+    }
     writeln!(text, "_budget.enter({})?;", site(at)).unwrap();
     let args = (0..args.len())
         .map(|n| format!(", _arg{n}"))
@@ -239,11 +243,84 @@ fn call_expression(
         "let _call=proc{id}(_state,_budget{}{args});\n_budget.leave();\n_call?\n}}",
         if options.mode.has_context() {
             ", _ctx"
+        } else if options.mode == Mode::ServiceClient {
+            ", _dispatch"
         } else {
             ""
         }
     )
     .unwrap();
+    text
+}
+fn signature_expr(p: &crate::Procedure) -> String {
+    let mut s = format!(
+        "native::service::Signature{{name:{:?}.into(),parameters:vec![",
+        p.name
+    );
+    for n in &p.parameters {
+        write!(s,"native::service::Parameter{{name:{n:?}.into(),kind:{},passing:native::service::Passing::{:?}}},",kind(p.locals[n].kind),p.modes[n]).unwrap();
+    }
+    write!(
+        s,
+        "],result:{}}}",
+        p.result
+            .map_or("None".into(), |k| format!("Some({})", kind(k)))
+    )
+    .unwrap();
+    s
+}
+fn external_call(mut text: String, p: &crate::Procedure, at: Span) -> String {
+    for (i, n) in p.parameters.iter().enumerate() {
+        if p.modes[n] != crate::Passing::Reference {
+            continue;
+        }
+        for (j, m) in p.parameters.iter().enumerate().take(i) {
+            if p.modes[m] == crate::Passing::Reference {
+                writeln!(text,"if _arg{i}.aliases(&_arg{j}){{return Err(Diagnostic{{line:{},column:{},message:\"External reference outputs alias\".into()}});}}",at.line,at.column).unwrap();
+            }
+        }
+    }
+    writeln!(text, "let _signature={};", signature_expr(p)).unwrap();
+    writeln!(
+        text,
+        "let _inputs=vec![{}];",
+        p.parameters
+            .iter()
+            .enumerate()
+            .map(|(i, n)| service_text(&format!("_arg{i}.get()"), p.locals[n].kind))
+            .collect::<Vec<_>>()
+            .join(",")
+    )
+    .unwrap();
+    writeln!(
+        text,
+        "let mut _returned:Option<{}>=None;\n_budget.enter({})?;",
+        p.result.map_or("()", rust_type),
+        site(at)
+    )
+    .unwrap();
+    text.push_str("let _call=_dispatch.invoke(&_signature,&_inputs,&mut |_transfer|{\nif _returned.is_some(){return Err(Diagnostic{line:1,column:1,message:\"Duplicate service acceptance\".into()});}\nlet _accepted=native::service::Accepted::new(&_signature,_transfer)?;\n");
+    for (i, n) in p.parameters.iter().enumerate() {
+        if p.modes[n] == crate::Passing::Reference {
+            writeln!(
+                text,
+                "let _copy{i}=_accepted.{}({i})?;",
+                family(p.locals[n].kind)
+            )
+            .unwrap();
+        }
+    }
+    if let Some(k) = p.result {
+        writeln!(text, "let _value=_accepted.result_{}()?;", family(k)).unwrap();
+    } else {
+        text.push_str("let _value=();\n");
+    }
+    for (i, n) in p.parameters.iter().enumerate() {
+        if p.modes[n] == crate::Passing::Reference {
+            writeln!(text, "_arg{i}.put(_copy{i});").unwrap();
+        }
+    }
+    text.push_str("_returned=Some(_value);Ok(())\n});\n_budget.leave();\n_call?;\n_returned.ok_or_else(||Diagnostic{line:1,column:1,message:\"Service response was not accepted\".into()})?\n}\n");
     text
 }
 struct Lower<'a> {
@@ -479,6 +556,9 @@ const GENERATED_ALLOW: &str = "#[allow(unused_mut, unused_assignments, unused_pa
 pub(crate) fn emit(program: &Program) -> Result<String, Diagnostic> {
     emit_profile(program, Mode::Ordinary)
 }
+pub(crate) fn emit_client(program: &Program) -> Result<String, Diagnostic> {
+    emit_profile(program, Mode::ServiceClient)
+}
 pub(crate) fn emit_sql(program: &Program) -> Result<String, Diagnostic> {
     emit_profile(
         program,
@@ -504,6 +584,13 @@ fn cell_bindings(names: &BTreeMap<String, String>, types: &BTreeMap<String, Type
         .collect()
 }
 fn emit_profile(program: &Program, mode: Mode) -> Result<String, Diagnostic> {
+    if mode != Mode::ServiceClient && program.procedures.iter().any(|p| p.external) {
+        return Err(crate::fail(
+            Span::START,
+            "External prototypes require the explicit native client emitter",
+        ));
+    }
+
     if !mode.has_records()
         && let Some(decl) = program.files.values().next()
     {
@@ -540,6 +627,7 @@ fn emit_profile(program: &Program, mode: Mode) -> Result<String, Diagnostic> {
         }
         Mode::RecordIo => "use l400_rpg_frontend::{native,Diagnostic,io::IoProgram};\n",
         Mode::Ordinary => "use l400_rpg_frontend::{native,Diagnostic,Execution};\n",
+        Mode::ServiceClient => "use l400_rpg_frontend::{native,Diagnostic};\n",
     });
     let error = if mode.has_sql() {
         "BodyError<()>"
@@ -565,7 +653,11 @@ fn emit_profile(program: &Program, mode: Mode) -> Result<String, Diagnostic> {
         .native_contract();
         writeln!(out,"pub fn program(metadata:&SqlProgram)->Result<native::NativeSqlProgram,Diagnostic>{{ native::NativeSqlProgram::new(metadata,{contract:?},execute) }}").unwrap();
     } else {
-        out.push_str("pub fn program() -> Result<native::NativeProgram,Diagnostic> { native::NativeProgram::new(&[\n");
+        if mode == Mode::ServiceClient {
+            out.push_str("pub fn program()->Result<native::service::NativeClient,Diagnostic>{native::service::NativeClient::new(&[\n");
+        } else {
+            out.push_str("pub fn program() -> Result<native::NativeProgram,Diagnostic> { native::NativeProgram::new(&[\n");
+        }
         for (name, s) in &program.symbols {
             writeln!(
                 out,
@@ -585,7 +677,22 @@ fn emit_profile(program: &Program, mode: Mode) -> Result<String, Diagnostic> {
             )
             .unwrap();
         }
-        out.push_str("], execute) }\n");
+        if mode == Mode::ServiceClient {
+            writeln!(
+                out,
+                "],vec![{}],execute)}}",
+                program
+                    .procedures
+                    .iter()
+                    .filter(|p| p.external)
+                    .map(signature_expr)
+                    .collect::<Vec<_>>()
+                    .join(",")
+            )
+            .unwrap();
+        } else {
+            out.push_str("], execute) }\n");
+        }
     }
     out.push_str(GENERATED_ALLOW);
     if mode.has_context() {
@@ -606,7 +713,11 @@ fn emit_profile(program: &Program, mode: Mode) -> Result<String, Diagnostic> {
         )
         .unwrap();
     } else {
-        out.push_str("fn execute(mut frame:native::Frame)->Result<Execution,Diagnostic> {\nlet mut _state=Globals {\n");
+        if mode == Mode::ServiceClient {
+            out.push_str("fn execute(frame:&mut native::Frame,_dispatch:&mut dyn native::service::Dispatcher)->Result<(),Diagnostic>{\nlet mut _state=Globals{\n");
+        } else {
+            out.push_str("fn execute(mut frame:native::Frame)->Result<Execution,Diagnostic> {\nlet mut _state=Globals {\n");
+        }
         for (i, (name, s)) in program.symbols.iter().enumerate() {
             writeln!(
                 out,
@@ -615,7 +726,11 @@ fn emit_profile(program: &Program, mode: Mode) -> Result<String, Diagnostic> {
             )
             .unwrap();
         }
-        out.push_str("};\nlet mut _budget=native::ControlBudget::new(frame.execution_limits())?;\nmain_body(&mut _state,&mut _budget)?;\n");
+        if mode == Mode::ServiceClient {
+            out.push_str("};\nlet mut _budget=native::ControlBudget::new(frame.execution_limits())?;\nlet _result=main_body(&mut _state,&mut _budget,_dispatch);\n");
+        } else {
+            out.push_str("};\nlet mut _budget=native::ControlBudget::new(frame.execution_limits())?;\nmain_body(&mut _state,&mut _budget)?;\n");
+        }
         for (i, (name, s)) in program.symbols.iter().enumerate() {
             writeln!(
                 out,
@@ -624,11 +739,17 @@ fn emit_profile(program: &Program, mode: Mode) -> Result<String, Diagnostic> {
             )
             .unwrap();
         }
-        out.push_str("Ok(frame.finish())\n}\n");
+        if mode == Mode::ServiceClient {
+            out.push_str("_result\n}\n");
+        } else {
+            out.push_str("Ok(frame.finish())\n}\n");
+        }
     }
     out.push_str(GENERATED_ALLOW);
     let context = if mode.has_context() {
         format!(",_ctx:&mut native::{}<'_>", mode.context())
+    } else if mode == Mode::ServiceClient {
+        ",_dispatch:&mut dyn native::service::Dispatcher".into()
     } else {
         String::new()
     };
@@ -665,6 +786,8 @@ fn emit_procedures(
 ) {
     let context = if mode.has_context() {
         format!(",_ctx:&mut native::{}<'_>", mode.context())
+    } else if mode == Mode::ServiceClient {
+        ",_dispatch:&mut dyn native::service::Dispatcher".into()
     } else {
         String::new()
     };
@@ -673,7 +796,12 @@ fn emit_procedures(
     } else {
         "Diagnostic"
     };
-    for (id, proc) in program.procedures.iter().enumerate() {
+    for (id, proc) in program
+        .procedures
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| !p.external)
+    {
         out.push_str(GENERATED_ALLOW);
         write!(
             out,
@@ -741,7 +869,8 @@ fn emit_procedures(
 }
 
 pub(crate) fn emit_service(program: &Program, exports: &[&str]) -> Result<String, Diagnostic> {
-    if !program.body.is_empty()
+    if program.procedures.iter().any(|p| p.external)
+        || !program.body.is_empty()
         || !program.files.is_empty()
         || !crate::sql::instructions(program).is_empty()
     {

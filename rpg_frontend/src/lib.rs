@@ -20,6 +20,7 @@ pub mod response_build;
 mod response_c;
 mod runtime;
 mod rust_backend;
+pub mod service_client;
 pub mod sql;
 pub mod validation;
 pub mod xref;
@@ -202,8 +203,9 @@ pub(crate) enum Passing {
     Reference,
     Const,
 }
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(crate) struct Procedure {
+    external: bool,
     name: String,
     body: Vec<Statement>,
     span: Span,
@@ -212,6 +214,25 @@ pub(crate) struct Procedure {
     locals: BTreeMap<String, Symbol>,
     structures: BTreeMap<String, Span>,
     result: Option<Type>,
+}
+// SQL/I/O native contracts already contain Program's debug representation.
+// Preserve the exact pre-import representation for internal procedures.
+impl std::fmt::Debug for Procedure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut d = f.debug_struct("Procedure");
+        if self.external {
+            d.field("external", &true);
+        }
+        d.field("name", &self.name)
+            .field("body", &self.body)
+            .field("span", &self.span)
+            .field("parameters", &self.parameters)
+            .field("modes", &self.modes)
+            .field("locals", &self.locals)
+            .field("structures", &self.structures)
+            .field("result", &self.result)
+            .finish()
+    }
 }
 /// Local interpreter budget, shared by the main body, loops and all calls.
 #[derive(Debug, Clone, Copy)]

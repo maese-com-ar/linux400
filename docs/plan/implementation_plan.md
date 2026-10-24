@@ -1,3 +1,15 @@
+## D07DN — consumidor RPG nativo DCL-PR, 24/10/2026
+
+[Imports RPG](../architecture/D07DN-rpg-service-client.md) completa productor y consumidor RPG compilados sobre el
+binder A3/E2: prototipos escalares explícitos, llamadas desde cuerpo/procedimientos,
+retornos tipados/void y copy-out conjunto bajo guard final. Referencias externas
+usan snapshots; aliases de salida se rechazan antes de despachar. No AST ni
+loader. El consumidor real verifica estado por job y errores/revocación sin
+revertir efectos previos del productor ni copiar respuestas rechazadas.
+El subconjunto DCL-PR queda implementado; modos/comandos SRVPGM, empaquetado y
+loader siguen ausentes. No RPG/ABI IBM general ni aceptación instalada. F09,
+Worker-CALL, Db2 y pools físicos intactos; funcionalidades futuras diferidas.
+
 ## D07DM — procedimientos RPG nativos de servicio local, 24/10/2026
 
 [Exports RPG](../architecture/D07DM-rpg-service-adapter.md) genera entradas directas de procedimientos y sus firmas,
@@ -7,8 +19,8 @@ externos. CHAR/PACKED/IND/INT16 y retornos tipados/void se validan exactamente.
 Consumidor C compilado y consumidor Rust llaman los procedimientos RPG reales
 mediante el binder A3/E2; revocación tardía bloquea copy-out/diagnóstico, sin
 revertir efectos nativos. No AST ni invocador de globales del main como export.
-Imports/consumidor externo RPG DCL-PR, modos SRVPGM/comandos y loader siguen
-sin implementar. No ABI IBM general ni aceptación instalada/ISO/ARM64/Alpine.
+D07DN añade imports/consumidor RPG local DCL-PR; modos SRVPGM/comandos y loader
+siguen sin implementar. No ABI IBM general ni aceptación instalada/ISO/ARM64/Alpine.
 F09/Worker-CALL, Db2 y pools físicos intactos. Features futuras siguen diferidas.
 
 # Linux/400: plan maestro de implementación waterfall

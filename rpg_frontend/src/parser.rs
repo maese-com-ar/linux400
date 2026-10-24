@@ -19,15 +19,19 @@ pub(crate) fn parse_sql_input(source: &str) -> Result<Program, Diagnostic> {
     parse_options(source, true, true)
 }
 fn parse_options(source: &str, allow_sql: bool, allow_input: bool) -> Result<Program, Diagnostic> {
-    parse_tokens(lex(source)?, allow_sql, allow_input)
+    parse_tokens(lex(source)?, allow_sql, allow_input, false)
 }
 pub(crate) fn parse_fixed(source: &str) -> Result<Program, Diagnostic> {
-    parse_tokens(crate::fixed::lex(source)?, false, false)
+    parse_tokens(crate::fixed::lex(source)?, false, false, false)
+}
+pub(crate) fn parse_client(source: &str) -> Result<Program, Diagnostic> {
+    parse_tokens(lex(source)?, false, false, true)
 }
 fn parse_tokens(
     tokens: Vec<Token>,
     allow_sql: bool,
     allow_input: bool,
+    allow_imports: bool,
 ) -> Result<Program, Diagnostic> {
     let mut p = Parser {
         tokens,
@@ -51,6 +55,17 @@ fn parse_tokens(
     // Signatures are scanned with the same type parser before bodies, so
     // forward calls in expressions have a type without executing any source.
     for i in 0..p.tokens.len() {
+        if allow_imports && matches!(&p.tokens[i].kind,TokenKind::Word(w) if w=="DCL-PR") {
+            p.at = i + 1;
+            let (name, _) = p.name()?;
+            let result = if p.mark(";") {
+                None
+            } else {
+                Some(p.data_type()?)
+            };
+            p.signatures.insert(name, result);
+            continue;
+        }
         if !matches!(&p.tokens[i].kind,TokenKind::Word(w) if w=="DCL-PROC") {
             continue;
         }
@@ -78,15 +93,30 @@ fn parse_tokens(
         p.signatures.insert(name, result);
     }
     p.at = 0;
-    while p.word("DCL-S") || p.word("DCL-DS") || p.word("DCL-F") {
-        if p.word("DCL-F") {
+    let mut procedures = vec![];
+    while p.word("DCL-S") || p.word("DCL-DS") || p.word("DCL-F") || p.word("DCL-PR") {
+        if p.word("DCL-PR") {
+            if !allow_imports {
+                return Err(fail(
+                    p.peek().span,
+                    "DCL-PR requires the explicit service-client profile",
+                ));
+            }
+            let prototype = p.prototype()?;
+            if procedures
+                .iter()
+                .any(|p: &crate::Procedure| p.name == prototype.name)
+            {
+                return Err(fail(prototype.span, "Duplicate service prototype"));
+            }
+            procedures.push(prototype);
+        } else if p.word("DCL-F") {
             p.file_declaration()?;
         } else {
             p.declaration()?;
         }
     }
     let body = p.block(0, &["DCL-PROC"])?;
-    let mut procedures = vec![];
     while p.eat_word("DCL-PROC") {
         let (name, span) = p.name()?;
         if p.symbols.contains_key(&name)
@@ -162,6 +192,7 @@ fn parse_tokens(
             .map(|name| (name.clone(), p.symbols[name].clone()))
             .collect();
         procedures.push(crate::Procedure {
+            external: false,
             name,
             body,
             span,
@@ -208,6 +239,12 @@ fn parse_tokens(
     }
     validate_calls(&program.body, &program, &program.symbols, &BTreeSet::new())?;
     for proc in &program.procedures {
+        if program.symbols.contains_key(&proc.name) || program.structures.contains_key(&proc.name) {
+            return Err(fail(
+                proc.span,
+                "Procedure/prototype conflicts with a global declaration",
+            ));
+        }
         for (name, symbol) in &proc.locals {
             if program.procedures.iter().any(|p| p.name == *name) {
                 return Err(fail(
@@ -248,6 +285,63 @@ struct Parser {
     procedure_name: Option<String>,
 }
 impl Parser {
+    fn prototype(&mut self) -> Result<crate::Procedure, Diagnostic> {
+        self.expect_word("DCL-PR")?;
+        let (name, span) = self.name()?;
+        let result = if self.mark(";") {
+            None
+        } else {
+            Some(self.data_type()?)
+        };
+        self.expect_mark(";")?;
+        let mut parameters = vec![];
+        let mut modes = BTreeMap::new();
+        let mut locals = BTreeMap::new();
+        while !self.word("END-PR") {
+            if parameters.len() >= 16 {
+                return Err(fail(self.peek().span, "At most 16 service parameters"));
+            }
+            let (param, at) = self.name()?;
+            let kind = self.data_type()?;
+            let mode = if self.eat_word("VALUE") {
+                crate::Passing::Value
+            } else if self.eat_word("CONST") {
+                crate::Passing::Const
+            } else {
+                crate::Passing::Reference
+            };
+            self.expect_mark(";")?;
+            if locals
+                .insert(
+                    param.clone(),
+                    Symbol {
+                        kind,
+                        span: at,
+                        initial: runtime::default_value(kind),
+                    },
+                )
+                .is_some()
+            {
+                return Err(fail(at, "Duplicate service formal"));
+            }
+            modes.insert(param.clone(), mode);
+            parameters.push(param);
+        }
+        self.expect_word("END-PR")?;
+        self.expect_mark(";")?;
+        Ok(crate::Procedure {
+            external: true,
+            name,
+            body: vec![],
+            span,
+            parameters,
+            modes,
+            locals,
+            structures: BTreeMap::new(),
+            result,
+        })
+    }
+
     fn peek(&self) -> &Token {
         &self.tokens[self.at]
     }
@@ -318,6 +412,8 @@ impl Parser {
                     | "END-PROC"
                     | "DCL-PI"
                     | "END-PI"
+                    | "DCL-PR"
+                    | "END-PR"
                     | "DOW"
                     | "DOU"
                     | "ENDDO"
@@ -1083,6 +1179,7 @@ fn validate_call(
             "Argument count does not match procedure interface",
         ));
     }
+    let mut external_outputs = BTreeSet::new();
     for (arg, param) in args.iter().zip(&proc.parameters) {
         validate_expr(arg, program, symbols, readonly)?;
         let mode = proc.modes[param];
@@ -1100,6 +1197,12 @@ fn validate_call(
                     "Mutable reference requires an exact typed variable",
                 ));
             };
+            if proc.external && !external_outputs.insert(n) {
+                return Err(fail(
+                    arg.span,
+                    "External reference outputs must use distinct variables",
+                ));
+            }
             if symbols[n].kind != kind || readonly.contains(n) {
                 return Err(fail(
                     arg.span,

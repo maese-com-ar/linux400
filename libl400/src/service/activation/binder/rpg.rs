@@ -128,5 +128,97 @@ fn invoke<N: NativeService>(
     Ok(transfer.result)
 }
 
+/// Explicit borrowed import table. No catalog discovery, loader or job adoption.
+pub struct Imports<'a, S> {
+    binder: &'a Binder<S>,
+    owner: &'a Owner,
+    job: &'a Job<S>,
+    signatures: Vec<Signature>,
+    procedures: Vec<Procedure<S>>,
+}
+impl<'a, S> Imports<'a, S> {
+    pub fn new(
+        binder: &'a Binder<S>,
+        owner: &'a Owner,
+        job: &'a Job<S>,
+        signatures: &[Signature],
+        procedures: Vec<Procedure<S>>,
+    ) -> Result<Self, Error> {
+        let mut names = std::collections::BTreeSet::new();
+        if signatures.is_empty() || signatures.len() > 32 || signatures.len() != procedures.len() {
+            return Err(invalid("Explicit RPG import table length"));
+        }
+        for (s, p) in signatures.iter().zip(&procedures) {
+            s.validate()
+                .map_err(|_| invalid("Invalid RPG import signature"))?;
+            let export = &p.registry.exports[p.export].contract;
+            if !names.insert(&s.name) || !matches(export, s) {
+                return Err(invalid("RPG import/full resolved export mismatch"));
+            }
+        }
+        Ok(Self {
+            binder,
+            owner,
+            job,
+            signatures: signatures.to_vec(),
+            procedures,
+        })
+    }
+}
+fn client_error(error: impl std::fmt::Display) -> l400_rpg_frontend::Diagnostic {
+    l400_rpg_frontend::Diagnostic {
+        line: 1,
+        column: 1,
+        message: error.to_string(),
+    }
+}
+impl<S> l400_rpg_frontend::native::service::Dispatcher for Imports<'_, S> {
+    fn invoke(
+        &mut self,
+        expected: &Signature,
+        inputs: &[String],
+        accept: &mut dyn FnMut(
+            l400_rpg_frontend::native::service::Transfer,
+        ) -> Result<(), l400_rpg_frontend::Diagnostic>,
+    ) -> Result<(), l400_rpg_frontend::Diagnostic> {
+        let index = self
+            .signatures
+            .iter()
+            .position(|s| s == expected)
+            .ok_or_else(|| client_error("Unresolved exact RPG import"))?;
+        let p = &self.procedures[index];
+        let mut wire = vec![0; MAX_COPY_OUT];
+        let values = inputs.iter().map(String::as_str).collect::<Vec<_>>();
+        let length = self
+            .binder
+            .invoke(self.owner, self.job, p, &values, &mut wire)
+            .map_err(client_error)?;
+        let staged = p
+            .decode_reply(&wire[..length])
+            .map_err(client_error)
+            .and_then(|reply| {
+                let transfer = l400_rpg_frontend::native::service::Transfer {
+                    values: reply
+                        .values
+                        .into_iter()
+                        .map(|(i, t)| (i as usize, t))
+                        .collect(),
+                    result: reply.result,
+                };
+                l400_rpg_frontend::native::service::Accepted::new(expected, transfer.clone())?;
+                Ok(transfer)
+            });
+        // Revalidate after decoding/staging, retaining the residence lock through
+        // generated consumer copy-out. This is the existing final A3 boundary.
+        self.binder
+            .manager
+            .accept(self.owner, &self.job.handle, &p.binding, || {
+                // A staging error is also released only after the A3 check.
+                accept(staged?)
+            })
+            .map_err(client_error)?
+    }
+}
+
 #[cfg(test)]
 mod tests;

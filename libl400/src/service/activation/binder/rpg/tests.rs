@@ -281,3 +281,6 @@ fn emit_c_header() {
 #[cfg(feature = "native-service-c-tests")]
 #[path = "consumer.rs"]
 mod consumer;
+
+#[path = "client_tests.rs"]
+mod client;

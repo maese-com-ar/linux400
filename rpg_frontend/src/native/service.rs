@@ -2,6 +2,8 @@
 //! The binder owns residence/authority. No discovery, loading or authentication.
 use super::*;
 use crate::ExecutionLimits;
+mod client;
+pub use client::{Accepted, ClientFrame, Dispatcher, NativeClient};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Passing {

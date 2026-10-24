@@ -46,9 +46,9 @@ fn compiled_c_consumer_calls_real_rpg_procedures_with_exact_formal_copyout() {
     );
 }
 thread_local! {
-    static REVOKE:std::cell::RefCell<Option<(std::path::PathBuf,String)>>=const{std::cell::RefCell::new(None)};
+    pub(super) static REVOKE:std::cell::RefCell<Option<(std::path::PathBuf,String)>>=const{std::cell::RefCell::new(None)};
 }
-struct Revoking(compiled::Service);
+pub(super) struct Revoking(compiled::Service);
 impl NativeService for Revoking {
     fn create() -> Result<Self, Diagnostic> {
         Ok(Self(compiled::Service::create()?))

@@ -118,6 +118,8 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                         | "END-PROC"
                         | "DCL-PI"
                         | "END-PI"
+                        | "DCL-PR"
+                        | "END-PR"
                 ) {
                     index = end;
                 }

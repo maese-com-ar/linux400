@@ -96,3 +96,16 @@ fn sql_local_hosts_require_a_live_scope_instead_of_a_homonymous_global() {
     assert_eq!(f.text("R").unwrap(), "8");
     assert!(plan.bind(saved.as_ref().unwrap()).is_err());
 }
+#[test]
+fn internal_procedure_sql_contract_keeps_the_pre_import_representation() {
+    let program=SqlProgram::precompile("**free\ndcl-s R int(5);R=F();exec sql commit;dcl-proc F;dcl-pi *n int(5);end-pi;return 1;end-proc;").unwrap();
+    let contract = program.native_contract();
+    assert!(contract.contains("Procedure { name: \"F\", body:"));
+    assert!(!contract.contains("external:"));
+    assert!(
+        program
+            .emit_rust_module()
+            .unwrap()
+            .contains(&format!("{contract:?}"))
+    );
+}

@@ -366,4 +366,8 @@ impl<T: Clone> Var<T> {
     pub fn put(&self, value: T) {
         *self.0.borrow_mut() = value;
     }
+    /// Identity only; no raw caller pointer crosses the local service boundary.
+    pub fn aliases<U: Clone>(&self, other: &Var<U>) -> bool {
+        std::rc::Rc::as_ptr(&self.0).cast::<()>() == std::rc::Rc::as_ptr(&other.0).cast::<()>()
+    }
 }
