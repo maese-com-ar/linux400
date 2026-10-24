@@ -1,5 +1,7 @@
 # D07DN — consumidor RPG nativo DCL-PR de servicios locales
 
+Actualización D07DO: [paquete C y ciclo de catálogo local](D07DO-service-package.md) implementados; el pendiente de modos/comandos se limita ahora a COBOL/RPG, BNDDIR y loader/aceptación instalada.
+
 24/10/2026. Completa el circuito **productor RPG compilado → binder A3/E2 →
 consumidor RPG compilado** en proceso. No es RPG general, ABI IBM, loader ni
 aceptación instalada.

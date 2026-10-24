@@ -6,6 +6,7 @@ pub mod diagnostics;
 pub mod prtf;
 pub mod rpg;
 pub mod rpg_descriptor;
+pub mod service;
 
 pub const CL_MODULE_ABI: &str = "l400-cl-text-v1";
 /// Describes the configured GnuCOBOL native convention, not a portable ILE ABI.

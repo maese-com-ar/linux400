@@ -718,3 +718,11 @@ destino exige *CHANGE. La salida cambia de vista OUTQ sin reenvío ni impresión
 Estados en curso/finales y parámetros de identidad/ruta Linux se rechazan.
 El modo local legado no admite OUTQ; necesita el servicio autenticado.
 Véanse [contrato y límites](architecture/D05DA-spool-routing.md).
+
+### Servicio local estático C (CMD99)
+
+`CRTSRVPGM SRVPGM(APP/COUNTER) FROMFILE(APP/PACKAGE)` crea sin reemplazo un
+paquete privado producido con `c400c --srvpgm --service-descriptor descriptor.json`.
+`DSPSRVPGM SRVPGM(APP/COUNTER)` muestra el contrato y sus hashes.
+`L400BNDSRV SRVPGM(APP/COUNTER) CONTRACT('<digest-revisado>')` valida un plan
+de enlace; no activa código ni crea BNDDIR. [Subconjunto y límites](architecture/D07DO-service-package.md).

@@ -27,8 +27,48 @@ fn main() {
         ] {
             println!("cargo:rerun-if-changed={file}");
         }
-        cc::Build::new()
-            .file("src/service/activation/binder/c/fixture.c")
+        let mut build = cc::Build::new();
+        if std::env::var_os("CARGO_FEATURE_NATIVE_SERVICE_PACKAGE_TESTS").is_some() {
+            use std::{io::Read, os::unix::fs::MetadataExt};
+            println!("cargo:rerun-if-env-changed=L400_SERVICE_PACKAGE_OBJECT");
+            println!("cargo:rerun-if-env-changed=L400_SERVICE_PACKAGE_MODULE_SHA256");
+            let object = PathBuf::from(
+                std::env::var_os("L400_SERVICE_PACKAGE_OBJECT")
+                    .expect("prepare the explicit c400c project fixture first"),
+            );
+            let expected = std::env::var("L400_SERVICE_PACKAGE_MODULE_SHA256")
+                .expect("reviewed c400c module digest required");
+            let m = object.symlink_metadata().unwrap();
+            assert!(
+                object.is_absolute()
+                    && m.is_file()
+                    && m.nlink() == 1
+                    && m.mode() & 0o6000 == 0
+                    && m.len() <= 16 * 1024 * 1024
+            );
+            let mut header = [0u8; 64];
+            std::fs::File::open(&object)
+                .unwrap()
+                .read_exact(&mut header)
+                .unwrap();
+            assert_eq!(&header[..7], b"\x7fELF\x02\x01\x01");
+            assert_eq!(u16::from_le_bytes([header[16], header[17]]), 1);
+            let actual = std::process::Command::new("sha256sum")
+                .arg("--")
+                .arg(&object)
+                .output()
+                .unwrap();
+            assert!(actual.status.success());
+            let sum = String::from_utf8(actual.stdout).unwrap();
+            assert_eq!(sum.split_whitespace().next(), Some(expected.as_str()));
+            assert!(expected.len() == 64 && expected.bytes().all(|b| b.is_ascii_hexdigit()));
+            println!("cargo:rerun-if-changed={}", object.display());
+            println!("cargo:rustc-env=L400_SERVICE_PACKAGE_LINKED_SHA256={expected}");
+            build.object(object);
+        } else {
+            build.file("src/service/activation/binder/c/fixture.c");
+        }
+        build
             .file("src/service/activation/binder/rpg/consumer.c")
             .include("src/service/activation/binder/rpg")
             .include("include")

@@ -37,6 +37,12 @@ struct Args {
     /// Archivo fuente en C (.c)
     #[arg(short, long)]
     input: String,
+    /// Produce a bounded local service package from explicit formal exports.
+    #[arg(long, conflicts_with_all=["module","link","prtf_config"], requires="service_descriptor")]
+    srvpgm: bool,
+    /// JSON full local service Descriptor, not an IBM binder source.
+    #[arg(long, requires = "srvpgm")]
+    service_descriptor: Option<PathBuf>,
 
     /// PRTFPGM1 configuration; artifact-only report main, not a module.
     #[arg(long, conflicts_with_all = ["module", "link", "include"])]
@@ -121,6 +127,45 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         .prefix(".c400c-")
         .tempdir_in(parent)?;
     let executable = temporary.path().join("program");
+    if args.srvpgm {
+        let bytes = compiler::service::compile_c(
+            &input,
+            args.service_descriptor.as_deref().unwrap(),
+            &args.include,
+            temporary.path(),
+        )?;
+        let package = compiler::service::Package::decode(&bytes)?;
+        fs::write(&executable, &bytes)?;
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o600))?;
+        if !compiler::artifact_only_requested() {
+            catalog_object(
+                &executable,
+                "*FILE",
+                Some(compiler::service::ATTRIBUTE),
+                Some("Local C service construction package"),
+            )?;
+            l400::auth::set_object_authorities(
+                &executable,
+                &[("*PUBLIC".into(), l400::auth::L400Authority::Exclude)].into(),
+            )?;
+            write_toolchain_manifest(
+                &executable,
+                "c400c",
+                env!("CARGO_PKG_VERSION"),
+                input.to_str(),
+            )?;
+        }
+        fs::File::open(&executable)?.sync_all()?;
+        fs::hard_link(&executable, output_path)?;
+        if let Err(error) = fs::File::open(parent).and_then(|directory| directory.sync_all()) {
+            return Err(format!("Service package published at {}; directory sync failed, preserve the target and inspect: {error}",output_path.display()).into());
+        }
+        println!(
+            "Local SRVPGM package; no executable load. CONTRACT_SHA256={}",
+            compiler::service::contract_digest(package.descriptor())?
+        );
+        return Ok(());
+    }
     let (modules, binding) = snapshot_modules(&args.link, temporary.path())?;
     if !args.output.starts_with("/l400/") {
         println!(
@@ -254,5 +299,49 @@ fn main() {
     if let Err(error) = compile(Args::parse()) {
         eprintln!("   [ERROR] {error}");
         std::process::exit(1);
+    }
+}
+#[cfg(test)]
+mod service_args {
+    use super::*;
+    #[test]
+    fn service_mode_requires_descriptor_and_cannot_mix_program_module_or_report_profiles() {
+        let base = ["c400c", "--input", "input.c", "--output", "output"];
+        for extra in [
+            vec!["--srvpgm"],
+            vec!["--service-descriptor", "contract.json"],
+            vec![
+                "--srvpgm",
+                "--service-descriptor",
+                "contract.json",
+                "--module",
+            ],
+            vec![
+                "--srvpgm",
+                "--service-descriptor",
+                "contract.json",
+                "--link",
+                "mod.o",
+            ],
+            vec![
+                "--srvpgm",
+                "--service-descriptor",
+                "contract.json",
+                "--prtf-config",
+                "report.json",
+            ],
+        ] {
+            assert!(Args::try_parse_from(base.into_iter().chain(extra)).is_err());
+        }
+        assert!(
+            Args::try_parse_from(base.into_iter().chain([
+                "--srvpgm",
+                "--service-descriptor",
+                "contract.json",
+                "-I",
+                "include"
+            ]))
+            .is_ok()
+        );
     }
 }

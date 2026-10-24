@@ -1,3 +1,16 @@
+## D07DO — paquete SRVPGM C y catálogo local, 24/10/2026
+
+[Paquete local](architecture/D07DO-service-package.md) añade `c400c --srvpgm`, declaración C forzada y exigencia
+de símbolos en enlace parcial. Produce un `*FILE/SRVPKG` no ejecutable, con
+receta/hashes y contrato completo; CRTSRVPGM lo convierte en servicio privado
+nuevo, DSPSRVPGM lo consulta y L400BNDSRV valida el contrato fijado por digest.
+El fixture consume ese paquete con entradas C ya enlazadas y binder A3/E2 real;
+ningún módulo del catálogo se carga ni ejecuta. CMD99, autoridades y publicación
+normal existentes, sin reemplazo ni nueva recuperación/historia.
+Modos SRVPGM COBOL/RPG, BNDDIR, loader e integración instalada siguen ausentes.
+No ABI IBM general ni aceptación ISO/full; F09/Worker-CALL, Db2 y pools físicos
+intactos. Las funcionalidades futuras siguen diferidas.
+
 ## D07DN — consumidor RPG nativo DCL-PR, 24/10/2026
 
 [Imports RPG](architecture/D07DN-rpg-service-client.md) completa productor y consumidor RPG compilados sobre el

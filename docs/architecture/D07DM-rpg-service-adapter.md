@@ -1,5 +1,7 @@
 # D07DM — procedimientos RPG nativos de servicio local
 
+Actualización D07DO: [paquete C y ciclo de catálogo local](D07DO-service-package.md) implementados; el pendiente de modos/comandos se limita ahora a COBOL/RPG, BNDDIR y loader/aceptación instalada.
+
 Actualización D07DN: [consumidor RPG local DCL-PR](D07DN-rpg-service-client.md) implementado para el subconjunto escalar. Las referencias históricas a imports ausentes no incluyen ese nuevo perfil; drivers/comandos/loader siguen pendientes.
 
 24/10/2026. Desarrollo sobre el binder estático D07DJ y residencia A3/E2;

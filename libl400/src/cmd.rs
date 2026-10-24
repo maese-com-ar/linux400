@@ -19,22 +19,23 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 98;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 99;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
         match self.name {
             "GO" | "SIGNOFF" | "STRPDM" | "STRSEU" | "PWRDWNSYS" | "WRKUSRPRF" => "L1",
-            "DSPPGM" | "DSPPOLICY" | "DSPAUD" | "CRTPF" | "CRTLF" | "DSPPFM" | "CLRPFM"
-            | "ADDPFM" | "WRTPFM" | "CRTDTAQ" | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" | "CRTDTAARA"
-            | "CHGDTAARA" | "DSPDTAARA" | "CRTMSGF" | "CRTMSGQ" | "DLTMSGQ" | "ADDMSGD"
-            | "DSPMSGD" | "RTVDTAARA" | "DSPOBJAUT" | "GRTOBJAUT" | "RVKOBJAUT" | "CHKOBJAUT"
-            | "CRTCMD" | "STRSQL" | "DLTLIB" | "CRTOUTQ" | "CHGOBJOWN" | "DLTOUTQ"
-            | "L400RNMOUTQ" | "DLTSPLF" | "CHGSPLFA" | "DSPFFD" | "CRTSRCPF" | "WRKMBRPDM"
-            | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM" | "OVRDBF"
-            | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCMOD" | "CRTCLMOD"
-            | "CRTCBLMOD" | "CRTCBLPGM" | "CRTRPGPGM" | "CALL" | "SNDPGMMSG" | "RCVMSG"
-            | "DSPMSG" | "L400DSPMDE" | "SNDRPY" | "L400ACKMSG" | "L400DLTMSG" | "L400RTNMSG"
+            "CRTSRVPGM" | "DSPSRVPGM" | "L400BNDSRV" | "DSPPGM" | "DSPPOLICY" | "DSPAUD"
+            | "CRTPF" | "CRTLF" | "DSPPFM" | "CLRPFM" | "ADDPFM" | "WRTPFM" | "CRTDTAQ"
+            | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" | "CRTDTAARA" | "CHGDTAARA" | "DSPDTAARA"
+            | "CRTMSGF" | "CRTMSGQ" | "DLTMSGQ" | "ADDMSGD" | "DSPMSGD" | "RTVDTAARA"
+            | "DSPOBJAUT" | "GRTOBJAUT" | "RVKOBJAUT" | "CHKOBJAUT" | "CRTCMD" | "STRSQL"
+            | "DLTLIB" | "CRTOUTQ" | "CHGOBJOWN" | "DLTOUTQ" | "L400RNMOUTQ" | "DLTSPLF"
+            | "CHGSPLFA" | "DSPFFD" | "CRTSRCPF" | "WRKMBRPDM" | "DLTMBR" | "CPYMBR"
+            | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM" | "OVRDBF" | "DLTOVR" | "DSPOVR"
+            | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCMOD" | "CRTCLMOD" | "CRTCBLMOD"
+            | "CRTCBLPGM" | "CRTRPGPGM" | "CALL" | "SNDPGMMSG" | "RCVMSG" | "DSPMSG"
+            | "L400DSPMDE" | "SNDRPY" | "L400ACKMSG" | "L400DLTMSG" | "L400RTNMSG"
             | "L400WAITMSG" | "L400DSPGRANT" | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR"
             | "L400STARTWTR" | "L400DSPDEF" | "L400DLTCLS" | "L400DLTJOBD" | "L400DSPLEG"
             | "L400RCVLEG" | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD" | "L400CRTJOBQ"
@@ -3183,6 +3184,67 @@ const AUTH_PLAN_PARAMS: &[CommandParameter] = &[
 ];
 
 pub const COMMAND_METADATA: &[CommandMetadata] = &[
+    CommandMetadata {
+        name: "CRTSRVPGM",
+        text: "Create private local static service from a catalog SRVPKG; no replacement or loader",
+        authority: "CMD USE + library CHANGE + package USE",
+        parameters: &[
+            CommandParameter {
+                name: "SRVPGM",
+                type_: "QUAL",
+                required: true,
+                values: "new explicit permanent LIB/NAME",
+                default: "",
+            },
+            CommandParameter {
+                name: "FROMFILE",
+                type_: "QUAL",
+                required: true,
+                values: "authorized catalog *FILE/SRVPKG from c400c --srvpgm",
+                default: "",
+            },
+            CommandParameter {
+                name: "TEXT",
+                type_: "CHAR",
+                required: false,
+                values: "up to 256 bytes without controls",
+                default: "",
+            },
+        ],
+    },
+    CommandMetadata {
+        name: "DSPSRVPGM",
+        text: "Display exact local service contract and construction package; no activation",
+        authority: "CMD USE + library USE + service USE",
+        parameters: &[CommandParameter {
+            name: "SRVPGM",
+            type_: "QUAL",
+            required: true,
+            values: "explicit permanent LIB/NAME",
+            default: "",
+        }],
+    },
+    CommandMetadata {
+        name: "L400BNDSRV",
+        text: "Validate pinned local static service link plan; no native activation",
+        authority: "CMD USE + library USE + service USE/EXECUTE",
+        parameters: &[
+            CommandParameter {
+                name: "SRVPGM",
+                type_: "QUAL",
+                required: true,
+                values: "explicit permanent LIB/NAME",
+                default: "",
+            },
+            CommandParameter {
+                name: "CONTRACT",
+                type_: "CHAR",
+                required: true,
+                values: "exact SHA256 of full canonical Descriptor including versions/target",
+                default: "",
+            },
+        ],
+    },
     CommandMetadata {
         name: "L400JRNRCV",
         text: "Create sealed PostgreSQL event copies or explicitly retire a reviewed receiver; source journal retained",

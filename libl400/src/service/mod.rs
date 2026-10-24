@@ -48,6 +48,7 @@ mod message_queue;
 mod policy_view;
 mod program_view;
 mod root_lock;
+mod service_program;
 pub(crate) mod source;
 mod system_status;
 use kernel_guard::KernelGuard;
@@ -1620,6 +1621,22 @@ fn execute_request_inner(
     let command = request.command.trim().to_ascii_uppercase();
     if data_queue_wait::handles(&request) {
         return data_queue_wait::execute(session, &request, catalog_lock, kernel_guard);
+    }
+    if service_program::handles(&command) {
+        let result = service_program::execute(
+            session,
+            &command,
+            &request.arguments.join(" "),
+            catalog_lock,
+            kernel_guard,
+        );
+        return Response {
+            session: Some(session.info()),
+            ..match result {
+                Ok(r) => r,
+                Err(e) => Response::status("CPF0001", e),
+            }
+        };
     }
     if command == "L400DSPSESSIONLOG" {
         let result = (|| {
