@@ -1,6 +1,6 @@
-# Corte de desarrollo original después de D07DF, D07DE, D07DD, D07DC y D05DA
+# Corte de desarrollo original después de D07DG, D07DF, D07DE, D07DD, D07DC y D05DA
 
-24/10/2026. Contraste de R01–R15/F05–F13 con los cierres D07DC/D05DA, D07DD, D07DE y D07DF. Los cierres son componentes con contrato delimitado; ninguna
+24/10/2026. Contraste de R01–R15/F05–F13 con los cierres D07DC/D05DA, D07DD, D07DE y D07DF; D07DG precisa el bloqueo documental DDS. Los cierres son componentes con contrato delimitado; ninguna
 familia ni gate queda aceptado de punta a punta. Los párrafos históricos del plan
 y `scope-cut-20261023` conservan su fecha, no vuelven a declarar ausente código
 que ya fue desarrollado esta noche.
@@ -15,6 +15,19 @@ que ya fue desarrollado esta noche.
 | R10/R11: DDS, pantalla e informe/spool | D07CX/CY conectan registros al spool; CZ crea/consulta DSPF/PRTF; DA/DB/DC completan entrada/configuración/main y productores C/COBOL/RPG nativo. D05DA añade traslado de salida pendiente entre OUTQ; D07DD/DE/DF cubren intercambio, autoridad y roles de transporte en proceso | DDS condicionado/indicadores/SFLCTL sin definición suficiente; EXFMT/WRITE general, retención y destinos operativos completos no cerrados | Subconjunto de reportes acordado cerrado en código; no seguir agregándole variantes. Main ELF sólo compilados/inspeccionados. Pantalla/impresión/Worker/CALL instalados no aceptados |
 | R13/R14: journal, guardar/restaurar y PTF | Componentes de journal/backup; D13D planificación lógica de versiones; staging/integridad existentes | Consistencia/recuperación global, trust/firma, inventario instalado y apply/remove/migraciones PTF operativos ausentes o deshabilitados | No hay contrato/insumos suficientes para afirmar mantenimiento firmado. F09 denegado no se reintenta ni se reformula por otra persistencia |
 | R12/R15 y F10–F13: operación/distribución | Menús/comandos, rootfs/instalador/ISO y soporte existentes por componentes | Integración operacional completa, actualización/IPL/rescate y cierre del producto siguen parciales | Autenticación→C→batch→DB→instalación→persistencia/reboot, ISO/full/ARM64/Alpine requieren aceptación real. SignOn y builds no los certifican |
+
+## Actualización D07DG: contrato DDS condicionado/SFLCTL pendiente
+
+[D07DG](../architecture/D07DG-dds-conditions-sflctl-spec.md) no añade desarrollo
+funcional: fija qué reglas faltan para una gramática/evaluación y asociación de
+subfile correctas. El modelo actual necesita orden físico, condiciones/roles,
+estado de indicadores y reglas de I/O/buffer; no basta quitar columnas o renombrar
+SubfilePlan. Las aperturas nuevas Condition y SFLCTL dieron403, sin reintentos;
+las cuatro fuentes SFL anteriores tampoco se vuelven a solicitar. Insumo mínimo:
+secciones oficiales completas autorizadas, con versión, sobre condiciones,
+continuidad y operaciones SFL. No se declara subsanado con extractos indexados,
+fixtures esperados inventados o la calificación previa de Exchange/transporte.
+La frontera instalada/F09 se mantiene detenida separadamente.
 
 ## Actualización D07DF: roles del transporte, frontera instalada
 

@@ -411,6 +411,12 @@ no se renombra PostgreSQL/job como Db2 ni se entra a F09 excluido.
 
 ### F07 — Lenguajes, desarrollo y runtime de aplicaciones
 
+D07DG (24/10/2026) documenta [contrato DDS condicionado/SFLCTL pendiente](../architecture/D07DG-dds-conditions-sflctl-spec.md):
+gramática/evaluación/asociación y pruebas requeridas contrastadas con código real.
+Condition7–16/SFLCTL nuevas fuentes HTTP403; sin reintento ni implementación por
+extractos. Necesita texto oficial completo; no se cierran R10/G07 ni se atribuye
+a F09 ese bloqueo documental. Sin cambios de parser/modelos o pruebas ejecutadas.
+
 D07DF (24/10/2026) añade [protocolo DSPF de bytes](../architecture/D07DF-dspf-byte-transport.md)
 con roles Job/Terminal, framing previo acotado, correlación y cierre explícitos,
 sin activar canal/servicio. Exchange y consumidor RPG reales bajo fixture de

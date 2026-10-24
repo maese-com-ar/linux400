@@ -1,3 +1,17 @@
+## D07DG — DDS condicionado/SFLCTL: contrato pendiente, 24/10/2026
+
+[D07DG](architecture/D07DG-dds-conditions-sflctl-spec.md) contrasta parser/modelos/bindings reales y fuentes primarias.
+Las dos páginas nuevas IBM Condition 7–16 y SFLCTL devolvieron HTTP403; no se
+reintentaron ni se usaron versiones/API/PDF alternativos. Las cuatro páginas
+SFLSIZ/SFLPAG/SFLDSP/SFLDSPCTL denegadas en D07BU tampoco se solicitaron.
+La especificación fija evidencia parcial, gramática abierta, indicadores/evaluación,
+relación control/subfile, cambios de código necesarios y pruebas futuras, separando
+propuestas locales de reglas IBM aún no leídas. Falta semántica suficiente para
+un subconjunto funcional: no se modifica código, no hay wrappers o éxito simulado.
+Requiere texto oficial autorizado completo de condiciones/continuidad y operaciones
+SFL; no ampliar accesos. Sólo validación documental; pruebas de implementación
+no ejecutadas. No es un bloqueo F09: ese circuito instalado permanece separado.
+
 ## D07DF — transporte DSPF de bytes, 24/10/2026
 
 [D07DF](architecture/D07DF-dspf-byte-transport.md) implementa ambos roles sobre un canal Read/Write suministrado,
