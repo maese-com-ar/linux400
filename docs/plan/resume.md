@@ -1,3 +1,13 @@
+## D07CU — productor COBOL SQL nativo,24/10/2026
+
+[D07CU](../architecture/D07CU-cobol-sql-native-producer.md) compila fuentes COBSQL2 arbitrarios a archivo nativo
+con fuente original/generada, puente/header y contrato conjunto, logs y BUILD_OK
+sólo tras validar objetos/símbolos/miembros. Sin registro o ejecución instalada.
+Expone ABI1 existente: entry por dirección del puntero, callback por valor.
+PASS273Rust/8nuevos,Clippy/formato; GnuCOBOL/C real, SQL sintético. Falta integrar
+productor/contexto en cob400c/worker/PDM/SEU y aceptar motor/Db2/sistema instalado.
+F09/cinco archivos/equivalentes intactos, musl cerrado, features futuros diferidos.
+
 ## D05CT — consola operativa de JOBQ,24/10/2026
 
 [D05CT](../architecture/D05CT-job-queue-dispatch-console.md) conecta WRKJOBQ y GO CMDSYS7 a consulta tipada,

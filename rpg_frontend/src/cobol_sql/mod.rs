@@ -268,6 +268,56 @@ impl CobolSqlProgram {
     pub fn c_source(&self) -> String {
         generate::c_bridge(self)
     }
+    /// Entry spelling is preserved, not inferred from the bridge prefix. The
+    /// producer supports simple C identifiers only; other COBSQL2 programs can
+    /// still use the existing manual GnuCOBOL integration.
+    pub fn c_entry_symbol(&self) -> Result<&str, Diagnostic> {
+        let (tokens, _) = source::scan(&self.source)?;
+        let index = source::sequence(&tokens, &["PROGRAM-ID", "."]).ok_or_else(|| {
+            fail(
+                Span::START,
+                "Simple PROGRAM-ID required for native producer",
+            )
+        })?;
+        let token = tokens
+            .get(index + 2)
+            .ok_or_else(|| fail(Span::START, "Missing PROGRAM-ID name"))?;
+        let entry = &self.source[token.start..token.end];
+        validate_c_prefix(&entry.to_ascii_lowercase())
+            .map_err(|_| fail(token.at, "Native producer requires a 1-40 character simple C PROGRAM-ID, without hyphens, literals or reserved namespace"))?;
+        const KEYWORDS: &[&str] = &[
+            "auto", "break", "case", "char", "const", "continue", "default", "do", "double",
+            "else", "enum", "extern", "float", "for", "goto", "if", "inline", "int", "long",
+            "register", "restrict", "return", "short", "signed", "sizeof", "static", "struct",
+            "switch", "typedef", "union", "unsigned", "void", "volatile", "while",
+        ];
+        if tokens.get(index + 3).is_none_or(|token| token.word != ".")
+            || KEYWORDS.contains(&entry)
+            || entry
+                == format!(
+                    "{}_sql_step",
+                    self.prefix.to_ascii_lowercase().replace('-', "_")
+                )
+        {
+            return Err(fail(
+                token.at,
+                "Native producer requires an unadorned, non-reserved PROGRAM-ID distinct from its C bridge",
+            ));
+        }
+        Ok(entry)
+    }
+    /// The existing GnuCOBOL profile passes its LINKAGE pointer by reference.
+    /// Not a general IBM/ILE or cross-compiler calling convention.
+    pub fn c_header(&self) -> Result<String, Diagnostic> {
+        let entry = self.c_entry_symbol()?;
+        let namespace = self.prefix.to_ascii_lowercase().replace('-', "_");
+        Ok(format!(
+            "/* Generated COBSQL2/GnuCOBOL entry. Borrow the context only for this call. */\n#ifndef L400_COBSQL_{}_ENTRY_H\n#define L400_COBSQL_{}_ENTRY_H\n{}\n#ifdef __cplusplus\nextern \"C\" {{\n#endif\nint {entry}(const l400_cobsql_context_v1 **context);\nuint32_t {namespace}_sql_step(const l400_cobsql_context_v1 *, uint32_t, uint8_t *, uint32_t);\n#ifdef __cplusplus\n}}\n#endif\n#endif\n",
+            namespace.to_ascii_uppercase(),
+            namespace.to_ascii_uppercase(),
+            generate::CONTEXT_HEADER
+        ))
+    }
     pub fn decode_frame(&self, bytes: &[u8]) -> Result<HostFrame, Diagnostic> {
         let values = self
             .record

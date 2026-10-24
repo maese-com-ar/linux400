@@ -5,6 +5,10 @@ edition = "2024"
 description = "Typed RPG free subset and record bindings, without the Linux/400 service"
 publish = false
 
+[features]
+# Optional native test fixtures require already configured GnuCOBOL/libcob and C tools.
+native-cobol-producer-tests = []
+
 [dependencies]
 l400-prtf = { path = "../prtf_compiler" }
 l400-format-bindings = { path = "../format_bindings" }

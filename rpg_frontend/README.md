@@ -1,3 +1,10 @@
+[D07CU](../docs/architecture/D07CU-cobol-sql-native-producer.md) añade el productor
+`cobol-sql-compile`: fuente COBSQL2 arbitrario → archivo nativo, contrato y headers
+para caller compatible, sin catálogo/runtime. `cobol-sql --part header` declara
+el entry existente por dirección de puntero. Requiere herramientas existentes;
+no descarga/instala. El test GnuCOBOL real usa `--features native-cobol-producer-tests`;
+SQL sintético y aceptación instalada/Db2 pendientes. No sustituye cob400c integrado.
+
 # Frontend RPG libre y bindings de registros
 
 [D07CH](../docs/architecture/D07CH-rpg-compiler-producer.md) añade el productor

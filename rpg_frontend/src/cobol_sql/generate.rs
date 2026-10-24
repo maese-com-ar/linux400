@@ -2,6 +2,7 @@ use super::source::{Block, Token};
 use super::*;
 use crate::sql::InstructionKind;
 use std::fmt::Write;
+pub(super) const CONTEXT_HEADER: &str = include_str!("../../include/l400_cobsql_v1.h");
 pub(super) fn cobol(
     p: &CobolSqlProgram,
     tokens: &[Token],
@@ -148,8 +149,8 @@ fn numeric(h: &Host) -> Option<(u32, u32)> {
 }
 pub(super) fn c_bridge(p: &CobolSqlProgram) -> String {
     let n = p.prefix.to_ascii_lowercase().replace('-', "_");
-    let mut out = String::from(
-        "/* Generated borrowed, same-thread COBSQL2 bridge. Context/bytes are valid caller-owned spans; no retained pointers or installed runtime. */\n#include <stdint.h>\n#include <string.h>\ntypedef uint32_t (*l400_cobsql_step_fn)(void *,uint32_t,uint8_t *,uint32_t);\ntypedef struct {uint32_t abi_version;const uint8_t *contract;uint32_t contract_length;void *data;l400_cobsql_step_fn step;} l400_cobsql_context_v1;\n",
+    let mut out = format!(
+        "/* Generated borrowed, same-thread COBSQL2 bridge. No retained pointers or installed runtime. */\n{CONTEXT_HEADER}\n#include <string.h>\n"
     );
     writeln!(out, "static const uint8_t {n}_contract[] = {{").unwrap();
     for bytes in p.contract().bytes().collect::<Vec<_>>().chunks(24) {
