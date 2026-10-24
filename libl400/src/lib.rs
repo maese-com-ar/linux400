@@ -19,6 +19,7 @@ pub mod data_commands;
 pub mod db;
 pub mod dds;
 pub mod display_exchange;
+pub mod display_transport;
 pub mod dtaq;
 pub mod embedded_sql;
 pub mod ffi;

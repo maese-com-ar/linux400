@@ -1,3 +1,17 @@
+## D07DF — transporte DSPF de bytes, 24/10/2026
+
+[D07DF](architecture/D07DF-dspf-byte-transport.md) implementa ambos roles sobre un canal Read/Write suministrado,
+con framing existente de 1 MiB, job/op/secuencia fijados, imagen/eventos acotados,
+cierre explícito y fallo terminal sin replay/reconexión. JobTransport es el
+Transport real de Exchange; TerminalTransport devuelve Frame reales. Fixtures
+recorren bytes fragmentados, Session/Exchange y consumidor RPG interpretado.
+PASS: 15 pruebas nuevas y Clippy estricto; TUI compilada, formato/diff verificados.
+No activa servicio, terminal o Worker/CALL. La provisión autenticada del canal,
+asignación de operation, event loop y cancelación asíncrona siguen ausentes.
+Conectar serve_connection/execute_request toca historial F09: esa integración
+queda excluida, sin dispatcher alternativo ni cambios a sus cinco archivos.
+Autoridad D07DE intacta; no aceptación instalada/ISO/full ni DDS/ABI general.
+
 ## D07DE — autoridad y lifecycle DSPF en proceso, 24/10/2026
 
 [D07DE](architecture/D07DE-dspf-authority-lifecycle.md) une D07DD al L400DSPDSP/catálogo/autoridades actuales. Operación

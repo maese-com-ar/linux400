@@ -1,6 +1,6 @@
-# Corte de desarrollo original después de D07DE, D07DD, D07DC y D05DA
+# Corte de desarrollo original después de D07DF, D07DE, D07DD, D07DC y D05DA
 
-24/10/2026. Contraste de R01–R15/F05–F13 con los cierres D07DC/D05DA, D07DD y D07DE. Los cierres son componentes con contrato delimitado; ninguna
+24/10/2026. Contraste de R01–R15/F05–F13 con los cierres D07DC/D05DA, D07DD, D07DE y D07DF. Los cierres son componentes con contrato delimitado; ninguna
 familia ni gate queda aceptado de punta a punta. Los párrafos históricos del plan
 y `scope-cut-20261023` conservan su fecha, no vuelven a declarar ausente código
 que ya fue desarrollado esta noche.
@@ -12,9 +12,20 @@ que ya fue desarrollado esta noche.
 | R06: mensajes, áreas y DTAQ | Componentes persistentes/typed/colas y selección/severidad existentes; D05CZ expone fuente y decisiones ya capturadas de mensajes vivos | Log operacional integral, contratos administrativos/retención/ABI generales aún parciales | Historial/crash F09 excluido, no se reemplaza con otro registro. No cerrar R06 por una vista de mensajes |
 | R07: datos y SQL | D04E–G cierran las23 interfaces y orquestación común D1, preservando PostgreSQL; SQL parametrizado/cursores/transacciones por componentes | Driver Db2 real, frontera tipada PF/LF uniforme, atomicidad y migración integral incompletos | [Db2](db2-driver-prerequisites-20261024.md): paquete/términos/SDK y contrato verificable faltan; sin repetir403. Fixtures SQL no aceptan motor |
 | R08/R09: entorno y lenguajes | Frontends y backends delimitados, referencias/debugger local y builds; D07CU/CV/CW cierran productor/módulo/contexto COBOL SQL; grupo musl de componentes aprobado y probado | ABI/ILE general, RPG fijo tradicional y perfiles de datos instalados siguen parciales; no se inventan contratos | Código de worker/PDM/SEU/CALL ya existe. Su aceptación instalada sigue pendiente/excluida donde cruza el circuito detenido; no llamarlo código inexistente |
-| R10/R11: DDS, pantalla e informe/spool | D07CX/CY conectan registros al spool; CZ crea/consulta DSPF/PRTF; DA/DB/DC completan entrada/configuración/main y productores C/COBOL/RPG nativo. D05DA añade traslado de salida pendiente entre OUTQ | DDS condicionado/indicadores/SFLCTL sin definición suficiente; EXFMT/WRITE general, retención y destinos operativos completos no cerrados | Subconjunto de reportes acordado cerrado en código; no seguir agregándole variantes. Main ELF sólo compilados/inspeccionados. Pantalla/impresión/Worker/CALL instalados no aceptados |
+| R10/R11: DDS, pantalla e informe/spool | D07CX/CY conectan registros al spool; CZ crea/consulta DSPF/PRTF; DA/DB/DC completan entrada/configuración/main y productores C/COBOL/RPG nativo. D05DA añade traslado de salida pendiente entre OUTQ; D07DD/DE/DF cubren intercambio, autoridad y roles de transporte en proceso | DDS condicionado/indicadores/SFLCTL sin definición suficiente; EXFMT/WRITE general, retención y destinos operativos completos no cerrados | Subconjunto de reportes acordado cerrado en código; no seguir agregándole variantes. Main ELF sólo compilados/inspeccionados. Pantalla/impresión/Worker/CALL instalados no aceptados |
 | R13/R14: journal, guardar/restaurar y PTF | Componentes de journal/backup; D13D planificación lógica de versiones; staging/integridad existentes | Consistencia/recuperación global, trust/firma, inventario instalado y apply/remove/migraciones PTF operativos ausentes o deshabilitados | No hay contrato/insumos suficientes para afirmar mantenimiento firmado. F09 denegado no se reintenta ni se reformula por otra persistencia |
 | R12/R15 y F10–F13: operación/distribución | Menús/comandos, rootfs/instalador/ISO y soporte existentes por componentes | Integración operacional completa, actualización/IPL/rescate y cierre del producto siguen parciales | Autenticación→C→batch→DB→instalación→persistencia/reboot, ISO/full/ARM64/Alpine requieren aceptación real. SignOn y builds no los certifican |
+
+## Actualización D07DF: roles del transporte, frontera instalada
+
+[D07DF](../architecture/D07DF-dspf-byte-transport.md) implementa el protocolo de
+bytes entre roles de job/terminal, con ruta/secuencia, imagen/eventos originales,
+cancel/EOF y cierre explícito, probado con Exchange y RPG reales en proceso.
+No es sólo una especificación, pero tampoco es el event loop instalado. Falta
+provisión autenticada/asignación de operation, integración del frontend y
+cancelación/deadlines asíncronos. La conexión existente del servicio entra a
+historial F09; esa parte no se modifica ni se reemplaza con otra ruta. Código
+separable cerrado; integración/ejecución instalada continúan excluidas.
 
 ## Actualización D07DE: autoridad/lifecycle del intercambio
 

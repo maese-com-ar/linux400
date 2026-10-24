@@ -411,6 +411,13 @@ no se renombra PostgreSQL/job como Db2 ni se entra a F09 excluido.
 
 ### F07 — Lenguajes, desarrollo y runtime de aplicaciones
 
+D07DF (24/10/2026) añade [protocolo DSPF de bytes](../architecture/D07DF-dspf-byte-transport.md)
+con roles Job/Terminal, framing previo acotado, correlación y cierre explícitos,
+sin activar canal/servicio. Exchange y consumidor RPG reales bajo fixture de
+bytes; 15 pruebas nuevas. Provisión autenticada, event loop y cancelación
+asíncrona instalados siguen ausentes; su unión al servicio toca F09 excluido.
+No dispatcher sin historial, Worker/CALL ni compatibilidad TN5250 inferida.
+
 D07DE (24/10/2026) conecta [autoridad/lifecycle DSPF en proceso](../architecture/D07DE-dspf-authority-lifecycle.md):
 L400DSPDSP vigente en cada frontera, owner/definición fijados y staging aceptado
 sólo tras revalidar. Mapping de errores respaldado por el envelope actual, no
