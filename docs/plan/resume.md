@@ -1,3 +1,15 @@
+## D07DP — paquetes SRVPGM COBOL/RPG y BNDDIR local, 24/10/2026
+
+[Contrato y límites](../architecture/D07DP-language-service-packages-bnddir.md) completa los modos de construcción de servicios COBOL
+libres y RPG del subconjunto nativo, con recetas de estado/firmas exactas y hashes.
+CRTSRVPGM/DSPSRVPGM admiten sus paquetes; CRTBNDDIR/DSPBNDDIR y L400BNDSRV fijan y
+revalidan referencias, OBJID, artefactos y contratos. El directorio es un *FILE/BNDDIR
+local inmutable, no ABI/BNDDIR IBM general. CMD100; A3/E2 intactos.
+Los fixtures consumen los objetos propios exactos preenlazados; no cargan bytes
+del catálogo. Loader, imports generales y activación instalada siguen pendientes;
+no se ejecutan F09, Worker/CALL, Db2 ni pools físicos. Aceptación ISO/full/ARM64
+separada; funcionalidades futuras diferidas.
+
 ## D07DO — paquete SRVPGM C y catálogo local, 24/10/2026
 
 [Paquete local](../architecture/D07DO-service-package.md) añade `c400c --srvpgm`, declaración C forzada y exigencia

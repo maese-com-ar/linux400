@@ -290,6 +290,25 @@ impl Program {
     pub fn emit_service_module(&self, exports: &[&str]) -> Result<String, Diagnostic> {
         rust_backend::emit_service(self, exports)
     }
+    /// The exact typed exports of the explicit procedure-only service profile.
+    pub fn service_signatures(
+        &self,
+        exports: &[&str],
+    ) -> Result<Vec<native::service::Signature>, Diagnostic> {
+        self.emit_service_module(exports)?;
+        Ok(exports
+            .iter()
+            .map(|n| {
+                let name = normalize(n).expect("validated export");
+                crate::service_client::signature(
+                    self.procedures
+                        .iter()
+                        .find(|p| p.name == name)
+                        .expect("validated procedure"),
+                )
+            })
+            .collect())
+    }
     /// Generate a C11 argument contract for this exact variable layout.
     pub fn c_header(&self, prefix: &str) -> Result<String, Diagnostic> {
         c_backend::header(self, prefix)

@@ -155,6 +155,23 @@ pub struct Definition {
     pub native: c::Definition,
     pub module: String,
 }
+/// Existing initial-record/module-map recipe, without runtime initialization.
+pub fn construction_payload(
+    state: &StateLayout,
+    modules: &[String],
+    payload: &[u8],
+) -> Result<Vec<u8>, Error> {
+    let mut recipe = b"L400COBREG1".to_vec();
+    recipe.extend_from_slice(&(state.initial.len() as u32).to_le_bytes());
+    recipe.extend_from_slice(&state.initial);
+    for module in modules {
+        runtime::module_name(module)?;
+        recipe.extend_from_slice(&(module.len() as u32).to_le_bytes());
+        recipe.extend_from_slice(module.as_bytes());
+    }
+    recipe.extend_from_slice(payload);
+    Ok(recipe)
+}
 pub struct Instance {
     native: c::Provider<NativeState>,
     lease: Lease,
@@ -193,14 +210,14 @@ pub unsafe fn registry(
     }
     // Pin the known construction recipe too; a new initial record/module map
     // must not silently reuse residence under an otherwise identical artifact.
-    let mut recipe = b"L400COBREG1".to_vec();
-    recipe.extend_from_slice(&(state.initial.len() as u32).to_le_bytes());
-    recipe.extend_from_slice(&state.initial);
-    for d in &definitions {
-        recipe.extend_from_slice(&(d.module.len() as u32).to_le_bytes());
-        recipe.extend_from_slice(d.module.as_bytes());
-    }
-    recipe.extend_from_slice(&payload);
+    let recipe = construction_payload(
+        &state,
+        &definitions
+            .iter()
+            .map(|d| d.module.clone())
+            .collect::<Vec<_>>(),
+        &payload,
+    )?;
     let definitions: Arc<[Definition]> = definitions.into();
     let native: Arc<[c::Definition]> = definitions
         .iter()

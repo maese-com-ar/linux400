@@ -725,4 +725,8 @@ Véanse [contrato y límites](architecture/D05DA-spool-routing.md).
 paquete privado producido con `c400c --srvpgm --service-descriptor descriptor.json`.
 `DSPSRVPGM SRVPGM(APP/COUNTER)` muestra el contrato y sus hashes.
 `L400BNDSRV SRVPGM(APP/COUNTER) CONTRACT('<digest-revisado>')` valida un plan
-de enlace; no activa código ni crea BNDDIR. [Subconjunto y límites](architecture/D07DO-service-package.md).
+de enlace; no activa código. D07DP añade `CRTBNDDIR BNDDIR(APP/BIND)
+ENTRY(APP/COBOL APP/RPG)`, `DSPBNDDIR` y `L400BNDSRV BNDDIR(APP/BIND)
+CONTRACT('<digest-manifiesto>')` para directorios locales inmutables
+`*FILE/BNDDIR`, con pins revalidados, sin búsqueda implícita ni loader.
+[Paquetes COBOL/RPG y límites](architecture/D07DP-language-service-packages-bnddir.md). [Subconjunto y límites](architecture/D07DO-service-package.md).

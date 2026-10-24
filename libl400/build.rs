@@ -29,42 +29,7 @@ fn main() {
         }
         let mut build = cc::Build::new();
         if std::env::var_os("CARGO_FEATURE_NATIVE_SERVICE_PACKAGE_TESTS").is_some() {
-            use std::{io::Read, os::unix::fs::MetadataExt};
-            println!("cargo:rerun-if-env-changed=L400_SERVICE_PACKAGE_OBJECT");
-            println!("cargo:rerun-if-env-changed=L400_SERVICE_PACKAGE_MODULE_SHA256");
-            let object = PathBuf::from(
-                std::env::var_os("L400_SERVICE_PACKAGE_OBJECT")
-                    .expect("prepare the explicit c400c project fixture first"),
-            );
-            let expected = std::env::var("L400_SERVICE_PACKAGE_MODULE_SHA256")
-                .expect("reviewed c400c module digest required");
-            let m = object.symlink_metadata().unwrap();
-            assert!(
-                object.is_absolute()
-                    && m.is_file()
-                    && m.nlink() == 1
-                    && m.mode() & 0o6000 == 0
-                    && m.len() <= 16 * 1024 * 1024
-            );
-            let mut header = [0u8; 64];
-            std::fs::File::open(&object)
-                .unwrap()
-                .read_exact(&mut header)
-                .unwrap();
-            assert_eq!(&header[..7], b"\x7fELF\x02\x01\x01");
-            assert_eq!(u16::from_le_bytes([header[16], header[17]]), 1);
-            let actual = std::process::Command::new("sha256sum")
-                .arg("--")
-                .arg(&object)
-                .output()
-                .unwrap();
-            assert!(actual.status.success());
-            let sum = String::from_utf8(actual.stdout).unwrap();
-            assert_eq!(sum.split_whitespace().next(), Some(expected.as_str()));
-            assert!(expected.len() == 64 && expected.bytes().all(|b| b.is_ascii_hexdigit()));
-            println!("cargo:rerun-if-changed={}", object.display());
-            println!("cargo:rustc-env=L400_SERVICE_PACKAGE_LINKED_SHA256={expected}");
-            build.object(object);
+            build.object(reviewed_object("L400_SERVICE_PACKAGE"));
         } else {
             build.file("src/service/activation/binder/c/fixture.c");
         }
@@ -91,7 +56,16 @@ fn main() {
         let lib =
             std::env::var_os("L400_COBOL_LIBDIR").expect("existing libcob directory required");
         let mut build = cc::Build::new();
-        for name in ["post", "read", "consumer"] {
+        let packaged =
+            std::env::var_os("CARGO_FEATURE_NATIVE_SERVICE_LANGUAGE_PACKAGE_TESTS").is_some();
+        if packaged {
+            build.object(reviewed_object("L400_SERVICE_COBOL_PACKAGE"));
+        }
+        for name in if packaged {
+            vec!["consumer"]
+        } else {
+            vec!["post", "read", "consumer"]
+        } {
             let source = fixture.join(format!("{name}.cob"));
             let object = out.join(format!("cobol-{name}.o"));
             let result = std::process::Command::new(&cobc)
@@ -115,9 +89,12 @@ fn main() {
             }
             build.object(object);
         }
+        if !packaged {
+            build
+                .file(fixture.join("cpst.shim.c"))
+                .file(fixture.join("crd.shim.c"));
+        }
         build
-            .file(fixture.join("cpst.shim.c"))
-            .file(fixture.join("crd.shim.c"))
             .include("include")
             .include("../format_bindings/include")
             .include(&fixture)
@@ -135,6 +112,45 @@ fn main() {
         for variable in ["COBC", "L400_COBOL_LIBDIR", "COB_CONFIG_DIR", "COB_CFLAGS"] {
             println!("cargo:rerun-if-env-changed={variable}");
         }
+    }
+    if std::env::var_os("CARGO_FEATURE_NATIVE_SERVICE_LANGUAGE_PACKAGE_TESTS").is_some() {
+        let object = reviewed_object("L400_SERVICE_RPG_PACKAGE");
+        cc::Build::new()
+            .object(object)
+            .compile("l400_service_rpg_package_fixture");
+        println!("cargo:rerun-if-env-changed=L400_SERVICE_RPG_NATIVE_PREFIX");
+        let prefix =
+            std::env::var("L400_SERVICE_RPG_NATIVE_PREFIX").expect("reviewed RPG fixture prefix");
+        assert!(
+            prefix.starts_with("l400_rpg_")
+                && prefix.len() == 49
+                && prefix
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        );
+        let generated = format!(
+            r#"
+use l400_rpg_frontend::{{Diagnostic, ExecutionLimits, native::service::{{ErasedService, NativeService, Signature, Transfer}}}};
+unsafe extern "Rust" {{
+    #[link_name = "{prefix}_create"] fn linked_create() -> Result<ErasedService, Diagnostic>;
+    #[link_name = "{prefix}_signatures"] fn linked_signatures() -> Vec<Signature>;
+}}
+pub struct Linked(ErasedService);
+impl NativeService for Linked {{
+    fn create() -> Result<Self, Diagnostic> {{
+        // SAFETY: exact own object statically linked using this same Rust frontend crate.
+        unsafe {{ linked_create().map(Self) }}
+    }}
+    fn signatures() -> Vec<Signature> {{
+        // SAFETY: exact reviewed fixture symbol, no runtime symbol resolution.
+        unsafe {{ linked_signatures() }}
+    }}
+    fn invoke(&mut self, expected: &Signature, inputs: &[&str], limits: ExecutionLimits) -> Result<Transfer, Diagnostic> {{ self.0.invoke(expected, inputs, limits) }}
+}}
+"#
+        );
+        let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+        std::fs::write(out.join("service_rpg_package_fixture.rs"), generated).unwrap();
     }
     let has_berkeleydb = std::env::var_os("CARGO_FEATURE_BERKELEYDB").is_some();
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_BERKELEYDB");
@@ -160,4 +176,44 @@ fn main() {
     build.compile("l400_bdb_shim");
 
     println!("cargo:rustc-link-lib=db-5.3");
+}
+
+// Test build only: explicitly supplied own compiler output, never catalog code.
+fn reviewed_object(prefix: &str) -> PathBuf {
+    use std::{io::Read, os::unix::fs::MetadataExt};
+    println!("cargo:rerun-if-env-changed={prefix}_OBJECT");
+    println!("cargo:rerun-if-env-changed={prefix}_MODULE_SHA256");
+    let object = PathBuf::from(
+        std::env::var_os(format!("{prefix}_OBJECT"))
+            .expect("prepare the explicit project fixture first"),
+    );
+    let expected =
+        std::env::var(format!("{prefix}_MODULE_SHA256")).expect("reviewed module digest required");
+    let m = object.symlink_metadata().unwrap();
+    assert!(
+        object.is_absolute()
+            && m.is_file()
+            && m.nlink() == 1
+            && m.mode() & 0o6000 == 0
+            && m.len() <= 16 * 1024 * 1024
+    );
+    let mut header = [0u8; 64];
+    std::fs::File::open(&object)
+        .unwrap()
+        .read_exact(&mut header)
+        .unwrap();
+    assert_eq!(&header[..7], b"\x7fELF\x02\x01\x01");
+    assert_eq!(u16::from_le_bytes([header[16], header[17]]), 1);
+    let actual = std::process::Command::new("sha256sum")
+        .arg("--")
+        .arg(&object)
+        .output()
+        .unwrap();
+    assert!(actual.status.success());
+    let sum = String::from_utf8(actual.stdout).unwrap();
+    assert_eq!(sum.split_whitespace().next(), Some(expected.as_str()));
+    assert!(expected.len() == 64 && expected.bytes().all(|b| b.is_ascii_hexdigit()));
+    println!("cargo:rerun-if-changed={}", object.display());
+    println!("cargo:rustc-env={prefix}_LINKED_SHA256={expected}");
+    object
 }

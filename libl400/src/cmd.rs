@@ -19,23 +19,23 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 99;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 100;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
         match self.name {
             "GO" | "SIGNOFF" | "STRPDM" | "STRSEU" | "PWRDWNSYS" | "WRKUSRPRF" => "L1",
-            "CRTSRVPGM" | "DSPSRVPGM" | "L400BNDSRV" | "DSPPGM" | "DSPPOLICY" | "DSPAUD"
-            | "CRTPF" | "CRTLF" | "DSPPFM" | "CLRPFM" | "ADDPFM" | "WRTPFM" | "CRTDTAQ"
-            | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" | "CRTDTAARA" | "CHGDTAARA" | "DSPDTAARA"
-            | "CRTMSGF" | "CRTMSGQ" | "DLTMSGQ" | "ADDMSGD" | "DSPMSGD" | "RTVDTAARA"
-            | "DSPOBJAUT" | "GRTOBJAUT" | "RVKOBJAUT" | "CHKOBJAUT" | "CRTCMD" | "STRSQL"
-            | "DLTLIB" | "CRTOUTQ" | "CHGOBJOWN" | "DLTOUTQ" | "L400RNMOUTQ" | "DLTSPLF"
-            | "CHGSPLFA" | "DSPFFD" | "CRTSRCPF" | "WRKMBRPDM" | "DLTMBR" | "CPYMBR"
-            | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM" | "OVRDBF" | "DLTOVR" | "DSPOVR"
-            | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCMOD" | "CRTCLMOD" | "CRTCBLMOD"
-            | "CRTCBLPGM" | "CRTRPGPGM" | "CALL" | "SNDPGMMSG" | "RCVMSG" | "DSPMSG"
-            | "L400DSPMDE" | "SNDRPY" | "L400ACKMSG" | "L400DLTMSG" | "L400RTNMSG"
+            "CRTSRVPGM" | "DSPSRVPGM" | "L400BNDSRV" | "CRTBNDDIR" | "DSPBNDDIR" | "DSPPGM"
+            | "DSPPOLICY" | "DSPAUD" | "CRTPF" | "CRTLF" | "DSPPFM" | "CLRPFM" | "ADDPFM"
+            | "WRTPFM" | "CRTDTAQ" | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" | "CRTDTAARA"
+            | "CHGDTAARA" | "DSPDTAARA" | "CRTMSGF" | "CRTMSGQ" | "DLTMSGQ" | "ADDMSGD"
+            | "DSPMSGD" | "RTVDTAARA" | "DSPOBJAUT" | "GRTOBJAUT" | "RVKOBJAUT" | "CHKOBJAUT"
+            | "CRTCMD" | "STRSQL" | "DLTLIB" | "CRTOUTQ" | "CHGOBJOWN" | "DLTOUTQ"
+            | "L400RNMOUTQ" | "DLTSPLF" | "CHGSPLFA" | "DSPFFD" | "CRTSRCPF" | "WRKMBRPDM"
+            | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM" | "OVRDBF"
+            | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCMOD" | "CRTCLMOD"
+            | "CRTCBLMOD" | "CRTCBLPGM" | "CRTRPGPGM" | "CALL" | "SNDPGMMSG" | "RCVMSG"
+            | "DSPMSG" | "L400DSPMDE" | "SNDRPY" | "L400ACKMSG" | "L400DLTMSG" | "L400RTNMSG"
             | "L400WAITMSG" | "L400DSPGRANT" | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR"
             | "L400STARTWTR" | "L400DSPDEF" | "L400DLTCLS" | "L400DLTJOBD" | "L400DSPLEG"
             | "L400RCVLEG" | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD" | "L400CRTJOBQ"
@@ -3185,6 +3185,46 @@ const AUTH_PLAN_PARAMS: &[CommandParameter] = &[
 
 pub const COMMAND_METADATA: &[CommandMetadata] = &[
     CommandMetadata {
+        name: "CRTBNDDIR",
+        text: "Create immutable local *FILE/BNDDIR with pinned service identities/bytes/contracts",
+        authority: "CMD USE + library CHANGE + service USE/EXECUTE",
+        parameters: &[
+            CommandParameter {
+                name: "BNDDIR",
+                type_: "QUAL",
+                required: true,
+                values: "new explicit permanent LIB/NAME; local *FILE/BNDDIR",
+                default: "",
+            },
+            CommandParameter {
+                name: "ENTRY",
+                type_: "CHAR",
+                required: true,
+                values: "1..8 distinct explicit LIB/SRVPGM references",
+                default: "",
+            },
+            CommandParameter {
+                name: "TEXT",
+                type_: "CHAR",
+                required: false,
+                values: "up to256 bytes without controls",
+                default: "",
+            },
+        ],
+    },
+    CommandMetadata {
+        name: "DSPBNDDIR",
+        text: "Display stored local binding directory pins; no live version adoption",
+        authority: "CMD USE + library USE + directory USE",
+        parameters: &[CommandParameter {
+            name: "BNDDIR",
+            type_: "QUAL",
+            required: true,
+            values: "explicit permanent local *FILE/BNDDIR",
+            default: "",
+        }],
+    },
+    CommandMetadata {
         name: "CRTSRVPGM",
         text: "Create private local static service from a catalog SRVPKG; no replacement or loader",
         authority: "CMD USE + library CHANGE + package USE",
@@ -3232,15 +3272,22 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
             CommandParameter {
                 name: "SRVPGM",
                 type_: "QUAL",
-                required: true,
+                required: false,
                 values: "explicit permanent LIB/NAME",
+                default: "",
+            },
+            CommandParameter {
+                name: "BNDDIR",
+                type_: "QUAL",
+                required: false,
+                values: "explicit immutable local directory, exclusive with SRVPGM",
                 default: "",
             },
             CommandParameter {
                 name: "CONTRACT",
                 type_: "CHAR",
                 required: true,
-                values: "exact SHA256 of full canonical Descriptor including versions/target",
+                values: "exact SHA256 of full Descriptor or directory manifest; selects exactly one SRVPGM/BNDDIR",
                 default: "",
             },
         ],

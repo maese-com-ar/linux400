@@ -60,6 +60,41 @@ pub trait NativeService: Sized {
         limits: ExecutionLimits,
     ) -> Result<Transfer, Diagnostic>;
 }
+/// Same-crate Rust module erasure for an explicitly statically linked producer.
+/// No C ABI, symbol loader or authentication. Both sides require identical Rust
+/// compiler/frontend crate identity, verified during their native link.
+pub struct ErasedService(Box<dyn InvokeService>);
+trait InvokeService {
+    fn invoke(
+        &mut self,
+        expected: &Signature,
+        inputs: &[&str],
+        limits: ExecutionLimits,
+    ) -> Result<Transfer, Diagnostic>;
+}
+impl<N: NativeService + 'static> InvokeService for N {
+    fn invoke(
+        &mut self,
+        expected: &Signature,
+        inputs: &[&str],
+        limits: ExecutionLimits,
+    ) -> Result<Transfer, Diagnostic> {
+        NativeService::invoke(self, expected, inputs, limits)
+    }
+}
+impl ErasedService {
+    pub fn create<N: NativeService + 'static>() -> Result<Self, Diagnostic> {
+        Ok(Self(Box::new(N::create()?)))
+    }
+    pub fn invoke(
+        &mut self,
+        expected: &Signature,
+        inputs: &[&str],
+        limits: ExecutionLimits,
+    ) -> Result<Transfer, Diagnostic> {
+        self.0.invoke(expected, inputs, limits)
+    }
+}
 
 /// Private staged formals. No reference alias survives this text boundary.
 pub struct Invocation<'a> {

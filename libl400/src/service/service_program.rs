@@ -17,9 +17,12 @@ fn invalid(e: impl std::fmt::Display) -> io::Error {
     io::Error::other(e.to_string())
 }
 pub(super) fn handles(command: &str) -> bool {
-    matches!(command, "CRTSRVPGM" | "DSPSRVPGM" | "L400BNDSRV")
+    matches!(
+        command,
+        "CRTSRVPGM" | "DSPSRVPGM" | "L400BNDSRV" | "CRTBNDDIR" | "DSPBNDDIR"
+    )
 }
-fn path(session: &Session, name: &str) -> io::Result<PathBuf> {
+pub(super) fn path(session: &Session, name: &str) -> io::Result<PathBuf> {
     let upper = name.to_ascii_uppercase();
     let (lib, obj) = upper
         .split_once('/')
@@ -34,13 +37,13 @@ fn path(session: &Session, name: &str) -> io::Result<PathBuf> {
         .join(file.library())
         .join(file.object()))
 }
-fn directory(path: &std::path::Path) -> io::Result<fs::File> {
+pub(super) fn directory(path: &std::path::Path) -> io::Result<fs::File> {
     fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)
 }
-fn allowed(
+pub(super) fn allowed(
     session: &Session,
     path: &std::path::Path,
     authority: L400Authority,
@@ -54,7 +57,7 @@ fn allowed(
     }
     Ok(())
 }
-fn stamp(m: &fs::Metadata) -> (u64, u64, u64, u32, u64, i64, i64, i64, i64) {
+pub(super) fn stamp(m: &fs::Metadata) -> (u64, u64, u64, u32, u64, i64, i64, i64, i64) {
     (
         m.dev(),
         m.ino(),
@@ -67,7 +70,12 @@ fn stamp(m: &fs::Metadata) -> (u64, u64, u64, u32, u64, i64, i64, i64, i64) {
         m.ctime_nsec(),
     )
 }
-fn capture(session: &Session, path: &std::path::Path, kind: &str) -> io::Result<Vec<u8>> {
+pub(super) fn capture(
+    session: &Session,
+    path: &std::path::Path,
+    kind: &str,
+    attribute: &str,
+) -> io::Result<Vec<u8>> {
     let root = directory(&session.context.root)?;
     let parent = path.parent().ok_or_else(|| invalid("Library missing"))?;
     let lib = directory(parent)?;
@@ -92,7 +100,7 @@ fn capture(session: &Session, path: &std::path::Path, kind: &str) -> io::Result<
         || before.mode() & 0o6000 != 0
         || before.len() > crate::compiler::MAX_NATIVE_MODULE as u64
         || file.get_xattr("user.l400.objtype")?.as_deref() != Some(kind.as_bytes())
-        || file.get_xattr(object::L400_OBJATTR_ATTR)?.as_deref() != Some(ATTRIBUTE.as_bytes())
+        || file.get_xattr(object::L400_OBJATTR_ATTR)?.as_deref() != Some(attribute.as_bytes())
     {
         return Err(invalid(
             "Canonical single-link SRVPKG catalog object required",
@@ -140,6 +148,9 @@ pub(super) fn execute(
     catalog: &RwLock<()>,
     guard: Option<&KernelGuard>,
 ) -> io::Result<Response> {
+    if super::binding_directory::handles(command, raw) {
+        return super::binding_directory::execute(session, command, raw, catalog, guard);
+    }
     if !handles(command) {
         return Err(invalid("Unknown local service command"));
     }
@@ -185,9 +196,9 @@ pub(super) fn execute(
     }
     let bytes = if command == "CRTSRVPGM" {
         let source = path(session, required("FROMFILE")?)?;
-        capture(session, &source, "*FILE")?
+        capture(session, &source, "*FILE", ATTRIBUTE)?
     } else {
-        capture(session, &destination, "*SRVPGM")?
+        capture(session, &destination, "*SRVPGM", ATTRIBUTE)?
     };
     let package = Package::decode(&bytes)?;
     let digest = contract_digest(package.descriptor())?;
@@ -267,6 +278,7 @@ pub(super) fn execute(
                 Some(package.recipe().source_sha256.clone()),
                 Some(package.recipe().module_sha256.clone()),
                 Some(package.module().len().to_string()),
+                Some(package.language().into()),
             ]
         })
         .collect();
@@ -285,6 +297,7 @@ pub(super) fn execute(
                 "SOURCE_SHA256",
                 "MODULE_SHA256",
                 "MODULE_SIZE",
+                "LANGUAGE",
             ]
             .map(String::from)
             .to_vec(),

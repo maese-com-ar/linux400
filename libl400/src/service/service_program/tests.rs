@@ -385,3 +385,7 @@ fn c400c_package_catalog_and_real_prelinked_provider_complete_a3_e2_binding_flow
     assert_eq!(b.close(&owner, &j).unwrap().len(), 1);
     f.idle();
 }
+
+#[cfg(feature = "native-service-language-package-tests")]
+#[path = "language_tests.rs"]
+mod languages;

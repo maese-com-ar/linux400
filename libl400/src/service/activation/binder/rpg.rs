@@ -47,6 +47,42 @@ fn matches(export: &Export, signature: &Signature) -> bool {
                         }
             })
 }
+pub(crate) fn validate_exports(
+    descriptor: &Descriptor,
+    signatures: &[Signature],
+) -> Result<(), Error> {
+    descriptor.validate()?;
+    if signatures.len() != descriptor.exports.len()
+        || signatures.iter().any(|s| s.validate().is_err())
+        || !descriptor
+            .exports
+            .iter()
+            .zip(signatures)
+            .all(|(e, s)| matches(e, s))
+    {
+        return Err(invalid("RPG compiled export table/signature mismatch"));
+    }
+    Ok(())
+}
+/// Existing static construction recipe, shared by packaging and registration.
+pub fn construction_payload(
+    signatures: &[Signature],
+    limits: ExecutionLimits,
+    payload: &[u8],
+) -> Result<Vec<u8>, Error> {
+    l400_rpg_frontend::native::ControlBudget::new(limits)
+        .map_err(|_| invalid("Invalid RPG service budget"))?;
+    for s in signatures {
+        s.validate().map_err(|_| invalid("Invalid RPG signature"))?;
+    }
+    let mut bound = format!(
+        "L400RPGSERVICE1\n{:?}\n{}:{}\n",
+        signatures, limits.steps, limits.call_depth
+    )
+    .into_bytes();
+    bound.extend_from_slice(payload);
+    Ok(bound)
+}
 /// Register explicitly linked procedures emitted by this exact frontend version.
 /// The payload remains a trusted build assertion, never executable catalog data.
 /// Reference formals are independent copy-in/out snapshots, without live aliases.
@@ -80,12 +116,7 @@ pub fn registry<N: NativeService + 'static>(
         .collect();
     // Bind the invocation budget and exact native passing distinctions, including
     // CONST vs VALUE, into the artifact's construction recipe as well as payload.
-    let mut bound = format!(
-        "L400RPGSERVICE1\n{:?}\n{}:{}\n",
-        signatures, limits.steps, limits.call_depth
-    )
-    .into_bytes();
-    bound.extend(payload);
+    let bound = construction_payload(&signatures, limits, &payload)?;
     Registry::new(descriptor, bound, entries, move || {
         Ok(Provider {
             native: N::create().map_err(|e| e.to_string())?,

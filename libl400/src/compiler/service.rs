@@ -9,7 +9,13 @@ use std::{
     process::Command,
 };
 const MAGIC: &[u8; 9] = b"L400SRVC1";
-const MAX_RECIPE: usize = 4096;
+const MAGIC2: &[u8; 9] = b"L400SRVC2";
+const MAX_RECIPE: usize = 128 * 1024;
+mod languages;
+pub use languages::{
+    CobolBindings, CobolExport, CobolPlan, RpgBindings, RpgPlan, RpgTools, compile_cobol,
+    compile_rpg,
+};
 pub const ATTRIBUTE: &str = "SRVPKG";
 fn invalid(e: impl std::fmt::Display) -> io::Error {
     io::Error::other(e.to_string())
@@ -21,11 +27,18 @@ pub struct Recipe {
     pub producer: String,
     pub source_sha256: String,
     pub module_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cobol: Option<CobolBindings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rpg: Option<RpgBindings>,
 }
 pub struct Package {
     artifact: Artifact,
     recipe: Recipe,
     module: Vec<u8>,
+    registration_offset: usize,
 }
 pub fn read(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
     let f = fs::OpenOptions::new()
@@ -87,6 +100,9 @@ impl Package {
             producer: format!("c400c-{}-service1", env!("CARGO_PKG_VERSION")),
             source_sha256: source_sha256.into(),
             module_sha256: crate::spool::digest(module),
+            language: None,
+            cobol: None,
+            rpg: None,
         };
         let header = serde_json::to_vec(&recipe).map_err(invalid)?;
         let mut data = MAGIC.to_vec();
@@ -100,33 +116,55 @@ impl Package {
     pub fn decode(bytes: &[u8]) -> io::Result<Self> {
         let artifact = Artifact::decode(bytes).map_err(invalid)?;
         let data = artifact.payload();
-        if data.len() < 13 || &data[..9] != MAGIC {
-            return Err(invalid("Not a local C service package"));
+        let offset = languages::registration_offset(data, artifact.descriptor().exports.len())?;
+        let native = &data[offset..];
+        if native.len() < 13 || (&native[..9] != MAGIC && &native[..9] != MAGIC2) {
+            return Err(invalid("Not a local native service package"));
         }
-        let n = u32::from_le_bytes(data[9..13].try_into().unwrap()) as usize;
-        if n == 0 || n > MAX_RECIPE || n >= data.len() - 13 {
+        let n = u32::from_le_bytes(native[9..13].try_into().unwrap()) as usize;
+        if n == 0 || n > MAX_RECIPE || n >= native.len() - 13 {
             return Err(invalid("Package recipe bounds"));
         }
-        let recipe: Recipe = serde_json::from_slice(&data[13..13 + n]).map_err(invalid)?;
-        let module = data[13 + n..].to_vec();
+        let recipe: Recipe = serde_json::from_slice(&native[13..13 + n]).map_err(invalid)?;
+        let module = native[13 + n..].to_vec();
         let sha = |s: &str| {
             s.len() == 64
                 && s.bytes()
                     .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
         };
-        if recipe.version != 1
-            || recipe.producer != format!("c400c-{}-service1", env!("CARGO_PKG_VERSION"))
-            || !sha(&recipe.source_sha256)
+        if !sha(&recipe.source_sha256)
             || !sha(&recipe.module_sha256)
             || recipe.module_sha256 != crate::spool::digest(&module)
             || !super::native_elf(&module, super::NativeArtifact::Module)
         {
             return Err(invalid("Unsupported or inconsistent service recipe/module"));
         }
+        if recipe.version == 1 {
+            if n > 4096
+                || &native[..9] != MAGIC
+                || offset != 0
+                || recipe.producer != format!("c400c-{}-service1", env!("CARGO_PKG_VERSION"))
+                || recipe.language.is_some()
+                || recipe.cobol.is_some()
+                || recipe.rpg.is_some()
+            {
+                return Err(invalid("Unsupported C construction recipe"));
+            }
+        } else if recipe.version == 2 && &native[..9] == MAGIC2 {
+            let expected = languages::bound_payload(artifact.descriptor(), &recipe, native)?;
+            if expected != data {
+                return Err(invalid(
+                    "Language construction recipe differs from static adapter",
+                ));
+            }
+        } else {
+            return Err(invalid("Unsupported native service recipe version"));
+        }
         Ok(Self {
             artifact,
             recipe,
             module,
+            registration_offset: offset,
         })
     }
     pub fn descriptor(&self) -> &Descriptor {
@@ -140,6 +178,14 @@ impl Package {
     }
     pub fn module(&self) -> &[u8] {
         &self.module
+    }
+    /// Pass only this inner payload to the existing language adapter registry;
+    /// it reconstructs the pinned prefix and must produce this exact artifact.
+    pub fn registration_payload(&self) -> &[u8] {
+        &self.artifact.payload()[self.registration_offset..]
+    }
+    pub fn language(&self) -> &str {
+        self.recipe.language.as_deref().unwrap_or("c")
     }
 }
 /// Compile only a relocatable, force the declared C ABI and require each export

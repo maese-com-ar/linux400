@@ -17,6 +17,11 @@ enum Format {
 struct Args {
     #[arg(short, long)]
     input: PathBuf,
+    /// Local static service package; generated state/frame shims, no execution.
+    #[arg(long,requires="service_config",conflicts_with_all=["module","sql_prefix","prtf_config","link"])]
+    srvpgm: bool,
+    #[arg(long, requires = "srvpgm")]
+    service_config: Option<PathBuf>,
     /// New output path; existing objects are never overwritten.
     #[arg(short, long)]
     output: PathBuf,
@@ -91,6 +96,51 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         .prefix(".cob400c-")
         .tempdir_in(parent)?;
     let executable = temporary.path().join("program");
+    if args.srvpgm {
+        if !matches!(args.source_format, Format::Free) {
+            return Err("Service COBOL profile requires free source".into());
+        }
+        let cobc = std::env::var_os("L400_COBOL_COMPILER")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("cobc"));
+        let bytes = compiler::service::compile_cobol(
+            &args.input,
+            args.service_config.as_deref().unwrap(),
+            temporary.path(),
+            &cobc,
+            &args.include,
+        )?;
+        std::fs::write(&executable, &bytes)?;
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o600))?;
+        if !compiler::artifact_only_requested() {
+            l400::catalog_object(
+                &executable,
+                "*FILE",
+                Some(compiler::service::ATTRIBUTE),
+                Some("Local COBOL static service package"),
+            )?;
+            l400::auth::set_object_authorities(
+                &executable,
+                &[("*PUBLIC".into(), l400::auth::L400Authority::Exclude)].into(),
+            )?;
+            l400::write_toolchain_manifest(
+                &executable,
+                "cob400c",
+                env!("CARGO_PKG_VERSION"),
+                input.to_str(),
+            )?;
+        }
+        std::fs::File::open(&executable)?.sync_all()?;
+        std::fs::hard_link(&executable, &args.output)?;
+        if let Err(e) = std::fs::File::open(parent).and_then(|f| f.sync_all()) {
+            return Err(format!(
+                "Service package published at {}; sync failed, preserve and inspect: {e}",
+                args.output.display()
+            )
+            .into());
+        }
+        return Ok(());
+    }
     if let Some(config) = &args.prtf_config {
         if !matches!(args.source_format, Format::Free) || !compiler::artifact_only_requested() {
             return Err("PRTFPGM1 requires free COBOL and artifact-only mode".into());

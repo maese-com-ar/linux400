@@ -18,6 +18,8 @@ use std::{
 
 const HELP:&str="Usage: rpg400c --mode capture --input FILE --profile free|column --prefix NAME --parameters NAME,NAME --results NAME,NAME
        rpg400c --input FILE --output NEW_FILE --bindings FILE --frontend-rlib FILE --frontend-dependencies DIR --frontend-sha256 HEX --runtime-rlib FILE --runtime-dependencies DIR --runtime-sha256 HEX [--rustc FILE] [--prtf-config FILE]
+       rpg400c --mode srvpgm --input FILE --output NEW_FILE --service-config FILE --service-compiler SRV400C --frontend-rlib FILE --frontend-dependencies DIR --frontend-sha256 HEX --rustc FILE
+srvpgm delegates only artifact compilation to the explicit project service compiler; no activation.
 capture prints canonical source-SHA256-bound L400RPGARGV1 options. Use - for empty lists.
 Default mode produces a final host ELF using actual matching Rust crates and existing FFI.
 Libraries are explicit SHA256-pinned inputs; Rustc checks compiler/crate metadata and signatures.
@@ -128,6 +130,53 @@ fn run(options: &BTreeMap<String, OsString>) -> Result<String, Box<dyn std::erro
         None => "program",
     };
     let required: &[&str] = match mode {
+        "srvpgm" => {
+            let required = [
+                "--input",
+                "--output",
+                "--service-config",
+                "--service-compiler",
+                "--frontend-rlib",
+                "--frontend-dependencies",
+                "--frontend-sha256",
+                "--rustc",
+            ];
+            if required.iter().any(|k| !options.contains_key(*k))
+                || options
+                    .keys()
+                    .any(|k| k != "--mode" && !required.contains(&k.as_str()))
+            {
+                return Err("srvpgm requires explicit config, service compiler, frontend rlib/dependencies/SHA and Rustc; no program options".into());
+            }
+            let frontend = library(
+                &path(options, "--frontend-rlib")?,
+                &text(options, "--frontend-sha256")?,
+            )?;
+            let mut c = Command::new(path(options, "--service-compiler")?);
+            c.args(["--language", "rpg"]);
+            for (from, to) in [
+                ("--input", "--input"),
+                ("--output", "--output"),
+                ("--service-config", "--config"),
+                ("--frontend-dependencies", "--frontend-dependencies"),
+                ("--frontend-sha256", "--frontend-sha256"),
+                ("--rustc", "--rustc"),
+            ] {
+                c.arg(to).arg(options.get(from).unwrap());
+            }
+            c.arg("--frontend-rlib")
+                .arg(frontend)
+                .env("L400_TOOLCHAIN_ARTIFACT_ONLY", "1");
+            let result = c.output()?;
+            if !result.status.success() {
+                return Err(format!(
+                    "RPG service package compiler failed: {}",
+                    String::from_utf8_lossy(&result.stderr)
+                )
+                .into());
+            }
+            return Ok(String::from_utf8(result.stdout)?);
+        }
         "capture" => &[
             "--input",
             "--profile",

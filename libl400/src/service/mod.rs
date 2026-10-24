@@ -38,6 +38,7 @@ mod message_file;
 pub use job_view::{JobPriorityView, JobUserFilter, JobView};
 mod job_wait_view;
 pub use job_wait_view::JobWaitView;
+mod binding_directory;
 mod call;
 pub(crate) mod catalog;
 mod compile;
