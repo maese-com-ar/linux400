@@ -266,6 +266,13 @@ Las entradas y responsables de cada fase son los de la tabla anterior. Las prueb
 
 ### F05 — Trabajos, mensajes, colas y salida
 
+D05CZ (24/10/2026) añade [detalle de decisiones vigentes](../architecture/D05CZ-message-decision-detail.md):
+L400DSPMDE/F8 muestra Source MSGF y actores de reply/ACK ya capturados, con SEV
+original; Read vigente y snapshot único sin persistencia adicional. Severidad y
+selección ya existían: el log operacional integral no se declara terminado. F09
+historial/recovery sigue excluido; no se consulta retirado ni se ejecuta recuperación.
+
+
 D05CY (24/10/2026) cierra [consola lógica de pools y revisión conjunta](../architecture/D05CY-pool-console-reconciliation.md):
 WRKPOOL/F4/menú, caps/rutas/generaciones, autoridad actual y review de ambos stores.
 Retiro explícito sólo de LaunchError sin proceso coincidente; incertidumbre retenida.

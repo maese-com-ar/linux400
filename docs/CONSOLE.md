@@ -581,3 +581,24 @@ inspecciona PIDs o ejecuta jobs. La configuración presente **bloquea dispatch**
 porque falta backend físico de join/enforcement, incluso después de retirar todos
 los nodos. No usar estos ejemplos como activación física. Alcance, pruebas y
 pendientes en [D05CY](architecture/D05CY-pool-console-reconciliation.md).
+
+## Origen y decisiones de un mensaje vigente
+
+En DSPMSG, opción5 y **F8=Decisions** leen origen y actores capturados para ese
+mensaje, con Read actual de la cola. F5 recarga y descarta esos detalles; errores
+purgan la vista. Page Up/Down recorre el texto. También está disponible:
+
+```text
+L400DSPMDE MSGQ(QSYS/MI_COLA) MSGKEY(123)
+```
+
+La primera tabla conserva las9 columnas DSPMSG; la segunda identifica SEND,
+REPLY y ACK presentes, actor UID/perfil/job, tipo y MESSAGE_SEV del mensaje original,
+fuente e IDs MSGF capturados. KNOWN_ACK_MS sólo aparece si se registró la fecha
+ACK. NULL conserva ausencia de dato: no hay tiempos SEND/REPLY ni severidad propia
+de respuesta inferidos. Los IDs capturados no se resuelven a la definición actual.
+
+La consulta sólo admite mensajes vivos de la cola actual; no reconstruye retirados
+ni es un log operacional. No modifica envío, respuesta, confirmación o retención.
+CMD93 requiere bootstrap normal revisado en un root instalado antiguo; no se activa
+el servicio en este incremento. [Alcance y evidencia](architecture/D05CZ-message-decision-detail.md).

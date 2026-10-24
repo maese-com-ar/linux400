@@ -13,6 +13,7 @@ use std::{
     sync::{Arc, Mutex, RwLock},
     time::{Duration, Instant},
 };
+mod details;
 mod escape;
 mod lifecycle;
 mod receive;
@@ -85,6 +86,7 @@ impl Manager {
         matches!(
             command,
             "SNDPGMMSG"
+                | "L400DSPMDE"
                 | "RCVMSG"
                 | "DSPMSG"
                 | "SNDRPY"
@@ -311,6 +313,9 @@ impl Manager {
     ) -> io::Result<Response> {
         if super::spool::Manager::handles_request(command, raw) {
             return self.spool.execute(session, command, raw, catalog, kernel);
+        }
+        if command == "L400DSPMDE" {
+            return details::execute(self, session, raw, catalog, kernel);
         }
         if command == "RCVMSG" {
             return self.receive(session, raw, catalog, kernel);

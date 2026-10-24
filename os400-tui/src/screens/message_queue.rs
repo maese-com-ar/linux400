@@ -1,4 +1,5 @@
 //! Operator inquiry UI. Every operation uses the shared authenticated connection.
+mod details;
 use super::{Screen, ScreenResult, classic};
 use crate::session::SessionContext;
 use crate::style::*;
@@ -147,6 +148,7 @@ pub struct MessageQueue {
     modal: Option<Modal>,
     scroll: u16,
     status: String,
+    decision_lines: Vec<String>,
     fresh: bool,
 }
 impl MessageQueue {
@@ -169,6 +171,7 @@ impl MessageQueue {
             scroll: 0,
             status: "Specify one message queue.".into(),
             fresh: false,
+            decision_lines: vec![],
         };
         if let Some(data) = data {
             match screen.configure(data) {
@@ -338,6 +341,7 @@ impl MessageQueue {
         }
     }
     fn fail(&mut self, error: impl Into<String>) {
+        self.decision_lines.clear();
         self.fresh = false;
         self.status = error.into();
         self.session.set_last_message(self.status.clone());
@@ -390,6 +394,26 @@ impl MessageQueue {
             Err(error) => self.fail(error),
         }
     }
+    fn read_decisions(&mut self, selected: &Inquiry) {
+        let result = self
+            .session
+            .execute_runtime(
+                "L400DSPMDE",
+                &[
+                    format!("MSGQ({})", l400::cl::quote_value(&self.queue)),
+                    format!("MSGKEY({})", selected.number),
+                ],
+            )
+            .and_then(|response| details::decode(response, selected, &self.selection));
+        match result {
+            Ok((row, lines)) => {
+                self.modal = Some(Modal::Detail(row));
+                self.decision_lines = lines;
+                self.scroll = 0;
+            }
+            Err(error) => self.fail(error),
+        }
+    }
     fn current(&self, selected: &Inquiry) -> Result<Inquiry, String> {
         let mut rows = self.read(Some(selected.number))?;
         if rows.len() != 1 || !selected.same_origin(&rows[0]) {
@@ -398,6 +422,7 @@ impl MessageQueue {
         Ok(rows.remove(0))
     }
     fn advance(&mut self) {
+        self.decision_lines.clear();
         if let Some((selected, option)) = self.queued.pop_front() {
             let result = self
                 .current(&selected)
@@ -431,6 +456,7 @@ impl MessageQueue {
         }
     }
     fn cancel(&mut self) {
+        self.decision_lines.clear();
         self.queued.clear();
         self.modal = None;
         self.reply_input.clear();
@@ -606,7 +632,7 @@ impl Screen for MessageQueue {
                 "Type a nonempty UTF-8 reply (maximum 2048 bytes); Enter reviews it, F12 cancels the batch."
             }
             Some(Modal::Detail(_)) => {
-                "Page Up/Down scrolls text. F5 revalidates and reloads. F12 continues, Esc cancels the batch."
+                "Page Up/Down scrolls text. F5 reloads and clears captured detail. F8 reads stored source and send/reply/receipt actors with current queue Read authority. This is current-message data, not a history or event log. F12 continues, Esc cancels the batch."
             }
             None if self.choosing_queue => {
                 "Enter chooses the explicit queue. F4 opens shared parameters with the queue text already entered; no default destination. F12 returns without reading a queue."
@@ -712,8 +738,13 @@ impl Screen for MessageQueue {
                         self.advance();
                     }
                     KeyCode::Esc | KeyCode::F(3) => self.cancel(),
+                    KeyCode::F(8) => self.read_decisions(&row),
                     KeyCode::F(5) => match self.current(&row) {
-                        Ok(row) => self.modal = Some(Modal::Detail(row)),
+                        Ok(row) => {
+                            self.decision_lines.clear();
+                            self.scroll = 0;
+                            self.modal = Some(Modal::Detail(row));
+                        }
                         Err(e) => self.fail(e),
                     },
                     KeyCode::PageDown => self.scroll = self.scroll.saturating_add(10),
@@ -807,6 +838,10 @@ impl Screen for MessageQueue {
                 row.text,
                 row.reply
             );
+            if matches!(modal, Modal::Detail(_)) && !self.decision_lines.is_empty() {
+                text.push_str("\n\n");
+                text.push_str(&self.decision_lines.join("\n"));
+            }
             match modal {
                 Modal::Reply(_) => text.push_str(&format!(
                     "\n\nPrepared reply ({} bytes):\n{}",
@@ -872,6 +907,7 @@ impl Screen for MessageQueue {
             ],
             Some(Modal::Detail(_)) => vec![
                 HelpAction::new("F1", "Help"),
+                HelpAction::new("F8", "Decisions"),
                 HelpAction::new("F5", "Reload"),
                 HelpAction::new("PgUp/Dn", "Scroll"),
                 HelpAction::new("F12", "Continue"),

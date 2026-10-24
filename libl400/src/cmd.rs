@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 92;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 93;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -34,19 +34,21 @@ impl CommandMetadata {
             | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM" | "OVRDBF"
             | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCMOD" | "CRTCLMOD"
             | "CRTCBLMOD" | "CRTCBLPGM" | "CRTRPGPGM" | "CALL" | "SNDPGMMSG" | "RCVMSG"
-            | "DSPMSG" | "SNDRPY" | "L400ACKMSG" | "L400DLTMSG" | "L400RTNMSG" | "L400WAITMSG"
-            | "L400DSPGRANT" | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR" | "L400STARTWTR"
-            | "L400DSPDEF" | "L400DLTCLS" | "L400DLTJOBD" | "L400DSPLEG" | "L400RCVLEG"
-            | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD"
-            | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ"
-            | "L400DSPCUR" | "L400CTLCUR" | "L400DSPSER" | "L400CTLSER" | "L400CHGBUD"
-            | "L400DSPBUD" | "WRKPOOL" | "L400CRTRTG" | "L400DSPRTG" | "L400DLTRTG"
-            | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD"
-            | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN"
-            | "L400DSPSESSIONLOG" | "L400DSPWAIT" | "L400DSPJRN" | "L400JRNRCV" | "L400SPOOL"
-            | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ"
-            | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ"
-            | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG" | "CHGJOB" => "L2",
+            | "DSPMSG" | "L400DSPMDE" | "SNDRPY" | "L400ACKMSG" | "L400DLTMSG" | "L400RTNMSG"
+            | "L400WAITMSG" | "L400DSPGRANT" | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR"
+            | "L400STARTWTR" | "L400DSPDEF" | "L400DLTCLS" | "L400DLTJOBD" | "L400DSPLEG"
+            | "L400RCVLEG" | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD" | "L400CRTJOBQ"
+            | "L400ADDSBSD" | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE" | "L400DLTSBSD"
+            | "L400DLTJOBQ" | "L400DSPCUR" | "L400CTLCUR" | "L400DSPSER" | "L400CTLSER"
+            | "L400CHGBUD" | "L400DSPBUD" | "WRKPOOL" | "L400CRTRTG" | "L400DSPRTG"
+            | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS" | "L400DSPCLS"
+            | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR"
+            | "L400AUTPLAN" | "L400DSPSESSIONLOG" | "L400DSPWAIT" | "L400DSPJRN" | "L400JRNRCV"
+            | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ"
+            | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ"
+            | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG" | "CHGJOB" => {
+                "L2"
+            }
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -3324,6 +3326,27 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         text: "Display authorized messages without consumption",
         authority: "*OBJOPR+*READ",
         parameters: INQUIRY_DISPLAY_PARAMS,
+    },
+    CommandMetadata {
+        name: "L400DSPMDE",
+        text: "Read captured source and decision actors of one current message",
+        authority: "CMD USE + current MSGQ Read and library USE; no new grant",
+        parameters: &[
+            CommandParameter {
+                name: "MSGQ",
+                type_: "QUAL",
+                required: true,
+                values: "current library/queue",
+                default: "",
+            },
+            CommandParameter {
+                name: "MSGKEY",
+                type_: "DEC",
+                required: true,
+                values: "canonical positive durable number; live messages only",
+                default: "",
+            },
+        ],
     },
     CommandMetadata {
         name: "SNDRPY",

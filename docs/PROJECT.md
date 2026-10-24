@@ -1,3 +1,15 @@
+## D05CZ — decisiones capturadas de mensajes vigentes,24/10/2026
+
+[D05CZ](architecture/D05CZ-message-decision-detail.md) cubre un hueco R06 independiente: L400DSPMDE/F8 en detalle
+muestra origen MSGF y actores de envío/respuesta/confirmación ya almacenados,
+con severidad original y fecha ACK sólo si fue registrada. Snapshot único,
+autoridad Read/NSS/IDs/CMD93 actuales, sin writes ni consulta de retirados.
+Severidad/filtros ya estaban implementados; no se rehacen. No es un nuevo log,
+historial o recuperación; log operacional integral sigue parcial y F09 intacto.
+PASS43 Rust distintos/8 nuevos:5 servicio,35 UI y3 metadata. Clippy estricto
+core/TUI,rustfmt y check de TUI/binario PASS; sólo calificación aislada.
+Pools cerrados no se reabren, Db2 sin insumos, futuros diferidos y SLS/TIMI fuera.
+
 ## D05CY — consola de pools y revisión conjunta,24/10/2026
 
 [D05CY](architecture/D05CY-pool-console-reconciliation.md) cierra administración lógica desde WRKPOOL/F4/menú: árbol,
