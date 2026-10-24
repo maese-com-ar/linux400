@@ -281,6 +281,12 @@ Las entradas y responsables de cada fase son los de la tabla anterior. Las prueb
 
 ### F05 — Trabajos, mensajes, colas y salida
 
+D05DA (24/10/2026) cierra [routing de spool pendiente](../architecture/D05DA-spool-routing.md)
+entre OUTQ autorizadas, conservando admisión original y hold; CMD98/CHGSPLFA.
+Es operación ordinaria del store existente, sin writer/historial/recovery/F09.
+El [corte reconciliado](development-cut-20261024.md) separa código y aceptación.
+
+
 D05CZ (24/10/2026) añade [detalle de decisiones vigentes](../architecture/D05CZ-message-decision-detail.md):
 L400DSPMDE/F8 muestra Source MSGF y actores de reply/ACK ya capturados, con SEV
 original; Read vigente y snapshot único sin persistencia adicional. Severidad y

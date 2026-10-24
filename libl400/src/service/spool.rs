@@ -295,7 +295,7 @@ impl Manager {
             "L400SPOOL" => &["OUTQ", "KEY", "NAME", "TEXT"],
             "WRKSPLF" => &["OUTQ", "SPLF", "JOB"],
             "WRKOUTQ" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" => &["OUTQ"],
-            "CHGSPLFA" => &["SPLF", "STATUS"],
+            "CHGSPLFA" => &["SPLF", "STATUS", "OUTQ"],
             "DLTSPLF" => &["SPLF", "CONFIRM"],
             _ => &["SPLF"],
         };
@@ -329,13 +329,26 @@ impl Manager {
             return Err(invalid("DLTSPLF requires CONFIRM(*YES)"));
         }
         let status = if command == "CHGSPLFA" {
-            let s = required("STATUS")?;
-            match s.as_str() {
-                "READY" | "*READY" => Some(false),
-                "HELD" | "*HELD" => Some(true),
+            match (fields.get("STATUS"), fields.get("OUTQ")) {
+                (Some(s), None) => match s.as_str() {
+                    "READY" | "*READY" => Some(false),
+                    "HELD" | "*HELD" => Some(true),
+                    _ => return Err(invalid("Only READY/HELD status supported")),
+                },
+                (None, Some(q)) => {
+                    let parts = q.split('/').collect::<Vec<_>>();
+                    if parts.len() != 2
+                        || parts
+                            .iter()
+                            .any(|name| object::validate_object_name(name).is_err())
+                    {
+                        return Err(invalid("Routing requires explicit OUTQ(LIB/OUTQ)"));
+                    }
+                    None
+                }
                 _ => {
                     return Err(invalid(
-                        "Only READY/HELD supported; no routing/retention inference",
+                        "CHGSPLFA requires exactly one of STATUS or explicit OUTQ",
                     ));
                 }
             }
@@ -363,7 +376,7 @@ impl Manager {
             || matches!(command, "WRKOUTQ" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ")
             || fields.contains_key("OUTQ")
         {
-            let r = if command == "L400SPOOL" {
+            let r = if matches!(command, "L400SPOOL" | "CHGSPLFA") {
                 L400Authority::Change
             } else if matches!(command, "HLDOUTQ" | "RLSOUTQ") {
                 L400Authority::All
@@ -420,6 +433,12 @@ impl Manager {
                 required("TEXT")?,
                 held,
             )?;
+            // A repeated original admission key may now refer to another OUTQ.
+            // Do not disclose its current queue/receipt after destination revocation.
+            if f.queue != f.admission_queue {
+                let current = &store.queue(&f.queue)?.ok_or_else(denied)?.identity;
+                self.authorize(session, &current.spec(), L400Authority::Use, Some(current))?;
+            }
             return Ok(list_table(vec![row(store, &f)?]));
         }
         if matches!(command, "WRKOUTQ" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ") {
@@ -519,7 +538,13 @@ impl Manager {
         match command {
             "HLDSPOOL" => store.hold(f.number, true)?,
             "RLSSPOOL" => store.hold(f.number, false)?,
-            "CHGSPLFA" => store.hold(f.number, status.unwrap())?,
+            "CHGSPLFA" => {
+                if let Some((destination, _)) = query_queue {
+                    store.route(f.number, destination)?;
+                } else {
+                    store.hold(f.number, status.unwrap())?;
+                }
+            }
             "DLTSPLF" => store.cancel(f.number)?,
             _ => return Err(invalid("Unsupported spool command")),
         }
@@ -845,3 +870,6 @@ mod language_report_tests;
 
 #[cfg(test)]
 mod format_lifecycle_tests;
+
+#[cfg(test)]
+mod routing_tests;

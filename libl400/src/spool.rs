@@ -620,6 +620,22 @@ impl Store {
             Ok(())
         })
     }
+    /// Move only a pending output. Original admission/deduplication identity,
+    /// producer, payload and per-file hold remain immutable. No writer is run.
+    pub fn route(&mut self, n: u64, destination: QueueRef) -> io::Result<Spool> {
+        destination.validate()?;
+        self.change(|s| {
+            if !matches!(get_file(s, n)?.state, State::Ready | State::Held) {
+                return Err(invalid(
+                    "Only ready/held spool can be routed; in-flight/final output is unchanged",
+                ));
+            }
+            ensure_queue(s, &destination)?;
+            let file = get_file(s, n)?;
+            file.queue = destination.object_id;
+            Ok(file.clone())
+        })
+    }
     pub fn cancel(&mut self, n: u64) -> io::Result<()> {
         self.change(|s| {
             let f = get_file(s, n)?;
@@ -1202,3 +1218,6 @@ mod tests {
         assert_eq!(s.writers().unwrap()[0].state, WriterState::Interrupted);
     }
 }
+
+#[cfg(test)]
+mod routing_tests;

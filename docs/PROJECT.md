@@ -1,3 +1,15 @@
+## D05DA — traslado autorizado de spool pendiente,24/10/2026
+
+[D05DA](architecture/D05DA-spool-routing.md) completa `CHGSPLFA SPLF(n) OUTQ(LIB/OUTQ)` para Ready/Held.
+Conserva número, productor, contenido/digest, clave/cola original de admisión y
+hold individual; origen *CHANGE (otro productor *ALL), destino *CHANGE vigente.
+No vuelve a admitir, ejecutar ni imprimir. Repetir clave original revalida *USE
+sobre la ubicación actual antes de devolverla; revocación no revela destino.
+STATUS/OUTQ son excluyentes, destino explícito, CMD98/F4; modo local rechaza OUTQ.
+El [corte reconciliado](plan/development-cut-20261024.md) distingue los cierres de esta noche de desarrollo
+faltante y aceptación instalada. No se extiende el perfil de reportes cerrado.
+F09/cinco archivos, Db2 y pools físicos intactos; sin writer/Worker/CALL/host.
+
 ## D07DC — reportes RPG nativos,24/10/2026
 
 [Perfil nativo RPG PRTF](architecture/native-rpg-reports.md) completa productor `rpg400c`, configuración

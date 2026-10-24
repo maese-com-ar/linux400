@@ -707,3 +707,14 @@ calificadas al terminar el cuerpo nativo, no WRITE dinámico ni RPG general.
 La definición PRTF debe conservar el contenido revisado al compilar y las
 autoridades actuales se comprueban al resolver y admitir. C/COBOL conservan
 PRTFPGM1. Desarrollo y fixture en proceso no certifican Worker/CALL instalado.
+
+### Trasladar una salida pendiente (CMD98)
+
+`CHGSPLFA SPLF(123) OUTQ(QGPL/REPORTQ)` cambia sólo la OUTQ actual de un spool
+Ready/Held. Es excluyente con STATUS; F4 deja ambos sin default automático.
+Conserva hold, propietario/productor, número, contenido y clave de admisión.
+La cola actual exige *CHANGE del productor o *ALL para otro productor; la
+destino exige *CHANGE. La salida cambia de vista OUTQ sin reenvío ni impresión.
+Estados en curso/finales y parámetros de identidad/ruta Linux se rechazan.
+El modo local legado no admite OUTQ; necesita el servicio autenticado.
+Véanse [contrato y límites](architecture/D05DA-spool-routing.md).

@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 97;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 98;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -2210,15 +2210,22 @@ const SPLF_CHANGE_PARAMS: &[CommandParameter] = &[
         name: "STATUS",
         type_: "CHAR",
         required: false,
-        values: "service: *READY,*HELD; *SAVED local only",
-        default: "*READY",
+        values: "service: *READY,*HELD, mutually exclusive with OUTQ; *SAVED local only",
+        default: "",
     },
     CommandParameter {
         name: "STATE",
         type_: "CHAR",
         required: false,
-        values: "service: *READY,*HELD; *SAVED local only",
-        default: "*READY",
+        values: "legacy local only; configured service rejects STATE",
+        default: "",
+    },
+    CommandParameter {
+        name: "OUTQ",
+        type_: "QUAL",
+        required: false,
+        values: "authenticated service only: explicit LIB/OUTQ; ready/held output, exclusive with STATUS; preserve file hold",
+        default: "",
     },
 ];
 const POWER_PARAMS: &[CommandParameter] = &[

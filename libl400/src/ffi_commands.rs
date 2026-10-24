@@ -1252,6 +1252,14 @@ pub extern "C" fn l400_chgsplfa(spec: *const c_char) {
     let Some(fields) = parse_command_fields(&c_str_to_string(spec)) else {
         return;
     };
+    if fields.contains_key("OUTQ") {
+        emit_status(
+            "CPF0006",
+            None,
+            "CHGSPLFA OUTQ requires the authenticated spool service; local routing unavailable",
+        );
+        return;
+    }
     let status = fields
         .get("STATUS")
         .or_else(|| fields.get("STATE"))

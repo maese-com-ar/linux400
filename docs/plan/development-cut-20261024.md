@@ -1,0 +1,41 @@
+# Corte de desarrollo original después de D07DC y D05DA
+
+24/10/2026. Contraste de R01–R15/F05–F13 con código en `ea637678` y el
+incremento D05DA. Los cierres son componentes con contrato delimitado; ninguna
+familia ni gate queda aceptado de punta a punta. Los párrafos históricos del plan
+y `scope-cut-20261023` conservan su fecha, no vuelven a declarar ausente código
+que ya fue desarrollado esta noche.
+
+| Circuito original | Desarrollo existente y cierres de esta noche | Código todavía parcial o ausente | Aceptación o insumos distintos del desarrollo |
+| --- | --- | --- | --- |
+| R01–R04: consola, objetos, perfiles y CL | Catálogo/miembros, autoridades NSS, comandos/F4 y navegación; integración PDM/SEU por componentes | Administración/autoridad general y coherencia de todos los flujos por rol aún parciales; un tipo AUTL no completa sus reglas | MultiUID, revocación, protección Linux directa, BPF/ARM64 y terminal instalada no certificados; no se amplían permisos |
+| R05/R12: jobs, colas, recursos | D05CS/CT/CU cierran prioridad y consola JOBQ/presupuestos; D05CV–CY cierran decoder, árbol/capacidad/rutas, membresía persistente y administración lógica de pools | Provisión/join/enforcement físico no implementados; registry/recursos operativos integrales parciales | `require_physical_backend` permanece activo. No es sólo falta de tests; necesita adaptador y laboratorio autorizado |
+| R06: mensajes, áreas y DTAQ | Componentes persistentes/typed/colas y selección/severidad existentes; D05CZ expone fuente y decisiones ya capturadas de mensajes vivos | Log operacional integral, contratos administrativos/retención/ABI generales aún parciales | Historial/crash F09 excluido, no se reemplaza con otro registro. No cerrar R06 por una vista de mensajes |
+| R07: datos y SQL | D04E–G cierran las23 interfaces y orquestación común D1, preservando PostgreSQL; SQL parametrizado/cursores/transacciones por componentes | Driver Db2 real, frontera tipada PF/LF uniforme, atomicidad y migración integral incompletos | [Db2](db2-driver-prerequisites-20261024.md): paquete/términos/SDK y contrato verificable faltan; sin repetir403. Fixtures SQL no aceptan motor |
+| R08/R09: entorno y lenguajes | Frontends y backends delimitados, referencias/debugger local y builds; D07CU/CV/CW cierran productor/módulo/contexto COBOL SQL; grupo musl de componentes aprobado y probado | ABI/ILE general, RPG fijo tradicional y perfiles de datos instalados siguen parciales; no se inventan contratos | Código de worker/PDM/SEU/CALL ya existe. Su aceptación instalada sigue pendiente/excluida donde cruza el circuito detenido; no llamarlo código inexistente |
+| R10/R11: DDS, pantalla e informe/spool | D07CX/CY conectan registros al spool; CZ crea/consulta DSPF/PRTF; DA/DB/DC completan entrada/configuración/main y productores C/COBOL/RPG nativo. D05DA añade traslado de salida pendiente entre OUTQ | DDS condicionado/indicadores/SFLCTL sin definición suficiente; EXFMT/WRITE general, retención y destinos operativos completos no cerrados | Subconjunto de reportes acordado cerrado en código; no seguir agregándole variantes. Main ELF sólo compilados/inspeccionados. Pantalla/impresión/Worker/CALL instalados no aceptados |
+| R13/R14: journal, guardar/restaurar y PTF | Componentes de journal/backup; D13D planificación lógica de versiones; staging/integridad existentes | Consistencia/recuperación global, trust/firma, inventario instalado y apply/remove/migraciones PTF operativos ausentes o deshabilitados | No hay contrato/insumos suficientes para afirmar mantenimiento firmado. F09 denegado no se reintenta ni se reformula por otra persistencia |
+| R12/R15 y F10–F13: operación/distribución | Menús/comandos, rootfs/instalador/ISO y soporte existentes por componentes | Integración operacional completa, actualización/IPL/rescate y cierre del producto siguen parciales | Autenticación→C→batch→DB→instalación→persistencia/reboot, ISO/full/ARM64/Alpine requieren aceptación real. SignOn y builds no los certifican |
+
+## Bloque independiente elegido y cerrado
+
+R11 exige routing de salidas. Antes de D05DA, `Store` separaba `admission_queue`
+de `queue`, pero no tenía operación de traslado y `CHGSPLFA` admitía sólo STATUS.
+[D05DA](../architecture/D05DA-spool-routing.md) completa esa operación ordinaria
+para Ready/Held con ambos OUTQ autorizados, conservando la identidad de admisión
+y el payload. Usa el store/decisión atómica existentes; no añade historial,
+recuperación, worker, proceso, nuevo destino o permisos. Código y fixtures se
+pueden cerrar sin Db2 ni pools físicos y sin reproducir F09.
+
+## Fronteras para elegir otro bloque
+
+Los siguientes hitos útiles no se resuelven con más ejemplos de reportes:
+aceptación instalada de las entradas ya producidas; adaptador físico de recursos;
+contrato/SDK y driver Db2; contrato DDS condicionado o RPG fijo respaldado;
+ABI/ILE general; contrato de trust/inventario/apply PTF; y administración/retención
+general aún por descomponer. Cada frente exige verificar su definición y frontera
+propia. No se afirma que todo dependa de F09 ni que esos desarrollos estén hechos.
+
+SLS/TIMI siguen excluidos. Code for IBM i100% y TN5250 siguen futuros diferidos,
+fuera del cierre de la versión actual. No servicios/instalación/host/credenciales,
+merge, tags, releases o Actions por este corte.
