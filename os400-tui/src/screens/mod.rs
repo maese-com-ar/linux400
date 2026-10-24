@@ -143,6 +143,16 @@ impl ScreenResult {
 }
 
 pub trait Screen {
+    /// Optional pure source-debug dialog. It never selects an installed program.
+    fn take_local_debug_request(&mut self) -> Option<l400_source_tools::debugger::dialog::Request> {
+        None
+    }
+    fn finish_local_debug(
+        &mut self,
+        _result: Result<l400_source_tools::debugger::dialog::Outcome, String>,
+    ) {
+    }
+
     fn contextual_help(&self) -> Vec<String> {
         [
             "Enter confirms the selection or executes the command.",

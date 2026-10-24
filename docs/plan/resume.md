@@ -1,3 +1,16 @@
+## D07CR — depurador local accesible desde SEU,24/10/2026
+
+[D07CR](../architecture/D07CR-seu-local-debug-dialog.md) conecta F22 al debugger puro del buffer actual,sin guardar ni
+compilar. Formato FREE/COLUMN explícito,F5 inicia una vez,pasos/breakpoints/ayuda,
+EOF/UI error y retorno con estado del editor intacto.88Rust/18nuevos,Clippy/formato
+PASS;GNU previo,panels en proceso,root vacío. App/eventos compilados;terminal y
+PDM/SEU instalados no ejecutados. F09/cinco archivos/equivalentes excluidos.
+
+No sólo faltan pruebas:inputs externos de este driver,SQL/I/O instalado,ABI/ILE,
+Db2,pools/recursos físicos,journal/recovery y apply/rollback PTF siguen parciales
+o ausentes. Hay código de instalador/ejecución;falta integración/aceptación general,
+no se declaran inexistentes. Musl D07CQ cerrado,futuros diferidos,SLS/TIMI fuera.
+
 ## D07CQ — componentes native-musl calificados,24/10/2026
 
 [D07CQ](../architecture/D07CQ-native-musl-component-qualification.md) aplica la aprobación agrupada de8d4ba168:metadata,enlace y

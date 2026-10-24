@@ -42,6 +42,7 @@ pub struct StrSeu {
     compile_prompt: Option<super::source_compile::CompilePrompt>,
     references: Option<super::source_references::SourceReferences>,
     symbols: Option<l400_source_tools::RpgReferences>,
+    local_debug_request: Option<l400_source_tools::debugger::dialog::Request>,
     records: Option<record_view::RecordView>,
     overwrite: bool,
     cobol_fixed: bool,
@@ -99,6 +100,7 @@ impl StrSeu {
             compile_prompt: None,
             references: None,
             symbols: None,
+            local_debug_request: None,
             records: None,
             overwrite: false,
             cobol_fixed: false,
@@ -634,6 +636,18 @@ impl Default for StrSeu {
 }
 
 impl Screen for StrSeu {
+    fn take_local_debug_request(&mut self) -> Option<l400_source_tools::debugger::dialog::Request> {
+        self.local_debug_request.take()
+    }
+    fn finish_local_debug(
+        &mut self,
+        result: Result<l400_source_tools::debugger::dialog::Outcome, String>,
+    ) {
+        self.status_msg = Some(match result {
+            Ok(outcome) => outcome.message(),
+            Err(error) => error,
+        });
+    }
     fn contextual_help(&self) -> Vec<String> {
         if let Some(view) = &self.symbols {
             return view.help();
@@ -669,6 +683,7 @@ impl Screen for StrSeu {
             "F19 positions within an ASCII line (including its end); it never pads source.".into(),
             "F7 shows direct recorded program references to the saved source member.".into(),
             "F21 (Shift+F9) browses local RPGLE symbols in the current buffer; no save or execution. Select free/column format explicitly.".into(),
+            "F22 (Shift+F10) opens the local pure RPG debugger. Choose FREE/COLUMN, then F5 starts once; no save, installed CALL or SQL/file I/O.".into(),
             "F20 displays UTC record dates and ordinal sequences for the saved source revision."
                 .into(),
         ];
@@ -823,6 +838,9 @@ impl Screen for StrSeu {
     }
 
     fn handle_key(&mut self, key: KeyEvent) -> ScreenResult {
+        if self.local_debug_request.is_some() {
+            return ScreenResult::none();
+        }
         if let Some(view) = &mut self.symbols {
             match view.handle(key, &self.lines) {
                 l400_source_tools::Action::Continue => {}
@@ -1039,6 +1057,25 @@ impl Screen for StrSeu {
                 };
                 match view {
                     Ok(view) => self.records = Some(view),
+                    Err(error) => self.status_msg = Some(format!("CPF0006 {error}")),
+                }
+                ScreenResult::none()
+            }
+            KeyCode::F(22)
+                if key.kind != crossterm::event::KeyEventKind::Release
+                    && !key
+                        .modifiers
+                        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+            {
+                match l400_source_tools::debugger::dialog::Request::new(
+                    &self.lines,
+                    &self.member_type(),
+                ) {
+                    Ok(request) => {
+                        self.local_debug_request = Some(request);
+                        self.status_msg =
+                            Some("Local RPG debugger requested. Source unchanged.".into());
+                    }
                     Err(error) => self.status_msg = Some(format!("CPF0006 {error}")),
                 }
                 ScreenResult::none()
@@ -1395,6 +1432,7 @@ impl StrSeu {
                     HelpAction::new("F19", "Column"),
                     HelpAction::new("F7", "Refs"),
                     HelpAction::new("F21", "Symbols"),
+                    HelpAction::new("F22", "Debug"),
                     HelpAction::new("F20", "Dates"),
                     HelpAction::new("F16", "Find"),
                     HelpAction::new("F12", "Cancel"),
@@ -1415,6 +1453,7 @@ impl StrSeu {
                 HelpAction::new("F16", "Find"),
                 HelpAction::new("F7", "Refs"),
                 HelpAction::new("F21", "Symbols"),
+                HelpAction::new("F22", "Debug"),
                 HelpAction::new("F19", "Col"),
                 HelpAction::new("F8", "Fmt"),
                 HelpAction::new("F4", "Options"),
@@ -1426,6 +1465,131 @@ impl StrSeu {
 
 #[cfg(test)]
 mod tests {
+    fn local_debug_editor() -> (tempfile::TempDir, super::StrSeu) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("demo.rpgle");
+        std::fs::write(&path, "**free\ndcl-s N int(5) inz(1);\nN += 1;\n").unwrap();
+        let mut editor = super::StrSeu::new(
+            path,
+            "QGPL/QRPGLESRC/DEMO".into(),
+            super::ScreenId::MainMenu,
+            None,
+        );
+        editor.source_type = Some("RPGLE".into());
+        (dir, editor)
+    }
+
+    #[test]
+    fn local_debug_allows_read_only_source_and_preserves_editor_state_on_ui_error() {
+        use super::*;
+        let (_dir, mut editor) = local_debug_editor();
+        editor.read_only = true;
+        editor.cursor_row = 2;
+        editor.cursor_col = 3;
+        editor.undo_snapshot = Some(editor.lines.clone());
+        let before = editor.lines.clone();
+        editor.handle_key(KeyEvent::from(KeyCode::F(22)));
+        assert!(editor.take_local_debug_request().is_some());
+        editor.finish_local_debug(Err(
+            "Local RPG debugger stopped after UI error: input".into()
+        ));
+        assert_eq!(editor.lines, before);
+        assert_eq!(editor.undo_snapshot.as_ref(), Some(&before));
+        assert_eq!((editor.cursor_row, editor.cursor_col), (2, 3));
+        assert!(!editor.modified);
+        assert!(editor.read_only);
+        assert!(editor.runtime.is_none());
+        assert!(editor.status_msg.as_deref().unwrap().contains("UI error"));
+    }
+
+    #[test]
+    fn local_debug_rejects_other_types_failed_load_and_invalid_event_without_runtime() {
+        use super::*;
+        let (_dir, mut editor) = local_debug_editor();
+        for kind in ["CLP", "CBL", "SQLRPGLE"] {
+            editor.source_type = Some(kind.into());
+            editor.handle_key(KeyEvent::from(KeyCode::F(22)));
+            assert!(editor.take_local_debug_request().is_none());
+        }
+        editor.source_type = Some("RPGLE".into());
+        editor.load_error = Some("Source unavailable".into());
+        editor.handle_key(KeyEvent::from(KeyCode::F(22)));
+        assert!(editor.take_local_debug_request().is_none());
+        editor.load_error = None;
+        let mut release = KeyEvent::from(KeyCode::F(22));
+        release.kind = crossterm::event::KeyEventKind::Release;
+        for key in [
+            release,
+            KeyEvent::new(KeyCode::F(22), KeyModifiers::CONTROL),
+            KeyEvent::new(KeyCode::F(22), KeyModifiers::ALT),
+        ] {
+            editor.handle_key(key);
+            assert!(editor.take_local_debug_request().is_none());
+        }
+        editor.lines[1].push('\0');
+        editor.handle_key(KeyEvent::from(KeyCode::F(22)));
+        assert!(editor.take_local_debug_request().is_none());
+        assert!(editor.runtime.is_none());
+    }
+
+    #[test]
+    fn local_debug_does_not_steal_editor_prompt_or_reference_modal_keys() {
+        use super::*;
+        let (_dir, mut editor) = local_debug_editor();
+        editor.find_mode = true;
+        editor.prompt_buffer = "kept".into();
+        editor.handle_key(KeyEvent::from(KeyCode::F(22)));
+        assert!(editor.take_local_debug_request().is_none());
+        assert_eq!(editor.prompt_buffer, "kept");
+        editor.find_mode = false;
+        editor.handle_key(KeyEvent::from(KeyCode::F(21)));
+        assert!(editor.symbols.is_some());
+        editor.handle_key(KeyEvent::from(KeyCode::F(22)));
+        assert!(editor.take_local_debug_request().is_none());
+        assert!(editor.symbols.is_some());
+    }
+
+    #[test]
+    fn f22_requests_local_debugger_without_saving_the_buffer() {
+        use super::*;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("demo.rpgle");
+        std::fs::write(&path, "**free\ndcl-s N int(5) inz(1);\nN += 1;\n").unwrap();
+        let mut editor = StrSeu::new(
+            path.clone(),
+            "QGPL/QRPGLESRC/DEMO".into(),
+            ScreenId::MainMenu,
+            None,
+        );
+        editor.source_type = Some("RPGLE".into());
+        editor.lines[2] = "N += 2;".into();
+        editor.modified = true;
+        let old = std::fs::read(&path).unwrap();
+        editor.handle_key(KeyEvent::from(KeyCode::F(22)));
+        assert!(
+            editor
+                .status_msg
+                .as_deref()
+                .is_some_and(|m| m.contains("Local RPG debugger"))
+        );
+        assert_eq!(std::fs::read(path).unwrap(), old);
+        assert_eq!(editor.lines[2], "N += 2;");
+        assert!(editor.modified);
+        let before = editor.lines.clone();
+        editor.handle_key(KeyEvent::from(KeyCode::Char('x')));
+        assert_eq!(
+            editor.lines, before,
+            "queued dialog must capture one stable buffer"
+        );
+        let request = editor.take_local_debug_request().unwrap();
+        assert_eq!(request.lines(), before);
+        assert!(editor.take_local_debug_request().is_none());
+        editor.finish_local_debug(Ok(l400_source_tools::debugger::dialog::Outcome::Stopped));
+        assert!(editor.status_msg.as_deref().unwrap().contains("stopped"));
+        assert_eq!(editor.lines, before);
+        assert!(editor.modified);
+    }
+
     #[test]
     fn source_byte_limit_rejects_insert_before_changing_buffer_cursor_or_undo() {
         let directory = tempfile::tempdir().unwrap();

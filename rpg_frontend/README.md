@@ -366,6 +366,15 @@ contrato; no es un manifiesto de ejecutable ni una firma de procedencia.
 
 ## Depuración por fuente del intérprete
 
+[D07CR](../docs/architecture/D07CR-seu-local-debug-dialog.md) conecta ese motor al
+buffer actual de SEU mediante F22 y el driver puro
+`l400_source_tools::debugger::dialog::{Request, run, Panel, Outcome}`.
+El caller pinta Panel/entrega teclas normalizadas o EOF/error; no se añade I/O
+al crate. Formato explícito y F5 separado, declaraciones sin inputs externos,
+una invocación, pasos/ayuda/EOF y regreso al editor sin guardar. No SQL/I/O,
+programa instalado o aceptación de PDM/SEU completo.
+
+
 [D07BN](../docs/architecture/D07BN-rpg-source-debugger.md) añade debug_sites/debug
 y `rpg-debug --source PATH [--fixed] [--break LINE[:COLUMN]]`. Entrada, breakpoints,
 step/next/out/continue, valores tipados exactos, locales/globales/ref/CONST y stack

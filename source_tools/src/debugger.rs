@@ -1,5 +1,7 @@
 //! Visual adapters for synchronous RPG interpreter debugging with explicit effects.
 //! Owns only the current stop and final values: no replay, trace or continuation.
+pub mod dialog;
+
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use l400_rpg_frontend::{
     Diagnostic, Program,

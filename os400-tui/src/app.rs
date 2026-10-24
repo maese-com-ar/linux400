@@ -35,6 +35,35 @@ use crate::widgets::status_bar::StatusBar;
 /// Maximum navigation stack depth to prevent unbounded growth.
 const MAX_NAV_STACK: usize = 16;
 
+fn display_area(viewport: Rect) -> Option<Rect> {
+    if viewport.width < 80 || viewport.height < 24 {
+        return None;
+    }
+    let (width, height) = if viewport.width >= 132 && viewport.height >= 27 {
+        (132, 27)
+    } else {
+        (80, 24)
+    };
+    Some(Rect::new(
+        viewport.x + (viewport.width - width) / 2,
+        viewport.y + (viewport.height - height) / 2,
+        width,
+        height,
+    ))
+}
+
+fn local_debug_key(key: KeyEvent, usable: bool) -> Option<KeyEvent> {
+    let key = crate::keyboard::translate(key)?;
+    (usable
+        || matches!(
+            key.code,
+            crossterm::event::KeyCode::F(3)
+                | crossterm::event::KeyCode::F(12)
+                | crossterm::event::KeyCode::Esc
+        ))
+    .then_some(key)
+}
+
 /// A navigation entry in the screen stack.
 struct NavEntry {
     screen: Box<dyn Screen>,
@@ -94,6 +123,51 @@ impl App {
             terminal.draw(|frame| self.render(frame))?;
 
             self.handle_events()?;
+
+            if let Some(request) = self.current_screen.take_local_debug_request() {
+                let result = l400_source_tools::debugger::dialog::run(request, |panel| {
+                    let mut usable = false;
+                    terminal
+                        .draw(|frame| {
+                            let viewport = frame.area();
+                            frame.render_widget(
+                                ratatui::widgets::Block::default()
+                                    .style(crate::style::STYLE_NORMAL),
+                                viewport,
+                            );
+                            if let Some(area) = display_area(viewport) {
+                                usable = true;
+                                frame.render_widget(panel, area);
+                            } else {
+                                crate::screens::classic::line(
+                                    frame,
+                                    viewport,
+                                    0,
+                                    0,
+                                    "Local debugger requires 80x24; F12=Return/Stop.",
+                                    crate::style::STYLE_NORMAL,
+                                );
+                            }
+                        })
+                        .map_err(|error| format!("Local debugger display: {error}"))?;
+                    loop {
+                        match crossterm::event::read()
+                            .map_err(|error| format!("Local debugger input: {error}"))?
+                        {
+                            crossterm::event::Event::Key(key) => {
+                                if let Some(key) = local_debug_key(key, usable) {
+                                    return Ok(Some(key));
+                                }
+                            }
+                            crossterm::event::Event::Resize(_, _) => {
+                                return Ok(Some(KeyEvent::from(crossterm::event::KeyCode::Null)));
+                            }
+                            _ => {}
+                        }
+                    }
+                });
+                self.current_screen.finish_local_debug(result);
+            }
         }
 
         Ok(())
@@ -108,7 +182,7 @@ impl App {
             ratatui::widgets::Block::default().style(STYLE_NORMAL),
             viewport,
         );
-        if viewport.width < 80 || viewport.height < 24 {
+        let Some(area) = display_area(viewport) else {
             classic::line(
                 frame,
                 viewport,
@@ -118,18 +192,7 @@ impl App {
                 STYLE_NORMAL,
             );
             return;
-        }
-        let (width, height) = if viewport.width >= 132 && viewport.height >= 27 {
-            (132, 27)
-        } else {
-            (80, 24)
         };
-        let area = Rect::new(
-            viewport.x + (viewport.width - width) / 2,
-            viewport.y + (viewport.height - height) / 2,
-            width,
-            height,
-        );
         let content = Rect::new(area.x, area.y, area.width, area.height - 1);
         with_screen_area_override(content, || self.current_screen.render(frame));
         StatusBar::new(self.session.clone())
@@ -556,6 +619,59 @@ fn parse_member_spec(spec: Option<&str>, session: &SessionContext) -> (String, S
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn local_debug_keys_reject_execution_when_window_is_too_small() {
+        use super::*;
+        use crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
+        for code in [
+            KeyCode::F(5),
+            KeyCode::F(9),
+            KeyCode::F(10),
+            KeyCode::F(11),
+            KeyCode::Enter,
+        ] {
+            assert!(local_debug_key(KeyEvent::from(code), false).is_none());
+            assert_eq!(
+                local_debug_key(KeyEvent::from(code), true).unwrap().code,
+                code
+            );
+        }
+        for code in [KeyCode::F(3), KeyCode::F(12), KeyCode::Esc] {
+            assert_eq!(
+                local_debug_key(KeyEvent::from(code), false).unwrap().code,
+                code
+            );
+        }
+        let mut release = KeyEvent::from(KeyCode::F(5));
+        release.kind = KeyEventKind::Release;
+        assert!(local_debug_key(release, true).is_none());
+        assert_eq!(
+            local_debug_key(KeyEvent::new(KeyCode::F(10), KeyModifiers::SHIFT), true)
+                .unwrap()
+                .code,
+            KeyCode::F(22)
+        );
+    }
+
+    #[test]
+    fn local_debug_viewport_uses_same_fixed_geometry_and_rejects_small_windows() {
+        use super::*;
+        assert_eq!(display_area(Rect::new(0, 0, 79, 24)), None);
+        assert_eq!(display_area(Rect::new(0, 0, 80, 23)), None);
+        assert_eq!(
+            display_area(Rect::new(0, 0, 80, 24)),
+            Some(Rect::new(0, 0, 80, 24))
+        );
+        assert_eq!(
+            display_area(Rect::new(0, 0, 132, 24)),
+            Some(Rect::new(26, 0, 80, 24))
+        );
+        assert_eq!(
+            display_area(Rect::new(7, 9, 200, 60)),
+            Some(Rect::new(41, 25, 132, 27))
+        );
+    }
+
     use super::*;
     #[test]
     fn message_operator_prompt_cancel_restores_instance_and_revalidates_same_session() {

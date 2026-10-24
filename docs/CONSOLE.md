@@ -528,3 +528,24 @@ widget Ratatui real en Frame/TestBackend, Clippy/formato. El hook SEU se revisó
 formateó; no se compiló/ejecutó el binario TUI completo por la exclusión F09.
 No aceptación de terminal instalada/PDM autenticado/ISO/full. Ver
 [D07BP](architecture/D07BP-seu-rpg-symbol-navigation.md).
+
+
+## D07CR — depurador local del buffer SEU
+
+F22(Shift+F10) abre el depurador local para fuente RPGLE, incluso cambios sin
+guardar y modo sólo lectura. Elegir F9=FREE o F10=COLUMN sólo prepara el perfil;
+F5 inicia una invocación explícita. Usa inicializadores de declaraciones, sin
+valores externos. No guarda/compila el miembro ni llama un programa instalado.
+
+Antes de iniciar: flechas y F9 configuran breakpoints. En pausa:F11=paso dentro,
+F10=siguiente,F6=salir de procedimiento,F5=continuar,F12/F3=detener el intérprete.
+F1 abre ayuda sin avanzar. En terminado/detenido/error,F12 vuelve al mismo editor;
+F5 no reejecuta ni reanuda. EOF/error de UI en pausa detiene cooperativamente;el
+error de UI sigue siendo error. Ventanas menores de80×24 sólo permiten salir o
+pedir detener, sin comandos de ejecución ocultos. Se comparten geometrías80×24 y132×27.
+
+Se reutiliza el motor/vista puro existente. SQLRPGLE,DCL-F,EXEC SQL y llamadas
+externas no entran en este perfil. Los adaptadores SQL/I/O en proceso existentes
+no se conectan ni se reemplazan por datos ficticios. Compilación y tests de
+componentes no equivalen al recorrido instalado sign-on/PDM/SEU;ver
+[alcance y aceptación](architecture/D07CR-seu-local-debug-dialog.md).
