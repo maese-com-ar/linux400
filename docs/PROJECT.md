@@ -1,3 +1,20 @@
+## D07DE — autoridad y lifecycle DSPF en proceso, 24/10/2026
+
+[D07DE](architecture/D07DE-dspf-authority-lifecycle.md) une D07DD al L400DSPDSP/catálogo/autoridades actuales. Operación
+preparada de un uso, ID/digest/manifiesto y job/UID/perfil fijados; revalidación
+antes de cada present/read y de aceptar Enter/CF/CA. Staging externo sólo se
+publica tras el check final, sin adoptar reemplazos, nuevo contexto o reintentos.
+Preserva el CPF realmente recibido. El handler actual envuelve sus errores como
+CPF0001; protocolo/modelo/identidad/canal/driver siguen errores locales sin
+inventar equivalencias CPF. No cambia CPF global ni caché FFI. Consumidor RPG
+interpretado real recibe el wire autorizado y calcula decimales exactos.
+Sin dispatcher/historiador, Worker/CALL, terminal instalada, nueva credencial/grant,
+roles host, Db2/pools/writers o fuentes denegadas. No cierre DDS/ABI general ni
+aceptación ISO/ARM64/full; F09/cinco archivos intactos. CMD98/wire previos sin cambios.
+
+PASS focalizado: 13 pruebas nuevas, 11 regresiones Exchange y 44 checks C;
+Clippy estricto y check de TUI. Aceptación instalada/ISO/full no ejecutada.
+
 ## D07DD — intercambio DSPF del programa en proceso,24/10/2026
 
 [Contrato D07DD](architecture/D07DD-dspf-program-exchange.md) fija ownership, ciclo present/read, copia de registros,

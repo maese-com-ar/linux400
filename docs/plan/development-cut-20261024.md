@@ -1,6 +1,6 @@
-# Corte de desarrollo original después de D07DD, D07DC y D05DA
+# Corte de desarrollo original después de D07DE, D07DD, D07DC y D05DA
 
-24/10/2026. Contraste de R01–R15/F05–F13 con los cierres D07DC/D05DA y D07DD. Los cierres son componentes con contrato delimitado; ninguna
+24/10/2026. Contraste de R01–R15/F05–F13 con los cierres D07DC/D05DA, D07DD y D07DE. Los cierres son componentes con contrato delimitado; ninguna
 familia ni gate queda aceptado de punta a punta. Los párrafos históricos del plan
 y `scope-cut-20261023` conservan su fecha, no vuelven a declarar ausente código
 que ya fue desarrollado esta noche.
@@ -15,6 +15,17 @@ que ya fue desarrollado esta noche.
 | R10/R11: DDS, pantalla e informe/spool | D07CX/CY conectan registros al spool; CZ crea/consulta DSPF/PRTF; DA/DB/DC completan entrada/configuración/main y productores C/COBOL/RPG nativo. D05DA añade traslado de salida pendiente entre OUTQ | DDS condicionado/indicadores/SFLCTL sin definición suficiente; EXFMT/WRITE general, retención y destinos operativos completos no cerrados | Subconjunto de reportes acordado cerrado en código; no seguir agregándole variantes. Main ELF sólo compilados/inspeccionados. Pantalla/impresión/Worker/CALL instalados no aceptados |
 | R13/R14: journal, guardar/restaurar y PTF | Componentes de journal/backup; D13D planificación lógica de versiones; staging/integridad existentes | Consistencia/recuperación global, trust/firma, inventario instalado y apply/remove/migraciones PTF operativos ausentes o deshabilitados | No hay contrato/insumos suficientes para afirmar mantenimiento firmado. F09 denegado no se reintenta ni se reformula por otra persistencia |
 | R12/R15 y F10–F13: operación/distribución | Menús/comandos, rootfs/instalador/ISO y soporte existentes por componentes | Integración operacional completa, actualización/IPL/rescate y cierre del producto siguen parciales | Autenticación→C→batch→DB→instalación→persistencia/reboot, ISO/full/ARM64/Alpine requieren aceptación real. SignOn y builds no los certifican |
+
+## Actualización D07DE: autoridad/lifecycle del intercambio
+
+[D07DE](../architecture/D07DE-dspf-authority-lifecycle.md) completa el wrapper en
+proceso sobre catálogo/autoridades actuales: preparado consumido, owner observado
+fijado, revalidación de definición y autoridad en present/read/accept y staging
+sin copy-out tras revocación. Preserva sólo el CPF remoto efectivamente recibido;
+no inventa un mapping local ni cambia el estado FFI. El consumidor RPG real usa
+el wire aceptado. No es transporte terminal↔job instalado, correlación de requests
+asíncronos, ABI/contexto nativo de entrada o aceptación Worker/CALL. Esas piezas
+siguen pendientes de diseño/integración, además de pruebas reales.
 
 ## Actualización D07DD: intercambio DSPF en proceso
 

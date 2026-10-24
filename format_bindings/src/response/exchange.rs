@@ -94,7 +94,9 @@ impl Exchange {
     pub fn binding(&self) -> &ResponseBinding {
         &self.binding
     }
-    fn check_records(&self, data: &ProgramData) -> Result<(), ExchangeError> {
+    /// Validate bounded record/identifier inputs before a host stages a copy.
+    /// No driver or session is entered; layout checks still occur in run.
+    pub fn validate_records(&self, data: &ProgramData) -> Result<(), ExchangeError> {
         if data.rows.len() > self.binding.max_rows {
             return Err(ExchangeError::Preflight(
                 "Row count exceeds bound capacity".into(),
@@ -104,7 +106,27 @@ impl Exchange {
             .main
             .encode(&data.values)
             .map_err(ExchangeError::Binding)?;
+        let mut count = data.values.len();
+        let mut ids = std::collections::BTreeSet::new();
         for row in &data.rows {
+            count = count
+                .checked_add(row.values.len())
+                .filter(|n| *n <= 65536)
+                .ok_or_else(|| {
+                    ExchangeError::Preflight("Display exceeds65536 named values".into())
+                })?;
+            if row.id.is_empty()
+                || row.id.len() > 10
+                || !row
+                    .id
+                    .bytes()
+                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+                || !ids.insert(row.id.as_str())
+            {
+                return Err(ExchangeError::Preflight(
+                    "Distinct row IDs require1..10 A-Z/0-9/_ bytes".into(),
+                ));
+            }
             self.binding
                 .row
                 .as_ref()
@@ -122,7 +144,7 @@ impl Exchange {
         transport: &mut impl Transport,
         mut validator: impl FnMut(&Submission) -> Result<Vec<FieldError>, DisplayError>,
     ) -> Result<Completion, ExchangeError> {
-        self.check_records(data)?;
+        self.validate_records(data)?;
         let mut session = Session::new(
             &self.definition,
             self.plan.clone(),
@@ -150,7 +172,7 @@ impl Exchange {
                         values: submission.values.clone(),
                         rows: submission.rows.clone(),
                     };
-                    self.check_records(&next)?;
+                    self.validate_records(&next)?;
                     *data = next;
                     return Ok(Completion::Enter(submission));
                 }

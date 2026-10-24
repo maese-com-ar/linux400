@@ -1167,6 +1167,7 @@ dependencies = [
  "futures-util",
  "l400-dspf",
  "l400-ebpf-common",
+ "l400-format-bindings",
  "l400-format-file",
  "l400-prtf",
  "l400-rpg-frontend",

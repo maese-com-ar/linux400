@@ -411,6 +411,13 @@ no se renombra PostgreSQL/job como Db2 ni se entra a F09 excluido.
 
 ### F07 — Lenguajes, desarrollo y runtime de aplicaciones
 
+D07DE (24/10/2026) conecta [autoridad/lifecycle DSPF en proceso](../architecture/D07DE-dspf-authority-lifecycle.md):
+L400DSPDSP vigente en cada frontera, owner/definición fijados y staging aceptado
+sólo tras revalidar. Mapping de errores respaldado por el envelope actual, no
+por supuestas equivalencias IBM. Operación de un uso sin cleanup/reconexión.
+Consumidor RPG interpretado real bajo fixture, sin Worker/CALL/terminal/F09;
+transporte/contexto/CPF instalados y aceptación general permanecen separados.
+
 D07DD (24/10/2026) define e implementa [intercambio síncrono DSPF en proceso](../architecture/D07DD-dspf-program-exchange.md):
 programa propietario de registros, driver present/read explícito, stage privado,
 copia completa Enter/CF y preservación en CA/cancel/EOF/error; wire previo intacto.

@@ -18,6 +18,7 @@ pub mod data_area_backup;
 pub mod data_commands;
 pub mod db;
 pub mod dds;
+pub mod display_exchange;
 pub mod dtaq;
 pub mod embedded_sql;
 pub mod ffi;

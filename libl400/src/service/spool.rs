@@ -872,4 +872,6 @@ mod language_report_tests;
 mod format_lifecycle_tests;
 
 #[cfg(test)]
+mod display_exchange_tests;
+#[cfg(test)]
 mod routing_tests;

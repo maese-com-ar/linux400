@@ -273,15 +273,18 @@ fn invalid_initial_records_plan_ids_or_capacity_fail_before_driver_io() {
     let mut p = plan(true);
     p.format = "OTHER".into();
     assert!(Exchange::new(binding(), p, 4).is_err());
-    for mode in 0..3 {
+    for mode in 0..4 {
         let mut d = data(true);
         match mode {
             0 => {
                 d.values.insert("AMOUNT".into(), "bad".into());
             }
             1 => d.rows[1].id = "A1".into(),
-            _ => {
+            2 => {
                 d.rows = vec![d.rows[0].clone(); 5];
+            }
+            _ => {
+                d.rows[0].id = "X".repeat(65536);
             }
         }
         let original = d.clone();
