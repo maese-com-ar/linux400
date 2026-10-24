@@ -390,6 +390,14 @@ no se renombra PostgreSQL/job como Db2 ni se entra a F09 excluido.
 
 ### F07 — Lenguajes, desarrollo y runtime de aplicaciones
 
+D07DB (24/10/2026) cierra [configuración/main PRTF C/COBOL](../architecture/D07DB-prtf-program-main.md):
+RPTSRCFILE/RPTSRCMBR autorizados, manifest/hashes/revalidación, frontends con
+--prtf-config, bindings, main y contexto PRTFPGM1 sobre canal heredado. Código
+conectado; main ELF compilados/no ejecutados. Productores del mismo build a
+handlers de catálogo/spool en proceso,60 Rust/14 nuevos y checks/builds GNU PASS.
+Worker/CALL/instalado/terminal/impresión/ISO/ARM64 no aceptados. RPG nativo PRTF y
+transacciones SQL/PF/spool generales siguen fuera de este perfil, no simulados.
+
 D07DA (24/10/2026) añade [preparación de entrada PRTF y enlace](../architecture/D07DA-report-program-entry.md):
 preflight estructural antes de ejecutar productor, entrada nativa SDK sobre el
 snapshot PRTF y helper C incorporado en libl400.a. Pruebas C/COBOL contra ese

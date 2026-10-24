@@ -38,6 +38,10 @@ struct Args {
     #[arg(short, long)]
     input: String,
 
+    /// PRTFPGM1 configuration; artifact-only report main, not a module.
+    #[arg(long, conflicts_with_all = ["module", "link", "include"])]
+    prtf_config: Option<PathBuf>,
+
     /// Nuevo destino; nunca sobrescribe un objeto existente.
     #[arg(short, long)]
     output: String,
@@ -128,37 +132,55 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     // Paso 1: Shell-Out a Clang (o cc como fallback) para generar el binario
     println!(">> (1) Resolviendo AST e inyectando runtime L400 via compilador C...");
 
-    // Detectar compilador disponible: clang preferido, cc como fallback
-    let c_compiler = if std::process::Command::new("clang")
-        .arg("--version")
-        .output()
-        .is_ok_and(|output| output.status.success())
-    {
-        "clang"
+    if let Some(config) = &args.prtf_config {
+        if !compiler::artifact_only_requested() {
+            return Err(
+                "PRTFPGM1 requires artifact-only mode; authenticated service owns publication"
+                    .into(),
+            );
+        }
+        let config = compiler::prtf::read_config(config)?;
+        let artifact = compiler::prtf::compile(
+            &config,
+            &input,
+            temporary.path(),
+            &Path::new(&resolve_l400_lib_path()).join("libl400.a"),
+            false,
+        )?;
+        fs::rename(artifact, &executable)?;
     } else {
-        "cc"
-    };
-    println!("   Usando compilador: {}", c_compiler);
+        // Detectar compilador disponible: clang preferido, cc como fallback
+        let c_compiler = if std::process::Command::new("clang")
+            .arg("--version")
+            .output()
+            .is_ok_and(|output| output.status.success())
+        {
+            "clang"
+        } else {
+            "cc"
+        };
+        println!("   Usando compilador: {}", c_compiler);
 
-    let mut command = Command::new(c_compiler);
-    command.arg(&input).arg("-o").arg(&executable);
-    if args.module {
-        command.args(["-c", "-fPIC"]);
-    } else {
-        let lib_path = resolve_l400_lib_path();
-        command
-            .args(&modules)
-            .arg(format!("-L{}", lib_path))
-            .arg(format!("-Wl,-rpath,{}", lib_path))
-            .arg("-ll400")
-            .args(["-lm", "-ldl", "-lpthread"]);
-    }
-    for include in &args.include {
-        let include = include.canonicalize()?;
-        command.arg("-I").arg(include);
-    }
-    if !command.status()?.success() {
-        return Err("C compilation failed; output was not published".into());
+        let mut command = Command::new(c_compiler);
+        command.arg(&input).arg("-o").arg(&executable);
+        if args.module {
+            command.args(["-c", "-fPIC"]);
+        } else {
+            let lib_path = resolve_l400_lib_path();
+            command
+                .args(&modules)
+                .arg(format!("-L{}", lib_path))
+                .arg(format!("-Wl,-rpath,{}", lib_path))
+                .arg("-ll400")
+                .args(["-lm", "-ldl", "-lpthread"]);
+        }
+        for include in &args.include {
+            let include = include.canonicalize()?;
+            command.arg("-I").arg(include);
+        }
+        if !command.status()?.success() {
+            return Err("C compilation failed; output was not published".into());
+        }
     }
     let metadata = executable.symlink_metadata()?;
     if !metadata.file_type().is_file() || metadata.nlink() != 1 || metadata.mode() & 0o6000 != 0 {

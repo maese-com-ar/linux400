@@ -673,3 +673,25 @@ build normal; no hace falta compilar otra copia para enlazar ese runtime.
 
 Es soporte SDK/enlace calificado bajo fixture, no configuración de un programa
 instalado ni ejecución Worker/CALL. [Contrato y fronteras de desarrollo](architecture/D07DA-report-program-entry.md).
+
+## Programas PRTF configurados desde fuente
+
+```text
+CRTPGM PGM(ORDAPP/PRINT) SRCFILE(ORDAPP/CSRC) SRCMBR(PRINT) RPTSRCFILE(ORDAPP/CONFIGSRC) RPTSRCMBR(SETUP)
+CRTCBLPGM PGM(ORDAPP/CBLPRINT) SRCFILE(ORDAPP/CBLSRC) SRCMBR(PRINT) RPTSRCFILE(ORDAPP/CONFIGSRC) RPTSRCMBR(SETUP)
+```
+
+SETUP es JSON PRTFPGM1 generado/validado por `report_spool::program::Config`:
+PRTF/plan capturados, símbolo productor, OUTQ y nombre. Requiere los dos parámetros
+RPTSRC y acceso vigente al miembro; su versión/contenido se revalida al construir.
+El productor es una función C o GnuCOBOL libre que recibe el contexto de registros
+y retorna; el main lo genera el compilador. Sin módulos/includes/SQL combinados;
+SQLPREFIX(*NONE) conserva el default sin activar SQL. Frontends sólo artifact-only.
+
+El main requiere una única clave explícita como argumento del programa; no abre
+otra sesión ni reintenta envíos. Revalida el PRTF del catálogo antes de llamar al
+productor y conserva las autoridades OUTQ al enviar. Cambiar el PRTF compilado
+requiere reconstruir la configuración/programa. Las pruebas ejecutaron funciones
+productoras en proceso; main/Worker/CALL instalados siguen sin ejecutar. CMD96
+requiere bootstrap normal revisado del sistema instalado; no se activó aquí.
+[Configuración, ABI, pruebas y límites](architecture/D07DB-prtf-program-main.md).

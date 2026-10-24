@@ -5,6 +5,7 @@ use crate::{
     spool::{QueueRef, State},
 };
 mod catalog;
+pub mod program;
 pub use catalog::CatalogedPrinter;
 mod collector;
 mod rpg;

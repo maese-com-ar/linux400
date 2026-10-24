@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 95;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 96;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -923,8 +923,24 @@ const RPGPGM_PARAMS: &[CommandParameter] = &[
         default: "*NONE",
     },
 ];
-const fn c_program_parameters() -> [CommandParameter; CLPGM_PARAMS.len() + 1] {
-    let mut result = [CLPGM_PARAMS[0]; CLPGM_PARAMS.len() + 1];
+const REPORT_PARAMS: [CommandParameter; 2] = [
+    CommandParameter {
+        name: "RPTSRCFILE",
+        type_: "QUAL",
+        required: false,
+        values: "authorized LIB/SRC configuration; PRTFPGM1 only, C/free COBOL, no SQL/modules/includes",
+        default: "",
+    },
+    CommandParameter {
+        name: "RPTSRCMBR",
+        type_: "NAME",
+        required: false,
+        values: "PRTFPGM1 JSON member; requires RPTSRCFILE; main accepts one explicit submission key",
+        default: "",
+    },
+];
+const fn c_program_parameters() -> [CommandParameter; CLPGM_PARAMS.len() + 3] {
+    let mut result = [CLPGM_PARAMS[0]; CLPGM_PARAMS.len() + 3];
     let mut index = 0;
     while index < CLPGM_PARAMS.len() {
         result[index] = CLPGM_PARAMS[index];
@@ -937,9 +953,11 @@ const fn c_program_parameters() -> [CommandParameter; CLPGM_PARAMS.len() + 1] {
         values: "1..8 explicit LIB/MODULE C or CL text-v1 dependencies; main source required",
         default: "",
     };
+    result[index + 1] = REPORT_PARAMS[0];
+    result[index + 2] = REPORT_PARAMS[1];
     result
 }
-const CPGM_PARAMS: [CommandParameter; CLPGM_PARAMS.len() + 1] = c_program_parameters();
+const CPGM_PARAMS: [CommandParameter; CLPGM_PARAMS.len() + 3] = c_program_parameters();
 const fn c_module_parameters() -> [CommandParameter; CLPGM_PARAMS.len()] {
     let mut result = [CLPGM_PARAMS[0]; CLPGM_PARAMS.len()];
     let mut index = 0;
@@ -1015,8 +1033,8 @@ const fn cobol_module_parameters() -> [CommandParameter; CBL_BASE_PARAMS.len() +
     result
 }
 const CBLMOD_PARAMS: [CommandParameter; CBL_BASE_PARAMS.len() + 1] = cobol_module_parameters();
-const fn cobol_program_parameters() -> [CommandParameter; CBL_BASE_PARAMS.len() + 2] {
-    let mut result = [CBL_BASE_PARAMS[0]; CBL_BASE_PARAMS.len() + 2];
+const fn cobol_program_parameters() -> [CommandParameter; CBL_BASE_PARAMS.len() + 4] {
+    let mut result = [CBL_BASE_PARAMS[0]; CBL_BASE_PARAMS.len() + 4];
     let mut i = 0;
     while i < CBL_BASE_PARAMS.len() {
         result[i] = CBL_BASE_PARAMS[i];
@@ -1036,9 +1054,11 @@ const fn cobol_program_parameters() -> [CommandParameter; CBL_BASE_PARAMS.len() 
         values: "*NONE or explicit COBSQL2 free prefix; inherited authenticated job SQL, no includes/modules",
         default: "*NONE",
     };
+    result[i + 2] = REPORT_PARAMS[0];
+    result[i + 3] = REPORT_PARAMS[1];
     result
 }
-const CBLPGM_PARAMS: [CommandParameter; CBL_BASE_PARAMS.len() + 2] = cobol_program_parameters();
+const CBLPGM_PARAMS: [CommandParameter; CBL_BASE_PARAMS.len() + 4] = cobol_program_parameters();
 const MENU_PARAMS: &[CommandParameter] = &[CommandParameter {
     name: "MENU",
     type_: "NAME",

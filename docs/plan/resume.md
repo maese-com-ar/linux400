@@ -1,3 +1,22 @@
+## D07DB — configuración y main de programas PRTF,24/10/2026
+
+[D07DB](../architecture/D07DB-prtf-program-main.md) completa el perfil nativo PRTFPGM1 C/COBOL:
+configuración JSON desde SRC autorizado, pin de contenido PRTF/plan, bindings,
+main generado y export de registro de contexto en el runtime. CRTPGM/CRTCBLPGM
+transportan RPTSRCFILE/RPTSRCMBR, registran referencia/ID/hashes y revalidan antes
+de publicar; frontends reciben --prtf-config en artifact-only. CMD96.
+El main exige una clave explícita y sólo usa el canal autenticado heredado.
+C/COBOL del mismo objeto enlazado ejecutados en proceso hasta DSPSPLF real bajo
+fixture:4filas/2páginas/9007199254740992.20. Main ELF compilados e inspeccionados,
+NO ejecutados; Worker/CALL e integración instalada siguen sin calificar.
+PASS60 Rust distintos/14 nuevos, Clippy estricto runtime/frontends, formato,
+builds y check TUI/binario. Se corrigieron límites/versiones, default F4 *NONE,
+firma C y colisión del nombre de entrada; fallos anteriores conservados.
+Este perfil C/COBOL ya no carece de main/config/registro/traslado de SRC. Falta
+aceptación instalada con runtime/frontend/CMD96 actualizados y autoridades reales.
+RPG nativo PRTF, combinación SQL/PF/spool y ABI general no forman parte del perfil:
+siguen como desarrollo aparte. F09/cinco archivos, Db2/pools físicos intactos.
+
 ## D07DA — preparación de entrada PRTF y enlace,24/10/2026
 
 [D07DA](../architecture/D07DA-report-program-entry.md) cierra una pieza separable de entrada/glue PRTF:

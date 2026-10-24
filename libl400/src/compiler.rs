@@ -3,6 +3,7 @@
 use std::ffi::OsStr;
 pub mod cobol_sql;
 pub mod diagnostics;
+pub mod prtf;
 pub mod rpg;
 pub mod rpg_descriptor;
 

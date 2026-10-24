@@ -28,6 +28,9 @@ struct Args {
     /// Precompile COBSQL2 free source; programs borrow the authenticated job SQL context.
     #[arg(long)]
     sql_prefix: Option<String>,
+    /// PRTFPGM1 artifact-only report configuration; free COBOL function entry.
+    #[arg(long, conflicts_with_all = ["sql_prefix", "module", "include", "link"])]
+    prtf_config: Option<PathBuf>,
     /// Additional COBOL sources or native object files to link.
     #[arg(long)]
     link: Vec<PathBuf>,
@@ -88,7 +91,20 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         .prefix(".cob400c-")
         .tempdir_in(parent)?;
     let executable = temporary.path().join("program");
-    if let Some(prefix) = args.sql_prefix {
+    if let Some(config) = &args.prtf_config {
+        if !matches!(args.source_format, Format::Free) || !compiler::artifact_only_requested() {
+            return Err("PRTFPGM1 requires free COBOL and artifact-only mode".into());
+        }
+        let config = compiler::prtf::read_config(config)?;
+        let artifact = compiler::prtf::compile(
+            &config,
+            &input,
+            temporary.path(),
+            &runtime_library().map_err(std::io::Error::other)?,
+            true,
+        )?;
+        std::fs::rename(artifact, &executable)?;
+    } else if let Some(prefix) = args.sql_prefix {
         let tool = |name: &str, fallback: &str| -> Result<std::ffi::OsString, std::io::Error> {
             let value = std::env::var_os(name).unwrap_or_else(|| fallback.into());
             let path = Path::new(&value);
