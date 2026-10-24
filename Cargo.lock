@@ -1165,6 +1165,7 @@ dependencies = [
  "cc",
  "clap",
  "futures-util",
+ "l400-dspf",
  "l400-ebpf-common",
  "l400-format-file",
  "l400-prtf",

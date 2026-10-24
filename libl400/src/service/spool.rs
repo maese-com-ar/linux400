@@ -124,6 +124,9 @@ impl Manager {
                 | "L400ENDWTR"
                 | "L400DSPWTR"
                 | "L400RECONWTR"
+                | "CRTPRTF"
+                | "CRTDSPF"
+                | "L400DSPDSP"
                 | "L400DSPPRT"
                 | "L400PRTF"
                 | "L400SPOOL"
@@ -249,7 +252,10 @@ impl Manager {
         catalog: &RwLock<()>,
         guard: Option<&KernelGuard>,
     ) -> io::Result<Response> {
-        if matches!(command, "L400DSPPRT" | "L400PRTF") {
+        if matches!(
+            command,
+            "CRTPRTF" | "CRTDSPF" | "L400DSPDSP" | "L400DSPPRT" | "L400PRTF"
+        ) {
             return printer::execute(self, session, command, raw, catalog, guard);
         }
         if command == "CHGOBJOWN" {
@@ -836,3 +842,6 @@ mod report_tests;
 
 #[cfg(test)]
 mod language_report_tests;
+
+#[cfg(test)]
+mod format_lifecycle_tests;

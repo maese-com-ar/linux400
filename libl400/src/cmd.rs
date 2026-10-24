@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 94;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 95;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -44,10 +44,10 @@ impl CommandMetadata {
             | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS" | "L400DSPCLS"
             | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR"
             | "L400AUTPLAN" | "L400DSPSESSIONLOG" | "L400DSPWAIT" | "L400DSPJRN" | "L400JRNRCV"
-            | "L400DSPPRT" | "L400PRTF" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF"
-            | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB"
-            | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB"
-            | "DSPJOBLOG" | "CHGJOB" => "L2",
+            | "CRTPRTF" | "CRTDSPF" | "L400DSPDSP" | "L400DSPPRT" | "L400PRTF" | "L400SPOOL"
+            | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ"
+            | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ"
+            | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG" | "CHGJOB" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -80,6 +80,9 @@ impl CommandMetadata {
             ],
             "WRKCMD" => &["WRKCMD CMD(WRK*)", "WRKCMD AUTH(*ALL)"],
             "CALL" => &["CALL PGM(QGPL/HELLO)"],
+            "CRTPRTF" => &["CRTPRTF FILE(ORDAPP/REPORT) SRCFILE(ORDAPP/QDDSSRC) SRCMBR(REPORT)"],
+            "CRTDSPF" => &["CRTDSPF FILE(ORDAPP/DISPLAY) SRCFILE(ORDAPP/QDDSSRC) SRCMBR(DISPLAY)"],
+            "L400DSPDSP" => &["L400DSPDSP DSPF(ORDAPP/DISPLAY)"],
             "CRTRPGPGM" => &[
                 "CRTRPGPGM PGM(QGPL/INVOICE) SRCFILE(QGPL/QRPGLESRC) SRCMBR(INVOICE.RPGLE) SRCFMT(*FREE) PARMVAR(PRICE QTY) RESULTVAR(TOTAL)",
             ],
@@ -3682,6 +3685,88 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         text: "Reconcile interrupted synthetic effect explicitly; no replay",
         authority: "*ALL",
         parameters: WRITER_RECON_PARAMS,
+    },
+    CommandMetadata {
+        name: "CRTPRTF",
+        text: "Create canonical PRTF from an authorized source member; no replacement",
+        authority: "CMD USE + library CHANGE + source USE",
+        parameters: &[
+            CommandParameter {
+                name: "FILE",
+                type_: "QUAL",
+                required: true,
+                values: "explicit new LIB/FILE",
+                default: "",
+            },
+            CommandParameter {
+                name: "SRCFILE",
+                type_: "QUAL",
+                required: true,
+                values: "authorized catalog SRC file",
+                default: "",
+            },
+            CommandParameter {
+                name: "SRCMBR",
+                type_: "NAME",
+                required: true,
+                values: "bounded UTF-8 DDS member; supported subset",
+                default: "",
+            },
+            CommandParameter {
+                name: "TEXT",
+                type_: "CHAR",
+                required: false,
+                values: "up to 256 bytes without controls",
+                default: "",
+            },
+        ],
+    },
+    CommandMetadata {
+        name: "CRTDSPF",
+        text: "Create canonical DSPF from an authorized source member; no replacement",
+        authority: "CMD USE + library CHANGE + source USE",
+        parameters: &[
+            CommandParameter {
+                name: "FILE",
+                type_: "QUAL",
+                required: true,
+                values: "explicit new LIB/FILE",
+                default: "",
+            },
+            CommandParameter {
+                name: "SRCFILE",
+                type_: "QUAL",
+                required: true,
+                values: "authorized catalog SRC file",
+                default: "",
+            },
+            CommandParameter {
+                name: "SRCMBR",
+                type_: "NAME",
+                required: true,
+                values: "bounded UTF-8 DDS member; supported subset",
+                default: "",
+            },
+            CommandParameter {
+                name: "TEXT",
+                type_: "CHAR",
+                required: false,
+                values: "up to 256 bytes without controls",
+                default: "",
+            },
+        ],
+    },
+    CommandMetadata {
+        name: "L400DSPDSP",
+        text: "Read an authorized canonical catalog DSPF",
+        authority: "CMD USE + library/object USE",
+        parameters: &[CommandParameter {
+            name: "DSPF",
+            type_: "QUAL",
+            required: true,
+            values: "catalog *FILE with L400FMTFILE1 DSPF payload",
+            default: "",
+        }],
     },
     CommandMetadata {
         name: "L400DSPPRT",

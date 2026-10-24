@@ -230,8 +230,14 @@ fn catalog_printer(
     fixture: &Fixture,
     file: &crate::report_spool::CompiledFile,
 ) -> CatalogedPrinter {
+    for name in [".catalog-stage", ".catalog-audit"] {
+        super::super::private_directory(&fixture.root.path().join(name)).unwrap();
+    }
     let library = fixture.root.path().join("ORDAPP");
     std::fs::create_dir(&library).unwrap();
+    let source = library.join("QDDSSRC");
+    std::fs::create_dir(&source).unwrap();
+    std::fs::write(source.join("REPORT"), file.source()).unwrap();
     crate::context::with_context(&fixture.session.context, || {
         crate::catalog_object(
             &library,
@@ -239,14 +245,19 @@ fn catalog_printer(
             Some("LIB"),
             Some("synthetic source library"),
         )
-    })
-    .unwrap();
-    let path = library.join("REPORT");
-    std::fs::write(&path, file.manifest()).unwrap();
-    crate::context::with_context(&fixture.session.context, || {
-        crate::catalog_object(&path, "*FILE", Some("PRTF"), Some("canonical PRTF fixture"))
-    })
-    .unwrap();
+        .unwrap();
+        crate::catalog_object(&source, "*FILE", Some("SRC"), Some("synthetic DDS member")).unwrap();
+    });
+    fixture
+        .manager
+        .execute(
+            &fixture.session,
+            "CRTPRTF",
+            "FILE(ORDAPP/REPORT) SRCFILE(ORDAPP/QDDSSRC) SRCMBR(REPORT)",
+            &fixture.catalog,
+            None,
+        )
+        .unwrap();
     CatalogedPrinter::resolve_with("ORDAPP/REPORT", |args| {
         fixture.manager.execute(
             &fixture.session,

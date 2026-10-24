@@ -1,3 +1,19 @@
+## D07CZ — creadores DSPF/PRTF y lifecycle mínimo,24/10/2026
+
+[D07CZ](architecture/D07CZ-format-creators.md) implementa CRTPRTF/CRTDSPF desde miembros SRC autorizados:
+validación DDS real, colisiones, *CMD/*LIB vigentes, publicación normal *FILE con
+ID nuevo y *PUBLIC *EXCLUDE, sin REPLACE. L400DSPDSP añade snapshot DSPF;
+DSPOBJD muestra ambos atributos. CMD95, mismo payload L400FMTFILE1.
+Circuitos aislados crear/consultar/consumir: PRTF hasta DSPSPLF con 2páginas y
+NETSUM9007199254740992.20; DSPF hasta edición y envío de entrada en memoria.
+C/COBOL nativos y RPG interpretado ahora usan CRTPRTF en sus fixtures reales.
+PASS26 Rust distintos/6 nuevos, Clippy estricto core, rustfmt y check TUI/binario.
+Sin fallos en esta tanda; no aceptación instalada/ISO/ARM64 ni pruebas de recovery.
+DDS no usa XML. Aviso libxml212/209 sólo en runtime COBOL existente, sin cambiar
+bibliotecas host ni afirmar XML validado. F09/cinco archivos, Db2 y pools intactos.
+Faltan glue/entrada y uso instalado de pantallas/reportes; DDS condicionado/SFLCTL
+requiere contrato respaldado. Reemplazo/borrado con referencias no calificados.
+
 ## D07CY — productores de lenguajes y PRTF catalogado,24/10/2026
 
 [D07CY](architecture/D07CY-language-prtf-catalog.md) conecta colector L400TXT1, contexto prestado C/COBOL ABI1 y

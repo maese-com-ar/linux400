@@ -633,6 +633,30 @@ TEXT ya está renderizado por el caller, no es ejecución DDS en el servidor.
 
 Contexto nativo es intraproceso/scope/hilo únicos y no cruza exec ni se retiene.
 Un error conocido bloquea el informe entero. No hay envío/replay automático.
-La metadata CMD94 requiere bootstrap normal revisado en un root instalado viejo;
-no se activa aquí. CRTPRTF/CRTDSPF y entrada/glue del programa instalado siguen
-pendientes. [Contratos, evidencia y límites](architecture/D07CY-language-prtf-catalog.md).
+La metadata CMD95 requiere bootstrap normal revisado en un root instalado viejo;
+no se activa aquí. Los creadores se describen abajo; entrada/glue del programa
+instalado siguen pendientes. [Contratos, evidencia y límites](architecture/D07CY-language-prtf-catalog.md).
+
+## Crear DSPF/PRTF desde miembros fuente
+
+```text
+CRTPRTF FILE(ORDAPP/REPORT) SRCFILE(ORDAPP/QDDSSRC) SRCMBR(REPORT) TEXT('Informe')
+DSPOBJD OBJ(ORDAPP/REPORT) OBJTYPE(*FILE)
+L400DSPPRT PRTF(ORDAPP/REPORT)
+CRTDSPF FILE(ORDAPP/DISPLAY) SRCFILE(ORDAPP/QDDSSRC) SRCMBR(DISPLAY)
+L400DSPDSP DSPF(ORDAPP/DISPLAY)
+```
+
+FILE/SRCFILE son nombres LIB/FILE explícitos; destino QTEMP privado no soportado.
+SRCFILE debe ser *FILE/SRC y
+SRCMBR contiene DDS UTF-8 del subconjunto soportado. Los creadores exigen
+*USE del CMD y fuente y *CHANGE/Add de biblioteca destino; generan *FILE con
+atributo PRTF/DSPF, ID nuevo y *PUBLIC *EXCLUDE. TEXT admite hasta256 bytes.
+Un objeto existente o cualquier REPLACE/parámetro no soportado produce error,
+sin sobrescribir. Una fuente inválida no publica un objeto parcial.
+L400DSPDSP devuelve DSPF/OBJID/SHA256/MANIFEST; el manifiesto contiene el modelo
+y fuente compilada, independiente de posteriores ediciones del miembro.
+
+Se probó crear/consultar/consumir con componentes reales bajo fixture aislado;
+no activa un programa, terminal, writer ni impresión física. Rechazo explícito
+de DDS no soportado, sin compatibilidad IBM completa. [Contrato y límites](architecture/D07CZ-format-creators.md).

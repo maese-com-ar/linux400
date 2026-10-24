@@ -390,6 +390,14 @@ no se renombra PostgreSQL/job como Db2 ni se entra a F09 excluido.
 
 ### F07 — Lenguajes, desarrollo y runtime de aplicaciones
 
+D07CZ (24/10/2026) cierra crear/consultar/consumir DSPF/PRTF bajo fixture:
+[creadores catalogados](../architecture/D07CZ-format-creators.md) desde miembros SRC,
+validación DDS, autoridades y namespace actuales, *FILE privado sin reemplazo;
+DSPOBJD/L400DSPDSP y consumo PRTF→spool/DSPF→sesión en memoria reales.
+PASS26 Rust/6 nuevos y controles estáticos; C/COBOL nativos, RPG interpretado.
+No cierra instalación, Worker/CALL/glue, terminal real, ISO/ARM64, recovery,
+compatibilidad DDS completa o Db2. F09 y pools intactos.
+
 D07CY (24/10/2026) añade [productores y PRTF catalogado](../architecture/D07CY-language-prtf-catalog.md):
 colector/contexto C/COBOL prestado y puente RPG, lectura de payload canónico de
 *FILE con autoridades actuales y revisión ID/digest al admitir al spool existente.
