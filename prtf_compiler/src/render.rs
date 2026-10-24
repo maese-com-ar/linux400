@@ -156,17 +156,20 @@ fn push_page(
     Ok(header.map_or(0, RecordFormat::height))
 }
 
-/// Validate all rows, calculate grand totals, then build complete pages in memory.
-/// The header repeats; detail/total blocks never split across pages.
-pub fn render(
-    definition: &PrinterFile,
-    plan: &ReportPlan,
-    header_values: &Values,
-    rows: &[Values],
-) -> Result<Report, RenderError> {
-    if rows.len() > MAX_ROWS {
-        return Err(fail("Report exceeds 10000 input rows"));
+struct Layout<'a> {
+    detail: &'a RecordFormat,
+    header: Option<&'a RecordFormat>,
+    total: Option<&'a RecordFormat>,
+}
+impl ReportPlan {
+    /// Validate the existing structural layout and sum contract before a producer
+    /// runs. Values, row counts, accumulated precision and output size still need
+    /// validation after production; this does not manufacture placeholder data.
+    pub fn validate(&self, definition: &PrinterFile) -> Result<(), RenderError> {
+        layout(definition, self).map(|_| ())
     }
+}
+fn layout<'a>(definition: &'a PrinterFile, plan: &ReportPlan) -> Result<Layout<'a>, RenderError> {
     let detail = format(definition, &plan.detail)?;
     let header = plan
         .header
@@ -200,11 +203,6 @@ pub fn render(
             "A complete detail/total block must fit below the repeated header",
         ));
     }
-    if let Some(header) = header {
-        check_values(header, header_values, "header")?;
-    } else if !header_values.is_empty() {
-        return Err(fail("Header values supplied without a header format"));
-    }
     if total.is_none() && !plan.sums.is_empty() {
         return Err(fail("Sums require a total format"));
     }
@@ -224,6 +222,46 @@ pub fn render(
                 ));
             }
         }
+    }
+    if let Some(total) = total {
+        let required = total
+            .fields
+            .iter()
+            .filter_map(|field| field.name.clone())
+            .collect::<BTreeSet<_>>();
+        if targets != required {
+            return Err(fail(
+                "Every named total field requires exactly one sum target",
+            ));
+        }
+    }
+    Ok(Layout {
+        detail,
+        header,
+        total,
+    })
+}
+
+/// Validate all rows, calculate grand totals, then build complete pages in memory.
+/// The header repeats; detail/total blocks never split across pages.
+pub fn render(
+    definition: &PrinterFile,
+    plan: &ReportPlan,
+    header_values: &Values,
+    rows: &[Values],
+) -> Result<Report, RenderError> {
+    if rows.len() > MAX_ROWS {
+        return Err(fail("Report exceeds 10000 input rows"));
+    }
+    let Layout {
+        detail,
+        header,
+        total,
+    } = layout(definition, plan)?;
+    if let Some(header) = header {
+        check_values(header, header_values, "header")?;
+    } else if !header_values.is_empty() {
+        return Err(fail("Header values supplied without a header format"));
     }
     let mut sums = vec![0_i128; plan.sums.len()];
     for (index, row) in rows.iter().enumerate() {

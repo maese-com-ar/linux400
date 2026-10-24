@@ -34,14 +34,8 @@ impl<'a> ReportCollector<'a> {
         if file.printer().is_none() {
             return Err(invalid("Collector requires a compiled PRTF"));
         }
-        if !file.records().contains_key(&plan.detail)
-            || plan
-                .header
-                .as_ref()
-                .is_some_and(|n| !file.records().contains_key(n))
-        {
-            return Err(invalid("Collector format unavailable"));
-        }
+        plan.validate(file.printer().expect("printer checked"))
+            .map_err(invalid)?;
         Ok(Self {
             file,
             plan,

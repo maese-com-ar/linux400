@@ -390,6 +390,13 @@ no se renombra PostgreSQL/job como Db2 ni se entra a F09 excluido.
 
 ### F07 — Lenguajes, desarrollo y runtime de aplicaciones
 
+D07DA (24/10/2026) añade [preparación de entrada PRTF y enlace](../architecture/D07DA-report-program-entry.md):
+preflight estructural antes de ejecutar productor, entrada nativa SDK sobre el
+snapshot PRTF y helper C incorporado en libl400.a. Pruebas C/COBOL contra ese
+archivo real,65 Rust/6 nuevos y gates estáticos/build GNU PASS. No cierra el main
+instalado: faltan su configuración PRTF/registro de contexto y conexión de job,
+versiones/dependencias y aceptación Worker/CALL/terminal/impresión. Sin F09.
+
 D07CZ (24/10/2026) cierra crear/consultar/consumir DSPF/PRTF bajo fixture:
 [creadores catalogados](../architecture/D07CZ-format-creators.md) desde miembros SRC,
 validación DDS, autoridades y namespace actuales, *FILE privado sin reemplazo;

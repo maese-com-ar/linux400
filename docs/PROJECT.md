@@ -1,3 +1,19 @@
+## D07DA — preparación de entrada PRTF y enlace,24/10/2026
+
+[D07DA](architecture/D07DA-report-program-entry.md) cierra una pieza separable de entrada/glue PRTF:
+ReportPlan::validate y el colector rechazan contratos estructurales antes de
+invocar al productor. CatalogedPrinter::run_native presta el ABI1 C/COBOL y sólo
+retorna un informe completo; el envío posterior sigue siendo explícito.
+Se corrigió una ausencia de build: el helper C ahora integra el runtime default,
+y C/COBOL enlazan ese artefacto. libl400.a contiene su símbolo público verificado.
+PASS65 Rust distintos/6 nuevos, Clippy estricto core+PRTF, rustfmt, check TUI/binario
+y build GNU del runtime. Native C/COBOL ejecutados; RPG interpretado en regresión.
+No es main/contexto instalado: aún falta selección/configuración PRTF y registro
+de contexto en entradas de programas, dependencias/versiones y uso por el job.
+Worker/CALL, activación, terminal e impresión física no ejecutados. Validar el
+layout no anticipa datos, overflow o límites finales: se siguen comprobando al
+producir/cerrar. F09/cinco archivos, Db2 y pools físicos intactos; XML no calificado.
+
 ## D07CZ — creadores DSPF/PRTF y lifecycle mínimo,24/10/2026
 
 [D07CZ](architecture/D07CZ-format-creators.md) implementa CRTPRTF/CRTDSPF desde miembros SRC autorizados:

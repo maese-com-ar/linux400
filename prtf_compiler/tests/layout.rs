@@ -786,3 +786,35 @@ fn decimal_bridge_rejects_non_decimal_fields_and_extreme_coefficients() {
     assert!(amount.decimal_text(i128::MIN).is_err());
     assert!(amount.decimal_text(i128::MAX).is_err());
 }
+
+#[test]
+fn plan_preflight_checks_static_contract_without_values_or_rendering() {
+    let model = parse(&source(8, 2, 18)).unwrap();
+    let good = plan(6);
+    good.validate(&model).unwrap();
+    let mut bad = good.clone();
+    bad.total = None;
+    assert!(bad.validate(&model).is_err());
+    let mut bad = good.clone();
+    bad.sums.clear();
+    assert!(bad.validate(&model).is_err());
+    let mut bad = good.clone();
+    bad.sums[0].target = "MISSING".into();
+    assert!(bad.validate(&model).is_err());
+    let mut bad = good.clone();
+    bad.size = PageSize::new(1, 80).unwrap();
+    assert!(bad.validate(&model).is_err());
+    let mut bad = good;
+    bad.sums[0].source = "ID".into();
+    assert!(bad.validate(&model).is_err());
+}
+
+#[test]
+fn valid_structure_does_not_claim_produced_values_or_total_precision() {
+    let model = parse(&source(8, 2, 3)).unwrap();
+    let good = plan(6);
+    good.validate(&model).unwrap();
+    // Valid structure can still overflow the total once real values exist.
+    let row = Values::from([("ID".into(), "A".into()), ("AMOUNT".into(), "99.99".into())]);
+    assert!(render(&model, &good, &Values::new(), &[row]).is_err());
+}

@@ -73,40 +73,16 @@ fn compile(cobol: bool, model: &crate::report_spool::CompiledFile, out: &Path) -
     } else {
         "src/service/spool/language_fixtures/producer.c"
     });
-    let bridge = root.join("adapters/prtf_records_v1.c");
+    let link_bridge = Path::new(env!("OUT_DIR")).join("libl400_prtf_records.a");
+    assert!(
+        link_bridge.is_file(),
+        "runtime build must bundle the record ABI"
+    );
     let library = out.join(if cobol {
         "producer-cob.so"
     } else {
         "producer-c.so"
     });
-    let link_bridge = if cobol {
-        let object = out.join("prtf-records.o");
-        let result = Command::new("cc")
-            .args([
-                "-std=c11",
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-pedantic",
-                "-fPIC",
-                "-c",
-            ])
-            .arg(&bridge)
-            .arg("-I")
-            .arg(root.join("include"))
-            .arg("-o")
-            .arg(&object)
-            .output()
-            .unwrap();
-        assert!(
-            result.status.success(),
-            "{}",
-            String::from_utf8_lossy(&result.stderr)
-        );
-        object
-    } else {
-        bridge
-    };
     if cobol {
         let object = out.join("producer-cob.o");
         let mut command =
@@ -187,7 +163,7 @@ fn compile(cobol: bool, model: &crate::report_spool::CompiledFile, out: &Path) -
         );
     }
     evidence(
-        serde_json::json!({"language":if cobol{"COBOL"}else{"C"},"library_sha256":spool::digest(&std::fs::read(&library).unwrap()),"bridge_sha256":spool::digest(&std::fs::read(root.join("adapters/prtf_records_v1.c")).unwrap())}),
+        serde_json::json!({"language":if cobol{"COBOL"}else{"C"},"library_sha256":spool::digest(&std::fs::read(&library).unwrap()),"bridge_sha256":spool::digest(&std::fs::read(root.join("adapters/prtf_records_v1.c")).unwrap()),"bridge_from_runtime_build":true,"runtime_bridge_archive_sha256":spool::digest(&std::fs::read(&link_bridge).unwrap())}),
     );
     library
 }
@@ -326,19 +302,26 @@ fn native_c_records_reach_spool_and_ignored_callback_failure_cannot_print_partia
     let path = compile(false, printer.model(), out.path());
     let library = Library::open(&path);
     let entry: Entry = unsafe { library.symbol("prtf_c_fixture") };
-    let mut collector = ReportCollector::new(printer.model(), &input.plan).unwrap();
-    collector
-        .with_native(|context| unsafe { entry(&context) })
+    let report = printer
+        .run_native(&input.plan, |context| unsafe { entry(context) })
         .unwrap();
-    admit_and_query(&fixture, &printer, "C native", collector.finish().unwrap());
-    let entry: Entry = unsafe { library.symbol("prtf_c_ignored_error") };
-    let mut collector = ReportCollector::new(printer.model(), &input.plan).unwrap();
+    admit_and_query(&fixture, &printer, "C native entry", report);
+    // All records may have been emitted, but a nonzero entry result returns no
+    // prepared report and cannot accidentally submit those earlier records.
     assert!(
-        collector
-            .with_native(|context| unsafe { entry(&context) })
+        printer
+            .run_native(&input.plan, |context| {
+                assert_eq!(unsafe { entry(context) }, 0);
+                7
+            })
             .is_err()
     );
-    assert!(collector.finish().is_err());
+    let entry: Entry = unsafe { library.symbol("prtf_c_ignored_error") };
+    assert!(
+        printer
+            .run_native(&input.plan, |context| unsafe { entry(context) })
+            .is_err()
+    );
 }
 #[test]
 fn native_cobol_generated_records_reach_authenticated_spool_and_query() {
@@ -359,19 +342,14 @@ fn native_cobol_generated_records_reach_authenticated_spool_and_query() {
     let tidy: unsafe extern "C" fn() -> i32 = unsafe { library.symbol("cob_tidy") };
     let entry: Entry = unsafe { library.symbol("prtf_cob_fixture") };
     unsafe { init(0, std::ptr::null_mut()) };
-    let mut collector = ReportCollector::new(printer.model(), &input.plan).unwrap();
-    let result = collector.with_native(|context| {
-        let code = unsafe { entry(&context) };
-        assert_eq!(unsafe { tidy() }, 0); // release native module state while context is still borrowed
-        code
-    });
-    result.unwrap();
-    admit_and_query(
-        &fixture,
-        &printer,
-        "GnuCOBOL native",
-        collector.finish().unwrap(),
-    );
+    let report = printer
+        .run_native(&input.plan, |context| {
+            let code = unsafe { entry(context) };
+            assert_eq!(unsafe { tidy() }, 0); // language cleanup still inside the borrowed scope
+            code
+        })
+        .unwrap();
+    admit_and_query(&fixture, &printer, "GnuCOBOL native entry", report);
 }
 #[test]
 fn interpreted_rpg_qualified_outputs_use_real_bindings_then_same_spool_flow() {

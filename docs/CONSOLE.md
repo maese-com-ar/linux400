@@ -660,3 +660,16 @@ y fuente compilada, independiente de posteriores ediciones del miembro.
 Se probó crear/consultar/consumir con componentes reales bajo fixture aislado;
 no activa un programa, terminal, writer ni impresión física. Rechazo explícito
 de DDS no soportado, sin compatibilidad IBM completa. [Contrato y límites](architecture/D07CZ-format-creators.md).
+
+## Preparación de la entrada nativa de informes
+
+Para el glue Rust de un programa, `CatalogedPrinter::run_native(&plan, entry)`
+valida primero el layout y las sumas del PRTF revisado. `entry` recibe la dirección
+del puntero al contexto ABI1 C/COBOL y sólo devuelve un `PreparedReport` cuando
+la producción/renderización completas tienen éxito. El caller conserva init/tidy
+del lenguaje y solicita después `submit_cataloged` explícitamente; no hay envío
+ni reintento automáticos. El helper `l400_prtf_record_v1` está en el runtime de
+build normal; no hace falta compilar otra copia para enlazar ese runtime.
+
+Es soporte SDK/enlace calificado bajo fixture, no configuración de un programa
+instalado ni ejecución Worker/CALL. [Contrato y fronteras de desarrollo](architecture/D07DA-report-program-entry.md).

@@ -13,6 +13,25 @@ impl CatalogedPrinter {
     pub fn model(&self) -> &CompiledFile {
         &self.model
     }
+    /// Core of a report program's in-process native entry, using the reviewed
+    /// PRTF snapshot and the existing C/COBOL borrowed-record ABI. Validates the
+    /// complete structural plan BEFORE invoking the producer. A known producer,
+    /// record or rendering error returns no prepared output; no submission occurs.
+    ///
+    /// `entry` receives the address of a borrowed context pointer, as declared in
+    /// l400_prtf_records_v1.h. Native calls must obey its same-thread/non-retention
+    /// contract. Caller owns language runtime initialization and cleanup; cleanup
+    /// which needs the borrowed scope belongs inside this closure. This is not an
+    /// installed main, context registration, Worker/CALL or a new job capability.
+    pub fn run_native(
+        &self,
+        plan: &ReportPlan,
+        entry: impl FnOnce(*const *const NativeContext) -> i32,
+    ) -> io::Result<PreparedReport> {
+        let mut collector = ReportCollector::new(&self.model, plan)?;
+        collector.with_native(|context| entry(&context))?;
+        collector.finish()
+    }
     pub(crate) fn resolve_with(
         spec: &str,
         send: impl FnOnce(&[String]) -> io::Result<Response>,
@@ -85,3 +104,6 @@ impl PreparedReport {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;
