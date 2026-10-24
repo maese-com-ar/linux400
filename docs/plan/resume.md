@@ -1,3 +1,16 @@
+## D07DS — imports RPG desde BNDDIR local, 24/10/2026
+
+[Contrato y frontera](../architecture/D07DS-directory-service-imports.md) conecta el consumidor RPG nativo con servicios
+propios seleccionados explícitamente por firma completa y directorio fijado.
+Valida tabla/registros antes de construir, revalida dependencias antes de entrar y
+aceptar respuestas/errores, sin carga automática ni rollback de efectos nativos.
+A3/E2 y lifecycle existentes; API con Owner autenticado, sin exponer sesiones.
+Cliente compilado consume COBOL y RPG reales bajo fixtures privados.9 pruebas
+focalizadas PASS (4 nuevas +5 regresiones), Clippy estricto/formato/TUI check PASS. Imports de
+productores, dependencias binarias generales e integración instalada siguen
+pendientes; no se ejecuta ni reformula F09/Worker/CALL. Aceptación ISO/ARM64/musl,
+Db2, pools físicos y funcionalidades futuras conservan sus límites.
+
 ## D07DR — loader local COBOL/RPG y bindings SRVIMG, 24/10/2026
 
 [Contrato y límites](../architecture/D07DR-managed-service-images.md) completa construcción/carga de artefactos propios

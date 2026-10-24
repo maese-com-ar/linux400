@@ -12,13 +12,9 @@ use xattr::FileExt;
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
-fn allowed(session: &Session, path: &Path) -> io::Result<()> {
-    if !crate::auth::check_authority_for_identity(
-        path,
-        &session.context.identity,
-        crate::auth::L400Authority::Use,
-    )
-    .map_err(io::Error::other)?
+fn allowed(identity: &crate::auth::L400Identity, path: &Path) -> io::Result<()> {
+    if !crate::auth::check_authority_for_identity(path, identity, crate::auth::L400Authority::Use)
+        .map_err(io::Error::other)?
     {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
@@ -27,21 +23,25 @@ fn allowed(session: &Session, path: &Path) -> io::Result<()> {
     }
     Ok(())
 }
-fn library(session: &Session) -> io::Result<File> {
-    let path = session.context.root.join("QSYS");
+fn library(root: &Path, identity: &crate::auth::L400Identity) -> io::Result<File> {
+    let path = root.join("QSYS");
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(&path)?;
-    allowed(session, &path)?;
+    allowed(identity, &path)?;
     if file.get_xattr("user.l400.objtype")?.as_deref() != Some(b"*LIB") {
         return Err(invalid("QSYS is not a catalog library"));
     }
     Ok(file)
 }
-fn definition(session: &Session, metadata: &CommandMetadata) -> io::Result<Vec<Option<String>>> {
-    let _library = library(session)?;
-    let path = session.context.root.join("QSYS").join(metadata.name);
+fn definition(
+    root: &Path,
+    identity: &crate::auth::L400Identity,
+    metadata: &CommandMetadata,
+) -> io::Result<Vec<Option<String>>> {
+    let _library = library(root, identity)?;
+    let path = root.join("QSYS").join(metadata.name);
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -50,7 +50,7 @@ fn definition(session: &Session, metadata: &CommandMetadata) -> io::Result<Vec<O
     if !before.is_file() || before.nlink() != 1 {
         return Err(invalid("Unsafe command catalog entry"));
     }
-    allowed(session, &path)?;
+    allowed(identity, &path)?;
     for (name, expected) in [
         ("user.l400.objtype", "*CMD".to_string()),
         (
@@ -158,9 +158,17 @@ fn fresh_identity(session: &Session) -> io::Result<()> {
 }
 pub(super) fn authorize_compiled(session: &Session, name: &str) -> io::Result<()> {
     fresh_identity(session)?;
+    authorize_compiled_identity(&session.context.root, &session.context.identity, name)
+}
+/// Caller must already hold a fresh authenticated identity (Session or Owner).
+pub(super) fn authorize_compiled_identity(
+    root: &Path,
+    identity: &crate::auth::L400Identity,
+    name: &str,
+) -> io::Result<()> {
     let metadata =
         crate::cmd::command_metadata(name).ok_or_else(|| invalid("Unknown compiled command"))?;
-    definition(session, metadata).map(|_| ())
+    definition(root, identity, metadata).map(|_| ())
 }
 pub(super) fn command(session: &Session, request: &Request) -> io::Result<Response> {
     fresh_identity(session)?;
@@ -209,7 +217,7 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
     {
         return Err(invalid("Invalid command catalog AUTH or STATUS filter"));
     }
-    let _library = library(session)?;
+    let _library = library(&session.context.root, &session.context.identity)?;
     let mut definitions = Vec::new();
     let mut rows = Vec::new();
     for metadata in COMMAND_METADATA {
@@ -226,7 +234,7 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
         {
             continue;
         }
-        match definition(session, metadata) {
+        match definition(&session.context.root, &session.context.identity, metadata) {
             Ok(row) => {
                 definitions.push(view);
                 rows.push(row);

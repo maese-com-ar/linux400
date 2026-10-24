@@ -57,6 +57,61 @@ impl Manifest {
         Ok(crate::spool::digest(&self.bytes()?))
     }
 }
+/// Captured immutable directory input for an explicit trusted in-process linker.
+/// This carries data/identity only, never approval to load native code.
+pub(super) struct Pin {
+    pub reference: String,
+    pub object_id: String,
+    pub bytes_sha256: String,
+    pub manifest: Manifest,
+}
+impl Pin {
+    pub(super) fn capture(
+        reader: &catalog::Reader<'_>,
+        reference: &str,
+        digest: &str,
+    ) -> io::Result<Self> {
+        if !crate::compiler::rpg_descriptor::sha256_text(digest) {
+            return Err(invalid("Full binding directory digest required"));
+        }
+        let reference = reference.to_ascii_uppercase();
+        let path = reader.path(&reference)?;
+        let before = std::fs::symlink_metadata(&path)?;
+        let object_id = super::filesystem::object_id(&path)?;
+        let bytes = reader.capture(&path, "*FILE", ATTR)?;
+        if bytes.len() > 65536 {
+            return Err(invalid("Binding directory exceeds64KiB"));
+        }
+        let manifest: Manifest = serde_json::from_slice(&bytes).map_err(invalid)?;
+        if manifest.digest()? != digest
+            || catalog::stamp(&before) != catalog::stamp(&std::fs::symlink_metadata(&path)?)
+            || object_id != super::filesystem::object_id(&path)?
+        {
+            return Err(invalid("Binding directory identity/contract differs"));
+        }
+        Ok(Self {
+            reference,
+            object_id,
+            bytes_sha256: crate::spool::digest(&bytes),
+            manifest,
+        })
+    }
+    pub(super) fn verify(
+        &self,
+        reader: &catalog::Reader<'_>,
+    ) -> Result<(), super::activation::Error> {
+        let path = reader.path(&self.reference)?;
+        let id = super::filesystem::object_id(&path)?;
+        let bytes = reader.capture(&path, "*FILE", ATTR)?;
+        if id != self.object_id
+            || id != super::filesystem::object_id(&path)?
+            || crate::spool::digest(&bytes) != self.bytes_sha256
+        {
+            return Err(super::activation::Error::VersionChanged);
+        }
+        Ok(())
+    }
+}
 pub(super) fn handles(command: &str, raw: &str) -> bool {
     matches!(command, "CRTBNDDIR" | "DSPBNDDIR")
         || command == "L400BNDSRV"

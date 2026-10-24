@@ -48,19 +48,7 @@ pub(super) fn capture_construction(
     path: &std::path::Path,
     kind: &str,
 ) -> io::Result<(String, Vec<u8>, Construction)> {
-    let file = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)?;
-    let attribute = match file.get_xattr(object::L400_OBJATTR_ATTR)?.as_deref() {
-        Some(b"SRVPKG") => ATTRIBUTE,
-        Some(b"SRVIMG") => binding::ATTRIBUTE,
-        _ => return Err(invalid("Explicit SRVPKG or SRVIMG catalog object required")),
-    };
-    // capture revalidates the selected attribute, file and namespace identity.
-    let bytes = capture(session, path, kind, attribute)?;
-    let construction = Construction::decode(attribute, &bytes)?;
-    Ok((attribute.into(), bytes, construction))
+    reader(session).capture_construction(path, kind)
 }
 pub(super) fn handles(command: &str) -> bool {
     matches!(
@@ -69,19 +57,7 @@ pub(super) fn handles(command: &str) -> bool {
     )
 }
 pub(super) fn path(session: &Session, name: &str) -> io::Result<PathBuf> {
-    let upper = name.to_ascii_uppercase();
-    let (lib, obj) = upper
-        .split_once('/')
-        .ok_or_else(|| invalid("Explicit LIB/NAME required"))?;
-    let file = l400_format_file::FileName::new(lib, obj).map_err(invalid)?;
-    if file.library() == "QTEMP" {
-        return Err(invalid("Permanent library required"));
-    }
-    Ok(session
-        .context
-        .root
-        .join(file.library())
-        .join(file.object()))
+    reader(session).path(name)
 }
 pub(super) fn directory(path: &std::path::Path) -> io::Result<fs::File> {
     fs::OpenOptions::new()
@@ -95,13 +71,7 @@ pub(super) fn allowed(
     authority: L400Authority,
     op: crate::auth_granular::Operation,
 ) -> io::Result<()> {
-    if !auth::check_authority_for_identity(path, &session.context.identity, authority)
-        .map_err(invalid)?
-        || !super::authority::permits(path, &session.context.identity, op).map_err(invalid)?
-    {
-        return Err(invalid("Service package authority denied"));
-    }
-    Ok(())
+    reader(session).allowed(path, authority, op)
 }
 pub(super) fn stamp(m: &fs::Metadata) -> (u64, u64, u64, u32, u64, i64, i64, i64, i64) {
     (
@@ -122,71 +92,134 @@ pub(super) fn capture(
     kind: &str,
     attribute: &str,
 ) -> io::Result<Vec<u8>> {
-    let root = directory(&session.context.root)?;
-    let parent = path.parent().ok_or_else(|| invalid("Library missing"))?;
-    let lib = directory(parent)?;
-    let lb = lib.metadata()?;
-    let rb = root.metadata()?;
-    if lib.get_xattr("user.l400.objtype")?.as_deref() != Some(b"*LIB") {
-        return Err(invalid("Catalog library required"));
-    }
-    allowed(
-        session,
-        parent,
-        L400Authority::Use,
-        crate::auth_granular::Operation::Read,
-    )?;
-    let file = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)?;
-    let before = file.metadata()?;
-    if !before.is_file()
-        || before.nlink() != 1
-        || before.mode() & 0o6000 != 0
-        || before.len() > crate::compiler::MAX_NATIVE_MODULE as u64
-        || file.get_xattr("user.l400.objtype")?.as_deref() != Some(kind.as_bytes())
-        || file.get_xattr(object::L400_OBJATTR_ATTR)?.as_deref() != Some(attribute.as_bytes())
-    {
-        return Err(invalid(
-            "Canonical single-link catalog object with the selected attribute required",
-        ));
-    }
-    let id = file
-        .get_xattr(object::L400_ID_ATTR)?
-        .ok_or_else(|| invalid("Catalog object ID required"))?;
-    if id.is_empty() || id.len() > 128 || !id.iter().all(u8::is_ascii_graphic) {
-        return Err(invalid("Invalid package catalog ID"));
-    }
-    allowed(
-        session,
-        path,
-        L400Authority::Use,
-        crate::auth_granular::Operation::Read,
-    )?;
-    let mut bytes = Vec::new();
-    (&file)
-        .take(crate::compiler::MAX_NATIVE_MODULE as u64 + 1)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() != before.len() as usize
-        || stamp(&before) != stamp(&file.metadata()?)
-        || stamp(&before) != stamp(&fs::symlink_metadata(path)?)
-        || stamp(&lb) != stamp(&lib.metadata()?)
-        || stamp(&lb) != stamp(&fs::symlink_metadata(parent)?)
-        || stamp(&rb) != stamp(&root.metadata()?)
-        || stamp(&rb) != stamp(&fs::symlink_metadata(&session.context.root)?)
-        || file.get_xattr(object::L400_ID_ATTR)?.as_deref() != Some(&id)
-    {
-        return Err(invalid("Package catalog identity changed"));
-    }
-    allowed(
-        session,
-        path,
-        L400Authority::Use,
-        crate::auth_granular::Operation::Read,
-    )?;
-    Ok(bytes)
+    reader(session).capture(path, kind, attribute)
 }
+
+/// Read-only view of an already authenticated host identity; never wire credentials.
+pub(super) struct Reader<'a> {
+    pub root: &'a std::path::Path,
+    pub identity: &'a crate::auth::L400Identity,
+}
+fn reader(session: &Session) -> Reader<'_> {
+    Reader {
+        root: &session.context.root,
+        identity: &session.context.identity,
+    }
+}
+impl Reader<'_> {
+    pub(super) fn capture_construction(
+        &self,
+        path: &std::path::Path,
+        kind: &str,
+    ) -> io::Result<(String, Vec<u8>, Construction)> {
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)?;
+        let attribute = match file.get_xattr(object::L400_OBJATTR_ATTR)?.as_deref() {
+            Some(b"SRVPKG") => ATTRIBUTE,
+            Some(b"SRVIMG") => binding::ATTRIBUTE,
+            _ => return Err(invalid("Explicit SRVPKG or SRVIMG catalog object required")),
+        };
+        // capture revalidates the selected attribute, file and namespace identity.
+        let bytes = self.capture(path, kind, attribute)?;
+        let construction = Construction::decode(attribute, &bytes)?;
+        Ok((attribute.into(), bytes, construction))
+    }
+    pub(super) fn path(&self, name: &str) -> io::Result<PathBuf> {
+        let upper = name.to_ascii_uppercase();
+        let (lib, obj) = upper
+            .split_once('/')
+            .ok_or_else(|| invalid("Explicit LIB/NAME required"))?;
+        let file = l400_format_file::FileName::new(lib, obj).map_err(invalid)?;
+        if file.library() == "QTEMP" {
+            return Err(invalid("Permanent library required"));
+        }
+        Ok(self.root.join(file.library()).join(file.object()))
+    }
+    pub(super) fn allowed(
+        &self,
+        path: &std::path::Path,
+        authority: L400Authority,
+        op: crate::auth_granular::Operation,
+    ) -> io::Result<()> {
+        if !auth::check_authority_for_identity(path, self.identity, authority).map_err(invalid)?
+            || !super::authority::permits(path, self.identity, op).map_err(invalid)?
+        {
+            return Err(invalid("Service package authority denied"));
+        }
+        Ok(())
+    }
+    pub(super) fn capture(
+        &self,
+        path: &std::path::Path,
+        kind: &str,
+        attribute: &str,
+    ) -> io::Result<Vec<u8>> {
+        let root = directory(self.root)?;
+        let parent = path.parent().ok_or_else(|| invalid("Library missing"))?;
+        let lib = directory(parent)?;
+        let lb = lib.metadata()?;
+        let rb = root.metadata()?;
+        if lib.get_xattr("user.l400.objtype")?.as_deref() != Some(b"*LIB") {
+            return Err(invalid("Catalog library required"));
+        }
+        self.allowed(
+            parent,
+            L400Authority::Use,
+            crate::auth_granular::Operation::Read,
+        )?;
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)?;
+        let before = file.metadata()?;
+        if !before.is_file()
+            || before.nlink() != 1
+            || before.mode() & 0o6000 != 0
+            || before.len() > crate::compiler::MAX_NATIVE_MODULE as u64
+            || file.get_xattr("user.l400.objtype")?.as_deref() != Some(kind.as_bytes())
+            || file.get_xattr(object::L400_OBJATTR_ATTR)?.as_deref() != Some(attribute.as_bytes())
+        {
+            return Err(invalid(
+                "Canonical single-link catalog object with the selected attribute required",
+            ));
+        }
+        let id = file
+            .get_xattr(object::L400_ID_ATTR)?
+            .ok_or_else(|| invalid("Catalog object ID required"))?;
+        if id.is_empty() || id.len() > 128 || !id.iter().all(u8::is_ascii_graphic) {
+            return Err(invalid("Invalid package catalog ID"));
+        }
+        self.allowed(
+            path,
+            L400Authority::Use,
+            crate::auth_granular::Operation::Read,
+        )?;
+        let mut bytes = Vec::new();
+        (&file)
+            .take(crate::compiler::MAX_NATIVE_MODULE as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() != before.len() as usize
+            || stamp(&before) != stamp(&file.metadata()?)
+            || stamp(&before) != stamp(&fs::symlink_metadata(path)?)
+            || stamp(&lb) != stamp(&lib.metadata()?)
+            || stamp(&lb) != stamp(&fs::symlink_metadata(parent)?)
+            || stamp(&rb) != stamp(&root.metadata()?)
+            || stamp(&rb) != stamp(&fs::symlink_metadata(self.root)?)
+            || file.get_xattr(object::L400_ID_ATTR)?.as_deref() != Some(&id)
+        {
+            return Err(invalid("Package catalog identity changed"));
+        }
+        self.allowed(
+            path,
+            L400Authority::Use,
+            crate::auth_granular::Operation::Read,
+        )?;
+        Ok(bytes)
+    }
+}
+
 pub(super) fn execute(
     session: &Session,
     command: &str,

@@ -1,5 +1,6 @@
 //! Linked native RPG procedure adapter for the local static binder A3/E2.
-//! No loader, object publication, installed program entry or external DCL-PR.
+//! No automatic loader, object publication or installed program entry.
+pub mod directory;
 use super::*;
 use l400_rpg_frontend::{
     ExecutionLimits,

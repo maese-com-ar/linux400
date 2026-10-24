@@ -668,3 +668,6 @@ fn abandoned_cobol_state_quarantines_image_and_keeps_tidy_blocked() {
     assert_eq!(unsafe { cob_is_initialized() }, 1);
     // No recovery/retry/implicit tidy. This isolated test exits normally.
 }
+
+#[path = "directory_import_tests.rs"]
+mod directory_imports;
