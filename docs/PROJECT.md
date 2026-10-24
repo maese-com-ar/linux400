@@ -1,3 +1,20 @@
+## D07DU — productores RPG con imports prestados,24/10/2026
+
+[Contrato D07DU](architecture/D07DU-rpg-borrowed-imports.md) completa el primer
+bloque de lenguaje del perfil D07DT: parser explícito, emisión nativa RPG y
+adaptador de productor/consumidor con firmas y dependencias fijadas. Pasos,
+llamadas de servicio y profundidad local/externa comparten presupuesto; no se
+reinicia por servicio. Conserva A3/E2, copias completas validadas y estado por
+job/versión. Dos módulos RPG propios compilados ejecutan importaciones reales,
+con decimal exacto, parámetros/retornos, límites y efectos previos retenidos.
+60 pruebas únicas PASS (8 nuevas/52 regresiones); Clippy estricto core/frontend y
+check TUI en el recibo. Un caso de literal reproducido y corregido evita reescribir
+datos de usuario durante emisión. El perfil anterior conserva módulos idénticos.
+Faltan C/COBOL prestados e integración/empaquetado instalados de este perfil;
+no ABI IBM general ni SQL/DDS implícitos. F09/cinco archivos, AUTL y registro17/
+sidecars instalados intactos; sin Worker/CALL. Aceptación ISO/ARM64/musl, Db2,
+pools físicos y futuros diferidos siguen separados.
+
 ## D07DT — imports acíclicos de productores Rust propios,24/10/2026
 
 [D07DT](architecture/D07DT-borrowed-producer-imports.md) añade descriptor2/ABI

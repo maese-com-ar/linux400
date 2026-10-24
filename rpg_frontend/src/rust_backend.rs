@@ -5,6 +5,7 @@ use std::{collections::BTreeMap, fmt::Write};
 enum Mode {
     Ordinary,
     ServiceClient,
+    BorrowedService,
     Sql,
     RecordIo,
     SqlRecordIo,
@@ -21,7 +22,7 @@ impl Mode {
     }
     fn context(self) -> &'static str {
         match self {
-            Self::Ordinary | Self::ServiceClient => "",
+            Self::Ordinary | Self::ServiceClient | Self::BorrowedService => "",
             Self::Sql | Self::SqlRecordIo => "SqlContext",
             Self::RecordIo => "IoContext",
         }
@@ -232,7 +233,7 @@ fn call_expression(
         writeln!(text, "let _arg{i} = {value};").unwrap();
     }
     if proc.external {
-        return external_call(text, proc, at);
+        return external_call(text, proc, at, options.mode);
     }
     writeln!(text, "_budget.enter({})?;", site(at)).unwrap();
     let args = (0..args.len())
@@ -269,7 +270,7 @@ fn signature_expr(p: &crate::Procedure) -> String {
     .unwrap();
     s
 }
-fn external_call(mut text: String, p: &crate::Procedure, at: Span) -> String {
+fn external_call(mut text: String, p: &crate::Procedure, at: Span, mode: Mode) -> String {
     for (i, n) in p.parameters.iter().enumerate() {
         if p.modes[n] != crate::Passing::Reference {
             continue;
@@ -299,7 +300,11 @@ fn external_call(mut text: String, p: &crate::Procedure, at: Span) -> String {
         site(at)
     )
     .unwrap();
-    text.push_str("let _call=_dispatch.invoke(&_signature,&_inputs,&mut |_transfer|{\nif _returned.is_some(){return Err(Diagnostic{line:1,column:1,message:\"Duplicate service acceptance\".into()});}\nlet _accepted=native::service::Accepted::new(&_signature,_transfer)?;\n");
+    if mode == Mode::BorrowedService {
+        text.push_str("let _call=_budget.invoke(&_signature,&_inputs,&mut |_transfer|{\nif _returned.is_some(){return Err(Diagnostic{line:1,column:1,message:\"Duplicate service acceptance\".into()});}\nlet _accepted=native::service::Accepted::new(&_signature,_transfer)?;\n");
+    } else {
+        text.push_str("let _call=_dispatch.invoke(&_signature,&_inputs,&mut |_transfer|{\nif _returned.is_some(){return Err(Diagnostic{line:1,column:1,message:\"Duplicate service acceptance\".into()});}\nlet _accepted=native::service::Accepted::new(&_signature,_transfer)?;\n");
+    }
     for (i, n) in p.parameters.iter().enumerate() {
         if p.modes[n] == crate::Passing::Reference {
             writeln!(
@@ -627,7 +632,9 @@ fn emit_profile(program: &Program, mode: Mode) -> Result<String, Diagnostic> {
         }
         Mode::RecordIo => "use l400_rpg_frontend::{native,Diagnostic,io::IoProgram};\n",
         Mode::Ordinary => "use l400_rpg_frontend::{native,Diagnostic,Execution};\n",
-        Mode::ServiceClient => "use l400_rpg_frontend::{native,Diagnostic};\n",
+        Mode::ServiceClient | Mode::BorrowedService => {
+            "use l400_rpg_frontend::{native,Diagnostic};\n"
+        }
     });
     let error = if mode.has_sql() {
         "BodyError<()>"
@@ -805,7 +812,12 @@ fn emit_procedures(
         out.push_str(GENERATED_ALLOW);
         write!(
             out,
-            "fn proc{id}(_state:&mut Globals,_budget:&mut native::ControlBudget{context}"
+            "fn proc{id}(_state:&mut Globals,_budget:&mut {}{context}",
+            if mode == Mode::BorrowedService {
+                "dyn native::service::BorrowedContext"
+            } else {
+                "native::ControlBudget"
+            }
         )
         .unwrap();
         for (i, name) in proc.parameters.iter().enumerate() {
@@ -869,7 +881,20 @@ fn emit_procedures(
 }
 
 pub(crate) fn emit_service(program: &Program, exports: &[&str]) -> Result<String, Diagnostic> {
-    if program.procedures.iter().any(|p| p.external)
+    emit_service_profile(program, exports, false)
+}
+pub(crate) fn emit_borrowed_service(
+    program: &Program,
+    exports: &[&str],
+) -> Result<String, Diagnostic> {
+    emit_service_profile(program, exports, true)
+}
+fn emit_service_profile(
+    program: &Program,
+    exports: &[&str],
+    borrowed: bool,
+) -> Result<String, Diagnostic> {
+    if (!borrowed && program.procedures.iter().any(|p| p.external))
         || !program.body.is_empty()
         || !program.files.is_empty()
         || !crate::sql::instructions(program).is_empty()
@@ -885,6 +910,9 @@ pub(crate) fn emit_service(program: &Program, exports: &[&str]) -> Result<String
             "Select 1-32 service procedures explicitly",
         ));
     }
+    if borrowed {
+        reject_service_cycles(program)?;
+    }
     let mut selected = Vec::new();
     for name in exports {
         let name = crate::normalize(name)
@@ -893,7 +921,7 @@ pub(crate) fn emit_service(program: &Program, exports: &[&str]) -> Result<String
             .procedures
             .iter()
             .enumerate()
-            .find(|(_, p)| p.name == name)
+            .find(|(_, p)| p.name == name && !p.external)
             .ok_or_else(|| crate::fail(Span::START, "Unknown service export"))?;
         if selected.contains(&id) {
             return Err(crate::fail(proc.span, "Duplicate service export"));
@@ -911,13 +939,19 @@ pub(crate) fn emit_service(program: &Program, exports: &[&str]) -> Result<String
         .iter()
         .map(|(n, s)| (n.clone(), s.kind))
         .collect::<BTreeMap<_, _>>();
+    let service_trait = if borrowed {
+        "BorrowedService"
+    } else {
+        "NativeService"
+    };
     let mut out = String::from(
-        "// Generated RPG local service: direct native procedure bodies, no AST execution.\nuse l400_rpg_frontend::{native,Diagnostic};\nuse native::service::{NativeService,Signature,Parameter,Passing,Invocation,Transfer};\nstruct Globals {\n",
+        "// Generated RPG local service: direct native procedure bodies, no AST execution.\nuse l400_rpg_frontend::{native,Diagnostic};\n",
     );
+    writeln!(out,"use native::service::{{{service_trait},Signature,Parameter,Passing,Invocation,Transfer}};\nstruct Globals {{").unwrap();
     for (i, s) in program.symbols.values().enumerate() {
         writeln!(out, "g{i}:native::Var<{}>,", rust_type(s.kind)).unwrap();
     }
-    out.push_str("}\npub struct Service { globals:Globals }\nimpl NativeService for Service {\nfn create()->Result<Self,Diagnostic>{Ok(Self{globals:Globals{\n");
+    writeln!(out,"}}\npub struct Service {{ globals:Globals }}\nimpl {service_trait} for Service {{\nfn create()->Result<Self,Diagnostic>{{Ok(Self{{globals:Globals{{").unwrap();
     for (i, s) in program.symbols.values().enumerate() {
         writeln!(out, "g{i}:native::Var::new({}),", literal(&s.initial)).unwrap();
     }
@@ -943,8 +977,31 @@ pub(crate) fn emit_service(program: &Program, exports: &[&str]) -> Result<String
         .unwrap();
     }
     out.push_str("]}\n");
+    if borrowed {
+        writeln!(
+            out,
+            "fn imports()->Vec<Signature>{{vec![{}]}}",
+            program
+                .procedures
+                .iter()
+                .filter(|p| p.external)
+                .map(signature_expr)
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+        .unwrap();
+    }
     out.push_str(GENERATED_ALLOW);
-    out.push_str("fn invoke(&mut self,expected:&Signature,inputs:&[&str],limits:l400_rpg_frontend::ExecutionLimits)->Result<Transfer,Diagnostic>{\nlet signatures=Self::signatures();\nlet index=signatures.iter().position(|s|s==expected).ok_or_else(||Diagnostic{line:1,column:1,message:\"Service signature mismatch\".into()})?;\nlet mut frame=Invocation::new(&signatures[index],expected,inputs)?;\nlet mut _budget=native::ControlBudget::new(limits)?;\nlet _state=&mut self.globals;\nmatch index {\n");
+    if borrowed {
+        out.push_str("fn invoke_shared(&mut self,expected:&Signature,inputs:&[&str],_budget:&mut dyn native::service::BorrowedContext)");
+    } else {
+        out.push_str("fn invoke(&mut self,expected:&Signature,inputs:&[&str],limits:l400_rpg_frontend::ExecutionLimits)");
+    }
+    out.push_str("->Result<Transfer,Diagnostic>{\nlet signatures=Self::signatures();\nlet index=signatures.iter().position(|s|s==expected).ok_or_else(||Diagnostic{line:1,column:1,message:\"Service signature mismatch\".into()})?;\nlet mut frame=Invocation::new(&signatures[index],expected,inputs)?;\n");
+    if !borrowed {
+        out.push_str("let mut _budget=native::ControlBudget::new(limits)?;\n");
+    }
+    out.push_str("let _state=&mut self.globals;\nmatch index {\n");
     for (index, id) in selected.iter().enumerate() {
         let p = &program.procedures[*id];
         writeln!(out, "{index}=>{{").unwrap();
@@ -959,7 +1016,8 @@ pub(crate) fn emit_service(program: &Program, exports: &[&str]) -> Result<String
         writeln!(out, "_budget.enter({})?;", site(p.span)).unwrap();
         writeln!(
             out,
-            "let result=proc{id}(_state,&mut _budget{});\n_budget.leave();\n{}result?;",
+            "let result=proc{id}(_state,{}{});\n_budget.leave();\n{}result?;",
+            if borrowed { "_budget" } else { "&mut _budget" },
             (0..p.parameters.len())
                 .map(|i| format!(",arg{i}.clone()"))
                 .collect::<String>(),
@@ -991,7 +1049,17 @@ pub(crate) fn emit_service(program: &Program, exports: &[&str]) -> Result<String
         .unwrap();
     }
     out.push_str("_=>unreachable!(),\n}\n}\n}\n");
-    emit_procedures(&mut out, program, &globals, &types, Mode::Ordinary);
+    emit_procedures(
+        &mut out,
+        program,
+        &globals,
+        &types,
+        if borrowed {
+            Mode::BorrowedService
+        } else {
+            Mode::Ordinary
+        },
+    );
     Ok(out)
 }
 fn service_text(value: &str, t: Type) -> String {
@@ -1002,4 +1070,90 @@ fn service_text(value: &str, t: Type) -> String {
             format!("native::service::decimal_text({value},{})?", kind(t))
         }
     }
+}
+
+fn reject_service_cycles(program: &Program) -> Result<(), Diagnostic> {
+    fn expr(e: &Expr, calls: &mut Vec<String>) {
+        match &e.kind {
+            ExprKind::Call { name, args } => {
+                calls.push(name.clone());
+                for a in args {
+                    expr(a, calls);
+                }
+            }
+            ExprKind::Unary(_, a) => expr(a, calls),
+            ExprKind::Binary(_, a, b) => {
+                expr(a, calls);
+                expr(b, calls);
+            }
+            _ => {}
+        }
+    }
+    fn body(statements: &[Statement], calls: &mut Vec<String>) {
+        for s in statements {
+            match s {
+                Statement::Loop {
+                    condition, body: b, ..
+                } => {
+                    expr(condition, calls);
+                    body(b, calls);
+                }
+                Statement::If { condition, yes, no } => {
+                    expr(condition, calls);
+                    body(yes, calls);
+                    body(no, calls);
+                }
+                Statement::Call { name, args, .. } => {
+                    calls.push(name.clone());
+                    for a in args {
+                        expr(a, calls);
+                    }
+                }
+                Statement::Return { value: Some(e), .. } | Statement::Assign { value: e, .. } => {
+                    expr(e, calls)
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut edges = BTreeMap::new();
+    for p in program.procedures.iter().filter(|p| !p.external) {
+        let mut calls = Vec::new();
+        body(&p.body, &mut calls);
+        edges.insert(p.name.clone(), calls);
+    }
+    fn visit(
+        name: &str,
+        edges: &BTreeMap<String, Vec<String>>,
+        active: &mut Vec<String>,
+        done: &mut Vec<String>,
+    ) -> bool {
+        if active.iter().any(|n| n == name) {
+            return false;
+        }
+        if done.iter().any(|n| n == name) {
+            return true;
+        }
+        active.push(name.into());
+        if let Some(calls) = edges.get(name) {
+            for n in calls {
+                if !visit(n, edges, active, done) {
+                    return false;
+                }
+            }
+        }
+        active.pop();
+        done.push(name.into());
+        true
+    }
+    let mut done = Vec::new();
+    for name in edges.keys() {
+        if !visit(name, &edges, &mut Vec::new(), &mut done) {
+            return Err(crate::fail(
+                Span::START,
+                "Borrowed service local procedure cycles are unsupported",
+            ));
+        }
+    }
+    Ok(())
 }

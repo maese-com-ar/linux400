@@ -21,6 +21,7 @@ mod response_c;
 mod runtime;
 mod rust_backend;
 pub mod service_client;
+pub mod service_producer;
 pub mod sql;
 pub mod validation;
 pub mod xref;
@@ -284,9 +285,13 @@ impl Program {
     pub fn emit_rust_module(&self) -> Result<String, Diagnostic> {
         rust_backend::emit(self)
     }
+    /// Explicit borrowed-imports-v1 producer, without external prototypes.
+    /// For DCL-PR use service_producer::BorrowedProgram's separate parser profile.
+    pub fn emit_borrowed_service_module(&self, exports: &[&str]) -> Result<String, Diagnostic> {
+        rust_backend::emit_borrowed_service(self, exports)
+    }
     /// Emit explicit native procedure exports with private resident globals.
-    /// Reference formals use independent value-result snapshots at this local
-    /// boundary; this is not a general RPG/ILE reference ABI or a program entry.
+    /// Reference formals are independent value-result snapshots, not an ILE ABI.
     pub fn emit_service_module(&self, exports: &[&str]) -> Result<String, Diagnostic> {
         rust_backend::emit_service(self, exports)
     }

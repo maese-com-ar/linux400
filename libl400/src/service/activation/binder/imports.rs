@@ -141,6 +141,7 @@ struct Budget {
     calls: u32,
     depth: usize,
     stack: Vec<usize>,
+    local_depth: usize,
     rejected: bool,
 }
 impl Budget {
@@ -156,6 +157,7 @@ impl Budget {
             calls: l.calls,
             depth: l.depth,
             stack: vec![],
+            local_depth: 0,
             rejected: false,
         })
     }
@@ -177,7 +179,10 @@ impl Budget {
     }
     fn enter(&mut self, node: usize) -> Result<(), Error> {
         self.check()?;
-        if self.calls == 0 || self.stack.len() >= self.depth || self.stack.contains(&node) {
+        if self.calls == 0
+            || self.stack.len() + self.local_depth >= self.depth
+            || self.stack.contains(&node)
+        {
             self.rejected = true;
             return Err(invalid("Shared calls/depth/reentry rejected"));
         }
@@ -380,15 +385,18 @@ impl<'g, S> Graph<'g, S> {
                     else {
                         return Err("Borrowed entry required".into());
                     };
-                    let outcome = entry(
-                        &mut resident.state,
-                        &mut args,
-                        &mut Context {
-                            graph: self,
-                            budget,
-                            node,
-                        },
-                    );
+                    let mut context = Context {
+                        graph: self,
+                        budget,
+                        node,
+                        local_frames: 0,
+                    };
+                    let outcome = entry(&mut resident.state, &mut args, &mut context);
+                    // A producer cannot leak depth or refund an ancestor's frames.
+                    if context.local_frames != 0 {
+                        context.budget.rejected = true;
+                        context.budget.local_depth -= context.local_frames;
+                    }
                     self.check().map_err(|e| e.to_string())?;
                     budget.check().map_err(|e| e.to_string())?;
                     let reply = args.reply(outcome?).map_err(|e| e.to_string())?;
@@ -443,8 +451,30 @@ pub struct Context<'a, 'g, S> {
     graph: &'a Graph<'g, S>,
     budget: &'a mut Budget,
     node: usize,
+    local_frames: usize,
 }
 impl<S> Context<'_, '_, S> {
+    /// Local producer call frames share the same maximum as service graph frames.
+    /// Leave may release only frames entered by this entry, never its ancestors.
+    pub fn enter_local(&mut self) -> Result<(), String> {
+        self.budget.check().map_err(|e| e.to_string())?;
+        if self.budget.stack.len() + self.budget.local_depth >= self.budget.depth {
+            self.budget.rejected = true;
+            return Err("Shared local/service depth exhausted".into());
+        }
+        self.budget.local_depth += 1;
+        self.local_frames += 1;
+        Ok(())
+    }
+    pub fn leave_local(&mut self) {
+        if self.local_frames == 0 {
+            self.budget.rejected = true;
+        } else {
+            self.local_frames -= 1;
+            self.budget.local_depth -= 1;
+        }
+    }
+
     pub fn work(&mut self, units: u64) -> Result<(), String> {
         self.budget.work(units).map_err(|e| e.to_string())
     }

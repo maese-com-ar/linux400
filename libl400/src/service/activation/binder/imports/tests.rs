@@ -554,3 +554,29 @@ fn typed_profile_versions_formals_locks_and_output_capacity_fail_explicitly() {
     let states = s.binder.close(&o, &j).unwrap();
     assert_eq!(states.iter().find(|s| s.role == "LEAF").unwrap().entries, 3);
 }
+
+#[test]
+fn local_frames_cannot_refund_ancestors_or_escape_normal_entry() {
+    fn leak(
+        state: &mut Counter,
+        args: &mut Arguments<'_>,
+        context: &mut Context<'_, '_, Counter>,
+    ) -> Result<Option<String>, String> {
+        state.entries += 1;
+        context.enter_local()?;
+        args.set(1, "99".into())?;
+        Ok(Some("99".into()))
+    }
+    fn underflow(
+        state: &mut Counter,
+        args: &mut Arguments<'_>,
+        context: &mut Context<'_, '_, Counter>,
+    ) -> Result<Option<String>, String> {
+        state.entries += 1;
+        context.leave_local();
+        args.set(1, "99".into())?;
+        Ok(Some("99".into()))
+    }
+    caught_rejection(leak);
+    caught_rejection(underflow);
+}

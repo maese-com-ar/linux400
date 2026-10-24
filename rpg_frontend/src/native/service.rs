@@ -2,7 +2,9 @@
 //! The binder owns residence/authority. No discovery, loading or authentication.
 use super::*;
 use crate::ExecutionLimits;
+mod borrowed;
 mod client;
+pub use borrowed::{BorrowedContext, BorrowedService, ErasedBorrowedService};
 pub use client::{Accepted, ClientFrame, Dispatcher, NativeClient};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

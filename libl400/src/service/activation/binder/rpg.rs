@@ -1,5 +1,6 @@
 //! Linked native RPG procedure adapter for the local static binder A3/E2.
 //! No automatic loader, object publication or installed program entry.
+pub mod borrowed;
 pub mod directory;
 use super::*;
 use l400_rpg_frontend::{
