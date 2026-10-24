@@ -103,6 +103,7 @@ impl MainMenu {
                 ("4", "Work with spooled files", "WRKSPLF"),
                 ("5", "Message queue inquiries", "DSPMSG"),
                 ("6", "Work with synthetic writers", "WRKWTR"),
+                ("7", "Work with job queue dispatch", "WRKJOBQ"),
                 ("90", "Power down system", "PWRDWNSYS"),
             ],
             "FILES" | "CMDOBJ" => vec![
@@ -181,6 +182,7 @@ impl MainMenu {
             "WRKLIB" => ScreenResult::goto(ScreenId::WrkLib),
             "WRKOBJ" => ScreenResult::goto(ScreenId::ObjectBrowser),
             "WRKACTJOB" => ScreenResult::goto(ScreenId::WorkManagement),
+            "WRKJOBQ" => ScreenResult::goto(ScreenId::WrkJobQueue),
             "DSPDTAQ" => ScreenResult::with_data(ScreenId::DataQueueViewer, command),
             "DSPPFM" => ScreenResult::goto(ScreenId::DspPfm),
             "CMD" => ScreenResult::goto(ScreenId::CommandLine),
@@ -312,6 +314,21 @@ impl Default for MainMenu {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn system_menu_opens_queue_dispatch_without_executing_it() {
+        let root = tempfile::tempdir().unwrap();
+        let session =
+            SessionContext::with_runtime(700100, root.path().join("never-connected.sock"));
+        let menu = MainMenu::command_menu("CMDSYS", session);
+        assert!(
+            menu.menu_items()
+                .contains(&("7", "Work with job queue dispatch", "WRKJOBQ"))
+        );
+        assert_eq!(
+            menu.route_command("WRKJOBQ").next,
+            Some(ScreenId::WrkJobQueue)
+        );
+    }
     use super::*;
     fn key(code: KeyCode) -> KeyEvent {
         KeyEvent::from(code)

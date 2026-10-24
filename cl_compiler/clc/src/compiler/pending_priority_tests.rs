@@ -2,7 +2,7 @@
 //! This deliberately does not link libl400 or start a runtime/service/job.
 use super::{generate_c_backend, parse_file};
 
-fn run(source: &str, configured: bool, rejected: bool) -> (bool, String) {
+pub(super) fn run(source: &str, configured: bool, rejected: bool) -> (bool, String) {
     let directory = tempfile::tempdir().unwrap();
     let code = generate_c_backend("pending-priority.clp", &parse_file(source).unwrap()).replace(
         "int main(int argc, char** argv) {",

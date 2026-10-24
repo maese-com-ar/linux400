@@ -1,3 +1,16 @@
+## D05CT — consola operativa de JOBQ,24/10/2026
+
+[D05CT](../architecture/D05CT-job-queue-dispatch-console.md) conecta WRKJOBQ y GO CMDSYS7 a consulta tipada,
+confirmación de hold/release y edición del cupo existente. OBJID opcional en
+controles protege la cola revisada; metadata89, scheduler16/ABI/wire intactos.
+Conserva jobs/políticas, no detiene activos, no reenvía controles inciertos y
+rechaza cola reemplazada. Componentes reales en proceso y CL/C con transporte
+sintético; falta aceptación de CMD89/sesión/roles/terminal/jobs instalados.
+PASS35Rust/25nuevos,Clippy/formato; F09/cinco archivos/equivalentes intactos,
+sin servicios/instalación/activación.
+Recursos físicos/pools, Db2, integración y PTF operacional siguen incompletos;
+musl cerrado, SLS/TIMI excluidos y features futuros diferidos.
+
 ## D05CS — prioridad de despacho de jobs pendientes,24/10/2026
 
 [D05CS](../architecture/D05CS-pending-dispatch-priority.md) completa CHGJOB JOB(número) JOBPTY(1..99) para envíos

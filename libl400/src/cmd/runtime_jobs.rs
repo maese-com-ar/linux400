@@ -44,6 +44,14 @@ const QUEUE: CommandParameter = CommandParameter {
     default: "QBATCH",
 };
 const JOBQ: &[CommandParameter] = &[QUEUE];
+const QUEUE_ID: CommandParameter = CommandParameter {
+    name: "OBJID",
+    type_: "CHAR",
+    required: false,
+    values: "optional reviewed current JOBQ catalog identity; quote exact case; mismatch rejects before effect",
+    default: "",
+};
+const CONTROL_QUEUE: &[CommandParameter] = &[QUEUE, QUEUE_ID];
 const MAXIMUM: CommandParameter = CommandParameter {
     name: "MAXACT",
     type_: "DEC",
@@ -59,7 +67,7 @@ const SBS: CommandParameter = CommandParameter {
     default: "",
 };
 const SUBSYSTEM: &[CommandParameter] = &[SBS];
-const CHANGE_QUEUE: &[CommandParameter] = &[QUEUE, MAXIMUM];
+const CHANGE_QUEUE: &[CommandParameter] = &[QUEUE, MAXIMUM, QUEUE_ID];
 const CHANGE_SUBSYSTEM: &[CommandParameter] = &[SBS, MAXIMUM];
 const END: &[CommandParameter] = &[
     NUMBER,
@@ -107,13 +115,13 @@ pub(super) const HLDJOBQ: CommandMetadata = CommandMetadata {
     name: "HLDJOBQ",
     text: "Hold durable queue dispatch; existing jobs retain their lifecycle",
     authority: "current JOBQ *ALL",
-    parameters: JOBQ,
+    parameters: CONTROL_QUEUE,
 };
 pub(super) const RLSJOBQ: CommandMetadata = CommandMetadata {
     name: "RLSJOBQ",
     text: "Release durable queue dispatch",
     authority: "current JOBQ *ALL",
-    parameters: JOBQ,
+    parameters: CONTROL_QUEUE,
 };
 pub(super) const CHGJOBQ: CommandMetadata = CommandMetadata {
     name: "CHGJOBQ",
@@ -226,6 +234,26 @@ pub fn runtime_command_examples(name: &str) -> &'static [&'static str] {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn queue_controls_share_optional_reviewed_identity_without_changing_defaults() {
+        for name in ["HLDJOBQ", "RLSJOBQ", "CHGJOBQ"] {
+            let metadata = super::runtime_command_metadata(name).unwrap();
+            let identity = metadata
+                .parameters
+                .iter()
+                .find(|p| p.name == "OBJID")
+                .unwrap();
+            assert!(!identity.required && identity.default.is_empty());
+            assert_eq!(metadata.parameters[0].default, "QBATCH");
+        }
+        assert_eq!(
+            super::runtime_command_metadata("WRKJOBQ")
+                .unwrap()
+                .parameters
+                .len(),
+            1
+        );
+    }
     #[test]
     fn pending_priority_command_uses_the_shared_scheduler_contract() {
         let metadata = super::runtime_command_metadata("CHGJOB")

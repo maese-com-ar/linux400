@@ -537,6 +537,7 @@ impl CommandLine {
             "WRKACTJOB" | "WRKUSRJOB" => {
                 Some(ScreenResult::with_data(ScreenId::WorkManagement, command))
             }
+            "WRKJOBQ" => Some(ScreenResult::with_data(ScreenId::WrkJobQueue, command)),
             "WRKLIB" => Some(ScreenResult::goto(ScreenId::WrkLib)),
             "WRKOBJ" => Some(ScreenResult::goto(ScreenId::ObjectBrowser)),
             "WRKUSRPRF" => Some(ScreenResult::goto(ScreenId::UserProfiles)),
@@ -1303,6 +1304,19 @@ mod tests {
                 field.name
             );
         }
+    }
+
+    #[test]
+    fn job_queue_command_has_an_interactive_operator_route() {
+        let root = tempfile::tempdir().unwrap();
+        let session =
+            SessionContext::with_runtime(700100, root.path().join("never-connected.sock"));
+        let mut screen = CommandLine::with_session(session);
+        let route = screen
+            .route_interactive_command("WRKJOBQ JOBQ(QBATCH)")
+            .unwrap();
+        assert_eq!(route.next, Some(ScreenId::WrkJobQueue));
+        assert_eq!(route.data.as_deref(), Some("WRKJOBQ JOBQ(QBATCH)"));
     }
 
     #[test]

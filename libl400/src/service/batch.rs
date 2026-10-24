@@ -56,8 +56,9 @@ fn command_parameters(command: &str) -> &'static [&'static str] {
             "CMD", "JOB", "JOBQ", "JOBPTY", "JOBD", "RTGDTA", "AT", "TIMEZONE", "FOLD", "MISSED",
             "GRACE", "REPEAT", "COUNT", "WINDOW",
         ],
-        "WRKJOBQ" | "HLDJOBQ" | "RLSJOBQ" => &["JOBQ"],
-        "CHGJOBQ" => &["JOBQ", "MAXACT"],
+        "WRKJOBQ" => &["JOBQ"],
+        "HLDJOBQ" | "RLSJOBQ" => &["JOBQ", "OBJID"],
+        "CHGJOBQ" => &["JOBQ", "MAXACT", "OBJID"],
         "STRSBS" | "ENDSBS" => &["SBS"],
         "CHGSBSD" => &["SBS", "MAXACT"],
         "WRKACTJOB" => &[],
@@ -736,15 +737,33 @@ impl Manager {
                 } else {
                     settings.held = command == "HLDJOBQ";
                 }
-                store.configure_queue(queue, settings.clone())?;
+                if let Some(reviewed) = fields.get("OBJID") {
+                    let change = if command == "CHGJOBQ" {
+                        crate::scheduler::queue_control::QueueChange::MaxActive(settings.max_active)
+                    } else {
+                        crate::scheduler::queue_control::QueueChange::Hold(settings.held)
+                    };
+                    settings = store.change_reviewed_queue(queue, reviewed, change)?;
+                } else {
+                    // Existing non-reviewed CL/CLI requests keep their contract.
+                    store.configure_queue(queue, settings.clone())?;
+                }
             }
-            return Ok(Response::status(
-                "CPF0000",
-                format!(
-                    "{queue} subsystem={} held={} max_active={}",
-                    settings.subsystem, settings.held, settings.max_active
-                ),
-            ));
+            let tables = if command == "WRKJOBQ" {
+                vec![super::JobQueueView::from_snapshot(store.snapshot()?, queue)?.table()?]
+            } else {
+                vec![]
+            };
+            return Ok(Response {
+                tables,
+                ..Response::status(
+                    "CPF0000",
+                    format!(
+                        "{queue} subsystem={} held={} max_active={}",
+                        settings.subsystem, settings.held, settings.max_active
+                    ),
+                )
+            });
         }
         if matches!(command.as_str(), "STRSBS" | "ENDSBS" | "CHGSBSD") {
             let subsystem_name = fields
@@ -1684,6 +1703,20 @@ mod execution_lifecycle_tests;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn queue_control_keywords_match_current_shared_runtime_metadata() {
+        for command in ["WRKJOBQ", "HLDJOBQ", "RLSJOBQ", "CHGJOBQ"] {
+            let metadata = crate::cmd::runtime_command_metadata(command).unwrap();
+            assert_eq!(
+                super::command_parameters(command),
+                metadata
+                    .parameters
+                    .iter()
+                    .map(|p| p.name)
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
     #[test]
     fn pending_priority_dispatch_has_only_explicit_job_and_priority_keywords() {
         assert!(super::Manager::handles("CHGJOB"));

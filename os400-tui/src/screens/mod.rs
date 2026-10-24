@@ -30,6 +30,7 @@ pub mod work_mgmt;
 pub mod writer_config;
 pub mod writers;
 pub mod wrk_job;
+pub mod wrk_jobq;
 pub mod wrk_lib;
 pub mod wrk_mbr_pdm;
 pub mod wrk_sysval;
@@ -65,6 +66,7 @@ pub enum ScreenId {
     PowerDown,
     WorkManagement,
     WrkJob,
+    WrkJobQueue,
     WrkLib,
     ObjectBrowser,
     DataQueueViewer,

@@ -9,6 +9,8 @@ mod numeric;
 mod parameters;
 #[cfg(test)]
 mod pending_priority_tests;
+#[cfg(test)]
+mod queue_control_tests;
 use crate::ast::{Parameter, RelationalOperator, Value};
 use crate::parser::parse_file;
 use std::collections::BTreeSet;

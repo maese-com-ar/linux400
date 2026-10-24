@@ -10,6 +10,7 @@ pub mod dispatch_priority;
 pub mod execution;
 pub mod priority;
 mod process_observation;
+pub mod queue_control;
 pub use process_observation::ProcessSample;
 
 use serde::{Deserialize, Serialize};
