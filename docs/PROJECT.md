@@ -1,3 +1,14 @@
+## D07DQ — loader C local en proceso, 24/10/2026
+
+[Contrato y frontera](architecture/D07DQ-local-c-image-loader.md) añade carga real de imágenes C propias freestanding,
+con recibo revisado por el host, integridad y firmas completas, estado privado
+por job/versión, disposición y descarga explícitas. A3/E2 existentes; no autentica
+por hash ni carga recibos externos automáticamente. Rechaza dependencias/imports,
+init/fini, TLS, IFUNC y relocaciones dinámicas.69 pruebas únicas PASS en fixtures
+propios; no equivale a aceptación instalada. Loader COBOL/RPG y conexión de
+imagen con comandos/catálogo/BNDDIR siguen como código pendiente; no hay dispatcher
+alternativo ni ejecución de F09/Worker/CALL. Otros bloqueos y futuros sin cambios.
+
 ## D07DP — paquetes SRVPGM COBOL/RPG y BNDDIR local, 24/10/2026
 
 [Contrato y límites](architecture/D07DP-language-service-packages-bnddir.md) completa los modos de construcción de servicios COBOL

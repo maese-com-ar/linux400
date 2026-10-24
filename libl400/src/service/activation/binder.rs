@@ -1,7 +1,9 @@
-//! Static, host-registered procedure binding over A3/E2 residence.
-//! The bounded artifact is data, never dlopen/ELF execution or authentication.
+//! Host-registered procedure binding over A3/E2 residence.
+//! Bounded artifacts are data; binder::image separately admits approved own C
+//! images in process. No automatic native loading or authentication.
 pub mod c;
 pub mod cobol;
+pub mod image;
 pub mod rpg;
 use super::{Binding, Error, Image, JobHandle, MAX_COPY_OUT, Manager, Owner, Version};
 use serde::{Deserialize, Serialize};
@@ -251,9 +253,7 @@ impl Artifact {
             || bytes.len() > crate::compiler::MAX_NATIVE_MODULE
             || &bytes[..12] != MAGIC
         {
-            return Err(invalid(
-                "Static artifact framing; ELF/dynamic load unsupported",
-            ));
+            return Err(invalid("Bounded artifact framing; raw ELF unsupported"));
         }
         let n = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
         if n == 0 || n > MAX_HEADER || n >= bytes.len() - 16 {
@@ -382,8 +382,9 @@ pub struct LinkedExport<S> {
     pub contract: Export,
     pub entry: Entry<S>,
 }
-/// Host-owned immutable registrations. Function pointers are already linked;
-/// descriptor/payload association is an explicit trusted build assertion.
+/// Host-owned immutable registrations. Function pointers are already resolved
+/// by the trusted host (static or explicitly approved own image); descriptor/
+/// payload association is an explicit trusted build assertion.
 pub struct Registry<S> {
     descriptor: Descriptor,
     payload: Vec<u8>,

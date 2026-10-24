@@ -11,6 +11,7 @@ use std::{
 const MAGIC: &[u8; 9] = b"L400SRVC1";
 const MAGIC2: &[u8; 9] = b"L400SRVC2";
 const MAX_RECIPE: usize = 128 * 1024;
+pub mod image;
 mod languages;
 pub use languages::{
     CobolBindings, CobolExport, CobolPlan, RpgBindings, RpgPlan, RpgTools, compile_cobol,
@@ -203,6 +204,7 @@ pub fn compile_c(
     let capture = private.join("service-input.c");
     fs::write(&capture, &source)?;
     let mut header = String::from("#include <stdint.h>\n#include \"l400_service_v1.h\"\n");
+    header.push_str(include_str!("../../include/l400_service_image_v1.h"));
     for e in &descriptor.exports {
         header.push_str(&format!(
             "uint32_t {}(void *, const l400_service_call_v1 *);\n",
