@@ -18,6 +18,13 @@ que ya fue desarrollado esta noche.
 
 ## Actualización D07DH: propuesta ABI de servicios y fix del descriptor CL
 
+Cierre posterior de opciones en el mismo documento: A1/A2/A3 y E1/E2/E3,
+recomendación **A3 + E2 no adoptada**, con efectos de revocación, aislamiento,
+estado y reclamación explícitos. La revisión de frentes independientes no
+identificó otro circuito con contrato suficiente para cerrarlo bajo las exclusiones
+actuales; la matriz indica fuentes, SDK, políticas o laboratorio faltantes.
+No se añade código, otro modelo aislado o una nueva calificación por este cierre.
+
 [D07DH](../architecture/D07DH-local-service-abi-proposal.md) separa el enlace
 estático y puente de buffers ya existentes de exports de procedimientos, firmas,
 referencias vivas y activación aún ausentes. Propone etapas finitas y decisiones

@@ -171,6 +171,106 @@ finitos y nombres de structs internos. No se pide un permiso nuevo por cada una.
 Una versión inicial acotada es un hito parcial; eliminar referencia general o
 activación del objetivo original para declararlo completo sí cambiaría el alcance.
 
+## Opciones concretas de autoridad y revocación
+
+Cierre de revisión 24/10/2026. **Ninguna opción está seleccionada por el usuario
+ni implementada.** La recomendación no otorga permiso para alterar la política.
+La autoridad aquí es la existente sobre objetos/bibliotecas y el contexto del
+job, no una nueva lista de grants por export.
+
+| Opción | Efecto funcional y de seguridad | Costo y riesgo |
+| --- | --- | --- |
+| A1 — comprobar sólo al enlazar/construir el caller | Se conserva una dependencia autorizada al construir; las llamadas posteriores dependen de la autoridad del *PGM. Revocar el *SRVPGM no invalida los bytes ya incorporados | Se parece al binding estático actual de módulos, pero no sirve para prometer revocación operativa del servicio; un usuario podría seguir usando el caller previamente creado |
+| A2 — comprobar al crear la activación | Cada activación fija identidad/versión y autoridad inicial. Revocación impide activaciones nuevas, mientras las ya existentes pueden seguir invocando | Menos comprobaciones; una activación larga prolonga el acceso. Requiere política explícita de caducidad/reclamación; no se inventa terminación forzada |
+| **A3 — comprobar cada entrada y antes de copy-out (recomendada)** | Se exige contexto actual y autoridad sobre el mismo objeto/versión fijados. Revocación bloquea nuevas llamadas; si ocurre durante una llamada, la comprobación final impide entregar sus buffers de salida | Más comprobaciones y posible rechazo tardío. No interrumpe código nativo ya en ejecución ni revierte efectos globales/DB/archivos. La salida ya observada o los efectos previos no se recuperan con ese check |
+
+A3 es coherente con las revalidaciones del catálogo y D07DE: job/UID/perfil fijados,
+NSS vigente sin adoptar una identidad nueva, referencia/ID/bytes revisados y
+rechazo de sustituciones. La ejecución/validación de tipos sigue en el callee;
+las comprobaciones de autoridad no son sandbox de C ni validación de punteros.
+En llamadas anidadas se revisa la entrada al servicio invocado, sin heredar una
+concesión indefinida de otro servicio. No se propone una autoridad nueva por método.
+
+La política de versión propuesta con A3 es **fijar, no adoptar**: si el objeto se
+reemplaza o cambia de ID/contenido, la activación anterior falla en la siguiente
+frontera; una nueva versión exige binding/activación explícitos. No hot reload,
+fallback o migración de estado silenciosos. El mecanismo concreto de verificación
+y caché de bytes todavía debe desarrollarse; nunca se usará una caché de grants
+para omitir la revisión actual. No se promete revocación instantánea dentro de
+instrucciones nativas ni se añaden señales/controles de procesos.
+
+## Opciones concretas de estado y activación
+
+Los locales de una función y el estado persistente de un servicio son distintos.
+Los locales/préstamos temporales terminan con la llamada en todas las opciones.
+Las siguientes alternativas deciden el estado **gestionado del servicio**; no
+prometen reiniciar globals/static ocultos de un proveedor C/GnuCOBOL arbitrario.
+
+| Opción | Efecto funcional y de seguridad | Costo y riesgo |
+| --- | --- | --- |
+| E1 — estado nuevo por invocación | Cada llamada crea estado gestionado nuevo; un contador vuelve al valor inicial. Reduce estado compartido y se parece al puente RPG C actual | Útil para un perfil inicial sin estado, pero no completa el requisito original de activación/reutilización. No se lo acepta como equivalente a una activación persistente |
+| **E2 — activación privada por job y versión (recomendada para el objetivo)** | Llamadas del mismo job a la misma imagen fijada comparten estado del servicio; otro job tiene otra instancia. Identidad y versión forman parte de su ownership | Coherente con Session/QTEMP/conexión SQL por job. Requiere un verdadero dueño/residencia del estado, límites y coordinación de llamadas; el proceso CALL efímero actual no lo implementa por sí solo |
+| E3 — grupos de activación nombrados dentro de cada job | Un caller selecciona explícitamente grupos distintos; dentro del mismo job pueden coexistir estados separados del mismo servicio | Más control y mayor complejidad: nombres, reentrada, referencias compartidas y reclamación por grupo. No se agregan comandos o semántica IBM de reclamación por inferencia |
+
+**Recomendación conjunta: A3 + E2**, como diseño a confirmar. E2 aislaría por
+SessionId/identidad de job y objeto/versión fijados, nunca por UID solo ni mediante
+un singleton compartido entre jobs. Dos exports de la misma instancia compartirían
+su estado gestionado. Una instancia de otra versión o de otro job no se reutiliza.
+No hay persistencia de esa activación a través de reboot o recovery por esta
+recomendación. Datos persistentes siguen perteneciendo a sus contratos separados.
+
+E2 necesita decidir/desarrollar serialización o rechazo de concurrencia y reentrada
+antes de exponer referencias vivas. Reclamación sólo con llamadas y préstamos
+terminados; un recurso aún usado debe impedirla, sin unload o terminación forzada.
+El cierre de un job deberá integrar el lifecycle autorizado existente, hoy fuera
+de ejecución por F09. No se añade un daemon, una ruta sin historial o un journal
+alternativo para conservar activaciones. Cerrar una activación no hace commit,
+rollback, reconexión ni adopción de contexto SQL automáticos.
+
+E1 puede ser un hito parcial documentado, pero elegirlo para eliminar del cierre
+la activación general sí reduciría el requisito. A3/E2 no autorizan por sí mismas
+carga dinámica, instalación, ejecución F09, Worker/CALL o cambios de seguridad.
+
+## Revisión de otros frentes e insumo mínimo
+
+Se contrastaron el inventario y los componentes citados a continuación. **No se
+identificó un circuito sustantivo adicional con contrato suficiente para cerrarlo
+bajo las exclusiones actuales.** No es una declaración de producto terminado o
+una prueba de que no exista otra tarea en todo el repositorio. No se crea otro
+wrapper/codec, demostración o variante de pruebas para mantener actividad.
+
+| Frente original revisado | Qué ya está y qué impide cerrar el siguiente flujo | Insumo o decisión que lo destraba |
+| --- | --- | --- |
+| Servicios/ABI/lenguajes | Módulos estáticos, buffers y referencias internas existentes; faltan binder/export de procedimiento y activación. Xref y source_refs ya entregan tipos/modos/prototipos; otra proyección de metadata sin binder repetiría esos componentes | Confirmar política A y E para integración operativa. Especificación formal del export y sus modos puede desarrollarse como ingeniería del binder; no se confunde esa tarea parcial con un nuevo flujo multilenguaje aceptado |
+| DDS condicionado/SFLCTL | D07DG enumera gramática/evaluación/buffers y relación SFL/control no acreditadas; Session/SubfilePlan actuales no las implementan | Secciones oficiales completas autorizadas, con versión/procedencia, para condiciones/continuidad y operaciones SFL. No reintentar403 ni sustituirlas por resultados inventados |
+| RPG fijo tradicional | D07BJ implementa COLUMN1, no D/H/F/I/O/P tradicional ni ciclo/indicadores implícitos | Detalle normativo autorizado y perfil de operaciones/tipos a admitir; el parser existente no acredita las reglas faltantes. No completar por memoria fuentes antes denegadas |
+| Db2 y datos/lenguajes persistentes | D1/23 puertos y orquestación, SQL parametrizado y modelos I/O existentes. Falta driver real y contrato uniforme de registro/atomicidad/migración; otro MemoryIo no los resuelve | Lista única de [insumos Db2](../plan/db2-driver-prerequisites-20261024.md): paquete/SDK exacto, términos, API completa y autorización acotada de preparación/pruebas. El formato tipado y la integración son ingeniería aún pendiente, no algo ya implementado que sólo espera tests |
+| PTF aplicado/revertido | D13D cierra planificación lógica; ptf.rs rechaza apply/remove/check por falta de confianza, inventario y recuperación. No basta otro plan proyectado | Política de confianza y material público verificable de firma, contrato/inventario instalado y migración/reversibilidad definidos; después aceptación de mantenimiento autorizada. No generar claves, aceptar términos ni rodear F09 |
+| Spool/retención/administración | Reportes, routing y cancelación individual existentes; el Store declara que no aplica retención general. La retención de mensajes ya tiene su propio contrato y no equivale a retención de spool | Definir qué salidas/estados son elegibles, umbral de tiempo/cantidad y conservación de recibos/intentos. La ingeniería de plan/aplicación debe proteger salidas activas y evidencia; no importar una política destructiva por analogía con otra cola |
+| Pools/recursos físicos | Árbol, capacidad, membresía y consola con fixtures cerrados; require_physical_backend sigue rechazando el modo operativo | Laboratorio Cloud permitido con backend/enforcement real y alcance autorizado. No quitar el gate, cambiar cgroups o generar otro fixture presentado como control físico |
+| Integración instalada/ISO/full/ARM64 | Entradas/compiladores/transporte por componentes existentes; falta provisión/event loop/lifecycle y aceptación real del conjunto | Resolver la exclusión de ejecución F09 por el mecanismo normal de la plataforma cuando corresponda, más laboratorio Cloud y recursos autorizados. No reemplazar el dispatcher ni migrar a Andrex; la autorización genérica no convierte un ensayo excluido en permitido |
+
+Los umbrales/políticas que afecten datos o autoridad requieren revisión explícita;
+los detalles de parser, generador, validadores y pruebas son trabajo técnico
+posterior. No se pide al usuario diseñar cada struct, ni se atribuye a F09 la
+falta de SDK, fuentes DDS/RPG, driver, formatos o contratos PTF.
+
+### Paquete breve para una consulta agrupada
+
+- Confirmar o corregir **A3 + E2**: revisión por invocación/copy-out y estado de
+  servicio privado por job/versión, sin interrumpir una llamada nativa ni revertir
+  sus efectos ya producidos.
+- Aportar documentación DDS/RPG legible y autorizada y los insumos Db2 de la lista
+  única. La revisión de términos/paquete precede a cualquier software nuevo;
+  no hace falta generar credenciales o dar acceso productivo.
+- Para elegir el siguiente frente operativo, concretar confianza/inventario PTF,
+  reglas de retención de salidas o disponibilidad/alcance de laboratorio Cloud.
+  Mantener mientras tanto las exclusiones instaladas/F09 y físicas vigentes.
+
+Es material para decisión y priorización, no una autorización ya recibida ni una
+solicitud de eludir denegaciones. No se ejecutan nuevas pruebas de producto en
+este cierre documental ni se recontabilizan las ocho del fix CL anterior.
+
 ## Incrementos finitos y aceptación futura
 
 1. Descriptor de exports/imports y compatibilidad: parser canónico, tipos/modos/

@@ -1,5 +1,12 @@
 ## D07DH — propuesta ABI local de servicios y consistencia CL, 24/10/2026
 
+Cierre de opciones: autoridad A1 construcción/A2 activación/A3 por invocación y
+copy-out; estado E1 por llamada/E2 privado por job-versión/E3 grupos nombrados.
+Recomendación técnica **A3 + E2**, aún sin decisión del usuario ni implementación.
+La propuesta incluye efectos/riesgos y la matriz de insumos de otros frentes;
+no se identificó otro circuito sustantivo cerrable con los contratos actuales.
+Este cierre sólo documenta opciones; no repite tests o cambia la política.
+
 [D07DH](architecture/D07DH-local-service-abi-proposal.md) delimita representación, firmas/versiones,
 referencias frente a copy-out, contexto/lifecycle y riesgos de un binder local.
 Reutiliza contratos existentes sin afirmar ABI IBM/ILE o servicios implementados.
