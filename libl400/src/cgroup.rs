@@ -1,4 +1,5 @@
 pub mod limits;
+pub mod pools;
 use crate::runtime::l400_run_dir;
 use std::env;
 use std::path::{Path, PathBuf};
@@ -402,9 +403,20 @@ fn write_cgroup_param(path: &Path, file: &str, value: impl AsRef<str>) -> Result
 }
 
 fn read_cgroup_param(path: &Path, file: &str) -> Result<String, CgroupError> {
+    use std::io::Read;
     let file_path = path.join(file);
-    let content = std::fs::read_to_string(&file_path)?;
-    Ok(content.trim().to_string())
+    let mut content = String::new();
+    std::fs::File::open(file_path)?
+        .take(4097)
+        .read_to_string(&mut content)?;
+    if content.len() > 4096 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "Oversized pool attribute",
+        )
+        .into());
+    }
+    Ok(content)
 }
 
 pub fn is_cgroup_v2_available() -> bool {
@@ -412,6 +424,7 @@ pub fn is_cgroup_v2_available() -> bool {
 }
 
 fn create_slice(name: &str, params: &CgroupParams) -> Result<PathBuf, CgroupError> {
+    pools::PoolPolicy::try_from(params)?;
     let slice_path = l400_root().join(name);
 
     if !slice_path.exists() {
@@ -429,6 +442,11 @@ fn create_slice(name: &str, params: &CgroupParams) -> Result<PathBuf, CgroupErro
 }
 
 pub fn create_l400_slices() -> Result<(), CgroupError> {
+    let interactive = CgroupParams::interactive();
+    let batch = CgroupParams::batch();
+    // Validate the complete proposed profiles before the first directory/write.
+    pools::PoolPolicy::try_from(&interactive)?;
+    pools::PoolPolicy::try_from(&batch)?;
     if !is_cgroup_v2_available() {
         return Err(CgroupError::NotAvailable);
     }
@@ -437,8 +455,8 @@ pub fn create_l400_slices() -> Result<(), CgroupError> {
         std::fs::create_dir_all(l400_root())?;
     }
 
-    create_slice(QINTER_SLICE, &CgroupParams::interactive())?;
-    create_slice(QBATCH_SLICE, &CgroupParams::batch())?;
+    create_slice(QINTER_SLICE, &interactive)?;
+    create_slice(QBATCH_SLICE, &batch)?;
 
     Ok(())
 }
@@ -631,6 +649,7 @@ pub fn get_current_workload() -> Result<WorkloadType, CgroupError> {
 }
 
 pub fn set_cpu_priority(workload: WorkloadType, weight: u64) -> Result<(), CgroupError> {
+    pools::validate_weight(weight)?;
     if !is_cgroup_v2_available() {
         return Err(CgroupError::NotAvailable);
     }
@@ -645,6 +664,7 @@ pub fn set_cpu_priority(workload: WorkloadType, weight: u64) -> Result<(), Cgrou
 }
 
 pub fn set_memory_limit(workload: WorkloadType, high: u64, max: u64) -> Result<(), CgroupError> {
+    pools::validate_memory(high, max)?;
     if !is_cgroup_v2_available() {
         return Err(CgroupError::NotAvailable);
     }
@@ -660,6 +680,14 @@ pub fn set_memory_limit(workload: WorkloadType, high: u64, max: u64) -> Result<(
 }
 
 pub fn get_workload_params(workload: WorkloadType) -> Result<CgroupParams, CgroupError> {
+    Ok(get_workload_pool_readback(workload)?.legacy_params()?)
+}
+
+/// Read local settings only. Does not establish delegation, membership or live
+/// enforcement. Unsupported/malformed attributes never become default values.
+pub fn get_workload_pool_readback(
+    workload: WorkloadType,
+) -> Result<pools::PoolReadback, CgroupError> {
     if !is_cgroup_v2_available() {
         return Err(CgroupError::NotAvailable);
     }
@@ -669,20 +697,20 @@ pub fn get_workload_params(workload: WorkloadType) -> Result<CgroupParams, Cgrou
         WorkloadType::Batch => qbatch_path(),
     };
 
-    Ok(CgroupParams {
-        cpu_weight: read_cgroup_param(&slice_path, "cpu.weight")?
-            .parse()
-            .unwrap_or(100),
-        cpu_max: read_cgroup_param(&slice_path, "cpu.max")?,
-        io_weight: read_cgroup_param(&slice_path, "io.weight")?
-            .parse()
-            .unwrap_or(100),
-        memory_high: read_cgroup_param(&slice_path, "memory.high")?,
-        memory_max: read_cgroup_param(&slice_path, "memory.max")?,
-        pids_max: read_cgroup_param(&slice_path, "pids.max")?
-            .parse()
-            .unwrap_or(1024),
-    })
+    let cpu_weight = read_cgroup_param(&slice_path, "cpu.weight")?;
+    let cpu_max = read_cgroup_param(&slice_path, "cpu.max")?;
+    let io_weight = read_cgroup_param(&slice_path, "io.weight")?;
+    let memory_high = read_cgroup_param(&slice_path, "memory.high")?;
+    let memory_max = read_cgroup_param(&slice_path, "memory.max")?;
+    let pids_max = read_cgroup_param(&slice_path, "pids.max")?;
+    Ok(pools::PoolReadback::decode(pools::Attributes {
+        cpu_weight: &cpu_weight,
+        cpu_max: &cpu_max,
+        io_weight: &io_weight,
+        memory_high: &memory_high,
+        memory_max: &memory_max,
+        pids_max: &pids_max,
+    })?)
 }
 
 pub fn cleanup_l400_slices() -> Result<(), CgroupError> {

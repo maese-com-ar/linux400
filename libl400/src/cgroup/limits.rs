@@ -9,6 +9,8 @@ use std::{
 fn invalid(s: impl ToString) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, s.to_string())
 }
+pub(super) const MIN_MEMORY_MAX_BYTES: u64 = 16 * 1024 * 1024;
+pub(super) const MAX_MEMORY_MAX_BYTES: u64 = 1024 * 1024 * 1024 * 1024;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Limits {
@@ -22,7 +24,7 @@ impl Limits {
         // These bounds are L400 policy choices, not a complete Linux interface.
         if self.cpu_period_us != 100_000
             || !(1_000..=6_400_000).contains(&self.cpu_quota_us)
-            || !(16 * 1024 * 1024..=1024 * 1024 * 1024 * 1024).contains(&self.memory_max_bytes)
+            || !(MIN_MEMORY_MAX_BYTES..=MAX_MEMORY_MAX_BYTES).contains(&self.memory_max_bytes)
             || !(2..=65536).contains(&self.pids_max)
         {
             return Err(invalid("Unsupported bounded cgroup policy"));

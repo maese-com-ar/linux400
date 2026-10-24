@@ -1,3 +1,16 @@
+## D05CV — contrato físico de pools y decoder real,24/10/2026
+
+[D05CV](../architecture/D05CV-physical-pool-contract.md) conecta parámetros QINTER/QBATCH con límites
+acotados ya existentes y valida antes de escrituras del prototipo. Corrige el
+getter que convertía `io.weight` no numérico y datos inválidos en defaults:
+lectura tipada, `max` y overrides conservados; conversión legacy incompatible
+falla explícitamente.15Rust/9nuevos,Clippy estricto/formato/checkTUI/SBMJOB PASS.
+No cgroups/procesos/servicios reales: decoder/contrato funcionales, política
+sólo propuesta hasta provisión y membresía/efectos verificados. Pools completos,
+capacidad, jerarquía y runtime autenticado siguen pendientes; WRKSYSSTS host NULL
+sin cambios. F09/cinco archivos y equivalentes intactos; Db2 insumos pendientes,
+sin reintentos403. D1 cerrado, sin instalación/Andrex/features futuros.
+
 ## D13D — planificación lógica de versiones PTF,24/10/2026
 
 [D13D](../architecture/D13D-ptf-version-planning.md) completa el componente puro R14 de cadenas explícitas

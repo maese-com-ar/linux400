@@ -266,6 +266,14 @@ Las entradas y responsables de cada fase son los de la tabla anterior. Las prueb
 
 ### F05 — Trabajos, mensajes, colas y salida
 
+D05CV (24/10/2026) añade el [contrato físico de pools y decoder](../architecture/D05CV-physical-pool-contract.md)
+con validación acotada integrada al prototipo y lectura `io.weight` correcta sin
+defaults inventados.15Rust/9nuevos,Clippy estricto/formato/checkTUI/SBMJOB PASS;
+tests sólo buffers/archivos privados.
+No se activan cgroups/host ni se certifica enforcement, membresía de jobs,
+capacidad, pools completos o integración autenticada. La separación frente a
+presupuestos AS declarados y RLIMIT por programa queda documentada.
+
 D05CU (24/10/2026) completa el circuito original de
 [presupuesto declarado de JOBQ en WRKJOBQ](../architecture/D05CU-jobq-declared-as-console.md):
 consulta y cambio confirmado por los comandos existentes, con ID fijado y sin
