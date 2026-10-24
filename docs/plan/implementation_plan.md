@@ -411,6 +411,12 @@ no se renombra PostgreSQL/job como Db2 ni se entra a F09 excluido.
 
 ### F07 — Lenguajes, desarrollo y runtime de aplicaciones
 
+D07DH (24/10/2026) fija [propuesta finita de ABI local de servicios](../architecture/D07DH-local-service-abi-proposal.md):
+representación/firma/versiones/referencia-copy-out/contexto y decisiones de
+seguridad/activación separadas, sin implementar binder o simular ILE. Corrige la
+igualdad source/input_0_source del descriptor CRTCLMOD existente, con reproducción
+antes y8 pruebas de decoder/binding PASS después; sin Worker/CALL o cambio de ABI.
+
 D07DG (24/10/2026) documenta [contrato DDS condicionado/SFLCTL pendiente](../architecture/D07DG-dds-conditions-sflctl-spec.md):
 gramática/evaluación/asociación y pruebas requeridas contrastadas con código real.
 Condition7–16/SFLCTL nuevas fuentes HTTP403; sin reintento ni implementación por

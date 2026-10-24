@@ -83,7 +83,10 @@ fn cl_descriptor(manifest: &str, actual_size: usize) -> io::Result<ClDescriptor>
                 .into_iter()
                 .all(|n| object::validate_object_name(n).is_ok())
         });
-    if !valid_source
+    // Managed CRTCLMOD publishes its main source and first captured input from
+    // the same member. Do not accept a contradictory construction record.
+    if fields["source"] != reference
+        || !valid_source
         || id.is_empty()
         || id.len() > 128
         || !id.bytes().all(|b| b.is_ascii_graphic() && b != b'=')
@@ -311,13 +314,16 @@ pub(super) fn revalidate(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn cl_descriptor_rejects_ambiguity_and_unproven_constructor_fields() {
-        let valid = format!(
+    fn cl_manifest() -> String {
+        format!(
             "manifest_version=1\ntoolchain=clc\ntoolchain_version=0.2.0\nsize=64\nchecksum={}\nsource=L/S(M)\ninputs_version=1\ninput_count=1\ninput_0_source=L/S(M)\ninput_0_file_id=source-id\ninput_0_sha256={}\nmodule_origin=CRTCLMOD\nmodule_abi=l400-cl-text-v1\nmodule_entry=L400CL_TEST\n",
             "a".repeat(64),
             "b".repeat(64)
-        );
+        )
+    }
+    #[test]
+    fn cl_descriptor_rejects_ambiguity_and_unproven_constructor_fields() {
+        let valid = cl_manifest();
         let parsed = cl_descriptor(&valid, 64).unwrap();
         assert!(cl_descriptor(&valid, 65).is_err());
         assert_eq!(parsed.entry, "L400CL_TEST");
@@ -347,6 +353,16 @@ mod tests {
             "same ELF/entry must not adopt changed provenance"
         );
         assert!(cl_descriptor(&"x".repeat(4097), 64).is_err());
+    }
+    #[test]
+    fn managed_cl_module_main_source_must_equal_its_captured_input() {
+        let valid = cl_manifest();
+        assert!(cl_descriptor(&valid, 64).is_ok());
+        for source in ["L/S(OTHER)", "OTHER/S(M)", "L/OTHER(M)", "", "../S(M)"] {
+            let changed = valid.replacen("source=L/S(M)\n", &format!("source={source}\n"), 1);
+            assert!(changed.contains("input_0_source=L/S(M)\n"));
+            assert!(cl_descriptor(&changed, 64).is_err(), "source={source}");
+        }
     }
     #[test]
     fn binding_selectors_require_explicit_distinct_catalog_names() {

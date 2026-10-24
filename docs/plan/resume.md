@@ -1,3 +1,17 @@
+## D07DH — propuesta ABI local de servicios y consistencia CL, 24/10/2026
+
+[D07DH](../architecture/D07DH-local-service-abi-proposal.md) delimita representación, firmas/versiones,
+referencias frente a copy-out, contexto/lifecycle y riesgos de un binder local.
+Reutiliza contratos existentes sin afirmar ABI IBM/ILE o servicios implementados.
+Autoridad de servicio/revocación y estado de activación requieren decisión;
+no se implementan por inferencia ni se crean wrappers, comandos o loaders nuevos.
+Se corrigió un defecto del decoder administrado CL: source debe coincidir con
+input_0_source, como los produce CRTCLMOD. Reproducido FAIL antes; 8 pruebas
+focalizadas PASS después (1 nueva), Clippy estricto y check TUI. ABI/entry/versiones
+sin cambios; sólo se rechaza metadata contradictoria, no se publica ni ejecuta
+Worker/CALL. F09/Db2/pools físicos intactos; DDS sigue bloqueado en fuentes403.
+La propuesta y sus pruebas futuras no son aceptación instalada ni ABI general.
+
 ## D07DG — DDS condicionado/SFLCTL: contrato pendiente, 24/10/2026
 
 [D07DG](../architecture/D07DG-dds-conditions-sflctl-spec.md) contrasta parser/modelos/bindings reales y fuentes primarias.
