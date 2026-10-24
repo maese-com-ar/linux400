@@ -1,6 +1,7 @@
 //! Static, host-registered procedure binding over A3/E2 residence.
 //! The bounded artifact is data, never dlopen/ELF execution or authentication.
 pub mod c;
+pub mod cobol;
 use super::{Binding, Error, Image, JobHandle, MAX_COPY_OUT, Manager, Owner, Version};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, sync::Arc};

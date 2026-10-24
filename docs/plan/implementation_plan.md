@@ -47,6 +47,20 @@ PASS:8pruebas nuevas +31regresiones (39); generador ignored, no contado como pro
 COBOL/RPG de servicio siguen sin generadores/thunks propios; no stubs ni ABI IBM
 general. Loader/CRTSRVPGM/BNDDIR e integración instalada aún pendientes; F09 intacto.
 
+## D07DL — servicios COBOL nativos y libcob explícita, 24/10/2026
+
+[Adaptador COBOL](../architecture/D07DL-cobol-service-adapter.md) genera copybooks/shims formales, conserva firma completa y estado
+L400TXT1 privado y conecta consumidor/procedimientos GnuCOBOL reales al binder A3/E2.
+Runtime propio del hilo: init/tidy explícitos, módulos distintos anidados, sin
+reentrada al mismo, tidy sólo tras disponer todas las instancias/calls; registros
+viejos no adoptan otro ciclo. Sin init/cleanup nativos en Drop ni loader del catálogo.
+Dos jobs y dos ciclos reales; revocación y VALUE alterado rechazan frame completo,
+con efectos previos conservados.6tests nuevos +39regresiones PASS (45);2generadores
+ignored. Modelos de lifecycle separados del escenario nativo. Aviso libxml212/209
+conservado; XML sin validar. CHAR>255/contextos no soportados se rechazan.
+Pendientes: RPG de servicio; modos SRVPGM c400c/cob400c, registro/paquetes/comandos,
+loader operacional e integración instalada F09. No ABI IBM/ISO/full/ARM64/musl.
+
 ## 1. Objetivo y criterio de producto terminado
 
 Construir una distribución Linux cuyo modo habitual de trabajar sea reconocible para un operador, administrador y programador de AS/400: ingreso al sistema, menús, comandos, bibliotecas, programas, archivos, base de datos, trabajos, mensajes, spool y mantenimiento integrados. La shell queda para desarrollo interno y rescate excepcional. La pantalla verde es una parte de esa experiencia; también deben coincidir sus reglas de operación y sus resultados.

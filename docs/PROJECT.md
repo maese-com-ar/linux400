@@ -1,3 +1,17 @@
+## D07DL — servicios COBOL nativos y libcob explícita, 24/10/2026
+
+[Adaptador COBOL](architecture/D07DL-cobol-service-adapter.md) genera copybooks/shims formales, conserva firma completa y estado
+L400TXT1 privado y conecta consumidor/procedimientos GnuCOBOL reales al binder A3/E2.
+Runtime propio del hilo: init/tidy explícitos, módulos distintos anidados, sin
+reentrada al mismo, tidy sólo tras disponer todas las instancias/calls; registros
+viejos no adoptan otro ciclo. Sin init/cleanup nativos en Drop ni loader del catálogo.
+Dos jobs y dos ciclos reales; revocación y VALUE alterado rechazan frame completo,
+con efectos previos conservados.6tests nuevos +39regresiones PASS (45);2generadores
+ignored. Modelos de lifecycle separados del escenario nativo. Aviso libxml212/209
+conservado; XML sin validar. CHAR>255/contextos no soportados se rechazan.
+Pendientes: RPG de servicio; modos SRVPGM c400c/cob400c, registro/paquetes/comandos,
+loader operacional e integración instalada F09. No ABI IBM/ISO/full/ARM64/musl.
+
 ## D07DK — adaptador C de servicios, 24/10/2026
 
 [Adaptador C](architecture/D07DK-c-service-adapter.md) conecta productor y consumidor C reales con firmas/binder y A3/E2:

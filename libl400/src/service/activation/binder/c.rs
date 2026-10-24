@@ -45,7 +45,7 @@ pub enum Status {
     State = 7,
     Internal = 8,
 }
-fn status(error: Error) -> u32 {
+pub(super) fn status(error: Error) -> u32 {
     (match error {
         Error::Denied | Error::OwnerChanged => Status::Denied,
         Error::Capacity => Status::Capacity,
@@ -69,6 +69,18 @@ pub struct Provider<S> {
 impl<S> Provider<S> {
     pub fn into_inner(self) -> S {
         self.state
+    }
+    pub(super) fn registered(state: S, definitions: Arc<[Definition]>) -> Self {
+        Self { state, definitions }
+    }
+    pub(super) fn state_ref(&self) -> &S {
+        &self.state
+    }
+    pub(super) fn invoke_registered(
+        &mut self,
+        args: &mut Arguments<'_>,
+    ) -> Result<Option<String>, String> {
+        invoke_native(self, args)
     }
 }
 /// Register already linked C procedures. Payload/descriptor remain trusted build

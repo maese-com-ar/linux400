@@ -1,5 +1,9 @@
 # D07DK — adaptador C de servicios con productor y consumidor reales
 
+Actualización posterior: [D07DL](D07DL-cobol-service-adapter.md) cierra el perfil de
+procedimientos COBOL nativos, copybooks/shims y lifecycle explícito libcob. Las
+menciones siguientes a COBOL ausente describen D07DK; RPG/loader/comandos siguen pendientes.
+
 24/10/2026, R08/R09/F07. Continúa [D07DJ](D07DJ-static-service-binder.md) y el diseño
 A3/E2 aprobado. Este bloque cierra **C**: un proveedor C enlazado y un consumidor
 C ejecutan llamadas formales a través del binder residente. COBOL/RPG no reciben
