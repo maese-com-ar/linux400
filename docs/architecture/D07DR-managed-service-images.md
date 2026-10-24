@@ -45,7 +45,9 @@ Estado privado por job y versión, límite32 instancias por imagen, firmas y tip
 exactos, permisos en cada entrada y antes de copy-out (A3), estado E2. Un error o
 revocación no deshace efectos previos del procedimiento. No hay replay ni rollback
 implícito. Fallos de disposición/estado ponen la imagen en cuarentena; Drop no
-llama código nativo. El host debe cerrar binder, disponer proveedores y cerrar
+llama código nativo. Si se abandona estado COBOL sin disposición, también se
+retiene su lease: no se habilita tidy de un runtime con instancias en cuarentena.
+El host debe cerrar binder, disponer proveedores y cerrar
 explícitamente imagen y scope.
 
 Las imágenes gestionadas usan `RTLD_NODELETE`: cerrar libera estado y cierra la
@@ -76,8 +78,9 @@ RPG nativos: decimales mayores que double, buffers y retornos exactos, estado
 separado por job, rechazo de políticas/contratos/runtime, orden de tidy y cierre,
 y crear/consultar/enlazar/consumir ambos servicios bajo un catálogo privado real.
 Registros corruptos no crean objetos; cambios de identidad invalidan BNDDIR.
-También se conservan las regresiones C/A3/E2. Resultado final:81 pruebas únicas
-PASS (74 activación +7 transporte/metadata),3 generadores ignored; Clippy estricto
+También se conservan las regresiones C/A3/E2. Resultado final:82 pruebas únicas
+PASS (74 activación +7 transporte/metadata +1 aislamiento de lease). La batería
+normal omite3 generadores y ese caso de lease, que se ejecuta solo; Clippy estricto
 --lib --tests con fixtures gestionados y formato de archivos afectados PASS. Los siete hallazgos Clippy previos
 se corrigen mecánicamente (posición de Drop y borrows de tests), sin supresiones.
 Los recibos externos registran comandos y resultados, incluidos fallos iniciales
@@ -96,3 +99,14 @@ calificar. Code for IBM i y TN5250 continúan diferidos; SLS/TIMI no implementad
 - [Rustonomicon: FFI](https://doc.rust-lang.org/nomicon/ffi.html): representación/ownership y límites de unwind. Los panics del bridge se contienen dentro de la imagen.
 - [Linux dlopen](https://man7.org/linux/man-pages/man3/dlopen.3.html): RTLD_NODELETE y residencia. No garantiza aislamiento ni procedencia.
 - Manual GnuCOBOL existente `gnucobol.info`, nodo Main C program, y `libcob/common.h`: lifecycle explícito. Sin instalar ni ejecutar software nuevo.
+
+### Corrección de lease detectada al cierre
+
+Una prueba aislada reprodujo que Drop ponía la imagen en cuarentena y retenía
+el buffer, pero liberaba el lease COBOL, permitiendo scope.close/tidy antes de
+disponer esa instancia. Se conserva ahora también el lease; close devuelve Busy
+y libcob permanece inicializada. No hay limpieza nativa en Drop ni recuperación
+automática. El caso se corre solo porque deliberadamente conserva estado hasta
+el final normal de su proceso de pruebas. Es lifecycle de este loader propio,
+sin jobs, historial, terminación por señales ni ensayo F09. La reproducción
+anterior a la corrección figura FAIL y no se oculta entre los resultados PASS.

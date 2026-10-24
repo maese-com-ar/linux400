@@ -5,7 +5,7 @@ COBOL/RPG con ABI C, firmas completas y revisión explícita de procedencia y ru
 residente, sin autenticar por hash. Estado A3/E2, scope libcob y disposición
 explícitos; cierre gestionado lógico con código residente hasta salir el proceso.
 CRTSRVPGM/DSPSRVPGM y BNDDIR reconocen SRVIMG como datos y fijan imagen/paquete/
-contrato sin activar código ni adoptar runtime (CMD101).81 pruebas únicas PASS; Clippy
+contrato sin activar código ni adoptar runtime (CMD101).82 pruebas únicas PASS; Clippy
 estricto y formato de archivos afectados PASS. Fixtures compilan y
 consumen procedimientos nativos propios; integración instalada y loader operativo
 siguen pendientes. F09/Worker/CALL y sus cinco archivos intactos; Db2, pools

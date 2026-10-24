@@ -237,6 +237,12 @@ impl Drop for State {
             if let Some(a) = self.allocation.take() {
                 std::mem::forget(a);
             }
+            // Abandoning native state is not disposal. Keep its runtime lease
+            // pinned too: otherwise explicit scope.close could tidy libcob while
+            // this quarantined image still accounts for an unreclaimed instance.
+            if let Some(lease) = self._cobol_lease.take() {
+                std::mem::forget(lease);
+            }
         }
     }
 }

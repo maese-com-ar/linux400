@@ -652,3 +652,19 @@ fn own_cobol_rpg_images_create_query_and_link_through_pinned_catalog_directory()
     r.close().unwrap();
     f.idle();
 }
+
+#[test]
+#[ignore = "Run alone: deliberately abandoned state must retain its runtime lease until process exit"]
+fn abandoned_cobol_state_quarantines_image_and_keeps_tidy_blocked() {
+    let language = Language::new(true);
+    let private = tempfile::tempdir().unwrap();
+    let runtimes = reviewed_runtime();
+    let mut runtime = scope();
+    let image = language.open(private.path(), &runtimes, Some(&runtime));
+    let state = image.resident.create().unwrap();
+    drop(state); // Deliberately omit explicit disposal; no foreign cleanup in Drop.
+    assert_eq!(image.status().unwrap().phase, Phase::Quarantined);
+    assert!(matches!(runtime.close(), Err(Error::Busy)));
+    assert_eq!(unsafe { cob_is_initialized() }, 1);
+    // No recovery/retry/implicit tidy. This isolated test exits normally.
+}
