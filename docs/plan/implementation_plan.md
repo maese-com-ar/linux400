@@ -266,6 +266,13 @@ Las entradas y responsables de cada fase son los de la tabla anterior. Las prueb
 
 ### F05 — Trabajos, mensajes, colas y salida
 
+D05CW (24/10/2026) implementa [gestión de pools conectada al scheduler](../architecture/D05CW-pool-hierarchy-membership.md):
+árbol y capacidad configurada, rutas con IDs JOBQ/SBS, membresía de claims sin
+proceso y retiro por fallo conocido, sobre backend atómico en memoria. No
+configura el kernel ni modifica admisión/JSON; persistencia y runtime físico
+siguen pendientes. Gestión funcional bajo fixture no acepta pools reales.
+PASS16Rust/12nuevos,Clippy estricto/rustfmt/checkTUI; ningún host activado.
+
 D05CV (24/10/2026) añade el [contrato físico de pools y decoder](../architecture/D05CV-physical-pool-contract.md)
 con validación acotada integrada al prototipo y lectura `io.weight` correcta sin
 defaults inventados.15Rust/9nuevos,Clippy estricto/formato/checkTUI/SBMJOB PASS;

@@ -8,6 +8,7 @@
 pub mod aging;
 pub mod dispatch_priority;
 pub mod execution;
+pub mod pools;
 pub mod priority;
 mod process_observation;
 pub mod queue_control;

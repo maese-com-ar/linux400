@@ -1,3 +1,17 @@
+## D05CW — gestión jerárquica de pools y membresía en fixture,24/10/2026
+
+[D05CW](architecture/D05CW-pool-hierarchy-membership.md) conecta un manager de pools al Scheduler real:
+árbol/caps agregados, referencias con generación, rutas JOBQ/SBS fijadas,
+asociación de claims Starting y retiro ante LaunchError conocido sin proceso.
+Backend incluido en memoria con CAS atómico; rechazo completo de sobreasignación,
+ciclos, rutas/encarnaciones obsoletas y cambios sobre membresías ocupadas.
+No se modifica decoder D05CV, admisión del scheduler, JSON/schema16, autoridad
+o runtime. Caps/configuración y asociaciones lógicas, no reserva física ni PID
+movido: persistencia de pools, launch/reap y pertenencia/enforcement reales siguen
+pendientes. Sin cgroups/servicios/instalación/host/F09/cinco archivos/equivalentes.
+Db2 sin reintentos403; D1 cerrado, futuros diferidos fuera.
+PASS16Rust/12nuevos,Clippy estricto/rustfmt/checkTUI; sólo fixtures propios.
+
 ## D05CV — contrato físico de pools y decoder real,24/10/2026
 
 [D05CV](architecture/D05CV-physical-pool-contract.md) conecta parámetros QINTER/QBATCH con límites
