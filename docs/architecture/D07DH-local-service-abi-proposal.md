@@ -1,5 +1,10 @@
 # D07DH — propuesta finita de ABI local de servicios
 
+Actualización: Andrés aprobó A3 + E2 el 24/10/2026 a las 13:42:30 UTC.
+[D07DI](D07DI-service-residence-a3-e2.md) implementa el núcleo residente en proceso;
+las tablas y conclusiones siguientes conservan el estado histórico de la propuesta,
+no una negativa vigente a desarrollar ese diseño. No aprobación de ejecución instalada.
+
 24/10/2026, R08/R09/F07/D07. **Propuesta de diseño**, no nueva ABI implementada o
 aprobada. Un service program es aquí un objeto con exports invocables, no un
 servicio de red. La referencia funcional original incluye módulos, *SRVPGM,
@@ -173,8 +178,8 @@ activación del objetivo original para declararlo completo sí cambiaría el alc
 
 ## Opciones concretas de autoridad y revocación
 
-Cierre de revisión 24/10/2026. **Ninguna opción está seleccionada por el usuario
-ni implementada.** La recomendación no otorga permiso para alterar la política.
+Cierre de revisión 24/10/2026. **Al cerrar esta revisión ninguna opción estaba seleccionada por el usuario
+ni implementada; esa situación fue reemplazada por la aprobación y D07DI indicados arriba.** La recomendación no otorga permiso para alterar la política.
 La autoridad aquí es la existente sobre objetos/bibliotecas y el contexto del
 job, no una nueva lista de grants por export.
 

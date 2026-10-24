@@ -1,8 +1,26 @@
+## D07DI — servicios residentes A3 + E2, 24/10/2026
+
+[D07DI](../architecture/D07DI-service-residence-a3-e2.md) implementa el diseño aprobado por Andrés a las 13:42:30 UTC:
+Owner del Session/peer existente, autoridad/NSS y versión en entrada/copy-out,
+estado residente por job/imagen, contención/reentrada Busy y cierre explícito
+en drenaje sin interrumpir código ni revertir efectos. Handles antiguos no se
+reviven por reemplazo/rollback; no hay reconstrucción/replay automáticos.
+Consumidor RPG nativo generado, estado COUNT1→2 y decimal exacto; otro job aislado.
+Fixtures usan catálogo/autoridades reales del peer actual, sin dispatcher/historial.
+No nuevo loader/exports/ABI general o ejecución instalada: provider/imagen son
+asociación explícita del host confiable, no atestación por hash. F09/Db2/pools
+físicos/credenciales/host intactos; futuros y SLS/TIMI fuera. Cierre libera estado
+al host; no certifica limpieza de recursos externos ni aceptación ISO/ARM64/full.
+
+PASS focalizado: 20 pruebas nuevas, Clippy estricto, check TUI y formato/diff.
+No aceptación instalada o ABI multilenguaje general por estos resultados.
+
 ## D07DH — propuesta ABI local de servicios y consistencia CL, 24/10/2026
 
 Cierre de opciones: autoridad A1 construcción/A2 activación/A3 por invocación y
 copy-out; estado E1 por llamada/E2 privado por job-versión/E3 grupos nombrados.
-Recomendación técnica **A3 + E2**, aún sin decisión del usuario ni implementación.
+Registro histórico D07DH: se recomendó **A3 + E2** antes de la decisión del
+usuario. La aprobación y el núcleo implementado posteriores están en D07DI arriba.
 La propuesta incluye efectos/riesgos y la matriz de insumos de otros frentes;
 no se identificó otro circuito sustantivo cerrable con los contratos actuales.
 Este cierre sólo documenta opciones; no repite tests o cambia la política.
@@ -10,8 +28,8 @@ Este cierre sólo documenta opciones; no repite tests o cambia la política.
 [D07DH](../architecture/D07DH-local-service-abi-proposal.md) delimita representación, firmas/versiones,
 referencias frente a copy-out, contexto/lifecycle y riesgos de un binder local.
 Reutiliza contratos existentes sin afirmar ABI IBM/ILE o servicios implementados.
-Autoridad de servicio/revocación y estado de activación requieren decisión;
-no se implementan por inferencia ni se crean wrappers, comandos o loaders nuevos.
+En ese corte autoridad/revocación y estado requerían decisión; D07DI implementa
+el diseño aprobado después. El documento histórico no añade comandos o loaders.
 Se corrigió un defecto del decoder administrado CL: source debe coincidir con
 input_0_source, como los produce CRTCLMOD. Reproducido FAIL antes; 8 pruebas
 focalizadas PASS después (1 nueva), Clippy estricto y check TUI. ABI/entry/versiones

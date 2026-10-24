@@ -411,6 +411,12 @@ no se renombra PostgreSQL/job como Db2 ni se entra a F09 excluido.
 
 ### F07 — Lenguajes, desarrollo y runtime de aplicaciones
 
+D07DI (24/10/2026) implementa [residencia A3 + E2 aprobada](../architecture/D07DI-service-residence-a3-e2.md):
+permisos en entrada/copy-out, estados privados por job/versión, construcción única,
+contención y reclamación explícita en proceso. Consumidor RPG nativo real bajo
+fixture de catálogo/NSS; sin loader/binder de exports o ejecución instalada.
+A3/E2 dejan de ser una decisión pendiente; el resto de fronteras sigue vigente.
+
 D07DH (24/10/2026) fija [propuesta finita de ABI local de servicios](../architecture/D07DH-local-service-abi-proposal.md):
 representación/firma/versiones/referencia-copy-out/contexto y decisiones de
 seguridad/activación separadas, sin implementar binder o simular ILE. Corrige la
