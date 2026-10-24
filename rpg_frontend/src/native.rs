@@ -3,6 +3,7 @@
 pub mod c;
 pub mod entry;
 mod io;
+pub mod service;
 mod sql;
 use crate::{
     Diagnostic, Execution, Number, Program, RecordAdapter, Span, Symbol, Type, Value, fail,
@@ -30,7 +31,7 @@ impl Site {
         }
     }
 }
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Character(usize),
     Packed(u32, u32),

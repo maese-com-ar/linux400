@@ -1,4 +1,4 @@
-# Corte de desarrollo original después de D07DL, D07DK, D07DJ, D07DI, D07DH, D07DG, D07DF, D07DE, D07DD, D07DC y D05DA
+# Corte de desarrollo original después de D07DM, D07DL, D07DK, D07DJ, D07DI, D07DH, D07DG, D07DF, D07DE, D07DD, D07DC y D05DA
 
 24/10/2026. Contraste de R01–R15/F05–F13 con los cierres D07DC/D05DA, D07DD, D07DE y D07DF; D07DG precisa el bloqueo documental DDS y D07DH la frontera ABI local. Los cierres son componentes con contrato delimitado; ninguna
 familia ni gate queda aceptado de punta a punta. Los párrafos históricos del plan
@@ -11,10 +11,23 @@ que ya fue desarrollado esta noche.
 | R05/R12: jobs, colas, recursos | D05CS/CT/CU cierran prioridad y consola JOBQ/presupuestos; D05CV–CY cierran decoder, árbol/capacidad/rutas, membresía persistente y administración lógica de pools | Provisión/join/enforcement físico no implementados; registry/recursos operativos integrales parciales | `require_physical_backend` permanece activo. No es sólo falta de tests; necesita adaptador y laboratorio autorizado |
 | R06: mensajes, áreas y DTAQ | Componentes persistentes/typed/colas y selección/severidad existentes; D05CZ expone fuente y decisiones ya capturadas de mensajes vivos | Log operacional integral, contratos administrativos/retención/ABI generales aún parciales | Historial/crash F09 excluido, no se reemplaza con otro registro. No cerrar R06 por una vista de mensajes |
 | R07: datos y SQL | D04E–G cierran las23 interfaces y orquestación común D1, preservando PostgreSQL; SQL parametrizado/cursores/transacciones por componentes | Driver Db2 real, frontera tipada PF/LF uniforme, atomicidad y migración integral incompletos | [Db2](db2-driver-prerequisites-20261024.md): paquete/términos/SDK y contrato verificable faltan; sin repetir403. Fixtures SQL no aceptan motor |
-| R08/R09: entorno y lenguajes | Frontends y backends delimitados, referencias/debugger local y builds; D07CU/CV/CW cierran productor/módulo/contexto COBOL SQL; grupo musl de componentes aprobado y probado; D07DI núcleo residente A3/E2; D07DJ exports/firmas/binder estático formal; D07DK adaptador C nativo; D07DL servicios COBOL nativos con libcob explícita | Adaptadores de servicio RPG y artefactos/comandos operativos, ABI/ILE general, RPG fijo tradicional y perfiles de datos instalados siguen parciales; no se inventan contratos | Código de worker/PDM/SEU/CALL ya existe. Su aceptación instalada sigue pendiente/excluida donde cruza el circuito detenido; no llamarlo código inexistente |
+| R08/R09: entorno y lenguajes | Frontends y backends delimitados, referencias/debugger local y builds; D07CU/CV/CW cierran productor/módulo/contexto COBOL SQL; grupo musl de componentes aprobado y probado; D07DI núcleo residente A3/E2; D07DJ exports/firmas/binder estático formal; D07DK adaptador C nativo; D07DL servicios COBOL nativos con libcob explícita; D07DM exports RPG nativos y consumidor C real | Imports/consumidor externo RPG DCL-PR y artefactos/comandos operativos, ABI/ILE general, RPG fijo tradicional y perfiles de datos instalados siguen parciales; no se inventan contratos | Código de worker/PDM/SEU/CALL ya existe. Su aceptación instalada sigue pendiente/excluida donde cruza el circuito detenido; no llamarlo código inexistente |
 | R10/R11: DDS, pantalla e informe/spool | D07CX/CY conectan registros al spool; CZ crea/consulta DSPF/PRTF; DA/DB/DC completan entrada/configuración/main y productores C/COBOL/RPG nativo. D05DA añade traslado de salida pendiente entre OUTQ; D07DD/DE/DF cubren intercambio, autoridad y roles de transporte en proceso | DDS condicionado/indicadores/SFLCTL sin definición suficiente; EXFMT/WRITE general, retención y destinos operativos completos no cerrados | Subconjunto de reportes acordado cerrado en código; no seguir agregándole variantes. Main ELF sólo compilados/inspeccionados. Pantalla/impresión/Worker/CALL instalados no aceptados |
 | R13/R14: journal, guardar/restaurar y PTF | Componentes de journal/backup; D13D planificación lógica de versiones; staging/integridad existentes | Consistencia/recuperación global, trust/firma, inventario instalado y apply/remove/migraciones PTF operativos ausentes o deshabilitados | No hay contrato/insumos suficientes para afirmar mantenimiento firmado. F09 denegado no se reintenta ni se reformula por otra persistencia |
 | R12/R15 y F10–F13: operación/distribución | Menús/comandos, rootfs/instalador/ISO y soporte existentes por componentes | Integración operacional completa, actualización/IPL/rescate y cierre del producto siguen parciales | Autenticación→C→batch→DB→instalación→persistencia/reboot, ISO/full/ARM64/Alpine requieren aceptación real. SignOn y builds no los certifican |
+
+## D07DM — procedimientos RPG nativos de servicio local, 24/10/2026
+
+[Exports RPG](../architecture/D07DM-rpg-service-adapter.md) genera entradas directas de procedimientos y sus firmas,
+con globales privados por job/versión y locales nuevos por llamada. VALUE/CONST
+son entradas; referencias escalares usan COPY_IN_OUT independiente, sin alias
+externos. CHAR/PACKED/IND/INT16 y retornos tipados/void se validan exactamente.
+Consumidor C compilado y consumidor Rust llaman los procedimientos RPG reales
+mediante el binder A3/E2; revocación tardía bloquea copy-out/diagnóstico, sin
+revertir efectos nativos. No AST ni invocador de globales del main como export.
+Imports/consumidor externo RPG DCL-PR, modos SRVPGM/comandos y loader siguen
+sin implementar. No ABI IBM general ni aceptación instalada/ISO/ARM64/Alpine.
+F09/Worker-CALL, Db2 y pools físicos intactos. Features futuras siguen diferidas.
 
 ## D07DL — servicios COBOL nativos y libcob explícita, 24/10/2026
 
@@ -39,8 +52,8 @@ POST/READ nativos comparten total/contador por job; ECHO transporta decimal exac
 mayor que2^53 e indicador. Errores de contrato/capacidad/solapamiento/metadata nativa
 rechazados sin copy-out ni reversión de efectos previos. Feature de fixture explícita.
 PASS:8pruebas nuevas +31regresiones (39); generador ignored, no contado como producto.
-COBOL/RPG de servicio siguen sin generadores/thunks propios; no stubs ni ABI IBM
-general. Loader/CRTSRVPGM/BNDDIR e integración instalada aún pendientes; F09 intacto.
+En el corte D07DK faltaban COBOL/RPG de servicio; D07DL/D07DM añaden sus
+productores/adaptadores locales, sin afirmar ABI IBM general. Loader/CRTSRVPGM/BNDDIR e integración instalada aún pendientes; F09 intacto.
 
 ## D07DJ — exports y binder estático local, 24/10/2026
 

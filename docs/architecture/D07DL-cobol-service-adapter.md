@@ -1,5 +1,7 @@
 # D07DL — procedimientos de servicio GnuCOBOL y lifecycle explícito
 
+Actualización D07DM: [productor de procedimientos RPG local y consumidor C](D07DM-rpg-service-adapter.md) implementados; las menciones históricas a RPG pendiente no incluyen ese nuevo subconjunto. Imports DCL-PR, modos/comandos SRVPGM y loader siguen ausentes.
+
 24/10/2026, R08/R09/F07. Continúa [D07DK](D07DK-c-service-adapter.md): productor y
 consumidor **GnuCOBOL nativos** sobre firmas/binder A3/E2, sin sustituirlos por un
 main/global RPG o sólo otro wrapper. Runtime, copybooks, shims, estado y errores

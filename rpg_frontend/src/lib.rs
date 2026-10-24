@@ -263,6 +263,12 @@ impl Program {
     pub fn emit_rust_module(&self) -> Result<String, Diagnostic> {
         rust_backend::emit(self)
     }
+    /// Emit explicit native procedure exports with private resident globals.
+    /// Reference formals use independent value-result snapshots at this local
+    /// boundary; this is not a general RPG/ILE reference ABI or a program entry.
+    pub fn emit_service_module(&self, exports: &[&str]) -> Result<String, Diagnostic> {
+        rust_backend::emit_service(self, exports)
+    }
     /// Generate a C11 argument contract for this exact variable layout.
     pub fn c_header(&self, prefix: &str) -> Result<String, Diagnostic> {
         c_backend::header(self, prefix)

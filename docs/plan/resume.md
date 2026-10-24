@@ -1,3 +1,16 @@
+## D07DM — procedimientos RPG nativos de servicio local, 24/10/2026
+
+[Exports RPG](../architecture/D07DM-rpg-service-adapter.md) genera entradas directas de procedimientos y sus firmas,
+con globales privados por job/versión y locales nuevos por llamada. VALUE/CONST
+son entradas; referencias escalares usan COPY_IN_OUT independiente, sin alias
+externos. CHAR/PACKED/IND/INT16 y retornos tipados/void se validan exactamente.
+Consumidor C compilado y consumidor Rust llaman los procedimientos RPG reales
+mediante el binder A3/E2; revocación tardía bloquea copy-out/diagnóstico, sin
+revertir efectos nativos. No AST ni invocador de globales del main como export.
+Imports/consumidor externo RPG DCL-PR, modos SRVPGM/comandos y loader siguen
+sin implementar. No ABI IBM general ni aceptación instalada/ISO/ARM64/Alpine.
+F09/Worker-CALL, Db2 y pools físicos intactos. Features futuras siguen diferidas.
+
 ## D07DL — servicios COBOL nativos y libcob explícita, 24/10/2026
 
 [Adaptador COBOL](../architecture/D07DL-cobol-service-adapter.md) genera copybooks/shims formales, conserva firma completa y estado
@@ -21,8 +34,8 @@ POST/READ nativos comparten total/contador por job; ECHO transporta decimal exac
 mayor que2^53 e indicador. Errores de contrato/capacidad/solapamiento/metadata nativa
 rechazados sin copy-out ni reversión de efectos previos. Feature de fixture explícita.
 PASS:8pruebas nuevas +31regresiones (39); generador ignored, no contado como producto.
-COBOL/RPG de servicio siguen sin generadores/thunks propios; no stubs ni ABI IBM
-general. Loader/CRTSRVPGM/BNDDIR e integración instalada aún pendientes; F09 intacto.
+En el corte D07DK faltaban COBOL/RPG de servicio; D07DL/D07DM añaden sus
+productores/adaptadores locales, sin afirmar ABI IBM general. Loader/CRTSRVPGM/BNDDIR e integración instalada aún pendientes; F09 intacto.
 
 ## D07DJ — exports y binder estático local, 24/10/2026
 

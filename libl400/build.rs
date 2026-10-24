@@ -22,11 +22,15 @@ fn main() {
             "src/service/activation/binder/c/fixture_post.h",
             "src/service/activation/binder/c/fixture_read.h",
             "src/service/activation/binder/c/fixture_echo.h",
+            "src/service/activation/binder/rpg/consumer.c",
+            "src/service/activation/binder/rpg/rpg_post.h",
         ] {
             println!("cargo:rerun-if-changed={file}");
         }
         cc::Build::new()
             .file("src/service/activation/binder/c/fixture.c")
+            .file("src/service/activation/binder/rpg/consumer.c")
+            .include("src/service/activation/binder/rpg")
             .include("include")
             .include("src/service/activation/binder/c")
             .pic(true)

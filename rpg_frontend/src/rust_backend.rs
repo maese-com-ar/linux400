@@ -652,6 +652,27 @@ fn emit_profile(program: &Program, mode: Mode) -> Result<String, Diagnostic> {
     }
     .body(&mut out, &program.body, 1, None);
     out.push_str("Ok(())\n}\n");
+    emit_procedures(&mut out, program, &globals, &types, mode);
+    Ok(out)
+}
+
+fn emit_procedures(
+    out: &mut String,
+    program: &Program,
+    globals: &BTreeMap<String, String>,
+    types: &BTreeMap<String, Type>,
+    mode: Mode,
+) {
+    let context = if mode.has_context() {
+        format!(",_ctx:&mut native::{}<'_>", mode.context())
+    } else {
+        String::new()
+    };
+    let error = if mode.has_sql() {
+        "BodyError<()>"
+    } else {
+        "Diagnostic"
+    };
     for (id, proc) in program.procedures.iter().enumerate() {
         out.push_str(GENERATED_ALLOW);
         write!(
@@ -701,7 +722,7 @@ fn emit_profile(program: &Program, mode: Mode) -> Result<String, Diagnostic> {
             label: 0,
             mode,
         }
-        .body(&mut out, &proc.body, 1, None);
+        .body(out, &proc.body, 1, None);
         if proc.result.is_some() {
             writeln!(
                 out,
@@ -717,5 +738,139 @@ fn emit_profile(program: &Program, mode: Mode) -> Result<String, Diagnostic> {
         }
         out.push_str("}\n");
     }
+}
+
+pub(crate) fn emit_service(program: &Program, exports: &[&str]) -> Result<String, Diagnostic> {
+    if !program.body.is_empty()
+        || !program.files.is_empty()
+        || !crate::sql::instructions(program).is_empty()
+    {
+        return Err(crate::fail(
+            Span::START,
+            "Service exports require procedure-only source without SQL or DCL-F",
+        ));
+    }
+    if exports.is_empty() || exports.len() > 32 {
+        return Err(crate::fail(
+            Span::START,
+            "Select 1-32 service procedures explicitly",
+        ));
+    }
+    let mut selected = Vec::new();
+    for name in exports {
+        let name = crate::normalize(name)
+            .ok_or_else(|| crate::fail(Span::START, "Invalid service export name"))?;
+        let (id, proc) = program
+            .procedures
+            .iter()
+            .enumerate()
+            .find(|(_, p)| p.name == name)
+            .ok_or_else(|| crate::fail(Span::START, "Unknown service export"))?;
+        if selected.contains(&id) {
+            return Err(crate::fail(proc.span, "Duplicate service export"));
+        }
+        selected.push(id);
+    }
+    let globals = program
+        .symbols
+        .keys()
+        .enumerate()
+        .map(|(i, n)| (n.clone(), format!("_state.g{i}")))
+        .collect::<BTreeMap<_, _>>();
+    let types = program
+        .symbols
+        .iter()
+        .map(|(n, s)| (n.clone(), s.kind))
+        .collect::<BTreeMap<_, _>>();
+    let mut out = String::from(
+        "// Generated RPG local service: direct native procedure bodies, no AST execution.\nuse l400_rpg_frontend::{native,Diagnostic};\nuse native::service::{NativeService,Signature,Parameter,Passing,Invocation,Transfer};\nstruct Globals {\n",
+    );
+    for (i, s) in program.symbols.values().enumerate() {
+        writeln!(out, "g{i}:native::Var<{}>,", rust_type(s.kind)).unwrap();
+    }
+    out.push_str("}\npub struct Service { globals:Globals }\nimpl NativeService for Service {\nfn create()->Result<Self,Diagnostic>{Ok(Self{globals:Globals{\n");
+    for (i, s) in program.symbols.values().enumerate() {
+        writeln!(out, "g{i}:native::Var::new({}),", literal(&s.initial)).unwrap();
+    }
+    out.push_str("}})}\nfn signatures()->Vec<Signature>{vec![\n");
+    for id in &selected {
+        let p = &program.procedures[*id];
+        writeln!(out, "Signature{{name:{:?}.into(),parameters:vec![", p.name).unwrap();
+        for name in &p.parameters {
+            writeln!(
+                out,
+                "Parameter{{name:{name:?}.into(),kind:{},passing:Passing::{:?}}},",
+                kind(p.locals[name].kind),
+                p.modes[name]
+            )
+            .unwrap();
+        }
+        writeln!(
+            out,
+            "],result:{}}},",
+            p.result
+                .map_or("None".into(), |k| format!("Some({})", kind(k)))
+        )
+        .unwrap();
+    }
+    out.push_str("]}\n");
+    out.push_str(GENERATED_ALLOW);
+    out.push_str("fn invoke(&mut self,expected:&Signature,inputs:&[&str],limits:l400_rpg_frontend::ExecutionLimits)->Result<Transfer,Diagnostic>{\nlet signatures=Self::signatures();\nlet index=signatures.iter().position(|s|s==expected).ok_or_else(||Diagnostic{line:1,column:1,message:\"Service signature mismatch\".into()})?;\nlet mut frame=Invocation::new(&signatures[index],expected,inputs)?;\nlet mut _budget=native::ControlBudget::new(limits)?;\nlet _state=&mut self.globals;\nmatch index {\n");
+    for (index, id) in selected.iter().enumerate() {
+        let p = &program.procedures[*id];
+        writeln!(out, "{index}=>{{").unwrap();
+        for (i, n) in p.parameters.iter().enumerate() {
+            writeln!(
+                out,
+                "let arg{i}=native::Var::new(frame.{}({i})?);",
+                family(p.locals[n].kind)
+            )
+            .unwrap();
+        }
+        writeln!(out, "_budget.enter({})?;", site(p.span)).unwrap();
+        writeln!(
+            out,
+            "let result=proc{id}(_state,&mut _budget{});\n_budget.leave();\n{}result?;",
+            (0..p.parameters.len())
+                .map(|i| format!(",arg{i}.clone()"))
+                .collect::<String>(),
+            if p.result.is_some() {
+                "let result="
+            } else {
+                ""
+            }
+        )
+        .unwrap();
+        for (i, n) in p.parameters.iter().enumerate() {
+            if p.modes[n] == crate::Passing::Reference {
+                writeln!(
+                    out,
+                    "frame.set({i},&{})?;",
+                    service_text(&format!("arg{i}.get()"), p.locals[n].kind)
+                )
+                .unwrap();
+            }
+        }
+        writeln!(
+            out,
+            "frame.finish({})\n}},",
+            p.result.map_or("None".into(), |k| format!(
+                "Some({})",
+                service_text("result", k)
+            ))
+        )
+        .unwrap();
+    }
+    out.push_str("_=>unreachable!(),\n}\n}\n}\n");
+    emit_procedures(&mut out, program, &globals, &types, Mode::Ordinary);
     Ok(out)
+}
+fn service_text(value: &str, t: Type) -> String {
+    match t {
+        Type::Character(_) => value.into(),
+        Type::Indicator => format!("native::service::indicator_text({value})"),
+        Type::Packed(_) | Type::Integer16 => {
+            format!("native::service::decimal_text({value},{})?", kind(t))
+        }
+    }
 }

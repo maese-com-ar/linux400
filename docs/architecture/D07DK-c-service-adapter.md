@@ -1,5 +1,7 @@
 # D07DK — adaptador C de servicios con productor y consumidor reales
 
+Actualización D07DM: [productor de procedimientos RPG local y consumidor C](D07DM-rpg-service-adapter.md) implementados; las menciones históricas a RPG pendiente no incluyen ese nuevo subconjunto. Imports DCL-PR, modos/comandos SRVPGM y loader siguen ausentes.
+
 Actualización posterior: [D07DL](D07DL-cobol-service-adapter.md) cierra el perfil de
 procedimientos COBOL nativos, copybooks/shims y lifecycle explícito libcob. Las
 menciones siguientes a COBOL ausente describen D07DK; RPG/loader/comandos siguen pendientes.

@@ -1,5 +1,7 @@
 # D07DJ — exports, firmas y binder estático local
 
+Actualización D07DM: [productor de procedimientos RPG local y consumidor C](D07DM-rpg-service-adapter.md) implementados; las menciones históricas a RPG pendiente no incluyen ese nuevo subconjunto. Imports DCL-PR, modos/comandos SRVPGM y loader siguen ausentes.
+
 Actualización posterior: [D07DK](D07DK-c-service-adapter.md) implementa el adaptador
 C de productor/consumidor sobre este núcleo. Las menciones siguientes a C ausente
 describen el corte D07DJ; COBOL/RPG de servicio y loader operacional siguen pendientes.
