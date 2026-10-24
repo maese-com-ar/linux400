@@ -7,7 +7,7 @@ use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     ptr, slice,
 };
-mod runtime;
+pub(in crate::service::activation::binder) mod runtime;
 use runtime::Lease;
 pub use runtime::{Runtime, RuntimeOps};
 mod generate;

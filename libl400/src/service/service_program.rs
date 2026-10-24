@@ -1,8 +1,8 @@
-//! Normal service package catalog lifecycle only. No loader or job execution.
+//! Service construction/image-binding catalog lifecycle. Data only: no loader.
 use super::{KernelGuard, Response, ResultTable, Session};
 use crate::{
     auth::{self, L400Authority},
-    compiler::service::{ATTRIBUTE, Package, contract_digest},
+    compiler::service::{ATTRIBUTE, Package, contract_digest, image::binding},
     object,
 };
 use std::{
@@ -15,6 +15,52 @@ use std::{
 use xattr::FileExt;
 fn invalid(e: impl std::fmt::Display) -> io::Error {
     io::Error::other(e.to_string())
+}
+pub(super) enum Construction {
+    Package(Box<Package>),
+    Image(Box<binding::Binding>),
+}
+impl Construction {
+    pub(super) fn decode(attribute: &str, bytes: &[u8]) -> io::Result<Self> {
+        match attribute {
+            ATTRIBUTE => Package::decode(bytes).map(Box::new).map(Self::Package),
+            binding::ATTRIBUTE => binding::Binding::decode(bytes)
+                .map(Box::new)
+                .map(Self::Image),
+            _ => Err(invalid("Explicit SRVPKG or SRVIMG attribute required")),
+        }
+    }
+    pub(super) fn package(&self) -> &Package {
+        match self {
+            Self::Package(p) => p,
+            Self::Image(i) => i.package(),
+        }
+    }
+    fn image_sha256(&self) -> Option<String> {
+        match self {
+            Self::Package(_) => None,
+            Self::Image(i) => Some(i.receipt().image_sha256.clone()),
+        }
+    }
+}
+pub(super) fn capture_construction(
+    session: &Session,
+    path: &std::path::Path,
+    kind: &str,
+) -> io::Result<(String, Vec<u8>, Construction)> {
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    let attribute = match file.get_xattr(object::L400_OBJATTR_ATTR)?.as_deref() {
+        Some(b"SRVPKG") => ATTRIBUTE,
+        Some(b"SRVIMG") => binding::ATTRIBUTE,
+        _ => return Err(invalid("Explicit SRVPKG or SRVIMG catalog object required")),
+    };
+    // capture revalidates the selected attribute, file and namespace identity.
+    let bytes = capture(session, path, kind, attribute)?;
+    let construction = Construction::decode(attribute, &bytes)?;
+    Ok((attribute.into(), bytes, construction))
 }
 pub(super) fn handles(command: &str) -> bool {
     matches!(
@@ -103,7 +149,7 @@ pub(super) fn capture(
         || file.get_xattr(object::L400_OBJATTR_ATTR)?.as_deref() != Some(attribute.as_bytes())
     {
         return Err(invalid(
-            "Canonical single-link SRVPKG catalog object required",
+            "Canonical single-link catalog object with the selected attribute required",
         ));
     }
     let id = file
@@ -194,13 +240,13 @@ pub(super) fn execute(
     if crate::cancellation::requested() || super::filesystem::pending(&session.context.root)? {
         return Err(invalid("Catalog unavailable; no service package operation"));
     }
-    let bytes = if command == "CRTSRVPGM" {
+    let (attribute, bytes, construction) = if command == "CRTSRVPGM" {
         let source = path(session, required("FROMFILE")?)?;
-        capture(session, &source, "*FILE", ATTRIBUTE)?
+        capture_construction(session, &source, "*FILE")?
     } else {
-        capture(session, &destination, "*SRVPGM", ATTRIBUTE)?
+        capture_construction(session, &destination, "*SRVPGM")?
     };
-    let package = Package::decode(&bytes)?;
+    let package = construction.package();
     let digest = contract_digest(package.descriptor())?;
     if command == "L400BNDSRV" {
         if *required("CONTRACT")? != digest {
@@ -229,7 +275,7 @@ pub(super) fn execute(
         let text = fields
             .get("TEXT")
             .map(String::as_str)
-            .unwrap_or("Local static service package");
+            .unwrap_or("Local service construction or image binding");
         if text.len() > 256 || text.chars().any(char::is_control) {
             return Err(invalid("Invalid service text"));
         }
@@ -252,7 +298,7 @@ pub(super) fn execute(
                 &session.context.root,
                 &destination,
                 "*SRVPGM",
-                ATTRIBUTE,
+                &attribute,
                 text,
                 &bytes,
                 command,
@@ -279,6 +325,8 @@ pub(super) fn execute(
                 Some(package.recipe().module_sha256.clone()),
                 Some(package.module().len().to_string()),
                 Some(package.language().into()),
+                Some(attribute.clone()),
+                construction.image_sha256(),
             ]
         })
         .collect();
@@ -298,6 +346,8 @@ pub(super) fn execute(
                 "MODULE_SHA256",
                 "MODULE_SIZE",
                 "LANGUAGE",
+                "CONSTRUCTION",
+                "IMAGE_SHA256",
             ]
             .map(String::from)
             .to_vec(),
@@ -306,7 +356,7 @@ pub(super) fn execute(
         ..Response::status(
             "CPF0000",
             if command == "L400BNDSRV" {
-                "Static service link plan validated; no native activation"
+                "Pinned service link plan validated; no native activation or runtime adoption"
             } else {
                 "Local service package catalog operation completed"
             },

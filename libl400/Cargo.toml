@@ -14,6 +14,8 @@ berkeleydb = []
 native-service-c-tests = []
 # Own freestanding C images only, compiled inside isolated unit fixtures.
 native-service-image-tests = ["native-service-c-tests"]
+# Own managed language images and an existing explicitly configured libcob.
+native-service-managed-image-tests = ["native-service-image-tests", "native-service-cobol-tests"]
 native-service-cobol-tests = ["native-service-c-tests"]
 # Explicit project compiler integration fixtures, using an already built c400c.
 native-service-package-tests = ["native-service-c-tests"]

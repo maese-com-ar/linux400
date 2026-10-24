@@ -1,11 +1,7 @@
 //! Local immutable binding directory represented as a private *FILE/BNDDIR.
 //! Pins service identities/bytes/contracts; never loads code or adopts versions.
 use super::{KernelGuard, Response, ResultTable, Session, service_program as catalog};
-use crate::{
-    auth::L400Authority,
-    auth_granular::Operation,
-    compiler::service::{Package, contract_digest},
-};
+use crate::{auth::L400Authority, auth_granular::Operation, compiler::service::contract_digest};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, io, sync::RwLock};
 const ATTR: &str = "BNDDIR";
@@ -70,13 +66,7 @@ fn service(session: &Session, reference: &str) -> io::Result<Entry> {
     let path = catalog::path(session, reference)?;
     let before = std::fs::symlink_metadata(&path)?;
     let object_id = super::filesystem::object_id(&path)?;
-    let bytes = catalog::capture(
-        session,
-        &path,
-        "*SRVPGM",
-        crate::compiler::service::ATTRIBUTE,
-    )?;
-    let p = Package::decode(&bytes)?;
+    let (_, bytes, construction) = catalog::capture_construction(session, &path, "*SRVPGM")?;
     catalog::allowed(session, &path, L400Authority::Use, Operation::Execute)?;
     if catalog::stamp(&before) != catalog::stamp(&std::fs::symlink_metadata(&path)?)
         || object_id != super::filesystem::object_id(&path)?
@@ -87,7 +77,7 @@ fn service(session: &Session, reference: &str) -> io::Result<Entry> {
         reference: reference.into(),
         object_id,
         artifact_sha256: crate::spool::digest(&bytes),
-        contract_sha256: contract_digest(p.descriptor())?,
+        contract_sha256: contract_digest(construction.package().descriptor())?,
     })
 }
 pub(super) fn inspect(session: &Session, name: &str, live: bool) -> io::Result<Manifest> {

@@ -730,3 +730,9 @@ ENTRY(APP/COBOL APP/RPG)`, `DSPBNDDIR` y `L400BNDSRV BNDDIR(APP/BIND)
 CONTRACT('<digest-manifiesto>')` para directorios locales inmutables
 `*FILE/BNDDIR`, con pins revalidados, sin búsqueda implícita ni loader.
 [Paquetes COBOL/RPG y límites](architecture/D07DP-language-service-packages-bnddir.md). [Subconjunto y límites](architecture/D07DO-service-package.md).
+
+D07DR (CMD101) permite además FROMFILE de `*FILE/SRVIMG`, binding de imagen
+propia con recibo y paquete consistentes. Crea `*SRVPGM/SRVIMG`; DSPSRVPGM añade
+CONSTRUCTION e IMAGE_SHA256, y BNDDIR fija su identidad y bytes. Consultar/enlazar
+no aprueba procedencia, carga el ELF ni adopta un runtime. La carga local exige
+revisión explícita separada; no es ejecución instalada. [Contrato](architecture/D07DR-managed-service-images.md).

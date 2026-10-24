@@ -1,4 +1,4 @@
-# Corte de desarrollo original después de D07DQ, D07DP, D07DO, D07DN, D07DM, D07DL, D07DK, D07DJ, D07DI, D07DH, D07DG, D07DF, D07DE, D07DD, D07DC y D05DA
+# Corte de desarrollo original después de D07DR, D07DQ, D07DP, D07DO, D07DN, D07DM, D07DL, D07DK, D07DJ, D07DI, D07DH, D07DG, D07DF, D07DE, D07DD, D07DC y D05DA
 
 24/10/2026. Contraste de R01–R15/F05–F13 con los cierres D07DC/D05DA, D07DD, D07DE y D07DF; D07DG precisa el bloqueo documental DDS y D07DH la frontera ABI local. Los cierres son componentes con contrato delimitado; ninguna
 familia ni gate queda aceptado de punta a punta. Los párrafos históricos del plan
@@ -214,3 +214,14 @@ propia. No se afirma que todo dependa de F09 ni que esos desarrollos estén hech
 SLS/TIMI siguen excluidos. Code for IBM i100% y TN5250 siguen futuros diferidos,
 fuera del cierre de la versión actual. No servicios/instalación/host/credenciales,
 merge, tags, releases o Actions por este corte.
+
+## Actualización D07DR
+
+Loader COBOL/RPG local y asociación de imágenes SRVIMG con catálogo/BNDDIR ya
+implementados y probados con procedimientos propios en proceso. Sustituye la
+mención de loader COBOL/RPG ausente en cortes anteriores. No cierra el loader
+operativo instalado ni autoriza artefactos externos; quedan imports generales,
+integración del host instalado y política operacional de procedencia. Cierre
+lógico y estado privado no equivalen a descarga física ni aceptación instalada.
+F09, Db2, pools físicos, DDS condicionado sin fuentes, ISO/full/ARM64 y futuros
+conservan sus límites. [Detalle](../architecture/D07DR-managed-service-images.md).

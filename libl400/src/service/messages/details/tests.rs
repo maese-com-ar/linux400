@@ -219,7 +219,7 @@ fn rejects_bad_inputs_wrong_identity_wrong_queue_and_stale_command_without_write
     assert!(query(&manager, &operator, &catalog, n).is_err());
     xattr::set(&queue, object::L400_ID_ATTR, &old_id).unwrap();
     xattr::set(
-        &root.path().join("QSYS/L400DSPMDE"),
+        root.path().join("QSYS/L400DSPMDE"),
         "user.l400.cmd.schema",
         b"92",
     )

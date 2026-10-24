@@ -1,6 +1,12 @@
 use std::path::PathBuf;
 
 fn main() {
+    // Only the explicit managed-image fixture host exports this existing typed
+    // COBOL frame callback. No installed worker/command endpoint is enabled.
+    if std::env::var_os("CARGO_FEATURE_NATIVE_SERVICE_MANAGED_IMAGE_TESTS").is_some() {
+        println!("cargo:rustc-link-arg=-Wl,--export-dynamic-symbol=l400_service_cobol_call_v1");
+    }
+    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_NATIVE_SERVICE_MANAGED_IMAGE_TESTS");
     println!("cargo:rerun-if-changed=adapters/prtf_records_v1.c");
     println!("cargo:rerun-if-changed=include/l400_prtf_records_v1.h");
     // Existing bounded record ABI is part of the runtime archive, including the

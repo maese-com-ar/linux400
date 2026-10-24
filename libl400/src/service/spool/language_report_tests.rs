@@ -265,7 +265,7 @@ fn admit_and_query(
             "QGPL/REPORTQ",
             "native-report",
             "ORDERPRT",
-            |args| manager.execute(&session, "L400PRTF", &args.join(" "), &catalog, None),
+            |args| manager.execute(session, "L400PRTF", &args.join(" "), catalog, None),
         )
         .unwrap();
     assert_eq!(receipt.uid, session.peer.uid);
@@ -273,10 +273,10 @@ fn admit_and_query(
     assert_eq!(receipt.session.as_str(), session.job_id);
     let response = manager
         .execute(
-            &session,
+            session,
             "DSPSPLF",
             &format!("SPLF({})", receipt.number),
-            &catalog,
+            catalog,
             None,
         )
         .unwrap();
@@ -496,7 +496,7 @@ fn catalog_resolution_rejects_wrong_type_name_or_current_identity() {
     })
     .unwrap();
     xattr::set(
-        &fixture.root.path().join("QSYS/L400SPOOL"),
+        fixture.root.path().join("QSYS/L400SPOOL"),
         "user.l400.cmd.schema",
         b"93",
     )

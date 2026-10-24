@@ -38,13 +38,23 @@ struct Life {
     instances: usize,
     modules: BTreeSet<String>,
 }
-pub(super) struct Core {
+pub(in crate::service::activation::binder) struct Core {
     id: u64,
     thread: ThreadId,
     ops: RuntimeOps,
     life: Mutex<Life>,
 }
 impl Core {
+    pub(in crate::service::activation::binder) fn image_identity(&self) -> (u64, [usize; 3]) {
+        (
+            self.id,
+            [
+                self.ops.initialized as usize,
+                self.ops.init as usize,
+                self.ops.tidy as usize,
+            ],
+        )
+    }
     fn thread(&self) -> Result<(), Error> {
         if self.thread == thread::current().id() {
             Ok(())
@@ -59,7 +69,9 @@ impl Core {
         }
         Ok(())
     }
-    pub(super) fn instance(self: &Arc<Self>) -> Result<Lease, Error> {
+    pub(in crate::service::activation::binder) fn instance(
+        self: &Arc<Self>,
+    ) -> Result<Lease, Error> {
         self.current()?;
         let mut l = take(&self.life)?;
         match l.phase {
@@ -82,7 +94,10 @@ impl Core {
             _thread: std::marker::PhantomData,
         })
     }
-    pub(super) fn enter(self: &Arc<Self>, module: &str) -> Result<CallGuard, Error> {
+    pub(in crate::service::activation::binder) fn enter(
+        self: &Arc<Self>,
+        module: &str,
+    ) -> Result<CallGuard, Error> {
         module_name(module)?;
         self.current()?;
         let mut l = take(&self.life)?;
@@ -108,7 +123,7 @@ impl Core {
         })
     }
 }
-pub(super) struct Lease {
+pub(in crate::service::activation::binder) struct Lease {
     pub(super) core: Arc<Core>,
     _thread: std::marker::PhantomData<Rc<()>>,
 }
@@ -123,7 +138,7 @@ impl Drop for Lease {
         }
     }
 }
-pub(super) struct CallGuard {
+pub(in crate::service::activation::binder) struct CallGuard {
     core: Arc<Core>,
     module: String,
     _thread: std::marker::PhantomData<Rc<()>>,
@@ -142,6 +157,13 @@ pub struct Runtime {
     _thread: std::marker::PhantomData<Rc<()>>,
 }
 impl Runtime {
+    pub(in crate::service::activation::binder) fn image_core(&self) -> Result<Arc<Core>, Error> {
+        self.core.current()?;
+        if take(&self.core.life)?.phase != Phase::Ready {
+            return Err(Error::Closing);
+        }
+        Ok(self.core.clone())
+    }
     /// # Safety
     /// Ops must be the same linked compatible libcob. The host coordinates ALL
     /// libcob users through this scope; untracked init/tidy/calls are forbidden.

@@ -320,6 +320,12 @@ impl JobConnection {
         result
     }
 }
+impl Drop for JobConnection {
+    fn drop(&mut self) {
+        self.cancel_and_close();
+    }
+}
+
 #[cfg(test)]
 mod embedded_projection_tests {
     use super::*;
@@ -330,11 +336,5 @@ mod embedded_projection_tests {
         assert!(out.contains(q));
         assert!(out.ends_with("\n) AS l400_result(l400_c0,l400_c1)"));
         assert!(out.starts_with("SELECT l400_result.l400_c0::text,l400_result.l400_c1::text"));
-    }
-}
-
-impl Drop for JobConnection {
-    fn drop(&mut self) {
-        self.cancel_and_close();
     }
 }

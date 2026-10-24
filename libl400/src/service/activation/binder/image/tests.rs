@@ -134,6 +134,8 @@ fn own_loaded_c_calls_reside_per_job_then_dispose_and_unload_explicitly() {
     let image = compiled.open(private.path());
     let f = Fixture::new();
     publish(&f, &image);
+    let binding = build::binding::Binding::decode(&image.artifact().unwrap()).unwrap();
+    assert_eq!(binding.receipt(), &compiled.built.receipt);
     let b = Binder::new(2, 2, vec![image.registry().unwrap()]).unwrap();
     let d = descriptor();
     let o = f.owner(0);

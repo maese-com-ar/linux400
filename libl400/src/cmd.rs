@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 100;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 101;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -3226,7 +3226,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "CRTSRVPGM",
-        text: "Create private local static service from a catalog SRVPKG; no replacement or loader",
+        text: "Create local service from SRVPKG or SRVIMG binding data; no replacement or loader",
         authority: "CMD USE + library CHANGE + package USE",
         parameters: &[
             CommandParameter {
@@ -3240,7 +3240,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
                 name: "FROMFILE",
                 type_: "QUAL",
                 required: true,
-                values: "authorized catalog *FILE/SRVPKG from c400c --srvpgm",
+                values: "authorized *FILE/SRVPKG construction or *FILE/SRVIMG image binding",
                 default: "",
             },
             CommandParameter {
@@ -3266,7 +3266,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "L400BNDSRV",
-        text: "Validate pinned local static service link plan; no native activation",
+        text: "Validate pinned local service link plan; no native activation or runtime adoption",
         authority: "CMD USE + library USE + service USE/EXECUTE",
         parameters: &[
             CommandParameter {

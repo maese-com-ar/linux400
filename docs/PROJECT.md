@@ -1,3 +1,16 @@
+## D07DR — loader local COBOL/RPG y bindings SRVIMG, 24/10/2026
+
+[Contrato y límites](architecture/D07DR-managed-service-images.md) completa construcción/carga de artefactos propios
+COBOL/RPG con ABI C, firmas completas y revisión explícita de procedencia y runtime
+residente, sin autenticar por hash. Estado A3/E2, scope libcob y disposición
+explícitos; cierre gestionado lógico con código residente hasta salir el proceso.
+CRTSRVPGM/DSPSRVPGM y BNDDIR reconocen SRVIMG como datos y fijan imagen/paquete/
+contrato sin activar código ni adoptar runtime (CMD101).81 pruebas únicas PASS; Clippy
+estricto y formato de archivos afectados PASS. Fixtures compilan y
+consumen procedimientos nativos propios; integración instalada y loader operativo
+siguen pendientes. F09/Worker/CALL y sus cinco archivos intactos; Db2, pools
+físicos, ISO/full/ARM64 y XML sin calificar. Futuros diferidos sin cambios.
+
 ## D07DQ — loader C local en proceso, 24/10/2026
 
 [Contrato y frontera](architecture/D07DQ-local-c-image-loader.md) añade carga real de imágenes C propias freestanding,

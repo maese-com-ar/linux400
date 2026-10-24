@@ -1,8 +1,11 @@
-//! Explicit in-process C image admission and residence, outside installed dispatch.
+//! Explicit in-process local image admission and residence, outside installed dispatch.
 //! Never authenticate from a hash. Only a trusted host may approve reviewed own
 //! native code. No third-party loader, sandbox, auto-discovery or Worker/CALL.
 use super::*;
-use crate::compiler::service::image::{Manifest, Plan, Receipt};
+use crate::compiler::service::{
+    Package,
+    image::{Manifest, Plan, Receipt, Requirements},
+};
 use std::{
     alloc::{Layout, alloc_zeroed, dealloc},
     ffi::{CStr, CString, c_void},
@@ -16,9 +19,18 @@ use std::{
     sync::{Mutex, MutexGuard},
 };
 mod elf;
+mod managed_elf;
+pub mod runtime;
+pub fn managed_requirements(bytes: &[u8]) -> Result<Requirements, Error> {
+    managed_elf::requirements(bytes)
+}
 /// Pure structural/integrity profile check; this is NOT source authentication.
 pub fn validate_image(bytes: &[u8], manifest: &Manifest) -> Result<(), Error> {
-    elf::inspect(bytes, manifest).map(|_| ())
+    if manifest.runtime.is_some() {
+        managed_elf::inspect(bytes, manifest).map(|_| ())
+    } else {
+        elf::inspect(bytes, manifest).map(|_| ())
+    }
 }
 /// Not deserializable or derived automatically from client/catalog data.
 pub struct Approval {
@@ -65,6 +77,10 @@ struct Resident {
     plan: Plan,
     init: StateEntry,
     dispose: StateEntry,
+    process_resident: bool,
+    cobol_core: Option<Arc<cobol::runtime::Core>>,
+    cobol_layout: Option<cobol::StateLayout>,
+    cobol_modules: Vec<(String, String)>,
 }
 fn take<T>(m: &Mutex<T>) -> Result<MutexGuard<'_, T>, Error> {
     m.try_lock().map_err(|e| match e {
@@ -110,6 +126,20 @@ impl Resident {
         // Reservation and call lease are atomic with respect to drain/unload.
         // A callback already reserved may finish; drain is not cancellation.
         let lease = CallLease(self.clone());
+        let cobol_lease = if let Some(core) = &self.cobol_core {
+            match core.instance() {
+                Ok(v) => Some(v),
+                Err(e) => {
+                    let mut l = self.life.lock().map_err(|_| Error::Unavailable)?;
+                    l.instances -= 1;
+                    drop(l);
+                    drop(lease);
+                    return Err(e);
+                }
+            }
+        } else {
+            None
+        };
         // SAFETY: bounded nonzero validated layout; allocation is host-owned.
         let pointer = unsafe { alloc_zeroed(layout) };
         if pointer.is_null() {
@@ -125,6 +155,7 @@ impl Resident {
             allocation: Some(Allocation { pointer, layout }),
             image: self.clone(),
             disposed: false,
+            _cobol_lease: cobol_lease,
         };
         // SAFETY: approved own callback and exact aligned private buffer ABI.
         let rc = unsafe { (self.init)(state.data, state.length) };
@@ -175,6 +206,7 @@ struct State {
     allocation: Option<Allocation>,
     image: Arc<Resident>,
     disposed: bool,
+    _cobol_lease: Option<cobol::runtime::Lease>,
 }
 impl State {
     fn dispose(mut self) -> Result<(), Error> {
@@ -221,7 +253,28 @@ impl Provider {
 fn invoke(provider: &mut Provider, args: &mut Arguments<'_>) -> Result<Option<String>, String> {
     let image = provider.native.state_ref().image.clone();
     let _lease = image.enter(false).map_err(|e| e.to_string())?;
-    provider.native.invoke_registered(args)
+    let _module = if let Some(core) = &image.cobol_core {
+        let module = image
+            .cobol_modules
+            .iter()
+            .find(|(name, _)| *name == args.export.name)
+            .ok_or("COBOL image module association")?;
+        Some(core.enter(&module.1).map_err(|e| e.to_string())?)
+    } else {
+        None
+    };
+    let result = provider.native.invoke_registered(args);
+    if let Some(layout) = &image.cobol_layout {
+        let state = provider.native.state_ref();
+        // SAFETY: this exact host-owned bounded allocation remains live through entry.
+        let bytes =
+            unsafe { std::slice::from_raw_parts(state.data.cast::<u8>(), state.length as usize) };
+        if layout.decode(bytes).is_err() {
+            image.quarantine();
+            return Err("COBOL image state corrupt; quarantined".into());
+        }
+    }
+    result
 }
 /// Owned loaded code, independent of authenticated jobs. Approval admits code;
 /// the existing Binder/Manager owns authorization and E2 instance selection.
@@ -240,22 +293,105 @@ impl Image {
         bytes: &[u8],
         workspace: &Path,
     ) -> Result<Self, Error> {
+        Self::open_with(approval, None, None, package, bytes, workspace)
+    }
+    pub fn open_managed(
+        approval: &Approval,
+        runtimes: &runtime::Approval,
+        cobol_runtime: Option<&cobol::Runtime>,
+        package: &[u8],
+        bytes: &[u8],
+        workspace: &Path,
+    ) -> Result<Self, Error> {
+        if approval.receipt.manifest.runtime.is_none() {
+            return Err(Error::Invalid(
+                "Managed runtime API requires managed image profile",
+            ));
+        }
+        Self::open_with(
+            approval,
+            Some(runtimes),
+            cobol_runtime,
+            package,
+            bytes,
+            workspace,
+        )
+    }
+    fn open_with(
+        approval: &Approval,
+        runtimes: Option<&runtime::Approval>,
+        cobol_runtime: Option<&cobol::Runtime>,
+        package: &[u8],
+        bytes: &[u8],
+        workspace: &Path,
+    ) -> Result<Self, Error> {
         approval.receipt.validate()?;
         let receipt = &approval.receipt;
-        let expected = Manifest::from_package(package, receipt.manifest.plan.clone())?;
+        let expected = if let Some(profile) = &receipt.manifest.runtime {
+            let runtime = runtimes.ok_or(Error::Invalid(
+                "Explicit reviewed resident runtime approval required",
+            ))?;
+            runtime.verify(&profile.requirements)?;
+            Manifest::from_managed_package(package, profile.requirements.clone())?
+        } else {
+            if runtimes.is_some() || cobol_runtime.is_some() {
+                return Err(Error::Invalid("No implicit managed runtime on C profile"));
+            }
+            Manifest::from_package(package, receipt.manifest.plan.clone())?
+        };
+        let p = Package::decode(package)?;
+        let mut core = None;
+        let mut layout = None;
+        let mut modules = vec![];
+        let mut generation = None;
+        if expected
+            .runtime
+            .as_ref()
+            .is_some_and(|r| r.language == "cobol")
+        {
+            let scope = cobol_runtime
+                .ok_or(Error::Invalid("Explicit owned libcob scope required"))?
+                .image_core()?;
+            let (id, ops) = scope.image_identity();
+            runtimes.unwrap().verify_cobol_ops(ops)?;
+            generation = Some(id);
+            core = Some(scope);
+            let b = p
+                .recipe()
+                .cobol
+                .as_ref()
+                .ok_or(Error::Invalid("COBOL image package recipe"))?;
+            layout = Some(b.state()?);
+            modules = b
+                .exports
+                .iter()
+                .map(|e| (e.name.clone(), e.module.clone()))
+                .collect();
+        } else if cobol_runtime.is_some() {
+            return Err(Error::Invalid(
+                "COBOL scope cannot be attached to another language",
+            ));
+        }
         if expected != receipt.manifest || crate::spool::digest(bytes) != receipt.image_sha256 {
             return Err(Error::Invalid("Approved image/package/contract differs"));
         }
         // Pin state ABI/layout and final image bytes as part of Binder Version,
         // not only the pre-link package. A new image cannot reuse prior state.
-        let mut payload = b"L400CIMAGE1\n".to_vec();
-        let metadata =
-            serde_json::to_vec(receipt).map_err(|_| Error::Invalid("Image receipt encoding"))?;
+        let mut payload = if expected.runtime.is_some() {
+            b"L400MIMAGE1\n".to_vec()
+        } else {
+            b"L400CIMAGE1\n".to_vec()
+        };
+        let metadata=if let Some(runtime)=runtimes{serde_json::to_vec(&serde_json::json!({"image":receipt,"runtime_sha256":runtime.digest()?,"cobol_generation":generation}))}else{serde_json::to_vec(receipt)}.map_err(|_|Error::Invalid("Image binding encoding"))?;
         payload.extend_from_slice(&(metadata.len() as u32).to_le_bytes());
         payload.extend(metadata);
         payload.extend_from_slice(package);
         Artifact::encode(&expected.descriptor, &payload)?;
-        let info = elf::inspect(bytes, &expected)?;
+        let info = if expected.runtime.is_some() {
+            managed_elf::inspect(bytes, &expected)?
+        } else {
+            elf::inspect(bytes, &expected)?
+        };
         let m = fs::symlink_metadata(workspace)?;
         if !workspace.is_absolute()
             || workspace.canonicalize()? != workspace
@@ -281,9 +417,19 @@ impl Image {
         }
         let name =
             CString::new(path.as_os_str().as_bytes()).map_err(|_| Error::Invalid("Image path"))?;
-        // SAFETY: explicit approved own bytes, validated freestanding profile;
-        // no dependencies, init/fini, IFUNC, TLS or dynamic relocations admitted.
-        let handle = unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+        // SAFETY: explicit reviewed own bytes. The freestanding profile admits
+        // no runtime dependencies or initializers; the managed profile pins an
+        // explicitly reviewed, already resident runtime closure and permits its
+        // compiler-generated init/TLS. Native code is trusted, never sandboxed.
+        let process_resident = expected.runtime.is_some();
+        let flags = libc::RTLD_NOW
+            | libc::RTLD_LOCAL
+            | if process_resident {
+                libc::RTLD_NODELETE
+            } else {
+                0
+            };
+        let handle = unsafe { libc::dlopen(name.as_ptr(), flags) };
         if handle.is_null() {
             return Err(Error::Provider("dlopen rejected approved own image".into()));
         }
@@ -314,6 +460,9 @@ impl Image {
                 }
                 addresses.push(address);
             }
+            if let (Some(runtime), Some(profile)) = (runtimes, &expected.runtime) {
+                runtime.verify(&profile.requirements)?;
+            }
             Ok(addresses)
         })();
         let addresses = match symbols {
@@ -342,6 +491,10 @@ impl Image {
             plan: expected.plan.clone(),
             init: unsafe { std::mem::transmute::<*mut c_void, StateEntry>(addresses[0]) },
             dispose: unsafe { std::mem::transmute::<*mut c_void, StateEntry>(addresses[1]) },
+            process_resident,
+            cobol_core: core,
+            cobol_layout: layout,
+            cobol_modules: modules,
         });
         let definitions = expected
             .descriptor
@@ -360,6 +513,9 @@ impl Image {
             payload,
             definitions,
         })
+    }
+    pub fn process_resident(&self) -> bool {
+        self.resident.process_resident
     }
     pub fn artifact(&self) -> Result<Vec<u8>, Error> {
         Artifact::encode(&self.descriptor, &self.payload)
@@ -424,3 +580,7 @@ impl Image {
 #[cfg(all(test, feature = "native-service-image-tests"))]
 #[path = "image/tests.rs"]
 mod tests;
+
+#[cfg(all(test, feature = "native-service-managed-image-tests"))]
+#[path = "image/managed_tests.rs"]
+mod managed_tests;

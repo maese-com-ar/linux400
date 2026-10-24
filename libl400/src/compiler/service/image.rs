@@ -1,7 +1,11 @@
-//! Build a freestanding C shared image from a reviewed local C service package.
+//! Build local C/COBOL/RPG shared images from reviewed project packages.
 //! Construction only: no dlopen, credentials, catalog writes or installed entry.
 use super::*;
 use std::{fmt::Write as _, io::Write as _};
+pub mod binding;
+mod managed;
+mod rpg_bridge;
+pub use managed::{Requirements, RpgImageTools, RuntimeProfile, build_cobol, build_rpg};
 pub const ABI: &str = "l400-c-image-buffer-v1";
 pub const INIT: &str = "l400_service_state_init_v1";
 pub const DISPOSE: &str = "l400_service_state_dispose_v1";
@@ -30,6 +34,8 @@ pub struct Manifest {
     pub package_sha256: String,
     pub module_sha256: String,
     pub plan: Plan,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<RuntimeProfile>,
 }
 impl Manifest {
     pub fn from_package(package: &[u8], plan: Plan) -> io::Result<Self> {
@@ -46,12 +52,26 @@ impl Manifest {
             package_sha256: crate::spool::digest(package),
             module_sha256: p.recipe().module_sha256.clone(),
             plan,
+            runtime: None,
         })
+    }
+    pub fn from_managed_package(package: &[u8], requirements: Requirements) -> io::Result<Self> {
+        let mut m = managed::initial_manifest(package)?;
+        m.runtime.as_mut().unwrap().requirements = requirements;
+        m.bytes()?;
+        Ok(m)
     }
     pub fn bytes(&self) -> io::Result<Vec<u8>> {
         self.plan.validate()?;
         self.descriptor.validate().map_err(invalid)?;
-        if self.abi != ABI
+        let valid_abi = match &self.runtime {
+            None => self.abi == ABI,
+            Some(r) => {
+                r.validate()?;
+                self.abi == "l400-managed-image-v1"
+            }
+        };
+        if !valid_abi
             || ![&self.package_sha256, &self.module_sha256]
                 .iter()
                 .all(|h| crate::compiler::rpg_descriptor::sha256_text(h))
