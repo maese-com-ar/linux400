@@ -1,6 +1,7 @@
 //! Compiler output mode. The authenticated daemon imports only ELF bytes and
 //! assigns final catalog metadata itself; temporary compiler xattrs are untrusted.
 use std::ffi::OsStr;
+pub mod cobol_sql;
 pub mod diagnostics;
 pub mod rpg;
 pub mod rpg_descriptor;

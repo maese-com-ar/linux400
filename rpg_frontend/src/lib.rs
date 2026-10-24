@@ -7,6 +7,7 @@ mod fixed;
 pub mod io;
 mod lexer;
 pub mod native;
+pub mod native_cobol;
 #[path = "../../libl400/src/compiler/elf.rs"]
 pub mod native_elf;
 mod parser;

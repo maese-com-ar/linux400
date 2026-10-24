@@ -242,6 +242,9 @@ pub(super) fn read(fields: &BTreeMap<String, String>, command: &str) -> io::Resu
     let mut snapshots = Vec::new();
     for name in names(value)? {
         let module = capture(name, command == "CRTCBLPGM")?;
+        if let Some(cobol) = &module.cobol {
+            cobol.static_program_binding()?;
+        }
         total += module.bytes.len();
         if total > compiler::MAX_MODULE_INPUT_BYTES || !identities.insert(module.object_id.clone())
         {

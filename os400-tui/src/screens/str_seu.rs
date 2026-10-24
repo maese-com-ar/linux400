@@ -696,7 +696,7 @@ impl Screen for StrSeu {
                     "F4 opens compiler options; Enter saves/compiles once. F12 returns without saving.",
                     "Insert toggles INS/OVR. OVR replaces or blanks ASCII cells without shifting the suffix.",
                     "OVR rejects Unicode/tabs/controls; Enter still splits a line. INS preserves normal text editing.",
-                    "F8 selects COBOL *FREE/*FIXED for this editor's F14; the choice is not stored in member attributes.",
+                    "F8 selects COBOL *FREE/*FIXED for F14; Ctrl+F4 explicitly builds a free COBSQL2 module with a borrowed ABI1 context.",
                     "F6: I[n] insert blanks; D[n] delete rows; R[n] repeat current row.",
                     "C[n]/M[n] Aline/Bline: copy/move n rows after/before that row.",
                     "n=1..999; destinations use current buffer rows. F12 cancels entry.",
@@ -1019,9 +1019,14 @@ impl Screen for StrSeu {
                     .clone()
                     .ok_or("Compiler options require an authenticated runtime".to_string())
                     .and_then(|session| {
-                        let command = self
-                            .compile_command()
-                            .ok_or("No supported compiler for this member")?;
+                        let command = if super::source_compile::sql_module_key(key) {
+                            let (l, f, m) =
+                                self.member_parts().ok_or("No catalog source member")?;
+                            super::source_compile::sql_module_command(l, f, m, &self.member_type())
+                        } else {
+                            self.compile_command()
+                        }
+                        .ok_or("No supported compiler for this member")?;
                         let revision = self
                             .revision
                             .clone()

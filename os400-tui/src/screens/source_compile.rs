@@ -28,9 +28,11 @@ fn fields(command: &str) -> Result<(String, BTreeMap<String, String>), String> {
         .to_ascii_uppercase();
     if !matches!(
         name.as_str(),
-        "CRTPGM" | "CRTCLPGM" | "CRTCBLPGM" | "CRTRPGPGM"
+        "CRTPGM" | "CRTCLPGM" | "CRTCBLPGM" | "CRTCBLMOD" | "CRTRPGPGM"
     ) {
-        return Err("Options prompt supports C/CL/COBOL/RPG program compilation".into());
+        return Err(
+            "Options prompt supports C/CL/COBOL/RPG programs and explicit COBOL modules".into(),
+        );
     }
     let fields = l400::cl::parse_fields(&tokens[1..].join(" ")).map_err(|e| e.to_string())?;
     let meta =
@@ -46,6 +48,7 @@ fn fields(command: &str) -> Result<(String, BTreeMap<String, String>), String> {
 
 fn validate_options(name: &str, fields: &BTreeMap<String, String>) -> Result<(), String> {
     l400::compiler::rpg::validate_options(name, fields)?;
+    l400::compiler::cobol_sql::options(name, fields)?;
     let get = |key: &str| fields.get(key).map(String::as_str).unwrap_or("").trim();
     let includes = !get("INCSRCFILE").is_empty();
     if includes != !get("INCSRCMBR").is_empty() {
@@ -198,6 +201,36 @@ pub(super) fn command(
     ))
 }
 
+/// Use the existing terminal key translation; shifted F4 already means F16.
+pub(super) fn sql_module_key(key: KeyEvent) -> bool {
+    key.code == crossterm::event::KeyCode::F(4)
+        && key
+            .modifiers
+            .contains(crossterm::event::KeyModifiers::CONTROL)
+}
+/// Explicit PDM/SEU action, never inferred from a member extension or SQL text.
+/// Default context namespace can be edited in the authenticated options form.
+pub(super) fn sql_module_command(
+    library: &str,
+    file: &str,
+    member: &str,
+    kind: &str,
+) -> Option<String> {
+    if !matches!(
+        kind.to_ascii_uppercase().as_str(),
+        "CBL" | "CBLLE" | "COB" | "COBOL"
+    ) {
+        return None;
+    }
+    let quote = l400::cl::quote_value;
+    let target = quote(&format!("{library}/{}", member.split('.').next()?));
+    Some(format!(
+        "CRTCBLMOD MODULE({target}) SRCFILE({}) SRCMBR({}) REPLACE(*YES) SRCFMT(*FREE) SQLPREFIX(CSQL)",
+        quote(&format!("{library}/{file}")),
+        quote(member)
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,5 +309,67 @@ mod tests {
             );
         }
         assert!(command("QGPL", "SRC", "MAIN", "UNKNOWN").is_none());
+    }
+}
+
+#[cfg(test)]
+mod sql_tests {
+    use super::*;
+    #[test]
+    fn pdm_seu_options_preserve_explicit_module_context_contract() {
+        let (n, f) = fields(
+            "CRTCBLMOD MODULE(QGPL/M) SRCFILE(QGPL/S) SRCMBR(M) SQLPREFIX(CSQL) SRCFMT(*FREE)",
+        )
+        .unwrap();
+        validate_options(&n, &f).unwrap();
+        assert_eq!(f["SQLPREFIX"], "CSQL");
+        for s in [
+            "CRTCBLMOD SQLPREFIX(CSQL) SRCFMT(*FIXED)",
+            "CRTCBLMOD SQLPREFIX(CSQL) INCSRCFILE(QGPL/S) INCSRCMBR(H)",
+        ] {
+            let (n, f) = fields(s).unwrap();
+            assert!(validate_options(&n, &f).is_err());
+        }
+        assert!(fields("CRTCBLPGM SQLPREFIX(CSQL)").is_err());
+        assert!(command("QGPL", "S", "M", "SQLCBL").is_none());
+    }
+}
+
+#[cfg(test)]
+mod sql_action_tests {
+    use super::*;
+    #[test]
+    fn explicit_cobol_sql_action_binds_same_source_as_module_not_program() {
+        let raw = sql_module_command("QGPL", "SRC", "M.CBL", "CBL").unwrap();
+        let (n, f) = fields(&raw).unwrap();
+        validate_options(&n, &f).unwrap();
+        assert_eq!(n, "CRTCBLMOD");
+        assert_eq!(f["MODULE"], "QGPL/M");
+        assert_eq!(f["SRCMBR"], "M.CBL");
+        assert_eq!(f["SQLPREFIX"], "CSQL");
+        assert!(!f.contains_key("PGM"));
+        for k in ["C", "RPGLE", "SQLCBL", "PF"] {
+            assert!(sql_module_command("QGPL", "SRC", "M", k).is_none());
+        }
+    }
+}
+
+#[cfg(test)]
+mod sql_key_tests {
+    use super::*;
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    #[test]
+    fn sql_module_shortcut_survives_normal_keyboard_translation_without_stealing_f16() {
+        let key = crate::keyboard::translate(KeyEvent::new(KeyCode::F(4), KeyModifiers::CONTROL))
+            .unwrap();
+        assert!(sql_module_key(key));
+        for key in [
+            KeyEvent::from(KeyCode::F(4)),
+            KeyEvent::new(KeyCode::F(4), KeyModifiers::SHIFT),
+            KeyEvent::from(KeyCode::F(16)),
+        ] {
+            let key = crate::keyboard::translate(key).unwrap();
+            assert!(!sql_module_key(key));
+        }
     }
 }

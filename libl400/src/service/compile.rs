@@ -30,6 +30,7 @@ struct CompileInputs<'a> {
     format: &'a str,
     module: bool,
     module_entry: Option<&'a str>,
+    sql_prefix: Option<&'a str>,
     rpg: Option<&'a crate::compiler::rpg_descriptor::EntryDescriptor>,
 }
 impl<'a> CompileInputs<'a> {
@@ -46,6 +47,7 @@ impl<'a> CompileInputs<'a> {
             module: false,
             module_entry: None,
             rpg: None,
+            sql_prefix: None,
         }
     }
 }
@@ -174,11 +176,13 @@ impl Toolchain {
             "ENTRY",
             "PARMVAR",
             "RESULTVAR",
+            "SQLPREFIX",
         ];
         if fields.keys().any(|k| !allowed.contains(&k.as_str())) {
             return Err(invalid("Unsupported compilation parameter"));
         }
         crate::compiler::rpg::validate_options(command, &fields).map_err(invalid)?;
+        let sql_prefix = crate::compiler::cobol_sql::options(command, &fields).map_err(invalid)?;
         let required = |key| {
             fields
                 .get(key)
@@ -348,6 +352,14 @@ impl Toolchain {
                     crate::compiler::COBOL_MODULE_ABI
                 ));
         }
+        if let Some(prefix) = &sql_prefix {
+            input_manifest
+                .as_mut()
+                .ok_or_else(|| invalid("Missing COBSQL2 source provenance"))?
+                .push_str(&format!(
+                    "module_sql_profile=COBSQL2\nmodule_sql_prefix={prefix}\n"
+                ));
+        }
         let listing = match fields
             .get("OUTPUT")
             .map_or("*NONE", String::as_str)
@@ -369,6 +381,7 @@ impl Toolchain {
             }
         };
         let mut compile_inputs = CompileInputs::program(&source.content, &includes, &format);
+        compile_inputs.sql_prefix = sql_prefix.as_deref();
         compile_inputs.rpg = rpg_descriptor.as_ref();
         compile_inputs.module = module_output;
         compile_inputs.module_entry = module_entry.as_deref();
@@ -504,6 +517,7 @@ impl Toolchain {
             module,
             module_entry,
             rpg,
+            sql_prefix,
         } = inputs;
         let daemon_uid = unsafe { libc::geteuid() };
         if daemon_uid != 0 && peer.uid != daemon_uid {
@@ -621,6 +635,7 @@ impl Toolchain {
             .stdout(log.try_clone()?)
             .stderr(log)
             .process_group(0);
+        process.args(crate::compiler::cobol_sql::arguments(sql_prefix).map_err(invalid)?);
         if rpg.is_some() {
             let config = self
                 .rpg

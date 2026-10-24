@@ -18,7 +18,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 89;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 90;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -989,10 +989,10 @@ const CBL_BASE_PARAMS: &[CommandParameter] = &[
         default: "*FREE",
     },
 ];
-const fn cobol_module_parameters() -> [CommandParameter; CBL_BASE_PARAMS.len()] {
-    let mut result = [CBL_BASE_PARAMS[0]; CBL_BASE_PARAMS.len()];
+const fn cobol_module_parameters() -> [CommandParameter; CBL_BASE_PARAMS.len() + 1] {
+    let mut result = [CBL_BASE_PARAMS[0]; CBL_BASE_PARAMS.len() + 1];
     let mut i = 0;
-    while i < result.len() {
+    while i < CBL_BASE_PARAMS.len() {
         result[i] = CBL_BASE_PARAMS[i];
         i += 1;
     }
@@ -1000,9 +1000,16 @@ const fn cobol_module_parameters() -> [CommandParameter; CBL_BASE_PARAMS.len()] 
         values: "LIB/MODULE; native GnuCOBOL relocatable, not callable",
         ..CMOD_PARAMS[0]
     };
+    result[i] = CommandParameter {
+        name: "SQLPREFIX",
+        type_: "CHAR",
+        required: false,
+        values: "*NONE or explicit COBSQL2 prefix1..14; free subset, borrowed ABI1 SQL context required",
+        default: "*NONE",
+    };
     result
 }
-const CBLMOD_PARAMS: [CommandParameter; CBL_BASE_PARAMS.len()] = cobol_module_parameters();
+const CBLMOD_PARAMS: [CommandParameter; CBL_BASE_PARAMS.len() + 1] = cobol_module_parameters();
 const fn cobol_program_parameters() -> [CommandParameter; CBL_BASE_PARAMS.len() + 1] {
     let mut result = [CBL_BASE_PARAMS[0]; CBL_BASE_PARAMS.len() + 1];
     let mut i = 0;

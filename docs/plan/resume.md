@@ -1,5 +1,12 @@
 ## D07CU — productor COBOL SQL nativo,24/10/2026
 
+[D07CV](../architecture/D07CV-cobol-sql-module-integration.md) integra el productor COBSQL2
+en cob400c, el transporte/registro del worker CRTCBLMOD y la selección explícita
+Ctrl+F4 en PDM/SEU. Compone un módulo ET_REL con su puente y contexto ABI1;
+rechaza usarlo como programa sin caller SQL. El adaptador parametrizado a la
+sesión autenticada del job todavía requiere desarrollo; SQL real/Db2 e
+instalación/ISO/ARM64 siguen pendientes. F09 intacto y sin ejecución.
+
 [D07CU](../architecture/D07CU-cobol-sql-native-producer.md) compila fuentes COBSQL2 arbitrarios a archivo nativo
 con fuente original/generada, puente/header y contrato conjunto, logs y BUILD_OK
 sólo tras validar objetos/símbolos/miembros. Sin registro o ejecución instalada.

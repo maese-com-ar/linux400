@@ -25,6 +25,9 @@ struct Args {
     /// Emit a non-executable native COBOL relocatable instead of a program.
     #[arg(long, conflicts_with = "link")]
     module: bool,
+    /// Precompile the existing COBSQL2 free subset; requires --module and a borrowed context caller.
+    #[arg(long, requires = "module")]
+    sql_prefix: Option<String>,
     /// Additional COBOL sources or native object files to link.
     #[arg(long)]
     link: Vec<PathBuf>,
@@ -56,6 +59,19 @@ fn runtime_library() -> Result<PathBuf, String> {
 }
 
 fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(prefix) = &args.sql_prefix {
+        l400::compiler::cobol_sql::validate_prefix(prefix).map_err(std::io::Error::other)?;
+        if !args.module
+            || !matches!(args.source_format, Format::Free)
+            || !args.include.is_empty()
+            || !args.link.is_empty()
+        {
+            return Err("COBSQL2 requires --module, free source, no includes or links; installed SQL program adapter is not implemented".into());
+        }
+        if !l400::compiler::artifact_only_requested() {
+            return Err("COBSQL2 module metadata belongs to the authenticated source worker; standalone SQL compilation requires artifact-only mode".into());
+        }
+    }
     // Compile and catalog in a private directory on the destination filesystem.
     // Publication by hard link is atomic and cannot replace an existing object.
     match args.output.symlink_metadata() {
@@ -73,35 +89,60 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         .prefix(".cob400c-")
         .tempdir_in(parent)?;
     let executable = temporary.path().join("program");
-    let mut command = std::process::Command::new(std::env::var_os("COBC").unwrap_or("cobc".into()));
-    command
-        .env("TMPDIR", temporary.path())
-        .arg("-Wall")
-        .arg(match args.source_format {
-            Format::Free => "-free",
-            Format::Fixed => "-fixed",
-        })
-        .arg(&input)
-        .arg("-o")
-        .arg(&executable);
-    if args.module {
-        command.args(["-c", "-A", "-fPIC"]);
+    if let Some(prefix) = args.sql_prefix {
+        let tool = |name: &str, fallback: &str| -> Result<std::ffi::OsString, std::io::Error> {
+            let value = std::env::var_os(name).unwrap_or_else(|| fallback.into());
+            let path = Path::new(&value);
+            Ok(if path.is_relative() && path.components().count() > 1 {
+                std::env::current_dir()?.join(path).into_os_string()
+            } else {
+                value
+            })
+        };
+        let output = l400_rpg_frontend::native_cobol::compile_module(
+            l400_rpg_frontend::native_cobol::Options {
+                prefix,
+                source: input.clone(),
+                output: temporary.path().join("sql"),
+                cobc: tool("COBC", "cobc")?,
+                cc: tool("CC", "cc")?,
+                ar: tool("AR", "ar")?,
+                nm: tool("NM", "nm")?,
+            },
+        )?;
+        std::fs::rename(output, &executable)?;
     } else {
-        command.arg("-x");
-    }
-    for include in args.include {
-        command.arg("-I").arg(include.canonicalize()?);
-    }
-    for input in args.link {
-        command.arg(input.canonicalize()?);
-    }
-    if !args.module {
+        let mut command =
+            std::process::Command::new(std::env::var_os("COBC").unwrap_or("cobc".into()));
         command
-            .arg(runtime_library()?)
-            .args(["-ldl", "-lpthread", "-lm"]);
-    }
-    if !command.status()?.success() {
-        return Err("COBOL compilation failed; output was not published".into());
+            .env("TMPDIR", temporary.path())
+            .arg("-Wall")
+            .arg(match args.source_format {
+                Format::Free => "-free",
+                Format::Fixed => "-fixed",
+            })
+            .arg(&input)
+            .arg("-o")
+            .arg(&executable);
+        if args.module {
+            command.args(["-c", "-A", "-fPIC"]);
+        } else {
+            command.arg("-x");
+        }
+        for include in args.include {
+            command.arg("-I").arg(include.canonicalize()?);
+        }
+        for input in args.link {
+            command.arg(input.canonicalize()?);
+        }
+        if !args.module {
+            command
+                .arg(runtime_library()?)
+                .args(["-ldl", "-lpthread", "-lm"]);
+        }
+        if !command.status()?.success() {
+            return Err("COBOL compilation failed; output was not published".into());
+        }
     }
     let kind = if args.module {
         NativeArtifact::Module

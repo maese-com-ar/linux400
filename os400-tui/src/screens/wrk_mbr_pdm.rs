@@ -203,6 +203,10 @@ impl WrkMbrPdm {
         super::source_compile::command(&self.library, &self.file, &member.file_name, &member.type_)
     }
 
+    fn selected_sql_module_command(&self) -> Option<String> {
+        let m = self.table.selected().and_then(|i| self.members.get(i))?;
+        super::source_compile::sql_module_command(&self.library, &self.file, &m.file_name, &m.type_)
+    }
     fn run_toolchain_command(&mut self, command: String) -> bool {
         if self.session.uses_runtime() {
             let tokens = crate::cl_parser::tokenize_cl_command(&command);
@@ -588,8 +592,9 @@ impl Screen for WrkMbrPdm {
             "F12 cancels the current operation and remaining submitted options.",
             "Up/Down or Tab moves between rows; Page Up/Down changes page.",
             "F6 creates a member. F14 compiles the selected member.",
-            "F4 opens compiler options for the selected member; F12 cancels without compiling.",
+            "F4 opens compiler options. Ctrl+F4 opens an explicit COBSQL2 module build (CBL only), not a program.",
             "F7 shows direct captured program inputs referring to the selected source member.",
+            "COBSQL2 modules need a caller-supplied ABI1 SQL context; installed SQL program integration is pending.",
         ]
         .into_iter()
         .map(str::to_string)
@@ -720,22 +725,25 @@ impl Screen for WrkMbrPdm {
                 ScreenResult::none()
             }
             KeyCode::F(4) => {
-                let prompt = self
-                    .selected_compile_command()
-                    .ok_or("No source member selected".to_string())
-                    .and_then(|command| {
-                        let revision = self
-                            .table
-                            .selected()
-                            .and_then(|i| self.members.get(i))
-                            .and_then(|m| m.revision.clone())
-                            .ok_or("Refresh the source members before compiling")?;
-                        super::source_compile::CompilePrompt::new(
-                            self.session.clone(),
-                            command,
-                            revision,
-                        )
-                    });
+                let prompt = (if super::source_compile::sql_module_key(key) {
+                    self.selected_sql_module_command()
+                } else {
+                    self.selected_compile_command()
+                })
+                .ok_or("No source member selected".to_string())
+                .and_then(|command| {
+                    let revision = self
+                        .table
+                        .selected()
+                        .and_then(|i| self.members.get(i))
+                        .and_then(|m| m.revision.clone())
+                        .ok_or("Refresh the source members before compiling")?;
+                    super::source_compile::CompilePrompt::new(
+                        self.session.clone(),
+                        command,
+                        revision,
+                    )
+                });
                 match prompt {
                     Ok(prompt) => self.compile_prompt = Some(prompt),
                     Err(error) => self.status_message = Some(format!("CPF0001 {error}")),

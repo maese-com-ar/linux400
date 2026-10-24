@@ -5,6 +5,17 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Descriptor {
     pub manifest_sha256: String,
+    pub sql_prefix: Option<String>,
+}
+impl Descriptor {
+    pub(super) fn static_program_binding(&self) -> io::Result<()> {
+        if self.sql_prefix.is_some() {
+            return Err(invalid(
+                "COBSQL2 module requires an explicit ABI1 SQL context caller; ordinary program binding is not implemented",
+            ));
+        }
+        Ok(())
+    }
 }
 fn take<'a>(fields: &mut BTreeMap<&str, &'a str>, key: &str) -> io::Result<&'a str> {
     fields
@@ -57,6 +68,21 @@ pub(super) fn parse(manifest: &str, actual_size: usize) -> io::Result<Descriptor
             "COBOL module requires CRTCBLMOD native source record",
         ));
     }
+    let sql_prefix = match (
+        fields.remove("module_sql_profile"),
+        fields.remove("module_sql_prefix"),
+    ) {
+        (None, None) => None,
+        (Some("COBSQL2"), Some(prefix)) => {
+            compiler::cobol_sql::validate_prefix(prefix).map_err(invalid)?;
+            Some(prefix.to_string())
+        }
+        _ => {
+            return Err(invalid(
+                "Incomplete/unsupported COBSQL2 module context record",
+            ));
+        }
+    };
     let version = take(&mut fields, "toolchain_version")?;
     let size = number(take(&mut fields, "size")?, compiler::MAX_NATIVE_MODULE)?;
     if version.is_empty()
@@ -68,9 +94,12 @@ pub(super) fn parse(manifest: &str, actual_size: usize) -> io::Result<Descriptor
     {
         return Err(invalid("Invalid COBOL module constructor"));
     }
+    if sql_prefix.is_some() && manifest.lines().any(|l| l == "module_format=*FIXED") {
+        return Err(invalid("COBSQL2 requires free source"));
+    }
     let main = take(&mut fields, "source")?;
     let count = number(take(&mut fields, "input_count")?, 9)?;
-    if count == 0 {
+    if count == 0 || (sql_prefix.is_some() && count != 1) {
         return Err(invalid("COBOL module requires source snapshots"));
     }
     let mut references = BTreeSet::new();
@@ -93,6 +122,7 @@ pub(super) fn parse(manifest: &str, actual_size: usize) -> io::Result<Descriptor
     }
     Ok(Descriptor {
         manifest_sha256: crate::spool::digest(manifest.as_bytes()),
+        sql_prefix,
     })
 }
 
@@ -143,5 +173,46 @@ mod tests {
             assert!(parse(&(text.clone() + extra), 64).is_err());
         }
         assert!(parse(&"X".repeat(4097), 64).is_err());
+    }
+}
+
+#[cfg(test)]
+mod sql_tests {
+    use super::*;
+    fn valid() -> String {
+        format!(
+            "manifest_version=1\ntoolchain=cob400c\ntoolchain_version=0.2.0\nsize=64\nchecksum={}\nsource=L/S(M)\ninputs_version=1\ninput_count=1\ninput_0_source=L/S(M)\ninput_0_file_id=id\ninput_0_sha256={}\nmodule_origin=CRTCBLMOD\nmodule_abi=gnucobol-native\nmodule_format=*FREE\nmodule_sql_profile=COBSQL2\nmodule_sql_prefix=CSQL\n",
+            "a".repeat(64),
+            "b".repeat(64)
+        )
+    }
+    #[test]
+    fn sql_module_record_is_distinct_and_cannot_bind_as_plain_program() {
+        let s = valid();
+        let d = parse(&s, 64).unwrap();
+        assert_eq!(d.sql_prefix.as_deref(), Some("CSQL"));
+        assert!(d.static_program_binding().is_err());
+        let ordinary = s.replace("module_sql_profile=COBSQL2\nmodule_sql_prefix=CSQL\n", "");
+        assert!(
+            parse(&ordinary, 64)
+                .unwrap()
+                .static_program_binding()
+                .is_ok()
+        );
+    }
+    #[test]
+    fn sql_module_context_metadata_requires_complete_supported_pair() {
+        let s = valid();
+        for (a, b) in [
+            ("COBSQL2", "COBSQL1"),
+            ("*FREE", "*FIXED"),
+            ("module_sql_prefix=CSQL\n", ""),
+            ("module_sql_profile=COBSQL2\n", ""),
+            ("CSQL", "L400"),
+            ("input_count=1", "input_count=2"),
+        ] {
+            assert!(parse(&s.replacen(a, b, 1), 64).is_err(), "{a}");
+        }
+        assert!(parse(&(s + "module_sql_prefix=CSQL\n"), 64).is_err());
     }
 }
