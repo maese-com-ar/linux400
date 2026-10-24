@@ -45,7 +45,7 @@ impl CommandMetadata {
             | "L400DSPSESSIONLOG" | "L400DSPWAIT" | "L400DSPJRN" | "L400JRNRCV" | "L400SPOOL"
             | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ"
             | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ"
-            | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG" => "L2",
+            | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG" | "CHGJOB" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -3521,6 +3521,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     runtime_jobs::HLDJOBQ,
     runtime_jobs::RLSJOBQ,
     runtime_jobs::CHGJOBQ,
+    runtime_jobs::CHGJOB,
     runtime_jobs::STRSBS,
     runtime_jobs::ENDSBS,
     runtime_jobs::CHGSBSD,
@@ -4584,6 +4585,7 @@ mod tests {
     use std::collections::HashSet;
 
     const DISPATCHED_COMMANDS: &[&str] = &[
+        "CHGJOB",
         "WRKSYSSTS",
         "WRKACTJOB",
         "WRKUSRJOB",

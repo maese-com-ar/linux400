@@ -7,6 +7,8 @@ mod keyed;
 pub(crate) mod module;
 mod numeric;
 mod parameters;
+#[cfg(test)]
+mod pending_priority_tests;
 use crate::ast::{Parameter, RelationalOperator, Value};
 use crate::parser::parse_file;
 use std::collections::BTreeSet;

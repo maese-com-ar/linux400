@@ -6,6 +6,7 @@
 //! claim precedes launch; uncertain attempts are never automatically retried.
 
 pub mod aging;
+pub mod dispatch_priority;
 pub mod execution;
 pub mod priority;
 mod process_observation;
@@ -1273,6 +1274,22 @@ impl Scheduler {
                 JobState::Queued
             };
             Ok(())
+        })
+    }
+
+    /// Change only the dispatch priority of an ordinary pending submission.
+    /// The existing commit path validates the complete next scheduler snapshot.
+    pub fn change_pending_priority(
+        &mut self,
+        number: u64,
+        priority: u8,
+    ) -> io::Result<dispatch_priority::Change> {
+        self.change(|state| {
+            let job = state
+                .jobs
+                .get_mut(&number)
+                .ok_or_else(|| invalid("Unknown job"))?;
+            dispatch_priority::apply(job, priority)
         })
     }
 

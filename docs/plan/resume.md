@@ -1,3 +1,14 @@
+## D05CS — prioridad de despacho de jobs pendientes,24/10/2026
+
+[D05CS](../architecture/D05CS-pending-dispatch-priority.md) completa CHGJOB JOB(número) JOBPTY(1..99) para envíos
+ordinarios Queued/Held: API, servicio autenticado, metadata, CLI/CL y aliases de
+build. Conserva número/FIFO, RUNPTY/política/límites/holds y aging ganado acotado;
+rechaza miembros de series/cursors y jobs activos/finales antes del ejecutor.
+PASS 22 Rust/14 nuevos, Clippy/formato y sintaxis build; scheduler/JSON y CL
+nativo con transporte sintético. No se activan servicios ni catálogo. Aceptación instalada, ISO/ARM64/full pendientes.
+F09/cinco archivos/equivalentes excluidos; musl cerrado, Db2 pendiente,
+SLS/TIMI fuera y Code for IBM i/TN5250 futuros diferidos.
+
 ## D07CR — depurador local accesible desde SEU,24/10/2026
 
 [D07CR](../architecture/D07CR-seu-local-debug-dialog.md) conecta F22 al debugger puro del buffer actual,sin guardar ni

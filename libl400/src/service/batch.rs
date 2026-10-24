@@ -63,6 +63,7 @@ fn command_parameters(command: &str) -> &'static [&'static str] {
         "WRKACTJOB" => &[],
         "WRKUSRJOB" => &["USER"],
         "ENDJOB" => &["JOB", "OPTION"],
+        "CHGJOB" => &["JOB", "JOBPTY"],
         "RCVJOB" => &["JOB", "CONFIRM"],
         "DSPJOBLOG" => &["JOB", "FROM", "MAXENT"],
         _ => &["JOB"],
@@ -477,6 +478,7 @@ impl Manager {
                 | "ENDSBS"
                 | "CHGSBSD"
                 | "HLDJOB"
+                | "CHGJOB"
                 | "RLSJOB"
                 | "ENDJOB"
                 | "RCVJOB"
@@ -550,8 +552,8 @@ impl Manager {
         }
         crate::cl::validate_arguments(&request.arguments).map_err(invalid)?;
         let command = request.command.trim().to_ascii_uppercase();
-        if command == "DSPJOBLOG" {
-            super::command_catalog::authorize_compiled(session, "DSPJOBLOG")?;
+        if matches!(command.as_str(), "DSPJOBLOG" | "CHGJOB") {
+            super::command_catalog::authorize_compiled(session, &command)?;
         }
         let fields = crate::cl::parse_fields(&request.arguments.join(" ")).map_err(invalid)?;
         let allowed = command_parameters(&command);
@@ -1183,6 +1185,21 @@ impl Manager {
             });
         }
         verify_binding(session, Self::job_binding(&job)?)?;
+        if command == "CHGJOB" {
+            let priority = crate::scheduler::dispatch_priority::parse(
+                fields
+                    .get("JOBPTY")
+                    .ok_or_else(|| invalid("JOBPTY required"))?,
+            )?;
+            let changed = store.change_pending_priority(number, priority)?;
+            return Ok(Response::status(
+                "CPF0000",
+                format!(
+                    "Job {number} JOBPTY {} -> {}; effective {}; RUNPTY and captured policy unchanged",
+                    changed.previous, changed.current, changed.effective
+                ),
+            ));
+        }
         if command == "RCVJOB" {
             Self::authority(
                 session,
@@ -1667,6 +1684,11 @@ mod execution_lifecycle_tests;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pending_priority_dispatch_has_only_explicit_job_and_priority_keywords() {
+        assert!(super::Manager::handles("CHGJOB"));
+        assert_eq!(super::command_parameters("CHGJOB"), ["JOB", "JOBPTY"]);
+    }
 
     fn quota_fixture() -> (tempfile::TempDir, Arc<Manager>, Session, u64) {
         use sha2::{Digest, Sha256};

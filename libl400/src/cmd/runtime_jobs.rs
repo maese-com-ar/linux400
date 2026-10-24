@@ -9,6 +9,16 @@ const NUMBER: CommandParameter = CommandParameter {
     default: "",
 };
 const JOB: &[CommandParameter] = &[NUMBER];
+const CHANGE_PRIORITY: &[CommandParameter] = &[
+    NUMBER,
+    CommandParameter {
+        name: "JOBPTY",
+        type_: "DEC",
+        required: true,
+        values: "1..99; ordinary Queued/Held submission dispatch priority; RUNPTY unchanged; no series/cursor members",
+        default: "",
+    },
+];
 const JOB_LOG: &[CommandParameter] = &[
     NUMBER,
     CommandParameter {
@@ -87,6 +97,12 @@ const fn submit_parameters() -> [CommandParameter; SUBMIT_JOB_PARAMS.len()] {
 }
 const SUBMIT: [CommandParameter; SUBMIT_JOB_PARAMS.len()] = submit_parameters();
 
+pub(super) const CHGJOB: CommandMetadata = CommandMetadata {
+    name: "CHGJOB",
+    text: "Change an ordinary pending job's dispatch priority, retaining submission order and bounded aging credit",
+    authority: "own job or current JOBQ *ALL",
+    parameters: CHANGE_PRIORITY,
+};
 pub(super) const HLDJOBQ: CommandMetadata = CommandMetadata {
     name: "HLDJOBQ",
     text: "Hold durable queue dispatch; existing jobs retain their lifecycle",
@@ -180,6 +196,7 @@ pub fn runtime_command_metadata(name: &str) -> Option<CommandMetadata> {
 }
 pub fn runtime_command_examples(name: &str) -> &'static [&'static str] {
     match name.trim().to_ascii_uppercase().as_str() {
+        "CHGJOB" => &["CHGJOB JOB(1) JOBPTY(10)"],
         "WRKACTJOB" => &["WRKACTJOB"],
         "WRKJOB" => &["WRKJOB JOB(1)"],
         "HLDJOB" => &["HLDJOB JOB(1)"],
@@ -209,6 +226,29 @@ pub fn runtime_command_examples(name: &str) -> &'static [&'static str] {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pending_priority_command_uses_the_shared_scheduler_contract() {
+        let metadata = super::runtime_command_metadata("CHGJOB")
+            .expect("pending job priority command missing");
+        assert_eq!(
+            metadata
+                .parameters
+                .iter()
+                .map(|p| p.name)
+                .collect::<Vec<_>>(),
+            ["JOB", "JOBPTY"]
+        );
+        assert!(
+            metadata
+                .parameters
+                .iter()
+                .all(|p| p.required && p.default.is_empty())
+        );
+        assert!(metadata.parameters[0].values.contains("never a process ID"));
+        assert!(metadata.parameters[1].values.contains("1..99"));
+        assert_eq!(metadata.linux400_level(), "L2");
+    }
+
     use super::*;
     #[test]
     fn runtime_identity_and_submit_defaults_do_not_change_legacy_contracts() {

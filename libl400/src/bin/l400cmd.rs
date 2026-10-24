@@ -9,6 +9,7 @@ use std::process::ExitCode;
 use l400::ffi_commands;
 
 const COMMAND_BINARIES: &[&str] = &[
+    "CHGJOB",
     "WRKSYSSTS",
     "WRKACTJOB",
     "WRKUSRJOB",
@@ -190,7 +191,7 @@ fn dispatch(command: &str, args: &[String]) -> ExitCode {
     match command {
         "CRTRPGPGM" | "CRTSRCPF" | "CPYSRCF" | "CHGPFM" | "RMVM" | "CRTCBLPGM" | "CRTCBLMOD"
         | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD"
-        | "RCVJOB" | "DSPJOBLOG" => {
+        | "RCVJOB" | "DSPJOBLOG" | "CHGJOB" => {
             eprintln!("CPF9898 This command requires L400_RUNTIME_SOCKET");
             ExitCode::from(1)
         }
@@ -956,6 +957,14 @@ fn print_usage(bad_command: Option<&str>) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pending_priority_cli_is_listed_and_requires_the_runtime() {
+        assert!(super::COMMAND_BINARIES.contains(&"CHGJOB"));
+        assert_eq!(
+            super::dispatch("CHGJOB", &["JOB(1)".into(), "JOBPTY(10)".into()]),
+            std::process::ExitCode::from(1)
+        );
+    }
     use super::{
         COMMAND_BINARIES, command_spec, parse_named_arg, positional_args, validate_named_args,
     };
