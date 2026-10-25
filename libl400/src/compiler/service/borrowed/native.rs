@@ -1,4 +1,4 @@
-//! Native own borrowed RPG construction and managed image, no installed entry.
+//! Native own borrowed RPG/Rust construction and managed image, no installed entry.
 use super::*;
 use crate::service::activation::binder::{Export, Mode, Scalar, rpg};
 use image::{Plan as ImagePlan, Requirements, RpgImageTools};
@@ -15,16 +15,19 @@ const BUNDLE: &[u8] = b"L400NATIVEBIMAGE1";
 #[serde(rename_all = "snake_case")]
 pub enum Producer {
     Rpg,
+    Rust,
 }
 impl Producer {
     pub fn language(self) -> &'static str {
         match self {
             Self::Rpg => "rpg",
+            Self::Rust => "rust",
         }
     }
     pub fn abi(self) -> &'static str {
         match self {
             Self::Rpg => "l400-rpg-borrowed-image-v1",
+            Self::Rust => "l400-rust-borrowed-image-v1",
         }
     }
 }
@@ -33,6 +36,14 @@ impl Producer {
 pub struct Plan {
     pub descriptor: Descriptor,
     pub profile: Profile,
+}
+/// Own Rust source declares `Service: BorrowedService`. Tables are explicit;
+/// the image checks the source's actual signatures before constructing state.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RustPlan {
+    pub plan: Plan,
+    pub tables: Tables,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -295,6 +306,34 @@ pub fn compile_rpg(
         prefix: String::new(),
         plan,
         tables,
+    };
+    recipe.prefix = prefix(&recipe)?;
+    compile_emitted(recipe, emitted, private, tools)
+}
+/// Compile only; source/receipt hashes do not approve execution. Admission
+/// separately requires review of the exact own source and its toolchain.
+pub fn compile_rust(
+    input: &Path,
+    config: &Path,
+    private: &Path,
+    tools: &RpgImageTools<'_>,
+) -> io::Result<Vec<u8>> {
+    fresh(private)?;
+    verify_tools(tools)?;
+    let config: RustPlan = serde_json::from_slice(&read(config, MAX_RECIPE)?).map_err(invalid)?;
+    config.tables.signatures(&config.plan)?;
+    let source = read(input, 65536)?;
+    let emitted = std::str::from_utf8(&source).map_err(invalid)?.to_owned();
+    let mut recipe = Recipe {
+        version: 1,
+        producer: Producer::Rust,
+        source_sha256: crate::spool::digest(&source),
+        emitted_sha256: crate::spool::digest(&source),
+        frontend_sha256: tools.frontend_sha256.into(),
+        module_sha256: String::new(),
+        prefix: String::new(),
+        plan: config.plan,
+        tables: config.tables,
     };
     recipe.prefix = prefix(&recipe)?;
     compile_emitted(recipe, emitted, private, tools)

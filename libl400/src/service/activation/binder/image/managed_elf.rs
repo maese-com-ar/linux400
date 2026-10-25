@@ -299,7 +299,7 @@ pub(super) fn inspect_contract(
     language: &str,
     requirements: &Requirements,
 ) -> Result<elf::Info, Error> {
-    if !matches!(language, "cobol" | "rpg") {
+    if !matches!(language, "cobol" | "rpg" | "rust") {
         return Err(bad());
     }
     requirements.validate()?;
@@ -310,8 +310,8 @@ pub(super) fn inspect_contract(
     {
         return Err(bad());
     }
-    let rpg = language == "rpg";
-    if !rpg && v.tls {
+    let rust_managed = matches!(language, "rpg" | "rust");
+    if !rust_managed && v.tls {
         return Err(bad());
     }
     let mut total = 0u64;
@@ -336,12 +336,12 @@ pub(super) fn inspect_contract(
             | 0x6ffffffa
             | 0x6ffffffe
             | 0x6fffffff => {}
-            12 | 13 if rpg => {}
+            12 | 13 if rust_managed => {}
             30 if value & !26 == 0 => {}
             0x6ffffffb if value & !9 == 0 => {}
             _ => return Err(bad()),
         }
-        if !rpg && matches!(tag, 12 | 13 | 26 | 28) && value != 0 {
+        if !rust_managed && matches!(tag, 12 | 13 | 26 | 28) && value != 0 {
             return Err(bad());
         }
     }
@@ -358,7 +358,7 @@ pub(super) fn inspect_contract(
             }
             found = true;
         }
-        if !rpg && (s.flags & 1024 != 0 || matches!(s.kind, 15 | 16) && s.size != 0) {
+        if !rust_managed && (s.flags & 1024 != 0 || matches!(s.kind, 15 | 16) && s.size != 0) {
             return Err(bad());
         }
         if s.kind == 19 && s.size != 0 {
@@ -384,7 +384,7 @@ pub(super) fn inspect_contract(
             }
         }
     }
-    if !rpg {
+    if !rust_managed {
         let init = v.sections.iter().find(|s| s.kind == 14).ok_or_else(bad)?;
         if init.size != 8 || v.tags.get(&25) != Some(&init.address) || v.tags.get(&27) != Some(&8) {
             return Err(bad());

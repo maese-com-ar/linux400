@@ -1,4 +1,4 @@
-//! Own reviewed managed RPG image; Rust values remain entirely inside its image.
+//! Own reviewed managed RPG/Rust image; Rust values remain entirely inside its image.
 use super::super::*;
 use crate::compiler::service::borrowed::native as build;
 use crate::service::activation::binder::{imports, mixed};
@@ -74,6 +74,7 @@ pub struct Image {
     descriptor: Descriptor,
     profile: imports::Profile,
     recipe: Vec<u8>,
+    language: mixed::Language,
     artifact: Vec<u8>,
     definitions: Arc<[c::borrowed::Definition]>,
 }
@@ -104,18 +105,18 @@ impl Image {
             .package()
             .tables()
             .signatures(bundle.package().plan())?;
-        let mut recipe = format!("L400RPGBORROWED1\n{exports:?}\n{imports:?}\n").into_bytes();
+        let (marker, language) = match manifest.producer {
+            build::Producer::Rpg => ("L400RPGBORROWED1", mixed::Language::Rpg),
+            build::Producer::Rust => ("L400RUSTBORROWED1", mixed::Language::Rust),
+        };
+        let mut recipe = format!("{marker}\n{exports:?}\n{imports:?}\n").into_bytes();
         recipe.extend(payload);
         let source = Artifact::encode(
             &manifest.descriptor,
             &imports::bound_payload(&manifest.profile, &recipe)?,
         )?;
-        let artifact = mixed::carrier_artifact(
-            &manifest.descriptor,
-            &manifest.profile,
-            mixed::Language::Rpg,
-            &source,
-        )?;
+        let artifact =
+            mixed::carrier_artifact(&manifest.descriptor, &manifest.profile, language, &source)?;
         let info = managed_elf::inspect_contract(
             bundle.image(),
             &manifest.bytes()?,
@@ -169,6 +170,7 @@ impl Image {
             descriptor: manifest.descriptor.clone(),
             profile: manifest.profile.clone(),
             recipe,
+            language,
             artifact,
             definitions,
         })
@@ -217,7 +219,7 @@ impl Image {
                 })
             },
         )?;
-        let registry = mixed::compose(source, mixed::Language::Rpg, invoke::<mixed::State>)?;
+        let registry = mixed::compose(source, self.language, invoke::<mixed::State>)?;
         if registry.artifact()? != self.artifact {
             return Err(Error::Invalid(
                 "Native borrowed carrier changed after mapping",

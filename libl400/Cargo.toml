@@ -26,6 +26,7 @@ native-service-borrowed-image-tests = ["native-service-image-tests", "native-ser
 native-service-borrowed-cobol-image-tests = ["native-service-borrowed-image-tests", "native-service-managed-image-tests", "native-service-borrowed-cobol-tests"]
 # Own RPG-FREE1 native borrowed images; exact existing frontend/managed runtime.
 native-service-borrowed-rpg-image-tests = ["native-service-borrowed-cobol-image-tests"]
+native-service-borrowed-rust-image-tests = ["native-service-borrowed-rpg-image-tests"]
 # Own managed language images and an existing explicitly configured libcob.
 native-service-managed-image-tests = ["native-service-image-tests", "native-service-cobol-tests"]
 native-service-cobol-tests = ["native-service-c-tests"]

@@ -679,3 +679,6 @@ fn native_rpg_runtime_approval_receipt_and_authority_are_checked_before_effects(
     assert!(b.close(&o, &j).unwrap().is_empty());
     image.close().unwrap();
 }
+
+#[cfg(feature = "native-service-borrowed-rust-image-tests")]
+mod rust_cases;

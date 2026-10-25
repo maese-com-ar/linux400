@@ -32,7 +32,7 @@ impl BorrowedContext for Context<'_>{
     fn enter(&mut self,site:Site)->Result<(),Diagnostic>{let status=unsafe{(self.host.enter)(self.host.context)};self.check(status,site)}
     fn leave(&mut self){if unsafe{(self.host.leave)(self.host.context)}!=0{self.rejected=true;}}
     fn invoke(&mut self,expected:&Signature,inputs:&[String],accept:&mut dyn FnMut(Transfer)->Result<(),Diagnostic>)->Result<(),Diagnostic>{
-        let index=self.imports.iter().position(|s|s==expected).ok_or_else(||error("Undeclared borrowed native signature"))?;
+        let Some(index)=self.imports.iter().position(|s|s==expected)else{self.rejected=true;return Err(error("Undeclared borrowed native signature"));};
         if inputs.len()!=expected.parameters.len(){return Err(error("Borrowed native input count"));}
         let indata=inputs.iter().enumerate().map(|(i,s)|Input{formal:i as u32,data:s.as_ptr(),length:s.len()as u32}).collect::<Vec<_>>();
         let refs=expected.parameters.iter().enumerate().filter(|(_,p)|p.passing==Passing::Reference).map(|(i,_)|i).collect::<Vec<_>>();

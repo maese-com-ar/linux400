@@ -1,5 +1,21 @@
 ## D07EA — imágenes RPG-FREE1 prestadas,25/10/2026
 
+## D07EB — imágenes propias Rust con contexto prestado (25/10/2026)
+
+Se completa el productor Rust y su consumo nativo en grafos RPG↔Rust del perfil
+local acíclico ya definido; los cuatro productores C/COBOL/RPG/Rust tienen ahora
+construcción de imágenes propias bajo fixtures. Firmas, referencias fijadas,
+A3/E2, estado privado y presupuesto cooperativo compartido conservados. Se corrige
+el rechazo sticky de imports no declarados capturados y se verifica retiro del
+estado tras unwind controlado, sin deshacer efectos previos. No ABI IBM general.
+Detalle: [D07EB](../architecture/D07EB-borrowed-rust-images.md).
+
+Código y calificación local separados de CLI/contextos SQL/DDS e integración
+instalada aún pendientes. F09/Worker/CALL/equivalentes excluidos; AUTL/registro17
+intactos. Db2 pendiente SDK/términos; ISO/full/ARM64/musl/XML no calificados.
+Los cuatro checkpoints desde el último remoto conocido permanecen locales por
+HTTP401 previo; no se reintentó GitHub ni se transfirieron nuevos respaldos.
+
 [Contrato D07EA](../architecture/D07EA-borrowed-rpg-images.md) completa compilación,
 paquete, imagen y consumidor RPG propios con DCL-PR fijados. El bridge C2 mantiene
 objetos/allocators Rust dentro de la imagen, comparte presupuesto del host y
