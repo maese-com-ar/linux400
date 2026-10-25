@@ -1,3 +1,19 @@
+## D07DY — imágenes nativas C ABI2 del perfil prestado,25/10/2026
+
+[Contrato D07DY](../architecture/D07DY-borrowed-c-images.md) cierra compilación,
+paquete, imagen y consumo en proceso de productores C propios del perfil
+prestado. Dos ELF cargados con aprobación explícita ejecutan imports fijados en
+el grafo mixto; preservan A3/E2, presupuesto único y estado privado. Carrier y
+contrato se validan antes del mapping. Reutiliza residencia/leases/drain/dispose
+y unload anteriores; errores no prometen rollback ni limpieza nativa en Drop.
+59 pruebas únicas PASS (9 nuevas/50 regresiones),2 casos manuales ignorados;
+Clippy estricto, formato y check TUI PASS; aceptación instalada separada.
+Faltan imágenes/empaquetado prestados COBOL/RPG/Rust, comandos/configuración y
+contextos SQL/DDS; sus adaptadores estáticos siguen disponibles. F09/cinco
+archivos, AUTL y registro17/sidecars intactos; integración instalada separada,
+sin Worker/CALL, Db2 ni pools físicos. XML/ISO/full/ARM64/musl sin calificar;
+futuros diferidos y SLS/TIMI/LIC fuera del bloque.
+
 ## D07DX — grafo multilenguaje del perfil prestado,25/10/2026
 
 [Contrato D07DX](../architecture/D07DX-mixed-borrowed-graph.md) compone productores

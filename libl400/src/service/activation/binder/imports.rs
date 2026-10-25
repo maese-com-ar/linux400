@@ -6,7 +6,7 @@ pub(super) const ABI: &str = "l400-service-borrowed-imports-v1";
 pub const CONTEXT: &str = "borrowed-imports-v1";
 const MAX_PLAN: usize = 32768;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Import {
     pub alias: String,
@@ -15,7 +15,7 @@ pub struct Import {
     pub artifact_sha256: String,
     pub export: Export,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
     pub profile_version: u32,

@@ -40,6 +40,13 @@ pub(super) struct Info {
     pub symbols: BTreeMap<String, usize>,
 }
 pub(super) fn inspect(bytes: &[u8], manifest: &Manifest) -> Result<Info, Error> {
+    inspect_contract(bytes, &manifest.bytes()?, &manifest.symbols())
+}
+pub(super) fn inspect_contract(
+    bytes: &[u8],
+    metadata: &[u8],
+    symbols: &[String],
+) -> Result<Info, Error> {
     if bytes.len() > crate::compiler::MAX_NATIVE_MODULE
         || bytes.len() < 64
         || &bytes[..7] != b"\x7fELF\x02\x01\x01"
@@ -198,7 +205,6 @@ pub(super) fn inspect(bytes: &[u8], manifest: &Manifest) -> Result<Info, Error> 
         return Err(bad());
     }
     let names = span(bytes, names.offset, names.len)?;
-    let metadata = manifest.bytes().map_err(Error::Io)?;
     let mut found = false;
     let mut table = None;
     for s in &sections {
@@ -251,7 +257,7 @@ pub(super) fn inspect(bytes: &[u8], manifest: &Manifest) -> Result<Info, Error> 
         }
     }
     let strings = span(bytes, strings.offset, strings.len)?;
-    let expected = manifest.symbols().into_iter().collect::<BTreeSet<_>>();
+    let expected = symbols.iter().cloned().collect::<BTreeSet<_>>();
     if table.len / 24 != expected.len() + 1 {
         return Err(bad());
     }

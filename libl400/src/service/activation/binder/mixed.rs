@@ -130,6 +130,21 @@ fn payload(language: Language, source: &[u8]) -> Result<Vec<u8>, Error> {
     out.extend(source);
     Ok(out)
 }
+/// Pure preflight before mapping an approved image: nested carrier bounds and
+/// source association must already hold before any native mapping is created.
+pub(super) fn carrier_artifact(
+    descriptor: &Descriptor,
+    profile: &Profile,
+    language: Language,
+    source: &[u8],
+) -> Result<Vec<u8>, Error> {
+    let bytes = Artifact::encode(
+        descriptor,
+        &imports::bound_payload(profile, &payload(language, source)?)?,
+    )?;
+    Carrier::decode(&bytes)?;
+    Ok(bytes)
+}
 /// Validated carrier only, not executable code or proof of provenance.
 pub(super) struct Carrier {
     pub descriptor: Descriptor,
@@ -193,7 +208,7 @@ fn finish(
     Carrier::decode(&r.artifact()?)?;
     Ok(r)
 }
-fn compose<S: 'static>(
+pub(super) fn compose<S: 'static>(
     source: Registry<S>,
     language: Language,
     invoke: Invoke<S>,
@@ -205,7 +220,8 @@ fn compose<S: 'static>(
         .ok_or(invalid("Borrowed source required"))?;
     let descriptor = source.descriptor.clone();
     // This private path receives only the immediately constructed known language
-    // builder. It does not reinterpret a caller-supplied registry or its entries.
+    // builder (or approved image's typed residence adapter). It does not
+    // reinterpret a caller-supplied registry or its entries.
     let factory = source.factory;
     finish(descriptor, profile, language, artifact, move || {
         Ok(State {

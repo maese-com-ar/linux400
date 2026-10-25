@@ -11,6 +11,7 @@ use std::{
 const MAGIC: &[u8; 9] = b"L400SRVC1";
 const MAGIC2: &[u8; 9] = b"L400SRVC2";
 const MAX_RECIPE: usize = 128 * 1024;
+pub mod borrowed;
 pub mod image;
 mod languages;
 pub use languages::{

@@ -30,6 +30,9 @@ pub struct Provider<S> {
     profile: Arc<Profile>,
 }
 impl<S> Provider<S> {
+    pub(in crate::service::activation::binder) fn state_ref(&self) -> &S {
+        &self.state
+    }
     pub fn into_inner(self) -> S {
         self.state
     }

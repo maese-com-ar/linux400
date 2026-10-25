@@ -20,6 +20,8 @@ native-service-borrowed-cobol-tests = ["native-service-cobol-tests"]
 native-service-mixed-tests = ["native-service-borrowed-cobol-tests", "native-service-borrowed-c-tests"]
 # Own freestanding C images only, compiled inside isolated unit fixtures.
 native-service-image-tests = ["native-service-c-tests"]
+# Own reviewed freestanding C ABI2 images in isolated borrowed graph fixtures.
+native-service-borrowed-image-tests = ["native-service-image-tests", "native-service-borrowed-c-tests"]
 # Own managed language images and an existing explicitly configured libcob.
 native-service-managed-image-tests = ["native-service-image-tests", "native-service-cobol-tests"]
 native-service-cobol-tests = ["native-service-c-tests"]
