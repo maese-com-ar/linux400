@@ -1,3 +1,31 @@
+## D07EH — imagen C ABI3 y preflight del loader (25/10/2026)
+
+Implementado el paso paquete→shim ABI3→imagen ELF enlazada→Bundle canónico→
+inspección/preflight contra Config y Receipt fijados. La CLI añade build-image e
+inspect-image, sin reemplazos ni catalogación. Preserva todo el contrato SQL/DSPF,
+pins, firmas y estado; verifica metadata/exportaciones/ELF y rechaza dependencias,
+inicializadores y perfiles cruzados. ABI2 separado; no soporte COBOL/RPG inferido.
+[Contrato, frontera y próximo paso](architecture/D07EH-resource-c-images.md).
+
+**PASS:**28 pruebas distintas/13 nuevas (15 Rust y13 Python), Clippy estricto,
+formato focalizado y compilación TUI. C y enlace de imagen reales; validación
+puramente en proceso, sin cargar ni ejecutar las imágenes ni callbacks. El test
+inicial no compiló por nombre de campo erróneo del fixture; corregido, recibo
+conservado. No se repiten las60 pruebas nativas D07EF ni se hereda su calificación.
+Formato global sigue no aprobado; TUI completo y gates instalados no ejecutados.
+
+**Desarrollo pendiente:**loader ejecutor ABI3 (mapping/símbolos, lifecycle de
+estado y enlace con host revisado), adaptadores COBOL/RPG. El Admission actual
+es sólo datos verificados, no autorización nativa ni recursos resueltos.
+**NOT_RUN y fuera del alcance actual:**dlopen/callbacks/calls de imágenes,
+JobSession/Worker/CALL instalados, espera humana y F09/equivalentes. El documento
+separa el ensayo aislado mínimo propuesto, riesgo y comando aún no implementado;
+no se presume aprobación ni se reintenta la operación denegada desconocida.
+Db2 mantiene hash/términos/adquisición pendientes, sin consultas a rutas fallidas.
+ISO/full/ARM64/musl/XML no calificados; SLS/TIMI excluidos, Code for IBM i/TN5250
+futuros. Reserva256MiB, cadena previa y cinco archivos F09 conservados; respaldo
+sólo delta de código, sin copias completas.
+
 ## D07EG — productor/paquete/CLI C ABI3 de recursos (25/10/2026)
 
 Cerrado el recorrido de construcción aislada: configuración versionada completa,

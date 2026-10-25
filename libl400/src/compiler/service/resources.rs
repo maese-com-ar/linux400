@@ -4,6 +4,8 @@ use super::*;
 use crate::service::activation::binder::imports::{Profile, resources as resource};
 use std::io::Write as _;
 mod elf;
+#[path = "resources/image.rs"]
+pub mod native_image;
 const MAGIC: &[u8] = b"L400CRPKG1";
 const MAX_SOURCE: usize = 65536;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

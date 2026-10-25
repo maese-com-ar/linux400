@@ -22,6 +22,7 @@ pub mod borrowed;
 mod elf;
 mod managed_elf;
 mod mapping;
+pub mod resources;
 pub mod runtime;
 pub fn managed_requirements(bytes: &[u8]) -> Result<Requirements, Error> {
     managed_elf::requirements(bytes)

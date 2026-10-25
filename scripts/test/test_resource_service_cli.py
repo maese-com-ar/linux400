@@ -49,6 +49,91 @@ class ResourceCLI(unittest.TestCase):
         path.write_text(json.dumps(config))
         return path
 
+    @classmethod
+    def image(cls):
+        destination = cls.root / 'own-resource-image.bundle'
+        if not destination.exists():
+            result = cls.invoke('build-image', '--input', cls.output, '--config', cls.sources / 'config.json', '--output', destination)
+            if result.returncode:
+                raise AssertionError(result.stderr)
+            report = json.loads(result.stdout)
+            if os.environ.get('L400_RESOURCE_IMAGE_EVIDENCE'):
+                Path(os.environ['L400_RESOURCE_IMAGE_EVIDENCE']).write_text(json.dumps(dict(binary_sha256=hashlib.sha256(cls.binary.read_bytes()).hexdigest(), image=report, generated_image_loaded=False), indent=2) + '\n')
+        return destination
+
+    def test_image_real_link_and_compiler_free_inspection_preserve_abi3_resources(self):
+        image = self.image()
+        result = self.invoke('inspect-image', '--input', image, '--config', self.sources / 'config.json', env={'PATH': ''})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        r = json.loads(result.stdout)
+        self.assertEqual((r['language'], r['kind'], r['native_abi']), ('c', 'resource-image', 3))
+        self.assertEqual(r['receipt']['manifest']['config'], self.config)
+        self.assertEqual(r['receipt']['manifest']['package_sha256'], hashlib.sha256(self.output.read_bytes()).hexdigest())
+        self.assertEqual(r['bundle_sha256'], hashlib.sha256(image.read_bytes()).hexdigest())
+        self.assertEqual(r['required_symbols'][-1], 'l400_image_resources_export_0')
+        for key in ['provenance_verified', 'resources_resolved', 'image_loaded', 'callbacks_executed', 'runtime_activated']:
+            self.assertFalse(r[key])
+        self.assertEqual(image.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(image.stat().st_nlink, 1)
+        self.assertFalse(any(k.startswith('user.l400') for k in os.listxattr(image)))
+
+    def test_image_expected_pins_resources_and_state_reject_before_linker_or_output(self):
+        image = self.image()
+        for change in ['pin', 'display', 'sql', 'state']:
+            c = copy.deepcopy(self.config)
+            if change == 'pin': c['profile']['imports'][0]['artifact_sha256'] = '0' * 64
+            elif change == 'display': c['requirements']['display']['object_id'] = 'other'
+            elif change == 'sql': c['requirements']['sql'] = False
+            else: c['state']['state_alignment'] = 8
+            config = self.write_config('image-expected-' + change, c)
+            destination = self.root / ('different-' + change)
+            self.reject('build-image', '--input', self.output, '--config', config, '--output', destination, env={'PATH': ''})
+            self.assertFalse(destination.exists())
+            self.reject('inspect-image', '--input', image, '--config', config, env={'PATH': ''})
+
+    def test_image_corruption_cross_formats_and_execution_options_are_rejected(self):
+        image = self.image()
+        config = self.sources / 'config.json'
+        self.reject('inspect', '--input', image)
+        self.reject('inspect-image', '--input', self.output, '--config', config)
+        for data in [image.read_bytes()[:-1], image.read_bytes() + b'extra', bytes([0]) + image.read_bytes()[1:]]:
+            damaged = self.root / 'damaged-image'
+            damaged.write_bytes(data)
+            self.reject('inspect-image', '--input', damaged, '--config', config)
+        for extra in ['--load', '--run', '--install', '--activate', '--runtime', '--cobc', '--rustc']:
+            self.reject('build-image', '--input', self.output, '--config', config, '--output', self.root / 'never-image', extra)
+        self.assertFalse((self.root / 'never-image').exists())
+
+    def test_image_existing_outputs_links_and_sources_remain_intact(self):
+        image = self.image()
+        original = image.read_bytes()
+        config = self.sources / 'config.json'
+        self.reject('build-image', '--input', self.output, '--config', config, '--output', image)
+        link = self.root / 'image-link'
+        link.symlink_to(image)
+        self.reject('build-image', '--input', self.output, '--config', config, '--output', link)
+        self.assertTrue(link.is_symlink())
+        package_link = self.root / 'package-link'
+        package_link.symlink_to(self.output)
+        destination = self.root / 'linked-image'
+        self.reject('build-image', '--input', package_link, '--config', config, '--output', destination)
+        self.assertFalse(destination.exists())
+        self.assertEqual(image.read_bytes(), original)
+        self.assertFalse(list(self.root.glob('.srv400c-resources-*')))
+
+    def test_image_external_dependency_or_initializer_fails_without_partial_output(self):
+        config = self.sources / 'config.json'
+        for label, prefix in [('external', 'extern void own_missing(void);void own_external(void){own_missing();}'), ('initializer', 'static void __attribute__((constructor)) own_init(void){}')]:
+            source = self.root / (label + '-image.c')
+            source.write_text(prefix + '\n' + (self.sources / 'own.c').read_text())
+            package = self.root / (label + '-image.pkg')
+            result = self.invoke('compile', '--input', source, '--config', config, '--output', package)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            destination = self.root / (label + '-image.bundle')
+            self.reject('build-image', '--input', package, '--config', config, '--output', destination)
+            self.assertFalse(destination.exists())
+        self.assertFalse(list(self.root.glob('.srv400c-resources-*')))
+
     def test_real_compile_and_inspect_preserve_all_contracts_as_unactivated_data(self):
         r = self.report
         self.assertEqual((r['language'], r['kind'], r['native_abi']), ('c', 'resource-package', 3))

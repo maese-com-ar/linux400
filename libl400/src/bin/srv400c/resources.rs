@@ -2,7 +2,7 @@
 use clap::{Parser, Subcommand};
 use l400::compiler::service::{
     self,
-    resources::{self, Config, Package},
+    resources::{self, Config, Package, native_image},
 };
 use std::{
     ffi::OsString,
@@ -47,12 +47,66 @@ enum Command {
         #[arg(long)]
         config: Option<PathBuf>,
     },
+    /// Link an own package to a new image bundle as data; never load it.
+    BuildImage {
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long)]
+        config: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Inspect image admission against an exact config, without resolving resources.
+    InspectImage {
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long)]
+        config: PathBuf,
+    },
 }
 fn json(value: &serde_json::Value) -> Result<(), Box<dyn std::error::Error>> {
     let mut out = std::io::stdout().lock();
     serde_json::to_writer_pretty(&mut out, value)?;
     writeln!(out)?;
     Ok(())
+}
+fn publish_new(
+    output: &Path,
+    construct: impl FnOnce(&Path) -> Result<(Vec<u8>, serde_json::Value), Box<dyn std::error::Error>>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    match output.symlink_metadata() {
+        Ok(_) => return Err("Output exists; no implicit replacement".into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    let parent = output
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+        .canonicalize()?;
+    let private = tempfile::Builder::new()
+        .prefix(".srv400c-resources-")
+        .tempdir_in(&parent)?;
+    let work = private.path().join("build");
+    fs::create_dir(&work)?;
+    let (bytes, report) = construct(&work)?;
+    let stage = private.path().join("artifact");
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&stage)?;
+    file.write_all(&bytes)?;
+    file.sync_all()?;
+    fs::hard_link(&stage, output)?;
+    if let Err(e) = fs::File::open(&parent).and_then(|f| f.sync_all()) {
+        return Err(format!(
+            "Resource artifact published at {}; directory sync failed, preserve and inspect: {e}",
+            output.display()
+        )
+        .into());
+    }
+    json(&report)
 }
 fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
     match command {
@@ -69,6 +123,30 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
             }
             json(&p.report())
         }
+        Command::BuildImage {
+            input,
+            config,
+            output,
+        } => {
+            let c = Config::read(&config)?;
+            let bytes = service::read(&input, l400::compiler::MAX_NATIVE_MODULE)?;
+            let p = Package::decode(&bytes)?;
+            p.validate_against(&c)?;
+            publish_new(&output, |work| {
+                let b = native_image::Bundle::new(&bytes, native_image::build(&bytes, work)?)?;
+                b.validate_against(&c)?;
+                Ok((b.bytes()?, b.report()))
+            })
+        }
+        Command::InspectImage { input, config } => {
+            let c = Config::read(&config)?;
+            let b = native_image::Bundle::decode(&service::read(
+                &input,
+                l400::compiler::MAX_NATIVE_MODULE,
+            )?)?;
+            b.validate_against(&c)?;
+            json(&b.report())
+        }
         Command::Compile {
             input,
             config,
@@ -76,37 +154,12 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
             include,
         } => {
             let c = Config::read(&config)?;
-            match output.symlink_metadata() {
-                Ok(_) => return Err("Output exists; no implicit replacement".into()),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e.into()),
-            }
-            let parent = output
-                .parent()
-                .filter(|p| !p.as_os_str().is_empty())
-                .unwrap_or(Path::new("."))
-                .canonicalize()?;
-            let private = tempfile::Builder::new()
-                .prefix(".srv400c-resources-")
-                .tempdir_in(&parent)?;
-            let work = private.path().join("build");
-            fs::create_dir(&work)?;
-            let bytes = resources::compile_c(&c, &input, &include, &work)?;
-            let package = Package::decode(&bytes)?;
-            package.validate_against(&c)?;
-            let stage = private.path().join("artifact");
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&stage)?;
-            file.write_all(&bytes)?;
-            file.sync_all()?;
-            fs::hard_link(&stage, &output)?;
-            if let Err(e) = fs::File::open(&parent).and_then(|f| f.sync_all()) {
-                return Err(format!("Resource artifact published at {}; directory sync failed, preserve and inspect: {e}",output.display()).into());
-            }
-            json(&package.report())
+            publish_new(&output, |work| {
+                let bytes = resources::compile_c(&c, &input, &include, work)?;
+                let package = Package::decode(&bytes)?;
+                package.validate_against(&c)?;
+                Ok((bytes, package.report()))
+            })
         }
     }
 }
