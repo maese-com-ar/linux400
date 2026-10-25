@@ -1,4 +1,6 @@
 //! Artifact compiler for the bounded COBOL/RPG local static service profiles.
+#[path = "srv400c/borrowed.rs"]
+mod borrowed;
 use clap::{Parser, ValueEnum};
 use l400::compiler::{self, service};
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
@@ -10,7 +12,8 @@ enum Language {
 #[derive(Debug, Parser)]
 #[command(
     version,
-    about = "Compile a local COBOL/RPG static service package, never install or load it"
+    about = "Compile a local COBOL/RPG static service package, never install or load it",
+    after_help = "Borrowed artifact tools: srv400c borrowed --help (check-config, compile, inspect; C/COBOL/RPG/Rust). No installation or runtime activation."
 )]
 struct Args {
     #[arg(long, value_enum)]
@@ -129,6 +132,9 @@ fn run(a: Args) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 fn main() -> std::process::ExitCode {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("borrowed")) {
+        return borrowed::main(std::env::args_os().skip(1));
+    }
     match run(Args::parse()) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {

@@ -1,5 +1,19 @@
 ## D07EA — imágenes RPG-FREE1 prestadas,25/10/2026
 
+## D07EC — CLI/configuración de artefactos prestados (25/10/2026)
+
+`srv400c borrowed` conecta los cuatro productores existentes con configuración
+versionada, `check-config`, `compile --emit package|image` e `inspect`. Construye
+desde fuentes propias y verifica datos; no carga imágenes, resuelve targets ni
+activa/cataloga servicios. La entrada estática COBOL/RPG anterior se conserva.
+Detalle: [D07EC](architecture/D07EC-borrowed-artifact-cli.md).
+
+El circuito de desarrollo CLI queda separado de integración instalada y contextos
+SQL/DDS aún sin contrato de transporte definido en este perfil. A3/E2 y presupuesto
+son contratos transportados; F09/Worker/CALL, AUTL y registro17 no cambian. Db2 sigue
+pendiente; no se afirma ISO/full/ARM64/musl/XML. Nuevo cierre local, sin reintento
+de GitHub tras el401; respaldo incremental y fuentes anteriores preservados.
+
 ## D07EB — imágenes propias Rust con contexto prestado (25/10/2026)
 
 Se completa el productor Rust y su consumo nativo en grafos RPG↔Rust del perfil
