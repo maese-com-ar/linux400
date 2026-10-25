@@ -119,3 +119,85 @@ fn runtime_bundled_c_abi_collects_real_records_through_the_entry() {
     assert_eq!(report.totals()["NETSUM"], "9007199254740992.20");
     assert!(!report.attempted());
 }
+
+fn snapshot(model: &CompiledFile) -> Response {
+    Response {
+        version: crate::service::PROTOCOL_VERSION,
+        code: "CPF0000".into(),
+        message: "synthetic response; actual DDS model/manifest".into(),
+        session: None,
+        tables: vec![crate::service::ResultTable {
+            columns: ["PRTF", "OBJID", "SHA256", "MANIFEST"]
+                .map(String::from)
+                .to_vec(),
+            rows: vec![vec![
+                Some(model.file().to_string()),
+                Some("fixture-printer-id".into()),
+                Some(crate::spool::digest(&model.manifest())),
+                Some(String::from_utf8(model.manifest()).unwrap()),
+            ]],
+        }],
+    }
+}
+
+#[test]
+fn coherent_snapshot_of_another_printer_cannot_replace_the_requested_reference() {
+    let source = crate::report_spool::tests::fixture().file;
+    for (request, library, name) in [
+        ("ORDAPP/REPORT", "OTHER", "REPORT"),
+        ("ORDAPP/REPORT", "ORDAPP", "OTHER"),
+        ("REPORT", "ORDAPP", "OTHER"),
+    ] {
+        let other = CompiledFile::compile(
+            FileName::new(library, name).unwrap(),
+            Kind::Printer,
+            source.source(),
+        )
+        .unwrap();
+        let mut calls = 0;
+        let result = CatalogedPrinter::resolve_with(request, |args| {
+            calls += 1;
+            assert_eq!(
+                args,
+                &[format!("PRTF({})", crate::cl::quote_value(request))]
+            );
+            Ok(snapshot(&other))
+        });
+        assert_eq!(calls, 1);
+        assert!(
+            result.is_err(),
+            "request {request} accepted coherent snapshot {}",
+            other.file()
+        );
+    }
+}
+
+#[test]
+fn snapshot_reference_matching_preserves_case_spaces_and_server_libl_selection() {
+    let source = crate::report_spool::tests::fixture().file;
+    for (request, library) in [
+        ("ORDAPP/REPORT", "ORDAPP"),
+        (" ordapp / report ", "ORDAPP"),
+        (" report ", "ORDAPP"),
+        ("REPORT", "OTHER"),
+    ] {
+        let model = CompiledFile::compile(
+            FileName::new(library, "REPORT").unwrap(),
+            Kind::Printer,
+            source.source(),
+        )
+        .unwrap();
+        let mut calls = 0;
+        let printer = CatalogedPrinter::resolve_with(request, |args| {
+            calls += 1;
+            assert_eq!(
+                args,
+                &[format!("PRTF({})", crate::cl::quote_value(request))]
+            );
+            Ok(snapshot(&model))
+        })
+        .unwrap();
+        assert_eq!(calls, 1);
+        assert_eq!(printer.model().file(), model.file());
+    }
+}

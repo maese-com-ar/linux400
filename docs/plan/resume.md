@@ -1,5 +1,22 @@
 ## D07EA — imágenes RPG-FREE1 prestadas,25/10/2026
 
+## D07EE — referencia PRTF verificada antes del productor (25/10/2026)
+
+Corregida una aceptación errónea reproducida: pedir ORDAPP/REPORT admitía un
+snapshot canónico de OTHER/REPORT. Ahora referencia solicitada y modelo recibido
+deben coincidir, preservando case/espacios y resolución LIBL existente. El fixture
+real de catálogo/OUTQ confirma rechazo antes del productor y sin salida; el flujo
+válido conserva páginas, totales exactos y consulta del spool. No nueva capacidad.
+[Contrato, evidencia y frontera hacia preliminar](../architecture/D07EE-prtf-request-identity.md).
+
+**PASS:**28 pruebas distintas/3 nuevas, Clippy estricto, formato de archivos
+modificados y compilación TUI. Reproducción anterior FAIL conservada; formato global
+sigue no aprobado, sin reformatear ajenos. GNU1.99.0 persistente, sin instalaciones.
+JobSession/Worker/CALL/terminal instalados y F09 no ejecutados ni reformulados;
+Db2 sigue pendiente de SDK/términos, no sustituido por PG. ABI3 nativa aún ausente;
+ISO/full/ARM64/musl/XML no calificados. Preservación de fuentes/cadena previa y
+reserva256MiB; respaldo de código sólo delta sobre D07ED, sin copias completas.
+
 ## D07ED — recursos caller-owned SQL/DSPF en servicios Rust (25/10/2026)
 
 Implementado el préstamo versionado de la misma Session y del DSPF autorizado del

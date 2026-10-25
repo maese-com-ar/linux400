@@ -54,6 +54,20 @@ impl CatalogedPrinter {
         };
         let manifest = get(3)?.as_bytes();
         let model = CompiledFile::from_manifest(manifest).map_err(invalid)?;
+        // Match the same trimmed, ASCII case-insensitive reference accepted by
+        // the object resolver. An unqualified request leaves library selection
+        // with the existing caller LIBL; it still fixes the object name.
+        let requested = spec.trim();
+        let matches_requested = match requested.split_once('/') {
+            Some((library, object)) => {
+                model.file().library().eq_ignore_ascii_case(library.trim())
+                    && model.file().object().eq_ignore_ascii_case(object.trim())
+            }
+            None => model.file().object().eq_ignore_ascii_case(requested),
+        };
+        if !matches_requested {
+            return Err(invalid("PRTF snapshot does not match the requested file"));
+        }
         if model.printer().is_none()
             || model.file().to_string() != get(0)?
             || !token(get(1)?)

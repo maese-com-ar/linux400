@@ -339,3 +339,72 @@ fn catalog_locks_pending_intent_and_unsafe_source_stop_before_creation() {
     assert!(!f.root.path().join("ORDAPP/BAD").exists());
     f.assert_idle();
 }
+
+#[test]
+fn mismatched_prtf_snapshot_stops_the_application_before_producer_and_spool() {
+    unsafe extern "C" {
+        fn l400_prtf_record_v1(
+            context: *const *const crate::report_spool::NativeContext,
+            role: *const u32,
+            record: *const u8,
+            record_bytes: *const u32,
+        ) -> u32;
+    }
+    let f = Fixture::new();
+    f.create(false);
+    let input = crate::report_spool::tests::fixture();
+    for request in ["OTHER/OUTPUT", "ORDAPP/OTHER"] {
+        let mut producer_entered = false;
+        let mut submitted = false;
+        let mut reads = 0;
+        let result = (|| -> io::Result<()> {
+            let printer = CatalogedPrinter::resolve_with(request, |args| {
+                reads += 1;
+                assert_eq!(
+                    args,
+                    &[format!("PRTF({})", crate::cl::quote_value(request))]
+                );
+                // Deliberately inconsistent response routing in this fixture:
+                // the returned snapshot itself is from the real, authorized
+                // handler and is entirely canonical, just for another request.
+                f.run("L400DSPPRT", "PRTF(ORDAPP/OUTPUT)")
+            })?;
+            let mut report = printer.run_native(&input.plan, |context| {
+                producer_entered = true;
+                for (role, record) in [(1_u32, &input.header)]
+                    .into_iter()
+                    .chain(input.records.iter().map(|r| (2_u32, r)))
+                {
+                    let bytes = record.len() as u32;
+                    if unsafe { l400_prtf_record_v1(context, &role, record.as_ptr(), &bytes) } != 0
+                    {
+                        return 1;
+                    }
+                }
+                0
+            })?;
+            report.submit_cataloged_with(
+                &printer,
+                "QGPL/REPORTQ",
+                "request-mismatch",
+                "ORDERPRT",
+                |args| {
+                    submitted = true;
+                    f.run("L400PRTF", &args.join(" "))
+                },
+            )?;
+            Ok(())
+        })();
+        assert!(result.is_err());
+        assert_eq!(reads, 1);
+        assert!(!producer_entered);
+        assert!(!submitted);
+        assert!(!f.root.path().join(".spool").exists());
+        assert!(
+            f.run("WRKSPLF", "OUTQ(QGPL/REPORTQ)").unwrap().tables[0]
+                .rows
+                .is_empty()
+        );
+        f.assert_idle();
+    }
+}
