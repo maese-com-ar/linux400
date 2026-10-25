@@ -309,4 +309,4 @@ pub fn compile_c(
     Package::encode(config, &module, &crate::spool::digest(&source))
 }
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

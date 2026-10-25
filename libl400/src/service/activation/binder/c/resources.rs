@@ -40,6 +40,22 @@ impl<S> Provider<S> {
     pub fn into_inner(self) -> S {
         self.state
     }
+    pub(in crate::service::activation::binder) fn state_ref(&self) -> &S {
+        &self.state
+    }
+    /// Internal carrier; the image loader already validated/approved these exact
+    /// own ABI3 entries, full contracts and state layout before constructing it.
+    pub(in crate::service::activation::binder) fn registered(
+        state: S,
+        definitions: Arc<[Definition]>,
+        profile: Arc<imports::Profile>,
+    ) -> Self {
+        Self {
+            state,
+            definitions,
+            profile,
+        }
+    }
 }
 /// Associate own reviewed, already linked C ABI3 entries with their exact inputs.
 /// # Safety
@@ -105,6 +121,13 @@ fn invoke_native<S>(
     args: &mut Arguments<'_>,
     context: &mut resource::Context<'_, '_, Provider<S>>,
 ) -> Result<Option<String>, String> {
+    invoke_with(provider, args, context)
+}
+pub(in crate::service::activation::binder) fn invoke_with<S, G>(
+    provider: &mut Provider<S>,
+    args: &mut Arguments<'_>,
+    context: &mut resource::Context<'_, '_, G>,
+) -> Result<Option<String>, String> {
     let entry = provider
         .definitions
         .iter()
@@ -117,11 +140,11 @@ fn invoke_native<S>(
     };
     let host = Host {
         abi_version: ABI,
-        context: (&mut bridge as *mut borrowed::Bridge<'_, '_, '_, Provider<S>>).cast(),
-        work: borrowed::work::<Provider<S>>,
-        enter: borrowed::enter::<Provider<S>>,
-        leave: borrowed::leave::<Provider<S>>,
-        invoke: borrowed::invoke_version::<Provider<S>, ABI>,
+        context: (&mut bridge as *mut borrowed::Bridge<'_, '_, '_, G>).cast(),
+        work: borrowed::work::<G>,
+        enter: borrowed::enter::<G>,
+        leave: borrowed::leave::<G>,
+        invoke: borrowed::invoke_version::<G, ABI>,
     };
     native_frame(args, ABI, |call| {
         // SAFETY: explicit unsafe registry reviewed own entry, state and spans.

@@ -16,6 +16,8 @@ native-service-c-tests = []
 native-service-borrowed-c-tests = ["native-service-c-tests"]
 # Own ABI3 C orchestration over explicit Rust SQL/DSPF providers in process.
 native-service-resource-c-tests = ["native-service-borrowed-c-tests"]
+# Own freshly compiled freestanding ABI3 images; finite synthetic SQL/DSPF only.
+native-service-resource-image-tests = []
 # Own GnuCOBOL borrowed producers with explicit existing runtime scope.
 native-service-borrowed-cobol-tests = ["native-service-cobol-tests"]
 # Own linked Rust/RPG/C/COBOL graph, no installed or arbitrary image loader.

@@ -1,3 +1,37 @@
+## D07EI — loader C ABI3 ejecutado en proceso (25/10/2026)
+
+Implementados Approval explícito de fuente propia, mapping y asociación de
+símbolos ABI3, registro del grafo, estado nativo privado por job/versión y
+lifecycle explícito sobre el Resident existente. El circuito construye imagen
+propia→ROOT C→STEP Rust fijado→misma Session SQL sintética/Exchange DSPF del
+caller→copy-out exacto. Las imágenes se cargaron y sus callbacks/entradas se
+**ejecutaron realmente**, dentro del ensayo aislado expresamente delimitado.
+[Contrato, auditoría y límites](architecture/D07EI-resource-c-loader.md).
+
+**PASS:**34 pruebas distintas/7 nuevas, Clippy estricto con la feature, formato
+focalizado y compilación TUI. Los7 casos nuevos cubren CF/CA/cancelación, jobs y
+versiones con buffers distintos, referencia obsoleta, drain/dispose/unload,
+expectativas/staging inválidos, scopes ajenos, argumentos/presupuesto, A3 tardío
+y SQL incierto sin salida parcial/replay. La primera compilación detectó acceso
+privado del helper de tests y un import sobrante; corregidos antes del ensayo.
+La auditoría con hashes precede a cada versión ejecutada del test. No se cuentan
+repeticiones, compilaciones ni generadores como pruebas nuevas. Formato global
+sigue no aprobado; TUI completo/gates instalados no ejecutados.
+
+**Frontera conservada:**solamente fixture.c/image-shim.inc y generador propios,
+SQL sintético y Screen finito. Session local con database/interactive_log y
+gestores de runtime None; no data::JobSession, red/sockets/servidor, Worker/CALL,
+espera humana, señales, caídas inducidas, historial/recuperación F09 o equivalentes.
+Sólo raíces, objetos y xattrs sintéticos; ninguna cuenta, credencial o política
+del host modificada. ABI2 y cinco archivos F09 intactos. No es sandbox C.
+
+**Código aún pendiente:**asociación/configuración del host instalado y transporte
+interactivo, registro/load de objetos instalados y adaptadores COBOL/RPG ABI3.
+Este resultado no certifica Db2 ni aceptación instalada/ISO/full/ARM64/musl/XML.
+Db2 sigue separado con hash/términos/adquisición pendientes, sin consultas nuevas.
+SLS/TIMI excluidos, Code for IBM i/TN5250 futuros. Cadena previa y reserva256MiB
+preservadas; nuevo respaldo sólo incremental, sin duplicar bundles completos.
+
 ## D07EH — imagen C ABI3 y preflight del loader (25/10/2026)
 
 Implementado el paso paquete→shim ABI3→imagen ELF enlazada→Bundle canónico→

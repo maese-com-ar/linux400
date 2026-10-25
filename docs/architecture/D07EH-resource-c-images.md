@@ -1,5 +1,9 @@
 # D07EH — imagen C ABI3 y preflight puro del loader
 
+La frontera NOT_RUN que figura aquí corresponde al cierre D07EH. El ensayo
+aislado posterior y su implementación están separados en [D07EI](D07EI-resource-c-loader.md);
+no levantan las exclusiones del runtime instalado ni F09.
+
 ## Frontera y brecha concreta
 
 D07EG produce un ET_REL. Faltaba construir una imagen nativa que mantuviera el
