@@ -1,6 +1,7 @@
 //! Same-host C ABI1 producer and borrowed consumer adapters for the static binder.
 //! No native loader, authentication, context discovery or installed CALL path.
 pub mod borrowed;
+pub mod resources;
 use super::*;
 use std::{
     ffi::c_void,

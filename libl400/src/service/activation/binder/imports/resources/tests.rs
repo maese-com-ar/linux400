@@ -24,18 +24,18 @@ const DDS: &str =
     include_str!("../../../../../../../format_bindings/tests/response_native/display.dds");
 const BACKEND: &str = "synthetic protocol driver; NO DATABASE";
 #[derive(Default)]
-struct Trace {
-    events: Vec<String>,
+pub(in crate::service::activation::binder) struct Trace {
+    pub(in crate::service::activation::binder) events: Vec<String>,
 }
-struct Synthetic {
+pub(in crate::service::activation::binder) struct Synthetic {
     trace: Rc<RefCell<Trace>>,
     state: sql::TransactionState,
-    uncertain: bool,
+    pub(in crate::service::activation::binder) uncertain: bool,
     known_failure: bool,
-    hook: Option<Box<dyn FnMut()>>,
+    pub(in crate::service::activation::binder) hook: Option<Box<dyn FnMut()>>,
 }
 impl Synthetic {
-    fn new() -> (Self, Rc<RefCell<Trace>>) {
+    pub(in crate::service::activation::binder) fn new() -> (Self, Rc<RefCell<Trace>>) {
         let trace = Rc::new(RefCell::new(Trace::default()));
         (
             Self {
@@ -120,13 +120,13 @@ impl Driver for Synthetic {
         Ok(())
     }
 }
-struct State {
+pub(in crate::service::activation::binder) struct State {
     program: SqlProgram,
     frame: HostFrame,
     cursor: Option<sql::Cursor>,
     entries: u32,
 }
-fn state() -> State {
+pub(in crate::service::activation::binder) fn state() -> State {
     let program=SqlProgram::precompile("**free\ndcl-s N int(5) inz(0);\ndcl-s Filter int(5) inz(2);\nexec sql select n into :N from synthetic where n >= :Filter;\n").unwrap();
     let frame = program.host_frame(&BTreeMap::new()).unwrap();
     State {
@@ -174,10 +174,10 @@ fn root(
     }
     Ok(r.result)
 }
-fn leaf(
+pub(in crate::service::activation::binder) fn leaf<G>(
     s: &mut State,
     args: &mut Arguments<'_>,
-    c: &mut Context<'_, '_, State>,
+    c: &mut Context<'_, '_, G>,
 ) -> Result<Option<String>, String> {
     s.entries += 1;
     let mode = args.get(0)?.parse::<i16>().unwrap();
@@ -333,7 +333,7 @@ fn denied(g: &Graph<'_, State>, scope: &mut Scope<'_, Synthetic>, e: &Export, mo
     );
     assert_eq!(out, [165; 256]);
 }
-fn event_count(t: &Rc<RefCell<Trace>>) -> usize {
+pub(in crate::service::activation::binder) fn event_count(t: &Rc<RefCell<Trace>>) -> usize {
     t.borrow().events.len()
 }
 #[test]
@@ -517,12 +517,12 @@ fn late_a3_withholds_copy_out_but_does_not_compensate_sql_effects() {
     );
     assert!(scope.session().is_usable());
 }
-struct Catalog<'a> {
+pub(in crate::service::activation::binder) struct Catalog<'a> {
     f: &'a Fixture,
     manager: crate::service::spool::Manager,
     lock: RwLock<()>,
     index: usize,
-    calls: usize,
+    pub(in crate::service::activation::binder) calls: usize,
 }
 impl display::CatalogSession for Catalog<'_> {
     fn display_snapshot(&mut self, reference: &str) -> io::Result<Response> {
@@ -542,7 +542,7 @@ impl display::CatalogSession for Catalog<'_> {
         Ok(r)
     }
 }
-fn catalog(f: &Fixture, index: usize) -> Catalog<'_> {
+pub(in crate::service::activation::binder) fn catalog(f: &Fixture, index: usize) -> Catalog<'_> {
     f.rights("APP", L400Authority::Change);
     let source = f.root.path().join("APP/QDDSSRC");
     fs::create_dir(&source).unwrap();
@@ -570,11 +570,11 @@ fn catalog(f: &Fixture, index: usize) -> Catalog<'_> {
     }
 }
 #[derive(Default)]
-struct Screen {
-    events: VecDeque<Input>,
-    frames: Vec<Frame>,
-    reads: usize,
-    hook: Option<Box<dyn FnMut()>>,
+pub(in crate::service::activation::binder) struct Screen {
+    pub(in crate::service::activation::binder) events: VecDeque<Input>,
+    pub(in crate::service::activation::binder) frames: Vec<Frame>,
+    pub(in crate::service::activation::binder) reads: usize,
+    pub(in crate::service::activation::binder) hook: Option<Box<dyn FnMut()>>,
 }
 impl display::DisplayTransport for Screen {
     fn present(&mut self, f: &Frame, _: Option<&str>) -> Result<(), String> {
@@ -589,7 +589,9 @@ impl display::DisplayTransport for Screen {
         Ok(self.events.pop_front().unwrap_or(Input::EndOfInput))
     }
 }
-fn prepared(c: &mut Catalog<'_>) -> display::CatalogedExchange {
+pub(in crate::service::activation::binder) fn prepared(
+    c: &mut Catalog<'_>,
+) -> display::CatalogedExchange {
     display::CatalogedExchange::prepare(
         c,
         "APP/DISPLAY",
@@ -602,7 +604,7 @@ fn prepared(c: &mut Catalog<'_>) -> display::CatalogedExchange {
     )
     .unwrap()
 }
-fn records() -> display::ProgramData {
+pub(in crate::service::activation::binder) fn records() -> display::ProgramData {
     display::ProgramData {
         values: Values::from([
             ("TITLE".into(), "Loan".into()),

@@ -356,7 +356,7 @@ impl<D: Driver> Access for Scope<'_, D> {
     }
 }
 pub struct Context<'a, 'g, S> {
-    pub(super) inner: super::Context<'a, 'g, S>,
+    pub(in crate::service::activation::binder) inner: super::Context<'a, 'g, S>,
 }
 impl<S> Context<'_, '_, S> {
     pub fn work(&mut self, units: u64) -> Result<(), String> {
@@ -504,4 +504,4 @@ impl<S> Graph<'_, S> {
     }
 }
 #[cfg(test)]
-mod tests;
+pub(in crate::service::activation::binder) mod tests;

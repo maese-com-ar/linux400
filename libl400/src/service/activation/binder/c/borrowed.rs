@@ -136,9 +136,9 @@ pub(in crate::service::activation::binder) fn invoke_observed<S, G>(
         status
     })
 }
-struct Bridge<'a, 'b, 'g, S> {
-    context: &'a mut GraphContext<'b, 'g, S>,
-    profile: &'a Profile,
+pub(in crate::service::activation::binder) struct Bridge<'a, 'b, 'g, S> {
+    pub(in crate::service::activation::binder) context: &'a mut GraphContext<'b, 'g, S>,
+    pub(in crate::service::activation::binder) profile: &'a Profile,
 }
 // Only our live stack pointer is valid; null/alignment checks are not arbitrary
 // memory validation. No reference/context escapes a synchronous callback.
@@ -149,7 +149,10 @@ unsafe fn bridge<'a, 'b, 'g, S>(p: *mut c_void) -> Result<&'a mut Bridge<'a, 'b,
     // SAFETY: native registration contract guarantees this live exclusive bridge.
     Ok(unsafe { &mut *p.cast::<Bridge<'a, 'b, 'g, S>>() })
 }
-unsafe extern "C" fn work<S>(p: *mut c_void, units: u64) -> u32 {
+pub(in crate::service::activation::binder) unsafe extern "C" fn work<S>(
+    p: *mut c_void,
+    units: u64,
+) -> u32 {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: host callback is used only during the enclosing own native entry.
         let b = match unsafe { bridge::<S>(p) } {
@@ -160,7 +163,7 @@ unsafe extern "C" fn work<S>(p: *mut c_void, units: u64) -> u32 {
     }))
     .unwrap_or(Status::Internal as u32)
 }
-unsafe extern "C" fn enter<S>(p: *mut c_void) -> u32 {
+pub(in crate::service::activation::binder) unsafe extern "C" fn enter<S>(p: *mut c_void) -> u32 {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: live exclusive host callback context, not retained/forged.
         let b = match unsafe { bridge::<S>(p) } {
@@ -171,7 +174,7 @@ unsafe extern "C" fn enter<S>(p: *mut c_void) -> u32 {
     }))
     .unwrap_or(Status::Internal as u32)
 }
-unsafe extern "C" fn leave<S>(p: *mut c_void) -> u32 {
+pub(in crate::service::activation::binder) unsafe extern "C" fn leave<S>(p: *mut c_void) -> u32 {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: live exclusive host callback context, not retained/forged.
         let b = match unsafe { bridge::<S>(p) } {
@@ -184,6 +187,18 @@ unsafe extern "C" fn leave<S>(p: *mut c_void) -> u32 {
     .unwrap_or(Status::Internal as u32)
 }
 unsafe extern "C" fn invoke<S>(
+    p: *mut c_void,
+    alias: *const u8,
+    length: u32,
+    call: *const Call,
+) -> u32 {
+    // SAFETY: preserves the unchanged ABI2 callback contract.
+    unsafe { invoke_version::<S, ABI>(p, alias, length, call) }
+}
+pub(in crate::service::activation::binder) unsafe extern "C" fn invoke_version<
+    S,
+    const VERSION: u32,
+>(
     p: *mut c_void,
     alias: *const u8,
     length: u32,
@@ -208,8 +223,8 @@ unsafe extern "C" fn invoke<S>(
             let _ = b.context.invoke_checked(&alias, &[], |_| {});
             return REJECTED;
         };
-        // SAFETY: same owned/disjoint spans as ABI1; ABI2 and exact signature checked.
-        let (values, caller) = match unsafe { prepare_call(call, &import.export, ABI) } {
+        // SAFETY: same owned/disjoint spans; explicit ABI version and exact signature checked.
+        let (values, caller) = match unsafe { prepare_call(call, &import.export, VERSION) } {
             Ok(v) => v,
             Err(s) => return s,
         };

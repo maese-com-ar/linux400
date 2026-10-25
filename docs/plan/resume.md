@@ -1,5 +1,23 @@
 ## D07EA — imágenes RPG-FREE1 prestadas,25/10/2026
 
+## D07EF — primer adaptador nativo C del perfil3 (25/10/2026)
+
+Implementado y ejecutado C ABI3→imports fijados de proveedores Rust→Session SQL/
+Exchange DSPF del caller→C. Conserva datos exactos CF/CA/cancelación, transacción
+compartida explícita caller/callee, A3/E2, presupuesto y copy-out conjunto. ABI2
+mantiene header/representación; no cast, credenciales, nueva conexión ni callback
+raw SQL/DDS. [Contrato y camino crítico](../architecture/D07EF-native-resource-c.md).
+
+**PASS:**60 pruebas distintas/9 nuevas, Clippy estricto, formato focalizado y
+compilación TUI. SQL sintético declarado, C real enlazado en proceso; no motor ni
+runtime instalado. Formato global sigue no aprobado y no se reformatearon ajenos.
+Faltan productores/empaquetado/CLI/loaders del perfil3 y adaptadores COBOL/RPG,
+distintos de JobSession/Worker/CALL/terminal instalados todavía excluidos.
+F09/cinco archivos intactos, sin reconstruir ni repetir su operación. Db2: revisión
+sólo de evidencia existente precisa CLI12.1Linuxx86-64GNU, fixpack/paquete/términos
+sin fijar; no descargas ni aceptación. ISO/full/ARM64/musl/XML no calificados;
+SLS/TIMI excluidos y Code for IBM i/TN5250 futuros. Cadena previa y reservas preservadas.
+
 ## D07EE — referencia PRTF verificada antes del productor (25/10/2026)
 
 Corregida una aceptación errónea reproducida: pedir ORDAPP/REPORT admitía un

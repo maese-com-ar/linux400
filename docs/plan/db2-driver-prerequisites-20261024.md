@@ -77,3 +77,40 @@ GitHub ni se presenta como problema de todo Linux/400. Se continúa con el circu
 original independiente [D05CU de JOBQ](../architecture/D05CU-jobq-declared-as-console.md).
 Sin instalación, licencias aceptadas, conexiones, F09 o equivalentes. SLS/TIMI
 excluidos y Code for IBM i/TN5250 futuros diferidos.
+
+## Precisión de insumos D07EF,25/10/2026
+
+Revisión **sólo de evidencia ya disponible**, sin volver a abrir las páginas403,
+descargar paquetes/documentos, instalar, ejecutar setup o aceptar términos.
+La propuesta registrada el19/10 y el recibo D05CU del24/10 permiten precisar:
+
+| Componente | Nombre/versionado acreditado por esa evidencia | Qué sigue sin acreditar |
+| --- | --- | --- |
+| Cliente requerido para FFI | **IBM Data Server Driver for ODBC and CLI (`clidriver`), familia12.1, Linux x86-64 GNU**. El [repositorio oficial ibmdb/python-ibmdb](https://github.com/ibmdb/python-ibmdb) fue la fuente de la nota de clidriver12.1/glibc>=2.34/x86_64-v2 citada entonces. | Fixpack/revisión exacta del archivo, nombre de descarga, hashes, SDK/headers completos y License Information. Esa nota no certifica servidor, ARM64 o Alpine/musl. No se inventa un parche concreto. |
+| Binding Rust candidato | `ibm_db1.0.8`, observado en [Cargo.toml oficial](https://github.com/ibmdb/rust-ibm_db/blob/main/Cargo.toml); su [build.rs](https://github.com/ibmdb/rust-ibm_db/blob/main/build.rs) enlaza `db2`. | No adoptado, no fijado/compilado aquí y no sustituye el cliente IBM ni su licencia. No se declara última versión. |
+| Servidor Community | La evidencia sólo menciona `icr.io/db2_community/db2:12.1.5.0` en una discusión IBM Community. | No es el versionado del SDK, ni imagen/digest/SPCR/términos calificados. No se hace pull ni se copia `LICENSE=accept` o un modo privileged. |
+
+La [matriz oficial SPCR](https://www.ibm.com/support/pages/system-requirements-ibm-db2-linux-unix-and-windows)
+es la referencia de plataforma por release/componente. No hay aquí matriz exacta
+o aprobación de redistribución del CLI en la ISO. Se preserva la distinción entre
+licencia del crate, License Information del cliente y términos del servidor.
+PostgreSQL sigue siendo soporte actual, no un reemplazo elegido para este objetivo.
+
+**Acción mínima pendiente:** identificar un archivo oficial CLI12.1 para Linux
+x86-64 GNU con revisión exacta, hash, headers/biblioteca y License Information
+legible. Después corresponde revisar esas condiciones concretas y pedir permiso
+acotado para su preparación privada y sondas ABI propias sin conexión. Aún no hay
+texto de licencia/paquete fijado para pedir una aceptación responsable: no se
+solicita aceptar «la licencia Db2» en abstracto ni autorización de instalación.
+Los contratos completos de binding/NULL/diagnóstico/transacción también faltan.
+
+Solicitud precisa de insumo para el usuario o responsable de acceso: **facilitar
+el paquete/revisión oficial y su License Information, o una fuente oficial legible
+para fijarlos**, sin aceptar términos ni conceder acceso a una base productiva.
+Eso permite preparar una solicitud de ejecución revisable posterior. No autoriza
+un retry de403, nuevas credenciales o una ruta equivalente al ensayo F09.
+
+Riesgos a revisar antes de la fase siguiente: uso no productivo y redistribución,
+libc/CPU incompatibles, longitudes/indicadores y ABI64 incorrectos, pérdida de
+precisión, COMMIT/resultado incierto o reutilización de identidad entre jobs.
+`libodbc` solo y un mock SQL no resuelven esos puntos. No se reclama soporte Db2.

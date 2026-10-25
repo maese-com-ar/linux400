@@ -74,6 +74,27 @@ fn main() {
             .flag_if_supported("-std=c11")
             .compile("l400_service_borrowed_c_fixture");
     }
+    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_NATIVE_SERVICE_RESOURCE_C_TESTS");
+    if std::env::var_os("CARGO_FEATURE_NATIVE_SERVICE_RESOURCE_C_TESTS").is_some() {
+        for file in [
+            "include/l400_service_resources_v1.h",
+            "src/service/activation/binder/c/resources/fixture.c",
+            "src/service/activation/binder/c/resources/root.h",
+            "src/service/activation/binder/c/resources/step.h",
+        ] {
+            println!("cargo:rerun-if-changed={file}");
+        }
+        cc::Build::new()
+            .file("src/service/activation/binder/c/resources/fixture.c")
+            .include("include")
+            .include("src/service/activation/binder/c/resources")
+            .pic(true)
+            .warnings(true)
+            .extra_warnings(true)
+            .warnings_into_errors(true)
+            .flag_if_supported("-std=c11")
+            .compile("l400_service_resource_c_fixture");
+    }
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_NATIVE_SERVICE_COBOL_TESTS");
     if std::env::var_os("CARGO_FEATURE_NATIVE_SERVICE_COBOL_TESTS").is_some() {
         let fixture = PathBuf::from("src/service/activation/binder/cobol/fixture");
