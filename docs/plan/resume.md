@@ -1,3 +1,19 @@
+## D07EA — imágenes RPG-FREE1 prestadas,25/10/2026
+
+[Contrato D07EA](../architecture/D07EA-borrowed-rpg-images.md) completa compilación,
+paquete, imagen y consumidor RPG propios con DCL-PR fijados. El bridge C2 mantiene
+objetos/allocators Rust dentro de la imagen, comparte presupuesto del host y
+preserva A3/E2, estados privados y cierre lógico NODELETE. Requiere frontend y
+dependencias exactos compatibles con unwind; preparación sólo en target privado,
+sin cambiar perfiles del repo. Rechazos de esquema/ABI/prototipos, límites,
+capacidad y revocación tardía son explícitos; no copia parcial ni rollback.
+55 pruebas únicas PASS (8 nuevas/47 regresiones),1 generador no ejecutado;
+Clippy core/frontend, formato y check TUI PASS.
+Falta productor nativo de fuente Rust, comandos/configuración y contextos SQL/DDS.
+F09/cinco archivos, AUTL y registro17 intactos. Sin Worker/CALL instalado, Db2,
+pools físicos ni aceptación ISO/full/ARM64/musl/XML. Sólo Cloud local; commits
+pendientes de publicación, sin reintentar GitHub tras401. Futuros diferidos fuera.
+
 ## D07DZ — imágenes nativas COBOL prestadas,25/10/2026
 
 [Contrato D07DZ](../architecture/D07DZ-borrowed-cobol-images.md) cierra generación,

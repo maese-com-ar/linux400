@@ -99,6 +99,18 @@ pub(in crate::service::activation::binder) fn invoke_with<S, G>(
     args: &mut Arguments<'_>,
     context: &mut GraphContext<'_, '_, G>,
 ) -> Result<Option<String>, String> {
+    invoke_observed(provider, args, context, &mut None)
+}
+/// Observe the actual own native return before encoding/status text. Used only
+/// by a managed Rust/RPG image to make an Internal/unwind failure sticky and
+/// retire its affected private instance; no ABI change or native interruption.
+pub(in crate::service::activation::binder) fn invoke_observed<S, G>(
+    provider: &mut Provider<S>,
+    args: &mut Arguments<'_>,
+    context: &mut GraphContext<'_, '_, G>,
+    native_status: &mut Option<u32>,
+) -> Result<Option<String>, String> {
+    *native_status = None;
     let entry = provider
         .definitions
         .iter()
@@ -119,7 +131,9 @@ pub(in crate::service::activation::binder) fn invoke_with<S, G>(
     };
     native_frame(args, ABI, |call| {
         // SAFETY: explicit unsafe registry associates own ABI2 entry, S and spans.
-        unsafe { entry((&mut provider.state as *mut S).cast(), call, &host) }
+        let status = unsafe { entry((&mut provider.state as *mut S).cast(), call, &host) };
+        *native_status = Some(status);
+        status
     })
 }
 struct Bridge<'a, 'b, 'g, S> {
