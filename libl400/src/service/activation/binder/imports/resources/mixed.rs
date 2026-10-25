@@ -161,6 +161,34 @@ impl Manifest {
         })
     }
 }
+/// Pure carrier encoding for a reviewed source artifact; no Registry, factory,
+/// symbol address, native approval or mapping is produced by this function.
+pub(in crate::service::activation::binder) fn carrier_artifact(
+    source: &[u8],
+    language: Language,
+) -> Result<Vec<u8>, Error> {
+    let a = Artifact::decode(source)?;
+    let (p, body) = super::super::split_payload(a.payload())?;
+    let (req, _) = capabilities(body)?;
+    let mut payload = MAGIC.to_vec();
+    payload.push(match language {
+        Language::Rust => 1,
+        Language::C => 2,
+        Language::Rpg => 3,
+        Language::Cobol => 4,
+    });
+    payload.extend((source.len() as u32).to_le_bytes());
+    payload.extend(source);
+    let metadata =
+        serde_json::to_vec(&req).map_err(|_| Error::Invalid("Resource metadata encoding"))?;
+    let mut body = b"L400RESOURCECAPS1".to_vec();
+    body.extend((metadata.len() as u32).to_le_bytes());
+    body.extend(metadata);
+    body.extend(payload);
+    let out = Artifact::encode(a.descriptor(), &super::super::bound_payload(&p, &body)?)?;
+    Manifest::decode(&out)?;
+    Ok(out)
+}
 // Only typed linked Rust registration or immediately constructed approved image
 // adapters enter here. Never reinterpret arbitrary source EntryPoint<S> as State.
 pub(in crate::service::activation::binder) fn compose<S: 'static>(

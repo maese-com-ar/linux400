@@ -250,6 +250,9 @@ impl<'g, S> Graph<'g, S> {
         nodes: &mut Vec<Pending<S>>,
         stack: &mut BTreeSet<String>,
     ) -> Result<usize, Error> {
+        if let Some(guard) = &binder.admission_guard {
+            guard()?;
+        }
         if stack.contains(reference) {
             return Err(invalid("Cyclic service imports/reentry"));
         }
@@ -410,6 +413,9 @@ impl<'g, S> Graph<'g, S> {
         Ok(graph)
     }
     fn check(&self) -> Result<(), Error> {
+        if let Some(guard) = &self.binder.admission_guard {
+            guard()?;
+        }
         if self.invalid.get() {
             return Err(Error::VersionChanged);
         }

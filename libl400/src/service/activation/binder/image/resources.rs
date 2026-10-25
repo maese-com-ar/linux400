@@ -139,6 +139,30 @@ pub struct Image {
     definitions: Arc<[c::resources::Definition]>,
 }
 impl Image {
+    /// Metadata from an opaque technical review, without mapping/executing code.
+    /// The receipt comparison is integrity/compatibility, not the review itself.
+    pub(in crate::service::activation::binder) fn reviewed_artifact(
+        approval: &Approval,
+        bundle: &build::Bundle,
+        expected: &Config,
+    ) -> Result<Vec<u8>, Error> {
+        Admission::check(bundle, expected, &approval.receipt)?;
+        let metadata = serde_json::to_vec(&approval.receipt)
+            .map_err(|_| Error::Invalid("Resource image receipt encoding"))?;
+        let mut payload = b"L400CRESOURCEIMAGE1\n".to_vec();
+        payload.extend((metadata.len() as u32).to_le_bytes());
+        payload.extend(metadata);
+        payload.extend(bundle.package().bytes());
+        let source = registration::<()>(
+            &expected.descriptor,
+            &expected.profile,
+            &expected.requirements,
+            &payload,
+            None,
+        )?
+        .artifact()?;
+        res::mixed::carrier_artifact(&source, res::mixed::Language::C)
+    }
     pub fn open(
         approval: &Approval,
         bundle: &build::Bundle,

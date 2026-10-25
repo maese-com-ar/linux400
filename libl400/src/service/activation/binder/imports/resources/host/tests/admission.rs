@@ -1,0 +1,311 @@
+//! Explicit synthetic admin/execution sessions, own reviewed C only; no installed
+//! admission, daemon/worker, real engine, signals, history or host permissions.
+use super::*;
+use crate::{
+    compiler::service::resources as producer,
+    service::activation::binder::{
+        image::resources as image,
+        imports::resources::host::admission::{Candidate, Provisioner, Selected},
+    },
+};
+fn own(f: &Fixture) -> (tempfile::TempDir, Provisioner) {
+    let mut config = producer::tests::config();
+    config.requirements = Requirements {
+        sql: true,
+        display: None,
+    };
+    let e = config.profile.imports[0].export.clone();
+    let req = config.requirements.clone();
+    let rust = Candidate::rust(
+        "APP/STEP".into(),
+        config.profile.imports[0].object_id.clone(),
+        move || {
+            mixed::rust_registry(
+                descriptor(
+                    "STEP".into(),
+                    "own-reviewed-linked-Rust".into(),
+                    vec![e.clone()],
+                ),
+                profile(vec![]),
+                req.clone(),
+                include_bytes!("admission.rs").to_vec(),
+                ed::leaf::<mixed::State>,
+                || Ok(ed::state()),
+            )
+        },
+    )
+    .unwrap();
+    config.profile.imports[0].artifact_sha256 = crate::spool::digest(rust.artifact());
+    install(
+        f,
+        "STEP",
+        &config.profile.imports[0].object_id,
+        rust.artifact(),
+    );
+    let files = tempfile::tempdir().unwrap();
+    for d in ["compile", "link"] {
+        fs::create_dir(files.path().join(d)).unwrap();
+    }
+    fs::write(
+        files.path().join("own.c"),
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src/compiler/service/resources/fixture.c"
+        )),
+    )
+    .unwrap();
+    let package = producer::compile_c(
+        &config,
+        &files.path().join("own.c"),
+        &[],
+        &files.path().join("compile"),
+    )
+    .unwrap();
+    let built = producer::native_image::build(&package, &files.path().join("link")).unwrap();
+    // SAFETY: trusted test code reviewed this exact fixed project source and own
+    // generated shim, compiler/output/ancestry and ABI3 cooperative contracts. A
+    // fixture name, client request, passing test or hash does not create approval.
+    let review = unsafe { image::Approval::reviewed_project_build(built.receipt.clone()) }.unwrap();
+    let bundle = producer::native_image::Bundle::new(&package, built).unwrap();
+    let c = Candidate::c(
+        "APP/ROOT".into(),
+        "own-admitted-C".into(),
+        review,
+        bundle,
+        config,
+    )
+    .unwrap();
+    install(f, "ROOT", "own-admitted-C", c.artifact());
+    (
+        files,
+        Provisioner::new(f.session(0), vec![c, rust]).unwrap(),
+    )
+}
+fn admit(f: &Fixture, p: &Provisioner, lock: &RwLock<()>) {
+    f.rights("APP/ROOT", L400Authority::All);
+    f.rights("APP/STEP", L400Authority::All);
+    for reference in ["APP/ROOT", "APP/STEP"] {
+        let r = p.admit(f.session(0), reference, lock).unwrap();
+        assert_eq!(r.reference, reference);
+        assert_eq!(r.epoch, 1);
+        assert_eq!(r.administrator_uid, f.session(0).peer.uid);
+        assert_eq!(r.artifact_sha256.len(), 64);
+    }
+}
+#[test]
+fn reviewed_candidate_is_not_admitted_and_known_denial_never_falls_back() {
+    let mut f = Fixture::new();
+    let (_files, p) = own(&f);
+    let o = f.owner(1);
+    let calls = attach_port(f.session_mut(1), &o);
+    let lock = Arc::new(RwLock::new(()));
+    let ran = std::cell::Cell::new(false);
+    assert!(matches!(
+        f.session_mut(1)
+            .with_selected_own_services(&p, "APP/UNCONFIGURED", lock.clone(), |_| {
+                ran.set(true);
+                Ok(())
+            })
+            .unwrap_or_else(|e| panic!("{}", e.error)),
+        Selected::Legacy
+    ));
+    assert!(
+        f.session_mut(1)
+            .with_selected_own_services(&p, "APP/ROOT", lock, |_| {
+                ran.set(true);
+                Ok(())
+            })
+            .is_err()
+    );
+    assert!(!ran.get());
+    assert!(calls.lock().unwrap().is_empty());
+}
+#[test]
+fn administrative_authority_is_separate_from_execution_without_adopted_rights() {
+    let mut f = Fixture::new();
+    let (_files, p) = own(&f);
+    let lock = Arc::new(RwLock::new(()));
+    assert!(p.admit(f.session(0), "APP/ROOT", &lock).is_err());
+    admit(&f, &p, &lock);
+    f.rights("APP/ROOT", L400Authority::Use);
+    f.rights("APP/STEP", L400Authority::Use);
+    assert!(p.admit(f.session(1), "APP/ROOT", &lock).is_err());
+    let o = f.owner(1);
+    let job = o.job().clone();
+    let calls = attach_port(f.session_mut(1), &o);
+    let done = f
+        .session_mut(1)
+        .with_selected_own_services(&p, "APP/ROOT", lock, |v| {
+            let mut out = [165; 512];
+            let n = v.invoke(
+                0,
+                "ROOT",
+                &["0"],
+                Limits {
+                    work: 40,
+                    calls: 8,
+                    depth: 4,
+                },
+                &mut out,
+                None,
+            )?;
+            let r: Reply = serde_json::from_slice(&out[..n]).unwrap();
+            assert_eq!(r.values, vec![(1, "37.00".into())]);
+            assert!(out[n..].iter().all(|b| *b == 165));
+            Ok(())
+        })
+        .unwrap_or_else(|e| panic!("{}", e.error));
+    let Selected::Own(done) = done else {
+        panic!("admitted source selected legacy")
+    };
+    assert!(done.value.is_ok(), "{:?}", done.value);
+    assert!(done.teardown.succeeded());
+    assert_eq!(done.teardown.images_attempted, 1);
+    assert_eq!(done.teardown.states_attempted, 2);
+    assert_eq!(f.owner(1).job(), &job);
+    assert_eq!(calls.lock().unwrap().len(), 2);
+}
+#[test]
+fn dependency_admission_and_current_execution_permissions_are_both_required() {
+    let mut f = Fixture::new();
+    let (_files, p) = own(&f);
+    let lock = Arc::new(RwLock::new(()));
+    f.rights("APP/ROOT", L400Authority::All);
+    p.admit(f.session(0), "APP/ROOT", &lock).unwrap();
+    let o = f.owner(1);
+    let calls = attach_port(f.session_mut(1), &o);
+    assert!(
+        f.session_mut(1)
+            .with_selected_own_services(&p, "APP/ROOT", lock.clone(), |_| Ok(()))
+            .is_err()
+    );
+    assert!(calls.lock().unwrap().is_empty());
+    f.rights("APP/STEP", L400Authority::All);
+    p.admit(f.session(0), "APP/STEP", &lock).unwrap();
+    f.rights("APP/ROOT", L400Authority::Exclude);
+    assert!(
+        f.session_mut(1)
+            .with_selected_own_services(&p, "APP/ROOT", lock, |_| Ok(()))
+            .is_err()
+    );
+    assert!(calls.lock().unwrap().is_empty());
+}
+#[test]
+fn stale_objid_or_modified_candidate_bytes_fail_before_mapping_or_sql() {
+    for change_id in [false, true] {
+        let mut f = Fixture::new();
+        let (_files, p) = own(&f);
+        let lock = Arc::new(RwLock::new(()));
+        admit(&f, &p, &lock);
+        if change_id {
+            xattr::set(
+                f.root.path().join("APP/ROOT"),
+                object::L400_ID_ATTR,
+                b"replacement",
+            )
+            .unwrap();
+        } else {
+            fs::write(f.root.path().join("APP/ROOT"), b"changed bytes").unwrap();
+        }
+        let o = f.owner(1);
+        let calls = attach_port(f.session_mut(1), &o);
+        assert!(
+            f.session_mut(1)
+                .with_selected_own_services(&p, "APP/ROOT", lock, |_| Ok(()))
+                .is_err()
+        );
+        assert!(calls.lock().unwrap().is_empty());
+    }
+}
+#[test]
+fn explicit_revocation_and_readmission_change_epoch_without_granting_object_use() {
+    let mut f = Fixture::new();
+    let (_files, p) = own(&f);
+    let lock = Arc::new(RwLock::new(()));
+    admit(&f, &p, &lock);
+    let r = p.revoke(f.session(0), "APP/ROOT", &lock).unwrap();
+    assert_eq!(r.epoch, 2);
+    let o = f.owner(1);
+    let calls = attach_port(f.session_mut(1), &o);
+    assert!(
+        f.session_mut(1)
+            .with_selected_own_services(&p, "APP/ROOT", lock.clone(), |_| Ok(()))
+            .is_err()
+    );
+    assert!(calls.lock().unwrap().is_empty());
+    assert_eq!(p.admit(f.session(0), "APP/ROOT", &lock).unwrap().epoch, 3);
+    f.rights("APP/ROOT", L400Authority::Exclude);
+    assert!(
+        f.session_mut(1)
+            .with_selected_own_services(&p, "APP/ROOT", lock, |_| Ok(()))
+            .is_err()
+    );
+    assert!(calls.lock().unwrap().is_empty());
+}
+#[test]
+fn revocation_during_callee_sql_withholds_copyout_and_never_replays_effects() {
+    let mut f = Fixture::new();
+    let (_files, p) = own(&f);
+    let p = Arc::new(p);
+    let lock = Arc::new(RwLock::new(()));
+    admit(&f, &p, &lock);
+    let admin = crate::service::Session::create(f.root.path(), f.session(0).peer, None).unwrap();
+    let o = f.owner(1);
+    let mut port = Port::new(&o);
+    let calls = port.exchanges.clone();
+    let revoked = Arc::new(AtomicBool::new(false));
+    let seen = revoked.clone();
+    let q = p.clone();
+    let l = lock.clone();
+    port.backend.hook = Some(Box::new(move || {
+        q.revoke(&admin, "APP/ROOT", &l).unwrap();
+        seen.store(true, Ordering::Relaxed);
+    }));
+    f.session_mut(1).database = Some(Box::new(port));
+    let done = f
+        .session_mut(1)
+        .with_selected_own_services(&p, "APP/ROOT", lock, |v| {
+            let mut out = [165; 512];
+            assert!(
+                v.invoke(
+                    0,
+                    "ROOT",
+                    &["0"],
+                    Limits {
+                        work: 40,
+                        calls: 8,
+                        depth: 4
+                    },
+                    &mut out,
+                    None
+                )
+                .is_err()
+            );
+            assert_eq!(out, [165; 512]);
+            assert!(
+                v.invoke(
+                    0,
+                    "ROOT",
+                    &["0"],
+                    Limits {
+                        work: 40,
+                        calls: 8,
+                        depth: 4
+                    },
+                    &mut out,
+                    None
+                )
+                .is_err()
+            );
+            assert_eq!(calls.lock().unwrap().len(), 2);
+            Ok(())
+        })
+        .unwrap_or_else(|e| panic!("{}", e.error));
+    let Selected::Own(done) = done else {
+        panic!("legacy fallback")
+    };
+    assert!(revoked.load(Ordering::Relaxed));
+    assert!(done.value.is_ok(), "{:?}", done.value);
+    assert!(done.teardown.succeeded());
+    assert_eq!(calls.lock().unwrap().len(), 2);
+}

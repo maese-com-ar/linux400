@@ -875,3 +875,7 @@ fn poison_survives_facade_drop_even_if_backend_metadata_remains_active() {
 
 #[path = "tests/lifecycle.rs"]
 mod lifecycle;
+
+#[cfg(feature = "native-service-resource-image-tests")]
+#[path = "tests/admission.rs"]
+mod admission;

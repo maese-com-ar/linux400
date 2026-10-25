@@ -1,3 +1,34 @@
+## D07EP — admisión y provisión revisada de servicios propios (25/10/2026)
+
+Conectado en código candidato revisado → paso administrativo explícito → grafo
+admitido/pins → Registration viva → selección del hook/lifecycle ABI3 existente.
+Alcance inicial C propio revisado y Rust propio enlazado; Approval no proviene
+de hashes/firmas/flags/cliente. ALL/Admin y USE/Execute son puertas distintas,
+sin adopted authority. A3/E2, ABI2, estados privados y teardown conservados.
+Revocar/readmitir cambia epoch; referencias viejas no reviven, copy-out tardío
+se rechaza sin revertir/repetir SQL. Un proveedor nuevo empieza sin admitir.
+[Contrato, referencia IBM y frontera instalada](../architecture/D07EP-own-service-admission.md).
+
+**PASS:**40 casos distintos/6 nuevos, C compilado/cargado/invocado realmente bajo
+fixture con SQL sintético; Clippy estricto y compilación TUI. Formato focalizado;
+no calificación global. Jobs de prueba comparten UID permitido con derechos
+Admin retirados antes de ejecutar: no es aceptación multi-UID ni instalada.
+
+**Código pendiente:**origen de revisión técnica y herramienta/provisión
+administrativa instalada; conservar y seleccionar proveedor en entrada de
+aplicación/job, publicar/enlazar resource3; transporte terminal autenticado
+al Exchange/DSPF1. La API de provisión/selección al hook ya existe y se ejecutó
+en proceso, pero serve_connection/Worker/CALL no se cambian ni activan aquí.
+RPG/COBOL del proveedor quedan separados de sus loaders aislados anteriores.
+No firma/revisión humana universal de IBM ni sandbox de código C por hash.
+
+**NOT_RUN:**registro/provisión/runtime instalados, JobSession/motor real,
+Worker/CALL, espera humana, F09/historial/recuperación/equivalentes, Db2 real,
+ISO/full/ARM64/musl/XML. Sin cambios de seguridad, credenciales o instalaciones.
+Doce piezas previas/base, cinco archivos F09 y únicos preservados. SLS/TIMI
+excluidos; Code for IBM i/TN5250 futuros. Tres referencias oficiales IBM dieron
+403 en este lector; sin reintento ni semántica nueva atribuida a contenido no leído.
+
 ## D07EO — lifecycle del host por job (25/10/2026)
 
 Conectado Session::with_resource_host: un Host/residencia por cuerpo de job,

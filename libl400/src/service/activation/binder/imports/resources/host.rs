@@ -7,6 +7,7 @@ use crate::service::activation::{
     binder::{Binder, imports::Limits},
 };
 use std::sync::RwLock;
+pub(crate) mod admission;
 /// Admission consumes executable registration constructed by trusted host code.
 /// Artifact decoders/CLI metadata cannot manufacture it or native Approval.
 pub(crate) mod lifecycle;

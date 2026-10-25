@@ -119,6 +119,12 @@ fn close_codes(codes: &[Code], report: &mut Teardown) {
         }
     }
 }
+pub(in crate::service) fn retire(registrations: Vec<Registration>) -> Teardown {
+    let codes: Vec<_> = registrations.into_iter().map(|r| r.code).collect();
+    let mut report = Teardown::default();
+    close_codes(&codes, &mut report);
+    report
+}
 /// Not Send: Host owns native residences/libcob leases. Session stores only the
 /// Send identity marker; snapshots do not inherit code, facade, or native state.
 pub(in crate::service) struct Retained(JobContext);
@@ -287,7 +293,7 @@ impl JobView<'_> {
     }
 }
 impl crate::service::Session {
-    fn resource_owner(&self) -> Result<Owner, Error> {
+    pub(in crate::service) fn resource_owner(&self) -> Result<Owner, Error> {
         Owner::from_authenticated_parts(
             self.context.root.clone(),
             crate::scheduler::SessionId::try_from(self.job_id.clone())
@@ -302,6 +308,15 @@ impl crate::service::Session {
         &mut self,
         registrations: Vec<Registration>,
         catalog: Arc<RwLock<()>>,
+        body: impl FnOnce(&mut JobView<'_>) -> Result<R, Error>,
+    ) -> Result<Completed<R>, StartFailure> {
+        self.with_resource_host_guarded(registrations, catalog, None, body)
+    }
+    pub(in crate::service) fn with_resource_host_guarded<R>(
+        &mut self,
+        registrations: Vec<Registration>,
+        catalog: Arc<RwLock<()>>,
+        guard: Option<Arc<dyn Fn() -> Result<(), Error> + Send + Sync>>,
         body: impl FnOnce(&mut JobView<'_>) -> Result<R, Error>,
     ) -> Result<Completed<R>, StartFailure> {
         let mut codes = vec![];
@@ -322,6 +337,9 @@ impl crate::service::Session {
                 return Err(Error::Invalid(
                     "Host must use the existing job catalog lock",
                 ));
+            }
+            if let Some(g) = &guard {
+                g()?;
             }
             let owner = self.resource_owner()?;
             let admissions = {
@@ -344,7 +362,8 @@ impl crate::service::Session {
                 }
                 admissions
             };
-            let host = Host::with_catalog(1, 8, admissions, catalog)?;
+            let mut host = Host::with_catalog(1, 8, admissions, catalog)?;
+            host.binder.admission_guard = guard;
             for r in host.roots() {
                 Graph::<mixed::State>::preflight(
                     &host.binder,

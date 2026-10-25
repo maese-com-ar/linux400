@@ -513,6 +513,8 @@ impl<S> Procedure<S> {
 pub struct Binder<S> {
     manager: Manager<Resident<S>>,
     registries: Vec<Arc<Registry<S>>>,
+    pub(in crate::service::activation::binder) admission_guard:
+        Option<Arc<dyn Fn() -> Result<(), Error> + Send + Sync>>,
 }
 impl<S> Binder<S> {
     pub fn new(
@@ -538,6 +540,7 @@ impl<S> Binder<S> {
         Ok(Self {
             manager: Manager::new(max_jobs, max_versions)?,
             registries: registries.into_iter().map(Arc::new).collect(),
+            admission_guard: None,
         })
     }
     pub fn open(&self, owner: &Owner) -> Result<Job<S>, Error> {
