@@ -1,8 +1,8 @@
-//! Artifact-only C resource profile3 commands. Never enter installed runtime.
+//! Artifact-only C/RPG/COBOL resource profile3 commands. Never enter installed runtime.
 use clap::{Parser, Subcommand};
 use l400::compiler::service::{
     self,
-    resources::{self, Config, Package, native_image},
+    resources::tool::{self, Config},
 };
 use std::{
     ffi::OsString,
@@ -15,7 +15,7 @@ use std::{
 #[command(
     name = "srv400c resources",
     version,
-    about = "Build/inspect C ABI3 resource packages as data; never load, execute, install or resolve resources"
+    about = "Build/inspect C/RPG/COBOL ABI3 resource packages (language from config) as data; never load, execute, install or resolve resources"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -28,7 +28,7 @@ enum Command {
         #[arg(long)]
         config: PathBuf,
     },
-    /// Compile and partially link reviewed own C to a new package file only.
+    /// Compile reviewed own source to a new package; language from configuration.
     Compile {
         #[arg(long)]
         input: PathBuf,
@@ -36,8 +36,8 @@ enum Command {
         config: PathBuf,
         #[arg(long)]
         output: PathBuf,
-        #[arg(short = 'I', long)]
-        include: Vec<PathBuf>,
+        #[command(flatten)]
+        tools: CompileTools,
     },
     /// Decode canonical data, hashes and required ELF symbols; never execute.
     Inspect {
@@ -55,6 +55,8 @@ enum Command {
         config: PathBuf,
         #[arg(long)]
         output: PathBuf,
+        #[command(flatten)]
+        native: NativeTools,
     },
     /// Inspect image admission against an exact config, without resolving resources.
     InspectImage {
@@ -63,6 +65,51 @@ enum Command {
         #[arg(long)]
         config: PathBuf,
     },
+}
+#[derive(clap::Args, Debug)]
+struct NativeTools {
+    /// Existing Rustc and exact compatible panic=unwind frontend; RPG only.
+    /// Select its compiler-artifact from cargo test --no-run, not cargo build.
+    #[arg(long,requires_all=["frontend_rlib","frontend_dependencies","frontend_sha256"])]
+    rustc: Option<PathBuf>,
+    #[arg(long, requires = "rustc")]
+    frontend_rlib: Option<PathBuf>,
+    #[arg(long, requires = "rustc")]
+    frontend_dependencies: Option<PathBuf>,
+    #[arg(long, requires = "rustc")]
+    frontend_sha256: Option<String>,
+}
+impl NativeTools {
+    fn view(&self) -> Option<service::image::RpgImageTools<'_>> {
+        self.rustc
+            .as_deref()
+            .map(|rustc| service::image::RpgImageTools {
+                rustc,
+                frontend: self.frontend_rlib.as_deref().unwrap(),
+                dependencies: self.frontend_dependencies.as_deref().unwrap(),
+                frontend_sha256: self.frontend_sha256.as_deref().unwrap(),
+            })
+    }
+}
+#[derive(clap::Args, Debug)]
+struct CompileTools {
+    /// Explicit existing GnuCOBOL compiler; COBOL compilation only.
+    #[arg(long)]
+    cobc: Option<PathBuf>,
+    /// Own header/copybook directories; C/COBOL compilation only.
+    #[arg(short = 'I', long)]
+    include: Vec<PathBuf>,
+    #[command(flatten)]
+    native: NativeTools,
+}
+impl CompileTools {
+    fn view(&self) -> tool::Tools<'_> {
+        tool::Tools {
+            includes: &self.include,
+            cobc: self.cobc.as_deref(),
+            native: self.native.view(),
+        }
+    }
 }
 fn json(value: &serde_json::Value) -> Result<(), Box<dyn std::error::Error>> {
     let mut out = std::io::stdout().lock();
@@ -110,55 +157,52 @@ fn publish_new(
 }
 fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
     match command {
-        Command::CheckConfig { config } => {
-            let c = Config::read(&config)?;
-            json(
-                &serde_json::json!({"config_version":1,"language":"c","native_abi":3,"valid":true,"config":c,"compiler_executed":false,"resources_resolved":false,"runtime_activated":false}),
-            )
-        }
+        Command::CheckConfig { config } => json(&Config::read(&config)?.report()?),
         Command::Inspect { input, config } => {
-            let p = Package::decode(&service::read(&input, l400::compiler::MAX_NATIVE_MODULE)?)?;
-            if let Some(c) = config {
-                p.validate_against(&Config::read(&c)?)?;
-            }
-            json(&p.report())
+            let expected = config.as_deref().map(Config::read).transpose()?;
+            json(&tool::inspect_package(
+                &service::read(&input, l400::compiler::MAX_NATIVE_MODULE)?,
+                expected.as_ref(),
+            )?)
         }
         Command::BuildImage {
             input,
             config,
             output,
+            native,
         } => {
             let c = Config::read(&config)?;
+            let t = tool::Tools {
+                includes: &[],
+                cobc: None,
+                native: native.view(),
+            };
             let bytes = service::read(&input, l400::compiler::MAX_NATIVE_MODULE)?;
-            let p = Package::decode(&bytes)?;
-            p.validate_against(&c)?;
+            c.validate_package(&bytes)?;
+            c.validate_tools(&t, true)?;
             publish_new(&output, |work| {
-                let b = native_image::Bundle::new(&bytes, native_image::build(&bytes, work)?)?;
-                b.validate_against(&c)?;
-                Ok((b.bytes()?, b.report()))
+                let bytes = c.build_image(&bytes, work, &t)?;
+                let report = c.inspect_image(&bytes)?;
+                Ok((bytes, report))
             })
         }
         Command::InspectImage { input, config } => {
             let c = Config::read(&config)?;
-            let b = native_image::Bundle::decode(&service::read(
-                &input,
-                l400::compiler::MAX_NATIVE_MODULE,
-            )?)?;
-            b.validate_against(&c)?;
-            json(&b.report())
+            json(&c.inspect_image(&service::read(&input, l400::compiler::MAX_NATIVE_MODULE)?)?)
         }
         Command::Compile {
             input,
             config,
             output,
-            include,
+            tools,
         } => {
             let c = Config::read(&config)?;
+            let tools = tools.view();
+            c.validate_tools(&tools, false)?;
             publish_new(&output, |work| {
-                let bytes = resources::compile_c(&c, &input, &include, work)?;
-                let package = Package::decode(&bytes)?;
-                package.validate_against(&c)?;
-                Ok((bytes, package.report()))
+                let bytes = c.compile(&input, work, &tools)?;
+                let report = tool::inspect_package(&bytes, Some(&c))?;
+                Ok((bytes, report))
             })
         }
     }

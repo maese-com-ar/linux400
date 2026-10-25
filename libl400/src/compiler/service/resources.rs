@@ -8,6 +8,7 @@ mod elf;
 #[path = "resources/image.rs"]
 pub mod native_image;
 pub mod rpg;
+pub mod tool;
 const MAGIC: &[u8] = b"L400CRPKG1";
 const MAX_SOURCE: usize = 65536;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -15,7 +15,7 @@ enum Language {
 #[command(
     version,
     about = "Compile a local COBOL/RPG static service package, never install or load it",
-    after_help = "Borrowed artifact tools: srv400c borrowed --help (check-config, compile, inspect; C/COBOL/RPG/Rust). No installation or runtime activation. C ABI3 packages: srv400c resources --help."
+    after_help = "Borrowed artifact tools: srv400c borrowed --help (check-config, compile, inspect; C/COBOL/RPG/Rust). No installation or runtime activation. C/RPG/COBOL ABI3 packages/images: srv400c resources --help (language from config)."
 )]
 struct Args {
     #[arg(long, value_enum)]

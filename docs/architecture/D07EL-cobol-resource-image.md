@@ -1,5 +1,8 @@
 # D07EL — COBOL fuente → objeto → imagen → recursos ABI3
 
+Corte histórico: [D07EM](D07EM-resource-language-cli.md) completa posteriormente
+los comandos CLI de recursos RPG/COBOL. Host instalado y aceptación siguen separados.
+
 ## Recorrido cerrado y lenguaje ejecutado
 
 El productor compila `program.cob` con el GnuCOBOL3.2.0 ya disponible, junto a

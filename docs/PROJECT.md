@@ -1,3 +1,33 @@
+## D07EM — CLI perfil3 C/RPG/COBOL (25/10/2026)
+
+Completados check-config, compile, inspect, build-image e inspect-image para RPG
+y COBOL, con la misma interfaz C existente y language desde la Config. Comandos
+reales compilan y enlazan fuentes propias; inspección sin compilador. Publicación
+a destino nuevo, validación exacta de contratos/pins/recursos antes del constructor
+y conservación de archivos/enlaces. No carga, aprobación de ejecución o catálogo.
+[Contrato CLI y código pendiente del host](architecture/D07EM-resource-language-cli.md).
+
+**PASS:**31 pruebas distintas/10 nuevas (9 de CLI multilenguaje y1 parser), Clippy
+estricto, formato focalizado y compilación TUI. Incluye13 casos C anteriores,
+4 parsers y5 paquetes;2 preparadores ignored no ejecutados. Setup inicial
+corregido: Path.parent y frontend abort del build sustituido por el rlib unwind
+exacto de cargo test compiler-artifact. La ayuda explicita ese requisito; no se
+cambiaron herramientas ni configuración del host.
+
+CLI RPG/COBOL perfil3 ya no es código pendiente. **Sí falta:**contexto caller con
+Session única prestada y puerto del motor; configuración/admisión/registro y
+composición de carriers ABI3; adaptadores terminal↔job al DSPF1 existente. El
+JobDriver actual es PostgreSQL específico, no Db2 ni selección neutral. Decoders,
+planes, ownership y adaptadores finitos pueden desarrollarse/revisarse sin activar
+runtime. Approval no se obtiene de un hash o booleano del cliente.
+
+**NOT_RUN en esta tanda:**carga/invocación de imágenes, JobSession/Worker/CALL y
+registro instalados, espera humana/F09/equivalentes, motor real/Db2, ISO/full/
+ARM64/musl/XML y TUI completo. La carga aislada C/RPG/COBOL conserva sus cierres
+anteriores D07EI/EK/EL, sin contarlos como pruebas nuevas. ABI2, cinco archivos F09,
+ajenos, base, nueve bundles previos y reservas preservados. Formato global no
+aprobado; SLS/TIMI excluidos y TN5250/Code for IBM i futuros diferidos.
+
 ## D07EL — COBOL fuente→objeto→imagen→recursos ABI3 (25/10/2026)
 
 Cerrado el recorrido aislado con GnuCOBOL3.2.0 existente: fuente propia IS INITIAL

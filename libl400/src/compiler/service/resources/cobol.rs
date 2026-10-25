@@ -181,6 +181,9 @@ impl Package {
         }
         Ok(())
     }
+    pub fn report(&self) -> serde_json::Value {
+        serde_json::json!({"report_version":1,"language":"cobol","kind":"resource-package","native_abi":3,"config":self.plan(),"artifact_sha256":crate::spool::digest(self.bytes()),"artifact_bytes":self.bytes().len(),"source_sha256":self.recipe.source_sha256,"module_sha256":self.recipe.module_sha256,"required_symbols":self.plan().descriptor.exports.iter().map(|e|e.native_symbol.clone()).chain(self.plan().bindings.exports.iter().map(|e|e.module.clone())).collect::<Vec<_>>(),"inspection_only":true,"provenance_verified":false,"resources_resolved":false,"module_executed":false,"runtime_activated":false})
+    }
     pub fn module(&self) -> &[u8] {
         &self.module
     }
@@ -211,8 +214,19 @@ pub fn compile(
     cobc: &Path,
     includes: &[PathBuf],
 ) -> io::Result<Vec<u8>> {
-    fresh_workspace(private)?;
     let plan: Config = serde_json::from_slice(&read(config, MAX_RECIPE)?).map_err(invalid)?;
+    compile_config(&plan, input, private, cobc, includes)
+}
+/// Compile a validated resource config directly; no staging/config side effects
+/// outside the exclusive fresh workspace and no activation.
+pub fn compile_config(
+    plan: &Config,
+    input: &Path,
+    private: &Path,
+    cobc: &Path,
+    includes: &[PathBuf],
+) -> io::Result<Vec<u8>> {
+    fresh_workspace(private)?;
     let state = plan.state()?;
     let source = read(input, 65536)?;
     write_new(&private.join("resources-input.cob"), &source)?;
@@ -327,7 +341,7 @@ pub fn compile(
         return Err(invalid("Resource COBOL shim/module definition missing"));
     }
     Package::encode(
-        &plan,
+        plan,
         &super::super::super::read_native_module(&bound)?,
         &crate::spool::digest(&source),
     )
