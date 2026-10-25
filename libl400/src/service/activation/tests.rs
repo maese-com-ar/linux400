@@ -64,6 +64,9 @@ impl Fixture {
         }
         Self { root, sessions }
     }
+    pub(crate) fn session(&self, n: usize) -> &Session {
+        &self.sessions[n]
+    }
     pub(super) fn owner(&self, n: usize) -> Owner {
         let s = &self.sessions[n];
         Owner::from_authenticated_parts(

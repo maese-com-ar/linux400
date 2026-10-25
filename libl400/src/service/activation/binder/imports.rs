@@ -4,6 +4,7 @@ use super::*;
 use std::{cell::Cell, collections::BTreeSet, sync::RwLock};
 pub(super) const ABI: &str = "l400-service-borrowed-imports-v1";
 pub const CONTEXT: &str = "borrowed-imports-v1";
+pub mod resources;
 const MAX_PLAN: usize = 32768;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,7 +25,11 @@ pub struct Profile {
 }
 impl Profile {
     fn validate(&self) -> Result<(), Error> {
-        if self.profile_version != 1 || self.context != CONTEXT || self.imports.len() > 32 {
+        if !matches!(
+            (self.profile_version, self.context.as_str()),
+            (1, CONTEXT) | (2, resources::CONTEXT)
+        ) || self.imports.len() > 32
+        {
             return Err(invalid("Borrowed import profile/version/bounds"));
         }
         let mut aliases = BTreeSet::new();
@@ -46,7 +51,7 @@ impl Profile {
                 return Err(invalid("Import alias/identity/digest"));
             }
             i.export.validate()?;
-            if i.export.context != CONTEXT {
+            if i.export.context != self.context {
                 return Err(invalid("All graph entries require shared borrowed context"));
             }
         }
@@ -98,6 +103,8 @@ pub fn registry<S>(
 ) -> Result<Registry<S>, Error> {
     descriptor.validate()?;
     if descriptor.descriptor_version != 2
+        || profile.profile_version != 1
+        || profile.context != CONTEXT
         || exports.len() != descriptor.exports.len()
         || !exports
             .iter()
@@ -120,6 +127,7 @@ pub fn registry<S>(
             })
             .collect(),
         profile: Some(profile),
+        resource_requirements: None,
         factory: Box::new(factory),
     })
 }
@@ -401,9 +409,10 @@ impl<'g, S> Graph<'g, S> {
         export: &Export,
         inputs: &[&str],
         capacity: usize,
-        budget: &mut Budget,
+        execution: (&mut Budget, Option<&dyn resources::Access>),
         accept: impl FnOnce(&[u8], Reply),
     ) -> Result<(), Error> {
+        let (budget, resources) = execution;
         budget.enter(node)?;
         let result = (|| {
             if let Err(e) = self.check() {
@@ -422,18 +431,27 @@ impl<'g, S> Graph<'g, S> {
                     if !Arc::ptr_eq(&resident.registry, &procedure.registry) {
                         return Err("Resident graph association mismatch".into());
                     }
-                    let EntryPoint::Borrowed(entry) =
-                        procedure.registry.exports[procedure.export].entry
-                    else {
-                        return Err("Borrowed entry required".into());
-                    };
+
                     let mut context = Context {
                         graph: self,
                         budget,
                         node,
                         local_frames: 0,
+                        resources,
                     };
-                    let outcome = entry(&mut resident.state, &mut args, &mut context);
+                    let outcome = match procedure.registry.exports[procedure.export].entry {
+                        EntryPoint::Borrowed(entry) => {
+                            entry(&mut resident.state, &mut args, &mut context)
+                        }
+                        EntryPoint::Resources(entry) => {
+                            let mut resource_context = resources::Context { inner: context };
+                            let result =
+                                entry(&mut resident.state, &mut args, &mut resource_context);
+                            context = resource_context.inner;
+                            result
+                        }
+                        EntryPoint::Plain(_) => return Err("Borrowed entry required".into()),
+                    };
                     // A producer cannot leak depth or refund an ancestor's frames.
                     if context.local_frames != 0 {
                         context.budget.rejected = true;
@@ -477,13 +495,25 @@ impl<'g, S> Graph<'g, S> {
         if output.len() > MAX_COPY_OUT {
             return Err(Error::Capacity);
         }
+        if self.nodes[0].service.registry.descriptor.descriptor_version != 2 {
+            return Err(invalid(
+                "Resource profile requires explicit resource invocation",
+            ));
+        }
         let _read = self.catalog.try_read().map_err(|_| Error::Busy)?;
         let mut budget = Budget::new(limits)?;
         let mut length = 0;
-        self.run(0, export, inputs, output.len(), &mut budget, |bytes, _| {
-            output[..bytes.len()].copy_from_slice(bytes);
-            length = bytes.len();
-        })?;
+        self.run(
+            0,
+            export,
+            inputs,
+            output.len(),
+            (&mut budget, None),
+            |bytes, _| {
+                output[..bytes.len()].copy_from_slice(bytes);
+                length = bytes.len();
+            },
+        )?;
         Ok(length)
     }
 }
@@ -494,6 +524,7 @@ pub struct Context<'a, 'g, S> {
     budget: &'a mut Budget,
     node: usize,
     local_frames: usize,
+    resources: Option<&'a dyn resources::Access>,
 }
 impl<S> Context<'_, '_, S> {
     /// Local producer call frames share the same maximum as service graph frames.
@@ -556,7 +587,7 @@ impl<S> Context<'_, '_, S> {
             &i.export,
             inputs,
             MAX_COPY_OUT,
-            self.budget,
+            (self.budget, self.resources),
             |_, reply| accept(reply),
         )
     }

@@ -1,5 +1,38 @@
 ## D07EA — imágenes RPG-FREE1 prestadas,25/10/2026
 
+## D07ED — recursos caller-owned SQL/DSPF en servicios Rust (25/10/2026)
+
+Implementado el préstamo versionado de la misma Session y del DSPF autorizado del
+caller en el grafo de servicios propios. Un servicio anidado consulta SQL,
+presenta el resultado y devuelve la edición CF; CA conserva datos originales y
+cancelación no copia cambios. Caller/callee controlan explícitamente la misma
+transacción: no COMMIT reservado a la raíz, limpieza al retornar ni replay.
+A3/E2, fijación de identidad/versión, presupuesto compartido, aislamiento de jobs
+y rechazo tras resultado incierto permanecen efectivos en proceso.
+
+Detalle, fuentes IBM, contrato y fronteras: [D07ED](architecture/D07ED-borrowed-caller-resources.md). Descriptor3/perfil2
+son explícitos; ABI2 y productores nativos anteriores no se reinterpretan.
+Checkout recuperado desde objetos publicados en `afde1b20`, con1037 inputs
+anteriores comprobados y otros worktrees/cinco archivos F09 intactos.
+
+**PASS local:**12 casos funcionales y127 regresiones afectadas; Clippy estricto,
+formato de archivos modificados y compilación TUI. SQL usa driver sintético
+expresamente declarado, no motor real. Toolchain GNU persistente Rust1.99.0:
+el1.99.1 privado usado anteriormente no sobrevivió al reinicio de `/tmp`; no se
+instaló ni ejecutó un reemplazo descargado. No se presenta como upgrade completado.
+**Formato global no aprobado:** wrapper intenta home de rustup no escribible;
+entrada directa detecta diferencias ajenas y módulo loader no materializado.
+No se reformateó código ajeno para ocultar ese límite. TUI suite completa no
+repetida; se compiló el consumidor sin cambios propios.
+
+**Pendiente:**adaptador instalado de `data::JobSession`/host y transporte interactivo,
+no aceptar el fixture como instalación ni prometer atomicidad PF/LF con un motor.
+F09/Worker/CALL/espera humana, Db2 real y fuentes403 no ejecutados. Faltan transporte
+nativo de este perfil y grupos/definiciones múltiples; ISO/full, ARM64, musl y XML
+no se califican aquí. AUTL y registro17/sidecars intactos; SLS/TIMI excluidos,
+TN5250/Code for IBM i futuros. Publicación sólo WIP/PR17 draft contra develop;
+no merge, tags, Actions ni despliegue.
+
 ## D07EC — CLI/configuración de artefactos prestados (25/10/2026)
 
 `srv400c borrowed` conecta los cuatro productores existentes con configuración

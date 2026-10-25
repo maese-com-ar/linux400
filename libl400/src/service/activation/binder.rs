@@ -130,7 +130,10 @@ impl Export {
     fn validate(&self) -> Result<(), Error> {
         if !name(&self.name)
             || self.semantic_version == 0
-            || !matches!(self.context.as_str(), "none" | imports::CONTEXT)
+            || !matches!(
+                self.context.as_str(),
+                "none" | imports::CONTEXT | imports::resources::CONTEXT
+            )
             || self.parameters.len() > 16
             || l400_format_bindings::validate_c_prefix(&self.native_symbol).is_err()
         {
@@ -183,7 +186,7 @@ impl Descriptor {
     pub fn validate(&self) -> Result<(), Error> {
         if !matches!(
             (self.descriptor_version, self.abi.as_str()),
-            (1, ABI) | (2, imports::ABI)
+            (1, ABI) | (2, imports::ABI) | (3, imports::resources::ABI)
         ) || !name(&self.provider)
             || self.producer.is_empty()
             || self.producer.len() > 96
@@ -199,10 +202,10 @@ impl Descriptor {
         for e in &self.exports {
             e.validate()?;
             if e.context
-                != if self.descriptor_version == 1 {
-                    "none"
-                } else {
-                    imports::CONTEXT
+                != match self.descriptor_version {
+                    1 => "none",
+                    2 => imports::CONTEXT,
+                    _ => imports::resources::CONTEXT,
                 }
             {
                 return Err(invalid("Descriptor context/profile mismatch"));
@@ -397,6 +400,7 @@ pub struct LinkedExport<S> {
 enum EntryPoint<S> {
     Plain(Entry<S>),
     Borrowed(imports::Entry<S>),
+    Resources(imports::resources::Entry<S>),
 }
 struct ResolvedExport<S> {
     contract: Export,
@@ -410,6 +414,7 @@ pub struct Registry<S> {
     payload: Vec<u8>,
     exports: Vec<ResolvedExport<S>>,
     profile: Option<imports::Profile>,
+    resource_requirements: Option<imports::resources::Requirements>,
     factory: Box<dyn Fn() -> Result<S, String> + Send + Sync>,
 }
 impl<S> Registry<S> {
@@ -445,6 +450,7 @@ impl<S> Registry<S> {
                 })
                 .collect(),
             profile: None,
+            resource_requirements: None,
             factory: Box::new(factory),
         })
     }

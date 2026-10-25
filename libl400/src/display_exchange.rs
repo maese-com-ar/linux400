@@ -205,6 +205,10 @@ impl CatalogedExchange {
     pub fn model(&self) -> &CompiledFile {
         &self.snapshot.model
     }
+    /// Exact reviewed identity; this metadata does not confer authority.
+    pub fn identity(&self) -> (&str, &str) {
+        (&self.snapshot.id, &self.snapshot.digest)
+    }
     pub fn owner(&self) -> &Owner {
         &self.snapshot.owner
     }

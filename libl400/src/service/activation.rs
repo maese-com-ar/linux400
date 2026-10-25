@@ -292,6 +292,7 @@ fn revalidate<S>(owner: &Owner, version: &Version, slot: &Slot<S>) -> Result<(),
 }
 struct Job<S> {
     owner: Owner,
+    resource_identity: Arc<()>,
     closing: AtomicBool,
     slots: Mutex<BTreeMap<Version, Arc<Slot<S>>>>,
 }
@@ -359,6 +360,7 @@ impl<S> Manager<S> {
             }
             let j = Arc::new(Job {
                 owner: owner.clone(),
+                resource_identity: Arc::new(()),
                 closing: AtomicBool::new(false),
                 slots: Mutex::new(BTreeMap::new()),
             });
