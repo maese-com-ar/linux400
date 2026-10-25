@@ -1,3 +1,39 @@
+## D07EK — RPG fuente→objeto→imagen→invocación ABI3 (25/10/2026)
+
+Cerrado el recorrido aislado RPG-FREE1: el frontend del proyecto emite cuerpos
+nativos, Rustc produce el ET_REL, el nuevo productor lo enlaza con entradas C ABI3
+y el loader existente mapea la imagen e invoca RUN/COUNT e imports de recursos.
+Dos revisiones de fuente demuestran COUNT0→1 y20→21, con otro job aislado en20.
+No se atribuye al objeto la ejecución del Service estático de D07EJ: esta feature
+no lo enlaza. [Contrato, evidencia y frontera](architecture/D07EK-rpg-resource-image.md).
+
+**PASS:**42 pruebas distintas/5 nuevas, Clippy estricto con feature, formato de9
+archivos Rust modificados y compilación TUI. Flujo real en proceso: RPG cargado→
+import Rust fijado→misma Session SQL sintética/Exchange DSPF finito del caller.
+CF/CA/cancelación, packed18/CONST/REFERENCE/indicador, tipos/budget/scope,
+A3 tardío/SQL incierto sin salida parcial/replay, versiones y lifecycle. La
+regresión ABI2 falló inicialmente por exigir libm residente no requerida por la
+imagen; corregido el fixture para capturar su clausura real, luego7/7PASS, sin
+cargar bibliotecas nuevas ni relajar admisión. ABI2 conserva formatos/validador.
+
+Perfil administrado Rust/RPG existente: runtime ya residente verificado,
+RTLD_NOW/LOCAL/NODELETE, estado privado por job/versión y cierre **lógico**, no
+promesa de descarga de código Rust. Hashes/pins no autorizan binarios arbitrarios;
+Approval exige revisión propia explícita. No cambios de host ni dependencias.
+
+**Código pendiente:**CLI perfil3 RPG (srv400c resources sigue siendo C-only),
+adaptador ABI3 COBOL, puente JobSession↔Scope/puerto SQL, provisión/configuración
+Registry/manifiestos y registro/carga en host instalado, transporte terminal↔job
+con ownership DSPF/cancelación. Son faltantes de desarrollo, distintos de pruebas.
+GnuCOBOL disponible queda siguiente: no se compiló/ejecutó COBOL en esta tanda.
+
+**NOT_RUN:**runtime instalado/Worker/CALL/espera humana/F09 o equivalentes, motor
+real/Db2, ISO/full/ARM64/musl/XML y TUI completo. Sólo fuentes propias y fixtures
+privados con objetos/xattrs sintéticos; sin red/credenciales/políticas del host.
+Cinco archivos F09, ajenos, cadena y reserva256MiB preservados. Formato global no
+aprobado; SLS/TIMI excluidos y Code for IBM i/TN5250 futuros diferidos. Db2 separado
+sin nueva adquisición, consultas o términos. Respaldo únicamente incremental.
+
 ## D07EJ — RPG nativo estático con recursos del perfil3 (25/10/2026)
 
 Implementados adaptador tipado RPG-FREE1→imports Rust→misma Session SQL sintética/

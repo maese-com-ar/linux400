@@ -1,5 +1,9 @@
 # D07EJ — RPG nativo con recursos del perfil3
 
+Corte histórico: [D07EK](D07EK-rpg-resource-image.md) añade después la entrada C ABI3,
+imagen administrada y loader ejecutado del objeto. Los límites de D07EJ abajo
+describen ese checkpoint previo, no el desarrollo actual.
+
 ## Brecha elegida y herramientas
 
 El frontend existente ya emite procedimientos RPG-FREE1 nativos con DCL-PR y

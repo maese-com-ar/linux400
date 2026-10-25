@@ -63,11 +63,13 @@ enum Carrier<H> {
 /// host state never becomes a native state buffer or changes the image's E2 key.
 pub struct Provider<H> {
     carrier: Carrier<H>,
+    usable: bool,
 }
 impl<H> Provider<H> {
     pub fn host(state: H) -> Self {
         Self {
             carrier: Carrier::Host(state),
+            usable: true,
         }
     }
     pub fn host_mut(&mut self) -> Result<&mut H, String> {
@@ -91,16 +93,34 @@ fn invoke<H>(
     args: &mut Arguments<'_>,
     context: &mut res::Context<'_, '_, Provider<H>>,
 ) -> Result<Option<String>, String> {
+    if !provider.usable {
+        context.inner.reject();
+        return Err("Native resource instance unusable; retire explicitly".into());
+    }
     let Carrier::Native(p) = &mut provider.carrier else {
         return Err("Host state is not an image entry".into());
     };
     let image = p.state_ref().image.clone();
     let _lease = image.enter(false).map_err(|e| e.to_string())?;
-    p.state_ref().record().map_err(|e| e.to_string())?;
-    let result = c::resources::invoke_with(p, args, context);
     if let Err(e) = p.state_ref().record() {
         image.quarantine();
+        context.inner.reject();
         return Err(e.to_string());
+    }
+    let mut status = None;
+    let result = c::resources::invoke_observed(p, args, context, &mut status);
+    if let Err(e) = p.state_ref().record() {
+        image.quarantine();
+        context.inner.reject();
+        return Err(e.to_string());
+    }
+    if status == Some(c::Status::Internal as u32) {
+        provider.usable = false;
+        context.inner.reject();
+        return Err("Native resource internal failure; retire state without rollback".into());
+    }
+    if status == Some(9) {
+        context.inner.reject();
     }
     result
 }
@@ -128,7 +148,14 @@ impl Image {
         payload.extend(metadata);
         payload.extend(bundle.package().bytes());
         // Verify the exact registration transport before mapping any code.
-        registration::<()>(manifest, &payload, None)?.artifact()?;
+        registration::<()>(
+            &manifest.config.descriptor,
+            &manifest.config.profile,
+            &manifest.config.requirements,
+            &payload,
+            None,
+        )?
+        .artifact()?;
         let mapping::Mapping {
             handle,
             temporary,
@@ -182,13 +209,22 @@ impl Image {
     }
     pub fn registry<H: 'static>(&self) -> Result<Registry<Provider<H>>, Error> {
         registration(
-            &self.manifest,
+            &self.manifest.config.descriptor,
+            &self.manifest.config.profile,
+            &self.manifest.config.requirements,
             &self.payload,
             Some((self.resident.clone(), self.definitions.clone())),
         )
     }
     pub fn artifact(&self) -> Result<Vec<u8>, Error> {
-        registration::<()>(&self.manifest, &self.payload, None)?.artifact()
+        registration::<()>(
+            &self.manifest.config.descriptor,
+            &self.manifest.config.profile,
+            &self.manifest.config.requirements,
+            &self.payload,
+            None,
+        )?
+        .artifact()
     }
     pub fn status(&self) -> Result<Status, Error> {
         let l = take(&self.resident.life)?;
@@ -204,20 +240,19 @@ impl Image {
 }
 type NativeFactory = (Arc<Resident>, Arc<[c::resources::Definition]>);
 fn registration<H: 'static>(
-    manifest: &build::Manifest,
+    descriptor: &Descriptor,
+    profile: &crate::service::activation::binder::imports::Profile,
+    requirements: &res::Requirements,
     payload: &[u8],
     native: Option<NativeFactory>,
 ) -> Result<Registry<Provider<H>>, Error> {
-    manifest.bytes()?;
-    let profile = Arc::new(manifest.config.profile.clone());
+    let profile = Arc::new(profile.clone());
     res::registry(
-        manifest.config.descriptor.clone(),
+        descriptor.clone(),
         (*profile).clone(),
-        manifest.config.requirements.clone(),
+        requirements.clone(),
         payload.into(),
-        manifest
-            .config
-            .descriptor
+        descriptor
             .exports
             .iter()
             .map(|e| res::LinkedExport {
@@ -230,6 +265,7 @@ fn registration<H: 'static>(
                 .as_ref()
                 .ok_or("Image metadata has no native factory")?;
             Ok(Provider {
+                usable: true,
                 carrier: Carrier::Native(c::resources::Provider::registered(
                     resident.create().map_err(|e| e.to_string())?,
                     definitions.clone(),
@@ -242,3 +278,4 @@ fn registration<H: 'static>(
 #[cfg(all(test, feature = "native-service-resource-image-tests"))]
 #[path = "resources/execution_tests.rs"]
 mod execution_tests;
+pub mod rpg;

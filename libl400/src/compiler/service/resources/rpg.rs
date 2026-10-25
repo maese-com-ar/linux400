@@ -4,6 +4,7 @@ use super::super::{borrowed::native::Tables, image::RpgImageTools};
 use super::*;
 use l400_rpg_frontend::{native::service::Signature, service_producer::BorrowedProgram};
 const MAGIC: &[u8] = b"L400RPGRPKG1";
+pub mod image;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {

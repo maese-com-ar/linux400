@@ -82,6 +82,29 @@ fn tools() -> (PathBuf, PathBuf, String) {
         std::env::var("L400_IMAGE_FRONTEND_SHA256").unwrap(),
     )
 }
+fn runtime_for_bundle(bundle: &build::Bundle) -> runtime::Approval {
+    let names = bundle
+        .receipt()
+        .manifest
+        .requirements
+        .needed
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>();
+    let modules = runtime::capture_closure(&names).unwrap();
+    for m in &modules {
+        assert!(
+            m.path.starts_with("/usr/lib")
+                || m.path
+                    .starts_with("/workspace/.linux400-env/sysroot/usr/lib")
+        );
+    }
+    // SAFETY: exact required already-resident runtime; no loading/search.
+    unsafe { runtime::Approval::reviewed_resident_modules(modules) }.unwrap()
+}
+
+// Preserve the independently gated mixed-Rust fixture contract unchanged.
+#[cfg(feature = "native-service-borrowed-rust-image-tests")]
 fn runtime() -> runtime::Approval {
     let modules = runtime::capture_closure(&[
         "libc.so.6",
@@ -158,16 +181,18 @@ struct Setup {
     _leaf: OwnBuild,
     _root: OwnBuild,
     private: tempfile::TempDir,
+    runtime: runtime::Approval,
     leaf: Image,
     root: Image,
     fixture: Fixture,
     package: mixed::Package,
 }
 impl Setup {
-    fn new(rt: &runtime::Approval) -> Self {
+    fn new() -> Self {
         let private = tempfile::tempdir().unwrap();
         let l = OwnBuild::leaf();
-        let leaf = l.open(rt, private.path());
+        let rt = runtime_for_bundle(&l.bundle);
+        let leaf = l.open(&rt, private.path());
         let d = descriptor(false);
         let p = profile(
             BorrowedProgram::compile(source(true))
@@ -192,7 +217,7 @@ impl Setup {
             source(true),
         )
         .unwrap();
-        let root = r.open(rt, private.path());
+        let root = r.open(&rt, private.path());
         let package = mixed::Package::new(
             "APP/ROOT",
             &[
@@ -215,6 +240,7 @@ impl Setup {
             _leaf: l,
             _root: r,
             private,
+            runtime: rt,
             leaf,
             root,
             fixture,
@@ -262,8 +288,8 @@ fn retire(states: Vec<mixed::State>) {
 
 #[test]
 fn native_rpg_loop_uses_host_work_and_keeps_state_after_budget_failure() {
-    let rt = runtime();
     let own = OwnBuild::leaf();
+    let rt = runtime_for_bundle(&own.bundle);
     let private = tempfile::tempdir().unwrap();
     let image = own.open(&rt, private.path());
     let f = Fixture::new();
@@ -352,8 +378,7 @@ fn late_rpg_image_revoke_or_replacement_withholds_private_reply_without_reentry(
         Ok(reply.result)
     }
     for replace in [false, true] {
-        let rt = runtime();
-        let s = Setup::new(&rt);
+        let s = Setup::new();
         let path = s.fixture.root.path().join("APP/LEAF");
         let user = s.fixture.owner(0).identity.profile.clone();
         let mut export = descriptor(true).exports[0].clone();
@@ -486,10 +511,9 @@ fn native_rpg_bundle_codec_and_contract_tables_are_explicit_and_bounded() {
 }
 #[test]
 fn two_native_rpg_images_execute_exact_imports_const_reference_and_private_state() {
-    let rt = runtime();
-    let s = Setup::new(&rt);
-    s._leaf.evidence("leaf", &rt);
-    s._root.evidence("root", &rt);
+    let s = Setup::new();
+    s._leaf.evidence("leaf", &s.runtime);
+    s._root.evidence("root", &s.runtime);
     assert!(s.root.process_resident());
     let b = s.binder(2);
     let o = s.fixture.owner(0);
@@ -571,8 +595,7 @@ fn native_rpg_shared_work_depth_calls_errors_and_capacity_preserve_prior_effects
         (limits(), "1", 2048, "1"),
         (limits(), "0", 1, "2"),
     ] {
-        let rt = runtime();
-        let s = Setup::new(&rt);
+        let s = Setup::new();
         let b = s.binder(1);
         let o = s.fixture.owner(0);
         let j = b.open(&o).unwrap();
@@ -645,7 +668,7 @@ fn incompatible_source_prototypes_missing_aliases_and_wrong_frontend_fail_constr
 #[test]
 fn native_rpg_runtime_approval_receipt_and_authority_are_checked_before_effects() {
     let own = OwnBuild::leaf();
-    let rt = runtime();
+    let rt = runtime_for_bundle(&own.bundle);
     let private = tempfile::tempdir().unwrap();
     let mut receipt = own.bundle.receipt().clone();
     receipt.manifest.plan.state_bytes = 16;

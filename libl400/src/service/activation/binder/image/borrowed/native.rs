@@ -246,5 +246,11 @@ impl Image {
         self.resident.close()
     }
 }
-#[cfg(all(test, feature = "native-service-borrowed-rpg-image-tests"))]
+#[cfg(all(
+    test,
+    any(
+        feature = "native-service-borrowed-rpg-image-tests",
+        feature = "native-service-resource-rpg-image-tests"
+    )
+))]
 mod tests;

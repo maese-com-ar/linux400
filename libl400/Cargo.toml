@@ -20,6 +20,8 @@ native-service-resource-c-tests = ["native-service-borrowed-c-tests"]
 native-service-resource-image-tests = []
 # Own native RPG profile3 + relocatable producer, explicitly selected frontend.
 native-service-resource-rpg-tests = []
+# Own RPG object -> managed C ABI3 image -> finite resource graph.
+native-service-resource-rpg-image-tests = ["native-service-resource-image-tests"]
 # Own GnuCOBOL borrowed producers with explicit existing runtime scope.
 native-service-borrowed-cobol-tests = ["native-service-cobol-tests"]
 # Own linked Rust/RPG/C/COBOL graph, no installed or arbitrary image loader.

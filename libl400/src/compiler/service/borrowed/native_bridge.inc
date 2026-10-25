@@ -1,4 +1,5 @@
-// Own image-internal Rust values. Only C ABI2 spans and borrowed callbacks cross.
+// Own image-internal Rust values. Explicit selected C ABI spans/callbacks only.
+const ABI:u32=__ABI__;
 use l400_rpg_frontend::{Diagnostic,native::{Kind,Site,service::{ErasedBorrowedService,BorrowedContext,Signature,Parameter,Passing,Transfer,Accepted}}};
 use std::{ffi::c_void,ptr,slice,panic::{catch_unwind,AssertUnwindSafe}};
 #[repr(C)]pub struct Input{formal:u32,data:*const u8,length:u32}
@@ -40,7 +41,7 @@ impl BorrowedContext for Context<'_>{
         let mut out=buffers.iter_mut().zip(&refs).map(|(b,i)|Output{formal:*i as u32,data:b.as_mut_ptr(),capacity:b.len()as u32,length:0}).collect::<Vec<_>>();
         let mut result=expected.result.map(|k|vec![0u8;maximum(k)]);
         let mut result_out=result.as_mut().map(|b|Output{formal:u32::MAX,data:b.as_mut_ptr(),capacity:b.len()as u32,length:0});
-        let contract=IMPORT_CONTRACTS[index];let c=Call{abi:2,signature:contract.as_ptr(),signature_length:contract.len()as u32,inputs:indata.as_ptr(),input_count:indata.len()as u32,outputs:out.as_mut_ptr(),output_count:out.len()as u32,result:result_out.as_mut().map_or(ptr::null_mut(),|r|r as *mut Output)};
+        let contract=IMPORT_CONTRACTS[index];let c=Call{abi:ABI,signature:contract.as_ptr(),signature_length:contract.len()as u32,inputs:indata.as_ptr(),input_count:indata.len()as u32,outputs:out.as_mut_ptr(),output_count:out.len()as u32,result:result_out.as_mut().map_or(ptr::null_mut(),|r|r as *mut Output)};
         let alias=ALIASES[index];let status=unsafe{(self.host.invoke)(self.host.context,alias.as_ptr(),alias.len()as u32,&c)};
         if status!=0{if status==8||status==9{self.rejected=true;}return Err(error(format!("Borrowed import status {status}")));}
         let mut values=vec![];
@@ -52,10 +53,10 @@ impl BorrowedContext for Context<'_>{
 unsafe fn dispatch(index:usize,raw:*mut c_void,call:*const Call,host:*const Host)->u32{
     guarded(||{
         if raw.is_null()||call.is_null()||host.is_null()||!raw.cast::<StateRef>().is_aligned()||!call.is_aligned()||!host.is_aligned(){return 1;}
-        let state=unsafe{&*raw.cast::<StateRef>()};let h=unsafe{&*host};if state.data.is_null()||state.length as usize!=std::mem::size_of::<*mut Slot>()||!state.data.cast::<*mut Slot>().is_aligned()||h.abi!=2{return 7;}
+        let state=unsafe{&*raw.cast::<StateRef>()};let h=unsafe{&*host};if state.data.is_null()||state.length as usize!=std::mem::size_of::<*mut Slot>()||!state.data.cast::<*mut Slot>().is_aligned()||h.abi!=ABI{return 7;}
         let pointer=unsafe{state.data.cast::<*mut Slot>().read()};if pointer.is_null()||!pointer.is_aligned(){return 7;}let slot=unsafe{&mut *pointer};if !slot.usable{return 8;}
         let sigs=expected();let sig=&sigs[index];let c=unsafe{&*call};let contract=CONTRACTS[index];
-        if c.abi!=2||c.signature_length as usize!=contract.len()||c.signature.is_null()||unsafe{slice::from_raw_parts(c.signature,contract.len())}!=contract{return 2;}
+        if c.abi!=ABI||c.signature_length as usize!=contract.len()||c.signature.is_null()||unsafe{slice::from_raw_parts(c.signature,contract.len())}!=contract{return 2;}
         let refs=sig.parameters.iter().enumerate().filter(|(_,p)|p.passing==Passing::Reference).map(|(i,_)|i).collect::<Vec<_>>();
         if c.input_count as usize!=sig.parameters.len()||c.output_count as usize!=refs.len()||(!sig.parameters.is_empty()&&c.inputs.is_null())||(!refs.is_empty()&&c.outputs.is_null())||sig.result.is_some()==c.result.is_null(){return 1;}
         let mut inputs=vec![];for i in 0..sig.parameters.len(){let v=unsafe{&*c.inputs.add(i)};if v.formal as usize!=i||v.length>65536||v.data.is_null(){return 1;}let s=match std::str::from_utf8(unsafe{slice::from_raw_parts(v.data,v.length as usize)}){Ok(v)=>v.to_owned(),Err(_)=>return 3};inputs.push(s);}

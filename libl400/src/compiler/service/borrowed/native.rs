@@ -511,12 +511,52 @@ fn signature_source(name: &str, signatures: &[Signature]) -> String {
     out.push_str("]}");
     out
 }
+pub(in crate::compiler::service) struct BridgePlan<'a> {
+    pub abi: u32,
+    pub prefix: &'a str,
+    pub metadata: &'a [u8],
+    pub exports: &'a [Signature],
+    pub imports: &'a [Signature],
+    pub descriptor: &'a Descriptor,
+    pub profile: &'a Profile,
+}
 fn bridge(manifest: &Manifest, p: &Package) -> io::Result<String> {
     let (exports, imports) = p.tables().signatures(p.plan())?;
-    let metadata = manifest.bytes()?;
+    render_bridge(BridgePlan {
+        abi: 2,
+        prefix: &p.recipe.prefix,
+        metadata: &manifest.bytes()?,
+        exports: &exports,
+        imports: &imports,
+        descriptor: &manifest.descriptor,
+        profile: &manifest.profile,
+    })
+}
+pub(in crate::compiler::service) fn render_bridge(plan: BridgePlan<'_>) -> io::Result<String> {
+    let BridgePlan {
+        abi,
+        prefix,
+        metadata,
+        exports,
+        imports,
+        descriptor,
+        profile,
+    } = plan;
+    match abi {
+        2 => rpg::borrowed::validate_tables(descriptor, profile, exports, imports)
+            .map_err(invalid)?,
+        3 => rpg::resources::validate_tables(descriptor, profile, exports, imports)
+            .map_err(invalid)?,
+        _ => return Err(invalid("Explicit native bridge ABI2 or ABI3 required")),
+    }
+    let export_prefix = if abi == 2 {
+        "l400_native_borrowed_export_"
+    } else {
+        "l400_rpg_resources_export_"
+    };
     let mut functions = String::new();
     for i in 0..exports.len() {
-        writeln!(functions,"#[unsafe(no_mangle)] pub unsafe extern \"C\" fn l400_native_borrowed_export_{i}(state:*mut c_void,call:*const Call,host:*const Host)->u32{{unsafe{{dispatch({i},state,call,host)}}}}").unwrap();
+        writeln!(functions,"#[unsafe(no_mangle)] pub unsafe extern \"C\" fn {export_prefix}{i}(state:*mut c_void,call:*const Call,host:*const Host)->u32{{unsafe{{dispatch({i},state,call,host)}}}}").unwrap();
     }
     let contracts = |tables: &[Export]| {
         tables
@@ -530,9 +570,10 @@ fn bridge(manifest: &Manifest, p: &Package) -> io::Result<String> {
             .map(|v| v.join(","))
     };
     Ok(include_str!("native_bridge.inc")
-        .replace("__CREATE__", &format!("{}_create", p.recipe.prefix))
-        .replace("__SIGNATURES__", &format!("{}_exports", p.recipe.prefix))
-        .replace("__IMPORTS__", &format!("{}_imports", p.recipe.prefix))
+        .replace("__ABI__", &abi.to_string())
+        .replace("__CREATE__", &format!("{}_create", prefix))
+        .replace("__SIGNATURES__", &format!("{}_exports", prefix))
+        .replace("__IMPORTS__", &format!("{}_imports", prefix))
         .replace(
             "__METADATA__",
             &format!(
@@ -543,15 +584,14 @@ fn bridge(manifest: &Manifest, p: &Package) -> io::Result<String> {
         )
         .replace(
             "__EXPECTED__",
-            &(signature_source("expected", &exports)
-                + &signature_source("expected_imports", &imports)),
+            &(signature_source("expected", exports)
+                + &signature_source("expected_imports", imports)),
         )
-        .replace("__CONTRACTS__", &contracts(&manifest.descriptor.exports)?)
+        .replace("__CONTRACTS__", &contracts(&descriptor.exports)?)
         .replace(
             "__IMPORT_CONTRACTS__",
             &contracts(
-                &manifest
-                    .profile
+                &profile
                     .imports
                     .iter()
                     .map(|i| i.export.clone())
@@ -560,8 +600,7 @@ fn bridge(manifest: &Manifest, p: &Package) -> io::Result<String> {
         )
         .replace(
             "__ALIASES__",
-            &manifest
-                .profile
+            &profile
                 .imports
                 .iter()
                 .map(|i| format!("&{:?}", i.alias.as_bytes()))
