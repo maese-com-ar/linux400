@@ -16,6 +16,8 @@ native-service-c-tests = []
 native-service-borrowed-c-tests = ["native-service-c-tests"]
 # Own GnuCOBOL borrowed producers with explicit existing runtime scope.
 native-service-borrowed-cobol-tests = ["native-service-cobol-tests"]
+# Own linked Rust/RPG/C/COBOL graph, no installed or arbitrary image loader.
+native-service-mixed-tests = ["native-service-borrowed-cobol-tests", "native-service-borrowed-c-tests"]
 # Own freestanding C images only, compiled inside isolated unit fixtures.
 native-service-image-tests = ["native-service-c-tests"]
 # Own managed language images and an existing explicitly configured libcob.

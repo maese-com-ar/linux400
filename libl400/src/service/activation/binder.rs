@@ -5,6 +5,7 @@ pub mod c;
 pub mod cobol;
 pub mod image;
 pub mod imports;
+pub mod mixed;
 pub mod rpg;
 use super::{Binding, Error, Image, JobHandle, MAX_COPY_OUT, Manager, Owner, Version};
 use serde::{Deserialize, Serialize};

@@ -86,6 +86,13 @@ fn invoke(
     args: &mut Arguments<'_>,
     context: &mut Context<'_, '_, Provider>,
 ) -> Result<Option<String>, String> {
+    invoke_with(provider, args, context)
+}
+pub(in crate::service::activation::binder) fn invoke_with<G>(
+    provider: &mut Provider,
+    args: &mut Arguments<'_>,
+    context: &mut Context<'_, '_, G>,
+) -> Result<Option<String>, String> {
     let index = provider
         .exports
         .iter()
@@ -109,8 +116,8 @@ fn invoke(
     }
     Ok(transfer.result)
 }
-struct Bridge<'a, 'b, 'g> {
-    context: &'a mut Context<'b, 'g, Provider>,
+struct Bridge<'a, 'b, 'g, G> {
+    context: &'a mut Context<'b, 'g, G>,
     signatures: &'a [Signature],
     profile: &'a Profile,
 }
@@ -121,7 +128,7 @@ fn error(site: Site, message: impl ToString) -> Diagnostic {
         message: message.to_string(),
     }
 }
-impl BorrowedContext for Bridge<'_, '_, '_> {
+impl<G> BorrowedContext for Bridge<'_, '_, '_, G> {
     fn step(&mut self, site: Site) -> Result<(), Diagnostic> {
         self.context.work(1).map_err(|e| error(site, e))
     }

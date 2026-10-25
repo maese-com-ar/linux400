@@ -101,6 +101,13 @@ fn invoke(
     args: &mut Arguments<'_>,
     context: &mut GraphContext<'_, '_, Instance>,
 ) -> Result<Option<String>, String> {
+    invoke_with(instance, args, context)
+}
+pub(in crate::service::activation::binder) fn invoke_with<G>(
+    instance: &mut Instance,
+    args: &mut Arguments<'_>,
+    context: &mut GraphContext<'_, '_, G>,
+) -> Result<Option<String>, String> {
     if !instance.valid {
         return Err("COBOL borrowed state unusable; explicit reclamation required".into());
     }
@@ -124,11 +131,11 @@ fn invoke(
     };
     let host = Host {
         abi_version: ABI,
-        context: (&mut bridge as *mut Bridge<'_, '_, '_>).cast(),
-        work,
-        enter,
-        leave,
-        call,
+        context: (&mut bridge as *mut Bridge<'_, '_, '_, G>).cast(),
+        work: work::<G>,
+        enter: enter::<G>,
+        leave: leave::<G>,
+        call: call::<G>,
     };
     let outcome = c::native_frame(args, ABI, |call| {
         // SAFETY: reviewed own generated shim understands state, ABI2 host and spans.
@@ -155,21 +162,21 @@ pub struct Host {
     pub leave: unsafe extern "C" fn(*mut c_void) -> u32,
     pub call: unsafe extern "C" fn(*mut c_void, *const u8, u32, *mut u8, u32) -> u32,
 }
-struct Bridge<'a, 'b, 'g> {
-    context: &'a mut GraphContext<'b, 'g, Instance>,
+struct Bridge<'a, 'b, 'g, G> {
+    context: &'a mut GraphContext<'b, 'g, G>,
     imports: &'a [ImportDefinition],
 }
-unsafe fn bridge<'a, 'b, 'g>(p: *mut c_void) -> Result<&'a mut Bridge<'a, 'b, 'g>, u32> {
-    if p.is_null() || !p.cast::<Bridge<'a, 'b, 'g>>().is_aligned() {
+unsafe fn bridge<'a, 'b, 'g, G>(p: *mut c_void) -> Result<&'a mut Bridge<'a, 'b, 'g, G>, u32> {
+    if p.is_null() || !p.cast::<Bridge<'a, 'b, 'g, G>>().is_aligned() {
         return Err(c::Status::Argument as u32);
     }
     // SAFETY: only our live exclusive borrowed stack context is valid.
-    Ok(unsafe { &mut *p.cast::<Bridge<'a, 'b, 'g>>() })
+    Ok(unsafe { &mut *p.cast::<Bridge<'a, 'b, 'g, G>>() })
 }
-unsafe extern "C" fn work(p: *mut c_void, units: u64) -> u32 {
+unsafe extern "C" fn work<G>(p: *mut c_void, units: u64) -> u32 {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: own native entry invokes only its live host on the runtime thread.
-        let b = match unsafe { bridge(p) } {
+        let b = match unsafe { bridge::<G>(p) } {
             Ok(b) => b,
             Err(s) => return s,
         };
@@ -177,10 +184,10 @@ unsafe extern "C" fn work(p: *mut c_void, units: u64) -> u32 {
     }))
     .unwrap_or(c::Status::Internal as u32)
 }
-unsafe extern "C" fn enter(p: *mut c_void) -> u32 {
+unsafe extern "C" fn enter<G>(p: *mut c_void) -> u32 {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: live same-entry borrowed host, not retained or forged.
-        let b = match unsafe { bridge(p) } {
+        let b = match unsafe { bridge::<G>(p) } {
             Ok(b) => b,
             Err(s) => return s,
         };
@@ -188,10 +195,10 @@ unsafe extern "C" fn enter(p: *mut c_void) -> u32 {
     }))
     .unwrap_or(c::Status::Internal as u32)
 }
-unsafe extern "C" fn leave(p: *mut c_void) -> u32 {
+unsafe extern "C" fn leave<G>(p: *mut c_void) -> u32 {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: live same-entry borrowed host, not retained or forged.
-        let b = match unsafe { bridge(p) } {
+        let b = match unsafe { bridge::<G>(p) } {
             Ok(b) => b,
             Err(s) => return s,
         };
@@ -200,7 +207,7 @@ unsafe extern "C" fn leave(p: *mut c_void) -> u32 {
     }))
     .unwrap_or(c::Status::Internal as u32)
 }
-unsafe extern "C" fn call(
+unsafe extern "C" fn call<G>(
     p: *mut c_void,
     alias: *const u8,
     alias_len: u32,
@@ -209,7 +216,7 @@ unsafe extern "C" fn call(
 ) -> u32 {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: the C/COBOL contract guarantees live exclusive host and spans.
-        let b = match unsafe { bridge(p) } {
+        let b = match unsafe { bridge::<G>(p) } {
             Ok(b) => b,
             Err(s) => return s,
         };

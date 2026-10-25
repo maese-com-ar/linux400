@@ -1,3 +1,20 @@
+## D07DX — grafo multilenguaje del perfil prestado,25/10/2026
+
+[Contrato D07DX](../architecture/D07DX-mixed-borrowed-graph.md) compone productores
+propios Rust/C/COBOL/RPG en un único grafo fijado/acíclico, con A3/E2, estados
+tipados privados, presupuesto compartido y Runtime/Lease explícitos. Un paquete
+cerrado de datos valida todos los artefactos/contratos y el pin de raíz antes de
+factories; sólo enlaza registros ya revisados, sin cargar binarios. El fixture
+nativo mixto ejecuta un diamante con callee C compartido. Un defecto de unwind
+Rust reproducido/corregido impide publicar éxito y exige retiro explícito de la
+instancia afectada, incluso vía callback COBOL; sin rollback prometido.
+60 pruebas únicas PASS (13 nuevas/47 regresiones),3 generadores ignorados.
+Clippy estricto, formato y check TUI PASS.
+Faltan imágenes/empaquetado nativos y comandos/configuración del perfil,
+contextos SQL/DDS e integración instalada. F09/cinco archivos, AUTL y registro17/
+sidecars intactos; sin Worker/CALL instalado, Db2 o pools físicos. Aviso libxml
+212/209 conservado; XML e ISO/full/ARM64/musl no calificados. Futuros fuera.
+
 ## D07DW — productores COBOL con imports prestados,25/10/2026
 
 [Contrato D07DW](../architecture/D07DW-cobol-borrowed-imports.md) completa generación

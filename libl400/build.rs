@@ -192,6 +192,43 @@ fn main() {
             .flag_if_supported("-std=c11")
             .compile("l400_service_cobol_borrowed_fixture");
     }
+    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_NATIVE_SERVICE_MIXED_TESTS");
+    if std::env::var_os("CARGO_FEATURE_NATIVE_SERVICE_MIXED_TESTS").is_some() {
+        let fixture = PathBuf::from("src/service/activation/binder/mixed/fixture");
+        println!("cargo:rerun-if-changed={}", fixture.display());
+        let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+        let cobc = std::env::var_os("COBC").expect("existing explicitly configured GnuCOBOL");
+        let object = out.join("mixed-cobol.o");
+        let result = std::process::Command::new(&cobc)
+            .args(["-free", "-Wall", "-Wextra", "-Werror", "-c", "-A", "-fPIC"])
+            .arg("-I")
+            .arg(&fixture)
+            .arg(fixture.join("root.cob"))
+            .arg("-o")
+            .arg(&object)
+            .output()
+            .expect("own mixed COBOL fixture");
+        std::fs::write(out.join("mixed-cobol.stdout"), &result.stdout).unwrap();
+        std::fs::write(out.join("mixed-cobol.stderr"), &result.stderr).unwrap();
+        assert!(
+            result.status.success(),
+            "GnuCOBOL mixed: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        cc::Build::new()
+            .object(object)
+            .file(fixture.join("mcob.shim.c"))
+            .file(fixture.join("leaf.c"))
+            .include("include")
+            .include("../format_bindings/include")
+            .include(&fixture)
+            .pic(true)
+            .warnings(true)
+            .extra_warnings(true)
+            .warnings_into_errors(true)
+            .flag_if_supported("-std=c11")
+            .compile("l400_service_mixed_fixture");
+    }
     if std::env::var_os("CARGO_FEATURE_NATIVE_SERVICE_LANGUAGE_PACKAGE_TESTS").is_some() {
         let object = reviewed_object("L400_SERVICE_RPG_PACKAGE");
         cc::Build::new()

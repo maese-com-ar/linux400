@@ -107,11 +107,7 @@ pub fn registry<S>(
     {
         return Err(invalid("Typed borrowed registration/entry table"));
     }
-    let plan = profile.bytes()?;
-    let mut bound = b"L400IMPORTRECIPE1".to_vec();
-    bound.extend_from_slice(&(plan.len() as u32).to_le_bytes());
-    bound.extend_from_slice(&plan);
-    bound.extend_from_slice(&payload);
+    let bound = bound_payload(&profile, &payload)?;
     Artifact::encode(&descriptor, &bound)?;
     Ok(Registry {
         descriptor,
@@ -128,6 +124,30 @@ pub fn registry<S>(
     })
 }
 
+pub(super) fn bound_payload(profile: &Profile, payload: &[u8]) -> Result<Vec<u8>, Error> {
+    let plan = profile.bytes()?;
+    let mut bound = b"L400IMPORTRECIPE1".to_vec();
+    bound.extend_from_slice(&(plan.len() as u32).to_le_bytes());
+    bound.extend_from_slice(&plan);
+    bound.extend_from_slice(payload);
+    Ok(bound)
+}
+pub(super) fn split_payload(payload: &[u8]) -> Result<(Profile, &[u8]), Error> {
+    let magic = b"L400IMPORTRECIPE1";
+    if !payload.starts_with(magic) || payload.len() < magic.len() + 4 {
+        return Err(invalid("Borrowed recipe framing"));
+    }
+    let offset = magic.len() + 4;
+    let n = u32::from_le_bytes(payload[magic.len()..offset].try_into().unwrap()) as usize;
+    if n == 0 || n > MAX_PLAN || n >= payload.len() - offset {
+        return Err(invalid("Borrowed recipe bounds"));
+    }
+    let p = Profile::decode(&payload[offset..offset + n])?;
+    if p.bytes()? != payload[offset..offset + n] {
+        return Err(invalid("Canonical borrowed recipe required"));
+    }
+    Ok((p, &payload[offset + n..]))
+}
 /// Cooperative work/call budget, never CPU enforcement or interruption of native
 /// code. Participating own producers charge their work through Context::work.
 #[derive(Clone, Copy, Debug)]
@@ -289,17 +309,39 @@ impl<'g, S> Graph<'g, S> {
         root: &str,
         expected: &Descriptor,
     ) -> Result<Self, Error> {
+        Self::link_inner(binder, owner, job, catalog, root, expected, None)
+    }
+    pub(super) fn link_pinned(
+        binder: &'g Binder<S>,
+        owner: &'g Owner,
+        job: &'g Job<S>,
+        catalog: &'g RwLock<()>,
+        root: &Import,
+        expected: &Descriptor,
+    ) -> Result<Self, Error> {
+        Self::link_inner(
+            binder,
+            owner,
+            job,
+            catalog,
+            &root.service,
+            expected,
+            Some(root),
+        )
+    }
+    fn link_inner(
+        binder: &'g Binder<S>,
+        owner: &'g Owner,
+        job: &'g Job<S>,
+        catalog: &'g RwLock<()>,
+        root: &str,
+        expected: &Descriptor,
+        pin: Option<&Import>,
+    ) -> Result<Self, Error> {
         let _read = catalog.try_read().map_err(|_| Error::Busy)?;
         binder.manager.job(owner, &job.handle, false)?;
         let mut pending = vec![];
-        Self::visit(
-            binder,
-            owner,
-            root,
-            None,
-            &mut pending,
-            &mut BTreeSet::new(),
-        )?;
+        Self::visit(binder, owner, root, pin, &mut pending, &mut BTreeSet::new())?;
         if pending[0].registry.descriptor != *expected {
             return Err(invalid("Root full descriptor mismatch"));
         }
@@ -488,6 +530,9 @@ impl<S> Context<'_, '_, S> {
     ) -> Result<(), String> {
         self.invoke_checked(alias, inputs, accept)
             .map_err(|e| e.to_string())
+    }
+    pub(super) fn reject(&mut self) {
+        self.budget.rejected = true;
     }
     pub(super) fn is_rejected(&self) -> bool {
         self.budget.rejected

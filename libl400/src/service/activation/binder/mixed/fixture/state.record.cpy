@@ -1,0 +1,7 @@
+*> Generated L400TXT1 record, free format; do not add padding.
+01 MSTATE-RECORD.
+   05 MSTATE-SCHEMA PIC X(40).
+   05 MSTATE-F-COUNT-LEN-LE.
+      10 MSTATE-F-COUNT-LEN-LO PIC X.
+      10 MSTATE-F-COUNT-LEN-HI PIC X.
+   05 MSTATE-F-COUNT-TEXT PIC X(6).

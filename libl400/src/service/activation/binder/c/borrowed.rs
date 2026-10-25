@@ -89,6 +89,13 @@ fn invoke_native<S>(
     args: &mut Arguments<'_>,
     context: &mut GraphContext<'_, '_, Provider<S>>,
 ) -> Result<Option<String>, String> {
+    invoke_with(provider, args, context)
+}
+pub(in crate::service::activation::binder) fn invoke_with<S, G>(
+    provider: &mut Provider<S>,
+    args: &mut Arguments<'_>,
+    context: &mut GraphContext<'_, '_, G>,
+) -> Result<Option<String>, String> {
     let entry = provider
         .definitions
         .iter()
@@ -101,11 +108,11 @@ fn invoke_native<S>(
     };
     let host = Host {
         abi_version: ABI,
-        context: (&mut bridge as *mut Bridge<'_, '_, '_, S>).cast(),
-        work: work::<S>,
-        enter: enter::<S>,
-        leave: leave::<S>,
-        invoke: invoke::<S>,
+        context: (&mut bridge as *mut Bridge<'_, '_, '_, G>).cast(),
+        work: work::<G>,
+        enter: enter::<G>,
+        leave: leave::<G>,
+        invoke: invoke::<G>,
     };
     native_frame(args, ABI, |call| {
         // SAFETY: explicit unsafe registry associates own ABI2 entry, S and spans.
@@ -113,7 +120,7 @@ fn invoke_native<S>(
     })
 }
 struct Bridge<'a, 'b, 'g, S> {
-    context: &'a mut GraphContext<'b, 'g, Provider<S>>,
+    context: &'a mut GraphContext<'b, 'g, S>,
     profile: &'a Profile,
 }
 // Only our live stack pointer is valid; null/alignment checks are not arbitrary
