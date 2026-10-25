@@ -90,7 +90,9 @@ impl FrameLayout {
         let record = RecordBinding::compile(Kind::Printer, &source, "ARGS")
             .map_err(|_| invalid("COBOL argument record layout"))?;
         let signature = export.signature()?;
-        let mut prefix = if export.context == imports::CONTEXT {
+        let mut prefix = if export.context == imports::resources::CONTEXT {
+            b"L400COBSVC3"
+        } else if export.context == imports::CONTEXT {
             b"L400COBSVC2"
         } else {
             b"L400COBSVC1"

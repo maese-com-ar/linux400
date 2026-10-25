@@ -272,5 +272,11 @@ impl Image {
         self.resident.close()
     }
 }
-#[cfg(all(test, feature = "native-service-borrowed-cobol-image-tests"))]
+#[cfg(all(
+    test,
+    any(
+        feature = "native-service-borrowed-cobol-image-tests",
+        feature = "native-service-resource-cobol-image-tests"
+    )
+))]
 mod tests;

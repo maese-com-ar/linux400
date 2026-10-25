@@ -9,14 +9,14 @@ use l400_rpg_frontend::{
     },
 };
 use std::{collections::BTreeSet, path::PathBuf};
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CobolExport {
     pub name: String,
     pub prefix: String,
     pub module: String,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CobolBindings {
     pub state_source: String,

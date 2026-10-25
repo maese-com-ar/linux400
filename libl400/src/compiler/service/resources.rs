@@ -3,6 +3,7 @@
 use super::*;
 use crate::service::activation::binder::imports::{Profile, resources as resource};
 use std::io::Write as _;
+pub mod cobol;
 mod elf;
 #[path = "resources/image.rs"]
 pub mod native_image;

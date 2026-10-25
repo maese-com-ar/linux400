@@ -22,6 +22,8 @@ native-service-resource-image-tests = []
 native-service-resource-rpg-tests = []
 # Own RPG object -> managed C ABI3 image -> finite resource graph.
 native-service-resource-rpg-image-tests = ["native-service-resource-image-tests"]
+# Own GnuCOBOL ABI3 images, linked existing libcob only; no static COBOL fixture.
+native-service-resource-cobol-image-tests = ["native-service-resource-rpg-image-tests"]
 # Own GnuCOBOL borrowed producers with explicit existing runtime scope.
 native-service-borrowed-cobol-tests = ["native-service-cobol-tests"]
 # Own linked Rust/RPG/C/COBOL graph, no installed or arbitrary image loader.

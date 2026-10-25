@@ -76,7 +76,7 @@ impl FrameLayout {
         module: &str,
         state: &StateLayout,
     ) -> Result<Sources, Error> {
-        self.sources_profile(prefix, module, state, false)
+        self.sources_profile(prefix, module, state, 1)
     }
     pub fn borrowed_sources(
         &self,
@@ -84,16 +84,31 @@ impl FrameLayout {
         module: &str,
         state: &StateLayout,
     ) -> Result<Sources, Error> {
-        self.sources_profile(prefix, module, state, true)
+        self.sources_profile(prefix, module, state, 2)
+    }
+    pub fn resources_sources(
+        &self,
+        prefix: &str,
+        module: &str,
+        state: &StateLayout,
+    ) -> Result<Sources, Error> {
+        self.sources_profile(prefix, module, state, 3)
     }
     fn sources_profile(
         &self,
         prefix: &str,
         module: &str,
         state: &StateLayout,
-        borrowed: bool,
+        abi: u32,
     ) -> Result<Sources, Error> {
-        if (self.export.context == imports::CONTEXT) != borrowed {
+        let borrowed = abi != 1;
+        let expected = match abi {
+            1 => "none",
+            2 => imports::CONTEXT,
+            3 => imports::resources::CONTEXT,
+            _ => return Err(invalid("Explicit COBOL source ABI1/2/3")),
+        };
+        if self.export.context != expected {
             return Err(invalid("COBOL source profile/context mismatch"));
         }
         validate_cobol_prefix(prefix).map_err(|_| invalid("COBOL binding prefix"))?;
@@ -101,6 +116,7 @@ impl FrameLayout {
         let cname = prefix.to_ascii_lowercase().replace('-', "_");
         let mut copies = self.frame_copybooks(prefix, !borrowed)?;
         let mut record = std::mem::take(&mut copies.record);
+        let kind = if abi == 3 { "resources" } else { "borrowed" };
         if borrowed {
             writeln!(record, "01 {prefix}-HOST USAGE POINTER.").unwrap();
             writeln!(
@@ -108,7 +124,7 @@ impl FrameLayout {
                 "01 {prefix}-WORK-UNITS BINARY-DOUBLE UNSIGNED VALUE 1."
             )
             .unwrap();
-            write!(copies.procedures,"{prefix}-WORK.\n    CALL STATIC \"l400_service_cobol_borrowed_work_v1\"\n        USING BY REFERENCE {prefix}-HOST {prefix}-WORK-UNITS\n        RETURNING {prefix}-STATUS\n    END-CALL.\n").unwrap();
+            write!(copies.procedures,"{prefix}-WORK.\n    CALL STATIC \"l400_service_cobol_{kind}_work_v1\"\n        USING BY REFERENCE {prefix}-HOST {prefix}-WORK-UNITS\n        RETURNING {prefix}-STATUS\n    END-CALL.\n").unwrap();
         } else {
             write!(copies.procedures,"{prefix}-CALL.\n    CALL STATIC \"l400_service_cobol_call_v1\"\n        USING BY REFERENCE {prefix}-HOST {prefix}-FRAME\n            {prefix}-FRAME-LENGTH\n        RETURNING {prefix}-STATUS\n    END-CALL.\n").unwrap();
         }
@@ -116,7 +132,9 @@ impl FrameLayout {
             .record
             .c_header(&cname)
             .map_err(|_| invalid("COBOL C argument header"))?;
-        let service_header = if borrowed {
+        let service_header = if abi == 3 {
+            c::borrowed::cobol_resources_header(&self.export, &format!("{cname}_svc"))?
+        } else if borrowed {
             c::borrowed::cobol_header(&self.export, &format!("{cname}_svc"))?
         } else {
             self.export.c_header(&format!("{cname}_svc"))?
@@ -127,7 +145,13 @@ impl FrameLayout {
             .map(u8::to_string)
             .collect::<Vec<_>>()
             .join(",");
-        let (header, native_host, module_host) = if borrowed {
+        let (header, native_host, module_host) = if abi == 3 {
+            (
+                "l400_service_cobol_resources_v1.h",
+                ",const l400_service_cobol_resources_host_v1 *host",
+                ",const l400_service_cobol_resources_host_v1 **",
+            )
+        } else if borrowed {
             (
                 "l400_service_cobol_borrowed_v1.h",
                 ",const l400_service_cobol_borrowed_host_v1 *host",
@@ -136,7 +160,9 @@ impl FrameLayout {
         } else {
             ("l400_service_cobol_v1.h", "", "")
         };
-        let state_type = if borrowed {
+        let state_type = if abi == 3 {
+            "l400_service_cobol_resources_state_v1"
+        } else if borrowed {
             "l400_service_cobol_borrowed_state_v1"
         } else {
             "l400_service_cobol_state_v1"
@@ -157,7 +183,7 @@ impl FrameLayout {
         }
         writeln!(shim," memcpy(frame,{cname}_contract,sizeof({cname}_contract)); memcpy(frame+sizeof({cname}_contract),args.bytes,sizeof(args.bytes));").unwrap();
         if borrowed {
-            write!(shim," if(host==NULL || host->abi_version!=2 || host->enter==NULL || host->leave==NULL || host->work==NULL) return L400_SERVICE_ARGUMENT;\n rc=host->enter(host->context); if(rc!=0) return rc;\n rc=host->work(host->context,1); if(rc==0) rc=(uint32_t){module}(state->data,frame,&host);\n {{ uint32_t closed=host->leave(host->context); if(rc!=0) return rc; if(closed!=0) return closed; }}\n").unwrap();
+            write!(shim," if(host==NULL || host->abi_version!={abi} || host->enter==NULL || host->leave==NULL || host->work==NULL) return L400_SERVICE_ARGUMENT;\n rc=host->enter(host->context); if(rc!=0) return rc;\n rc=host->work(host->context,1); if(rc==0) rc=(uint32_t){module}(state->data,frame,&host);\n {{ uint32_t closed=host->leave(host->context); if(rc!=0) return rc; if(closed!=0) return closed; }}\n").unwrap();
         } else {
             writeln!(
                 shim,

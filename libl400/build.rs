@@ -1,6 +1,16 @@
 use std::path::PathBuf;
 
 fn main() {
+    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_NATIVE_SERVICE_RESOURCE_COBOL_IMAGE_TESTS");
+    if std::env::var_os("CARGO_FEATURE_NATIVE_SERVICE_RESOURCE_COBOL_IMAGE_TESTS").is_some() {
+        let lib = std::env::var_os("L400_COBOL_LIBDIR").expect("explicit existing libcob required");
+        println!(
+            "cargo:rustc-link-search=native={}",
+            PathBuf::from(lib).display()
+        );
+        println!("cargo:rustc-link-lib=cob");
+    }
+
     // Only the explicit managed-image fixture host exports this existing typed
     // COBOL frame callback. No installed worker/command endpoint is enabled.
     if std::env::var_os("CARGO_FEATURE_NATIVE_SERVICE_MANAGED_IMAGE_TESTS").is_some() {

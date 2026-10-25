@@ -1,3 +1,39 @@
+## D07EL — COBOL fuente→objeto→imagen→recursos ABI3 (25/10/2026)
+
+Cerrado el recorrido aislado con GnuCOBOL3.2.0 existente: fuente propia IS INITIAL
+RESRUN/RESCOUNT→objeto real→paquete→imagen ELF→loader→invocación COBOL nativa con
+imports fijados a Session SQL sintética y Exchange DSPF finito. Una revisión de
+fuente suma20 frente a1 y produce COUNT0→20 frente a0→1; otro job empieza en0.
+No módulo COBOL estático en el host ni wrapper presentado como ejecución del
+lenguaje. [Contrato y frontera](../architecture/D07EL-cobol-resource-image.md).
+
+**PASS:**58 pruebas distintas/8 nuevas, Clippy estricto con feature, formato de13
+archivos Rust modificados y compilación TUI. Cuatro casos basales ignored no se
+ejecutaron: corrupción nativa deliberada y tres generadores de fixtures. ABI2
+conserva formatos/entradas; sus8 regresiones COBOL ejecutables pasan. Nuevos
+casos: CF/CA/cancelación, tipos exactos, scopes/budget/A3, SQL incierto sin salida
+parcial/replay, versiones, módulo ocupado, drain y dos generaciones reales de
+libcob con estado nuevo. La construcción comprueba libcob inactivo antes/después.
+
+Host3 COBOL y L400COBSVC3 propios, sin reinterpretar host2/C. Estado privado por
+job/versión, Runtime/Lease y módulos existentes, init/dispose/drain/tidy explícitos.
+NODELETE implica cierre **lógico**, no descarga física del código. Se usaron
+bibliotecas ya disponibles; ninguna instalación o cambio de host. El aviso
+conocido libxml212/209 permanece y XML sigue NOT_RUN.
+
+**Código pendiente:**CLI RPG perfil3 y CLI COBOL perfil3 (`srv400c resources`
+sigue C-only); puente JobSession↔Scope/puerto SQL, provisión Registry/manifiestos/
+configuración y registro/load en host instalado; transporte terminal↔job con
+ownership DSPF y cancelación. Los adaptadores de lenguaje C/RPG/COBOL ejecutados
+en proceso no implementan automáticamente ese host.
+
+**NOT_RUN:**runtime instalado/Worker/CALL/espera humana/F09 o equivalentes, motor
+real/Db2, ISO/full/ARM64/musl/XML y TUI completo. Sólo fuentes propias y fixtures
+privados; sin red, credenciales o permisos nuevos, cambios de seguridad o datos
+personales. Cinco archivos F09, ajenos, ocho bundles previos y base exacta
+preservados; nuevo respaldo incremental. Formato global no aprobado; SLS/TIMI
+excluidos y Code for IBM i/TN5250 futuros diferidos.
+
 ## D07EK — RPG fuente→objeto→imagen→invocación ABI3 (25/10/2026)
 
 Cerrado el recorrido aislado RPG-FREE1: el frontend del proyecto emite cuerpos

@@ -279,3 +279,5 @@ fn registration<H: 'static>(
 #[path = "resources/execution_tests.rs"]
 mod execution_tests;
 pub mod rpg;
+
+pub mod cobol;

@@ -8,10 +8,11 @@ const ABI: u32 = 2;
 const REJECTED: u32 = 9;
 pub type NativeEntry = unsafe extern "C" fn(*mut c_void, *const c::Call, *const Host) -> u32;
 #[derive(Clone)]
-pub struct Definition {
+pub struct Definition<const VERSION: u32 = 2> {
     pub contract: Export,
     pub module: String,
-    pub entry: NativeEntry,
+    pub entry:
+        unsafe extern "C" fn(*mut c_void, *const c::Call, *const VersionedHost<VERSION>) -> u32,
 }
 #[derive(Clone)]
 pub struct ImportDefinition {
@@ -152,25 +153,42 @@ pub(in crate::service::activation::binder) unsafe fn invoke_frame<G>(
     args: &mut Arguments<'_>,
     context: &mut GraphContext<'_, '_, G>,
 ) -> Result<Option<String>, String> {
+    // SAFETY: unchanged ABI2 caller obligations passed to explicit typed version.
+    unsafe { invoke_frame_version::<G, 2>(state, def, declarations, args, context) }
+}
+/// # Safety
+/// Exact reviewed VERSION-specific COBOL host/shim and live state/span contract.
+/// VERSION3 preserves the enclosing resource graph; no ABI2 pointer casts.
+pub(in crate::service::activation::binder) unsafe fn invoke_frame_version<G, const VERSION: u32>(
+    state: *mut c_void,
+    def: &Definition<VERSION>,
+    declarations: &[ImportDefinition],
+    args: &mut Arguments<'_>,
+    context: &mut GraphContext<'_, '_, G>,
+) -> Result<Option<String>, String> {
+    if VERSION != 2 && VERSION != 3 {
+        return Err("Explicit COBOL ABI2/3 required".into());
+    }
     let mut bridge = Bridge {
         context,
         imports: declarations,
     };
-    let host = Host {
-        abi_version: ABI,
+    let host = VersionedHost::<VERSION> {
+        abi_version: VERSION,
         context: (&mut bridge as *mut Bridge<'_, '_, '_, G>).cast(),
         work: work::<G>,
         enter: enter::<G>,
         leave: leave::<G>,
         call: call::<G>,
     };
-    c::native_frame(args, ABI, |call| {
+    c::native_frame(args, VERSION, |call| {
         // SAFETY: reviewed own generated shim understands state, ABI2 host and spans.
         unsafe { (def.entry)(state, call, &host) }
     })
 }
+pub type Host = VersionedHost<2>;
 #[repr(C)]
-pub struct Host {
+pub struct VersionedHost<const VERSION: u32> {
     pub abi_version: u32,
     pub context: *mut c_void,
     pub work: unsafe extern "C" fn(*mut c_void, u64) -> u32,
@@ -361,12 +379,22 @@ pub unsafe extern "C" fn l400_service_cobol_borrowed_call_v1(
 }
 impl Import {
     pub fn cobol_borrowed_copybooks(&self, prefix: &str) -> Result<CobolSources, Error> {
-        Profile {
-            profile_version: 1,
-            context: imports::CONTEXT.into(),
-            imports: vec![self.clone()],
-        }
-        .bytes()?;
+        self.cobol_copybooks_version(prefix, 2)
+    }
+    pub fn cobol_resources_copybooks(&self, prefix: &str) -> Result<CobolSources, Error> {
+        self.cobol_copybooks_version(prefix, 3)
+    }
+    fn cobol_copybooks_version(&self, prefix: &str, version: u32) -> Result<CobolSources, Error> {
+        let profile = if version == 3 {
+            crate::service::activation::binder::imports::resources::profile(vec![self.clone()])
+        } else {
+            Profile {
+                profile_version: 1,
+                context: imports::CONTEXT.into(),
+                imports: vec![self.clone()],
+            }
+        };
+        profile.bytes()?;
         let mut copies = FrameLayout::new(self.export.clone())?.frame_copybooks(prefix, true)?;
         let hex = self
             .alias
@@ -374,7 +402,12 @@ impl Import {
             .map(|b| format!("{b:02X}"))
             .collect::<String>();
         writeln!(copies.storage,"01 {prefix}-IMPORT-ALIAS PIC X({}) VALUE X\"{hex}\".\n01 {prefix}-ALIAS-LENGTH BINARY-LONG UNSIGNED VALUE {}.",self.alias.len(),self.alias.len()).unwrap();
-        write!(copies.procedures,"{prefix}-CALL.\n    CALL STATIC \"l400_service_cobol_borrowed_call_v1\"\n        USING BY REFERENCE {prefix}-HOST {prefix}-IMPORT-ALIAS\n            {prefix}-ALIAS-LENGTH {prefix}-FRAME {prefix}-FRAME-LENGTH\n        RETURNING {prefix}-STATUS\n    END-CALL.\n").unwrap();
+        let kind = if version == 3 {
+            "resources"
+        } else {
+            "borrowed"
+        };
+        write!(copies.procedures,"{prefix}-CALL.\n    CALL STATIC \"l400_service_cobol_{kind}_call_v1\"\n        USING BY REFERENCE {prefix}-HOST {prefix}-IMPORT-ALIAS\n            {prefix}-ALIAS-LENGTH {prefix}-FRAME {prefix}-FRAME-LENGTH\n        RETURNING {prefix}-STATUS\n    END-CALL.\n").unwrap();
         Ok(copies)
     }
 }

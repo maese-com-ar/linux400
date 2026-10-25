@@ -260,8 +260,25 @@ fn header(
     alias: Option<&str>,
     cobol: bool,
 ) -> Result<String, Error> {
+    header_version(export, prefix, alias, cobol, 2)
+}
+fn header_version(
+    export: &Export,
+    prefix: &str,
+    alias: Option<&str>,
+    cobol: bool,
+    version: u32,
+) -> Result<String, Error> {
     export.validate()?;
-    if export.context != imports::CONTEXT {
+    if export.context
+        != (if version == 3 {
+            imports::resources::CONTEXT
+        } else {
+            imports::CONTEXT
+        })
+        || (version == 3 && !cobol)
+        || (version != 2 && version != 3)
+    {
         return Err(invalid("C borrowed header requires borrowed-imports-v1"));
     }
     l400_format_bindings::validate_c_prefix(prefix)
@@ -271,7 +288,7 @@ fn header(
     let upper = prefix.to_ascii_uppercase();
     let hash = crate::spool::digest(
         if cobol {
-            format!("{signature}\n{alias:?}\nCOBOL-ENTRY-HOST2")
+            format!("{signature}\n{alias:?}\nCOBOL-ENTRY-HOST{version}")
         } else {
             format!("{signature}\n{alias:?}")
         }
@@ -290,7 +307,12 @@ fn header(
         .count();
     let has = u8::from(export.result.is_some());
     let symbol = &export.native_symbol;
-    let (extra_header, entry_host) = if cobol {
+    let (extra_header, entry_host) = if cobol && version == 3 {
+        (
+            "#include \"l400_service_cobol_resources_v1.h\"\n",
+            "l400_service_cobol_resources_host_v1",
+        )
+    } else if cobol {
         (
             "#include \"l400_service_cobol_borrowed_v1.h\"\n",
             "l400_service_cobol_borrowed_host_v1",
@@ -337,6 +359,12 @@ uint32_t {symbol}(void *,const l400_service_call_v1 *,const {entry_host} *);
 #endif
 "#
     );
+    if version == 3 {
+        text = text
+            .replace("l400_service_borrowed_v1.h", "l400_service_resources_v1.h")
+            .replace("L400_SERVICE_BORROWED_ABI", "L400_SERVICE_RESOURCES_ABI")
+            .replace("C ABI2", "C ABI3");
+    }
     if let Some(alias) = alias {
         let alias = serde_json::to_string(alias).map_err(|_| invalid("C import alias encoding"))?;
         text.push_str(&format!(r#"static inline uint32_t {prefix}_import(const l400_service_borrowed_host_v1 *h,const l400_service_input_v1 *in,l400_service_output_v1 *out,l400_service_output_v1 *result) {{
@@ -372,4 +400,11 @@ pub(in crate::service::activation::binder) fn cobol_header(
     prefix: &str,
 ) -> Result<String, Error> {
     header(export, prefix, None, true)
+}
+
+pub(in crate::service::activation::binder) fn cobol_resources_header(
+    export: &Export,
+    prefix: &str,
+) -> Result<String, Error> {
+    header_version(export, prefix, None, true, 3)
 }

@@ -6,7 +6,7 @@ use std::{collections::BTreeSet, path::PathBuf};
 const MAGIC: &[u8] = b"L400COBBPKG1";
 const BUNDLE: &[u8] = b"L400COBBIMAGE1";
 pub const ABI: &str = "l400-cobol-borrowed-image-v1";
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ImportBinding {
     pub alias: String,

@@ -1,5 +1,9 @@
 # D07EK — RPG-FREE1 fuente → objeto → imagen → invocación ABI3
 
+Corte histórico: [D07EL](D07EL-cobol-resource-image.md) añade posteriormente el
+recorrido COBOL ABI3 cargado y ejecutado; sus pendientes de CLI/host instalado
+siguen separados. Los límites de COBOL descritos abajo corresponden a D07EK.
+
 ## Recorrido y contrato conservado
 
 D07EJ ejecutó procedimientos RPG enlazados estáticamente y construyó un objeto
