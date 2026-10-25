@@ -14,6 +14,16 @@ impl Engine for Database {
     }
 }
 impl JobSession for Job {
+    fn resource_binding(&self) -> Option<crate::data::ResourceBinding> {
+        Some(crate::data::ResourceBinding {
+            uid: self.uid,
+            job_id: self.job_id.clone(),
+            dialect: crate::data::ResourceDialect::PostgreSqlJobV1,
+        })
+    }
+    fn resource_health(&self) -> Option<crate::data::ResourceHealth> {
+        Some(self.resource_health.clone())
+    }
     fn catalog_backend(&self) -> &'static str {
         "postgresql"
     }

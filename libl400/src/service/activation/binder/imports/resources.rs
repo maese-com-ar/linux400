@@ -10,6 +10,9 @@ use l400_rpg_frontend::sql::{HostFrame, SqlPlan};
 use l400_sql_session::{self as sql, Driver, Session};
 use serde::{Deserialize, Serialize};
 use std::{cell::RefCell, fmt, sync::Arc};
+pub mod host;
+pub(crate) mod job;
+pub mod mixed;
 pub const ABI: &str = "l400-service-borrowed-resources-v1";
 pub const CONTEXT: &str = "borrowed-resources-v1";
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

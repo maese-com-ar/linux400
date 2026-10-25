@@ -1,7 +1,10 @@
 //! Internal service ports for the existing integrated-data contract, not a driver ABI.
 use super::{CatalogLookup, Result};
 use crate::{embedded_sql::wire, service::CommandOutput};
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 pub(crate) type CatalogRow = Vec<Option<String>>;
 pub(crate) struct CopyTarget<'a> {
@@ -10,6 +13,32 @@ pub(crate) struct CopyTarget<'a> {
     pub data: bool,
 }
 
+/// Trusted in-process metadata, not client credentials or a driver selector.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ResourceBinding {
+    pub uid: u32,
+    pub job_id: String,
+    pub dialect: ResourceDialect,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ResourceDialect {
+    PostgreSqlJobV1,
+}
+/// Sticky in-process SQL resource health owned by the physical job, not a client
+/// capability or native Approval. No reset, serialization, I/O or recovery API.
+#[derive(Clone)]
+pub(crate) struct ResourceHealth(Arc<AtomicBool>);
+impl ResourceHealth {
+    pub(crate) fn new() -> Self {
+        Self(Arc::new(AtomicBool::new(true)))
+    }
+    pub(crate) fn usable(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+    pub(crate) fn poison(&self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
 /// One configured engine. UID/job binding comes from the authenticated service.
 /// No default implementation, alternative engine, retry, or credential discovery.
 pub(crate) trait Engine: Send + Sync {
@@ -21,6 +50,14 @@ pub(crate) trait Engine: Send + Sync {
 /// Catalog rows use the existing service columns and logical i64 object IDs.
 /// Authority, transaction and resource lifetime remain the implementation's responsibility.
 pub(crate) trait JobSession: CatalogLookup + Send {
+    /// Unknown implementations fail closed, without opening another engine.
+    fn resource_binding(&self) -> Option<ResourceBinding> {
+        None
+    }
+    /// Same retained health latch on each view of this existing job.
+    fn resource_health(&self) -> Option<ResourceHealth> {
+        None
+    }
     fn catalog_backend(&self) -> &'static str;
     fn execute_command(&mut self, command: &str, raw: &str, library: &str)
     -> Result<CommandOutput>;

@@ -93,6 +93,13 @@ fn invoke<H>(
     args: &mut Arguments<'_>,
     context: &mut res::Context<'_, '_, Provider<H>>,
 ) -> Result<Option<String>, String> {
+    invoke_with(provider, args, context)
+}
+pub(in crate::service::activation::binder) fn invoke_with<H, G>(
+    provider: &mut Provider<H>,
+    args: &mut Arguments<'_>,
+    context: &mut res::Context<'_, '_, G>,
+) -> Result<Option<String>, String> {
     if !provider.usable {
         context.inner.reject();
         return Err("Native resource instance unusable; retire explicitly".into());
@@ -214,6 +221,15 @@ impl Image {
             &self.manifest.config.requirements,
             &self.payload,
             Some((self.resident.clone(), self.definitions.clone())),
+        )
+    }
+    /// Live reviewed image only: hashes/Config cannot manufacture this registry.
+    pub fn mixed_registry(&self) -> Result<Registry<res::mixed::State>, Error> {
+        res::mixed::compose(
+            self.registry::<()>()?,
+            res::mixed::Language::C,
+            invoke_with::<(), res::mixed::State>,
+            Provider::dispose,
         )
     }
     pub fn artifact(&self) -> Result<Vec<u8>, Error> {

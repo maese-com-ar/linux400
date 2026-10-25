@@ -11,7 +11,8 @@ mod session;
 pub use error::{BackendFailure, Error, Result, ServerDiagnostic};
 pub use fields::{Field, FieldType, Values};
 pub(crate) use session::{
-    CatalogRow, CopyTarget, Engine, JobSession, open_session, routes_command,
+    CatalogRow, CopyTarget, Engine, JobSession, ResourceBinding, ResourceDialect, ResourceHealth,
+    open_session, routes_command,
 };
 
 /// Namespace collision lookup on the caller's existing data session.

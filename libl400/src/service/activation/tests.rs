@@ -64,6 +64,9 @@ impl Fixture {
         }
         Self { root, sessions }
     }
+    pub(super) fn session_mut(&mut self, n: usize) -> &mut Session {
+        &mut self.sessions[n]
+    }
     pub(crate) fn session(&self, n: usize) -> &Session {
         &self.sessions[n]
     }

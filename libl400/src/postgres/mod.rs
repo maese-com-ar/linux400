@@ -290,6 +290,7 @@ impl Database {
             cursors: HashMap::new(),
             overrides: overrides::Overrides::default(),
             embedded: crate::embedded_sql::Server::default(),
+            resource_health: crate::data::ResourceHealth::new(),
         })
     }
 
@@ -355,6 +356,7 @@ pub struct Job {
     cursors: HashMap<String, records::Cursor>,
     overrides: overrides::Overrides,
     embedded: crate::embedded_sql::Server,
+    resource_health: crate::data::ResourceHealth,
 }
 
 impl Job {

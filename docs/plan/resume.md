@@ -1,3 +1,35 @@
+## D07EN — conexión del job y carriers mixtos ABI3 (25/10/2026)
+
+Implementado el préstamo del campo Session.database a una facade SQL única del
+caller, con asociación UID/job/Owner y selección explícita del dialecto actual.
+Host presta la misma Session a root/callees; COMMIT/ROLLBACK explícitos, cursores
+y Unknown se conservan entre llamadas y al desechar la facade: el job mantiene un
+latch de salud sin reset, sin I/O ni recuperación. Sin nueva conexión, reset ni cleanup al
+retornar. PostgreSQL sigue específico; Db2 no implementado ni sustituido.
+
+Admisión consume registries vivos suministrados por host, no hashes/booleanos de
+cliente. Composición ABI3 tipada Rust/C/RPG/COBOL, roots con OBJID/versión/pins,
+A3/E2 y disposición explícita; ABI2 separado. C/RPG/GnuCOBOL propios se compilaron,
+cargaron e invocaron en fixtures, con SQL sintético y DSPF finito.
+[Conexiones, evidencia y frontera instalada](../architecture/D07EN-resource-host-connection.md).
+
+**PASS:**54 casos distintos/16 nuevos, Clippy estricto y formato focalizado.
+Compilación TUI PASS. Sin prueba instalada ni calificación
+ISO/full/ARM64/musl/XML. Advertencia libcob/libxml212/209 previa, sin tocar el host.
+
+**Código pendiente:**conservar Host/JobLoan en el lifecycle instalado y coordinar
+catálogo/entrada/teardown; admitir resource3 desde configuración/registro instalado
+con procedencia revisada (sin fabricar Approval por hash); conectar el transporte
+terminal autenticado al DSPF1 existente. El préstamo del campo database, adaptador,
+Scope y composición ya existen en código; no confundirlos con esas conexiones
+pendientes ni dar éstas por hechas por haber pasado fixtures.
+
+**NOT_RUN:**JobSession/motor real, Worker/CALL o registro instalados, espera humana,
+F09/historial/recuperación/equivalentes y Db2. Cinco archivos excluidos, otras copias,
+base/cadena y reserva preservados. SLS/TIMI fuera; Code for IBM i/TN5250 futuros.
+Las secciones siguientes son cortes históricos y sus faltantes se superseden sólo
+por el código/evidencia de los cierres posteriores.
+
 ## D07EM — CLI perfil3 C/RPG/COBOL (25/10/2026)
 
 Completados check-config, compile, inspect, build-image e inspect-image para RPG

@@ -116,6 +116,15 @@ impl Image {
             Some((self.resident.clone(), self.definitions.clone())),
         )
     }
+    /// Live reviewed image only: hashes/Config cannot manufacture this registry.
+    pub fn mixed_registry(&self) -> Result<Registry<res::mixed::State>, Error> {
+        res::mixed::compose(
+            self.registry::<()>()?,
+            res::mixed::Language::Rpg,
+            super::invoke_with::<(), res::mixed::State>,
+            Provider::dispose,
+        )
+    }
     pub fn artifact(&self) -> Result<Vec<u8>, Error> {
         registration::<()>(
             &self.manifest.config.descriptor,

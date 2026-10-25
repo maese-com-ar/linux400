@@ -58,6 +58,13 @@ fn invoke<H>(
     args: &mut Arguments<'_>,
     context: &mut res::Context<'_, '_, Provider<H>>,
 ) -> Result<Option<String>, String> {
+    invoke_with(p, args, context)
+}
+pub(in crate::service::activation::binder) fn invoke_with<H, G>(
+    p: &mut Provider<H>,
+    args: &mut Arguments<'_>,
+    context: &mut res::Context<'_, '_, G>,
+) -> Result<Option<String>, String> {
     let Carrier::Native(n) = &mut p.carrier else {
         return Err("Host is not COBOL entry".into());
     };
@@ -84,7 +91,7 @@ fn invoke<H>(
     // SAFETY: repr(C) State prefix and typed Host<3>, own reviewed exact shim.
     // The existing GraphContext retains the same Scope/SQL/DSPF resource access.
     let result = unsafe {
-        language::borrowed::invoke_frame_version::<Provider<H>, 3>(
+        language::borrowed::invoke_frame_version::<G, 3>(
             (&mut n.state as *mut State).cast(),
             def,
             &n.imports,
@@ -227,6 +234,15 @@ impl Image {
                 self.definitions.clone(),
                 self.imports.clone(),
             )),
+        )
+    }
+    /// Live reviewed image only: hashes/Config cannot manufacture this registry.
+    pub fn mixed_registry(&self) -> Result<Registry<res::mixed::State>, Error> {
+        res::mixed::compose(
+            self.registry::<()>()?,
+            res::mixed::Language::Cobol,
+            invoke_with::<(), res::mixed::State>,
+            Provider::dispose,
         )
     }
     pub fn artifact(&self) -> Result<Vec<u8>, Error> {

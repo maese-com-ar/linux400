@@ -820,3 +820,94 @@ fn runtime_generation_pins_change_and_next_owned_scope_starts_with_private_state
         assert!(Image::open(&approved, &reviewed, &rt, &bundle, &c, workspace.path()).is_err());
     }
 }
+
+#[test]
+fn mixed_host_invokes_own_cobol_carrier_and_rust_dependency() {
+    use res::{
+        host::{Admission, Host},
+        mixed,
+    };
+    let mut rt = scope();
+    let f = Fixture::new();
+    let mut c = config(res::Requirements {
+        sql: true,
+        display: None,
+    });
+    let e = c.profile.imports[0].export.clone();
+    let rust = mixed::rust_registry(
+        res::descriptor("STEP".into(), "own-mixed-Rust-dependency".into(), vec![e]),
+        res::profile(vec![]),
+        c.requirements.clone(),
+        include_bytes!("tests.rs").to_vec(),
+        ed::leaf::<mixed::State>,
+        || Ok(ed::state()),
+    )
+    .unwrap();
+    c.profile.imports[0].artifact_sha256 = crate::spool::digest(&rust.artifact().unwrap());
+    let built = own(&c, SOURCE, &rt);
+    let registry = built.image.mixed_registry().unwrap();
+    assert_eq!(
+        mixed::Manifest::decode(&registry.artifact().unwrap())
+            .unwrap()
+            .language,
+        mixed::Language::Cobol
+    );
+    put(&f, "ROOT", &registry.artifact().unwrap(), "own-mixed-root");
+    put(
+        &f,
+        "STEP",
+        &rust.artifact().unwrap(),
+        &c.profile.imports[0].object_id,
+    );
+    let h = Host::new(
+        2,
+        8,
+        vec![
+            Admission::new("APP/ROOT".into(), "own-mixed-root".into(), registry).unwrap(),
+            Admission::new(
+                "APP/STEP".into(),
+                c.profile.imports[0].object_id.clone(),
+                rust,
+            )
+            .unwrap(),
+        ],
+    )
+    .unwrap();
+    let o = f.owner(0);
+    let (driver, trace) = ed::Synthetic::new();
+    let mut sql = Session::new(driver);
+    let mut caller = h.borrow(&o, &mut sql).unwrap();
+    caller.session().transaction(Transaction::Begin).unwrap();
+    let mut out = [165; 1024];
+    let n = caller
+        .invoke(
+            &h.roots()[0],
+            "RUN",
+            &["0", "0.00", "*OFF", "before  "],
+            limits(),
+            &mut out,
+            None,
+        )
+        .unwrap();
+    let reply: Reply = serde_json::from_slice(&out[..n]).unwrap();
+    assert_eq!(reply.values, vec![(1, "37.00".into()), (2, "*ON".into())]);
+    assert_eq!(reply.result.as_deref(), Some("1"));
+    assert!(out[n..].iter().all(|b| *b == 165));
+    assert_eq!(
+        caller.session().transaction_state(),
+        TransactionState::Active
+    );
+    let n = caller
+        .invoke(&h.roots()[0], "COUNT", &[], limits(), &mut out, None)
+        .unwrap();
+    let reply: Reply = serde_json::from_slice(&out[..n]).unwrap();
+    assert_eq!(reply.result.as_deref(), Some("1"));
+    for state in caller.close().unwrap() {
+        state.dispose().unwrap();
+    }
+    assert_eq!(ed::event_count(&trace), 2); // BEGIN + one synthetic SQL, no cleanup.
+    assert!(built.image.process_resident());
+    built.image.close().unwrap();
+    rt.close().unwrap();
+    assert_eq!(unsafe { cob_is_initialized() }, 0);
+}
