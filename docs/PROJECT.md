@@ -1,3 +1,36 @@
+## D07EJ — RPG nativo estático con recursos del perfil3 (25/10/2026)
+
+Implementados adaptador tipado RPG-FREE1→imports Rust→misma Session SQL sintética/
+Exchange DSPF y productor/empaquetado de objeto nativo. El frontend existente
+emite cuerpos de procedimiento Rust que Rustc compila y se ejecutan enlazados en
+el host de tests; no intérprete de AST ni wrapper C presentado como RPG.
+La misma fuente produce un ET_REL real con Config, firmas/modos y hashes fijados.
+**Ese objeto empaquetado no se cargó/ejecutó ni tiene entrada C ABI3**: su imagen,
+thunk y loader siguen pendientes. [Contrato y faltantes de host](architecture/D07EJ-rpg-resource-adapter.md).
+
+**PASS:**31 pruebas distintas/8 nuevas, Clippy estricto con feature, formato
+focalizado y compilación TUI. Casos nuevos: CF/CA/cancelación, packed18 exacto,
+indicador/CONST/REFERENCE, jobs/versiones/reclaim, referencia obsoleta, tipos/
+scopes/budget, A3 tardío y SQL incierto sin salida parcial/replay. El fallo inicial
+identificó selección ambigua del rlib y una comparación de firmas incompleta;
+se corrigió con compiler-artifact de Cargo y contraste completo fuente↔Config
+antes del compilador. ABI2 válido conserva representación; perfil2 vacío junto a
+descriptor2 se rechaza explícitamente. No se cuentan repeticiones ni emisión de
+fuente/compilaciones como pruebas extra. Formato global sigue no aprobado.
+
+**COBOL ABI3 NOT_RUN y sin implementar aquí:**cobc GnuCOBOL3.2.0 existente responde
+--version, sin instalar nada; no hubo compilación ni ejecución de programa COBOL.
+Faltan host/frames/copybooks, shims y lifecycle libcob propios del perfil3; no se
+atribuyen a C o RPG. Para el host instalado del perfil3 falta código JobSession↔
+Scope/puerto SQL, provisión/configuración Registry/manifiestos y registro/carga de
+objetos, además del transporte terminal↔job; la lista distingue esto de pruebas.
+
+**No ejecutado:**runtime instalado, Worker/CALL, espera humana, F09/equivalentes,
+Db2 real, ISO/full/ARM64/musl/XML y TUI completo. Sólo roots/objetos/xattrs y drivers
+sintéticos, sin red/credenciales/cuentas/políticas del host. Cinco archivos F09,
+ajenos, cadena y reserva256MiB preservados. SLS/TIMI excluidos, Code for IBM i/
+TN5250 futuros; Db2 separado sin nuevas consultas/SDK/términos. Respaldo incremental.
+
 ## D07EI — loader C ABI3 ejecutado en proceso (25/10/2026)
 
 Implementados Approval explícito de fuente propia, mapping y asociación de

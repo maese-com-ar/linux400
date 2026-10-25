@@ -2,6 +2,7 @@
 //! No automatic loader, object publication or installed program entry.
 pub mod borrowed;
 pub mod directory;
+pub mod resources;
 use super::*;
 use l400_rpg_frontend::{
     ExecutionLimits,

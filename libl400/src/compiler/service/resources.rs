@@ -6,6 +6,7 @@ use std::io::Write as _;
 mod elf;
 #[path = "resources/image.rs"]
 pub mod native_image;
+pub mod rpg;
 const MAGIC: &[u8] = b"L400CRPKG1";
 const MAX_SOURCE: usize = 65536;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

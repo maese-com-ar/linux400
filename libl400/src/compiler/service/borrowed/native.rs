@@ -110,20 +110,38 @@ impl Tables {
         }
     }
     pub fn signatures(&self, p: &Plan) -> io::Result<(Vec<Signature>, Vec<Signature>)> {
-        if self.passing.len() != p.descriptor.exports.len()
-            || self.import_passing.len() != p.profile.imports.len()
+        let (exports, imports) = self.resolve(&p.descriptor, &p.profile)?;
+        rpg::borrowed::validate_tables(&p.descriptor, &p.profile, &exports, &imports)
+            .map_err(invalid)?;
+        Ok((exports, imports))
+    }
+    /// Explicit profile3 path; never relax/relabel the ABI2 validator above.
+    pub fn resource_signatures(
+        &self,
+        d: &Descriptor,
+        p: &Profile,
+    ) -> io::Result<(Vec<Signature>, Vec<Signature>)> {
+        let (exports, imports) = self.resolve(d, p)?;
+        rpg::resources::validate_tables(d, p, &exports, &imports).map_err(invalid)?;
+        Ok((exports, imports))
+    }
+    fn resolve(
+        &self,
+        descriptor: &Descriptor,
+        profile: &Profile,
+    ) -> io::Result<(Vec<Signature>, Vec<Signature>)> {
+        if self.passing.len() != descriptor.exports.len()
+            || self.import_passing.len() != profile.imports.len()
         {
             return Err(invalid("Native borrowed ordered table lengths"));
         }
-        let exports = p
-            .descriptor
+        let exports = descriptor
             .exports
             .iter()
             .zip(&self.passing)
             .map(|(e, m)| signature(e, m))
             .collect::<io::Result<Vec<_>>>()?;
-        let imports = p
-            .profile
+        let imports = profile
             .imports
             .iter()
             .zip(&self.import_passing)
@@ -133,8 +151,6 @@ impl Tables {
                 signature(&e, m)
             })
             .collect::<io::Result<Vec<_>>>()?;
-        rpg::borrowed::validate_tables(&p.descriptor, &p.profile, &exports, &imports)
-            .map_err(invalid)?;
         Ok((exports, imports))
     }
 }

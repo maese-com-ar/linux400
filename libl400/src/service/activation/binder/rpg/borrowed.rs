@@ -34,6 +34,8 @@ pub(crate) fn validate_tables(
     descriptor.validate()?;
     profile.bytes()?;
     if descriptor.descriptor_version != 2
+        || profile.profile_version != 1
+        || profile.context != imports::CONTEXT
         || signatures.len() != descriptor.exports.len()
         || imports.len() != profile.imports.len()
         || signatures
@@ -127,10 +129,10 @@ pub(in crate::service::activation::binder) fn invoke_with<G>(
     }
     Ok(transfer.result)
 }
-struct Bridge<'a, 'b, 'g, G> {
-    context: &'a mut Context<'b, 'g, G>,
-    signatures: &'a [Signature],
-    profile: &'a Profile,
+pub(super) struct Bridge<'a, 'b, 'g, G> {
+    pub(super) context: &'a mut Context<'b, 'g, G>,
+    pub(super) signatures: &'a [Signature],
+    pub(super) profile: &'a Profile,
 }
 fn error(site: Site, message: impl ToString) -> Diagnostic {
     Diagnostic {
