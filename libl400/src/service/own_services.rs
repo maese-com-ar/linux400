@@ -1,0 +1,406 @@
+//! Explicit own reviewed provider and the local context used by the real service
+//! request entry. No file/config/client input constructs native Approval.
+pub use super::activation::binder::imports::resources::host::admission::Candidate as ReviewedService;
+use super::activation::{
+    Error,
+    binder::{
+        Reply,
+        imports::{
+            Import, Limits, Profile,
+            resources::{
+                self,
+                host::{
+                    admission::{Active, Provisioner},
+                    lifecycle::Completed,
+                },
+                mixed,
+            },
+        },
+    },
+};
+use super::{Session, invalid};
+use serde::{Deserialize, Serialize};
+use std::{
+    io,
+    sync::{Arc, RwLock},
+};
+mod commands;
+pub(super) use commands::command;
+
+/// Trusted embedding supplies opaque, already reviewed code. Not Deserialize,
+/// no path search and no "reviewed" flag. Configuring is not admitting/executing.
+pub struct ReviewedServices {
+    candidates: Vec<ReviewedService>,
+}
+impl ReviewedServices {
+    pub fn new(candidates: Vec<ReviewedService>) -> Result<Self, Error> {
+        if candidates.is_empty() || candidates.len() > 8 {
+            return Err(Error::Capacity);
+        }
+        Ok(Self { candidates })
+    }
+    pub(super) fn bind(self, root: &std::path::Path) -> io::Result<Arc<Provisioner>> {
+        use std::os::unix::fs::MetadataExt;
+        let m = std::fs::symlink_metadata(root)?;
+        if !m.is_dir() || m.file_type().is_symlink() {
+            return Err(invalid("Own provider requires canonical service root"));
+        }
+        Provisioner::for_root(root.into(), (m.dev(), m.ino()), self.candidates)
+            .map(Arc::new)
+            .map_err(invalid)
+    }
+}
+const MAGIC: &[u8] = b"L400RESOURCEPGM3\n";
+pub(super) const ATTRIBUTE: &str = "RSPGM3";
+pub(super) const SERVICE_ATTRIBUTE: &str = "SRVRES3";
+/// Local native-service application entry, not a general IBM *PGM/ILE or ELF.
+/// Data pins cannot approve code. Execution retains the caller job/SQL context.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Program {
+    pub program_version: u32,
+    pub root: Import,
+    pub work: u64,
+    pub calls: u32,
+    pub depth: usize,
+}
+impl Program {
+    pub fn bytes(&self) -> Result<Vec<u8>, Error> {
+        if self.program_version != 1
+            || self.root.alias != "ROOT"
+            || !(1..=1_000_000).contains(&self.work)
+            || !(1..=4096).contains(&self.calls)
+            || !(1..=8).contains(&self.depth)
+        {
+            return Err(Error::Invalid("Resource application version/budget"));
+        }
+        Profile {
+            profile_version: 2,
+            context: resources::CONTEXT.into(),
+            imports: vec![self.root.clone()],
+        }
+        .bytes()?;
+        let mut b = MAGIC.to_vec();
+        b.extend(
+            serde_json::to_vec(self)
+                .map_err(|_| Error::Invalid("Resource application encoding"))?,
+        );
+        if b.len() > 65536 {
+            return Err(Error::Capacity);
+        }
+        Ok(b)
+    }
+    pub fn decode(b: &[u8]) -> Result<Self, Error> {
+        if b.len() > 65536 || !b.starts_with(MAGIC) {
+            return Err(Error::Invalid("Explicit resource3 program format required"));
+        }
+        let p: Self = serde_json::from_slice(&b[MAGIC.len()..])
+            .map_err(|_| Error::Invalid("Resource application schema"))?;
+        if p.bytes()? != b {
+            return Err(Error::Invalid("Canonical resource application required"));
+        }
+        Ok(p)
+    }
+    pub(super) fn from_service(
+        reference: String,
+        object_id: String,
+        bytes: &[u8],
+        export: &str,
+    ) -> Result<Self, Error> {
+        let m = mixed::Manifest::decode(bytes)?;
+        let e = m
+            .descriptor
+            .exports
+            .iter()
+            .find(|e| e.name == export)
+            .cloned()
+            .ok_or(Error::Invalid("Export not in resource3 descriptor"))?;
+        let p = Self {
+            program_version: 1,
+            root: Import {
+                alias: "ROOT".into(),
+                service: reference,
+                object_id,
+                artifact_sha256: crate::spool::digest(bytes),
+                export: e,
+            },
+            work: 1_000_000,
+            calls: 4096,
+            depth: 8,
+        };
+        p.bytes()?;
+        Ok(p)
+    }
+}
+/// Lives on the connection/worker thread, not in Send Session or its snapshots.
+/// Explicit close at the actual job boundary. No callbacks or SQL from Drop.
+#[derive(Default)]
+pub(super) struct Job {
+    active: Option<Active>,
+    provider: Option<Arc<Provisioner>>,
+    failed: bool,
+}
+impl Job {
+    pub(super) fn bound(&self) -> bool {
+        self.active.is_some() || self.failed
+    }
+    pub(super) fn invoke(
+        &mut self,
+        session: &mut Session,
+        program: &Program,
+        values: &[String],
+        catalog: Arc<RwLock<()>>,
+    ) -> io::Result<String> {
+        program.bytes().map_err(invalid)?;
+        native_identity(session)?;
+        if self.failed {
+            return Err(invalid("Resource job unusable; no recreation"));
+        }
+        let provider = session
+            .own_services
+            .clone()
+            .ok_or_else(|| invalid("No explicitly reviewed own provider configured"))?;
+        if !provider.contains(&program.root.service) {
+            return Err(invalid(
+                "Program has no reviewed own service; no legacy fallback",
+            ));
+        }
+        if self
+            .provider
+            .as_ref()
+            .is_some_and(|p| !Arc::ptr_eq(p, &provider))
+        {
+            return Err(invalid("Resource job provider changed; no adoption"));
+        }
+        provider.check_pin(&program.root).map_err(invalid)?;
+        if self.active.is_none() {
+            self.active = Some(
+                provider
+                    .start(session, &program.root.service, catalog.clone())
+                    .map_err(|e| invalid(format!("{}; teardown {:?}", e.error, e.teardown)))?,
+            );
+        }
+        self.provider = Some(provider);
+        let refs: Vec<_> = values.iter().map(String::as_str).collect();
+        let value = self.active.as_mut().unwrap().enter(session, |v| {
+            if !Arc::ptr_eq(v.catalog(), &catalog) {
+                return Err(Error::OwnerChanged);
+            }
+            let (index, _) = v
+                .roots()
+                .iter()
+                .enumerate()
+                .find(|(_, r)| {
+                    r.reference() == program.root.service
+                        && r.object_id() == program.root.object_id
+                        && r.digest() == program.root.artifact_sha256
+                })
+                .ok_or(Error::VersionChanged)?;
+            let mut out = vec![0u8; super::activation::MAX_COPY_OUT];
+            let n = v.invoke(
+                index,
+                &program.root.export.name,
+                &refs,
+                Limits {
+                    work: program.work,
+                    calls: program.calls,
+                    depth: program.depth,
+                },
+                &mut out,
+                None,
+            )?;
+            let reply: Reply = serde_json::from_slice(&out[..n])
+                .map_err(|_| Error::Invalid("Resource reply schema"))?;
+            serde_json::to_string(&reply).map_err(|_| Error::Invalid("Resource reply encoding"))
+        });
+        native_identity(session)?;
+        value.map_err(invalid)
+    }
+    pub(super) fn finish(&mut self) -> Option<Completed<()>> {
+        self.failed = true;
+        self.active.take().map(|a| a.complete(Ok(())))
+    }
+}
+/// In-process native code must not silently inherit another principal's OS
+/// credentials. No setuid/setgid/initgroups, privilege adoption or host change.
+/// Native review remains responsible for ambient process capabilities and code;
+/// matching these credentials is not a sandbox or a memory-safety proof.
+pub(super) fn native_identity(session: &Session) -> io::Result<()> {
+    let (mut ruid, mut euid, mut suid) = (0, 0, 0);
+    let (mut rgid, mut egid, mut sgid) = (0, 0, 0);
+    // SAFETY: valid initialized output pointers, read-only credential queries.
+    if unsafe { libc::getresuid(&mut ruid, &mut euid, &mut suid) } != 0
+        || unsafe { libc::getresgid(&mut rgid, &mut egid, &mut sgid) } != 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    if [ruid, euid, suid].iter().any(|u| *u != session.peer.uid)
+        || [rgid, egid, sgid].iter().any(|g| *g != session.peer.gid)
+    {
+        return Err(invalid(
+            "Own in-process native entry requires matching real/effective/saved caller credentials; no adoption",
+        ));
+    }
+    // SAFETY: size0 probes only; second call is bounded by allocated gid_t slots.
+    let n = unsafe { libc::getgroups(0, std::ptr::null_mut()) };
+    if !(0..=65536).contains(&n) {
+        return Err(invalid(
+            "Native process group inventory unavailable/bounded",
+        ));
+    }
+    let mut groups = vec![0; n as usize];
+    if unsafe { libc::getgroups(n, groups.as_mut_ptr()) } != n {
+        return Err(invalid("Native process groups changed/unavailable"));
+    }
+    groups.push(egid);
+    groups.sort_unstable();
+    groups.dedup();
+    let mut expected = session.context.identity.group_ids.clone();
+    expected.push(session.peer.gid);
+    expected.sort_unstable();
+    expected.dedup();
+    if groups != expected {
+        return Err(invalid(
+            "Own native caller/process supplementary groups differ; no adoption",
+        ));
+    }
+    Ok(())
+}
+/// Active facade must remain the sole SQL/transaction owner. Metadata-only
+/// queries and admission epochs are safe; publication may query the data engine.
+pub(super) fn allowed_while_bound(request: &super::Request) -> bool {
+    match request.command.trim().to_ascii_uppercase().as_str() {
+        "CALL" | "DSPSRVPGM" | "DSPPGM" => true,
+        "L400BNDSRV" => crate::cl::parse_fields(&request.arguments.join(" "))
+            .ok()
+            .is_some_and(|f| {
+                ["*CHECK", "*ADMIT", "*REVOKE"].contains(
+                    &f.get("ACTION")
+                        .map_or("*CHECK", String::as_str)
+                        .to_ascii_uppercase()
+                        .as_str(),
+                )
+            }),
+        _ => false,
+    }
+}
+/// Safe catalog selection before the legacy ELF path. A known resource program
+/// always returns Some(Result): unavailable/invalid must never run as an ELF.
+pub(super) struct SelectedProgram {
+    pub path: std::path::PathBuf,
+    pub object_id: String,
+    pub bytes: Vec<u8>,
+    pub program: Program,
+    pub values: Vec<String>,
+}
+pub(super) fn select(
+    session: &Session,
+    arguments: &[String],
+) -> io::Result<Option<SelectedProgram>> {
+    use std::os::unix::fs::OpenOptionsExt;
+    use xattr::FileExt;
+    let (name, lib, values) = super::call::parameters(arguments)?;
+    let path = crate::context::with_context(&session.context, || {
+        crate::object::resolve_object_path(&session.context.root, &name, lib.as_deref())
+    })
+    .map_err(invalid)?;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(&path)?;
+    if file.get_xattr(crate::object::L400_OBJATTR_ATTR)?.as_deref() != Some(ATTRIBUTE.as_bytes()) {
+        return Ok(None);
+    }
+    let bytes = super::service_program::capture(session, &path, "*PGM", ATTRIBUTE)?;
+    super::service_program::allowed(
+        session,
+        &path,
+        crate::auth::L400Authority::Use,
+        crate::auth_granular::Operation::Execute,
+    )?;
+    let p = Program::decode(&bytes).map_err(invalid)?;
+    let id = super::filesystem::object_id(&path)?;
+    let from_handle = file
+        .get_xattr(crate::object::L400_ID_ATTR)?
+        .ok_or_else(|| invalid("Resource program OBJID missing"))?;
+    if id.as_bytes() != from_handle {
+        return Err(invalid("Resource program changed during selection"));
+    }
+    Ok(Some(SelectedProgram {
+        path,
+        object_id: id,
+        bytes,
+        program: p,
+        values,
+    }))
+}
+pub(super) fn execute_call(
+    job: &mut Job,
+    session: &mut Session,
+    arguments: &[String],
+    catalog: &RwLock<()>,
+    guard: Option<&super::KernelGuard>,
+) -> Option<io::Result<String>> {
+    let selected = (|| {
+        let _read = catalog
+            .try_read()
+            .map_err(|_| invalid("Catalog busy before resource program selection"))?;
+        if let Some(g) = guard {
+            g.check()?;
+        }
+        if super::filesystem::pending(&session.context.root)? {
+            return Err(invalid("Catalog pending; resource entry not executed"));
+        }
+        select(session, arguments)
+    })();
+    let selected = match selected {
+        Ok(None) => {
+            return if job.bound() || session.resource_job.is_some() {
+                Some(Err(invalid(
+                    "Resource job cannot enter legacy ELF/second SQL context",
+                )))
+            } else {
+                None
+            };
+        }
+        Err(e) => return Some(Err(e)),
+        Ok(Some(s)) => s,
+    };
+    Some((|| {
+        let SelectedProgram {
+            path,
+            object_id: id,
+            bytes,
+            program: p,
+            values,
+        } = selected;
+        let shared = session
+            .writer_catalog
+            .clone()
+            .ok_or_else(|| invalid("Resource entry requires actual job catalog Arc"))?;
+        if !std::ptr::eq(catalog, shared.as_ref()) {
+            return Err(invalid("Resource entry catalog mismatch"));
+        }
+        super::command_catalog::authorize_compiled(session, "CALL")?;
+        super::batch::definitions::verify(session)?;
+        if let Some(binding) = &session.batch_binding {
+            super::batch::verify_binding(session, binding)?;
+        }
+        let result = job.invoke(session, &p, &values, shared)?;
+        let _read = catalog
+            .try_read()
+            .map_err(|_| invalid("Catalog busy at resource program acceptance"))?;
+        if super::service_program::capture(session, &path, "*PGM", ATTRIBUTE)? != bytes
+            || super::filesystem::object_id(&path)? != id
+        {
+            return Err(invalid("Resource program replaced before acceptance"));
+        }
+        super::service_program::allowed(
+            session,
+            &path,
+            crate::auth::L400Authority::Use,
+            crate::auth_granular::Operation::Execute,
+        )?;
+        Ok(result)
+    })())
+}

@@ -19,6 +19,7 @@ fn invalid(e: impl std::fmt::Display) -> io::Error {
 pub(super) enum Construction {
     Package(Box<Package>),
     Image(Box<binding::Binding>),
+    Resource(Box<super::activation::binder::imports::resources::mixed::Manifest>),
 }
 impl Construction {
     pub(super) fn decode(attribute: &str, bytes: &[u8]) -> io::Result<Self> {
@@ -27,18 +28,29 @@ impl Construction {
             binding::ATTRIBUTE => binding::Binding::decode(bytes)
                 .map(Box::new)
                 .map(Self::Image),
-            _ => Err(invalid("Explicit SRVPKG or SRVIMG attribute required")),
+            super::own_services::SERVICE_ATTRIBUTE => {
+                super::activation::binder::imports::resources::mixed::Manifest::decode(bytes)
+                    .map(Box::new)
+                    .map(Self::Resource)
+                    .map_err(invalid)
+            }
+            _ => Err(invalid(
+                "Explicit SRVPKG, SRVIMG or SRVRES3 attribute required",
+            )),
         }
     }
-    pub(super) fn package(&self) -> &Package {
+    pub(super) fn package(&self) -> io::Result<&Package> {
         match self {
-            Self::Package(p) => p,
-            Self::Image(i) => i.package(),
+            Self::Package(p) => Ok(p),
+            Self::Image(i) => Ok(i.package()),
+            Self::Resource(_) => Err(invalid(
+                "Resource3 construction is not ABI2; explicit resource context required",
+            )),
         }
     }
     fn image_sha256(&self) -> Option<String> {
         match self {
-            Self::Package(_) => None,
+            Self::Package(_) | Self::Resource(_) => None,
             Self::Image(i) => Some(i.receipt().image_sha256.clone()),
         }
     }
@@ -119,6 +131,7 @@ impl Reader<'_> {
         let attribute = match file.get_xattr(object::L400_OBJATTR_ATTR)?.as_deref() {
             Some(b"SRVPKG") => ATTRIBUTE,
             Some(b"SRVIMG") => binding::ATTRIBUTE,
+            Some(b"SRVRES3") => super::own_services::SERVICE_ATTRIBUTE,
             _ => return Err(invalid("Explicit SRVPKG or SRVIMG catalog object required")),
         };
         // capture revalidates the selected attribute, file and namespace identity.
@@ -244,7 +257,7 @@ pub(super) fn execute(
     let keys: &[&str] = match command {
         "CRTSRVPGM" => &["SRVPGM", "FROMFILE", "TEXT"],
         "DSPSRVPGM" => &["SRVPGM"],
-        _ => &["SRVPGM", "CONTRACT"],
+        _ => &["SRVPGM", "CONTRACT", "ACTION", "PGM", "EXPORT"],
     };
     if fields.keys().any(|k| !keys.contains(&k.as_str())) {
         return Err(invalid("Unsupported local service parameter"));
@@ -256,12 +269,16 @@ pub(super) fn execute(
             .ok_or_else(|| invalid(format!("{key} required")))
     };
     let destination = path(session, required("SRVPGM")?)?;
-    let _write = if command == "CRTSRVPGM" {
+    let publish_program = command == "L400BNDSRV"
+        && fields
+            .get("ACTION")
+            .is_some_and(|s| s.eq_ignore_ascii_case("*PGM"));
+    let _write = if command == "CRTSRVPGM" || publish_program {
         Some(catalog.try_write().map_err(|_| invalid("Catalog busy"))?)
     } else {
         None
     };
-    let _read = if command != "CRTSRVPGM" {
+    let _read = if command != "CRTSRVPGM" && !publish_program {
         Some(catalog.try_read().map_err(|_| invalid("Catalog busy"))?)
     } else {
         None
@@ -279,7 +296,27 @@ pub(super) fn execute(
     } else {
         capture_construction(session, &destination, "*SRVPGM")?
     };
-    let package = construction.package();
+    if let Construction::Resource(manifest) = &construction {
+        return super::own_services::command(
+            session,
+            command,
+            &fields,
+            &destination,
+            &bytes,
+            manifest,
+        );
+    }
+    if fields
+        .get("ACTION")
+        .is_some_and(|s| !s.eq_ignore_ascii_case("*CHECK"))
+        || fields.contains_key("PGM")
+        || fields.contains_key("EXPORT")
+    {
+        return Err(invalid(
+            "Resource admission/application parameters require explicit SRVRES3; ABI2 unchanged",
+        ));
+    }
+    let package = construction.package()?;
     let digest = contract_digest(package.descriptor())?;
     if command == "L400BNDSRV" {
         if *required("CONTRACT")? != digest {

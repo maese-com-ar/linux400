@@ -111,6 +111,54 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
     let attribute = file
         .get_xattr("user.l400.objattr")?
         .ok_or_else(|| invalid("Missing program attribute"))?;
+    if attribute == super::own_services::ATTRIBUTE.as_bytes() {
+        let bytes = super::service_program::capture(
+            session,
+            &path,
+            "*PGM",
+            super::own_services::ATTRIBUTE,
+        )?;
+        if super::filesystem::object_id(&path)?.as_bytes() != id {
+            return Err(invalid("Resource program identity changed"));
+        }
+        let p = super::own_services::Program::decode(&bytes).map_err(invalid)?;
+        return Ok(Response {
+            tables: vec![ResultTable {
+                columns: [
+                    "PGM",
+                    "OBJID",
+                    "CONTEXT",
+                    "SRVPGM",
+                    "SRVPGM_OBJID",
+                    "ARTIFACT_SHA256",
+                    "EXPORT",
+                    "SIGNATURE",
+                    "WORK",
+                    "CALLS",
+                    "DEPTH",
+                ]
+                .map(String::from)
+                .to_vec(),
+                rows: vec![vec![
+                    Some(reference),
+                    Some(String::from_utf8(id).map_err(invalid)?),
+                    Some("resource3 metadata; no live adoption".into()),
+                    Some(p.root.service),
+                    Some(p.root.object_id),
+                    Some(p.root.artifact_sha256),
+                    Some(p.root.export.name.clone()),
+                    Some(p.root.export.signature().map_err(invalid)?),
+                    Some(p.work.to_string()),
+                    Some(p.calls.to_string()),
+                    Some(p.depth.to_string()),
+                ]],
+            }],
+            ..Response::status(
+                "CPF0000",
+                "Resource application binding metadata; no native execution",
+            )
+        });
+    }
     if !matches!(attribute.as_slice(), b"C" | b"CL" | b"CBL" | b"ELF") {
         return Err(invalid("Unsupported compiled program attribute"));
     }

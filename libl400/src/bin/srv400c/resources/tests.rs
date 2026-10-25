@@ -144,3 +144,81 @@ fn resource_languages_accept_only_complete_existing_tool_options() {
         assert!(Cli::try_parse_from(image.into_iter().chain([flag])).is_err());
     }
 }
+
+#[test]
+fn catalog_image_command_exports_only_metadata_and_preserves_destinations_on_error() {
+    let root = tempfile::tempdir().unwrap();
+    let raw = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../scripts/test/fixtures/resource_cli/c.json"
+    ));
+    let Config::C(mut c) = Config::decode(raw).unwrap() else {
+        panic!("C fixture")
+    };
+    c.descriptor.target = l400::service::activation::binder::Target::current();
+    let source = root.path().join("own.c");
+    fs::write(
+        &source,
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src/compiler/service/resources/fixture.c"
+        )),
+    )
+    .unwrap();
+    let compile = root.path().join("compile");
+    let link = root.path().join("link");
+    fs::create_dir(&compile).unwrap();
+    fs::create_dir(&link).unwrap();
+    let package = service::resources::compile_c(&c, &source, &[], &compile).unwrap();
+    let bundle = service::resources::native_image::Bundle::new(
+        &package,
+        service::resources::native_image::build(&package, &link).unwrap(),
+    )
+    .unwrap();
+    let input = root.path().join("image");
+    let config = root.path().join("config");
+    let output = root.path().join("catalog");
+    fs::write(&input, bundle.bytes().unwrap()).unwrap();
+    fs::write(&config, c.bytes().unwrap()).unwrap();
+    let parse = |output: &Path| {
+        Cli::try_parse_from([
+            "resources",
+            "catalog-image",
+            "--input",
+            input.to_str().unwrap(),
+            "--config",
+            config.to_str().unwrap(),
+            "--output",
+            output.to_str().unwrap(),
+        ])
+        .unwrap()
+        .command
+    };
+    run(parse(&output)).unwrap();
+    let original = fs::read(&output).unwrap();
+    let m =
+        l400::service::activation::binder::imports::resources::mixed::Manifest::decode(&original)
+            .unwrap();
+    assert_eq!(m.descriptor, c.descriptor);
+    assert!(run(parse(&output)).is_err());
+    assert_eq!(fs::read(&output).unwrap(), original);
+    c.state.state_bytes = 8;
+    fs::write(&config, c.bytes().unwrap()).unwrap();
+    let bad = root.path().join("bad");
+    assert!(run(parse(&bad)).is_err());
+    assert!(!bad.exists());
+    assert!(
+        Cli::try_parse_from([
+            "resources",
+            "catalog-image",
+            "--input",
+            "x",
+            "--config",
+            "y",
+            "--output",
+            "z",
+            "--activate"
+        ])
+        .is_err()
+    );
+}

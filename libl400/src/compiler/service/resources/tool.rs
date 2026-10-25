@@ -110,6 +110,21 @@ impl Config {
             Self::Cobol(_) => cobol::Bundle::new(bytes, cobol::build(bytes, private)?)?.bytes(),
         }
     }
+    /// Export metadata for explicit catalog publication, never execution trust.
+    pub fn catalog_image(&self, bytes: &[u8]) -> io::Result<Vec<u8>> {
+        match self {
+            Self::C(c) => {
+                crate::service::activation::binder::image::resources::Image::catalog_artifact(
+                    &native_image::Bundle::decode(bytes)?,
+                    c,
+                )
+                .map_err(invalid)
+            }
+            _ => Err(invalid(
+                "Managed resource publication needs reviewed resident-runtime identity/lifecycle; not inferred from C metadata",
+            )),
+        }
+    }
     pub fn inspect_image(&self, bytes: &[u8]) -> io::Result<serde_json::Value> {
         match self {
             Self::C(c) => {

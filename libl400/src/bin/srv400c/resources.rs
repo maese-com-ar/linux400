@@ -58,6 +58,15 @@ enum Command {
         #[command(flatten)]
         native: NativeTools,
     },
+    /// Emit C SRVRES3 catalog metadata only; no xattrs, admission or native load.
+    CatalogImage {
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long)]
+        config: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+    },
     /// Inspect image admission against an exact config, without resolving resources.
     InspectImage {
         #[arg(long)]
@@ -183,6 +192,28 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
             publish_new(&output, |work| {
                 let bytes = c.build_image(&bytes, work, &t)?;
                 let report = c.inspect_image(&bytes)?;
+                Ok((bytes, report))
+            })
+        }
+        Command::CatalogImage {
+            input,
+            config,
+            output,
+        } => {
+            let c = Config::read(&config)?;
+            let bundle = service::read(&input, l400::compiler::MAX_NATIVE_MODULE)?;
+            publish_new(&output, |_| {
+                let bytes = c.catalog_image(&bundle)?;
+                let manifest =
+                    l400::service::activation::binder::imports::resources::mixed::Manifest::decode(
+                        &bytes,
+                    )?;
+                use sha2::Digest;
+                let digest: String = sha2::Sha256::digest(&bytes)
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect();
+                let report = serde_json::json!({"kind":"resource-catalog-metadata","language":manifest.language,"native_abi":3,"attribute":"SRVRES3","artifact_sha256":digest,"provenance_verified":false,"image_loaded":false,"runtime_activated":false});
                 Ok((bytes, report))
             })
         }

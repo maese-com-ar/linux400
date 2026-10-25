@@ -26,7 +26,7 @@ enum Reviewed {
 /// Server-owned candidate. An opaque existing technical Approval is required for
 /// native code. Neither client requests, receipts, signatures nor fixture flags
 /// construct that value. The trusted reviewer retains all unsafe obligations.
-pub(in crate::service) struct Candidate {
+pub struct Candidate {
     reference: String,
     object_id: String,
     artifact: Vec<u8>,
@@ -34,7 +34,7 @@ pub(in crate::service) struct Candidate {
     reviewed: Reviewed,
 }
 impl Candidate {
-    pub(in crate::service) fn c(
+    pub fn c(
         reference: String,
         object_id: String,
         approval: image::Approval,
@@ -54,7 +54,7 @@ impl Candidate {
         )
     }
     /// Only already linked own Rust functions supplied by trusted host code.
-    pub(in crate::service) fn rust(
+    pub fn rust(
         reference: String,
         object_id: String,
         builder: impl Fn() -> Result<Registry<mixed::State>, Error> + Send + Sync + 'static,
@@ -100,7 +100,7 @@ impl Candidate {
             reviewed,
         })
     }
-    pub(in crate::service) fn artifact(&self) -> &[u8] {
+    pub fn artifact(&self) -> &[u8] {
         &self.artifact
     }
     fn provision(&self, private: &Path) -> Result<Registration, Error> {
@@ -152,6 +152,13 @@ impl Provisioner {
         candidates: Vec<Candidate>,
     ) -> Result<Self, Error> {
         let owner = session.resource_owner()?;
+        Self::for_root(owner.root, owner.namespace, candidates)
+    }
+    pub(in crate::service) fn for_root(
+        root: std::path::PathBuf,
+        namespace: (u64, u64),
+        candidates: Vec<Candidate>,
+    ) -> Result<Self, Error> {
         if candidates.is_empty() || candidates.len() > 8 {
             return Err(Error::Capacity);
         }
@@ -162,8 +169,8 @@ impl Provisioner {
             }
         }
         Ok(Self {
-            root: owner.root,
-            namespace: owner.namespace,
+            root,
+            namespace,
             slots: candidates
                 .into_iter()
                 .map(|candidate| Slot {
@@ -321,29 +328,100 @@ pub(in crate::service) enum Selected<R> {
     Legacy,
     Own(Box<Completed<R>>),
 }
-impl crate::service::Session {
-    /// Selection is explicit in the existing host entry API, not a new RPC/CALL
-    /// dispatcher. Unknown references remain legacy; known but inadmissible
-    /// candidates fail closed and never fall back. Initial native producer: C.
-    pub(in crate::service) fn with_selected_own_services<R>(
+/// Per-job local owner for actual request dispatch. Staging outlives explicit
+/// image retirement and is preserved on uncertain teardown, never retried in Drop.
+pub(in crate::service) struct Active {
+    running: Option<lifecycle::RunningJob>,
+    stages: Option<Vec<tempfile::TempDir>>,
+}
+impl Active {
+    pub(in crate::service) fn enter<R>(
         &mut self,
-        provider: &Provisioner,
+        session: &mut crate::service::Session,
+        body: impl FnOnce(&mut JobView<'_>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        self.running
+            .as_mut()
+            .ok_or(Error::Closed)?
+            .enter(session, body)
+    }
+    pub(in crate::service) fn complete<R>(mut self, value: Result<R, Error>) -> Completed<R> {
+        let c = self
+            .running
+            .take()
+            .expect("Active owns running job")
+            .complete(value);
+        let stages = self.stages.take().unwrap_or_default();
+        if !c.teardown.succeeded() || c.retained.is_some() {
+            for stage in stages {
+                let _ = stage.keep();
+            }
+        }
+        c
+    }
+}
+impl Drop for Active {
+    fn drop(&mut self) {
+        // Abandonment is uncertain: metadata-only quarantine, no callbacks or
+        // recursive deletion of ancestry containing retained native mappings.
+        if let Some(stages) = self.stages.take() {
+            for stage in stages {
+                let _ = stage.keep();
+            }
+        }
+    }
+}
+impl Provisioner {
+    pub(in crate::service) fn check_pin(&self, pin: &Import) -> Result<(), Error> {
+        self.application_pin(pin, &mut std::collections::BTreeSet::new())
+    }
+    fn application_pin(
+        &self,
+        pin: &Import,
+        seen: &mut std::collections::BTreeSet<usize>,
+    ) -> Result<(), Error> {
+        let i = self.index(&pin.service).ok_or(Error::Denied)?;
+        let c = &self.slots[i].candidate;
+        if c.object_id != pin.object_id
+            || crate::spool::digest(&c.artifact) != pin.artifact_sha256
+            || !c.manifest.descriptor.exports.contains(&pin.export)
+        {
+            return Err(Error::VersionChanged);
+        }
+        if !seen.insert(i) {
+            return Ok(());
+        } // Full admission resolver rejects cycles before mapping.
+        if c.manifest.requirements.display.is_some() {
+            return Err(Error::Invalid(
+                "Installed terminal resource handoff not configured",
+            ));
+        }
+        for child in &c.manifest.profile.imports {
+            self.application_pin(child, seen)?;
+        }
+        Ok(())
+    }
+    pub(in crate::service) fn contains(&self, reference: &str) -> bool {
+        self.index(reference).is_some()
+    }
+    pub(in crate::service) fn start(
+        &self,
+        session: &mut crate::service::Session,
         reference: &str,
         catalog: Arc<RwLock<()>>,
-        body: impl FnOnce(&mut JobView<'_>) -> Result<R, Error>,
-    ) -> Result<Selected<R>, StartFailure> {
+    ) -> Result<Active, StartFailure> {
         let fail = |error| StartFailure {
             error,
             teardown: Default::default(),
         };
-        let owner = provider.owner(self).map_err(fail)?;
-        let Some(root) = provider.index(reference) else {
-            return Ok(Selected::Legacy);
-        };
-        if self.resource_job.is_some() {
+        let owner = self.owner(session).map_err(fail)?;
+        let root = self
+            .index(reference)
+            .ok_or_else(|| fail(Error::Invalid("Unknown reviewed service")))?;
+        if session.resource_job.is_some() {
             return Err(fail(Error::Invalid("Job host already bound")));
         }
-        if self
+        if session
             .writer_catalog
             .as_ref()
             .is_some_and(|c| !Arc::ptr_eq(c, &catalog))
@@ -353,18 +431,17 @@ impl crate::service::Session {
         let mut nodes = vec![];
         {
             let _read = catalog.try_read().map_err(|_| fail(Error::Busy))?;
-            provider
-                .resolve(
-                    &owner,
-                    root,
-                    &mut nodes,
-                    &mut std::collections::BTreeSet::new(),
-                )
-                .map_err(fail)?;
+            self.resolve(
+                &owner,
+                root,
+                &mut nodes,
+                &mut std::collections::BTreeSet::new(),
+            )
+            .map_err(fail)?;
         }
         let pins: Vec<_> = nodes
             .iter()
-            .map(|(i, e)| (provider.slots[*i].epoch.clone(), *e))
+            .map(|(i, e)| (self.slots[*i].epoch.clone(), *e))
             .collect();
         let guard: Arc<dyn Fn() -> Result<(), Error> + Send + Sync> = Arc::new(move || {
             if pins
@@ -393,7 +470,7 @@ impl crate::service::Session {
                     ));
                 }
             };
-            match provider.slots[index].candidate.provision(stage.path()) {
+            match self.slots[index].candidate.provision(stage.path()) {
                 Ok(r) => {
                     registrations.push(r);
                     stages.push(stage);
@@ -404,23 +481,39 @@ impl crate::service::Session {
                 }
             }
         }
-        let result = self
-            .with_resource_host_guarded(registrations, catalog, Some(guard), body)
-            .map(|c| Selected::Own(Box::new(c)));
-        // Private staging ancestry remains controlled until all images were
-        // explicitly retired by the hook (or retained after failure).
-        let clean = match &result {
-            Ok(Selected::Own(c)) => c.teardown.succeeded() && c.retained.is_none(),
-            Err(e) => e.teardown.succeeded(),
-            Ok(Selected::Legacy) => true,
-        };
-        if !clean {
-            for stage in stages {
-                let _ = stage.keep();
+        match session.start_resource_host_guarded(registrations, catalog, Some(guard)) {
+            Ok(running) => Ok(Active {
+                running: Some(running),
+                stages: Some(stages),
+            }),
+            Err(e) => {
+                if !e.teardown.succeeded() {
+                    for stage in stages {
+                        let _ = stage.keep();
+                    }
+                }
+                Err(e)
             }
-        } // Retain private ancestry after uncertain teardown; never replay cleanup.
-        // On normal explicit image close, ordinary TempDir drop removes only
-        // this operation's compiler/loader staging, without foreign callbacks.
-        result
+        }
+    }
+}
+impl crate::service::Session {
+    pub(in crate::service) fn with_selected_own_services<R>(
+        &mut self,
+        provider: &Provisioner,
+        reference: &str,
+        catalog: Arc<RwLock<()>>,
+        body: impl FnOnce(&mut JobView<'_>) -> Result<R, Error>,
+    ) -> Result<Selected<R>, StartFailure> {
+        provider.owner(self).map_err(|error| StartFailure {
+            error,
+            teardown: Default::default(),
+        })?;
+        if !provider.contains(reference) {
+            return Ok(Selected::Legacy);
+        }
+        let mut active = provider.start(self, reference, catalog)?;
+        let value = active.enter(self, body);
+        Ok(Selected::Own(Box::new(active.complete(value))))
     }
 }

@@ -147,7 +147,13 @@ impl Image {
         expected: &Config,
     ) -> Result<Vec<u8>, Error> {
         Admission::check(bundle, expected, &approval.receipt)?;
-        let metadata = serde_json::to_vec(&approval.receipt)
+        Self::catalog_artifact(bundle, expected)
+    }
+    /// Canonical publication metadata only. Does not construct Approval, map an
+    /// image, initialize state, resolve resources or grant execution authority.
+    pub fn catalog_artifact(bundle: &build::Bundle, expected: &Config) -> Result<Vec<u8>, Error> {
+        Admission::check(bundle, expected, bundle.receipt())?;
+        let metadata = serde_json::to_vec(bundle.receipt())
             .map_err(|_| Error::Invalid("Resource image receipt encoding"))?;
         let mut payload = b"L400CRESOURCEIMAGE1\n".to_vec();
         payload.extend((metadata.len() as u32).to_le_bytes());

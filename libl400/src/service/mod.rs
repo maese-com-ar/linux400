@@ -14,6 +14,7 @@ use std::time::Duration;
 
 pub mod activation;
 pub mod authority;
+pub mod own_services;
 mod interactive_log;
 mod messages;
 mod peer_namespace;
@@ -24,6 +25,7 @@ struct Managers {
     messages: Arc<messages::Manager>,
     interactive_log: Arc<interactive_log::Manager>,
     shutdown: Arc<AtomicBool>,
+    own_services: Option<Arc<activation::binder::imports::resources::host::admission::Provisioner>>,
 }
 mod batch;
 mod command_catalog;
@@ -417,6 +419,7 @@ pub struct Service {
     interactive_log: Arc<interactive_log::Manager>,
     database: Option<Arc<dyn crate::data::Engine>>,
     toolchain: Option<Arc<compile::Toolchain>>,
+    own_services: Option<Arc<activation::binder::imports::resources::host::admission::Provisioner>>,
 }
 
 impl Service {
@@ -488,6 +491,7 @@ impl Service {
             interactive_log,
             database: None,
             toolchain: None,
+            own_services: None,
         })
     }
 
@@ -517,6 +521,23 @@ impl Service {
 
     pub fn with_toolchain(mut self, config: &Path) -> io::Result<Self> {
         self.toolchain = Some(Arc::new(compile::Toolchain::load(config)?));
+        Ok(self)
+    }
+
+    /// Trusted embedding must supply opaque own reviews; never load Approval
+    /// from configuration files, signatures, hashes or client requests.
+    pub fn with_reviewed_own_services(
+        mut self,
+        reviewed: own_services::ReviewedServices,
+    ) -> io::Result<Self> {
+        if self.own_services.is_some() {
+            return Err(invalid("Reviewed provider already configured"));
+        }
+        let provider = reviewed.bind(&self.root)?;
+        let batch = Arc::get_mut(&mut self.batch)
+            .ok_or_else(|| invalid("Configure own reviews before sharing service"))?;
+        batch.own_services = Some(provider.clone());
+        self.own_services = Some(provider);
         Ok(self)
     }
 
@@ -577,6 +598,7 @@ impl Service {
                         messages: self.messages.clone(),
                         interactive_log: self.interactive_log.clone(),
                         shutdown: cancellation.clone(),
+                        own_services: self.own_services.clone(),
                     };
                     let catalog_lock = catalog_lock.clone();
                     let active = active.clone();
@@ -685,6 +707,7 @@ fn reap_connections(
 }
 
 struct Session {
+    own_services: Option<Arc<activation::binder::imports::resources::host::admission::Provisioner>>,
     resource_job: Option<Arc<activation::binder::imports::resources::host::lifecycle::JobMark>>,
     job_id: String,
     context: crate::context::ExecutionContext,
@@ -718,6 +741,7 @@ impl Session {
             .ok_or_else(|| invalid("Live service connection required for continuous writer"))?
             .try_clone()?;
         Ok(Self {
+            own_services: None,
             job_id: self.job_id.clone(),
             context: self.context.clone(),
             directory: self.directory.clone(),
@@ -793,6 +817,7 @@ impl Session {
             library_list: vec!["QTEMP".into(), "QGPL".into(), "QSYS".into()],
         };
         let mut session = Self {
+            own_services: None,
             job_id,
             context,
             directory,
@@ -1419,6 +1444,7 @@ fn serve_connection(
         }
     };
     session.toolchain = toolchain;
+    session.own_services = managers.own_services;
     session.kernel_guard = kernel_guard.clone();
     session.batch = Some(managers.batch);
     session.messages = Some(managers.messages);
@@ -1430,6 +1456,7 @@ fn serve_connection(
     session.writer_channel = Some(stream.try_clone()?);
     session.writer_catalog = Some(catalog_lock.clone());
     session.writer_shutdown = Some(managers.shutdown);
+    let mut resource_job = own_services::Job::default();
     let result = (|| {
         loop {
             let request = match read_frame::<Request>(&mut stream) {
@@ -1459,11 +1486,24 @@ fn serve_connection(
                     "Service is stopping",
                 ));
             }
-            let response =
-                execute_request(&mut session, request, &catalog_lock, kernel_guard.as_ref());
+            let response = execute_request_with_resources(
+                &mut session,
+                request,
+                &catalog_lock,
+                kernel_guard.as_ref(),
+                &mut resource_job,
+            );
             write_frame(&mut stream, &response)?;
         }
     })();
+    let teardown = resource_job.finish();
+    let result = match teardown {
+        Some(c) if !c.teardown.succeeded() => Err(invalid(format!(
+            "Resource job teardown failed, no replay: {:?}",
+            c.teardown
+        ))),
+        _ => result,
+    };
     session.interactive_log.as_ref().unwrap().finish(
         &session,
         result.is_ok() && !session.interactive_history_failed,
@@ -1546,6 +1586,31 @@ fn execute_request(
     catalog_lock: &std::sync::RwLock<()>,
     kernel_guard: Option<&KernelGuard>,
 ) -> Response {
+    let mut resources = own_services::Job::default();
+    let mut response = execute_request_with_resources(
+        session,
+        request,
+        catalog_lock,
+        kernel_guard,
+        &mut resources,
+    );
+    if let Some(c) = resources.finish()
+        && !c.teardown.succeeded()
+    {
+        response = Response::status(
+            "CPF9898",
+            format!("Resource teardown failed, no replay: {:?}", c.teardown),
+        );
+    }
+    response
+}
+fn execute_request_with_resources(
+    session: &mut Session,
+    request: Request,
+    catalog_lock: &std::sync::RwLock<()>,
+    kernel_guard: Option<&KernelGuard>,
+    resources: &mut own_services::Job,
+) -> Response {
     if session.interactive_history_failed {
         return Response::status(
             "CPF9898",
@@ -1587,7 +1652,7 @@ fn execute_request(
             );
         }
     };
-    let response = execute_request_inner(session, request, catalog_lock, kernel_guard);
+    let response = execute_request_inner(session, request, catalog_lock, kernel_guard, resources);
     if let Some(owner) = owner
         && let Err(error) = owner.command_event(session, label, intent, Some(&response))
     {
@@ -1615,6 +1680,7 @@ fn execute_request_inner(
     request: Request,
     catalog_lock: &std::sync::RwLock<()>,
     kernel_guard: Option<&KernelGuard>,
+    resources: &mut own_services::Job,
 ) -> Response {
     if request.version != PROTOCOL_VERSION {
         return Response::status("CPF9898", "Unsupported protocol version");
@@ -1623,6 +1689,16 @@ fn execute_request_inner(
         return Response::status("CPF9898", "Execution cancelled");
     }
     let command = request.command.trim().to_ascii_uppercase();
+    // Parked SQL owns its cursor/generation context. Do not allow other command
+    // paths to mutate that physical session outside its single resource facade.
+    if (resources.bound() || session.resource_job.is_some())
+        && !own_services::allowed_while_bound(&request)
+    {
+        return Response::status(
+            "CPF0001",
+            "Active resource application accepts its CALL, metadata inspection and admission; other SQL/context/publication paths are not integrated",
+        );
+    }
     if data_queue_wait::handles(&request) {
         return data_queue_wait::execute(session, &request, catalog_lock, kernel_guard);
     }
@@ -1782,7 +1858,14 @@ fn execute_request_inner(
         };
     }
     if request.command.trim().eq_ignore_ascii_case("CALL") {
-        let result = call::execute(session, &request.arguments, catalog_lock, kernel_guard);
+        let result = own_services::execute_call(
+            resources,
+            session,
+            &request.arguments,
+            catalog_lock,
+            kernel_guard,
+        )
+        .unwrap_or_else(|| call::execute(session, &request.arguments, catalog_lock, kernel_guard));
         return Response {
             session: Some(session.info()),
             ..match result {

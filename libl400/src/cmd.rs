@@ -3226,7 +3226,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "CRTSRVPGM",
-        text: "Create local service from SRVPKG or SRVIMG binding data; no replacement or loader",
+        text: "Create local service from SRVPKG, SRVIMG or SRVRES3 data; no replacement or approval",
         authority: "CMD USE + library CHANGE + package USE",
         parameters: &[
             CommandParameter {
@@ -3240,7 +3240,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
                 name: "FROMFILE",
                 type_: "QUAL",
                 required: true,
-                values: "authorized *FILE/SRVPKG construction or *FILE/SRVIMG image binding",
+                values: "authorized *FILE/SRVPKG, SRVIMG or SRVRES3; metadata only",
                 default: "",
             },
             CommandParameter {
@@ -3266,8 +3266,8 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "L400BNDSRV",
-        text: "Validate pinned local service link plan; no native activation or runtime adoption",
-        authority: "CMD USE + library USE + service USE/EXECUTE",
+        text: "Validate service plan or explicitly admit/revoke reviewed resource3 services or bind application metadata",
+        authority: "CMD USE + service USE/EXECUTE; ADMIT/REVOKE also ALL/Admin; PGM target library CHANGE/Add",
         parameters: &[
             CommandParameter {
                 name: "SRVPGM",
@@ -3288,6 +3288,27 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
                 type_: "CHAR",
                 required: true,
                 values: "exact SHA256 of full Descriptor or directory manifest; selects exactly one SRVPGM/BNDDIR",
+                default: "",
+            },
+            CommandParameter {
+                name: "ACTION",
+                type_: "CHAR",
+                required: false,
+                values: "*CHECK *ADMIT *REVOKE *PGM (SRVRES3 only except CHECK)",
+                default: "*CHECK",
+            },
+            CommandParameter {
+                name: "PGM",
+                type_: "QUAL",
+                required: false,
+                values: "new explicit permanent LIB/NAME for ACTION(*PGM)",
+                default: "",
+            },
+            CommandParameter {
+                name: "EXPORT",
+                type_: "CHAR",
+                required: false,
+                values: "exact resource3 export for ACTION(*PGM)",
                 default: "",
             },
         ],

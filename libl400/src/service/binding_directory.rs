@@ -132,7 +132,7 @@ fn service(session: &Session, reference: &str) -> io::Result<Entry> {
         reference: reference.into(),
         object_id,
         artifact_sha256: crate::spool::digest(&bytes),
-        contract_sha256: contract_digest(construction.package().descriptor())?,
+        contract_sha256: contract_digest(construction.package()?.descriptor())?,
     })
 }
 pub(super) fn inspect(session: &Session, name: &str, live: bool) -> io::Result<Manifest> {

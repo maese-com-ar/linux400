@@ -167,7 +167,7 @@ impl<'a, S> DirectoryImports<'a, S> {
             let (attribute, bytes, construction) = reader.capture_construction(&path, "*SRVPGM")?;
             if crate::service::filesystem::object_id(&path)? != entry.object_id
                 || crate::spool::digest(&bytes) != entry.artifact_sha256
-                || crate::compiler::service::contract_digest(construction.package().descriptor())?
+                || crate::compiler::service::contract_digest(construction.package()?.descriptor())?
                     != entry.contract_sha256
             {
                 return Err(Error::VersionChanged);
@@ -175,7 +175,7 @@ impl<'a, S> DirectoryImports<'a, S> {
             sources.push(Source {
                 entry: entry.clone(),
                 attribute,
-                descriptor: construction.package().descriptor().clone(),
+                descriptor: construction.package()?.descriptor().clone(),
             });
         }
         let pin = CatalogPin {

@@ -317,6 +317,8 @@ type WorkerServices = (
 );
 
 pub(super) struct Manager {
+    pub(super) own_services:
+        Option<Arc<super::activation::binder::imports::resources::host::admission::Provisioner>>,
     store: Arc<Mutex<Scheduler>>,
     pools: Mutex<Option<crate::scheduler::pools::FileBackend>>,
     controls: Mutex<BTreeMap<u64, Arc<Control>>>,
@@ -406,6 +408,7 @@ impl Manager {
             controls: Mutex::new(BTreeMap::new()),
             workers: Mutex::new(Vec::new()),
             worker_failed: AtomicBool::new(false),
+            own_services: None,
             cursor_turn: AtomicU64::new(0),
             host_execution_seconds: crate::scheduler::execution::DEFAULT_SECONDS,
             logs: Mutex::new(()),
@@ -1521,6 +1524,8 @@ impl Manager {
                                     Some(job.host_execution_seconds);
                                 session.batch_binding = job.binding.clone();
                                 session.toolchain = toolchain;
+                                session.own_services = owner.own_services.clone();
+                                session.writer_catalog = Some(catalog.clone());
                                 session.batch = Some(owner.clone());
                                 session.messages = messages;
                                 session.control = Some(control.clone());

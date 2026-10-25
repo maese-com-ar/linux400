@@ -188,6 +188,13 @@ impl JobContext {
         if self.finished || self.mark.terminal.load(Ordering::Acquire) {
             return Err(Error::Closed);
         }
+        if session
+            .writer_catalog
+            .as_ref()
+            .is_some_and(|c| !Arc::ptr_eq(c, &self.host.catalog))
+        {
+            return Err(Error::OwnerChanged);
+        }
         if !session
             .resource_job
             .as_ref()
@@ -292,6 +299,38 @@ impl JobView<'_> {
         })
     }
 }
+/// Connection-thread owner. Explicitly retained between requests; never stored
+/// in Send Session/snapshots or thread-local globals. Drop performs no callbacks.
+pub(in crate::service) struct RunningJob(JobContext);
+impl RunningJob {
+    pub(in crate::service) fn enter<R>(
+        &mut self,
+        session: &mut crate::service::Session,
+        body: impl FnOnce(&mut JobView<'_>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        self.0.verify(session)?;
+        body(&mut JobView {
+            session,
+            context: &mut self.0,
+        })
+    }
+    pub(in crate::service) fn complete<R>(mut self, value: Result<R, Error>) -> Completed<R> {
+        let teardown = self.0.finish();
+        if !teardown.succeeded() {
+            self.0.sql.poison();
+        }
+        let retained = if teardown.succeeded() {
+            None
+        } else {
+            Some(Retained(self.0))
+        };
+        Completed {
+            value,
+            teardown,
+            retained,
+        }
+    }
+}
 impl crate::service::Session {
     pub(in crate::service) fn resource_owner(&self) -> Result<Owner, Error> {
         Owner::from_authenticated_parts(
@@ -319,6 +358,16 @@ impl crate::service::Session {
         guard: Option<Arc<dyn Fn() -> Result<(), Error> + Send + Sync>>,
         body: impl FnOnce(&mut JobView<'_>) -> Result<R, Error>,
     ) -> Result<Completed<R>, StartFailure> {
+        let mut running = self.start_resource_host_guarded(registrations, catalog, guard)?;
+        let value = running.enter(self, body);
+        Ok(running.complete(value))
+    }
+    pub(in crate::service) fn start_resource_host_guarded(
+        &mut self,
+        registrations: Vec<Registration>,
+        catalog: Arc<RwLock<()>>,
+        guard: Option<Arc<dyn Fn() -> Result<(), Error> + Send + Sync>>,
+    ) -> Result<RunningJob, StartFailure> {
         let mut codes = vec![];
         let mut candidates = vec![];
         for r in registrations {
@@ -389,7 +438,7 @@ impl crate::service::Session {
             terminal: AtomicBool::new(false),
         });
         self.resource_job = Some(mark.clone());
-        let mut context = JobContext {
+        Ok(RunningJob(JobContext {
             host,
             job,
             owner,
@@ -397,24 +446,6 @@ impl crate::service::Session {
             codes,
             mark,
             finished: false,
-        };
-        let value = body(&mut JobView {
-            session: self,
-            context: &mut context,
-        });
-        let teardown = context.finish();
-        if !teardown.succeeded() {
-            context.sql.poison();
-        }
-        let retained = if teardown.succeeded() {
-            None
-        } else {
-            Some(Retained(context))
-        };
-        Ok(Completed {
-            value,
-            teardown,
-            retained,
-        })
+        }))
     }
 }

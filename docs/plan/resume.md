@@ -1,3 +1,48 @@
+## D07EQ — entrada real y publicación resource3 conectadas (25/10/2026)
+
+Service::with_reviewed_own_services conecta candidatos propios opacos al root,
+serve_connection y worker batch. La rama CALL real selecciona *PGM/RSPGM3 antes
+del ELF legacy y conserva un contexto local al job entre solicitudes: misma
+residencia, estado nativo y facade SQL/cursores. Cierre explícito al terminar,
+A3/E2 y ABI2 intactos, sin replay, callbacks ni limpieza SQL desde Drop. Otras
+rutas SQL/contexto quedan rechazadas mientras son incompatibles con esa facade.
+No entradas no confiables que emitan Approval ni dispatcher paralelo sin historia.
+[Contrato, rutas concretas y límites](../architecture/D07EQ-installed-own-resource-entry.md).
+
+La metadata SRVRES3 se exporta con srv400c resources catalog-image (C, sin load),
+CRTSRVPGM/DSPSRVPGM reconocen esa familia, L400BNDSRV agrega ADMIT/REVOKE explícitos
+y creación de entrada de aplicación *PGM con pin completo; DSPPGM la consulta.
+Creación, revisión técnica, admisión y ejecución siguen puertas distintas. Las
+definiciones de esos comandos requieren revisión instalada; no bootstrap aquí.
+El esquema101 global permanece; sólo cambió contenido de las definiciones afectadas.
+
+El código nativo en proceso exige UID/GID reales/efectivos/guardados y grupos
+suplementarios coincidentes con el caller; consultas solamente, sin cambiar
+credenciales ni adoptar privilegios del daemon. Esto no es un sandbox: Approval
+sigue exigiendo revisión técnica completa y obligaciones unsafe/ambientales.
+DSPF requerido por cualquier dependencia se rechaza antes de preparar el job
+mientras no existe el transporte instalado. Sin compatibilidad IBM general.
+
+**Implementación frente a ejecución:**puntos reales del servicio/worker/CALL,
+publicación y consulta están conectados en fuente y compilados. Sólo se ejecutan
+unidades/fixtures del núcleo con C propio y SQL sintético, y la CLI de metadata;
+no esas rutas instaladas ni publicación journaled. PASS:52 casos distintos/9 nuevos, Clippy estricto, compilación TUI y formato
+focalizado; sin formato global. La calificación queda en D07EQ y sus recibos,
+separada de ISO/full/ARM64/musl/XML.
+
+**Código/insumos pendientes:**conjunto específico de revisiones propias suministrado
+por el embedding confiable del host (API ya conectada; binario genérico no acepta
+un flag/archivo trusted); provisión RPG/COBOL con runtime residente y, en COBOL,
+Runtime/Lease/generación/thread/cierre propios. No se infiere de ABI C. Transporte
+terminal autenticado al Exchange/DSPF1 y demás rutas SQL/contexto aún no integradas.
+No presentar esas carencias como mera falta de prueba instalada.
+
+**NOT_RUN:**activar proveedor, bootstrap/catálogo/publicación journaled/runtime
+instalados, JobSession/motor real, Worker/CALL, espera humana, F09/historia/
+recuperación/equivalentes, Db2 real, ISO/full/ARM64/musl/XML. Sin cambios de host,
+seguridad, credenciales o software. Trece piezas/base y únicos preservados.
+SLS/TIMI excluidos; Code for IBM i y TN5250 futuros. No reintentos IBM403.
+
 ## D07EP — admisión y provisión revisada de servicios propios (25/10/2026)
 
 Conectado en código candidato revisado → paso administrativo explícito → grafo
