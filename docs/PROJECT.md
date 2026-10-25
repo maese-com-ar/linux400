@@ -1,3 +1,19 @@
+## D07DZ — imágenes nativas COBOL prestadas,25/10/2026
+
+[Contrato D07DZ](architecture/D07DZ-borrowed-cobol-images.md) cierra generación,
+paquete e imágenes GnuCOBOL propias con imports prestados. Dos imágenes ejecutan
+productor/consumidor real con decimal exacto, A3/E2, estados privados y presupuesto
+único. Runtime residente/ops/generación explícitos; guards, records y leases
+validados, retiro/dispose y cierre lógico sin prometer unload físico. El puente
+local COBOL ABI2 no castea C/ABI1 ni adopta callbacks por nombre del proceso.
+78 pruebas únicas PASS (9 nuevas/69 regresiones); un caso de quarantine ejecutado
+aparte,3 casos manuales no ejecutados. Clippy estricto, formato y check TUI
+PASS. XML212/209 sigue sin calificar. Falta código de imágenes
+prestadas RPG/Rust, comandos/configuración y contextos SQL/DDS; aceptación
+instalada separada. F09/cinco archivos, AUTL y registro17 intactos; sin Worker/CALL,
+Db2, pools físicos, ISO/full/ARM64/musl. Desarrollo local; GitHub no se reintentó
+sin acceso renovado después del401. Futuros diferidos fuera.
+
 ## D07DY — imágenes nativas C ABI2 del perfil prestado,25/10/2026
 
 [Contrato D07DY](architecture/D07DY-borrowed-c-images.md) cierra compilación,

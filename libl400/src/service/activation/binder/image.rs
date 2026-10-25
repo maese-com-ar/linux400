@@ -232,6 +232,18 @@ struct State {
     _cobol_lease: Option<cobol::runtime::Lease>,
 }
 impl State {
+    /// Read the host-owned allocation only after its immutable ABI prefix agrees.
+    fn record(&self) -> Result<&[u8], Error> {
+        let allocation = self.allocation.as_ref().ok_or(Error::Unavailable)?;
+        if self.data != allocation.pointer.cast()
+            || self.length as usize != allocation.layout.size()
+        {
+            return Err(Error::Invalid("Native state prefix changed"));
+        }
+        // SAFETY: live owned allocation and validated length; never trust a
+        // modified native pointer/length to create a slice.
+        Ok(unsafe { std::slice::from_raw_parts(allocation.pointer, self.length as usize) })
+    }
     fn dispose(mut self) -> Result<(), Error> {
         let lease = self.image.enter(true)?;
         // SAFETY: approved own matching callback; caller owns retired instance.

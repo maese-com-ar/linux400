@@ -6,6 +6,7 @@ use image::{DISPOSE, INIT, Plan};
 use std::{fmt::Write as _, io::Write as _};
 
 const MAGIC: &[u8] = b"L400CBPKG1";
+pub mod cobol;
 const BUNDLE: &[u8] = b"L400CBIMAGE1";
 pub const ABI: &str = "l400-c-borrowed-image-v1";
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

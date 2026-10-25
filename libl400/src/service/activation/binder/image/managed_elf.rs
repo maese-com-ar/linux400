@@ -282,16 +282,35 @@ pub(super) fn soname(bytes: &[u8]) -> Result<String, Error> {
     Ok(text(v.strings, at as usize)?.into())
 }
 pub(super) fn inspect(bytes: &[u8], manifest: &Manifest) -> Result<elf::Info, Error> {
-    let v = View::new(bytes)?;
     let profile = manifest.runtime.as_ref().ok_or_else(bad)?;
     profile.validate()?;
+    inspect_contract(
+        bytes,
+        &manifest.bytes()?,
+        &manifest.symbols(),
+        &profile.language,
+        &profile.requirements,
+    )
+}
+pub(super) fn inspect_contract(
+    bytes: &[u8],
+    metadata: &[u8],
+    symbols: &[String],
+    language: &str,
+    requirements: &Requirements,
+) -> Result<elf::Info, Error> {
+    if !matches!(language, "cobol" | "rpg") {
+        return Err(bad());
+    }
+    requirements.validate()?;
+    let v = View::new(bytes)?;
     if bytes.len() > crate::compiler::MAX_NATIVE_MODULE
         || u64n(bytes, 24)? != 0
-        || v.requirements()? != profile.requirements
+        || v.requirements()? != *requirements
     {
         return Err(bad());
     }
-    let rpg = profile.language == "rpg";
+    let rpg = language == "rpg";
     if !rpg && v.tls {
         return Err(bad());
     }
@@ -332,7 +351,7 @@ pub(super) fn inspect(bytes: &[u8], manifest: &Manifest) -> Result<elf::Info, Er
             if found
                 || s.flags & 2 == 0
                 || s.flags & !(2 | 0x200000) != 0
-                || span(bytes, s.offset, s.size)? != manifest.bytes()?
+                || span(bytes, s.offset, s.size)? != metadata
                 || !v.memory(s.address, s.size as u64, false)
             {
                 return Err(bad());
@@ -409,7 +428,7 @@ pub(super) fn inspect(bytes: &[u8], manifest: &Manifest) -> Result<elf::Info, Er
     if !found {
         return Err(bad());
     }
-    let expected = manifest.symbols().into_iter().collect::<BTreeSet<_>>();
+    let expected = symbols.iter().cloned().collect::<BTreeSet<_>>();
     let mut exports = BTreeMap::new();
     for s in &v.symbols {
         if s.name.is_empty() {

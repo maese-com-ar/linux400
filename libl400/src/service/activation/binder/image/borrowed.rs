@@ -2,6 +2,7 @@
 use super::*;
 use crate::compiler::service::borrowed as build;
 use crate::service::activation::binder::{imports, mixed};
+pub mod cobol;
 
 pub fn validate_image(bytes: &[u8], manifest: &build::Manifest) -> Result<(), Error> {
     elf::inspect_contract(bytes, &manifest.bytes()?, &manifest.symbols()).map(|_| ())

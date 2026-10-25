@@ -125,9 +125,36 @@ pub(in crate::service::activation::binder) fn invoke_with<G>(
         .core
         .enter(&def.module)
         .map_err(|e| e.to_string())?;
+    // SAFETY: own valid NativeState prefix and reviewed ABI2 entry/host contract.
+    let outcome = unsafe {
+        invoke_frame(
+            (&mut instance.state as *mut NativeState).cast(),
+            def,
+            &instance.imports,
+            args,
+            context,
+        )
+    };
+    if !instance.state.valid() || instance.layout.decode(&instance.state.bytes).is_err() {
+        instance.valid = false;
+        return Err("COBOL borrowed state invalid after entry; no reset/rollback".into());
+    }
+    outcome
+}
+/// # Safety
+/// Live own state_ref ABI prefix and exact reviewed shim/table/host association.
+/// Caller owns runtime/module/state validation before and after this synchronous
+/// frame. Never reinterpret a Rust State/Instance or another host representation.
+pub(in crate::service::activation::binder) unsafe fn invoke_frame<G>(
+    state: *mut c_void,
+    def: &Definition,
+    declarations: &[ImportDefinition],
+    args: &mut Arguments<'_>,
+    context: &mut GraphContext<'_, '_, G>,
+) -> Result<Option<String>, String> {
     let mut bridge = Bridge {
         context,
-        imports: &instance.imports,
+        imports: declarations,
     };
     let host = Host {
         abi_version: ABI,
@@ -137,21 +164,10 @@ pub(in crate::service::activation::binder) fn invoke_with<G>(
         leave: leave::<G>,
         call: call::<G>,
     };
-    let outcome = c::native_frame(args, ABI, |call| {
+    c::native_frame(args, ABI, |call| {
         // SAFETY: reviewed own generated shim understands state, ABI2 host and spans.
-        unsafe {
-            (def.entry)(
-                (&mut instance.state as *mut NativeState).cast(),
-                call,
-                &host,
-            )
-        }
-    });
-    if !instance.state.valid() || instance.layout.decode(&instance.state.bytes).is_err() {
-        instance.valid = false;
-        return Err("COBOL borrowed state invalid after entry; no reset/rollback".into());
-    }
-    outcome
+        unsafe { (def.entry)(state, call, &host) }
+    })
 }
 #[repr(C)]
 pub struct Host {
