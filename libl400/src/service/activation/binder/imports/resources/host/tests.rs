@@ -361,6 +361,7 @@ fn abi3_carrier_manifest_is_data_and_rejects_mutation_and_abi2() {
 // Synthetic JobSession implementing only the typed SQL protocol; any accidental
 // installed command/CALL path panics. Server is the real finite wire state machine.
 struct Backend {
+    hook: Option<Box<dyn FnMut() + Send>>,
     tx: wire::Tx,
     log: Arc<Mutex<Vec<String>>>,
     unknown: Arc<AtomicBool>,
@@ -374,6 +375,9 @@ impl embedded_sql::Backend for Backend {
     }
     fn execute(&mut self, q: &wire::Query) -> Result<wire::Reply, wire::Fault> {
         self.log.lock().unwrap().push(format!("sql:{}", q.sql));
+        if let Some(hook) = &mut self.hook {
+            hook();
+        }
         if self.unknown.load(Ordering::Relaxed) {
             self.tx = wire::Tx::Unknown;
             return Err(wire::Fault::unknown("synthetic unknown; never replay"));
@@ -418,6 +422,18 @@ struct Port {
     malformed: Arc<AtomicBool>,
     health: data::ResourceHealth,
 }
+pub(in crate::service::activation::binder) fn attach_port(
+    session: &mut crate::service::Session,
+    owner: &Owner,
+) -> Arc<Mutex<Vec<(wire::Request, String)>>> {
+    assert!(
+        session.database.is_none() && session.interactive_log.is_none() && session.batch.is_none()
+    );
+    let port = Port::new(owner);
+    let trace = port.exchanges.clone();
+    session.database = Some(Box::new(port));
+    trace
+}
 impl Port {
     fn new(o: &Owner) -> Self {
         Self {
@@ -429,6 +445,7 @@ impl Port {
             label: "postgresql",
             server: Default::default(),
             backend: Backend {
+                hook: None,
                 tx: wire::Tx::Idle,
                 log: Default::default(),
                 unknown: Default::default(),
@@ -855,3 +872,6 @@ fn poison_survives_facade_drop_even_if_backend_metadata_remains_active() {
     assert!(JobLoan::borrow(&o, &mut port, "APP").is_err());
     assert_eq!(calls.lock().unwrap().len(), 3); // no fresh STATUS can reset uncertainty
 }
+
+#[path = "tests/lifecycle.rs"]
+mod lifecycle;

@@ -911,3 +911,89 @@ fn mixed_host_invokes_own_cobol_carrier_and_rust_dependency() {
     rt.close().unwrap();
     assert_eq!(unsafe { cob_is_initialized() }, 0);
 }
+
+#[test]
+fn job_lifecycle_owns_cobol_image_and_disposes_state_before_logical_close() {
+    use res::{
+        host::{lifecycle::Registration, tests::attach_port},
+        mixed,
+    };
+    let mut rt = scope();
+    let mut f = Fixture::new();
+    let mut c = config(res::Requirements {
+        sql: true,
+        display: None,
+    });
+    let e = c.profile.imports[0].export.clone();
+    let rust = mixed::rust_registry(
+        res::descriptor(
+            "STEP".into(),
+            "own-lifecycle-Rust-dependency".into(),
+            vec![e],
+        ),
+        res::profile(vec![]),
+        c.requirements.clone(),
+        include_bytes!("tests.rs").to_vec(),
+        ed::leaf::<mixed::State>,
+        || Ok(ed::state()),
+    )
+    .unwrap();
+    c.profile.imports[0].artifact_sha256 = crate::spool::digest(&rust.artifact().unwrap());
+    let own = own(&c, SOURCE, &rt);
+    let artifact = own.image.mixed_registry().unwrap().artifact().unwrap();
+    put(&f, "ROOT", &artifact, "own-lifecycle-root");
+    put(
+        &f,
+        "STEP",
+        &rust.artifact().unwrap(),
+        &c.profile.imports[0].object_id,
+    );
+    let o = f.owner(0);
+    let trace = attach_port(f.session_mut(0), &o);
+    let registrations = vec![
+        Registration::cobol("APP/ROOT".into(), "own-lifecycle-root".into(), own.image).unwrap(),
+        Registration::rust(
+            "APP/STEP".into(),
+            c.profile.imports[0].object_id.clone(),
+            rust,
+        )
+        .unwrap(),
+    ];
+    let result = f
+        .session_mut(0)
+        .with_resource_host(registrations, std::sync::Arc::new(RwLock::new(())), |v| {
+            v.with_sql(|s| {
+                s.transaction(Transaction::Begin)
+                    .map(|_| ())
+                    .map_err(|e| Error::Provider(e.to_string()))
+            })?;
+            let mut out = [165; 1024];
+            let n = v.invoke(
+                0,
+                "RUN",
+                &["0", "0.00", "*OFF", "before  "],
+                limits(),
+                &mut out,
+                None,
+            )?;
+            let r: Reply = serde_json::from_slice(&out[..n]).unwrap();
+            assert_eq!(r.values, vec![(1, "37.00".into()), (2, "*ON".into())]);
+            let n = v.invoke(0, "COUNT", &[], limits(), &mut out, None)?;
+            let r: Reply = serde_json::from_slice(&out[..n]).unwrap();
+            assert_eq!(r.result.as_deref(), Some("1"));
+            assert_eq!(
+                v.with_sql(|s| Ok(s.transaction_state()))?,
+                TransactionState::Active
+            );
+            Ok(())
+        })
+        .unwrap_or_else(|e| panic!("{}", e.error));
+    assert!(result.value.is_ok());
+    assert!(result.teardown.succeeded());
+    assert_eq!(result.teardown.states_attempted, 2);
+    assert_eq!(result.teardown.images_attempted, 1);
+    assert!(result.retained.is_none());
+    assert_eq!(trace.lock().unwrap().len(), 3);
+    rt.close().unwrap();
+    assert_eq!(unsafe { cob_is_initialized() }, 0);
+}

@@ -88,6 +88,21 @@ pub struct Session<D> {
     cursors: BTreeMap<CursorName, SqlPlan>,
     next_cursor: u64,
 }
+impl<D> Session<D> {
+    /// Move the exact facade to another explicitly supplied transport carrier.
+    /// Cursor owner/generation, plans, limits and sticky usability are retained.
+    /// This calls no driver method, cleanup or transaction operation.
+    pub fn map_driver<E>(self, map: impl FnOnce(D) -> E) -> Session<E> {
+        Session {
+            driver: map(self.driver),
+            limits: self.limits,
+            usable: self.usable,
+            owner: self.owner,
+            cursors: self.cursors,
+            next_cursor: self.next_cursor,
+        }
+    }
+}
 impl<D: Driver> Session<D> {
     pub fn new(driver: D) -> Self {
         Self {

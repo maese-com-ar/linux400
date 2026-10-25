@@ -1,3 +1,31 @@
+## D07EO — lifecycle del host por job (25/10/2026)
+
+Conectado Session::with_resource_host: un Host/residencia por cuerpo de job,
+misma facade SQL conservada mediante park/attach sin STATUS ni Session::new por
+entrada, cursores/generación intactos, salud incierta no recreable. Native state
+no Send en contexto local; Session/snapshots conservan sólo marker/None.
+Registration retiene código vivo (Rust o Image C/RPG/COBOL previamente aprobada),
+OBJID esperado y artefacto exacto; preflight de catálogo/imports antes de SQL o
+factories, Arc de catálogo real y A3/E2, sin Approval desde hashes/booleanos.
+Teardown explícito: estados antes de imágenes, errores separados, retención y
+ningún replay/SQL automático. ABI2 conservado.
+[Contrato, código y frontera instalada](../architecture/D07EO-resource-job-lifecycle.md).
+
+**PASS:**85 casos distintos/12 nuevos, recorridos propios C/RPG/GnuCOBOL con SQL
+sintético y DSPF finito; Clippy estricto y compilación TUI con recibos. Sin afirmar
+calificación instalada, ISO/full/ARM64/musl/XML. Advertencia libcob/libxml previa.
+
+**Código todavía pendiente:**proveedor de Registration revisada desde provisión
+real y selección del hook desde la entrada instalada de aplicación/job; enlace
+del programa ABI3 y transporte terminal autenticado. El hook completo ya existe
+y se ejecutó en fixtures. La ruta legacy de serve_connection no se cambió ni se
+creó un dispatcher que evada F09. Falta esa selección/provisión, no sólo probarla.
+No confiar código de usuarios por su hash ni inferir una nueva política de trust.
+
+**NOT_RUN:**entrada/JobSession/motor/Worker/CALL/registro instalados, espera humana,
+F09/historial/recuperación/equivalentes, Db2 real. Reserva, once piezas previas,
+base, cinco archivos F09 y únicos preservados; sin seguridad/instalaciones nuevas.
+
 ## D07EN — conexión del job y carriers mixtos ABI3 (25/10/2026)
 
 Implementado el préstamo del campo Session.database a una facade SQL única del

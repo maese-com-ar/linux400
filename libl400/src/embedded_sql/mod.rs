@@ -11,3 +11,5 @@ pub use server::{Backend, Server};
 
 #[cfg(test)]
 mod tests;
+
+pub(crate) use driver::ParkedDriver;

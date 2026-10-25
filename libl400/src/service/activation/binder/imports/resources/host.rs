@@ -9,6 +9,7 @@ use crate::service::activation::{
 use std::sync::RwLock;
 /// Admission consumes executable registration constructed by trusted host code.
 /// Artifact decoders/CLI metadata cannot manufacture it or native Approval.
+pub(crate) mod lifecycle;
 pub struct Admission {
     reference: String,
     object_id: String,
@@ -60,17 +61,36 @@ impl Root {
         &self.pin.artifact_sha256
     }
 }
+struct Invocation<'a> {
+    root: &'a Root,
+    export: &'a str,
+    inputs: &'a [&'a str],
+    limits: Limits,
+}
 pub struct Host {
     binder: Binder<mixed::State>,
     roots: Vec<Root>,
     identity: Arc<()>,
-    catalog: RwLock<()>,
+    catalog: Arc<RwLock<()>>,
 }
 impl Host {
     pub fn new(
         max_jobs: usize,
         max_versions: usize,
         admissions: Vec<Admission>,
+    ) -> Result<Self, Error> {
+        Self::with_catalog(
+            max_jobs,
+            max_versions,
+            admissions,
+            Arc::new(RwLock::new(())),
+        )
+    }
+    pub fn with_catalog(
+        max_jobs: usize,
+        max_versions: usize,
+        admissions: Vec<Admission>,
+        catalog: Arc<RwLock<()>>,
     ) -> Result<Self, Error> {
         let identity = Arc::new(());
         let mut roots = vec![];
@@ -102,8 +122,43 @@ impl Host {
             binder: Binder::new(max_jobs, max_versions, registries)?,
             roots,
             identity,
-            catalog: RwLock::new(()),
+            catalog,
         })
+    }
+    fn invoke_for<'a, D: Driver>(
+        &self,
+        owner: &Owner,
+        job: &Job<mixed::State>,
+        session: &'a mut Session<D>,
+        invocation: Invocation<'_>,
+        out: &mut [u8],
+        display: Option<&'a mut (dyn Display + 'a)>,
+    ) -> Result<usize, Error> {
+        let Invocation {
+            root,
+            export,
+            inputs,
+            limits,
+        } = invocation;
+        if !Arc::ptr_eq(&self.identity, &root.host) {
+            return Err(Error::Invalid("Root belongs to another host"));
+        }
+        let export = root
+            .descriptor
+            .exports
+            .iter()
+            .find(|e| e.name == export)
+            .ok_or(Error::Invalid("Export not in pinned root"))?;
+        let mut scope = Scope::new(&self.binder, owner, job, session, display)?;
+        let graph = Graph::link_pinned(
+            &self.binder,
+            owner,
+            job,
+            &self.catalog,
+            &root.pin,
+            &root.descriptor,
+        )?;
+        graph.invoke_with_resources(&mut scope, export, inputs, limits, out)
     }
     pub fn roots(&self) -> &[Root] {
         &self.roots
@@ -165,29 +220,21 @@ impl<D: Driver> Caller<'_, '_, D> {
         if !Arc::ptr_eq(&self.host.identity, &root.host) {
             return Err(Error::Invalid("Root belongs to another host"));
         }
-        let export = root
-            .descriptor
-            .exports
-            .iter()
-            .find(|e| e.name == export)
-            .ok_or(Error::Invalid("Export not in pinned root"))?;
-        let mut scope = Scope::new(
-            &self.host.binder,
+        self.host.invoke_for(
             self.owner,
             &self.job,
             self.session,
+            Invocation {
+                root,
+                export,
+                inputs,
+                limits,
+            },
+            out,
             display,
-        )?;
-        let graph = Graph::link_pinned(
-            &self.host.binder,
-            self.owner,
-            &self.job,
-            &self.host.catalog,
-            &root.pin,
-            &root.descriptor,
-        )?;
-        graph.invoke_with_resources(&mut scope, export, inputs, limits, out)
+        )
     }
+
     /// Return ownership for explicit native disposal. No SQL operation/rollback,
     /// replay or compensation on close or Drop. Busy/error leaves states resident.
     pub fn close(&mut self) -> Result<Vec<mixed::State>, Error> {
@@ -200,4 +247,4 @@ impl<D: Driver> Caller<'_, '_, D> {
     }
 }
 #[cfg(test)]
-mod tests;
+pub(in crate::service::activation::binder) mod tests;

@@ -30,7 +30,7 @@ impl Transport for BorrowedJob<'_> {
 }
 pub(crate) struct JobLoan<'a> {
     owner: Owner,
-    session: Session<JobDriver<BorrowedJob<'a>>>,
+    session: Option<Session<JobDriver<BorrowedJob<'a>>>>,
     health: ResourceHealth,
 }
 impl<'a> JobLoan<'a> {
@@ -83,7 +83,7 @@ impl<'a> JobLoan<'a> {
         })?;
         Ok(Self {
             owner: owner.clone(),
-            session: Session::new(driver),
+            session: Some(Session::new(driver)),
             health,
         })
     }
@@ -95,7 +95,83 @@ impl<'a> JobLoan<'a> {
             return Err(ActivationError::OwnerChanged);
         }
         owner.fresh()?;
-        Ok(&mut self.session)
+        self.session.as_mut().ok_or(ActivationError::Closed)
+    }
+}
+
+pub(crate) struct Parked {
+    owner: Owner,
+    binding: ResourceBinding,
+    library: String,
+    health: ResourceHealth,
+    facade: Option<Session<crate::embedded_sql::ParkedDriver>>,
+}
+impl JobLoan<'_> {
+    pub(crate) fn park(mut self) -> Result<Parked, ActivationError> {
+        let facade = self.session.take().ok_or(ActivationError::Closed)?;
+        let mut transport = None;
+        let facade = facade.map_driver(|d| {
+            let (p, t) = d.park();
+            transport = Some(t);
+            p
+        });
+        let t = transport.ok_or(ActivationError::Unavailable)?;
+        Ok(Parked {
+            owner: self.owner.clone(),
+            binding: t.binding,
+            library: t.library,
+            health: self.health.clone(),
+            facade: Some(facade),
+        })
+    }
+}
+impl Parked {
+    pub(crate) fn poison(&self) {
+        self.health.poison();
+    }
+    pub(crate) fn with_job<R>(
+        &mut self,
+        owner: &Owner,
+        job: &mut dyn JobSession,
+        body: impl FnOnce(&mut Session<JobDriver<BorrowedJob<'_>>>) -> Result<R, ActivationError>,
+    ) -> Result<R, ActivationError> {
+        owner.fresh()?;
+        if &self.owner != owner
+            || job.resource_binding().as_ref() != Some(&self.binding)
+            || job.catalog_backend() != "postgresql"
+            || !job.resource_health().is_some_and(|h| h.same(&self.health))
+        {
+            return Err(ActivationError::OwnerChanged);
+        }
+        if !self.health.usable() {
+            return Err(ActivationError::Unavailable);
+        }
+        let parked = self.facade.take().ok_or(ActivationError::Busy)?;
+        // If trusted host code unwinds before returning the facade, this guard
+        // poisons metadata only; no recovery/SQL/native call in Drop.
+        struct Guard(ResourceHealth, bool);
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                if !self.1 {
+                    self.0.poison();
+                }
+            }
+        }
+        let mut guard = Guard(self.health.clone(), false);
+        let t = BorrowedJob {
+            job,
+            binding: self.binding.clone(),
+            library: self.library.clone(),
+            owner: owner.clone(),
+        };
+        let mut facade = parked.map_driver(|p| p.attach(t));
+        let result = body(&mut facade);
+        if !facade.is_usable() || facade.transaction_state() == sql::TransactionState::Unknown {
+            self.health.poison();
+        }
+        self.facade = Some(facade.map_driver(|d| d.park().0));
+        guard.1 = true;
+        result
     }
 }
 
@@ -104,9 +180,9 @@ impl Drop for JobLoan<'_> {
         // Metadata only. An invalid/lost acknowledgement must not be healed by
         // constructing another adapter over a still-known physical transaction.
         // Never query, close, commit/rollback, reconnect, replay or invoke native.
-        if !self.session.is_usable()
-            || self.session.transaction_state() == sql::TransactionState::Unknown
-        {
+        if self.session.as_ref().is_some_and(|s| {
+            !s.is_usable() || s.transaction_state() == sql::TransactionState::Unknown
+        }) {
             self.health.poison();
         }
     }

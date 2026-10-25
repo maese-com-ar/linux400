@@ -685,6 +685,7 @@ fn reap_connections(
 }
 
 struct Session {
+    resource_job: Option<Arc<activation::binder::imports::resources::host::lifecycle::JobMark>>,
     job_id: String,
     context: crate::context::ExecutionContext,
     directory: PathBuf,
@@ -725,6 +726,7 @@ impl Session {
             peer: self.peer,
             call_depth: self.call_depth,
             images: call::Images::default(),
+            resource_job: None,
             batch: self.batch.clone(),
             messages: None,
             interactive_log: None,
@@ -799,6 +801,7 @@ impl Session {
             peer,
             call_depth: 0,
             images: call::Images::default(),
+            resource_job: None,
             batch: None,
             messages: None,
             interactive_log: None,

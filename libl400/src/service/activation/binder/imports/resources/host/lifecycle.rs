@@ -1,0 +1,401 @@
+//! Explicit same-thread job lifetime. No command/socket dispatcher or installed
+//! activation: the existing authenticated host supplies reviewed live code and
+//! runs its job body through this scoped API, then tears it down exactly once.
+#![allow(dead_code)] // Compiled installed-host hooks; activation not enabled here.
+use super::super::job::Parked;
+use super::*;
+use crate::service::activation::binder::image::resources as images;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+pub(crate) struct JobMark {
+    terminal: AtomicBool,
+}
+enum Code {
+    Rust,
+    C(images::Image),
+    Rpg(images::rpg::Image),
+    Cobol(images::cobol::Image),
+}
+impl Code {
+    fn close(&self) -> Result<(), Error> {
+        match self {
+            Self::Rust => Ok(()),
+            Self::C(i) => i.close(),
+            Self::Rpg(i) => i.close(),
+            Self::Cobol(i) => i.close(),
+        }
+    }
+}
+/// Code ownership comes from linked Rust or an already approved Image value,
+/// never catalog bytes, a supplied digest, boolean, or implicit symbol lookup.
+pub(in crate::service) struct Registration {
+    reference: String,
+    object_id: String,
+    registry: Registry<mixed::State>,
+    code: Code,
+}
+impl Registration {
+    pub(in crate::service) fn rust(
+        reference: String,
+        object_id: String,
+        registry: Registry<mixed::State>,
+    ) -> Result<Self, Error> {
+        if mixed::Manifest::decode(&registry.artifact()?)?.language != mixed::Language::Rust {
+            return Err(Error::Invalid(
+                "Rust provenance requires linked Rust carrier",
+            ));
+        }
+        Ok(Self {
+            reference,
+            object_id,
+            registry,
+            code: Code::Rust,
+        })
+    }
+    pub(in crate::service) fn c(
+        reference: String,
+        object_id: String,
+        image: images::Image,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            reference,
+            object_id,
+            registry: image.mixed_registry()?,
+            code: Code::C(image),
+        })
+    }
+    pub(in crate::service) fn rpg(
+        reference: String,
+        object_id: String,
+        image: images::rpg::Image,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            reference,
+            object_id,
+            registry: image.mixed_registry()?,
+            code: Code::Rpg(image),
+        })
+    }
+    pub(in crate::service) fn cobol(
+        reference: String,
+        object_id: String,
+        image: images::cobol::Image,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            reference,
+            object_id,
+            registry: image.mixed_registry()?,
+            code: Code::Cobol(image),
+        })
+    }
+}
+#[derive(Default, Debug)]
+pub(in crate::service) struct Teardown {
+    pub states_attempted: usize,
+    pub images_attempted: usize,
+    pub errors: Vec<String>,
+}
+impl Teardown {
+    pub(in crate::service) fn succeeded(&self) -> bool {
+        self.errors.is_empty()
+    }
+}
+pub(in crate::service) struct Completed<R> {
+    pub value: Result<R, Error>,
+    pub teardown: Teardown,
+    pub retained: Option<Retained>,
+}
+pub(in crate::service) struct StartFailure {
+    pub error: Error,
+    pub teardown: Teardown,
+}
+fn close_codes(codes: &[Code], report: &mut Teardown) {
+    for code in codes {
+        if !matches!(code, Code::Rust) {
+            report.images_attempted += 1;
+        }
+        if let Err(e) = code.close() {
+            report.errors.push(format!("image close: {e}"));
+        }
+    }
+}
+/// Not Send: Host owns native residences/libcob leases. Session stores only the
+/// Send identity marker; snapshots do not inherit code, facade, or native state.
+pub(in crate::service) struct Retained(JobContext);
+impl Retained {
+    /// Explicit retry only of a known Busy residence drain. Once disposal/image
+    /// close was attempted, finished forbids replay of any foreign callback.
+    pub(in crate::service) fn finish_pending(&mut self) -> Teardown {
+        self.0.finish()
+    }
+}
+struct JobContext {
+    host: Host,
+    job: Job<mixed::State>,
+    owner: Owner,
+    sql: Parked,
+    codes: Vec<Code>,
+    mark: Arc<JobMark>,
+    finished: bool,
+}
+impl Drop for JobContext {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.mark.terminal.store(true, Ordering::Release);
+            self.sql.poison();
+        }
+        // No foreign calls, SQL cleanup, waits or recovery in Drop. An abandoned
+        // context is unusable; explicit normal teardown below is the only close.
+    }
+}
+impl JobContext {
+    fn finish(&mut self) -> Teardown {
+        let mut report = Teardown::default();
+        if self.finished {
+            report
+                .errors
+                .push("Job already finished; teardown not repeated".into());
+            return report;
+        }
+        // A busy close has not run native disposal; caller retains this context.
+        let states = match self.host.binder.close(&self.owner, &self.job) {
+            Ok(s) => s,
+            Err(e) => {
+                report.errors.push(format!("residence close: {e}"));
+                return report;
+            }
+        };
+        self.finished = true;
+        self.mark.terminal.store(true, Ordering::Release);
+        for state in states {
+            report.states_attempted += 1;
+            if let Err(e) = state.dispose() {
+                report
+                    .errors
+                    .push(format!("state disposal (not replayed): {e}"));
+            }
+        }
+        close_codes(&self.codes, &mut report);
+        report
+    }
+    fn verify(&self, session: &crate::service::Session) -> Result<(), Error> {
+        if self.finished || self.mark.terminal.load(Ordering::Acquire) {
+            return Err(Error::Closed);
+        }
+        if !session
+            .resource_job
+            .as_ref()
+            .is_some_and(|m| Arc::ptr_eq(m, &self.mark))
+            || session.resource_owner()? != self.owner
+        {
+            return Err(Error::OwnerChanged);
+        }
+        Ok(())
+    }
+}
+/// Only sanctioned operations are exposed while the context owns the job body.
+/// The full Session (including its other SQL command paths) is mutably borrowed,
+/// so caller SQL and nested services use the same exact facade here.
+pub(in crate::service) struct JobView<'a> {
+    session: &'a mut crate::service::Session,
+    context: &'a mut JobContext,
+}
+// Reborrow the same sealed capability with the short attached-transport lifetime.
+// No new transport, ownership adoption, events or duplicate completion.
+struct ForwardDisplay<'a>(&'a mut (dyn Display + 'a));
+impl super::super::sealed::Display for ForwardDisplay<'_> {}
+impl Display for ForwardDisplay<'_> {
+    fn contract(&self) -> &DisplayContract {
+        self.0.contract()
+    }
+    fn owner(&self) -> &crate::display_exchange::Owner {
+        self.0.owner()
+    }
+    fn run(
+        &mut self,
+        data: &mut crate::display_exchange::ProgramData,
+        validator: &mut dyn FnMut(
+            &l400_dspf::Submission,
+        )
+            -> Result<Vec<l400_dspf::FieldError>, l400_dspf::DisplayError>,
+    ) -> Result<crate::display_exchange::Completion, crate::display_exchange::Error> {
+        self.0.run(data, validator)
+    }
+}
+impl JobView<'_> {
+    pub(in crate::service) fn roots(&self) -> &[Root] {
+        self.context.host.roots()
+    }
+    pub(in crate::service) fn catalog(&self) -> &Arc<RwLock<()>> {
+        &self.context.host.catalog
+    }
+    pub(in crate::service) fn with_sql<R>(
+        &mut self,
+        body: impl FnOnce(
+            &mut Session<crate::embedded_sql::JobDriver<super::super::job::BorrowedJob<'_>>>,
+        ) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        self.context.verify(self.session)?;
+        let job = self
+            .session
+            .database
+            .as_deref_mut()
+            .ok_or(Error::Unavailable)?;
+        self.context.sql.with_job(&self.context.owner, job, body)
+    }
+    pub(in crate::service) fn invoke<'a>(
+        &'a mut self,
+        index: usize,
+        export: &str,
+        inputs: &[&str],
+        limits: Limits,
+        out: &mut [u8],
+        display: Option<&'a mut (dyn Display + 'a)>,
+    ) -> Result<usize, Error> {
+        self.context.verify(self.session)?;
+        let root = self
+            .context
+            .host
+            .roots
+            .get(index)
+            .ok_or(Error::Invalid("Unknown admitted root"))?;
+        let job = self
+            .session
+            .database
+            .as_deref_mut()
+            .ok_or(Error::Unavailable)?;
+        let owner = &self.context.owner;
+        let host = &self.context.host;
+        let residence = &self.context.job;
+        let mut display = display.map(ForwardDisplay);
+        self.context.sql.with_job(owner, job, |sql| {
+            let loan = display.as_mut().map(|d| d as &mut dyn Display);
+            host.invoke_for(
+                owner,
+                residence,
+                sql,
+                Invocation {
+                    root,
+                    export,
+                    inputs,
+                    limits,
+                },
+                out,
+                loan,
+            )
+        })
+    }
+}
+impl crate::service::Session {
+    fn resource_owner(&self) -> Result<Owner, Error> {
+        Owner::from_authenticated_parts(
+            self.context.root.clone(),
+            crate::scheduler::SessionId::try_from(self.job_id.clone())
+                .map_err(|_| Error::OwnerChanged)?,
+            self.peer,
+            self.context.identity.clone(),
+        )
+    }
+    /// One lexical job body, many entries. No new endpoint/dispatcher and no
+    /// implicit installed activation. Root retains host/facade throughout body.
+    pub(in crate::service) fn with_resource_host<R>(
+        &mut self,
+        registrations: Vec<Registration>,
+        catalog: Arc<RwLock<()>>,
+        body: impl FnOnce(&mut JobView<'_>) -> Result<R, Error>,
+    ) -> Result<Completed<R>, StartFailure> {
+        let mut codes = vec![];
+        let mut candidates = vec![];
+        for r in registrations {
+            codes.push(r.code);
+            candidates.push((r.reference, r.object_id, r.registry));
+        }
+        let prepared = (|| {
+            if self.resource_job.is_some() {
+                return Err(Error::Invalid("Job host already bound; no recreation"));
+            }
+            if self
+                .writer_catalog
+                .as_ref()
+                .is_some_and(|installed| !Arc::ptr_eq(installed, &catalog))
+            {
+                return Err(Error::Invalid(
+                    "Host must use the existing job catalog lock",
+                ));
+            }
+            let owner = self.resource_owner()?;
+            let admissions = {
+                let _read = catalog.try_read().map_err(|_| Error::Busy)?;
+                let mut admissions = vec![];
+                // Complete catalog/provenance checks before STATUS or factories.
+                for (reference, object_id, registry) in candidates {
+                    let image = owner.image(&reference)?;
+                    if image.version().object_id() != object_id
+                        || image.bytes() != registry.artifact()?
+                    {
+                        return Err(Error::VersionChanged);
+                    }
+                    mixed::Manifest::decode(image.bytes())?;
+                    admissions.push(Admission::new(
+                        reference,
+                        image.version().object_id().into(),
+                        registry,
+                    )?);
+                }
+                admissions
+            };
+            let host = Host::with_catalog(1, 8, admissions, catalog)?;
+            for r in host.roots() {
+                Graph::<mixed::State>::preflight(
+                    &host.binder,
+                    &owner,
+                    &host.catalog,
+                    &r.pin,
+                    &r.descriptor,
+                )?;
+            }
+            let job = host.binder.open(&owner)?;
+            let sql = self.borrow_resource_sql(&owner)?.park()?;
+            Ok((host, job, owner, sql))
+        })();
+        let (host, job, owner, sql) = match prepared {
+            Ok(p) => p,
+            Err(error) => {
+                let mut teardown = Teardown::default();
+                close_codes(&codes, &mut teardown);
+                return Err(StartFailure { error, teardown });
+            }
+        };
+        let mark = Arc::new(JobMark {
+            terminal: AtomicBool::new(false),
+        });
+        self.resource_job = Some(mark.clone());
+        let mut context = JobContext {
+            host,
+            job,
+            owner,
+            sql,
+            codes,
+            mark,
+            finished: false,
+        };
+        let value = body(&mut JobView {
+            session: self,
+            context: &mut context,
+        });
+        let teardown = context.finish();
+        if !teardown.succeeded() {
+            context.sql.poison();
+        }
+        let retained = if teardown.succeeded() {
+            None
+        } else {
+            Some(Retained(context))
+        };
+        Ok(Completed {
+            value,
+            teardown,
+            retained,
+        })
+    }
+}

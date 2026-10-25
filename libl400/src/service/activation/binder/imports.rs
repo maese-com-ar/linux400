@@ -309,6 +309,29 @@ impl<'g, S> Graph<'g, S> {
         stack.remove(reference);
         Ok(index)
     }
+    /// Complete pinned plan validation without constructing resident state.
+    pub(in crate::service::activation::binder) fn preflight(
+        binder: &Binder<S>,
+        owner: &Owner,
+        catalog: &RwLock<()>,
+        root: &Import,
+        expected: &Descriptor,
+    ) -> Result<(), Error> {
+        let _read = catalog.try_read().map_err(|_| Error::Busy)?;
+        let mut pending = vec![];
+        Self::visit(
+            binder,
+            owner,
+            &root.service,
+            Some(root),
+            &mut pending,
+            &mut BTreeSet::new(),
+        )?;
+        if pending[0].registry.descriptor != *expected {
+            return Err(invalid("Root full descriptor mismatch"));
+        }
+        Ok(())
+    }
     pub fn link(
         binder: &'g Binder<S>,
         owner: &'g Owner,

@@ -40,6 +40,23 @@ pub struct JobDriver<T> {
     state: Tx,
     usable: bool,
 }
+/// Opaque parked wire state, never a new SQL context or a reset/reconnect API.
+/// No Clone/Deserialize and no operations while the transport is absent.
+pub(crate) struct ParkedDriver {
+    scope: u64,
+    state: Tx,
+    usable: bool,
+}
+impl ParkedDriver {
+    pub(crate) fn attach<T: Transport>(self, transport: T) -> JobDriver<T> {
+        JobDriver {
+            transport,
+            scope: self.scope,
+            state: self.state,
+            usable: self.usable,
+        }
+    }
+}
 fn local(state: &str, m: impl Into<String>) -> Failure {
     Failure::new(
         SqlState::parse(state).ok(),
@@ -74,6 +91,16 @@ impl<T: Transport> JobDriver<T> {
             return Err(local("0A000", "Job SQL transaction metadata unavailable"));
         }
         Ok(d)
+    }
+    pub(crate) fn park(self) -> (ParkedDriver, T) {
+        (
+            ParkedDriver {
+                scope: self.scope,
+                state: self.state,
+                usable: self.usable,
+            },
+            self.transport,
+        )
     }
     pub fn into_transport(self) -> T {
         self.transport

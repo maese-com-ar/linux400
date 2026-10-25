@@ -32,6 +32,9 @@ impl ResourceHealth {
     pub(crate) fn new() -> Self {
         Self(Arc::new(AtomicBool::new(true)))
     }
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
     pub(crate) fn usable(&self) -> bool {
         self.0.load(Ordering::Acquire)
     }
