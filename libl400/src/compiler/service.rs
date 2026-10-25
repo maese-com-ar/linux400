@@ -14,6 +14,7 @@ const MAX_RECIPE: usize = 128 * 1024;
 pub mod borrowed;
 pub mod image;
 mod languages;
+pub mod resources;
 pub use languages::{
     CobolBindings, CobolExport, CobolPlan, RpgBindings, RpgPlan, RpgTools, compile_cobol,
     compile_rpg,

@@ -39,19 +39,7 @@ pub struct Tools<'a> {
     pub native: Option<image::RpgImageTools<'a>>,
 }
 fn contract(descriptor: &Descriptor, profile: &Profile) -> io::Result<()> {
-    descriptor.validate().map_err(invalid)?;
-    profile.bytes().map_err(invalid)?;
-    if descriptor.descriptor_version != 2
-        || descriptor
-            .exports
-            .iter()
-            .any(|e| e.context != crate::service::activation::binder::imports::CONTEXT)
-    {
-        return Err(invalid(
-            "Borrowed descriptor2 and explicit context required",
-        ));
-    }
-    Ok(())
+    super::validate_contract(descriptor, profile)
 }
 impl Config {
     pub fn decode(bytes: &[u8]) -> io::Result<Self> {

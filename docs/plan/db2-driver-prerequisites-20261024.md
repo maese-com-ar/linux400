@@ -114,3 +114,37 @@ Riesgos a revisar antes de la fase siguiente: uso no productivo y redistribució
 libc/CPU incompatibles, longitudes/indicadores y ABI64 incorrectos, pérdida de
 precisión, COMMIT/resultado incierto o reutilización de identidad entre jobs.
 `libodbc` solo y un mock SQL no resuelven esos puntos. No se reclama soporte Db2.
+
+## Candidato preciso e inaccesibilidad de adquisición — D07EG,25/10/2026
+
+El hilo coordinador aportó una verificación documental nueva, sin solicitar aquí
+otra lectura ni descarga. Candidato de **cliente**, separado del servidor Community:
+**IBM Data Server Driver for ODBC and CLI12.1.5.0, Mod5 FP0**, Update94858 del
+02-oct-2026; PTF Linux x86 **DYN2610021552AMD64_94858**, build **s2610020852**.
+Fuentes oficiales comunicadas: [tabla IBM](https://www.ibm.com/support/pages/node/7282633)
+y [catálogo12.1](https://www.ibm.com/support/pages/download-db2-121-clients-and-drivers).
+Esto supera la falta de identificación de candidato de la revisión anterior;
+no acredita el archivo descargado, su hash o aceptación de sus términos.
+
+**SHA256 y LI/LA/notices exactos siguen pendientes.** La revisión pública posterior
+con el navegador Cloud del coordinador mostró `Site Unavailable — Unable to access
+this site` para la tabla y el destino Fix Central exacto. El lector había mostrado
+cache miss. No hubo login, captcha, aceptación o descarga observados: la causa es
+inaccesibilidad no especificada, distinta de las denegaciones403 API del24/10.
+No afirmar que hace falta cuenta, inventar otra causa, reiterar estas rutas o
+buscar una vía equivalente para eludir restricciones. Este bloque no las consulta.
+
+IBM distingue licencia especial de cliente de términos de uso/redistribución;
+la indicación de que no necesita licencia especial no significa ausencia de
+condiciones. IBM i/z/OS agregan consideraciones Db2 Connect, no aplicadas por
+suposición al servidor GNU local. El [repositorio oficial ibmdb/node-ibm_db](https://github.com/ibmdb/node-ibm_db)
+fue comunicado como fuente de Alpine no soportado. Este paquete Linux x86-64 no
+acredita ARM64 ni Alpine/musl, y no autoriza cambiar la plataforma Linux/400 o
+sustituir el motor. SDK/adaptador, compatibilidad de despliegue y runtime instalado
+son frentes distintos.
+
+Próximo insumo: archivo/revisión identificados con hash y License Information,
+License Agreement/notices exactos accesibles de forma autorizada, más contrato
+CLI completo. Sólo después se puede formular una aceptación concreta y permiso
+acotado de preparación/sondas ABI sin conexión. Aquí no se descarga, instala,
+acepta términos, crea credenciales, mueve plataforma ni se conecta a Db2.

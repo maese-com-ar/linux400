@@ -27,6 +27,19 @@ pub struct Package {
     module: Vec<u8>,
     bytes: Vec<u8>,
 }
+fn validate_contract(descriptor: &Descriptor, profile: &Profile) -> io::Result<()> {
+    descriptor.validate().map_err(invalid)?;
+    profile.bytes().map_err(invalid)?;
+    if descriptor.descriptor_version != 2
+        || profile.profile_version != 1
+        || profile.context != crate::service::activation::binder::imports::CONTEXT
+    {
+        return Err(invalid(
+            "C ABI2 requires descriptor2 and borrowed-imports-v1 profile1",
+        ));
+    }
+    Ok(())
+}
 fn sha(s: &str) -> bool {
     crate::compiler::rpg_descriptor::sha256_text(s)
 }
@@ -72,7 +85,7 @@ impl Package {
         }
         let recipe: Recipe = serde_json::from_slice(&data[start..start + n]).map_err(invalid)?;
         recipe.plan.validate()?;
-        recipe.profile.bytes().map_err(invalid)?;
+        validate_contract(&descriptor, &recipe.profile)?;
         let module = data[start + n..].to_vec();
         if recipe.version != 1
             || recipe.producer != format!("c400c-{}-borrowed1", env!("CARGO_PKG_VERSION"))
@@ -133,6 +146,7 @@ pub fn compile_c(
         return Err(invalid("Borrowed descriptor2 required"));
     }
     let profile = Profile::decode(&read(profile_path, MAX_RECIPE)?).map_err(invalid)?;
+    validate_contract(&descriptor, &profile)?;
     plan.validate()?;
     let source = read(input, 65536)?;
     let capture = private.join("borrowed-input.c");
@@ -215,7 +229,7 @@ impl Manifest {
     }
     pub fn bytes(&self) -> io::Result<Vec<u8>> {
         self.descriptor.validate().map_err(invalid)?;
-        self.profile.bytes().map_err(invalid)?;
+        validate_contract(&self.descriptor, &self.profile)?;
         self.plan.validate()?;
         if self.abi != ABI
             || self.descriptor.descriptor_version != 2

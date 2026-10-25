@@ -1,3 +1,31 @@
+## D07EG — productor/paquete/CLI C ABI3 de recursos (25/10/2026)
+
+Cerrado el recorrido de construcción aislada: configuración versionada completa,
+headers/bindings reales D07EF, compilación C11 y enlace parcial, paquete canónico
+separado y CLI `srv400c resources check-config/compile/inspect`. Verifica requisitos
+SQL/DSPF, pins, firmas, estado, hashes y símbolos fuertes ELF del target antes de
+aceptar el artefacto. Rechaza contratos cruzados y preserva destinos existentes;
+no ejecuta el módulo, resuelve recursos ni lo registra como programa/servicio.
+ABI2 conserva formato y productor válidos; se corrige su rechazo de profile2
+indebidamente etiquetado ABI2. [Contrato y flujo reproducible](../architecture/D07EG-resource-c-artifacts.md).
+
+**PASS:**15 pruebas distintas (7 Rust y8 Python;14 nuevas), Clippy estricto,
+formato focalizado y compilación TUI. Compilador C real/CLI real; módulo sólo
+construido e inspeccionado. Los fallos iniciales de prefijos reservados y del
+fixture ABI2 sin `<stddef.h>` se corrigieron y conservaron como evidencia local;
+no se cuentan repeticiones ni el generador de datos como pruebas adicionales.
+Formato global sigue no aprobado, sin reformatear ajenos. Sin dependencias nuevas.
+
+**Pendiente de desarrollo:**imágenes/loaders ABI3 y asociación con el host revisado,
+adaptadores COBOL/RPG. **Aceptación separada:**JobSession/Worker/CALL/terminal
+instalados/espera humana y F09 siguen excluidos, sin operaciones equivalentes;
+Db2 real e ISO/full/ARM64/musl/XML no calificados. Db2: candidato preciso CLI12.1.5.0
+Mod5 FP0/Update94858 aportado por coordinación; adquisición inaccesible con causa
+no especificada, hash/LI/LA/notices aún pendientes, sin inferir login ni descargar.
+GNUx86 no acredita Alpine/ARM. Véase [insumo Db2](db2-driver-prerequisites-20261024.md).
+Reserva256MiB, fuentes únicas y cadena de código conservadas; sólo delta incremental.
+SLS/TIMI excluidos y Code for IBM i/TN5250 futuros diferidos.
+
 ## D07EA — imágenes RPG-FREE1 prestadas,25/10/2026
 
 ## D07EF — primer adaptador nativo C del perfil3 (25/10/2026)

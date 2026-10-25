@@ -1,6 +1,8 @@
 //! Artifact compiler for the bounded COBOL/RPG local static service profiles.
 #[path = "srv400c/borrowed.rs"]
 mod borrowed;
+#[path = "srv400c/resources.rs"]
+mod resources;
 use clap::{Parser, ValueEnum};
 use l400::compiler::{self, service};
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
@@ -13,7 +15,7 @@ enum Language {
 #[command(
     version,
     about = "Compile a local COBOL/RPG static service package, never install or load it",
-    after_help = "Borrowed artifact tools: srv400c borrowed --help (check-config, compile, inspect; C/COBOL/RPG/Rust). No installation or runtime activation."
+    after_help = "Borrowed artifact tools: srv400c borrowed --help (check-config, compile, inspect; C/COBOL/RPG/Rust). No installation or runtime activation. C ABI3 packages: srv400c resources --help."
 )]
 struct Args {
     #[arg(long, value_enum)]
@@ -132,6 +134,9 @@ fn run(a: Args) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 fn main() -> std::process::ExitCode {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("resources")) {
+        return resources::main(std::env::args_os().skip(1));
+    }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("borrowed")) {
         return borrowed::main(std::env::args_os().skip(1));
     }
