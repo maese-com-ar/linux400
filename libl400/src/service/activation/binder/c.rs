@@ -156,7 +156,7 @@ fn invoke_native<S>(
         unsafe { (definition.entry)((&mut provider.state as *mut S).cast(), call) }
     })
 }
-fn native_frame(
+pub(in crate::service::activation::binder) fn native_frame(
     args: &mut Arguments<'_>,
     abi_version: u32,
     invoke: impl FnOnce(&Call) -> u32,

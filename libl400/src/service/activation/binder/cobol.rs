@@ -1,4 +1,5 @@
 //! GnuCOBOL text-record procedure adapter; no runtime discovery/native loader.
+pub mod borrowed;
 use super::*;
 use l400_format_bindings::{Kind, RecordBinding};
 use l400_prtf::Values;
@@ -89,7 +90,12 @@ impl FrameLayout {
         let record = RecordBinding::compile(Kind::Printer, &source, "ARGS")
             .map_err(|_| invalid("COBOL argument record layout"))?;
         let signature = export.signature()?;
-        let mut prefix = b"L400COBSVC1".to_vec();
+        let mut prefix = if export.context == imports::CONTEXT {
+            b"L400COBSVC2"
+        } else {
+            b"L400COBSVC1"
+        }
+        .to_vec();
         prefix.extend_from_slice(&(signature.len() as u32).to_le_bytes());
         prefix.extend_from_slice(signature.as_bytes());
         if prefix.len() + record.record_len() > 65536 {

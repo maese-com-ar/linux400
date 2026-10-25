@@ -1,3 +1,19 @@
+## D07DW — productores COBOL con imports prestados,25/10/2026
+
+[Contrato D07DW](../architecture/D07DW-cobol-borrowed-imports.md) completa generación
+de shims/copybooks, host y frames explícitos del perfil prestado con el
+Runtime/Lease existente. Productor/consumidor GnuCOBOL reales ejecutan imports
+fijados/acíclicos, presupuesto compartido y A3/E2, estado privado por job/versión
+y locales reinicializados. Aceptación del frame íntegro bajo el guard; errores
+no copian parcialmente ni revierten efectos previos. Valida estado, módulos,
+leases y cierre explícito. El contrato anterior conserva sus fuentes generadas.
+50 pruebas únicas PASS (10 nuevas/40 regresiones), Clippy estricto, formato y
+check TUI en el recibo;
+aviso libxml2.12/2.9 conservado y XML sin calificar. Faltan mezcla de productores,
+empaquetado/comandos/configuración instalados y contextos SQL/DDS del perfil.
+F09/cinco archivos, AUTL y registro17/sidecars intactos; no Worker/CALL instalado,
+Db2, pools físicos ni aceptación ISO/full/ARM64/musl. Futuros diferidos fuera.
+
 ## D07DV — productores C con imports prestados,24/10/2026
 
 [Contrato D07DV](../architecture/D07DV-c-borrowed-imports.md) completa headers y

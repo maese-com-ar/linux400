@@ -215,7 +215,12 @@ unsafe extern "C" fn invoke<S>(
     }))
     .unwrap_or(Status::Internal as u32)
 }
-fn header(export: &Export, prefix: &str, alias: Option<&str>) -> Result<String, Error> {
+fn header(
+    export: &Export,
+    prefix: &str,
+    alias: Option<&str>,
+    cobol: bool,
+) -> Result<String, Error> {
     export.validate()?;
     if export.context != imports::CONTEXT {
         return Err(invalid("C borrowed header requires borrowed-imports-v1"));
@@ -225,7 +230,14 @@ fn header(export: &Export, prefix: &str, alias: Option<&str>) -> Result<String, 
     let signature = export.signature()?;
     let literal = serde_json::to_string(&signature).map_err(|_| invalid("C signature encoding"))?;
     let upper = prefix.to_ascii_uppercase();
-    let hash = crate::spool::digest(format!("{signature}\n{alias:?}").as_bytes());
+    let hash = crate::spool::digest(
+        if cobol {
+            format!("{signature}\n{alias:?}\nCOBOL-ENTRY-HOST2")
+        } else {
+            format!("{signature}\n{alias:?}")
+        }
+        .as_bytes(),
+    );
     let key = &hash[..16];
     let inputs = export
         .parameters
@@ -239,6 +251,29 @@ fn header(export: &Export, prefix: &str, alias: Option<&str>) -> Result<String, 
         .count();
     let has = u8::from(export.result.is_some());
     let symbol = &export.native_symbol;
+    let (extra_header, entry_host) = if cobol {
+        (
+            "#include \"l400_service_cobol_borrowed_v1.h\"\n",
+            "l400_service_cobol_borrowed_host_v1",
+        )
+    } else {
+        ("", "l400_service_borrowed_host_v1")
+    };
+    let invoke = if cobol {
+        String::new()
+    } else {
+        format!(
+            r#"static inline uint32_t {prefix}_invoke(const l400_service_borrowed_host_v1 *h,const uint8_t *alias,uint32_t alias_length,const l400_service_input_v1 *in,l400_service_output_v1 *out,l400_service_output_v1 *result) {{
+ l400_service_call_v1 c;uint32_t rc,closed;
+ if(h==NULL || h->abi_version!=L400_SERVICE_BORROWED_ABI || h->invoke==NULL || h->enter==NULL || h->leave==NULL) return L400_SERVICE_ARGUMENT;
+ c.abi_version=L400_SERVICE_BORROWED_ABI;c.signature={prefix}_signature;c.signature_length=(uint32_t)sizeof({prefix}_signature)-1u;c.inputs=in;c.input_count={upper}_INPUT_COUNT;c.outputs=out;c.output_count={upper}_OUTPUT_COUNT;c.result=result;
+ rc=h->enter(h->context);if(rc!=0)return rc;
+ rc=h->invoke(h->context,alias,alias_length,&c);closed=h->leave(h->context);
+ return rc!=0 ? rc : closed;
+}}
+"#
+        )
+    };
     let mut text = format!(
         r#"/* Generated own borrowed service binding: C ABI2, not IBM ABI. */
 #ifndef L400_SERVICE_BORROWED_{upper}_{key}_H
@@ -249,23 +284,15 @@ fn header(export: &Export, prefix: &str, alias: Option<&str>) -> Result<String, 
 #define {upper}_BORROWED_BINDING_DEFINED 1
 #include <string.h>
 #include "l400_service_borrowed_v1.h"
-static const uint8_t {prefix}_signature[] = {literal};
+{extra_header}static const uint8_t {prefix}_signature[] = {literal};
 enum {{ {upper}_INPUT_COUNT={inputs}, {upper}_OUTPUT_COUNT={outputs}, {upper}_HAS_RESULT={has} }};
 static inline int {prefix}_matches(const l400_service_call_v1 *c) {{
  return c!=NULL && c->abi_version==L400_SERVICE_BORROWED_ABI && c->signature!=NULL && c->signature_length==sizeof({prefix}_signature)-1u && c->input_count=={upper}_INPUT_COUNT && c->output_count=={upper}_OUTPUT_COUNT && memcmp(c->signature,{prefix}_signature,sizeof({prefix}_signature)-1u)==0;
 }}
-static inline uint32_t {prefix}_invoke(const l400_service_borrowed_host_v1 *h,const uint8_t *alias,uint32_t alias_length,const l400_service_input_v1 *in,l400_service_output_v1 *out,l400_service_output_v1 *result) {{
- l400_service_call_v1 c;uint32_t rc,closed;
- if(h==NULL || h->abi_version!=L400_SERVICE_BORROWED_ABI || h->invoke==NULL || h->enter==NULL || h->leave==NULL) return L400_SERVICE_ARGUMENT;
- c.abi_version=L400_SERVICE_BORROWED_ABI;c.signature={prefix}_signature;c.signature_length=(uint32_t)sizeof({prefix}_signature)-1u;c.inputs=in;c.input_count={upper}_INPUT_COUNT;c.outputs=out;c.output_count={upper}_OUTPUT_COUNT;c.result=result;
- rc=h->enter(h->context);if(rc!=0)return rc;
- rc=h->invoke(h->context,alias,alias_length,&c);closed=h->leave(h->context);
- return rc!=0 ? rc : closed;
-}}
-#ifdef __cplusplus
+{invoke}#ifdef __cplusplus
 extern "C" {{
 #endif
-uint32_t {symbol}(void *,const l400_service_call_v1 *,const l400_service_borrowed_host_v1 *);
+uint32_t {symbol}(void *,const l400_service_call_v1 *,const {entry_host} *);
 #ifdef __cplusplus
 }}
 #endif
@@ -284,7 +311,7 @@ uint32_t {symbol}(void *,const l400_service_call_v1 *,const l400_service_borrowe
 }
 impl Export {
     pub fn c_borrowed_header(&self, prefix: &str) -> Result<String, Error> {
-        header(self, prefix, None)
+        header(self, prefix, None, false)
     }
 }
 impl Import {
@@ -295,8 +322,15 @@ impl Import {
             imports: vec![self.clone()],
         }
         .bytes()?;
-        header(&self.export, prefix, Some(&self.alias))
+        header(&self.export, prefix, Some(&self.alias), false)
     }
 }
 #[cfg(test)]
 mod tests;
+
+pub(in crate::service::activation::binder) fn cobol_header(
+    export: &Export,
+    prefix: &str,
+) -> Result<String, Error> {
+    header(export, prefix, None, true)
+}

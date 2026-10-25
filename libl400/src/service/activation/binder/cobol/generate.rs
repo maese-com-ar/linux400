@@ -17,17 +17,12 @@ impl StateLayout {
     }
 }
 impl FrameLayout {
-    /// Generate free-format linkage/WS/paragraphs plus a static native shim. The
-    /// named module must be an IS INITIAL program with explicit state linkage.
-    pub fn sources(
+    pub(super) fn frame_copybooks(
         &self,
         prefix: &str,
-        module: &str,
-        state: &StateLayout,
-    ) -> Result<Sources, Error> {
+        host_storage: bool,
+    ) -> Result<CobolSources, Error> {
         validate_cobol_prefix(prefix).map_err(|_| invalid("COBOL binding prefix"))?;
-        runtime::module_name(module)?;
-        let cname = prefix.to_ascii_lowercase().replace('-', "_");
         let mut copies = self
             .record
             .cobol_bindings(prefix)
@@ -52,7 +47,11 @@ impl FrameLayout {
             "*> Full service signature + existing L400TXT1 draft record.\n01 {prefix}-FRAME.\n   05 {prefix}-CONTRACT PIC X({}).\n{nested}",
             self.prefix.len()
         );
-        write!(copies.storage,"\n01 {prefix}-HOST USAGE POINTER VALUE NULL.\n01 {prefix}-FRAME-LENGTH BINARY-LONG UNSIGNED VALUE {}.\n01 {prefix}-EXPECTED-CONTRACT.\n",self.len()).unwrap();
+        copies.storage.push('\n');
+        if host_storage {
+            writeln!(copies.storage, "01 {prefix}-HOST USAGE POINTER VALUE NULL.").unwrap();
+        }
+        write!(copies.storage,"01 {prefix}-FRAME-LENGTH BINARY-LONG UNSIGNED VALUE {}.\n01 {prefix}-EXPECTED-CONTRACT.\n",self.len()).unwrap();
         for bytes in self.prefix.chunks(32) {
             write!(
                 copies.storage,
@@ -65,20 +64,85 @@ impl FrameLayout {
             }
             copies.storage.push_str("\".\n");
         }
-        write!(copies.procedures,"\n{prefix}-FRAME-INIT.\n    MOVE {prefix}-EXPECTED-CONTRACT TO {prefix}-CONTRACT\n    PERFORM {prefix}-INIT.\n{prefix}-CALL.\n    CALL STATIC \"l400_service_cobol_call_v1\"\n        USING BY REFERENCE {prefix}-HOST {prefix}-FRAME\n            {prefix}-FRAME-LENGTH\n        RETURNING {prefix}-STATUS\n    END-CALL.\n").unwrap();
+        write!(copies.procedures,"\n{prefix}-FRAME-INIT.\n    MOVE {prefix}-EXPECTED-CONTRACT TO {prefix}-CONTRACT\n    PERFORM {prefix}-INIT.\n").unwrap();
+        copies.record = record;
+        Ok(copies)
+    }
+    /// Generate free-format linkage/WS/paragraphs plus a static native shim. The
+    /// named module must be an IS INITIAL program with explicit state linkage.
+    pub fn sources(
+        &self,
+        prefix: &str,
+        module: &str,
+        state: &StateLayout,
+    ) -> Result<Sources, Error> {
+        self.sources_profile(prefix, module, state, false)
+    }
+    pub fn borrowed_sources(
+        &self,
+        prefix: &str,
+        module: &str,
+        state: &StateLayout,
+    ) -> Result<Sources, Error> {
+        self.sources_profile(prefix, module, state, true)
+    }
+    fn sources_profile(
+        &self,
+        prefix: &str,
+        module: &str,
+        state: &StateLayout,
+        borrowed: bool,
+    ) -> Result<Sources, Error> {
+        if (self.export.context == imports::CONTEXT) != borrowed {
+            return Err(invalid("COBOL source profile/context mismatch"));
+        }
+        validate_cobol_prefix(prefix).map_err(|_| invalid("COBOL binding prefix"))?;
+        runtime::module_name(module)?;
+        let cname = prefix.to_ascii_lowercase().replace('-', "_");
+        let mut copies = self.frame_copybooks(prefix, !borrowed)?;
+        let mut record = std::mem::take(&mut copies.record);
+        if borrowed {
+            writeln!(record, "01 {prefix}-HOST USAGE POINTER.").unwrap();
+            writeln!(
+                copies.storage,
+                "01 {prefix}-WORK-UNITS BINARY-DOUBLE UNSIGNED VALUE 1."
+            )
+            .unwrap();
+            write!(copies.procedures,"{prefix}-WORK.\n    CALL STATIC \"l400_service_cobol_borrowed_work_v1\"\n        USING BY REFERENCE {prefix}-HOST {prefix}-WORK-UNITS\n        RETURNING {prefix}-STATUS\n    END-CALL.\n").unwrap();
+        } else {
+            write!(copies.procedures,"{prefix}-CALL.\n    CALL STATIC \"l400_service_cobol_call_v1\"\n        USING BY REFERENCE {prefix}-HOST {prefix}-FRAME\n            {prefix}-FRAME-LENGTH\n        RETURNING {prefix}-STATUS\n    END-CALL.\n").unwrap();
+        }
         let args_header = self
             .record
             .c_header(&cname)
             .map_err(|_| invalid("COBOL C argument header"))?;
-        let service_header = self.export.c_header(&format!("{cname}_svc"))?;
+        let service_header = if borrowed {
+            c::borrowed::cobol_header(&self.export, &format!("{cname}_svc"))?
+        } else {
+            self.export.c_header(&format!("{cname}_svc"))?
+        };
         let bytes = self
             .prefix
             .iter()
             .map(u8::to_string)
             .collect::<Vec<_>>()
             .join(",");
+        let (header, native_host, module_host) = if borrowed {
+            (
+                "l400_service_cobol_borrowed_v1.h",
+                ",const l400_service_cobol_borrowed_host_v1 *host",
+                ",const l400_service_cobol_borrowed_host_v1 **",
+            )
+        } else {
+            ("l400_service_cobol_v1.h", "", "")
+        };
+        let state_type = if borrowed {
+            "l400_service_cobol_borrowed_state_v1"
+        } else {
+            "l400_service_cobol_state_v1"
+        };
         let mut shim = format!(
-            "/* Generated static GnuCOBOL procedure shim; no init/lookup/tidy. */\n#include \"{cname}.args.h\"\n#include \"{cname}.service.h\"\n#include \"l400_service_cobol_v1.h\"\nextern int {module}(unsigned char *state, unsigned char *frame);\nstatic const uint8_t {cname}_contract[]={{ {bytes} }};\nuint32_t {}(void *raw,const l400_service_call_v1 *call){{\n const l400_service_cobol_state_v1 *state=(const l400_service_cobol_state_v1*)raw;\n {cname}_record_v1 args; uint8_t frame[{}]; uint32_t rc;\n if(!{cname}_svc_matches(call)||state==NULL||state->data==NULL||state->length!={}u) return L400_SERVICE_ARGUMENT;\n if(call->result==NULL && {}) return L400_SERVICE_ARGUMENT;\n {cname}_init(&args);\n",
+            "/* Generated static GnuCOBOL procedure shim; no init/lookup/tidy. */\n#include \"{cname}.args.h\"\n#include \"{cname}.service.h\"\n#include \"{header}\"\nextern int {module}(unsigned char *state, unsigned char *frame{module_host});\nstatic const uint8_t {cname}_contract[]={{ {bytes} }};\nuint32_t {}(void *raw,const l400_service_call_v1 *call{native_host}){{\n const {state_type} *state=(const {state_type}*)raw;\n {cname}_record_v1 args; uint8_t frame[{}]; uint32_t rc;\n if(!{cname}_svc_matches(call)||state==NULL||state->data==NULL||state->length!={}u) return L400_SERVICE_ARGUMENT;\n if(call->result==NULL && {}) return L400_SERVICE_ARGUMENT;\n {cname}_init(&args);\n",
             self.export.native_symbol,
             self.len(),
             state.initial.len(),
@@ -91,7 +155,17 @@ impl FrameLayout {
                 input += 1;
             }
         }
-        write!(shim," memcpy(frame,{cname}_contract,sizeof({cname}_contract)); memcpy(frame+sizeof({cname}_contract),args.bytes,sizeof(args.bytes));\n rc=(uint32_t){module}(state->data,frame); if(rc!=0) return rc;\n if(memcmp(frame,{cname}_contract,sizeof({cname}_contract))!=0) return L400_SERVICE_CONTRACT;\n memcpy(args.bytes,frame+sizeof({cname}_contract),sizeof(args.bytes));\n").unwrap();
+        writeln!(shim," memcpy(frame,{cname}_contract,sizeof({cname}_contract)); memcpy(frame+sizeof({cname}_contract),args.bytes,sizeof(args.bytes));").unwrap();
+        if borrowed {
+            write!(shim," if(host==NULL || host->abi_version!=2 || host->enter==NULL || host->leave==NULL || host->work==NULL) return L400_SERVICE_ARGUMENT;\n rc=host->enter(host->context); if(rc!=0) return rc;\n rc=host->work(host->context,1); if(rc==0) rc=(uint32_t){module}(state->data,frame,&host);\n {{ uint32_t closed=host->leave(host->context); if(rc!=0) return rc; if(closed!=0) return closed; }}\n").unwrap();
+        } else {
+            writeln!(
+                shim,
+                " rc=(uint32_t){module}(state->data,frame); if(rc!=0) return rc;"
+            )
+            .unwrap();
+        }
+        write!(shim," if(memcmp(frame,{cname}_contract,sizeof({cname}_contract))!=0) return L400_SERVICE_CONTRACT;\n memcpy(args.bytes,frame+sizeof({cname}_contract),sizeof(args.bytes));\n").unwrap();
         let mut source = 0;
         for (i, p) in self.export.parameters.iter().enumerate() {
             if p.mode == Mode::Value {
