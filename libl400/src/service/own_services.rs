@@ -27,6 +27,7 @@ use std::{
 mod commands;
 mod embedding;
 pub mod preliminary;
+pub mod order_adjustment;
 pub use embedding::{ReviewedEmbedding, ScopedReviews};
 mod display;
 mod sql;

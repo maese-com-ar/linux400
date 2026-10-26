@@ -1,3 +1,17 @@
+## D07EY — aplicación nativa RPG SQL+registros (26/10/2026)
+
+ADJUST ya tiene fuente RPG propia, productor de build, cuerpo nativo enlazado,
+factory y declaración para el proveedor/admisión existentes, fuera de fixtures.
+CHAIN→SQL parametrizado→UPDATE comparte la Session y transacción del caller;
+COMMIT/ROLLBACK son instrucciones explícitas. JobView/Scope conectan la capacidad
+existente y Context revalida A3/E2 por operación. [Flujo y límites](architecture/D07EY-rpg-shared-record-application.md).
+
+La aplicación finita se ejecuta aislada con almacenamiento/SQL/locks sintéticos;
+la entrada instalada sólo compila. Falta productor CRTRPGPGM general para DCL-F,
+cursores SQL combinados, SETLL y más tipos/indicadores. Provisión/admisión real y
+aceptación instalada/Db2/ISO/full/ARM64/musl/XML permanecen separados. F09 intacto;
+ninguna nueva instalación, sesión, autoridad o feature diferida activada.
+
 ## D07EX — RPG y registros en la sesión del caller (26/10/2026)
 
 Intérprete y cuerpo RPG nativo comparten un puerto tipado de registros conectado

@@ -3,9 +3,7 @@ mod bind;
 mod parse;
 mod resource;
 pub(crate) mod scan;
-use crate::{
-    Diagnostic, Execution, Program, Span, Statement, Type, fail, normalize, parser, runtime,
-};
+use crate::{Diagnostic, Execution, Program, Span, Statement, Type, fail, normalize, parser, runtime};
 use l400_format_bindings::RecordBinding;
 pub(crate) use resource::{compile, validate};
 use std::{
@@ -387,7 +385,7 @@ impl SqlProgram {
     }
     /// Internal native-module compatibility descriptor, not a stable external ABI.
     pub fn native_contract(&self) -> String {
-        format!("RPG-FREE1-NATIVE-SQL-1\n{:?}", self.program)
+        format!("RPG-FREE1-NATIVE-SQL-2\n{:?}", self.program)
     }
     /// Emit compiled RPG control flow with explicit SQL dispatch; never executes SQL.
     pub fn emit_rust_module(&self) -> Result<String, Diagnostic> {

@@ -1,6 +1,21 @@
 use std::path::PathBuf;
 
 fn main() {
+    // Concrete own application producer: typed RPG source -> generated native
+    // body, linked with the same frontend; no loader, installation or execution.
+    const SOURCE: &str = "src/service/own_services/order_adjustment.rpgle";
+    println!("cargo:rerun-if-changed={SOURCE}");
+    let source = std::fs::read_to_string(SOURCE).expect("own order adjustment source");
+    let program = l400_rpg_frontend::sql::SqlProgram::precompile_with_records(&source)
+        .expect("typed own SQL/record source");
+    std::fs::write(
+        PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("order_adjustment.rs"),
+        program
+            .emit_rust_module()
+            .expect("native own SQL/record emission"),
+    )
+    .unwrap();
+
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_NATIVE_SERVICE_RESOURCE_COBOL_IMAGE_TESTS");
     if std::env::var_os("CARGO_FEATURE_NATIVE_SERVICE_RESOURCE_COBOL_IMAGE_TESTS").is_some() {
         let lib = std::env::var_os("L400_COBOL_LIBDIR").expect("explicit existing libcob required");

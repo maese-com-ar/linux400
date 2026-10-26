@@ -42,6 +42,13 @@ impl IoProgram {
     /// precedes any port operation. SETLL needs a richer positioning status and
     /// is rejected rather than emulated by a consuming/locking extra read.
     pub fn bind_port(&self, bindings: Vec<FileBinding>) -> Result<RecordProgram, Diagnostic> {
+        self.bind_port_profile(bindings, false)
+    }
+    fn bind_port_profile(
+        &self,
+        bindings: Vec<FileBinding>,
+        sql: bool,
+    ) -> Result<RecordProgram, Diagnostic> {
         if let Some(i) = instructions(&self.program)
             .into_iter()
             .find(|i| i.op == Operation::Setll)
@@ -51,7 +58,10 @@ impl IoProgram {
                 "Borrowed record profile does not implement SETLL status; no I/O sent",
             ));
         }
-        if let Some(i) = crate::sql::instructions(&self.program).first() {
+        if let Some(i) = crate::sql::instructions(&self.program)
+            .first()
+            .filter(|_| !sql)
+        {
             return Err(fail(
                 i.span(),
                 "EXEC SQL inside this record body requires the combined profile; caller SQL remains explicit",
@@ -233,3 +243,5 @@ impl RecordFiles for Borrowed<'_> {
 }
 #[cfg(test)]
 mod tests;
+
+pub mod combined;

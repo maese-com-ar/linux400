@@ -133,8 +133,12 @@ impl Host {
         session: &'a mut Session<D>,
         invocation: Invocation<'_>,
         out: &mut [u8],
-        display: Option<&'a mut (dyn Display + 'a)>,
+        resources: (
+            Option<&'a mut (dyn Display + 'a)>,
+            Option<super::RecordCommand<D>>,
+        ),
     ) -> Result<usize, Error> {
+        let (display, records) = resources;
         let Invocation {
             root,
             export,
@@ -151,6 +155,7 @@ impl Host {
             .find(|e| e.name == export)
             .ok_or(Error::Invalid("Export not in pinned root"))?;
         let mut scope = Scope::new(&self.binder, owner, job, session, display)?;
+        scope.record_command = records;
         let graph = Graph::link_pinned(
             &self.binder,
             owner,
@@ -182,6 +187,7 @@ impl Host {
             job: self.binder.open(owner)?,
             closed: false,
             session,
+            records: None,
         })
     }
     #[allow(dead_code)] // Compiled adapter; installed root activation is separate.
@@ -191,7 +197,9 @@ impl Host {
         loan: &'s mut super::job::JobLoan<'j>,
     ) -> Result<Caller<'h, 's, crate::embedded_sql::JobDriver<super::job::BorrowedJob<'j>>>, Error>
     {
-        self.borrow(owner, loan.session(owner)?)
+        let mut caller = self.borrow(owner, loan.session(owner)?)?;
+        enable_record_commands(&mut caller);
+        Ok(caller)
     }
 }
 pub struct Caller<'h, 's, D: Driver> {
@@ -200,6 +208,7 @@ pub struct Caller<'h, 's, D: Driver> {
     job: Job<mixed::State>,
     closed: bool,
     session: &'s mut Session<D>,
+    records: Option<super::RecordCommand<D>>,
 }
 impl<D: Driver> Caller<'_, '_, D> {
     /// Caller/callee share explicit transaction/cursor scope and sticky uncertainty.
@@ -232,7 +241,7 @@ impl<D: Driver> Caller<'_, '_, D> {
                 limits,
             },
             out,
-            display,
+            (display, self.records),
         )
     }
 
@@ -249,3 +258,13 @@ impl<D: Driver> Caller<'_, '_, D> {
 }
 #[cfg(test)]
 pub(in crate::service::activation::binder) mod tests;
+
+pub(in crate::service) fn enable_record_commands<D>(caller: &mut Caller<'_, '_, D>)
+where
+    D: for<'c> l400_sql_session::CommandDriver<
+            crate::embedded_sql::commands::Command<'c>,
+            Output = crate::service::CommandOutput,
+        >,
+{
+    caller.records = Some(super::record_command::<D>);
+}

@@ -312,7 +312,7 @@ impl JobView<'_> {
         body: impl FnOnce(
             &mut crate::rpg_records::CallerRecords<
                 '_,
-                crate::embedded_sql::JobDriver<super::super::job::BorrowedJob<'_>>,
+                Session<crate::embedded_sql::JobDriver<super::super::job::BorrowedJob<'_>>>,
             >,
         ) -> Result<R, Error>,
     ) -> Result<R, Error> {
@@ -356,7 +356,7 @@ impl JobView<'_> {
                     limits,
                 },
                 out,
-                loan,
+                (loan, Some(super::super::record_command)),
             )
         })
     }

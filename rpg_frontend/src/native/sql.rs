@@ -3,7 +3,7 @@
 use super::{Decimal, IoKey, Var};
 use crate::{
     Diagnostic, ExecutionLimits, Span, Value, fail,
-    io::{InputOperation, InputSession, Inputs, Status},
+    io::{InputOperation, InputSession, RecordFiles, Status},
     runtime,
     sql::{BodyError, HostFrame, SqlInstruction, SqlProgram},
 };
@@ -129,11 +129,20 @@ impl NativeSqlProgram {
         let files = records.inputs_for(&self.metadata.program)?;
         self.execute_inner(frame, limits, Some(files), dispatch)
     }
+    pub(crate) fn execute_borrowed<E>(
+        &self,
+        frame: &mut HostFrame,
+        files: &mut dyn RecordFiles,
+        limits: ExecutionLimits,
+        dispatch: impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
+    ) -> Result<(), BodyError<E>> {
+        self.execute_inner(frame, limits, Some(files), dispatch)
+    }
     fn execute_inner<E>(
         &self,
         frame: &mut HostFrame,
         limits: ExecutionLimits,
-        files: Option<&mut Inputs>,
+        mut files: Option<&mut dyn RecordFiles>,
         mut dispatch: impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
     ) -> Result<(), BodyError<E>> {
         if !self.metadata.program.files.is_empty() && files.is_none() {
@@ -162,7 +171,7 @@ impl NativeSqlProgram {
                     .into_iter()
                     .cloned()
                     .collect(),
-                files,
+                files: files.as_mut().map(|f| &mut **f as &mut dyn RecordFiles),
                 dispatch: &mut adapter,
             };
             (self.entry)(&mut context, limits)
@@ -189,7 +198,7 @@ pub struct SqlContext<'a> {
     program: &'a SqlProgram,
     instructions: Vec<SqlInstruction>,
     records: Vec<InputOperation>,
-    files: Option<&'a mut Inputs>,
+    files: Option<&'a mut dyn RecordFiles>,
     frame: &'a mut HostFrame,
     dispatch: &'a mut Dispatch<'a>,
 }

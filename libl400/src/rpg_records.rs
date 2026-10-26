@@ -43,35 +43,86 @@ struct Opened {
     validated: bool,
     reposition: bool,
 }
-pub(crate) struct CallerRecords<'a, D> {
-    session: &'a mut Session<D>,
-    files: BTreeMap<String, Opened>,
-    handles: BTreeSet<String>,
+/// Same caller capability, implemented by a retained Session or the checked
+/// service Context. Neither implementation creates a Session or reconnects.
+pub(crate) trait Commands {
+    fn state(&mut self) -> Result<TransactionState, Diagnostic>;
+    fn record(&mut self, raw: &str) -> Result<CommandOutput, Diagnostic>;
+    fn sql(
+        &mut self,
+        instruction: &l400_rpg_frontend::sql::SqlInstruction,
+        frame: &mut l400_rpg_frontend::sql::HostFrame,
+    ) -> Result<(), Diagnostic>;
+    fn reject(&mut self);
 }
-impl<'a, D> CallerRecords<'a, D>
+impl<D> Commands for Session<D>
 where
     D: for<'c> CommandDriver<Command<'c>, Output = CommandOutput>,
 {
-    pub fn new(session: &'a mut Session<D>) -> Self {
+    fn state(&mut self) -> Result<TransactionState, Diagnostic> {
+        if !self.is_usable() {
+            return Err(invalid("Caller SQL scope unusable; no request"));
+        }
+        Ok(self.transaction_state())
+    }
+    fn record(&mut self, raw: &str) -> Result<CommandOutput, Diagnostic> {
+        self.execute_command(Command {
+            name: "L400RCD",
+            raw,
+        })
+        .map_err(|e| invalid(e.to_string()))
+    }
+    fn sql(
+        &mut self,
+        i: &l400_rpg_frontend::sql::SqlInstruction,
+        f: &mut l400_rpg_frontend::sql::HostFrame,
+    ) -> Result<(), Diagnostic> {
+        use l400_rpg_frontend::sql::{InstructionKind as I, TransactionControl as T};
+        match i.kind() {
+            I::Statement(p) => self.run(p, f).map(|_| ()),
+            I::Transaction(t) => self
+                .transaction(match t {
+                    T::Begin => l400_sql_session::Transaction::Begin,
+                    T::Commit => l400_sql_session::Transaction::Commit,
+                    T::Rollback => l400_sql_session::Transaction::Rollback,
+                })
+                .map(|_| ()),
+            _ => {
+                return Err(invalid(
+                    "Shared cursor SQL is not supported by this profile",
+                ));
+            }
+        }
+        .map_err(|e| invalid(e.to_string()))
+    }
+    fn reject(&mut self) {
+        self.reject_uncertain();
+    }
+}
+pub(crate) struct CallerRecords<'a, C: Commands + ?Sized> {
+    session: &'a mut C,
+    files: BTreeMap<String, Opened>,
+    handles: BTreeSet<String>,
+}
+impl<'a, C: Commands + ?Sized> CallerRecords<'a, C> {
+    pub fn new(session: &'a mut C) -> Self {
         Self {
             session,
             files: BTreeMap::new(),
             handles: BTreeSet::new(),
         }
     }
-    pub fn session(&mut self) -> &mut Session<D> {
+    pub fn session(&mut self) -> &mut C {
         self.session
     }
     pub fn retained_handles(&self) -> impl Iterator<Item = &str> {
         self.handles.iter().map(String::as_str)
     }
-    fn ready(&self) -> Result<(), Diagnostic> {
-        if !self.session.is_usable()
-            || !matches!(
-                self.session.transaction_state(),
-                TransactionState::Idle | TransactionState::Active
-            )
-        {
+    fn ready(&mut self) -> Result<(), Diagnostic> {
+        if !matches!(
+            self.session.state()?,
+            TransactionState::Idle | TransactionState::Active
+        ) {
             return Err(invalid(
                 "Caller SQL scope uncertain/unavailable; no I/O sent",
             ));
@@ -80,15 +131,10 @@ where
     }
     fn command(&mut self, raw: &str) -> Result<CommandOutput, Diagnostic> {
         self.ready()?;
-        self.session
-            .execute_command(Command {
-                name: "L400RCD",
-                raw,
-            })
-            .map_err(|e| invalid(e.to_string()))
+        self.session.record(raw)
     }
     fn protocol<T>(&mut self, error: impl Into<String>) -> Result<T, Diagnostic> {
-        self.session.reject_uncertain();
+        self.session.reject();
         Err(invalid(error))
     }
     /// Explicit single-handle OPEN. A later failure preserves its acknowledged
@@ -273,10 +319,7 @@ fn check_open(out: &CommandOutput, file: &File) -> Result<(), Diagnostic> {
     }
     Ok(())
 }
-impl<D> Port for CallerRecords<'_, D>
-where
-    D: for<'c> CommandDriver<Command<'c>, Output = CommandOutput>,
-{
+impl<C: Commands + ?Sized> Port for CallerRecords<'_, C> {
     fn prepare(&mut self, files: &[File]) -> Result<BTreeMap<String, FileStatus>, Diagnostic> {
         self.ready()?;
         let mut statuses = BTreeMap::new();
@@ -293,7 +336,7 @@ where
             {
                 return Err(invalid("RPG file differs from caller binding"));
             }
-            if file.update() && self.session.transaction_state() != TransactionState::Active {
+            if file.update() && self.session.state()? != TransactionState::Active {
                 return Err(invalid(
                     "Update records require caller commitment control; no BEGIN inferred",
                 ));
@@ -324,7 +367,7 @@ where
         if matches!(
             q.operation,
             Operation::Write | Operation::Update | Operation::Delete
-        ) && (!f.file.update() || self.session.transaction_state() != TransactionState::Active)
+        ) && (!f.file.update() || self.session.state()? != TransactionState::Active)
         {
             return Err(invalid(
                 "Record mutation requires caller update/transaction scope",
@@ -470,8 +513,19 @@ where
         }
     }
     fn reject_uncertain(&mut self) {
-        self.session.reject_uncertain();
+        self.session.reject();
     }
 }
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
+
+impl<C: Commands + ?Sized> l400_rpg_frontend::io::port::combined::SqlPort for CallerRecords<'_, C> {
+    fn sql(
+        &mut self,
+        i: &l400_rpg_frontend::sql::SqlInstruction,
+        f: &mut l400_rpg_frontend::sql::HostFrame,
+    ) -> Result<(), Diagnostic> {
+        self.ready()?;
+        self.session.sql(i, f)
+    }
+}

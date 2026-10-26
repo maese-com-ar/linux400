@@ -886,3 +886,5 @@ mod shared_channel;
 mod embedding;
 
 mod shared_data;
+
+mod record_application;

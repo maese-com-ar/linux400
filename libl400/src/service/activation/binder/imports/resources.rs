@@ -253,6 +253,24 @@ pub struct Scope<'a, D> {
     sql: RefCell<&'a mut Session<D>>,
     display: RefCell<Option<&'a mut dyn Display>>,
     display_contract: Option<DisplayContract>,
+    record_command: Option<RecordCommand<D>>,
+}
+pub(crate) type RecordCommand<D> =
+    fn(&mut Session<D>, &str) -> Result<crate::service::CommandOutput, sql::Failure>;
+pub(crate) fn record_command<D>(
+    session: &mut Session<D>,
+    raw: &str,
+) -> Result<crate::service::CommandOutput, sql::Failure>
+where
+    D: for<'c> sql::CommandDriver<
+            crate::embedded_sql::commands::Command<'c>,
+            Output = crate::service::CommandOutput,
+        >,
+{
+    session.execute_command(crate::embedded_sql::commands::Command {
+        name: "L400RCD",
+        raw,
+    })
 }
 impl<'a, D: Driver> Scope<'a, D> {
     pub fn new<S>(
@@ -278,6 +296,7 @@ impl<'a, D: Driver> Scope<'a, D> {
             sql: RefCell::new(sql),
             display: RefCell::new(display),
             display_contract,
+            record_command: None,
         })
     }
     /// Existing caller may perform explicit operations outside a service call.
@@ -290,6 +309,8 @@ impl<'a, D: Driver> Scope<'a, D> {
 pub(super) trait Access {
     fn verify(&self, owner: &Owner, job_identity: &Arc<()>) -> Result<(), ActivationError>;
     fn usable(&self) -> Result<bool, ActivationError>;
+    fn record(&self, raw: &str) -> Result<crate::service::CommandOutput, Error>;
+    fn reject_record(&self) -> Result<(), Error>;
     fn sql_run(&self, plan: &SqlPlan, frame: &mut HostFrame) -> Result<sql::Completion, Error>;
     fn transaction(&self, operation: sql::Transaction)
     -> Result<sql::TransactionCompletion, Error>;
@@ -336,6 +357,18 @@ impl<D: Driver> Access for Scope<'_, D> {
             .try_borrow()
             .map_err(|_| ActivationError::Busy)?
             .is_usable())
+    }
+    fn record(&self, raw: &str) -> Result<crate::service::CommandOutput, Error> {
+        let command = self.record_command.ok_or(ActivationError::Invalid(
+            "Caller record capability unavailable",
+        ))?;
+        self.with_sql(|s| command(s, raw))
+    }
+    fn reject_record(&self) -> Result<(), Error> {
+        self.with_sql(|s| {
+            s.reject_uncertain();
+            Ok(())
+        })
     }
     fn sql_run(&self, p: &SqlPlan, f: &mut HostFrame) -> Result<sql::Completion, Error> {
         self.with_sql(|s| s.run(p, f))
@@ -527,3 +560,5 @@ impl<S> Graph<'_, S> {
 }
 #[cfg(test)]
 pub(in crate::service::activation::binder) mod tests;
+
+mod record_program;

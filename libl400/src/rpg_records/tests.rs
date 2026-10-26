@@ -31,6 +31,8 @@ struct Memory {
     bad_row: bool,
     bad_open: bool,
     nullable: bool,
+    lost_sql: bool,
+    hook: Option<Box<dyn FnOnce() + Send>>,
 }
 fn state() -> Memory {
     let rows = BTreeMap::from([
@@ -51,6 +53,8 @@ fn state() -> Memory {
         bad_row: false,
         bad_open: false,
         nullable: false,
+        lost_sql: false,
+        hook: None,
     }
 }
 struct Physical(Arc<Mutex<Memory>>);
@@ -62,14 +66,44 @@ impl Backend for Physical {
         self.0.lock().unwrap().tx != Tx::Unknown
     }
     fn execute(&mut self, q: &wire::Query) -> Result<wire::Reply, Fault> {
-        assert_eq!(q.sql, "select amount from caller");
         let mut s = self.0.lock().unwrap();
         s.trace.push("SQL".into());
+        if let Some(hook) = s.hook.take() {
+            hook();
+        }
+        if s.lost_sql {
+            s.tx = Tx::Unknown;
+            return Err(Fault::unknown("synthetic lost SQL receipt; no resend"));
+        }
+        let amount = if q.sql == "select amount from caller" {
+            s.rows[&("M1".into(), "A".into(), 1)].clone()
+        } else {
+            assert_eq!(
+                q.sql,
+                "select cast(($1::text)::numeric as decimal(18,2)) + cast(($2::text)::numeric as decimal(18,2))"
+            );
+            assert_eq!(q.parameters.len(), 2);
+            let parse = |x: &str| {
+                let negative = x.starts_with('-');
+                let (a, b) = x.trim_start_matches('-').split_once('.').unwrap();
+                let value = a.parse::<i128>().unwrap() * 100 + b.parse::<i128>().unwrap();
+                if negative { -value } else { value }
+            };
+            let sum = parse(q.parameters[0].as_deref().unwrap())
+                + parse(q.parameters[1].as_deref().unwrap());
+            format!(
+                "{}{}.{:02}",
+                if sum < 0 { "-" } else { "" },
+                sum.abs() / 100,
+                sum.abs() % 100
+            )
+        };
         Ok(wire::Reply::Rows {
             columns: 1,
-            rows: vec![vec![Some(s.rows[&("M1".into(), "A".into(), 1)].clone())]],
+            rows: vec![vec![Some(amount)]],
         })
     }
+
     fn transaction(&mut self, c: wire::Control) -> Result<(), Fault> {
         let mut s = self.0.lock().unwrap();
         s.trace.push(format!("{c:?}"));
@@ -99,7 +133,7 @@ impl Backend for Physical {
         Err(Fault::local("0A000", "not part of finite fixture"))
     }
 }
-struct Channel {
+pub(crate) struct Channel {
     server: Server,
     physical: Physical,
 }
@@ -649,4 +683,114 @@ fn operation_authority_failure_propagates_sqlstate_without_fallback() {
     assert_eq!(trace, ["STATUS", "RCD:OPEN:RPG1", "RCD:CHAIN:RPG1"]);
     data.lock().unwrap().denied = false;
     r.close("ORDERS").unwrap();
+}
+
+/// Only cross-module fixture sharing; no production storage provider.
+pub(crate) struct Storage(Arc<Mutex<Memory>>);
+impl Storage {
+    pub(crate) fn amount(&self) -> String {
+        self.0.lock().unwrap().rows[&("M1".into(), "A".into(), 1)].clone()
+    }
+    pub(crate) fn trace(&self) -> Vec<String> {
+        self.0.lock().unwrap().trace.clone()
+    }
+    pub(crate) fn locked(&self) -> bool {
+        !self.0.lock().unwrap().locks.is_empty()
+    }
+    pub(crate) fn malformed_record(&self) {
+        self.0.lock().unwrap().bad_row = true;
+    }
+    pub(crate) fn lose_sql(&self) {
+        self.0.lock().unwrap().lost_sql = true;
+    }
+    pub(crate) fn hook(&self, f: Box<dyn FnOnce() + Send>) {
+        self.0.lock().unwrap().hook = Some(f);
+    }
+}
+pub(crate) fn caller_fixture() -> (Session<JobDriver<Channel>>, Storage) {
+    let (s, m) = session();
+    (s, Storage(m))
+}
+#[test]
+fn concrete_generated_application_uses_the_same_caller_and_explicit_transaction_modes() {
+    use crate::service::own_services::order_adjustment::Application;
+    for mode in ["0", "1", "2"] {
+        let app = Application::create().unwrap();
+        let (mut s, m) = caller_fixture();
+        s.transaction(Transaction::Begin).unwrap();
+        let values = [
+            ("MODE", mode),
+            ("DEPT", "A"),
+            ("IDENT", "1"),
+            ("DELTA", if mode == "2" { "-0.17" } else { "0.17" }),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.into(), v.into()))
+        .collect();
+        assert_eq!(
+            app.execute(&mut s, &values).unwrap(),
+            (
+                (if mode == "2" {
+                    "9007199254740991.86"
+                } else {
+                    "9007199254740992.20"
+                })
+                .into(),
+                true
+            )
+        );
+        assert_eq!(
+            s.transaction_state(),
+            if mode == "0" {
+                TransactionState::Active
+            } else {
+                TransactionState::Idle
+            }
+        );
+        assert_eq!(
+            m.amount(),
+            if mode == "2" {
+                "9007199254740992.03"
+            } else {
+                "9007199254740992.20"
+            }
+        );
+        assert_eq!(m.locked(), mode == "0");
+        assert_eq!(m.trace().iter().filter(|x| *x == "STATUS").count(), 1);
+        if mode == "0" {
+            s.transaction(Transaction::Rollback).unwrap();
+            assert_eq!(m.amount(), "9007199254740992.03");
+        }
+    }
+}
+#[test]
+fn concrete_application_rejects_bad_modes_idle_and_unknown_without_replay() {
+    use crate::service::own_services::order_adjustment::Application;
+    let app = Application::create().unwrap();
+    let (mut s, m) = caller_fixture();
+    let mut values = BTreeMap::from([
+        ("MODE".into(), "0".into()),
+        ("DEPT".into(), "A".into()),
+        ("IDENT".into(), "1".into()),
+        ("DELTA".into(), "0.17".into()),
+    ]);
+    assert!(app.execute(&mut s, &values).is_err());
+    assert_eq!(m.trace(), ["STATUS"]);
+    s.transaction(Transaction::Begin).unwrap();
+    values.insert("MODE".into(), "3".into());
+    assert!(app.execute(&mut s, &values).is_err());
+    assert_eq!(m.trace(), ["STATUS", "Begin"]);
+    values.insert("MODE".into(), "0".into());
+    m.lose_sql();
+    assert!(app.execute(&mut s, &values).is_err());
+    assert!(!s.is_usable());
+    let n = m.trace().len();
+    assert!(app.execute(&mut s, &values).is_err());
+    assert_eq!(m.trace().len(), n);
+    assert_eq!(m.amount(), "9007199254740992.03");
+    assert!(
+        !m.trace()
+            .iter()
+            .any(|x| x.contains("UPDATE") || x.contains("CLOSE") || x == "Rollback")
+    );
 }
