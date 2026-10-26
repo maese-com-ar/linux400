@@ -237,7 +237,9 @@ fn invalid(message: impl ToString) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.to_string())
 }
 
-pub fn read_frame<T: serde::de::DeserializeOwned>(reader: &mut impl Read) -> io::Result<T> {
+pub fn read_frame<T: serde::de::DeserializeOwned>(
+    reader: &mut (impl Read + ?Sized),
+) -> io::Result<T> {
     let mut size = [0u8; 4];
     reader.read_exact(&mut size)?;
     let size = u32::from_be_bytes(size) as usize;
@@ -249,7 +251,7 @@ pub fn read_frame<T: serde::de::DeserializeOwned>(reader: &mut impl Read) -> io:
     serde_json::from_slice(&bytes).map_err(invalid)
 }
 
-pub fn write_frame<T: Serialize>(writer: &mut impl Write, value: &T) -> io::Result<()> {
+pub fn write_frame<T: Serialize>(writer: &mut (impl Write + ?Sized), value: &T) -> io::Result<()> {
     let bytes = serde_json::to_vec(value).map_err(invalid)?;
     if bytes.len() > MAX_FRAME {
         return Err(invalid("Response too large"));
@@ -294,6 +296,8 @@ pub fn peer_credentials(stream: &UnixStream) -> io::Result<PeerCredentials> {
 #[derive(Debug)]
 pub struct Client {
     stream: UnixStream,
+    replies: crate::display_transport::channel::Replies,
+    poisoned: bool,
 }
 
 impl Client {
@@ -342,7 +346,11 @@ impl Client {
         peer_credentials(&stream)?;
         stream.set_read_timeout(Some(Duration::from_secs(40)))?;
         stream.set_write_timeout(Some(Duration::from_secs(5)))?;
-        Ok(Self { stream })
+        Ok(Self {
+            stream,
+            replies: Default::default(),
+            poisoned: false,
+        })
     }
 
     pub fn connect(socket: &Path) -> io::Result<Self> {
@@ -356,7 +364,11 @@ impl Client {
         }
         stream.set_read_timeout(Some(Duration::from_secs(40)))?;
         stream.set_write_timeout(Some(Duration::from_secs(5)))?;
-        Ok(Self { stream })
+        Ok(Self {
+            stream,
+            replies: Default::default(),
+            poisoned: false,
+        })
     }
 
     pub fn command(&mut self, command: &str, arguments: &[String]) -> io::Result<Response> {
@@ -369,20 +381,85 @@ impl Client {
         arguments: &[String],
         structured: bool,
     ) -> io::Result<Response> {
-        write_frame(
-            &mut self.stream,
-            &Request {
-                version: PROTOCOL_VERSION,
-                command: command.into(),
-                arguments: arguments.to_vec(),
-                structured,
-            },
-        )?;
-        let response: Response = read_frame(&mut self.stream)?;
-        if response.version != PROTOCOL_VERSION {
-            return Err(invalid("Unsupported response version"));
+        if self.poisoned {
+            return Err(invalid("Runtime channel ended; no command replay"));
         }
-        Ok(response)
+        if command.eq_ignore_ascii_case("CALL")
+            && crate::cl::parse_fields(&arguments.join(" ")).is_ok_and(|f| {
+                f.get("DSPMODE")
+                    .is_some_and(|s| s.eq_ignore_ascii_case("*CHANNEL"))
+            })
+        {
+            return Err(invalid(
+                "Use interactive CALL API for DSPMODE(*CHANNEL); nothing sent",
+            ));
+        }
+        let r = (|| {
+            write_frame(
+                &mut self.stream,
+                &Request {
+                    version: PROTOCOL_VERSION,
+                    command: command.into(),
+                    arguments: arguments.to_vec(),
+                    structured,
+                },
+            )?;
+            let response: Response = read_frame(&mut self.stream)?;
+            self.replies.observe(&response)?;
+            Ok(response)
+        })();
+        if r.is_err() {
+            self.poisoned = true;
+        }
+        r
+    }
+    /// Exclusive use of the SAME already authenticated stream. The callback must
+    /// not issue nested commands. No new socket, reader, reconnect or auth mode.
+    pub fn call_with_display(
+        &mut self,
+        arguments: &[String],
+        ui: &mut impl FnMut(
+            &crate::display_transport::channel::DisplayFrame,
+            Option<&str>,
+        ) -> io::Result<crate::display_transport::channel::DisplayInput>,
+    ) -> io::Result<Response> {
+        if self.poisoned {
+            return Err(invalid("Runtime channel ended"));
+        }
+        call::parameters(arguments)?;
+        let fields = crate::cl::parse_fields(&arguments.join(" ")).map_err(invalid)?;
+        let mut args = arguments.to_vec();
+        match fields.get("DSPMODE") {
+            None => args.push("DSPMODE(*CHANNEL)".into()),
+            Some(m) if m.eq_ignore_ascii_case("*CHANNEL") => (),
+            _ => {
+                return Err(invalid(
+                    "Interactive CALL conflicts with explicit DSPMODE(*NONE); nothing sent",
+                ));
+            }
+        }
+        let result = (|| {
+            if !self.replies.is_bound() {
+                let r = self.command_with_format("SESSION", &[], true)?;
+                if !r.succeeded() || !self.replies.is_bound() {
+                    return Err(invalid("Existing runtime session binding unavailable"));
+                }
+            }
+            write_frame(
+                &mut self.stream,
+                &Request {
+                    version: PROTOCOL_VERSION,
+                    command: "CALL".into(),
+                    arguments: args,
+                    structured: true,
+                },
+            )?;
+            self.replies.read(&mut self.stream, ui)
+        })();
+        if result.is_err() {
+            self.poisoned = true;
+        }
+        result
     }
 }
 
@@ -1456,7 +1533,7 @@ fn serve_connection(
     session.writer_channel = Some(stream.try_clone()?);
     session.writer_catalog = Some(catalog_lock.clone());
     session.writer_shutdown = Some(managers.shutdown);
-    let mut resource_job = own_services::Job::default();
+    let mut resource_job = own_services::Job::for_channel();
     let result = (|| {
         loop {
             let request = match read_frame::<Request>(&mut stream) {
@@ -1492,7 +1569,13 @@ fn serve_connection(
                 &catalog_lock,
                 kernel_guard.as_ref(),
                 &mut resource_job,
+                Some(&mut stream),
             );
+            if resource_job.display_poisoned() {
+                return Err(invalid(
+                    "Display channel ended; command framing not resumed",
+                ));
+            }
             write_frame(&mut stream, &response)?;
         }
     })();
@@ -1593,6 +1676,7 @@ fn execute_request(
         catalog_lock,
         kernel_guard,
         &mut resources,
+        None,
     );
     if let Some(c) = resources.finish()
         && !c.teardown.succeeded()
@@ -1610,6 +1694,7 @@ fn execute_request_with_resources(
     catalog_lock: &std::sync::RwLock<()>,
     kernel_guard: Option<&KernelGuard>,
     resources: &mut own_services::Job,
+    channel: Option<&mut dyn crate::display_transport::channel::Duplex>,
 ) -> Response {
     if session.interactive_history_failed {
         return Response::status(
@@ -1652,7 +1737,14 @@ fn execute_request_with_resources(
             );
         }
     };
-    let response = execute_request_inner(session, request, catalog_lock, kernel_guard, resources);
+    let response = execute_request_inner(
+        session,
+        request,
+        catalog_lock,
+        kernel_guard,
+        resources,
+        channel,
+    );
     if let Some(owner) = owner
         && let Err(error) = owner.command_event(session, label, intent, Some(&response))
     {
@@ -1681,6 +1773,7 @@ fn execute_request_inner(
     catalog_lock: &std::sync::RwLock<()>,
     kernel_guard: Option<&KernelGuard>,
     resources: &mut own_services::Job,
+    channel: Option<&mut dyn crate::display_transport::channel::Duplex>,
 ) -> Response {
     if request.version != PROTOCOL_VERSION {
         return Response::status("CPF9898", "Unsupported protocol version");
@@ -1698,6 +1791,17 @@ fn execute_request_inner(
             "CPF0001",
             "Active resource application accepts its CALL, metadata inspection and admission; other SQL/context/publication paths are not integrated",
         );
+    }
+    if let Some(result) =
+        own_services::sql_route(resources, session, &request, catalog_lock, kernel_guard)
+    {
+        return Response {
+            session: Some(session.info()),
+            ..match result {
+                Ok(r) => r,
+                Err(e) => Response::status("CPF0001", e),
+            }
+        };
     }
     if data_queue_wait::handles(&request) {
         return data_queue_wait::execute(session, &request, catalog_lock, kernel_guard);
@@ -1864,6 +1968,7 @@ fn execute_request_inner(
             &request.arguments,
             catalog_lock,
             kernel_guard,
+            channel,
         )
         .unwrap_or_else(|| call::execute(session, &request.arguments, catalog_lock, kernel_guard));
         return Response {

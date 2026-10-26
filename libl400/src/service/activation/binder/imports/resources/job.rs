@@ -129,6 +129,29 @@ impl Parked {
     pub(crate) fn poison(&self) {
         self.health.poison();
     }
+    pub(crate) fn validate(
+        &self,
+        owner: &Owner,
+        job: &dyn JobSession,
+        library: &str,
+    ) -> Result<(), ActivationError> {
+        owner.fresh()?;
+        if &self.owner != owner
+            || self.library != library
+            || job.resource_binding().as_ref() != Some(&self.binding)
+            || job.catalog_backend() != "postgresql"
+            || !job.resource_health().is_some_and(|h| h.same(&self.health))
+        {
+            return Err(ActivationError::OwnerChanged);
+        }
+        if !self.health.usable() {
+            return Err(ActivationError::Unavailable);
+        }
+        Ok(())
+    }
+    pub(crate) fn library_matches(&self, library: &str) -> bool {
+        self.library == library
+    }
     pub(crate) fn with_job<R>(
         &mut self,
         owner: &Owner,

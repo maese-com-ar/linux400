@@ -451,7 +451,11 @@ fn explicit_resource_program_selection_rejects_corruption_and_requires_current_a
 fn resource_catalog_data_is_explicit_and_not_an_abi2_package_or_review() {
     use crate::service::service_program::Construction;
     for (cmd, raw, expected) in [
-        ("RUNSQL", "SQL('select 1')", false),
+        // The outer gate now admits the shared SQL router; that router rejects
+        // untyped row SQL before effects (shared_channel regression).
+        ("RUNSQL", "SQL('select 1')", true),
+        ("STRSQL", "", false),
+        ("COMMIT", "", true),
         ("CRTSRVPGM", "", false),
         ("L400BNDSRV", "ACTION(*PGM)", false),
         ("L400BNDSRV", "ACTION(*ADMIT)", true),

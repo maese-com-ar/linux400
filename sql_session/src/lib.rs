@@ -1,6 +1,7 @@
 //! Session dispatch for typed SQL plans. No installed job/catalog/authority context.
 pub mod cobol;
 mod embedded;
+mod raw;
 mod resource;
 pub use embedded::{
     BodyFailure, BodyReport, DebugBodyReport, Embedded, ExecutedInstruction, StepCompletion,
@@ -86,6 +87,7 @@ pub struct Session<D> {
     usable: bool,
     owner: Arc<()>,
     cursors: BTreeMap<CursorName, SqlPlan>,
+    raw_cursors: BTreeMap<CursorName, (usize, Limits)>,
     next_cursor: u64,
 }
 impl<D> Session<D> {
@@ -99,6 +101,7 @@ impl<D> Session<D> {
             usable: self.usable,
             owner: self.owner,
             cursors: self.cursors,
+            raw_cursors: self.raw_cursors,
             next_cursor: self.next_cursor,
         }
     }
@@ -111,6 +114,7 @@ impl<D: Driver> Session<D> {
             usable: true,
             owner: Arc::new(()),
             cursors: BTreeMap::new(),
+            raw_cursors: BTreeMap::new(),
             next_cursor: 1,
         }
     }
@@ -135,8 +139,19 @@ impl<D: Driver> Session<D> {
             usable: true,
             owner: Arc::new(()),
             cursors: BTreeMap::new(),
+            raw_cursors: BTreeMap::new(),
             next_cursor: 1,
         })
+    }
+    /// Immutable driver metadata only; no reconstruction/replacement API.
+    pub fn driver(&self) -> &D {
+        &self.driver
+    }
+    /// Monotonic metadata quarantine; no driver commands or reset.
+    pub fn reject_uncertain(&mut self) {
+        self.usable = false;
+        self.cursors.clear();
+        self.raw_cursors.clear();
     }
     pub fn backend(&self) -> &str {
         self.driver.backend()
@@ -154,11 +169,13 @@ impl<D: Driver> Session<D> {
     fn finish<T>(&mut self, result: Result<T, Failure>) -> Result<T, Failure> {
         if self.driver.transaction_state() == TransactionState::Idle {
             self.cursors.clear();
+            self.raw_cursors.clear();
         }
         result.map_err(|mut e| {
             if e.effect == Effect::Unknown || !self.driver.is_usable() {
                 self.usable = false;
                 self.cursors.clear();
+                self.raw_cursors.clear();
             }
             e.backend = Some(self.driver.backend().to_string());
             e

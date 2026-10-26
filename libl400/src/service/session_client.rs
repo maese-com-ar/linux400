@@ -100,6 +100,35 @@ impl RuntimeSession {
         result
     }
 
+    /// Terminal-facing persistent channel only, never the inherited child broker.
+    pub fn call_with_display(
+        &mut self,
+        arguments: &[String],
+        ui: &mut impl FnMut(
+            &crate::display_transport::channel::DisplayFrame,
+            Option<&str>,
+        ) -> io::Result<crate::display_transport::channel::DisplayInput>,
+    ) -> io::Result<Response> {
+        if self.inherited_descriptor.is_some() {
+            return Err(io::Error::other(
+                "Inherited job broker is not a terminal channel; no alternative transport",
+            ));
+        }
+        if matches!(self.state, State::New) {
+            self.structured("SESSION", &[])?;
+        }
+        let result = match &mut self.state {
+            State::Connected(client) => client.call_with_display(arguments, ui),
+            _ => Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                "Runtime context ended; no reconnection",
+            )),
+        };
+        if result.is_err() {
+            self.close();
+        }
+        result
+    }
     pub fn close(&mut self) {
         self.state = State::Closed;
     }

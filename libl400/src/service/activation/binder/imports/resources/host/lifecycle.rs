@@ -185,6 +185,9 @@ impl JobContext {
         report
     }
     fn verify(&self, session: &crate::service::Session) -> Result<(), Error> {
+        if !self.sql.library_matches(&session.context.current_library) {
+            return Err(Error::OwnerChanged);
+        }
         if self.finished || self.mark.terminal.load(Ordering::Acquire) {
             return Err(Error::Closed);
         }
@@ -215,7 +218,7 @@ pub(in crate::service) struct JobView<'a> {
 }
 // Reborrow the same sealed capability with the short attached-transport lifetime.
 // No new transport, ownership adoption, events or duplicate completion.
-struct ForwardDisplay<'a>(&'a mut (dyn Display + 'a));
+pub(in crate::service) struct ForwardDisplay<'a>(pub(in crate::service) &'a mut (dyn Display + 'a));
 impl super::super::sealed::Display for ForwardDisplay<'_> {}
 impl Display for ForwardDisplay<'_> {
     fn contract(&self) -> &DisplayContract {
@@ -368,6 +371,15 @@ impl crate::service::Session {
         catalog: Arc<RwLock<()>>,
         guard: Option<Arc<dyn Fn() -> Result<(), Error> + Send + Sync>>,
     ) -> Result<RunningJob, StartFailure> {
+        self.start_resource_host_with_sql(registrations, catalog, guard, &mut None)
+    }
+    pub(in crate::service) fn start_resource_host_with_sql(
+        &mut self,
+        registrations: Vec<Registration>,
+        catalog: Arc<RwLock<()>>,
+        guard: Option<Arc<dyn Fn() -> Result<(), Error> + Send + Sync>>,
+        sql_slot: &mut Option<Parked>,
+    ) -> Result<RunningJob, StartFailure> {
         let mut codes = vec![];
         let mut candidates = vec![];
         for r in registrations {
@@ -423,7 +435,16 @@ impl crate::service::Session {
                 )?;
             }
             let job = host.binder.open(&owner)?;
-            let sql = self.borrow_resource_sql(&owner)?.park()?;
+            let sql = if let Some(parked) = sql_slot.as_ref() {
+                parked.validate(
+                    &owner,
+                    self.database.as_deref().ok_or(Error::Unavailable)?,
+                    &self.context.current_library,
+                )?;
+                sql_slot.take().ok_or(Error::Unavailable)?
+            } else {
+                self.borrow_resource_sql(&owner)?.park()?
+            };
             Ok((host, job, owner, sql))
         })();
         let (host, job, owner, sql) = match prepared {

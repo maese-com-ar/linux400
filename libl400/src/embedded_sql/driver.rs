@@ -102,6 +102,9 @@ impl<T: Transport> JobDriver<T> {
             self.transport,
         )
     }
+    pub(crate) fn context_scope(&self) -> u64 {
+        self.scope
+    }
     pub fn into_transport(self) -> T {
         self.transport
     }
@@ -245,12 +248,12 @@ impl<T: Transport> Driver for JobDriver<T> {
     fn open_cursor(&mut self, c: sql::CursorName, r: sql::Request<'_>) -> Result<(), Failure> {
         let q = Self::request(r);
         q.validate().map_err(|e| e.failure().unwrap_or_else(lost))?;
-        let max = q.bounds.columns;
+        let expected = q.columns;
         match self.send(Op::Open {
             cursor: c.to_string(),
             query: q,
         })? {
-            Reply::Opened { columns } if columns > 0 && columns <= max => Ok(()),
+            Reply::Opened { columns } if columns > 0 && columns == expected => Ok(()),
             _ => {
                 self.usable = false;
                 Err(lost("Job SQL OPEN acknowledgement mismatch"))

@@ -22,20 +22,27 @@ fn read(
     spec: &str,
     kind: l400_format_file::Kind,
 ) -> io::Result<Definition> {
-    if session.context.root != manager.root {
+    read_owned(&manager.root, &session.context, session.peer, spec, kind)
+}
+fn read_owned(
+    root: &Path,
+    caller: &crate::context::ExecutionContext,
+    peer: super::super::PeerCredentials,
+    spec: &str,
+    kind: l400_format_file::Kind,
+) -> io::Result<Definition> {
+    if caller.root != root {
         return Err(denied());
     }
-    let identity = crate::identity::account_identity(session.peer.uid, session.peer.gid)?;
-    if identity.uid != session.context.identity.uid
-        || identity.profile != session.context.identity.profile
-    {
+    let identity = crate::identity::account_identity(peer.uid, peer.gid)?;
+    if identity.uid != caller.identity.uid || identity.profile != caller.identity.profile {
         return Err(denied());
     }
-    let mut context = session.context.clone();
+    let mut context = caller.clone();
     context.identity = identity;
     crate::context::with_context(&context, || {
-        let path = object::resolve_object_path(&manager.root, spec, None).map_err(invalid)?;
-        let relative = path.strip_prefix(&manager.root).map_err(invalid)?;
+        let path = object::resolve_object_path(root, spec, None).map_err(invalid)?;
+        let relative = path.strip_prefix(root).map_err(invalid)?;
         let library = path.parent().ok_or_else(denied)?;
         if relative.components().count() != 2
             || !std::fs::symlink_metadata(library)?.is_dir()
@@ -108,6 +115,109 @@ fn read(
         })
     })
 }
+/// Read-only snapshot port derived only from an authenticated server Session.
+/// No JobSession, command RPC, stream clone, native state or credential minting.
+pub(in crate::service) struct DisplayCatalog {
+    context: crate::context::ExecutionContext,
+    peer: super::super::PeerCredentials,
+    info: super::super::SessionInfo,
+    namespace: (u64, u64),
+    catalog: std::sync::Arc<RwLock<()>>,
+    guard: Option<KernelGuard>,
+}
+impl DisplayCatalog {
+    pub(in crate::service) fn for_session(
+        session: &Session,
+        catalog: std::sync::Arc<RwLock<()>>,
+    ) -> io::Result<Self> {
+        if session
+            .writer_catalog
+            .as_ref()
+            .is_some_and(|c| !std::sync::Arc::ptr_eq(c, &catalog))
+        {
+            return Err(invalid("Display catalog lock mismatch"));
+        }
+        let m = std::fs::symlink_metadata(&session.context.root)?;
+        if !m.is_dir() || m.file_type().is_symlink() {
+            return Err(denied());
+        }
+        Ok(Self {
+            context: session.context.clone(),
+            peer: session.peer,
+            info: session.info(),
+            namespace: (m.dev(), m.ino()),
+            catalog,
+            guard: session.kernel_guard.clone(),
+        })
+    }
+}
+impl crate::display_exchange::CatalogSession for DisplayCatalog {
+    fn display_snapshot(&mut self, reference: &str) -> io::Result<Response> {
+        let _read = self
+            .catalog
+            .try_read()
+            .map_err(|_| invalid("Display catalog busy"))?;
+        let m = std::fs::symlink_metadata(&self.context.root)?;
+        if !m.is_dir() || m.file_type().is_symlink() || (m.dev(), m.ino()) != self.namespace {
+            return Err(denied());
+        }
+        if let Some(guard) = &self.guard {
+            guard.check()?;
+        }
+        if crate::cancellation::requested()
+            || super::super::filesystem::pending(&self.context.root)?
+        {
+            return Err(invalid("Display catalog unavailable; no recovery"));
+        }
+        let fresh = crate::identity::account_identity(self.peer.uid, self.peer.gid)?;
+        if fresh.uid != self.context.identity.uid
+            || fresh.profile != self.context.identity.profile
+            || fresh.groups != self.context.identity.groups
+            || fresh.group_ids != self.context.identity.group_ids
+        {
+            return Err(denied());
+        }
+        super::super::command_catalog::authorize_compiled_identity(
+            &self.context.root,
+            &self.context.identity,
+            "L400DSPDSP",
+        )?;
+        let d = read_owned(
+            &self.context.root,
+            &self.context,
+            self.peer,
+            reference,
+            l400_format_file::Kind::Display,
+        )?;
+        let mut r = snapshot_response(d, true);
+        r.session = Some(self.info.clone());
+        Ok(r)
+    }
+}
+fn snapshot_response(definition: Definition, display: bool) -> Response {
+    Response {
+        tables: vec![ResultTable {
+            columns: [
+                if display { "DSPF" } else { "PRTF" },
+                "OBJID",
+                "SHA256",
+                "MANIFEST",
+            ]
+            .map(String::from)
+            .to_vec(),
+            rows: vec![vec![
+                Some(definition.name),
+                Some(definition.id),
+                Some(definition.digest),
+                Some(definition.manifest),
+            ]],
+        }],
+        ..Response::status(
+            "CPF0000",
+            "Authorized canonical format snapshot; not a publication receipt",
+        )
+    }
+}
 pub(super) fn execute(
     manager: &Manager,
     session: &Session,
@@ -161,28 +271,7 @@ pub(super) fn execute(
         },
     )?;
     if matches!(command, "L400DSPPRT" | "L400DSPDSP") {
-        return Ok(Response {
-            tables: vec![ResultTable {
-                columns: [
-                    if display { "DSPF" } else { "PRTF" },
-                    "OBJID",
-                    "SHA256",
-                    "MANIFEST",
-                ]
-                .map(String::from)
-                .to_vec(),
-                rows: vec![vec![
-                    Some(definition.name),
-                    Some(definition.id),
-                    Some(definition.digest),
-                    Some(definition.manifest),
-                ]],
-            }],
-            ..Response::status(
-                "CPF0000",
-                "Authorized canonical format snapshot; not a publication receipt",
-            )
-        });
+        return Ok(snapshot_response(definition, display));
     }
     if required("OBJID")? != &definition.id || required("DIGEST")? != &definition.digest {
         return Err(invalid(

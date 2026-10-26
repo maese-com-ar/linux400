@@ -26,7 +26,7 @@ pub struct TransactionCompletion {
 }
 /// Generated identifier, never caller SQL. Scoped to one exclusively owned driver.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct CursorName(u64);
+pub struct CursorName(pub(crate) u64);
 impl fmt::Display for CursorName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "l400_sql_cursor_{}", self.0)
@@ -35,8 +35,8 @@ impl fmt::Display for CursorName {
 /// Opaque session-bound handle; cloning it does not create or advance a cursor.
 #[derive(Debug, Clone)]
 pub struct Cursor {
-    owner: Arc<()>,
-    name: CursorName,
+    pub(crate) owner: Arc<()>,
+    pub(crate) name: CursorName,
 }
 pub(crate) fn unsupported<T>() -> Result<T, Failure> {
     Err(local(
@@ -116,7 +116,7 @@ impl<D: Driver> Session<D> {
             backend: self.backend().into(),
         })
     }
-    fn active(&self) -> Result<(), Failure> {
+    pub(crate) fn active(&self) -> Result<(), Failure> {
         self.available()?;
         match self.driver.transaction_state() {
             TransactionState::Active => Ok(()),
@@ -145,7 +145,7 @@ impl<D: Driver> Session<D> {
                 "Only SELECT plans can define this cursor",
             ));
         }
-        if self.cursors.len() >= 64 {
+        if self.cursors.len() + self.raw_cursors.len() >= 64 {
             return Err(local(
                 SqlState::LIMIT,
                 "At most 64 open cursors per session",

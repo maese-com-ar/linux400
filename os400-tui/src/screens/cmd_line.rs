@@ -57,6 +57,7 @@ pub struct CommandLine {
     collected_parameters: Option<String>,
     protected_parameters: Vec<&'static str>,
     initial_command: bool,
+    runtime_call: Option<Vec<String>>,
     standalone_prompt: bool,
     retention_query: Option<String>,
     pool_query: Option<String>,
@@ -86,6 +87,7 @@ impl CommandLine {
             collected_parameters: None,
             protected_parameters: Vec::new(),
             initial_command: false,
+            runtime_call: None,
             standalone_prompt: false,
             retention_query: None,
             pool_query: None,
@@ -186,6 +188,22 @@ impl CommandLine {
 
         if self.session.uses_runtime() {
             let tokens = tokenize_cl_command(&cmd);
+            let fields = l400::cl::parse_fields(&tokens[1..].join(" ")).ok();
+            if tokens[0].eq_ignore_ascii_case("CALL")
+                && fields.as_ref().is_some_and(|f| {
+                    f.get("DSPMODE")
+                        .is_some_and(|s| s.eq_ignore_ascii_case("*CHANNEL"))
+                })
+            {
+                self.runtime_call = Some(tokens[1..].to_vec());
+                self.output
+                    .push("CALL pending on existing authenticated terminal channel".into());
+                self.show_output = true;
+                self.command.clear();
+                self.cursor_position = 0;
+                self.history_index = 0;
+                return ScreenResult::none();
+            }
             match self.session.execute_runtime(&tokens[0], &tokens[1..]) {
                 Ok(response) => {
                     let fields = l400::cl::parse_fields(&tokens[1..].join(" ")).ok();
@@ -685,6 +703,23 @@ impl CommandLine {
 }
 
 impl Screen for CommandLine {
+    fn take_runtime_call(&mut self) -> Option<Vec<String>> {
+        self.runtime_call.take()
+    }
+    fn finish_runtime_call(&mut self, result: Result<l400::service::Response, String>) {
+        match result {
+            Ok(response) => {
+                self.output
+                    .push(format!("{} {}", response.code, response.message));
+                for table in response.tables {
+                    self.output
+                        .extend(table.display().lines().map(str::to_owned));
+                }
+            }
+            Err(e) => self.output.push(e),
+        }
+        self.show_output = true;
+    }
     fn contextual_help(&self) -> Vec<String> {
         let name = self.prompt_command.as_deref().unwrap_or_else(|| {
             if self.pool_query.is_some() {
@@ -1196,15 +1231,14 @@ mod tests {
         let mut pages = String::new();
         for _ in 0..16 {
             terminal.draw(|frame| screen.render(frame)).unwrap();
-            pages.extend(
-                terminal
+            pages.push_str(
+                &terminal
                     .backend()
                     .buffer()
                     .content()
                     .iter()
                     .map(|c| c.symbol())
-                    .collect::<String>()
-                    .chars(),
+                    .collect::<String>(),
             );
             screen.handle_key(KeyEvent::from(KeyCode::PageDown));
         }

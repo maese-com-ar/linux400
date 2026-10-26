@@ -172,12 +172,15 @@ pub trait Display: sealed::Display {
         validator: &mut dyn FnMut(&Submission) -> Result<Vec<FieldError>, DisplayError>,
     ) -> Result<display::Completion, display::Error>;
 }
+type DisplayFinish<T> =
+    fn(&mut T, Result<&display::Completion, &display::Error>) -> Result<(), String>;
 pub struct DisplayLoan<'a, C, T> {
     contract: DisplayContract,
     owner: display::Owner,
     prepared: Option<display::CatalogedExchange>,
     catalog: &'a mut C,
     transport: &'a mut T,
+    finish: Option<DisplayFinish<T>>,
 }
 impl<'a, C: display::CatalogSession, T: display::DisplayTransport> DisplayLoan<'a, C, T> {
     pub fn new(
@@ -200,7 +203,14 @@ impl<'a, C: display::CatalogSession, T: display::DisplayTransport> DisplayLoan<'
             prepared: Some(prepared),
             catalog,
             transport,
+            finish: None,
         })
+    }
+    /// Trusted host completion barrier: stage program records until an explicit
+    /// transport finish succeeds. Does not authenticate the supplied channel.
+    pub fn with_completion(mut self, finish: DisplayFinish<T>) -> Self {
+        self.finish = Some(finish);
+        self
     }
 }
 impl<C, T> sealed::Display for DisplayLoan<'_, C, T> {}
@@ -221,7 +231,16 @@ impl<C: display::CatalogSession, T: display::DisplayTransport> Display for Displ
                 "Display loan consumed; prepare explicitly, no replay".into(),
             )
         })?;
-        operation.run(self.catalog, data, self.transport, validator)
+        let mut staged = data.clone();
+        let result = operation.run(self.catalog, &mut staged, self.transport, validator);
+        if let Some(finish) = self.finish {
+            finish(self.transport, result.as_ref())
+                .map_err(|e| display::Error::Channel(std::io::Error::other(e)))?;
+        }
+        if result.is_ok() {
+            *data = staged;
+        }
+        result
     }
 }
 /// Borrow one caller-owned SQL Session and optional single-use display. No new

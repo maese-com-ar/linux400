@@ -828,6 +828,13 @@ const CALL_PARAMS: &[CommandParameter] = &[
         values: "UTF-8 character argument list",
         default: "",
     },
+    CommandParameter {
+        name: "DSPMODE",
+        type_: "CHAR",
+        required: false,
+        values: "*NONE,*CHANNEL (resource3 existing-channel display)",
+        default: "*NONE",
+    },
 ];
 const CLPGM_PARAMS: &[CommandParameter] = &[
     CommandParameter {
@@ -3309,6 +3316,13 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
                 type_: "CHAR",
                 required: false,
                 values: "exact resource3 export for ACTION(*PGM)",
+                default: "",
+            },
+            CommandParameter {
+                name: "DISPLAY",
+                type_: "CHAR",
+                required: false,
+                values: "Explicit local Layout JSON for ACTION(*PGM), no authority or SFLCTL inference",
                 default: "",
             },
         ],

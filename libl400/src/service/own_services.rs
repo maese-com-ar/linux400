@@ -25,7 +25,10 @@ use std::{
     sync::{Arc, RwLock},
 };
 mod commands;
+mod display;
+mod sql;
 pub(super) use commands::command;
+pub(super) use sql::route as sql_route;
 
 /// Trusted embedding supplies opaque, already reviewed code. Not Deserialize,
 /// no path search and no "reviewed" flag. Configuring is not admitting/executing.
@@ -63,6 +66,8 @@ pub struct Program {
     pub work: u64,
     pub calls: u32,
     pub depth: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display: Option<crate::display_transport::channel::Layout>,
 }
 impl Program {
     pub fn bytes(&self) -> Result<Vec<u8>, Error> {
@@ -73,6 +78,11 @@ impl Program {
             || !(1..=8).contains(&self.depth)
         {
             return Err(Error::Invalid("Resource application version/budget"));
+        }
+        if let Some(layout) = &self.display {
+            layout
+                .plan()
+                .map_err(|_| Error::Invalid("Display layout"))?;
         }
         Profile {
             profile_version: 2,
@@ -127,6 +137,7 @@ impl Program {
             work: 1_000_000,
             calls: 4096,
             depth: 8,
+            display: None,
         };
         p.bytes()?;
         Ok(p)
@@ -139,10 +150,22 @@ pub(super) struct Job {
     active: Option<Active>,
     provider: Option<Arc<Provisioner>>,
     failed: bool,
+    sql: Option<resources::job::Parked>,
+    display_operations: crate::display_transport::channel::Operations,
+    shared_sql: bool,
+    sql_scope: Option<u64>,
+    sql_aliases: std::collections::BTreeMap<String, l400_sql_session::Cursor>,
 }
 impl Job {
+    /// Metadata-only constructor for the already authenticated connection loop.
+    pub(super) fn for_channel() -> Self {
+        Self {
+            shared_sql: true,
+            ..Self::default()
+        }
+    }
     pub(super) fn bound(&self) -> bool {
-        self.active.is_some() || self.failed
+        self.active.is_some() || self.sql.is_some() || self.failed
     }
     pub(super) fn invoke(
         &mut self,
@@ -150,6 +173,16 @@ impl Job {
         program: &Program,
         values: &[String],
         catalog: Arc<RwLock<()>>,
+    ) -> io::Result<String> {
+        self.invoke_with_display(session, program, values, catalog, None)
+    }
+    pub(super) fn invoke_with_display(
+        &mut self,
+        session: &mut Session,
+        program: &Program,
+        values: &[String],
+        catalog: Arc<RwLock<()>>,
+        display: Option<&mut dyn resources::Display>,
     ) -> io::Result<String> {
         program.bytes().map_err(invalid)?;
         native_identity(session)?;
@@ -172,15 +205,38 @@ impl Job {
         {
             return Err(invalid("Resource job provider changed; no adoption"));
         }
-        provider.check_pin(&program.root).map_err(invalid)?;
+        if display.is_none() {
+            provider.check_pin(&program.root).map_err(invalid)?;
+        } else {
+            provider
+                .check_pin_with_display(&program.root, display.as_ref().map(|d| d.contract()))
+                .map_err(invalid)?;
+        }
         if self.active.is_none() {
+            if let Some(sql) = self.sql.as_ref() {
+                sql.validate(
+                    &session.resource_owner().map_err(invalid)?,
+                    session
+                        .database
+                        .as_deref()
+                        .ok_or_else(|| invalid("Resource SQL port unavailable"))?,
+                    &session.context.current_library,
+                )
+                .map_err(invalid)?;
+            }
             self.active = Some(
                 provider
-                    .start(session, &program.root.service, catalog.clone())
+                    .start_with_sql(
+                        session,
+                        &program.root.service,
+                        catalog.clone(),
+                        &mut self.sql,
+                    )
                     .map_err(|e| invalid(format!("{}; teardown {:?}", e.error, e.teardown)))?,
             );
         }
         self.provider = Some(provider);
+        let mut display = display.map(resources::host::lifecycle::ForwardDisplay);
         let refs: Vec<_> = values.iter().map(String::as_str).collect();
         let value = self.active.as_mut().unwrap().enter(session, |v| {
             if !Arc::ptr_eq(v.catalog(), &catalog) {
@@ -207,7 +263,7 @@ impl Job {
                     depth: program.depth,
                 },
                 &mut out,
-                None,
+                display.as_mut().map(|d| d as &mut dyn resources::Display),
             )?;
             let reply: Reply = serde_json::from_slice(&out[..n])
                 .map_err(|_| Error::Invalid("Resource reply schema"))?;
@@ -215,6 +271,33 @@ impl Job {
         });
         native_identity(session)?;
         value.map_err(invalid)
+    }
+    pub(super) fn with_sql<R>(
+        &mut self,
+        session: &mut Session,
+        body: impl FnOnce(
+            &mut l400_sql_session::Session<
+                crate::embedded_sql::JobDriver<resources::job::BorrowedJob<'_>>,
+            >,
+        ) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        if self.failed {
+            return Err(Error::Closed);
+        }
+        if let Some(active) = self.active.as_mut() {
+            return active.enter(session, |v| v.with_sql(body));
+        }
+        let owner = session.resource_owner()?;
+        if self.sql.is_none() {
+            self.sql = Some(session.borrow_resource_sql(&owner)?.park()?);
+        }
+        let job = session.database.as_deref_mut().ok_or(Error::Unavailable)?;
+        let parked = self.sql.as_mut().ok_or(Error::Unavailable)?;
+        parked.validate(&owner, job, &session.context.current_library)?;
+        parked.with_job(&owner, job, body)
+    }
+    pub(super) fn display_poisoned(&self) -> bool {
+        self.display_operations.is_poisoned()
     }
     pub(super) fn finish(&mut self) -> Option<Completed<()>> {
         self.failed = true;
@@ -270,7 +353,8 @@ pub(super) fn native_identity(session: &Session) -> io::Result<()> {
 /// queries and admission epochs are safe; publication may query the data engine.
 pub(super) fn allowed_while_bound(request: &super::Request) -> bool {
     match request.command.trim().to_ascii_uppercase().as_str() {
-        "CALL" | "DSPSRVPGM" | "DSPPGM" => true,
+        "CALL" | "DSPSRVPGM" | "DSPPGM" | "RUNSQL" | "SESSION" | "STRCMTCTL" | "COMMIT"
+        | "ROLLBACK" => true,
         "L400BNDSRV" => crate::cl::parse_fields(&request.arguments.join(" "))
             .ok()
             .is_some_and(|f| {
@@ -340,6 +424,7 @@ pub(super) fn execute_call(
     arguments: &[String],
     catalog: &RwLock<()>,
     guard: Option<&super::KernelGuard>,
+    channel: Option<&mut dyn crate::display_transport::channel::Duplex>,
 ) -> Option<io::Result<String>> {
     let selected = (|| {
         let _read = catalog
@@ -355,6 +440,11 @@ pub(super) fn execute_call(
     })();
     let selected = match selected {
         Ok(None) => {
+            if display::requested(arguments).unwrap_or(true) {
+                return Some(Err(invalid(
+                    "Channel DSPF requires explicit resource3 application; no legacy handoff",
+                )));
+            }
             return if job.bound() || session.resource_job.is_some() {
                 Some(Err(invalid(
                     "Resource job cannot enter legacy ELF/second SQL context",
@@ -386,7 +476,7 @@ pub(super) fn execute_call(
         if let Some(binding) = &session.batch_binding {
             super::batch::verify_binding(session, binding)?;
         }
-        let result = job.invoke(session, &p, &values, shared)?;
+        let result = display::invoke(job, session, &p, &values, shared, arguments, channel)?;
         let _read = catalog
             .try_read()
             .map_err(|_| invalid("Catalog busy at resource program acceptance"))?;

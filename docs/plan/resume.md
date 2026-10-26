@@ -1,3 +1,45 @@
+## D07ER — transporte terminal y SQL compartido conectados (26/10/2026)
+
+Conectadas en código las rutas reales CALL resource3 → catálogo DSPF local de
+sólo lectura → Exchange/DisplayLoan → handoff DSPF1 sobre canal autenticado
+existente → Client/RuntimeSession → callback TUI. CALL interactivo requiere
+DSPMODE(*CHANNEL); CALL legacy conserva su ruta. Owner/job/UID/perfil y operación
+monotónica, fase exclusiva, CF/CA/Cancel/EndOfInput distintos y staging hasta
+Closed/flush local. Error de canal impide reanudar comandos; sin reconexión/replay.
+Ese flush no acredita recepción terminal ni revierte efectos SQL anteriores.
+[Contrato, rutas y decisiones locales](../architecture/D07ER-authenticated-display-shared-sql.md).
+
+RUNSQL BIND y controles transaccionales explícitos comparten la misma facade
+SQL retenida con los servicios. Se transfiere la facade caller existente al
+host, preservando scope, salud, handles/generación y límites sin otro STATUS.
+Aliases externos no adoptan cursores nativos; ambos comparten contador y límite.
+COMMIT/ROLLBACK del caller o callee invalidan WITHOUT HOLD; incertidumbre queda
+sticky sin nuevas solicitudes ni replay. ABI2/A3E2 intactos. SQL textual sin
+esquema de filas, STRSQL y PF/LF/contexto no integrados permanecen rechazados
+durante el ámbito compartido; no se habilita un segundo camino al motor.
+
+**Implementación frente a ejecución:** conexiones instaladas escritas/compiladas,
+pruebas sólo de transporte finito en memoria, modelos canónicos, procedimientos
+Rust propios, Session/Exchange reales con puerto SQL sintético y TestBackend.
+El combinado consulta → pantalla → edición/respuesta/cancelación incluye
+revocación tardía y no repite SQL. PASS:122 casos distintos/17 nuevos; regresiones ABI2, admisión/lifecycle,
+Session SQL y renderer TUI. La calificación final queda en recibos D07ER;
+formato focalizado sin calificar el árbol global.
+
+**Código pendiente separado:** conjunto específico revisado del embedding;
+provisión residente RPG/COBOL (no inferida del loader C), adaptadores compartidos
+STRSQL/PF/LF/contexto y ampliaciones DDS pendientes de contrato/fuentes. Db2
+sigue objetivo pendiente de SDK/hash/términos/plataforma, no opcional ni validado
+por este driver sintético del puerto PostgreSQL/job actual.
+
+**NOT_RUN:**serve_connection, wrapper de solicitudes/historia, publicación
+journaled, runtime/JobSession/motor real, Worker/CALL instalados, espera humana,
+F09/historia/recuperación/equivalentes, ISO/full/ARM64/musl/XML. Sin cambios de
+host, seguridad, autenticación, credenciales, software ni infraestructura.
+Catorce piezas previas/base y únicos preservados; nueva recuperación sólo de
+código incremental. SLS/TIMI excluidos; Code for IBM i/TN5250 futuros. Sin
+reintentos IBM403. PR17 draft/develop; sin merge, tags, Actions ni deploy.
+
 ## D07EQ — entrada real y publicación resource3 conectadas (25/10/2026)
 
 Service::with_reviewed_own_services conecta candidatos propios opacos al root,

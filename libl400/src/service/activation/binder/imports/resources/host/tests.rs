@@ -879,3 +879,5 @@ mod lifecycle;
 #[cfg(feature = "native-service-resource-image-tests")]
 #[path = "tests/admission.rs"]
 mod admission;
+
+mod shared_channel;

@@ -1,5 +1,6 @@
 //! DSPF1 byte transport only. No connection establishment, service dispatch,
 //! process/terminal operations, history, authentication or authority changes.
+pub mod channel;
 use crate::{
     scheduler::SessionId,
     service::{read_frame, write_frame},

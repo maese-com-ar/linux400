@@ -373,12 +373,34 @@ impl Drop for Active {
 }
 impl Provisioner {
     pub(in crate::service) fn check_pin(&self, pin: &Import) -> Result<(), Error> {
-        self.application_pin(pin, &mut std::collections::BTreeSet::new())
+        self.check_pin_with_display(pin, None)
+    }
+    pub(in crate::service) fn required_display(
+        &self,
+        pin: &Import,
+    ) -> Result<Option<DisplayContract>, Error> {
+        let mut display = None;
+        self.application_pin(pin, &mut std::collections::BTreeSet::new(), &mut display)?;
+        Ok(display)
+    }
+    pub(in crate::service) fn check_pin_with_display(
+        &self,
+        pin: &Import,
+        available: Option<&DisplayContract>,
+    ) -> Result<(), Error> {
+        let required = self.required_display(pin)?;
+        if required.as_ref() != available {
+            return Err(Error::Invalid(
+                "Installed terminal resource handoff not configured or contract differs",
+            ));
+        }
+        Ok(())
     }
     fn application_pin(
         &self,
         pin: &Import,
         seen: &mut std::collections::BTreeSet<usize>,
+        display: &mut Option<DisplayContract>,
     ) -> Result<(), Error> {
         let i = self.index(&pin.service).ok_or(Error::Denied)?;
         let c = &self.slots[i].candidate;
@@ -390,14 +412,17 @@ impl Provisioner {
         }
         if !seen.insert(i) {
             return Ok(());
-        } // Full admission resolver rejects cycles before mapping.
-        if c.manifest.requirements.display.is_some() {
-            return Err(Error::Invalid(
-                "Installed terminal resource handoff not configured",
-            ));
+        }
+        if let Some(d) = &c.manifest.requirements.display {
+            if display.as_ref().is_some_and(|old| old != d) {
+                return Err(Error::Invalid(
+                    "One caller display contract required; incompatible graph displays",
+                ));
+            }
+            *display = Some(d.clone());
         }
         for child in &c.manifest.profile.imports {
-            self.application_pin(child, seen)?;
+            self.application_pin(child, seen, display)?;
         }
         Ok(())
     }
@@ -409,6 +434,15 @@ impl Provisioner {
         session: &mut crate::service::Session,
         reference: &str,
         catalog: Arc<RwLock<()>>,
+    ) -> Result<Active, StartFailure> {
+        self.start_with_sql(session, reference, catalog, &mut None)
+    }
+    pub(in crate::service) fn start_with_sql(
+        &self,
+        session: &mut crate::service::Session,
+        reference: &str,
+        catalog: Arc<RwLock<()>>,
+        sql_slot: &mut Option<super::super::job::Parked>,
     ) -> Result<Active, StartFailure> {
         let fail = |error| StartFailure {
             error,
@@ -481,7 +515,7 @@ impl Provisioner {
                 }
             }
         }
-        match session.start_resource_host_guarded(registrations, catalog, Some(guard)) {
+        match session.start_resource_host_with_sql(registrations, catalog, Some(guard), sql_slot) {
             Ok(running) => Ok(Active {
                 running: Some(running),
                 stages: Some(stages),

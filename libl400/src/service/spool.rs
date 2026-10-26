@@ -3,7 +3,7 @@
 mod continuous;
 mod lifecycle;
 mod ownership;
-mod printer;
+pub(in crate::service) mod printer;
 mod writers;
 use super::{KernelGuard, Response, ResultTable, Session};
 use crate::{

@@ -1,4 +1,5 @@
 pub mod app;
+mod runtime_display;
 pub mod auth;
 pub mod cl_parser;
 pub mod keyboard;

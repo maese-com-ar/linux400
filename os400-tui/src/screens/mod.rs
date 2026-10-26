@@ -146,6 +146,10 @@ impl ScreenResult {
 }
 
 pub trait Screen {
+    fn take_runtime_call(&mut self) -> Option<Vec<String>> {
+        None
+    }
+    fn finish_runtime_call(&mut self, _result: Result<l400::service::Response, String>) {}
     /// Optional pure source-debug dialog. It never selects an installed program.
     fn take_local_debug_request(&mut self) -> Option<l400_source_tools::debugger::dialog::Request> {
         None

@@ -186,6 +186,42 @@ impl SessionContext {
         }
     }
 
+    /// The runtime mutex owns one reader/writer across the full DSPF handoff.
+    /// UI callback cannot issue a nested catalog/SQL command on that channel.
+    pub fn call_runtime_display(
+        &self,
+        arguments: &[String],
+        ui: &mut impl FnMut(
+            &l400::display_transport::channel::DisplayFrame,
+            Option<&str>,
+        ) -> std::io::Result<l400::display_transport::channel::DisplayInput>,
+    ) -> Result<l400::service::Response, String> {
+        let runtime = self
+            .runtime
+            .as_ref()
+            .ok_or("Runtime service is not configured")?;
+        let response = runtime
+            .lock()
+            .map_err(|_| "Runtime connection unavailable")?
+            .call_with_display(arguments, ui)
+            .map_err(|e| e.to_string())?;
+        let mut state = self
+            .inner
+            .lock()
+            .map_err(|_| "Session context unavailable")?;
+        if let Some(info) = &response.session {
+            state.user_profile = info.profile.clone();
+            state.current_library = info.current_library.clone();
+            state.library_list = info.library_list.clone();
+            state.runtime_job_id = Some(info.job_id.clone());
+        }
+        state.last_message = Some(format!("{} {}", response.code, response.message));
+        if response.succeeded() {
+            Ok(response)
+        } else {
+            Err(format!("{} {}", response.code, response.message))
+        }
+    }
     /// Only the last compilation in this authenticated session; never persisted.
     pub fn source_diagnostics(&self) -> Vec<l400::compiler::diagnostics::Diagnostic> {
         self.compiler_diagnostics

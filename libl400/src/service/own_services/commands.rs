@@ -1,9 +1,7 @@
 //! Existing CRTSRVPGM/DSPSRVPGM/L400BNDSRV route. Publication is metadata only;
 //! administrative admission requires a separately reviewed host candidate.
 use super::*;
-use crate::service::{
-    Response, ResultTable, command_catalog, filesystem, service_program as catalog,
-};
+use crate::service::{Response, ResultTable, command_catalog, filesystem, service_program as catalog};
 use crate::{auth::L400Authority, auth_granular::Operation};
 use std::{collections::BTreeMap, path::Path};
 use xattr::FileExt;
@@ -28,12 +26,15 @@ pub(in crate::service) fn command(
     if command != "L400BNDSRV"
         && fields
             .keys()
-            .any(|k| ["ACTION", "PGM", "EXPORT"].contains(&k.as_str()))
+            .any(|k| ["ACTION", "PGM", "EXPORT", "DISPLAY"].contains(&k.as_str()))
     {
         return Err(invalid("Resource action requires L400BNDSRV"));
     }
     if !["*CHECK", "*ADMIT", "*REVOKE", "*PGM"].contains(&action.as_str())
-        || (action != "*PGM" && (fields.contains_key("PGM") || fields.contains_key("EXPORT")))
+        || (action != "*PGM"
+            && (fields.contains_key("PGM")
+                || fields.contains_key("EXPORT")
+                || fields.contains_key("DISPLAY")))
     {
         return Err(invalid("Unsupported resource admission/application action"));
     }
@@ -84,13 +85,16 @@ pub(in crate::service) fn command(
             "*PGM" => {
                 let name = required("PGM")?;
                 let target = catalog::path(session, name)?;
-                let p = Program::from_service(
+                let mut p = Program::from_service(
                     reference.clone(),
                     id.clone(),
                     bytes,
                     required("EXPORT")?,
                 )
                 .map_err(invalid)?;
+                if let Some(layout) = fields.get("DISPLAY") {
+                    p.display = Some(serde_json::from_str(layout).map_err(invalid)?);
+                }
                 publish(
                     session,
                     &target,

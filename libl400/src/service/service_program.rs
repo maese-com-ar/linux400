@@ -257,7 +257,7 @@ pub(super) fn execute(
     let keys: &[&str] = match command {
         "CRTSRVPGM" => &["SRVPGM", "FROMFILE", "TEXT"],
         "DSPSRVPGM" => &["SRVPGM"],
-        _ => &["SRVPGM", "CONTRACT", "ACTION", "PGM", "EXPORT"],
+        _ => &["SRVPGM", "CONTRACT", "ACTION", "PGM", "EXPORT", "DISPLAY"],
     };
     if fields.keys().any(|k| !keys.contains(&k.as_str())) {
         return Err(invalid("Unsupported local service parameter"));
@@ -311,6 +311,7 @@ pub(super) fn execute(
         .is_some_and(|s| !s.eq_ignore_ascii_case("*CHECK"))
         || fields.contains_key("PGM")
         || fields.contains_key("EXPORT")
+        || fields.contains_key("DISPLAY")
     {
         return Err(invalid(
             "Resource admission/application parameters require explicit SRVRES3; ABI2 unchanged",

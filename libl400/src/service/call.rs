@@ -73,9 +73,15 @@ pub(super) fn parameters(
     let fields = crate::cl::parse_fields(&raw).map_err(invalid)?;
     if fields
         .keys()
-        .any(|key| !["PGM", "LIB", "PARM"].contains(&key.as_str()))
+        .any(|key| !["PGM", "LIB", "PARM", "DSPMODE"].contains(&key.as_str()))
     {
         return Err(invalid("Unsupported CALL parameter"));
+    }
+    if fields
+        .get("DSPMODE")
+        .is_some_and(|m| !["*NONE", "*CHANNEL"].contains(&m.to_ascii_uppercase().as_str()))
+    {
+        return Err(invalid("CALL DSPMODE supports *NONE/*CHANNEL"));
     }
     let program = fields
         .get("PGM")
