@@ -2,6 +2,9 @@
 use super::wire::*;
 use std::collections::BTreeMap;
 pub trait Backend {
+    fn record(&mut self, _raw: &str) -> Result<Reply, Fault> {
+        Err(Fault::local("0A000", "Record capability unavailable"))
+    }
     fn transaction_state(&mut self) -> Result<Tx, Fault>;
     fn usable(&self) -> bool;
     fn execute(&mut self, query: &Query) -> Result<Reply, Fault>;
@@ -89,6 +92,12 @@ impl Server {
                 ));
             }
             match &request.operation {
+                Op::Record { raw } => {
+                    record_request(raw)?;
+                    let result = backend.record(raw)?;
+                    validate_record(&result)?;
+                    Ok(result)
+                }
                 Op::Execute(q) => {
                     q.validate()?;
                     if q.rows && q.columns == 0 {

@@ -242,6 +242,8 @@ dependencies = [
  "l400-format-bindings",
  "l400-format-file",
  "l400-prtf",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

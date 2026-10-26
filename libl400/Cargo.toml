@@ -8,6 +8,8 @@ build = "build.rs"
 crate-type = ["staticlib", "rlib"]
 
 [features]
+# Two own generic DCL-F/SETLL producers; finite synthetic storage only.
+native-rpg-record-program-tests = []
 default = []
 berkeleydb = []
 # Explicit isolated native C producer/consumer fixture; no installed runtime.

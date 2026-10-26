@@ -10,7 +10,7 @@ La interfaz interna `L400RCD` opera sobre la conexión de datos del job. Cada cu
 | --- | --- | --- |
 | OPEN | FILE, LIB opcional, MBR (`*FIRST`), MODE (`*INPUT` o `*UPDATE`) | Abre antes del primer registro. MODE predeterminado: `*INPUT`. DETAIL(*YES) opcional devuelve identidad y esquema del cursor; por defecto sólo STATUS. |
 | CLOSE | — | Retira el cursor y libera su cupo. |
-| SETLL | KEYS o RRN | Establece un límite inferior sin consumir un registro. Admite `*START` y `*END`. |
+| SETLL | KEYS o RRN, DETAIL opcional | Establece un límite inferior sin consumir un registro. Admite `*START` y `*END`. DETAIL(*YES) agrega FOUND/EQUAL sin registro ni bloqueo; por defecto sólo STATUS. |
 | SETGT | KEYS o RRN | Posiciona después de la clave o prefijo; READP devuelve el último igual o menor. |
 | READ | — | Lee el registro siguiente. |
 | READP | — | Lee el registro anterior. |
@@ -57,3 +57,9 @@ Continúan pendientes overrides por llamada, FILE STATUS de COBOL y su integraci
 Las referencias de posicionamiento son [SETLL](https://www.ibm.com/docs/en/i/7.6.0?topic=codes-setll-set-lower-limit), [SETGT](https://www.ibm.com/docs/en/i/7.5.0?topic=codes-setgt-set-greater-than) y [READP](https://www.ibm.com/docs/en/i/7.4.0?topic=codes-readp-read-prior-record) de IBM i. El contrato anterior fija el subconjunto y las reglas propias de Linux/400.
 
 El binding RPG prestado inicial está documentado en [D07EX](D07EX-rpg-caller-records.md): seis operaciones sobre esta interfaz, probado con almacenamiento sintético. Su integración al productor/entrada instalada y otros tipos/indicadores siguen pendientes.
+
+El productor genérico del subconjunto DCL-F y SETLL está conectado en código en
+[D07EZ](D07EZ-generic-rpg-record-program.md). Dos cuerpos nativos ejecutados con
+motor sintético y dos ELFs enlazados/inspeccionados; entrada instalada y motor
+real siguen sin ejecutar. NULL, claves parciales y cursores SQL combinados no
+quedan soportados por ese perfil. La nota D07EX anterior describe su corte histórico.

@@ -16,8 +16,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const HELP:&str="Usage: rpg400c --mode capture --input FILE --profile free|column --prefix NAME --parameters NAME,NAME --results NAME,NAME
-       rpg400c --input FILE --output NEW_FILE --bindings FILE --frontend-rlib FILE --frontend-dependencies DIR --frontend-sha256 HEX --runtime-rlib FILE --runtime-dependencies DIR --runtime-sha256 HEX [--rustc FILE] [--prtf-config FILE]
+const HELP:&str="Usage: rpg400c --mode capture --input FILE --profile free|column|records --prefix NAME --parameters NAME,NAME --results NAME,NAME
+       rpg400c --input FILE --output NEW_FILE --bindings FILE --frontend-rlib FILE --frontend-dependencies DIR --frontend-sha256 HEX --runtime-rlib FILE --runtime-dependencies DIR --runtime-sha256 HEX [--rustc FILE] [--prtf-config FILE | --record-config FILE]
        rpg400c --mode srvpgm --input FILE --output NEW_FILE --service-config FILE --service-compiler SRV400C --frontend-rlib FILE --frontend-dependencies DIR --frontend-sha256 HEX --rustc FILE
 srvpgm delegates only artifact compilation to the explicit project service compiler; no activation.
 capture prints canonical source-SHA256-bound L400RPGARGV1 options. Use - for empty lists.
@@ -201,7 +201,8 @@ fn run(options: &BTreeMap<String, OsString>) -> Result<String, Box<dyn std::erro
         || options.keys().any(|k| {
             !required.contains(&k.as_str())
                 && k != "--mode"
-                && !(mode == "program" && matches!(k.as_str(), "--rustc" | "--prtf-config"))
+                && !(mode == "program"
+                    && matches!(k.as_str(), "--rustc" | "--prtf-config" | "--record-config"))
         })
     {
         return Err(HELP.into());
@@ -219,7 +220,19 @@ fn run(options: &BTreeMap<String, OsString>) -> Result<String, Box<dyn std::erro
         .manifest());
     }
     let spec = EntrySpec::from_manifest(&read(&path(options, "--bindings")?, MAX_BINDINGS)?)?;
-    let module = if options.contains_key("--prtf-config") {
+    if options.contains_key("--prtf-config") && options.contains_key("--record-config") {
+        return Err("Report and record profiles are mutually exclusive".into());
+    }
+    let module = if options.contains_key("--record-config") {
+        let config = l400_rpg_frontend::record_program::Config::decode(
+            read(
+                &path(options, "--record-config")?,
+                l400_rpg_frontend::record_program::MAX_CONFIG,
+            )?
+            .as_bytes(),
+        )?;
+        spec.record_module(&source, &config)?
+    } else if options.contains_key("--prtf-config") {
         let config = l400_rpg_frontend::report::Config::decode(
             read(&path(options, "--prtf-config")?, 65536)?.as_bytes(),
         )?;

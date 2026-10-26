@@ -72,7 +72,7 @@ impl Toolchain {
 
 pub fn validate_options(command: &str, fields: &BTreeMap<String, String>) -> Result<(), String> {
     if command != COMMAND {
-        if ["PARMVAR", "RESULTVAR"]
+        if ["PARMVAR", "RESULTVAR", "RCDSRCFILE", "RCDSRCMBR"]
             .iter()
             .any(|k| fields.contains_key(*k))
         {
@@ -125,8 +125,18 @@ pub fn descriptor(
             }
         }
     };
+    let record = fields.contains_key("RCDSRCFILE") || fields.contains_key("RCDSRCMBR");
+    if record
+        && (profile != "free"
+            || !fields.contains_key("RCDSRCFILE")
+            || !fields.contains_key("RCDSRCMBR")
+            || fields.contains_key("RPTSRCFILE")
+            || fields.contains_key("RPTSRCMBR"))
+    {
+        return Err("RCDSRCFILE/RCDSRCMBR require free RPG records, no report profile".into());
+    }
     let out = EntryDescriptor {
-        profile: profile.into(),
+        profile: if record { "records" } else { profile }.into(),
         prefix: "rpgentry".into(),
         source_sha256: source_sha256.into(),
         parameters: list("PARMVAR")?,

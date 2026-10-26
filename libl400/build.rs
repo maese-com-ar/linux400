@@ -16,6 +16,30 @@ fn main() {
     )
     .unwrap();
 
+    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_NATIVE_RPG_RECORD_PROGRAM_TESTS");
+    if std::env::var_os("CARGO_FEATURE_NATIVE_RPG_RECORD_PROGRAM_TESTS").is_some() {
+        for name in ["scan", "adjust"] {
+            let base = PathBuf::from("../source_tools/tests/record_programs");
+            let source = base.join(format!("{name}.rpgle"));
+            let config = base.join(format!("{name}.json"));
+            println!("cargo:rerun-if-changed={}", source.display());
+            println!("cargo:rerun-if-changed={}", config.display());
+            let c =
+                l400_rpg_frontend::record_program::Config::decode(&std::fs::read(config).unwrap())
+                    .unwrap();
+            let b = l400_rpg_frontend::record_program::Build::compile(
+                &std::fs::read_to_string(source).unwrap(),
+                &c,
+            )
+            .unwrap();
+            std::fs::write(
+                PathBuf::from(std::env::var_os("OUT_DIR").unwrap())
+                    .join(format!("generic-{name}.rs")),
+                b.module().unwrap(),
+            )
+            .unwrap();
+        }
+    }
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_NATIVE_SERVICE_RESOURCE_COBOL_IMAGE_TESTS");
     if std::env::var_os("CARGO_FEATURE_NATIVE_SERVICE_RESOURCE_COBOL_IMAGE_TESTS").is_some() {
         let lib = std::env::var_os("L400_COBOL_LIBDIR").expect("explicit existing libcob required");

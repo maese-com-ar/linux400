@@ -49,15 +49,6 @@ impl IoProgram {
         bindings: Vec<FileBinding>,
         sql: bool,
     ) -> Result<RecordProgram, Diagnostic> {
-        if let Some(i) = instructions(&self.program)
-            .into_iter()
-            .find(|i| i.op == Operation::Setll)
-        {
-            return Err(fail(
-                i.span,
-                "Borrowed record profile does not implement SETLL status; no I/O sent",
-            ));
-        }
         if let Some(i) = crate::sql::instructions(&self.program)
             .first()
             .filter(|_| !sql)
@@ -154,7 +145,7 @@ impl RecordFiles for Borrowed<'_> {
             .0
             .get(&i.file)
             .ok_or_else(|| fail(i.span, "Record port file absent"))?;
-        if !file.usage.allows(i.op) || i.op == Operation::Setll {
+        if !file.usage.allows(i.op) {
             return Err(fail(
                 i.span,
                 "Operation not supported by bound record usage",

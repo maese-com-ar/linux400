@@ -34,6 +34,7 @@ fn compile(source: &str, profile: &str) -> Result<Program, Error> {
     match profile {
         "free" => Program::compile(source),
         "column" => Program::compile_fixed(source),
+        "records" => l400_rpg_frontend::record_program::source_program(source),
         _ => return Err(err("Profile must be explicit free or column")),
     }
     .map_err(Error::Source)
@@ -47,9 +48,11 @@ impl EntrySpec {
         results: &[&str],
     ) -> Result<Self, Error> {
         let program = compile(source, profile)?;
-        program
-            .c_header(prefix)
-            .map_err(|e| Error::Metadata(e.message))?;
+        if profile != "records" {
+            program
+                .c_header(prefix)
+                .map_err(|e| Error::Metadata(e.message))?;
+        }
         let bindings = Bindings::for_program(&program, parameters, results)
             .map_err(|e| Error::Metadata(e.message))?;
         let descriptor = EntryDescriptor {
@@ -77,9 +80,11 @@ impl EntrySpec {
             return Err(err("Source changed; recapture entry bindings"));
         }
         let program = compile(source, &self.descriptor.profile)?;
-        program
-            .c_header(&self.descriptor.prefix)
-            .map_err(|e| Error::Metadata(e.message))?;
+        if self.descriptor.profile != "records" {
+            program
+                .c_header(&self.descriptor.prefix)
+                .map_err(|e| Error::Metadata(e.message))?;
+        }
         let parameters = self
             .descriptor
             .parameters
@@ -101,7 +106,29 @@ impl EntrySpec {
         }
         Ok(program)
     }
+    pub fn record_module(
+        &self,
+        source: &str,
+        config: &l400_rpg_frontend::record_program::Config,
+    ) -> Result<String, Error> {
+        self.prepare(source)?;
+        if self.descriptor.profile != "records"
+            || config.prefix != self.descriptor.prefix
+            || config.parameters != self.descriptor.parameters
+            || config.results != self.descriptor.results
+        {
+            return Err(err(
+                "RPGREC1 prefix/arguments/results must match explicit records entry",
+            ));
+        }
+        l400_rpg_frontend::record_program::Build::compile(source, config)
+            .and_then(|b| b.linked_module())
+            .map_err(Error::Source)
+    }
     pub fn linked_module(&self, source: &str) -> Result<String, Error> {
+        if self.descriptor.profile == "records" {
+            return Err(err("records entry requires explicit --record-config"));
+        }
         self.prepare(source)?
             .emit_linked_entry_module(
                 &self.descriptor.prefix,
@@ -214,5 +241,40 @@ mod report_tests {
             parameters: vec!["ROW.VALUE".into()],
         });
         assert!(spec.report_module(source, &wrong).is_err());
+    }
+}
+
+#[cfg(test)]
+mod record_tests {
+    use super::*;
+    #[test]
+    fn records_capture_is_source_bound_and_requires_exact_explicit_configuration() {
+        let source = include_str!("../tests/record_programs/scan.rpgle");
+        let config = l400_rpg_frontend::record_program::Config::decode(include_bytes!(
+            "../tests/record_programs/scan.json"
+        ))
+        .unwrap();
+        let spec = EntrySpec::capture(
+            source,
+            "records",
+            "rpgentry",
+            &["START"],
+            &["COUNT", "TOTAL", "EQUAL"],
+        )
+        .unwrap();
+        assert!(spec.manifest().contains("PROFILE records"));
+        assert!(spec.linked_module(source).is_err());
+        assert!(
+            spec.record_module(source, &config)
+                .unwrap()
+                .contains("rpg_program::run_inherited")
+        );
+        assert!(
+            spec.record_module(&(source.to_owned() + "\n"), &config)
+                .is_err()
+        );
+        let mut bad = config;
+        bad.parameters.clear();
+        assert!(spec.record_module(source, &bad).is_err());
     }
 }

@@ -82,7 +82,7 @@ impl EntryDescriptor {
                 .ok_or_else(|| "Missing or unordered entry binding field".to_string())
         };
         let profile = field(1, "PROFILE ")?;
-        if !matches!(profile, "free" | "column") {
+        if !matches!(profile, "free" | "column" | "records") {
             return Err("Unknown entry profile".into());
         }
         let prefix = field(2, "PREFIX ")?;

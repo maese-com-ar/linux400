@@ -1,5 +1,6 @@
-//! Trusted in-process handoff to commands on the same physical job. Not a wire
-//! operation, engine selector, credential, new scope, or replay/cleanup API.
+//! Trusted handoff to commands on the same physical job. The explicit record
+//! channel carries only bounded L400RCD; no engine selector, credential, new
+//! physical scope, replay or cleanup API.
 use super::wire::{Fault, Tx};
 use crate::service::CommandOutput;
 

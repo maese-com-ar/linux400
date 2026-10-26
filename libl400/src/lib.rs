@@ -132,3 +132,6 @@ pub(crate) fn isolated_process_test(full_name: &str) -> bool {
 
 /// Caller-owned RPG record bridge; never opens a database connection.
 pub(crate) mod rpg_records;
+
+/// Generic native RPG record program runtime, inherited caller only.
+pub mod rpg_program;

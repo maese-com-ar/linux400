@@ -2,6 +2,8 @@
 pub(crate) mod commands;
 mod driver;
 mod entry;
+mod record_channel;
+pub use record_channel::RecordChannel;
 mod server;
 pub mod wire;
 pub use driver::{InheritedJob, JobDriver, Transport};

@@ -59,6 +59,10 @@ fn state() -> Memory {
 }
 struct Physical(Arc<Mutex<Memory>>);
 impl Backend for Physical {
+    fn record(&mut self, raw: &str) -> Result<wire::Reply, Fault> {
+        let mut m = self.0.lock().unwrap();
+        wire::record_reply(command(&mut m, raw)?)
+    }
     fn transaction_state(&mut self) -> Result<Tx, Fault> {
         Ok(self.0.lock().unwrap().tx)
     }
@@ -142,7 +146,10 @@ impl Transport for Channel {
         if matches!(r.operation, wire::Op::Status) {
             self.physical.0.lock().unwrap().trace.push("STATUS".into());
         }
-        Ok(self.server.dispatch(&mut self.physical, r.clone()))
+        let request =
+            wire::decode(&wire::encode(r).map_err(|e| e.message)?).map_err(|e| e.message)?;
+        let response = self.server.dispatch(&mut self.physical, request);
+        wire::decode(&wire::encode(&response).map_err(|e| e.message)?).map_err(|e| e.message)
     }
 }
 fn output(code: &str) -> CommandOutput {
@@ -261,6 +268,38 @@ fn command(s: &mut Memory, raw: &str) -> Result<CommandOutput, Fault> {
         return Ok(output("00"));
     } // locks remain until explicit transaction end
     let r = (|| {
+        if op == "SETLL" {
+            let keys: Vec<Option<String>> = serde_json::from_str(&f["KEYS"]).unwrap();
+            let bound = (
+                c.member.clone(),
+                keys[0].clone().unwrap(),
+                keys[1].as_deref().unwrap().parse::<i32>().unwrap(),
+            );
+            let mut ordered = s
+                .rows
+                .keys()
+                .filter(|k| k.0 == c.member)
+                .cloned()
+                .collect::<Vec<_>>();
+            if c.reverse {
+                ordered.reverse();
+            }
+            let n = ordered.partition_point(|k| if c.reverse { k > &bound } else { k < &bound });
+            c.next = n;
+            c.current = None;
+            let found = n < ordered.len();
+            let equal = ordered.get(n) == Some(&bound);
+            let mut out = output("00");
+            out.tables.push(ResultTable {
+                columns: vec!["FOUND".into(), "EQUAL".into()],
+                rows: vec![vec![
+                    Some(if found { "1" } else { "0" }.into()),
+                    Some(if equal { "1" } else { "0" }.into()),
+                ]],
+            });
+            return Ok(out);
+        }
+
         if c.update && s.tx != Tx::Active {
             return Err(Fault::local(
                 "25000",
@@ -793,4 +832,153 @@ fn concrete_application_rejects_bad_modes_idle_and_unknown_without_replay() {
             .iter()
             .any(|x| x.contains("UPDATE") || x.contains("CLOSE") || x == "Rollback")
     );
+}
+
+#[cfg(feature = "native-rpg-record-program-tests")]
+mod generic_programs {
+    use super::*;
+    mod scan {
+        include!(concat!(env!("OUT_DIR"), "/generic-scan.rs"));
+    }
+    mod adjust {
+        include!(concat!(env!("OUT_DIR"), "/generic-adjust.rs"));
+    }
+    fn wire_session() -> (
+        Session<JobDriver<crate::embedded_sql::RecordChannel<Channel>>>,
+        Storage,
+    ) {
+        let data = Arc::new(Mutex::new(state()));
+        let channel = Channel {
+            server: Server::default(),
+            physical: Physical(data.clone()),
+        };
+        let driver = JobDriver::new(crate::embedded_sql::RecordChannel::new(channel)).unwrap();
+        (Session::new(driver), Storage(data))
+    }
+    #[test]
+    fn two_generic_native_programs_reborrow_caller_with_distinct_profiles_targets_and_members() {
+        let (mut session, data) = wire_session();
+        let scan = scan::record_build().unwrap();
+        let n = scan::record_native(&scan).unwrap();
+        let values = scan.arguments(["2".into()]).unwrap();
+        let output = crate::rpg_program::run(&scan, &n, &mut session, &values).unwrap();
+        assert_eq!(
+            output,
+            ["COUNT=2", "TOTAL=9007199254740994.53", "EQUAL=*ON"]
+        );
+        assert_eq!(session.transaction_state(), TransactionState::Idle);
+        assert!(!data.locked());
+        let adjust = adjust::record_build().unwrap();
+        let native = adjust::record_native(&adjust).unwrap();
+        let values = adjust
+            .arguments(["1".into(), "0.75".into(), "0".into()])
+            .unwrap();
+        let before = data.trace().len();
+        assert!(crate::rpg_program::run(&adjust, &native, &mut session, &values).is_err());
+        assert_eq!(data.trace().len(), before);
+        session.transaction(Transaction::Begin).unwrap();
+        let output = crate::rpg_program::run(&adjust, &native, &mut session, &values).unwrap();
+        assert_eq!(output, ["NEXT=72.00", "EQUAL=*ON"]);
+        assert!(data.locked());
+        assert_eq!(session.transaction_state(), TransactionState::Active);
+        assert_eq!(
+            data.0.lock().unwrap().rows[&("M2".into(), "A".into(), 1)],
+            "72.00"
+        );
+        assert_eq!(data.amount(), "9007199254740992.03");
+        session.transaction(Transaction::Rollback).unwrap();
+        assert_eq!(
+            data.0.lock().unwrap().rows[&("M2".into(), "A".into(), 1)],
+            "71.25"
+        );
+        assert_eq!(data.trace().iter().filter(|s| *s == "STATUS").count(), 1);
+    }
+    #[test]
+    fn setll_does_not_consume_copy_a_record_or_take_a_current_update_lock() {
+        let (mut session, data) = wire_session();
+        session.transaction(Transaction::Begin).unwrap();
+        let program=IoProgram::compile("**free\ndcl-f F keyed usage(*input:*update);dcl-ds R qualified;DEPT char(1);ID packed(5:0);AMOUNT packed(18:2);end-ds;setll ('A':1) F;update F R;").unwrap();
+        let dds = include_str!("../../../rpg_frontend/examples/record_input.dds")
+            .replace("    8S 2", "   18S 2");
+        let b = RecordBinding::compile(Kind::Printer, &dds, "LINE").unwrap();
+        let f = program.bind_file("F", "R", &b, &["DEPT", "ID"]).unwrap();
+        let bound = program.bind_port(vec![f]).unwrap();
+        let mut port = CallerRecords::new(&mut session);
+        port.open(&bound.files()[0], target("STORE")).unwrap();
+        let mut frame = bound.host_frame(&BTreeMap::new()).unwrap();
+        assert!(
+            bound
+                .execute(
+                    &mut frame,
+                    &mut port,
+                    l400_rpg_frontend::ExecutionLimits::default()
+                )
+                .is_err()
+        );
+        assert_eq!(frame.text("R.AMOUNT").unwrap(), "0.00");
+        assert!(!data.locked());
+        assert_eq!(data.amount(), "9007199254740992.03");
+        port.close("F").unwrap();
+        port.session().transaction(Transaction::Rollback).unwrap();
+    }
+    #[test]
+    fn setll_equal_not_found_and_end_reposition_are_observable_without_replaying_reads() {
+        let (mut session, data) = wire_session();
+        let build = scan::record_build().unwrap();
+        let n = scan::record_native(&build).unwrap();
+        for (start, expected) in [
+            (
+                "1",
+                vec!["COUNT=1", "TOTAL=9007199254740992.03", "EQUAL=*ON"],
+            ),
+            (
+                "3",
+                vec!["COUNT=2", "TOTAL=9007199254740994.53", "EQUAL=*OFF"],
+            ),
+            ("0", vec!["COUNT=0", "TOTAL=0.00", "EQUAL=*OFF"]),
+        ] {
+            let args = build.arguments([start.into()]).unwrap();
+            assert_eq!(
+                crate::rpg_program::run(&build, &n, &mut session, &args).unwrap(),
+                expected
+            );
+        }
+        assert_eq!(data.trace().iter().filter(|s| *s == "STATUS").count(), 1);
+        assert!(!data.locked());
+    }
+    #[test]
+    fn generic_sql_can_explicitly_commit_or_rollback_and_old_scope_never_replays_uncertainty() {
+        for mode in ["1", "2"] {
+            let (mut session, data) = wire_session();
+            session.transaction(Transaction::Begin).unwrap();
+            let b = adjust::record_build().unwrap();
+            let n = adjust::record_native(&b).unwrap();
+            let args = b
+                .arguments(["1".into(), "0.75".into(), mode.into()])
+                .unwrap();
+            assert_eq!(
+                crate::rpg_program::run(&b, &n, &mut session, &args).unwrap(),
+                ["NEXT=72.00", "EQUAL=*ON"]
+            );
+            assert_eq!(session.transaction_state(), TransactionState::Idle);
+            assert_eq!(
+                data.0.lock().unwrap().rows[&("M2".into(), "A".into(), 1)],
+                if mode == "1" { "72.00" } else { "71.25" }
+            );
+            assert!(!data.locked());
+        }
+        let (mut session, data) = wire_session();
+        session.transaction(Transaction::Begin).unwrap();
+        data.lose_sql();
+        let b = adjust::record_build().unwrap();
+        let n = adjust::record_native(&b).unwrap();
+        let args = b
+            .arguments(["1".into(), "0.75".into(), "0".into()])
+            .unwrap();
+        assert!(crate::rpg_program::run(&b, &n, &mut session, &args).is_err());
+        let count = data.trace().len();
+        assert!(!session.is_usable());
+        assert!(crate::rpg_program::run(&b, &n, &mut session, &args).is_err());
+        assert_eq!(data.trace().len(), count);
+    }
 }

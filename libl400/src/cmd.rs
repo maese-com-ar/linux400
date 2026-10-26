@@ -930,6 +930,20 @@ const RPGPGM_PARAMS: &[CommandParameter] = &[
         values: "*NONE or1..64 ordered distinct global/qualified field names for text result messages",
         default: "*NONE",
     },
+    CommandParameter {
+        name: "RCDSRCFILE",
+        type_: "QUAL",
+        required: false,
+        values: "authorized LIB/SRC RPGREC1 config; free RPG DCL-F only, no report/modules/includes",
+        default: "",
+    },
+    CommandParameter {
+        name: "RCDSRCMBR",
+        type_: "NAME",
+        required: false,
+        values: "record JSON layout/targets/arguments; requires RCDSRCFILE",
+        default: "",
+    },
     REPORT_PARAMS[0],
     REPORT_PARAMS[1],
 ];

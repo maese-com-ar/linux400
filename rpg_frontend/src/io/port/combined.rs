@@ -1,6 +1,6 @@
 //! One body, one caller port. No second SQL session or automatic transactions.
 use super::*;
-use crate::sql::{BodyError, SqlInstruction, SqlProgram, InstructionKind};
+use crate::sql::{BodyError, InstructionKind, SqlInstruction, SqlProgram};
 use std::cell::RefCell;
 pub trait SqlPort: Port {
     fn sql(
@@ -47,8 +47,8 @@ impl SqlProgram {
         })
     }
 }
-struct Loan<'a, 'p, P>(&'a RefCell<&'p mut P>);
-impl<P: SqlPort> Port for Loan<'_, '_, P> {
+struct Loan<'a, 'p, P: ?Sized>(&'a RefCell<&'p mut P>);
+impl<P: SqlPort + ?Sized> Port for Loan<'_, '_, P> {
     fn prepare(&mut self, files: &[File]) -> Result<BTreeMap<String, FileStatus>, Diagnostic> {
         self.0
             .try_borrow_mut()
@@ -74,7 +74,7 @@ impl SqlRecordProgram {
     pub fn host_frame(&self, values: &BTreeMap<String, String>) -> Result<HostFrame, Diagnostic> {
         self.sql.host_frame(values)
     }
-    pub fn execute<P: SqlPort>(
+    pub fn execute<P: SqlPort + ?Sized>(
         &self,
         frame: &mut HostFrame,
         port: &mut P,
@@ -82,7 +82,7 @@ impl SqlRecordProgram {
     ) -> Result<(), BodyError<Diagnostic>> {
         self.run(None, frame, port, limits)
     }
-    pub fn execute_native<P: SqlPort>(
+    pub fn execute_native<P: SqlPort + ?Sized>(
         &self,
         native: &crate::native::NativeSqlProgram,
         frame: &mut HostFrame,
@@ -92,7 +92,7 @@ impl SqlRecordProgram {
         native.validate_program(&self.sql)?;
         self.run(Some(native), frame, port, limits)
     }
-    fn run<P: SqlPort>(
+    fn run<P: SqlPort + ?Sized>(
         &self,
         native: Option<&crate::native::NativeSqlProgram>,
         frame: &mut HostFrame,

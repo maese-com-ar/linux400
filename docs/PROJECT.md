@@ -1,3 +1,18 @@
+## D07EZ — CRTRPGPGM genérico con DCL-F y SETLL (26/10/2026)
+
+El perfil explícito RPGREC1 conecta configuración autorizada y snapshot,
+productor genérico rpg400c, cuerpo nativo y entrada heredada del caller. Dos
+fuentes distintas se generan por la misma ruta: barrido LF con SETLL/%EQUAL y
+actualización PF con SQL parametrizado y COMMIT/ROLLBACK explícitos. No otra
+conexión física ni replay. [Contrato, uso y evidencia](architecture/D07EZ-generic-rpg-record-program.md).
+
+315 pruebas seleccionadas PASS con SQL/almacenamiento/locks sintéticos. CLI real
+enlaza e inspecciona dos ELFs distintos; su main instalado NO EJECUTADO.
+Clippy focalizado y compilación estática TUI PASS. Quedan cursores SQL combinados,
+NULL/otros tipos, claves parciales y lenguaje fuera del perfil; aceptación
+instalada/motor real/Db2/ISO/full/ARM64/musl/XML siguen pendientes separados.
+F09 intacto; sin instalación, nuevos permisos ni features diferidas.
+
 ## D07EY — aplicación nativa RPG SQL+registros (26/10/2026)
 
 ADJUST ya tiene fuente RPG propia, productor de build, cuerpo nativo enlazado,

@@ -170,6 +170,17 @@ impl Job {
         Ok(())
     }
 
+    // Non-consuming and non-locking: both observations share one SQL snapshot.
+    fn cursor_position_flags(&mut self, cursor: &Cursor) -> Result<(bool, bool)> {
+        let (sql, parameters) = position_query(cursor)?;
+        let params = parameters
+            .iter()
+            .map(|p| p as &(dyn ToSql + Sync))
+            .collect::<Vec<_>>();
+        let row = self.client().query_one(&sql, &params)?;
+        Ok((row.get(0), row.get(1)))
+    }
+
     fn cursor_read(
         &mut self,
         cursor: &mut Cursor,
@@ -375,7 +386,8 @@ pub(super) fn execute(job: &mut Job, raw: &str) -> Result<CommandOutput> {
     let allowed: &[&str] = match operation.as_str() {
         "OPEN" => &["OP", "ID", "FILE", "LIB", "MBR", "MODE", "DETAIL"],
         "CLOSE" | "READ" | "READP" | "DELETE" => &["OP", "ID"],
-        "SETLL" | "SETGT" | "CHAIN" => &["OP", "ID", "KEYS", "RRN"],
+        "SETLL" => &["OP", "ID", "KEYS", "RRN", "DETAIL"],
+        "SETGT" | "CHAIN" => &["OP", "ID", "KEYS", "RRN"],
         "READE" | "READPE" => &["OP", "ID", "KEYS"],
         "WRITE" | "UPDATE" => &["OP", "ID", "VALUES"],
         _ => return Err(invalid("Unknown record operation")),
@@ -444,6 +456,11 @@ pub(super) fn execute(job: &mut Job, raw: &str) -> Result<CommandOutput> {
         match operation.as_str() {
             "SETLL" | "SETGT" => {
                 let greater = operation == "SETGT";
+                let detail = match fields.get("DETAIL").map(String::as_str).unwrap_or("*NO") {
+                    "*NO" => false,
+                    "*YES" => true,
+                    _ => return Err(invalid("DETAIL requires *YES or *NO")),
+                };
                 cursor.position = if let Some(rrn) = relative(&fields)? {
                     if !cursor.file.keys.is_empty() || cursor.file.base_id.is_some() {
                         return Err(invalid("RRN positioning requires an arrival-sequence PF"));
@@ -465,7 +482,12 @@ pub(super) fn execute(job: &mut Job, raw: &str) -> Result<CommandOutput> {
                     }
                 };
                 cursor.current = None;
-                Ok(output("00", None))
+                if detail {
+                    let (found, equal) = job.cursor_position_flags(&cursor)?;
+                    Ok(position_output(found, equal))
+                } else {
+                    Ok(output("00", None))
+                }
             }
             "READ" | "READP" | "CHAIN" | "READE" | "READPE" => {
                 let rrn = relative(&fields)?;
@@ -597,6 +619,133 @@ mod metadata_tests {
         assert_eq!(
             serde_json::to_value(&out.tables[2]).unwrap(),
             serde_json::to_value(&schema).unwrap()
+        );
+    }
+}
+
+fn position_output(found: bool, equal: bool) -> CommandOutput {
+    output(
+        "00",
+        Some(ResultTable {
+            columns: vec!["FOUND".into(), "EQUAL".into()],
+            rows: vec![vec![
+                Some(if found { "1" } else { "0" }.into()),
+                Some(if equal { "1" } else { "0" }.into()),
+            ]],
+        }),
+    )
+}
+
+// Pure typed query construction: observes a bound without changing a cursor.
+fn position_query(cursor: &Cursor) -> Result<(String, Vec<Option<String>>)> {
+    let mut parameters = vec![Some(cursor.member.clone())];
+    let (lower, equal) = match &cursor.position {
+        Position::Start => ("TRUE".into(), "FALSE".into()),
+        Position::End => ("FALSE".into(), "FALSE".into()),
+        Position::Bound(values, greater) => {
+            let fields = key_fields(&cursor.file)?;
+            let columns = fields
+                .iter()
+                .take(values.len())
+                .map(|f| format!("r.{}", identifier(&f.name.to_ascii_lowercase())))
+                .collect::<Vec<_>>();
+            let mut placeholders = vec![];
+            for (f, v) in fields.iter().zip(values) {
+                parameters.push(v.clone());
+                placeholders.push(format!("${}::text::{}", parameters.len(), f.kind.sql()?));
+            }
+            let directions = cursor
+                .file
+                .keys
+                .iter()
+                .take(values.len())
+                .map(|k| cursor.file.descending.contains(k))
+                .collect::<Vec<_>>();
+            (
+                comparison(&columns, &placeholders, !greater, &directions),
+                columns
+                    .iter()
+                    .zip(&placeholders)
+                    .map(|(c, p)| format!("{c} IS NOT DISTINCT FROM {p}"))
+                    .collect::<Vec<_>>()
+                    .join(" AND "),
+            )
+        }
+        Position::Relative(rrn, greater) => {
+            parameters.push(Some(rrn.to_string()));
+            (
+                format!("_rrn{}$2::text::bigint", if *greater { ">" } else { ">=" }),
+                "_rrn=$2::text::bigint".into(),
+            )
+        }
+        _ => return Err(invalid("Position observation requires an explicit bound")),
+    };
+    let table = table(cursor.file.physical_id());
+    let sql = format!(
+        "SELECT EXISTS(SELECT 1 FROM {table} AS r WHERE _member=$1 AND ({lower})), EXISTS(SELECT 1 FROM {table} AS r WHERE _member=$1 AND ({equal}))"
+    );
+    Ok((sql, parameters))
+}
+
+#[cfg(test)]
+mod positioning_tests {
+    use super::*;
+    #[test]
+    fn positioning_query_is_typed_member_scoped_and_never_a_locking_or_consuming_read() {
+        let file = FileDefinition {
+            id: 42,
+            library: "APP".into(),
+            name: "PF".into(),
+            fields: vec![
+                Field {
+                    name: "DEPT".into(),
+                    kind: FieldType::Char(1),
+                    nullable: false,
+                },
+                Field {
+                    name: "ID".into(),
+                    kind: FieldType::Decimal {
+                        precision: 5,
+                        scale: 0,
+                    },
+                    nullable: false,
+                },
+            ],
+            keys: vec!["DEPT".into(), "ID".into()],
+            descending: vec!["ID".into()],
+            base_id: None,
+            owner_uid: 1,
+            dds_source: None,
+        };
+        let c = Cursor {
+            file,
+            member: "M2".into(),
+            update: true,
+            position: Position::Bound(vec![Some("A".into()), Some("01".into())], false),
+            current: None,
+        };
+        let (q, p) = position_query(&c).unwrap();
+        assert_eq!(p, [Some("M2".into()), Some("A".into()), Some("01".into())]);
+        assert_eq!(q.matches("SELECT EXISTS").count(), 1);
+        assert_eq!(q.matches("EXISTS(").count(), 2);
+        assert!(q.contains("_member=$1"));
+        assert!(q.contains("r.\"id\"<$3::text::"));
+        assert!(q.contains("IS NOT DISTINCT FROM"));
+        assert!(
+            !q.contains("FOR UPDATE") && !q.contains("ORDER BY") && !q.contains("pg_current_xact")
+        );
+        assert!(matches!(c.position, Position::Bound(_, false)));
+        assert!(c.current.is_none());
+    }
+    #[test]
+    fn position_reply_reports_flags_without_a_record_or_legacy_status_change() {
+        let out = position_output(false, false);
+        assert_eq!(out.tables.len(), 2);
+        assert_eq!(out.tables[0].rows, vec![vec![Some("00".into())]]);
+        assert_eq!(out.tables[1].columns, ["FOUND", "EQUAL"]);
+        assert_eq!(
+            out.tables[1].rows,
+            vec![vec![Some("0".into()), Some("0".into())]]
         );
     }
 }

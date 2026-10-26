@@ -59,7 +59,18 @@ impl Existing<'_> {
     }
 }
 impl Backend for Existing<'_> {
+    fn record(&mut self, raw: &str) -> Result<Reply, Fault> {
+        record_request(raw)?;
+        let out = super::records::execute(self.job, raw).map_err(|e| fault(e, true))?;
+        record_reply(out)
+    }
     fn transaction_state(&mut self) -> Result<Tx, Fault> {
+        if !self.job.resource_health.usable() {
+            return Err(Fault::local(
+                "08003",
+                "Job resource context ended; no request sent",
+            ));
+        }
         self.job
             .transaction_state()
             .map(|s| match s {
@@ -70,7 +81,7 @@ impl Backend for Existing<'_> {
             .map_err(|e| fault(e, false))
     }
     fn usable(&self) -> bool {
-        self.job.client.as_ref().is_some_and(|c| c.is_usable())
+        self.job.resource_health.usable() && self.job.client.as_ref().is_some_and(|c| c.is_usable())
     }
     fn execute(&mut self, q: &Query) -> Result<Reply, Fault> {
         self.schema()?;
@@ -175,9 +186,13 @@ impl Job {
         })
     }
     pub(crate) fn embedded_exchange(&mut self, request: Request, library: &str) -> Envelope {
+        let record = matches!(request.operation, Op::Record { .. });
         let mut state = std::mem::take(&mut self.embedded);
         let reply = state.dispatch(&mut Existing { job: self, library }, request);
         self.embedded = state;
+        if record && !reply.usable {
+            self.resource_health.poison();
+        }
         reply
     }
 }

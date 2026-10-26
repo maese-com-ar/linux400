@@ -21,6 +21,7 @@ mod inputs;
 mod listing;
 mod modules;
 mod prtf;
+mod records;
 
 pub(super) const MAX_PROGRAM: u64 = crate::compiler::MAX_NATIVE_PROGRAM;
 const MAX_DIAGNOSTICS: u64 = 128 * 1024;
@@ -33,6 +34,7 @@ struct CompileInputs<'a> {
     module_entry: Option<&'a str>,
     sql_prefix: Option<&'a str>,
     report_config: Option<&'a [u8]>,
+    record_config: Option<&'a [u8]>,
     rpg: Option<&'a crate::compiler::rpg_descriptor::EntryDescriptor>,
 }
 impl<'a> CompileInputs<'a> {
@@ -51,6 +53,7 @@ impl<'a> CompileInputs<'a> {
             rpg: None,
             sql_prefix: None,
             report_config: None,
+            record_config: None,
         }
     }
 }
@@ -182,6 +185,8 @@ impl Toolchain {
             "SQLPREFIX",
             "RPTSRCFILE",
             "RPTSRCMBR",
+            "RCDSRCFILE",
+            "RCDSRCMBR",
         ];
         if fields.keys().any(|k| !allowed.contains(&k.as_str())) {
             return Err(invalid("Unsupported compilation parameter"));
@@ -325,12 +330,14 @@ impl Toolchain {
         } else {
             None
         };
+        let record_config = records::read(&fields, command)?;
         let report_config = prtf::read(&fields, command)?;
         let includes = inputs::read(&fields, command)?;
         let modules = modules::read(&fields, command)?;
         let source_manifest = inputs::manifest(&source, &includes)?;
         let mut input_manifest = modules::manifest(&modules, source_manifest)?;
         prtf::manifest(report_config.as_ref(), &mut input_manifest)?;
+        records::manifest(record_config.as_ref(), &mut input_manifest)?;
         if let Some(descriptor) = &rpg_descriptor {
             input_manifest
                 .as_mut()
@@ -392,6 +399,7 @@ impl Toolchain {
         let mut compile_inputs = CompileInputs::program(&source.content, &includes, &format);
         compile_inputs.sql_prefix = sql_prefix.as_deref();
         compile_inputs.report_config = report_config.as_ref().map(|s| s.bytes.as_slice());
+        compile_inputs.record_config = record_config.as_ref().map(|s| s.bytes.as_slice());
         compile_inputs.rpg = rpg_descriptor.as_ref();
         compile_inputs.module = module_output;
         compile_inputs.module_entry = module_entry.as_deref();
@@ -427,6 +435,7 @@ impl Toolchain {
             super::command_catalog::authorize_compiled(session, command)?;
             inputs::revalidate(&fields, command, &source, &includes)?;
             prtf::revalidate(&fields, command, report_config.as_ref())?;
+            records::revalidate(&fields, command, record_config.as_ref())?;
             *reported = locations;
         }
         if crate::cancellation::requested() {
@@ -437,6 +446,7 @@ impl Toolchain {
             modules::revalidate(&fields, command, &modules)?;
             inputs::revalidate(&fields, command, &source, &includes)?;
             prtf::revalidate(&fields, command, report_config.as_ref())?;
+            records::revalidate(&fields, command, record_config.as_ref())?;
             super::catalog::library_authority(library, L400Authority::Change).map_err(invalid)?;
             if let Some(previous) = previous_generation {
                 let current = fs::symlink_metadata(&target)?;
@@ -531,6 +541,7 @@ impl Toolchain {
             rpg,
             sql_prefix,
             report_config,
+            record_config,
         } = inputs;
         let daemon_uid = unsafe { libc::geteuid() };
         if daemon_uid != 0 && peer.uid != daemon_uid {
@@ -593,6 +604,18 @@ impl Toolchain {
                 .create_new(true)
                 .mode(0o600)
                 .open(work.join("report.json"))?;
+            file.write_all(config)?;
+            if daemon_uid == 0 && unsafe { libc::fchown(file.as_raw_fd(), uid, gid) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
+
+        if let Some(config) = record_config {
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(work.join("records.json"))?;
             file.write_all(config)?;
             if daemon_uid == 0 && unsafe { libc::fchown(file.as_raw_fd(), uid, gid) } != 0 {
                 return Err(io::Error::last_os_error());
@@ -663,6 +686,9 @@ impl Toolchain {
         process.args(crate::compiler::cobol_sql::arguments(sql_prefix).map_err(invalid)?);
         if report_config.is_some() {
             process.args(["--prtf-config", "report.json"]);
+        }
+        if record_config.is_some() {
+            process.args(["--record-config", "records.json"]);
         }
         if rpg.is_some() {
             let config = self

@@ -356,11 +356,13 @@ impl<C: Commands + ?Sized> Port for CallerRecords<'_, C> {
         }
         if f.reposition && matches!(q.operation, Operation::Read | Operation::Reade) {
             return Err(invalid(
-                "Reposition with successful CHAIN after EOF/not-found; no I/O sent",
+                "Reposition with successful CHAIN/SETLL after EOF/not-found; no I/O sent",
             ));
         }
-        if matches!(q.operation, Operation::Chain | Operation::Reade)
-            && q.keys.len() != f.file.binding().keys().len()
+        if matches!(
+            q.operation,
+            Operation::Chain | Operation::Reade | Operation::Setll
+        ) && q.keys.len() != f.file.binding().keys().len()
         {
             return Err(invalid("Complete record key required; no I/O sent"));
         }
@@ -383,10 +385,16 @@ impl<C: Commands + ?Sized> Port for CallerRecords<'_, C> {
             Operation::Write => "WRITE",
             Operation::Update => "UPDATE",
             Operation::Delete => "DELETE",
-            Operation::Setll => return Err(invalid("SETLL indicators not supported; no I/O sent")),
+            Operation::Setll => "SETLL",
         };
         let mut raw = format!("OP({op}) ID({cursor})");
-        if matches!(q.operation, Operation::Chain | Operation::Reade) {
+        if q.operation == Operation::Setll {
+            raw.push_str(" DETAIL(*YES)");
+        }
+        if matches!(
+            q.operation,
+            Operation::Chain | Operation::Reade | Operation::Setll
+        ) {
             let keys = q.keys.iter().map(|v| Some(v.as_str())).collect::<Vec<_>>();
             raw.push_str(&format!(
                 " KEYS({})",
@@ -418,6 +426,31 @@ impl<C: Commands + ?Sized> Port for CallerRecords<'_, C> {
         let reply = (|| {
             let code = status(&out)?;
             let data = match q.operation {
+                Operation::Setll => {
+                    if code != "00"
+                        || out.tables.len() != 2
+                        || out.tables[1].columns != ["FOUND", "EQUAL"]
+                        || out.tables[1].rows.len() != 1
+                        || out.tables[1].rows[0].len() != 2
+                    {
+                        return Err(invalid("Malformed SETLL position acknowledgement"));
+                    }
+                    let flags = &out.tables[1].rows[0];
+                    let parse = |v: &Option<String>| match v.as_deref() {
+                        Some("1") => Ok(true),
+                        Some("0") => Ok(false),
+                        _ => Err(invalid("SETLL indicator must be0/1")),
+                    };
+                    state.found = parse(&flags[0])?;
+                    state.equal = parse(&flags[1])?;
+                    if state.equal && !state.found {
+                        return Err(invalid("Inconsistent SETLL indicators"));
+                    }
+                    if state.found {
+                        state.eof = false;
+                    }
+                    false
+                }
                 Operation::Chain => {
                     if !matches!(code, "00" | "23") {
                         return Err(invalid("Invalid CHAIN status"));
@@ -488,7 +521,13 @@ impl<C: Commands + ?Sized> Port for CallerRecords<'_, C> {
                         .map_err(|e| invalid(e.to_string()))?,
                 )
             } else {
-                if out.tables.len() != 1 {
+                if out.tables.len()
+                    != if q.operation == Operation::Setll {
+                        2
+                    } else {
+                        1
+                    }
+                {
                     return Err(invalid("Unexpected record data"));
                 }
                 None
@@ -504,6 +543,7 @@ impl<C: Commands + ?Sized> Port for CallerRecords<'_, C> {
                 f.status = state;
                 match q.operation {
                     Operation::Chain => f.reposition = !state.found,
+                    Operation::Setll if state.found => f.reposition = false,
                     Operation::Read | Operation::Reade => f.reposition = state.eof,
                     _ => {}
                 }

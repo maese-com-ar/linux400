@@ -73,6 +73,10 @@ impl Query {
 #[serde(deny_unknown_fields)]
 pub enum Op {
     Status,
+    /// Additive bounded record opcode; older decoders reject it before effects.
+    Record {
+        raw: String,
+    },
     Execute(Query),
     Transaction(Control),
     Open {
@@ -99,6 +103,10 @@ pub struct Request {
 #[serde(deny_unknown_fields)]
 pub enum Reply {
     Status,
+    Record {
+        message: String,
+        tables: Vec<RecordTable>,
+    },
     Command {
         affected_rows: u64,
     },
@@ -233,4 +241,67 @@ pub fn arguments(request: &Request) -> Result<Vec<String>, Fault> {
         "BIND({})",
         crate::cl::quote_value(&encode(request)?)
     )])
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecordTable {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<Option<String>>>,
+}
+pub fn record_request(raw: &str) -> Result<(), Fault> {
+    if raw.is_empty() || raw.len() > 131072 || raw.contains('\0') {
+        return Err(Fault::local("22023", "Invalid bounded record request"));
+    }
+    Ok(())
+}
+pub(crate) fn record_reply(output: crate::service::CommandOutput) -> Result<Reply, Fault> {
+    let reply = Reply::Record {
+        message: output.message,
+        tables: output
+            .tables
+            .into_iter()
+            .map(|t| RecordTable {
+                columns: t.columns,
+                rows: t.rows,
+            })
+            .collect(),
+    };
+    validate_record(&reply)?;
+    Ok(reply)
+}
+pub fn validate_record(reply: &Reply) -> Result<(), Fault> {
+    let Reply::Record { message, tables } = reply else {
+        return Err(Fault::unknown("Record reply required"));
+    };
+    if message.len() > 8192 || tables.is_empty() || tables.len() > 3 {
+        return Err(Fault::unknown("Invalid record result envelope"));
+    }
+    let mut bytes = message.len();
+    for t in tables {
+        if t.columns.is_empty() || t.columns.len() > 256 || t.rows.len() > 256 {
+            return Err(Fault::unknown("Record table bound"));
+        }
+        for c in &t.columns {
+            if c.is_empty() || c.len() > 128 || c.contains('\0') {
+                return Err(Fault::unknown("Record column bound"));
+            }
+            bytes += c.len();
+        }
+        for row in &t.rows {
+            if row.len() != t.columns.len() {
+                return Err(Fault::unknown("Record row width"));
+            }
+            for v in row.iter().flatten() {
+                if v.len() > 65536 {
+                    return Err(Fault::unknown("Record cell bound"));
+                }
+                bytes += v.len();
+            }
+        }
+    }
+    if bytes > 131072 {
+        return Err(Fault::unknown("Record result byte bound"));
+    }
+    Ok(())
 }

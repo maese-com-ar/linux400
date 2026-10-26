@@ -134,7 +134,7 @@ fn mismatched_file_set_fails_before_any_assignment_or_io() {
     assert_eq!(port.rejects, 1);
 }
 #[test]
-fn setll_is_rejected_without_a_consuming_probe() {
+fn setll_metadata_binds_without_an_implicit_consuming_probe() {
     let p=IoProgram::compile("**free\ndcl-f Orders keyed usage(*input);dcl-ds Row qualified;DEPT char(1);ID packed(5:0);AMOUNT packed(8:2);end-ds;setll ('A':2) Orders;").unwrap();
     let b = RecordBinding::compile(
         Kind::Printer,
@@ -143,13 +143,7 @@ fn setll_is_rejected_without_a_consuming_probe() {
     )
     .unwrap();
     let f = p.bind_file("Orders", "Row", &b, &["DEPT", "ID"]).unwrap();
-    assert!(
-        p.bind_port(vec![f])
-            .err()
-            .unwrap()
-            .message
-            .contains("SETLL")
-    );
+    assert!(p.bind_port(vec![f]).is_ok());
 }
 
 #[test]

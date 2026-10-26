@@ -365,3 +365,6 @@ impl Execution {
         }
     }
 }
+
+/// Explicit generic native DCL-F application production and bindings.
+pub mod record_program;

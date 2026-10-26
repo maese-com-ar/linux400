@@ -88,6 +88,7 @@ impl Job {
         wire::encode(&r).map_err(|e| invalid(e.message))?;
         // Reject malformed shapes before opening even the caller facade.
         let validation = match &r.operation {
+            Op::Record { raw } => wire::record_request(raw),
             Op::Execute(q) => q.validate(),
             Op::Open { cursor, query } => wire::cursor(cursor).and_then(|_| query.validate()),
             Op::Fetch { cursor, bounds, .. } => {
@@ -150,6 +151,13 @@ impl Job {
                 }
                 Ok(match &r.operation {
                     Op::Status => wire::Reply::Status,
+                    Op::Record { raw } => {
+                        let out = s.execute_command(crate::embedded_sql::commands::Command {
+                            name: "L400RCD",
+                            raw,
+                        })?;
+                        wire::record_reply(out).map_err(fail)?
+                    }
                     Op::Execute(q) => {
                         let p = parameters(q);
                         result(s.execute_raw(request(q, &p))?)
