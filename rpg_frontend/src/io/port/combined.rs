@@ -61,6 +61,15 @@ impl<P: SqlPort + ?Sized> Port for Loan<'_, '_, P> {
             .map_err(|_| fail(Span::START, "Caller port busy"))?
             .execute_nullable(q)
     }
+    fn execute_nullable_keys(
+        &mut self,
+        q: NullableKeyRequest<'_>,
+    ) -> Result<NullableReply, Diagnostic> {
+        self.0
+            .try_borrow_mut()
+            .map_err(|_| fail(Span::START, "Caller port busy"))?
+            .execute_nullable_keys(q)
+    }
     fn reject_uncertain(&mut self) {
         if let Ok(mut p) = self.0.try_borrow_mut() {
             p.reject_uncertain();

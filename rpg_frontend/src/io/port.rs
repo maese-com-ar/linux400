@@ -35,6 +35,13 @@ pub struct NullableReply {
     pub reply: Reply,
     pub nulls: BTreeSet<String>,
 }
+/// Additive capability: NULL key components have explicit positions. String
+/// slots at those positions are not values and must never be sent as data.
+pub struct NullableKeyRequest<'a> {
+    pub request: Request<'a>,
+    pub nulls: &'a BTreeSet<String>,
+    pub key_nulls: &'a BTreeSet<usize>,
+}
 /// Implemented by the trusted caller: owned handles, same existing transaction
 /// and exact field/key contracts. No default success or implicit retry/cleanup.
 pub trait Port {
@@ -44,6 +51,15 @@ pub trait Port {
         Err(fail(
             Span::START,
             "Caller port lacks explicit nullable record support",
+        ))
+    }
+    fn execute_nullable_keys(
+        &mut self,
+        _q: NullableKeyRequest<'_>,
+    ) -> Result<NullableReply, Diagnostic> {
+        Err(fail(
+            Span::START,
+            "Caller port lacks explicit nullable key support",
         ))
     }
     /// A malformed acknowledgement after dispatch has unknown effects.
@@ -142,6 +158,9 @@ struct Borrowed<'a> {
     inputs: Inputs,
     port: &'a mut dyn Port,
 }
+
+#[cfg(test)]
+mod nullable_keys;
 impl RecordFiles for Borrowed<'_> {
     fn statuses(&self) -> BTreeMap<String, FileStatus> {
         self.inputs.statuses()
@@ -149,11 +168,23 @@ impl RecordFiles for Borrowed<'_> {
     fn status(&self, file: &str, status: Status) -> bool {
         self.inputs.status(file, status)
     }
+    fn key_indicators(&self, i: &InputOperation) -> Result<SearchIndicators, Diagnostic> {
+        self.inputs.key_indicators(i)
+    }
     fn operate(
         &mut self,
         i: &InputOperation,
         keys: Vec<Value>,
         record: Option<Record>,
+    ) -> Result<Option<Record>, Diagnostic> {
+        self.operate_nullable_keys(i, keys, record, &BTreeSet::new())
+    }
+    fn operate_nullable_keys(
+        &mut self,
+        i: &InputOperation,
+        keys: Vec<Value>,
+        record: Option<Record>,
+        key_nulls: &BTreeSet<usize>,
     ) -> Result<Option<Record>, Diagnostic> {
         let file = self
             .inputs
@@ -166,10 +197,27 @@ impl RecordFiles for Borrowed<'_> {
                 "Operation not supported by bound record usage",
             ));
         }
+        if key_nulls.iter().any(|&n| {
+            n >= keys.len()
+                || file
+                    .binding
+                    .keys
+                    .get(n)
+                    .is_none_or(|(field, _)| !file.binding.record.nulls.contains_key(field))
+        }) {
+            return Err(fail(
+                i.span,
+                "NULL search component is absent or not declared nullable; no I/O sent",
+            ));
+        }
         let search = keys
             .into_iter()
             .zip(&file.binding.keys)
-            .map(|(v, (_, kind))| {
+            .enumerate()
+            .map(|(index, (v, (_, kind)))| {
+                if key_nulls.contains(&index) {
+                    return Ok(String::new());
+                }
                 let v = runtime::coerce(*kind, v, i.span)?;
                 runtime::text(*kind, &v, i.span)
             })
@@ -214,7 +262,21 @@ impl RecordFiles for Borrowed<'_> {
             keys: &search,
             record: bytes.as_deref(),
         };
-        let (reply, nulls) = if file.binding.record.nulls.is_empty() {
+        let nullable_search = i.op.uses_key()
+            && file
+                .binding
+                .keys
+                .iter()
+                .take(i.key.len())
+                .any(|(name, _)| file.binding.record.nulls.contains_key(name));
+        let (reply, nulls) = if nullable_search {
+            let r = self.port.execute_nullable_keys(NullableKeyRequest {
+                request,
+                nulls: &nulls,
+                key_nulls,
+            })?;
+            (r.reply, r.nulls)
+        } else if file.binding.record.nulls.is_empty() {
             (self.port.execute(request)?, BTreeSet::new())
         } else {
             let r = self.port.execute_nullable(NullableRequest {

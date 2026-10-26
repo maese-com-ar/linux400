@@ -1,3 +1,21 @@
+## D07FD — claves nullable del perfil RPG (26/10/2026)
+
+CHAIN/SETLL/READE transmiten NULL explícito desde indicadores del DS, conservando
+prefijos, orden PF/LF y sesión/SQL/locks/transacción del caller. El enlace incluye
+DS locales y rechaza flags/máscaras inválidos o expresiones que perderían la
+asociación de NULL. Dos fuentes propias comparan intérprete y cuerpo nativo;
+no se convierte NULL a un dato. [Contrato y alcance](../architecture/D07FD-rpg-nullable-keys.md).
+
+376 pruebas PASS (nueve nuevas): completas frontend282/nativo57 y focalizadas
+runtime35/productor2. Dos ELFs CLI enlazados/inspeccionados, siete rechazos CLI,
+Clippy estricto, formato focalizado y compilación TUI PASS. No es la suite completa
+del producto: motor real/Db2, main instalado, F09 e ISO/full/ARM64/musl/XML siguen
+NOT_RUN. ABI2 y C ABI3 se conservan. Se reutiliza la caché actual, sin limpieza
+nueva; reserva256MiB,26 piezas previas/base y la .a comprimida protegidas, más un
+único delta fuente nuevo con restauración independiente. Siguiente frente
+recomendado: I/O COBOL SELECT/FD y FILE STATUS sobre el caller, según contratos
+originales, sin confundirlo con los bindings o SQL COBOL ya implementados.
+
 ## D07FC — prefijos de componentes de clave RPG (26/10/2026)
 
 CHAIN/SETLL/READE aceptan los componentes iniciales completos de claves

@@ -490,7 +490,29 @@ pub(crate) fn dispatch_record(
     } else {
         None
     };
-    if let Some(row) = input.operate(i, keys, record)? {
+    let mut key_nulls = BTreeSet::new();
+    let (owner, indicators) = input.key_indicators(i)?;
+    if !indicators.is_empty() && owner != scope.name {
+        return Err(fail(
+            i.span,
+            "Nullable key operands are not in the active lexical scope",
+        ));
+    }
+    for (index, indicator) in indicators {
+        match scope.get(frame, &indicator) {
+            Value::Number(n) if n.scale == 0 && n.coefficient == 0 => (),
+            Value::Number(n) if n.scale == 0 && n.coefficient == -1 => {
+                key_nulls.insert(index);
+            }
+            _ => {
+                return Err(fail(
+                    i.span,
+                    "Search NULL indicator requires exact -1 or0; no I/O sent",
+                ));
+            }
+        }
+    }
+    if let Some(row) = input.operate_nullable_keys(i, keys, record, &key_nulls)? {
         let target = i.target.as_ref().expect("Read has a target");
         // Bind validated the complete layout before either execution backend.
         for (name, value) in row {

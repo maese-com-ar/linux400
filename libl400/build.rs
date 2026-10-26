@@ -27,6 +27,8 @@ fn main() {
             "nullable_write",
             "prefix_scan",
             "prefix_adjust",
+            "null_key_scan",
+            "null_key_adjust",
         ] {
             let base = PathBuf::from("../source_tools/tests/record_programs");
             let source = base.join(format!("{name}.rpgle"));

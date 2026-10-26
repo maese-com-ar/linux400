@@ -404,7 +404,7 @@ mod tests {
         assert!(Build::compile(&source.replace("into :Next;", "into :State;"), &config).is_err());
     }
     #[test]
-    fn nullable_mapping_requires_distinct_typed_indicator_members_and_nonnullable_keys() {
+    fn nullable_mapping_requires_distinct_typed_indicator_members() {
         let source = include_str!("../../source_tools/tests/record_programs/nullable_scan.rpgle");
         let config = Config::decode(include_bytes!(
             "../../source_tools/tests/record_programs/nullable_scan.json"
@@ -425,7 +425,6 @@ mod tests {
         );
         for (field, indicator) in [
             ("UNKNOWN", "AMOUNT_NULL"),
-            ("ID", "AMOUNT_NULL"),
             ("AMOUNT", "AMOUNT"),
             ("AMOUNT", "MISSING"),
         ] {
@@ -433,6 +432,9 @@ mod tests {
             bad.files[0].nulls = BTreeMap::from([(field.into(), indicator.into())]);
             assert!(Build::compile(source, &bad).is_err(), "{field}/{indicator}");
         }
+        let mut nullable_key = config.clone();
+        nullable_key.files[0].nulls = BTreeMap::from([("ID".into(), "AMOUNT_NULL".into())]);
+        assert!(Build::compile(source, &nullable_key).is_ok());
         let mut bad = config.clone();
         bad.files[0].nulls.clear();
         assert!(Build::compile(source, &bad).is_err());

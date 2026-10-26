@@ -10,7 +10,7 @@ use l400_rpg_frontend::{
     Diagnostic,
     io::{
         FileStatus, Operation,
-        port::{File, NullableReply, NullableRequest, Port, Reply, Request},
+        port::{File, NullableKeyRequest, NullableReply, NullableRequest, Port, Reply, Request},
     },
 };
 use l400_sql_session::{CommandDriver, Session, TransactionState};
@@ -392,10 +392,16 @@ impl<C: Commands + ?Sized> Port for CallerRecords<'_, C> {
         Ok(statuses)
     }
     fn execute(&mut self, q: Request<'_>) -> Result<Reply, Diagnostic> {
-        self.transfer(q, None).map(|r| r.reply)
+        self.transfer(q, None, None).map(|r| r.reply)
     }
     fn execute_nullable(&mut self, q: NullableRequest<'_>) -> Result<NullableReply, Diagnostic> {
-        self.transfer(q.request, Some(q.nulls))
+        self.transfer(q.request, Some(q.nulls), None)
+    }
+    fn execute_nullable_keys(
+        &mut self,
+        q: NullableKeyRequest<'_>,
+    ) -> Result<NullableReply, Diagnostic> {
+        self.transfer(q.request, Some(q.nulls), Some(q.key_nulls))
     }
     fn reject_uncertain(&mut self) {
         self.session.reject();
@@ -439,6 +445,7 @@ impl<C: Commands + ?Sized> CallerRecords<'_, C> {
         &mut self,
         q: Request<'_>,
         supplied: Option<&BTreeSet<String>>,
+        supplied_keys: Option<&BTreeSet<usize>>,
     ) -> Result<NullableReply, Diagnostic> {
         self.ready()?;
         let f = self
@@ -453,6 +460,30 @@ impl<C: Commands + ?Sized> CallerRecords<'_, C> {
         }
         let empty = BTreeSet::new();
         let nulls = supplied.unwrap_or(&empty);
+        let empty_keys = BTreeSet::new();
+        let key_nulls = supplied_keys.unwrap_or(&empty_keys);
+        let fields = f.file.binding().keys();
+        if q.operation.uses_key()
+            && fields
+                .iter()
+                .take(q.keys.len())
+                .any(|name| nullable.contains_key(*name))
+            && supplied_keys.is_none()
+        {
+            return Err(invalid(
+                "Nullable search keys require explicit mask capability; no I/O sent",
+            ));
+        }
+        if (!q.operation.uses_key() && !key_nulls.is_empty())
+            || key_nulls.iter().any(|&n| {
+                n >= q.keys.len()
+                    || fields
+                        .get(n)
+                        .is_none_or(|name| !nullable.contains_key(*name))
+            })
+        {
+            return Err(invalid("Invalid NULL key mask; no I/O sent"));
+        }
         if nulls.iter().any(|n| !nullable.contains_key(n))
             || (!q.operation.writes_record() && !nulls.is_empty())
         {
@@ -504,7 +535,18 @@ impl<C: Commands + ?Sized> CallerRecords<'_, C> {
             q.operation,
             Operation::Chain | Operation::Reade | Operation::Setll
         ) {
-            let keys = q.keys.iter().map(|v| Some(v.as_str())).collect::<Vec<_>>();
+            let keys = q
+                .keys
+                .iter()
+                .enumerate()
+                .map(|(n, v)| {
+                    if key_nulls.contains(&n) {
+                        None
+                    } else {
+                        Some(v.as_str())
+                    }
+                })
+                .collect::<Vec<_>>();
             raw.push_str(&format!(
                 " KEYS({})",
                 cl::quote_value(&serde_json::to_string(&keys).map_err(|e| invalid(e.to_string()))?)

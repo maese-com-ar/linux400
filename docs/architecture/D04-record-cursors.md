@@ -68,3 +68,8 @@ quedan soportados por ese perfil. La nota D07EX anterior describe su corte hist�
 del perfil RPG genérico al mismo puerto del caller. La metadata completa de OPEN
 se conserva; las pruebas de ejecución nativa usan almacenamiento/SQL sintéticos,
 sin aceptación de motor real ni entrada instalada.
+
+[D07FD](D07FD-rpg-nullable-keys.md) conecta también claves nullable con máscaras
+explícitas desde los operandos RPG y conserva esos prefijos/orden. Los cuerpos
+interpretado/nativo usan el mismo caller bajo fixtures; Db2 y persistencia real
+siguen sin calificar.

@@ -25,6 +25,12 @@ struct Memory {
     committed: BTreeMap<Key, String>,
     null_rows: BTreeSet<Key>,
     committed_nulls: BTreeSet<Key>,
+    null_depts: BTreeSet<Key>,
+    null_ids: BTreeSet<Key>,
+    committed_null_depts: BTreeSet<Key>,
+    committed_null_ids: BTreeSet<Key>,
+    nullable_keys: bool,
+    key_requests: Vec<Vec<Option<String>>>,
     invalid_record: bool,
     cursors: BTreeMap<String, Cursor>,
     locks: BTreeSet<Key>,
@@ -56,6 +62,12 @@ fn state() -> Memory {
         rows,
         null_rows: BTreeSet::new(),
         committed_nulls: BTreeSet::new(),
+        null_depts: BTreeSet::new(),
+        null_ids: BTreeSet::new(),
+        committed_null_depts: BTreeSet::new(),
+        committed_null_ids: BTreeSet::new(),
+        nullable_keys: false,
+        key_requests: vec![],
         invalid_record: false,
         cursors: BTreeMap::new(),
         locks: BTreeSet::new(),
@@ -136,12 +148,16 @@ impl Backend for Physical {
             wire::Control::Commit => {
                 s.committed = s.rows.clone();
                 s.committed_nulls = s.null_rows.clone();
+                s.committed_null_depts = s.null_depts.clone();
+                s.committed_null_ids = s.null_ids.clone();
                 s.tx = Tx::Idle;
                 s.locks.clear();
             }
             wire::Control::Rollback => {
                 s.rows = s.committed.clone();
                 s.null_rows = s.committed_nulls.clone();
+                s.null_depts = s.committed_null_depts.clone();
+                s.null_ids = s.committed_null_ids.clone();
                 s.tx = Tx::Idle;
                 s.locks.clear();
             }
@@ -244,7 +260,13 @@ fn output(code: &str) -> CommandOutput {
 fn cell(values: &[&str]) -> Vec<Option<String>> {
     values.iter().map(|v| Some((*v).into())).collect()
 }
-fn metadata(file: &str, member: &str, update: bool, nullable: bool) -> [ResultTable; 2] {
+fn metadata(
+    file: &str,
+    member: &str,
+    update: bool,
+    nullable: bool,
+    nullable_keys: bool,
+) -> [ResultTable; 2] {
     [
         ResultTable {
             columns: ["OBJECT_ID", "LIBRARY", "FILE", "MEMBER", "MODE"]
@@ -268,7 +290,18 @@ fn metadata(file: &str, member: &str, update: bool, nullable: bool) -> [ResultTa
             .map(String::from)
             .collect(),
             rows: vec![
-                cell(&["LINE", "1", "DEPT", "CHAR", "1", "0", "*NO", "1", "", "ASC"]),
+                cell(&[
+                    "LINE",
+                    "1",
+                    "DEPT",
+                    "CHAR",
+                    "1",
+                    "0",
+                    if nullable_keys { "*YES" } else { "*NO" },
+                    "1",
+                    "",
+                    "ASC",
+                ]),
                 cell(&[
                     "LINE",
                     "2",
@@ -276,7 +309,7 @@ fn metadata(file: &str, member: &str, update: bool, nullable: bool) -> [ResultTa
                     "DEC",
                     "5",
                     "0",
-                    "*NO",
+                    if nullable_keys { "*YES" } else { "*NO" },
                     "2",
                     "",
                     if file == "VIEW" { "DESC" } else { "ASC" },
@@ -296,6 +329,52 @@ fn metadata(file: &str, member: &str, update: bool, nullable: bool) -> [ResultTa
             ],
         },
     ]
+}
+fn compare_nullable<T: Ord>(a: Option<T>, b: Option<T>) -> std::cmp::Ordering {
+    match (a, b) {
+        (None, None) => std::cmp::Ordering::Equal,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (Some(a), Some(b)) => a.cmp(&b),
+    }
+}
+fn row_keys(s: &Memory, k: &Key) -> Vec<Option<String>> {
+    vec![
+        (!s.null_depts.contains(k)).then(|| k.1.clone()),
+        (!s.null_ids.contains(k)).then(|| k.2.to_string()),
+    ]
+}
+fn compare_search(
+    s: &Memory,
+    k: &Key,
+    keys: &[Option<String>],
+    descending_id: bool,
+) -> std::cmp::Ordering {
+    let dept = (!s.null_depts.contains(k)).then_some(k.1.as_str());
+    let first = compare_nullable(dept, keys[0].as_deref());
+    if !first.is_eq() || keys.len() == 1 {
+        return first;
+    }
+    let id = (!s.null_ids.contains(k)).then_some(k.2);
+    let wanted = keys[1].as_deref().map(|n| n.parse::<i32>().unwrap());
+    let result = compare_nullable(id, wanted);
+    if descending_id {
+        result.reverse()
+    } else {
+        result
+    }
+}
+fn ordered_rows(s: &Memory, c: &Cursor) -> Vec<Key> {
+    let mut rows = s
+        .rows
+        .keys()
+        .filter(|k| k.0 == c.member)
+        .cloned()
+        .collect::<Vec<_>>();
+    rows.sort_by(|a, b| {
+        compare_search(s, a, &row_keys(s, b), c.reverse).then_with(|| a.2.cmp(&b.2))
+    });
+    rows
 }
 fn command(s: &mut Memory, raw: &str) -> Result<CommandOutput, Fault> {
     let f = crate::cl::parse_fields(raw).unwrap();
@@ -336,7 +415,7 @@ fn command(s: &mut Memory, raw: &str) -> Result<CommandOutput, Fault> {
         let mut out = output("00");
         if !s.bad_open {
             out.tables
-                .extend(metadata(file, member, update, s.nullable));
+                .extend(metadata(file, member, update, s.nullable, s.nullable_keys));
         }
         return Ok(out);
     }
@@ -352,35 +431,15 @@ fn command(s: &mut Memory, raw: &str) -> Result<CommandOutput, Fault> {
             let keys: Vec<Option<String>> = serde_json::from_str(&f["KEYS"]).unwrap();
             assert!(!keys.is_empty() && keys.len() <= 2);
             s.key_lengths.push(keys.len());
-            let dept = keys[0].as_deref().unwrap();
-            let number = keys
-                .get(1)
-                .map(|k| k.as_deref().unwrap().parse::<i32>().unwrap());
-            let compare = |k: &Key| {
-                k.1.as_str()
-                    .cmp(dept)
-                    .then_with(|| number.map_or(std::cmp::Ordering::Equal, |n| k.2.cmp(&n)))
-            };
-            let mut ordered = s
-                .rows
-                .keys()
-                .filter(|k| k.0 == c.member)
-                .cloned()
-                .collect::<Vec<_>>();
-            if c.reverse {
-                ordered.reverse();
-            }
-            let n = ordered.partition_point(|k| {
-                if c.reverse {
-                    compare(k).is_gt()
-                } else {
-                    compare(k).is_lt()
-                }
-            });
+            s.key_requests.push(keys.clone());
+            let ordered = ordered_rows(s, &c);
+            let n = ordered.partition_point(|k| compare_search(s, k, &keys, c.reverse).is_lt());
             c.next = n;
             c.current = None;
             let found = n < ordered.len();
-            let equal = ordered.get(n).is_some_and(|k| compare(k).is_eq());
+            let equal = ordered
+                .get(n)
+                .is_some_and(|k| compare_search(s, k, &keys, c.reverse).is_eq());
             let mut out = output("00");
             out.tables.push(ResultTable {
                 columns: vec!["FOUND".into(), "EQUAL".into()],
@@ -399,31 +458,20 @@ fn command(s: &mut Memory, raw: &str) -> Result<CommandOutput, Fault> {
             ));
         }
         if matches!(op, "CHAIN" | "READ" | "READE") {
-            let mut rows = s
-                .rows
-                .keys()
-                .filter(|k| k.0 == c.member)
-                .cloned()
-                .collect::<Vec<_>>();
-            if c.reverse {
-                rows.reverse();
-            }
+            let rows = ordered_rows(s, &c);
             let wanted = if f.contains_key("KEYS") {
                 let k: Vec<Option<String>> = serde_json::from_str(&f["KEYS"]).unwrap();
                 assert!(!k.is_empty() && k.len() <= 2);
                 s.key_lengths.push(k.len());
-                Some((
-                    k[0].clone().unwrap(),
-                    k.get(1)
-                        .map(|v| v.as_deref().unwrap().parse::<i32>().unwrap()),
-                ))
+                s.key_requests.push(k.clone());
+                Some(k)
             } else {
                 None
             };
             let matches = |k: &Key| {
                 wanted
                     .as_ref()
-                    .is_some_and(|(dept, id)| k.1 == *dept && id.is_none_or(|n| k.2 == n))
+                    .is_some_and(|keys| compare_search(s, k, keys, c.reverse).is_eq())
             };
             let at = if op == "CHAIN" {
                 rows.iter().position(matches)
@@ -455,8 +503,8 @@ fn command(s: &mut Memory, raw: &str) -> Result<CommandOutput, Fault> {
                     .collect(),
                 rows: vec![vec![
                     Some(key.2.to_string()),
-                    Some(key.1.clone()),
-                    Some(key.2.to_string()),
+                    (!s.null_depts.contains(&key)).then(|| key.1.clone()),
+                    (!s.null_ids.contains(&key)).then(|| key.2.to_string()),
                     if s.bad_row || s.null_rows.contains(&key) {
                         None
                     } else {
@@ -490,23 +538,47 @@ fn command(s: &mut Memory, raw: &str) -> Result<CommandOutput, Fault> {
             let key = current.unwrap();
             s.rows.remove(&key);
             s.null_rows.remove(&key);
+            s.null_depts.remove(&key);
+            s.null_ids.remove(&key);
             c.current = None;
             return Ok(output("00"));
         }
         let values: crate::data::Values = serde_json::from_str(&f["VALUES"]).unwrap();
         let key = (
             c.member.clone(),
-            values["DEPT"].clone().unwrap(),
-            values["ID"].as_deref().unwrap().parse::<i32>().unwrap(),
+            values["DEPT"].clone().unwrap_or_else(|| {
+                current
+                    .as_ref()
+                    .expect("NULL key fixture update retains row identity")
+                    .1
+                    .clone()
+            }),
+            values["ID"]
+                .as_deref()
+                .map(|v| v.parse::<i32>().unwrap())
+                .unwrap_or_else(|| {
+                    current
+                        .as_ref()
+                        .expect("NULL key fixture update retains row identity")
+                        .2
+                }),
         );
         if let Some(old) = current {
             s.rows.remove(&old);
             s.null_rows.remove(&old);
+            s.null_depts.remove(&old);
+            s.null_ids.remove(&old);
         } else if s.rows.contains_key(&key) {
             return Err(Fault::local("23505", "duplicate key"));
         }
         if values["AMOUNT"].is_none() {
             s.null_rows.insert(key.clone());
+        }
+        if values["DEPT"].is_none() {
+            s.null_depts.insert(key.clone());
+        }
+        if values["ID"].is_none() {
+            s.null_ids.insert(key.clone());
         }
         s.rows
             .insert(key, values["AMOUNT"].clone().unwrap_or_default());
@@ -1005,6 +1077,12 @@ mod generic_programs {
     mod prefix_adjust {
         include!(concat!(env!("OUT_DIR"), "/generic-prefix_adjust.rs"));
     }
+    mod null_key_scan {
+        include!(concat!(env!("OUT_DIR"), "/generic-null_key_scan.rs"));
+    }
+    mod null_key_adjust {
+        include!(concat!(env!("OUT_DIR"), "/generic-null_key_adjust.rs"));
+    }
     fn wire_session() -> (
         Session<JobDriver<crate::embedded_sql::RecordChannel<Channel>>>,
         Storage,
@@ -1025,6 +1103,480 @@ mod generic_programs {
             (("M2".into(), "B".into(), 1), "33.00".into()),
         ]);
         m.committed = m.rows.clone();
+    }
+    fn seed_nullable_keys(data: &Storage) {
+        let mut m = data.0.lock().unwrap();
+        m.rows.clear();
+        m.nullable_keys = true;
+        for member in ["M1", "M2"] {
+            for (dept, id, amount) in [
+                ("A", 1, "10.00"),
+                ("A", 2, "20.00"),
+                ("A", 3, "30.00"),
+                ("X", 4, "40.00"),
+                ("X", 5, "50.00"),
+                ("B", 6, "60.00"),
+            ] {
+                let identity = (member.to_string(), dept.to_string(), id);
+                if id == 4 || id == 5 {
+                    m.null_depts.insert(identity.clone());
+                }
+                if id == 2 || id == 3 || id == 5 {
+                    m.null_ids.insert(identity.clone());
+                }
+                m.rows.insert(identity, amount.to_string());
+            }
+        }
+        m.committed = m.rows.clone();
+        m.committed_null_depts = m.null_depts.clone();
+        m.committed_null_ids = m.null_ids.clone();
+    }
+    fn interpreted(
+        b: &l400_rpg_frontend::record_program::Build,
+        s: &mut Session<JobDriver<crate::embedded_sql::RecordChannel<Channel>>>,
+        args: &BTreeMap<String, String>,
+    ) -> Result<Vec<String>, Diagnostic> {
+        let mut port = CallerRecords::new(s);
+        for (f, c) in b.files().iter().zip(&b.config().files) {
+            let (library, file) = c.target.split_once('/').unwrap();
+            port.open(
+                f,
+                Target {
+                    cursor: &c.cursor,
+                    library,
+                    file,
+                    member: &c.member,
+                },
+            )?;
+        }
+        let files = b.files().iter().map(|f| f.binding().clone()).collect();
+        let mut frame;
+        if b.config().sql {
+            let p = b.sql_metadata()?.bind_record_port(files)?;
+            frame = p.host_frame(args)?;
+            p.execute(
+                &mut frame,
+                &mut port,
+                l400_rpg_frontend::ExecutionLimits::default(),
+            )
+            .map_err(|e| invalid(e.to_string()))?;
+        } else {
+            let p = b.io_metadata()?.bind_port(files)?;
+            frame = p.host_frame(args)?;
+            p.execute(
+                &mut frame,
+                &mut port,
+                l400_rpg_frontend::ExecutionLimits::default(),
+            )?;
+        }
+        let result = b
+            .config()
+            .results
+            .iter()
+            .map(|n| frame.text(n).map(|v| format!("{n}={v}")))
+            .collect::<Result<Vec<_>, _>>()?;
+        for f in b.files() {
+            port.close(f.binding().file())?;
+        }
+        Ok(result)
+    }
+    #[test]
+    fn nullable_prefix_groups_match_in_interpreter_and_native_with_mixed_order_and_local_ds() {
+        let b = null_key_scan::record_build().unwrap();
+        let n = null_key_scan::record_native(&b).unwrap();
+        for native in [false, true] {
+            let (mut s, data) = wire_session();
+            seed_nullable_keys(&data);
+            for (group, flag, expected) in [
+                (
+                    "A",
+                    "0",
+                    [
+                        "COUNT=3",
+                        "TOTAL=60.00",
+                        "EQUAL=*ON",
+                        "FIRSTID=999",
+                        "FIRSTNULL=-1",
+                        "NULLCOUNT=2",
+                    ],
+                ),
+                (
+                    "Z",
+                    "-1",
+                    [
+                        "COUNT=2",
+                        "TOTAL=90.00",
+                        "EQUAL=*ON",
+                        "FIRSTID=999",
+                        "FIRSTNULL=-1",
+                        "NULLCOUNT=1",
+                    ],
+                ),
+                (
+                    "B",
+                    "0",
+                    [
+                        "COUNT=1",
+                        "TOTAL=60.00",
+                        "EQUAL=*ON",
+                        "FIRSTID=6",
+                        "FIRSTNULL=0",
+                        "NULLCOUNT=0",
+                    ],
+                ),
+            ] {
+                let args = b.arguments([group.into(), flag.into()]).unwrap();
+                let result = if native {
+                    crate::rpg_program::run(&b, &n, &mut s, &args).map_err(invalid)
+                } else {
+                    interpreted(&b, &mut s, &args)
+                };
+                assert_eq!(result.unwrap(), expected);
+            }
+            assert!(!data.locked());
+            assert_eq!(s.transaction_state(), TransactionState::Idle);
+            let m = data.0.lock().unwrap();
+            assert!(m.key_requests.iter().any(|k| k == &[None]));
+            assert!(!m.key_requests.iter().any(|k| k == &[Some("Z".into())]));
+            assert_eq!(m.trace.iter().filter(|x| *x == "STATUS").count(), 1);
+        }
+    }
+    #[test]
+    fn nullable_chain_updates_first_null_duplicate_on_same_caller_and_explicit_transaction() {
+        let b = null_key_adjust::record_build().unwrap();
+        let n = null_key_adjust::record_native(&b).unwrap();
+        for native in [false, true] {
+            for mode in ["0", "1", "2"] {
+                let (mut s, data) = wire_session();
+                seed_nullable_keys(&data);
+                s.transaction(Transaction::Begin).unwrap();
+                let args = b
+                    .arguments([
+                        "A".into(),
+                        "777".into(),
+                        "0".into(),
+                        "-1".into(),
+                        "0.75".into(),
+                        mode.into(),
+                    ])
+                    .unwrap();
+                let result = if native {
+                    crate::rpg_program::run(&b, &n, &mut s, &args).map_err(invalid)
+                } else {
+                    interpreted(&b, &mut s, &args)
+                };
+                assert_eq!(
+                    result.unwrap(),
+                    ["NEXT=20.75", "ACTUALID=777", "ACTUALNULL=-1", "FOUND=*ON"]
+                );
+                let m = data.0.lock().unwrap();
+                assert_eq!(m.key_requests, [vec![Some("A".into()), None]]);
+                let first = ("M2".into(), "A".into(), 2);
+                assert_eq!(m.rows[&first], if mode == "2" { "20.00" } else { "20.75" });
+                assert_eq!(m.rows[&("M2".into(), "A".into(), 3)], "30.00");
+                assert_eq!(m.rows[&("M1".into(), "A".into(), 2)], "20.00");
+                assert!(m.null_ids.contains(&first));
+                if mode == "0" {
+                    assert_eq!(m.locks, BTreeSet::from([first]));
+                } else {
+                    assert!(m.locks.is_empty());
+                }
+                drop(m);
+                if mode == "0" {
+                    assert_eq!(s.transaction_state(), TransactionState::Active);
+                    s.transaction(Transaction::Rollback).unwrap();
+                } else {
+                    assert_eq!(s.transaction_state(), TransactionState::Idle);
+                }
+            }
+        }
+    }
+    #[test]
+    fn nullable_full_setll_and_reade_preserve_null_order_duplicate_ties_and_eof() {
+        let build = null_key_scan::record_build().unwrap();
+        for file in ["STORE", "VIEW"] {
+            let (mut s, data) = wire_session();
+            seed_nullable_keys(&data);
+            let mut port = CallerRecords::new(&mut s);
+            port.open(
+                &build.files()[0],
+                Target {
+                    cursor: "KEYS",
+                    library: "QGPL",
+                    file,
+                    member: "M1",
+                },
+            )
+            .unwrap();
+            let empty = BTreeSet::new();
+            let prefix = vec!["A".into()];
+            port.execute_nullable_keys(NullableKeyRequest {
+                request: Request {
+                    file: "INVENTORY",
+                    operation: Operation::Setll,
+                    keys: &prefix,
+                    record: None,
+                },
+                nulls: &empty,
+                key_nulls: &BTreeSet::new(),
+            })
+            .unwrap();
+            let first = port
+                .execute_nullable(NullableRequest {
+                    request: Request {
+                        file: "INVENTORY",
+                        operation: Operation::Read,
+                        keys: &[],
+                        record: None,
+                    },
+                    nulls: &empty,
+                })
+                .unwrap();
+            assert_eq!(first.nulls.contains("ID"), file == "VIEW");
+            let keys = vec!["A".into(), "ignored NULL slot".into()];
+            let mask = BTreeSet::from([1]);
+            let ack = port
+                .execute_nullable_keys(NullableKeyRequest {
+                    request: Request {
+                        file: "INVENTORY",
+                        operation: Operation::Setll,
+                        keys: &keys,
+                        record: None,
+                    },
+                    nulls: &empty,
+                    key_nulls: &mask,
+                })
+                .unwrap();
+            assert!(ack.reply.status.equal && ack.reply.record.is_none());
+            for amount in ["20.00", "30.00"] {
+                let row = port
+                    .execute_nullable_keys(NullableKeyRequest {
+                        request: Request {
+                            file: "INVENTORY",
+                            operation: Operation::Reade,
+                            keys: &keys,
+                            record: None,
+                        },
+                        nulls: &empty,
+                        key_nulls: &mask,
+                    })
+                    .unwrap();
+                assert!(row.nulls.contains("ID"));
+                assert_eq!(
+                    build.files()[0]
+                        .binding()
+                        .record()
+                        .binding()
+                        .decode(row.reply.record.as_ref().unwrap())
+                        .unwrap()["AMOUNT"],
+                    amount
+                );
+            }
+            let eof = port
+                .execute_nullable_keys(NullableKeyRequest {
+                    request: Request {
+                        file: "INVENTORY",
+                        operation: Operation::Reade,
+                        keys: &keys,
+                        record: None,
+                    },
+                    nulls: &empty,
+                    key_nulls: &mask,
+                })
+                .unwrap();
+            assert!(eof.reply.status.eof && eof.reply.record.is_none() && eof.nulls.is_empty());
+            let count = data.trace().len();
+            assert!(
+                port.execute_nullable(NullableRequest {
+                    request: Request {
+                        file: "INVENTORY",
+                        operation: Operation::Read,
+                        keys: &[],
+                        record: None
+                    },
+                    nulls: &empty
+                })
+                .is_err()
+            );
+            assert_eq!(data.trace().len(), count);
+        }
+    }
+    #[test]
+    fn all_null_and_nonnull_keys_remain_distinct_and_invalid_flags_are_atomic() {
+        let b = null_key_adjust::record_build().unwrap();
+        let n = null_key_adjust::record_native(&b).unwrap();
+        for native in [false, true] {
+            let (mut s, data) = wire_session();
+            seed_nullable_keys(&data);
+            s.transaction(Transaction::Begin).unwrap();
+            let args = b
+                .arguments([
+                    "Z".into(),
+                    "888".into(),
+                    "-1".into(),
+                    "-1".into(),
+                    "0.75".into(),
+                    "0".into(),
+                ])
+                .unwrap();
+            let result = if native {
+                crate::rpg_program::run(&b, &n, &mut s, &args).map_err(invalid)
+            } else {
+                interpreted(&b, &mut s, &args)
+            };
+            assert_eq!(
+                result.unwrap(),
+                ["NEXT=50.75", "ACTUALID=888", "ACTUALNULL=-1", "FOUND=*ON"]
+            );
+            assert_eq!(data.0.lock().unwrap().key_requests, [vec![None, None]]);
+            s.transaction(Transaction::Rollback).unwrap();
+            assert_eq!(
+                data.0.lock().unwrap().rows[&("M2".into(), "X".into(), 5)],
+                "50.00"
+            );
+            s.transaction(Transaction::Begin).unwrap();
+            let args = b
+                .arguments([
+                    "A".into(),
+                    "1".into(),
+                    "0".into(),
+                    "0".into(),
+                    "0.75".into(),
+                    "0".into(),
+                ])
+                .unwrap();
+            let result = if native {
+                crate::rpg_program::run(&b, &n, &mut s, &args).map_err(invalid)
+            } else {
+                interpreted(&b, &mut s, &args)
+            };
+            assert_eq!(
+                result.unwrap(),
+                ["NEXT=10.75", "ACTUALID=1", "ACTUALNULL=0", "FOUND=*ON"]
+            );
+            s.transaction(Transaction::Rollback).unwrap();
+            s.transaction(Transaction::Begin).unwrap();
+            let before = data.0.lock().unwrap().rows.clone();
+            let count = data.0.lock().unwrap().key_requests.len();
+            let args = b
+                .arguments([
+                    "A".into(),
+                    "1".into(),
+                    "1".into(),
+                    "0".into(),
+                    "0.75".into(),
+                    "0".into(),
+                ])
+                .unwrap();
+            let failed = if native {
+                crate::rpg_program::run(&b, &n, &mut s, &args).map_err(invalid)
+            } else {
+                interpreted(&b, &mut s, &args)
+            };
+            assert!(failed.err().unwrap().message.contains("-1 or0"));
+            let m = data.0.lock().unwrap();
+            assert_eq!(m.rows, before);
+            assert_eq!(m.key_requests.len(), count);
+            assert!(m.locks.is_empty());
+        }
+    }
+    #[test]
+    fn unknown_nullable_read_is_not_replayed_and_bad_key_masks_never_dispatch() {
+        let b = null_key_adjust::record_build().unwrap();
+        let n = null_key_adjust::record_native(&b).unwrap();
+        for malformed in [false, true] {
+            let (mut s, data) = wire_session();
+            seed_nullable_keys(&data);
+            s.transaction(Transaction::Begin).unwrap();
+            {
+                let mut m = data.0.lock().unwrap();
+                m.lost = !malformed;
+                m.bad_row = malformed;
+            }
+            let args = b
+                .arguments([
+                    "A".into(),
+                    "777".into(),
+                    "0".into(),
+                    "-1".into(),
+                    "0.75".into(),
+                    "0".into(),
+                ])
+                .unwrap();
+            assert!(crate::rpg_program::run(&b, &n, &mut s, &args).is_err());
+            let count = data.trace().len();
+            assert!(!s.is_usable());
+            assert!(crate::rpg_program::run(&b, &n, &mut s, &args).is_err());
+            assert_eq!(data.trace().len(), count);
+            assert!(
+                !data
+                    .trace()
+                    .iter()
+                    .any(|x| x == "SQL" || x.contains("UPDATE"))
+            );
+        }
+        let (mut s, data) = wire_session();
+        seed_nullable_keys(&data);
+        s.transaction(Transaction::Begin).unwrap();
+        let mut port = CallerRecords::new(&mut s);
+        port.open(
+            &b.files()[0],
+            Target {
+                cursor: "NULLADJ",
+                library: "QGPL",
+                file: "STORE",
+                member: "M2",
+            },
+        )
+        .unwrap();
+        let before = data.trace().len();
+        let empty = BTreeSet::new();
+        let keys = vec!["A".into(), "ignored".into()];
+        assert!(
+            port.execute_nullable(NullableRequest {
+                request: Request {
+                    file: "BALANCES",
+                    operation: Operation::Chain,
+                    keys: &keys,
+                    record: None
+                },
+                nulls: &empty
+            })
+            .is_err()
+        );
+        let bad = BTreeSet::from([2]);
+        assert!(
+            port.execute_nullable_keys(NullableKeyRequest {
+                request: Request {
+                    file: "BALANCES",
+                    operation: Operation::Chain,
+                    keys: &keys,
+                    record: None
+                },
+                nulls: &empty,
+                key_nulls: &bad
+            })
+            .is_err()
+        );
+        assert_eq!(data.trace().len(), before);
+        let mask = BTreeSet::from([1]);
+        let r = port
+            .execute_nullable_keys(NullableKeyRequest {
+                request: Request {
+                    file: "BALANCES",
+                    operation: Operation::Chain,
+                    keys: &keys,
+                    record: None,
+                },
+                nulls: &empty,
+                key_nulls: &mask,
+            })
+            .unwrap();
+        assert!(r.nulls.contains("ID"));
+        assert_eq!(
+            data.0.lock().unwrap().key_requests,
+            [vec![Some("A".into()), None]]
+        );
     }
     #[test]
     fn native_prefix_setll_reade_respects_lf_order_member_and_group_boundaries() {

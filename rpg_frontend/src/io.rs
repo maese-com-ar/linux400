@@ -187,15 +187,6 @@ impl IoProgram {
                 "KEYED requires 1..16 full key fields; unkeyed requires none",
             ));
         }
-        if keys
-            .iter()
-            .any(|k| nulls.contains_key(&k.to_ascii_uppercase()))
-        {
-            return Err(fail(
-                decl.span,
-                "Nullable record keys are not supported by this profile",
-            ));
-        }
         let mut seen = BTreeSet::new();
         let mut fields = vec![];
         for key in keys {
@@ -252,13 +243,40 @@ impl IoProgram {
                 "Every DCL-F requires one bound input file",
             ));
         }
-        validate_operations(&self.program, &self.program.body, &files)?;
-        for p in &self.program.procedures {
-            validate_operations(&self.program, &p.body, &files)?;
+        let mut operands = NullableOperands::new();
+        for file in files.values() {
+            add_operands(
+                &mut operands,
+                file.binding.procedure.as_deref(),
+                &file.binding.record,
+            )?;
+        }
+        collect_nullable_targets(&self.program, &self.program.body, &files, &mut operands)?;
+        for proc in &self.program.procedures {
+            collect_nullable_targets(&self.program, &proc.body, &files, &mut operands)?;
+        }
+        let mut indicators = SearchMap::new();
+        validate_operations(
+            &self.program,
+            &self.program.body,
+            &files,
+            None,
+            &operands,
+            &mut indicators,
+        )?;
+        for proc in &self.program.procedures {
+            validate_operations(
+                &self.program,
+                &proc.body,
+                &files,
+                Some(&proc.name),
+                &operands,
+                &mut indicators,
+            )?;
         }
         Ok(InputSession {
             program: self.program.clone(),
-            files: Inputs(files),
+            files: Inputs(files, indicators),
         })
     }
     /// Lower typed RPG control flow to Rust against the same in-memory records.
@@ -393,6 +411,9 @@ fn validate_operations(
     p: &Program,
     body: &[Statement],
     files: &BTreeMap<String, InputFile>,
+    procedure: Option<&str>,
+    operands: &NullableOperands,
+    indicators: &mut SearchMap,
 ) -> Result<(), Diagnostic> {
     for s in body {
         match s {
@@ -417,6 +438,13 @@ fn validate_operations(
                         return Err(fail(expr.span, "Search key type differs from bound field"));
                     }
                 }
+                indicators.insert(
+                    (i.span.line, i.span.column),
+                    (
+                        procedure.map(str::to_string),
+                        search_indicators(i, operands, procedure)?,
+                    ),
+                );
                 if let Some(target) = &i.target {
                     p.bind_nullable_record_in_scope(
                         i.target_scope.as_deref(),
@@ -428,14 +456,125 @@ fn validate_operations(
                 }
             }
             Statement::If { yes, no, .. } => {
-                validate_operations(p, yes, files)?;
-                validate_operations(p, no, files)?;
+                validate_operations(p, yes, files, procedure, operands, indicators)?;
+                validate_operations(p, no, files, procedure, operands, indicators)?;
             }
-            Statement::Loop { body, .. } => validate_operations(p, body, files)?,
+            Statement::Loop { body, .. } => {
+                validate_operations(p, body, files, procedure, operands, indicators)?
+            }
             _ => (),
         }
     }
     Ok(())
+}
+
+// Precompute explicit nullable DS operands from prototypes and every validated
+// record target, including local buffers, before any program statement runs.
+// Names are qualified by lexical owner; NULL is never guessed from a value.
+type NullableOperands = BTreeMap<(Option<String>, String), String>;
+pub(crate) type SearchIndicators = (Option<String>, Vec<(usize, String)>);
+type SearchMap = BTreeMap<(usize, usize), SearchIndicators>;
+fn add_operands(
+    map: &mut NullableOperands,
+    scope: Option<&str>,
+    record: &RecordAdapter,
+) -> Result<(), Diagnostic> {
+    for (field, indicator) in &record.nulls {
+        let name = (
+            scope.map(str::to_string),
+            format!("{}.{field}", record.structure()),
+        );
+        let indicator = format!("{}.{indicator}", record.structure());
+        if map.get(&name).is_some_and(|old| old != &indicator) {
+            return Err(fail(Span::START, "Ambiguous nullable operand mapping"));
+        }
+        map.insert(name, indicator);
+    }
+    Ok(())
+}
+fn collect_nullable_targets(
+    p: &Program,
+    body: &[Statement],
+    files: &BTreeMap<String, InputFile>,
+    operands: &mut NullableOperands,
+) -> Result<(), Diagnostic> {
+    for statement in body {
+        match statement {
+            Statement::Input(i) => {
+                if let Some(target) = &i.target {
+                    let record = &files[&i.file].binding.record;
+                    let adapter = p.bind_nullable_record_in_scope(
+                        i.target_scope.as_deref(),
+                        target,
+                        record.binding(),
+                        &record.nulls,
+                    )?;
+                    add_operands(operands, i.target_scope.as_deref(), &adapter)?;
+                }
+            }
+            Statement::If { yes, no, .. } => {
+                collect_nullable_targets(p, yes, files, operands)?;
+                collect_nullable_targets(p, no, files, operands)?;
+            }
+            Statement::Loop { body, .. } => collect_nullable_targets(p, body, files, operands)?,
+            _ => (),
+        }
+    }
+    Ok(())
+}
+fn mapped_indicator<'a>(
+    name: &str,
+    map: &'a NullableOperands,
+    scope: Option<&str>,
+) -> Option<&'a String> {
+    map.get(&(scope.map(str::to_string), name.to_string()))
+        .or_else(|| map.get(&(None, name.to_string())))
+}
+fn has_nullable_operand(expr: &Expr, map: &NullableOperands, scope: Option<&str>) -> bool {
+    use crate::ExprKind;
+    match &expr.kind {
+        ExprKind::Variable(name) => mapped_indicator(name, map, scope).is_some(),
+        ExprKind::Unary(_, value) => has_nullable_operand(value, map, scope),
+        ExprKind::Binary(_, a, b) => {
+            has_nullable_operand(a, map, scope) || has_nullable_operand(b, map, scope)
+        }
+        ExprKind::Call { args, .. } => args.iter().any(|arg| has_nullable_operand(arg, map, scope)),
+        _ => false,
+    }
+}
+fn search_indicators(
+    i: &InputOperation,
+    map: &NullableOperands,
+    scope: Option<&str>,
+) -> Result<Vec<(usize, String)>, Diagnostic> {
+    let mut result = vec![];
+    for (index, expr) in i.key.iter().enumerate() {
+        if let crate::ExprKind::Variable(name) = &expr.kind {
+            if let Some(indicator) = mapped_indicator(name, map, scope) {
+                result.push((index, indicator.clone()));
+            }
+        } else if has_nullable_operand(expr, map, scope) {
+            return Err(fail(
+                expr.span,
+                "Nullable search operands must be bare mapped DS fields; NULL arithmetic/calls are unsupported",
+            ));
+        }
+    }
+    fn has_call(expr: &Expr) -> bool {
+        match &expr.kind {
+            crate::ExprKind::Call { .. } => true,
+            crate::ExprKind::Unary(_, value) => has_call(value),
+            crate::ExprKind::Binary(_, a, b) => has_call(a) || has_call(b),
+            _ => false,
+        }
+    }
+    if !result.is_empty() && i.key.iter().any(has_call) {
+        return Err(fail(
+            i.span,
+            "Nullable key lists cannot mix procedure calls; operand/indicator snapshots must be stable",
+        ));
+    }
+    Ok(result)
 }
 pub struct InputSession {
     program: Program,
@@ -527,7 +666,7 @@ impl InputSession {
     }
 }
 #[derive(Clone)]
-pub(crate) struct Inputs(BTreeMap<String, InputFile>);
+pub(crate) struct Inputs(BTreeMap<String, InputFile>, SearchMap);
 impl Inputs {
     pub fn statuses(&self) -> BTreeMap<String, FileStatus> {
         self.0
@@ -962,12 +1101,30 @@ mod mutation_tests {
 pub(crate) trait RecordFiles {
     fn statuses(&self) -> BTreeMap<String, FileStatus>;
     fn status(&self, file: &str, status: Status) -> bool;
+    fn key_indicators(&self, _i: &InputOperation) -> Result<SearchIndicators, Diagnostic> {
+        Ok((None, vec![]))
+    }
     fn operate(
         &mut self,
         instruction: &InputOperation,
         keys: Vec<Value>,
         record: Option<Record>,
     ) -> Result<Option<Record>, Diagnostic>;
+    fn operate_nullable_keys(
+        &mut self,
+        i: &InputOperation,
+        keys: Vec<Value>,
+        record: Option<Record>,
+        nulls: &BTreeSet<usize>,
+    ) -> Result<Option<Record>, Diagnostic> {
+        if !nulls.is_empty() {
+            return Err(fail(
+                i.span,
+                "Nullable search keys require an explicit mask port",
+            ));
+        }
+        self.operate(i, keys, record)
+    }
 }
 impl RecordFiles for Inputs {
     fn statuses(&self) -> BTreeMap<String, FileStatus> {
@@ -975,6 +1132,12 @@ impl RecordFiles for Inputs {
     }
     fn status(&self, file: &str, status: Status) -> bool {
         Inputs::status(self, file, status)
+    }
+    fn key_indicators(&self, i: &InputOperation) -> Result<SearchIndicators, Diagnostic> {
+        self.1
+            .get(&(i.span.line, i.span.column))
+            .cloned()
+            .ok_or_else(|| fail(i.span, "Record instruction is not bound"))
     }
     fn operate(
         &mut self,
