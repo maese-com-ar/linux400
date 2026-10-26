@@ -1,3 +1,21 @@
+## Regresión integrada final del bloque — 26/10/2026
+
+Sobre **fe579fa8b4da6e7b1b7d2aa23a400b592539e8bc**: **974 pruebas Rust PASS**,
+182 del core en un único proceso con Context2, recursos compartidos y vistas
+calificadas. CLI COBOL: dos módulos Context2 inspeccionados/diez rechazos; CLI PTF:
+doce controles readonly PASS. [Matriz final, comandos y pendientes](plan/preliminary-integrated-regression-20261026.md).
+Se corrigió únicamente un test de frontend: BrokenPipe por rechazo temprano de
+flags ahora conserva/revisa el status del hijo; paquete completo 294 y Clippy PASS.
+Código productivo sin cambios, ningún contrato o capacidad nuevos.
+
+Candidato GNU x86-64 calificado aisladamente; SQL/datos/locks sintéticos. Construir
+objetos CLI, ejecutar módulos propios enlazados y despachar instalados son etapas
+separadas. Siguen faltando la unión Context2 al embedding instalado revisado y la
+operación/migración integral del registro17; Db2/SDK/plataforma y DDS/PTF generales
+son impedimentos distintos. Instalación, F09 y host no ejecutados ni reformulados.
+La tanda termina aquí, sin otro frente. Reserva 256 MiB, 35 piezas previas/base/.a.gz
+preservadas, más un único delta fuente verificado; sin merge, tags, deploy o Actions.
+
 ## D05DC — consultas calificadas JOBQ/SBS readonly (26/10/2026)
 
 Registry → proyecciones → tablas/decoders → preview WRKJOBQ implementado para

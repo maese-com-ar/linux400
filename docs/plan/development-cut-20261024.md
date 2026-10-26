@@ -1,3 +1,14 @@
+## Corte terminal — regresión final sobre fe579fa8,26/10/2026
+
+La [matriz final](preliminary-integrated-regression-20261026.md) concilia D07FH y
+D05DC con 974 casos Rust, dos módulos CLI COBOL/diez rechazos y doce controles PTF.
+Entrada Context2 aislada y consultas calificadas ya están implementadas; la unión
+al embedding instalado y operación/migración del registro17 siguen sin cerrar.
+No se confunden con sólo falta de tests. Motor/SDK Db2, reglas DDS condicionado,
+trust/firma PTF, otros desarrollos generales y aceptación instalada/plataforma
+siguen separados. Sólo se corrigió el test BrokenPipe; no otro contrato/capacidad.
+Las conciliaciones anteriores conservan su fecha y deben leerse como historia.
+
 ## Conciliación vigente — regresión integrada,26/10/2026
 
 La [matriz integrada](preliminary-integrated-regression-20261026.md) contrasta

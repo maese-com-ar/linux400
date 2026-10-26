@@ -78,13 +78,19 @@ fn combined_cli_accepts_both_flag_orders_and_rejects_implicit_or_duplicate_profi
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(SOURCE.as_bytes())
-            .unwrap();
-        child.wait_with_output().unwrap()
+        let written = child.stdin.take().unwrap().write_all(SOURCE.as_bytes());
+        let output = child.wait_with_output().unwrap();
+        if let Err(error) = written {
+            // Invalid flags may be rejected before stdin is read. Still reap the
+            // finite CLI and require failure; a successful early close must not
+            // hide truncated input, and positive cases check success below.
+            assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe, "{error}");
+            assert!(
+                !output.status.success(),
+                "CLI closed input but reported success"
+            );
+        }
+        output
     }
     let expected = SqlProgram::precompile_with_records(SOURCE)
         .unwrap()
