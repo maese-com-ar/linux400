@@ -1,3 +1,12 @@
+## D07EV — embedding preliminar concreto (26/10/2026)
+
+STEP/contratos/fuentes y construcción C/RPG/COBOL ya son código de producción.
+C/RPG generan un factory namespace-pinned y programas con identidades capturadas,
+recibiendo revisión opaca y manteniendo admisión explícita separada. COBOL tiene
+la unión escrita para un Runtime vivo, sin simular su generación ni activarlo.
+[Detalle, calificación y pendientes](architecture/D07EV-concrete-preliminary.md).
+No hay ejecución instalada ni motor Db2, ISO/full/ARM64 aceptados por este cierre.
+
 ## D07EU — preparación de preliminar (26/10/2026)
 
 Kit de fuentes/recetas fijadas y bootstrap con plan/inspección readonly ya disponible.

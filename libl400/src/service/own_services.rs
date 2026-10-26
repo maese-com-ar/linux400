@@ -26,6 +26,7 @@ use std::{
 };
 mod commands;
 mod embedding;
+pub mod preliminary;
 pub use embedding::{ReviewedEmbedding, ScopedReviews};
 mod display;
 mod sql;
@@ -38,13 +39,17 @@ pub(super) use sql::route as sql_route;
 /// no path search and no "reviewed" flag. Configuring is not admitting/executing.
 pub struct ReviewedServices {
     candidates: Vec<ReviewedService>,
+    expected_namespace: Option<(std::path::PathBuf, (u64, u64))>,
 }
 impl ReviewedServices {
     pub fn new(candidates: Vec<ReviewedService>) -> Result<Self, Error> {
         if candidates.is_empty() || candidates.len() > 8 {
             return Err(Error::Capacity);
         }
-        Ok(Self { candidates })
+        Ok(Self {
+            candidates,
+            expected_namespace: None,
+        })
     }
     pub(super) fn bind(self, root: &std::path::Path) -> io::Result<Arc<Provisioner>> {
         self.bind_scoped(root, None)
@@ -61,6 +66,13 @@ impl ReviewedServices {
         let m = std::fs::symlink_metadata(root)?;
         if !m.is_dir() || m.file_type().is_symlink() {
             return Err(invalid("Own provider requires canonical service root"));
+        }
+        if self
+            .expected_namespace
+            .as_ref()
+            .is_some_and(|(path, key)| path != root || *key != (m.dev(), m.ino()))
+        {
+            return Err(invalid("Reviewed set belongs to another catalog namespace"));
         }
         Provisioner::for_root(root.into(), (m.dev(), m.ino()), self.candidates)
             .map(Arc::new)

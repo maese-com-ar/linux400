@@ -116,7 +116,7 @@ pub struct Image {
 }
 impl Image {
     /// Metadata for this exact live runtime generation, without mapping or calls.
-    pub(in crate::service::activation::binder) fn reviewed_artifact(
+    pub(in crate::service) fn reviewed_artifact(
         approval: &Approval,
         runtimes: &runtime::Approval,
         scope: &language::Runtime,

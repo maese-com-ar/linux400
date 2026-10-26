@@ -28,7 +28,7 @@ pub struct Image {
 impl Image {
     /// Exact reviewed metadata without mapping, state construction or invocation.
     /// The opaque reviews carry provenance; hashes only check the fixed inputs.
-    pub(in crate::service::activation::binder) fn reviewed_artifact(
+    pub(in crate::service) fn reviewed_artifact(
         approval: &Approval,
         runtimes: &runtime::Approval,
         bundle: &producer::Bundle,

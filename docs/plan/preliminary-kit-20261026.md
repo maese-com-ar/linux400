@@ -1,3 +1,8 @@
+Estado posterior: [D07EV, conjunto concreto fuera de tests](../architecture/D07EV-concrete-preliminary.md)
+implementa STEP/configs/fuentes y embedding C/RPG con identidades capturadas,
+y escribe la unión COBOL con Runtime real. Las recetas y carencias D07EU de
+abajo conservan su fecha; no vuelven a declarar ausente ese código posterior.
+
 # D07EU — preparación reproducible de la preliminar
 
 Este kit fija el subconjunto **ya construido** C / RPG-FREE1 / COBOL IS INITIAL,

@@ -141,7 +141,7 @@ pub struct Image {
 impl Image {
     /// Metadata from an opaque technical review, without mapping/executing code.
     /// The receipt comparison is integrity/compatibility, not the review itself.
-    pub(in crate::service::activation::binder) fn reviewed_artifact(
+    pub(in crate::service) fn reviewed_artifact(
         approval: &Approval,
         bundle: &build::Bundle,
         expected: &Config,

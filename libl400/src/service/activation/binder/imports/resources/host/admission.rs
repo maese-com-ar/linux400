@@ -17,13 +17,13 @@ use std::{
 type RustBuilder = dyn Fn() -> Result<Registry<mixed::State>, Error> + Send + Sync;
 enum Reviewed {
     C {
-        approval: Box<image::Approval>,
+        approval: Arc<image::Approval>,
         bundle: Box<native_image::Bundle>,
         config: Box<Config>,
     },
     Rpg {
-        approval: Box<image::rpg::Approval>,
-        runtimes: Box<crate::service::activation::binder::image::runtime::Approval>,
+        approval: Arc<image::rpg::Approval>,
+        runtimes: Arc<crate::service::activation::binder::image::runtime::Approval>,
         bundle: Box<crate::compiler::service::resources::rpg::image::Bundle>,
         config: Box<crate::compiler::service::resources::rpg::Config>,
     },
@@ -54,13 +54,22 @@ impl Candidate {
         bundle: native_image::Bundle,
         config: Config,
     ) -> Result<Self, Error> {
+        Self::c_shared(reference, object_id, Arc::new(approval), bundle, config)
+    }
+    pub(in crate::service) fn c_shared(
+        reference: String,
+        object_id: String,
+        approval: Arc<image::Approval>,
+        bundle: native_image::Bundle,
+        config: Config,
+    ) -> Result<Self, Error> {
         let artifact = image::Image::reviewed_artifact(&approval, &bundle, &config)?;
         Self::new(
             reference,
             object_id,
             artifact,
             Reviewed::C {
-                approval: Box::new(approval),
+                approval,
                 bundle: Box::new(bundle),
                 config: Box::new(config),
             },
@@ -75,6 +84,23 @@ impl Candidate {
         bundle: crate::compiler::service::resources::rpg::image::Bundle,
         config: crate::compiler::service::resources::rpg::Config,
     ) -> Result<Self, Error> {
+        Self::rpg_shared(
+            reference,
+            object_id,
+            Arc::new(approval),
+            Arc::new(runtimes),
+            bundle,
+            config,
+        )
+    }
+    pub(in crate::service) fn rpg_shared(
+        reference: String,
+        object_id: String,
+        approval: Arc<image::rpg::Approval>,
+        runtimes: Arc<crate::service::activation::binder::image::runtime::Approval>,
+        bundle: crate::compiler::service::resources::rpg::image::Bundle,
+        config: crate::compiler::service::resources::rpg::Config,
+    ) -> Result<Self, Error> {
         let artifact =
             image::rpg::Image::reviewed_artifact(&approval, &runtimes, &bundle, &config)?;
         Self::new(
@@ -82,8 +108,8 @@ impl Candidate {
             object_id,
             artifact,
             Reviewed::Rpg {
-                approval: Box::new(approval),
-                runtimes: Box::new(runtimes),
+                approval,
+                runtimes,
                 bundle: Box::new(bundle),
                 config: Box::new(config),
             },

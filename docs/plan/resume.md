@@ -1,3 +1,31 @@
+## D07EV — candidato concreto y contratos unificados (26/10/2026)
+
+STEP Rust, fuentes C/RPG-FREE1/COBOL, configuraciones, construcción y factory
+ahora están en `own_services::preliminary`, fuera de tests. RUN/COUNT y STEP
+comparten firma; MODE0 consulta,1 COMMIT,2 ROLLBACK explícitos, sin modo de fixture
+que oculte incertidumbre. [Contrato, revisión y matriz](../architecture/D07EV-concrete-preliminary.md).
+
+Pin de STEP capturado del catálogo con OBJID/contenido/namespace/biblioteca y
+USE+Read existentes, sin `a…/b…` ni IDs inventados. C/RPG usan referencias distintas,
+declaraciones y programas RSPGM3 con IDs reales. Factory concreto recibe testigos
+opacos, conserva el mismo testigo por Arc y revalida antes de crear candidatos;
+ningún código de producción nuevo emite Approval desde hashes/receipts/flags.
+Admisión separada; otro namespace o versión falla sin rebind automático.
+
+COBOL usa LP1RUN/LP1COUNT. Build propio inspeccionado, declaración/scope con dueño
+Runtime real escritos y compilados; failure devuelve el dueño, sin init/tidy.
+No se inicializó Runtime ni se simuló su generación/closure o calificación viva.
+Las pruebas D07ES de RESRUN/RESCOUNT no califican este build por herencia.
+
+Once pruebas PASS (seis nuevas y cinco regresiones del canal compartido).
+Pruebas de producción STEP con Session/Scope reales y SQL sintético, tres builds
+reales inspeccionados y factory C/RPG sólo de metadata; no imágenes nativas RUN/
+COUNT ejecutadas, runtime instalado, sockets, Worker/CALL, F09 o DB real. Próximo
+mínimo: provisión revisada/ejecución permitida del candidato C/RPG y dueño real
+libcob para COBOL, no más extracción de fixtures. Db2/SDK/plataforma e instalación
+siguen separados. Reserva,18 piezas/base/únicos y A3/E2/ABI2 conservados; sin
+merge/tags/deploy/Actions ni features futuros nuevos.
+
 ## D07EU — kit reproducible y bootstrap readonly (26/10/2026)
 
 [Preparación y matriz de la preliminar](preliminary-kit-20261026.md) fija base920c03a,
