@@ -2,6 +2,7 @@
 //! A projection is not authorization: the service checks current rights/pins first.
 use super::{PROTOCOL_VERSION, Response, ResultTable};
 use crate::scheduler::Snapshot;
+use crate::scheduler::registry::{QualifiedName, Reference, Registry};
 use std::io;
 
 const COLUMNS: [&str; 8] = [
@@ -23,6 +24,23 @@ fn identity(value: &str) -> io::Result<()> {
     }
     Ok(())
 }
+/// Preserve bare legacy tables; qualified reads require explicit permanent names.
+pub(super) fn qualified(value: &str) -> io::Result<bool> {
+    if value.contains('/') {
+        QualifiedName::parse(value)?;
+        Ok(true)
+    } else {
+        crate::object::validate_object_name(value).map_err(invalid)?;
+        Ok(false)
+    }
+}
+pub(super) fn spec(value: &str) -> io::Result<String> {
+    Ok(if qualified(value)? {
+        value.into()
+    } else {
+        format!("QSYS/{value}")
+    })
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JobQueueView {
@@ -37,8 +55,9 @@ pub struct JobQueueView {
 }
 impl JobQueueView {
     fn validate(&self) -> io::Result<()> {
-        crate::object::validate_object_name(&self.queue).map_err(invalid)?;
-        crate::object::validate_object_name(&self.subsystem).map_err(invalid)?;
+        if qualified(&self.queue)? != qualified(&self.subsystem)? {
+            return Err(invalid("Mixed legacy/qualified queue and subsystem"));
+        }
         identity(&self.object_id)?;
         identity(&self.subsystem_id)?;
         if self.object_id == self.subsystem_id
@@ -50,6 +69,13 @@ impl JobQueueView {
             ));
         }
         Ok(())
+    }
+
+    /// Read-only projection from an already validated offline registry. Exact ID
+    /// matching is consistency, never caller authority or installed activation.
+    pub fn from_registry(registry: &Registry, queue: &Reference) -> io::Result<Self> {
+        registry.queue(queue)?;
+        Self::from_snapshot(registry.snapshot(), queue.name.as_str())
     }
 
     /// Trusted model projection only; no filesystem, NSS or authority lookup.
@@ -279,5 +305,94 @@ mod tests {
             .catalog_subsystems
             .insert("QBATCH".into(), "new-id".into());
         assert!(JobQueueView::from_snapshot(&snapshot, "QBATCH").is_err());
+    }
+
+    fn registry() -> Registry {
+        let mut r = Registry::default();
+        for (lib, n) in [("APPA", 1), ("APPB", 3)] {
+            let s = Reference::new(&format!("{lib}/SBS"), &format!("{lib}-sbs")).unwrap();
+            let q = Reference::new(&format!("{lib}/WORK"), &format!("{lib}-queue")).unwrap();
+            r.register_subsystem(&s, n).unwrap();
+            r.register_queue(&q, &s, n).unwrap();
+        }
+        let mut data: serde_json::Value =
+            serde_json::from_slice(&r.encode_cold().unwrap()).unwrap();
+        data["resources"]["queues"] = serde_json::json!({"APPA/WORK":{"declared_as_mb":128},"APPB/WORK":{"declared_as_mb":512}});
+        Registry::read(&serde_json::to_vec(&data).unwrap()).unwrap()
+    }
+    #[test]
+    fn qualified_registry_names_ids_subsystems_and_budgets_roundtrip_without_activation() {
+        use crate::service::JobQueueBudgetView;
+        let r = registry();
+        let before = r.encode_cold().unwrap();
+        for (lib, n, cap) in [("APPA", 1, 128), ("APPB", 3, 512)] {
+            let q = Reference::new(&format!("{lib}/WORK"), &format!("{lib}-queue")).unwrap();
+            let v = JobQueueView::from_registry(&r, &q).unwrap();
+            assert_eq!(v.queue, q.name.as_str());
+            assert_eq!(v.subsystem, format!("{lib}/SBS"));
+            assert_eq!(v.max_active, n);
+            assert_eq!(
+                JobQueueView::decode(&response(&v), q.name.as_str()).unwrap(),
+                v
+            );
+            let b = JobQueueBudgetView::from_registry(&r, &q).unwrap();
+            let out = Response {
+                tables: vec![b.table().unwrap()],
+                ..Response::status("CPF0000", "offline projection")
+            };
+            assert_eq!(out.tables[0].rows[0][1].as_deref(), Some(q.name.as_str()));
+            assert_eq!(
+                JobQueueBudgetView::decode(&out, q.name.as_str(), &q.object_id).unwrap(),
+                b
+            );
+            assert_eq!(
+                (b.declared_as_mb, b.reserved_as_mb, b.unclassified),
+                (Some(cap), 0, 0)
+            );
+        }
+        assert_eq!(
+            r.encode_cold().unwrap(),
+            before,
+            "read-only projection must not activate/write/convert state"
+        );
+    }
+    #[test]
+    fn qualified_read_rejects_replacement_other_library_and_mixed_or_temporary_names() {
+        use crate::service::JobQueueBudgetView;
+        let r = registry();
+        for (name, id) in [("APPA/WORK", "APPB-queue"), ("MISSING/WORK", "APPA-queue")] {
+            let q = Reference::new(name, id).unwrap();
+            assert!(JobQueueView::from_registry(&r, &q).is_err());
+            assert!(JobQueueBudgetView::from_registry(&r, &q).is_err());
+        }
+        let q = Reference::new("APPA/WORK", "APPA-queue").unwrap();
+        let mut v = JobQueueView::from_registry(&r, &q).unwrap();
+        assert!(JobQueueView::decode(&response(&v), "APPB/WORK").is_err());
+        assert!(JobQueueView::decode(&response(&v), "WORK").is_err());
+        let b = JobQueueBudgetView::from_registry(&r, &q).unwrap();
+        let out = Response {
+            tables: vec![b.table().unwrap()],
+            ..Response::status("CPF0000", "projection")
+        };
+        assert!(JobQueueBudgetView::decode(&out, "APPB/WORK", "APPB-queue").is_err());
+        for name in ["SBS", "QTEMP/SBS", "*LIBL/SBS", "APPA/SBS/EXTRA"] {
+            v.subsystem = name.into();
+            assert!(v.table().is_err(), "{name}");
+        }
+    }
+    #[test]
+    fn legacy_codec_projection_is_qualified_but_existing_live_wire_stays_bare() {
+        let legacy = snapshot();
+        let bytes = serde_json::to_vec(&legacy).unwrap();
+        let r = Registry::read(&bytes).unwrap();
+        let q = Reference::new("QSYS/QBATCH", "q-id").unwrap();
+        let v = JobQueueView::from_registry(&r, &q).unwrap();
+        assert_eq!(v.queue, "QSYS/QBATCH");
+        assert_eq!(v.subsystem, "QSYS/QBATCH");
+        assert_eq!(
+            projected().table().unwrap().rows[0][0].as_deref(),
+            Some("QBATCH")
+        );
+        assert_eq!(serde_json::to_vec(&legacy).unwrap(), bytes);
     }
 }

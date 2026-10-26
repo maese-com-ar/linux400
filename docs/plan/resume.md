@@ -1,3 +1,15 @@
+## D05DC — consultas calificadas JOBQ/SBS readonly (26/10/2026)
+
+Registry → proyecciones → tablas/decoders → preview WRKJOBQ implementado para
+biblioteca/nombre+OBJID, sin confundir colas homónimas ni anteponer QSYS a una
+referencia ya calificada. [Contrato y límites](../architecture/D05DC-qualified-job-views.md).
+El preview explícito no crea sesión/transporte ni habilita controles; F5 sólo
+redibuja el snapshot. El comando normal y las tablas legacy siguen sin cambios.
+12 pruebas focalizadas PASS (cinco nuevas), con codec y render reales en memoria.
+No se activó formato17, migraron sidecars ni despacharon jobs; no Scheduler::open,
+F09, runtime instalado, Db2/SDK o hostsecurity. La integración operativa/migración
+del registro completo y la aceptación física siguen pendientes.
+
 ## D07FH — entrada COBOL Context2 aislada (26/10/2026)
 
 Selector de módulo/descriptor → Runtime libcob → Job::with_sql → Context2 y

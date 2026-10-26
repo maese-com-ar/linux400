@@ -54,12 +54,20 @@ impl JobQueueBudgetView {
         Ok(Some(n))
     }
     fn validate(&self) -> io::Result<()> {
-        crate::object::validate_object_name(&self.queue).map_err(invalid)?;
+        super::job_queue_view::qualified(&self.queue)?;
         identity(&self.object_id)?;
         if let Some(n) = self.declared_as_mb {
             Self::parse_limit(&n.to_string())?;
         }
         Ok(())
+    }
+    /// Declared logical reservations only, from validated offline state.
+    pub fn from_registry(
+        registry: &crate::scheduler::registry::Registry,
+        queue: &crate::scheduler::registry::Reference,
+    ) -> io::Result<Self> {
+        registry.queue(queue)?;
+        Self::from_snapshot(registry.snapshot(), queue.name.as_str(), &queue.object_id)
     }
     /// Projection after the service's existing authority, catalog and binding checks.
     pub fn from_snapshot(state: &Snapshot, queue: &str, object_id: &str) -> io::Result<Self> {
@@ -87,7 +95,7 @@ impl JobQueueBudgetView {
             columns: COLUMNS.map(String::from).into(),
             rows: vec![vec![
                 Some("*JOBQ".into()),
-                Some(format!("QSYS/{}", self.queue)),
+                Some(super::job_queue_view::spec(&self.queue)?),
                 Some(self.object_id.clone()),
                 self.declared_as_mb.map(|n| n.to_string()),
                 Some(self.reserved_as_mb.to_string()),
@@ -112,7 +120,7 @@ impl JobQueueBudgetView {
         }
         let value = |n: usize| row[n].as_deref().unwrap();
         if value(0) != "*JOBQ"
-            || value(1) != format!("QSYS/{queue}")
+            || value(1) != super::job_queue_view::spec(queue)?
             || value(2) != object_id
             || value(6) != KIND
         {
