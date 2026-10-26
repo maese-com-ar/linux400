@@ -401,14 +401,16 @@ fn validate_operations(
                 if !p.files[&i.file].usage.allows(i.op) {
                     return Err(fail(i.span, "Operation is not allowed by DCL-F USAGE"));
                 }
-                if i.key.len()
-                    != if i.op.uses_key() {
-                        binding.keys.len()
-                    } else {
-                        0
-                    }
-                {
-                    return Err(fail(i.span, "Search requires the complete declared key"));
+                let valid_key = if i.op.uses_key() {
+                    !i.key.is_empty() && i.key.len() <= binding.keys.len()
+                } else {
+                    i.key.is_empty()
+                };
+                if !valid_key {
+                    return Err(fail(
+                        i.span,
+                        "Search requires a nonempty leading prefix of the declared key",
+                    ));
                 }
                 for (expr, (_, kind)) in i.key.iter().zip(&binding.keys) {
                     if expr.class != kind.class() {
@@ -574,7 +576,10 @@ impl Inputs {
                 file.current = None;
                 file.position = Position::Lower(search.clone());
                 file.status.found = pos < file.index.len();
-                file.status.equal = file.index.get(pos).is_some_and(|(k, _)| *k == search);
+                file.status.equal = file
+                    .index
+                    .get(pos)
+                    .is_some_and(|(k, _)| k.starts_with(&search));
                 if file.status.found {
                     file.status.eof = false;
                     file.reposition = false;
@@ -583,7 +588,10 @@ impl Inputs {
             }
             Operation::Chain => {
                 let pos = file.index.partition_point(|(k, _)| k < &search);
-                let exists = file.index.get(pos).is_some_and(|(k, _)| *k == search);
+                let exists = file
+                    .index
+                    .get(pos)
+                    .is_some_and(|(k, _)| k.starts_with(&search));
                 file.status.found = exists;
                 if !exists {
                     file.current = None;
@@ -611,7 +619,8 @@ impl Inputs {
                 };
                 let next = file.index.get(pos);
                 if next.is_none()
-                    || (i.op == Operation::Reade && next.is_some_and(|(k, _)| *k != search))
+                    || (i.op == Operation::Reade
+                        && next.is_some_and(|(k, _)| !k.starts_with(&search)))
                 {
                     file.current = None;
                     file.status.eof = true;

@@ -40,6 +40,7 @@ struct Memory {
     cancel_fetch: bool,
     lost_fetch: bool,
     invalid_numeric: bool,
+    key_lengths: Vec<usize>,
     hook: Option<Box<dyn FnOnce() + Send>>,
 }
 fn state() -> Memory {
@@ -70,6 +71,7 @@ fn state() -> Memory {
         cancel_fetch: false,
         lost_fetch: false,
         invalid_numeric: false,
+        key_lengths: vec![],
         hook: None,
     }
 }
@@ -348,11 +350,17 @@ fn command(s: &mut Memory, raw: &str) -> Result<CommandOutput, Fault> {
     let r = (|| {
         if op == "SETLL" {
             let keys: Vec<Option<String>> = serde_json::from_str(&f["KEYS"]).unwrap();
-            let bound = (
-                c.member.clone(),
-                keys[0].clone().unwrap(),
-                keys[1].as_deref().unwrap().parse::<i32>().unwrap(),
-            );
+            assert!(!keys.is_empty() && keys.len() <= 2);
+            s.key_lengths.push(keys.len());
+            let dept = keys[0].as_deref().unwrap();
+            let number = keys
+                .get(1)
+                .map(|k| k.as_deref().unwrap().parse::<i32>().unwrap());
+            let compare = |k: &Key| {
+                k.1.as_str()
+                    .cmp(dept)
+                    .then_with(|| number.map_or(std::cmp::Ordering::Equal, |n| k.2.cmp(&n)))
+            };
             let mut ordered = s
                 .rows
                 .keys()
@@ -362,11 +370,17 @@ fn command(s: &mut Memory, raw: &str) -> Result<CommandOutput, Fault> {
             if c.reverse {
                 ordered.reverse();
             }
-            let n = ordered.partition_point(|k| if c.reverse { k > &bound } else { k < &bound });
+            let n = ordered.partition_point(|k| {
+                if c.reverse {
+                    compare(k).is_gt()
+                } else {
+                    compare(k).is_lt()
+                }
+            });
             c.next = n;
             c.current = None;
             let found = n < ordered.len();
-            let equal = ordered.get(n) == Some(&bound);
+            let equal = ordered.get(n).is_some_and(|k| compare(k).is_eq());
             let mut out = output("00");
             out.tables.push(ResultTable {
                 columns: vec!["FOUND".into(), "EQUAL".into()],
@@ -396,18 +410,26 @@ fn command(s: &mut Memory, raw: &str) -> Result<CommandOutput, Fault> {
             }
             let wanted = if f.contains_key("KEYS") {
                 let k: Vec<Option<String>> = serde_json::from_str(&f["KEYS"]).unwrap();
+                assert!(!k.is_empty() && k.len() <= 2);
+                s.key_lengths.push(k.len());
                 Some((
                     k[0].clone().unwrap(),
-                    k[1].as_deref().unwrap().parse::<i32>().unwrap(),
+                    k.get(1)
+                        .map(|v| v.as_deref().unwrap().parse::<i32>().unwrap()),
                 ))
             } else {
                 None
             };
+            let matches = |k: &Key| {
+                wanted
+                    .as_ref()
+                    .is_some_and(|(dept, id)| k.1 == *dept && id.is_none_or(|n| k.2 == n))
+            };
             let at = if op == "CHAIN" {
-                rows.iter().position(|k| Some((k.1.clone(), k.2)) == wanted)
+                rows.iter().position(matches)
             } else {
                 rows.get(c.next)
-                    .filter(|k| op != "READE" || Some((k.1.clone(), k.2)) == wanted)
+                    .filter(|k| op != "READE" || matches(k))
                     .map(|_| c.next)
             };
             let Some(at) = at else {
@@ -545,6 +567,40 @@ fn target(file: &str) -> Target<'_> {
         file,
         member: "M1",
     }
+}
+#[test]
+fn empty_or_excess_record_key_prefix_is_rejected_without_dispatch_or_poison() {
+    use l400_rpg_frontend::io::port::Port;
+    let p = program("chain 'A' Orders Row;", "*input");
+    let (mut s, data) = session();
+    let mut port = CallerRecords::new(&mut s);
+    port.open(&p.files()[0], target("STORE")).unwrap();
+    let before = data.lock().unwrap().trace.len();
+    for keys in [vec![], vec!["A".into(), "1".into(), "2".into()]] {
+        for operation in [Operation::Chain, Operation::Setll, Operation::Reade] {
+            let e = port
+                .execute(Request {
+                    file: "ORDERS",
+                    operation,
+                    keys: &keys,
+                    record: None,
+                })
+                .err()
+                .unwrap();
+            assert!(e.message.contains("prefix"));
+            assert_eq!(data.lock().unwrap().trace.len(), before);
+        }
+    }
+    assert!(port.session().is_usable());
+    let mut frame = p.host_frame(&BTreeMap::new()).unwrap();
+    p.execute(
+        &mut frame,
+        &mut port,
+        l400_rpg_frontend::ExecutionLimits::default(),
+    )
+    .unwrap();
+    assert_eq!(frame.text("Row.ID").unwrap(), "1");
+    assert_eq!(data.lock().unwrap().key_lengths, [1]);
 }
 #[test]
 fn actual_rpg_chain_update_and_sql_share_one_scope_then_explicit_rollback() {
@@ -943,6 +999,12 @@ mod generic_programs {
     mod nullable_write {
         include!(concat!(env!("OUT_DIR"), "/generic-nullable_write.rs"));
     }
+    mod prefix_scan {
+        include!(concat!(env!("OUT_DIR"), "/generic-prefix_scan.rs"));
+    }
+    mod prefix_adjust {
+        include!(concat!(env!("OUT_DIR"), "/generic-prefix_adjust.rs"));
+    }
     fn wire_session() -> (
         Session<JobDriver<crate::embedded_sql::RecordChannel<Channel>>>,
         Storage,
@@ -954,6 +1016,120 @@ mod generic_programs {
         };
         let driver = JobDriver::new(crate::embedded_sql::RecordChannel::new(channel)).unwrap();
         (Session::new(driver), Storage(data))
+    }
+    fn seed_groups(data: &Storage) {
+        let mut m = data.0.lock().unwrap();
+        m.rows.extend([
+            (("M1".into(), "B".into(), 1), "3.00".into()),
+            (("M2".into(), "A".into(), 2), "22.00".into()),
+            (("M2".into(), "B".into(), 1), "33.00".into()),
+        ]);
+        m.committed = m.rows.clone();
+    }
+    #[test]
+    fn native_prefix_setll_reade_respects_lf_order_member_and_group_boundaries() {
+        let (mut s, data) = wire_session();
+        seed_groups(&data);
+        let build = prefix_scan::record_build().unwrap();
+        let native = prefix_scan::record_native(&build).unwrap();
+        for (group, expected) in [
+            ("A", ["COUNT=2", "TOTAL=9007199254740994.53", "EQUAL=*ON"]),
+            ("B", ["COUNT=1", "TOTAL=3.00", "EQUAL=*ON"]),
+            ("Z", ["COUNT=0", "TOTAL=0.00", "EQUAL=*OFF"]),
+        ] {
+            let args = build.arguments([group.into()]).unwrap();
+            assert_eq!(
+                crate::rpg_program::run(&build, &native, &mut s, &args).unwrap(),
+                expected
+            );
+        }
+        assert_eq!(s.transaction_state(), TransactionState::Idle);
+        assert!(!data.locked());
+        let m = data.0.lock().unwrap();
+        assert!(!m.key_lengths.is_empty());
+        assert!(m.key_lengths.iter().all(|&n| n == 1));
+        assert_eq!(m.trace.iter().filter(|s| *s == "STATUS").count(), 1);
+    }
+    #[test]
+    fn native_prefix_chain_updates_only_first_row_with_caller_sql_locks_and_explicit_tx() {
+        for mode in ["0", "1", "2"] {
+            let (mut s, data) = wire_session();
+            seed_groups(&data);
+            s.transaction(Transaction::Begin).unwrap();
+            let build = prefix_adjust::record_build().unwrap();
+            let native = prefix_adjust::record_native(&build).unwrap();
+            let args = build
+                .arguments(["A".into(), "0.75".into(), mode.into()])
+                .unwrap();
+            assert_eq!(
+                crate::rpg_program::run(&build, &native, &mut s, &args).unwrap(),
+                ["NEXT=72.00", "SELECTED=1", "FOUND=*ON"]
+            );
+            let m = data.0.lock().unwrap();
+            assert_eq!(
+                m.rows[&("M2".into(), "A".into(), 1)],
+                if mode == "2" { "71.25" } else { "72.00" }
+            );
+            assert_eq!(m.rows[&("M2".into(), "A".into(), 2)], "22.00");
+            assert_eq!(m.rows[&("M2".into(), "B".into(), 1)], "33.00");
+            assert_eq!(m.key_lengths, [1]);
+            if mode == "0" {
+                assert_eq!(m.locks, BTreeSet::from([("M2".into(), "A".into(), 1)]));
+                assert_eq!(s.transaction_state(), TransactionState::Active);
+            } else {
+                assert!(m.locks.is_empty());
+                assert_eq!(s.transaction_state(), TransactionState::Idle);
+            }
+            drop(m);
+            if mode == "0" {
+                s.transaction(Transaction::Rollback).unwrap();
+                assert_eq!(
+                    data.0.lock().unwrap().rows[&("M2".into(), "A".into(), 1)],
+                    "71.25"
+                );
+            }
+        }
+    }
+    #[test]
+    fn native_prefix_missing_group_and_uncertain_read_have_no_update_or_replay() {
+        let build = prefix_adjust::record_build().unwrap();
+        let native = prefix_adjust::record_native(&build).unwrap();
+        let (mut s, data) = wire_session();
+        seed_groups(&data);
+        s.transaction(Transaction::Begin).unwrap();
+        let args = build
+            .arguments(["Z".into(), "0.75".into(), "0".into()])
+            .unwrap();
+        assert_eq!(
+            crate::rpg_program::run(&build, &native, &mut s, &args).unwrap(),
+            ["NEXT=0.00", "SELECTED=0", "FOUND=*OFF"]
+        );
+        assert!(!data.locked());
+        assert!(
+            !data
+                .trace()
+                .iter()
+                .any(|x| x == "SQL" || x.contains("UPDATE"))
+        );
+        s.transaction(Transaction::Rollback).unwrap();
+        let (mut s, data) = wire_session();
+        s.transaction(Transaction::Begin).unwrap();
+        data.0.lock().unwrap().lost = true;
+        let args = build
+            .arguments(["A".into(), "0.75".into(), "0".into()])
+            .unwrap();
+        assert!(crate::rpg_program::run(&build, &native, &mut s, &args).is_err());
+        let count = data.trace().len();
+        assert!(!s.is_usable());
+        assert!(crate::rpg_program::run(&build, &native, &mut s, &args).is_err());
+        assert_eq!(data.trace().len(), count);
+        assert_eq!(data.0.lock().unwrap().key_lengths, [1]);
+        assert!(
+            !data
+                .trace()
+                .iter()
+                .any(|x| x == "SQL" || x.contains("UPDATE"))
+        );
     }
     #[test]
     fn two_generic_native_programs_reborrow_caller_with_distinct_profiles_targets_and_members() {

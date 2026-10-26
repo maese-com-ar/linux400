@@ -1,3 +1,22 @@
+## D07FC — prefijos de componentes de clave RPG (26/10/2026)
+
+CHAIN/SETLL/READE aceptan los componentes iniciales completos de claves
+compuestas por el productor genérico, intérprete y puerto del caller. El OPEN
+valida la metadata completa; no se rellenan claves ni se confunden prefijos de
+componentes con substrings CHAR. Dos fuentes propias cubren grupos LF y selección
+PF con SQL, locks y transacciones del caller. [Contrato y límites](../architecture/D07FC-rpg-key-prefixes.md).
+
+310 pruebas seleccionadas PASS (siete nuevas); dos ELFs CLI enlazados/inspeccionados,
+siete rechazos CLI sin outputs parciales, Clippy estricto, formato focalizado y
+compilación estática TUI PASS. SQL/almacenamiento/locks sintéticos; no aceptación
+instalada ni persistencia real. Continúan claves nullable, tipos/lenguaje fuera
+del perfil, Db2/SDK/plataforma y aceptación instalada. No main, Worker/CALL o F09;
+ABI2 y C ABI3 sin cambios. Conservación reversible de una única caché recuperó
+231,32MiB netos, con restauración de bytes/metadata y exclusión de consumidores
+verificadas; base,25 piezas previas y archivos únicos preservados, reserva256MiB
+mantenida. El cierre conserva un único delta fuente nuevo y verifica restauración
+independiente contra esa base/cadena; no genera otra copia completa de artefactos.
+
 ## D07FB — registros RPG nullable (26/10/2026)
 
 El productor genérico y el puerto del caller transportan NULL con máscara

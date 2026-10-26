@@ -148,6 +148,83 @@ fn equal_read_duplicates_are_stable_and_boundary_does_not_replace_buffer() {
     assert!(!s.file_status("Orders").unwrap().eof);
 }
 #[test]
+fn leading_component_prefix_selects_first_and_scans_the_group_without_crossing_it() {
+    let p = program(
+        "chain 'A' Orders Row;Saved=Row.AMOUNT;setll 'A' Orders;Equal=%equal(Orders);reade 'A' Orders Row;dow not %eof(Orders);N+=1;reade 'A' Orders Row;enddo;Flag=%eof(Orders);",
+        true,
+    );
+    let (mut s, mut f) = session(&p, &demo::data(), &["DEPT", "ID"]);
+    s.execute(&mut f).unwrap();
+    assert_eq!(f.text("Saved").unwrap(), "2.50");
+    assert_eq!(f.text("N").unwrap(), "10");
+    assert_eq!(f.text("Equal").unwrap(), "*ON");
+    assert_eq!(f.text("Flag").unwrap(), "*ON");
+    assert_eq!(f.text("Row.DEPT").unwrap(), "A");
+    assert_eq!(f.text("Row.AMOUNT").unwrap(), "3.75");
+    assert!(s.file_status("Orders").unwrap().eof);
+}
+#[test]
+fn two_of_three_key_components_and_numeric_prefixes_keep_typed_order() {
+    let p = program("chain ('A':2) Orders Row;Saved=Row.AMOUNT;", true);
+    let (mut s, mut f) = session(&p, &demo::data(), &["DEPT", "ID", "AMOUNT"]);
+    s.execute(&mut f).unwrap();
+    assert_eq!(f.text("Saved").unwrap(), "1.25");
+
+    let p = program(
+        "setll 2 Orders;Equal=%equal(Orders);reade 2 Orders Row;",
+        true,
+    );
+    let rows = vec![
+        demo::row("A", "10", "10.00"),
+        demo::row("B", "2", "2.50"),
+        demo::row("A", "2", "1.25"),
+    ];
+    let (mut s, mut f) = session(&p, &rows, &["ID", "DEPT"]);
+    s.execute(&mut f).unwrap();
+    assert_eq!(f.text("Equal").unwrap(), "*ON");
+    assert_eq!(f.text("Row.DEPT").unwrap(), "A");
+    assert_eq!(f.text("Row.ID").unwrap(), "2");
+}
+#[test]
+fn component_prefix_is_not_a_character_substring_and_invalid_arity_fails_before_body() {
+    let source = "**free\ndcl-f Orders keyed usage(*input);dcl-ds Row qualified;DEPT char(2);ID packed(5:0);AMOUNT packed(8:2);end-ds;dcl-s Found ind;chain 'A' Orders Row;Found=%found(Orders);";
+    let p = IoProgram::compile(source).unwrap();
+    let dds = demo::DDS.replace("    1A", "    2A");
+    let layout = l400_format_bindings::RecordBinding::compile(
+        l400_format_bindings::Kind::Printer,
+        &dds,
+        "LINE",
+    )
+    .unwrap();
+    let b = p
+        .bind_file("Orders", "Row", &layout, &["DEPT", "ID"])
+        .unwrap();
+    let row = layout
+        .encode(&BTreeMap::from([
+            ("DEPT".into(), "AA".into()),
+            ("ID".into(), "1".into()),
+            ("AMOUNT".into(), "1.00".into()),
+        ]))
+        .unwrap();
+    let mut s = p
+        .bind_inputs(vec![InputFile::from_records(&b, &[row]).unwrap()])
+        .unwrap();
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    s.execute(&mut f).unwrap();
+    assert_eq!(f.text("Found").unwrap(), "*OFF");
+    assert_eq!(f.text("Row.ID").unwrap(), "0");
+    for body in [
+        "N=99;dcl-proc Bad;chain ('A':1:2) Orders Row;end-proc;",
+        "N=99;dcl-proc Bad;setll 1 Orders;end-proc;",
+    ] {
+        let p = program(body, true);
+        assert!(
+            p.bind_inputs(vec![input(&p, &[], &["DEPT", "ID"])])
+                .is_err()
+        );
+    }
+}
+#[test]
 fn unkeyed_input_keeps_input_order_and_execution_does_not_rewind() {
     let p = program("read Orders Row;N=Row.ID;", false);
     let (mut s, mut f) = session(&p, &demo::data(), &[]);

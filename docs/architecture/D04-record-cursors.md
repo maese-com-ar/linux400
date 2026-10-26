@@ -63,3 +63,8 @@ El productor genérico del subconjunto DCL-F y SETLL está conectado en código 
 motor sintético y dos ELFs enlazados/inspeccionados; entrada instalada y motor
 real siguen sin ejecutar. NULL, claves parciales y cursores SQL combinados no
 quedan soportados por ese perfil. La nota D07EX anterior describe su corte histórico.
+
+[D07FC](D07FC-rpg-key-prefixes.md) conecta los prefijos de componentes de clave
+del perfil RPG genérico al mismo puerto del caller. La metadata completa de OPEN
+se conserva; las pruebas de ejecución nativa usan almacenamiento/SQL sintéticos,
+sin aceptación de motor real ni entrada instalada.

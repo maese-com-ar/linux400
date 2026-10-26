@@ -469,9 +469,11 @@ impl<C: Commands + ?Sized> CallerRecords<'_, C> {
         if matches!(
             q.operation,
             Operation::Chain | Operation::Reade | Operation::Setll
-        ) && q.keys.len() != f.file.binding().keys().len()
+        ) && (q.keys.is_empty() || q.keys.len() > f.file.binding().keys().len())
         {
-            return Err(invalid("Complete record key required; no I/O sent"));
+            return Err(invalid(
+                "Nonempty leading record key prefix required; no I/O sent",
+            ));
         }
         if matches!(
             q.operation,
