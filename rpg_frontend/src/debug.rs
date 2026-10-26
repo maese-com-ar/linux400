@@ -224,7 +224,7 @@ pub(crate) fn sql_session<E>(
         program,
         frame,
         options.limits,
-        files,
+        files.map(|files| files as &mut dyn crate::io::RecordFiles),
         &mut dispatch,
         Some(&mut controller),
     );

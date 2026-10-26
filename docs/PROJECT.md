@@ -1,3 +1,18 @@
+## D07EX — RPG y registros en la sesión del caller (26/10/2026)
+
+Intérprete y cuerpo RPG nativo comparten un puerto tipado de registros conectado
+al L400RCD existente por la misma Session. CHAIN/READ/READE/WRITE/UPDATE/DELETE,
+PF/LF/miembros, metadata exacta del OPEN y transacciones explícitas del caller;
+sin snapshot de datos, otra conexión, COMMIT automático ni replay. La unión
+JobView está escrita y compilada. [Contrato, evidencia y fronteras](architecture/D07EX-rpg-caller-records.md).
+
+Pruebas en proceso con SQL/almacenamiento/locks sintéticos, no persistencia real
+calificada. Falta desarrollo de productor/configuración/entrada instalada DCL-F,
+SQL y registros prestados en el mismo cuerpo, SETLL/indicadores y tipos ampliados.
+No se presenta ese código ausente como sólo falta de aceptación. Rust native IO2
+requiere regenerar módulos IO1; ABI2 y recursos C ABI3 conservan sus contratos.
+F09 intacto, Db2/SDK e instalación/ISO/full/ARM64/musl/XML pendientes separados.
+
 ## D07EW — preliminar aislada C/RPG/COBOL calificada
 
 El candidato concreto283661c ejecutó imágenes propias C/RPG y COBOL con libcob

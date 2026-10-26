@@ -8,7 +8,7 @@ La interfaz interna `L400RCD` opera sobre la conexión de datos del job. Cada cu
 
 | OP | Parámetros específicos | Resultado |
 | --- | --- | --- |
-| OPEN | FILE, LIB opcional, MBR (`*FIRST`), MODE (`*INPUT` o `*UPDATE`) | Abre antes del primer registro. MODE predeterminado: `*INPUT`. |
+| OPEN | FILE, LIB opcional, MBR (`*FIRST`), MODE (`*INPUT` o `*UPDATE`) | Abre antes del primer registro. MODE predeterminado: `*INPUT`. DETAIL(*YES) opcional devuelve identidad y esquema del cursor; por defecto sólo STATUS. |
 | CLOSE | — | Retira el cursor y libera su cupo. |
 | SETLL | KEYS o RRN | Establece un límite inferior sin consumir un registro. Admite `*START` y `*END`. |
 | SETGT | KEYS o RRN | Posiciona después de la clave o prefijo; READP devuelve el último igual o menor. |
@@ -55,3 +55,5 @@ Antes de modificar, el servicio vuelve a bloquear la fila y comprueba su versió
 Continúan pendientes overrides por llamada, FILE STATUS de COBOL y su integración con SELECT/FD/READ/WRITE y frontend RPG. La creación de campos anulables está disponible mediante [DDS](D07-dds.md); la prueba de cursores también conserva casos preparados desde el catálogo administrativo.
 
 Las referencias de posicionamiento son [SETLL](https://www.ibm.com/docs/en/i/7.6.0?topic=codes-setll-set-lower-limit), [SETGT](https://www.ibm.com/docs/en/i/7.5.0?topic=codes-setgt-set-greater-than) y [READP](https://www.ibm.com/docs/en/i/7.4.0?topic=codes-readp-read-prior-record) de IBM i. El contrato anterior fija el subconjunto y las reglas propias de Linux/400.
+
+El binding RPG prestado inicial está documentado en [D07EX](D07EX-rpg-caller-records.md): seis operaciones sobre esta interfaz, probado con almacenamiento sintético. Su integración al productor/entrada instalada y otros tipos/indicadores siguen pendientes.

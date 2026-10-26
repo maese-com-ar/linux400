@@ -129,3 +129,6 @@ pub(crate) fn isolated_process_test(full_name: &str) -> bool {
     );
     true
 }
+
+/// Caller-owned RPG record bridge; never opens a database connection.
+pub(crate) mod rpg_records;

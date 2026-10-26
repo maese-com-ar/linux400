@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_FILES: usize = 16;
 pub const MAX_RECORDS: usize = 4096;
-type Record = BTreeMap<String, Value>;
+pub(crate) type Record = BTreeMap<String, Value>;
 
 pub const MAX_INPUT_BYTES: usize = 16 * 1024 * 1024;
 
@@ -27,7 +27,7 @@ pub enum Status {
     Eof,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Operation {
+pub enum Operation {
     Chain,
     Setll,
     Read,
@@ -243,7 +243,7 @@ impl IoProgram {
         crate::rust_backend::emit_io(&self.program)
     }
     pub(crate) fn native_contract(&self) -> String {
-        format!("RPG-FREE1-NATIVE-IO-1\n{:?}", self.program)
+        format!("RPG-FREE1-NATIVE-IO-2\n{:?}", self.program)
     }
 }
 fn simple(name: &str) -> Result<String, Diagnostic> {
@@ -494,6 +494,7 @@ impl InputSession {
         Ok(())
     }
 }
+#[derive(Clone)]
 pub(crate) struct Inputs(BTreeMap<String, InputFile>);
 impl Inputs {
     pub fn statuses(&self) -> BTreeMap<String, FileStatus> {
@@ -917,3 +918,32 @@ mod mutation_tests {
         }
     }
 }
+
+/// Internal typed execution surface shared by snapshots and caller-owned ports.
+pub(crate) trait RecordFiles {
+    fn statuses(&self) -> BTreeMap<String, FileStatus>;
+    fn status(&self, file: &str, status: Status) -> bool;
+    fn operate(
+        &mut self,
+        instruction: &InputOperation,
+        keys: Vec<Value>,
+        record: Option<Record>,
+    ) -> Result<Option<Record>, Diagnostic>;
+}
+impl RecordFiles for Inputs {
+    fn statuses(&self) -> BTreeMap<String, FileStatus> {
+        Inputs::statuses(self)
+    }
+    fn status(&self, file: &str, status: Status) -> bool {
+        Inputs::status(self, file, status)
+    }
+    fn operate(
+        &mut self,
+        i: &InputOperation,
+        keys: Vec<Value>,
+        record: Option<Record>,
+    ) -> Result<Option<Record>, Diagnostic> {
+        Inputs::operate(self, i, keys, record)
+    }
+}
+pub mod port;

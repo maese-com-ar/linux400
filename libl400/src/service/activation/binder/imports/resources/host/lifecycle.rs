@@ -304,6 +304,20 @@ impl JobView<'_> {
             .ok_or(Error::Unavailable)?;
         self.context.sql.with_job(&self.context.owner, job, body)
     }
+    /// Trusted host body may run typed RPG record programs over this exact
+    /// caller facade. Handles are explicitly opened/closed by the body; returning
+    /// performs no cursor cleanup, commit, reconnection or installed dispatch.
+    pub(in crate::service) fn with_rpg_records<R>(
+        &mut self,
+        body: impl FnOnce(
+            &mut crate::rpg_records::CallerRecords<
+                '_,
+                crate::embedded_sql::JobDriver<super::super::job::BorrowedJob<'_>>,
+            >,
+        ) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        self.with_sql(|sql| body(&mut crate::rpg_records::CallerRecords::new(sql)))
+    }
     pub(in crate::service) fn invoke<'a>(
         &'a mut self,
         index: usize,

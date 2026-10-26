@@ -48,6 +48,32 @@ fn output(status: &str, data: Option<ResultTable>) -> CommandOutput {
     }
 }
 
+fn open_output(
+    file: &FileDefinition,
+    member: &str,
+    update: bool,
+    description: Option<ResultTable>,
+) -> CommandOutput {
+    let mut out = output("00", None);
+    if let Some(schema) = description {
+        out.tables.push(ResultTable {
+            columns: ["OBJECT_ID", "LIBRARY", "FILE", "MEMBER", "MODE"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+            rows: vec![vec![
+                Some(file.id.to_string()),
+                Some(file.library.clone()),
+                Some(file.name.clone()),
+                Some(member.into()),
+                Some(if update { "*UPDATE" } else { "*INPUT" }.into()),
+            ]],
+        });
+        out.tables.push(schema);
+    }
+    out
+}
+
 fn key_fields(file: &FileDefinition) -> Result<Vec<&Field>> {
     file.keys
         .iter()
@@ -347,7 +373,7 @@ pub(super) fn execute(job: &mut Job, raw: &str) -> Result<CommandOutput> {
     let fields = crate::cl::parse_fields(raw).map_err(|e| invalid(e.to_string()))?;
     let operation = required(&fields, "OP")?.to_ascii_uppercase();
     let allowed: &[&str] = match operation.as_str() {
-        "OPEN" => &["OP", "ID", "FILE", "LIB", "MBR", "MODE"],
+        "OPEN" => &["OP", "ID", "FILE", "LIB", "MBR", "MODE", "DETAIL"],
         "CLOSE" | "READ" | "READP" | "DELETE" => &["OP", "ID"],
         "SETLL" | "SETGT" | "CHAIN" => &["OP", "ID", "KEYS", "RRN"],
         "READE" | "READPE" => &["OP", "ID", "KEYS"],
@@ -382,6 +408,15 @@ pub(super) fn execute(job: &mut Job, raw: &str) -> Result<CommandOutput> {
         if update {
             job.check_authority(&file, 2)?;
         }
+        // Optional metadata is bound to THIS resolved cursor, including any job
+        // override. Existing callers keep their exact single STATUS response.
+        let detail = match fields.get("DETAIL").map(String::as_str).unwrap_or("*NO") {
+            "*NO" => false,
+            "*YES" => true,
+            _ => return Err(invalid("DETAIL requires *YES or *NO")),
+        };
+        let description = detail.then(|| job.field_information(&file)).transpose()?;
+        let opened = open_output(&file, &member, update, description);
         job.cursors.insert(
             id,
             Cursor {
@@ -392,7 +427,7 @@ pub(super) fn execute(job: &mut Job, raw: &str) -> Result<CommandOutput> {
                 current: None,
             },
         );
-        return Ok(output("00", None));
+        return Ok(opened);
     }
     let mut cursor = job
         .cursors
@@ -512,4 +547,56 @@ pub(super) fn execute(job: &mut Job, raw: &str) -> Result<CommandOutput> {
     }
     job.cursors.insert(id, cursor);
     result
+}
+
+#[cfg(test)]
+mod metadata_tests {
+    use super::*;
+    fn definition() -> FileDefinition {
+        FileDefinition {
+            id: 42,
+            library: "APP".into(),
+            name: "PF".into(),
+            fields: vec![],
+            keys: vec![],
+            descending: vec![],
+            base_id: None,
+            owner_uid: 1,
+            dds_source: None,
+        }
+    }
+    #[test]
+    fn legacy_open_keeps_its_single_status_table() {
+        let old = output("00", None);
+        let new = open_output(&definition(), "M1", false, None);
+        assert_eq!(old.message, new.message);
+        assert_eq!(
+            serde_json::to_value(old.tables).unwrap(),
+            serde_json::to_value(new.tables).unwrap()
+        );
+    }
+    #[test]
+    fn detailed_open_describes_the_actual_resolved_cursor_and_member() {
+        let schema = ResultTable {
+            columns: vec!["FIELD".into()],
+            rows: vec![vec![Some("AMOUNT".into())]],
+        };
+        let out = open_output(&definition(), "OVERRIDE_MBR", true, Some(schema.clone()));
+        assert_eq!(out.tables.len(), 3);
+        assert_eq!(out.tables[0].rows[0][0].as_deref(), Some("00"));
+        assert_eq!(
+            out.tables[1].rows[0],
+            vec![
+                Some("42".into()),
+                Some("APP".into()),
+                Some("PF".into()),
+                Some("OVERRIDE_MBR".into()),
+                Some("*UPDATE".into())
+            ]
+        );
+        assert_eq!(
+            serde_json::to_value(&out.tables[2]).unwrap(),
+            serde_json::to_value(&schema).unwrap()
+        );
+    }
 }

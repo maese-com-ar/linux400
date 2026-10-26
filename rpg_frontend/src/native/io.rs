@@ -3,7 +3,7 @@
 use super::{Decimal, SqlBinding};
 use crate::{
     Class, Diagnostic, ExecutionLimits, Program, Span, Value, fail,
-    io::{self, InputOperation, Inputs, IoProgram, Status},
+    io::{self, InputOperation, IoProgram, RecordFiles, Status},
     runtime,
     sql::HostFrame,
 };
@@ -68,7 +68,7 @@ impl NativeIoProgram {
         program: &Program,
         frame: &mut HostFrame,
         limits: ExecutionLimits,
-        files: &mut Inputs,
+        files: &mut dyn RecordFiles,
     ) -> Result<(), Diagnostic> {
         self.validate(program)?;
         runtime::validate_frame(program, frame)?;
@@ -87,7 +87,7 @@ pub struct IoContext<'a> {
     program: &'a Program,
     instructions: Vec<InputOperation>,
     frame: &'a mut HostFrame,
-    files: &'a mut Inputs,
+    files: &'a mut dyn RecordFiles,
 }
 impl IoContext<'_> {
     pub fn character(&self, name: &str) -> Result<String, Diagnostic> {
@@ -155,7 +155,7 @@ pub(super) fn operate(
     scope: &mut runtime::Scope,
     program: &Program,
     frame: &mut HostFrame,
-    files: &mut Inputs,
+    files: &mut dyn RecordFiles,
     instruction: &InputOperation,
     keys: &[IoKey],
 ) -> Result<(), Diagnostic> {

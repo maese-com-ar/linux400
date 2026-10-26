@@ -459,7 +459,7 @@ pub(crate) fn dispatch_record(
     program: &Program,
     frame: &mut HostFrame,
     scope: &mut Scope,
-    input: &mut crate::io::Inputs,
+    input: &mut dyn crate::io::RecordFiles,
     i: &crate::io::InputOperation,
     keys: Vec<Value>,
 ) -> Result<(), Diagnostic> {
@@ -547,15 +547,15 @@ pub(crate) fn dispatch_sql<E>(
         error,
     })
 }
-struct Engine<'a, 'd, F> {
+struct Engine<'a, 'd, 'i, F> {
     program: &'a Program,
     frame: &'a mut HostFrame,
     dispatch: &'a mut F,
-    input: Option<&'a mut crate::io::Inputs>,
+    input: Option<&'i mut dyn crate::io::RecordFiles>,
     budget: Budget,
     debug: Option<&'d mut dyn crate::debug::Hooks>,
 }
-impl<F, E> Engine<'_, '_, F>
+impl<F, E> Engine<'_, '_, '_, F>
 where
     F: FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
 {
@@ -571,7 +571,7 @@ where
                     self.frame.inner.clone(),
                     self.input
                         .as_deref()
-                        .map(crate::io::Inputs::statuses)
+                        .map(|files| files.statuses())
                         .unwrap_or_default(),
                 )
                 .map_err(BodyError::Rpg)?;
@@ -739,7 +739,7 @@ where
                     let input = self.input.as_mut().ok_or_else(|| {
                         BodyError::Rpg(fail(i.span, "File input is not connected"))
                     })?;
-                    dispatch_record(self.program, self.frame, scope, input, i, keys)
+                    dispatch_record(self.program, self.frame, scope, &mut **input, i, keys)
                         .map_err(BodyError::Rpg)?;
                 }
                 Statement::Assign {
@@ -866,7 +866,7 @@ pub(crate) fn execute_sql_records<E>(
     program: &Program,
     frame: &mut HostFrame,
     limits: crate::ExecutionLimits,
-    input: Option<&mut crate::io::Inputs>,
+    input: Option<&mut dyn crate::io::RecordFiles>,
     dispatch: &mut impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
 ) -> Result<(), BodyError<E>> {
     execute_sql_records_debug(program, frame, limits, input, dispatch, None)
@@ -875,7 +875,7 @@ pub(crate) fn execute_sql_records_debug<E>(
     program: &Program,
     frame: &mut HostFrame,
     limits: crate::ExecutionLimits,
-    input: Option<&mut crate::io::Inputs>,
+    input: Option<&mut dyn crate::io::RecordFiles>,
     dispatch: &mut impl FnMut(&SqlInstruction, &mut HostFrame) -> Result<(), E>,
     debug: Option<&mut dyn crate::debug::Hooks>,
 ) -> Result<(), BodyError<E>> {
@@ -987,7 +987,7 @@ pub(crate) fn execute_input(
     program: &Program,
     frame: &mut HostFrame,
     limits: crate::ExecutionLimits,
-    input: &mut crate::io::Inputs,
+    input: &mut dyn crate::io::RecordFiles,
 ) -> Result<(), Diagnostic> {
     execute_input_debug(program, frame, limits, input, None)
 }
@@ -996,7 +996,7 @@ pub(crate) fn execute_input_debug(
     program: &Program,
     frame: &mut HostFrame,
     limits: crate::ExecutionLimits,
-    input: &mut crate::io::Inputs,
+    input: &mut dyn crate::io::RecordFiles,
     debug: Option<&mut dyn crate::debug::Hooks>,
 ) -> Result<(), Diagnostic> {
     if let Some(sql) = crate::sql::instructions(program).first() {

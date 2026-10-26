@@ -133,6 +133,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("record_mutations", "../examples/record_mutations.rpgle"),
         ("record_edges", "fixtures/record_edges.rpgle"),
         ("record_files", "fixtures/record_files.rpgle"),
+        ("record_port", "fixtures/record_port.rpgle"),
     ] {
         let source = root.join(path);
         println!("cargo:rerun-if-changed={}", source.display());

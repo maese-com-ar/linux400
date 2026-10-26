@@ -122,3 +122,7 @@ pub mod column_control {
 pub mod debug_values {
     include!(concat!(env!("OUT_DIR"), "/debug_values.rs"));
 }
+
+pub mod record_port {
+    include!(concat!(env!("OUT_DIR"), "/record_port.rs"));
+}

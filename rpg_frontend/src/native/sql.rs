@@ -261,7 +261,7 @@ impl SqlScope {
             &mut self.0,
             &context.program.program,
             context.frame,
-            files,
+            &mut **files,
             instruction,
             keys,
         )?;
