@@ -1,3 +1,4 @@
+pub mod preliminary;
 use crate::dtaq::{DataQueue, DtaqError, crtdtaq};
 use crate::object::{
     ObjectError, catalog_object, create_object_with_metadata, create_source_member,

@@ -1,3 +1,27 @@
+## D07EU — kit reproducible y bootstrap readonly (26/10/2026)
+
+[Preparación y matriz de la preliminar](preliminary-kit-20261026.md) fija base920c03a,
+árbol Git,35 hashes críticos y recetas de artefactos C/RPG-FREE1/COBOL ABI3 con
+herramientas existentes.15 comandos CLI reales PASS: construir/enlazar/inspeccionar,
+sin cargar imágenes, emitir Approval ni instalar/activar runtime. Recetas y hashes,
+sin duplicar builds completos. [Revisión estática explícita](../architecture/D07EU-preliminary-source-review.md)
+de fuentes/shims/contratos; no se simula una revisión nativa de despliegue ausente.
+
+`l400-bootstrap --plan-preliminary` deriva10 comandos reales/schema101;
+`--verify-preliminary --root` comprueba metadata con lectura de descriptores y
+rechaza faltantes/incompatibles, sin reparar ni autorizar ejecución.4 unidades
+Rust y6 casos Python PASS, Clippy estricto y compilación TUI; sin formato global.
+No se ejecutó el modo mutante de bootstrap ni runtime/historial/F09/DB real.
+
+**Carencia concreta:**STEP/constructor sólo están en tests; cada lenguaje usa
+APP/STEP con contrato distinto y pins/OBJID sintéticos. El kit los marca como
+variantes separadas/no instalables y propone referencias PRELC/PRELRPG/PRELCBL
+sin crear bibliotecas o permisos. Próximo desarrollo mínimo: embedding concreto
+fuera de tests, referencias reales y revisión de sus builds/closure residente;
+no activar antes ni convertir hashes/JSON en trust. Db2/SDK/términos/plataforma y
+aceptación instalada son frentes separados. Se conservan17 piezas/base/únicos,
+A3/E2/ABI2 y futuros/exclusiones. PR17 draft/develop, sin merge/tags/deploy/Actions.
+
 ## D07ET — STRSQL/PF/LF/contexto comparten la sesión (26/10/2026)
 
 **Calificación D07ET:**117 pruebas distintas PASS (7 nuevas); Clippy estricto,

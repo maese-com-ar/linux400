@@ -1,3 +1,13 @@
+## D07EU — preparación de preliminar (26/10/2026)
+
+Kit de fuentes/recetas fijadas y bootstrap con plan/inspección readonly ya disponible.
+Construcción/enlace/inspección C/RPG-FREE1/COBOL probada como datos; sin activar
+runtime ni emitir Approval. [Matriz y mínimo paso siguiente](plan/preliminary-kit-20261026.md).
+El set de despliegue concreto sigue faltando: STEP/constructor son de tests,
+contratos y referencias de las variantes difieren y los pins son sintéticos.
+No se convierte la revisión de fuentes de fixture en admisión instalada.
+Db2/SDK/plataforma y aceptación instalada permanecen separados.
+
 ## D07ET — datos y contexto caller compartidos (26/10/2026)
 
 STRSQL/RUNSQL textual y PF/LF/registros/contexto de biblioteca ya están conectados
