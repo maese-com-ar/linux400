@@ -1,3 +1,45 @@
+## D07ES — embedding y provisión residente multilenguaje (26/10/2026)
+
+Candidate/Provisioner agregan RPG y COBOL con sus aprobaciones propias, bundle,
+configuración, runtime residente y generación exactos. El embedding de confianza
+se conecta a Service/Managers/Session y al Job real: factory perezoso en el hilo
+propietario, sin JSON/flags que emitan Approval ni dispatcher alternativo.
+Conserva dueño libcob hasta disponer estados/leases e imágenes; cierre explícito,
+NODELETE lógico, sin tidy/callbacks desde Drop ni recreación tras fallo. El dueño
+se conserva con Retained cuando corresponde al drain pendiente del contrato.
+[Ownership, rutas, obligaciones y límites](../architecture/D07ES-reviewed-language-embedding.md).
+
+Admisión y ejecución siguen separadas. Los scopes comparten sólo epochs cuando
+namespace/ref/OBJID/artefacto revisado son idénticos. Otro job administrador toma
+un préstamo temporal del proveedor vivo para ADMIT/REVOKE con los comandos y
+ALL/Admin existentes, sin inicializar otro libcob ni adoptar estado/SQL del job.
+Se restaura Session al terminar; CALL necesita su propio scope autorizado.
+ABI2/A3E2 y Session SQL única permanecen.
+
+**PASS:**40 pruebas distintas/7 nuevas. Fuente C, RPG-FREE1 y GnuCOBOL IS INITIAL
+realmente compilados/cargados/invocados bajo fixture con catálogo sintético,
+admisión real del núcleo y SQL sintético declarado. Dos llamadas conservan estado
+nativo COUNT=2 en RPG/COBOL; un solo STATUS; libcob activo durante el job y cerrado
+normalmente al final. Generación incompatible, factory fallido y puerta
+administrativa ausente fallan sin nuevos efectos/reintentos. Clippy/formato y
+compilación estática quedan en los recibos D07ES; no calificación global.
+
+**Límites de código/insumos:**el host de despliegue debe suministrar el set concreto
+de builds/revisiones como código del embedding; el binario genérico no fabrica
+un preset trusted a partir de archivos. La infraestructura de provisión y puntos
+de llamada están conectados; los tres sets propios se calificaron en fixtures.
+Un dueño libcob por proceso/hilo; otra inicialización falla Busy. Nueva generación
+COBOL exige artefacto/pins y admisión correspondientes, sin reescritura automática.
+STRSQL/PF/LF/contexto compartidos quedan para el siguiente bloque. Db2 permanece
+pendiente de SDK/hash/términos/plataforma, sin descarga/aceptación.
+
+**NOT_RUN:**runtime/servidor/sockets/Worker/CALL/JobSession/DB instalados, espera
+humana, F09/journal/historial/recovery/equivalentes, ISO/full/ARM64/musl/XML. El aviso
+libxml212/209 persiste, sin alterar el host ni dar XML por aprobado. Sin permisos,
+credenciales, software o infraestructura nuevos. Quince piezas previas/base y
+únicos preservados; recuperación de código incremental. SLS/TIMI excluidos y
+Code for IBM i/TN5250 futuros. PR17 draft/develop, sin merge/deploy/Actions.
+
 ## D07ER — transporte terminal y SQL compartido conectados (26/10/2026)
 
 Conectadas en código las rutas reales CALL resource3 → catálogo DSPF local de

@@ -21,6 +21,19 @@ enum Reviewed {
         bundle: Box<native_image::Bundle>,
         config: Box<Config>,
     },
+    Rpg {
+        approval: Box<image::rpg::Approval>,
+        runtimes: Box<crate::service::activation::binder::image::runtime::Approval>,
+        bundle: Box<crate::compiler::service::resources::rpg::image::Bundle>,
+        config: Box<crate::compiler::service::resources::rpg::Config>,
+    },
+    Cobol {
+        approval: Box<image::cobol::Approval>,
+        runtimes: Box<crate::service::activation::binder::image::runtime::Approval>,
+        core: Arc<crate::service::activation::binder::cobol::runtime::Core>,
+        bundle: Box<crate::compiler::service::resources::cobol::Bundle>,
+        config: Box<crate::compiler::service::resources::cobol::Config>,
+    },
     Rust(Box<RustBuilder>),
 }
 /// Server-owned candidate. An opaque existing technical Approval is required for
@@ -52,6 +65,74 @@ impl Candidate {
                 config: Box::new(config),
             },
         )
+    }
+    /// Own RPG image and already resident runtime closure, each reviewed separately.
+    pub fn rpg(
+        reference: String,
+        object_id: String,
+        approval: image::rpg::Approval,
+        runtimes: crate::service::activation::binder::image::runtime::Approval,
+        bundle: crate::compiler::service::resources::rpg::image::Bundle,
+        config: crate::compiler::service::resources::rpg::Config,
+    ) -> Result<Self, Error> {
+        let artifact =
+            image::rpg::Image::reviewed_artifact(&approval, &runtimes, &bundle, &config)?;
+        Self::new(
+            reference,
+            object_id,
+            artifact,
+            Reviewed::Rpg {
+                approval: Box::new(approval),
+                runtimes: Box::new(runtimes),
+                bundle: Box::new(bundle),
+                config: Box::new(config),
+            },
+        )
+    }
+    /// The host retains the exact Runtime on its owning thread through teardown.
+    /// A candidate pins its generation; an Arc is not authority to adopt another
+    /// runtime/thread. Scoped embedding below owns normal initialization/close.
+    pub fn cobol(
+        reference: String,
+        object_id: String,
+        approval: image::cobol::Approval,
+        runtimes: crate::service::activation::binder::image::runtime::Approval,
+        scope: &crate::service::activation::binder::cobol::Runtime,
+        bundle: crate::compiler::service::resources::cobol::Bundle,
+        config: crate::compiler::service::resources::cobol::Config,
+    ) -> Result<Self, Error> {
+        let artifact =
+            image::cobol::Image::reviewed_artifact(&approval, &runtimes, scope, &bundle, &config)?;
+        Self::new(
+            reference,
+            object_id,
+            artifact,
+            Reviewed::Cobol {
+                approval: Box::new(approval),
+                runtimes: Box::new(runtimes),
+                core: scope.image_core()?,
+                bundle: Box::new(bundle),
+                config: Box::new(config),
+            },
+        )
+    }
+    pub(in crate::service) fn check_runtime_owner(
+        &self,
+        runtime: Option<&crate::service::activation::binder::cobol::Runtime>,
+    ) -> Result<bool, Error> {
+        if let Reviewed::Cobol { core, .. } = &self.reviewed {
+            let expected = runtime
+                .ok_or(Error::Invalid(
+                    "COBOL reviewed embedding must retain its runtime owner",
+                ))?
+                .image_core()?;
+            if !Arc::ptr_eq(core, &expected) {
+                return Err(Error::OwnerChanged);
+            }
+            core.image_ready()?;
+            return Ok(true);
+        }
+        Ok(false)
     }
     /// Only already linked own Rust functions supplied by trusted host code.
     pub fn rust(
@@ -112,6 +193,40 @@ impl Candidate {
                 }
                 Registration::rust(self.reference.clone(), self.object_id.clone(), r)
             }
+            Reviewed::Rpg {
+                approval,
+                runtimes,
+                bundle,
+                config,
+            } => {
+                let mapped = image::rpg::Image::open(approval, runtimes, bundle, config, private)?;
+                if mapped.mixed_registry()?.artifact()? != self.artifact {
+                    let _ = mapped.close();
+                    return Err(Error::VersionChanged);
+                }
+                Registration::rpg(self.reference.clone(), self.object_id.clone(), mapped)
+            }
+            Reviewed::Cobol {
+                approval,
+                runtimes,
+                core,
+                bundle,
+                config,
+            } => {
+                let mapped = image::cobol::Image::open_core(
+                    approval,
+                    runtimes,
+                    core.clone(),
+                    bundle,
+                    config,
+                    private,
+                )?;
+                if mapped.mixed_registry()?.artifact()? != self.artifact {
+                    let _ = mapped.close();
+                    return Err(Error::VersionChanged);
+                }
+                Registration::cobol(self.reference.clone(), self.object_id.clone(), mapped)
+            }
             Reviewed::C {
                 approval,
                 bundle,
@@ -126,6 +241,14 @@ impl Candidate {
             }
         }
     }
+}
+/// Admission epochs only: no native images, runtime owner, factory or Approval.
+/// Used by the trusted embedding to retain explicit admission across job scopes
+/// only when namespace, reference, OBJID and complete reviewed artifact match.
+pub(in crate::service) struct SharedAdmissions {
+    root: std::path::PathBuf,
+    namespace: (u64, u64),
+    entries: Vec<(String, String, String, Arc<AtomicU64>)>,
 }
 struct Slot {
     candidate: Candidate,
@@ -179,6 +302,48 @@ impl Provisioner {
                 })
                 .collect(),
         })
+    }
+    pub(in crate::service) fn share_admissions(&mut self, shared: &mut Option<SharedAdmissions>) {
+        if let Some(old) = shared.as_ref()
+            && old.root == self.root
+            && old.namespace == self.namespace
+        {
+            for slot in &mut self.slots {
+                let c = &slot.candidate;
+                let digest = crate::spool::digest(&c.artifact);
+                if let Some((_, _, _, epoch)) = old
+                    .entries
+                    .iter()
+                    .find(|(r, id, d, _)| r == &c.reference && id == &c.object_id && d == &digest)
+                {
+                    slot.epoch = epoch.clone();
+                }
+            }
+        }
+        *shared = Some(SharedAdmissions {
+            root: self.root.clone(),
+            namespace: self.namespace,
+            entries: self
+                .slots
+                .iter()
+                .map(|s| {
+                    (
+                        s.candidate.reference.clone(),
+                        s.candidate.object_id.clone(),
+                        crate::spool::digest(&s.candidate.artifact),
+                        s.epoch.clone(),
+                    )
+                })
+                .collect(),
+        });
+    }
+    pub(in crate::service) fn same_namespace(&self, root: &Path) -> Result<bool, Error> {
+        use std::os::unix::fs::MetadataExt;
+        let m = std::fs::symlink_metadata(root)?;
+        Ok(root == self.root
+            && m.is_dir()
+            && !m.file_type().is_symlink()
+            && (m.dev(), m.ino()) == self.namespace)
     }
     fn owner(&self, session: &crate::service::Session) -> Result<Owner, Error> {
         let o = session.resource_owner()?;

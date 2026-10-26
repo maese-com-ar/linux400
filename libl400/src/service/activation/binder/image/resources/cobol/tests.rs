@@ -10,7 +10,7 @@ use l400_sql_session::{Session, Transaction, TransactionState};
 use res::{Display, DisplayLoan, Scope, tests as ed};
 use std::{fs, path::PathBuf, sync::RwLock};
 type Node = Provider<ed::State>;
-const SOURCE: &str = include_str!("program.cob");
+pub(in crate::service::activation::binder) const SOURCE: &str = include_str!("program.cob");
 unsafe extern "C" {
     fn cob_is_initialized() -> i32;
     fn cob_init(argc: i32, argv: *mut *mut std::ffi::c_char);
@@ -27,7 +27,7 @@ fn scope() -> language::Runtime {
     }
     .unwrap()
 }
-fn config(req: res::Requirements) -> compiler::Config {
+pub(in crate::service::activation::binder) fn config(req: res::Requirements) -> compiler::Config {
     let amount = Scalar::Decimal {
         precision: 18,
         scale: 2,
@@ -128,7 +128,9 @@ fn config(req: res::Requirements) -> compiler::Config {
         }],
     }
 }
-fn runtime(bundle: &compiler::Bundle) -> runtime::Approval {
+pub(in crate::service::activation::binder) fn runtime(
+    bundle: &compiler::Bundle,
+) -> runtime::Approval {
     let mut names = bundle
         .receipt()
         .manifest
@@ -195,7 +197,10 @@ struct Own {
     runtime: runtime::Approval,
     image: Image,
 }
-fn construct(c: &compiler::Config, source: &str) -> (tempfile::TempDir, compiler::Bundle) {
+pub(in crate::service::activation::binder) fn construct(
+    c: &compiler::Config,
+    source: &str,
+) -> (tempfile::TempDir, compiler::Bundle) {
     let files = tempfile::tempdir().unwrap();
     for n in ["compile", "image"] {
         fs::create_dir(files.path().join(n)).unwrap();

@@ -881,3 +881,6 @@ mod lifecycle;
 mod admission;
 
 mod shared_channel;
+
+#[cfg(feature = "native-service-resource-cobol-image-tests")]
+mod embedding;

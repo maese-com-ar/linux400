@@ -45,6 +45,14 @@ pub(in crate::service::activation::binder) struct Core {
     life: Mutex<Life>,
 }
 impl Core {
+    /// Read-only lifecycle gate; retaining an Arc never transfers thread ownership.
+    pub(in crate::service::activation::binder) fn image_ready(&self) -> Result<(), Error> {
+        self.current()?;
+        if take(&self.life)?.phase != Phase::Ready {
+            return Err(Error::Closing);
+        }
+        Ok(())
+    }
     pub(in crate::service::activation::binder) fn image_identity(&self) -> (u64, [usize; 3]) {
         (
             self.id,
@@ -158,10 +166,7 @@ pub struct Runtime {
 }
 impl Runtime {
     pub(in crate::service::activation::binder) fn image_core(&self) -> Result<Arc<Core>, Error> {
-        self.core.current()?;
-        if take(&self.core.life)?.phase != Phase::Ready {
-            return Err(Error::Closing);
-        }
+        self.core.image_ready()?;
         Ok(self.core.clone())
     }
     /// # Safety

@@ -127,12 +127,38 @@ pub(in crate::service) fn retire(registrations: Vec<Registration>) -> Teardown {
 }
 /// Not Send: Host owns native residences/libcob leases. Session stores only the
 /// Send identity marker; snapshots do not inherit code, facade, or native state.
-pub(in crate::service) struct Retained(JobContext);
+pub(in crate::service) struct Retained {
+    context: JobContext,
+    runtime: Option<crate::service::activation::binder::cobol::Runtime>,
+}
 impl Retained {
     /// Explicit retry only of a known Busy residence drain. Once disposal/image
     /// close was attempted, finished forbids replay of any foreign callback.
     pub(in crate::service) fn finish_pending(&mut self) -> Teardown {
-        self.0.finish()
+        let mut report = self.context.finish();
+        if report.succeeded()
+            && let Some(runtime) = self.runtime.as_mut()
+        {
+            match runtime.close() {
+                Ok(()) => {
+                    self.runtime.take();
+                }
+                Err(e) => report
+                    .errors
+                    .push(format!("Retained libcob close failed, not replayed: {e}")),
+            }
+        }
+        report
+    }
+    pub(in crate::service) fn retain_runtime(
+        &mut self,
+        runtime: crate::service::activation::binder::cobol::Runtime,
+    ) -> Result<(), Error> {
+        if self.runtime.is_some() {
+            return Err(Error::Invalid("Retained runtime owner already present"));
+        }
+        self.runtime = Some(runtime);
+        Ok(())
     }
 }
 struct JobContext {
@@ -325,7 +351,10 @@ impl RunningJob {
         let retained = if teardown.succeeded() {
             None
         } else {
-            Some(Retained(self.0))
+            Some(Retained {
+                context: self.0,
+                runtime: None,
+            })
         };
         Completed {
             value,

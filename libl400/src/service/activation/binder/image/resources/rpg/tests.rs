@@ -17,7 +17,7 @@ use l400_sql_session::{Session, Transaction, TransactionState};
 use res::{Display, DisplayLoan, Scope, tests as ed};
 use std::{fs, path::PathBuf, sync::RwLock};
 type Node = Provider<ed::State>;
-const SOURCE: &str = include_str!(concat!(
+pub(in crate::service::activation::binder) const SOURCE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/src/service/activation/binder/rpg/resources/program.rpgle"
 ));
@@ -51,7 +51,7 @@ fn export(s: &Signature) -> Export {
         context: res::CONTEXT.into(),
     }
 }
-fn config(req: res::Requirements) -> RpgConfig {
+pub(in crate::service::activation::binder) fn config(req: res::Requirements) -> RpgConfig {
     let p = BorrowedProgram::compile(SOURCE).unwrap();
     RpgConfig {
         config_version: 1,
@@ -89,7 +89,9 @@ fn tools() -> (PathBuf, PathBuf, String) {
     let sha = crate::storage::file_checksum(&frontend).unwrap();
     (rustc, frontend, sha)
 }
-fn runtime(bundle: &producer::Bundle) -> runtime::Approval {
+pub(in crate::service::activation::binder) fn runtime(
+    bundle: &producer::Bundle,
+) -> runtime::Approval {
     let names = bundle
         .receipt()
         .manifest

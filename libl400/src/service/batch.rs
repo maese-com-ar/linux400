@@ -317,6 +317,7 @@ type WorkerServices = (
 );
 
 pub(super) struct Manager {
+    pub(super) own_embedding: Option<Arc<super::own_services::ReviewedEmbedding>>,
     pub(super) own_services:
         Option<Arc<super::activation::binder::imports::resources::host::admission::Provisioner>>,
     store: Arc<Mutex<Scheduler>>,
@@ -409,6 +410,7 @@ impl Manager {
             workers: Mutex::new(Vec::new()),
             worker_failed: AtomicBool::new(false),
             own_services: None,
+            own_embedding: None,
             cursor_turn: AtomicU64::new(0),
             host_execution_seconds: crate::scheduler::execution::DEFAULT_SECONDS,
             logs: Mutex::new(()),
@@ -1525,6 +1527,7 @@ impl Manager {
                                 session.batch_binding = job.binding.clone();
                                 session.toolchain = toolchain;
                                 session.own_services = owner.own_services.clone();
+                                session.own_embedding = owner.own_embedding.clone();
                                 session.writer_catalog = Some(catalog.clone());
                                 session.batch = Some(owner.clone());
                                 session.messages = messages;

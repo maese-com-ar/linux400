@@ -25,6 +25,8 @@ use std::{
     sync::{Arc, RwLock},
 };
 mod commands;
+mod embedding;
+pub use embedding::{ReviewedEmbedding, ScopedReviews};
 mod display;
 mod sql;
 pub(super) use commands::command;
@@ -43,6 +45,16 @@ impl ReviewedServices {
         Ok(Self { candidates })
     }
     pub(super) fn bind(self, root: &std::path::Path) -> io::Result<Arc<Provisioner>> {
+        self.bind_scoped(root, None)
+    }
+    fn bind_scoped(
+        self,
+        root: &std::path::Path,
+        runtime: Option<&super::activation::binder::cobol::Runtime>,
+    ) -> io::Result<Arc<Provisioner>> {
+        for candidate in &self.candidates {
+            candidate.check_runtime_owner(runtime).map_err(invalid)?;
+        }
         use std::os::unix::fs::MetadataExt;
         let m = std::fs::symlink_metadata(root)?;
         if !m.is_dir() || m.file_type().is_symlink() {
@@ -148,6 +160,7 @@ impl Program {
 #[derive(Default)]
 pub(super) struct Job {
     active: Option<Active>,
+    embedding: Option<embedding::Bound>,
     provider: Option<Arc<Provisioner>>,
     failed: bool,
     sql: Option<resources::job::Parked>,
@@ -163,6 +176,30 @@ impl Job {
             shared_sql: true,
             ..Self::default()
         }
+    }
+    /// Lazy, before the real own-entry dispatch. Metadata/legacy requests do not
+    /// initialize libcob. No caller data is passed to the trusted review factory.
+    pub(super) fn prepare_embedding(&mut self, session: &mut Session) -> io::Result<()> {
+        if self.failed {
+            return Err(invalid("Resource job closed; no embedding recreation"));
+        }
+        if session.own_services.is_none()
+            && self.embedding.is_none()
+            && let Some(factory) = session.own_embedding.clone()
+        {
+            native_identity(session)?;
+            session.resource_owner().map_err(invalid)?;
+            let scope = match factory.open(&session.context.root) {
+                Ok(scope) => scope,
+                Err(e) => {
+                    self.failed = true;
+                    return Err(e);
+                }
+            };
+            session.own_services = Some(scope.provider.clone());
+            self.embedding = Some(scope);
+        }
+        Ok(())
     }
     pub(super) fn bound(&self) -> bool {
         self.active.is_some() || self.sql.is_some() || self.failed
@@ -185,6 +222,7 @@ impl Job {
         display: Option<&mut dyn resources::Display>,
     ) -> io::Result<String> {
         program.bytes().map_err(invalid)?;
+        self.prepare_embedding(session)?;
         native_identity(session)?;
         if self.failed {
             return Err(invalid("Resource job unusable; no recreation"));
@@ -301,9 +339,81 @@ impl Job {
     }
     pub(super) fn finish(&mut self) -> Option<Completed<()>> {
         self.failed = true;
-        self.active.take().map(|a| a.complete(Ok(())))
+        let mut completed = self.active.take().map(|a| a.complete(Ok(())));
+        if let Some(scope) = self.embedding.take() {
+            let clean = completed.as_ref().is_none_or(|c| c.teardown.succeeded());
+            let close = match completed.as_mut().and_then(|c| c.retained.as_mut()) {
+                Some(pending) => scope.retain(pending),
+                None => scope.finish(clean),
+            };
+            if let Err(e) = close {
+                let c = completed.get_or_insert_with(|| Completed {
+                    value: Ok(()),
+                    teardown: Default::default(),
+                    retained: None,
+                });
+                c.teardown
+                    .errors
+                    .push(format!("Embedding/libcob closure, not retried: {e}"));
+            }
+        }
+        completed
     }
 }
+/// Existing command/object gates precede lazy native runtime initialization for
+/// administrative admission; the actual command revalidates again afterward.
+pub(super) fn prepare_admission_embedding(
+    job: &mut Job,
+    session: &mut Session,
+    request: &super::Request,
+    catalog: &RwLock<()>,
+    guard: Option<&super::KernelGuard>,
+) -> io::Result<Option<Arc<Provisioner>>> {
+    if session.own_embedding.is_none()
+        || session.own_services.is_some()
+        || !request.command.eq_ignore_ascii_case("L400BNDSRV")
+    {
+        return Ok(None);
+    }
+    let fields = crate::cl::parse_fields(&request.arguments.join(" ")).map_err(invalid)?;
+    if !fields
+        .get("ACTION")
+        .is_some_and(|a| a.eq_ignore_ascii_case("*ADMIT") || a.eq_ignore_ascii_case("*REVOKE"))
+    {
+        return Ok(None);
+    }
+    {
+        let _read = catalog
+            .try_read()
+            .map_err(|_| invalid("Catalog busy before embedding admission"))?;
+        if let Some(g) = guard {
+            g.check()?;
+        }
+        if super::filesystem::pending(&session.context.root)? {
+            return Err(invalid("Catalog pending; embedding not started"));
+        }
+        super::command_catalog::authorize_compiled(session, "L400BNDSRV")?;
+        let reference = fields
+            .get("SRVPGM")
+            .ok_or_else(|| invalid("SRVPGM required"))?;
+        let path = super::service_program::path(session, reference)?;
+        super::service_program::allowed(
+            session,
+            &path,
+            crate::auth::L400Authority::All,
+            crate::auth_granular::Operation::Admin,
+        )?;
+        super::service_program::capture(session, &path, "*SRVPGM", SERVICE_ATTRIBUTE)?;
+    }
+    if let Some(factory) = session.own_embedding.as_ref()
+        && let Some(provider) = factory.metadata_provider(&session.context.root)?
+    {
+        return Ok(Some(provider));
+    }
+    job.prepare_embedding(session)?;
+    Ok(None)
+}
+
 /// In-process native code must not silently inherit another principal's OS
 /// credentials. No setuid/setgid/initgroups, privilege adoption or host change.
 /// Native review remains responsible for ambient process capabilities and code;
@@ -476,6 +586,7 @@ pub(super) fn execute_call(
         if let Some(binding) = &session.batch_binding {
             super::batch::verify_binding(session, binding)?;
         }
+        job.prepare_embedding(session)?;
         let result = display::invoke(job, session, &p, &values, shared, arguments, channel)?;
         let _read = catalog
             .try_read()

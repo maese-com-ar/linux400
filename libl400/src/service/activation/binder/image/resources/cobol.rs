@@ -115,14 +115,14 @@ pub struct Image {
     imports: Arc<[ImportDefinition]>,
 }
 impl Image {
-    pub fn open(
+    /// Metadata for this exact live runtime generation, without mapping or calls.
+    pub(in crate::service::activation::binder) fn reviewed_artifact(
         approval: &Approval,
         runtimes: &runtime::Approval,
         scope: &language::Runtime,
         bundle: &build::Bundle,
         expected: &build::Config,
-        workspace: &Path,
-    ) -> Result<Self, Error> {
+    ) -> Result<Vec<u8>, Error> {
         approval.receipt.validate()?;
         bundle.package().validate_against(expected)?;
         let m = &approval.receipt.manifest;
@@ -137,6 +137,52 @@ impl Image {
         }
         runtimes.verify(&m.requirements)?;
         let core = scope.image_core()?;
+        let (generation, ops) = core.image_identity();
+        runtimes.verify_cobol_ops(ops)?;
+        validate_image(bundle.image(), m)?;
+        let payload = bundle.registration_payload(&runtimes.digest()?, generation)?;
+        let source = registration::<()>(&m.config, &payload, None)?.artifact()?;
+        res::mixed::carrier_artifact(&source, res::mixed::Language::Cobol)
+    }
+    pub fn open(
+        approval: &Approval,
+        runtimes: &runtime::Approval,
+        scope: &language::Runtime,
+        bundle: &build::Bundle,
+        expected: &build::Config,
+        workspace: &Path,
+    ) -> Result<Self, Error> {
+        Self::open_core(
+            approval,
+            runtimes,
+            scope.image_core()?,
+            bundle,
+            expected,
+            workspace,
+        )
+    }
+    pub(in crate::service::activation::binder) fn open_core(
+        approval: &Approval,
+        runtimes: &runtime::Approval,
+        core: Arc<language::runtime::Core>,
+        bundle: &build::Bundle,
+        expected: &build::Config,
+        workspace: &Path,
+    ) -> Result<Self, Error> {
+        core.image_ready()?;
+        approval.receipt.validate()?;
+        bundle.package().validate_against(expected)?;
+        let m = &approval.receipt.manifest;
+        if &approval.receipt != bundle.receipt()
+            || *m
+                != build::Manifest::from_package(bundle.package().bytes(), m.requirements.clone())?
+            || approval.receipt.image_sha256 != crate::spool::digest(bundle.image())
+        {
+            return Err(Error::Invalid(
+                "Approved COBOL resource package/image differs",
+            ));
+        }
+        runtimes.verify(&m.requirements)?;
         let (generation, ops) = core.image_identity();
         runtimes.verify_cobol_ops(ops)?;
         let layout = Arc::new(m.config.state()?);
@@ -306,4 +352,4 @@ fn registration<H: 'static>(
     )
 }
 #[cfg(all(test, feature = "native-service-resource-cobol-image-tests"))]
-mod tests;
+pub(in crate::service::activation::binder) mod tests;

@@ -26,6 +26,38 @@ pub struct Image {
     definitions: Arc<[c::resources::Definition]>,
 }
 impl Image {
+    /// Exact reviewed metadata without mapping, state construction or invocation.
+    /// The opaque reviews carry provenance; hashes only check the fixed inputs.
+    pub(in crate::service::activation::binder) fn reviewed_artifact(
+        approval: &Approval,
+        runtimes: &runtime::Approval,
+        bundle: &producer::Bundle,
+        expected: &RpgConfig,
+    ) -> Result<Vec<u8>, Error> {
+        approval.receipt.validate()?;
+        bundle.package().validate_against(expected)?;
+        let m = &approval.receipt.manifest;
+        if &approval.receipt != bundle.receipt()
+            || *m != producer::Manifest::from_package(bundle.package().bytes(), m.runtime.clone())?
+            || approval.receipt.image_sha256 != crate::spool::digest(bundle.image())
+        {
+            return Err(Error::Invalid(
+                "Approved RPG resources image/package differs",
+            ));
+        }
+        runtimes.verify(&m.runtime)?;
+        validate_image(bundle.image(), m)?;
+        let payload = bundle.registration_payload(&runtimes.digest()?)?;
+        let source = registration::<()>(
+            &m.config.descriptor,
+            &m.config.profile,
+            &m.config.requirements,
+            &payload,
+            None,
+        )?
+        .artifact()?;
+        res::mixed::carrier_artifact(&source, res::mixed::Language::Rpg)
+    }
     pub fn open(
         approval: &Approval,
         runtimes: &runtime::Approval,
@@ -152,4 +184,4 @@ impl Image {
     }
 }
 #[cfg(all(test, feature = "native-service-resource-rpg-image-tests"))]
-mod tests;
+pub(in crate::service::activation::binder) mod tests;

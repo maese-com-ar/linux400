@@ -26,6 +26,7 @@ struct Managers {
     interactive_log: Arc<interactive_log::Manager>,
     shutdown: Arc<AtomicBool>,
     own_services: Option<Arc<activation::binder::imports::resources::host::admission::Provisioner>>,
+    own_embedding: Option<Arc<own_services::ReviewedEmbedding>>,
 }
 mod batch;
 mod command_catalog;
@@ -497,6 +498,7 @@ pub struct Service {
     database: Option<Arc<dyn crate::data::Engine>>,
     toolchain: Option<Arc<compile::Toolchain>>,
     own_services: Option<Arc<activation::binder::imports::resources::host::admission::Provisioner>>,
+    own_embedding: Option<Arc<own_services::ReviewedEmbedding>>,
 }
 
 impl Service {
@@ -569,6 +571,7 @@ impl Service {
             database: None,
             toolchain: None,
             own_services: None,
+            own_embedding: None,
         })
     }
 
@@ -607,7 +610,7 @@ impl Service {
         mut self,
         reviewed: own_services::ReviewedServices,
     ) -> io::Result<Self> {
-        if self.own_services.is_some() {
+        if self.own_services.is_some() || self.own_embedding.is_some() {
             return Err(invalid("Reviewed provider already configured"));
         }
         let provider = reviewed.bind(&self.root)?;
@@ -615,6 +618,23 @@ impl Service {
             .ok_or_else(|| invalid("Configure own reviews before sharing service"))?;
         batch.own_services = Some(provider.clone());
         self.own_services = Some(provider);
+        Ok(self)
+    }
+
+    /// Same-thread reviewed host scope, lazily constructed only for own entries
+    /// or explicit admission. Does not initialize libcob or activate services here.
+    pub fn with_reviewed_embedding(
+        mut self,
+        embedding: own_services::ReviewedEmbedding,
+    ) -> io::Result<Self> {
+        if self.own_services.is_some() || self.own_embedding.is_some() {
+            return Err(invalid("Reviewed provider already configured"));
+        }
+        let batch = Arc::get_mut(&mut self.batch)
+            .ok_or_else(|| invalid("Configure embedding before sharing service"))?;
+        let embedding = Arc::new(embedding);
+        batch.own_embedding = Some(embedding.clone());
+        self.own_embedding = Some(embedding);
         Ok(self)
     }
 
@@ -676,6 +696,7 @@ impl Service {
                         interactive_log: self.interactive_log.clone(),
                         shutdown: cancellation.clone(),
                         own_services: self.own_services.clone(),
+                        own_embedding: self.own_embedding.clone(),
                     };
                     let catalog_lock = catalog_lock.clone();
                     let active = active.clone();
@@ -785,6 +806,7 @@ fn reap_connections(
 
 struct Session {
     own_services: Option<Arc<activation::binder::imports::resources::host::admission::Provisioner>>,
+    own_embedding: Option<Arc<own_services::ReviewedEmbedding>>,
     resource_job: Option<Arc<activation::binder::imports::resources::host::lifecycle::JobMark>>,
     job_id: String,
     context: crate::context::ExecutionContext,
@@ -819,6 +841,7 @@ impl Session {
             .try_clone()?;
         Ok(Self {
             own_services: None,
+            own_embedding: None,
             job_id: self.job_id.clone(),
             context: self.context.clone(),
             directory: self.directory.clone(),
@@ -895,6 +918,7 @@ impl Session {
         };
         let mut session = Self {
             own_services: None,
+            own_embedding: None,
             job_id,
             context,
             directory,
@@ -1522,6 +1546,7 @@ fn serve_connection(
     };
     session.toolchain = toolchain;
     session.own_services = managers.own_services;
+    session.own_embedding = managers.own_embedding;
     session.kernel_guard = kernel_guard.clone();
     session.batch = Some(managers.batch);
     session.messages = Some(managers.messages);
@@ -1807,6 +1832,17 @@ fn execute_request_inner(
         return data_queue_wait::execute(session, &request, catalog_lock, kernel_guard);
     }
     if service_program::handles(&command) {
+        let borrowed = match own_services::prepare_admission_embedding(
+            resources,
+            session,
+            &request,
+            catalog_lock,
+            kernel_guard,
+        ) {
+            Ok(provider) => provider,
+            Err(e) => return Response::status("CPF0001", e),
+        };
+        let previous = borrowed.map(|provider| session.own_services.replace(provider));
         let result = service_program::execute(
             session,
             &command,
@@ -1814,6 +1850,9 @@ fn execute_request_inner(
             catalog_lock,
             kernel_guard,
         );
+        if let Some(previous) = previous {
+            session.own_services = previous;
+        }
         return Response {
             session: Some(session.info()),
             ..match result {
