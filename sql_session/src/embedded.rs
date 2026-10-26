@@ -96,6 +96,17 @@ impl<D: Driver> Session<D> {
     }
 }
 impl<D: Driver> Embedded<'_, D> {
+    /// Dispatch through the same retained session, pruning only metadata of
+    /// already-owned cursors. No mutable session escape, replacement or cleanup.
+    pub fn execute_command<C>(&mut self, command: C) -> Result<D::Output, Failure>
+    where
+        D: crate::CommandDriver<C>,
+    {
+        self.prune();
+        let result = self.session.execute_command(command);
+        self.prune();
+        result
+    }
     /// Caller chooses the instruction and handles SQLSTATE/error/02000. Does not
     /// advance a program counter, execute RPG assignments, branches, or retry.
     pub fn step(&mut self, index: usize, frame: &mut HostFrame) -> Result<StepCompletion, Failure> {

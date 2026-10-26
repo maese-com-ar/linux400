@@ -75,9 +75,22 @@ pub fn compile(options: Options, config: Config) -> Result<PathBuf, Box<dyn std:
             return Err("Combined COBREC1 module is missing a complete inspected bridge".into());
         }
     }
+    if let Some(sql) = program.sql() {
+        let wanted = format!("{}_sql_step", sql.prefix().to_ascii_lowercase());
+        if !symbols
+            .lines()
+            .any(|s| s.split_whitespace().take(2).eq([wanted.as_str(), "T"]))
+        {
+            return Err("Combined module lacks SQL bridge".into());
+        }
+    }
     write_new(
         &out.join("MODULE_OK"),
-        b"COBREC1 native DISPLAY record module; caller context ABI1; no installation\n",
+        format!(
+            "{} native DISPLAY record module; caller context ABI{}; no installation\n",
+            program.config().version,
+            program.abi_version()
+        ),
     )?;
     Ok(out.join("module.o"))
 }

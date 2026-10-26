@@ -35,6 +35,11 @@ struct State {
     bad_type: bool,
     bad_schema: bool,
     uncertain_write: bool,
+    sql_cursors: BTreeMap<String, std::collections::VecDeque<Option<String>>>,
+    cancel_sql: bool,
+    uncertain_sql: bool,
+    bad_sql_type: bool,
+    failed_sql: bool,
 }
 fn initial() -> State {
     let rows = BTreeMap::from([
@@ -54,6 +59,11 @@ fn initial() -> State {
         bad_type: false,
         bad_schema: false,
         uncertain_write: false,
+        sql_cursors: BTreeMap::new(),
+        cancel_sql: false,
+        uncertain_sql: false,
+        bad_sql_type: false,
+        failed_sql: false,
     }
 }
 fn cells(v: &[&str]) -> Vec<Option<String>> {
@@ -236,17 +246,87 @@ impl Backend for Physical {
     }
     fn execute(&mut self, q: &wire::Query) -> Result<wire::Reply, wire::Fault> {
         let mut s = self.0.lock().unwrap();
-        assert_eq!(q.sql, "select 7");
-        s.trace.push("SQL".into());
-        Ok(wire::Reply::Rows {
-            columns: 1,
-            rows: vec![vec![Some("7".into())]],
+        if q.sql == "select 7" {
+            s.trace.push("SQL".into());
+            return Ok(wire::Reply::Rows {
+                columns: 1,
+                rows: vec![vec![Some("7".into())]],
+            });
+        }
+        let text = q
+            .sql
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_ascii_lowercase();
+        s.trace.push(format!(
+            "SQL:{}",
+            if text.starts_with("select ") {
+                "SELECT"
+            } else {
+                "UPDATE"
+            }
+        ));
+        if s.cancel_sql {
+            return Err(wire::Fault::local("57014", "synthetic SQL cancellation"));
+        }
+        if text.starts_with("select amount from ledger where ordno=") {
+            assert_eq!(q.parameters.len(), 1);
+            let id = q.parameters[0].as_deref().unwrap().parse::<i32>().unwrap();
+            let rows = s
+                .rows
+                .get(&("M1".into(), id))
+                .map(|amount| {
+                    vec![vec![if s.bad_sql_type {
+                        Some("1.005".into())
+                    } else {
+                        amount.clone()
+                    }]]
+                })
+                .unwrap_or_default();
+            return Ok(wire::Reply::Rows { columns: 1, rows });
+        }
+        assert!(
+            text.starts_with("update ledger set amount="),
+            "unrecognized synthetic SQL plan: {}",
+            q.sql
+        );
+        assert!(text.contains("where ordno="));
+        assert_eq!(q.parameters.len(), 2);
+        if s.failed_sql {
+            s.tx = Tx::Failed;
+            let mut e = wire::Fault::local("23505", "synthetic SQL constraint failure");
+            e.effect = "ServerReported".into();
+            return Err(e);
+        }
+        if let Some(value) = &q.parameters[0] {
+            l400_prtf::DecimalType::new(18, 2)
+                .unwrap()
+                .decode(value)
+                .unwrap();
+        }
+        let id = q.parameters[1].as_deref().unwrap().parse::<i32>().unwrap();
+        let key = ("M1".to_string(), id);
+        let exists = s.rows.contains_key(&key);
+        if exists {
+            s.rows.insert(key.clone(), q.parameters[0].clone());
+            s.locks.insert(key);
+        }
+        if s.uncertain_sql {
+            s.tx = Tx::Unknown;
+            return Err(wire::Fault::unknown(
+                "synthetic applied SQL with unknown receipt",
+            ));
+        }
+        Ok(wire::Reply::Command {
+            affected_rows: u64::from(exists),
         })
     }
     fn transaction(&mut self, c: wire::Control) -> Result<(), wire::Fault> {
         let mut s = self.0.lock().unwrap();
         s.trace.push(format!("{c:?}"));
         s.generation += 1;
+        s.sql_cursors.clear();
         match c {
             wire::Control::Begin => s.tx = Tx::Active,
             wire::Control::Commit => {
@@ -262,14 +342,48 @@ impl Backend for Physical {
         }
         Ok(())
     }
-    fn open(&mut self, _: &str, _: &wire::Query) -> Result<usize, wire::Fault> {
-        Err(wire::Fault::local("0A000", "No SQL cursor in this fixture"))
+    fn open(&mut self, name: &str, q: &wire::Query) -> Result<usize, wire::Fault> {
+        let mut s = self.0.lock().unwrap();
+        assert_eq!(
+            q.sql
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .to_ascii_lowercase(),
+            "select amount from ledger order by ordno desc"
+        );
+        assert!(q.parameters.is_empty());
+        s.trace.push("SQL:OPEN".into());
+        let mut rows = s
+            .rows
+            .iter()
+            .filter(|((m, _), _)| m == "M1")
+            .map(|(_, v)| v.clone())
+            .collect::<Vec<_>>();
+        rows.reverse();
+        assert!(s.sql_cursors.insert(name.into(), rows.into()).is_none());
+        Ok(1)
     }
-    fn fetch(&mut self, _: &str, _: usize, _: &wire::Bounds) -> Result<wire::Reply, wire::Fault> {
-        unreachable!()
+    fn fetch(
+        &mut self,
+        name: &str,
+        columns: usize,
+        _: &wire::Bounds,
+    ) -> Result<wire::Reply, wire::Fault> {
+        let mut s = self.0.lock().unwrap();
+        assert_eq!(columns, 1);
+        s.trace.push("SQL:FETCH".into());
+        let next = s.sql_cursors.get_mut(name).unwrap().pop_front();
+        Ok(wire::Reply::Rows {
+            columns: 1,
+            rows: next.map(|v| vec![vec![v]]).unwrap_or_default(),
+        })
     }
-    fn close(&mut self, _: &str) -> Result<(), wire::Fault> {
-        unreachable!()
+    fn close(&mut self, name: &str) -> Result<(), wire::Fault> {
+        let mut s = self.0.lock().unwrap();
+        s.trace.push("SQL:CLOSE".into());
+        assert!(s.sql_cursors.remove(name).is_some());
+        Ok(())
     }
 }
 struct Channel {
@@ -319,6 +433,16 @@ fn program(name: &str) -> Program {
         "scan" => (
             include_str!("../../../cob400_compiler/tests/record_programs/scanrec.cob"),
             include_bytes!("../../../cob400_compiler/tests/record_programs/scanrec.json")
+                .as_slice(),
+        ),
+        "scansql" => (
+            include_str!("../../../cob400_compiler/tests/record_programs/scansql.cob"),
+            include_bytes!("../../../cob400_compiler/tests/record_programs/scansql.json")
+                .as_slice(),
+        ),
+        "editsql" => (
+            include_str!("../../../cob400_compiler/tests/record_programs/editsql.cob"),
+            include_bytes!("../../../cob400_compiler/tests/record_programs/editsql.json")
                 .as_slice(),
         ),
         _ => (
@@ -558,13 +682,15 @@ fn sql_before_and_after_records_uses_the_same_retained_caller() {
 mod native {
     use super::*;
     use crate::service::activation::binder::cobol::{Runtime, RuntimeOps};
-    use l400_rpg_frontend::cobol_records::Context;
+    use l400_rpg_frontend::cobol_records::{Context, Context2};
     unsafe extern "C" {
         fn cob_is_initialized() -> i32;
         fn cob_init(argc: i32, argv: *mut *mut std::ffi::c_char);
         fn cob_tidy() -> i32;
         fn SCANREC(ctx: *const *mut Context) -> i32;
         fn EDITREC(ctx: *const *mut Context) -> i32;
+        fn SCANSQL(ctx: *const *mut Context2) -> i32;
+        fn EDITSQL(ctx: *const *mut Context2) -> i32;
     }
     fn invoke(
         p: &Program,
@@ -704,6 +830,165 @@ mod native {
         );
         assert!(state.lock().unwrap().rows.contains_key(&("M1".into(), 3)));
         assert_eq!(s.transaction_state(), TransactionState::Unknown);
+        runtime.close().unwrap();
+    }
+    #[test]
+    fn native_combined_programs_execute_sql_and_records_on_one_caller() {
+        let mut runtime = unsafe {
+            Runtime::initialize(RuntimeOps {
+                initialized: cob_is_initialized,
+                init: cob_init,
+                tidy: cob_tidy,
+            })
+        }
+        .unwrap();
+        for (name, entry) in [
+            (
+                "scansql",
+                SCANSQL as unsafe extern "C" fn(*const *mut Context2) -> i32,
+            ),
+            ("editsql", EDITSQL),
+        ] {
+            let p = program(name);
+            let (mut s, state) = session();
+            if name == "scansql" {
+                s.transaction(Transaction::Begin).unwrap();
+            }
+            let report = with_combined(&p, &mut s, |ctx| {
+                let ptr = ctx as *mut Context2;
+                unsafe { entry(&ptr) }
+            })
+            .unwrap();
+            assert!(
+                report.native.succeeded(),
+                "{name}: completion={:?}, faults={:?}, SQL={:?}, trace={:?}",
+                report.native.program_return,
+                report.native.faults,
+                report.sql,
+                state.lock().unwrap().trace
+            );
+            assert!(report.native.sql_steps >= 6);
+            assert!(report.retained_record.is_none());
+            assert!(report.sql.open_cursors.is_empty());
+            assert_eq!(s.transaction_state(), TransactionState::Idle);
+            let m = state.lock().unwrap();
+            assert!(m.cursors.is_empty());
+            assert!(m.sql_cursors.is_empty());
+            assert!(m.locks.is_empty());
+            if name == "editsql" {
+                assert_eq!(m.rows[&("M1".into(), 1)].as_deref(), Some("4.25"));
+                assert!(!m.rows.contains_key(&("M1".into(), 3)));
+                assert_eq!(m.rows, m.committed);
+                assert_eq!(m.trace.iter().filter(|s| s.as_str() == "Begin").count(), 2);
+                assert_eq!(
+                    m.trace.iter().filter(|s| s.as_str() == "Rollback").count(),
+                    1
+                );
+                assert_eq!(m.trace.iter().filter(|s| s.as_str() == "Commit").count(), 1);
+                assert!(report.native.faults.iter().any(|f| f.status == *b"43"));
+            }
+        }
+        runtime.close().unwrap();
+    }
+    #[test]
+    fn combined_sql_errors_unknown_receipts_and_abi_mismatch_are_fail_closed() {
+        let mut runtime = unsafe {
+            Runtime::initialize(RuntimeOps {
+                initialized: cob_is_initialized,
+                init: cob_init,
+                tidy: cob_tidy,
+            })
+        }
+        .unwrap();
+        for mode in ["cancel", "unknown-sql", "unknown-record", "type", "failed"] {
+            let p = program("editsql");
+            let (mut s, state) = session();
+            {
+                let mut m = state.lock().unwrap();
+                match mode {
+                    "cancel" => m.cancel_sql = true,
+                    "unknown-sql" => m.uncertain_sql = true,
+                    "unknown-record" => m.uncertain_write = true,
+                    "type" => m.bad_sql_type = true,
+                    "failed" => m.failed_sql = true,
+                    _ => unreachable!(),
+                }
+            }
+            let report = with_combined(&p, &mut s, |ctx| {
+                let ptr = ctx as *mut Context2;
+                unsafe { EDITSQL(&ptr) }
+            })
+            .unwrap();
+            assert!(!report.native.succeeded(), "{mode}");
+            assert!(report.retained_record.is_some());
+            let m = state.lock().unwrap();
+            assert_eq!(m.trace.iter().filter(|s| s.as_str() == "Begin").count(), 1);
+            assert!(
+                !m.trace
+                    .iter()
+                    .any(|s| matches!(s.as_str(), "Commit" | "Rollback"))
+            );
+            assert!(!m.locks.is_empty());
+            if mode.starts_with("unknown") {
+                assert!(!s.is_usable());
+                assert_eq!(s.transaction_state(), TransactionState::Unknown);
+                assert_eq!(report.native.program_return, Some(1));
+                assert!(report.native.faults.iter().any(|f| f.fatal));
+                if mode == "unknown-sql" {
+                    assert_eq!(
+                        m.trace
+                            .iter()
+                            .filter(|s| s.as_str() == "SQL:UPDATE")
+                            .count(),
+                        1
+                    );
+                    assert_eq!(m.rows[&("M1".into(), 1)].as_deref(), Some("5.00"));
+                } else {
+                    assert!(m.rows.contains_key(&("M1".into(), 3)));
+                }
+            } else {
+                assert_eq!(
+                    s.transaction_state(),
+                    if mode == "failed" {
+                        TransactionState::Failed
+                    } else {
+                        TransactionState::Active
+                    }
+                );
+                let last = report
+                    .sql
+                    .steps
+                    .last()
+                    .unwrap()
+                    .result
+                    .as_ref()
+                    .unwrap_err();
+                assert_eq!(
+                    last.state.unwrap().as_str(),
+                    if mode == "cancel" {
+                        "57014"
+                    } else if mode == "failed" {
+                        "23505"
+                    } else {
+                        "22000"
+                    }
+                );
+                assert_eq!(
+                    report.native.program_return,
+                    Some(if mode == "type" { 54 } else { 1 })
+                );
+            }
+        }
+        let p = program("editsql");
+        let (mut s, state) = session();
+        let mut caller = Caller::new(&p, &mut s);
+        let report = with_io(&p, &mut caller, |ctx| {
+            let ptr = (ctx as *mut Context).cast::<Context2>();
+            unsafe { EDITSQL(&ptr) }
+        });
+        assert!(!report.succeeded());
+        assert_eq!(report.steps, 0);
+        assert!(state.lock().unwrap().trace.is_empty());
         runtime.close().unwrap();
     }
 }

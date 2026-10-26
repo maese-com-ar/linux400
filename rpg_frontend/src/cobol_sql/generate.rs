@@ -3,14 +3,17 @@ use super::*;
 use crate::sql::InstructionKind;
 use std::fmt::Write;
 pub(super) const CONTEXT_HEADER: &str = include_str!("../../include/l400_cobsql_v1.h");
-pub(super) fn cobol(
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Parts {
+    pub storage: String,
+    pub paragraphs: String,
+    pub edits: Vec<(usize, usize, String)>,
+}
+pub(super) fn parts(
     p: &CobolSqlProgram,
-    tokens: &[Token],
     data: &[Block],
     sql: &[Block],
-    procedure: usize,
-    finish: usize,
-) -> Result<String, Diagnostic> {
+) -> Result<Parts, Diagnostic> {
     let prefix = &p.prefix;
     let wire = format!("{prefix}-WIRE");
     let copy = p
@@ -119,6 +122,26 @@ pub(super) fn cobol(
         };
         edits.push((b.start, b.end, text));
     }
+    Ok(Parts {
+        storage,
+        paragraphs,
+        edits,
+    })
+}
+pub(super) fn cobol(
+    p: &CobolSqlProgram,
+    tokens: &[Token],
+    _data: &[Block],
+    _sql: &[Block],
+    procedure: usize,
+    finish: usize,
+) -> Result<String, Diagnostic> {
+    let prefix = &p.prefix;
+    let Parts {
+        storage,
+        paragraphs,
+        mut edits,
+    } = p.parts.clone();
     edits.push((tokens[procedure].start,tokens[procedure+2].end,format!("{storage}\nLINKAGE SECTION.\n01 {prefix}-CONTEXT USAGE POINTER.\nPROCEDURE DIVISION USING {prefix}-CONTEXT")));
     // The original period after PROCEDURE DIVISION remains part of its replacement.
     edits.last_mut().unwrap().2.push('.');

@@ -10,9 +10,95 @@ use crate::{
 use l400_rpg_frontend::cobol_records::{Fault, Io, Outcome, Program};
 use l400_sql_session::{CommandDriver, Effect, Failure, Session, TransactionState};
 use std::collections::BTreeMap;
-pub(crate) struct Caller<'a, D> {
+/// Restricted reborrow of the existing caller; never exposes/replaces its driver.
+pub(crate) trait RecordSession {
+    fn transaction_state(&self) -> TransactionState;
+    fn is_usable(&self) -> bool;
+    fn record_command(&mut self, raw: &str) -> Result<CommandOutput, Failure>;
+    fn reject_uncertain(&mut self);
+    fn sql(&mut self, _index: usize, _bytes: &mut [u8]) -> Result<(u32, bool), Fault> {
+        Err(Fault {
+            status: *b"30",
+            fatal: true,
+            message: "No combined SQL binding".into(),
+        })
+    }
+}
+impl<D> RecordSession for Session<D>
+where
+    D: for<'c> CommandDriver<Command<'c>, Output = CommandOutput>,
+{
+    fn transaction_state(&self) -> TransactionState {
+        self.transaction_state()
+    }
+    fn is_usable(&self) -> bool {
+        self.is_usable()
+    }
+    fn record_command(&mut self, raw: &str) -> Result<CommandOutput, Failure> {
+        self.execute_command(Command {
+            name: "L400RCD",
+            raw,
+        })
+    }
+    fn reject_uncertain(&mut self) {
+        self.reject_uncertain();
+    }
+}
+impl<D> RecordSession for l400_sql_session::cobol::Binding<'_, D>
+where
+    D: for<'c> CommandDriver<Command<'c>, Output = CommandOutput>,
+{
+    fn transaction_state(&self) -> TransactionState {
+        self.transaction_state()
+    }
+    fn is_usable(&self) -> bool {
+        self.is_usable()
+    }
+    fn record_command(&mut self, raw: &str) -> Result<CommandOutput, Failure> {
+        self.execute_command(Command {
+            name: "L400RCD",
+            raw,
+        })
+    }
+    fn reject_uncertain(&mut self) {
+        self.reject_uncertain();
+    }
+    fn sql(&mut self, index: usize, bytes: &mut [u8]) -> Result<(u32, bool), Fault> {
+        let before = self.steps().len();
+        let code = self.step(index, bytes);
+        let result = self.steps().get(before);
+        let transaction = result.is_some_and(|s| {
+            matches!(
+                s.result,
+                Ok(l400_sql_session::StepCompletion::Transaction(_))
+            )
+        });
+        let failure = result.and_then(|s| s.result.as_ref().err());
+        if code > 1
+            || !self.is_usable()
+            || !matches!(
+                self.transaction_state(),
+                TransactionState::Idle | TransactionState::Active
+            )
+            || failure.is_some_and(|e| {
+                e.effect == Effect::Unknown || e.state.is_some_and(|s| s.as_str() == "57014")
+            })
+        {
+            return Err(Fault {
+                status: *b"30",
+                fatal: true,
+                message: failure
+                    .map(ToString::to_string)
+                    .or_else(|| self.local_errors().last().cloned())
+                    .unwrap_or_else(|| "Shared SQL binding unavailable; no replay".into()),
+            });
+        }
+        Ok((code, transaction))
+    }
+}
+pub(crate) struct Caller<'a, C: RecordSession + ?Sized> {
     program: &'a Program,
-    session: &'a mut Session<D>,
+    session: &'a mut C,
     opened: bool,
     validated: bool,
     update: bool,
@@ -20,11 +106,8 @@ pub(crate) struct Caller<'a, D> {
     current_key: Option<String>,
     ended: bool,
 }
-impl<'a, D> Caller<'a, D>
-where
-    D: for<'c> CommandDriver<Command<'c>, Output = CommandOutput>,
-{
-    pub fn new(program: &'a Program, session: &'a mut Session<D>) -> Self {
+impl<'a, C: RecordSession + ?Sized> Caller<'a, C> {
+    pub fn new(program: &'a Program, session: &'a mut C) -> Self {
         Self {
             program,
             session,
@@ -69,20 +152,15 @@ where
                 message: "Caller transaction unavailable/uncertain; no request".into(),
             });
         }
-        self.session
-            .execute_command(Command {
-                name: "L400RCD",
-                raw,
-            })
-            .map_err(|e| {
-                let mut fault = Self::fault(e);
-                fault.fatal |= !self.session.is_usable()
-                    || !matches!(
-                        self.session.transaction_state(),
-                        TransactionState::Idle | TransactionState::Active
-                    );
-                fault
-            })
+        self.session.record_command(raw).map_err(|e| {
+            let mut fault = Self::fault(e);
+            fault.fatal |= !self.session.is_usable()
+                || !matches!(
+                    self.session.transaction_state(),
+                    TransactionState::Idle | TransactionState::Active
+                );
+            fault
+        })
     }
     fn invalid<T>(&mut self, message: impl Into<String>) -> Result<T, Fault> {
         self.session.reject_uncertain();
@@ -93,10 +171,7 @@ where
         })
     }
 }
-impl<D> Io for Caller<'_, D>
-where
-    D: for<'c> CommandDriver<Command<'c>, Output = CommandOutput>,
-{
+impl<C: RecordSession + ?Sized> Io for Caller<'_, C> {
     fn command(
         &mut self,
         op: u32,
@@ -304,6 +379,44 @@ where
     fn reject_uncertain(&mut self) {
         self.session.reject_uncertain();
     }
+    fn sql(&mut self, index: usize, bytes: &mut [u8]) -> Result<u32, Fault> {
+        let (code, transaction) = self.session.sql(index, bytes)?;
+        if transaction {
+            self.current = false;
+            self.current_key = None;
+        }
+        Ok(code)
+    }
 }
 #[cfg(test)]
 mod tests;
+
+/// Isolated native composition; not installed program dispatch.
+pub(crate) struct CombinedReport<T> {
+    pub native: l400_rpg_frontend::cobol_records::Report<T>,
+    pub sql: l400_sql_session::cobol::Report<()>,
+    pub retained_record: Option<String>,
+}
+pub(crate) fn with_combined<D, T>(
+    program: &Program,
+    session: &mut Session<D>,
+    call: impl FnOnce(&mut l400_rpg_frontend::cobol_records::Context2) -> T,
+) -> Result<CombinedReport<T>, l400_rpg_frontend::Diagnostic>
+where
+    D: for<'c> CommandDriver<Command<'c>, Output = CommandOutput>,
+{
+    let sql = program.sql().ok_or_else(|| l400_rpg_frontend::Diagnostic {
+        line: 1,
+        column: 1,
+        message: "Combined program required before borrowing caller".into(),
+    })?;
+    let mut binding = l400_sql_session::cobol::Binding::new(sql, session);
+    let mut records = Caller::new(program, &mut binding);
+    let native = l400_rpg_frontend::cobol_records::with_io_sql(program, &mut records, call)?;
+    let retained_record = records.retained_handle().map(str::to_string);
+    Ok(CombinedReport {
+        native,
+        sql: binding.into_report(()),
+        retained_record,
+    })
+}

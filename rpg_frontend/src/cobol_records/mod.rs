@@ -11,7 +11,7 @@ use crate::{
 };
 use l400_format_bindings::{Kind, RecordBinding};
 use l400_prtf::DataType;
-pub use runtime::{Context, Fault, Io, Outcome, Report, with_io};
+pub use runtime::{Context, Context2, Fault, Io, Outcome, Report, with_io, with_io_sql};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -47,6 +47,7 @@ pub struct Program {
     entry: String,
     contract: Vec<u8>,
     length: usize,
+    sql: Option<crate::cobol_sql::CobolSqlProgram>,
 }
 fn error(s: impl Into<String>) -> Diagnostic {
     fail(Span::START, s)
@@ -62,8 +63,11 @@ fn identifier(s: &str) -> bool {
         && !s.starts_with("L400")
 }
 fn words(s: &str) -> Result<Vec<String>, Diagnostic> {
+    token_words(s, false)
+}
+fn token_words(s: &str, allow_sql: bool) -> Result<Vec<String>, Diagnostic> {
     let (tokens, blocks) = scan(s)?;
-    if !blocks.is_empty() {
+    if !allow_sql && !blocks.is_empty() {
         return Err(error(
             "EXEC SQL is outside COBREC1; caller SQL stays explicit",
         ));
@@ -97,7 +101,7 @@ impl Program {
             .map_err(|e| error(e.to_string()))?
             .len()
             > 131072
-            || config.version != "COBREC1"
+            || !matches!(config.version.as_str(), "COBREC1" | "COBRECSQL1")
         {
             return Err(error("Bounded COBREC1 configuration required"));
         }
@@ -171,8 +175,9 @@ impl Program {
         if length > 65536 {
             return Err(error("FD record exceeds 65536 bytes"));
         }
+        let combined = config.version == "COBRECSQL1";
         let (t, blocks) = scan(source)?;
-        if !blocks.is_empty() {
+        if !combined && !blocks.is_empty() {
             return Err(error("EXEC SQL is outside COBREC1"));
         }
         for tok in &t {
@@ -231,6 +236,17 @@ impl Program {
                 "COBREC1 requires PROGRAM-ID name IS INITIAL PROGRAM; no ambient retained WORKING-STORAGE",
             ));
         }
+        let sql = if combined {
+            if entry.len() > 12 {
+                return Err(error("COBRECSQL1 native entry exceeds 12 characters"));
+            }
+            Some(crate::cobol_sql::CobolSqlProgram::precompile(
+                source,
+                &format!("SQ{entry}"),
+            )?)
+        } else {
+            None
+        };
         let env = position(&t, &["ENVIRONMENT", "DIVISION", "."])?;
         let data = position(&t, &["DATA", "DIVISION", "."])?;
         let fs = position(&t, &["FILE", "SECTION", "."])?;
@@ -256,7 +272,7 @@ impl Program {
                 "Flat FD/PIC layout differs from the explicit COBREC1 record contract",
             ));
         }
-        let ws_words = words(&source[t[ws + 3].start..t[proc].start])?;
+        let ws_words = token_words(&source[t[ws + 3].start..t[proc].start], combined)?;
         let declaration = |name: &str, pic: &str| -> Result<(), Diagnostic> {
             let wanted = words(&format!("01 {name} PIC {pic}."))?;
             if ws_words
@@ -285,17 +301,41 @@ impl Program {
             (t[env].start, t[data].start, String::new()),
             (
                 t[fs].start,
-                t[ws + 3].start,
+                if combined {
+                    t[ws + 2].end
+                } else {
+                    t[ws + 3].start
+                },
                 format!("WORKING-STORAGE SECTION.\n{fd}\n"),
             ),
         ];
         let flags = std::cmp::max(1, config.nulls.len()) * 5;
+        let sql_parts = sql.as_ref().map(|s| s.compose_parts("L400-CONTEXT"));
+        let sql_storage = sql_parts.as_ref().map(|p| p.storage.as_str()).unwrap_or("");
         let generated_ws = format!(
-            "01 L400-FLAGS.\n  05 L400-FLAG PIC S9(4) SIGN TRAILING SEPARATE OCCURS {}.\n01 L400-RC BINARY-LONG UNSIGNED.\nLINKAGE SECTION.\n01 L400-CONTEXT USAGE POINTER.\nPROCEDURE DIVISION USING L400-CONTEXT.\nINITIALIZE {}\n",
+            "01 L400-FLAGS.\n  05 L400-FLAG PIC S9(4) SIGN TRAILING SEPARATE OCCURS {}.\n01 L400-RC BINARY-LONG UNSIGNED.\n{sql_storage}\nLINKAGE SECTION.\n01 L400-CONTEXT USAGE POINTER.\nPROCEDURE DIVISION USING L400-CONTEXT.\nINITIALIZE {}\n",
             flags / 5,
             config.record
         );
         edits.push((t[proc].start, t[proc + 2].end, generated_ws));
+        if let Some(mut parts) = sql_parts {
+            let sql = sql.as_ref().expect("composition");
+            let prefix = sql.prefix();
+            // Generated paragraphs return status; any bridge/binding failure must
+            // complete the SAME native context and stop without another operation.
+            let fatal = format!(
+                "\nIF {prefix}-STATUS > 1\n CALL STATIC \"l400_cobrec_{entry}_finish\" USING BY VALUE L400-CONTEXT\n BY VALUE SIZE 4 1 RETURNING L400-RC END-CALL\n GOBACK END-IF\n"
+            );
+            for (_, _, text) in &mut parts.edits {
+                if text.starts_with("PERFORM ") {
+                    text.push_str(&fatal);
+                }
+            }
+            edits.extend(parts.edits);
+            let end = position(&t, &["END", "PROGRAM"])?;
+            edits.push((t[end].start, t[end].start, parts.paragraphs));
+        }
+
         let mut n = proc + 3;
         let mut operations = 0;
         while n < t.len() {
@@ -420,6 +460,9 @@ impl Program {
         for (a, b, s) in edits.into_iter().rev() {
             generated.replace_range(a..b, &s);
         }
+        if generated.len() > 4 * 1024 * 1024 {
+            return Err(error("Combined COBOL output exceeds4MiB"));
+        }
         // Bind the complete source as well as the file layout/target; not provenance.
         let contract = serde_json::to_vec(&(&config, source)).map_err(|e| error(e.to_string()))?;
         Ok(Self {
@@ -429,6 +472,7 @@ impl Program {
             entry,
             contract,
             length,
+            sql,
         })
     }
     fn fd(c: &Config, b: &RecordBinding) -> Result<String, Diagnostic> {
@@ -453,6 +497,12 @@ impl Program {
             ));
         }
         Ok(s)
+    }
+    pub fn sql(&self) -> Option<&crate::cobol_sql::CobolSqlProgram> {
+        self.sql.as_ref()
+    }
+    pub fn abi_version(&self) -> u32 {
+        if self.sql.is_some() { 2 } else { 1 }
     }
     pub fn config(&self) -> &Config {
         &self.config

@@ -1,6 +1,6 @@
 //! Explicit free-format COBOL SQL precompilation. Native COBOL executes control
 //! flow; the existing SQL plans and Session dispatch statements individually.
-mod generate;
+pub(crate) mod generate;
 pub(crate) mod source;
 use crate::{
     Diagnostic, Number, Program, Span, Statement, Symbol, Type, Value, fail, runtime,
@@ -31,6 +31,7 @@ pub struct CobolSqlProgram {
     hosts: Vec<Host>,
     record: RecordBinding,
     state: String,
+    parts: generate::Parts,
 }
 impl CobolSqlProgram {
     pub fn precompile(source: &str, prefix: &str) -> Result<Self, Diagnostic> {
@@ -236,7 +237,9 @@ impl CobolSqlProgram {
             hosts,
             record,
             state,
+            parts: generate::Parts::default(),
         };
+        program.parts = generate::parts(&program, &data_blocks, &sql_blocks)?;
         program.generated = generate::cobol(
             &program,
             &tokens,
@@ -246,6 +249,16 @@ impl CobolSqlProgram {
             finish,
         )?;
         Ok(program)
+    }
+    pub(crate) fn compose_parts(&self, context: &str) -> generate::Parts {
+        let mut parts = self.parts.clone();
+        parts.paragraphs = parts
+            .paragraphs
+            .replace(&format!("{}-CONTEXT", self.prefix), context);
+        parts
+    }
+    pub(crate) fn prefix(&self) -> &str {
+        &self.prefix
     }
     pub fn generated_source(&self) -> &str {
         &self.generated

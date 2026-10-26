@@ -13,7 +13,7 @@ fn main() {
         ));
         std::fs::create_dir(&root).unwrap();
         let mut build = cc::Build::new();
-        for name in ["scanrec", "editrec"] {
+        for name in ["scanrec", "editrec", "scansql", "editsql"] {
             let source = PathBuf::from("../cob400_compiler/tests/record_programs")
                 .join(format!("{name}.cob"));
             let config = source.with_extension("json");

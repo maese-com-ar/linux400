@@ -112,3 +112,53 @@ fn char_records_are_exact_and_stateful_units_are_rejected() {
     assert_eq!(&flags, b"0001-");
     assert!(Program::compile(&source.replace(" is initial program", ""), c).is_err());
 }
+
+#[test]
+fn two_combined_sources_have_one_explicit_context_and_reuse_sql_plans() {
+    for (source, config) in [
+        (
+            include_str!("../../../cob400_compiler/tests/record_programs/scansql.cob"),
+            include_bytes!("../../../cob400_compiler/tests/record_programs/scansql.json")
+                .as_slice(),
+        ),
+        (
+            include_str!("../../../cob400_compiler/tests/record_programs/editsql.cob"),
+            include_bytes!("../../../cob400_compiler/tests/record_programs/editsql.json")
+                .as_slice(),
+        ),
+    ] {
+        let p = Program::compile(source, Config::decode(config).unwrap()).unwrap();
+        assert_eq!(p.abi_version(), 2);
+        assert!(p.sql().unwrap().sql_program().instructions().len() > 5);
+        let code = p.generated_source();
+        assert_eq!(
+            code.matches("PROCEDURE DIVISION USING L400-CONTEXT")
+                .count(),
+            1
+        );
+        assert_eq!(code.matches("LINKAGE SECTION").count(), 1);
+        assert!(!code.contains("EXEC SQL"));
+        assert!(code.contains("PERFORM SQ"));
+        assert!(p.c_source().contains("c->sql(c->data,index,record,len)"));
+        let mut legacy = p.config().clone();
+        legacy.version = "COBREC1".into();
+        assert!(Program::compile(source, legacy).is_err());
+    }
+}
+
+#[test]
+fn combined_declare_section_may_precede_file_status_without_overlapping_edits() {
+    let source = include_str!("../../../cob400_compiler/tests/record_programs/editsql.cob");
+    let declarations = "01 FS pic XX.\n01 ANULL pic S9(4) sign trailing separate.\n";
+    let moved = source.replace(declarations, "").replace(
+        "exec sql end declare section end-exec.",
+        &format!("exec sql end declare section end-exec.\n{declarations}"),
+    );
+    let c = Config::decode(include_bytes!(
+        "../../../cob400_compiler/tests/record_programs/editsql.json"
+    ))
+    .unwrap();
+    let p = Program::compile(&moved, c).unwrap();
+    assert_eq!(p.generated_source().matches("01 FS pic XX.").count(), 1);
+    assert!(!p.generated_source().contains("EXEC SQL"));
+}

@@ -1,3 +1,21 @@
+## D07FF — SQL y registros en un mismo cuerpo COBOL (26/10/2026)
+
+COBRECSQL1 combina SELECT/FD y EXEC SQL por el productor genérico y un contexto
+ABI2 explícito, conservando ABI1 independientes y servicios ABI2. Dos fuentes
+GnuCOBOL nuevas ejecutan cursor SQL+LF y SELECT/UPDATE+PF con NULL, FILE STATUS,
+locks y transacciones explícitas del mismo caller. No intérprete COBOL, otra
+sesión ni replay. [Contrato, evidencia y embedding](../architecture/D07FF-cobol-shared-sql-records.md).
+
+377 pruebas Rust PASS (frontend completo293, sesión completa60, runtime focalizado24),
+dos módulos CLI y diez rechazos; Clippy estricto de cuatro componentes, formato y
+compilación TUI PASS. Backend SQL/datos/locks/recibos sintéticos, lenguaje nativo
+real. El lock autónomo se alinea offline con paquetes ya fijados en el workspace.
+El siguiente gap de código es snapshot/config y descriptor autenticados, más
+entrada instalada sobre el préstamo existente; SQLPREFIX/run_v1 no admiten este
+Context2. No se ejecutó instalación, Worker/CALL, F09, motor real/Db2, ISO/full,
+ARM64/musl/XML. Reserva256MiB y base/28 piezas/.a.gz/F09 conservados, sin limpieza;
+se añade únicamente un delta fuente con restauración independiente.
+
 ## D07FE — COBOL SELECT/FD y FILE STATUS sobre el caller (26/10/2026)
 
 COBREC1 añade un productor genérico de módulos nativos: SELECT/FD validado,

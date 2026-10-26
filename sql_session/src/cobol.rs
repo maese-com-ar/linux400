@@ -43,12 +43,59 @@ pub struct Report<T> {
     /// Explicit handoff; no CLOSE/COMMIT/ROLLBACK on return or Drop.
     pub open_cursors: BTreeMap<String, Cursor>,
 }
-struct State<'a, D> {
+pub struct Binding<'a, D> {
     program: &'a CobolSqlProgram,
     binding: Embedded<'a, D>,
     steps: Vec<Step>,
     errors: Vec<String>,
     unavailable: bool,
+}
+impl<'a, D: Driver> Binding<'a, D> {
+    pub fn new(program: &'a CobolSqlProgram, session: &'a mut Session<D>) -> Self {
+        Self {
+            program,
+            binding: session.bind_program(program.sql_program()),
+            steps: vec![],
+            errors: vec![],
+            unavailable: false,
+        }
+    }
+    pub fn step(&mut self, index: usize, bytes: &mut [u8]) -> u32 {
+        if self.unavailable {
+            return 3;
+        }
+        step_buffer(self, index, bytes)
+    }
+    pub fn execute_command<C>(&mut self, command: C) -> Result<D::Output, Failure>
+    where
+        D: crate::CommandDriver<C>,
+    {
+        self.binding.execute_command(command)
+    }
+    pub fn is_usable(&self) -> bool {
+        !self.unavailable && self.binding.session.is_usable()
+    }
+    pub fn transaction_state(&self) -> crate::TransactionState {
+        self.binding.session.transaction_state()
+    }
+    pub fn reject_uncertain(&mut self) {
+        self.unavailable = true;
+        self.binding.session.reject_uncertain();
+    }
+    pub fn steps(&self) -> &[Step] {
+        &self.steps
+    }
+    pub fn local_errors(&self) -> &[String] {
+        &self.errors
+    }
+    pub fn into_report<T>(self, returned: T) -> Report<T> {
+        Report {
+            returned,
+            steps: self.steps,
+            local_errors: self.errors,
+            open_cursors: self.binding.into_cursors(),
+        }
+    }
 }
 /// Uses precisely the supplied session. No connect/commit/rollback/retry/close is
 /// added by the bridge. The callback closure invokes the compiled program's ABI.
@@ -58,30 +105,19 @@ pub fn with_cobol<D: Driver, T>(
     call: impl FnOnce(&NativeContext<'_>) -> T,
 ) -> Report<T> {
     let contract = program.contract();
-    let mut state = State {
-        program,
-        binding: session.bind_program(program.sql_program()),
-        steps: vec![],
-        errors: vec![],
-        unavailable: false,
-    };
+    let mut state = Binding::new(program, session);
     let context = NativeContext {
         raw: Context {
             abi_version: 1,
             contract: contract.as_ptr(),
             contract_length: contract.len() as u32,
-            data: (&mut state as *mut State<'_, D>).cast(),
+            data: (&mut state as *mut Binding<'_, D>).cast(),
             step: dispatch::<D>,
         },
         _borrow: PhantomData,
     };
     let returned = call(&context);
-    Report {
-        returned,
-        steps: state.steps,
-        local_errors: state.errors,
-        open_cursors: state.binding.into_cursors(),
-    }
+    state.into_report(returned)
 }
 unsafe extern "C" fn dispatch<D: Driver>(
     data: *mut c_void,
@@ -93,7 +129,7 @@ unsafe extern "C" fn dispatch<D: Driver>(
         return 3;
     }
     // SAFETY: generated bridge forwards the scoped caller-owned context unchanged.
-    let state = unsafe { &mut *data.cast::<State<'_, D>>() };
+    let state = unsafe { &mut *data.cast::<Binding<'_, D>>() };
     if state.unavailable {
         return 3;
     }
@@ -114,8 +150,13 @@ unsafe extern "C" fn dispatch<D: Driver>(
         }
     }
 }
-fn step<D: Driver>(state: &mut State<'_, D>, index: usize, record: *mut u8, length: usize) -> u32 {
-    let local = |state: &mut State<'_, D>, message: String| {
+fn step<D: Driver>(
+    state: &mut Binding<'_, D>,
+    index: usize,
+    record: *mut u8,
+    length: usize,
+) -> u32 {
+    let local = |state: &mut Binding<'_, D>, message: String| {
         state.errors.push(message);
         2
     };
@@ -128,6 +169,19 @@ fn step<D: Driver>(state: &mut State<'_, D>, index: usize, record: *mut u8, leng
     // SAFETY: foreign caller guarantees exclusive writable storage of `length`
     // bytes, valid for this call; shape is checked above before constructing view.
     let bytes = unsafe { std::slice::from_raw_parts_mut(record, length) };
+    step_buffer(state, index, bytes)
+}
+fn step_buffer<D: Driver>(state: &mut Binding<'_, D>, index: usize, bytes: &mut [u8]) -> u32 {
+    let local = |state: &mut Binding<'_, D>, message: String| {
+        state.errors.push(message);
+        2
+    };
+    if bytes.len() != state.program.record().record_len() {
+        return local(state, "Invalid COBSQL2 record span".into());
+    }
+    if index >= state.program.sql_program().instructions().len() {
+        return local(state, "Invalid COBSQL2 instruction index".into());
+    }
     let mut frame = match state.program.decode_frame(bytes) {
         Ok(f) => f,
         Err(e) => return local(state, e.to_string()),

@@ -30,6 +30,14 @@ L400_TOOLCHAIN_ARTIFACT_ONLY=1 cob400c --module \
 aporta libcob compatible y el contexto exacto. Los ejemplos SCANREC y EDITREC
 son fuentes reales distintas. Sus fixtures usan almacenamiento/locks/SQL
 sintéticos; no certifican un motor ni instalación. EXEC SQL COBSQL2 existe como
-perfil separado: combinarlo en el mismo cuerpo con COBREC1 y conectar la entrada
-instalada de estos módulos continúa pendiente. No se admite COBOL de archivos
-general, truncado OUTPUT, claves compuestas ni sustitución de NULL por un valor.
+perfil separado; COBRECSQL1 los combina en un mismo cuerpo. Conectar su entrada
+instalada continúa pendiente. No se admite COBOL de archivos general, truncado OUTPUT, claves compuestas ni sustitución de NULL por un valor.
+
+## SQL y registros en el mismo cuerpo
+
+[COBRECSQL1](../docs/architecture/D07FF-cobol-shared-sql-records.md) usa la misma
+CLI con configuración explícita `version=COBRECSQL1`. Las fuentes SCANSQL/EDITSQL
+combinan EXEC SQL y SELECT/FD sobre un único contexto ABI2 y Session prestada.
+Se ejecutaron nativamente con GnuCOBOL y backend sintético: no son un intérprete
+nuevo ni acreditan Db2/PF/LF físicos. ABI1 independientes y servicios ABI2 siguen
+separados; la instalación/entrada autenticada de este perfil aún falta.
