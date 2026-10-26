@@ -1,3 +1,23 @@
+## D07FG — constructor catalogado de Context2 COBOL (26/10/2026)
+
+CRTCBLMOD conecta RCDSRCFILE/RCDSRCMBR a COBRECSQL1, con snapshot privado de
+sesión, origen/propietario/revisión de ambos miembros y contrato completo. El
+compilador existente recibe la configuración canónica y revalida antes de
+publicar o exponer diagnósticos. El descriptor distingue Context2/ABI2 y rechaza
+el enlace como programa estático; no se convierte un hash en Approval.
+[Contrato, recorrido y frontera](../architecture/D07FG-cobol-context-construction.md).
+
+34 pruebas focalizadas PASS: ocho nuevas y 26 regresiones, incluido COBOL nativo
+real sobre SQL/datos sintéticos. Un módulo nuevo se construye/inspecciona desde
+los miembros capturados; no se invoca su cuerpo en ese ensayo. Clippy estricto,
+formato focalizado y compilación TUI PASS. Identidad real del proceso en catálogo
+privado, sin fingir otros usuarios; no calificación SignOn ni revocación multiUID.
+Falta **código** de entrada/selección instalada que preste Context2 del caller a
+libcob y preserve el retorno lógico; SQLPREFIX/run_v1 siguen ABI1. Worker/CALL,
+publicación instalada, F09, motor real/Db2, ISO/full/ARM64/musl/XML NOT_RUN. Se
+preservan reserva256MiB, base/29 piezas/.a.gz/F09 y ajenos; un único delta fuente
+nuevo con restauración independiente, sin limpieza ni instalación.
+
 ## D07FF — SQL y registros en un mismo cuerpo COBOL (26/10/2026)
 
 COBRECSQL1 combina SELECT/FD y EXEC SQL por el productor genérico y un contexto

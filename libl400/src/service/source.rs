@@ -6,6 +6,7 @@ use crate::{
     object,
 };
 pub(super) mod catalog;
+pub(crate) mod compilation;
 pub(super) mod records;
 use sha2::Digest;
 use std::{
@@ -184,6 +185,7 @@ fn validate_content(value: &str) -> Result<()> {
         Ok(())
     }
 }
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CompilationMember {
     pub name: String,
     pub reference: String,

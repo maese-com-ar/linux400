@@ -1,5 +1,5 @@
 //! Explicit authorized catalog module snapshots; no dynamic dependencies/adoption.
-mod cobol;
+pub(super) mod cobol;
 use super::{invalid, io};
 use crate::{
     auth::{L400Authority, L400Identity},

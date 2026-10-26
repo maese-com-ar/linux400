@@ -17,6 +17,7 @@ use std::{
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
+mod cobol_records;
 mod inputs;
 mod listing;
 mod modules;
@@ -330,7 +331,16 @@ impl Toolchain {
         } else {
             None
         };
-        let record_config = records::read(&fields, command)?;
+        let cobol_record_config = if matches!(command, "CRTCBLMOD" | "CRTCBLPGM") {
+            cobol_records::read(session, &fields, command, &source)?
+        } else {
+            None
+        };
+        let record_config = if cobol_record_config.is_some() {
+            None
+        } else {
+            records::read(&fields, command)?
+        };
         let report_config = prtf::read(&fields, command)?;
         let includes = inputs::read(&fields, command)?;
         let modules = modules::read(&fields, command)?;
@@ -338,6 +348,7 @@ impl Toolchain {
         let mut input_manifest = modules::manifest(&modules, source_manifest)?;
         prtf::manifest(report_config.as_ref(), &mut input_manifest)?;
         records::manifest(record_config.as_ref(), &mut input_manifest)?;
+        cobol_records::manifest(cobol_record_config.as_ref(), &mut input_manifest)?;
         if let Some(descriptor) = &rpg_descriptor {
             input_manifest
                 .as_mut()
@@ -399,7 +410,10 @@ impl Toolchain {
         let mut compile_inputs = CompileInputs::program(&source.content, &includes, &format);
         compile_inputs.sql_prefix = sql_prefix.as_deref();
         compile_inputs.report_config = report_config.as_ref().map(|s| s.bytes.as_slice());
-        compile_inputs.record_config = record_config.as_ref().map(|s| s.bytes.as_slice());
+        compile_inputs.record_config = record_config
+            .as_ref()
+            .map(|s| s.bytes.as_slice())
+            .or_else(|| cobol_record_config.as_ref().map(|s| s.bytes()));
         compile_inputs.rpg = rpg_descriptor.as_ref();
         compile_inputs.module = module_output;
         compile_inputs.module_entry = module_entry.as_deref();
@@ -435,7 +449,10 @@ impl Toolchain {
             super::command_catalog::authorize_compiled(session, command)?;
             inputs::revalidate(&fields, command, &source, &includes)?;
             prtf::revalidate(&fields, command, report_config.as_ref())?;
-            records::revalidate(&fields, command, record_config.as_ref())?;
+            if cobol_record_config.is_none() {
+                records::revalidate(&fields, command, record_config.as_ref())?;
+            }
+            cobol_records::revalidate(session, &fields, command, cobol_record_config.as_ref())?;
             *reported = locations;
         }
         if crate::cancellation::requested() {
@@ -446,7 +463,10 @@ impl Toolchain {
             modules::revalidate(&fields, command, &modules)?;
             inputs::revalidate(&fields, command, &source, &includes)?;
             prtf::revalidate(&fields, command, report_config.as_ref())?;
-            records::revalidate(&fields, command, record_config.as_ref())?;
+            if cobol_record_config.is_none() {
+                records::revalidate(&fields, command, record_config.as_ref())?;
+            }
+            cobol_records::revalidate(session, &fields, command, cobol_record_config.as_ref())?;
             super::catalog::library_authority(library, L400Authority::Change).map_err(invalid)?;
             if let Some(previous) = previous_generation {
                 let current = fs::symlink_metadata(&target)?;

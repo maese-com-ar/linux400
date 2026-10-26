@@ -88,7 +88,10 @@ impl CommandMetadata {
                 "CRTRPGPGM PGM(QGPL/INVOICE) SRCFILE(QGPL/QRPGLESRC) SRCMBR(INVOICE.RPGLE) SRCFMT(*FREE) PARMVAR(PRICE QTY) RESULTVAR(TOTAL)",
             ],
             "CRTCMOD" => &["CRTCMOD MODULE(QGPL/HELPER) SRCFILE(QGPL/QCSRC) SRCMBR(HELPER)"],
-            "CRTCBLMOD" => &["CRTCBLMOD MODULE(QGPL/HELPER) SRCFILE(QGPL/QCBLSRC) SRCMBR(HELPER)"],
+            "CRTCBLMOD" => &[
+                "CRTCBLMOD MODULE(QGPL/HELPER) SRCFILE(QGPL/QCBLSRC) SRCMBR(HELPER)",
+                "CRTCBLMOD MODULE(APP/SCANSQL) SRCFILE(APP/SRC) SRCMBR(SCANSQL) RCDSRCFILE(APP/SRC) RCDSRCMBR(SETUP) SRCFMT(*FREE)",
+            ],
             "CRTCLMOD" => &[
                 "CRTCLMOD MODULE(QGPL/HELPER) SRCFILE(QGPL/QCLSRC) SRCMBR(HELPER) ENTRY(L400CL_HELPER)",
             ],
@@ -1036,8 +1039,8 @@ const CBL_BASE_PARAMS: &[CommandParameter] = &[
         default: "*FREE",
     },
 ];
-const fn cobol_module_parameters() -> [CommandParameter; CBL_BASE_PARAMS.len() + 1] {
-    let mut result = [CBL_BASE_PARAMS[0]; CBL_BASE_PARAMS.len() + 1];
+const fn cobol_module_parameters() -> [CommandParameter; CBL_BASE_PARAMS.len() + 3] {
+    let mut result = [CBL_BASE_PARAMS[0]; CBL_BASE_PARAMS.len() + 3];
     let mut i = 0;
     while i < CBL_BASE_PARAMS.len() {
         result[i] = CBL_BASE_PARAMS[i];
@@ -1054,9 +1057,23 @@ const fn cobol_module_parameters() -> [CommandParameter; CBL_BASE_PARAMS.len() +
         values: "*NONE or explicit COBSQL2 prefix1..14; free subset, borrowed ABI1 SQL context required",
         default: "*NONE",
     };
+    result[i + 1] = CommandParameter {
+        name: "RCDSRCFILE",
+        type_: "QUAL",
+        required: false,
+        values: "authorized LIB/SRC COBRECSQL1 config; native module with caller Context2, no static program binding",
+        default: "",
+    };
+    result[i + 2] = CommandParameter {
+        name: "RCDSRCMBR",
+        type_: "NAME",
+        required: false,
+        values: "explicit COBRECSQL1 configuration member; requires RCDSRCFILE",
+        default: "",
+    };
     result
 }
-const CBLMOD_PARAMS: [CommandParameter; CBL_BASE_PARAMS.len() + 1] = cobol_module_parameters();
+const CBLMOD_PARAMS: [CommandParameter; CBL_BASE_PARAMS.len() + 3] = cobol_module_parameters();
 const fn cobol_program_parameters() -> [CommandParameter; CBL_BASE_PARAMS.len() + 4] {
     let mut result = [CBL_BASE_PARAMS[0]; CBL_BASE_PARAMS.len() + 4];
     let mut i = 0;

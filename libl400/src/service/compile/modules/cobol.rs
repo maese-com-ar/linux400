@@ -3,12 +3,25 @@ use super::{compiler, invalid, io, object};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct Descriptor {
+pub(in crate::service::compile) struct Descriptor {
     pub manifest_sha256: String,
     pub sql_prefix: Option<String>,
+    pub context2: Option<Context2>,
+}
+/// Construction claims only; never an execution/admission capability.
+#[derive(Debug, PartialEq, Eq)]
+pub(in crate::service::compile) struct Context2 {
+    pub entry: String,
+    pub contract_sha256: String,
+    pub config_sha256: String,
 }
 impl Descriptor {
-    pub(super) fn static_program_binding(&self) -> io::Result<()> {
+    pub(in crate::service::compile) fn static_program_binding(&self) -> io::Result<()> {
+        if self.context2.is_some() {
+            return Err(invalid(
+                "COBRECSQL1 module requires reviewed Context2 caller; installed binding is not implemented",
+            ));
+        }
         if self.sql_prefix.is_some() {
             return Err(invalid(
                 "COBSQL2 module requires an explicit ABI1 SQL context caller; ordinary program binding is not implemented",
@@ -44,7 +57,10 @@ fn reference(text: &str) -> bool {
                 .all(|n| object::validate_object_name(n).is_ok())
         })
 }
-pub(super) fn parse(manifest: &str, actual_size: usize) -> io::Result<Descriptor> {
+pub(in crate::service::compile) fn parse(
+    manifest: &str,
+    actual_size: usize,
+) -> io::Result<Descriptor> {
     if manifest.len() > 4096 {
         return Err(invalid("COBOL module descriptor exceeds 4096 bytes"));
     }
@@ -83,6 +99,64 @@ pub(super) fn parse(manifest: &str, actual_size: usize) -> io::Result<Descriptor
             ));
         }
     };
+    let main = take(&mut fields, "source")?;
+    let context2 = match fields.remove("module_context_profile") {
+        None => None,
+        Some("COBRECSQL1") => {
+            if sql_prefix.is_some()
+                || take(&mut fields, "module_context_abi")? != "2"
+                || !manifest.lines().any(|l| l == "module_format=*FREE")
+            {
+                return Err(invalid(
+                    "Context2 requires one explicit free COBRECSQL1 profile",
+                ));
+            }
+            let entry = take(&mut fields, "module_context_entry")?;
+            if entry.is_empty()
+                || entry.len() > 12
+                || !entry.as_bytes()[0].is_ascii_uppercase()
+                || !entry
+                    .bytes()
+                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+            {
+                return Err(invalid("Invalid Context2 native entry"));
+            }
+            for key in [
+                "module_context_program_revision",
+                "module_context_program_owner_sha256",
+                "module_context_config_source_sha256",
+                "module_context_config_revision",
+                "module_context_config_owner_sha256",
+            ] {
+                if !sha(take(&mut fields, key)?) {
+                    return Err(invalid(
+                        "Incomplete Context2 revision/ownership fingerprint",
+                    ));
+                }
+            }
+            let config = take(&mut fields, "module_context_config_source")?;
+            let file_id = take(&mut fields, "module_context_config_file_id")?;
+            if config == main
+                || !reference(config)
+                || file_id.is_empty()
+                || file_id.len() > 128
+                || !file_id.bytes().all(|b| b.is_ascii_graphic() && b != b'=')
+            {
+                return Err(invalid("Invalid Context2 configuration origin"));
+            }
+            let config_sha256 = take(&mut fields, "module_context_config_sha256")?;
+            let contract_sha256 = take(&mut fields, "module_context_contract_sha256")?;
+            if !sha(config_sha256) || !sha(contract_sha256) {
+                return Err(invalid("Invalid Context2 contract/config identity"));
+            }
+            Some(Context2 {
+                entry: entry.into(),
+                config_sha256: config_sha256.into(),
+                contract_sha256: contract_sha256.into(),
+            })
+        }
+        Some(_) => return Err(invalid("Unsupported native context profile")),
+    };
     let version = take(&mut fields, "toolchain_version")?;
     let size = number(take(&mut fields, "size")?, compiler::MAX_NATIVE_MODULE)?;
     if version.is_empty()
@@ -97,9 +171,8 @@ pub(super) fn parse(manifest: &str, actual_size: usize) -> io::Result<Descriptor
     if sql_prefix.is_some() && manifest.lines().any(|l| l == "module_format=*FIXED") {
         return Err(invalid("COBSQL2 requires free source"));
     }
-    let main = take(&mut fields, "source")?;
     let count = number(take(&mut fields, "input_count")?, 9)?;
-    if count == 0 || (sql_prefix.is_some() && count != 1) {
+    if count == 0 || ((sql_prefix.is_some() || context2.is_some()) && count != 1) {
         return Err(invalid("COBOL module requires source snapshots"));
     }
     let mut references = BTreeSet::new();
@@ -123,6 +196,7 @@ pub(super) fn parse(manifest: &str, actual_size: usize) -> io::Result<Descriptor
     Ok(Descriptor {
         manifest_sha256: crate::spool::digest(manifest.as_bytes()),
         sql_prefix,
+        context2,
     })
 }
 
