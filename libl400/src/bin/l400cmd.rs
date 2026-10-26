@@ -114,6 +114,21 @@ fn runtime_output(command: &str, response: &l400::service::Response) -> String {
     output
 }
 
+// Validate only the D04A journal envelope before presenting any successful rows.
+// Legacy output (including history) remains on its existing path unchanged.
+fn checked_runtime_output(
+    command: &str,
+    response: &l400::service::Response,
+) -> Result<String, String> {
+    if command.eq_ignore_ascii_case("L400DSPJRN") && response.succeeded() {
+        l400::journal::project_response(response)
+            .map(|lines| format!("CPF0000 Committed journal metadata\n{}", lines.join("\n")))
+            .map_err(|e| format!("Invalid journal response: {e}"))
+    } else {
+        Ok(runtime_output(command, response))
+    }
+}
+
 fn main() -> ExitCode {
     let invocation = match Invocation::from_env() {
         Ok(invocation) => invocation,
@@ -129,7 +144,14 @@ fn main() -> ExitCode {
     if let Some(mut session) = l400::service::RuntimeSession::configured() {
         return match session.command(&invocation.command, &invocation.args) {
             Ok(response) => {
-                println!("{}", runtime_output(&invocation.command, &response));
+                let output = match checked_runtime_output(&invocation.command, &response) {
+                    Ok(text) => text,
+                    Err(error) => {
+                        eprintln!("{error}");
+                        return ExitCode::from(1);
+                    }
+                };
+                println!("{output}");
                 if response.succeeded() {
                     ExitCode::SUCCESS
                 } else {
@@ -1106,6 +1128,50 @@ mod tests {
         assert_eq!(
             validate_named_args("WRKOBJ", &args, &["OBJ", "FILTER", "OBJTYPE", "LIB"]),
             Some("parametro BOGUS no valido".to_string())
+        );
+    }
+}
+
+#[cfg(test)]
+mod journal_cli_tests {
+    use super::*;
+    fn fixture() -> l400::service::Response {
+        serde_json::from_str(include_str!(
+            "../../tests/fixtures/journal-committed-page.json"
+        ))
+        .unwrap()
+    }
+    #[test]
+    fn checked_journal_cli_exposes_complete_metadata_and_snapshot_limits() {
+        let r = fixture();
+        let text = checked_runtime_output("l400dspjrn", &r).unwrap();
+        for value in [
+            "CPF0000",
+            "NEXT_FROMSEQ 21",
+            "SQL_ACTOR_ROLE: old_sql_role_not_a_person",
+            "NOT a commit watermark",
+            "not Unix identity",
+            "CURRENT_LIBRARY: LIB",
+        ] {
+            assert!(text.contains(value), "{value}");
+        }
+        assert!(!text.contains(&r.message));
+    }
+    #[test]
+    fn malformed_success_is_an_error_and_failed_responses_never_display_rows() {
+        let mut r = fixture();
+        r.tables[1].rows[0][4] = Some("30".into());
+        assert!(checked_runtime_output("L400DSPJRN", &r).is_err());
+        r.code = "CPF2204".into();
+        r.message = "Denied".into();
+        let text = checked_runtime_output("L400DSPJRN", &r).unwrap();
+        assert_eq!(text, "CPF2204 Denied");
+        assert!(!text.contains("SQL_ACTOR_ROLE"));
+        r.code = "CPF0000".into();
+        r.message = "Configuration".into();
+        assert_eq!(
+            checked_runtime_output("WRKSYSSTS", &r).unwrap(),
+            runtime_output("WRKSYSSTS", &r)
         );
     }
 }

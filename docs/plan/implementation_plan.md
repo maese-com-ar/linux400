@@ -566,6 +566,8 @@ no se renombra PostgreSQL/job como Db2 ni se entra a F09 excluido.
 - Implementar SQL interactivo y API para SQL embebido: DDL/DML, joins, constraints, parámetros, cursores y diagnósticos formales. Las autoridades son las mismas que para acceso por registro.
 - Implementar commitment control (`STRCMTCTL`, `COMMIT`, `ROLLBACK` y cierre), aislamiento, locks, conflictos/deadlocks y rollback por caída del job.
 - Implementar `*JRN`/`*JRNRCV` y administración del journal: vínculo a archivos, rotación, retención, replay y puntos de recuperación. El journal de datos no reemplaza la auditoría de seguridad.
+  D04C valida todo el lookahead y el envelope compartido CLI/consola, sin cambiar
+  autoridad ni aceptar motor/instalación; ver D04C en arquitectura.
   D04A añade observación acotada; D04B añade receivers sellados por PF y retención
   manual con nombre/ID revisados, sin purgar el origen. Objetos JRN/JRNRCV,
   vínculo activo/rotación, retención segura del origen y recovery siguen abiertos;

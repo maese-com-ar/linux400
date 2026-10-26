@@ -26,14 +26,6 @@ fn bounds(fields: &BTreeMap<String, String>) -> Result<(i64, i64)> {
     Ok((from, max))
 }
 
-fn metadata_text(row: &Row, column: &str, limit: usize) -> Result<String> {
-    row.try_get::<_, Option<String>>(column)?
-        .filter(|text| {
-            !text.is_empty() && text.len() <= limit && !text.chars().any(char::is_control)
-        })
-        .ok_or_else(|| invalid(format!("Invalid journal metadata: {column}")))
-}
-
 pub(super) fn authorize(
     tx: &mut ::postgres::Transaction<'_>,
     file: &FileDefinition,
@@ -115,99 +107,34 @@ impl Job {
             parameters.push(id);
         }
         let entries = tx.query(&query, &parameters)?;
-        let more = entries.len() > max as usize;
-        let mut last = from - 1;
-        let mut rows = Vec::new();
-        for row in entries.iter().take(max as usize) {
-            let sequence: i64 = row.try_get("sequence")?;
-            let object: i64 = row.try_get("object_id")?;
-            let rrn: i64 = row.try_get("rrn")?;
-            if sequence <= last || object != current.id || rrn <= 0 {
-                return Err(invalid("Invalid journal sequence, object or RRN"));
-            }
-            let member = metadata_text(row, "member", 63)?;
-            if name(&member)? != member {
-                return Err(invalid("Invalid journal member name"));
-            }
-            let transaction = metadata_text(row, "transaction_id", 20)?;
-            if !transaction.bytes().all(|byte| byte.is_ascii_digit()) {
-                return Err(invalid("Invalid journal transaction ID"));
-            }
-            rows.push(vec![
-                Some(sequence.to_string()),
-                Some(object.to_string()),
-                Some(current.library.clone()),
-                Some(current.name.clone()),
-                Some(member),
-                Some(rrn.to_string()),
-                Some(metadata_text(row, "operation", 6)?),
-                Some(metadata_text(row, "actor", 63)?),
-                Some(transaction),
-                Some(metadata_text(row, "recorded_utc", 40)?),
-            ]);
-            last = sequence;
-        }
-        tx.commit()?;
-        let next = if more {
-            Some(
-                last.checked_add(1)
-                    .ok_or_else(|| invalid("Journal sequence overflow"))?
-                    .to_string(),
-            )
-        } else {
-            None
-        };
-        let page = ResultTable {
-            columns: [
-                "FROMSEQ",
-                "MAXENT",
-                "COUNT",
-                "HAS_MORE",
-                "NEXT_FROMSEQ",
-                "ORDER",
-                "CONSISTENCY",
-            ]
-            .map(str::to_owned)
-            .to_vec(),
-            rows: vec![vec![
-                Some(from.to_string()),
-                Some(max.to_string()),
-                Some(rows.len().to_string()),
-                Some(if more { "YES" } else { "NO" }.into()),
-                next,
-                Some("ALLOCATION_SEQUENCE".into()),
-                Some("COMMITTED_SNAPSHOT_NOT_WATERMARK".into()),
-            ]],
-        };
-        let entries = ResultTable {
-            columns: [
-                "SEQUENCE",
-                "OBJECT_ID",
-                "CURRENT_LIBRARY",
-                "CURRENT_FILE",
-                "MEMBER",
-                "RRN",
-                "OPERATION",
-                "SQL_ACTOR_ROLE",
-                "TRANSACTION_ID",
-                "RECORDED_UTC",
-            ]
-            .map(str::to_owned)
-            .to_vec(),
-            rows,
-        };
-        let tables = vec![entries, page];
-        if serde_json::to_vec(&tables)?.len() > 512 * 1024 {
-            return Err(invalid("Journal metadata exceeds result limit"));
-        }
-        Ok(CommandOutput {
-            message: tables
-                .iter()
-                .map(ResultTable::display)
-                .collect::<Vec<_>>()
-                .join("\n"),
-            tables,
-        })
+        // The full bounded query result, including the extra pagination row,
+        // goes through one pure validator before any page is returned.
+        let observed = entries
+            .iter()
+            .map(|row| -> Result<crate::journal::ObservedEntry> {
+                Ok(crate::journal::ObservedEntry {
+                    sequence: row.try_get("sequence")?,
+                    object_id: row.try_get("object_id")?,
+                    rrn: row.try_get("rrn")?,
+                    member: row.try_get("member")?,
+                    operation: row.try_get("operation")?,
+                    actor: row.try_get("actor")?,
+                    transaction: row.try_get("transaction_id")?,
+                    recorded_utc: row.try_get("recorded_utc")?,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let page = crate::journal::Page::from_observed(
+            crate::journal::Binding {
+                object_id: current.id,
+                library: current.library,
+                file: current.name,
+            },
+            crate::journal::Bounds::new(from, max as usize)?,
+            observed,
+        )?;
+        tx.commit()?; // same read-only administrative snapshot, never the job TX
+        page.output().map_err(Error::from)
     }
 }
 

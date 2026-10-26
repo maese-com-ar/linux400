@@ -1,3 +1,20 @@
+## D04C — observación JRN validada de backend a CLI/consola (26/10/2026)
+
+El query anterior validaba sólo MAXENT y omitía la fila adicional usada para
+HAS_MORE. Reproducción unitaria FAIL antes y PASS después: ahora se valida el
+resultado completo antes de truncar. Un modelo compartido conserva las tablas
+D04A y rechaza envelopes inconsistentes en CLI/consola, con pager/F4 existentes.
+[Contrato, reproducción y frontera](architecture/D04C-journal-page-validation.md).
+
+14 pruebas focalizadas PASS, Clippy estricto, formato y build CLI PASS.
+Se conserva NEXT_FROMSEQ=última visible+1, con advertencias sobre asignación,
+commits tardíos, nombres actuales y actor SQL sin identidad Unix. Sin watermark,
+recuperación ni cambio de autoridad/TX del job. Modelo, formateador CLI y render
+se probaron con metadatos sintéticos; query PostgreSQL y main/IPC instalados no
+se ejecutaron. PTF firmado carece de algoritmo/envelope/trust metadata definidos;
+no se inventaron, y AUTL/F09 siguen intactos. Reserva256MiB,31 piezas/base/.a.gz y
+ajenos preservados; sólo un delta fuente nuevo con reconstrucción independiente.
+
 ## D13F — contenido completo del staging PTF (26/10/2026)
 
 El verificador conserva ahora nombre, destino completo, modo observado, tamaño y

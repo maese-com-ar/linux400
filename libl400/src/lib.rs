@@ -26,6 +26,7 @@ pub mod ffi;
 pub mod ffi_commands;
 mod ffi_result;
 pub mod identity;
+pub mod journal;
 pub mod lam;
 mod message_parameters;
 pub mod messaging;

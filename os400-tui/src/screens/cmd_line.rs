@@ -61,6 +61,7 @@ pub struct CommandLine {
     standalone_prompt: bool,
     retention_query: Option<String>,
     pool_query: Option<String>,
+    journal_query: Option<String>,
     output_scroll: u16,
     output_page_height: u16,
 }
@@ -91,6 +92,7 @@ impl CommandLine {
             standalone_prompt: false,
             retention_query: None,
             pool_query: None,
+            journal_query: None,
             output_scroll: 0,
             output_page_height: 10,
         }
@@ -166,6 +168,7 @@ impl CommandLine {
 
         self.retention_query = None;
         self.pool_query = None;
+        self.journal_query = None;
         self.output_scroll = 0;
         if let Err(error) = crate::cl_parser::checked_command(&cmd) {
             self.output = vec![error.to_string()];
@@ -213,7 +216,9 @@ impl CommandLine {
                             .and_then(|f| f.get("OP"))
                             .map(String::as_str)
                             == Some("*PLAN");
-                    if tokens[0].eq_ignore_ascii_case("WRKPOOL") {
+                    if tokens[0].eq_ignore_ascii_case("L400DSPJRN") {
+                        self.receive_journal(&response, &cmd);
+                    } else if tokens[0].eq_ignore_ascii_case("WRKPOOL") {
                         match super::pool_console::project(&response) {
                             Ok(lines) => {
                                 self.output = lines;
@@ -689,6 +694,21 @@ impl CommandLine {
         }
     }
 
+    /// Pure presentation of a completed response. Never starts an RPC or adopts
+    /// a job/identity; stale data is discarded on malformed/error responses.
+    fn receive_journal(&mut self, response: &l400::service::Response, query: &str) {
+        self.output_scroll = 0;
+        self.journal_query = None;
+        self.output = match l400::journal::project_response(response) {
+            Ok(lines) => {
+                self.journal_query = Some(query.into());
+                lines
+            }
+            Err(error) => vec![error.to_string()],
+        };
+        self.show_output = true;
+    }
+
     fn prompt_metadata(&self, command: &str) -> Option<l400::CommandMetadata> {
         if self.session.uses_runtime() {
             l400::cmd::runtime_command_metadata(command)
@@ -722,7 +742,9 @@ impl Screen for CommandLine {
     }
     fn contextual_help(&self) -> Vec<String> {
         let name = self.prompt_command.as_deref().unwrap_or_else(|| {
-            if self.pool_query.is_some() {
+            if self.journal_query.is_some() {
+                "L400DSPJRN"
+            } else if self.pool_query.is_some() {
                 "WRKPOOL"
             } else if self.retention_query.is_some() {
                 "L400RTNMSG"
@@ -772,6 +794,9 @@ impl Screen for CommandLine {
         );
         if self.collect_parameters {
             help.push("Enter validates compiler choices; the owner then saves/compiles once. Source fields are protected. F12 cancels without saving.".into());
+        }
+        if self.journal_query.is_some() {
+            help.push("Page Up/Down reviews the complete committed metadata page. F4 reopens this query. NEXT_FROMSEQ is an inspection aid, never a commit watermark; reauthorize and reinspect older ranges for late commits.".into());
         }
         if self.pool_query.is_some() {
             help.push("Page Up/Down reviews all logical pool fields. F4 edits parameters; use the latest REVIEW and explicit CONFIRM(*YES). Physical dispatch remains unavailable.".into());
@@ -832,7 +857,10 @@ impl Screen for CommandLine {
             return ScreenResult::none();
         }
 
-        if self.pool_query.is_some() || self.retention_query.is_some() {
+        if self.pool_query.is_some()
+            || self.retention_query.is_some()
+            || self.journal_query.is_some()
+        {
             let max_scroll = self
                 .output
                 .len()
@@ -857,6 +885,7 @@ impl Screen for CommandLine {
                         .pool_query
                         .as_ref()
                         .or(self.retention_query.as_ref())
+                        .or(self.journal_query.as_ref())
                         .unwrap()
                         .clone();
                     self.cursor_position = self.command.len();
@@ -1089,7 +1118,10 @@ impl CommandLine {
         self.output_scroll = self.output_scroll.min(max_scroll);
         frame.render_widget(
             Paragraph::new(text).style(STYLE_NORMAL).scroll((
-                if self.pool_query.is_some() || self.retention_query.is_some() {
+                if self.pool_query.is_some()
+                    || self.retention_query.is_some()
+                    || self.journal_query.is_some()
+                {
                     self.output_scroll
                 } else {
                     0
@@ -1101,9 +1133,14 @@ impl CommandLine {
     }
 
     fn render_help(&self, frame: &mut Frame, area: Rect) {
-        if self.pool_query.is_some() || self.retention_query.is_some() {
+        if self.pool_query.is_some()
+            || self.retention_query.is_some()
+            || self.journal_query.is_some()
+        {
             HelpBar::new()
-                .command(if self.pool_query.is_some() {
+                .command(if self.journal_query.is_some() {
+                    "L400DSPJRN"
+                } else if self.pool_query.is_some() {
                     "WRKPOOL"
                 } else {
                     "L400RTNMSG"
@@ -1573,5 +1610,97 @@ mod tests {
             assert_eq!(result.next, Some(ScreenId::BatchRegistry));
             assert_eq!(result.data.as_deref(), Some(command));
         }
+    }
+}
+
+#[cfg(test)]
+mod journal_view_tests {
+    use super::*;
+    fn fixture() -> l400::service::Response {
+        serde_json::from_str(include_str!(
+            "../../../libl400/tests/fixtures/journal-committed-page.json"
+        ))
+        .unwrap()
+    }
+    fn screen(root: &std::path::Path) -> CommandLine {
+        // Local UI state only. The client is never connected or executed;
+        // no SignOn, caller identity, grants or authority are claimed by a fixture.
+        CommandLine::with_session(SessionContext::with_runtime(
+            std::process::id() as u64,
+            root.join("never-connected.sock"),
+        ))
+    }
+    fn draw(s: &mut CommandLine, w: u16) -> String {
+        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, 24)).unwrap();
+        t.draw(|f| s.render(f)).unwrap();
+        t.backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|c| c.symbol())
+            .collect()
+    }
+    #[test]
+    fn journal_page_presentation_scrolls_complete_validated_data_and_keeps_query() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = screen(root.path());
+        let response = fixture();
+        let query = "L400DSPJRN FILE(LIB/PF) FROMSEQ(1) MAXENT(2)";
+        s.receive_journal(&response, query);
+        assert_eq!(s.journal_query.as_deref(), Some(query));
+        assert!(
+            s.contextual_help()
+                .iter()
+                .any(|l| l.contains("never a commit watermark"))
+        );
+        for width in [80, 132] {
+            s.output_scroll = 0;
+            let mut observed = draw(&mut s, width);
+            assert!(observed.contains("NOT a commit watermark"));
+            for _ in 0..4 {
+                s.handle_key(KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE));
+                observed.push_str(&draw(&mut s, width));
+            }
+            assert!(s.output_scroll > 0);
+            assert!(observed.contains("NEXT_FROMSEQ 21"));
+            assert!(observed.contains("old_sql_role_not_a_person"));
+            s.handle_key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE));
+            assert!(s.output_scroll < (s.output.len() - usize::from(s.output_page_height)) as u16);
+        }
+        assert!(!root.path().join("never-connected.sock").exists());
+    }
+    #[test]
+    fn journal_error_or_changed_envelope_discards_previous_page_without_fallback() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = screen(root.path());
+        let mut response = fixture();
+        s.receive_journal(&response, "L400DSPJRN FILE(LIB/PF)");
+        response.tables[1].rows[0][6] = Some("COMMIT_WATERMARK".into());
+        s.receive_journal(&response, "L400DSPJRN FILE(LIB/PF)");
+        assert!(s.journal_query.is_none());
+        assert_eq!(s.output.len(), 1);
+        assert!(!s.output[0].contains("old_sql_role"));
+        response = fixture();
+        s.receive_journal(&response, "L400DSPJRN FILE(LIB/PF)");
+        response.code = "CPF2204".into();
+        s.receive_journal(&response, "L400DSPJRN FILE(LIB/PF)");
+        assert!(s.journal_query.is_none());
+        assert_eq!(s.output.len(), 1);
+        assert!(!s.output[0].contains("old_sql_role"));
+    }
+    #[test]
+    fn journal_parameters_reopen_original_query_without_sending_a_command() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = screen(root.path());
+        let query = "L400DSPJRN FILE(LIB/PF) FROMSEQ(1) MAXENT(2)";
+        s.receive_journal(&fixture(), query);
+        s.handle_key(KeyEvent::new(KeyCode::F(4), KeyModifiers::NONE));
+        assert_eq!(s.prompt_command.as_deref(), Some("L400DSPJRN"));
+        assert!(
+            s.prompt_fields
+                .iter()
+                .any(|f| f.name == "FROMSEQ" && f.value == "1")
+        );
+        assert!(!root.path().join("never-connected.sock").exists());
     }
 }
