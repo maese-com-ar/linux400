@@ -1,3 +1,17 @@
+## D07ET — datos y contexto caller compartidos (26/10/2026)
+
+STRSQL/RUNSQL textual y PF/LF/registros/contexto de biblioteca ya están conectados
+a la misma sesión del caller y los servicios ABI3. Se conservan autoridades,
+handles y transacciones explícitas; no segunda conexión, reconexión, replay ni
+limpieza al retornar. El ciclo explícito COMMIT; BEGIN invalida cursores viejos
+sin adoptar portales ajenos. [Contrato y estado de la preliminar](architecture/D07ET-shared-data-context.md).
+
+Recorrido funcional probado con SQL/PF/LF sintéticos y componentes reales en
+proceso; backend/entrada instalada compilados, no ejecutados. Provisión del set
+revisado, Db2/SDK/términos/plataforma y aceptación instalada/ISO/ARM64/full siguen
+pendientes separados. No se declara I/O RPG persistente, DDS/ABI IBM general,
+F09 ni producto completo por esta conexión. Ver el cierre vigente en resume.
+
 ## D07EM — CLI perfil3 C/RPG/COBOL (25/10/2026)
 
 Completados check-config, compile, inspect, build-image e inspect-image para RPG

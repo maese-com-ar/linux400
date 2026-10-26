@@ -27,6 +27,36 @@ impl Server {
         self.issued
     }
 
+    pub(crate) fn check_scope(&self, scope: u64) -> Result<(), Fault> {
+        if scope == 0 || scope > self.issued {
+            Err(Fault::local("24000", "Unknown SQL scope; not sent"))
+        } else {
+            Ok(())
+        }
+    }
+    /// Observe effects of an explicit command, without issuing a new scope or
+    /// cleaning up backend resources. Names are filtered against owned portals.
+    pub(crate) fn observe_command(
+        &mut self,
+        scope: u64,
+        state: Tx,
+        live: Option<&std::collections::BTreeSet<String>>,
+    ) -> Result<Vec<String>, Fault> {
+        self.check_scope(scope)?;
+        if state == Tx::Idle {
+            self.cursors.clear();
+        }
+        if let Some(live) = live {
+            self.cursors
+                .retain(|(s, c), _| live.contains(&actual_name(*s, c)));
+        }
+        Ok(self
+            .cursors
+            .keys()
+            .filter(|(s, _)| *s == scope)
+            .map(|(_, c)| c.clone())
+            .collect())
+    }
     pub fn dispatch(&mut self, backend: &mut impl Backend, request: Request) -> Envelope {
         let mut state = Tx::Unknown;
         let mut scope = request.scope;

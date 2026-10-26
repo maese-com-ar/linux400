@@ -108,6 +108,72 @@ impl Backend for Existing<'_> {
     }
 }
 impl Job {
+    pub(crate) fn shared_data_command(
+        &mut self,
+        scope: u64,
+        command: &str,
+        raw: &str,
+        library: &str,
+    ) -> Result<crate::embedded_sql::commands::CommandReply, Fault> {
+        self.embedded.check_scope(scope)?;
+        if !crate::embedded_sql::commands::handles(command) {
+            return Err(Fault::local("0A000", "Not a shared data command; not sent"));
+        }
+        if !self.resource_health.usable() || !self.client.as_ref().is_some_and(|c| c.is_usable()) {
+            return Err(Fault::local("08003", "Shared data job ended; not sent"));
+        }
+        // No new connection/session/status scope, parser or authority bypass.
+        // Existing PF/LF/record/override grammar executes on this exact Job.
+        let result =
+            super::commands::execute(self, command, raw, library).map_err(|e| fault(e, true));
+        let state = Existing { job: self, library }.transaction_state();
+        let (transaction, cursors) = match state {
+            Ok(state)
+                if state != Tx::Unknown && self.client.as_ref().is_some_and(|c| c.is_usable()) =>
+            {
+                let live = if state == Tx::Active {
+                    // Observe portals after explicit SQL (including transaction
+                    // cycles/savepoint rollback); do not infer from SQL text.
+                    Some(
+                        self.client()
+                            .query("SELECT name FROM pg_catalog.pg_cursors", &[])
+                            .map_err(|_| {
+                                self.resource_health.poison();
+                                Fault::unknown(
+                                    "Shared command portal observation unavailable; no replay",
+                                )
+                            })?
+                            .into_iter()
+                            .map(|r| r.get::<_, String>(0))
+                            .collect(),
+                    )
+                } else {
+                    None
+                };
+                (
+                    state,
+                    self.embedded.observe_command(scope, state, live.as_ref())?,
+                )
+            }
+            _ => {
+                self.resource_health.poison();
+                return Err(Fault::unknown(
+                    "Shared command metadata unavailable; inspect effects; no retry",
+                ));
+            }
+        };
+        let usable = !matches!(&result, Err(f) if f.effect == "Unknown");
+        if !usable {
+            self.resource_health.poison();
+        }
+        Ok(crate::embedded_sql::commands::CommandReply {
+            scope,
+            transaction,
+            usable,
+            cursors,
+            result,
+        })
+    }
     pub(crate) fn embedded_exchange(&mut self, request: Request, library: &str) -> Envelope {
         let mut state = std::mem::take(&mut self.embedded);
         let reply = state.dispatch(&mut Existing { job: self, library }, request);

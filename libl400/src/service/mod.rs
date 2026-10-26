@@ -970,99 +970,106 @@ impl Session {
         }
     }
 
-    fn library_command(&mut self, command: &str, raw: &str) -> Response {
-        let result = (|| -> io::Result<()> {
-            let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
-            let allowed: &[&str] = match command {
-                "CHGCURLIB" => &["LIB", "CURLIB"],
-                "ADDLIBLE" => &["LIB", "POSITION"],
-                "CHGLIBL" => &["LIBL"],
-                _ => &["LIB"],
-            };
-            if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
-                return Err(invalid("Unsupported library parameter"));
-            }
-            let value = fields
-                .get(if command == "CHGLIBL" { "LIBL" } else { "LIB" })
-                .or_else(|| fields.get("CURLIB"))
-                .ok_or_else(|| invalid("Library parameter required"))?;
-            if fields.contains_key("LIB") && fields.contains_key("CURLIB") {
-                return Err(invalid("Duplicate current-library parameter"));
-            }
-            let libraries = if command == "CHGLIBL" {
-                value
-                    .split_whitespace()
-                    .map(str::to_ascii_uppercase)
-                    .collect::<Vec<_>>()
-            } else {
-                vec![value.to_ascii_uppercase()]
-            };
-            if libraries.is_empty()
-                || libraries.len() > 250
-                || libraries
+    fn library_context(
+        &self,
+        command: &str,
+        raw: &str,
+    ) -> io::Result<crate::context::ExecutionContext> {
+        let mut context = self.context.clone();
+        let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
+        let allowed: &[&str] = match command {
+            "CHGCURLIB" => &["LIB", "CURLIB"],
+            "ADDLIBLE" => &["LIB", "POSITION"],
+            "CHGLIBL" => &["LIBL"],
+            _ => &["LIB"],
+        };
+        if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
+            return Err(invalid("Unsupported library parameter"));
+        }
+        let value = fields
+            .get(if command == "CHGLIBL" { "LIBL" } else { "LIB" })
+            .or_else(|| fields.get("CURLIB"))
+            .ok_or_else(|| invalid("Library parameter required"))?;
+        if fields.contains_key("LIB") && fields.contains_key("CURLIB") {
+            return Err(invalid("Duplicate current-library parameter"));
+        }
+        let libraries = if command == "CHGLIBL" {
+            value
+                .split_whitespace()
+                .map(str::to_ascii_uppercase)
+                .collect::<Vec<_>>()
+        } else {
+            vec![value.to_ascii_uppercase()]
+        };
+        if libraries.is_empty()
+            || libraries.len() > 250
+            || libraries
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+                != libraries.len()
+        {
+            return Err(invalid("Invalid or duplicate library list"));
+        }
+        for library in &libraries {
+            crate::context::with_context(&self.context, || -> io::Result<()> {
+                let path = crate::object::resolve_library_path(&self.context.root, library)
+                    .map_err(io::Error::other)?;
+                if crate::object::describe_object(&path)
+                    .map_err(io::Error::other)?
+                    .objtype
+                    != "*LIB"
+                    || !crate::auth::check_authority_for_identity(
+                        &path,
+                        &self.context.identity,
+                        crate::auth::L400Authority::Use,
+                    )
+                    .map_err(io::Error::other)?
+                {
+                    return Err(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "Library unavailable",
+                    ));
+                }
+                Ok(())
+            })?;
+        }
+        let library = &libraries[0];
+        match command {
+            "CHGCURLIB" => context.current_library = library.clone(),
+            "CHGLIBL" => context.library_list = libraries,
+            "RMVLIBLE" => {
+                let position = context
+                    .library_list
                     .iter()
-                    .collect::<std::collections::BTreeSet<_>>()
-                    .len()
-                    != libraries.len()
-            {
-                return Err(invalid("Invalid or duplicate library list"));
+                    .position(|item| item == library)
+                    .ok_or_else(|| invalid("Library is not in the list"))?;
+                context.library_list.remove(position);
             }
-            for library in &libraries {
-                crate::context::with_context(&self.context, || -> io::Result<()> {
-                    let path = crate::object::resolve_library_path(&self.context.root, library)
-                        .map_err(io::Error::other)?;
-                    if crate::object::describe_object(&path)
-                        .map_err(io::Error::other)?
-                        .objtype
-                        != "*LIB"
-                        || !crate::auth::check_authority_for_identity(
-                            &path,
-                            &self.context.identity,
-                            crate::auth::L400Authority::Use,
-                        )
-                        .map_err(io::Error::other)?
-                    {
-                        return Err(io::Error::new(
-                            io::ErrorKind::PermissionDenied,
-                            "Library unavailable",
-                        ));
-                    }
-                    Ok(())
-                })?;
-            }
-            let library = &libraries[0];
-            match command {
-                "CHGCURLIB" => self.context.current_library = library.clone(),
-                "CHGLIBL" => self.context.library_list = libraries,
-                "RMVLIBLE" => {
-                    let position = self
-                        .context
-                        .library_list
-                        .iter()
-                        .position(|item| item == library)
-                        .ok_or_else(|| invalid("Library is not in the list"))?;
-                    self.context.library_list.remove(position);
+            "ADDLIBLE" => {
+                if context.library_list.contains(library) {
+                    return Err(invalid("Library is already in the list"));
                 }
-                "ADDLIBLE" => {
-                    if self.context.library_list.contains(library) {
-                        return Err(invalid("Library is already in the list"));
-                    }
-                    match fields
-                        .get("POSITION")
-                        .map(String::as_str)
-                        .unwrap_or("*FIRST")
-                    {
-                        "*FIRST" => self.context.library_list.insert(0, library.clone()),
-                        "*LAST" => self.context.library_list.push(library.clone()),
-                        _ => return Err(invalid("POSITION requires *FIRST or *LAST")),
-                    }
+                match fields
+                    .get("POSITION")
+                    .map(String::as_str)
+                    .unwrap_or("*FIRST")
+                {
+                    "*FIRST" => context.library_list.insert(0, library.clone()),
+                    "*LAST" => context.library_list.push(library.clone()),
+                    _ => return Err(invalid("POSITION requires *FIRST or *LAST")),
                 }
-                _ => unreachable!(),
             }
-            Ok(())
-        })();
-        match result {
-            Ok(()) => Response::status("CPF0000", "Library context changed"),
+            _ => unreachable!(),
+        }
+        Ok(context)
+    }
+    fn library_command(&mut self, command: &str, raw: &str) -> Response {
+        match self.library_context(command, raw) {
+            Ok(context) => {
+                self.context = context;
+                Response::status("CPF0000", "Library context changed")
+            }
             Err(error) => Response::status("CPF0001", error),
         }
     }
@@ -1814,8 +1821,19 @@ fn execute_request_inner(
     {
         return Response::status(
             "CPF0001",
-            "Active resource application accepts its CALL, metadata inspection and admission; other SQL/context/publication paths are not integrated",
+            "Active resource application accepts integrated CALL, data/context, metadata and admission routes; other publication paths are not integrated",
         );
+    }
+    if let Some(result) =
+        own_services::data_route(resources, session, &request, catalog_lock, kernel_guard)
+    {
+        return Response {
+            session: Some(session.info()),
+            ..match result {
+                Ok(r) => r,
+                Err(e) => Response::status("CPF0001", e),
+            }
+        };
     }
     if let Some(result) =
         own_services::sql_route(resources, session, &request, catalog_lock, kernel_guard)

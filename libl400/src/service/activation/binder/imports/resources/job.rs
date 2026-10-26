@@ -28,6 +28,43 @@ impl Transport for BorrowedJob<'_> {
         Ok(self.job.embedded_exchange(request.clone(), &self.library))
     }
 }
+impl crate::embedded_sql::commands::CommandTransport for BorrowedJob<'_> {
+    fn command(
+        &mut self,
+        scope: u64,
+        command: &str,
+        raw: &str,
+    ) -> Result<crate::embedded_sql::commands::CommandReply, wire::Fault> {
+        self.owner
+            .fresh()
+            .map_err(|e| wire::Fault::local("08003", e.to_string()))?;
+        if self.job.resource_binding().as_ref() != Some(&self.binding)
+            || self.job.catalog_backend() != "postgresql"
+        {
+            return Err(wire::Fault::local(
+                "08003",
+                "Shared job binding changed; not sent",
+            ));
+        }
+        let health = self
+            .job
+            .resource_health()
+            .ok_or_else(|| wire::Fault::local("08003", "Shared job health absent; not sent"))?;
+        if !health.usable() {
+            return Err(wire::Fault::local("08003", "Shared job ended; not sent"));
+        }
+        let result = self.job.shared_command(scope, command, raw, &self.library);
+        if self.job.resource_binding().as_ref() != Some(&self.binding)
+            || self.owner.fresh().is_err()
+            || !self.job.resource_health().is_some_and(|h| h.same(&health))
+        {
+            return Err(wire::Fault::unknown(
+                "Shared job association changed during command; no replay",
+            ));
+        }
+        result
+    }
+}
 pub(crate) struct JobLoan<'a> {
     owner: Owner,
     session: Option<Session<JobDriver<BorrowedJob<'a>>>>,
@@ -147,6 +184,29 @@ impl Parked {
         if !self.health.usable() {
             return Err(ActivationError::Unavailable);
         }
+        Ok(())
+    }
+    pub(in crate::service) fn change_library(
+        &mut self,
+        owner: &Owner,
+        job: &mut dyn JobSession,
+        old: &str,
+        next: &str,
+    ) -> Result<(), ActivationError> {
+        self.validate(owner, job, old)?;
+        self.with_job(owner, job, |s| {
+            if s.is_usable() && s.transaction_state() != sql::TransactionState::Unknown {
+                Ok(())
+            } else {
+                Err(ActivationError::Unavailable)
+            }
+        })?;
+        if crate::object::validate_object_name(next).is_err() || next != next.to_ascii_uppercase() {
+            return Err(ActivationError::Invalid("Canonical SQL library required"));
+        }
+        // Transport context only; existing SQL portals and pinned record handles
+        // keep their original identity. Search path is applied on next statement.
+        self.library = next.into();
         Ok(())
     }
     pub(crate) fn library_matches(&self, library: &str) -> bool {

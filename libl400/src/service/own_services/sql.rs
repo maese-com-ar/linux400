@@ -135,6 +135,7 @@ impl Job {
         let out = self.with_sql(session, |s| {
             let actual = s.driver().context_scope();
             scope = Some(actual);
+            aliases.retain(|_, c| s.owns_cursor(c));
             if s.transaction_state() == sql::TransactionState::Idle {
                 aliases.clear();
             }
@@ -247,7 +248,8 @@ pub(in crate::service) fn route(
 ) -> Option<io::Result<super::super::Response>> {
     let name = request.command.trim().to_ascii_uppercase();
     if !["RUNSQL", "STRCMTCTL", "COMMIT", "ROLLBACK"].contains(&name.as_str())
-        || !(job.shared_sql || job.bound())
+        || !(job.shared_sql || job.bound() || session.resource_job.is_some())
+        || (session.database.is_none() && !job.bound() && session.resource_job.is_none())
     {
         return None;
     }
@@ -320,9 +322,24 @@ pub(in crate::service) fn route(
         }
         let fields = crate::cl::parse_fields(&request.arguments.join(" ")).map_err(invalid)?;
         if fields.len() != 1 {
-            return Err(invalid(
-                "Shared RUNSQL requires one BIND or explicit transaction SQL",
-            ));
+            return Err(invalid("Shared RUNSQL requires one BIND or SQL parameter"));
+        }
+        if let Some(text) = fields.get("SQL") {
+            let command = text
+                .trim()
+                .trim_end_matches(';')
+                .trim()
+                .to_ascii_uppercase();
+            if !["BEGIN", "START TRANSACTION", "COMMIT", "ROLLBACK"].contains(&command.as_str()) {
+                let raw = super::super::Request {
+                    version: request.version,
+                    command: "STRSQL".into(),
+                    arguments: vec![text.clone()],
+                    structured: false,
+                };
+                return super::data::route(job, session, &raw, catalog, guard)
+                    .ok_or_else(|| invalid("Shared text adapter unavailable; no fallback"))?;
+            }
         }
         let r = if let Some(bind) = fields.get("BIND").filter(|_| request.structured) {
             wire::decode(bind).map_err(|e| invalid(e.message))?

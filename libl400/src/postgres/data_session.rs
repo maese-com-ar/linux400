@@ -35,6 +35,15 @@ impl JobSession for Job {
     ) -> Result<CommandOutput> {
         super::commands::execute(self, command, raw, library)
     }
+    fn shared_command(
+        &mut self,
+        scope: u64,
+        command: &str,
+        raw: &str,
+        library: &str,
+    ) -> std::result::Result<crate::embedded_sql::commands::CommandReply, wire::Fault> {
+        self.shared_data_command(scope, command, raw, library)
+    }
     fn manages_authority(&self, raw: &str) -> bool {
         super::commands::manages_authority(self, raw)
     }

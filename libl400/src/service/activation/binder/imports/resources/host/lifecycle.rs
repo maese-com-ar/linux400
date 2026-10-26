@@ -271,6 +271,25 @@ impl JobView<'_> {
     pub(in crate::service) fn catalog(&self) -> &Arc<RwLock<()>> {
         &self.context.host.catalog
     }
+    pub(in crate::service) fn change_context(
+        &mut self,
+        next: crate::context::ExecutionContext,
+    ) -> Result<(), Error> {
+        self.context.verify(self.session)?;
+        let job = self
+            .session
+            .database
+            .as_deref_mut()
+            .ok_or(Error::Unavailable)?;
+        self.context.sql.change_library(
+            &self.context.owner,
+            job,
+            &self.session.context.current_library,
+            &next.current_library,
+        )?;
+        self.session.context = next;
+        Ok(())
+    }
     pub(in crate::service) fn with_sql<R>(
         &mut self,
         body: impl FnOnce(

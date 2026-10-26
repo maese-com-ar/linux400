@@ -39,6 +39,7 @@ pub struct JobDriver<T> {
     scope: u64,
     state: Tx,
     usable: bool,
+    observed_cursors: Option<std::collections::BTreeSet<String>>,
 }
 /// Opaque parked wire state, never a new SQL context or a reset/reconnect API.
 /// No Clone/Deserialize and no operations while the transport is absent.
@@ -46,6 +47,7 @@ pub(crate) struct ParkedDriver {
     scope: u64,
     state: Tx,
     usable: bool,
+    observed_cursors: Option<std::collections::BTreeSet<String>>,
 }
 impl ParkedDriver {
     pub(crate) fn attach<T: Transport>(self, transport: T) -> JobDriver<T> {
@@ -54,6 +56,7 @@ impl ParkedDriver {
             scope: self.scope,
             state: self.state,
             usable: self.usable,
+            observed_cursors: self.observed_cursors,
         }
     }
 }
@@ -83,6 +86,7 @@ impl<T: Transport> JobDriver<T> {
             scope: 0,
             state: Tx::Unknown,
             usable: true,
+            observed_cursors: None,
         };
         if !matches!(d.send(Op::Status)?, Reply::Status) {
             return Err(lost("Job SQL status reply missing"));
@@ -98,6 +102,7 @@ impl<T: Transport> JobDriver<T> {
                 scope: self.scope,
                 state: self.state,
                 usable: self.usable,
+                observed_cursors: self.observed_cursors,
             },
             self.transport,
         )
@@ -138,7 +143,23 @@ impl<T: Transport> JobDriver<T> {
                 return Err(lost("Job SQL result has unavailable session"));
             }
             match e.result {
-                Ok(reply) => Ok(reply),
+                Ok(reply) => {
+                    if let Some(live) = &mut self.observed_cursors {
+                        match &r.operation {
+                            Op::Open { cursor, .. } => {
+                                live.insert(cursor.clone());
+                            }
+                            Op::Close { cursor } => {
+                                live.remove(cursor);
+                            }
+                            _ => (),
+                        }
+                        if self.state == Tx::Idle || matches!(r.operation, Op::Transaction(_)) {
+                            live.clear();
+                        }
+                    }
+                    Ok(reply)
+                }
                 Err(e) => Err(e.failure().map_err(lost)?),
             }
         })();
@@ -197,6 +218,11 @@ impl<T: Transport> Driver for JobDriver<T> {
         } else {
             sql::TransactionState::Unknown
         }
+    }
+    fn cursor_is_open(&self, name: sql::CursorName) -> bool {
+        self.observed_cursors
+            .as_ref()
+            .is_none_or(|live| live.contains(&name.to_string()))
     }
     fn placeholder(&self, n: usize, kind: HostType) -> Result<String, Failure> {
         if !(1..=256).contains(&n) {
@@ -287,5 +313,55 @@ impl<T: Transport> Driver for JobDriver<T> {
             cursor: c.to_string(),
         })?;
         self.control_reply(r)
+    }
+}
+
+impl<T: Transport> JobDriver<T> {
+    pub(crate) fn command(
+        &mut self,
+        command: &str,
+        raw: &str,
+    ) -> Result<crate::service::CommandOutput, Failure>
+    where
+        T: super::commands::CommandTransport,
+    {
+        if !self.usable || self.state == Tx::Unknown {
+            return Err(local(
+                "08003",
+                "Shared data session unavailable; no command sent",
+            ));
+        }
+        if !super::commands::handles(command) {
+            return Err(local("0A000", "Not a shared data command; no command sent"));
+        }
+        let result = (|| {
+            let ack = self
+                .transport
+                .command(self.scope, command, raw)
+                .map_err(|f| f.failure().unwrap_or_else(lost))?;
+            let live: std::collections::BTreeSet<_> = ack.cursors.iter().cloned().collect();
+            if ack.scope != self.scope
+                || live.len() != ack.cursors.len()
+                || live.len() > 64
+                || live.iter().any(|n| cursor(n).is_err())
+                || (ack.transaction == Tx::Idle && !live.is_empty())
+            {
+                return Err(lost("Shared data acknowledgement scope/cursors mismatch"));
+            }
+            self.state = ack.transaction;
+            self.usable = ack.usable && ack.transaction != Tx::Unknown;
+            self.observed_cursors = Some(live);
+            if !self.usable {
+                return Err(lost(
+                    "Shared data outcome unavailable; inspect effects; no replay",
+                ));
+            }
+            ack.result.map_err(|f| f.failure().unwrap_or_else(lost))
+        })();
+        if matches!(&result, Err(e) if e.effect == Effect::Unknown) {
+            self.usable = false;
+            self.state = Tx::Unknown;
+        }
+        result
     }
 }

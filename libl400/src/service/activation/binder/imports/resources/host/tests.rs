@@ -884,3 +884,5 @@ mod shared_channel;
 
 #[cfg(feature = "native-service-resource-cobol-image-tests")]
 mod embedding;
+
+mod shared_data;

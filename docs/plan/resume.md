@@ -1,3 +1,38 @@
+## D07ET — STRSQL/PF/LF/contexto comparten la sesión (26/10/2026)
+
+**Calificación D07ET:**117 pruebas distintas PASS (7 nuevas); Clippy estricto,
+formato focalizado y compilación estática TUI PASS. Recibos locales en
+`evidence/d07et-shared-data-context-20261026/qualification.json`.
+Sin calificación de formato global ni aceptación instalada.
+
+Conectadas las rutas reales STRSQL/RUNSQL textual, PF/LF/registros/overrides y
+bibliotecas a la facade retenida del caller. Se reutilizan el parser, catálogo,
+autoridades y Job/client existentes; no otra conexión ni STATUS. Aceptación
+explícita de estado/portales después de comandos, sin inferir transacciones del
+texto: COMMIT; BEGIN invalida handles viejos aun terminando Active. Contexto
+validado antes de cambiarse, sin reasignar archivos abiertos; incertidumbre
+sticky y rechazo de rutas desacopladas, sin replay ni limpieza SQL implícita.
+[Contrato y conciliación del camino completo](../architecture/D07ET-shared-data-context.md).
+
+El recorrido PF→LF→registro→consulta SQL→aplicación propia→COMMIT del callee se
+probó en proceso con Session/Server/host/parser reales y SQL/tablas sintéticos.
+El código PostgreSQL y la entrada instalada sólo se compilan; pg_cursors,
+locks/atomicidad reales, STRSQL interactivo, Worker/CALL/JobSession instalados,
+espera humana, F09/historia/recovery, Db2, ISO/full/ARM64/musl/XML quedan NOT_RUN.
+La regresión C/RPG-FREE1/IS INITIAL COBOL usa compiladores existentes, separada
+del puerto sintético. No se convierte el I/O RPG en memoria en PF/LF persistente.
+
+Ya hay conexiones de código para el circuito ABI3 revisado; **provisión** exige
+el set concreto de builds/revisiones del embedding y bootstrap instalado de los
+comandos/entradas. No es un flag trusted. **Desarrollo ausente/parcial** conserva
+los contratos generales fuera de los subconjuntos RPG/DDS/ILE, binding persistente
+RPG PF/LF, driver Db2 y ciclos operativos PTF/journal/recuperación del inventario.
+SDK/hash/LI-LA-notices/plataforma Db2 son insumos, no sólo pruebas faltantes.
+Instalación/aceptación siguen aparte; ninguna familia R01–R15 queda cerrada por
+este bloque. A3/E2/ABI2, reserva/base/cadena y cinco archivos F09 preservados.
+SLS/TIMI excluidos y Code for IBM i/TN5250 futuros; PR17 draft/develop, sin merge,
+deploy, tags, Actions, software, motores, credenciales o seguridad nuevos.
+
 ## D07ES — embedding y provisión residente multilenguaje (26/10/2026)
 
 Candidate/Provisioner agregan RPG y COBOL con sus aprobaciones propias, bundle,

@@ -1,3 +1,26 @@
+## Conciliación de la preliminar — D07ET,26/10/2026
+
+El estado vigente del recorrido está en [D07ET](../architecture/D07ET-shared-data-context.md),
+que incorpora D07ED–D07ES. El código de productores/CLI/imagen C/RPG-FREE1/COBOL,
+admisión revisada, residencia/host, Session única, DSPF/DSPF1 y STRSQL/PF/LF/contexto
+está conectado; no debe volver a listarse como ausente. Se probó en fixtures,
+con compilación estática de los puntos instalados. No hay aún aceptación instalada.
+
+La provisión exige el set concreto de builds/revisión del embedding y bootstrap
+revisado de comandos/entradas; un preset de fixture no los reemplaza. Siguen
+faltando desarrollo general fuera de los subconjuntos RPG/DDS/ILE y bindings
+persistentes RPG PF/LF, el driver Db2 y ciclos operativos completos PTF/journal/
+recuperación. Estos últimos no se implementan por este corte ni se atribuyen
+indiscriminadamente a F09. Pools/cgroups físicos y multiusuario también siguen
+sin aceptación; modelos y conexiones de código existentes no son hardware probado.
+SDK/hash/términos/plataforma Db2 son insumos concretos independientes. Instalación,
+STRSQL/SQL-PF-LF/pantallas reales, persistencia/reinicio e ISO/full/ARM64 requieren
+su aceptación real; el ensayo F09 sigue detenido. SLS/TIMI excluidos y Code for
+IBM i/TN5250 futuros diferidos. Ninguna familia R01–R15 está cerrada íntegramente.
+
+Las secciones fechadas a continuación son historia del desarrollo, no reapertura
+de tareas ya completadas ni una declaración de funcionalidad total.
+
 # Corte de desarrollo original después de D07DT, D05DB, D13E, D07DS, D07DR, D07DQ, D07DP, D07DO, D07DN, D07DM, D07DL, D07DK, D07DJ, D07DI, D07DH, D07DG, D07DF, D07DE, D07DD, D07DC y D05DA
 
 24/10/2026. Contraste de R01–R15/F05–F13 con los cierres D07DC/D05DA, D07DD, D07DE y D07DF; D07DG precisa el bloqueo documental DDS y D07DH la frontera ABI local. Los cierres son componentes con contrato delimitado; ninguna

@@ -7,7 +7,7 @@ use crate::service::{
 };
 use super::super::admission::Candidate;
 use super::super::super::DisplayContract;
-fn own(f: &mut Fixture) -> (Program, Arc<RwLock<()>>) {
+pub(super) fn own(f: &mut Fixture) -> (Program, Arc<RwLock<()>>) {
     let candidate = Candidate::rust("APP/LINKED".into(), "linked-id".into(), || {
         Ok(reg("LINKED", vec![], 1, false))
     })
@@ -30,7 +30,7 @@ fn own(f: &mut Fixture) -> (Program, Arc<RwLock<()>>) {
     f.session_mut(0).own_services = Some(p);
     (program, lock)
 }
-fn dispatch(
+pub(super) fn dispatch(
     job: &mut Job,
     session: &mut crate::service::Session,
     lock: &RwLock<()>,
@@ -62,7 +62,7 @@ fn dispatch(
     assert!(response.succeeded(), "{}", response.message);
     wire::decode(&response.message).unwrap()
 }
-fn query() -> wire::Query {
+pub(super) fn query() -> wire::Query {
     wire::Query {
         sql: "select n from synthetic where label=$1".into(),
         parameters: vec![None],
@@ -75,7 +75,13 @@ fn query() -> wire::Query {
         },
     }
 }
-fn call(job: &mut Job, f: &mut Fixture, p: &Program, lock: &Arc<RwLock<()>>, mode: &str) -> Reply {
+pub(super) fn call(
+    job: &mut Job,
+    f: &mut Fixture,
+    p: &Program,
+    lock: &Arc<RwLock<()>>,
+    mode: &str,
+) -> Reply {
     serde_json::from_str(
         &job.invoke(f.session_mut(0), p, &[mode.into()], lock.clone())
             .unwrap(),
@@ -230,10 +236,11 @@ fn foreign_scope_job_library_and_untyped_routes_do_not_gain_another_sql_path() {
         structured: true,
     };
     assert!(
-        own_services::sql_route(&mut job, f.session_mut(0), &request, &lock, None)
+        !own_services::sql_route(&mut job, f.session_mut(0), &request, &lock, None)
             .unwrap()
-            .is_err()
-    );
+            .unwrap()
+            .succeeded()
+    ); // This provider has no shared-command adapter: fail closed, no fallback.
     f.session_mut(0).context.current_library = "QSYS".into();
     assert!(
         job.invoke(f.session_mut(0), &p, &["0".into()], lock.clone())

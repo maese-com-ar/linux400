@@ -29,6 +29,8 @@ mod embedding;
 pub use embedding::{ReviewedEmbedding, ScopedReviews};
 mod display;
 mod sql;
+mod data;
+pub(super) use data::route as data_route;
 pub(super) use commands::command;
 pub(super) use sql::route as sql_route;
 
@@ -325,6 +327,9 @@ impl Job {
         if let Some(active) = self.active.as_mut() {
             return active.enter(session, |v| v.with_sql(body));
         }
+        if session.resource_job.is_some() {
+            return Err(Error::OwnerChanged);
+        }
         let owner = session.resource_owner()?;
         if self.sql.is_none() {
             self.sql = Some(session.borrow_resource_sql(&owner)?.park()?);
@@ -333,6 +338,33 @@ impl Job {
         let parked = self.sql.as_mut().ok_or(Error::Unavailable)?;
         parked.validate(&owner, job, &session.context.current_library)?;
         parked.with_job(&owner, job, body)
+    }
+    pub(super) fn change_context(
+        &mut self,
+        session: &mut Session,
+        next: crate::context::ExecutionContext,
+    ) -> Result<(), Error> {
+        if self.failed {
+            return Err(Error::Closed);
+        }
+        if let Some(active) = self.active.as_mut() {
+            return active.enter(session, |v| v.change_context(next));
+        }
+        if session.resource_job.is_some() {
+            return Err(Error::OwnerChanged);
+        }
+        if let Some(parked) = self.sql.as_mut() {
+            let owner = session.resource_owner()?;
+            let job = session.database.as_deref_mut().ok_or(Error::Unavailable)?;
+            parked.change_library(
+                &owner,
+                job,
+                &session.context.current_library,
+                &next.current_library,
+            )?;
+        }
+        session.context = next;
+        Ok(())
     }
     pub(super) fn display_poisoned(&self) -> bool {
         self.display_operations.is_poisoned()
@@ -462,7 +494,11 @@ pub(super) fn native_identity(session: &Session) -> io::Result<()> {
 /// Active facade must remain the sole SQL/transaction owner. Metadata-only
 /// queries and admission epochs are safe; publication may query the data engine.
 pub(super) fn allowed_while_bound(request: &super::Request) -> bool {
-    match request.command.trim().to_ascii_uppercase().as_str() {
+    let name = request.command.trim().to_ascii_uppercase();
+    if crate::embedded_sql::commands::handles(&name) || data::context_command(&name) {
+        return true;
+    }
+    match name.as_str() {
         "CALL" | "DSPSRVPGM" | "DSPPGM" | "RUNSQL" | "SESSION" | "STRCMTCTL" | "COMMIT"
         | "ROLLBACK" => true,
         "L400BNDSRV" => crate::cl::parse_fields(&request.arguments.join(" "))

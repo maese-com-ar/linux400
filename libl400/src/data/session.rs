@@ -64,6 +64,19 @@ pub(crate) trait JobSession: CatalogLookup + Send {
     fn catalog_backend(&self) -> &'static str;
     fn execute_command(&mut self, command: &str, raw: &str, library: &str)
     -> Result<CommandOutput>;
+    /// Retained-facade handoff; unsupported providers fail before dispatch.
+    fn shared_command(
+        &mut self,
+        _scope: u64,
+        _command: &str,
+        _raw: &str,
+        _library: &str,
+    ) -> std::result::Result<crate::embedded_sql::commands::CommandReply, wire::Fault> {
+        Err(wire::Fault::local(
+            "0A000",
+            "Shared data commands unsupported; not sent",
+        ))
+    }
     fn manages_authority(&self, raw: &str) -> bool;
     fn embedded_exchange(&mut self, request: wire::Request, library: &str) -> wire::Envelope;
     fn catalog_rows(&self, library: &str, filter: &str) -> Result<Vec<CatalogRow>>;

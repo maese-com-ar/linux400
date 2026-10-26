@@ -454,3 +454,78 @@ fn reported_statement_error_survives_metadata_loss_and_context_becomes_unavailab
     assert!(s.run(p.statements()[0], &mut f).is_err());
     assert_eq!(shared.borrow().1.events, ["execute"]);
 }
+
+#[test]
+fn external_portal_observation_removes_only_owned_closed_handles_and_never_adopts() {
+    let mut server = Server::default();
+    let mut mem = Mem::default();
+    let status = |scope, operation| Request {
+        version: VERSION,
+        scope,
+        operation,
+    };
+    let a = server.dispatch(&mut mem, status(0, Op::Status)).scope;
+    let b = server.dispatch(&mut mem, status(0, Op::Status)).scope;
+    server
+        .dispatch(&mut mem, status(a, Op::Transaction(Control::Begin)))
+        .result
+        .unwrap();
+    let q = Query {
+        sql: "select n from synthetic".into(),
+        parameters: vec![],
+        rows: true,
+        columns: 1,
+        bounds: Bounds {
+            columns: 1,
+            cell_bytes: 4096,
+            result_bytes: 131072,
+        },
+    };
+    for scope in [a, b] {
+        server
+            .dispatch(
+                &mut mem,
+                status(
+                    scope,
+                    Op::Open {
+                        cursor: "l400_sql_cursor_1".into(),
+                        query: q.clone(),
+                    },
+                ),
+            )
+            .result
+            .unwrap();
+    }
+    let before = mem.events.len();
+    let live = [
+        format!("l400_cobsql_{b}_1"),
+        format!("l400_cobsql_{a}_999"),
+        "unowned_portal".into(),
+    ]
+    .into_iter()
+    .collect();
+    assert!(
+        server
+            .observe_command(a, Tx::Active, Some(&live))
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        server.observe_command(b, Tx::Active, Some(&live)).unwrap(),
+        ["l400_sql_cursor_1"]
+    );
+    assert!(server.observe_command(0, Tx::Active, Some(&live)).is_err());
+    assert!(
+        server
+            .observe_command(b + 1, Tx::Active, Some(&live))
+            .is_err()
+    );
+    assert!(
+        server
+            .observe_command(b, Tx::Idle, None)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(mem.events.len(), before); // metadata only, never closes any portal
+    assert_eq!(server.issued_for_test(), b);
+}

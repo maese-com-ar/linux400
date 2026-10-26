@@ -1,4 +1,5 @@
 //! Parameterized SQL over the existing authenticated job channel. No connection setup.
+pub(crate) mod commands;
 mod driver;
 mod entry;
 mod server;

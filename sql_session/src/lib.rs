@@ -70,9 +70,20 @@ pub trait Driver {
     fn close_cursor(&mut self, _: CursorName) -> Result<(), Failure> {
         resource::unsupported()
     }
+    /// Metadata only after explicit external commands on the same physical job.
+    /// False invalidates only an already-owned alias; never closes or adopts one.
+    fn cursor_is_open(&self, _name: CursorName) -> bool {
+        true
+    }
     fn is_usable(&self) -> bool {
         true
     }
+}
+/// Explicit trusted extension for commands on the driver's existing physical
+/// session. The facade keeps ownership/health; no mutable driver escape hatch.
+pub trait CommandDriver<C>: Driver {
+    type Output;
+    fn command(&mut self, command: C) -> Result<Self::Output, Failure>;
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Completion {
@@ -166,11 +177,43 @@ impl<D: Driver> Session<D> {
         let result = self.run_inner(plan, frame);
         self.finish(result)
     }
+    /// Metadata only, including raw handles; never adopts a foreign generation.
+    pub fn owns_cursor(&self, cursor: &Cursor) -> bool {
+        Arc::ptr_eq(&cursor.owner, &self.owner)
+            && (self.cursors.contains_key(&cursor.name)
+                || self.raw_cursors.contains_key(&cursor.name))
+    }
+    /// Dispatch one explicit command through the retained driver. No reset,
+    /// replacement, reconnect, replay or transaction control on return.
+    pub fn execute_command<C>(&mut self, command: C) -> Result<D::Output, Failure>
+    where
+        D: CommandDriver<C>,
+    {
+        self.available()?;
+        let result = self.driver.command(command);
+        let result = if result.is_ok()
+            && (!self.driver.is_usable()
+                || self.driver.transaction_state() == TransactionState::Unknown)
+        {
+            Err(Failure::new(
+                None,
+                Origin::Transport,
+                Effect::Unknown,
+                "Driver did not acknowledge shared operation",
+            ))
+        } else {
+            result
+        };
+        self.finish(result)
+    }
     fn finish<T>(&mut self, result: Result<T, Failure>) -> Result<T, Failure> {
         if self.driver.transaction_state() == TransactionState::Idle {
             self.cursors.clear();
             self.raw_cursors.clear();
         }
+        self.cursors.retain(|n, _| self.driver.cursor_is_open(*n));
+        self.raw_cursors
+            .retain(|n, _| self.driver.cursor_is_open(*n));
         result.map_err(|mut e| {
             if e.effect == Effect::Unknown || !self.driver.is_usable() {
                 self.usable = false;
