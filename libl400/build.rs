@@ -1,6 +1,50 @@
 use std::path::PathBuf;
 
 fn main() {
+    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_NATIVE_COBOL_RECORD_TESTS");
+    if std::env::var_os("CARGO_FEATURE_NATIVE_COBOL_RECORD_TESTS").is_some() {
+        let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+        let root = out.join(format!(
+            "cobrec-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let mut build = cc::Build::new();
+        for name in ["scanrec", "editrec"] {
+            let source = PathBuf::from("../cob400_compiler/tests/record_programs")
+                .join(format!("{name}.cob"));
+            let config = source.with_extension("json");
+            println!("cargo:rerun-if-changed={}", source.display());
+            println!("cargo:rerun-if-changed={}", config.display());
+            let config =
+                l400_rpg_frontend::cobol_records::Config::decode(&std::fs::read(config).unwrap())
+                    .unwrap();
+            let module = l400_rpg_frontend::cobol_records::native::compile(
+                l400_rpg_frontend::native_cobol::Options {
+                    prefix: "COBREC1".into(),
+                    source,
+                    output: root.join(name),
+                    cobc: std::env::var_os("COBC").expect("existing COBC"),
+                    cc: "cc".into(),
+                    ar: "ar".into(),
+                    nm: "nm".into(),
+                },
+                config,
+            )
+            .expect("own reviewed native COBOL record fixture");
+            build.object(module);
+        }
+        build.compile("l400_cobrec_fixtures");
+        println!(
+            "cargo:rustc-link-search=native={}",
+            std::env::var("L400_COBOL_LIBDIR").expect("existing libcob")
+        );
+        println!("cargo:rustc-link-lib=dylib=cob");
+    }
+
     // Concrete own application producer: typed RPG source -> generated native
     // body, linked with the same frontend; no loader, installation or execution.
     const SOURCE: &str = "src/service/own_services/order_adjustment.rpgle";

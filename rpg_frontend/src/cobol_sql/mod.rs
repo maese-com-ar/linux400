@@ -1,7 +1,7 @@
 //! Explicit free-format COBOL SQL precompilation. Native COBOL executes control
 //! flow; the existing SQL plans and Session dispatch statements individually.
 mod generate;
-mod source;
+pub(crate) mod source;
 use crate::{
     Diagnostic, Number, Program, Span, Statement, Symbol, Type, Value, fail, runtime,
     sql::{

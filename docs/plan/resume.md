@@ -1,3 +1,22 @@
+## D07FE — COBOL SELECT/FD y FILE STATUS sobre el caller (26/10/2026)
+
+COBREC1 añade un productor genérico de módulos nativos: SELECT/FD validado,
+OPEN INPUT/I-O, READ secuencial/por clave, WRITE/REWRITE y CLOSE. Usa PF/LF,
+miembro, locks y transacción de la sesión prestada; no otra conexión ni replay.
+CHAR/DECIMAL y NULL explícito tienen validación y copy-out atómico. Dos programas
+propios distintos se compilaron y ejecutaron realmente con GnuCOBOL3.2.
+[Contrato, retorno INITIAL y límites](../architecture/D07FE-cobol-caller-records.md).
+
+312 pruebas Rust seleccionadas PASS: frontend completo290 y runtime focalizado22.
+CLI: dos módulos enlazados/inspeccionados y nueve rechazos; Clippy estricto,
+formato focalizado y compilación TUI PASS. SQL/almacenamiento/locks sintéticos,
+no aceptación de motor. Se corrigió el retorno borrado por INITIAL mediante
+confirmación explícita, sin tocar GnuCOBOL/host. Faltan composición COBREC1+COBSQL2,
+entrada/contexto y despacho instalados de este perfil, y lenguaje/tipos fuera del
+subconjunto. Runtime instalado, F09, Db2, ISO/full/ARM64/musl/XML siguen NOT_RUN.
+Se mantienen reserva256MiB, base/27 piezas y .a comprimida; sólo se añade un delta
+fuente con restauración independiente. No limpieza, instalación, merge ni Actions.
+
 ## D07FD — claves nullable del perfil RPG (26/10/2026)
 
 CHAIN/SETLL/READE transmiten NULL explícito desde indicadores del DS, conservando

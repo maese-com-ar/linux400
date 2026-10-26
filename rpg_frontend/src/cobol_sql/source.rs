@@ -3,19 +3,19 @@ use crate::{
     sql::scan::{self, Raw},
 };
 #[derive(Debug, Clone)]
-pub(super) struct Token {
+pub(crate) struct Token {
     pub word: String,
     pub start: usize,
     pub end: usize,
     pub at: Span,
 }
 #[derive(Debug, Clone)]
-pub(super) struct Block {
+pub(crate) struct Block {
     pub start: usize,
     pub end: usize,
     pub raw: Raw,
 }
-pub(super) fn scan(source: &str) -> Result<(Vec<Token>, Vec<Block>), Diagnostic> {
+pub(crate) fn scan(source: &str) -> Result<(Vec<Token>, Vec<Block>), Diagnostic> {
     if source.len() > 65536 {
         return Err(fail(Span::START, "COBOL SQL source exceeds 65536 bytes"));
     }
@@ -125,7 +125,7 @@ pub(super) fn scan(source: &str) -> Result<(Vec<Token>, Vec<Block>), Diagnostic>
     }
     Ok((tokens, blocks))
 }
-pub(super) fn sequence(tokens: &[Token], words: &[&str]) -> Option<usize> {
+pub(crate) fn sequence(tokens: &[Token], words: &[&str]) -> Option<usize> {
     tokens
         .windows(words.len())
         .position(|ts| ts.iter().zip(words).all(|(t, w)| t.word == *w))

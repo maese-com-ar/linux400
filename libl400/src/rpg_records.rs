@@ -244,7 +244,7 @@ impl<'a, C: Commands + ?Sized> CallerRecords<'a, C> {
         Ok(())
     }
 }
-fn status(out: &CommandOutput) -> Result<&str, Diagnostic> {
+pub(crate) fn status(out: &CommandOutput) -> Result<&str, Diagnostic> {
     let t = out
         .tables
         .first()
@@ -256,7 +256,7 @@ fn status(out: &CommandOutput) -> Result<&str, Diagnostic> {
         .as_deref()
         .ok_or_else(|| invalid("Record STATUS cannot be NULL"))
 }
-fn open_envelope(out: &CommandOutput) -> bool {
+pub(crate) fn open_envelope(out: &CommandOutput) -> bool {
     matches!(status(out), Ok("00"))
         && out.tables.len() == 3
         && out.tables[1].columns == ["OBJECT_ID", "LIBRARY", "FILE", "MEMBER", "MODE"]
@@ -274,6 +274,28 @@ fn open_envelope(out: &CommandOutput) -> bool {
             .all(|r| r.len() == 10 && r.iter().all(Option::is_some))
 }
 fn check_open(out: &CommandOutput, file: &File) -> Result<(), Diagnostic> {
+    check_record_layout(
+        out,
+        file.binding().record().binding(),
+        &file.binding().keys(),
+        &file
+            .binding()
+            .record()
+            .null_indicators()
+            .keys()
+            .map(String::as_str)
+            .collect(),
+        file.update(),
+    )
+}
+/// Shared detailed L400RCD schema validation, independent of source language.
+pub(crate) fn check_record_layout(
+    out: &CommandOutput,
+    binding: &l400_format_bindings::RecordBinding,
+    expected_keys: &[&str],
+    nulls: &BTreeSet<&str>,
+    update: bool,
+) -> Result<(), Diagnostic> {
     if status(out)? != "00" || out.tables.len() != 3 {
         return Err(invalid("Detailed record OPEN acknowledgement required"));
     }
@@ -290,7 +312,7 @@ fn check_open(out: &CommandOutput, file: &File) -> Result<(), Diagnostic> {
             .as_deref()
             .and_then(|v| v.parse::<i64>().ok())
             .is_none_or(|v| v <= 0)
-        || r[4].as_deref() != Some(if file.update() { "*UPDATE" } else { "*INPUT" })
+        || r[4].as_deref() != Some(if update { "*UPDATE" } else { "*INPUT" })
     {
         return Err(invalid("Bound cursor identity/mode differs"));
     }
@@ -308,7 +330,6 @@ fn check_open(out: &CommandOutput, file: &File) -> Result<(), Diagnostic> {
     {
         return Err(invalid("Record field metadata columns differ"));
     }
-    let binding = file.binding().record().binding();
     if t.rows.len() != binding.fields().len() {
         return Err(invalid("Record field count differs from RPG DS"));
     }
@@ -324,11 +345,7 @@ fn check_open(out: &CommandOutput, file: &File) -> Result<(), Diagnostic> {
             .iter()
             .find(|f| f.name() == get(2))
             .ok_or_else(|| invalid("Record field absent from RPG binding"))?;
-        let nullable = file
-            .binding()
-            .record()
-            .null_indicators()
-            .contains_key(get(2));
+        let nullable = nulls.contains(get(2));
         if !seen.insert(get(2)) || get(6) != if nullable { "*YES" } else { "*NO" } {
             return Err(invalid(
                 "Duplicate field or nullable metadata differs from the explicit RPG binding",
@@ -357,7 +374,7 @@ fn check_open(out: &CommandOutput, file: &File) -> Result<(), Diagnostic> {
         }
     }
     if keys.keys().copied().ne(1..=keys.len())
-        || keys.values().copied().collect::<Vec<_>>() != file.binding().keys()
+        || keys.values().copied().collect::<Vec<_>>() != expected_keys
     {
         return Err(invalid("Persistent key differs from RPG binding"));
     }

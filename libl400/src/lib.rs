@@ -135,3 +135,6 @@ pub(crate) mod rpg_records;
 
 /// Generic native RPG record program runtime, inherited caller only.
 pub mod rpg_program;
+
+/// Native COBREC1 caller-owned record module adapter.
+pub(crate) mod cobol_records;

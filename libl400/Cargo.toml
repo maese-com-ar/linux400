@@ -8,6 +8,8 @@ build = "build.rs"
 crate-type = ["staticlib", "rlib"]
 
 [features]
+# Own GnuCOBOL SELECT/FD modules over an explicitly borrowed synthetic caller.
+native-cobol-record-tests = []
 # Two own generic DCL-F/SETLL producers; finite synthetic storage only.
 native-rpg-record-program-tests = []
 default = []

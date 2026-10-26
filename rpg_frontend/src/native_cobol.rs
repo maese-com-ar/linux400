@@ -21,7 +21,7 @@ pub struct Options {
     pub ar: OsString,
     pub nm: OsString,
 }
-fn write_new(path: &Path, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
+pub(crate) fn write_new(path: &Path, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -30,7 +30,7 @@ fn write_new(path: &Path, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
     file.write_all(bytes.as_ref())?;
     file.sync_all()
 }
-fn read_bounded(path: &Path, maximum: usize) -> std::io::Result<Vec<u8>> {
+pub(crate) fn read_bounded(path: &Path, maximum: usize) -> std::io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     File::open(path)?
         .take(maximum as u64 + 1)
@@ -42,7 +42,7 @@ fn read_bounded(path: &Path, maximum: usize) -> std::io::Result<Vec<u8>> {
     }
     Ok(bytes)
 }
-fn tool(
+pub(crate) fn tool(
     command: &mut Command,
     output: &Path,
     name: &str,
@@ -76,7 +76,7 @@ fn tool(
     }
     Ok(())
 }
-fn inspect_object(
+pub(crate) fn inspect_object(
     output: &Path,
     name: &str,
     entry: &str,

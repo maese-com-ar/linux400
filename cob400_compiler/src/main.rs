@@ -1,6 +1,7 @@
 //! GnuCOBOL frontend integration. Standalone uses the caller; service owns its peer worker.
 use clap::{Parser, ValueEnum};
 use l400::compiler::{self, NativeArtifact};
+use std::io::Read;
 use std::{
     os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
@@ -18,7 +19,7 @@ struct Args {
     #[arg(short, long)]
     input: PathBuf,
     /// Local static service package; generated state/frame shims, no execution.
-    #[arg(long,requires="service_config",conflicts_with_all=["module","sql_prefix","prtf_config","link"])]
+    #[arg(long,requires="service_config",conflicts_with_all=["module","sql_prefix","prtf_config","record_config","link"])]
     srvpgm: bool,
     #[arg(long, requires = "srvpgm")]
     service_config: Option<PathBuf>,
@@ -34,8 +35,11 @@ struct Args {
     #[arg(long)]
     sql_prefix: Option<String>,
     /// PRTFPGM1 artifact-only report configuration; free COBOL function entry.
-    #[arg(long, conflicts_with_all = ["sql_prefix", "module", "include", "link"])]
+    #[arg(long, conflicts_with_all = ["sql_prefix", "record_config", "module", "include", "link"])]
     prtf_config: Option<PathBuf>,
+    /// COBREC1 SELECT/FD native module; explicit caller-owned PF/LF context.
+    #[arg(long, requires="module", conflicts_with_all=["sql_prefix","prtf_config","srvpgm","include","link"])]
+    record_config: Option<PathBuf>,
     /// Additional COBOL sources or native object files to link.
     #[arg(long)]
     link: Vec<PathBuf>,
@@ -141,7 +145,30 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
-    if let Some(config) = &args.prtf_config {
+    if let Some(config) = &args.record_config {
+        if !matches!(args.source_format, Format::Free) || !compiler::artifact_only_requested() {
+            return Err("COBREC1 requires free source, --module and artifact-only mode; caller owns context and libcob".into());
+        }
+        let mut bytes = Vec::new();
+        std::io::Read::take(std::fs::File::open(config)?, 131073).read_to_end(&mut bytes)?;
+        if bytes.len() > 131072 {
+            return Err("COBREC1 configuration exceeds 128KiB".into());
+        }
+        let config = l400_rpg_frontend::cobol_records::Config::decode(&bytes)?;
+        let output = l400_rpg_frontend::cobol_records::native::compile(
+            l400_rpg_frontend::native_cobol::Options {
+                prefix: "COBREC1".into(),
+                source: input.clone(),
+                output: temporary.path().join("records"),
+                cobc: std::env::var_os("L400_COBOL_COMPILER").unwrap_or_else(|| "cobc".into()),
+                cc: std::env::var_os("CC").unwrap_or_else(|| "cc".into()),
+                ar: std::env::var_os("AR").unwrap_or_else(|| "ar".into()),
+                nm: std::env::var_os("NM").unwrap_or_else(|| "nm".into()),
+            },
+            config,
+        )?;
+        std::fs::rename(output, &executable)?;
+    } else if let Some(config) = &args.prtf_config {
         if !matches!(args.source_format, Format::Free) || !compiler::artifact_only_requested() {
             return Err("PRTFPGM1 requires free COBOL and artifact-only mode".into());
         }
