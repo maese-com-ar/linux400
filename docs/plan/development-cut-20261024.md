@@ -1,4 +1,22 @@
-## Conciliación de la preliminar — D07ET,26/10/2026
+## Conciliación vigente — regresión integrada,26/10/2026
+
+La [matriz integrada](preliminary-integrated-regression-20261026.md) contrasta
+D07ET–D07FG/D13F/D04C y 944 pruebas Rust+12 controles CLI de este corte. El candidato
+concreto C/RPG/COBOL y los perfiles de datos RPG/COBOL se ejecutan nativamente en
+aislamiento; motor SQL/locks/datos y eventos siguen sintéticos. Adaptadores PF/LF
+RPG finitos, productores genéricos y Context2 COBOL constructor/snapshot/descriptor
+ya existen. Sigue **sin código** la entrada/selección instalada del perfil COBOL
+combinado sobre Context2, libcob y el retorno lógico. Host/transporte/SQL compartidos
+generales ya están conectados; su aceptación instalada sigue pendiente.
+
+Continúan parciales DDS condicionado, lenguaje/ABI generales, AUTL, operación de
+registro17/sidecars, pools físicos, retención/log operacional, journal/recuperación
+y PTF firmado/aplicar/revertir. SDK/driver Db2 y plataforma son dependencias separadas;
+F09 permanece detenido. SLS/TIMI excluidos, Code for IBM i/TN5250 futuros.
+Las conciliaciones anteriores son históricas: no deben usarse para volver a
+declarar inexistentes interfaces cerradas después de su fecha.
+
+## Conciliación histórica de la preliminar — D07ET,26/10/2026
 
 El estado vigente del recorrido está en [D07ET](../architecture/D07ET-shared-data-context.md),
 que incorpora D07ED–D07ES. El código de productores/CLI/imagen C/RPG-FREE1/COBOL,

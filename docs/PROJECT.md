@@ -1,3 +1,15 @@
+## Regresión integrada de la preliminar — 26/10/2026
+
+**944 pruebas Rust y 12 controles CLI PASS** sobre el código acumulado hasta
+8ce10de5779a7d7bf5bb2b8798d94c3da4989f37, con un ajuste offline de lock DDS.
+[Matriz conciliada y reproducción](plan/preliminary-integrated-regression-20261026.md).
+Ejecución nativa real de imágenes/cuerpos propios C/RPG/COBOL y libcob; datos,
+SQL y locks sintéticos. No es aceptación instalada, ISO/full/ARM64/musl ni XML.
+La matriz distingue entrada Context2 COBOL aún ausente de conexiones de host/
+transporte ya escritas, y separa SDK/driver Db2, desarrollos generales y pruebas
+externas. F09 intacto y no ejecutado; sin nuevas capacidades, instalación, cambios
+de host, formato global, merge ni Actions. Reserva ycadena de recuperación intactas.
+
 ## D04C — observación JRN validada de backend a CLI/consola (26/10/2026)
 
 El query anterior validaba sólo MAXENT y omitía la fila adicional usada para

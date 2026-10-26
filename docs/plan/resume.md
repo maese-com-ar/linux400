@@ -1,3 +1,22 @@
+## Regresión integrada de la preliminar — 26/10/2026
+
+Sobre 8ce10de5779a7d7bf5bb2b8798d94c3da4989f37: **944 pruebas Rust y 12 controles
+CLI PASS**, suites completas de 11 componentes y biblioteca verificadora PTF,
+159 casos seleccionados del core nativo combinado y 10 de clientes CLI/TUI.
+[Matriz funcional, comandos, código faltante y límites](preliminary-integrated-regression-20261026.md).
+Imágenes C/RPG/COBOL y cuerpos de registros se ejecutaron realmente con los
+compiladores existentes; SQL/almacenamiento/locks siguen sintéticos. La única
+corrección al código acumulado fue alinear offline el lock autónomo DDS con
+versiones/checksums ya fijados en el lock raíz; repetición locked y Clippy PASS.
+No hubo fallos finales, tests ignorados ni calificación global/instalada.
+
+Sigue faltando código de entrada/selección Context2 COBOL combinado; no confundir
+con productor/snapshot/descriptor ya implementados. Db2 real/SDK/plataforma,
+desarrollos generales DDS/AUTL/recursos físicos/PTF/journal y aceptación instalada
+siguen separados en la matriz. F09 y XML NOT_RUN. Sin instalación, cambios de host,
+limpieza, formato global, merge/Actions/Oracle. Reserva 256 MiB y 32 piezas/base/.a.gz/
+únicos conservados; cierre con un único delta fuente y restauración independiente.
+
 ## D04C — observación JRN validada de backend a CLI/consola (26/10/2026)
 
 El query anterior validaba sólo MAXENT y omitía la fila adicional usada para
