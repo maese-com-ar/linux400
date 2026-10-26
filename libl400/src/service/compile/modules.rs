@@ -132,7 +132,7 @@ fn names(value: &str) -> io::Result<Vec<String>> {
     }
     Ok(names)
 }
-fn capture(reference: String, allow_cobol: bool) -> io::Result<Snapshot> {
+pub(super) fn capture(reference: String, allow_cobol: bool) -> io::Result<Snapshot> {
     let root = object::resolve_l400_root();
     let (library, _) = reference.split_once('/').unwrap();
     super::super::catalog::library_authority(library, L400Authority::Use).map_err(invalid)?;
@@ -228,6 +228,11 @@ fn capture(reference: String, allow_cobol: bool) -> io::Result<Snapshot> {
         cl,
         cobol,
     })
+}
+impl Snapshot {
+    pub(super) fn cobol(&self) -> Option<&cobol::Descriptor> {
+        self.cobol.as_ref()
+    }
 }
 pub(super) fn read(fields: &BTreeMap<String, String>, command: &str) -> io::Result<Vec<Snapshot>> {
     let value = match fields.get("MODULE") {

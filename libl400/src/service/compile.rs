@@ -23,6 +23,9 @@ mod listing;
 mod modules;
 mod prtf;
 mod records;
+// Trusted embedding selection only; never a new command or installed dispatcher.
+#[allow(unused_imports)] // Static embedding API; installed activation remains excluded.
+pub(in crate::service) use cobol_records::entry::Selection as CobolContext2;
 
 pub(super) const MAX_PROGRAM: u64 = crate::compiler::MAX_NATIVE_PROGRAM;
 const MAX_DIAGNOSTICS: u64 = 128 * 1024;

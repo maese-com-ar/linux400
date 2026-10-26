@@ -35,6 +35,13 @@ fn main() {
                 config,
             )
             .expect("own reviewed native COBOL record fixture");
+            if matches!(name, "scansql" | "editsql") {
+                println!(
+                    "cargo:rustc-env=L400_CONTEXT2_{}_MODULE={}",
+                    name.to_ascii_uppercase(),
+                    module.display()
+                );
+            }
             build.object(module);
         }
         build.compile("l400_cobrec_fixtures");

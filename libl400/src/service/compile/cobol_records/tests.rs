@@ -11,6 +11,8 @@ const SOURCE: &str =
     include_str!("../../../../../cob400_compiler/tests/record_programs/scansql.cob");
 const CONFIG: &str =
     include_str!("../../../../../cob400_compiler/tests/record_programs/scansql.json");
+#[cfg(feature = "native-cobol-record-tests")]
+mod entry;
 struct Fixture {
     session: Session,
     root: tempfile::TempDir,

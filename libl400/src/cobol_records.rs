@@ -389,7 +389,7 @@ impl<C: RecordSession + ?Sized> Io for Caller<'_, C> {
     }
 }
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// Isolated native composition; not installed program dispatch.
 pub(crate) struct CombinedReport<T> {

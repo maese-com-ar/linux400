@@ -7,6 +7,7 @@ use crate::service::{
 };
 use l400_rpg_frontend::cobol_records::{Config, Program};
 use std::collections::BTreeMap;
+pub(in crate::service) mod entry;
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Owner {
     job: String,

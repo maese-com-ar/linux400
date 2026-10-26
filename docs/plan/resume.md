@@ -1,3 +1,17 @@
+## D07FH — entrada COBOL Context2 aislada (26/10/2026)
+
+Selector de módulo/descriptor → Runtime libcob → Job::with_sql → Context2 y
+retorno lógico implementados, con revalidación de propietario/job/versión al
+entrar y devolver. Mismos recursos y TX del caller, sin otra conexión ni replay.
+[Contrato, pruebas y frontera instalada](../architecture/D07FH-cobol-context-entry.md).
+
+105 casos únicos PASS, cinco nuevos; GnuCOBOL real y SQL/datos sintéticos.
+Clippy estricto, formato focalizado y compilación TUI PASS. El API exige función
+propia enlazada revisada por el embedding; ningún descriptor/hash emite Approval.
+Falta unir este perfil al set revisado/provisto del embedding de destino y a su
+selector instalado; no se activó otra ruta CALL ni se ejecutó runtime instalado.
+F09/Db2/SDK/host intactos, XML no calificado. Reserva 256 MiB y cadena preservadas.
+
 ## Regresión integrada de la preliminar — 26/10/2026
 
 Sobre 8ce10de5779a7d7bf5bb2b8798d94c3da4989f37: **944 pruebas Rust y 12 controles

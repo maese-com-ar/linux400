@@ -40,6 +40,7 @@ struct State {
     uncertain_sql: bool,
     bad_sql_type: bool,
     failed_sql: bool,
+    hook: Option<Box<dyn FnOnce() + Send>>,
 }
 fn initial() -> State {
     let rows = BTreeMap::from([
@@ -64,6 +65,7 @@ fn initial() -> State {
         uncertain_sql: false,
         bad_sql_type: false,
         failed_sql: false,
+        hook: None,
     }
 }
 fn cells(v: &[&str]) -> Vec<Option<String>> {
@@ -246,6 +248,9 @@ impl Backend for Physical {
     }
     fn execute(&mut self, q: &wire::Query) -> Result<wire::Reply, wire::Fault> {
         let mut s = self.0.lock().unwrap();
+        if let Some(hook) = s.hook.take() {
+            hook();
+        }
         if q.sql == "select 7" {
             s.trace.push("SQL".into());
             return Ok(wire::Reply::Rows {
@@ -427,6 +432,138 @@ fn session() -> (Session<JobDriver<Channel>>, Arc<Mutex<State>>) {
     })
     .unwrap();
     (Session::new(driver), state)
+}
+
+/// The same finite backend through the real retained-job port, for Context2
+/// entry qualification. All unrelated installed operations are hard failures.
+#[cfg(feature = "native-cobol-record-tests")]
+pub(crate) mod entry_fixture {
+    use super::*;
+    use crate::data;
+    #[derive(Clone)]
+    pub(crate) struct View(Arc<Mutex<State>>, Arc<std::sync::atomic::AtomicUsize>);
+    impl View {
+        pub(crate) fn trace(&self) -> Vec<String> {
+            self.0.lock().unwrap().trace.clone()
+        }
+        pub(crate) fn statuses(&self) -> usize {
+            self.1.load(std::sync::atomic::Ordering::Relaxed)
+        }
+        pub(crate) fn amount(&self) -> Option<String> {
+            self.0.lock().unwrap().rows[&("M1".into(), 1)].clone()
+        }
+        pub(crate) fn faults(&self, mode: &str) {
+            let mut s = self.0.lock().unwrap();
+            match mode {
+                "cancel" => s.cancel_sql = true,
+                "unknown" => s.uncertain_sql = true,
+                "bad-type" => s.bad_sql_type = true,
+                _ => panic!("unknown fixture mode"),
+            }
+        }
+        pub(crate) fn after_sql(&self, hook: Box<dyn FnOnce() + Send>) {
+            self.0.lock().unwrap().hook = Some(hook);
+        }
+    }
+    struct Port {
+        channel: Channel,
+        binding: data::ResourceBinding,
+        health: data::ResourceHealth,
+        statuses: Arc<std::sync::atomic::AtomicUsize>,
+    }
+    impl data::CatalogLookup for Port {
+        fn contains_file(&self, _: &str, _: &str) -> data::Result<bool> {
+            panic!("No installed catalog")
+        }
+    }
+    impl data::JobSession for Port {
+        fn resource_binding(&self) -> Option<data::ResourceBinding> {
+            Some(self.binding.clone())
+        }
+        fn resource_health(&self) -> Option<data::ResourceHealth> {
+            Some(self.health.clone())
+        }
+        fn catalog_backend(&self) -> &'static str {
+            "postgresql"
+        }
+        fn embedded_exchange(&mut self, r: wire::Request, _: &str) -> wire::Envelope {
+            if matches!(r.operation, wire::Op::Status) {
+                self.statuses
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            self.channel.server.dispatch(&mut self.channel.physical, r)
+        }
+        fn shared_command(
+            &mut self,
+            scope: u64,
+            name: &str,
+            raw: &str,
+            _: &str,
+        ) -> Result<crate::embedded_sql::commands::CommandReply, wire::Fault> {
+            crate::embedded_sql::commands::CommandTransport::command(
+                &mut self.channel,
+                scope,
+                name,
+                raw,
+            )
+        }
+        fn execute_command(&mut self, _: &str, _: &str, _: &str) -> data::Result<CommandOutput> {
+            panic!("No unshared command")
+        }
+        fn manages_authority(&self, _: &str) -> bool {
+            panic!("No authority operation")
+        }
+        fn catalog_rows(&self, _: &str, _: &str) -> data::Result<Vec<data::CatalogRow>> {
+            panic!("No installed catalog")
+        }
+        fn change_catalog(
+            &mut self,
+            _: &str,
+            _: &str,
+            _: i64,
+            _: &str,
+            _: &str,
+        ) -> data::Result<()> {
+            panic!("No catalog mutation")
+        }
+        fn copy_file(
+            &mut self,
+            _: &str,
+            _: &str,
+            _: i64,
+            _: data::CopyTarget<'_>,
+        ) -> data::Result<()> {
+            panic!("No copy")
+        }
+        fn check_integrity(
+            &mut self,
+            _: &str,
+            _: &str,
+            _: Option<&str>,
+        ) -> data::Result<CommandOutput> {
+            panic!("No integrity service")
+        }
+        fn enter_call(&mut self) {
+            panic!("No installed CALL")
+        }
+        fn leave_call(&mut self) {
+            panic!("No installed CALL")
+        }
+    }
+    pub(crate) fn port(binding: data::ResourceBinding) -> (Box<dyn data::JobSession>, View) {
+        let state = Arc::new(Mutex::new(initial()));
+        let statuses = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let port = Port {
+            channel: Channel {
+                server: Server::default(),
+                physical: Physical(state.clone()),
+            },
+            binding,
+            health: data::ResourceHealth::new(),
+            statuses: statuses.clone(),
+        };
+        (Box::new(port), View(state, statuses))
+    }
 }
 fn program(name: &str) -> Program {
     let (source, config) = match name {
