@@ -39,8 +39,7 @@ pub struct RecordProgram {
 }
 impl IoProgram {
     /// Bind schemas without reading/copying a file. Complete statement validation
-    /// precedes any port operation. SETLL needs a richer positioning status and
-    /// is rejected rather than emulated by a consuming/locking extra read.
+    /// precedes any port operation. SETLL observes position without an extra read.
     pub fn bind_port(&self, bindings: Vec<FileBinding>) -> Result<RecordProgram, Diagnostic> {
         self.bind_port_profile(bindings, false)
     }

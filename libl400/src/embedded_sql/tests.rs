@@ -529,3 +529,25 @@ fn external_portal_observation_removes_only_owned_closed_handles_and_never_adopt
     assert_eq!(mem.events.len(), before); // metadata only, never closes any portal
     assert_eq!(server.issued_for_test(), b);
 }
+
+#[test]
+fn cursor_declaration_without_into_accepts_bounded_open_schema_then_checks_fetch_schema() {
+    let p = program(
+        "exec sql declare C cursor for select amount from fixture;exec sql open C;exec sql fetch C into :Price :N;exec sql close C;",
+    );
+    let mut f = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut session, shared) = setup();
+    session.transaction(Transaction::Begin).unwrap();
+    shared.borrow_mut().1.replies.push_back(Ok(Reply::Rows {
+        columns: 1,
+        rows: vec![vec![None]],
+    }));
+    let mut bound = session.bind_program(&p);
+    bound.step(0, &mut f).unwrap();
+    bound.step(1, &mut f).unwrap();
+    bound.step(2, &mut f).unwrap();
+    bound.step(3, &mut f).unwrap();
+    assert_eq!(f.text("Price").unwrap(), "12.50");
+    assert_eq!(f.text("N").unwrap(), "-1");
+    assert_eq!(shared.borrow().1.queries[0].columns, 0);
+}

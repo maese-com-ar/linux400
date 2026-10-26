@@ -321,6 +321,13 @@ pub(super) trait Access {
         cursor: &sql::Cursor,
         frame: &mut HostFrame,
     ) -> Result<sql::Completion, Error>;
+    fn fetch_into(
+        &self,
+        cursor: &sql::Cursor,
+        output: &l400_rpg_frontend::sql::RowBinding,
+        frame: &mut HostFrame,
+    ) -> Result<sql::Completion, Error>;
+    fn owns_cursor(&self, cursor: &sql::Cursor) -> Result<bool, Error>;
     fn close_cursor(&self, cursor: &sql::Cursor) -> Result<sql::Completion, Error>;
     fn display_contract(&self) -> Option<&DisplayContract>;
     fn display(
@@ -388,6 +395,21 @@ impl<D: Driver> Access for Scope<'_, D> {
     }
     fn fetch_next(&self, c: &sql::Cursor, f: &mut HostFrame) -> Result<sql::Completion, Error> {
         self.with_sql(|s| s.fetch_next(c, f))
+    }
+    fn fetch_into(
+        &self,
+        c: &sql::Cursor,
+        o: &l400_rpg_frontend::sql::RowBinding,
+        f: &mut HostFrame,
+    ) -> Result<sql::Completion, Error> {
+        self.with_sql(|s| s.fetch_next_into(c, o, f))
+    }
+    fn owns_cursor(&self, c: &sql::Cursor) -> Result<bool, Error> {
+        Ok(self
+            .sql
+            .try_borrow()
+            .map_err(|_| ActivationError::Busy)?
+            .owns_cursor(c))
     }
     fn close_cursor(&self, c: &sql::Cursor) -> Result<sql::Completion, Error> {
         self.with_sql(|s| s.close_cursor(c))
@@ -503,6 +525,17 @@ impl<S> Context<'_, '_, S> {
         frame: &mut HostFrame,
     ) -> Result<sql::Completion, Error> {
         self.access(true, None, |r| r.fetch_next(cursor, frame))
+    }
+    pub fn fetch_into(
+        &mut self,
+        cursor: &sql::Cursor,
+        output: &l400_rpg_frontend::sql::RowBinding,
+        frame: &mut HostFrame,
+    ) -> Result<sql::Completion, Error> {
+        self.access(true, None, |r| r.fetch_into(cursor, output, frame))
+    }
+    pub fn owns_cursor(&mut self, cursor: &sql::Cursor) -> Result<bool, Error> {
+        self.access(true, None, |r| r.owns_cursor(cursor))
     }
     pub fn close_cursor(&mut self, cursor: &sql::Cursor) -> Result<sql::Completion, Error> {
         self.access(true, None, |r| r.close_cursor(cursor))

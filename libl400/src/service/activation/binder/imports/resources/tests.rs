@@ -238,7 +238,17 @@ pub(in crate::service::activation::binder) fn leaf<G>(
         }
         6 => {
             let cursor = s.cursor.as_ref().ok_or("Missing resident cursor")?;
-            c.fetch_next(cursor, &mut s.frame)
+            let output=SqlProgram::precompile("**free\ndcl-s N int(5);exec sql declare C cursor for select n from synthetic;exec sql fetch C into :N;").unwrap();
+            let l400_rpg_frontend::sql::InstructionKind::FetchCursor {
+                output: binding, ..
+            } = output.instructions()[1].kind()
+            else {
+                unreachable!()
+            };
+            if !c.owns_cursor(cursor).map_err(|e| e.to_string())? {
+                return Err("Foreign/ended cursor".into());
+            }
+            c.fetch_into(cursor, binding, &mut s.frame)
                 .map_err(|e| e.to_string())?;
             amount = format!("{}.00", s.frame.text("N").unwrap());
             c.close_cursor(cursor).map_err(|e| e.to_string())?;

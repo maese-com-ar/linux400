@@ -1,8 +1,12 @@
 //! One body, one caller port. No second SQL session or automatic transactions.
 use super::*;
-use crate::sql::{BodyError, InstructionKind, SqlInstruction, SqlProgram};
+use crate::sql::{BodyError, SqlInstruction, SqlProgram};
 use std::cell::RefCell;
 pub trait SqlPort: Port {
+    /// Bind metadata/owned cursor names, never dispatch SQL or infer a session.
+    fn bind_sql(&mut self, _program: &SqlProgram, _status: Option<&str>) -> Result<(), Diagnostic> {
+        Ok(())
+    }
     fn sql(
         &mut self,
         instruction: &SqlInstruction,
@@ -12,10 +16,10 @@ pub trait SqlPort: Port {
 pub struct SqlRecordProgram {
     sql: SqlProgram,
     records: RecordProgram,
+    status_host: Option<String>,
 }
 impl SqlProgram {
-    /// Explicit shared record/SQL profile. Cursor SQL remains outside this finite
-    /// profile; reject it before opening a record, even in unreachable branches.
+    /// Explicit shared record/SQL profile. Cursor ownership stays in the caller port.
     pub fn bind_record_port(
         &self,
         bindings: Vec<FileBinding>,
@@ -26,17 +30,6 @@ impl SqlProgram {
                 "Shared SQL/record body requires both profiles",
             ));
         }
-        for i in self.instructions() {
-            if !matches!(
-                i.kind(),
-                InstructionKind::Statement(_) | InstructionKind::Transaction(_)
-            ) {
-                return Err(fail(
-                    i.span(),
-                    "SQL cursors require an explicit shared cursor binding; no effects",
-                ));
-            }
-        }
         let records = IoProgram {
             program: self.program.clone(),
         }
@@ -44,6 +37,7 @@ impl SqlProgram {
         Ok(SqlRecordProgram {
             sql: self.clone(),
             records,
+            status_host: None,
         })
     }
 }
@@ -68,6 +62,27 @@ impl<P: SqlPort + ?Sized> Port for Loan<'_, '_, P> {
     }
 }
 impl SqlRecordProgram {
+    /// Explicit declared CHAR(5); no implicit SQLCA/status variable.
+    pub fn with_sqlstate(mut self, host: &str) -> Result<Self, Diagnostic> {
+        self.sql.validate_global_status_host(host)?;
+        let frame = self.sql.host_frame(&BTreeMap::new())?;
+        frame.validate_sqlstate_host(host)?;
+        for i in self.sql.instructions() {
+            let outputs = match i.kind() {
+                crate::sql::InstructionKind::Statement(p) => p.targets(),
+                crate::sql::InstructionKind::FetchCursor { output, .. } => output.targets(),
+                _ => &[],
+            };
+            if outputs.iter().any(|h| {
+                frame.aliases(&h.name, host)
+                    || h.indicator.as_ref().is_some_and(|n| frame.aliases(n, host))
+            }) {
+                return Err(fail(i.span(), "SQLSTATE host aliases an SQL output"));
+            }
+        }
+        self.status_host = Some(host.to_ascii_uppercase());
+        Ok(self)
+    }
     pub fn files(&self) -> &[File] {
         self.records.files()
     }
@@ -101,6 +116,7 @@ impl SqlRecordProgram {
     ) -> Result<(), BodyError<Diagnostic>> {
         runtime::validate_frame(&self.sql.program, frame)?;
         runtime::Budget::new(limits)?;
+        port.bind_sql(&self.sql, self.status_host.as_deref())?;
         let shared = RefCell::new(port);
         let mut loan = Loan(&shared);
         let mut records = self.records.borrowed(&mut loan)?;

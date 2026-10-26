@@ -4,7 +4,7 @@ use super::*;
 use crate::rpg_records::Commands;
 use l400_rpg_frontend::{
     Diagnostic,
-    sql::{SqlInstruction, InstructionKind as I, TransactionControl as T},
+    sql::{InstructionKind as I, SqlInstruction, TransactionControl as T},
 };
 fn diagnostic(e: impl std::fmt::Display) -> Diagnostic {
     Diagnostic {
@@ -31,9 +31,34 @@ impl<S> Commands for Caller<'_, '_, '_, S> {
             let _ = access.reject_record();
         }
     }
-    fn sql(&mut self, i: &SqlInstruction, f: &mut HostFrame) -> Result<(), Diagnostic> {
+    fn open_sql(
+        &mut self,
+        p: &l400_rpg_frontend::sql::SqlPlan,
+        f: &HostFrame,
+    ) -> Result<sql::Cursor, Diagnostic> {
+        self.0.open_cursor(p, f).map_err(diagnostic)
+    }
+    fn fetch_sql(
+        &mut self,
+        c: &sql::Cursor,
+        o: &l400_rpg_frontend::sql::RowBinding,
+        f: &mut HostFrame,
+    ) -> Result<sql::Completion, Diagnostic> {
+        self.0.fetch_into(c, o, f).map_err(diagnostic)
+    }
+    fn close_sql(&mut self, c: &sql::Cursor) -> Result<(), Diagnostic> {
+        self.0.close_cursor(c).map(|_| ()).map_err(diagnostic)
+    }
+    fn owns_sql(&mut self, c: &sql::Cursor) -> Result<bool, Diagnostic> {
+        self.0.owns_cursor(c).map_err(diagnostic)
+    }
+    fn sql(
+        &mut self,
+        i: &SqlInstruction,
+        f: &mut HostFrame,
+    ) -> Result<Option<sql::SqlState>, Diagnostic> {
         match i.kind() {
-            I::Statement(p) => self.0.sql(p, f).map(|_| ()),
+            I::Statement(p) => self.0.sql(p, f).map(|c| Some(c.state)),
             I::Transaction(t) => self
                 .0
                 .transaction(match t {
@@ -41,7 +66,7 @@ impl<S> Commands for Caller<'_, '_, '_, S> {
                     T::Commit => sql::Transaction::Commit,
                     T::Rollback => sql::Transaction::Rollback,
                 })
-                .map(|_| ()),
+                .map(|c| Some(c.state)),
             _ => return Err(diagnostic("Shared cursor SQL outside this record profile")),
         }
         .map_err(diagnostic)

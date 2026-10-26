@@ -275,11 +275,16 @@ impl<T: Transport> Driver for JobDriver<T> {
         let q = Self::request(r);
         q.validate().map_err(|e| e.failure().unwrap_or_else(lost))?;
         let expected = q.columns;
+        let limit = q.bounds.columns;
         match self.send(Op::Open {
             cursor: c.to_string(),
             query: q,
         })? {
-            Reply::Opened { columns } if columns > 0 && columns == expected => Ok(()),
+            Reply::Opened { columns }
+                if columns > 0 && columns <= limit && (expected == 0 || columns == expected) =>
+            {
+                Ok(())
+            }
             _ => {
                 self.usable = false;
                 Err(lost("Job SQL OPEN acknowledgement mismatch"))

@@ -32,6 +32,11 @@ struct Memory {
     bad_open: bool,
     nullable: bool,
     lost_sql: bool,
+    sql_cursors: BTreeMap<String, std::collections::VecDeque<Vec<Option<String>>>>,
+    null_delta: bool,
+    cancel_fetch: bool,
+    lost_fetch: bool,
+    invalid_numeric: bool,
     hook: Option<Box<dyn FnOnce() + Send>>,
 }
 fn state() -> Memory {
@@ -54,6 +59,11 @@ fn state() -> Memory {
         bad_open: false,
         nullable: false,
         lost_sql: false,
+        sql_cursors: BTreeMap::new(),
+        null_delta: false,
+        cancel_fetch: false,
+        lost_fetch: false,
+        invalid_numeric: false,
         hook: None,
     }
 }
@@ -112,6 +122,7 @@ impl Backend for Physical {
         let mut s = self.0.lock().unwrap();
         s.trace.push(format!("{c:?}"));
         s.generation += 1;
+        s.sql_cursors.clear();
         match c {
             wire::Control::Begin => s.tx = Tx::Active,
             wire::Control::Commit => {
@@ -127,14 +138,73 @@ impl Backend for Physical {
         }
         Ok(())
     }
-    fn open(&mut self, _: &str, _: &wire::Query) -> Result<usize, Fault> {
-        Err(Fault::local("0A000", "not part of finite fixture"))
+    fn open(&mut self, name: &str, query: &wire::Query) -> Result<usize, Fault> {
+        let mut m = self.0.lock().unwrap();
+        m.trace.push(format!("SQL OPEN {name}"));
+        let rows = match query.sql.as_str() {
+            "select amount from cursor_fixture" => vec![
+                vec![Some(m.rows[&("M2".into(), "A".into(), 1)].clone())],
+                vec![None],
+            ],
+            "select delta from cursor_delta where id=($1::text)::numeric" => {
+                assert_eq!(query.parameters, [Some("1".into())]);
+                vec![vec![if m.null_delta {
+                    None
+                } else if m.invalid_numeric {
+                    Some("NaN".into())
+                } else {
+                    Some("0.75".into())
+                }]]
+            }
+            _ => {
+                return Err(Fault::local(
+                    "0A000",
+                    format!("Unsupported synthetic cursor query: {}", query.sql),
+                ));
+            }
+        };
+        m.sql_cursors.insert(name.into(), rows.into());
+        Ok(1)
     }
-    fn fetch(&mut self, _: &str, _: usize, _: &wire::Bounds) -> Result<wire::Reply, Fault> {
-        Err(Fault::local("0A000", "not part of finite fixture"))
+    fn fetch(
+        &mut self,
+        name: &str,
+        columns: usize,
+        _: &wire::Bounds,
+    ) -> Result<wire::Reply, Fault> {
+        let mut m = self.0.lock().unwrap();
+        m.trace.push(format!("SQL FETCH {name}"));
+        if m.lost_fetch {
+            m.tx = Tx::Unknown;
+            return Err(Fault::unknown(
+                "Synthetic uncertain FETCH receipt; no replay",
+            ));
+        }
+        if m.cancel_fetch {
+            m.tx = Tx::Failed;
+            return Err(Fault {
+                state: Some("57014".into()),
+                origin: "Backend".into(),
+                effect: "ServerReported".into(),
+                message: "Synthetic finite cancellation event; no signal".into(),
+            });
+        }
+        let rows = m
+            .sql_cursors
+            .get_mut(name)
+            .ok_or_else(|| Fault::local("24000", "Synthetic cursor absent"))?
+            .pop_front()
+            .into_iter()
+            .collect();
+        Ok(wire::Reply::Rows { columns, rows })
     }
-    fn close(&mut self, _: &str) -> Result<(), Fault> {
-        Err(Fault::local("0A000", "not part of finite fixture"))
+    fn close(&mut self, name: &str) -> Result<(), Fault> {
+        let mut m = self.0.lock().unwrap();
+        m.trace.push(format!("SQL CLOSE {name}"));
+        m.sql_cursors
+            .remove(name)
+            .ok_or_else(|| Fault::local("24000", "Synthetic cursor absent"))?;
+        Ok(())
     }
 }
 pub(crate) struct Channel {
@@ -843,6 +913,12 @@ mod generic_programs {
     mod adjust {
         include!(concat!(env!("OUT_DIR"), "/generic-adjust.rs"));
     }
+    mod cursor_total {
+        include!(concat!(env!("OUT_DIR"), "/generic-cursor_total.rs"));
+    }
+    mod cursor_apply {
+        include!(concat!(env!("OUT_DIR"), "/generic-cursor_apply.rs"));
+    }
     fn wire_session() -> (
         Session<JobDriver<crate::embedded_sql::RecordChannel<Channel>>>,
         Storage,
@@ -980,5 +1056,98 @@ mod generic_programs {
         assert!(!session.is_usable());
         assert!(crate::rpg_program::run(&b, &n, &mut session, &args).is_err());
         assert_eq!(data.trace().len(), count);
+    }
+    #[test]
+    fn two_native_cursor_record_programs_keep_null_distinct_and_share_caller_transaction() {
+        let (mut s, data) = wire_session();
+        s.transaction(Transaction::Begin).unwrap();
+        let b = cursor_total::record_build().unwrap();
+        let n = cursor_total::record_native(&b).unwrap();
+        assert_eq!(
+            crate::rpg_program::run(&b, &n, &mut s, &b.arguments([]).unwrap()).unwrap(),
+            ["TOTAL=71.25", "NULLCOUNT=1", "RECORDAMOUNT=2.50"]
+        );
+        assert_eq!(s.transaction_state(), TransactionState::Active);
+        let b = cursor_apply::record_build().unwrap();
+        let n = cursor_apply::record_native(&b).unwrap();
+        assert_eq!(
+            crate::rpg_program::run(
+                &b,
+                &n,
+                &mut s,
+                &b.arguments(["1".into(), "0".into()]).unwrap()
+            )
+            .unwrap(),
+            ["NEXT=72.00", "DELTANULL=0"]
+        );
+        assert!(data.locked());
+        s.transaction(Transaction::Rollback).unwrap();
+        assert_eq!(
+            data.0.lock().unwrap().rows[&("M2".into(), "A".into(), 1)],
+            "71.25"
+        );
+        s.transaction(Transaction::Begin).unwrap();
+        data.0.lock().unwrap().null_delta = true;
+        let before = data.trace().len();
+        assert_eq!(
+            crate::rpg_program::run(
+                &b,
+                &n,
+                &mut s,
+                &b.arguments(["1".into(), "0".into()]).unwrap()
+            )
+            .unwrap(),
+            ["NEXT=71.25", "DELTANULL=-1"]
+        );
+        assert!(
+            !data.trace()[before..]
+                .iter()
+                .any(|t| t.contains("UPDATE") || t == "SQL")
+        );
+        assert_eq!(data.trace().iter().filter(|s| *s == "STATUS").count(), 1);
+        s.transaction(Transaction::Rollback).unwrap();
+    }
+    #[test]
+    fn cancelled_unknown_and_invalid_cursor_data_stop_without_update_cleanup_or_replay() {
+        for mode in 0..3 {
+            let (mut s, data) = wire_session();
+            s.transaction(Transaction::Begin).unwrap();
+            {
+                let mut m = data.0.lock().unwrap();
+                m.cancel_fetch = mode == 0;
+                m.lost_fetch = mode == 1;
+                m.invalid_numeric = mode == 2;
+            }
+            let b = cursor_apply::record_build().unwrap();
+            let n = cursor_apply::record_native(&b).unwrap();
+            let args = b.arguments(["1".into(), "0".into()]).unwrap();
+            let error = crate::rpg_program::run(&b, &n, &mut s, &args).unwrap_err();
+            assert!(
+                error.contains(if mode == 0 {
+                    "57014"
+                } else if mode == 1 {
+                    "uncertain"
+                } else {
+                    "numeric"
+                }),
+                "{error}"
+            );
+            let trace = data.trace();
+            assert!(
+                !trace
+                    .iter()
+                    .any(|s| s.contains("UPDATE") || s.contains("CLOSE") || s == "Rollback")
+            );
+            assert!(data.locked());
+            assert_eq!(
+                data.0.lock().unwrap().rows[&("M2".into(), "A".into(), 1)],
+                "71.25"
+            );
+            if mode < 2 {
+                let len = trace.len();
+                assert!(crate::rpg_program::run(&b, &n, &mut s, &args).is_err());
+                assert_eq!(data.trace().len(), len);
+            }
+        }
     }
 }

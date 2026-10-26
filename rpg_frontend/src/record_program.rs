@@ -39,6 +39,8 @@ pub struct FileConfig {
 pub struct Config {
     pub version: u32,
     pub sql: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sqlstate: Option<String>,
     pub prefix: String,
     pub parameters: Vec<String>,
     pub results: Vec<String>,
@@ -175,9 +177,15 @@ impl Build {
                     )
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            let bound = p.bind_record_port(files)?;
+            let mut bound = p.bind_record_port(files)?;
+            if let Some(host) = &config.sqlstate {
+                bound = bound.with_sqlstate(host)?;
+            }
             Body::Sql(p, bound)
         } else {
+            if config.sqlstate.is_some() {
+                return Err(error("SQLSTATE requires sql=true"));
+            }
             let p = IoProgram::compile(source)?;
             let files = config
                 .files
@@ -359,5 +367,28 @@ mod tests {
         .unwrap();
         v["trust"] = true.into();
         assert!(Config::decode(&serde_json::to_vec(&v).unwrap()).is_err());
+    }
+    #[test]
+    fn explicit_status_and_sql_null_indicators_are_typed_and_do_not_alias() {
+        let source = include_str!("../../source_tools/tests/record_programs/cursor_apply.rpgle");
+        let config = Config::decode(include_bytes!(
+            "../../source_tools/tests/record_programs/cursor_apply.json"
+        ))
+        .unwrap();
+        Build::compile(source, &config).unwrap();
+        let mut bad = config.clone();
+        bad.sqlstate = Some("NEXT".into());
+        assert!(Build::compile(source, &bad).is_err());
+        bad = config.clone();
+        bad.sqlstate = Some("MISSING".into());
+        assert!(Build::compile(source, &bad).is_err());
+        assert!(
+            Build::compile(
+                &source.replace("DeltaNull int(5)", "DeltaNull ind"),
+                &config
+            )
+            .is_err()
+        );
+        assert!(Build::compile(&source.replace("into :Next;", "into :State;"), &config).is_err());
     }
 }

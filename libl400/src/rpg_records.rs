@@ -52,7 +52,20 @@ pub(crate) trait Commands {
         &mut self,
         instruction: &l400_rpg_frontend::sql::SqlInstruction,
         frame: &mut l400_rpg_frontend::sql::HostFrame,
-    ) -> Result<(), Diagnostic>;
+    ) -> Result<Option<l400_sql_session::SqlState>, Diagnostic>;
+    fn open_sql(
+        &mut self,
+        plan: &l400_rpg_frontend::sql::SqlPlan,
+        frame: &l400_rpg_frontend::sql::HostFrame,
+    ) -> Result<l400_sql_session::Cursor, Diagnostic>;
+    fn fetch_sql(
+        &mut self,
+        cursor: &l400_sql_session::Cursor,
+        output: &l400_rpg_frontend::sql::RowBinding,
+        frame: &mut l400_rpg_frontend::sql::HostFrame,
+    ) -> Result<l400_sql_session::Completion, Diagnostic>;
+    fn close_sql(&mut self, cursor: &l400_sql_session::Cursor) -> Result<(), Diagnostic>;
+    fn owns_sql(&mut self, cursor: &l400_sql_session::Cursor) -> Result<bool, Diagnostic>;
     fn reject(&mut self);
 }
 impl<D> Commands for Session<D>
@@ -76,17 +89,17 @@ where
         &mut self,
         i: &l400_rpg_frontend::sql::SqlInstruction,
         f: &mut l400_rpg_frontend::sql::HostFrame,
-    ) -> Result<(), Diagnostic> {
+    ) -> Result<Option<l400_sql_session::SqlState>, Diagnostic> {
         use l400_rpg_frontend::sql::{InstructionKind as I, TransactionControl as T};
         match i.kind() {
-            I::Statement(p) => self.run(p, f).map(|_| ()),
+            I::Statement(p) => self.run(p, f).map(|c| Some(c.state)),
             I::Transaction(t) => self
                 .transaction(match t {
                     T::Begin => l400_sql_session::Transaction::Begin,
                     T::Commit => l400_sql_session::Transaction::Commit,
                     T::Rollback => l400_sql_session::Transaction::Rollback,
                 })
-                .map(|_| ()),
+                .map(|c| Some(c.state)),
             _ => {
                 return Err(invalid(
                     "Shared cursor SQL is not supported by this profile",
@@ -94,6 +107,30 @@ where
             }
         }
         .map_err(|e| invalid(e.to_string()))
+    }
+    fn open_sql(
+        &mut self,
+        p: &l400_rpg_frontend::sql::SqlPlan,
+        f: &l400_rpg_frontend::sql::HostFrame,
+    ) -> Result<l400_sql_session::Cursor, Diagnostic> {
+        self.open_cursor(p, f).map_err(|e| invalid(e.to_string()))
+    }
+    fn fetch_sql(
+        &mut self,
+        c: &l400_sql_session::Cursor,
+        o: &l400_rpg_frontend::sql::RowBinding,
+        f: &mut l400_rpg_frontend::sql::HostFrame,
+    ) -> Result<l400_sql_session::Completion, Diagnostic> {
+        self.fetch_next_into(c, o, f)
+            .map_err(|e| invalid(e.to_string()))
+    }
+    fn close_sql(&mut self, c: &l400_sql_session::Cursor) -> Result<(), Diagnostic> {
+        self.close_cursor(c)
+            .map(|_| ())
+            .map_err(|e| invalid(e.to_string()))
+    }
+    fn owns_sql(&mut self, c: &l400_sql_session::Cursor) -> Result<bool, Diagnostic> {
+        Ok(self.owns_cursor(c))
     }
     fn reject(&mut self) {
         self.reject_uncertain();
@@ -103,6 +140,7 @@ pub(crate) struct CallerRecords<'a, C: Commands + ?Sized> {
     session: &'a mut C,
     files: BTreeMap<String, Opened>,
     handles: BTreeSet<String>,
+    sql_program: Option<sql::Program>,
 }
 impl<'a, C: Commands + ?Sized> CallerRecords<'a, C> {
     pub fn new(session: &'a mut C) -> Self {
@@ -110,6 +148,7 @@ impl<'a, C: Commands + ?Sized> CallerRecords<'a, C> {
             session,
             files: BTreeMap::new(),
             handles: BTreeSet::new(),
+            sql_program: None,
         }
     }
     pub fn session(&mut self) -> &mut C {
@@ -560,12 +599,31 @@ impl<C: Commands + ?Sized> Port for CallerRecords<'_, C> {
 pub(crate) mod tests;
 
 impl<C: Commands + ?Sized> l400_rpg_frontend::io::port::combined::SqlPort for CallerRecords<'_, C> {
+    fn bind_sql(
+        &mut self,
+        p: &l400_rpg_frontend::sql::SqlProgram,
+        status: Option<&str>,
+    ) -> Result<(), Diagnostic> {
+        self.ready()?;
+        if self.sql_program.is_some() {
+            return Err(invalid(
+                "SQL body already bound; no replacement or cursor adoption",
+            ));
+        }
+        self.sql_program = Some(sql::Program::new(p, status)?);
+        Ok(())
+    }
     fn sql(
         &mut self,
         i: &l400_rpg_frontend::sql::SqlInstruction,
         f: &mut l400_rpg_frontend::sql::HostFrame,
     ) -> Result<(), Diagnostic> {
         self.ready()?;
-        self.session.sql(i, f)
+        self.sql_program
+            .as_mut()
+            .ok_or_else(|| invalid("SQL body metadata not bound"))?
+            .execute(self.session, i, f)
     }
 }
+
+mod sql;

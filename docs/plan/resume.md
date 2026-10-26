@@ -1,3 +1,19 @@
+## D07FA — cursores SQL y NULL explícito junto con registros (26/10/2026)
+
+El productor genérico acepta DECLARE/OPEN/FETCH/CLOSE junto con DCL-F, con
+handles de la misma Session del caller, SQLSTATE CHAR(5) opt-in e indicadores
+NULL signed INT(5). Dos fuentes distintas ejecutan total nullable y ajuste PF
+condicionado a no NULL. Corrige OPEN de cursor sin INTO; sin otra conexión,
+conversión silenciosa de NULL o replay. [Contrato y límites](../architecture/D07FA-rpg-shared-sql-cursors.md).
+
+327 pruebas seleccionadas, lint y compilación focalizados PASS; CLI enlaza dos
+ELFs y prueba su rechazo local artifact-only.
+Motor/almacenamiento/locks de las pruebas son sintéticos; main positivo y
+runtime instalado no se ejecutan. El rechazo local artifact-only del main se
+califica separado. Falta representación nullable para buffers de registros,
+tipos/claves fuera del perfil y aceptación instalada/Db2/plataforma. No se
+presenta NULL SQL como soporte PF/LF nullable. F09 intacto, sin ampliar alcance.
+
 ## D07EZ — CRTRPGPGM genérico con DCL-F y SETLL (26/10/2026)
 
 El perfil explícito RPGREC1 conecta configuración autorizada y snapshot,

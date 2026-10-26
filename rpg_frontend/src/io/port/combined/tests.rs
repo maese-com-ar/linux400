@@ -93,9 +93,9 @@ fn borrowed_sql_and_records_follow_one_body_and_keep_completed_prefix_on_error()
     }
 }
 #[test]
-fn shared_sql_cursor_binding_is_rejected_even_in_unreached_code() {
+fn shared_sql_cursor_metadata_binds_without_dispatch_even_in_unreached_code() {
     let (p, f) = program("if *off;exec sql declare c cursor for select 1;endif;");
-    assert!(p.bind_record_port(f).is_err());
+    assert!(p.bind_record_port(f).is_ok());
 }
 #[test]
 fn wrong_frame_fails_before_port_prepare() {
