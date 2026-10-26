@@ -113,7 +113,7 @@ fn header(
     name: &str,
     maximum: u64,
     fixed_mode: Option<u32>,
-) -> io::Result<u64> {
+) -> io::Result<(u64, u32)> {
     if name.len() > 100 {
         let mut bytes = [0; 512];
         reader.read_exact(&mut bytes)?;
@@ -147,7 +147,7 @@ fn header(
             "Unexpected staging header, order, path, metadata or member type",
         ));
     }
-    Ok(size)
+    Ok((size, mode))
 }
 fn padding(reader: &mut impl Read, size: u64) -> io::Result<()> {
     let count = (512 - size % 512) % 512;
@@ -159,7 +159,7 @@ fn padding(reader: &mut impl Read, size: u64) -> io::Result<()> {
     Ok(())
 }
 fn metadata(reader: &mut impl Read, name: &str, maximum: u64) -> io::Result<Vec<u8>> {
-    let size = header(reader, name, maximum, Some(0o644))?;
+    let (size, _) = header(reader, name, maximum, Some(0o644))?;
     let mut bytes = vec![0; size as usize];
     reader.read_exact(&mut bytes)?;
     padding(reader, size)?;
@@ -186,6 +186,16 @@ impl<R: Read> Read for Hashed<R> {
         Ok(count)
     }
 }
+/// Observed canonical staging content. Not a signature, destination permission
+/// or promise that these modes are authorized to install.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Payload {
+    pub name: String,
+    pub destination: String,
+    pub mode: u32,
+    pub bytes: u64,
+    pub sha256: String,
+}
 #[derive(Clone, Debug)]
 pub struct Verified {
     pub id: String,
@@ -196,16 +206,18 @@ pub struct Verified {
     pub files: usize,
     pub payload_bytes: u64,
     pub archive_sha256: String,
+    pub payloads: Vec<Payload>,
 }
-fn stream(reader: &mut impl Read) -> io::Result<(Options, u64)> {
+fn stream(reader: &mut impl Read) -> io::Result<(Options, u64, Vec<Payload>)> {
     let manifest = metadata(reader, "manifest.toml", MAX_MANIFEST)?;
     let options = parse_manifest(&manifest)?;
     let checksums = metadata(reader, "checksum.sha256", MAX_CHECKSUM)?;
     let mut expected = format!("{}  manifest.toml\n", hex(&Sha256::digest(&manifest)));
     let mut total = 0u64;
+    let mut payloads = Vec::with_capacity(options.files.len());
     for input in &options.files {
         let name = format!("files/{}", input.name);
-        let size = header(reader, &name, package::MAX_FILE, None)?;
+        let (size, mode) = header(reader, &name, package::MAX_FILE, None)?;
         total = total
             .checked_add(size)
             .ok_or_else(|| invalid("Staging size overflow"))?;
@@ -222,7 +234,15 @@ fn stream(reader: &mut impl Read) -> io::Result<(Options, u64)> {
             remaining -= count as u64;
         }
         padding(reader, size)?;
-        expected.push_str(&format!("{}  {name}\n", hex(&hash.finalize())));
+        let sha256 = hex(&hash.finalize());
+        expected.push_str(&format!("{sha256}  {name}\n"));
+        payloads.push(Payload {
+            name: input.name.clone(),
+            destination: input.destination.clone(),
+            mode,
+            bytes: size,
+            sha256,
+        });
     }
     if checksums != expected.as_bytes() {
         return Err(invalid(
@@ -234,7 +254,7 @@ fn stream(reader: &mut impl Read) -> io::Result<(Options, u64)> {
     if end.iter().any(|b| *b != 0) || reader.read(&mut [0; 1])? != 0 {
         return Err(invalid("Unexpected trailing staging member or bytes"));
     }
-    Ok((options, total))
+    Ok((options, total, payloads))
 }
 pub fn verify(path: &Path) -> io::Result<Verified> {
     let mut file = OpenOptions::new()
@@ -262,7 +282,7 @@ pub fn verify(path: &Path) -> io::Result<Verified> {
     };
     let gzip = flate2::bufread::GzDecoder::new(BufReader::new(source));
     let mut bounded = gzip.take(package::MAX_TOTAL + MAX_MANIFEST + 1024 * 1024);
-    let (options, payload_bytes) = stream(&mut bounded)?;
+    let (options, payload_bytes, payloads) = stream(&mut bounded)?;
     if bounded.limit() == 0 {
         return Err(invalid("Uncompressed staging exceeds size limit"));
     }
@@ -292,6 +312,7 @@ pub fn verify(path: &Path) -> io::Result<Verified> {
         files: options.files.len(),
         payload_bytes,
         archive_sha256: hex(&source.hash.finalize()),
+        payloads,
     })
 }
 
@@ -372,7 +393,7 @@ mod tests {
                 None
             )
             .unwrap(),
-            0
+            (0, 0)
         );
     }
     #[test]
@@ -389,7 +410,10 @@ mod tests {
         bytes.push(0);
         bytes.resize(1024, 0);
         bytes.extend(expected_header(&name, 0o600, 0, tar::EntryType::Regular).as_bytes());
-        assert_eq!(header(&mut bytes.as_slice(), &name, 1, None).unwrap(), 0);
+        assert_eq!(
+            header(&mut bytes.as_slice(), &name, 1, None).unwrap(),
+            (0, 0o600)
+        );
         bytes[512] = b'/';
         assert!(header(&mut bytes.as_slice(), &name, 1, None).is_err());
         bytes[512] = b'f';

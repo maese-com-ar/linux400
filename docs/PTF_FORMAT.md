@@ -106,3 +106,12 @@ integridad de staging, no firma ni origen acreditados. Entradas inválidas/legac
 son visibles como REJECTED; no se omiten para simular un cache válido. La pantalla
 no ejecuta mantenimiento ni deduce instalación por texto de auditoría. El writer,
 apply/rollback, confianza firmada y aceptación instalada conservan sus fronteras.
+
+## Revisión de contenido D13F
+
+El [verificador e inventario](architecture/D13F-ptf-content-review.md) conservan
+nombre/destino completo/modo observado/bytes/SHA256 por payload, sólo después de
+verificar el archive entero. La rama CLI --verify-staging agrega filas escapadas;
+F4 en consola abre su revisión con scroll y retorno. Modo0000 se conserva, no se
+infiere0644 del manifest. Firmas, procedencia, permiso, estado instalado y apply
+siguen sin acreditarse: el resultado es staging UNSIGNED, no confianza ni Approval.

@@ -1,3 +1,19 @@
+## D13F — contenido completo del staging PTF (26/10/2026)
+
+El verificador conserva ahora nombre, destino completo, modo observado, tamaño y
+SHA256 de cada payload después de verificar el archive entero. Inventario, CLI
+readonly y consola consumen esos datos reales. F4 abre revisión desplazable sin
+truncar destinos; corrupción tardía no expone resultados parciales, y recarga/error
+descarta el visor viejo. [Contrato y fronteras](architecture/D13F-ptf-content-review.md).
+
+32 pruebas Rust y12 controles CLI PASS; Clippy estricto y formato focalizado PASS.
+La fixture canónica propia llega al inspector nativo y a TestBackend; no se mockea
+el verificador ni se ejecutan payloads. UNSIGNED/UNVERIFIED/NOT_AUTHORIZED siguen
+explícitos; F6/F7/Enter no aplican mantenimiento. No firma, confianza, inventario
+instalado ni apply/recovery; D13C/AUTL/JRN/F09 intactos. Sin dependencias nuevas,
+instalación, claves, hostsecurity, Oracle o Actions. Reserva256MiB,30 piezas/base,
+.a.gz y ajenos preservados; un único delta fuente con restauración independiente.
+
 ## D07FG — constructor catalogado de Context2 COBOL (26/10/2026)
 
 CRTCBLMOD conecta RCDSRCFILE/RCDSRCMBR a COBRECSQL1, con snapshot privado de

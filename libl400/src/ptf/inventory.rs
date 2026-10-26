@@ -1,5 +1,6 @@
 //! Bounded read-only cache inspection. No extraction, scripts or installed state.
 use super::PtfPackage;
+pub use l400_ptf_create::verify::Payload;
 use std::{
     fs::{self, OpenOptions},
     io,
@@ -15,6 +16,7 @@ pub struct Archive {
     pub archive_sha256: String,
     pub files: usize,
     pub payload_bytes: u64,
+    pub payloads: Vec<Payload>,
 }
 #[derive(Clone, Debug)]
 pub struct Rejected {
@@ -93,7 +95,7 @@ pub fn inspect(root: &Path) -> io::Result<Report> {
                 report.archives.push(Archive {source:path,package:PtfPackage {
                     id:v.id,name:v.name,version:v.version.clone(),origin_version:v.origin_version,target_version:v.version,
                     release_date:v.release_date,description:"Unsigned staging archive; requires independent trusted signature and reviewed application".into(),
-                },archive_sha256:v.archive_sha256,files:v.files,payload_bytes:v.payload_bytes});
+                },archive_sha256:v.archive_sha256,files:v.files,payload_bytes:v.payload_bytes,payloads:v.payloads});
             }
             Err(e) => report.rejected.push(Rejected {
                 source: path,

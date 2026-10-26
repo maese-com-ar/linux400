@@ -161,3 +161,129 @@ fn byte_budget_is_checked_before_decompressing_or_claiming_a_partial_inventory()
     assert!(inspect(root.path()).is_err());
     assert!(!root.path().join("would-install").exists());
 }
+
+fn content_archive(root: &Path) -> (PathBuf, Vec<Payload>) {
+    let long_name = "z".repeat(128);
+    let long_destination = format!("/l400/{}/END", "界".repeat(1000));
+    let data = [
+        (
+            "alpha".to_string(),
+            "/l400/QGPL/A file".to_string(),
+            0o755,
+            b"review-only\0binary\xff".to_vec(),
+        ),
+        (
+            "empty".to_string(),
+            "/l400/QGPL/EMPTY".to_string(),
+            0,
+            vec![],
+        ),
+        (
+            long_name,
+            long_destination,
+            0o640,
+            b"never execute this payload".to_vec(),
+        ),
+    ];
+    let mut args = vec![
+        "--id".into(),
+        "PTFREVIEW".into(),
+        "--name".into(),
+        "Content review".into(),
+        "--origin-version".into(),
+        "A".into(),
+        "--target-version".into(),
+        "B".into(),
+        "--files".into(),
+    ];
+    args.extend(
+        data.iter()
+            .map(|(n, d, m, _)| format!("/unused/{n}:{d}:{m:o}")),
+    );
+    args.extend(["--output".into(), "/unused/review.tgz".into()]);
+    let options = l400_ptf_create::options::Options::parse(&args).unwrap();
+    let manifest = l400_ptf_create::metadata::manifest(&options);
+    let mut checksums = format!(
+        "{}  manifest.toml\n",
+        hex(&Sha256::digest(manifest.as_bytes()))
+    );
+    let mut expected = vec![];
+    for (n, d, m, b) in &data {
+        let sha256 = hex(&Sha256::digest(b));
+        checksums.push_str(&format!("{sha256}  files/{n}\n"));
+        expected.push(Payload {
+            name: n.clone(),
+            destination: d.clone(),
+            mode: *m,
+            bytes: b.len() as u64,
+            sha256,
+        });
+    }
+    let gzip = flate2::GzBuilder::new()
+        .mtime(0)
+        .write(vec![], flate2::Compression::default());
+    let mut tar = tar::Builder::new(gzip);
+    let mut append = |path: &str, mode: u32, bytes: &[u8]| {
+        let mut h = tar::Header::new_gnu();
+        h.set_size(bytes.len() as u64);
+        h.set_mode(mode);
+        h.set_uid(0);
+        h.set_gid(0);
+        h.set_mtime(0);
+        h.set_entry_type(tar::EntryType::Regular);
+        h.set_cksum();
+        tar.append_data(&mut h, path, bytes).unwrap();
+    };
+    append("manifest.toml", 0o644, manifest.as_bytes());
+    append("checksum.sha256", 0o644, checksums.as_bytes());
+    for (n, _, m, b) in &data {
+        append(&format!("files/{n}"), *m, b);
+    }
+    tar.finish().unwrap();
+    let bytes = tar.into_inner().unwrap().finish().unwrap();
+    let path = root.join("review.tgz");
+    fs::write(&path, &bytes).unwrap();
+    // Optional evidence only, not a writer invocation or publication mechanism.
+    if let Some(dir) = std::env::var_os("L400_NATIVE_EVIDENCE_DIR") {
+        fs::write(
+            Path::new(&dir).join("ptf-content-fixture.hex"),
+            hex(&bytes) + "\n",
+        )
+        .unwrap();
+    }
+    (path, expected)
+}
+#[test]
+fn observed_payload_inventory_preserves_actual_header_modes_full_destinations_and_hashes() {
+    let root = tempfile::tempdir().unwrap();
+    let (path, expected) = content_archive(root.path());
+    let before = fs::read(&path).unwrap();
+    let report = inspect(root.path()).unwrap();
+    assert!(report.rejected.is_empty());
+    let a = &report.archives[0];
+    assert_eq!(a.payloads, expected);
+    assert_eq!(a.files, a.payloads.len());
+    assert_eq!(
+        a.payload_bytes,
+        a.payloads.iter().map(|p| p.bytes).sum::<u64>()
+    );
+    assert_eq!(a.archive_sha256, hex(&Sha256::digest(&before)));
+    assert_eq!(fs::read(&path).unwrap(), before);
+    assert!(crate::ptf::apply_ptf(&a.package.id, true).is_err());
+    assert!(crate::ptf::rollback_ptf(&a.package.id, true).is_err());
+    assert!(crate::ptf::check_ptf(&a.package.id).is_err());
+}
+#[test]
+fn late_corruption_never_exposes_a_partial_payload_review() {
+    let root = tempfile::tempdir().unwrap();
+    let (path, _) = content_archive(root.path());
+    let mut bytes = fs::read(&path).unwrap();
+    let n = bytes.len();
+    bytes[n - 8] ^= 1;
+    fs::write(&path, &bytes).unwrap();
+    assert!(l400_ptf_create::verify::verify(&path).is_err());
+    let report = inspect(root.path()).unwrap();
+    assert!(report.archives.is_empty());
+    assert_eq!(report.rejected.len(), 1);
+    assert_eq!(fs::read(path).unwrap(), bytes);
+}

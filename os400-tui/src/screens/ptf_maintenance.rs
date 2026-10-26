@@ -17,6 +17,10 @@ pub struct PtfMaintenanceScreen {
     selected_index: usize,
     scroll_offset: usize,
     status_message: String,
+    review: Option<String>,
+    review_scroll: usize,
+    review_height: usize,
+    review_last: usize,
 }
 struct PtfInfo {
     id: String,
@@ -24,6 +28,7 @@ struct PtfInfo {
     version: String,
     status: &'static str,
     detail: String,
+    content: Option<inventory::Archive>,
 }
 fn visible(value: &str) -> String {
     value
@@ -47,6 +52,58 @@ fn field(value: &str, width: usize) -> String {
     out
 }
 
+/// Read-only snapshot of the full verified staging report. Never stat/open a
+/// destination or use content as permission; refresh invalidates the old view.
+fn content_text(a: &inventory::Archive) -> String {
+    use std::fmt::Write;
+    let mut text = format!(
+        "UNSIGNED staging snapshot; signature UNVERIFIED; application NOT_AUTHORIZED\nArchive: {:?}\nArchive SHA256: {}\nID: {}  Origin: {}  Target: {}\n{} files, {} payload bytes. F5 refreshes observations. No installed state.\n",
+        a.source,
+        a.archive_sha256,
+        a.package.id,
+        a.package.origin_version,
+        a.package.target_version,
+        a.files,
+        a.payload_bytes
+    );
+    for (i, p) in a.payloads.iter().enumerate() {
+        writeln!(
+            text,
+            "\nPayload {}/{}\nName: {:?}\nDestination: {:?}\nMode: {:04o}  Bytes: {}\nSHA256: {}",
+            i + 1,
+            a.payloads.len(),
+            p.name,
+            p.destination,
+            p.mode,
+            p.bytes,
+            p.sha256
+        )
+        .expect("write String");
+    }
+    text
+}
+/// Hard-wrap without truncating a destination or guessing whitespace breaks.
+/// Width counts terminal cells; source strings remain intact for review.
+fn review_lines(text: &str, width: usize) -> Vec<Line<'static>> {
+    use unicode_width::UnicodeWidthChar;
+    let mut result = vec![];
+    for line in text.lines() {
+        let mut part = String::new();
+        let mut used = 0;
+        for c in visible(line).chars() {
+            let cells = c.width().unwrap_or(0);
+            if used + cells > width && !part.is_empty() {
+                result.push(Line::from(std::mem::take(&mut part)));
+                used = 0;
+            }
+            part.push(c);
+            used += cells;
+        }
+        result.push(Line::from(part));
+    }
+    result
+}
+
 impl Default for PtfMaintenanceScreen {
     fn default() -> Self {
         Self::new()
@@ -64,9 +121,15 @@ impl PtfMaintenanceScreen {
             selected_index: 0,
             scroll_offset: 0,
             status_message: String::new(),
+            review: None,
+            review_scroll: 0,
+            review_height: 1,
+            review_last: 0,
         }
     }
     fn set_inventory(&mut self, result: std::io::Result<Report>) {
+        self.review = None;
+        self.review_scroll = 0;
         self.ptf_list.clear();
         self.selected_index = 0;
         self.scroll_offset = 0;
@@ -81,14 +144,15 @@ impl PtfMaintenanceScreen {
         let rejected = report.rejected.len();
         for a in report.archives {
             self.ptf_list.push(PtfInfo {
-                id: a.package.id,
-                name: a.package.name,
-                version: a.package.version,
+                id: a.package.id.clone(),
+                name: a.package.name.clone(),
+                version: a.package.version.clone(),
                 status: "UNSIGNED",
                 detail: format!(
                     "Integrity checked; signature UNVERIFIED; {} files. No installed-state claim.",
                     a.files
                 ),
+                content: Some(a),
             });
         }
         for a in report.rejected {
@@ -98,6 +162,7 @@ impl PtfMaintenanceScreen {
                 version: "-".into(),
                 status: "REJECTED",
                 detail: visible(&a.reason),
+                content: None,
             });
         }
         self.status_message = format!(
@@ -133,19 +198,92 @@ impl Screen for PtfMaintenanceScreen {
         )
         .style(STYLE_HEADER);
         frame.render_widget(header, chunks[0]);
-        self.render_list(frame, chunks[1]);
+        if let Some(text) = &self.review {
+            let area = chunks[1];
+            if area.width < 20 || area.height < 1 {
+                frame.render_widget(
+                    Paragraph::new("Enlarge viewport for complete payload review"),
+                    area,
+                );
+            } else {
+                let lines = review_lines(text, usize::from(area.width));
+                self.review_height = usize::from(area.height);
+                self.review_last = lines.len().saturating_sub(self.review_height);
+                self.review_scroll = self.review_scroll.min(self.review_last);
+                frame.render_widget(
+                    Paragraph::new(
+                        lines
+                            .into_iter()
+                            .skip(self.review_scroll)
+                            .take(self.review_height)
+                            .collect::<Vec<_>>(),
+                    ),
+                    area,
+                );
+            }
+        } else {
+            self.render_list(frame, chunks[1]);
+        }
         frame.render_widget(
             Paragraph::new(self.status_message.as_str()).style(STYLE_NORMAL),
             chunks[2],
         );
         frame.render_widget(
-            Paragraph::new(" F3/F12=Exit   F5=Refresh   F6/F7=Unavailable ").style(STYLE_NORMAL),
+            Paragraph::new(if self.review.is_some() {
+                " Up/Down/PgUp/PgDn/Home/End=Scroll F3/F12=Back "
+            } else {
+                " F3/F12=Exit F4=Payloads F5=Refresh F6/F7=Unavailable "
+            })
+            .style(STYLE_NORMAL),
             chunks[3],
         );
     }
     fn handle_key(&mut self, key: crossterm::event::KeyEvent) -> ScreenResult {
         use crossterm::event::KeyCode;
+        if self.review.is_some() {
+            match key.code {
+                KeyCode::F(3) | KeyCode::F(12) | KeyCode::Esc | KeyCode::F(4) => {
+                    self.review = None;
+                    self.review_scroll = 0;
+                }
+                KeyCode::Up => self.review_scroll = self.review_scroll.saturating_sub(1),
+                KeyCode::Down => {
+                    self.review_scroll = self.review_scroll.saturating_add(1).min(self.review_last)
+                }
+                KeyCode::PageUp => {
+                    self.review_scroll =
+                        self.review_scroll.saturating_sub(self.review_height.max(1))
+                }
+                KeyCode::PageDown => {
+                    self.review_scroll = self
+                        .review_scroll
+                        .saturating_add(self.review_height.max(1))
+                        .min(self.review_last)
+                }
+                KeyCode::Home => self.review_scroll = 0,
+                KeyCode::End => self.review_scroll = self.review_last,
+                KeyCode::F(5) => self.load_ptf_list(),
+                KeyCode::F(6) | KeyCode::F(7) | KeyCode::Enter => {
+                    self.status_message = UNAVAILABLE.into()
+                }
+                _ => {}
+            }
+            return ScreenResult::none();
+        }
         match key.code {
+            KeyCode::F(4) => {
+                if let Some(row) = self.ptf_list.get(self.selected_index) {
+                    self.review = Some(match &row.content {
+                        Some(a) => content_text(a),
+                        None => format!(
+                            "REJECTED: {}\n{}\nNo verified payload details available.",
+                            row.name, row.detail
+                        ),
+                    });
+                    self.review_scroll = 0;
+                    self.review_last = 0;
+                }
+            }
             KeyCode::Up => {
                 self.selected_index = self.selected_index.saturating_sub(1);
             }
@@ -237,6 +375,7 @@ mod tests {
                 archive_sha256: "0".repeat(64),
                 files: 1,
                 payload_bytes: 4,
+                payloads: vec![],
             }],
             rejected: vec![inventory::Rejected {
                 source: "/fixture/bad.tgz".into(),
@@ -278,5 +417,138 @@ mod tests {
             unicode_width::UnicodeWidthStr::width(field(&"界".repeat(30), 25).as_str()),
             25
         );
+    }
+}
+
+#[cfg(test)]
+mod content_tests {
+    use super::*;
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    fn fixture() -> (tempfile::TempDir, std::path::PathBuf) {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("review.tgz");
+        let hex = include_str!("../../tests/fixtures/ptf-content-review.tgz.hex").trim();
+        let bytes = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect::<Vec<_>>();
+        std::fs::write(&file, bytes).unwrap();
+        (root, file)
+    }
+    fn key(s: &mut PtfMaintenanceScreen, k: KeyCode) {
+        s.handle_key(KeyEvent::new(k, KeyModifiers::NONE));
+    }
+    fn draw(s: &mut PtfMaintenanceScreen, width: u16, height: u16) -> String {
+        let mut t =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+        t.draw(|f| s.render(f)).unwrap();
+        t.backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|c| c.symbol())
+            .collect()
+    }
+    #[test]
+    fn real_archive_report_reaches_scrollable_full_content_view_without_maintenance() {
+        let (root, _) = fixture();
+        let report = inventory::inspect(root.path()).unwrap();
+        assert!(report.rejected.is_empty());
+        let expected = report.archives[0].payloads.clone();
+        assert_eq!(expected.len(), 3);
+        let mut s = PtfMaintenanceScreen::empty();
+        s.set_inventory(Ok(report));
+        key(&mut s, KeyCode::F(4));
+        let text = s.review.as_ref().unwrap().clone();
+        assert!(text.contains("UNSIGNED"));
+        assert!(text.contains("NOT_AUTHORIZED"));
+        assert!(text.contains("Mode: 0000"));
+        assert!(text.contains("Mode: 0755"));
+        for p in &expected {
+            assert!(text.contains(&format!("{:?}", p.destination)));
+            assert!(text.contains(&p.sha256));
+        }
+        for width in [80, 132] {
+            let lines = review_lines(&text, width);
+            let reconstructed = lines
+                .iter()
+                .flat_map(|l| l.spans.iter())
+                .map(|s| s.content.as_ref())
+                .collect::<String>();
+            assert_eq!(reconstructed, text.lines().map(visible).collect::<String>());
+            for line in lines {
+                let width_used = line
+                    .spans
+                    .iter()
+                    .map(|s| unicode_width::UnicodeWidthStr::width(s.content.as_ref()))
+                    .sum::<usize>();
+                assert!(width_used <= width);
+            }
+            key(&mut s, KeyCode::Home);
+            let top = draw(&mut s, width as u16, 24);
+            assert!(top.contains("UNSIGNED staging"));
+            key(&mut s, KeyCode::End);
+            let last = draw(&mut s, width as u16, 24);
+            assert!(s.review_scroll > 0);
+            assert!(last.contains(&expected[2].sha256));
+            key(&mut s, KeyCode::PageUp);
+            assert!(s.review_scroll < s.review_last);
+            key(&mut s, KeyCode::PageDown);
+            assert_eq!(s.review_scroll, s.review_last);
+        }
+        for k in [KeyCode::F(6), KeyCode::F(7), KeyCode::Enter] {
+            key(&mut s, k);
+            assert_eq!(s.status_message, UNAVAILABLE);
+            assert_eq!(s.review.as_ref().unwrap(), &text);
+        }
+        key(&mut s, KeyCode::F(12));
+        assert!(s.review.is_none());
+        assert_eq!(s.ptf_list.len(), 1);
+        assert_eq!(s.selected_index, 0);
+        key(&mut s, KeyCode::F(4));
+        s.set_inventory(Err(std::io::Error::other("changed cache")));
+        assert!(s.review.is_none());
+        assert!(s.ptf_list.is_empty());
+        assert!(s.status_message.contains("unavailable"));
+    }
+    #[test]
+    fn corrupt_archive_cannot_open_a_verified_payload_view() {
+        let (root, file) = fixture();
+        let mut bytes = std::fs::read(&file).unwrap();
+        let n = bytes.len();
+        bytes[n - 8] ^= 1;
+        std::fs::write(&file, bytes).unwrap();
+        let report = inventory::inspect(root.path()).unwrap();
+        assert!(report.archives.is_empty());
+        assert_eq!(report.rejected.len(), 1);
+        let mut s = PtfMaintenanceScreen::empty();
+        s.set_inventory(Ok(report));
+        key(&mut s, KeyCode::F(4));
+        let text = s.review.as_ref().unwrap();
+        assert!(text.contains("REJECTED"));
+        assert!(text.contains("No verified payload"));
+        assert!(!text.contains("Mode:"));
+    }
+    #[test]
+    fn review_handles_resize_empty_list_and_small_viewports_without_discarding_content() {
+        let mut s = PtfMaintenanceScreen::empty();
+        key(&mut s, KeyCode::F(4));
+        assert!(s.review.is_none());
+        draw(&mut s, 1, 1);
+        let (root, _) = fixture();
+        s.set_inventory(inventory::inspect(root.path()));
+        key(&mut s, KeyCode::F(4));
+        let original = s.review.clone();
+        draw(&mut s, 80, 12);
+        key(&mut s, KeyCode::End);
+        draw(&mut s, 132, 27);
+        assert!(s.review_scroll <= s.review_last);
+        draw(&mut s, 19, 5);
+        assert_eq!(s.review, original);
+        draw(&mut s, 80, 24);
+        key(&mut s, KeyCode::Home);
+        assert_eq!(s.review_scroll, 0);
+        key(&mut s, KeyCode::F(3));
+        assert!(s.review.is_none());
     }
 }

@@ -33,6 +33,12 @@ fn main() -> ExitCode {
                     result.payload_bytes,
                     result.archive_sha256
                 );
+                for file in result.payloads {
+                    println!(
+                        "Payload name={:?} destination={:?} mode={:04o} bytes={} sha256={}",
+                        file.name, file.destination, file.mode, file.bytes, file.sha256
+                    );
+                }
                 ExitCode::SUCCESS
             }
             Err(error) => {
