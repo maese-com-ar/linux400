@@ -23,6 +23,9 @@ struct Memory {
     generation: u64,
     rows: BTreeMap<Key, String>,
     committed: BTreeMap<Key, String>,
+    null_rows: BTreeSet<Key>,
+    committed_nulls: BTreeSet<Key>,
+    invalid_record: bool,
     cursors: BTreeMap<String, Cursor>,
     locks: BTreeSet<Key>,
     trace: Vec<String>,
@@ -50,6 +53,9 @@ fn state() -> Memory {
         generation: 0,
         committed: rows.clone(),
         rows,
+        null_rows: BTreeSet::new(),
+        committed_nulls: BTreeSet::new(),
+        invalid_record: false,
         cursors: BTreeMap::new(),
         locks: BTreeSet::new(),
         trace: vec![],
@@ -127,11 +133,13 @@ impl Backend for Physical {
             wire::Control::Begin => s.tx = Tx::Active,
             wire::Control::Commit => {
                 s.committed = s.rows.clone();
+                s.committed_nulls = s.null_rows.clone();
                 s.tx = Tx::Idle;
                 s.locks.clear();
             }
             wire::Control::Rollback => {
                 s.rows = s.committed.clone();
+                s.null_rows = s.committed_nulls.clone();
                 s.tx = Tx::Idle;
                 s.locks.clear();
             }
@@ -427,10 +435,14 @@ fn command(s: &mut Memory, raw: &str) -> Result<CommandOutput, Fault> {
                     Some(key.2.to_string()),
                     Some(key.1.clone()),
                     Some(key.2.to_string()),
-                    if s.bad_row {
+                    if s.bad_row || s.null_rows.contains(&key) {
                         None
                     } else {
-                        Some(s.rows[&key].clone())
+                        Some(if s.invalid_record {
+                            "NaN".into()
+                        } else {
+                            s.rows[&key].clone()
+                        })
                     },
                 ]],
             });
@@ -455,6 +467,7 @@ fn command(s: &mut Memory, raw: &str) -> Result<CommandOutput, Fault> {
         if op == "DELETE" {
             let key = current.unwrap();
             s.rows.remove(&key);
+            s.null_rows.remove(&key);
             c.current = None;
             return Ok(output("00"));
         }
@@ -466,10 +479,15 @@ fn command(s: &mut Memory, raw: &str) -> Result<CommandOutput, Fault> {
         );
         if let Some(old) = current {
             s.rows.remove(&old);
+            s.null_rows.remove(&old);
         } else if s.rows.contains_key(&key) {
             return Err(Fault::local("23505", "duplicate key"));
         }
-        s.rows.insert(key, values["AMOUNT"].clone().unwrap());
+        if values["AMOUNT"].is_none() {
+            s.null_rows.insert(key.clone());
+        }
+        s.rows
+            .insert(key, values["AMOUNT"].clone().unwrap_or_default());
         c.current = None;
         Ok(output("00"))
     })();
@@ -919,6 +937,12 @@ mod generic_programs {
     mod cursor_apply {
         include!(concat!(env!("OUT_DIR"), "/generic-cursor_apply.rs"));
     }
+    mod nullable_scan {
+        include!(concat!(env!("OUT_DIR"), "/generic-nullable_scan.rs"));
+    }
+    mod nullable_write {
+        include!(concat!(env!("OUT_DIR"), "/generic-nullable_write.rs"));
+    }
     fn wire_session() -> (
         Session<JobDriver<crate::embedded_sql::RecordChannel<Channel>>>,
         Storage,
@@ -1149,5 +1173,142 @@ mod generic_programs {
                 assert_eq!(data.trace().len(), len);
             }
         }
+    }
+    #[test]
+    fn native_nullable_lf_read_preserves_null_data_then_sets_nonnull_exactly() {
+        let (mut session, data) = wire_session();
+        {
+            let mut m = data.0.lock().unwrap();
+            m.nullable = true;
+            m.null_rows.insert(("M1".into(), "A".into(), 2));
+        }
+        let b = nullable_scan::record_build().unwrap();
+        let n = nullable_scan::record_native(&b).unwrap();
+        assert_eq!(
+            crate::rpg_program::run(&b, &n, &mut session, &b.arguments([]).unwrap()).unwrap(),
+            [
+                "FIRST=99.25",
+                "FIRSTNULL=-1",
+                "LAST=9007199254740992.03",
+                "LASTNULL=0"
+            ]
+        );
+        assert!(!data.locked());
+        assert_eq!(session.transaction_state(), TransactionState::Idle);
+    }
+    #[test]
+    fn native_nullable_pf_write_and_update_keep_real_null_distinct_and_caller_rollback() {
+        let (mut session, data) = wire_session();
+        data.0.lock().unwrap().nullable = true;
+        session.transaction(Transaction::Begin).unwrap();
+        let b = nullable_write::record_build().unwrap();
+        let n = nullable_write::record_native(&b).unwrap();
+        let key = ("M2".into(), "A".into(), 7);
+        for (mode, flag, value) in [
+            ("0", "-1", "13.50"),
+            ("1", "0", "17.75"),
+            ("1", "-1", "33.25"),
+        ] {
+            let args = b
+                .arguments(["7".into(), value.into(), flag.into(), mode.into()])
+                .unwrap();
+            assert_eq!(
+                crate::rpg_program::run(&b, &n, &mut session, &args).unwrap(),
+                [format!("ACTUAL={value}"), format!("ACTUALNULL={flag}")]
+            );
+            assert_eq!(
+                data.0.lock().unwrap().null_rows.contains(&key),
+                flag == "-1"
+            );
+            assert!(data.locked());
+        }
+        session.transaction(Transaction::Rollback).unwrap();
+        assert!(!data.0.lock().unwrap().rows.contains_key(&key));
+        assert!(!data.0.lock().unwrap().null_rows.contains(&key));
+        assert!(!data.locked());
+        assert_eq!(data.trace().iter().filter(|s| *s == "STATUS").count(), 1);
+        session.transaction(Transaction::Begin).unwrap();
+        let args = b
+            .arguments(["7".into(), "41.50".into(), "-1".into(), "0".into()])
+            .unwrap();
+        crate::rpg_program::run(&b, &n, &mut session, &args).unwrap();
+        session.transaction(Transaction::Commit).unwrap();
+        session.transaction(Transaction::Begin).unwrap();
+        let args = b
+            .arguments(["7".into(), "42.75".into(), "0".into(), "1".into()])
+            .unwrap();
+        crate::rpg_program::run(&b, &n, &mut session, &args).unwrap();
+        assert!(!data.0.lock().unwrap().null_rows.contains(&key));
+        session.transaction(Transaction::Rollback).unwrap();
+        assert!(data.0.lock().unwrap().null_rows.contains(&key));
+    }
+    #[test]
+    fn invalid_null_flag_never_writes_and_nullable_type_error_never_publishes_partial_data() {
+        for flag in ["1", "-2"] {
+            let (mut session, data) = wire_session();
+            data.0.lock().unwrap().nullable = true;
+            session.transaction(Transaction::Begin).unwrap();
+            let b = nullable_write::record_build().unwrap();
+            let n = nullable_write::record_native(&b).unwrap();
+            let args = b
+                .arguments(["7".into(), "13.50".into(), flag.into(), "0".into()])
+                .unwrap();
+            assert!(
+                crate::rpg_program::run(&b, &n, &mut session, &args)
+                    .unwrap_err()
+                    .contains("indicator")
+            );
+            assert!(
+                !data
+                    .trace()
+                    .iter()
+                    .any(|s| s.contains("WRITE") || s.contains("UPDATE"))
+            );
+            assert!(
+                !data
+                    .0
+                    .lock()
+                    .unwrap()
+                    .rows
+                    .contains_key(&("M2".into(), "A".into(), 7))
+            );
+        }
+        let (mut session, data) = wire_session();
+        {
+            let mut m = data.0.lock().unwrap();
+            m.nullable = true;
+            m.invalid_record = true;
+        }
+        let b = nullable_scan::record_build().unwrap();
+        let p = b.io_metadata().unwrap();
+        let bound = p
+            .bind_port(b.files().iter().map(|f| f.binding().clone()).collect())
+            .unwrap();
+        let mut frame = bound.host_frame(&BTreeMap::new()).unwrap();
+        let mut port = CallerRecords::new(&mut session);
+        port.open(
+            &bound.files()[0],
+            Target {
+                cursor: "BADTYPE",
+                library: "QGPL",
+                file: "VIEW",
+                member: "M1",
+            },
+        )
+        .unwrap();
+        assert!(
+            bound
+                .execute(
+                    &mut frame,
+                    &mut port,
+                    l400_rpg_frontend::ExecutionLimits::default()
+                )
+                .is_err()
+        );
+        assert_eq!(frame.text("ITEM.DEPT").unwrap(), " ");
+        assert_eq!(frame.text("ITEM.ID").unwrap(), "0");
+        assert_eq!(frame.text("ITEM.AMOUNT").unwrap(), "99.25");
+        assert_eq!(frame.text("ITEM.AMOUNT_NULL").unwrap(), "0");
+        assert!(frame.text("FIRST").unwrap() == "0.00");
     }
 }

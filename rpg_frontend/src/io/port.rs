@@ -25,11 +25,27 @@ pub struct Reply {
     pub status: FileStatus,
     pub record: Option<Vec<u8>>,
 }
+/// Explicit nullable buffer. Bytes at NULL fields are not data; the receiver
+/// must validate the mask and preserve those target fields before copy-out.
+pub struct NullableRequest<'a> {
+    pub request: Request<'a>,
+    pub nulls: &'a BTreeSet<String>,
+}
+pub struct NullableReply {
+    pub reply: Reply,
+    pub nulls: BTreeSet<String>,
+}
 /// Implemented by the trusted caller: owned handles, same existing transaction
 /// and exact field/key contracts. No default success or implicit retry/cleanup.
 pub trait Port {
     fn prepare(&mut self, files: &[File]) -> Result<BTreeMap<String, FileStatus>, Diagnostic>;
     fn execute(&mut self, request: Request<'_>) -> Result<Reply, Diagnostic>;
+    fn execute_nullable(&mut self, _q: NullableRequest<'_>) -> Result<NullableReply, Diagnostic> {
+        Err(fail(
+            Span::START,
+            "Caller port lacks explicit nullable record support",
+        ))
+    }
     /// A malformed acknowledgement after dispatch has unknown effects.
     fn reject_uncertain(&mut self);
 }
@@ -158,11 +174,24 @@ impl RecordFiles for Borrowed<'_> {
                 runtime::text(*kind, &v, i.span)
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let mut nulls = BTreeSet::new();
         let bytes = if i.op.writes_record() {
-            let (row, _) = file.checked_record(
-                record.ok_or_else(|| fail(i.span, "Missing complete record"))?,
-                i.span,
-            )?;
+            let mut record = record.ok_or_else(|| fail(i.span, "Missing complete record"))?;
+            for (field, indicator) in &file.binding.record.nulls {
+                match record.remove(indicator) {
+                    Some(Value::Number(n)) if n.scale == 0 && n.coefficient == 0 => (),
+                    Some(Value::Number(n)) if n.scale == 0 && n.coefficient == -1 => {
+                        nulls.insert(field.clone());
+                    }
+                    _ => {
+                        return Err(fail(
+                            i.span,
+                            "Record NULL indicator requires exact -1 or0; no write sent",
+                        ));
+                    }
+                }
+            }
+            let (row, _) = file.checked_record(record, i.span)?;
             let values = row
                 .into_iter()
                 .map(|(n, v)| {
@@ -179,19 +208,33 @@ impl RecordFiles for Borrowed<'_> {
         } else {
             None
         };
-        let reply = self.port.execute(Request {
+        let request = Request {
             file: &i.file,
             operation: i.op,
             keys: &search,
             record: bytes.as_deref(),
-        })?;
+        };
+        let (reply, nulls) = if file.binding.record.nulls.is_empty() {
+            (self.port.execute(request)?, BTreeSet::new())
+        } else {
+            let r = self.port.execute_nullable(NullableRequest {
+                request,
+                nulls: &nulls,
+            })?;
+            (r.reply, r.nulls)
+        };
         let decoded = (|| {
             let expected = match i.op {
                 Operation::Chain => reply.status.found,
                 Operation::Read | Operation::Reade => !reply.status.eof,
                 _ => false,
             };
-            if reply.record.is_some() != expected {
+            if reply.record.is_some() != expected
+                || (!expected && !nulls.is_empty())
+                || nulls
+                    .iter()
+                    .any(|n| !file.binding.record.nulls.contains_key(n))
+            {
                 return Err(fail(
                     i.span,
                     "Record acknowledgement shape differs from status",
@@ -201,17 +244,30 @@ impl RecordFiles for Borrowed<'_> {
                 .record
                 .as_ref()
                 .map(|bytes| {
-                    file.binding
+                    let decoded = file
+                        .binding
                         .record
                         .binding()
                         .decode(bytes)
-                        .map_err(|e| fail(i.span, e.to_string()))?
+                        .map_err(|e| fail(i.span, e.to_string()))?;
+                    let mut row = decoded
                         .into_iter()
+                        .filter(|(name, _)| !nulls.contains(name))
                         .map(|(n, v)| {
                             runtime::input(file.binding.record.fields[&n], &v, i.span)
                                 .map(|v| (n, v))
                         })
-                        .collect::<Result<Record, _>>()
+                        .collect::<Result<Record, _>>()?;
+                    for (field, indicator) in &file.binding.record.nulls {
+                        row.insert(
+                            indicator.clone(),
+                            Value::Number(crate::Number {
+                                coefficient: if nulls.contains(field) { -1 } else { 0 },
+                                scale: 0,
+                            }),
+                        );
+                    }
+                    Ok(row)
                 })
                 .transpose()
         })();

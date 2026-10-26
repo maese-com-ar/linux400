@@ -9,11 +9,15 @@ pub struct RecordAdapter {
     structure: String,
     pub(crate) fields: BTreeMap<String, Type>,
     binding: RecordBinding,
+    pub(crate) nulls: BTreeMap<String, String>,
     span: Span,
 }
 impl RecordAdapter {
     pub fn structure(&self) -> &str {
         &self.structure
+    }
+    pub fn null_indicators(&self) -> &BTreeMap<String, String> {
+        &self.nulls
     }
     pub fn binding(&self) -> &RecordBinding {
         &self.binding
@@ -27,7 +31,11 @@ impl RecordAdapter {
                     .map(|field| (field.to_string(), s.kind))
             })
             .collect::<BTreeMap<_, _>>();
-        if members != self.fields {
+        let mut expected = self.fields.clone();
+        for name in self.nulls.values() {
+            expected.insert(name.clone(), Type::Integer16);
+        }
+        if members != expected {
             return Err(fail(
                 self.span,
                 format!(
@@ -71,6 +79,15 @@ impl Program {
         structure: &str,
         binding: &RecordBinding,
     ) -> Result<RecordAdapter, Diagnostic> {
+        self.bind_nullable_record_in_scope(procedure, structure, binding, &BTreeMap::new())
+    }
+    pub(crate) fn bind_nullable_record_in_scope(
+        &self,
+        procedure: Option<&str>,
+        structure: &str,
+        binding: &RecordBinding,
+        nulls: &BTreeMap<String, String>,
+    ) -> Result<RecordAdapter, Diagnostic> {
         let (structures, symbols) = match procedure {
             Some(name) => {
                 let p = self.record_procedure(name)?;
@@ -104,10 +121,26 @@ impl Program {
                 Ok((field.name().to_string(), kind))
             })
             .collect::<Result<BTreeMap<_, _>, Diagnostic>>()?;
+        let mut seen = BTreeSet::new();
+        for (field, indicator) in nulls {
+            if !fields.contains_key(field)
+                || normalize(field).as_ref() != Some(field)
+                || normalize(indicator).as_ref() != Some(indicator)
+                || indicator.contains('.')
+                || fields.contains_key(indicator)
+                || !seen.insert(indicator)
+            {
+                return Err(fail(
+                    span,
+                    "Nullable mapping requires canonical data fields and distinct INT(5) DS members",
+                ));
+            }
+        }
         let adapter = RecordAdapter {
             structure,
             fields,
             binding: binding.clone(),
+            nulls: nulls.clone(),
             span,
         };
         adapter.check(symbols)?;
@@ -133,6 +166,12 @@ impl Program {
         let mut seen = BTreeSet::new();
         for (adapter, bytes) in records {
             adapter.check(&self.symbols)?;
+            if !adapter.nulls.is_empty() {
+                return Err(fail(
+                    adapter.span,
+                    "Nullable records require an explicit mask port, not a plain buffer",
+                ));
+            }
             if !seen.insert(&adapter.structure) {
                 return Err(fail(
                     adapter.span,
@@ -153,6 +192,12 @@ impl Program {
 impl Execution {
     pub fn encode_record(&self, adapter: &RecordAdapter) -> Result<Vec<u8>, Diagnostic> {
         adapter.check(&self.symbols)?;
+        if !adapter.nulls.is_empty() {
+            return Err(fail(
+                adapter.span,
+                "Nullable records cannot be encoded without their explicit mask",
+            ));
+        }
         let values = adapter
             .fields
             .keys()

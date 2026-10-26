@@ -18,7 +18,14 @@ fn main() {
 
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_NATIVE_RPG_RECORD_PROGRAM_TESTS");
     if std::env::var_os("CARGO_FEATURE_NATIVE_RPG_RECORD_PROGRAM_TESTS").is_some() {
-        for name in ["scan", "adjust", "cursor_total", "cursor_apply"] {
+        for name in [
+            "scan",
+            "adjust",
+            "cursor_total",
+            "cursor_apply",
+            "nullable_scan",
+            "nullable_write",
+        ] {
             let base = PathBuf::from("../source_tools/tests/record_programs");
             let source = base.join(format!("{name}.rpgle"));
             let config = base.join(format!("{name}.json"));

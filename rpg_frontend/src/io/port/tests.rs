@@ -160,3 +160,137 @@ fn old_native_io_context_contract_is_rejected_before_entry() {
         .replacen("NATIVE-IO-2", "NATIVE-IO-1", 1);
     assert!(crate::native::NativeIoProgram::new(&p, &old, unused).is_err());
 }
+
+#[test]
+fn malformed_nullable_mask_never_copies_a_prefix_and_legacy_port_is_not_used() {
+    use crate::record_program::{Build, Config};
+    let source = include_str!("../../../../source_tools/tests/record_programs/nullable_scan.rpgle")
+        .replace("setll ('A':2) Inventory;", "");
+    let config = Config::decode(include_bytes!(
+        "../../../../source_tools/tests/record_programs/nullable_scan.json"
+    ))
+    .unwrap();
+    let b = Build::compile(&source, &config).unwrap();
+    let p = b.io_metadata().unwrap();
+    let bound = p
+        .bind_port(b.files().iter().map(|f| f.binding().clone()).collect())
+        .unwrap();
+    struct Bad {
+        bytes: Vec<u8>,
+        rejected: bool,
+    }
+    impl Port for Bad {
+        fn prepare(&mut self, files: &[File]) -> Result<BTreeMap<String, FileStatus>, Diagnostic> {
+            Ok(files
+                .iter()
+                .map(|f| (f.binding().file().into(), FileStatus::default()))
+                .collect())
+        }
+        fn execute(&mut self, _: Request<'_>) -> Result<Reply, Diagnostic> {
+            panic!("nullable buffer must not use legacy port")
+        }
+        fn execute_nullable(
+            &mut self,
+            _: NullableRequest<'_>,
+        ) -> Result<NullableReply, Diagnostic> {
+            Ok(NullableReply {
+                reply: Reply {
+                    status: FileStatus::default(),
+                    record: Some(self.bytes.clone()),
+                },
+                nulls: BTreeSet::from(["ID".into()]),
+            })
+        }
+        fn reject_uncertain(&mut self) {
+            self.rejected = true;
+        }
+    }
+    let bytes = b.files()[0]
+        .binding()
+        .record()
+        .binding()
+        .encode(&BTreeMap::from([
+            ("DEPT".into(), "A".into()),
+            ("ID".into(), "1".into()),
+            ("AMOUNT".into(), "1.00".into()),
+        ]))
+        .unwrap();
+    let mut port = Bad {
+        bytes,
+        rejected: false,
+    };
+    let mut frame = bound.host_frame(&BTreeMap::new()).unwrap();
+    assert!(
+        bound
+            .execute(&mut frame, &mut port, crate::ExecutionLimits::default())
+            .is_err()
+    );
+    assert!(port.rejected);
+    assert_eq!(frame.text("ITEM.DEPT").unwrap(), " ");
+    assert_eq!(frame.text("ITEM.ID").unwrap(), "0");
+    assert_eq!(frame.text("ITEM.AMOUNT").unwrap(), "99.25");
+    assert_eq!(frame.text("ITEM.AMOUNT_NULL").unwrap(), "0");
+}
+
+#[test]
+fn nullable_character_read_keeps_previous_text_and_resets_indicator_on_nonnull() {
+    use crate::record_program::{Build, Config};
+    let source = "**free\ndcl-f F usage(*input);dcl-ds R qualified;NOTE char(4) inz('KEEP');NOTE_NULL int(5);end-ds;dcl-s First char(4);dcl-s N int(5);read F R;First=R.NOTE;N=R.NOTE_NULL;read F R;";
+    let config=Config::decode(serde_json::to_string(&serde_json::json!({"version":1,"sql":false,"prefix":"rpgentry","parameters":[],"results":["FIRST","N"],"files":[{"file":"F","structure":"R","target":"QGPL/NOTES","member":"M1","cursor":"NOTES","definition":"     A          R LINE\n     A            NOTE           4A     1  1\n","format":"LINE","keys":[],"nulls":{"NOTE":"NOTE_NULL"}}]})).unwrap().as_bytes()).unwrap();
+    let b = Build::compile(source, &config).unwrap();
+    let bound = b
+        .io_metadata()
+        .unwrap()
+        .bind_port(b.files().iter().map(|f| f.binding().clone()).collect())
+        .unwrap();
+    struct TextPort {
+        rows: std::collections::VecDeque<NullableReply>,
+    }
+    impl Port for TextPort {
+        fn prepare(&mut self, _: &[File]) -> Result<BTreeMap<String, FileStatus>, Diagnostic> {
+            Ok(BTreeMap::from([("F".into(), FileStatus::default())]))
+        }
+        fn execute(&mut self, _: Request<'_>) -> Result<Reply, Diagnostic> {
+            panic!("nullable port required")
+        }
+        fn execute_nullable(
+            &mut self,
+            q: NullableRequest<'_>,
+        ) -> Result<NullableReply, Diagnostic> {
+            assert!(q.nulls.is_empty());
+            Ok(self.rows.pop_front().unwrap())
+        }
+        fn reject_uncertain(&mut self) {
+            panic!("valid nullable result")
+        }
+    }
+    let make = |text: &str, null: bool| NullableReply {
+        reply: Reply {
+            status: FileStatus::default(),
+            record: Some(
+                b.files()[0]
+                    .binding()
+                    .record()
+                    .binding()
+                    .encode(&BTreeMap::from([("NOTE".into(), text.into())]))
+                    .unwrap(),
+            ),
+        },
+        nulls: if null {
+            BTreeSet::from(["NOTE".into()])
+        } else {
+            BTreeSet::new()
+        },
+    };
+    let mut port = TextPort {
+        rows: std::collections::VecDeque::from([make("    ", true), make("NEW ", false)]),
+    };
+    let mut frame = bound.host_frame(&BTreeMap::new()).unwrap();
+    bound
+        .execute(&mut frame, &mut port, crate::ExecutionLimits::default())
+        .unwrap();
+    assert_eq!(frame.text("FIRST").unwrap(), "KEEP");
+    assert_eq!(frame.text("N").unwrap(), "-1");
+    assert_eq!(frame.text("R.NOTE").unwrap(), "NEW ");
+    assert_eq!(frame.text("R.NOTE_NULL").unwrap(), "0");
+}

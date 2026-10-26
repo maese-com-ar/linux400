@@ -10,7 +10,7 @@ use l400_rpg_frontend::{
     Diagnostic,
     io::{
         FileStatus, Operation,
-        port::{File, Port, Reply, Request},
+        port::{File, NullableReply, NullableRequest, Port, Reply, Request},
     },
 };
 use l400_sql_session::{CommandDriver, Session, TransactionState};
@@ -324,9 +324,14 @@ fn check_open(out: &CommandOutput, file: &File) -> Result<(), Diagnostic> {
             .iter()
             .find(|f| f.name() == get(2))
             .ok_or_else(|| invalid("Record field absent from RPG binding"))?;
-        if !seen.insert(get(2)) || get(6) != "*NO" {
+        let nullable = file
+            .binding()
+            .record()
+            .null_indicators()
+            .contains_key(get(2));
+        if !seen.insert(get(2)) || get(6) != if nullable { "*YES" } else { "*NO" } {
             return Err(invalid(
-                "Duplicate/nullable field is unsupported by this RPG record profile",
+                "Duplicate field or nullable metadata differs from the explicit RPG binding",
             ));
         }
         let (kind, length, scale) = match f.kind() {
@@ -371,6 +376,8 @@ impl<C: Commands + ?Sized> Port for CallerRecords<'_, C> {
                 || f.file.binding().record().binding().signature()
                     != file.binding().record().binding().signature()
                 || f.file.binding().keys() != file.binding().keys()
+                || f.file.binding().record().null_indicators()
+                    != file.binding().record().null_indicators()
                 || f.file.update() != file.update()
             {
                 return Err(invalid("RPG file differs from caller binding"));
@@ -385,11 +392,72 @@ impl<C: Commands + ?Sized> Port for CallerRecords<'_, C> {
         Ok(statuses)
     }
     fn execute(&mut self, q: Request<'_>) -> Result<Reply, Diagnostic> {
+        self.transfer(q, None).map(|r| r.reply)
+    }
+    fn execute_nullable(&mut self, q: NullableRequest<'_>) -> Result<NullableReply, Diagnostic> {
+        self.transfer(q.request, Some(q.nulls))
+    }
+    fn reject_uncertain(&mut self) {
+        self.session.reject();
+    }
+}
+#[cfg(test)]
+pub(crate) mod tests;
+
+impl<C: Commands + ?Sized> l400_rpg_frontend::io::port::combined::SqlPort for CallerRecords<'_, C> {
+    fn bind_sql(
+        &mut self,
+        p: &l400_rpg_frontend::sql::SqlProgram,
+        status: Option<&str>,
+    ) -> Result<(), Diagnostic> {
+        self.ready()?;
+        if self.sql_program.is_some() {
+            return Err(invalid(
+                "SQL body already bound; no replacement or cursor adoption",
+            ));
+        }
+        self.sql_program = Some(sql::Program::new(p, status)?);
+        Ok(())
+    }
+    fn sql(
+        &mut self,
+        i: &l400_rpg_frontend::sql::SqlInstruction,
+        f: &mut l400_rpg_frontend::sql::HostFrame,
+    ) -> Result<(), Diagnostic> {
+        self.ready()?;
+        self.sql_program
+            .as_mut()
+            .ok_or_else(|| invalid("SQL body metadata not bound"))?
+            .execute(self.session, i, f)
+    }
+}
+
+mod sql;
+
+impl<C: Commands + ?Sized> CallerRecords<'_, C> {
+    fn transfer(
+        &mut self,
+        q: Request<'_>,
+        supplied: Option<&BTreeSet<String>>,
+    ) -> Result<NullableReply, Diagnostic> {
         self.ready()?;
         let f = self
             .files
             .get(q.file)
             .ok_or_else(|| invalid("Caller record handle not open"))?;
+        let nullable = f.file.binding().record().null_indicators().clone();
+        if supplied.is_some() != !nullable.is_empty() {
+            return Err(invalid(
+                "Nullable buffers require the explicit matching mask port",
+            ));
+        }
+        let empty = BTreeSet::new();
+        let nulls = supplied.unwrap_or(&empty);
+        if nulls.iter().any(|n| !nullable.contains_key(n))
+            || (!q.operation.writes_record() && !nulls.is_empty())
+        {
+            return Err(invalid("Unexpected NULL mask; no I/O sent"));
+        }
         if !f.validated {
             return Err(invalid("Record schema has not been accepted"));
         }
@@ -450,7 +518,10 @@ impl<C: Commands + ?Sized> Port for CallerRecords<'_, C> {
                 .decode(bytes)
                 .map_err(|e| invalid(e.to_string()))?
                 .into_iter()
-                .map(|(n, v)| (n, Some(v)))
+                .map(|(n, v)| {
+                    let value = if nulls.contains(&n) { None } else { Some(v) };
+                    (n, value)
+                })
                 .collect::<crate::data::Values>();
             raw.push_str(&format!(
                 " VALUES({})",
@@ -521,6 +592,7 @@ impl<C: Commands + ?Sized> Port for CallerRecords<'_, C> {
                     false
                 }
             };
+            let mut returned_nulls = BTreeSet::new();
             let record = if data {
                 if out.tables.len() != 2 {
                     return Err(invalid("Expected one record table"));
@@ -542,15 +614,32 @@ impl<C: Commands + ?Sized> Port for CallerRecords<'_, C> {
                 }
                 let mut values = BTreeMap::new();
                 for (name, value) in t.columns.iter().zip(&t.rows[0]).skip(1) {
-                    if values
-                        .insert(
-                            name.clone(),
-                            value.clone().ok_or_else(|| {
-                                invalid("NULL needs an explicit RPG indicator contract")
-                            })?,
-                        )
-                        .is_some()
-                    {
+                    let value = if let Some(v) = value {
+                        v.clone()
+                    } else {
+                        if !nullable.contains_key(name) {
+                            return Err(invalid("NULL field lacks its declared indicator"));
+                        }
+                        returned_nulls.insert(name.clone());
+                        match binding
+                            .fields()
+                            .iter()
+                            .find(|f| f.name() == name)
+                            .ok_or_else(|| invalid("Unknown NULL field"))?
+                            .kind()
+                        {
+                            l400_prtf::DataType::Character { length } => " ".repeat(*length),
+                            l400_prtf::DataType::Decimal { scale, .. } => {
+                                if *scale == 0 {
+                                    "0".into()
+                                } else {
+                                    format!("0.{}", "0".repeat(*scale as usize))
+                                }
+                            }
+                            _ => return Err(invalid("Unsupported nullable field type")),
+                        }
+                    };
+                    if values.insert(name.clone(), value).is_some() {
                         return Err(invalid("Duplicate record output field"));
                     }
                 }
@@ -571,9 +660,12 @@ impl<C: Commands + ?Sized> Port for CallerRecords<'_, C> {
                 }
                 None
             };
-            Ok(Reply {
-                status: state,
-                record,
+            Ok(NullableReply {
+                reply: Reply {
+                    status: state,
+                    record,
+                },
+                nulls: returned_nulls,
             })
         })();
         match reply {
@@ -591,39 +683,4 @@ impl<C: Commands + ?Sized> Port for CallerRecords<'_, C> {
             Err(e) => self.protocol(e.message),
         }
     }
-    fn reject_uncertain(&mut self) {
-        self.session.reject();
-    }
 }
-#[cfg(test)]
-pub(crate) mod tests;
-
-impl<C: Commands + ?Sized> l400_rpg_frontend::io::port::combined::SqlPort for CallerRecords<'_, C> {
-    fn bind_sql(
-        &mut self,
-        p: &l400_rpg_frontend::sql::SqlProgram,
-        status: Option<&str>,
-    ) -> Result<(), Diagnostic> {
-        self.ready()?;
-        if self.sql_program.is_some() {
-            return Err(invalid(
-                "SQL body already bound; no replacement or cursor adoption",
-            ));
-        }
-        self.sql_program = Some(sql::Program::new(p, status)?);
-        Ok(())
-    }
-    fn sql(
-        &mut self,
-        i: &l400_rpg_frontend::sql::SqlInstruction,
-        f: &mut l400_rpg_frontend::sql::HostFrame,
-    ) -> Result<(), Diagnostic> {
-        self.ready()?;
-        self.sql_program
-            .as_mut()
-            .ok_or_else(|| invalid("SQL body metadata not bound"))?
-            .execute(self.session, i, f)
-    }
-}
-
-mod sql;

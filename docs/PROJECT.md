@@ -1,3 +1,18 @@
+## D07FB — registros RPG nullable (26/10/2026)
+
+El productor genérico y el puerto del caller transportan NULL con máscara
+explícita y miembros INT(5) del DS. Lectura NULL conserva el dato; WRITE/UPDATE
+envían None real a L400RCD. Dos programas propios cubren LF nullable y PF con
+SQL/locks/transacciones compartidos, sin conversión silenciosa ni replay.
+[Contrato y evidencia](architecture/D07FB-nullable-rpg-records.md).
+
+333 pruebas seleccionadas, lint y compilación focalizados PASS. Dos ELFs
+enlazados/inspeccionados sin ejecutar main.
+Pruebas de almacenamiento/SQL sintéticos, no persistencia real. Main instalado,
+F09 y Db2 no ejecutados. Continúan claves nullable/parciales, tipos y lenguaje
+fuera del perfil, además de provisión y aceptación instalada/plataforma. Las
+24 piezas previas, base, fuentes y F09 se preservan; limpieza propia verificable.
+
 ## D07FA — cursores SQL y NULL explícito junto con registros (26/10/2026)
 
 El productor genérico acepta DECLARE/OPEN/FETCH/CLOSE junto con DCL-F, con

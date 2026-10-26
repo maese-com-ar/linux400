@@ -33,6 +33,8 @@ pub struct FileConfig {
     pub definition: String,
     pub format: String,
     pub keys: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub nulls: BTreeMap<String, String>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -169,11 +171,16 @@ impl Build {
                     {
                         return Err(error("RPGREC1 supports bounded CHAR/DEC layouts only"));
                     }
-                    p.bind_file(
+                    IoProgram {
+                        program: p.program.clone(),
+                    }
+                    .bind_nullable_file(
                         &f.file,
+                        None,
                         &f.structure,
                         &b,
                         &f.keys.iter().map(String::as_str).collect::<Vec<_>>(),
+                        &f.nulls,
                     )
                 })
                 .collect::<Result<Vec<_>, _>>()?;
@@ -204,11 +211,16 @@ impl Build {
                     {
                         return Err(error("RPGREC1 supports bounded CHAR/DEC layouts only"));
                     }
-                    p.bind_file(
+                    IoProgram {
+                        program: p.program.clone(),
+                    }
+                    .bind_nullable_file(
                         &f.file,
+                        None,
                         &f.structure,
                         &b,
                         &f.keys.iter().map(String::as_str).collect::<Vec<_>>(),
+                        &f.nulls,
                     )
                 })
                 .collect::<Result<Vec<_>, _>>()?;
@@ -390,5 +402,55 @@ mod tests {
             .is_err()
         );
         assert!(Build::compile(&source.replace("into :Next;", "into :State;"), &config).is_err());
+    }
+    #[test]
+    fn nullable_mapping_requires_distinct_typed_indicator_members_and_nonnullable_keys() {
+        let source = include_str!("../../source_tools/tests/record_programs/nullable_scan.rpgle");
+        let config = Config::decode(include_bytes!(
+            "../../source_tools/tests/record_programs/nullable_scan.json"
+        ))
+        .unwrap();
+        let b = Build::compile(source, &config).unwrap();
+        let binding = b.files()[0].binding();
+        assert_eq!(
+            binding.record().null_indicators(),
+            &BTreeMap::from([("AMOUNT".into(), "AMOUNT_NULL".into())])
+        );
+        assert!(
+            Build::compile(
+                &source.replace("AMOUNT_NULL int(5)", "AMOUNT_NULL ind"),
+                &config
+            )
+            .is_err()
+        );
+        for (field, indicator) in [
+            ("UNKNOWN", "AMOUNT_NULL"),
+            ("ID", "AMOUNT_NULL"),
+            ("AMOUNT", "AMOUNT"),
+            ("AMOUNT", "MISSING"),
+        ] {
+            let mut bad = config.clone();
+            bad.files[0].nulls = BTreeMap::from([(field.into(), indicator.into())]);
+            assert!(Build::compile(source, &bad).is_err(), "{field}/{indicator}");
+        }
+        let mut bad = config.clone();
+        bad.files[0].nulls.clear();
+        assert!(Build::compile(source, &bad).is_err());
+        let raw = binding
+            .record()
+            .binding()
+            .encode(&BTreeMap::from([
+                ("DEPT".into(), "A".into()),
+                ("ID".into(), "1".into()),
+                ("AMOUNT".into(), "1.00".into()),
+            ]))
+            .unwrap();
+        assert!(crate::io::InputFile::from_records(binding, &[raw]).is_err());
+        let frame = b
+            .io_metadata()
+            .unwrap()
+            .host_frame(&BTreeMap::new())
+            .unwrap();
+        assert!(frame.encode_record(binding.record()).is_err());
     }
 }

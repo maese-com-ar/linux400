@@ -157,6 +157,17 @@ impl IoProgram {
         binding: &RecordBinding,
         keys: &[&str],
     ) -> Result<FileBinding, Diagnostic> {
+        self.bind_nullable_file(file, procedure, structure, binding, keys, &BTreeMap::new())
+    }
+    pub(crate) fn bind_nullable_file(
+        &self,
+        file: &str,
+        procedure: Option<&str>,
+        structure: &str,
+        binding: &RecordBinding,
+        keys: &[&str],
+        nulls: &BTreeMap<String, String>,
+    ) -> Result<FileBinding, Diagnostic> {
         let file = simple(file)?;
         let procedure = procedure.map(simple).transpose()?;
         let decl = self
@@ -164,13 +175,25 @@ impl IoProgram {
             .files
             .get(&file)
             .ok_or_else(|| fail(Span::START, "File is not declared"))?;
-        let record = self
-            .program
-            .bind_record_in_scope(procedure.as_deref(), structure, binding)?;
+        let record = self.program.bind_nullable_record_in_scope(
+            procedure.as_deref(),
+            structure,
+            binding,
+            nulls,
+        )?;
         if keys.len() > 16 || decl.keyed == keys.is_empty() {
             return Err(fail(
                 decl.span,
                 "KEYED requires 1..16 full key fields; unkeyed requires none",
+            ));
+        }
+        if keys
+            .iter()
+            .any(|k| nulls.contains_key(&k.to_ascii_uppercase()))
+        {
+            return Err(fail(
+                decl.span,
+                "Nullable record keys are not supported by this profile",
             ));
         }
         let mut seen = BTreeSet::new();
@@ -309,6 +332,12 @@ pub struct InputFile {
 }
 impl InputFile {
     pub fn from_records(binding: &FileBinding, records: &[Vec<u8>]) -> Result<Self, Diagnostic> {
+        if !binding.record.nulls.is_empty() && !records.is_empty() {
+            return Err(fail(
+                Span::START,
+                "Nullable records require an explicit mask port, not a plain snapshot",
+            ));
+        }
         if records.len() > MAX_RECORDS {
             return Err(fail(Span::START, "Input file exceeds 4096 records"));
         }
@@ -387,10 +416,11 @@ fn validate_operations(
                     }
                 }
                 if let Some(target) = &i.target {
-                    p.bind_record_in_scope(
+                    p.bind_nullable_record_in_scope(
                         i.target_scope.as_deref(),
                         target,
                         binding.record.binding(),
+                        &binding.record.nulls,
                     )
                     .map_err(|e| fail(i.span, e.message))?;
                 }
