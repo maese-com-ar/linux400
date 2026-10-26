@@ -1,6 +1,6 @@
 //! Production constructor/STEP exercised with finite private catalog and SQL
-//! driver. No native image loading, Runtime initialization, installed requests,
-//! sockets, Worker/CALL, history, recovery or F09.
+//! driver. The separate opt-in native module qualifies own images/libcob only.
+//! No installed requests, sockets, Worker/CALL, history, recovery or F09.
 use super::*;
 use crate::{
     service::{
@@ -441,3 +441,7 @@ fn production_step_rejects_old_fixture_modes_without_sending_sql() {
         sql::TransactionState::Active
     );
 }
+
+#[cfg(feature = "native-service-resource-cobol-image-tests")]
+#[path = "native_tests.rs"]
+mod native;

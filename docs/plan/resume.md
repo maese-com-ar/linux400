@@ -1,3 +1,21 @@
+## D07EW — candidato concreto calificado en aislamiento (26/10/2026)
+
+Dos ensayos nativos PASS sobre las fuentes productivas sin cambios de283661c:
+C y RPG ejecutan RUN/COUNT e importan STEP Rust; COBOL LP1RUN/LP1COUNT ejecuta con
+GnuCOBOL3.2/libcob vivo y generación real. Consulta SQL sintética compartida,
+COMMIT/ROLLBACK explícitos, contadores privados entre jobs/raíces, errores sin
+copy-out parcial e incertidumbre sin reenvío. Estados dispuestos, imágenes con
+cierre lógico y Bound::finish cierra Runtime (cob_is_initialized=0); NODELETE
+no se presenta como descarga. [Calificación y pendientes finitos](../architecture/D07EW-concrete-native-qualification.md).
+
+Sólo pruebas y documentación nuevas; no capacidades productivas, dispatcher o
+políticas cambiados. La aserción inicial sobre check_pin se corrigió según su
+contrato metadata, separado de admisión/epochs. Native Host en proceso y catálogo
+privado; Provisioner::start/data::JobSession/Worker/CALL instalados y F09 no
+ejecutados. SQLreal/Db2, provisión/bootstrap de destino, Alpine/musl/ARM64/full/XML
+y aceptación instalada/ISO siguen pendientes. El aviso libxml212/209 permanece
+visible, XML no calificado. Alcance cerrado, sin encadenar otra implementación.
+
 ## D07EV — candidato concreto y contratos unificados (26/10/2026)
 
 STEP Rust, fuentes C/RPG-FREE1/COBOL, configuraciones, construcción y factory

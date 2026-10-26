@@ -1,3 +1,13 @@
+## D07EW — preliminar aislada C/RPG/COBOL calificada
+
+El candidato concreto283661c ejecutó imágenes propias C/RPG y COBOL con libcob
+vivo, importando el STEP productivo sobre SQL sintético. Dos ensayos PASS de
+tipos, estado por job, transacciones explícitas, incertidumbre y lifecycle;
+composición COBOL real cerrada por Bound::finish. [Resultado y frontera](architecture/D07EW-concrete-native-qualification.md).
+No cambia código productivo ni acredita runtime instalado, Db2, ISO/full/ARM64/
+musl/XML. Pendientes de destino/admisión/SDK/plataforma y aceptación enumerados
+en esa matriz. F09 permanece excluido.
+
 ## D07EV — embedding preliminar concreto (26/10/2026)
 
 STEP/contratos/fuentes y construcción C/RPG/COBOL ya son código de producción.

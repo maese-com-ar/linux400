@@ -1,5 +1,10 @@
 # D07EV — conjunto concreto fuera de tests
 
+Actualización posterior: [D07EW](D07EW-concrete-native-qualification.md) calificó
+la ejecución aislada C/RPG y COBOL/libcob vivo de este candidato. Los NOT_RUN
+de imágenes y generación viva que figuran abajo describen el corte D07EV;
+aceptación instalada, Db2 y plataformas siguen pendientes.
+
 `service::own_services::preliminary` contiene ahora el STEP Rust, fuentes C,
 RPG-FREE1 y COBOL IS INITIAL, contratos, construcción y composición del embedding.
 No incluye callbacks, configuraciones o fuentes de `cfg(test)` para funcionar.
