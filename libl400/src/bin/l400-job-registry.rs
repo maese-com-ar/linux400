@@ -1,6 +1,13 @@
-//! Offline bytes in/out only. Never opens a scheduler, socket or catalog path.
-use l400::scheduler::registry::cohort::{Candidate, Input};
-use std::io::{self, Read, Write};
+//! Cold candidate conversion and private artifact package operations only.
+//! Never opens/activates Scheduler, runtime, journal, catalog objects or sockets.
+use l400::scheduler::registry::cohort::{
+    Candidate, Input,
+    provision::{Choice, Prepared, Store},
+};
+use std::{
+    io::{self, Read, Write},
+    path::Path,
+};
 const MAX_INPUT: u64 = 3 * 16 * 1024 * 1024 + 65536;
 fn main() {
     if let Err(e) = run() {
@@ -8,29 +15,78 @@ fn main() {
         std::process::exit(2);
     }
 }
-fn run() -> io::Result<()> {
-    let args: Vec<_> = std::env::args().skip(1).collect();
-    if args == ["--help"] {
-        println!(
-            "l400-job-registry --cold-candidate < input.json > candidate.json\nInput: directory {{domain,device,inode}}, scheduler/sessions/pools JSON strings.\nOutput is an offline candidate only; no files are installed or activated.\nPreserve the complete original set. Directory metadata does not prove cold state.\nOther catalog definitions/log sidecars still require coordinated migration."
-        );
-        return Ok(());
-    }
-    if args != ["--cold-candidate"] {
-        return Err(io::Error::other(
-            "exactly --cold-candidate or --help required",
-        ));
-    }
+fn input() -> io::Result<Input> {
     let mut bytes = Vec::new();
     io::stdin().take(MAX_INPUT + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_INPUT {
         return Err(io::Error::other("cold input envelope capacity exceeded"));
     }
-    // Typed envelope has no maps; serde rejects duplicate struct fields. Nested
-    // documents are strings and each is checked by the coordinated codec.
-    let input: Input = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
-    let candidate = Candidate::convert(input)?;
-    let mut out = serde_json::to_vec(&candidate).map_err(io::Error::other)?;
-    out.push(b'\n');
-    io::stdout().lock().write_all(&out)
+    serde_json::from_slice(&bytes).map_err(io::Error::other)
+}
+fn output(value: &impl serde::Serialize) -> io::Result<()> {
+    let mut bytes = serde_json::to_vec(value).map_err(io::Error::other)?;
+    bytes.push(b'\n');
+    io::stdout().lock().write_all(&bytes)
+}
+#[derive(serde::Serialize)]
+struct Inspection<'a> {
+    selection: &'a Choice,
+    candidate: &'a Candidate,
+}
+fn inspect(store: &mut Store) -> io::Result<()> {
+    let selected = store.selected()?.ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            "Candidate package has no selected generation",
+        )
+    })?;
+    output(&Inspection {
+        selection: &selected.choice,
+        candidate: selected.candidate(),
+    })
+}
+fn run() -> io::Result<()> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    match args
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        ["--help"] => {
+            println!(
+                "l400-job-registry --cold-candidate < input.json > candidate.json\n\
+l400-job-registry --package-new NEW_PRIVATE_DIR < input.json\n\
+l400-job-registry --package-replace PRIVATE_DIR EXPECTED_REV EXPECTED_GENERATION < input.json\n\
+l400-job-registry --package-inspect PRIVATE_DIR\n\
+Input: directory {{domain,device,inode}}, scheduler/sessions/pools JSON strings.\n\
+Output is an offline candidate only; never installed or activated. Package selection coordinates immutable candidate documents only.\n\
+Preserve the complete original set. Directory metadata/digests do not prove cold state, authority or provenance.\n\
+Other catalog definitions/log sidecars still require coordinated migration. No rollback/replay/recovery or installed runtime opening.\n\
+A command/output failure does not authorize repeating a selection; check its outcome separately. No generations are purged."
+            );
+            Ok(())
+        }
+        ["--cold-candidate"] => output(&Candidate::convert(input()?)?),
+        ["--package-new", path] => {
+            let prepared = Prepared::from_input(input()?)?; // validate before creating anything
+            let mut store = Store::create(Path::new(path))?;
+            store.provision(&prepared, None)?;
+            inspect(&mut store)
+        }
+        ["--package-replace", path, revision, generation] => {
+            let expected = Choice {
+                revision: revision.parse().map_err(io::Error::other)?,
+                generation: (*generation).into(),
+            };
+            let prepared = Prepared::from_input(input()?)?;
+            let mut store = Store::open(Path::new(path))?;
+            store.provision(&prepared, Some(&expected))?;
+            inspect(&mut store)
+        }
+        ["--package-inspect", path] => inspect(&mut Store::open(Path::new(path))?),
+        _ => Err(io::Error::other(
+            "exact --cold-candidate, --package-new DIR, --package-replace DIR REV GENERATION, --package-inspect DIR or --help required",
+        )),
+    }
 }

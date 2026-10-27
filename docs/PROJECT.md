@@ -1,3 +1,18 @@
+## D05DI — provisión y selección durable del candidato, 27/10/2026
+
+Paquete propio de generaciones canónicas: state/sessions/pools se validan y
+sincronizan antes de cambiar un selector único, con revisión+generación exactas.
+El consumidor devuelve el conjunto completo/Registry validado. CLI real new,
+replace e inspect; se conserva --cold-candidate. 54 Rust PASS (52 core/2 TUI),
+7 nuevas; 12 controles CLI nuevos y 13 regresiones. Clippy estricto core/TUI PASS. [Contrato](architecture/D05DI-cohort-candidate-provision.md) y
+[recibo](plan/d05di-provision-evidence-20261027.json). No journal/recovery, rollback/replay ni reapertura tras error.
+
+Es provisión de candidatos de datos, no instalación o admisión de runtime. El
+rechazo de Scheduler17 sigue intacto. Faltan consumidor instalado, mutaciones y
+coordinación completa de definiciones/sidecars externos. No se confunde selección
+con quiescencia/procedencia/Approval. Base y 42 piezas/F09/.a.gz/únicos protegidos y
+un nuevo delta; reservas de 256 MiB/1 GiB. Sin host/Db2/instalación/merge/Actions.
+
 ## D05DH — entradas batch calificadas, 27/10/2026
 
 Bootstrap, lifecycle de objetos/routing, controles y presupuestos del recorrido

@@ -1,5 +1,7 @@
 //! Coordinated byte-only cold candidate for state, sessions and pool metadata.
-//! No I/O, admission, scheduler open, physical quiescence proof or activation.
+//! This codec performs no I/O. `provision` persists private candidate packages,
+//! never admission, scheduler opening, physical quiescence proof or activation.
+pub mod provision;
 use super::*;
 use crate::scheduler::{pools, sessions};
 use serde::{Deserialize, Serialize};
