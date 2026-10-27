@@ -1,3 +1,25 @@
+## D07FI — Context2 COBOL al grafo y embedding, 27/10/2026
+
+Conectado el candidato propio enlazado al proveedor/admisión/Registration y
+Host/JobLoan/grafo existentes. SCANSQL y EDITSQL ejecutan cuerpos GnuCOBOL reales
+con el mismo caller, locks y TX; callbacks consumen presupuesto y revalidan A3/E2.
+Sin otra Session o lookup de símbolos. El constructor unsafe exige revisión exacta
+del build/función: metadata/hashes/configuración no crean aprobación ni admisión.
+[Contrato y fronteras](../architecture/D07FI-context2-resource-graph.md) y
+[recibo](d07fi-context2-evidence-20261027.json).
+
+210 Rust PASS (148 core en un proceso y62 Session SQL/default),9 nuevos. Clippy
+estricto core/tests/SQL/all-targets y tipos TUI/default PASS. Cancelación cooperativa,
+A3 tardía, presupuesto, caller ajeno y resultado incierto retienen copy-out sin
+replay ni rollback implícito. XML conserva su aviso y sigue NOT_RUN.
+
+Este perfil sin parámetros enlazado queda cerrado en código/en proceso; no enlaza
+un *MODULE arbitrario, crea trust, instala o ejecuta Worker/CALL. Proveer el set
+propio revisado del destino y aceptar el runtime instalado sigue pendiente. La
+operación calificada del registro/JOBD/routing/otros sidecars permanece como próximo
+frente de código; Db2/SDK, DDS y PTF conservan insumos esenciales separados.
+F09/host/futuros intactos. Preservar37 piezas/base/.a.gz y un único delta de este corte.
+
 ## D05DD — registro y sidecars coordinados, 27/10/2026
 
 Implementado el candidato frío conjunto state17/sessions/pools: valida referencias,

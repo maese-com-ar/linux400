@@ -12,6 +12,7 @@ pub(crate) struct JobMark {
 }
 enum Code {
     Rust,
+    LinkedContext2,
     C(images::Image),
     Rpg(images::rpg::Image),
     Cobol(images::cobol::Image),
@@ -19,7 +20,7 @@ enum Code {
 impl Code {
     fn close(&self) -> Result<(), Error> {
         match self {
-            Self::Rust => Ok(()),
+            Self::Rust | Self::LinkedContext2 => Ok(()),
             Self::C(i) => i.close(),
             Self::Rpg(i) => i.close(),
             Self::Cobol(i) => i.close(),
@@ -52,6 +53,19 @@ impl Registration {
             code: Code::Rust,
         })
     }
+    pub(in crate::service) fn linked_context2(
+        reference: String,
+        object_id: String,
+        linked: super::super::cobol_records::Linked,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            reference,
+            object_id,
+            registry: linked.into_registry(),
+            code: Code::LinkedContext2,
+        })
+    }
+
     pub(in crate::service) fn c(
         reference: String,
         object_id: String,
@@ -111,7 +125,7 @@ pub(in crate::service) struct StartFailure {
 }
 fn close_codes(codes: &[Code], report: &mut Teardown) {
     for code in codes {
-        if !matches!(code, Code::Rust) {
+        if !matches!(code, Code::Rust | Code::LinkedContext2) {
             report.images_attempted += 1;
         }
         if let Err(e) = code.close() {

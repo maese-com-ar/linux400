@@ -1,11 +1,9 @@
 //! Explicit instruction dispatch and supported RPG body execution on one Session.
 use crate::{
-    Completion, Cursor, Driver, Effect, Failure, Origin, Session, SqlState, Transaction,
-    TransactionCompletion,
+    Completion, Cursor, Driver, Effect, Failure, Origin, Session, SqlState, TransactionCompletion,
 };
 use l400_rpg_frontend::sql::{
     BodyError, HostFrame, InstructionKind as I, SqlInstruction, SqlPlan, SqlProgram,
-    TransactionControl as T,
 };
 use l400_rpg_frontend::{io::InputSession, native::NativeSqlProgram};
 use std::collections::BTreeMap;
@@ -138,55 +136,13 @@ impl<D: Driver> Embedded<'_, D> {
         instruction: &SqlInstruction,
         frame: &mut HostFrame,
     ) -> Result<StepCompletion, Failure> {
-        match instruction.kind() {
-            I::Statement(plan) => self.session.run(plan, frame).map(StepCompletion::Statement),
-            I::DeclareCursor { name, .. } => Ok(StepCompletion::Declared { name: name.clone() }),
-            I::Transaction(op) => self
-                .session
-                .transaction(match op {
-                    T::Begin => Transaction::Begin,
-                    T::Commit => Transaction::Commit,
-                    T::Rollback => Transaction::Rollback,
-                })
-                .map(StepCompletion::Transaction),
-            I::OpenCursor { name } => {
-                if self.open.contains_key(name) {
-                    return Err(local(
-                        SqlState::CURSOR,
-                        "Cursor is already open; CLOSE or transaction end must be explicit",
-                    ));
-                }
-                let plan = self
-                    .declarations
-                    .get(name)
-                    .ok_or_else(|| local(SqlState::CURSOR, "Cursor declaration unavailable"))?;
-                let cursor = self.session.open_cursor(plan, frame)?;
-                self.open.insert(name.clone(), cursor);
-                Ok(StepCompletion::Opened { name: name.clone() })
-            }
-            I::FetchCursor { name, output } => {
-                let cursor = self.open.get(name).ok_or_else(|| {
-                    local(
-                        SqlState::CURSOR,
-                        "Cursor is not open in this program binding",
-                    )
-                })?;
-                self.session
-                    .fetch_next_into(cursor, output, frame)
-                    .map(StepCompletion::Fetched)
-            }
-            I::CloseCursor { name } => {
-                let cursor = self.open.get(name).ok_or_else(|| {
-                    local(
-                        SqlState::CURSOR,
-                        "Cursor is not open in this program binding",
-                    )
-                })?;
-                let completion = self.session.close_cursor(cursor)?;
-                self.open.remove(name);
-                Ok(StepCompletion::Closed(completion))
-            }
-        }
+        crate::instruction::dispatch(
+            &self.declarations,
+            &mut self.open,
+            self.session,
+            instruction,
+            frame,
+        )
     }
     /// Execute the supported RPG body, dispatching only SQL reached by its
     /// assignments/IF control flow. Stops at first error, retaining frame/resources.

@@ -1,6 +1,8 @@
 //! Session dispatch for typed SQL plans. No installed job/catalog/authority context.
 pub mod cobol;
 mod embedded;
+mod instruction;
+pub use instruction::{ProgramBinding, ProgramPort};
 mod raw;
 mod resource;
 pub use embedded::{

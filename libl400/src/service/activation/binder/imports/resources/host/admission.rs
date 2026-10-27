@@ -34,8 +34,16 @@ enum Reviewed {
         bundle: Box<crate::compiler::service::resources::cobol::Bundle>,
         config: Box<crate::compiler::service::resources::cobol::Config>,
     },
+    LinkedContext2 {
+        core: Arc<crate::service::activation::binder::cobol::runtime::Core>,
+        descriptor: Box<Descriptor>,
+        payload: Vec<u8>,
+        program: Arc<l400_rpg_frontend::cobol_records::Program>,
+        entry: super::super::cobol_records::LinkedEntry,
+    },
     Rust(Box<RustBuilder>),
 }
+
 /// Server-owned candidate. An opaque existing technical Approval is required for
 /// native code. Neither client requests, receipts, signatures nor fixture flags
 /// construct that value. The trusted reviewer retains all unsafe obligations.
@@ -146,7 +154,7 @@ impl Candidate {
         &self,
         runtime: Option<&crate::service::activation::binder::cobol::Runtime>,
     ) -> Result<bool, Error> {
-        if let Reviewed::Cobol { core, .. } = &self.reviewed {
+        if let Reviewed::Cobol { core, .. } | Reviewed::LinkedContext2 { core, .. } = &self.reviewed {
             let expected = runtime
                 .ok_or(Error::Invalid(
                     "COBOL reviewed embedding must retain its runtime owner",
@@ -160,6 +168,44 @@ impl Candidate {
         }
         Ok(false)
     }
+    /// # Safety
+    /// Same exact own-source/build/function/lifecycle obligations as the linked
+    /// Context2 registry. This is not native review inferred from metadata.
+    pub unsafe fn linked_context2(
+        reference: String,
+        object_id: String,
+        runtime: &crate::service::activation::binder::cobol::Runtime,
+        descriptor: Descriptor,
+        payload: Vec<u8>,
+        program: l400_rpg_frontend::cobol_records::Program,
+        entry: super::super::cobol_records::LinkedEntry,
+    ) -> Result<Self, Error> {
+        let core = runtime.image_core()?;
+        let program = Arc::new(program);
+        // SAFETY: exact own-build/function obligations are required by this constructor.
+        let linked = unsafe {
+            super::super::cobol_records::registry_core(
+                core.clone(),
+                descriptor.clone(),
+                payload.clone(),
+                program.clone(),
+                entry,
+            )
+        }?;
+        Self::new(
+            reference,
+            object_id,
+            linked.artifact()?,
+            Reviewed::LinkedContext2 {
+                core,
+                descriptor: Box::new(descriptor),
+                payload,
+                program,
+                entry,
+            },
+        )
+    }
+
     /// Only already linked own Rust functions supplied by trusted host code.
     pub fn rust(
         reference: String,
@@ -212,6 +258,33 @@ impl Candidate {
     }
     fn provision(&self, private: &Path) -> Result<Registration, Error> {
         match &self.reviewed {
+            Reviewed::LinkedContext2 {
+                core,
+                descriptor,
+                payload,
+                program,
+                entry,
+            } => {
+                // SAFETY: this immutable private variant can only be built by
+                // linked_context2's unsafe reviewed constructor, with this Core.
+                let linked = unsafe {
+                    super::super::cobol_records::registry_core(
+                        core.clone(),
+                        descriptor.as_ref().clone(),
+                        payload.clone(),
+                        program.clone(),
+                        *entry,
+                    )
+                }?;
+                if linked.artifact()? != self.artifact {
+                    return Err(Error::VersionChanged);
+                }
+                Registration::linked_context2(
+                    self.reference.clone(),
+                    self.object_id.clone(),
+                    linked,
+                )
+            }
             Reviewed::Rust(builder) => {
                 let r = builder()?;
                 if r.artifact()? != self.artifact {

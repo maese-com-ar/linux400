@@ -172,45 +172,77 @@ fn step<D: Driver>(
     step_buffer(state, index, bytes)
 }
 fn step_buffer<D: Driver>(state: &mut Binding<'_, D>, index: usize, bytes: &mut [u8]) -> u32 {
-    let local = |state: &mut Binding<'_, D>, message: String| {
-        state.errors.push(message);
-        2
-    };
-    if bytes.len() != state.program.record().record_len() {
-        return local(state, "Invalid COBSQL2 record span".into());
+    let outcome = record_step(state.program, index, bytes, |i, f| state.binding.step(i, f));
+    if let Some(step) = outcome.step {
+        state.steps.push(step);
     }
-    if index >= state.program.sql_program().instructions().len() {
-        return local(state, "Invalid COBSQL2 instruction index".into());
+    if let Some(error) = outcome.local_error {
+        state.errors.push(error);
     }
-    let mut frame = match state.program.decode_frame(bytes) {
-        Ok(f) => f,
-        Err(e) => return local(state, e.to_string()),
+    outcome.code
+}
+/// Pure COBSQL2 buffer boundary shared by retained Session and checked resource
+/// ports. The callback dispatches one typed instruction, never another session.
+pub struct RecordStep {
+    pub code: u32,
+    pub step: Option<Step>,
+    pub local_error: Option<String>,
+}
+pub fn record_step(
+    program: &CobolSqlProgram,
+    index: usize,
+    bytes: &mut [u8],
+    dispatch: impl FnOnce(
+        usize,
+        &mut l400_rpg_frontend::sql::HostFrame,
+    ) -> Result<StepCompletion, Failure>,
+) -> RecordStep {
+    let local = |message| RecordStep {
+        code: 2,
+        step: None,
+        local_error: Some(message),
     };
-    let result = state.binding.step(index, &mut frame);
+    if bytes.len() != program.record().record_len() {
+        return local("Invalid COBSQL2 record span".into());
+    }
+    if index >= program.sql_program().instructions().len() {
+        return local("Invalid COBSQL2 instruction index".into());
+    }
+    let mut frame = match program.decode_frame(bytes) {
+        Ok(frame) => frame,
+        Err(e) => return local(e.to_string()),
+    };
+    let result = dispatch(index, &mut frame);
     let sqlstate = match &result {
         Ok(c) => c.sqlstate(),
         Err(e) => e.state,
     };
     if let Some(s) = sqlstate
-        && let Err(e) = frame.set(state.program.sqlstate_alias(), s.as_str())
+        && let Err(e) = frame.set(program.sqlstate_alias(), s.as_str())
     {
-        state.steps.push(Step { index, result });
-        return local(state, e.to_string());
+        return RecordStep {
+            code: 2,
+            step: Some(Step { index, result }),
+            local_error: Some(e.to_string()),
+        };
     }
-    let output = state.program.encode_frame(&frame);
+    let output = program.encode_frame(&frame);
     let code = u32::from(result.is_err());
-    state.steps.push(Step { index, result });
+    let step = Some(Step { index, result });
     match output {
         Ok(output) => {
             bytes.copy_from_slice(&output);
-            code
+            RecordStep {
+                code,
+                step,
+                local_error: None,
+            }
         }
-        Err(e) => {
-            state
-                .errors
-                .push(format!("COBSQL2 output binding after dispatch: {e}"));
-            3
-        }
+        Err(e) => RecordStep {
+            code: 3,
+            step,
+            local_error: Some(format!("COBSQL2 output binding after dispatch: {e}")),
+        },
     }
 }
 

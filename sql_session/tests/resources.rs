@@ -1324,3 +1324,103 @@ fn explicit_status_binding_rejects_dynamic_alias_output_before_sql_is_sent() {
     assert_eq!(f.text("State").unwrap(), "HELLO");
     assert!(t.borrow().events.is_empty());
 }
+
+/// Exact same dispatch engine over an acknowledged Session and a late guard.
+struct GuardedPort {
+    session: Session<Fixture>,
+    rejected: bool,
+}
+impl l400_sql_session::ProgramPort for GuardedPort {
+    fn statement(
+        &mut self,
+        p: &l400_rpg_frontend::sql::SqlPlan,
+        f: &mut l400_rpg_frontend::sql::HostFrame,
+    ) -> Result<l400_sql_session::Completion, Failure> {
+        self.session.run(p, f)
+    }
+    fn control(
+        &mut self,
+        o: Transaction,
+    ) -> Result<l400_sql_session::TransactionCompletion, Failure> {
+        self.session.transaction(o)
+    }
+    fn open(
+        &mut self,
+        p: &l400_rpg_frontend::sql::SqlPlan,
+        f: &l400_rpg_frontend::sql::HostFrame,
+    ) -> Result<l400_sql_session::Cursor, Failure> {
+        self.session.open_cursor(p, f)
+    }
+    fn fetch(
+        &mut self,
+        c: &l400_sql_session::Cursor,
+        o: &l400_rpg_frontend::sql::RowBinding,
+        f: &mut l400_rpg_frontend::sql::HostFrame,
+    ) -> Result<l400_sql_session::Completion, Failure> {
+        let result = self.session.fetch_next_into(c, o, f);
+        self.rejected = true;
+        result
+    }
+    fn close(
+        &mut self,
+        c: &l400_sql_session::Cursor,
+    ) -> Result<l400_sql_session::Completion, Failure> {
+        self.session.close_cursor(c)
+    }
+    fn owns(&mut self, c: &l400_sql_session::Cursor) -> Result<bool, Failure> {
+        if self.rejected {
+            return Err(error("42501", Effect::Unknown));
+        }
+        Ok(self.session.owns_cursor(c))
+    }
+}
+#[test]
+fn typed_port_late_guard_withholds_frame_without_replaying_or_undoing_fetch() {
+    let p = embedded_program(
+        "exec sql declare c cursor for select n from fixture;exec sql open c;exec sql fetch c into :N;",
+    );
+    let mut frame = p.host_frame(&BTreeMap::new()).unwrap();
+    let (session, trace) = fixture(Active, vec![ok("open", Active), rows(&[Some("123")])]);
+    let mut port = GuardedPort {
+        session,
+        rejected: false,
+    };
+    let mut binding = l400_sql_session::ProgramBinding::new(&p);
+    binding.step(&mut port, 1, &mut frame).unwrap();
+    let old = frame.text("N").unwrap();
+    let error = binding.step(&mut port, 2, &mut frame).unwrap_err();
+    assert_eq!(error.state.unwrap().as_str(), "42501");
+    assert_eq!(error.effect, Effect::Unknown);
+    assert_eq!(frame.text("N").unwrap(), old);
+    assert_eq!(binding.open_cursors().len(), 1);
+    assert_eq!(trace.borrow().events.len(), 2);
+    assert!(binding.step(&mut port, 2, &mut frame).is_err());
+    assert_eq!(trace.borrow().events.len(), 2);
+    drop(binding);
+    assert_eq!(trace.borrow().events.len(), 2);
+    assert_eq!(port.session.transaction_state(), Active);
+}
+#[test]
+fn typed_port_never_adopts_foreign_or_transaction_ended_cursor_names() {
+    let p = embedded_program(
+        "exec sql declare c cursor for select n from fixture;exec sql open c;exec sql fetch c into :N;",
+    );
+    let mut frame = p.host_frame(&BTreeMap::new()).unwrap();
+    let (mut a, trace_a) = fixture(Active, vec![ok("open", Active)]);
+    let (mut b, trace_b) = fixture(Active, vec![]);
+    let mut foreign = l400_sql_session::ProgramBinding::new(&p);
+    foreign.step(&mut a, 1, &mut frame).unwrap();
+    let error = foreign.step(&mut b, 2, &mut frame).unwrap_err();
+    assert_eq!(error.state, Some(SqlState::CURSOR));
+    assert_eq!(error.effect, Effect::NotSent);
+    assert!(trace_b.borrow().events.is_empty());
+    assert_eq!(trace_a.borrow().events.len(), 1);
+    let (mut c, trace_c) = fixture(Active, vec![ok("open", Active), ok("Commit", Idle)]);
+    let mut ended = l400_sql_session::ProgramBinding::new(&p);
+    ended.step(&mut c, 1, &mut frame).unwrap();
+    c.transaction(Transaction::Commit).unwrap();
+    let error = ended.step(&mut c, 2, &mut frame).unwrap_err();
+    assert_eq!(error.state, Some(SqlState::CURSOR));
+    assert_eq!(trace_c.borrow().events.len(), 2);
+    assert!(ended.open_cursors().is_empty());
+}

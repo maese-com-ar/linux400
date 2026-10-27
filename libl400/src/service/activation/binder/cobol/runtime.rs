@@ -135,6 +135,16 @@ pub(in crate::service::activation::binder) struct Lease {
     pub(super) core: Arc<Core>,
     _thread: std::marker::PhantomData<Rc<()>>,
 }
+impl Lease {
+    /// Same owner/thread/module guard as Runtime::run, with residence retained.
+    pub(in crate::service::activation::binder) fn enter(
+        &self,
+        module: &str,
+    ) -> Result<CallGuard, Error> {
+        self.core.enter(module)
+    }
+}
+
 impl Drop for Lease {
     fn drop(&mut self) {
         if let Ok(mut l) = self.core.life.lock() {
