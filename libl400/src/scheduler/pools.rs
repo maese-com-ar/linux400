@@ -12,6 +12,7 @@ use std::{
 
 mod fixture;
 mod manager;
+pub(in crate::scheduler) mod coordination;
 pub(in crate::scheduler) mod persistent;
 pub use fixture::FixtureBackend;
 pub use manager::PoolManager;
@@ -292,24 +293,7 @@ pub(in crate::scheduler) fn qualify_cold(
     if state.domain.as_deref() != Some(domain) {
         return Err(invalid("Pool sidecar scheduler domain mismatch"));
     }
-    fn cross(state: &State, snapshot: &super::Snapshot) -> io::Result<()> {
-        for route in state.routes.values() {
-            if snapshot.catalog_queues.get(&route.binding.queue) != Some(&route.binding) {
-                return Err(invalid("Pool route and registry identity differ"));
-            }
-        }
-        for member in state.members.values() {
-            let job = snapshot
-                .jobs
-                .get(&member.job_number)
-                .ok_or_else(|| invalid("Pool member has no scheduled job"))?;
-            if job.context != member.context || job.binding.as_ref() != Some(&member.binding) {
-                return Err(invalid("Pool membership and admitted job differ"));
-            }
-        }
-        Ok(())
-    }
-    cross(&state, before)?;
+    coordination::validate(&state, before, domain)?;
     if before.version == super::VERSION {
         let qualify = |binding: &mut QueueBinding| {
             binding.queue = format!("QSYS/{}", binding.queue);
@@ -328,7 +312,7 @@ pub(in crate::scheduler) fn qualify_cold(
         }
     }
     state.validate()?;
-    cross(&state, after)?;
+    coordination::validate(&state, after, domain)?;
     persistent::encode(&state)
 }
 

@@ -1,5 +1,17 @@
 ## D05DL — captura, prepublicación y conjunto externo integrados, 27/10/2026
 
+## D05DN — coordinación operacional pura17 — 27/10/2026
+
+Sobre `a9a2f479d314cd980445dd30e382b1177c4976ad`: propuestas conjuntas sobre el
+Input existente con snapshot, sesiones, pools y catálogo; preimagen, preparación
+pool/sesión conjunta y settlement de recibos. Reductores compartidos con los
+métodos reales; no formato nuevo, writer/activación ni recovery/F09.
+221 Rust PASS (147 core/nativos, 62 SQL abstracto, 12 TUI; 8 nuevas),
+45 controles CLI y Clippy estricto PASS; formato focalizado.
+[Contrato](../architecture/D05DN-joint-operational-proposals.md) y
+[recibo](d05dn-coordination-evidence-20261027.json) distinguen ejecución sintética/nativa de aceptación instalada.
+
+
 ## D05DM — decisiones operativas puras16/17 — 27/10/2026
 
 Sobre `b51048e3f7464d4d218b6c3a2005f3e4302cc885`: núcleo compartido de admisión,

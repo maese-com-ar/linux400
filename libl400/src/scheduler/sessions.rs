@@ -86,6 +86,59 @@ impl Record {
         Ok(())
     }
 }
+
+impl Record {
+    pub(in crate::scheduler) fn prepare_binding(
+        &self,
+        state: &Snapshot,
+        number: u64,
+        id: SessionId,
+        context: &JobContext,
+        database_context: Option<bool>,
+    ) -> io::Result<Option<(Self, Vec<u8>)>> {
+        state.validate()?;
+        self.validate(state)?;
+        let job = state
+            .jobs
+            .get(&number)
+            .ok_or_else(|| invalid("Unknown scheduled job"))?;
+        if job.context != *context {
+            return Err(invalid(
+                "Executor identity/context differs from submitted job",
+            ));
+        }
+        if let Some(previous) = self.bindings.iter().find(|b| b.number == number) {
+            return if previous.session == id && previous.database_context == database_context {
+                Ok(None)
+            } else {
+                Err(invalid(
+                    "Job already bound to another session; never adopt or retry",
+                ))
+            };
+        }
+        if job.state != JobState::Starting {
+            return Err(invalid(
+                "Session must bind to a durable Starting claim before execution",
+            ));
+        }
+        let mut next = self.clone();
+        next.version = 2;
+        next.bindings.push(SessionBinding {
+            number,
+            session: id,
+            queue: job.queue.clone(),
+            context: context.clone(),
+            database_context,
+        });
+        next.validate(state)?;
+        let bytes = serde_json::to_vec(&next).map_err(invalid)?;
+        if bytes.len() as u64 > super::MAX_STATE_BYTES {
+            return Err(invalid("Session binding capacity exceeded"));
+        }
+        Ok(Some((next, bytes)))
+    }
+}
+
 pub(super) struct Bindings {
     directory: PathBuf,
     record: Record,
@@ -201,43 +254,12 @@ impl Bindings {
     ) -> io::Result<()> {
         self.healthy()?;
         self.validate(&self.record, state)?;
-        let job = state
-            .jobs
-            .get(&number)
-            .ok_or_else(|| invalid("Unknown scheduled job"))?;
-        if job.context != *context {
-            return Err(invalid(
-                "Executor identity/context differs from submitted job",
-            ));
-        }
-        if let Some(previous) = self.get(number)? {
-            return if previous.session == id && previous.database_context == database_context {
-                Ok(())
-            } else {
-                Err(invalid(
-                    "Job already bound to another session; never adopt or retry",
-                ))
-            };
-        }
-        if job.state != JobState::Starting {
-            return Err(invalid(
-                "Session must bind to a durable Starting claim before execution",
-            ));
-        }
-        let mut next = self.record.clone();
-        next.version = 2;
-        next.bindings.push(SessionBinding {
-            number,
-            session: id,
-            queue: job.queue.clone(),
-            context: context.clone(),
-            database_context,
-        });
-        self.validate(&next, state)?;
-        let bytes = serde_json::to_vec(&next).map_err(invalid)?;
-        if bytes.len() as u64 > super::MAX_STATE_BYTES {
-            return Err(invalid("Session binding capacity exceeded"));
-        }
+        let Some((next, bytes)) =
+            self.record
+                .prepare_binding(state, number, id, context, database_context)?
+        else {
+            return Ok(());
+        };
         if let Err(e) = write(&self.directory.join("sessions.json"), &bytes) {
             self.poisoned = true;
             return Err(e);

@@ -48,13 +48,7 @@ impl<B: Backend, S: Borrow<Scheduler> + BorrowMut<Scheduler>> PoolManager<B, S> 
     }
     fn change<R>(&mut self, operation: impl FnOnce(&mut State) -> io::Result<R>) -> io::Result<R> {
         let before = self.snapshot()?;
-        let mut next = before.clone();
-        next.revision = next
-            .revision
-            .checked_add(1)
-            .ok_or_else(|| invalid("Pool revision exhausted"))?;
-        let result = operation(&mut next)?;
-        next.validate()?;
+        let (next, result) = super::coordination::prepare_change(&before, operation)?;
         self.backend.compare_exchange(before.revision, next)?;
         Ok(result)
     }
@@ -119,19 +113,7 @@ impl<B: Backend, S: Borrow<Scheduler> + BorrowMut<Scheduler>> PoolManager<B, S> 
         })
     }
     fn current_binding(&self, expected: &QueueBinding) -> io::Result<()> {
-        expected.validate()?;
-        let snapshot = self.scheduler().snapshot()?;
-        let queue = snapshot
-            .queues
-            .get(&expected.queue)
-            .ok_or_else(|| invalid("Queue missing"))?;
-        if snapshot.catalog_queues.get(&expected.queue) != Some(expected)
-            || queue.subsystem != expected.subsystem
-            || snapshot.catalog_subsystems.get(&expected.subsystem) != Some(&expected.subsystem_id)
-        {
-            return Err(invalid("Reviewed queue/subsystem binding changed"));
-        }
-        Ok(())
+        super::coordination::review_binding(self.scheduler().snapshot()?, expected)
     }
     pub fn route_queue(&mut self, binding: &QueueBinding, target: &PoolRef) -> io::Result<()> {
         self.current_binding(binding)?;
@@ -213,29 +195,7 @@ impl<B: Backend, S: Borrow<Scheduler> + BorrowMut<Scheduler>> PoolManager<B, S> 
             .as_ref()
             .ok_or_else(|| invalid("Job lacks pinned queue identity"))?;
         self.current_binding(binding)?;
-        self.change(|state| {
-            if state.members.contains_key(&number) {
-                return Err(invalid(
-                    "Job already has a pool membership; no reattachment",
-                ));
-            }
-            let route = state
-                .routes
-                .get(&job.queue)
-                .ok_or_else(|| invalid("No explicit pool route for job queue"))?;
-            if &route.binding != binding {
-                return Err(invalid("Job and pool route bindings differ"));
-            }
-            state.leaf(&route.pool)?;
-            let membership = Membership {
-                job_number: number,
-                context: job.context,
-                binding: binding.clone(),
-                pool: route.pool.clone(),
-            };
-            state.members.insert(number, membership.clone());
-            Ok(membership)
-        })
+        self.change(|state| super::coordination::attach(state, number, &job))
     }
     /// The finite no-executor circuit can release only a known launch failure
     /// with no process. Missing/uncertain/live attempts are retained, not inferred
@@ -256,17 +216,7 @@ impl<B: Backend, S: Borrow<Scheduler> + BorrowMut<Scheduler>> PoolManager<B, S> 
                 "Pool release requires a verified no-process launch failure",
             ));
         }
-        self.change(|state| {
-            let member = state
-                .members
-                .get(&number)
-                .ok_or_else(|| invalid("Pool membership missing"))?;
-            if job.binding.as_ref() != Some(&member.binding) || job.context != member.context {
-                return Err(invalid("Captured pool job identity differs"));
-            }
-            state.members.remove(&number);
-            Ok(())
-        })
+        self.change(|state| super::coordination::release_launch_failure(state, number, &job))
     }
     /// Trusted executor settlement only: caller must own and reap the execution
     /// and confirm no remaining groups. This method never samples/signals PIDs.
@@ -295,15 +245,7 @@ impl<B: Backend, S: Borrow<Scheduler> + BorrowMut<Scheduler>> PoolManager<B, S> 
             ));
         }
         self.change(|state| {
-            let member = state
-                .members
-                .get(&number)
-                .ok_or_else(|| invalid("Pool terminal membership missing"))?;
-            if job.binding.as_ref() != Some(&member.binding) || job.context != member.context {
-                return Err(invalid("Pool settlement captured identity changed"));
-            }
-            state.members.remove(&number);
-            Ok(())
+            super::coordination::release_terminal(state, number, &job, process, result)
         })
     }
 }

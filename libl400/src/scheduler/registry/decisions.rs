@@ -7,11 +7,21 @@ use crate::scheduler::*;
 /// No persistence or commit API is exposed. Owner must coordinate all sidecars
 /// and authorize the real operation before using it in an operational backend.
 pub struct Change<T> {
+    source_snapshot_sha256: String,
     state: Snapshot,
     bytes: Vec<u8>,
     result: T,
 }
 impl<T> Change<T> {
+    /// Logical preimage comparison only; never authority or a durable CAS.
+    pub fn is_based_on(&self, state: &Snapshot) -> io::Result<bool> {
+        state.validate()?;
+        let bytes = serde_json::to_vec(state).map_err(invalid)?;
+        if bytes.len() as u64 > MAX_STATE_BYTES {
+            return Err(invalid("Scheduler state capacity exceeded"));
+        }
+        Ok(crate::spool::digest(&bytes) == self.source_snapshot_sha256)
+    }
     pub fn snapshot(&self) -> &Snapshot {
         &self.state
     }
@@ -30,6 +40,11 @@ pub(in crate::scheduler) fn prepare_change<T>(
     edit: impl FnOnce(&mut Snapshot) -> io::Result<T>,
 ) -> io::Result<Change<T>> {
     state.validate()?;
+    let source = serde_json::to_vec(state).map_err(invalid)?;
+    if source.len() as u64 > MAX_STATE_BYTES {
+        return Err(invalid("Scheduler state capacity exceeded"));
+    }
+    let source_snapshot_sha256 = crate::spool::digest(&source);
     let mut next = state.clone();
     let result = edit(&mut next)?;
     next.validate()?;
@@ -38,6 +53,7 @@ pub(in crate::scheduler) fn prepare_change<T>(
         return Err(invalid("Scheduler state capacity exceeded"));
     }
     Ok(Change {
+        source_snapshot_sha256,
         state: next,
         bytes,
         result,
