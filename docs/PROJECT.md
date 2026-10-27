@@ -1,3 +1,19 @@
+## D05DH — entradas batch calificadas, 27/10/2026
+
+Bootstrap, lifecycle de objetos/routing, controles y presupuestos del recorrido
+usan ahora el namespace de su snapshot. Se conserva el spelling de escritores16,
+la normalización histórica de controles y la exactitud17. Autoridades y pins
+existentes, protección de bootstrap sólo en QSYS; perfiles permanecen en QSYS/NSS.
+47 Rust PASS (45 core y 2 TUI), 4 nuevas; Clippy y formato focalizados.
+[Contrato](architecture/D05DH-qualified-batch-entrypoints.md) y [recibo](plan/d05dh-entrypoints-evidence-20261027.json).
+
+Código conectado y validación previa a mutaciones sobre fixtures propios; no se
+activó17 ni se ejecutaron publicación/journal/controles/bootstrap instalados.
+Falta el protocolo de provisión/selección del cohort17 y coordinación durable de
+todos los stores/sidecars. No basta quitar el gate de Scheduler::open. Db2, DDS,
+PTF y F09 conservan fronteras e insumos separados. Preservar41 piezas/base/.a.gz/
+únicos y el nuevo delta, reservas256MiB/1GiB; sin instalación/merge/Actions.
+
 ## D05DG — productor/default JOBD calificado, 27/10/2026
 
 El productor real de JOBD y su lector/contexto/consulta soportan payload local5:

@@ -336,16 +336,24 @@ pub(super) struct Manager {
 impl Manager {
     pub(super) fn open(root: &Path) -> io::Result<Arc<Self>> {
         let mut store = Scheduler::open(&root.join(".scheduler"))?;
-        if !store.snapshot()?.subsystems.contains_key("QBATCHSBS") {
+        let bootstrap_subsystem =
+            crate::scheduler::registry::exact_key(store.snapshot()?, "QSYS/QBATCHSBS")?;
+        let bootstrap_queue =
+            crate::scheduler::registry::exact_key(store.snapshot()?, "QSYS/QBATCH")?;
+        if !store
+            .snapshot()?
+            .subsystems
+            .contains_key(&bootstrap_subsystem)
+        {
             store.configure_subsystem(
-                "QBATCHSBS",
+                &bootstrap_subsystem,
                 Subsystem {
                     active: true,
                     max_active: 1,
                 },
             )?;
         }
-        if !store.snapshot()?.queues.contains_key("QBATCH") {
+        if !store.snapshot()?.queues.contains_key(&bootstrap_queue) {
             let queue_path = root.join("QSYS/QBATCH");
             let held = if queue_path.exists() {
                 crate::read_string_attr(&queue_path, crate::storage::L400_JOBQ_STATUS_ATTR)
@@ -365,9 +373,9 @@ impl Manager {
                 1
             };
             store.configure_queue(
-                "QBATCH",
+                &bootstrap_queue,
                 JobQueue {
-                    subsystem: "QBATCHSBS".into(),
+                    subsystem: bootstrap_subsystem.clone(),
                     held,
                     max_active,
                 },
@@ -379,28 +387,32 @@ impl Manager {
             if !store
                 .snapshot()?
                 .catalog_subsystems
-                .contains_key("QBATCHSBS")
+                .contains_key(&bootstrap_subsystem)
                 && root.join("QSYS/QBATCHSBS").try_exists()?
             {
                 store.bind_catalog_subsystem(
-                    "QBATCHSBS",
-                    &catalog_identity(root, "QBATCHSBS", "*SBSD")?,
+                    &bootstrap_subsystem,
+                    &catalog_identity(root, &bootstrap_subsystem, "*SBSD")?,
                 )?;
             }
-            if !store.snapshot()?.catalog_queues.contains_key("QBATCH")
+            if !store
+                .snapshot()?
+                .catalog_queues
+                .contains_key(&bootstrap_queue)
                 && store
                     .snapshot()?
                     .catalog_subsystems
-                    .contains_key("QBATCHSBS")
+                    .contains_key(&bootstrap_subsystem)
                 && root.join("QSYS/QBATCH").try_exists()?
             {
                 store.bind_catalog_queue(
-                    "QBATCH",
+                    &bootstrap_queue,
                     crate::scheduler::QueueBinding {
-                        queue: "QBATCH".into(),
-                        queue_id: catalog_identity(root, "QBATCH", "*JOBQ")?,
-                        subsystem: "QBATCHSBS".into(),
-                        subsystem_id: store.snapshot()?.catalog_subsystems["QBATCHSBS"].clone(),
+                        queue: bootstrap_queue.clone(),
+                        queue_id: catalog_identity(root, &bootstrap_queue, "*JOBQ")?,
+                        subsystem: bootstrap_subsystem.clone(),
+                        subsystem_id: store.snapshot()?.catalog_subsystems[&bootstrap_subsystem]
+                            .clone(),
                     },
                 )?;
             }
@@ -725,10 +737,10 @@ impl Manager {
             command.as_str(),
             "WRKJOBQ" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ"
         ) {
-            let queue_name = fields
-                .get("JOBQ")
-                .map_or("QBATCH", String::as_str)
-                .to_ascii_uppercase();
+            let queue_name = crate::scheduler::registry::control_key(
+                store.snapshot()?,
+                fields.get("JOBQ").map_or("QBATCH", String::as_str),
+            )?;
             let queue = queue_name.as_str();
             Self::authority(
                 session,
@@ -786,10 +798,12 @@ impl Manager {
             });
         }
         if matches!(command.as_str(), "STRSBS" | "ENDSBS" | "CHGSBSD") {
-            let subsystem_name = fields
-                .get("SBS")
-                .ok_or_else(|| invalid("SBS is required"))?
-                .to_ascii_uppercase();
+            let subsystem_name = crate::scheduler::registry::control_key(
+                store.snapshot()?,
+                fields
+                    .get("SBS")
+                    .ok_or_else(|| invalid("SBS is required"))?,
+            )?;
             let subsystem = subsystem_name.as_str();
             Self::authority(session, subsystem, "*SBSD", crate::auth::L400Authority::All)?;
             let expected = store

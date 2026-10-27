@@ -209,9 +209,9 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
         if required("CONFIRM")? != "*YES" {
             return Err(invalid("Routing review confirmation required"));
         }
-        let sbs = required("SBS")?
-            .strip_prefix("QSYS/")
-            .ok_or_else(|| invalid("Explicit QSYS/SBS required"))?;
+        let subsystem_name =
+            crate::scheduler::registry::exact_key(store.snapshot()?, required("SBS")?)?;
+        let sbs = subsystem_name.as_str();
         let sbs_id = required("SBSID")?;
         subsystem(session, sbs, sbs_id, L400Authority::All)?;
         if store.snapshot()?.catalog_subsystems.get(sbs) != Some(sbs_id) {

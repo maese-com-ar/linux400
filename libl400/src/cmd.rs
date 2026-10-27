@@ -1786,7 +1786,7 @@ const BATCH_SBS_CREATE_PARAMS: &[CommandParameter] = &[
         name: "SBS",
         type_: "QUALIFIED",
         required: true,
-        values: "QSYS/OBJECT",
+        values: "LIBRARY/OBJECT; non-QSYS requires registry17",
         default: "",
     },
     CommandParameter {
@@ -1802,7 +1802,7 @@ const BATCH_SBS_ADD_PARAMS: &[CommandParameter] = &[
         name: "SBS",
         type_: "QUALIFIED",
         required: true,
-        values: "QSYS/OBJECT",
+        values: "LIBRARY/OBJECT; non-QSYS requires registry17",
         default: "",
     },
     CommandParameter {
@@ -1825,7 +1825,7 @@ const BATCH_SBS_REMOVE_PARAMS: &[CommandParameter] = &[
         name: "SBS",
         type_: "QUALIFIED",
         required: true,
-        values: "QSYS/OBJECT",
+        values: "LIBRARY/OBJECT; non-QSYS requires registry17",
         default: "",
     },
     CommandParameter {
@@ -1841,7 +1841,7 @@ const BATCH_SBS_DELETE_PARAMS: &[CommandParameter] = &[
         name: "SBS",
         type_: "QUALIFIED",
         required: true,
-        values: "QSYS/OBJECT",
+        values: "LIBRARY/OBJECT; non-QSYS requires registry17",
         default: "",
     },
     CommandParameter {
@@ -1864,7 +1864,7 @@ const BATCH_QUEUE_CREATE_PARAMS: &[CommandParameter] = &[
         name: "JOBQ",
         type_: "QUALIFIED",
         required: true,
-        values: "QSYS/OBJECT",
+        values: "LIBRARY/OBJECT; non-QSYS requires registry17",
         default: "",
     },
     CommandParameter {
@@ -1880,7 +1880,7 @@ const BATCH_QUEUE_ADD_PARAMS: &[CommandParameter] = &[
         name: "JOBQ",
         type_: "QUALIFIED",
         required: true,
-        values: "QSYS/OBJECT",
+        values: "LIBRARY/OBJECT; non-QSYS requires registry17",
         default: "",
     },
     CommandParameter {
@@ -1894,7 +1894,7 @@ const BATCH_QUEUE_ADD_PARAMS: &[CommandParameter] = &[
         name: "SBS",
         type_: "QUALIFIED",
         required: true,
-        values: "QSYS/OBJECT",
+        values: "LIBRARY/OBJECT; non-QSYS requires registry17",
         default: "",
     },
     CommandParameter {
@@ -1917,7 +1917,7 @@ const BATCH_QUEUE_REMOVE_PARAMS: &[CommandParameter] = &[
         name: "JOBQ",
         type_: "QUALIFIED",
         required: true,
-        values: "QSYS/OBJECT",
+        values: "LIBRARY/OBJECT; non-QSYS requires registry17",
         default: "",
     },
     CommandParameter {
@@ -1933,7 +1933,7 @@ const BATCH_QUEUE_DELETE_PARAMS: &[CommandParameter] = &[
         name: "JOBQ",
         type_: "QUALIFIED",
         required: true,
-        values: "QSYS/OBJECT",
+        values: "LIBRARY/OBJECT; non-QSYS requires registry17",
         default: "",
     },
     CommandParameter {
@@ -2300,7 +2300,7 @@ const SUBMIT_JOB_PARAMS: &[CommandParameter] = &[
     },
     CommandParameter {
         name: "JOBQ",
-        type_: "NAME",
+        type_: "CHAR",
         required: false,
         values: "job queue",
         default: "QBATCH",
@@ -2396,7 +2396,7 @@ const BUDGET_REFERENCE_PARAMS: &[CommandParameter] = &[
         name: "OBJ",
         type_: "QUAL",
         required: true,
-        values: "registered QSYS/object",
+        values: "registered LIB/object; profiles remain QSYS",
         default: "",
     },
     CommandParameter {
@@ -2500,7 +2500,7 @@ const BUDGET_CHANGE_PARAMS: &[CommandParameter] = &[
         name: "OBJ",
         type_: "QUAL",
         required: true,
-        values: "registered QSYS/object",
+        values: "registered LIB/object; profiles remain QSYS",
         default: "",
     },
     CommandParameter {
@@ -2551,7 +2551,7 @@ const ROUTING_CREATE_PARAMS: &[CommandParameter] = &[
         name: "SBS",
         type_: "QUAL",
         required: true,
-        values: "registered QSYS/SBS",
+        values: "registered LIB/SBS; non-QSYS requires registry17",
         default: "",
     },
     CommandParameter {

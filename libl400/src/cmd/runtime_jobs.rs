@@ -38,9 +38,9 @@ const JOB_LOG: &[CommandParameter] = &[
 ];
 const QUEUE: CommandParameter = CommandParameter {
     name: "JOBQ",
-    type_: "NAME",
+    type_: "CHAR",
     required: false,
-    values: "registered plain job queue name",
+    values: "registered LIB/QUEUE or legacy QSYS queue name",
     default: "QBATCH",
 };
 const JOBQ: &[CommandParameter] = &[QUEUE];
@@ -61,9 +61,9 @@ const MAXIMUM: CommandParameter = CommandParameter {
 };
 const SBS: CommandParameter = CommandParameter {
     name: "SBS",
-    type_: "NAME",
+    type_: "CHAR",
     required: true,
-    values: "registered plain subsystem name",
+    values: "registered LIB/SBS or legacy QSYS subsystem name",
     default: "",
 };
 const SUBSYSTEM: &[CommandParameter] = &[SBS];
@@ -97,7 +97,8 @@ const fn submit_parameters() -> [CommandParameter; SUBMIT_JOB_PARAMS.len()] {
         at += 1;
     }
     result[0].values = "CALL PGM(...) to an existing permanent cataloged program";
-    result[2].values = "plain queue name; blank inherits JOBD queue or QBATCH without JOBD";
+    result[2].type_ = "CHAR";
+    result[2].values = "LIB/QUEUE or legacy QSYS name; blank inherits JOBD queue or QBATCH";
     result[2].default = "";
     result[3].values = "1..99; blank inherits JOBD priority or 50 without JOBD";
     result[3].default = "";

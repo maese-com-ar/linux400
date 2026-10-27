@@ -15,6 +15,23 @@ use std::{collections::BTreeMap, io};
 fn invalid(s: impl ToString) -> io::Error {
     io::Error::other(s.to_string())
 }
+fn target_key(
+    snapshot: &crate::scheduler::Snapshot,
+    scope: Scope,
+    spec: &str,
+) -> io::Result<String> {
+    if scope == Scope::Profile {
+        crate::scheduler::registry::exact_key(snapshot, spec)?;
+        let name = spec
+            .strip_prefix("QSYS/")
+            .ok_or_else(|| invalid("Profile budget requires explicit QSYS profile"))?;
+        object::validate_object_name(name).map_err(invalid)?;
+        Ok(name.into())
+    } else {
+        crate::scheduler::registry::exact_key(snapshot, spec)
+    }
+}
+
 fn profile_uid(root: &std::path::Path, profile: &str, object_id: &str) -> io::Result<u32> {
     if catalog_identity(root, profile, "*USRPRF")? != object_id {
         return Err(invalid(
@@ -71,10 +88,8 @@ pub(super) fn command(
         _ => return Err(invalid("Budget scope requires *JOBQ, *SBS or *USRPRF")),
     };
     let spec = required("OBJ")?;
-    let name = spec
-        .strip_prefix("QSYS/")
-        .ok_or_else(|| invalid("Explicit QSYS budget object required"))?;
-    object::validate_object_name(name).map_err(invalid)?;
+    let name_key = target_key(store.snapshot()?, scope, spec)?;
+    let name = name_key.as_str();
     let kind = match scope {
         Scope::Queue => "*JOBQ",
         Scope::Subsystem => "*SBSD",
@@ -627,3 +642,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod namespace_tests;

@@ -470,13 +470,7 @@ pub(in crate::service::batch) fn queue_key(
     let selected = explicit.unwrap_or(definition.map_or("QBATCH", |d| d.queue.as_str()));
     // Preserve existing bare CL normalization; explicit qualified names and
     // version5 payloads use the exact contract already defined for Registry.
-    let selected = if selected.contains('/') {
-        selected.to_string()
-    } else {
-        selected.to_ascii_uppercase()
-    };
-    let qualified = crate::scheduler::registry::canonical_name(&selected)?;
-    let key = crate::scheduler::registry::query_key(state, qualified.as_str())?;
+    let key = crate::scheduler::registry::control_key(state, selected)?;
     if explicit.is_none()
         && let Some(d) = definition
         && state

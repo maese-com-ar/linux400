@@ -63,19 +63,40 @@ pub(crate) fn canonical_name(value: &str) -> io::Result<QualifiedName> {
     })
 }
 
-/// Translate an explicit query into the exact namespace of a validated snapshot.
-pub(crate) fn query_key(state: &Snapshot, value: &str) -> io::Result<String> {
+/// Exact stored representation. Lifecycle writers preserve the original bare
+/// spelling in16;17 preserves the whole qualified name. No implicit case fold.
+pub(crate) fn exact_key(state: &Snapshot, value: &str) -> io::Result<String> {
     let value = QualifiedName::parse(value)?;
     match state.version {
         VERSION => Ok(value.0),
         super::VERSION => value
             .0
-            .to_ascii_uppercase()
             .strip_prefix("QSYS/")
             .map(str::to_owned)
             .ok_or_else(|| invalid("Legacy registry only contains QSYS associations")),
         _ => Err(invalid("Unsupported registry namespace")),
     }
+}
+/// Historical read/control CL normalization is confined to16.
+pub(crate) fn query_key(state: &Snapshot, value: &str) -> io::Result<String> {
+    exact_key(
+        state,
+        &if state.version == super::VERSION {
+            value.to_ascii_uppercase()
+        } else {
+            value.into()
+        },
+    )
+}
+/// Bare control names retain their historical QSYS meaning. Qualified17 inputs
+/// are exact; profile names and job names keep their separate contracts.
+pub(crate) fn control_key(state: &Snapshot, value: &str) -> io::Result<String> {
+    let input = if value.contains('/') {
+        value.into()
+    } else {
+        value.to_ascii_uppercase()
+    };
+    query_key(state, canonical_name(&input)?.as_str())
 }
 
 // Preserve the namespace of each complete document, including all writers.

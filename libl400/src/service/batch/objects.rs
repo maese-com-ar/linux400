@@ -25,16 +25,46 @@ pub(in crate::service) fn handles(command: &str) -> bool {
             | "L400DLTJOBQ"
     )
 }
-fn name(spec: &str) -> io::Result<&str> {
-    let (library, name) = spec
-        .split_once('/')
-        .ok_or_else(|| invalid("Explicit QSYS/OBJECT required"))?;
-    if library != "QSYS" {
-        return Err(invalid("Current batch registry supports QSYS only"));
+/// Pure preparation of an owned catalog location under the existing authority
+/// model; the actual command still owns all journal/registry mutation phases.
+fn location(
+    session: &Session,
+    spec: &str,
+) -> io::Result<(
+    crate::scheduler::registry::QualifiedName,
+    std::path::PathBuf,
+)> {
+    let qualified = crate::scheduler::registry::QualifiedName::parse(spec)?;
+    let (library, object) = qualified.as_str().split_once('/').unwrap();
+    if library == "QSYS" && ["QBATCH", "QBATCHSBS"].contains(&object) {
+        return Err(invalid(
+            "Bootstrap batch objects retain their registry lifecycle",
+        ));
     }
-    object::validate_object_name(name).map_err(invalid)?;
-    Ok(name)
+    let library = session.context.root.join(library);
+    if !fs::symlink_metadata(&library)?.is_dir()
+        || object::describe_object(&library).map_err(invalid)?.objtype != "*LIB"
+        || !auth::check_authority_for_identity(
+            &library,
+            &session.context.identity,
+            L400Authority::Use,
+        )
+        .map_err(invalid)?
+        || !auth::check_authority_for_identity(
+            &library,
+            &session.context.identity,
+            L400Authority::Change,
+        )
+        .map_err(invalid)?
+    {
+        return Err(invalid(
+            "Batch lifecycle requires real target library *CHANGE",
+        ));
+    }
+    let path = library.join(object);
+    Ok((qualified, path))
 }
+
 fn reviewed(session: &Session, name: &str, kind: &str, expected: &str) -> io::Result<String> {
     Manager::authority(session, name, kind, L400Authority::All)?;
     let id = catalog_identity(&session.context.root, name, kind)?;
@@ -96,35 +126,11 @@ pub(in crate::service) fn command(
             .ok_or_else(|| invalid(format!("{k} required")))
     };
     let spec = required(key)?;
-    let target = name(spec)?;
-    if ["QBATCH", "QBATCHSBS"].contains(&target) {
-        return Err(invalid(
-            "Bootstrap batch objects retain their registry lifecycle",
-        ));
-    }
-    let library = manager.root.join("QSYS");
-    if !fs::symlink_metadata(&library)?.is_dir()
-        || object::describe_object(&library).map_err(invalid)?.objtype != "*LIB"
-        || !auth::check_authority_for_identity(
-            &library,
-            &session.context.identity,
-            L400Authority::Use,
-        )
-        .map_err(invalid)?
-        || !auth::check_authority_for_identity(
-            &library,
-            &session.context.identity,
-            L400Authority::Change,
-        )
-        .map_err(invalid)?
-    {
-        return Err(invalid(
-            "Batch lifecycle requires real QSYS library *CHANGE",
-        ));
-    }
+    let (qualified, path) = location(session, spec)?;
     let mut store = locked(&manager.store)?;
     let snapshot = store.snapshot()?;
-    let path = library.join(target);
+    let target_name = crate::scheduler::registry::exact_key(snapshot, qualified.as_str())?;
+    let target = target_name.as_str();
     let id = if create {
         if snapshot.queues.contains_key(target)
             || snapshot.subsystems.contains_key(target)
@@ -178,7 +184,8 @@ pub(in crate::service) fn command(
                 return Err(invalid("Registration MAXACT supports 1..64"));
             }
             if queue {
-                let subsystem = name(required("SBS")?)?;
+                let subsystem_name = crate::scheduler::registry::exact_key(snapshot, required("SBS")?)?;
+                let subsystem = subsystem_name.as_str();
                 let subsystem_id = reviewed(session, subsystem, "*SBSD", required("SBSID")?)?;
                 if snapshot.catalog_subsystems.get(subsystem) != Some(&subsystem_id) {
                     return Err(invalid("Reviewed subsystem not registered"));
@@ -787,3 +794,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod namespace_tests;
