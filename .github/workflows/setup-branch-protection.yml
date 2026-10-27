@@ -1,7 +1,7 @@
 # Branch-only native-test proposal; requires Oracle child sandbox contract v1.
 # main still has the original protection workflow: NEVER dispatch without --ref.
 name: Oracle Linux400 native qualification
-run-name: Oracle native contracts ${{ github.run_id }} / ${{ github.run_attempt }}
+run-name: ${{ inputs.confirmation == 'oracle-maese-smoke' && 'Organization runner metadata smoke' || 'Oracle native contracts' }} ${{ github.run_id }} / ${{ github.run_attempt }}
 
 on:
   workflow_dispatch:
@@ -15,6 +15,7 @@ on:
           - not-ready
           - linux400-rust-native-reviewed
           - linux400-arm64-native-reviewed
+          - oracle-maese-smoke
       expected_sha:
         description: Exact reviewed source commit on the WIP branch
         type: string
@@ -148,3 +149,50 @@ jobs:
           env -u GITHUB_TOKEN -u GH_TOKEN -u ACTIONS_RUNTIME_TOKEN \
             -u ACTIONS_CACHE_URL -u SSH_AUTH_SOCK \
             bash scripts/ci/oracle_auto_ci.sh "$GITHUB_WORKSPACE" "$APPROVED_SHA" "$scratch"
+
+  oracle-maese-smoke:
+    name: Organization runner metadata only (no checkout or build)
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'maese-com-ar/linux400' &&
+      github.repository_id == '1197487873' &&
+      github.repository_owner == 'maese-com-ar' &&
+      github.actor == 'andrescastiglia' &&
+      github.triggering_actor == 'andrescastiglia' &&
+      github.ref == 'refs/heads/wip/cloud-f05-writers-2026-10-08' &&
+      github.workflow_ref == 'maese-com-ar/linux400/.github/workflows/setup-branch-protection.yml@refs/heads/wip/cloud-f05-writers-2026-10-08' &&
+      inputs.confirmation == 'oracle-maese-smoke' &&
+      inputs.expected_sha != '' && github.sha == inputs.expected_sha
+    runs-on: [self-hosted, Linux, ARM64, maese-standard-arm64-v1]
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash --noprofile --norc -euo pipefail {0}
+    steps:
+      - name: Verify unprivileged identity and effective cgroup limits
+        run: |
+          python3 -I - <<'PY'
+          import json, os, pathlib, platform, re, subprocess
+          assert os.environ['RUNNER_NAME'] == 'oracle-maese'
+          assert os.geteuid() != 0
+          assert subprocess.check_output(['id', '-un'], text=True).strip() == 'ci-maese'
+          assert subprocess.check_output(['id', '-Gn'], text=True).split() == ['ci-maese']
+          assert platform.machine() == 'aarch64'
+          assert re.fullmatch('[0-9a-f]{40}', os.environ['GITHUB_SHA'])
+          group = next(line.split(':', 2)[2] for line in pathlib.Path('/proc/self/cgroup').read_text().splitlines() if line.startswith('0::'))
+          assert group == '/oracleci.slice/oracle-ci-maese.service'
+          base = pathlib.Path('/sys/fs/cgroup') / group.lstrip('/')
+          limits = {}
+          for label, root in [('service', base), ('slice', base.parent)]:
+              quota, period = (root / 'cpu.max').read_text().split()
+              assert quota != 'max' and int(quota) == 2 * int(period)
+              memory = int((root / 'memory.max').read_text().strip())
+              assert memory == 4 * 1024**3
+              limits[label] = {'cpus': 2, 'memoryBytes': memory}
+          assert 'NoNewPrivs:\t1' in pathlib.Path('/proc/self/status').read_text()
+          workers = subprocess.run(['pgrep', '-x', 'Runner.Worker'], capture_output=True, text=True)
+          assert workers.returncode == 0 and len(workers.stdout.splitlines()) == 1
+          print(json.dumps({'runner': 'oracle-maese', 'user': 'ci-maese', 'uid': os.geteuid(), 'architecture': platform.machine(), 'limits': limits, 'workers': 1, 'qualification': 'metadata-only-no-build-no-deploy'}))
+          PY
