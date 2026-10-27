@@ -1,8 +1,10 @@
 //! Qualified, cold scheduler-state component. No filesystem, dispatch or recovery.
 //! The installed scheduler keeps schema16; this codec produces schema17 only by
-//! explicit cold conversion. External sidecars are not converted or activated.
+//! explicit cold conversion. `cohort` separately coordinates session/pool bytes;
+//! no installed sidecars are converted or activated.
 use super::*;
 mod unique;
+pub mod cohort;
 pub(super) const VERSION: u32 = 17;
 
 /// Exact library/name, without search paths, case folding or QTEMP adoption.

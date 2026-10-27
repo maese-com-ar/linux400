@@ -48,11 +48,43 @@ pub struct SessionBinding {
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Record {
-    version: u32,
-    device: u64,
-    inode: u64,
-    bindings: Vec<SessionBinding>,
+pub(in crate::scheduler) struct Record {
+    pub(in crate::scheduler) version: u32,
+    pub(in crate::scheduler) device: u64,
+    pub(in crate::scheduler) inode: u64,
+    pub(in crate::scheduler) bindings: Vec<SessionBinding>,
+}
+impl Record {
+    pub(in crate::scheduler) fn validate(&self, state: &Snapshot) -> io::Result<()> {
+        if !matches!(self.version, 1 | 2)
+            || (self.version == 1 && self.bindings.iter().any(|b| b.database_context.is_some()))
+            || self.bindings.len() > state.jobs.len()
+        {
+            return Err(invalid("Invalid session binding version/catalog/capacity"));
+        }
+        let mut numbers = BTreeSet::new();
+        let mut sessions = BTreeSet::new();
+        for binding in &self.bindings {
+            let job = state
+                .jobs
+                .get(&binding.number)
+                .ok_or_else(|| invalid("Session binding has no scheduled job"))?;
+            if !numbers.insert(binding.number)
+                || !sessions.insert(binding.session.as_str())
+                || binding.context != job.context
+                || binding.queue != job.queue
+                || matches!(
+                    job.state,
+                    JobState::Queued | JobState::Held | JobState::Cancelled
+                )
+            {
+                return Err(invalid(
+                    "Session binding differs from immutable job context or attempt",
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 pub(super) struct Bindings {
     directory: PathBuf,
@@ -116,36 +148,10 @@ impl Bindings {
         Ok(())
     }
     fn validate(&self, record: &Record, state: &Snapshot) -> io::Result<()> {
-        if !matches!(record.version, 1 | 2)
-            || (record.version == 1 && record.bindings.iter().any(|b| b.database_context.is_some()))
-            || record.device != self.record.device
-            || record.inode != self.record.inode
-            || record.bindings.len() > state.jobs.len()
-        {
-            return Err(invalid("Invalid session binding version/catalog/capacity"));
+        if record.device != self.record.device || record.inode != self.record.inode {
+            return Err(invalid("Invalid session binding catalog"));
         }
-        let mut numbers = BTreeSet::new();
-        let mut sessions = BTreeSet::new();
-        for binding in &record.bindings {
-            let job = state
-                .jobs
-                .get(&binding.number)
-                .ok_or_else(|| invalid("Session binding has no scheduled job"))?;
-            if !numbers.insert(binding.number)
-                || !sessions.insert(binding.session.as_str())
-                || binding.context != job.context
-                || binding.queue != job.queue
-                || matches!(
-                    job.state,
-                    JobState::Queued | JobState::Held | JobState::Cancelled
-                )
-            {
-                return Err(invalid(
-                    "Session binding differs from immutable job context or attempt",
-                ));
-            }
-        }
-        Ok(())
+        record.validate(state)
     }
     pub(super) fn get(&self, number: u64) -> io::Result<Option<&SessionBinding>> {
         self.healthy()?;

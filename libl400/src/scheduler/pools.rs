@@ -12,7 +12,7 @@ use std::{
 
 mod fixture;
 mod manager;
-mod persistent;
+pub(in crate::scheduler) mod persistent;
 pub use fixture::FixtureBackend;
 pub use manager::PoolManager;
 pub use persistent::FileBackend;
@@ -278,6 +278,58 @@ impl State {
         }
         Ok(())
     }
+}
+
+/// Pure cross-store validation/conversion. It preserves generations, membership,
+/// configured limits and the exact directory domain; grants no kernel capability.
+pub(in crate::scheduler) fn qualify_cold(
+    bytes: &[u8],
+    before: &super::Snapshot,
+    after: &super::Snapshot,
+    domain: &std::path::Path,
+) -> io::Result<Vec<u8>> {
+    let mut state = persistent::decode(bytes)?;
+    if state.domain.as_deref() != Some(domain) {
+        return Err(invalid("Pool sidecar scheduler domain mismatch"));
+    }
+    fn cross(state: &State, snapshot: &super::Snapshot) -> io::Result<()> {
+        for route in state.routes.values() {
+            if snapshot.catalog_queues.get(&route.binding.queue) != Some(&route.binding) {
+                return Err(invalid("Pool route and registry identity differ"));
+            }
+        }
+        for member in state.members.values() {
+            let job = snapshot
+                .jobs
+                .get(&member.job_number)
+                .ok_or_else(|| invalid("Pool member has no scheduled job"))?;
+            if job.context != member.context || job.binding.as_ref() != Some(&member.binding) {
+                return Err(invalid("Pool membership and admitted job differ"));
+            }
+        }
+        Ok(())
+    }
+    cross(&state, before)?;
+    if before.version == super::VERSION {
+        let qualify = |binding: &mut QueueBinding| {
+            binding.queue = format!("QSYS/{}", binding.queue);
+            binding.subsystem = format!("QSYS/{}", binding.subsystem);
+        };
+        state.routes = state
+            .routes
+            .into_values()
+            .map(|mut route| {
+                qualify(&mut route.binding);
+                (route.binding.queue.clone(), route)
+            })
+            .collect();
+        for member in state.members.values_mut() {
+            qualify(&mut member.binding);
+        }
+    }
+    state.validate()?;
+    cross(&state, after)?;
+    persistent::encode(&state)
 }
 
 /// Configuration-store contract, not atomic kernel writes. Fixture errors leave

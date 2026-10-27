@@ -26,7 +26,7 @@ fn policy() -> ExecutionPolicy {
         }),
     }
 }
-fn legacy() -> Snapshot {
+pub(super) fn legacy() -> Snapshot {
     let mut s = Snapshot::default();
     insert_subsystem(&mut s, "SBS", "sid", 2).unwrap();
     let binding = QueueBinding {

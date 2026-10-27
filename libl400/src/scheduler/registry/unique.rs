@@ -49,10 +49,14 @@ impl<'de> Deserialize<'de> for Unique {
         d.deserialize_any(Walk)
     }
 }
-pub(super) fn check(bytes: &[u8]) -> io::Result<()> {
+pub(super) fn document(bytes: &[u8]) -> io::Result<()> {
     let mut d = serde_json::Deserializer::from_slice(bytes);
     Unique::deserialize(&mut d).map_err(super::invalid)?;
     d.end().map_err(super::invalid)?;
+    Ok(())
+}
+pub(super) fn check(bytes: &[u8]) -> io::Result<()> {
+    document(bytes)?;
     // "1" and "01" are distinct JSON strings but the same typed u64 key.
     // Reject that spelling ambiguity before BTreeMap<u64,_> can discard history.
     #[derive(Deserialize)]

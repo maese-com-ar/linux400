@@ -65,6 +65,24 @@ impl Stored {
         Ok(state)
     }
 }
+// Byte-only counterparts of the existing file codec; no backend is opened.
+pub(in crate::scheduler) fn decode(bytes: &[u8]) -> io::Result<State> {
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err(invalid("Pool input capacity exceeded"));
+    }
+    serde_json::from_slice::<Stored>(bytes)
+        .map_err(invalid)?
+        .state()
+}
+pub(in crate::scheduler) fn encode(state: &State) -> io::Result<Vec<u8>> {
+    state.validate()?;
+    let bytes = serde_json::to_vec(&Stored::from_state(state)).map_err(invalid)?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err(invalid("Pool output capacity exceeded"));
+    }
+    Ok(bytes)
+}
+
 /// Single locked metadata store. No replay, reset or inferred release on open.
 pub struct FileBackend {
     directory: PathBuf,

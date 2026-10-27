@@ -1,3 +1,23 @@
+## D05DD — registro y sidecars coordinados, 27/10/2026
+
+Implementado el candidato frío conjunto state17/sessions/pools: valida referencias,
+OBJID, contextos, directorio y membresías antes de producir las tres salidas.
+`l400-job-registry --cold-candidate` usa ese mismo código desde stdin; no abre ni
+migra stores, activa formato17 o despacha jobs. Conserva IDs/versiones y rechaza
+conjuntos inconsistentes; los hashes no conceden autoridad ni prueban quiescencia.
+[Contrato](../architecture/D05DD-coordinated-cold-registry.md),
+[plan vigente por bloques](development-blocks-20261027.md) y
+[recibo de pruebas](d05dd-registry-evidence-20261027.json).
+
+20 pruebas Rust PASS (5 nuevas),13 controles CLI reales PASS, Clippy estricto y
+formato focalizado PASS. Documentos/procesos/locks son sintéticos; no motor real.
+La regresión974 anterior sigue siendo evidencia histórica, no se suma ni repite.
+Quedan escritores/servicios del registro, definiciones JOBD/routing/otros sidecars
+y la unión Context2 al embedding revisado con presupuesto/A3E2. Db2 necesita
+SDK/términos/API/plataforma verificables; DDS y PTF conservan sus insumos pendientes.
+F09/instalación/host no se ejecutaron ni rodearon. Base,36 piezas,.a.gz y únicos
+preservados; un único delta nuevo con reconstrucción independiente al cerrar.
+
 ## D07DT — imports acíclicos de productores Rust propios,24/10/2026
 
 [D07DT](../architecture/D07DT-borrowed-producer-imports.md) añade descriptor2/ABI
