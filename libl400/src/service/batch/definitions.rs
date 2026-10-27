@@ -73,6 +73,9 @@ fn path(
     kind: &str,
     authority: L400Authority,
 ) -> io::Result<PathBuf> {
+    path_for(&session.context.root,&session.context.identity,spec,kind,authority)
+}
+fn path_for(root: &Path, identity: &crate::L400Identity, spec: &str, kind: &str, authority: L400Authority) -> io::Result<PathBuf> {
     let (lib, name) = spec
         .split_once('/')
         .ok_or_else(|| invalid("Explicit LIB/OBJECT required"))?;
@@ -81,12 +84,12 @@ fn path(
     if lib == "QTEMP" {
         return Err(invalid("Definition cannot reference QTEMP"));
     }
-    let library = session.context.root.join(lib);
+    let library = root.join(lib);
     if !fs::symlink_metadata(&library)?.is_dir()
         || object::describe_object(&library).map_err(invalid)?.objtype != "*LIB"
         || !auth::check_authority_for_identity(
             &library,
-            &session.context.identity,
+            identity,
             L400Authority::Use,
         )
         .map_err(invalid)?
@@ -97,7 +100,7 @@ fn path(
     if kind.is_empty() {
         if !auth::check_authority_for_identity(
             &library,
-            &session.context.identity,
+            identity,
             L400Authority::Change,
         )
         .map_err(invalid)?
@@ -107,7 +110,7 @@ fn path(
         return Ok(path);
     }
     if object::describe_object(&path).map_err(invalid)?.objtype != kind
-        || !auth::check_authority_for_identity(&path, &session.context.identity, authority)
+        || !auth::check_authority_for_identity(&path, identity, authority)
             .map_err(invalid)?
     {
         return Err(invalid("Definition authority/type denied"));

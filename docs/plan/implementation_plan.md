@@ -1,3 +1,24 @@
+## D05DL — captura, prepublicación y conjunto externo integrados, 27/10/2026
+
+Captura catalogada con *USE/identidad efectiva actual, preflight puro compartido
+con el publisher y conjunto externo batch observado completo (bytes y metadata)
+quedan coordinados en el mismo paquete/selector. No Session, writers instalados,
+recovery o F09. La CLI real permite captura y reemplazo revisado, conserva formatos
+anteriores y rechaza drift, faltantes, desconocidos y degradación de alcance.
+73 Rust PASS (71 core/2 TUI, 8 nuevas), 45 controles CLI PASS (10 nuevos/35 de
+regresión), build y Clippy estricto core/TUI PASS; formato focalizado.
+[Contrato y límites](../architecture/D05DL-complete-cohort-prepublication.md), [recibo](d05dl-cohort-evidence-20261027.json) y
+[mapa consolidado R01–R15](development-blocks-20261027.md).
+
+El manifiesto3 opcional es necesario para comprometer el inventario/blobs con
+los demás componentes; Candidate/logs no cambian de formato. Es un artefacto frío,
+no backend vivo17, backup global, restore de grants o prueba de quiescencia.
+El siguiente código crítico requiere coordinar estados activos/inciertos con
+el runtime; no retirar el gate o crear un dispatcher paralelo. Db2/DDS/PTF y
+aceptación instalada conservan sus insumos/exclusiones, separados de código.
+Base y 45 piezas/F09/.a.gz/únicos/reserva protegidos; nuevo delta incremental.
+Sin hostsecurity, credenciales/SDK/licencias, CI/Oracle, merge/tags/deploy.
+
 ## D05DK — validador puro y consumidor17 del componente batch, 27/10/2026
 
 Header y páginas comprometidas comparten ahora decoder/ensamblado con el lector

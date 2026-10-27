@@ -1,6 +1,7 @@
 //! Durable **candidate package** provisioning, not installed scheduler activation.
 //! Three immutable canonical documents become visible through one selector. No
 //! journal, migration/recovery, process observation, rollback or replay exists.
+use super::capture::{Archive, Capture, Inventory};
 use super::{Candidate, Directory, Input};
 use crate::scheduler::registry::{Registry, unique};
 use serde::{Deserialize, Serialize};
@@ -71,6 +72,8 @@ struct Manifest {
     directory: Directory,
     input_sha256: Digests,
     output_sha256: Digests,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source: Option<Inventory>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -106,12 +109,28 @@ pub struct Prepared {
     candidate: Candidate,
     manifest: Vec<u8>,
     generation: String,
+    source: Option<Capture>,
 }
 impl Prepared {
     pub fn from_input(input: Input) -> io::Result<Self> {
         let candidate = Candidate::convert(input)?;
+        Self::prepare(candidate, None)
+    }
+    pub fn from_capture(source: Capture) -> io::Result<Self> {
+        source.revalidate()?;
+        let candidate = source.candidate.clone();
+        Self::prepare(candidate, Some(source))
+    }
+    fn prepare(candidate: Candidate, source: Option<Capture>) -> io::Result<Self> {
+        if let Some(s) = &source {
+            s.archive.validate(&candidate)?;
+        }
         let manifest = Manifest {
-            version: candidate.candidate_version,
+            version: if source.is_some() {
+                3
+            } else {
+                candidate.candidate_version
+            },
             kind: KIND.into(),
             directory: candidate.directory.clone(),
             input_sha256: Digests {
@@ -121,6 +140,7 @@ impl Prepared {
                 catalog: candidate.input_sha256.catalog.clone(),
             },
             output_sha256: Digests::of(&candidate),
+            source: source.as_ref().map(|s| s.archive.inventory.clone()),
         };
         let bytes = serde_json::to_vec(&manifest).map_err(invalid)?;
         if bytes.len() as u64 > MAX_MANIFEST {
@@ -130,6 +150,7 @@ impl Prepared {
             candidate,
             generation: hash(&bytes),
             manifest: bytes,
+            source,
         })
     }
     pub fn generation(&self) -> &str {
@@ -138,12 +159,30 @@ impl Prepared {
     pub fn candidate(&self) -> &Candidate {
         &self.candidate
     }
+    pub fn check_destination(&self, path: &Path) -> io::Result<()> {
+        if let Some(source) = &self.source
+            && (!path.is_absolute()
+                || path.components().any(|c| {
+                    !matches!(
+                        c,
+                        std::path::Component::RootDir | std::path::Component::Normal(_)
+                    )
+                })
+                || path.starts_with(&source.archive.inventory.root))
+        {
+            return Err(invalid(
+                "Absolute normalized artifact destination outside captured source required",
+            ));
+        }
+        Ok(())
+    }
 }
 /// Coherent data consumer; it cannot open a Scheduler or adopt a job/session.
 pub struct Selected {
     pub choice: Choice,
     candidate: Candidate,
     registry: Registry,
+    source: Option<Inventory>,
 }
 impl Selected {
     pub fn candidate(&self) -> &Candidate {
@@ -151,6 +190,9 @@ impl Selected {
     }
     pub fn registry(&self) -> &Registry {
         &self.registry
+    }
+    pub fn source(&self) -> Option<&Inventory> {
+        self.source.as_ref()
     }
 }
 
@@ -357,9 +399,10 @@ impl Store {
         let manifest: Manifest = decode(&bytes)?;
         let has_catalog = manifest.output_sha256.catalog.is_some();
         if manifest.kind != KIND
-            || !matches!(manifest.version, 1 | 2)
-            || (manifest.version == 2) != has_catalog
+            || !matches!(manifest.version, 1..=3)
+            || (manifest.version >= 2) != has_catalog
             || manifest.input_sha256.catalog.is_some() != has_catalog
+            || (manifest.version == 3) != manifest.source.is_some()
         {
             return Err(invalid("Unsupported candidate manifest/catalog scope"));
         }
@@ -370,6 +413,9 @@ impl Store {
         let mut expected = FILES.map(std::ffi::OsString::from).to_vec();
         if has_catalog {
             expected.push("catalog.json".into());
+        }
+        if manifest.source.is_some() {
+            expected.push("source-blobs".into());
         }
         expected.sort();
         if names != expected {
@@ -409,10 +455,50 @@ impl Store {
         candidate.input_sha256.sessions = manifest.input_sha256.sessions;
         candidate.input_sha256.pools = manifest.input_sha256.pools;
         candidate.input_sha256.catalog = manifest.input_sha256.catalog;
+        if let Some(inventory) = &manifest.source {
+            let source_root = path.join("source-blobs");
+            private_directory(&source_root)?;
+            let expected = inventory
+                .entries
+                .values()
+                .filter_map(|m| m.sha256.as_ref())
+                .collect::<std::collections::BTreeSet<_>>();
+            let names = fs::read_dir(&source_root)?
+                .map(|e| {
+                    e.and_then(|e| {
+                        e.file_name()
+                            .into_string()
+                            .map_err(|_| invalid("Invalid source blob name"))
+                    })
+                })
+                .collect::<io::Result<std::collections::BTreeSet<_>>>()?;
+            if names != expected.iter().map(|s| (*s).clone()).collect() {
+                return Err(invalid("Missing/extra source blobs"));
+            }
+            let mut blobs = std::collections::BTreeMap::new();
+            let mut total = 0usize;
+            for name in expected {
+                digest(name)?;
+                let bytes = read(&source_root.join(name), MAX_DOCUMENT)?;
+                total = total
+                    .checked_add(bytes.len())
+                    .ok_or_else(|| invalid("Source byte overflow"))?;
+                if total > MAX_DOCUMENT as usize {
+                    return Err(invalid("Source blob capacity exceeded"));
+                }
+                blobs.insert(name.clone(), bytes);
+            }
+            Archive {
+                inventory: inventory.clone(),
+                blobs,
+            }
+            .validate(&candidate)?;
+        }
         Ok(Selected {
             choice: choice.clone(),
             candidate,
             registry,
+            source: manifest.source,
         })
     }
     pub fn selected(&mut self) -> io::Result<Option<Selected>> {
@@ -449,12 +535,20 @@ impl Store {
                 "Reviewed candidate selection is stale",
             ));
         }
-        if self
-            .selected()?
+        let current = self.selected()?;
+        if current
+            .as_ref()
             .is_some_and(|s| s.candidate.catalog.is_some())
             && prepared.candidate.catalog.is_none()
         {
             return Err(invalid("Selected catalog scope cannot be silently dropped"));
+        }
+        if current.as_ref().is_some_and(|s| s.source.is_some()) && prepared.source.is_none() {
+            return Err(invalid("Selected complete source scope cannot be dropped"));
+        }
+        if let Some(source) = &prepared.source {
+            prepared.check_destination(&self.root)?;
+            source.revalidate()?;
         }
         let revision = self
             .current
@@ -492,6 +586,14 @@ impl Store {
                     if let Some(catalog) = &prepared.candidate.catalog {
                         create_file(&path.join("catalog.json"), catalog.as_bytes())?;
                     }
+                    if let Some(source) = &prepared.source {
+                        let blobs = path.join("source-blobs");
+                        fs::DirBuilder::new().mode(0o700).create(&blobs)?;
+                        for (hash, bytes) in &source.archive.blobs {
+                            create_file(&blobs.join(hash), bytes)?;
+                        }
+                        private_directory(&blobs)?.sync_all()?;
+                    }
                     private_directory(&path)?.sync_all()?;
                     self.directory.sync_all()?;
                 }
@@ -503,12 +605,20 @@ impl Store {
                 || selected.candidate.sessions != prepared.candidate.sessions
                 || selected.candidate.pools != prepared.candidate.pools
                 || selected.candidate.catalog != prepared.candidate.catalog
+                || selected.source
+                    != prepared
+                        .source
+                        .as_ref()
+                        .map(|s| s.archive.inventory.clone())
             {
                 return Err(invalid(
                     "Prepared generation differs from retained artifact",
                 ));
             }
             self.check_root()?;
+            if let Some(source) = &prepared.source {
+                source.revalidate()?;
+            }
             if self.read_choice()? != self.current {
                 return Err(invalid("Candidate selection changed before commit"));
             }

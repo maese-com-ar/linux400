@@ -167,16 +167,61 @@ pub(super) fn publish(directory: &Path, h: &History, index: usize) -> io::Result
 }
 
 pub(super) fn verify_entry(root: &Path, h: &History, index: usize) -> io::Result<()> {
+    entry_position(h, index)?;
+    verify_bytes(h, index, &bytes(&path(root, h.number, index)?)?)
+}
+fn entry_position(h: &History, index: usize) -> io::Result<()> {
+    if index >= MAX_PAGES - 1 {
+        return Err(invalid("Job history archive quota exceeded"));
+    }
     if index > h.pages.len()
         || (index == h.pages.len() && h.events.len() != (index + 1) * MAX_EVENTS)
     {
         return Err(invalid("Unexpected unreferenced job history page"));
     }
-    // Exact equality also checks ownership, linkage, mode and byte quota.
-    if bytes(&path(root, h.number, index)?)? != payload(h, index)? {
+    Ok(())
+}
+
+/// Exact existing comparison separated from filesystem access. No adoption,
+/// selection, writing, deletion or recovery occurs when this function returns.
+pub(super) fn verify_bytes(h: &History, index: usize, data: &[u8]) -> io::Result<()> {
+    entry_position(h, index)?;
+    // The filesystem wrapper checks ownership/linkage/mode. This pure check
+    // enforces exact committed-prefix bytes and the existing byte bound only.
+    if data.len() > MAX_BYTES || data != payload(h, index)? {
         return Err(invalid(
             "Unreferenced history page is not the committed prefix",
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod pure_tests {
+    use super::*;
+    #[test]
+    fn whole_directory_validation_preserves_the_existing_archive_path_capacity() {
+        let h = History {
+            version: 2,
+            number: 3,
+            session: "a".repeat(32).try_into().unwrap(),
+            pages: (0..MAX_PAGES - 1)
+                .map(|_| PageRef {
+                    sha256: "a".repeat(64),
+                })
+                .collect(),
+            events: (1..=MAX_HISTORY_EVENTS as u64)
+                .map(|n| Event {
+                    sequence: n,
+                    request: n,
+                    command: "CALL".into(),
+                    depth: 0,
+                    code: None,
+                    reference: None,
+                })
+                .collect(),
+        };
+        let bytes = payload(&h, MAX_PAGES - 1).unwrap();
+        assert!(verify_bytes(&h, MAX_PAGES - 1, &bytes).is_err());
+    }
 }

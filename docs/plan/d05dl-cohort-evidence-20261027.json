@@ -1,0 +1,182 @@
+{
+  "block": "D05DL",
+  "development_base": "26fcf3ebf20a1498c2263c18d152f12214b8f069",
+  "PASS": {
+    "core": 71,
+    "new_Rust_cases": 8,
+    "CLI_total_controls": 45,
+    "new_capture_CLI_controls": 10,
+    "old_CLI_regression_controls": 35,
+    "TUI": 2,
+    "unique_Rust": 73
+  },
+  "commands": {
+    "integrated-closed": [
+      "cargo",
+      "test",
+      "--offline",
+      "--locked",
+      "-p",
+      "l400",
+      "--lib",
+      "--",
+      "--test-threads=1",
+      "scheduler::registry::",
+      "service::batch::log::committed::tests::",
+      "service::batch::log::pages::pure_tests::",
+      "service::filesystem::prepublication::tests::",
+      "service::batch::definitions::namespace_tests::",
+      "service::batch::objects::namespace_tests::",
+      "service::batch::resources::namespace_tests::",
+      "service::batch::registry::qualified_tests::",
+      "service::job_queue_view::tests::",
+      "scheduler::routing::tests::qualified_namespace",
+      "scheduler::routing::tests::sequence_orders",
+      "scheduler::routing::tests::winning_class",
+      "scheduler::routing::tests::denial_never",
+      "scheduler::routing::tests::malformed_duplicate",
+      "scheduler::routing::tests::capture_preserves",
+      "scheduler::routing::tests::dispatch_revalidation",
+      "scheduler::routing::tests::replaced_rule"
+    ],
+    "strict-core-closed": [
+      "/workspace/.linux400-env/rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo-clippy",
+      "clippy",
+      "--offline",
+      "--locked",
+      "-p",
+      "l400",
+      "--lib",
+      "--tests",
+      "--bin",
+      "l400-job-registry",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "cli-build-closed": [
+      "cargo",
+      "build",
+      "--offline",
+      "--locked",
+      "-p",
+      "l400",
+      "--bin",
+      "l400-job-registry"
+    ],
+    "capture-cli-closed": [
+      "python3",
+      "scripts/test/test_job_registry_capture.py",
+      "--binary",
+      "/tmp/linux400-rpg-key-prefix-20261026/target/debug/l400-job-registry",
+      "--evidence",
+      "/workspace/scratch/linux400-implementation-20261018-g_29o3a4/evidence/d05dl-complete-cohort-prepublication-20261027/capture-cli-closed"
+    ],
+    "package-cli-closed": [
+      "python3",
+      "scripts/test/test_job_registry_package.py",
+      "--binary",
+      "/tmp/linux400-rpg-key-prefix-20261026/target/debug/l400-job-registry",
+      "--evidence",
+      "/workspace/scratch/linux400-implementation-20261018-g_29o3a4/evidence/d05dl-complete-cohort-prepublication-20261027/package-cli-closed"
+    ],
+    "catalog-cli-closed": [
+      "python3",
+      "scripts/test/test_job_registry_catalog.py",
+      "--binary",
+      "/tmp/linux400-rpg-key-prefix-20261026/target/debug/l400-job-registry",
+      "--evidence",
+      "/workspace/scratch/linux400-implementation-20261018-g_29o3a4/evidence/d05dl-complete-cohort-prepublication-20261027/catalog-cli-closed"
+    ],
+    "cold-cli-closed": [
+      "python3",
+      "scripts/test/test_job_registry_cold.py",
+      "--binary",
+      "/tmp/linux400-rpg-key-prefix-20261026/target/debug/l400-job-registry",
+      "--evidence",
+      "/workspace/scratch/linux400-implementation-20261018-g_29o3a4/evidence/d05dl-complete-cohort-prepublication-20261027/cold-cli-closed"
+    ],
+    "format-closed": [
+      "/workspace/.linux400-env/rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustfmt",
+      "--edition",
+      "2024",
+      "--config",
+      "skip_children=true",
+      "--check",
+      "libl400/src/scheduler/registry/cohort/capture.rs",
+      "libl400/src/scheduler/registry/cohort/capture/tests.rs",
+      "libl400/src/scheduler/registry/cohort/provision.rs",
+      "libl400/src/scheduler/registry/cohort/sidecars.rs",
+      "libl400/src/service/batch/log/committed.rs",
+      "libl400/src/service/batch/log/pages.rs",
+      "libl400/src/service/filesystem/prepublication.rs",
+      "libl400/src/service/batch/definitions/cohort.rs",
+      "libl400/src/bin/l400-job-registry.rs"
+    ],
+    "tui-closed": [
+      "cargo",
+      "test",
+      "--offline",
+      "--locked",
+      "-p",
+      "os400-tui",
+      "--lib",
+      "--",
+      "--test-threads=1",
+      "screens::batch_registry::namespace_tests::"
+    ],
+    "strict-tui-closed": [
+      "/workspace/.linux400-env/rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo-clippy",
+      "clippy",
+      "--offline",
+      "--locked",
+      "-p",
+      "os400-tui",
+      "--lib",
+      "--tests",
+      "--",
+      "-D",
+      "warnings"
+    ]
+  },
+  "actual": "Current-OS-identity authorized catalog extraction + shared pure catalog prepublication + complete bounded external batch file set/metadata -> existing immutable package and one selector -> standalone validated inspection",
+  "synthetic": "Private own source fixtures and artifacts only. Real Rust, filesystem/xattrs, authority checks, NSS identity lookup, fsync/rename and actual CLI; no installed objects, runtime jobs or real database",
+  "storage_change": "Necessary optional manifest3/source inventory and exact blobs in same package; existing candidate1/2, header1/2, page1 and marker/selector unchanged; omitted extension preserves old generation bytes",
+  "source_scope": "All persistent CLS/JOBD/RTGE supplied catalog definitions, pinned JOBQ/SBSD and libraries, full observed scheduler/logs; not programs, profiles/credentials, DB, host ACL/SELinux/ZFS metadata or a global system backup",
+  "source_guarantee": "Two complete observations plus revalidation before preparation/writes/selector. Requires owner-controlled offline source; no physical quiescence, hostile-same-UID or atomic-live-snapshot guarantee. Metadata is evidence/data, not grants, Native Approval or restore action",
+  "code_boundary": "Prepublication called by existing create_catalog_payload before staging; operational writer is compiled but not executed. Source readers do not create a Session/Scheduler or touch source data/attributes",
+  "initial_corrected_failures": [
+    "wrong identity type module import in first check; corrected to existing crate re-export; unused imports removed",
+    "two strict Clippy findings (collapsible if and range pattern), fixed without suppressing lints"
+  ],
+  "review_corrections": [
+    "shared retained-page comparison preserves the existing reader path/index capacity",
+    "invalid/non-UTF8 Linux400 attribute names fail closed rather than silent omission",
+    "full-scope downgrade, unsafe destination and source drift rejected before selection",
+    "source root0755 supported while scheduler/logs stay private; actual0755 asserted despite inherited umask077",
+    "cumulative bytes/metadata/entry capacity checked during collection; two9MiB sparse own files reject for size without truncating sources"
+  ],
+  "NOT_RUN": [
+    "installed publication/staging/commit, restore of attributes/ownership/authorities, migration and runtime17 activation",
+    "operational log append/write/publish or filesystem log reader; recovery, induced crashes/signals/restarts, F09",
+    "Scheduler::open, Manager/Worker/CALL/JobSession/main/server or human wait",
+    "real Db2/SDK or other database, host/cgroups, ISO/full/ARM64/musl/XML"
+  ],
+  "critical_remaining_code": "live scheduler17 backend/consumer/mutations and global operational consistency; cold Store is deliberately not a live runtime",
+  "plan_map": "docs/plan/development-blocks-20261027.md",
+  "CLI_binary_sha256": "5c919ae468ccff5df79154eefce0b8d4299cce4c4d8da3b72970ca2239b1e096",
+  "evidence_local": "/workspace/scratch/linux400-implementation-20261018-g_29o3a4/evidence/d05dl-complete-cohort-prepublication-20261027",
+  "source_test_output_sha256": {
+    "integrated-closed": "f260fdc75e1ae1f105fd1d49e7e102cd5d11b43c66483783cb593225d2d8595d",
+    "tui-closed": "12f734b6072636787a628b76da6a2fc464bbe9abae363f4852f9a1afa8fb3209"
+  },
+  "CLI_controls_by_suite": {
+    "capture-cli-closed": 10,
+    "package-cli-closed": 12,
+    "catalog-cli-closed": 10,
+    "cold-cli-closed": 13
+  },
+  "actual_fixture_root_mode": "0755 under private0700 parent; inherited umask077 explicitly accounted for in own test only, collector never chmod/chown",
+  "preservation_receipt": "preservation-closed.json",
+  "scope_of_regression": "Complete selected registry/cohort/namespace/pure external-page/prepublication/TUI suites; all four actual package CLI suites. Not whole product/ISO regression or global format."
+}

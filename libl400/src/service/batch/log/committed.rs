@@ -80,5 +80,33 @@ pub(crate) fn inspect(
     })
 }
 
+/// Validates the complete caller-supplied page set for this header, including
+/// the one exact retained copy already accepted by the existing reader. It
+/// reports that copy as data; it never adopts it into the committed page list.
+pub(crate) fn inspect_complete(
+    number: u64,
+    session: &crate::scheduler::SessionId,
+    bytes: &[u8],
+    all_pages: &BTreeMap<usize, &[u8]>,
+) -> io::Result<CommittedBatchLog> {
+    let h = header(bytes, number, session)?;
+    let committed = (0..h.pages.len())
+        .map(|n| {
+            all_pages
+                .get(&n)
+                .copied()
+                .ok_or_else(|| invalid("Missing declared batch page"))
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    let report = inspect(number, session, bytes, &committed)?;
+    let h = assemble(h, number, session, |h, n, r| {
+        pages::decode(committed[n], h, n, r)
+    })?;
+    for (&index, data) in all_pages.range(h.pages.len()..) {
+        pages::verify_bytes(&h, index, data)?;
+    }
+    Ok(report)
+}
+
 #[cfg(test)]
 mod tests;

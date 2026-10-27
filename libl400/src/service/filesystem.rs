@@ -1,5 +1,6 @@
 //! Durable namespace and xattr changes. Only the daemon accesses this journal.
 pub(super) mod audit_view;
+pub(crate) mod prepublication;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -1255,6 +1256,7 @@ pub(crate) fn create_catalog_payload(
     payload: &[u8],
     command: &str,
 ) -> io::Result<()> {
+    let prepared = prepublication::Payload::prepare(root,destination,kind,attribute,text,payload,command)?;
     if fs::symlink_metadata(destination).is_ok() {
         return Err(invalid("Catalog object already exists"));
     }
@@ -1267,8 +1269,8 @@ pub(crate) fn create_catalog_payload(
         .mode(0o600)
         .open(&target)?;
     use std::io::Write;
-    file.write_all(payload)?;
-    crate::object::catalog_object(&target, kind, Some(attribute), Some(text)).map_err(invalid)?;
+    file.write_all(prepared.bytes)?;
+    crate::object::catalog_object(&target, prepared.kind, Some(prepared.attribute), Some(prepared.text)).map_err(invalid)?;
     crate::auth::set_object_authorities(
         &target,
         &[("*PUBLIC".into(), crate::auth::L400Authority::Exclude)].into(),
@@ -1279,10 +1281,10 @@ pub(crate) fn create_catalog_payload(
     sync_directory(&root.join(STAGE))?;
     commit(
         root,
-        command,
+        prepared.command,
         vec![Action::Move {
             from: relative(root, &target)?,
-            to: relative(root, destination)?,
+            to: prepared.destination,
             identity: Identity::read(&target)?,
         }],
     )?;

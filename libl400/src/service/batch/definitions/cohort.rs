@@ -13,6 +13,74 @@ enum Payload {
     Jobd(JobDefinition),
     Routing(crate::scheduler::routing::RoutingRule, Class),
 }
+/// Read-only current-OS-identity extraction. No Session creation or authority
+/// supplied by a client. The same library/object path checks serve the live
+/// definition reader; the whole frozen result is checked against the cohort.
+pub(crate) fn capture(
+    root: &Path,
+    identity: &crate::L400Identity,
+    state: &Snapshot,
+) -> io::Result<(
+    Vec<Definition>,
+    BTreeMap<String, crate::scheduler::registry::cohort::capture::Observed>,
+)> {
+    use crate::scheduler::registry::cohort::capture::{Limits, Observed};
+    let mut definitions = Vec::new();
+    let mut files = BTreeMap::new();
+    let mut limits = Limits::default();
+    for (kind, label) in [
+        (Kind::Class, "*CLS"),
+        (Kind::Jobd, "*JOBD"),
+        (Kind::Routing, "*RTGE"),
+    ] {
+        visit_payload_paths(root, label, |p, _| {
+            let spec = p
+                .strip_prefix(root)
+                .map_err(invalid)?
+                .to_str()
+                .ok_or_else(|| invalid("Invalid capture path"))?;
+            let checked = path_for(root, identity, spec, label, L400Authority::Use)?;
+            let observed = Observed::file(&checked, 32768.min(limits.remaining()) as u64)?;
+            limits.add(&observed)?;
+            let id = String::from_utf8(observed.attribute(object::L400_ID_ATTR)?.to_vec())
+                .map_err(invalid)?;
+            definitions.push(Definition {
+                kind: kind.clone(),
+                reference: DefinitionRef {
+                    spec: spec.into(),
+                    id,
+                    digest: observed.metadata.sha256.clone().unwrap(),
+                },
+                payload: String::from_utf8(observed.bytes.clone()).map_err(invalid)?,
+            });
+            files.insert(format!("catalog/{spec}"), observed);
+            Ok(false)
+        })?;
+    }
+    // Catalog objects associated with the registry are not rewritten. Their
+    // exact bytes and original metadata remain part of the same capture.
+    for (spec, id, label) in state
+        .catalog_subsystems
+        .iter()
+        .map(|(n, id)| (n, id, "*SBSD"))
+        .chain(
+            state
+                .catalog_queues
+                .iter()
+                .map(|(n, b)| (n, &b.queue_id, "*JOBQ")),
+        )
+    {
+        let p = path_for(root, identity, spec, label, L400Authority::Use)?;
+        let observed = Observed::file(&p, 32768.min(limits.remaining()) as u64)?;
+        limits.add(&observed)?;
+        if observed.attribute(object::L400_ID_ATTR)? != id.as_bytes() {
+            return Err(invalid("Captured registry object identity changed"));
+        }
+        files.insert(format!("catalog/{spec}"), observed);
+    }
+    validate(&definitions, state)?;
+    Ok((definitions, files))
+}
 pub(crate) fn validate(definitions: &[Definition], state: &Snapshot) -> io::Result<()> {
     let mut values = BTreeMap::new();
     let mut ids = BTreeSet::new();

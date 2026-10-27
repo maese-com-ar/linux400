@@ -2,6 +2,7 @@
 //! This codec performs no I/O. `provision` persists private candidate packages,
 //! never admission, scheduler opening, physical quiescence proof or activation.
 pub mod catalog;
+pub mod capture;
 pub mod provision;
 pub mod sidecars;
 use super::*;
@@ -32,7 +33,7 @@ pub struct Input {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub catalog: Option<String>,
 }
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Digests {
     pub scheduler: String,
     pub sessions: String,
@@ -40,7 +41,7 @@ pub struct Digests {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub catalog: Option<String>,
 }
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Candidate {
     pub candidate_version: u32,
     pub directory: Directory,

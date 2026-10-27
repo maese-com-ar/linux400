@@ -1,24 +1,59 @@
-# Desarrollo vigente por bloques — 27/10/2026
+# Desarrollo vigente y dependencias — 27/10/2026
 
-Punto de partida del mapa: `56efe90c0ea8519761befa6131e86d9d6efc8964`,
-[974 pruebas del corte anterior](preliminary-integrated-regression-20261026.md).
-El [plan maestro R01–R15/F01–F13](implementation_plan.md) sigue siendo el alcance;
-los cierres históricos no certifican familias completas ni una instalación.
-La instrucción vigente es desarrollar hasta completar el plan según IBM i,
-sin levantar las denegaciones, autorizar infraestructura ni ampliar los futuros.
+Reconciliado tras el conjunto D05DL sobre
+`26fcf3ebf20a1498c2263c18d152f12214b8f069`; el SHA de publicación y recibos se
+registran en el cierre. El [plan maestro R01–R15/F01–F13](implementation_plan.md)
+sigue vigente. No se recorta un requisito por falta de entorno o permiso, ni se
+hereda aceptación de los cierres históricos o sus contadores de tests.
 
-| Orden / circuito | Estado de desarrollo y próximo cierre concreto | Evidencia y dependencia |
-| --- | --- | --- |
-| 1. R02/R05: registro calificado | D05DB/DC ya tienen registro y consultas. **D05DD implementa** conversión conjunta state/sessions/pools y herramienta stdin→candidato. **D05DE cierra** consultas/autoridades/decodificación de consola y comparación legacy de JOBD/routing sin alterar bytes/digests. **D05DF comparte** settings/hold/max/presupuestos del writer core con el registro17 y los consumidores de consulta/consola. **D05DG cierra** productor/lector JOBD5 calificado y selector de default en la rama SBMJOB, sin ejecución instalada/publicación por journal. **D05DH conecta** bootstrap, lifecycle/routing, controles y presupuestos al namespace del snapshot, conservando autoridades/pins. **D05DI provisiona/selecciona** los tres documentos de un candidato en generaciones privadas durables, con CLI y consumidor real de datos. **D05DJ coordina** payloads exactos JOBD/CLS/routing, dependencias y políticas capturadas con la misma generación/selector, sin alterar bytes o pins. **D05DK extrae** validación pura del header/páginas comprometidas compartida por lector real y consumidor17 con binding exacto. Faltan captura/metadata y coordinación durable del conjunto externo (incluidas entradas no referenciadas), extracción/publicación catalogada instalada y consumidor/mutadores; no se activa17. | Codecs y CLI reales; documentos, IDs de proceso y memberships sintéticos. La migración instalada/dispatch está excluida, distinta de este componente sin acceso a stores instalados. [D05DD](../architecture/D05DD-coordinated-cold-registry.md) y [D05DE](../architecture/D05DE-qualified-registry-consumers.md) y [D05DF](../architecture/D05DF-qualified-configuration-writers.md) y [D05DG](../architecture/D05DG-qualified-jobd-producer.md) y [D05DH](../architecture/D05DH-qualified-batch-entrypoints.md) y [D05DI](../architecture/D05DI-cohort-candidate-provision.md) y [D05DJ](../architecture/D05DJ-cohort-catalog-coordination.md) y [D05DK](../architecture/D05DK-committed-batch-sidecar-validation.md). |
-| 2. R08/R09: Context2 COBOL | **D07FI cerrado** para funciones propias enlazadas: proveedor/admisión/Registration, Host/JobLoan/grafo y callbacks tipados con presupuesto/A3E2 y caller único. No se registra un *MODULE arbitrario ni se amplía el perfil sin argumentos. |210 pruebas del corte (148 core/62 SQL), GnuCOBOL real y motor sintético. [D07FI](../architecture/D07FI-context2-resource-graph.md). El destino todavía debe aportar sus builds/funciones revisadas y admisión; ejecución instalada excluida, distinta del código ahora conectado. |
-| 3. R07: motor y datos uniformes | Puertos y soporte PostgreSQL actual existen; el driver Db2 real y su aceptación aún faltan. Persistencia PF/LF/SQL tipada y garantías globales no se completan con drivers sintéticos. | Insumo esencial: SDK/cliente exacto con hash, LI/LA/notices, API y soporte de la plataforma objetivo verificables. [Lista vigente](db2-driver-prerequisites-20261024.md). No adquirir/instalar/aceptar términos o cambiar motor unilateralmente. |
-| 4. R10/R11: DDS/operación de salidas | Parsers, bindings, pantallas/reportes, creadores y spool tienen perfiles finitos. Condicionamiento/opciones/indicadores/SFLCTL y operación completa de destinos/retención siguen parciales. | Faltan textos primarios completos de posiciones/conectores de condiciones, keywords condicionables y relación SFL/SFLCTL/visibilidad/limpieza/página. [Frontera DDS](../architecture/D07DG-dds-conditions-sflctl-spec.md). No inferir reglas de extractos ni reintentar403. |
-| 5. R03/R05/R06/R12: autoridades y operación | Objetos, autoridades, jobs/colas, pools lógicos y mensajes tienen implementaciones por componentes. Lifecycle/precedencia AUTL, recursos físicos y políticas/retención/contabilidad operativas siguen parciales. | Diferenciar código que falta de enforcement multiUID/cgroups o administración real, que no están habilitados por esta orden. Mantener políticas existentes; ninguna fixture concede acceso. |
-| 6. R13/R14: guardar/restaurar y mantenimiento | Hay componentes, inspección de contenido PTF, observación JRN y planificación. Faltan consistencia/recuperación global y PTF firmado/apply/remove operativo. | F09 permanece detenido; no se reconstruye el ensayo ni se hace equivalente. PTF necesita envelope/algoritmo/trust/lifecycle estables; una firma IBM de objetos no define el archive local. No claves/confianza/activación por inferencia. |
-| 7. R01/R04/R08/R09/R15 y F10–F13: cierre preliminar/producto | Consola SSH/TUI, comandos CL, fuentes/builds/debug local y lenguajes C/COBOL/RPG/SQL/servicios funcionan en subconjuntos documentados. Más semántica/ABI/ILE general no está implementada por afirmar OS/400. | Integración de código restante se separa del set revisado del destino y de instalar→signon→aplicación/datos/pantalla→batch→persistencia/IPL. ISO/full/ARM64 y Alpine/musl requieren aceptación real, sin ejecutarla por esta orden. |
+## Conjunto independiente terminado
 
-Los bloqueos de SDK/plataforma, textos DDS y operaciones denegadas impiden declarar
-el plan completo; no impiden avanzar las unidades independientes con contrato.
-Las pruebas de esta tanda se registran por comando/perfil sin sumar las974
-históricas. SLS/LIC/TIMI permanecen en análisis, TN5250 y Code for IBM i futuros.
-No cambios de host/credenciales/licencias, instalación, merge, tags, deploy o CI.
+[D05DL](../architecture/D05DL-complete-cohort-prepublication.md) integra captura
+catalogada autorizada, prepublicación pura compartida con el publisher real y
+coordinación del conjunto externo batch observado con metadata/bytes exactos.
+Una generación/selector del paquete existente compromete state/sessions/pools,
+definiciones y archivos; consulta revalida sin acudir al origen. No modifica el
+origen, grants, objetos instalados o jobs, ni elimina entradas desconocidas.
+No es backup global de Linux/400, captura atómica de una instalación viva o SLS.
+[Recibo actual](d05dl-cohort-evidence-20261027.json): componentes y CLI reales,
+datos/objetos/jobs/sesiones/procesos y raíces de fixtures sintéticos explícitos.
+
+## Mapa consolidado; código faltante separado de ejecución
+
+| Circuito original | Desarrollo que existe | Código o contrato que todavía falta | Dependencia y aceptación separadas |
+| --- | --- | --- | --- |
+| R02/R05/F05: objetos batch, colas, scheduler | Registro17 y escritores de configuración compartidos, JOBD5/routing/consultas/controles calificados; captura→preflight→paquete completo de batch probado con autoridades existentes. | **Backend, selección y mutaciones operativas17** con sesiones/pools/logs/procesos coordinados. El paquete frío no es ese backend. Publicación/restauración instalada de metadata conserva su frontera; guardar atributos no los aplica. | Camino crítico concreto: `Scheduler::open` rechaza17 antes de recuperación; Manager después abre stores y coordina bootstrap/launch/reap. No retirar el gate o crear un runtime paralelo. La conexión operacional y su protocolo de incertidumbre/journal/recovery están excluidos; no se ejecutan por esta orden. |
+| R07/F06: Db2, PF/LF y SQL uniformes | Puertos/modelos D1,23 operaciones enumeradas y soporte PostgreSQL actual; acceso por registros y SQL caller-owned con tipos/NULL/locks/transacciones en perfiles nativos. | **Driver Db2 real**, dialecto/binding y23 hooks, integración del catálogo/PF/LF/SQL y garantías globales todavía no implementadas/calificadas para ese motor. No equivale a cambiar el nombre del adaptador PG. | [SDK/headers/API, hash y términos exactos](db2-driver-prerequisites-20261024.md), soporte x86 GNU frente a Alpine/musl/ARM y posterior autorización de preparación. No descargar, aceptar licencias, conectar o reintentar403. Ejecución sintética no acredita motor real. |
+| R10/R11/F07: DDS y salidas | DSPF/PRTF, creadores, formatos/bindings, intercambio/paginación/totales y spool en subconjuntos; consumidores C/RPG/COBOL y destinos/routing finitos. | **Condiciones/opciones/indicadores/SFLCTL completos** y operación de destinos/retención fuera del perfil siguen parciales. No basta reconocer keywords o cambiar el nombre de parámetros del modelo. | Faltan reglas primarias completas de columnas/conectores/continuaciones, keywords condicionables y relación SFL/control/visibilidad/limpieza/página: [contrato y fuentes bloqueadas](../architecture/D07DG-dds-conditions-sflctl-spec.md). No inferirlas ni reintentarURLs denegadas. Impresión/terminal instalada no se prueba en memoria. |
+| R03/R05/R06/R12/F04–F08: seguridad, mensajes y recursos | Tipos/ownership/autoridades, presupuestos/prioridad/aging, pools lógicos, mensajes/colas/DTAQ/data areas y vistas administrativas tienen implementaciones por componentes. | Lifecycle/precedencia AUTL y políticas operativas/retención/contabilidad completas siguen parciales; integración física de recursos todavía tiene partes ausentes. No declarar seguridad o administración integral por codecs/modelos. | Se conservan las políticas existentes y exclusiones AUTL/host. Ejecución multiUID, join/enforcement cgroups, servicios/sshd/host y apagado real están fuera. El fixture no concede permisos ni demuestra enforcement físico. |
+| R13/R14/F09–F10: guardar/restaurar, JRN y PTF | Archivos y herramientas de componentes, inspección PTF y observación JRN; bundles del **código** restaurables en este Cloud. | **Consistencia/recuperación de nodo, journals operativos, PTF firmado/apply/remove y migraciones globales** siguen abiertos. Source bundles y el paquete batch no son esa implementación. | F09/ensayo denegado permanece fuera; evento original acción/target/reason no disponible, no reconstruido. PTF requiere envelope/algoritmo/trust/lifecycle estables; firma de objetos IBM no define un archive local. No claves, confianza, apply o replay por inferencia. |
+| R01/R04/R08/R09/F04/F07: experiencia, lenguajes y aplicación | Consola SSH/TUI tipo5250, contratos CL, fuentes/PDM/SEU/build/debug, ABI local A3/E2, servicios y perfiles C/RPG/COBOL/SQL/DDS con productores/consumidores en proceso. | Contratos y cobertura fuera de los subconjuntos publicados siguen parciales: RPG fijo tradicional y semántica/operaciones generales no se inventan. La aplicación completa aún debe cerrar sus circuitos de datos/pantalla/batch en el runtime objetivo. | [Mínimos de producto y diferencias](implementation_plan.md), [Context2/GnuCOBOL/grafo](../architecture/D07FI-context2-resource-graph.md). Separar set de builds propios revisados/admisión en destino de código existente; no declarar compatibilidad IBM general ni aceptación instalada por fixtures. |
+| R15/F10–F13: distribución y aceptación | Recetas/builds/bootstrap/gates y perfiles dev/degraded/full documentados; código de integración debe evaluarse por sus uniones reales. | Adaptación final del destino y cualquier unión pendiente del candidato no se considera escrita por tener un gate. No se publican releases mientras esos pendientes existan. | ISO/install→signon→compilar/aplicación→SQL/batch→persistencia/IPL, ARM64 y musl/full necesitan aceptación real. En esta tanda no se instalan/activan servicios, ejecuta Worker/CALL o se usa Oracle. Tests Rust/PG históricos y SignOn solo no certifican la ISO. |
+
+## Frontera esencial actual del recorrido preliminar
+
+El conjunto offline D05DL no necesita otro conversor para los archivos que cubre.
+El siguiente paso sustantivo de ese camino es el backend/runtime17. No está
+implementado por este paquete ni es sólo una prueba pendiente. Necesita resolver
+la coordinación de **estados activos/inciertos y efectos** con el runtime existente;
+no se elimina la condición fría para simularlo.
+
+La acción excluida se identifica como abrir/activar esa integración de
+`Scheduler::open`/Manager, sus writers y recuperación/journal/historial, sobre una
+instalación. El riesgo es adoptar sesiones/procesos inciertos o duplicar efectos.
+La autorización actual cubre código/pureza/fixtures, no esa operación, y no hay
+evidencia nueva que permita reintentar el evento F09 original. No se solicita una
+aprobación genérica para «continuar todo»: el alcance y los riesgos deben quedar
+concretos antes de cualquier ensayo instalado.
+
+Esto no convierte toda función pura futura en prohibida ni declara agotado el
+roadmap. Las partes que tienen contratos y están dentro del conjunto solicitado
+se implementaron y probaron juntas; los insumos esenciales y prohibiciones de la
+tabla no se resuelven inventando reglas, mocks de motor o dispatchers alternativos.
+No se divide ese cierre en nuevas variantes periféricas de metadatos.
+
+SLS/LIC/TIMI y objetos/direcciones persistentes originales siguen en análisis,
+no una nueva implementación autorizada. TN5250 y Code for IBM i permanecen
+features futuros diferidos, sin reducir la intención futura del100%. Ninguno es
+criterio de cierre de la versión actual. No merge/tags/deploy/CI ni cambios de
+credenciales, licencias o seguridad del host; reservas y cadenas protegidas.
