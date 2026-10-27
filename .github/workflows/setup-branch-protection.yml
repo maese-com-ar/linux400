@@ -253,6 +253,7 @@ jobs:
           ref: ${{ github.sha }}
           path: oracle-linux400-${{ github.run_id }}-${{ github.run_attempt }}
           persist-credentials: false
+          set-safe-directory: false
           fetch-depth: 1
           submodules: false
           lfs: false
