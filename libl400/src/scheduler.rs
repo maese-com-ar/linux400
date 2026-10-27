@@ -796,13 +796,8 @@ impl Scheduler {
         operation: impl FnOnce(&mut Snapshot) -> io::Result<T>,
     ) -> io::Result<T> {
         self.healthy()?;
-        let mut next = self.state.clone();
-        let result = operation(&mut next)?;
-        next.validate()?;
-        let bytes = serde_json::to_vec(&next).map_err(invalid)?;
-        if bytes.len() as u64 > MAX_STATE_BYTES {
-            return Err(invalid("Scheduler state capacity exceeded"));
-        }
+        let (next, bytes, result) =
+            registry::decisions::prepare_change(&self.state, operation)?.into_parts();
         if let Err(error) =
             crate::persistence::atomic_write(&self.directory.join("state.json"), &bytes, 0o600)
         {
@@ -951,44 +946,7 @@ impl Scheduler {
         admission: calendar::Admission,
         occurrence: Option<calendar::Occurrence>,
     ) -> io::Result<u64> {
-        let calendar::Admission {
-            name: job_name,
-            queue,
-            command,
-            context,
-            priority,
-            policy,
-            host_execution_seconds,
-        } = admission;
-        self.change(|state| {
-            resources::admission(state, &queue, &context, policy.as_ref())?;
-            let number = state.next_number;
-            state.next_number = number
-                .checked_add(1)
-                .ok_or_else(|| invalid("Job sequence exhausted"))?;
-            state.jobs.insert(
-                number,
-                ScheduledJob {
-                    number,
-                    name: job_name,
-                    queue: queue.clone(),
-                    command,
-                    context,
-                    priority,
-                    dispatch_age: aging::initial(policy.as_ref()),
-                    policy,
-                    host_execution_seconds,
-                    binding: state.catalog_queues.get(&queue).cloned(),
-                    occurrence,
-                    series: None,
-                    cursor: None,
-                    state: JobState::Queued,
-                    process: None,
-                    result: None,
-                },
-            );
-            Ok(number)
-        })
+        self.change(|state| registry::decisions::apply_submit(state, admission, occurrence))
     }
 
     /// Advisory read only. A true result is not a claim or authorization;
@@ -1003,51 +961,13 @@ impl Scheduler {
                 && self.eligible_jobs_at(now).next().is_some()))
     }
     fn has_missed_occurrences_at(&self, now: i64) -> bool {
-        self.state.jobs.values().any(|job| {
-            matches!(job.state, JobState::Queued | JobState::Held)
-                && job.occurrence.as_ref().is_some_and(|o| o.missed_at(now))
-        })
+        registry::decisions::has_missed(&self.state, now)
     }
     fn has_uncertain_dispatch_attempts(&self) -> bool {
-        self.state
-            .jobs
-            .values()
-            .any(|job| job.result == Some(JobResult::Interrupted))
+        registry::decisions::has_uncertain(&self.state)
     }
     fn eligible_jobs_at(&self, now: i64) -> impl Iterator<Item = u64> + '_ {
-        self.state
-            .jobs
-            .values()
-            .filter(move |job| {
-                if job.state != JobState::Queued
-                    || job.occurrence.as_ref().is_some_and(|o| now < o.due_utc)
-                {
-                    return false;
-                }
-                let queue = &self.state.queues[&job.queue];
-                let subsystem = &self.state.subsystems[&queue.subsystem];
-                resources::eligible(&self.state, job)
-                    && !queue.held
-                    && subsystem.active
-                    && self
-                        .state
-                        .jobs
-                        .values()
-                        .filter(|other| other.state.consumes_slot() && other.queue == job.queue)
-                        .count()
-                        < queue.max_active as usize
-                    && self
-                        .state
-                        .jobs
-                        .values()
-                        .filter(|other| {
-                            other.state.consumes_slot()
-                                && self.state.queues[&other.queue].subsystem == queue.subsystem
-                        })
-                        .count()
-                        < subsystem.max_active as usize
-            })
-            .map(|job| job.number)
+        registry::decisions::eligible(&self.state, now)
     }
 
     /// Reserve a concurrency slot durably BEFORE invoking an executor.
@@ -1062,39 +982,15 @@ impl Scheduler {
             return Err(invalid("Invalid UTC clock"));
         }
         if self.has_missed_occurrences_at(now) {
-            self.change(|state| {
-                for job in state.jobs.values_mut() {
-                    if matches!(job.state, JobState::Queued | JobState::Held)
-                        && job.occurrence.as_ref().is_some_and(|o| o.missed_at(now))
-                    {
-                        job.state = JobState::Cancelled;
-                        job.result = Some(JobResult::Missed);
-                    }
-                }
-                Ok(())
-            })?;
+            self.change(|state| registry::decisions::expire(state, now))?;
         }
-        if self.has_uncertain_dispatch_attempts() {
-            return Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
-                "Uncertain attempts require operator reconciliation before dispatch",
-            ));
-        }
-        let eligible = self.eligible_jobs_at(now).collect::<Vec<_>>();
-        let number = eligible.iter().copied().min_by_key(|id| {
-            let job = &self.state.jobs[id];
-            (aging::effective(job), job.number)
-        });
-        let Some(number) = number else {
+        let Some((number, eligible)) = registry::decisions::selection(&self.state, now)? else {
             return Ok(None);
         };
         self.change(|state| {
-            for id in eligible.into_iter().filter(|id| *id != number) {
-                aging::lost_opportunity(state.jobs.get_mut(&id).expect("validated job"));
-            }
-            let job = state.jobs.get_mut(&number).expect("validated job");
-            job.state = JobState::Starting;
-            Ok(Some(job.clone()))
+            Ok(Some(registry::decisions::claim_selected(
+                state, number, eligible,
+            )))
         })
     }
 
@@ -1124,50 +1020,15 @@ impl Scheduler {
     }
 
     pub fn mark_started(&mut self, number: u64, process: ProcessIdentity) -> io::Result<()> {
-        self.change(|state| {
-            let job = state
-                .jobs
-                .get_mut(&number)
-                .ok_or_else(|| invalid("Unknown job"))?;
-            if job.state != JobState::Starting {
-                return Err(invalid("Job is not Starting"));
-            }
-            job.state = JobState::Running;
-            job.process = Some(process);
-            Ok(())
-        })
+        self.change(|state| registry::decisions::apply_started(state, number, process))
     }
 
     pub(crate) fn acknowledge_hold(&mut self, number: u64, held: bool) -> io::Result<()> {
-        self.change(|state| {
-            let job = state
-                .jobs
-                .get_mut(&number)
-                .ok_or_else(|| invalid("Unknown job"))?;
-            if !matches!(job.state, JobState::Running | JobState::RunningHeld) {
-                return Err(invalid("Job is not running"));
-            }
-            job.state = if held {
-                JobState::RunningHeld
-            } else {
-                JobState::Running
-            };
-            Ok(())
-        })
+        self.change(|state| registry::decisions::apply_held(state, number, held))
     }
 
     pub(crate) fn mark_ending(&mut self, number: u64) -> io::Result<()> {
-        self.change(|state| {
-            let job = state
-                .jobs
-                .get_mut(&number)
-                .ok_or_else(|| invalid("Unknown job"))?;
-            if !matches!(job.state, JobState::Running | JobState::RunningHeld) {
-                return Err(invalid("Job is not running"));
-            }
-            job.state = JobState::Ending;
-            Ok(())
-        })
+        self.change(|state| registry::decisions::apply_ending(state, number))
     }
 
     pub(crate) fn interrupt(&mut self, number: u64) -> io::Result<()> {
@@ -1188,46 +1049,13 @@ impl Scheduler {
     /// Record a verified executor result. This does not infer success from a
     /// missing PID or overwrite a terminal result after recovery.
     pub fn finish(&mut self, number: u64, result: JobResult) -> io::Result<()> {
-        self.change(|state| {
-            let job = state
-                .jobs
-                .get_mut(&number)
-                .ok_or_else(|| invalid("Unknown job"))?;
-            job.state = match (&result, job.state) {
-                (JobResult::LaunchError(_), JobState::Starting) => JobState::Failed,
-                (JobResult::Exit(_) | JobResult::Signal(_), JobState::Ending) => JobState::Ended,
-                (JobResult::Exit(0), JobState::Running | JobState::RunningHeld) => {
-                    JobState::Completed
-                }
-                (
-                    JobResult::Exit(_) | JobResult::Signal(_),
-                    JobState::Running | JobState::RunningHeld,
-                ) => JobState::Failed,
-                _ => return Err(invalid("Invalid completion transition")),
-            };
-            job.result = Some(result);
-            Ok(())
-        })
+        self.change(|state| registry::decisions::apply_finished(state, number, result))
     }
 
     /// Only pending jobs are controlled here. A process hold needs an executor
     /// acknowledgment; changing its record alone would misrepresent suspension.
     pub fn hold_pending(&mut self, number: u64, held: bool) -> io::Result<()> {
-        self.change(|state| {
-            let job = state
-                .jobs
-                .get_mut(&number)
-                .ok_or_else(|| invalid("Unknown job"))?;
-            if !matches!(job.state, JobState::Queued | JobState::Held) {
-                return Err(invalid("Only pending jobs can be held/released here"));
-            }
-            job.state = if held {
-                JobState::Held
-            } else {
-                JobState::Queued
-            };
-            Ok(())
-        })
+        self.change(|state| registry::decisions::apply_hold(state, number, held))
     }
 
     /// Change only the dispatch priority of an ordinary pending submission.
@@ -1237,28 +1065,11 @@ impl Scheduler {
         number: u64,
         priority: u8,
     ) -> io::Result<dispatch_priority::Change> {
-        self.change(|state| {
-            let job = state
-                .jobs
-                .get_mut(&number)
-                .ok_or_else(|| invalid("Unknown job"))?;
-            dispatch_priority::apply(job, priority)
-        })
+        self.change(|state| registry::decisions::apply_priority(state, number, priority))
     }
 
     pub fn cancel_pending(&mut self, number: u64) -> io::Result<()> {
-        self.change(|state| {
-            let job = state
-                .jobs
-                .get_mut(&number)
-                .ok_or_else(|| invalid("Unknown job"))?;
-            if !matches!(job.state, JobState::Queued | JobState::Held) {
-                return Err(invalid("Only pending jobs can be cancelled here"));
-            }
-            job.state = JobState::Cancelled;
-            job.result = Some(JobResult::Cancelled);
-            Ok(())
-        })
+        self.change(|state| registry::decisions::apply_cancel(state, number))
     }
 }
 

@@ -4,6 +4,8 @@
 //! no installed sidecars are converted or activated.
 use super::*;
 pub mod cohort;
+/// Pure pre-executor decisions; does not enable the installed schema17 backend.
+pub mod decisions;
 pub(super) mod configuration;
 mod unique;
 pub(super) const VERSION: u32 = 17;

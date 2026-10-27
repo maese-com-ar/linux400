@@ -1,5 +1,18 @@
 ## D05DL — captura, prepublicación y conjunto externo integrados, 27/10/2026
 
+## D05DM — decisiones operativas puras16/17 — 27/10/2026
+
+Sobre `b51048e3f7464d4d218b6c3a2005f3e4302cc885`: núcleo compartido de admisión,
+controles pendientes, vencimiento/reserva y recibos normales de ejecución.
+Conectado a métodos reales de Scheduler, probado sólo en memoria/fixtures.
+Mantiene gate17, bloqueo incierto, dos fases, permisos y persistencia originales.
+No activa backend17 ni ejecuta Scheduler/Manager/writers/recovery/F09.
+82 Rust PASS (80 core/2 TUI, 9 nuevas), 45 controles CLI y Clippy estricto PASS;
+formato limitado a módulos nuevos y métodos editados.
+[Contrato](../architecture/D05DM-pure-operational-state.md) y
+[recibo](d05dm-operational-evidence-20261027.json) separan código, pruebas y frontera instalada.
+
+
 Captura catalogada con *USE/identidad efectiva actual, preflight puro compartido
 con el publisher y conjunto externo batch observado completo (bytes y metadata)
 quedan coordinados en el mismo paquete/selector. No Session, writers instalados,
