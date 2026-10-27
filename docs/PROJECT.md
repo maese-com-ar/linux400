@@ -1,3 +1,23 @@
+## D05DJ — definiciones exactas coordinadas con el cohort, 27/10/2026
+
+El paquete existente incluye opcionalmente payloads JOBD/CLS/routing con sus
+referencias exactas. Reusa los validadores y comprueba dependencias/ancestros,
+colas/subsistemas y políticas de todos los jobs/cursores antes de seleccionar.
+Los bytes de payload se conservan; no se inventan pins ni autoridades. El catálogo
+comparte generación/selector durable; no puede omitirse silenciosamente después.
+El formato anterior sin catálogo conserva sus bytes/alcance. [Contrato](architecture/D05DJ-cohort-catalog-coordination.md)
+y [recibo](plan/d05dj-catalog-evidence-20261027.json).
+
+61 Rust PASS (59 core/2 TUI), 7 nuevas; 35 controles CLI (10 nuevos/25 de
+regresión), build y Clippy estricto core/TUI PASS; formato focalizado. Datos
+propios sintéticos, distintos de catálogo
+instalado. Los logs externos siguen fuera: su lector incluye historial y checking
+de publicación parcial, que no se ejecuta ni se reproduce por otra ruta. Faltan
+extracción/publicación instalada con metadata/autoridad, coordinación externa y
+consumidor/mutadores17. No se abrió Scheduler ni se activó recovery/F09.
+Base y 43 piezas, F09/.a.gz/únicos y reserva de 256 MiB protegidos; un nuevo delta.
+Sin instalación, Db2, hostsecurity, CI, merge o deploy.
+
 ## D05DI — provisión y selección durable del candidato, 27/10/2026
 
 Paquete propio de generaciones canónicas: state/sessions/pools se validan y

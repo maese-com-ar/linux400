@@ -1,5 +1,6 @@
 //! Linux/400 bounded class extensions; immutable definitions, never identity overrides.
 mod lifecycle;
+pub(in crate::service) mod cohort;
 #[cfg(test)]
 mod namespace_tests;
 #[cfg(test)]

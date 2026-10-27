@@ -1,6 +1,7 @@
 //! Coordinated byte-only cold candidate for state, sessions and pool metadata.
 //! This codec performs no I/O. `provision` persists private candidate packages,
 //! never admission, scheduler opening, physical quiescence proof or activation.
+pub mod catalog;
 pub mod provision;
 use super::*;
 use crate::scheduler::{pools, sessions};
@@ -25,12 +26,18 @@ pub struct Input {
     pub scheduler: String,
     pub sessions: String,
     pub pools: String,
+    /// Optional exact definition payloads. Absence preserves the original
+    /// three-document scope; it must never be reported as a complete catalog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalog: Option<String>,
 }
 #[derive(Debug, Serialize)]
 pub struct Digests {
     pub scheduler: String,
     pub sessions: String,
     pub pools: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub catalog: Option<String>,
 }
 #[derive(Serialize)]
 pub struct Candidate {
@@ -41,25 +48,30 @@ pub struct Candidate {
     pub scheduler: String,
     pub sessions: String,
     pub pools: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub catalog: Option<String>,
 }
-fn digests(scheduler: &str, sessions: &str, pools: &str) -> Digests {
+fn digests(scheduler: &str, sessions: &str, pools: &str, catalog: Option<&str>) -> Digests {
     Digests {
         scheduler: crate::spool::digest(scheduler.as_bytes()),
         sessions: crate::spool::digest(sessions.as_bytes()),
         pools: crate::spool::digest(pools.as_bytes()),
+        catalog: catalog.map(|s| crate::spool::digest(s.as_bytes())),
     }
 }
 impl Candidate {
     /// Validates all inputs before producing any output. Preserves session IDs,
     /// directory binding, job contexts, process receipts and logical pool state.
-    /// JOBD/routing catalog objects and external logs are NOT covered by this
-    /// component; a complete installed migration still requires those contracts.
+    /// Optional catalog payloads close exact JOBD/class/routing dependencies;
+    /// omitted payloads retain the original limited scope. External history/log
+    /// bytes and installed metadata/authority are never included or activated.
     pub fn convert(input: Input) -> io::Result<Self> {
         let Input {
             directory,
             scheduler,
             sessions,
             pools,
+            catalog,
         } = input;
         for bytes in [&scheduler, &sessions, &pools] {
             if bytes.len() as u64 > MAX_STATE_BYTES {
@@ -71,6 +83,10 @@ impl Candidate {
         before.validate()?;
         // Registry performs canonical numeric key checks and cold-state checks.
         let registry = Registry::read(scheduler.as_bytes())?;
+        let catalog_target = catalog
+            .as_deref()
+            .map(|bytes| catalog::canonical(bytes, registry.snapshot()))
+            .transpose()?;
         let target = registry.encode_cold()?;
         let mut bindings: sessions::Record = serde_json::from_str(&sessions).map_err(invalid)?;
         if bindings.device != directory.device || bindings.inode != directory.inode {
@@ -94,18 +110,19 @@ impl Candidate {
             &directory.domain,
         )?;
         let output = |b| String::from_utf8(b).map_err(invalid);
-        let input_sha256 = digests(&scheduler, &sessions, &pools);
+        let input_sha256 = digests(&scheduler, &sessions, &pools, catalog.as_deref());
         let scheduler = output(target)?;
         let sessions = output(session_target)?;
         let pools = output(pool_target)?;
         Ok(Self {
-            candidate_version: 1,
+            candidate_version: if catalog_target.is_some() { 2 } else { 1 },
             directory,
             input_sha256,
-            output_sha256: digests(&scheduler, &sessions, &pools),
+            output_sha256: digests(&scheduler, &sessions, &pools, catalog_target.as_deref()),
             scheduler,
             sessions,
             pools,
+            catalog: catalog_target,
         })
     }
 }

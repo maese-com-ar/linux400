@@ -40,6 +40,12 @@ impl Entry {
         Ok(rule)
     }
 }
+/// Data-only decoder shared with the cold cohort. No path, identity lookup,
+/// authority grant, current routing selection or publication is performed.
+pub(super) fn cohort_payload(bytes: &[u8], reference: DefinitionRef) -> io::Result<(RoutingRule, Class)> {
+    let entry: Entry = serde_json::from_slice(bytes).map_err(invalid)?;
+    Ok((entry.rule(reference)?, entry.limits))
+}
 fn current(session: &Session) -> io::Result<()> {
     if crate::identity::account_identity(session.peer.uid, session.peer.gid)?
         != session.context.identity

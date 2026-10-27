@@ -7,6 +7,7 @@ fn input() -> Input {
         crate::cgroup::pools::PoolPolicy::try_from(&crate::cgroup::CgroupParams::default())
             .unwrap();
     Input {
+        catalog: None,
         directory: Directory { domain: "/synthetic/scheduler".into(), device: 17, inode: 29 },
         scheduler: serde_json::to_string(&state).unwrap(),
         sessions: json!({"version":2,"device":17,"inode":29,"bindings":[{
@@ -151,6 +152,7 @@ fn qualified_cohort_is_idempotent_and_homonyms_keep_exact_ids() {
     }
     state["next_number"] = 9.into();
     let input = Input {
+        catalog: None,
         directory: first.directory,
         scheduler: state.to_string(),
         sessions: sessions.to_string(),
@@ -158,6 +160,7 @@ fn qualified_cohort_is_idempotent_and_homonyms_keep_exact_ids() {
     };
     let out = Candidate::convert(input).unwrap();
     let again = Candidate::convert(Input {
+        catalog: None,
         directory: out.directory.clone(),
         scheduler: out.scheduler.clone(),
         sessions: out.sessions.clone(),

@@ -77,6 +77,7 @@ fn complete_cohort_configuration_uses_shared_writers_and_typed_consumers_without
     assert_eq!(budget.table().unwrap().rows[0][3].as_deref(), Some("128"));
     let input = source();
     let after = cohort::Candidate::convert(cohort::Input {
+        catalog: None,
         directory: input.directory,
         scheduler: String::from_utf8(r.encode_cold().unwrap()).unwrap(),
         sessions: before.sessions.clone(),

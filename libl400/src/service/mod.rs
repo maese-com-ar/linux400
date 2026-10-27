@@ -29,6 +29,7 @@ struct Managers {
     own_embedding: Option<Arc<own_services::ReviewedEmbedding>>,
 }
 mod batch;
+pub(crate) use batch::definitions::cohort::validate as validate_cohort_catalog;
 mod command_catalog;
 pub(crate) mod data_area;
 mod data_queue_wait;

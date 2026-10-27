@@ -60,9 +60,10 @@ l400-job-registry --package-new NEW_PRIVATE_DIR < input.json\n\
 l400-job-registry --package-replace PRIVATE_DIR EXPECTED_REV EXPECTED_GENERATION < input.json\n\
 l400-job-registry --package-inspect PRIVATE_DIR\n\
 Input: directory {{domain,device,inode}}, scheduler/sessions/pools JSON strings.\n\
+Optional catalog JSON string: exact *JOBD/*CLS/*RTGE definitions with pins and payloads; all declared dependencies and captured policies are checked.\n\
 Output is an offline candidate only; never installed or activated. Package selection coordinates immutable candidate documents only.\n\
 Preserve the complete original set. Directory metadata/digests do not prove cold state, authority or provenance.\n\
-Other catalog definitions/log sidecars still require coordinated migration. No rollback/replay/recovery or installed runtime opening.\n\
+Omitted catalog keeps the original three-document scope. External history/log sidecars remain excluded. No rollback/replay/recovery or installed runtime opening.\n\
 A command/output failure does not authorize repeating a selection; check its outcome separately. No generations are purged."
             );
             Ok(())

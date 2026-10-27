@@ -44,18 +44,22 @@ struct Digests {
     scheduler: String,
     sessions: String,
     pools: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    catalog: Option<String>,
 }
 impl Digests {
     fn validate(&self) -> io::Result<()> {
         digest(&self.scheduler)?;
         digest(&self.sessions)?;
         digest(&self.pools)
+            .and_then(|()| self.catalog.as_deref().map(digest).transpose().map(|_| ()))
     }
     fn of(candidate: &Candidate) -> Self {
         Self {
             scheduler: hash(candidate.scheduler.as_bytes()),
             sessions: hash(candidate.sessions.as_bytes()),
             pools: hash(candidate.pools.as_bytes()),
+            catalog: candidate.catalog.as_deref().map(|s| hash(s.as_bytes())),
         }
     }
 }
@@ -107,13 +111,14 @@ impl Prepared {
     pub fn from_input(input: Input) -> io::Result<Self> {
         let candidate = Candidate::convert(input)?;
         let manifest = Manifest {
-            version: 1,
+            version: candidate.candidate_version,
             kind: KIND.into(),
             directory: candidate.directory.clone(),
             input_sha256: Digests {
                 scheduler: candidate.input_sha256.scheduler.clone(),
                 sessions: candidate.input_sha256.sessions.clone(),
                 pools: candidate.input_sha256.pools.clone(),
+                catalog: candidate.input_sha256.catalog.clone(),
             },
             output_sha256: Digests::of(&candidate),
         };
@@ -345,22 +350,30 @@ impl Store {
         choice.validate()?;
         let path = self.root.join(&choice.generation);
         private_directory(&path)?;
-        let mut names = fs::read_dir(&path)?
-            .map(|e| e.map(|e| e.file_name()))
-            .collect::<io::Result<Vec<_>>>()?;
-        names.sort();
-        let mut expected = FILES.map(std::ffi::OsString::from).to_vec();
-        expected.sort();
-        if names != expected {
-            return Err(invalid("Candidate generation has missing or extra files"));
-        }
         let bytes = read(&path.join("manifest.json"), MAX_MANIFEST)?;
         if hash(&bytes) != choice.generation {
             return Err(invalid("Candidate generation manifest digest differs"));
         }
         let manifest: Manifest = decode(&bytes)?;
-        if manifest.version != 1 || manifest.kind != KIND {
-            return Err(invalid("Unsupported candidate manifest"));
+        let has_catalog = manifest.output_sha256.catalog.is_some();
+        if manifest.kind != KIND
+            || !matches!(manifest.version, 1 | 2)
+            || (manifest.version == 2) != has_catalog
+            || manifest.input_sha256.catalog.is_some() != has_catalog
+        {
+            return Err(invalid("Unsupported candidate manifest/catalog scope"));
+        }
+        let mut names = fs::read_dir(&path)?
+            .map(|e| e.map(|e| e.file_name()))
+            .collect::<io::Result<Vec<_>>>()?;
+        names.sort();
+        let mut expected = FILES.map(std::ffi::OsString::from).to_vec();
+        if has_catalog {
+            expected.push("catalog.json".into());
+        }
+        expected.sort();
+        if names != expected {
+            return Err(invalid("Candidate generation has missing or extra files"));
         }
         manifest.input_sha256.validate()?;
         manifest.output_sha256.validate()?;
@@ -368,6 +381,11 @@ impl Store {
         let scheduler = text("scheduler.json")?;
         let sessions = text("sessions.json")?;
         let pools = text("pools.json")?;
+        let catalog = if has_catalog {
+            Some(text("catalog.json")?)
+        } else {
+            None
+        };
         let registry = Registry::read(scheduler.as_bytes())?;
         if registry.snapshot().version != super::super::VERSION {
             return Err(invalid("Selected generation must use registry17"));
@@ -377,10 +395,12 @@ impl Store {
             scheduler: scheduler.clone(),
             sessions: sessions.clone(),
             pools: pools.clone(),
+            catalog: catalog.clone(),
         })?;
         if candidate.scheduler != scheduler
             || candidate.sessions != sessions
             || candidate.pools != pools
+            || candidate.catalog != catalog
             || Digests::of(&candidate) != manifest.output_sha256
         {
             return Err(invalid("Candidate bytes/canonical form/digests differ"));
@@ -388,6 +408,7 @@ impl Store {
         candidate.input_sha256.scheduler = manifest.input_sha256.scheduler;
         candidate.input_sha256.sessions = manifest.input_sha256.sessions;
         candidate.input_sha256.pools = manifest.input_sha256.pools;
+        candidate.input_sha256.catalog = manifest.input_sha256.catalog;
         Ok(Selected {
             choice: choice.clone(),
             candidate,
@@ -428,6 +449,13 @@ impl Store {
                 "Reviewed candidate selection is stale",
             ));
         }
+        if self
+            .selected()?
+            .is_some_and(|s| s.candidate.catalog.is_some())
+            && prepared.candidate.catalog.is_none()
+        {
+            return Err(invalid("Selected catalog scope cannot be silently dropped"));
+        }
         let revision = self
             .current
             .as_ref()
@@ -461,6 +489,9 @@ impl Store {
                         }
                         create_file(&path.join(name), bytes)?;
                     }
+                    if let Some(catalog) = &prepared.candidate.catalog {
+                        create_file(&path.join("catalog.json"), catalog.as_bytes())?;
+                    }
                     private_directory(&path)?.sync_all()?;
                     self.directory.sync_all()?;
                 }
@@ -471,6 +502,7 @@ impl Store {
             if selected.candidate.scheduler != prepared.candidate.scheduler
                 || selected.candidate.sessions != prepared.candidate.sessions
                 || selected.candidate.pools != prepared.candidate.pools
+                || selected.candidate.catalog != prepared.candidate.catalog
             {
                 return Err(invalid(
                     "Prepared generation differs from retained artifact",

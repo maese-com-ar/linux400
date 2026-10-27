@@ -9,6 +9,51 @@ fn input() -> Input {
     ))
     .unwrap()
 }
+#[test]
+fn catalog_definitions_share_the_selected_generation_and_cannot_be_omitted_or_partially_replaced() {
+    let (_parent, path) = root();
+    let mut store = Store::create(&path).unwrap();
+    let old = store
+        .provision(&Prepared::from_input(input()).unwrap(), None)
+        .unwrap();
+    let old_bytes = all_files(&path.join(&old.generation));
+    let full = super::super::catalog::tests::input();
+    let prepared = Prepared::from_input(full.clone()).unwrap();
+    let selected = store.provision(&prepared, Some(&old)).unwrap();
+    assert_eq!(selected.revision, 2);
+    let output = store.selected().unwrap().unwrap();
+    assert_eq!(output.candidate().candidate_version, 2);
+    let definitions: Vec<super::super::catalog::Definition> =
+        serde_json::from_str(output.candidate().catalog.as_deref().unwrap()).unwrap();
+    assert_eq!(definitions.len(), 4);
+    assert_eq!(
+        output.registry().snapshot().jobs[&3]
+            .policy
+            .as_ref()
+            .unwrap()
+            .class
+            .spec,
+        "APP/RTGCLS"
+    );
+    assert_eq!(all_files(&path.join(&old.generation)), old_bytes);
+    assert_eq!(all_files(&path.join(&selected.generation)).len(), 5);
+    let all = all_files(&path);
+    assert!(
+        store
+            .provision(&Prepared::from_input(input()).unwrap(), Some(&selected))
+            .is_err()
+    );
+    assert_eq!(all_files(&path), all);
+    assert_eq!(store.choice().unwrap(), Some(selected.clone()));
+    let mut bad = full;
+    bad.catalog = Some("[]".into());
+    assert!(Prepared::from_input(bad).is_err());
+    assert_eq!(all_files(&path), all);
+    fs::remove_file(path.join(&selected.generation).join("catalog.json")).unwrap();
+    assert!(store.selected().is_err());
+    assert!(store.choice().is_err());
+    // No reopen/recovery or repair after the rejected selected generation.
+}
 fn changed() -> Input {
     let mut i = input();
     let mut s: serde_json::Value = serde_json::from_str(&i.scheduler).unwrap();

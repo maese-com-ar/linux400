@@ -1,0 +1,180 @@
+{
+  "block": "D05DJ",
+  "development_base": "2cc6b82189c74163fc48cf3092644689d748b128",
+  "PASS": {
+    "core": 59,
+    "new_Rust_cases": 7,
+    "new_catalog_CLI_controls": 10,
+    "package_CLI_regression_controls": 12,
+    "cold_CLI_regression_controls": 13,
+    "TUI": 2,
+    "unique_Rust": 61
+  },
+  "commands": {
+    "cohort-final": [
+      "cargo",
+      "test",
+      "--offline",
+      "--locked",
+      "-p",
+      "l400",
+      "--lib",
+      "--",
+      "--test-threads=1",
+      "scheduler::registry::",
+      "service::batch::definitions::namespace_tests::",
+      "service::batch::objects::namespace_tests::",
+      "service::batch::resources::namespace_tests::",
+      "service::batch::registry::qualified_tests::",
+      "service::job_queue_view::tests::",
+      "scheduler::routing::tests::qualified_namespace",
+      "scheduler::routing::tests::sequence_orders",
+      "scheduler::routing::tests::winning_class",
+      "scheduler::routing::tests::denial_never",
+      "scheduler::routing::tests::malformed_duplicate",
+      "scheduler::routing::tests::capture_preserves",
+      "scheduler::routing::tests::dispatch_revalidation",
+      "scheduler::routing::tests::replaced_rule"
+    ],
+    "strict-core-final": [
+      "/workspace/.linux400-env/rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo-clippy",
+      "clippy",
+      "--offline",
+      "--locked",
+      "-p",
+      "l400",
+      "--lib",
+      "--tests",
+      "--bin",
+      "l400-job-registry",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "cli-build": [
+      "cargo",
+      "build",
+      "--offline",
+      "--locked",
+      "-p",
+      "l400",
+      "--bin",
+      "l400-job-registry"
+    ],
+    "catalog-cli": [
+      "python3",
+      "scripts/test/test_job_registry_catalog.py",
+      "--binary",
+      "/tmp/linux400-rpg-key-prefix-20261026/target/debug/l400-job-registry",
+      "--evidence",
+      "/workspace/scratch/linux400-implementation-20261018-g_29o3a4/evidence/d05dj-cohort-catalog-coordination-20261027/catalog-cli"
+    ],
+    "package-cli": [
+      "python3",
+      "scripts/test/test_job_registry_package.py",
+      "--binary",
+      "/tmp/linux400-rpg-key-prefix-20261026/target/debug/l400-job-registry",
+      "--evidence",
+      "/workspace/scratch/linux400-implementation-20261018-g_29o3a4/evidence/d05dj-cohort-catalog-coordination-20261027/package-cli"
+    ],
+    "cold-cli": [
+      "python3",
+      "scripts/test/test_job_registry_cold.py",
+      "--binary",
+      "/tmp/linux400-rpg-key-prefix-20261026/target/debug/l400-job-registry",
+      "--evidence",
+      "/workspace/scratch/linux400-implementation-20261018-g_29o3a4/evidence/d05dj-cohort-catalog-coordination-20261027/cold-cli"
+    ],
+    "format": [
+      "/workspace/.linux400-env/rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustfmt",
+      "--edition",
+      "2024",
+      "--config",
+      "skip_children=true",
+      "--check",
+      "libl400/src/scheduler/registry/cohort.rs",
+      "libl400/src/scheduler/registry/cohort/catalog.rs",
+      "libl400/src/scheduler/registry/cohort/catalog/tests.rs",
+      "libl400/src/scheduler/registry/cohort/provision.rs",
+      "libl400/src/scheduler/registry/cohort/provision/tests.rs",
+      "libl400/src/service/batch/definitions/cohort.rs",
+      "libl400/src/bin/l400-job-registry.rs"
+    ],
+    "tui-regression": [
+      "cargo",
+      "test",
+      "--offline",
+      "--locked",
+      "-p",
+      "os400-tui",
+      "--lib",
+      "--",
+      "--test-threads=1",
+      "screens::batch_registry::namespace_tests::"
+    ],
+    "format-final": [
+      "/workspace/.linux400-env/rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustfmt",
+      "--edition",
+      "2024",
+      "--config",
+      "skip_children=true",
+      "--check",
+      "libl400/src/scheduler/registry/cohort.rs",
+      "libl400/src/scheduler/registry/cohort/catalog.rs",
+      "libl400/src/scheduler/registry/cohort/catalog/tests.rs",
+      "libl400/src/scheduler/registry/cohort/provision.rs",
+      "libl400/src/scheduler/registry/cohort/provision/tests.rs",
+      "libl400/src/service/batch/definitions/cohort.rs",
+      "libl400/src/bin/l400-job-registry.rs"
+    ],
+    "strict-tui": [
+      "/workspace/.linux400-env/rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo-clippy",
+      "clippy",
+      "--offline",
+      "--locked",
+      "-p",
+      "os400-tui",
+      "--lib",
+      "--tests",
+      "--",
+      "-D",
+      "warnings"
+    ]
+  },
+  "actual": "Definition payloads pass existing JOBD/Class/routing validators, exact pin/dependency/policy checks -> same cohort package generation/selector -> revalidated selected Registry and actual CLI",
+  "synthetic": "Own UTF-8 payloads, references, jobs/cursors, sessions/pools and private filesystem artifact paths; no current installed metadata captured",
+  "compatibility": "Original version1 candidate/manifest with omitted catalog and previously qualified selected generation remains identical; optional catalog uses version2 in the same package, no ABI2/resource3 change",
+  "invariants": [
+    "same exact raw payload strings and references, no rewrite or identity adoption",
+    "all supplied dependencies and ancestors, jobs and cursor policies checked",
+    "complete selected generation or error, no catalog scope downgrade",
+    "no physical cold-state proof, authority, origin, Native Approval or PTF trust from input hashes"
+  ],
+  "initial_corrected_failures": [
+    "one old Rust Input literal omitted new optional catalog field; updated explicitly to None",
+    "old-scope test used substring catalog and matched catalog_subsystems; replaced with structured absent-key checks"
+  ],
+  "NOT_RUN": [
+    "installed definition capture/metadata/authority publication, migration and Scheduler17 activation",
+    "external history/log copying, verification/import/recovery or replay/F09",
+    "Scheduler/Manager open, Worker/CALL/JobSession/serve_connection or main",
+    "real database/Db2 SDK, host/pools physical, ISO/full/ARM64/musl/XML"
+  ],
+  "remaining_code": [
+    "installed catalog extraction/publication preserving existing authority and object metadata",
+    "complete external log/history sidecar contract/coordinator",
+    "Scheduler/Manager consumer and coordinated installed mutations"
+  ],
+  "external_sidecar_boundary": {
+    "action": "verify/import/coordinate batch log headers/pages against cohort session/job bindings",
+    "target": "service/batch/log.rs::read/append/write and log/pages; installed Scheduler::open",
+    "reason": "existing read combines historical events with interrupted-page checking, writer is history; no independent validated sidecar import contract is present, and history/recovery/F09 remain excluded",
+    "status": "NOT_RUN and not implemented in this cut, not a new service denial; no retry or equivalent route"
+  },
+  "CLI_binary_sha256": "ec45dc27007753c140b140529c9a44a1839ff5afece5be22864b47c6516a56f3",
+  "evidence_local": "/workspace/scratch/linux400-implementation-20261018-g_29o3a4/evidence/d05dj-cohort-catalog-coordination-20261027",
+  "source_test_output_sha256": {
+    "cohort-final": "312f2c6121a41072442dbbaca9d841fb2dcd9f2f8b4654681e32a7ea7853bab6",
+    "tui-regression": "12f734b6072636787a628b76da6a2fc464bbe9abae363f4852f9a1afa8fb3209"
+  }
+}
