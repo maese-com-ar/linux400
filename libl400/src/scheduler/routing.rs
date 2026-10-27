@@ -39,7 +39,10 @@ impl RoutingAdmission {
     pub fn verify_binding(&self, binding: &QueueBinding) -> io::Result<()> {
         self.validate()?;
         binding.validate()?;
-        if self.subsystem != binding.subsystem || self.subsystem_id != binding.subsystem_id {
+        if registry::canonical_name(&self.subsystem)?
+            != registry::canonical_name(&binding.subsystem)?
+            || self.subsystem_id != binding.subsystem_id
+        {
             return Err(invalid(
                 "Routing subsystem differs from admitted queue binding",
             ));
@@ -95,7 +98,8 @@ pub(crate) fn validate_catalog(rules: &[RoutingRule]) -> io::Result<()> {
             .map_err(|_| invalid("Invalid routing catalog"))?;
         if !names.insert(&rule.reference.spec)
             || !identities.insert(&rule.reference.id)
-            || !sequences_by_name.insert((&rule.subsystem, rule.sequence))
+            || !sequences_by_name
+                .insert((registry::canonical_name(&rule.subsystem)?, rule.sequence))
             || !sequences_by_id.insert((&rule.subsystem_id, rule.sequence))
         {
             return Err(invalid("Ambiguous routing catalog"));
@@ -117,7 +121,8 @@ pub fn select_authorized<'a>(
     validate_catalog(rules)?;
     let mut selected: Option<&RoutingRule> = None;
     for rule in rules {
-        if rule.subsystem == binding.subsystem
+        if registry::canonical_name(&rule.subsystem)?
+            == registry::canonical_name(&binding.subsystem)?
             && rule.subsystem_id == binding.subsystem_id
             && (rule.comparison == "*ANY" || rule.comparison == routing_data)
             && selected.is_none_or(|old| rule.sequence < old.sequence)
@@ -144,13 +149,20 @@ pub fn capture(
     if base.routing.is_some() {
         return Err(invalid("Routing admission cannot be refreshed"));
     }
+    if registry::canonical_name(&rule.subsystem)? != registry::canonical_name(&binding.subsystem)?
+        || rule.subsystem_id != binding.subsystem_id
+    {
+        return Err(invalid(
+            "Routing subsystem differs from admitted queue binding",
+        ));
+    }
     if rule.comparison != "*ANY" && rule.comparison != routing_data {
         return Err(invalid("Captured routing comparison differs"));
     }
     let admission = RoutingAdmission {
         rule: rule.reference.clone(),
         data: routing_data.into(),
-        subsystem: rule.subsystem.clone(),
+        subsystem: binding.subsystem.clone(),
         subsystem_id: rule.subsystem_id.clone(),
     };
     admission.verify_binding(binding)?;
@@ -188,7 +200,11 @@ pub fn verify_admission(
     }
     let mut base = policy.clone();
     base.routing = None;
-    if capture(&base, rule, binding, &admitted.data)? != *policy {
+    let mut expected = capture(&base, rule, binding, &admitted.data)?;
+    // Preserve the pinned admission representation; only the legacy QSYS alias
+    // is equivalent. Rule bytes, digest, IDs, class and all limits stay exact.
+    expected.routing.as_mut().unwrap().subsystem = admitted.subsystem.clone();
+    if expected != *policy {
         return Err(invalid("Captured routing class/content changed"));
     }
     authorize(rule).map_err(|_| invalid("Selected routing rule authority denied"))
@@ -263,6 +279,41 @@ mod tests {
             .unwrap()
     }
 
+    #[test]
+    fn qualified_namespace_preserves_exact_rule_and_legacy_policy_without_retargeting() {
+        let r = rule(10, "*ANY");
+        let bytes = serde_json::to_vec(&r).unwrap();
+        let mut q = binding();
+        q.queue = "QSYS/QBATCH".into();
+        q.subsystem = "QSYS/QBATCH".into();
+        let selected =
+            select_authorized(std::slice::from_ref(&r), &q, "BATCH", |_| Ok(())).unwrap();
+        let p = capture(&base(), selected, &q, "BATCH").unwrap();
+        assert_eq!(p.routing.as_ref().unwrap().subsystem, q.subsystem);
+        verify_admission(&p, &r, &q, |_| Ok(())).unwrap();
+        let old = capture(&base(), &r, &binding(), "BATCH").unwrap();
+        verify_admission(&old, &r, &q, |_| Ok(())).unwrap();
+        let mut foreign = q.clone();
+        foreign.subsystem = "APPA/QBATCH".into();
+        assert!(
+            select_authorized(std::slice::from_ref(&r), &foreign, "BATCH", |_| Ok(())).is_err()
+        );
+        assert!(capture(&base(), &r, &foreign, "BATCH").is_err());
+        assert!(verify_admission(&p, &r, &foreign, |_| Ok(())).is_err());
+        assert!(verify_admission(&p, &r, &q, |_| Err(invalid("revoked"))).is_err());
+        assert_eq!(serde_json::to_vec(&r).unwrap(), bytes);
+    }
+    #[test]
+    fn qualified_namespace_rejects_legacy_alias_sequence_collision_even_with_distinct_ids() {
+        let a = rule(10, "*ANY");
+        let mut b = a.clone();
+        b.reference = reference("OTHER");
+        b.subsystem = "QSYS/QBATCH".into();
+        b.subsystem_id = "different-id".into();
+        assert!(validate_catalog(&[a.clone(), b.clone()]).is_err());
+        b.subsystem = "APPA/QBATCH".into();
+        assert!(validate_catalog(&[a, b]).is_ok());
+    }
     #[test]
     fn sequence_orders_exact_and_any_independently_of_catalog_order() {
         let b = binding();

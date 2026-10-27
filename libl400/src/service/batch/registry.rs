@@ -4,17 +4,6 @@ use crate::scheduler::Snapshot;
 use crate::service::ResultTable;
 use std::collections::BTreeMap;
 
-fn qualified(value: &str) -> io::Result<String> {
-    let value = value.to_ascii_uppercase();
-    let (library, name) = value
-        .split_once('/')
-        .ok_or_else(|| invalid("SBS requires QSYS/OBJECT"))?;
-    if library != "QSYS" {
-        return Err(invalid("Only QSYS subsystem associations are implemented"));
-    }
-    crate::object::validate_object_name(name).map_err(invalid)?;
-    Ok(name.into())
-}
 fn subsystem(session: &Session, snapshot: &Snapshot, name: &str) -> io::Result<String> {
     if crate::identity::account_identity(session.peer.uid, session.peer.gid)?
         != session.context.identity
@@ -50,11 +39,21 @@ fn queues(
         .filter_map(|binding| {
             let settings = snapshot.queues.get(&binding.queue)?;
             Some(vec![
-                Some(format!("QSYS/{}", binding.queue)),
+                Some(
+                    crate::scheduler::registry::canonical_name(&binding.queue)
+                        .ok()?
+                        .as_str()
+                        .into(),
+                ),
                 Some(binding.queue_id.clone()),
                 Some(if settings.held { "HELD" } else { "RELEASED" }.into()),
                 Some(settings.max_active.to_string()),
-                Some(format!("QSYS/{}", binding.subsystem)),
+                Some(
+                    crate::scheduler::registry::canonical_name(&binding.subsystem)
+                        .ok()?
+                        .as_str()
+                        .into(),
+                ),
                 Some(binding.subsystem_id.clone()),
             ])
         })
@@ -71,7 +70,11 @@ fn subsystem_row(
         .get(name)
         .ok_or_else(|| invalid("Subsystem settings unavailable"))?;
     Ok(vec![
-        Some(format!("QSYS/{name}")),
+        Some(
+            crate::scheduler::registry::canonical_name(name)?
+                .as_str()
+                .into(),
+        ),
         Some(id.clone()),
         Some(if settings.active { "ACTIVE" } else { "STOPPED" }.into()),
         Some(settings.max_active.to_string()),
@@ -90,6 +93,9 @@ pub(super) fn command(
     command: &str,
     fields: &BTreeMap<String, String>,
 ) -> io::Result<Response> {
+    if crate::cancellation::requested() {
+        return Err(invalid("Registry query cancelled"));
+    }
     const SBS: &[&str] = &["SBS", "OBJID", "STATE", "MAXACT", "VISIBLE_JOBQ"];
     let mut tables = vec![];
     if command == "L400WRKSBS" {
@@ -100,7 +106,8 @@ pub(super) fn command(
             .collect();
         tables.push(table(SBS, rows));
     } else {
-        let name = qualified(
+        let name = crate::scheduler::registry::query_key(
+            snapshot,
             fields
                 .get("SBS")
                 .ok_or_else(|| invalid("SBS is required"))?,
@@ -115,6 +122,9 @@ pub(super) fn command(
             queues(session, snapshot, &name, id),
         ));
         tables.insert(0, table(SBS, vec![row]));
+    }
+    if crate::cancellation::requested() {
+        return Err(invalid("Registry query cancelled"));
     }
     Ok(Response {
         tables,
@@ -317,3 +327,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod qualified_tests;

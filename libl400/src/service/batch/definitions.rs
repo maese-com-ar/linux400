@@ -243,7 +243,10 @@ fn load(
             .batch_binding
             .as_ref()
             .ok_or_else(|| invalid("Legacy JOBD requires its admitted durable queue binding"))?;
-        if !binding.queue.eq_ignore_ascii_case(&d.queue) {
+        if !crate::scheduler::registry::canonical_name(&binding.queue)?
+            .as_str()
+            .eq_ignore_ascii_case(crate::scheduler::registry::canonical_name(&d.queue)?.as_str())
+        {
             return Err(invalid(
                 "Legacy default queue identity unproved by admitted binding",
             ));
@@ -420,8 +423,11 @@ fn references_previous(root: &Path, target: &DefinitionRef, kind: &str) -> io::R
 
 pub(super) fn references_queue(root: &Path, queue: &str) -> io::Result<bool> {
     let id = queue_identity(root, queue)?;
+    let queue = crate::scheduler::registry::canonical_name(queue)?;
     visit_job_definitions(root, |d| {
-        d.queue.eq_ignore_ascii_case(queue) || d.queue_id.as_deref() == Some(id.as_str())
+        crate::scheduler::registry::canonical_name(&d.queue)
+            .is_ok_and(|name| name.as_str().eq_ignore_ascii_case(queue.as_str()))
+            || d.queue_id.as_deref() == Some(id.as_str())
     })
 }
 

@@ -3,8 +3,8 @@
 //! explicit cold conversion. `cohort` separately coordinates session/pool bytes;
 //! no installed sidecars are converted or activated.
 use super::*;
-mod unique;
 pub mod cohort;
+mod unique;
 pub(super) const VERSION: u32 = 17;
 
 /// Exact library/name, without search paths, case folding or QTEMP adoption.
@@ -48,6 +48,32 @@ pub(super) fn compatible_name(value: &str) -> io::Result<()> {
         QualifiedName::parse(value).map(|_| ())
     } else {
         name(value)
+    }
+}
+
+/// Interpret legacy bare references exclusively in QSYS. No search path,
+/// case folding, alternate library or replacement-ID adoption.
+pub(crate) fn canonical_name(value: &str) -> io::Result<QualifiedName> {
+    compatible_name(value)?;
+    QualifiedName::parse(&if value.contains('/') {
+        value.into()
+    } else {
+        format!("QSYS/{value}")
+    })
+}
+
+/// Translate an explicit query into the exact namespace of a validated snapshot.
+pub(crate) fn query_key(state: &Snapshot, value: &str) -> io::Result<String> {
+    let value = QualifiedName::parse(value)?;
+    match state.version {
+        VERSION => Ok(value.0),
+        super::VERSION => value
+            .0
+            .to_ascii_uppercase()
+            .strip_prefix("QSYS/")
+            .map(str::to_owned)
+            .ok_or_else(|| invalid("Legacy registry only contains QSYS associations")),
+        _ => Err(invalid("Unsupported registry namespace")),
     }
 }
 

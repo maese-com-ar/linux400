@@ -1770,7 +1770,7 @@ const BATCH_SBS_DISPLAY_PARAMS: &[CommandParameter] = &[
         name: "SBS",
         type_: "QUALIFIED",
         required: true,
-        values: "QSYS/OBJECT",
+        values: "LIBRARY/OBJECT (registered exact identity)",
         default: "",
     },
     CommandParameter {

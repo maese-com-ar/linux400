@@ -289,11 +289,12 @@ pub(super) fn verify_binding(
     Ok(())
 }
 fn catalog_identity(root: &Path, name: &str, kind: &str) -> io::Result<String> {
-    crate::object::validate_object_name(name).map_err(invalid)?;
-    if !fs::symlink_metadata(root.join("QSYS"))?.is_dir() {
+    let qualified = crate::scheduler::registry::canonical_name(name)?;
+    let (library, object) = qualified.as_str().split_once('/').unwrap();
+    if !fs::symlink_metadata(root.join(library))?.is_dir() {
         return Err(invalid("Batch catalog library cannot be an alias"));
     }
-    let path = root.join("QSYS").join(name);
+    let path = root.join(library).join(object);
     let metadata = fs::symlink_metadata(&path)?;
     if !metadata.is_file()
         || metadata.nlink() != 1
@@ -307,7 +308,9 @@ fn catalog_identity(root: &Path, name: &str, kind: &str) -> io::Result<String> {
     // Require the persistent catalog xattr, never adopt an inode-only fallback.
     let id = xattr::get(&path, crate::object::L400_ID_ATTR)?
         .ok_or_else(|| invalid("Persistent batch catalog ID required"))?;
-    String::from_utf8(id).map_err(invalid)
+    let id = String::from_utf8(id).map_err(invalid)?;
+    crate::scheduler::registry::Reference::new(qualified.as_str(), &id)?;
+    Ok(id)
 }
 
 type WorkerServices = (
@@ -423,12 +426,15 @@ impl Manager {
         kind: &str,
         authority: crate::auth::L400Authority,
     ) -> io::Result<()> {
-        crate::object::validate_object_name(name).map_err(invalid)?;
+        let qualified = crate::scheduler::registry::canonical_name(name)?;
+        let (library, object) = qualified.as_str().split_once('/').unwrap();
+        // Validate persistent identity/type/aliases before consulting authority.
+        catalog_identity(&session.context.root, name, kind)?;
         crate::context::with_context(&session.context, || {
-            super::catalog::library_authority("QSYS", crate::auth::L400Authority::Use)
+            super::catalog::library_authority(library, crate::auth::L400Authority::Use)
         })
         .map_err(invalid)?;
-        let path = session.context.root.join("QSYS").join(name);
+        let path = session.context.root.join(library).join(object);
         if crate::object::describe_object(&path)
             .map_err(invalid)?
             .objtype

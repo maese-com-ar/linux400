@@ -1,3 +1,20 @@
+## D05DE — consultas y referencias calificadas, 27/10/2026
+
+Conectados los consumidores reales de subsistemas/colas: resolución exacta de
+biblioteca/OBJID, autoridades existentes, handlers L400WRKSBS/L400DSPSBS y decoder
+más renderizado de consola. Homónimos entre bibliotecas permanecen separados;
+legacy16 mantiene QSYS. Routing y dependencias JOBD reconocen esa referencia antigua
+sin reescribir sus bytes, digests o identidades, ni refrescar políticas.
+[Contrato y frontera](../architecture/D05DE-qualified-registry-consumers.md) y [recibo](d05de-registry-evidence-20261027.json).
+
+26 Rust PASS (24 core/2 TUI),9 nuevos; Clippy y formato focalizados. Catálogo,
+handlers y renderizador reales con archivos/autoridades sintéticos en raíz privada;
+consola en80/132 columnas sin sockets. Runtime instalado, F09 y motor real NOT_RUN.
+Sigue faltando código de escritores/admisión/bootstrap17 y creadores/versionado de
+definiciones calificadas; no se activa17 ni se convierte ningún store instalado.
+Preservar38 piezas anteriores/base/.a.gz/F09 y el delta de este corte. Db2, DDS,
+PTF/trust y aceptación ISO/ARM64/musl conservan sus fronteras e insumos separados.
+
 ## D07FI — Context2 COBOL al grafo y embedding, 27/10/2026
 
 Conectado el candidato propio enlazado al proveedor/admisión/Registration y

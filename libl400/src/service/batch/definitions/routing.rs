@@ -143,9 +143,12 @@ pub(in crate::service::batch) fn references_subsystem(
     name: &str,
     id: &str,
 ) -> io::Result<bool> {
-    Ok(catalog(root)?
-        .iter()
-        .any(|r| r.subsystem.eq_ignore_ascii_case(name) || r.subsystem_id == id))
+    let name = crate::scheduler::registry::canonical_name(name)?;
+    Ok(catalog(root)?.iter().any(|r| {
+        crate::scheduler::registry::canonical_name(&r.subsystem)
+            .is_ok_and(|candidate| candidate.as_str().eq_ignore_ascii_case(name.as_str()))
+            || r.subsystem_id == id
+    }))
 }
 pub(super) fn handles(cmd: &str) -> bool {
     matches!(cmd, "L400CRTRTG" | "L400DSPRTG" | "L400DLTRTG")

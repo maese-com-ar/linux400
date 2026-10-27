@@ -1,0 +1,88 @@
+[
+  {
+    "version": 1,
+    "code": "CPF0000",
+    "message": "Registered batch associations visible with current authority; read-only",
+    "session": null,
+    "tables": [
+      {
+        "columns": [
+          "SBS",
+          "OBJID",
+          "STATE",
+          "MAXACT",
+          "VISIBLE_JOBQ"
+        ],
+        "rows": [
+          [
+            "APPA/SBS",
+            "id-APPA-SBS",
+            "STOPPED",
+            "2",
+            "1"
+          ],
+          [
+            "APPB/SBS",
+            "id-APPB-SBS",
+            "STOPPED",
+            "2",
+            "1"
+          ],
+          [
+            "QSYS/SBS",
+            "id-QSYS-SBS",
+            "STOPPED",
+            "2",
+            "1"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "version": 1,
+    "code": "CPF0000",
+    "message": "Registered batch associations visible with current authority; read-only",
+    "session": null,
+    "tables": [
+      {
+        "columns": [
+          "SBS",
+          "OBJID",
+          "STATE",
+          "MAXACT",
+          "VISIBLE_JOBQ"
+        ],
+        "rows": [
+          [
+            "APPA/SBS",
+            "id-APPA-SBS",
+            "STOPPED",
+            "2",
+            "1"
+          ]
+        ]
+      },
+      {
+        "columns": [
+          "JOBQ",
+          "OBJID",
+          "STATE",
+          "MAXACT",
+          "SBS",
+          "SBSID"
+        ],
+        "rows": [
+          [
+            "APPA/WORK",
+            "id-APPA-WORK",
+            "HELD",
+            "2",
+            "APPA/SBS",
+            "id-APPA-SBS"
+          ]
+        ]
+      }
+    ]
+  }
+]

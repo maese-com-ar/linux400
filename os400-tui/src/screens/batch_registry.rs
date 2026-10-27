@@ -28,10 +28,7 @@ fn rows(table: &ResultTable, columns: &[&str]) -> Result<Vec<Vec<String>>, Strin
                 .iter()
                 .map(|v| v.clone().ok_or("Missing registry value".to_string()))
                 .collect::<Result<Vec<_>, _>>()?;
-            let name = row[0]
-                .strip_prefix("QSYS/")
-                .ok_or("Qualified QSYS identity required")?;
-            l400::object::validate_object_name(name).map_err(|e| e.to_string())?;
+            l400::scheduler::registry::QualifiedName::parse(&row[0]).map_err(|e| e.to_string())?;
             if !names.insert(row[0].clone())
                 || !ids.insert(row[1].clone())
                 || row[1].is_empty()
@@ -51,6 +48,33 @@ fn rows(table: &ResultTable, columns: &[&str]) -> Result<Vec<Vec<String>>, Strin
             Ok(row)
         })
         .collect()
+}
+/// Pure boundary shared by the real refresh path and finite console fixtures.
+fn detail_queues(
+    registry: &[Vec<String>],
+    table: &ResultTable,
+    fields: &std::collections::BTreeMap<String, String>,
+) -> Result<Vec<Vec<String>>, String> {
+    if registry.len() != 1 {
+        return Err("One reviewed subsystem required".into());
+    }
+    let r = &registry[0];
+    if fields.get("SBS").is_none_or(|name| {
+        name != &r[0] && !(r[0].starts_with("QSYS/") && name.to_ascii_uppercase() == r[0])
+    }) || fields.get("OBJID").is_some_and(|id| id != &r[1])
+    {
+        return Err("Reviewed subsystem changed".into());
+    }
+    let queues = rows(table, QUEUE)?;
+    if r[4]
+        .parse::<usize>()
+        .map_err(|_| "Invalid visible queue count")?
+        != queues.len()
+        || queues.iter().any(|q| q[4] != r[0] || q[5] != r[1])
+    {
+        return Err("Invalid subsystem/queue association".into());
+    }
+    Ok(queues)
 }
 pub struct BatchRegistry {
     session: SessionContext,
@@ -110,23 +134,10 @@ impl BatchRegistry {
             }
             let registry = rows(&response.tables[0], SBS)?;
             if detailed {
-                if registry.len() != 1 {
-                    return Err("One reviewed subsystem required".into());
-                }
-                let r = &registry[0];
                 let fields =
                     l400::cl::parse_fields(&tokens[1..].join(" ")).map_err(|e| e.to_string())?;
-                if fields.get("SBS").map(|s| s.to_ascii_uppercase()).as_ref() != Some(&r[0])
-                    || fields.get("OBJID").is_some_and(|id| id != &r[1])
-                {
-                    return Err("Reviewed subsystem changed".into());
-                }
-                let queues = rows(&response.tables[1], QUEUE)?;
-                if r[4].parse::<usize>().unwrap() != queues.len()
-                    || queues.iter().any(|q| q[4] != r[0] || q[5] != r[1])
-                {
-                    return Err("Invalid subsystem/queue association".into());
-                }
+                let queues = detail_queues(&registry, &response.tables[1], &fields)?;
+                let r = &registry[0];
                 self.lines = vec![
                     format!("SBS: {}", r[0]),
                     format!("OBJID: {}", r[1]),
@@ -375,3 +386,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod namespace_tests;
