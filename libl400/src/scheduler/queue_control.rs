@@ -1,5 +1,5 @@
 //! Reviewed queue controls change dispatch settings, never existing job records.
-use super::{JobQueue, Scheduler, invalid};
+use super::{JobQueue, Scheduler, Snapshot, invalid, registry};
 use std::io;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,27 +16,35 @@ impl Scheduler {
         object_id: &str,
         change: QueueChange,
     ) -> io::Result<JobQueue> {
-        self.change(|state| {
-            let binding = state
-                .catalog_queues
-                .get(queue)
-                .ok_or_else(|| invalid("Queue is not pinned"))?;
-            if object_id.is_empty() || binding.queue_id != object_id {
-                return Err(invalid(
-                    "Reviewed queue identity changed; refresh before control",
-                ));
-            }
-            let settings = state
-                .queues
-                .get_mut(queue)
-                .ok_or_else(|| invalid("Queue is not configured"))?;
-            match change {
-                QueueChange::Hold(held) => settings.held = held,
-                QueueChange::MaxActive(maximum) => settings.max_active = maximum,
-            }
-            Ok(settings.clone())
-        })
+        self.change(|state| self::change(state, queue, object_id, change))
     }
+}
+
+pub(super) fn change(
+    state: &mut Snapshot,
+    queue: &str,
+    object_id: &str,
+    change: QueueChange,
+) -> io::Result<JobQueue> {
+    registry::validate_key(state, queue)?;
+    let binding = state
+        .catalog_queues
+        .get(queue)
+        .ok_or_else(|| invalid("Queue is not pinned"))?;
+    if object_id.is_empty() || binding.queue_id != object_id {
+        return Err(invalid(
+            "Reviewed queue identity changed; refresh before control",
+        ));
+    }
+    let settings = state
+        .queues
+        .get_mut(queue)
+        .ok_or_else(|| invalid("Queue is not configured"))?;
+    match change {
+        QueueChange::Hold(held) => settings.held = held,
+        QueueChange::MaxActive(maximum) => settings.max_active = maximum,
+    }
+    Ok(settings.clone())
 }
 
 #[cfg(test)]

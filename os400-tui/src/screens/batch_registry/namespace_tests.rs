@@ -35,6 +35,8 @@ fn actual_service_responses_accept_distinct_libraries_and_render_in_process() {
         .is_err()
     );
     assert_eq!(detail[0][0], "APPA/SBS");
+    assert_eq!(&detail[0][2..4], ["ACTIVE", "3"]);
+    assert_eq!(&queues[0][2..4], ["RELEASED", "4"]);
     assert_eq!(queues[0][4], detail[0][0]);
     assert_eq!(queues[0][5], detail[0][1]);
     let mut table = SubfileTable::new(

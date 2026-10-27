@@ -907,37 +907,11 @@ impl Scheduler {
     }
 
     pub fn configure_subsystem(&mut self, subsystem: &str, settings: Subsystem) -> io::Result<()> {
-        name(subsystem)?;
-        self.change(|state| {
-            state.subsystems.insert(subsystem.into(), settings);
-            Ok(())
-        })
+        self.change(|state| registry::configuration::subsystem(state, subsystem, settings))
     }
 
     pub fn configure_queue(&mut self, queue: &str, settings: JobQueue) -> io::Result<()> {
-        name(queue)?;
-        self.change(|state| {
-            if state
-                .catalog_queues
-                .get(queue)
-                .is_some_and(|b| b.subsystem != settings.subsystem)
-            {
-                return Err(invalid(
-                    "Pinned queue association requires specialized lifecycle",
-                ));
-            }
-            if let Some(previous) = state.queues.get(queue)
-                && previous.subsystem != settings.subsystem
-                && state
-                    .jobs
-                    .values()
-                    .any(|job| job.queue == queue && job.state.consumes_slot())
-            {
-                return Err(invalid("Cannot move a queue with claimed jobs"));
-            }
-            state.queues.insert(queue.into(), settings);
-            Ok(())
-        })
+        self.change(|state| registry::configuration::queue(state, queue, settings))
     }
 
     pub fn submit(

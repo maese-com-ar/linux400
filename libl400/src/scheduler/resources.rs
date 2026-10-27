@@ -197,7 +197,10 @@ pub(super) fn set(
     target: &str,
     limit: Option<Budget>,
 ) -> io::Result<()> {
-    name(target)?;
+    match scope {
+        Scope::Profile => name(target)?,
+        Scope::Queue | Scope::Subsystem => registry::validate_key(state, target)?,
+    }
     if !pinned(state, scope, target) {
         return Err(invalid("Resource target must be pinned"));
     }

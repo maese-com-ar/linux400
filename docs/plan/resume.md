@@ -1,3 +1,18 @@
+## D05DF — configuración calificada compartida, 27/10/2026
+
+Scheduler y Registry comparten ahora los escritores de settings/hold/max y la
+validación de targets de presupuesto16/17. Referencias exactas, asociación fijada,
+rechazo de incertidumbre y validación integral antes de sustituir el candidato.
+El recorrido configuración→consulta autenticada→decoder/render TUI se ejecuta en
+fixtures finitos;37 Rust y13 controles CLI PASS,5 pruebas nuevas.
+[Contrato](../architecture/D05DF-qualified-configuration-writers.md) y [recibo](d05df-configuration-evidence-20261027.json).
+
+Es desarrollo de código/en proceso; no se activa17, escribe un store instalado o
+ejecuta un job. Quedan bootstrap/selección/admisión17 y productores/versionado de
+JOBD/routing calificados, más coordinación/activación durable. Db2/SDK, DDS, PTF y
+F09 conservan sus insumos/exclusiones. Preservar39 piezas/base/.a.gz/únicos y el
+nuevo delta de este corte, reservas256MiB/1GiB; sin instalación/merge/Actions.
+
 ## D05DE — consultas y referencias calificadas, 27/10/2026
 
 Conectados los consumidores reales de subsistemas/colas: resolución exacta de

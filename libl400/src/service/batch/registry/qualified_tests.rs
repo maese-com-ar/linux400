@@ -87,12 +87,37 @@ impl Fixture {
 }
 #[test]
 fn qualified_homonyms_use_actual_catalog_handler_and_emit_console_contract() {
-    let f = Fixture::new();
+    let mut f = Fixture::new();
+    let subsystem = f.reference("APPA/SBS", "*SBSD");
+    let queue = f.reference("APPA/WORK", "*JOBQ");
+    f.registry
+        .configure_subsystem(
+            &subsystem,
+            crate::scheduler::Subsystem {
+                active: true,
+                max_active: 3,
+            },
+        )
+        .unwrap();
+    f.registry
+        .configure_queue(
+            &queue,
+            crate::scheduler::JobQueue {
+                subsystem: subsystem.name.as_str().into(),
+                held: false,
+                max_active: 4,
+            },
+        )
+        .unwrap();
     let before = f.registry.encode_cold().unwrap();
     let list = f.run(None, None).unwrap();
     assert_eq!(list.tables[0].rows.len(), 3);
     let detail = f.run(Some("APPA/SBS"), Some("id-APPA-SBS")).unwrap();
     assert_eq!(detail.tables[1].rows.len(), 1);
+    assert_eq!(detail.tables[0].rows[0][2].as_deref(), Some("ACTIVE"));
+    assert_eq!(detail.tables[0].rows[0][3].as_deref(), Some("3"));
+    assert_eq!(detail.tables[1].rows[0][2].as_deref(), Some("RELEASED"));
+    assert_eq!(detail.tables[1].rows[0][3].as_deref(), Some("4"));
     assert_eq!(detail.tables[1].rows[0][0].as_deref(), Some("APPA/WORK"));
     assert_eq!(detail.tables[1].rows[0][4].as_deref(), Some("APPA/SBS"));
     for name in ["SBS", "QTEMP/SBS", "APPA/../SBS", "*LIBL/SBS", "APPC/SBS"] {

@@ -4,6 +4,7 @@
 //! no installed sidecars are converted or activated.
 use super::*;
 pub mod cohort;
+pub(super) mod configuration;
 mod unique;
 pub(super) const VERSION: u32 = 17;
 
@@ -77,16 +78,18 @@ pub(crate) fn query_key(state: &Snapshot, value: &str) -> io::Result<String> {
     }
 }
 
-// Schema16 is exclusively bare/QSYS; schema17 is exclusively qualified. Shared
-// value types can validate either, but mixed documents never pass validation.
+// Preserve the namespace of each complete document, including all writers.
+pub(super) fn validate_key(state: &Snapshot, value: &str) -> io::Result<()> {
+    match state.version {
+        VERSION => QualifiedName::parse(value).map(|_| ()),
+        super::VERSION => name(value),
+        _ => Err(invalid("Unsupported registry namespace")),
+    }
+}
+
+// Schema16 is exclusively bare/QSYS; schema17 exclusively qualified.
 pub(super) fn validate_namespace(state: &Snapshot) -> io::Result<()> {
-    let check = |v: &str| {
-        if state.version == VERSION {
-            QualifiedName::parse(v).map(|_| ())
-        } else {
-            name(v)
-        }
-    };
+    let check = |value: &str| validate_key(state, value);
     let binding = |b: &QueueBinding| -> io::Result<()> {
         check(&b.queue)?;
         check(&b.subsystem)
@@ -288,13 +291,13 @@ impl Registry {
         }
         Ok(bytes)
     }
-    fn change(&mut self, edit: impl FnOnce(&mut Snapshot) -> io::Result<()>) -> io::Result<()> {
+    fn change<T>(&mut self, edit: impl FnOnce(&mut Snapshot) -> io::Result<T>) -> io::Result<T> {
         self.cold()?;
         let mut proposed = self.clone();
-        edit(&mut proposed.state)?;
+        let result = edit(&mut proposed.state)?;
         proposed.encode_cold()?;
         *self = proposed;
-        Ok(())
+        Ok(result)
     }
     pub fn register_subsystem(&mut self, reference: &Reference, max_active: u32) -> io::Result<()> {
         self.change(|s| {
