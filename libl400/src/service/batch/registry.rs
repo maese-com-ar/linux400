@@ -329,4 +329,4 @@ mod tests {
 }
 
 #[cfg(test)]
-mod qualified_tests;
+pub(in crate::service::batch) mod qualified_tests;

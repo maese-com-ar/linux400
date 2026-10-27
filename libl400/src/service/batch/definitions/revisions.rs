@@ -132,7 +132,7 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
         if let Some(value) = f.get("AGESTEP") {
             d.aging_step = crate::scheduler::aging::parse(value)?;
         }
-        d.version = if d.aging_step.is_some() { 4 } else { 3 };
+        d.version = jobd_version(&d.queue, d.aging_step, true);
         d.previous = Some(previous);
         libraries(session, &d)?;
         let (c, class) = read::<Class>(session, &d.class.spec, "*CLS")?;

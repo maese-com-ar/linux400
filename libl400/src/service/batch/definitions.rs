@@ -1,6 +1,8 @@
 //! Linux/400 bounded class extensions; immutable definitions, never identity overrides.
 mod lifecycle;
 #[cfg(test)]
+mod namespace_tests;
+#[cfg(test)]
 mod queue_identity_tests;
 mod revisions;
 pub(super) mod routing;
@@ -151,8 +153,9 @@ fn read<T: DeserializeOwned>(
 }
 fn shape(d: &JobDefinition) -> io::Result<()> {
     crate::scheduler::aging::validate_step(d.aging_step)?;
-    if !matches!(d.version, 1..=4)
-        || (d.version == 4) != d.aging_step.is_some()
+    if !matches!(d.version, 1..=5)
+        || (d.version == 4 && d.aging_step.is_none())
+        || (d.version < 4 && d.aging_step.is_some())
         || (d.version < 4 && (d.version == 3) != d.previous.is_some())
         || (d.version == 1) != d.queue_id.is_none()
         || d.queue_id.as_ref().is_some_and(|id| !valid_queue_id(id))
@@ -167,7 +170,11 @@ fn shape(d: &JobDefinition) -> io::Result<()> {
     {
         return Err(invalid("Invalid job description"));
     }
-    object::validate_object_name(&d.queue).map_err(invalid)?;
+    if d.version == 5 {
+        crate::scheduler::registry::QualifiedName::parse(&d.queue)?;
+    } else {
+        object::validate_object_name(&d.queue).map_err(invalid)?;
+    }
     for lib in std::iter::once(&d.current_library).chain(d.library_list.iter()) {
         object::validate_object_name(lib).map_err(invalid)?;
         if lib == "QTEMP" {
@@ -431,6 +438,101 @@ pub(super) fn references_queue(root: &Path, queue: &str) -> io::Result<bool> {
     })
 }
 
+/// Local payload version: explicit library/name needs its own version; legacy
+/// producers remain byte/schema compatible. This grants no native-code Approval.
+fn jobd_version(queue: &str, aging: Option<u16>, revision: bool) -> u32 {
+    if queue.contains('/') {
+        5
+    } else if aging.is_some() {
+        4
+    } else if revision {
+        3
+    } else {
+        2
+    }
+}
+
+/// Resolve the default/override into the snapshot's exact namespace before the
+/// existing SBMJOB authority/binding checks. No claim, sequence allocation or I/O.
+pub(in crate::service::batch) fn queue_key(
+    state: &crate::scheduler::Snapshot,
+    explicit: Option<&str>,
+    definition: Option<&JobDefinition>,
+) -> io::Result<String> {
+    if let Some(d) = definition {
+        shape(d)?;
+        if d.queue_id.is_none() {
+            return Err(invalid(
+                "Legacy JOBD has no default queue identity for new admission",
+            ));
+        }
+    }
+    let selected = explicit.unwrap_or(definition.map_or("QBATCH", |d| d.queue.as_str()));
+    // Preserve existing bare CL normalization; explicit qualified names and
+    // version5 payloads use the exact contract already defined for Registry.
+    let selected = if selected.contains('/') {
+        selected.to_string()
+    } else {
+        selected.to_ascii_uppercase()
+    };
+    let qualified = crate::scheduler::registry::canonical_name(&selected)?;
+    let key = crate::scheduler::registry::query_key(state, qualified.as_str())?;
+    if explicit.is_none()
+        && let Some(d) = definition
+        && state
+            .catalog_queues
+            .get(&key)
+            .is_none_or(|b| Some(&b.queue_id) != d.queue_id.as_ref())
+    {
+        return Err(invalid(
+            "JOBD default differs from registered queue identity",
+        ));
+    }
+    Ok(key)
+}
+
+/// Read-only producer used by the real create command before its existing
+/// target-authority/publication boundary. No journal, store mutation or dispatch.
+fn new_jobd(
+    session: &Session,
+    fields: &std::collections::BTreeMap<String, String>,
+) -> io::Result<JobDefinition> {
+    let f = fields;
+    let required = |key: &str| {
+        f.get(key)
+            .filter(|v| !v.is_empty())
+            .ok_or_else(|| invalid(format!("{key} required")))
+    };
+    let (c, class) = read::<Class>(session, required("CLS")?, "*CLS")?;
+    c.validate()?;
+    let queue = f.get("JOBQ").cloned().unwrap_or("QBATCH".into());
+    super::Manager::authority(session, &queue, "*JOBQ", L400Authority::Use)?;
+    let queue_id = Some(queue_identity(&session.context.root, &queue)?);
+    let aging_step = f
+        .get("AGESTEP")
+        .map(|s| crate::scheduler::aging::parse(s))
+        .transpose()?
+        .flatten();
+    let d = JobDefinition {
+        version: jobd_version(&queue, aging_step, false),
+        aging_step,
+        previous: None,
+        queue,
+        queue_id,
+        priority: f
+            .get("JOBPTY")
+            .map_or(Ok(50), |s| s.parse().map_err(invalid))?,
+        current_library: required("CURLIB")?.clone(),
+        library_list: required("INLLIBL")?
+            .split_whitespace()
+            .map(String::from)
+            .collect(),
+        class,
+    };
+    libraries(session, &d)?;
+    Ok(d)
+}
+
 pub(in crate::service) fn handles(c: &str) -> bool {
     routing::handles(c)
         || matches!(
@@ -524,32 +626,7 @@ pub(in crate::service) fn command(session: &Session, request: &Request) -> io::R
         serde_json::to_vec(&c)?
     } else {
         let d = if create {
-            let (c, class) = read::<Class>(session, required("CLS")?, "*CLS")?;
-            c.validate()?;
-            let queue = f.get("JOBQ").cloned().unwrap_or("QBATCH".into());
-            super::Manager::authority(session, &queue, "*JOBQ", L400Authority::Use)?;
-            let queue_id = Some(queue_identity(&session.context.root, &queue)?);
-            let aging_step = f
-                .get("AGESTEP")
-                .map(|s| crate::scheduler::aging::parse(s))
-                .transpose()?
-                .flatten();
-            JobDefinition {
-                version: if aging_step.is_some() { 4 } else { 2 },
-                aging_step,
-                previous: None,
-                queue,
-                queue_id,
-                priority: f
-                    .get("JOBPTY")
-                    .map_or(Ok(50), |s| s.parse().map_err(invalid))?,
-                current_library: required("CURLIB")?.clone(),
-                library_list: required("INLLIBL")?
-                    .split_whitespace()
-                    .map(String::from)
-                    .collect(),
-                class,
-            }
+            new_jobd(session, &f)?
         } else {
             read::<JobDefinition>(session, spec, "*JOBD")?.0
         };

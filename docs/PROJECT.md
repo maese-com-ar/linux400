@@ -1,3 +1,18 @@
+## D05DG — productor/default JOBD calificado, 27/10/2026
+
+El productor real de JOBD y su lector/contexto/consulta soportan payload local5:
+cola permanente calificada con ID obligatorio y clase exacta;1–4 se conservan.
+SBMJOB usa ahora el selector de namespace16/17 y pin del default antes de los
+checks/admisión existentes. El cálculo de revisión preserva5; no se ejecutó su
+publicación por journal ni la rama instalada de SBMJOB. 43 Rust PASS (41 core/2 TUI),
+6 nuevas, Clippy y formato focalizados. Datos/archivos propios sintéticos, sin SQL.
+[Contrato](architecture/D05DG-qualified-jobd-producer.md) y [recibo](plan/d05dg-jobd-evidence-20261027.json).
+
+Quedan bootstrap/selección17, routing/creadores no-QSYS y coordinación durable de
+sidecars, además de aceptación instalada. No F09/journal/recovery/Worker/CALL o
+nuevos permisos/SDK. Preservar40 piezas/base/.a.gz/únicos y el nuevo delta;
+no se activa17 ni se acredita ISO/full/ARM64/musl/XML.
+
 ## D05DF — configuración calificada compartida, 27/10/2026
 
 Scheduler y Registry comparten ahora los escritores de settings/hold/max y la

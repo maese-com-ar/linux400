@@ -3,13 +3,13 @@ use super::*;
 use crate::scheduler::registry::{Reference, Registry};
 use std::{os::unix::fs::OpenOptionsExt, sync::atomic::AtomicBool};
 
-struct Fixture {
-    root: tempfile::TempDir,
-    session: Session,
+pub(in crate::service::batch) struct Fixture {
+    pub(in crate::service::batch) root: tempfile::TempDir,
+    pub(in crate::service::batch) session: Session,
     registry: Registry,
 }
 impl Fixture {
-    fn new() -> Self {
+    pub(in crate::service::batch) fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
         crate::bootstrap_l400_root(root.path()).unwrap();
         for name in [
@@ -266,7 +266,7 @@ fn actual_authorities_are_checked_at_both_library_and_object_boundaries() {
     );
 }
 
-fn definition(
+pub(in crate::service::batch) fn definition(
     f: &Fixture,
     name: &str,
     kind: &str,

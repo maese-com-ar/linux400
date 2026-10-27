@@ -2709,9 +2709,9 @@ const JOBD_CREATE_PARAMS: &[CommandParameter] = &[
     },
     CommandParameter {
         name: "JOBQ",
-        type_: "NAME",
+        type_: "CHAR",
         required: false,
-        values: "authorized effective queue",
+        values: "authorized LIB/QUEUE (payload5) or legacy QSYS queue name",
         default: "QBATCH",
     },
     CommandParameter {
@@ -4492,9 +4492,9 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
             },
             CommandParameter {
                 name: "JOBQ",
-                type_: "NAME",
+                type_: "CHAR",
                 required: false,
-                values: "explicit QSYS replacement; required for v1",
+                values: "explicit LIB/QUEUE or legacy QSYS name; reviewed QUEUEID required",
                 default: "",
             },
             CommandParameter {

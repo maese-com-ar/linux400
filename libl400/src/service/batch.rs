@@ -621,15 +621,11 @@ impl Manager {
             resources::verify_profile_pins(&self.root, store.snapshot()?)?;
             let (effective, mut definition) =
                 definitions::admission(session, fields.get("JOBD").map(String::as_str))?;
-            let queue_name = fields
-                .get("JOBQ")
-                .map_or(
-                    definition
-                        .as_ref()
-                        .map_or("QBATCH", |(d, _)| d.queue.as_str()),
-                    String::as_str,
-                )
-                .to_ascii_uppercase();
+            let queue_name = definitions::queue_key(
+                store.snapshot()?,
+                fields.get("JOBQ").map(String::as_str),
+                definition.as_ref().map(|(d, _)| d),
+            )?;
             let queue = queue_name.as_str();
             Self::authority(session, queue, "*JOBQ", crate::auth::L400Authority::Use)?;
             let subsystem = &store
