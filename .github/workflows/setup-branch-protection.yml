@@ -16,6 +16,7 @@ on:
           - linux400-rust-native-reviewed
           - linux400-arm64-native-reviewed
           - oracle-maese-smoke
+          - oracle-maese-contracts
       expected_sha:
         description: Exact reviewed source commit on the WIP branch
         type: string
@@ -196,3 +197,73 @@ jobs:
           assert workers.returncode == 0 and len(workers.stdout.splitlines()) == 1
           print(json.dumps({'runner': 'oracle-maese', 'user': 'ci-maese', 'uid': os.geteuid(), 'architecture': platform.machine(), 'limits': limits, 'workers': 1, 'qualification': 'metadata-only-no-build-no-deploy'}))
           PY
+
+  oracle-standard-checks:
+    name: Reviewed unprivileged repository checks
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'maese-com-ar/linux400' && github.repository_id == '1197487873' &&
+      github.repository_owner == 'maese-com-ar' &&
+      github.actor == 'andrescastiglia' && github.triggering_actor == 'andrescastiglia' &&
+      github.ref == 'refs/heads/wip/cloud-f05-writers-2026-10-08' &&
+      github.workflow_ref == 'maese-com-ar/linux400/.github/workflows/setup-branch-protection.yml@refs/heads/wip/cloud-f05-writers-2026-10-08' &&
+      inputs.confirmation == 'oracle-maese-contracts' && inputs.expected_sha != '' && github.sha == inputs.expected_sha
+    runs-on: [self-hosted, Linux, ARM64, maese-standard-arm64-v1]
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    concurrency:
+      group: oracle-maese-repository-checks
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash --noprofile --norc -euo pipefail {0}
+    env:
+      BASH_ENV: /dev/null
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - name: Verify effective unprivileged runner before checkout
+        run: |
+          python3 -I -B - <<'PY'
+          import json, os, pathlib, platform, re, subprocess
+          assert os.environ['RUNNER_NAME'] == 'oracle-maese'
+          assert os.geteuid() != 0
+          assert subprocess.check_output(['id','-un'],text=True).strip() == 'ci-maese'
+          assert subprocess.check_output(['id','-Gn'],text=True).split() == ['ci-maese']
+          assert platform.machine() == 'aarch64'
+          assert re.fullmatch('[0-9a-f]{40}',os.environ['GITHUB_SHA'])
+          status = dict(line.split(':',1) for line in pathlib.Path('/proc/self/status').read_text().splitlines() if ':' in line)
+          assert status['NoNewPrivs'].strip() == '1'
+          assert int(status['CapEff'].strip(),16) == 0
+          group = next(line.split(':',2)[2] for line in pathlib.Path('/proc/self/cgroup').read_text().splitlines() if line.startswith('0::'))
+          assert group == '/oracleci.slice/oracle-ci-maese.service'
+          base = pathlib.Path('/sys/fs/cgroup') / group.lstrip('/')
+          for root in (base,base.parent):
+              quota,period = map(int,(root/'cpu.max').read_text().split())
+              assert quota == 2*period and int((root/'memory.max').read_text()) == 4*1024**3
+          workers = subprocess.run(['pgrep','-x','Runner.Worker'],capture_output=True,text=True)
+          assert workers.returncode == 0 and len(workers.stdout.splitlines()) == 1
+          print(json.dumps({'runner':'oracle-maese','scope':'unprivileged-repository-checks','cpus':2,'memoryGiB':4,'workers':1,'buildAuthorized':False,'deployAuthorized':False}))
+          PY
+      - name: Checkout exact reviewed commit into a fresh run path
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.sha }}
+          path: oracle-linux400-${{ github.run_id }}-${{ github.run_attempt }}
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/
+            /scripts/test/test_oracle_auto_ci_contract.py
+            /docs/ci/proposals/oracle-auto-ci.yml
+            /.github/workflows/setup-branch-protection.yml
+      - name: Verify immutable checkout and run existing repository checks
+        working-directory: ${{ github.workspace }}/oracle-linux400-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          test "$(git -c core.hooksPath=/dev/null -c core.fsmonitor=false rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -I -B -m unittest discover -s scripts/test -p test_oracle_auto_ci_contract.py -v
