@@ -4,6 +4,7 @@ mod cursors;
 pub(super) mod definitions;
 mod legacy;
 mod log;
+pub(crate) use log::committed::inspect as inspect_committed_batch_log;
 pub(super) mod objects;
 mod output;
 mod pools;

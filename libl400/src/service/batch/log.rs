@@ -9,6 +9,7 @@ const MAX_EVENTS: usize = 1024;
 const MAX_PAGES: usize = 16;
 const MAX_HISTORY_EVENTS: usize = MAX_EVENTS * MAX_PAGES;
 mod pages;
+pub(super) mod committed;
 // Only this validated, pre-write intent refusal is known to have no effect.
 // I/O failures (including filesystem ENOSPC/EDQUOT), corrupt state and result
 // failures remain uncertain; neither their text nor ErrorKind authorizes reuse.
@@ -93,18 +94,8 @@ fn path(root: &Path, number: u64) -> std::path::PathBuf {
     root.join(format!(".scheduler/logs/{number}.events.json"))
 }
 fn read(root: &Path, number: u64, session: &crate::scheduler::SessionId) -> io::Result<History> {
-    let mut history = match pages::bytes(&path(root, number)) {
-        Ok(data) => {
-            let h: History = serde_json::from_slice(&data).map_err(invalid)?;
-            if h.pages.len() >= MAX_PAGES
-                || h.events.len() > MAX_EVENTS
-                || (h.version == 1 && !h.pages.is_empty())
-                || (h.version == 2 && (h.pages.is_empty() || h.events.is_empty()))
-            {
-                return Err(invalid("Invalid job history page header"));
-            }
-            h
-        }
+    let header = match pages::bytes(&path(root, number)) {
+        Ok(data) => committed::header(&data, number, session)?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => History {
             version: 1,
             number,
@@ -114,16 +105,9 @@ fn read(root: &Path, number: u64, session: &crate::scheduler::SessionId) -> io::
         },
         Err(e) => return Err(e),
     };
-    if history.number != number || &history.session != session {
-        return Err(invalid("Job command history identity mismatch"));
-    }
-    let mut archived = Vec::new();
-    for (index, reference) in history.pages.iter().enumerate() {
-        archived.extend(pages::read(root, &history, index, reference)?);
-    }
-    archived.append(&mut history.events);
-    history.events = archived;
-    history.validate(number, session)?;
+    let history = committed::assemble(header, number, session, |h, index, reference| {
+        pages::read(root, h, index, reference)
+    })?;
     // Also inspect pages outside the selected response. An interrupted publish
     // may leave exactly one immutable copy of the committed full active page.
     let prefix = format!("{number}.events.page-");

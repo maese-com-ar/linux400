@@ -3,6 +3,7 @@
 //! never admission, scheduler opening, physical quiescence proof or activation.
 pub mod catalog;
 pub mod provision;
+pub mod sidecars;
 use super::*;
 use crate::scheduler::{pools, sessions};
 use serde::{Deserialize, Serialize};

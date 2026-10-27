@@ -30,6 +30,7 @@ struct Managers {
 }
 mod batch;
 pub(crate) use batch::definitions::cohort::validate as validate_cohort_catalog;
+pub(crate) use batch::inspect_committed_batch_log;
 mod command_catalog;
 pub(crate) mod data_area;
 mod data_queue_wait;

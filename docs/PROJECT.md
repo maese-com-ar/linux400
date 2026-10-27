@@ -1,3 +1,20 @@
+## D05DK — validador puro y consumidor17 del componente batch, 27/10/2026
+
+Header y páginas comprometidas comparten ahora decoder/ensamblado con el lector
+real. Candidate17 valida los bytes suministrados contra su asociación durable de
+job/sesión y el cohort completo, sin filesystem, adopción, replay ni nuevo formato.
+65 Rust PASS (63 core/2 TUI), 4 nuevas puras; Clippy estricto core/TUI y
+formato focalizado PASS. [Contrato](architecture/D05DK-committed-batch-sidecar-validation.md) y
+[recibo](plan/d05dk-sidecars-evidence-20261027.json). La conexión del lector se compila; no se ejecuta instalada.
+
+No se modifican escritores, publicación ni verificación de páginas no referenciadas;
+su código y tests operativos previos se preservan byte a byte. La validación pura
+no certifica captura viva, metadata/autoridad ni coordinación durable de archivos
+externos. Estas conexiones y el consumidor/mutadores instalados siguen pendientes,
+separadas de la lógica de lectura ahora compartida y comprobable sin recuperación.
+F09/cinco archivos, base y 44 piezas, .a.gz, únicos y reservas protegidos.
+Sin instalación, recuperación, hostsecurity, Db2/SDK, CI, merge o deploy.
+
 ## D05DJ — definiciones exactas coordinadas con el cohort, 27/10/2026
 
 El paquete existente incluye opcionalmente payloads JOBD/CLS/routing con sus

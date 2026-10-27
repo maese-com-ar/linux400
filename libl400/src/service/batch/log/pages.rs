@@ -75,10 +75,24 @@ pub(super) fn read(
     reference: &PageRef,
 ) -> io::Result<Vec<Event>> {
     let data = bytes(&path(directory, h.number, index)?)?;
-    if digest(&data) != reference.sha256 {
+    decode(&data, h, index, reference)
+}
+
+/// Existing page format checked entirely in memory; no publish, repair, path
+/// lookup, unreferenced-page handling or recovery is performed.
+pub(super) fn decode(
+    data: &[u8],
+    h: &History,
+    index: usize,
+    reference: &PageRef,
+) -> io::Result<Vec<Event>> {
+    if data.len() > MAX_BYTES || index >= MAX_PAGES - 1 {
+        return Err(invalid("Job history page capacity exceeded"));
+    }
+    if digest(data) != reference.sha256 {
         return Err(invalid("Job history page digest mismatch"));
     }
-    let page: Page = serde_json::from_slice(&data).map_err(invalid)?;
+    let page: Page = serde_json::from_slice(data).map_err(invalid)?;
     if page.version != 1
         || page.job != h.number
         || page.session != h.session
