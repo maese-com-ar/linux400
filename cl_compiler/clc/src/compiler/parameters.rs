@@ -1,6 +1,7 @@
 //! Existing text-argument binding: supplied values survive DCL initialization.
 use super::*;
 
+#[cfg(any(not(feature = "llvm-backend"), test))]
 pub(super) fn index(ast: &crate::ast::Program, variable: &str) -> usize {
     ast.parameters
         .iter()

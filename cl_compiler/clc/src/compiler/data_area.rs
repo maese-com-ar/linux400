@@ -29,6 +29,7 @@ pub(super) fn specification(declaration: &crate::ast::Command) -> Result<(usize,
     Ok((values[0], values[1]))
 }
 
+#[cfg(any(not(feature = "llvm-backend"), test))]
 pub(super) fn metadata(ast: &crate::ast::Program) -> String {
     let mut result = String::new();
     let mut seen = BTreeSet::new();
@@ -53,6 +54,7 @@ pub(super) fn metadata(ast: &crate::ast::Program) -> String {
     result
 }
 
+#[cfg(any(not(feature = "llvm-backend"), test))]
 pub(super) const C_SOURCE: &str = r#"
 static int l400_cl_area_field(unsigned int column,char *buffer,unsigned int capacity) {
     unsigned int used=0;

@@ -87,6 +87,7 @@ pub(super) fn destinations(ast: &crate::ast::Program) -> Result<BTreeMap<String,
     Ok(result)
 }
 
+#[cfg(any(not(feature = "llvm-backend"), test))]
 pub(super) fn call(command: &crate::ast::Command) -> String {
     let Ok((hex, length)) = targets(command) else {
         return "l400_set_status_cpf(\"CPF0006\");".into();

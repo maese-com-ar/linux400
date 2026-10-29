@@ -1,7 +1,9 @@
 //! Explicit native text module entry; no outer CALL completion at this boundary.
+#[cfg(any(not(feature = "llvm-backend"), test))]
 pub(crate) const HEADER: &str = include_str!("../../../../libl400/include/l400_runtime.h");
 pub(crate) use l400::compiler::{CL_MODULE_ABI as ABI, cl_module_entry as entry_name};
 
+#[cfg(any(not(feature = "llvm-backend"), test))]
 pub(super) fn prologue(entry: &str, parameters: usize) -> String {
     format!(
         r#"l400_clear_status();

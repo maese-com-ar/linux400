@@ -1,6 +1,8 @@
 //! Private generated-C arithmetic; no public numeric ABI is introduced.
 use crate::ast::{Command, Parameter, Program, Statement, Value};
+#[cfg(any(not(feature = "llvm-backend"), test))]
 use crate::expressions::Expression;
+#[cfg(any(not(feature = "llvm-backend"), test))]
 pub(super) const C_SOURCE: &str = include_str!("arithmetic.c");
 
 fn command_uses(command: &Command) -> bool {
@@ -21,6 +23,7 @@ fn statements_use(statements: &[Statement]) -> bool {
 pub(super) fn used(program: &Program) -> bool {
     program.commands.iter().any(command_uses) || statements_use(&program.statements)
 }
+#[cfg(any(not(feature = "llvm-backend"), test))]
 fn emit(expression: &Expression, statements: &mut Vec<String>, next: &mut usize) -> String {
     let output = format!("l400_expression_{}", *next);
     *next += 1;
@@ -43,6 +46,7 @@ fn emit(expression: &Expression, statements: &mut Vec<String>, next: &mut usize)
     statements.push(format!("{prefix}{call};"));
     output
 }
+#[cfg(any(not(feature = "llvm-backend"), test))]
 pub(super) fn assignment(variable: &str, value: &Value) -> String {
     let Ok(expression) = crate::expressions::parse(value) else {
         return "l400_set_status_cpf(\"CPF0006\");".into();

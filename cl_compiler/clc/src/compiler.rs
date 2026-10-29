@@ -1,17 +1,21 @@
 mod arithmetic;
+#[cfg(any(not(feature = "llvm-backend"), test))]
 mod assignment;
 mod control_flow;
 mod data_area;
 mod fifo;
 mod keyed;
 pub(crate) mod module;
+#[cfg(any(not(feature = "llvm-backend"), test))]
 mod numeric;
 mod parameters;
 #[cfg(test)]
 mod pending_priority_tests;
 #[cfg(test)]
 mod queue_control_tests;
-use crate::ast::{Parameter, RelationalOperator, Value};
+#[cfg(any(not(feature = "llvm-backend"), test))]
+use crate::ast::RelationalOperator;
+use crate::ast::{Parameter, Value};
 use crate::parser::parse_file;
 use std::collections::BTreeSet;
 use std::fs;
@@ -83,6 +87,7 @@ fn named_param<'a>(command: &'a crate::ast::Command, key: &str) -> Option<&'a cr
     None
 }
 
+#[cfg(any(not(feature = "llvm-backend"), test))]
 fn positional(command: &crate::ast::Command, index: usize) -> Option<String> {
     command
         .parameters
@@ -98,6 +103,7 @@ fn sanitize_c_identifier(input: &str) -> String {
     crate::declarations::storage_name(input)
 }
 
+#[cfg(any(not(feature = "llvm-backend"), test))]
 fn first_value(command: &crate::ast::Command, key: &str, fallback: &str) -> crate::ast::Value {
     named_param(command, key)
         .cloned()
@@ -113,6 +119,7 @@ fn first_value(command: &crate::ast::Command, key: &str, fallback: &str) -> crat
         .unwrap_or_else(|| crate::ast::Value::Identifier(fallback.to_string()))
 }
 
+#[cfg(any(not(feature = "llvm-backend"), test))]
 fn generate_assignment(variable: &str, value: &crate::ast::Value) -> String {
     if matches!(value, Value::List(_)) {
         return arithmetic::assignment(variable, value);
@@ -124,6 +131,7 @@ fn generate_assignment(variable: &str, value: &crate::ast::Value) -> String {
     )
 }
 
+#[cfg(any(not(feature = "llvm-backend"), test))]
 fn value_to_cl_source(value: &crate::ast::Value) -> String {
     match value {
         crate::ast::Value::StringLiteral(value) => l400::cl::quote_value(value),
@@ -137,6 +145,7 @@ fn value_to_cl_source(value: &crate::ast::Value) -> String {
     }
 }
 
+#[cfg(any(not(feature = "llvm-backend"), test))]
 fn command_parameter_to_spec(parameter: &crate::ast::Parameter) -> String {
     match parameter {
         crate::ast::Parameter::Positional(value) => value_to_cl_source(value),
@@ -146,6 +155,7 @@ fn command_parameter_to_spec(parameter: &crate::ast::Parameter) -> String {
     }
 }
 
+#[cfg(any(not(feature = "llvm-backend"), test))]
 fn command_parameter_to_equals_spec(parameter: &crate::ast::Parameter) -> String {
     match parameter {
         crate::ast::Parameter::Positional(value) => value_to_string(value),
@@ -155,6 +165,7 @@ fn command_parameter_to_equals_spec(parameter: &crate::ast::Parameter) -> String
     }
 }
 
+#[cfg(any(not(feature = "llvm-backend"), test))]
 fn command_to_equals_spec(command: &crate::ast::Command) -> String {
     command
         .parameters
@@ -164,10 +175,12 @@ fn command_to_equals_spec(command: &crate::ast::Command) -> String {
         .join(" ")
 }
 
+#[cfg(any(not(feature = "llvm-backend"), test))]
 fn shell_quote_arg(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
+#[cfg(any(not(feature = "llvm-backend"), test))]
 fn command_to_shell_spec(command: &crate::ast::Command) -> String {
     command
         .parameters
@@ -322,6 +335,7 @@ fn inquiry_call(command: &crate::ast::Command) -> String {
     code
 }
 
+#[cfg(any(not(feature = "llvm-backend"), test))]
 fn generate_command_call(command: &crate::ast::Command) -> String {
     match command.name.as_str() {
         "PGM" | "ENDPGM" => String::new(),
@@ -635,6 +649,7 @@ fn has_numeric_conditions(
     })
 }
 
+#[cfg(any(not(feature = "llvm-backend"), test))]
 fn condition_to_c(
     condition: &crate::ast::Condition,
     numeric_variables: &BTreeSet<String>,
@@ -683,6 +698,7 @@ fn condition_to_c(
     }
 }
 
+#[cfg(any(not(feature = "llvm-backend"), test))]
 fn generate_execution(command: &crate::ast::Command) -> String {
     if command.name == "RETURN" {
         return "L400_CL_RETURN();".into();
@@ -721,6 +737,7 @@ fn generate_execution(command: &crate::ast::Command) -> String {
     }
 }
 
+#[cfg(any(not(feature = "llvm-backend"), test))]
 fn generate_typed_execution(
     command: &crate::ast::Command,
     numeric_variables: &BTreeSet<String>,
@@ -764,6 +781,7 @@ fn generate_typed_execution(
     }
 }
 
+#[cfg(any(not(feature = "llvm-backend"), test))]
 fn generate_statement(
     statement: &crate::ast::Statement,
     indent: usize,
@@ -893,6 +911,7 @@ fn generate_statement(
 
 // Command monitors are adjacent siblings. A program monitor is declared in the
 // initial PGM/DCL section and applies throughout nested control flow.
+#[cfg(any(not(feature = "llvm-backend"), test))]
 fn generate_statements(
     statements: &[crate::ast::Statement],
     indent: usize,
@@ -967,6 +986,7 @@ fn generate_statements(
         ));
     }
 }
+#[cfg(any(not(feature = "llvm-backend"), test))]
 fn generate_program_monitors(
     program: &[crate::ast::Statement],
     indent: usize,
@@ -1066,6 +1086,7 @@ mod logical_value_tests {
     }
 }
 
+#[cfg(any(not(feature = "llvm-backend"), test))]
 fn collect_declared_variables(ast: &crate::ast::Program) -> BTreeSet<String> {
     let mut vars = ast
         .parameters
@@ -1227,10 +1248,12 @@ fn data_area_destinations(
     Ok(targets)
 }
 
+#[cfg(any(not(feature = "llvm-backend"), test))]
 fn generate_c_backend(source_path: &str, ast: &crate::ast::Program) -> String {
     generate_c_entry(source_path, ast, None)
 }
 
+#[cfg(any(not(feature = "llvm-backend"), test))]
 fn generate_c_entry(source_path: &str, ast: &crate::ast::Program, entry: Option<&str>) -> String {
     let finish = if entry.is_some() {
         "l400_last_cpf_code"
@@ -1434,6 +1457,7 @@ impl Compiler {
         // 3. Generar código objeto
         #[cfg(feature = "llvm-backend")]
         {
+            let _ = source_path;
             if ast
                 .commands
                 .iter()
