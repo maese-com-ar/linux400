@@ -1,3 +1,11 @@
+## LLVM informativo acotado — 29/10/2026
+
+[Primer lowering LLVM de mensajes literales](plan/llvm-literal-info-20261029.md):
+ABI real y consumidor privado calificados,230 pruebas focalizadas PASS. C sigue
+predeterminado; el resto de lowering y la aceptación global permanecen abiertos.
+Capacidad de workspace agotada; no continuar compilaciones ni ampliar limpieza
+sin resolverla. Recibo distingue pruebas locales, lint de unidad y CI remota.
+
 ## Estado reconciliado del preliminar — 29/10/2026
 
 [Requisitos, fases, no funcionales y aceptación](plan/preliminary-reconciliation-20261029.md)

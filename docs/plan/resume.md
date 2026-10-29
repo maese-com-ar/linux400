@@ -1,3 +1,25 @@
+## LLVM22: mensajes literales calificados; capacidad agotada — 29/10/2026
+
+5e233df implementa MSG literal y *INFO opcional mediante la ABI real existente;
+preflight completo yconsistencia entre commands/statements, sin aflojar guards restantes.
+TDD6 PASS/2 FAIL→8 PASS.230 Rust focalizadas PASS: source_tools128 +CL/LLVM102
+(incluye94 C/frontend y8 LLVM). No repetida la base global762/4 Python.
+Consumidor privado real:3 ELF exit0; mensajes vacíos/UTF-8/comillas/backslash/
+repetidos y12 rechazos CLI. Mensajes C/LLVM iguales; banner C comprobado aparte.
+Clippy-driver estricto test/bin PASS con argumentos Cargo reproducidos; no nuevo
+Cargo all-targets. Rustfmt/diff-check y13 locks iguales.
+[Contrato, runner, pruebas y límites](llvm-literal-info-20261029.md) ·
+[Recibo](llvm-literal-info-20261029.json).
+
+Se quitaron sólo las dos salidas inventariadas:1.068.965.888 bytes recuperados;
+1803 fuentes,58 ejecutables/archives y11 bundles preservados entonces. Rebuilds
+posteriores consumieron el espacio; reconstrucción C falló ENOSPC, sin otra
+limpieza. LLVM/consumidor/lint terminaron con salidas temporales en tmpfs y C
+calificado preservado. Próximas compilaciones bloqueadas por capacidad.
+Publicación desde checkout temporal Cloud; original conserva a6efff9 con el
+codegen modificado, pendiente de sincronización tras espacio. No original/remoto
+0/0 ni CI PASS. PR17 draft, cuerpo intacto, sin merge/deploy o ramas permanentes.
+
 ## Plan preliminar reconciliado y fix SEU — 29/10/2026
 
 [Mapa completo](preliminary-reconciliation-20261029.md) distingue hecho acotado,

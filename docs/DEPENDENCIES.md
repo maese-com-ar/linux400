@@ -1,3 +1,10 @@
+## LLVM22: avance funcional acotado posterior — 29/10/2026
+
+Se implementa/califica MSG literal informativo con el SDK22.1.8 existente,
+sin cambiar pins/manifests/13 locks ni migrar ABI23.230 pruebas focalizadas y
+consumidor real PASS; resto de lowering pendiente. La excepción23 se conserva.
+[Detalle y limitaciones de capacidad/lint](plan/llvm-literal-info-20261029.md).
+
 # Versiones estables y excepciones verificadas
 
 Calificación acotada LLVM22 posterior29/10: SDK oficial22.1.8 privado, enlace

@@ -1,5 +1,10 @@
 # Plan preliminar reconciliado — 29/10/2026
 
+Actualización posterior: [primer lowering LLVM literal informativo](llvm-literal-info-20261029.md)
+calificado con230 pruebas focalizadas y consumidor real. Resto del plan abierto;
+capacidad agotada y sincronización original/remoto pendiente. Los contadores
+agregados de los checkpoints previos conservan su fecha y alcance.
+
 El producto preliminar **no está completo**. Este corte compara el alcance
 [R01–R15, F00–F13, N01–N08 y A01–A11](implementation_plan.md) con el código y
 los recibos del repositorio. Actualiza el [mapa del27/10](development-blocks-20261027.md)
@@ -65,7 +70,7 @@ contratos D04/D07 enlazados allí. Ninguna familia R01–R15 se difiere por conv
 
 | Frente | Estado exacto | Paso pendiente y condición |
 | --- | --- | --- |
-| LLVM lowering | **Probado parcial**: LLVM22.1.8 enlazado; sólo programa sin operaciones retorna0. **Faltante**: lowering de valores/control/mensajes/CALL/módulos. | Elegir un bloque semántico del contrato CL existente y probarlo con SDK; preparar recursos antes de compilar. Migración ABI23/llvm-sys231 sigue excepción, no PASS opcional completo. C continúa predeterminado. |
+| LLVM lowering | **Probado parcial**: LLVM22.1.8 enlazado, vacío y MSG literal informativo calificados. **Faltante**: valores/control, mensajes fuera del perfil, CALL/módulos. | MSG literal ya probado según contrato C. Preparar recursos antes del siguiente bloque semántico del contrato existente; no compilar más con el volumen lleno. Migración ABI23/llvm-sys231 sigue excepción, no PASS opcional completo. C continúa predeterminado. |
 | Db2 | **Bloqueado y driver faltante**; puertos/modelos de23 hooks no son implementación Db2. PG/sled se califican aparte. | Resolver [SDK/headers/API, hashes, términos y plataforma](db2-driver-prerequisites-20261024.md), después preparar el motor autorizado y escribir/calificar los hooks. No descargar/aceptar términos o conectar por inferencia. |
 | Contratos IBM incompletos | **Bloqueados** DELETE COBOL y DDS fuera del subconjunto; reglas completas no recuperadas. | [Revisión DELETE](../architecture/cobol-delete-review-20261028.md) y [D07DG](../architecture/D07DG-dds-conditions-sflctl-spec.md). No repetir403/502 sin evidencia material nueva; fragmentos indexados no bastan. |
 | SLS / LIC / TIMI / direcciones persistentes | Análisis/futuro; **faltante como implementación y fuera del mínimo actual**, que conserva kernel/procesos/VM/filesystem Linux. | No confundir metadata/paquetes de objetos con SLS real. No hay autorización para iniciar esa arquitectura ni compatibilidad binaria IBM exigida en este corte. |
