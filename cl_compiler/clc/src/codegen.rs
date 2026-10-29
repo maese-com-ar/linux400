@@ -163,7 +163,7 @@ mod tests {
         for commands in [
             "SNDPGMMSG MSG('not dropped') MSGTYPE(*ESCAPE)",
             "CALL PGM(QGPL/NEVER)",
-            "DCL VAR(&TEXT) TYPE(*CHAR)\nCHGVAR VAR(&TEXT) VALUE('new')",
+            "DCL VAR(&TEXT) TYPE(*CHAR)\nCHGVAR VAR(&TEXT) VALUE(&TEXT)",
             "IF COND(1 *EQ 1) THEN(SNDPGMMSG MSG('not dropped'))",
             "DOWHILE COND(1 *EQ 0)\nSNDPGMMSG MSG('not dropped')\nENDDO",
         ] {
@@ -332,7 +332,7 @@ mod tests {
     }
 
     #[test]
-    fn closed_char_does_not_admit_typed_bounds_copies_mutations_or_control() {
+    fn closed_char_does_not_admit_typed_bounds_copies_or_control() {
         for unsupported in [
             "DCL VAR(&B) TYPE(*CHAR) LEN(4)",
             "DCL VAR(&B) TYPE(*DEC)",
@@ -340,7 +340,7 @@ mod tests {
             "DCL VAR(&B) TYPE(*LGL)",
             "DCL VAR(&B)",
             "DCL VAR(&B) TYPE(*CHAR) VALUE(&A)",
-            "CHGVAR VAR(&A) VALUE('second')",
+            "CHGVAR VAR(&A) VALUE(&A)",
             "IF COND(1 *EQ 1) THEN(SNDPGMMSG MSG(&A))",
         ] {
             let program = parse_file(&format!(
@@ -412,6 +412,132 @@ mod tests {
             assert!(generator.module.get_first_function().is_none());
             assert!(generator.module.get_first_global().is_none());
         }
+    }
+
+    #[test]
+    fn literal_changes_follow_source_order_alias_and_empty_default() {
+        let source = "PGM\nCHGVAR VAR(&LATER) VALUE('before')\nSNDPGMMSG MSG(&LATER)\nDCL VAR(&LATER) TYPE(*CHAR) VALUE('init')\nSNDPGMMSG &LATER\nCHGVAR VAL(' after ') VAR(&LATER)\nSNDPGMMSG MSG(&LATER)\nCHGVAR VAR(&LATER)\nSNDPGMMSG &LATER\nCHGVAR VAR(&LATER) VALUE('')\nSNDPGMMSG MSG(&LATER)\nENDPGM\n";
+        let program = parse_file(source).unwrap();
+        assert_eq!(
+            closed_char::messages(&program).unwrap(),
+            ["before", "init", " after ", "", ""]
+        );
+        let context = Context::create();
+        let generator = CodeGenerator::new(&context, "literal-changes");
+        generator.generate_program(&program).unwrap();
+        generator.module.verify().unwrap();
+        assert_eq!(
+            generator
+                .module
+                .print_to_string()
+                .to_string()
+                .matches("call void @l400_sndpgmmsg")
+                .count(),
+            5
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("changes.clp");
+        let output = dir.path().join("changes.o");
+        fs::write(&input, source).unwrap();
+        Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).unwrap();
+        assert_eq!(&fs::read(output).unwrap()[..4], b"\x7fELF");
+    }
+
+    #[test]
+    fn literal_change_capacity_counts_utf8_bytes_before_ir() {
+        for literal in ["x".repeat(1023), "é".repeat(511) + "X"] {
+            let program = parse_file(&format!(
+                "PGM\nDCL VAR(&A) TYPE(*CHAR)\nCHGVAR VAR(&A) VALUE('{literal}')\nSNDPGMMSG &A\nENDPGM\n"
+            )).unwrap();
+            assert_eq!(closed_char::messages(&program).unwrap(), [literal.as_str()]);
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "change-byte-edge");
+            generator.generate_program(&program).unwrap();
+            generator.module.verify().unwrap();
+        }
+        for literal in ["x".repeat(1024), "é".repeat(512)] {
+            let program = parse_file(&format!(
+                "PGM\nDCL VAR(&A) TYPE(*CHAR) VALUE('first')\nSNDPGMMSG MSG(&A)\nCHGVAR VAR(&A) VAL('{literal}')\nENDPGM\n"
+            )).unwrap();
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "change-byte-overflow");
+            assert!(generator.generate_program(&program).is_err());
+            assert!(generator.module.get_first_function().is_none());
+            assert!(generator.module.get_first_global().is_none());
+        }
+    }
+
+    #[test]
+    fn literal_change_raw_ast_rejects_invalid_or_nonliteral_assignments() {
+        let var = Parameter::Named("VAR".into(), Value::Variable("A".into()));
+        let value = Parameter::Named("VALUE".into(), Value::StringLiteral("new".into()));
+        for parameters in [
+            vec![],
+            vec![value.clone()],
+            vec![var.clone(), var.clone(), value.clone()],
+            vec![var.clone(), value.clone(), value.clone()],
+            vec![
+                var.clone(),
+                value,
+                Parameter::Named("VAL".into(), Value::StringLiteral("other".into())),
+            ],
+            vec![
+                var.clone(),
+                Parameter::Named("VALUE".into(), Value::StringLiteral("a\0b".into())),
+            ],
+            vec![
+                var.clone(),
+                Parameter::Named("VALUE".into(), Value::Variable("A".into())),
+            ],
+            vec![
+                var.clone(),
+                Parameter::Named("VALUE".into(), Value::Identifier("TEXT".into())),
+            ],
+            vec![
+                var.clone(),
+                Parameter::Named("OTHER".into(), Value::StringLiteral("text".into())),
+            ],
+            vec![
+                var,
+                Parameter::Positional(Value::StringLiteral("text".into())),
+            ],
+            vec![Parameter::Named(
+                "VAR".into(),
+                Value::Variable("MISSING".into()),
+            )],
+            vec![Parameter::Named("VAR".into(), Value::Variable("".into()))],
+            vec![Parameter::Named(
+                "VAR".into(),
+                Value::Identifier("A".into()),
+            )],
+        ] {
+            let mut program = parse_file(
+                "PGM\nDCL VAR(&A) TYPE(*CHAR) VALUE('first')\nSNDPGMMSG MSG(&A)\nENDPGM\n",
+            )
+            .unwrap();
+            let command = Command {
+                name: "CHGVAR".into(),
+                parameters,
+            };
+            program.commands.insert(3, command.clone());
+            program.statements.insert(3, Statement::Command(command));
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "raw-change");
+            assert!(generator.generate_program(&program).is_err());
+            assert!(generator.module.get_first_function().is_none());
+            assert!(generator.module.get_first_global().is_none());
+        }
+    }
+
+    #[test]
+    fn literal_change_overflow_preserves_existing_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("change-too-long.clp");
+        let output = dir.path().join("keep.o");
+        fs::write(&input, format!("PGM\nDCL VAR(&A) TYPE(*CHAR) VALUE('first')\nSNDPGMMSG &A\nCHGVAR VAR(&A) VALUE('{}')\nENDPGM\n", "é".repeat(512))).unwrap();
+        fs::write(&output, b"preserve current object").unwrap();
+        assert!(Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).is_err());
+        assert_eq!(fs::read(output).unwrap(), b"preserve current object");
     }
 
     #[test]

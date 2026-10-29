@@ -1,5 +1,6 @@
 //! Preflight and constant propagation for the closed, straight-line LLVM profile.
-//! No inputs, mutation, copies, control flow or observable variable addresses.
+//! Only known literal initializers/assignments; no inputs, copies, control flow
+//! or observable variable addresses. This does not allocate runtime variables.
 use crate::{
     ast::{Command, Parameter, Program, Value},
     declarations::{self, Spec},
@@ -46,6 +47,35 @@ fn declaration(command: &Command) -> Result<(String, Option<&str>), String> {
         Some(name) if character => Ok((name, initializer)),
         _ => Err(unsupported(command)),
     }
+}
+
+fn assignment<'a>(command: &'a Command, values: &Values<'_>) -> Result<(String, &'a str), String> {
+    let mut name = None;
+    let mut literal = None;
+    for parameter in &command.parameters {
+        match parameter {
+            Parameter::Named(key, Value::Variable(value))
+                if key == "VAR" && name.is_none() && !value.is_empty() =>
+            {
+                let target = declarations::storage_name(value);
+                if !values.contains_key(&target) {
+                    return Err(unsupported(command));
+                }
+                name = Some(target);
+            }
+            Parameter::Named(key, Value::StringLiteral(text))
+                if (key == "VALUE" || key == "VAL")
+                    && literal.is_none()
+                    && !text.contains('\0')
+                    && text.len() < Spec::Legacy.capacity() =>
+            {
+                literal = Some(text.as_str());
+            }
+            _ => return Err(unsupported(command)),
+        }
+    }
+    name.map(|name| (name, literal.unwrap_or("")))
+        .ok_or_else(|| unsupported(command))
 }
 
 fn text<'a>(value: &'a Value, values: &Values<'a>) -> Option<&'a str> {
@@ -103,6 +133,10 @@ pub(super) fn messages(program: &Program) -> Result<Vec<&str>, String> {
                 if let Some(value) = initializer {
                     values.insert(name, value);
                 }
+            }
+            "CHGVAR" => {
+                let (name, value) = assignment(command, &values)?;
+                values.insert(name, value);
             }
             "SNDPGMMSG" => result.push(message(command, &values)?),
             _ => return Err(unsupported(command)),

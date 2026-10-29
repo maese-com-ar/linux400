@@ -16,6 +16,8 @@ parser.add_argument('--llvm-compiler', type=Path, required=True)
 parser.add_argument('--c-compiler', type=Path, required=True)
 parser.add_argument('--runtime-library', type=Path, required=True)
 parser.add_argument('--evidence', type=Path, required=True)
+parser.add_argument('--compact-native', action='store_true',
+                    help='Combine parity programs into one closed program to bound retained ELF storage')
 args = parser.parse_args()
 evidence = args.evidence.resolve()
 evidence.mkdir(mode=0o700, exist_ok=False)
@@ -33,6 +35,7 @@ for name in ['ORACLE_SSH_PRIVATE_KEY', 'L400_RUNTIME_SOCKET', 'L400_RUNTIME_FD',
     env.pop(name, None)
 env.update(L400_TOOLCHAIN_ARTIFACT_ONLY='1', L400_LIB_PATH=str(runtime_dir))
 results = []
+parity_programs = []
 
 
 def compile_case(label, compiler, source, success, extra=()):
@@ -67,7 +70,7 @@ def compile_case(label, compiler, source, success, extra=()):
 messages = ['FIRST', '', 'último \'texto\' con "comillas" y \\ruta', 'FIRST']
 
 
-def compare_messages(form, source, messages):
+def check_messages(form, source, messages):
     expected = ''.join('[L400 SNDPGMMSG] ' + message + '\n' for message in messages)
     for family, compiler in [('llvm', llvm), ('c', normal)]:
         label = family + '-' + form
@@ -77,6 +80,13 @@ def compare_messages(form, source, messages):
         assert record['observed_stdout'] == banner + expected, record
         record['existing_c_compiler_banner'] = banner
         record['observed_user_messages'] = record['observed_stdout'][len(banner):]
+
+
+def compare_messages(form, source, messages):
+    if args.compact_native:
+        parity_programs.append((source, messages))
+    else:
+        check_messages(form, source, messages)
 
 
 for form in ['literal', 'positional']:
@@ -95,6 +105,19 @@ compare_messages('closed-char', closed_source, ['', 'first', 'late', ''])
 edge = 'é' * 511 + 'X'
 edge_source = "PGM\nDCL VAR(&EDGE) TYPE(*CHAR) VALUE('" + edge + "')\nSNDPGMMSG MSG(&EDGE)\nDCL VAR(&SPACES) TYPE(*CHAR) VALUE(' A ')\nSNDPGMMSG &SPACES\nENDPGM\n"
 compare_messages('closed-char-edge', edge_source, [edge, ' A '])
+change_source = "PGM\nCHGVAR VAR(&CHANGED) VALUE('before')\nSNDPGMMSG MSG(&CHANGED)\nDCL VAR(&CHANGED) TYPE(*CHAR) VALUE('init')\nSNDPGMMSG &CHANGED\nCHGVAR VAL(' after ') VAR(&CHANGED)\nSNDPGMMSG MSG(&CHANGED)\nCHGVAR VAR(&CHANGED)\nSNDPGMMSG &CHANGED\nCHGVAR VAR(&CHANGED) VALUE('')\nSNDPGMMSG MSG(&CHANGED)\nENDPGM\n"
+compare_messages('literal-change', change_source, ['before', 'init', ' after ', '', ''])
+change_edge_source = "PGM\nDCL VAR(&CHGEDGE) TYPE(*CHAR) VALUE('first')\nCHGVAR VAR(&CHGEDGE) VALUE('" + edge + "')\nSNDPGMMSG &CHGEDGE\nENDPGM\n"
+compare_messages('literal-change-edge', change_edge_source, [edge])
+if args.compact_native:
+    combined_lines, combined_messages = ['PGM'], []
+    for source, expected in parity_programs:
+        lines = source.splitlines()
+        assert lines[0] == 'PGM' and lines[-1] == 'ENDPGM'
+        combined_lines.extend(lines[1:-1])
+        combined_messages.extend(expected)
+    combined_lines.append('ENDPGM')
+    check_messages('compact', '\n'.join(combined_lines) + '\n', combined_messages)
 empty = compile_case('llvm-empty', llvm, 'PGM\nENDPGM\n', True)
 assert empty['observed_stdout'] == ''
 for label, unsupported in [
@@ -112,7 +135,13 @@ for label, unsupported in [
     ('positional-dynamic', "SNDPGMMSG &TEXT"),
     ('positional-unquoted', "SNDPGMMSG TEXT"),
     ('nul', "SNDPGMMSG MSG('a\0b')"),
-    ('closed-char-change', "DCL VAR(&A) TYPE(*CHAR) VALUE('first')\nCHGVAR VAR(&A) VALUE('second')"),
+    ('change-copy', "DCL VAR(&A) TYPE(*CHAR) VALUE('first')\nCHGVAR VAR(&A) VALUE(&A)"),
+    ('change-expression', "DCL VAR(&A) TYPE(*CHAR)\nCHGVAR VAR(&A) VALUE(1 + 2)"),
+    ('change-unquoted', "DCL VAR(&A) TYPE(*CHAR)\nCHGVAR VAR(&A) VALUE(TEXT)"),
+    ('change-overflow', "DCL VAR(&A) TYPE(*CHAR) VALUE('first')\nCHGVAR VAR(&A) VALUE('" + 'é' * 512 + "')"),
+    ('change-both-aliases', "DCL VAR(&A) TYPE(*CHAR)\nCHGVAR VAR(&A) VALUE('first') VAL('other')"),
+    ('change-duplicate-value', "DCL VAR(&A) TYPE(*CHAR)\nCHGVAR VAR(&A) VALUE('first') VALUE('other')"),
+    ('change-unknown-target', "DCL VAR(&A) TYPE(*CHAR)\nCHGVAR VAR(&MISSING) VALUE('other')"),
     ('closed-char-copy', "DCL VAR(&A) TYPE(*CHAR) VALUE('first')\nDCL VAR(&B) TYPE(*CHAR) VALUE(&A)"),
     ('closed-char-bounds', "DCL VAR(&A) TYPE(*CHAR) LEN(4) VALUE('X')\nSNDPGMMSG MSG(&A)"),
     ('closed-char-numeric', "DCL VAR(&A) TYPE(*DEC) VALUE('1')\nSNDPGMMSG MSG(&A)"),
@@ -127,7 +156,9 @@ assert sha(runtime) == runtime_hash
 report = dict(result='PASS_REAL_RUNTIME_LITERAL_INFO_USER_MESSAGES_C_PARITY_WITH_EXISTING_C_BANNER',
               compiler_sources='Operator-supplied qualified compiler binaries, identified by SHA256',
               runtime_archive_sha256=sha(runtime), runtime_archive_bytes=runtime.stat().st_size,
-              positive_native_executions=9, negative_cli_cases=22, messages=messages,
+              positive_native_executions=sum('elf_exit' in case for case in results),
+              negative_cli_cases=sum('elf_exit' not in case for case in results),
+              compact_native=args.compact_native, parity_programs=6, messages=messages,
               catalog_publication=False, installed_CALL=False, cases=results)
 (evidence / 'literal-consumer.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
-print('PASS: real runtime, literal/closed-character C/LLVM user-message parity and byte boundaries; C banner checked separately; 22 unsupported cases rejected.')
+print('PASS: real runtime, literal/closed-character C/LLVM user-message parity and byte boundaries; C banner checked separately; 28 unsupported cases rejected.')
