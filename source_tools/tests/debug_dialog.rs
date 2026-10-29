@@ -346,3 +346,50 @@ fn caller_renders_actual_dialog_views_through_the_same_run_at_both_sizes() {
     assert_eq!(out, Outcome::Completed);
     assert_eq!(frames, 8);
 }
+
+#[test]
+fn setup_and_help_clip_to_the_buffer_after_a_viewport_resize() {
+    let help = vec!["Help text\u{1b} must stay inside the viewport".into()];
+    for is_help in [false, true] {
+        let whole = Rect::new(3, 4, 80, 24);
+        let mut buffer = Buffer::filled(whole, ratatui_core::buffer::Cell::new("#"));
+        let requested = Rect::new(60, 20, 80, 24);
+        let clipped = requested.intersection(whole);
+        let panel = if is_help {
+            Panel::Help(&help)
+        } else {
+            Panel::Format { notice: "notice" }
+        };
+        panel.render(requested, &mut buffer);
+        assert!(text(&buffer).contains("Local RPG"));
+        assert!(!text(&buffer).contains('\u{1b}'));
+        for y in whole.y..whole.bottom() {
+            for x in whole.x..whole.right() {
+                if !clipped.contains((x, y).into()) {
+                    assert_eq!(buffer[(x, y)].symbol(), "#");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn setup_and_help_ignore_disjoint_and_empty_viewports() {
+    let help = vec!["help".into()];
+    for requested in [Rect::new(500, 500, 80, 24), Rect::new(4, 5, 0, 0)] {
+        for is_help in [false, true] {
+            let mut buffer = Buffer::filled(
+                Rect::new(3, 4, 80, 24),
+                ratatui_core::buffer::Cell::new("#"),
+            );
+            let before = buffer.clone();
+            let panel = if is_help {
+                Panel::Help(&help)
+            } else {
+                Panel::Format { notice: "notice" }
+            };
+            panel.render(requested, &mut buffer);
+            assert_eq!(buffer, before);
+        }
+    }
+}

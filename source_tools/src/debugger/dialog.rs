@@ -186,6 +186,10 @@ pub fn run(
 }
 impl Widget for Panel<'_> {
     fn render(self, area: Rect, buffer: &mut Buffer) {
+        let area = area.intersection(buffer.area);
+        if area.is_empty() {
+            return;
+        }
         let (title, lines) = match self {
             Self::Debugger(view) => {
                 view.render(area, buffer);
