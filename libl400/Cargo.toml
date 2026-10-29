@@ -57,11 +57,11 @@ l400-format-file = { path = "../format_file", features=["program-config"] }
 l400-prtf = { path = "../prtf_compiler" }
 l400-sql-session = { path = "../sql_session" }
 l400-rpg-frontend = { path = "../rpg_frontend" }
-xattr = "1.6.1"
+xattr = "1.7.0"
 thiserror = "2.0.21"
 l400-ebpf-common = { path = "../l400-ebpf-common" }
 sled = "0.34.7"
-rustix = { version = "1.1.5", features = ["fs", "std"] }
+rustix = { version = "1.1.6", features = ["fs", "std"] }
 libc = "0.2.191"
 clap = { version = "4.6.7", features = ["derive"] }
 sha2 = "0.11.1"
@@ -76,7 +76,7 @@ tempfile = "3.27.0"
 
 [build-dependencies]
 l400-rpg-frontend = { path = "../rpg_frontend" }
-cc = "1.9.0"
+cc = "1.10.0"
 
 [dev-dependencies]
 tar = "0.4.46"
