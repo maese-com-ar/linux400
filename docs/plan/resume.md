@@ -1,3 +1,18 @@
+## READ recuperado en Cloud preparado; falta caché WIP — 29/10/2026
+
+Recuperación íntegra desde el adjunto fuente de Pages:49.282 bytes y SHA256
+verificados, base publicada737bbdc8 obtenida por fetch autorizado y árbol
+objetivo2eab43ba idéntico. Commit local4dad476 en worktree aislado; el checkout
+original y refs remotas se conservan. Rust1.99.1/rustfmt/Clippy están instalados.
+
+Formato y auditoría estática PASS; tests Rust bloqueados antes de compilar:
+frontend sin serde_json1.0.154 offline; caller sin psm en el índice local.
+Los530 tests basales corresponden al checkout anterior, no a esta WIP.
+La tarea de setup debe preparar los lockfiles publicados actuales; no se quitó
+offline, actualizó locks ni descargó dependencias en esta tarea.
+[Resultados, evidencia y continuación](cloud-keyed-read-validation-20261029.md).
+Sin publicación/deploy, Andrex, DELETE ni aceptación instalada.
+
 ## Runtime Cloud observado y regresiones READ ampliadas — 29/10/2026
 
 La herramienta soportada del runtime confirma observaciones actuales y política
