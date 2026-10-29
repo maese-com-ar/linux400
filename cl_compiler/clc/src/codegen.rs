@@ -2,6 +2,9 @@
 // Solo disponible con el feature `llvm-backend`.
 
 #[cfg(feature = "llvm-backend")]
+mod closed_char;
+
+#[cfg(feature = "llvm-backend")]
 use crate::ast::*;
 #[cfg(feature = "llvm-backend")]
 use inkwell::builder::Builder;
@@ -31,46 +34,6 @@ impl<'ctx> CodeGenerator<'ctx> {
         }
     }
 
-    /// Only the existing informational, literal C message ABI is lowered here.
-    /// Validate the entire program before creating any IR or touching an object.
-    fn literal_message(command: &Command) -> Result<Option<&str>, String> {
-        let unsupported = || {
-            format!(
-                "LLVM lowering is not implemented for this {} form; use the C backend",
-                command.name
-            )
-        };
-        if matches!(command.name.as_str(), "PGM" | "ENDPGM") && command.parameters.is_empty() {
-            return Ok(None);
-        }
-        if command.name != "SNDPGMMSG" {
-            return Err(unsupported());
-        }
-        if let [Parameter::Positional(Value::StringLiteral(text))] = command.parameters.as_slice()
-            && !text.contains('\0')
-        {
-            return Ok(Some(text));
-        }
-        let mut message = None;
-        let mut info_seen = false;
-        for parameter in &command.parameters {
-            match parameter {
-                Parameter::Named(name, Value::StringLiteral(text))
-                    if name == "MSG" && message.is_none() && !text.contains('\0') =>
-                {
-                    message = Some(text.as_str());
-                }
-                Parameter::Named(name, Value::Keyword(kind) | Value::StringLiteral(kind))
-                    if name == "MSGTYPE" && !info_seen && kind.eq_ignore_ascii_case("*INFO") =>
-                {
-                    info_seen = true;
-                }
-                _ => return Err(unsupported()),
-            }
-        }
-        message.map(Some).ok_or_else(unsupported)
-    }
-
     /// Generar código para el programa
     pub fn generate_program(&self, program: &Program) -> Result<(), String> {
         if !program.parameters.is_empty() {
@@ -78,23 +41,14 @@ impl<'ctx> CodeGenerator<'ctx> {
                 "LLVM lowering is not implemented for CL parameters; use the C backend".into(),
             );
         }
-        let messages = program
-            .commands
+        if program
+            .statements
             .iter()
-            .map(Self::literal_message)
-            .collect::<Result<Vec<_>, _>>()?;
-        for statement in &program.statements {
-            match statement {
-                Statement::Command(command) => {
-                    Self::literal_message(command)?;
-                }
-                _ => {
-                    return Err(
-                        "LLVM lowering is not implemented for CL statements; use the C backend"
-                            .into(),
-                    );
-                }
-            }
+            .any(|statement| !matches!(statement, Statement::Command(_)))
+        {
+            return Err(
+                "LLVM lowering is not implemented for CL statements; use the C backend".into(),
+            );
         }
         if program.statements.len() != program.commands.len()
             || !program.statements.iter().zip(&program.commands).all(
@@ -103,6 +57,10 @@ impl<'ctx> CodeGenerator<'ctx> {
         {
             return Err("LLVM lowering is not implemented for inconsistent command/statement views; use the C backend".into());
         }
+        // Resolve only the closed profile completely before creating any IR.
+        // In this subset text values are known and variable addresses cannot
+        // escape, so emitting their constants preserves the C observations.
+        let messages = closed_char::messages(program)?;
 
         let i32_type = self.context.i32_type();
         let main_type = i32_type.fn_type(&[], false);
@@ -111,7 +69,6 @@ impl<'ctx> CodeGenerator<'ctx> {
         let basic_block = self.context.append_basic_block(main_fn, "entry");
         self.builder.position_at_end(basic_block);
 
-        let messages = messages.into_iter().flatten().collect::<Vec<_>>();
         if !messages.is_empty() {
             let pointer = self.context.ptr_type(inkwell::AddressSpace::default());
             let signature = self.context.void_type().fn_type(&[pointer.into()], false);
@@ -328,6 +285,133 @@ mod tests {
         fs::write(&source, "PGM\nSNDPGMMSG 'native literal'\nENDPGM\n").unwrap();
         Compiler::compile(source.to_str().unwrap(), object.to_str().unwrap()).unwrap();
         assert_eq!(&fs::read(object).unwrap()[..4], b"\x7fELF");
+    }
+
+    #[test]
+    fn closed_char_defaults_and_initializers_follow_lexical_source_order() {
+        let source = "PGM\nSNDPGMMSG MSG(&LATER)\nDCL VAR(&A) TYPE(*CHAR) VALUE('first')\nSNDPGMMSG MSG(&A)\nDCL VAR(&LATER) TYPE(*CHAR) VALUE('late')\nSNDPGMMSG &LATER\nDCL VAR(&EMPTY) TYPE(*CHAR)\nSNDPGMMSG MSG(&EMPTY)\nENDPGM\n";
+        let program = parse_file(source).unwrap();
+        let context = Context::create();
+        let generator = CodeGenerator::new(&context, "closed-char");
+        generator.generate_program(&program).unwrap();
+        generator.module.verify().unwrap();
+        let ir = generator.module.print_to_string().to_string();
+        assert_eq!(ir.matches("call void @l400_sndpgmmsg").count(), 4, "{ir}");
+        assert!(ir.contains("first\\00") && ir.contains("late\\00"), "{ir}");
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("closed.clp");
+        let output = dir.path().join("closed.o");
+        fs::write(&input, source).unwrap();
+        Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).unwrap();
+        assert_eq!(&fs::read(output).unwrap()[..4], b"\x7fELF");
+    }
+
+    #[test]
+    fn closed_char_capacity_is_the_existing_legacy_utf8_byte_capacity() {
+        for literal in ["x".repeat(1023), "é".repeat(511) + "X"] {
+            assert_eq!(literal.len(), 1023);
+            let program = parse_file(&format!(
+                "PGM\nDCL VAR(&TEXT) TYPE(*CHAR) VALUE('{literal}')\nSNDPGMMSG MSG(&TEXT)\nENDPGM\n"
+            ))
+            .unwrap();
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "capacity");
+            generator.generate_program(&program).unwrap();
+            generator.module.verify().unwrap();
+        }
+        for literal in ["x".repeat(1024), "é".repeat(512)] {
+            let program = parse_file(&format!(
+                "PGM\nSNDPGMMSG MSG('before')\nDCL VAR(&TEXT) TYPE(*CHAR) VALUE('{literal}')\nENDPGM\n"
+            )).unwrap();
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "capacity-failure");
+            assert!(generator.generate_program(&program).is_err());
+            assert!(generator.module.get_first_function().is_none());
+            assert!(generator.module.get_first_global().is_none());
+        }
+    }
+
+    #[test]
+    fn closed_char_does_not_admit_typed_bounds_copies_mutations_or_control() {
+        for unsupported in [
+            "DCL VAR(&B) TYPE(*CHAR) LEN(4)",
+            "DCL VAR(&B) TYPE(*DEC)",
+            "DCL VAR(&B) TYPE(*INT)",
+            "DCL VAR(&B) TYPE(*LGL)",
+            "DCL VAR(&B)",
+            "DCL VAR(&B) TYPE(*CHAR) VALUE(&A)",
+            "CHGVAR VAR(&A) VALUE('second')",
+            "IF COND(1 *EQ 1) THEN(SNDPGMMSG MSG(&A))",
+        ] {
+            let program = parse_file(&format!(
+                "PGM\nDCL VAR(&A) TYPE(*CHAR) VALUE('first')\nSNDPGMMSG MSG(&A)\n{unsupported}\nENDPGM\n"
+            )).unwrap();
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "unsupported-char");
+            assert!(
+                generator.generate_program(&program).is_err(),
+                "{unsupported}"
+            );
+            assert!(generator.module.get_first_function().is_none());
+            assert!(generator.module.get_first_global().is_none());
+        }
+    }
+
+    #[test]
+    fn closed_char_rejection_preserves_an_existing_output_object() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("too-long.clp");
+        let output = dir.path().join("keep.o");
+        fs::write(
+            &input,
+            format!(
+                "PGM\nDCL VAR(&TEXT) TYPE(*CHAR) VALUE('{}')\nENDPGM\n",
+                "x".repeat(1024)
+            ),
+        )
+        .unwrap();
+        fs::write(&output, b"preserve current object").unwrap();
+        assert!(Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).is_err());
+        assert_eq!(fs::read(output).unwrap(), b"preserve current object");
+    }
+
+    #[test]
+    fn closed_char_raw_ast_cannot_bypass_declaration_preflight() {
+        let var = Parameter::Named("VAR".into(), Value::Variable("A".into()));
+        let kind = Parameter::Named("TYPE".into(), Value::Keyword("*CHAR".into()));
+        let value = Parameter::Named("VALUE".into(), Value::StringLiteral("first".into()));
+        for parameters in [
+            vec![var.clone()],
+            vec![var.clone(), kind.clone(), kind.clone()],
+            vec![var.clone(), kind.clone(), value.clone(), value],
+            vec![
+                var.clone(),
+                kind.clone(),
+                Parameter::Named("VALUE".into(), Value::StringLiteral("a\0b".into())),
+            ],
+            vec![
+                var.clone(),
+                kind.clone(),
+                Parameter::Named("VALUE".into(), Value::Variable("A".into())),
+            ],
+            vec![
+                var,
+                kind,
+                Parameter::Named("LEN".into(), Value::Identifier("4".into())),
+            ],
+        ] {
+            let mut program = parse_file(
+                "PGM\nDCL VAR(&A) TYPE(*CHAR) VALUE('first')\nSNDPGMMSG MSG(&A)\nENDPGM\n",
+            )
+            .unwrap();
+            program.commands[1].parameters = parameters;
+            program.statements[1] = Statement::Command(program.commands[1].clone());
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "raw-declaration");
+            assert!(generator.generate_program(&program).is_err());
+            assert!(generator.module.get_first_function().is_none());
+            assert!(generator.module.get_first_global().is_none());
+        }
     }
 
     #[test]

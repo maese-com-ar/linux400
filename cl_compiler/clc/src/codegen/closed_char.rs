@@ -1,0 +1,112 @@
+//! Preflight and constant propagation for the closed, straight-line LLVM profile.
+//! No inputs, mutation, copies, control flow or observable variable addresses.
+use crate::{
+    ast::{Command, Parameter, Program, Value},
+    declarations::{self, Spec},
+};
+use std::collections::BTreeMap;
+
+type Values<'a> = BTreeMap<String, &'a str>;
+
+fn unsupported(command: &Command) -> String {
+    format!(
+        "LLVM lowering is not implemented for this {} form; use the C backend",
+        command.name
+    )
+}
+
+fn declaration(command: &Command) -> Result<(String, Option<&str>), String> {
+    let mut name = None;
+    let mut character = false;
+    let mut initializer = None;
+    for parameter in &command.parameters {
+        match parameter {
+            Parameter::Named(key, Value::Variable(value))
+                if key == "VAR" && name.is_none() && !value.is_empty() =>
+            {
+                name = Some(declarations::storage_name(value));
+            }
+            Parameter::Named(key, Value::Keyword(kind))
+                if key == "TYPE" && !character && kind == "*CHAR" =>
+            {
+                character = true;
+            }
+            Parameter::Named(key, Value::StringLiteral(text))
+                if key == "VALUE"
+                    && initializer.is_none()
+                    && !text.contains('\0')
+                    && text.len() < Spec::Legacy.capacity() =>
+            {
+                initializer = Some(text.as_str());
+            }
+            _ => return Err(unsupported(command)),
+        }
+    }
+    match name {
+        Some(name) if character => Ok((name, initializer)),
+        _ => Err(unsupported(command)),
+    }
+}
+
+fn text<'a>(value: &'a Value, values: &Values<'a>) -> Option<&'a str> {
+    match value {
+        Value::StringLiteral(text) if !text.contains('\0') => Some(text),
+        Value::Variable(name) => values.get(&declarations::storage_name(name)).copied(),
+        _ => None,
+    }
+}
+
+fn message<'a>(command: &'a Command, values: &Values<'a>) -> Result<&'a str, String> {
+    if let [Parameter::Positional(value)] = command.parameters.as_slice() {
+        return text(value, values).ok_or_else(|| unsupported(command));
+    }
+    let mut message = None;
+    let mut info_seen = false;
+    for parameter in &command.parameters {
+        match parameter {
+            Parameter::Named(name, value) if name == "MSG" && message.is_none() => {
+                message = Some(text(value, values).ok_or_else(|| unsupported(command))?);
+            }
+            Parameter::Named(name, Value::Keyword(kind) | Value::StringLiteral(kind))
+                if name == "MSGTYPE" && !info_seen && kind.eq_ignore_ascii_case("*INFO") =>
+            {
+                info_seen = true;
+            }
+            _ => return Err(unsupported(command)),
+        }
+    }
+    message.ok_or_else(|| unsupported(command))
+}
+
+pub(super) fn messages(program: &Program) -> Result<Vec<&str>, String> {
+    declarations::validate(&program.commands, &program.parameters).map_err(|(_, error)| {
+        format!("LLVM lowering is not implemented for invalid CL declarations: {error}")
+    })?;
+    let declarations = program
+        .commands
+        .iter()
+        .filter(|command| command.name == "DCL")
+        .map(declaration)
+        .collect::<Result<Vec<_>, _>>()?;
+    // C allocates all local text buffers empty on entry; DCL initializes at its
+    // lexical position. Forward references therefore observe empty text.
+    let mut values: Values<'_> = declarations
+        .iter()
+        .map(|(name, _)| (name.clone(), ""))
+        .collect();
+    let mut result = Vec::new();
+    for command in &program.commands {
+        match command.name.as_str() {
+            "PGM" | "ENDPGM" if command.parameters.is_empty() => {}
+            "DCL" => {
+                let (name, initializer) = declaration(command)?;
+                if let Some(value) = initializer {
+                    values.insert(name, value);
+                }
+            }
+            "SNDPGMMSG" => result.push(message(command, &values)?),
+            _ => return Err(unsupported(command)),
+        }
+    }
+    Ok(result)
+}
