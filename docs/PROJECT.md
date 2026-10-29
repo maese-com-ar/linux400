@@ -1,3 +1,13 @@
+## Capacidad recuperada y LLVM posicional — 29/10/2026
+
+[Perfil literal nombrado/posicional LLVM22](plan/llvm-positional-capacity-20261029.md)
+calificado con104 pruebas Rust,5 ELF y15 rechazos; Cargo Clippy all-targets PASS.
+C predeterminado y las funcionalidades restantes mantienen sus límites.
+Se recuperó capacidad quitando sólo15 outputs inventariados y se sincronizó el
+original con el trabajo publicado, preservando pruebas y backups. Un bloque
+LLVM/dev supervisado mantuvo la reserva2GiB; no se autoriza otra poda ni un
+build nuevo sin presupuesto. El preliminar y la aceptación global siguen abiertos.
+
 ## LLVM informativo acotado — 29/10/2026
 
 [Primer lowering LLVM de mensajes literales](plan/llvm-literal-info-20261029.md):

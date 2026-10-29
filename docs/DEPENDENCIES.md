@@ -1,3 +1,10 @@
+## LLVM22: literal posicional, mismo perfil/dependencias — 29/10/2026
+
+fc26667 extiende sólo la forma de literal posicional existente en C; SDK22.1.8,
+ABI221/Inkwell0.11 y13 locks permanecen.104 pruebas CL/LLVM y consumidor real
+PASS, Cargo Clippy all-targets estricto PASS. No adaptación23 ni lowering completo.
+[Calificación con presupuesto medido](plan/llvm-positional-capacity-20261029.md).
+
 ## LLVM22: avance funcional acotado posterior — 29/10/2026
 
 Se implementa/califica MSG literal informativo con el SDK22.1.8 existente,

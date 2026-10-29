@@ -1,3 +1,27 @@
+## Capacidad recuperada y LLVM literal posicional — 29/10/2026
+
+fc26667 implementa el único literal posicional SNDPGMMSG que C ya soporta;
+no admite mezcla, múltiples valores, variables o texto sin comillas. Guards,
+ABI22, backend C y13 locks conservados. TDD8 PASS/2 FAIL→10 PASS; suite CL/LLVM104
+actual PASS (94 C/frontend +10 LLVM).5 ELF privados y15 rechazos CLI PASS.
+Cargo Clippy all-targets -D warnings y formato PASS. No nueva suite global/CI PASS.
+[Contrato, pruebas y recursos](llvm-positional-capacity-20261029.md) ·
+[Recibo](llvm-positional-capacity-20261029.json).
+
+Sólo15 outputs retirados:6.801.240.064 bytes físicos, df disponible6.641.741.824.
+Fuentes/58 ejecutables y archives/11 bundles preservados al terminar la limpieza.
+Original sincronizado fast-forward a1438701, con stash/patch previo conservado;
+evidencia temporal importante y bundle ya persistidos. Nuevos commits parten
+de ese checkout original Cloud, sin depender de /tmp para recuperar código/plan.
+
+Una sesión LLVM/dev inició con6.528.348.160 bytes y reserva2GiB; supervisor con
+parada anticipada a3GiB y medición0,1s. Pico muestreado457.392.128 bytes, mínimo
+6.070.956.032; ninguna parada de capacidad. Sesión cerrada:antes de otro bloque
+revalidar presupuesto, sin nueva limpieza implícita. PR17 draft, sin cuerpo,
+ramas permanentes, merge/deploy o controles modificados.
+
+Los checkpoints siguientes son históricos:
+
 ## LLVM22: mensajes literales calificados; capacidad agotada — 29/10/2026
 
 5e233df implementa MSG literal y *INFO opcional mediante la ABI real existente;

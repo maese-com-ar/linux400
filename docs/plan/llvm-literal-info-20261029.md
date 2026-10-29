@@ -1,5 +1,9 @@
 # LLVM22: primer lowering de mensajes literales — 29/10/2026
 
+Checkpoint histórico5e233df. El incremento posterior
+[fc26667 y recuperación de capacidad](llvm-positional-capacity-20261029.md)
+califica también un literal posicional, preservando el resto de los rechazos.
+
 `5e233dfa41b0847eeca0f427af5f690c58018b9d` agrega lowering real de
 `SNDPGMMSG MSG('literal')` y su variante con `MSGTYPE(*INFO)` literal opcional.
 Se conserva LLVM22.1.8/llvm-sys221 e Inkwell0.11; C sigue predeterminado.
