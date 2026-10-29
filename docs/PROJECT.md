@@ -1,3 +1,11 @@
+## LLVM22: composición lógica entera conocida — 29/10/2026
+
+[*NOT/*AND/*OR cerrados](plan/llvm-known-logical-20261029.md) con preflight de ambos
+operandos y scopes C existentes:157 Rust,47 ejecuciones nativas,92 rechazos;
+Clippy/formato PASS. No variables/*LGL/inputs/status dinámicos o aceptación global.
+Imagen PG exacta retirada con aprobación; pico del bloque253MB dentro512MiB y
+final~5,44GiB. Retención/index18 y recuperación Git incremental, sin otra poda/bundle.
+
 ## PostgreSQL/SQL: calificación actual acotada — 29/10/2026
 
 [67 Rust SQL y14 controles separados de motor](plan/pg-sql-revalidation-20261029.md)

@@ -1,5 +1,10 @@
 # Capacidad, lógica conocida y contratos PG/PF — 29/10/2026
 
+Actualización posterior: [lógica conocida implementada/calificada](llvm-known-logical-20261029.md).
+La propuesta de imagen recibió aprobación específica y se ejecutó:1.601.187.840B
+físicos recuperados.157 Rust/47 ejecuciones nativas/92 rechazos actuales PASS;
+final del bloque~5,44GiB. El inventario/diseño siguiente conserva su estado previo.
+
 Continuación de `a9f3f166e36534034512e801d2ff2e481f4e8604`. No nueva limpieza,
 compilación Cargo/C, ELF nativo, suite Rust/PG repetida o CI. El guard de
 compilación4,5GiB y reserva2GiB/stop3GiB siguen intactos.

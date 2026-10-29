@@ -1,3 +1,17 @@
+## LLVM22: predicados lógicos enteros conocidos — 29/10/2026
+
+`fe72aec`: *NOT/*AND/*OR sobre relaciones literales conocidas; ambos operandos
+prevalidados, parser32/256 y CPF/MONMSG/RETURN conservados. [Contrato/recursos](llvm-known-logical-20261029.md)
+· [Recibo](llvm-known-logical-20261029.json). No *LGL/variables/inputs/status dinámicos.
+157 Rust (seis nuevos),47 ejecuciones nativas,92 rechazos y23 replays C PASS;
+Clippy estricto/formato PASS. Sin suite global/SQL repetida o CI nueva.
+
+Imagen PG exacta retirada con aprobación específica:1.601.187.840B recuperados.
+Bloque supervisado512MiB: pico252.764.160B, final5.841.670.144B (~5,44GiB),
+superior al mínimo final5GiB. Guard anterior/reservas intactos, sin otra poda.
+Índice17 usado y18 preparado evita volver a retener B01/G01.22 bundles preservados;
+recuperación Git incremental sin otra copia. Preliminar sigue parcial, PR17 draft.
+
 ## Capacidad reconciliada y lógica conocida en diseño — 29/10/2026
 
 [Inventario, propuesta y continuación](capacity-logical-continuation-20261029.md).

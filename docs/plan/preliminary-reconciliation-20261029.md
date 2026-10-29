@@ -1,5 +1,10 @@
 # Plan preliminar reconciliado — 29/10/2026
 
+Actualización posterior: [composición lógica entera conocida](llvm-known-logical-20261029.md).
+157 Rust y47 ejecuciones nativas/92 rechazos PASS; ambos operandos prevalidados,
+sin variables/estado dinámico o aceptación global. Retirada de imagen PG exacta
+aprobada/ejecutada; bloque512MiB termina~5,44GiB, sin otra poda o bundle.
+
 Actualización posterior: [PostgreSQL/SQL real acotado](pg-sql-revalidation-20261029.md).
 67 Rust SQL y14 controles separados del motor PASS; no reatribuir runtime/G06
 histórico ni aceptación instalada. Libre~4,13GiB <guard compilación4,5GiB; no

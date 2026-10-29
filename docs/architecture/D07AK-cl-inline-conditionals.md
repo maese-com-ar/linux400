@@ -31,7 +31,9 @@ scheduler16, C ABI/protocolo, policy2.6, formatos, lockfile o límites CALL.
 Actualización29/10: [LLVM22 califica IF inline entero cerrado y THEN simple](../plan/llvm-closed-if-20261029.md); [handlers IF cerrados](../plan/llvm-handler-if-20261029.md) también calificados;
 [anidación inline cerrada](../plan/llvm-nested-if-20261029.md) calificada después;
 [IF de bloque/ELSE conocidos](../plan/llvm-block-else-20261029.md) calificados
-posteriormente con alcance de MONMSG y RETURN según C. Predicados/estado dinámicos
+posteriormente con alcance de MONMSG y RETURN según C; [composición lógica de
+enteros conocidos](../plan/llvm-known-logical-20261029.md) calificada después.
+Predicados/estado dinámicos
 siguen excluidos de LLVM. No se incorporan SELECT/DOFOR/GOTO/etiquetas o ABI de valor.
 
 ## Evidencia

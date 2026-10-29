@@ -1,3 +1,10 @@
+## LLVM22: composición lógica cerrada, dependencias intactas — 29/10/2026
+
+[Predicados enteros conocidos *NOT/*AND/*OR](plan/llvm-known-logical-20261029.md):
+157 Rust,47 ejecuciones nativas/92 rechazos y Clippy estricto PASS. Misma cache/
+perfil/SDK, sin rebuild de dependencia.13 locks/22 bundles/6 deps/401 nodos
+preservados. No cierra LLVM23/otros tipos/inputs/status dinámicos o gates globales.
+
 ## LLVM22: anidación cerrada, sin rebuild — 29/10/2026
 
 61ad233 conserva Rust1.99.1/SDK22.1.8/perfil LLVM/dev y13 locks. Seis dependencias,
