@@ -163,7 +163,7 @@ mod tests {
         for commands in [
             "SNDPGMMSG MSG('not dropped') MSGTYPE(*ESCAPE)",
             "CALL PGM(QGPL/NEVER)",
-            "DCL VAR(&TEXT) TYPE(*CHAR)\nCHGVAR VAR(&TEXT) VALUE(&TEXT)",
+            "DCL VAR(&TEXT) TYPE(*CHAR)\nCHGVAR VAR(&TEXT) VALUE(1 + 2)",
             "IF COND(1 *EQ 1) THEN(SNDPGMMSG MSG('not dropped'))",
             "DOWHILE COND(1 *EQ 0)\nSNDPGMMSG MSG('not dropped')\nENDDO",
         ] {
@@ -332,15 +332,15 @@ mod tests {
     }
 
     #[test]
-    fn closed_char_does_not_admit_typed_bounds_copies_or_control() {
+    fn closed_char_does_not_admit_typed_bounds_expressions_or_control() {
         for unsupported in [
             "DCL VAR(&B) TYPE(*CHAR) LEN(4)",
             "DCL VAR(&B) TYPE(*DEC)",
             "DCL VAR(&B) TYPE(*INT)",
             "DCL VAR(&B) TYPE(*LGL)",
             "DCL VAR(&B)",
-            "DCL VAR(&B) TYPE(*CHAR) VALUE(&A)",
-            "CHGVAR VAR(&A) VALUE(&A)",
+            "DCL VAR(&B) TYPE(*CHAR) VALUE(1 + 2)",
+            "CHGVAR VAR(&A) VALUE(1 + 2)",
             "IF COND(1 *EQ 1) THEN(SNDPGMMSG MSG(&A))",
         ] {
             let program = parse_file(&format!(
@@ -392,7 +392,7 @@ mod tests {
             vec![
                 var.clone(),
                 kind.clone(),
-                Parameter::Named("VALUE".into(), Value::Variable("A".into())),
+                Parameter::Named("VALUE".into(), Value::Variable("MISSING".into())),
             ],
             vec![
                 var,
@@ -468,7 +468,7 @@ mod tests {
     }
 
     #[test]
-    fn literal_change_raw_ast_rejects_invalid_or_nonliteral_assignments() {
+    fn known_change_raw_ast_rejects_invalid_or_unknown_assignments() {
         let var = Parameter::Named("VAR".into(), Value::Variable("A".into()));
         let value = Parameter::Named("VALUE".into(), Value::StringLiteral("new".into()));
         for parameters in [
@@ -487,7 +487,7 @@ mod tests {
             ],
             vec![
                 var.clone(),
-                Parameter::Named("VALUE".into(), Value::Variable("A".into())),
+                Parameter::Named("VALUE".into(), Value::Variable("MISSING".into())),
             ],
             vec![
                 var.clone(),
@@ -538,6 +538,39 @@ mod tests {
         fs::write(&output, b"preserve current object").unwrap();
         assert!(Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).is_err());
         assert_eq!(fs::read(output).unwrap(), b"preserve current object");
+    }
+
+    #[test]
+    fn known_char_copies_capture_values_in_lexical_order() {
+        let source = "PGM\nDCL VAR(&COPY) TYPE(*CHAR) VALUE(&A)\nSNDPGMMSG &COPY\nDCL VAR(&A) TYPE(*CHAR) VALUE('first')\nCHGVAR VAR(&COPY) VAL(&A)\nCHGVAR VAR(&A) VALUE('second')\nSNDPGMMSG MSG(&COPY)\nDCL VAR(&SNAP) TYPE(*CHAR) VALUE(&A)\nSNDPGMMSG &SNAP\nCHGVAR VAR(&COPY) VALUE(&COPY)\nSNDPGMMSG &COPY\nCHGVAR VAR(&A) VALUE(&LATER)\nSNDPGMMSG &A\nDCL VAR(&LATER) TYPE(*CHAR) VALUE('last')\nSNDPGMMSG &LATER\nENDPGM\n";
+        let program = parse_file(source).unwrap();
+        assert_eq!(
+            closed_char::messages(&program).unwrap(),
+            ["", "first", "second", "first", "", "last"]
+        );
+        let context = Context::create();
+        let generator = CodeGenerator::new(&context, "known-copies");
+        generator.generate_program(&program).unwrap();
+        generator.module.verify().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("copies.clp");
+        let output = dir.path().join("copies.o");
+        fs::write(&input, source).unwrap();
+        Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).unwrap();
+        assert_eq!(&fs::read(output).unwrap()[..4], b"\x7fELF");
+    }
+
+    #[test]
+    fn known_char_self_copy_and_uninitialized_declaration_preserve_current_value() {
+        let program = parse_file("PGM\nDCL VAR(&SELF) TYPE(*CHAR) VALUE(&SELF)\nSNDPGMMSG &SELF\nCHGVAR VAR(&KEEP) VALUE('held')\nDCL VAR(&KEEP) TYPE(*CHAR)\nSNDPGMMSG &KEEP\nCHGVAR VAR(&SELF) VALUE(&KEEP)\nCHGVAR VAR(&KEEP)\nSNDPGMMSG &SELF\nSNDPGMMSG &KEEP\nENDPGM\n").unwrap();
+        assert_eq!(
+            closed_char::messages(&program).unwrap(),
+            ["", "held", "held", ""]
+        );
+        let context = Context::create();
+        let generator = CodeGenerator::new(&context, "self-copy");
+        generator.generate_program(&program).unwrap();
+        generator.module.verify().unwrap();
     }
 
     #[test]

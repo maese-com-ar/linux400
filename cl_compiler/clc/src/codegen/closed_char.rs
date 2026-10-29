@@ -1,5 +1,5 @@
 //! Preflight and constant propagation for the closed, straight-line LLVM profile.
-//! Only known literal initializers/assignments; no inputs, copies, control flow
+//! Only known text initializers/assignments/copies; no inputs or control flow
 //! or observable variable addresses. This does not allocate runtime variables.
 use crate::{
     ast::{Command, Parameter, Program, Value},
@@ -16,7 +16,7 @@ fn unsupported(command: &Command) -> String {
     )
 }
 
-fn declaration(command: &Command) -> Result<(String, Option<&str>), String> {
+fn declaration(command: &Command) -> Result<(String, Option<&Value>), String> {
     let mut name = None;
     let mut character = false;
     let mut initializer = None;
@@ -32,13 +32,10 @@ fn declaration(command: &Command) -> Result<(String, Option<&str>), String> {
             {
                 character = true;
             }
-            Parameter::Named(key, Value::StringLiteral(text))
-                if key == "VALUE"
-                    && initializer.is_none()
-                    && !text.contains('\0')
-                    && text.len() < Spec::Legacy.capacity() =>
+            Parameter::Named(key, value @ (Value::StringLiteral(_) | Value::Variable(_)))
+                if key == "VALUE" && initializer.is_none() =>
             {
-                initializer = Some(text.as_str());
+                initializer = Some(value);
             }
             _ => return Err(unsupported(command)),
         }
@@ -49,7 +46,7 @@ fn declaration(command: &Command) -> Result<(String, Option<&str>), String> {
     }
 }
 
-fn assignment<'a>(command: &'a Command, values: &Values<'_>) -> Result<(String, &'a str), String> {
+fn assignment<'a>(command: &'a Command, values: &Values<'a>) -> Result<(String, &'a str), String> {
     let mut name = None;
     let mut literal = None;
     for parameter in &command.parameters {
@@ -63,13 +60,14 @@ fn assignment<'a>(command: &'a Command, values: &Values<'_>) -> Result<(String, 
                 }
                 name = Some(target);
             }
-            Parameter::Named(key, Value::StringLiteral(text))
-                if (key == "VALUE" || key == "VAL")
-                    && literal.is_none()
-                    && !text.contains('\0')
-                    && text.len() < Spec::Legacy.capacity() =>
+            Parameter::Named(key, value)
+                if (key == "VALUE" || key == "VAL") && literal.is_none() =>
             {
-                literal = Some(text.as_str());
+                literal = Some(
+                    text(value, values)
+                        .filter(|text| text.len() < Spec::Legacy.capacity())
+                        .ok_or_else(|| unsupported(command))?,
+                );
             }
             _ => return Err(unsupported(command)),
         }
@@ -131,6 +129,9 @@ pub(super) fn messages(program: &Program) -> Result<Vec<&str>, String> {
             "DCL" => {
                 let (name, initializer) = declaration(command)?;
                 if let Some(value) = initializer {
+                    let value = text(value, &values)
+                        .filter(|text| text.len() < Spec::Legacy.capacity())
+                        .ok_or_else(|| unsupported(command))?;
                     values.insert(name, value);
                 }
             }
