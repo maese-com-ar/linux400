@@ -1,3 +1,21 @@
+## READ publicado y continuación TDD de cursores RPG — 29/10/2026
+
+Push fast-forward verificado de737bbdc8 a fd818ef en la WIP existente;
+PR17 OPEN/draft→develop, ramas permanentes conservadas.0 statuses/check-runs/runs
+de PR para ese SHA; no CI PASS ni dispatch. Los447 tests validan ese incremento,
+no el plan completo.
+
+Después, tres regresiones nuevas fallaron y pasaron al corregir únicamente el
+fixture RPG: posición por claves/RRN, independiente de current/lock, sin saltos
+tras borrar o repeticiones tras insertar antes de la posición.16 tests relacionados,
+formato y Clippy estricto core PASS. Una selección más amplia conserva28 PASS y
+un test nativo sin preparar (L400_NATIVE_BUILD_DIR ausente); no se oculta como PASS.
+
+Las nuevas lecturas primarias IBM i7.6 también dieron403 y no se repitieron.
+DELETE COBOL sigue rechazado. [TDD, publicaciones y próximos bloques reales](cloud-next-blocks-20261029.md)
+separan los requisitos de lenguaje/Db2/DDS/batch/operación de sus evidencias y
+exclusiones. Sin merge, aceptación instalada, Andrex ni deploy.
+
 ## READ recuperado y validado offline en Cloud — 29/10/2026
 
 La autorización posterior permitió completar aquí la caché oficial sin cambiar

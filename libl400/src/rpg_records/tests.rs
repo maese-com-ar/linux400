@@ -11,10 +11,17 @@ use l400_sql_session::Transaction;
 use std::sync::{Arc, Mutex};
 type Key = (String, String, i32);
 #[derive(Clone)]
+enum Position {
+    Start,
+    Bound(Vec<Option<String>>),
+    At(Vec<Option<String>>, i32),
+    Exhausted,
+}
+#[derive(Clone)]
 struct Cursor {
     member: String,
     update: bool,
-    next: usize,
+    position: Position,
     current: Option<(Key, u64)>,
     reverse: bool,
 }
@@ -407,7 +414,7 @@ fn command(s: &mut Memory, raw: &str) -> Result<CommandOutput, Fault> {
             Cursor {
                 member: member.into(),
                 update,
-                next: 0,
+                position: Position::Start,
                 current: None,
                 reverse: file == "VIEW",
             },
@@ -434,7 +441,7 @@ fn command(s: &mut Memory, raw: &str) -> Result<CommandOutput, Fault> {
             s.key_requests.push(keys.clone());
             let ordered = ordered_rows(s, &c);
             let n = ordered.partition_point(|k| compare_search(s, k, &keys, c.reverse).is_lt());
-            c.next = n;
+            c.position = Position::Bound(keys.clone());
             c.current = None;
             let found = n < ordered.len();
             let equal = ordered
@@ -476,17 +483,29 @@ fn command(s: &mut Memory, raw: &str) -> Result<CommandOutput, Fault> {
             let at = if op == "CHAIN" {
                 rows.iter().position(matches)
             } else {
-                rows.get(c.next)
+                let next = match &c.position {
+                    Position::Start => 0,
+                    Position::Bound(keys) => {
+                        rows.partition_point(|k| compare_search(s, k, keys, c.reverse).is_lt())
+                    }
+                    Position::At(keys, rrn) => rows.partition_point(|k| {
+                        compare_search(s, k, keys, c.reverse)
+                            .then_with(|| k.2.cmp(rrn))
+                            .is_le()
+                    }),
+                    Position::Exhausted => rows.len(),
+                };
+                rows.get(next)
                     .filter(|k| op != "READE" || matches(k))
-                    .map(|_| c.next)
+                    .map(|_| next)
             };
             let Some(at) = at else {
                 c.current = None;
-                c.next = usize::MAX;
+                c.position = Position::Exhausted;
                 return Ok(output(if op == "CHAIN" { "23" } else { "10" }));
             };
             let key = rows[at].clone();
-            c.next = at + 1;
+            c.position = Position::At(row_keys(s, &key), key.2);
             c.current = Some((key.clone(), s.generation));
             if c.update {
                 s.locks.insert(key.clone());
@@ -881,6 +900,150 @@ fn malformed_open_is_not_retried_or_recovered_by_another_session() {
     let n = data.lock().unwrap().trace.len();
     assert!(r.open(&p.files()[0], target("STORE")).is_err());
     assert_eq!(data.lock().unwrap().trace.len(), n);
+}
+
+#[test]
+fn cursor_position_survives_sequential_deletes_without_skipping_and_rollback_is_explicit() {
+    let usage = "*input:*update:*delete";
+    let delete = program("read Orders Row;delete Orders;", usage);
+    let read = program("read Orders Row;Found=%eof(Orders);", usage);
+    let (mut s, data) = session();
+    let before = {
+        let mut m = data.lock().unwrap();
+        m.rows.insert(("M1".into(), "A".into(), 3), "3.75".into());
+        m.committed = m.rows.clone();
+        m.rows.clone()
+    };
+    s.transaction(Transaction::Begin).unwrap();
+    let mut port = CallerRecords::new(&mut s);
+    port.open(&delete.files()[0], target("STORE")).unwrap();
+    let mut frame = delete.host_frame(&BTreeMap::new()).unwrap();
+    for expected in ["1", "2", "3"] {
+        delete
+            .execute(
+                &mut frame,
+                &mut port,
+                l400_rpg_frontend::ExecutionLimits::default(),
+            )
+            .unwrap();
+        assert_eq!(frame.text("Row.ID").unwrap(), expected);
+    }
+    read.execute(
+        &mut frame,
+        &mut port,
+        l400_rpg_frontend::ExecutionLimits::default(),
+    )
+    .unwrap();
+    assert_eq!(frame.text("Found").unwrap(), "*ON");
+    {
+        let m = data.lock().unwrap();
+        assert!(m.rows.keys().all(|k| k.0 == "M2"));
+        assert_eq!(m.rows[&("M2".into(), "A".into(), 1)], "71.25");
+        assert_eq!(m.locks.len(), 3);
+        assert!(!m.trace.iter().any(|op| op == "Commit" || op == "Rollback"));
+    }
+    port.session().transaction(Transaction::Rollback).unwrap();
+    port.close("ORDERS").unwrap();
+    let m = data.lock().unwrap();
+    assert_eq!(m.rows, before);
+    assert!(m.locks.is_empty());
+    assert_eq!(m.trace.iter().filter(|op| *op == "Begin").count(), 1);
+    assert_eq!(m.trace.iter().filter(|op| *op == "Rollback").count(), 1);
+    assert_eq!(
+        m.trace.iter().filter(|op| *op == "RCD:DELETE:RPG1").count(),
+        3
+    );
+    assert!(!m.trace.iter().any(|op| op.contains("CHAIN")));
+}
+
+#[test]
+fn cursor_position_does_not_repeat_a_read_after_an_insertion_before_it() {
+    let usage = "*input:*update:*output";
+    let read = program("read Orders Row;", usage);
+    let write = program(
+        "Row.DEPT='A';Row.ID=0;Row.AMOUNT=0.25;write Orders Row;",
+        usage,
+    );
+    let (mut s, data) = session();
+    s.transaction(Transaction::Begin).unwrap();
+    let mut port = CallerRecords::new(&mut s);
+    port.open(&read.files()[0], target("STORE")).unwrap();
+    let mut frame = read.host_frame(&BTreeMap::new()).unwrap();
+    read.execute(
+        &mut frame,
+        &mut port,
+        l400_rpg_frontend::ExecutionLimits::default(),
+    )
+    .unwrap();
+    assert_eq!(frame.text("Row.ID").unwrap(), "1");
+    write
+        .execute(
+            &mut frame,
+            &mut port,
+            l400_rpg_frontend::ExecutionLimits::default(),
+        )
+        .unwrap();
+    read.execute(
+        &mut frame,
+        &mut port,
+        l400_rpg_frontend::ExecutionLimits::default(),
+    )
+    .unwrap();
+    assert_eq!(frame.text("Row.ID").unwrap(), "2");
+    assert!(
+        data.lock()
+            .unwrap()
+            .rows
+            .contains_key(&("M1".into(), "A".into(), 0))
+    );
+    port.session().transaction(Transaction::Rollback).unwrap();
+    port.close("ORDERS").unwrap();
+    assert!(
+        !data
+            .lock()
+            .unwrap()
+            .rows
+            .contains_key(&("M1".into(), "A".into(), 0))
+    );
+}
+
+#[test]
+fn cursor_position_keeps_lf_order_after_a_synthetic_external_deletion() {
+    let read = program("read Orders Row;", "*input");
+    let (mut s, data) = session();
+    data.lock()
+        .unwrap()
+        .rows
+        .insert(("M1".into(), "A".into(), 3), "3.75".into());
+    let mut port = CallerRecords::new(&mut s);
+    port.open(&read.files()[0], target("VIEW")).unwrap();
+    let mut frame = read.host_frame(&BTreeMap::new()).unwrap();
+    read.execute(
+        &mut frame,
+        &mut port,
+        l400_rpg_frontend::ExecutionLimits::default(),
+    )
+    .unwrap();
+    assert_eq!(frame.text("Row.ID").unwrap(), "3");
+    // Explicit synthetic store mutation; no LF mutation permission or real engine.
+    data.lock()
+        .unwrap()
+        .rows
+        .remove(&("M1".into(), "A".into(), 3));
+    for expected in ["2", "1"] {
+        read.execute(
+            &mut frame,
+            &mut port,
+            l400_rpg_frontend::ExecutionLimits::default(),
+        )
+        .unwrap();
+        assert_eq!(frame.text("Row.ID").unwrap(), expected);
+    }
+    port.close("ORDERS").unwrap();
+    let m = data.lock().unwrap();
+    assert!(m.locks.is_empty());
+    assert!(!m.trace.iter().any(|op| op.contains("DELETE")));
+    assert_eq!(m.rows[&("M2".into(), "A".into(), 1)], "71.25");
 }
 
 #[test]
