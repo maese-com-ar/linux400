@@ -1,3 +1,17 @@
+## Runtime actual: tres enlaces privados y plan readonly — 29/10/2026
+
+[Alcance y límites](runtime-current-entry-20261029.md) · [Recibo](runtime-current-entry-20261029.json).
+Entradas reales runtime/bootstrap/cliente contra biblioteca/grafo Rust calificados;
+562 fuentes/hashes conservados. Help0/0 y uso cliente2 esperado; plan readonly10
+comandos/cuatro bibliotecas sin autorización/activación. No servicio/PG iniciado.
+Cargo normal se detuvo al pedir variante RPG; no se atribuye ese build como PASS.
+La alternativa rustc sólo compila los entrypoints con --extern exactos existentes.
+
+Neto63,8MB, final~5,38GiB, dentro256MiB/final≥5GiB y guard original intacto.
+No copia ELF/SDK/bundle o credenciales nuevas. Integración PG/PF/CALL requiere
+fixture conforme a SCRAM y presupuesto para imagen ausente; no se inicia con
+la prohibición actual de crear contraseña sintética ni se rebaja autenticación.
+
 ## LLVM22: predicados lógicos enteros conocidos — 29/10/2026
 
 `fe72aec`: *NOT/*AND/*OR sobre relaciones literales conocidas; ambos operandos
