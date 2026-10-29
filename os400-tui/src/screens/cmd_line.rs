@@ -1408,7 +1408,7 @@ mod tests {
 
         cmd.prompt_fields[0].value = "QGPL/HELLO".to_string();
         assert!(cmd.finish_prompt());
-        assert_eq!(cmd.command, "CALL PGM(QGPL/HELLO)");
+        assert_eq!(cmd.command, "CALL PGM(QGPL/HELLO) DSPMODE(*NONE)");
     }
 
     #[test]

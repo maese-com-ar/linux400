@@ -1,4 +1,21 @@
-## READ recuperado en Cloud preparado; falta caché WIP — 29/10/2026
+## READ recuperado y validado offline en Cloud — 29/10/2026
+
+La autorización posterior permitió completar aquí la caché oficial sin cambiar
+locks ni controles:11 paquetes frontend/296 workspace con SHA256 verificado,
+y ambos fetch offline completos PASS. El runner sobre el código recuperado
+terminó FOCUSED_CHECKS_OK:14 tests frontend/14 caller, formato, auditor estático
+y Clippy estricto lib/tests de ambos paquetes PASS. No cambió producción READ.
+
+Regresiones ampliadas:48 frontend completos,13 registros RPG,21 SQL embebido
+y351 TUI PASS;447 tests distintos contando los14 caller y sin duplicar el
+filtro frontend. TUI utilizó la escalación temporal autorizada para sockets.
+Se corrigió sólo una expectativa F4 obsoleta que omitía el default DSPMODE(*NONE)
+ya presente en el catálogo de la base; el fallo inicial conserva su evidencia.
+Clippy estricto de TUI lib/tests también PASS.
+[Validación, límites y continuación](cloud-keyed-read-validation-20261029.md).
+Sin publicación, deploy, Andrex, DELETE o aceptación instalada.
+
+## Primer intento READ: caché WIP incompleta, resuelto después — 29/10/2026
 
 Recuperación íntegra desde el adjunto fuente de Pages:49.282 bytes y SHA256
 verificados, base publicada737bbdc8 obtenida por fetch autorizado y árbol
