@@ -1,3 +1,18 @@
+## Confirmación ENDJOB: estado revalidado antes del control — 29/10/2026
+
+Brecha UX/jobs del contrato existente: la identidad ya se reconsultaba, pero
+faltaba repetir can_end después del refresh. Ahora opción4/F10 cancelan la
+tanda sin controles cuando el estado actualizado no admite finalizar. Los
+cambios todavía elegibles mantienen el número durable y un solo envío.
+Sin nuevos comandos, estados o permisos del backend.
+
+TDD: cuatro focales PASS y una regresión de estado FAIL antes del cambio;
+cinco focales y354 TUI completos PASS después. Tres tests nuevos incluyen
+ambos modos, identidad cambiada, siete estados no elegibles y transición válida.
+Formato/Clippy estricto TUI PASS. [Contrato y recibo](../architecture/job-end-confirmation-20261029.md)
+separan protocolo sintético de controles/aceptación reales.
+DELETE sigue deshabilitado; sin nuevas lecturas403/502 ni merge/deploy.
+
 ## Perfil RPG nativo preparado y selección completa PASS — 29/10/2026
 
 Se resolvió el bloqueo L400_NATIVE_BUILD_DIR con un directorio privado y

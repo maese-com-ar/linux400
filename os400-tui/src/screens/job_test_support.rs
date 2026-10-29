@@ -2,7 +2,7 @@
 use crate::SessionContext;
 use l400::scheduler::JobState;
 use l400::service::{PROTOCOL_VERSION, Request, Response, ResultTable, read_frame, write_frame};
-use std::os::unix::net::UnixListener;
+use std::os::unix::net::{UnixListener, UnixStream};
 
 pub(super) fn job(number: u64, state: JobState, pid: Option<u32>) -> l400::service::JobView {
     l400::service::JobView {
@@ -90,6 +90,52 @@ pub(super) fn server_with_optional_response(
     SessionContext,
     std::thread::JoinHandle<Vec<Request>>,
 ) {
+    connected_server(move |stream| {
+        let mut requests = vec![];
+        for response in responses {
+            requests.push(read_frame(stream).unwrap());
+            let Some(response) = response else {
+                break;
+            };
+            write_frame(stream, &response).unwrap();
+        }
+        requests
+    })
+}
+
+/// Record every request until the screen drops its connection, including an
+/// unexpected control after a refreshed view. Time and request count are bounded.
+pub(super) fn server_until_disconnect(
+    mut respond: impl FnMut(&Request) -> Response + Send + 'static,
+) -> (
+    tempfile::TempDir,
+    SessionContext,
+    std::thread::JoinHandle<Vec<Request>>,
+) {
+    connected_server(move |stream| {
+        let mut requests = vec![];
+        loop {
+            let request = match read_frame(stream) {
+                Ok(request) => request,
+                Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                Err(error) => panic!("Job view protocol failed: {error}"),
+            };
+            assert!(requests.len() < 16, "Unexpected repeated job requests");
+            let response = respond(&request);
+            requests.push(request);
+            write_frame(stream, &response).unwrap();
+        }
+        requests
+    })
+}
+
+fn connected_server(
+    handler: impl FnOnce(&mut UnixStream) -> Vec<Request> + Send + 'static,
+) -> (
+    tempfile::TempDir,
+    SessionContext,
+    std::thread::JoinHandle<Vec<Request>>,
+) {
     let root = tempfile::tempdir().unwrap();
     let socket = root.path().join("runtime.sock");
     let listener = UnixListener::bind(&socket).unwrap();
@@ -112,15 +158,7 @@ pub(super) fn server_with_optional_response(
         stream
             .set_read_timeout(Some(std::time::Duration::from_secs(3)))
             .unwrap();
-        let mut requests = vec![];
-        for response in responses {
-            requests.push(read_frame(&mut stream).unwrap());
-            let Some(response) = response else {
-                break;
-            };
-            write_frame(&mut stream, &response).unwrap();
-        }
-        requests
+        handler(&mut stream)
     });
     (root, SessionContext::with_runtime(700100, socket), worker)
 }

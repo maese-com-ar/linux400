@@ -476,6 +476,19 @@ impl WorkManagement {
         let Some(action) = self.pending_action.take() else {
             return;
         };
+        let refusal = match self.selected_job() {
+            Some(job) if job.can_end() => None,
+            Some(job) => Some(format!(
+                "Job {} cannot be ended in state {}. Remaining options cancelled.",
+                job.name, job.status
+            )),
+            None => Some("No job selected; remaining options cancelled.".to_string()),
+        };
+        if let Some(message) = refusal {
+            self.queued.clear();
+            self.detail = Some(message);
+            return;
+        }
         let pid = match action {
             PendingJobAction::EndControlled(pid) | PendingJobAction::EndImmediate(pid) => pid,
         };
@@ -1129,6 +1142,153 @@ mod tests {
                 .all(|request| request.command == "WRKUSRJOB")
         );
     }
+    #[test]
+    fn end_confirmation_revalidates_identity_for_controlled_and_immediate_requests() {
+        use super::super::job_test_support::{job, rows, server_until_disconnect, status};
+        use l400::scheduler::JobState;
+        for immediate in [false, true] {
+            let original = job(77, JobState::Queued, None);
+            let mut replacement = original.clone();
+            replacement.uid = 2002;
+            let mut queries = 0;
+            let (_root, session, worker) = server_until_disconnect(move |request| {
+                if request.command == "WRKUSRJOB" {
+                    queries += 1;
+                    rows(std::slice::from_ref(if queries == 1 {
+                        &original
+                    } else {
+                        &replacement
+                    }))
+                } else {
+                    status("CPF0000", "fixture control acknowledged")
+                }
+            });
+            let mut screen = WorkManagement::with_session(session);
+            if immediate {
+                screen.handle_key(KeyEvent::from(KeyCode::F(10)));
+            } else {
+                option(&mut screen, 0, '4');
+                screen.handle_key(KeyEvent::from(KeyCode::Enter));
+            }
+            assert!(screen.pending_action.is_some());
+            screen.handle_key(KeyEvent::from(KeyCode::Enter));
+            let detail = screen.detail.clone();
+            let pending = screen.pending_action.is_some();
+            drop(screen);
+            let requests = worker.join().unwrap();
+            assert_eq!(requests.len(), 2, "immediate={immediate}: {requests:?}");
+            assert!(
+                requests
+                    .iter()
+                    .all(|request| request.command == "WRKUSRJOB")
+            );
+            assert!(!pending);
+            assert!(detail.unwrap().contains("changed or disappeared"));
+        }
+    }
+
+    #[test]
+    fn end_confirmation_rejects_newly_ineligible_state_and_cancels_later_options() {
+        use super::super::job_test_support::{job, rows, server_until_disconnect, status};
+        use l400::scheduler::JobState;
+        for immediate in [false, true] {
+            for state in [
+                JobState::Starting,
+                JobState::Ending,
+                JobState::Ended,
+                JobState::Completed,
+                JobState::Failed,
+                JobState::Cancelled,
+                JobState::Interrupted,
+            ] {
+                let original = job(77, JobState::Queued, None);
+                let changed = job(77, state, Some(1234));
+                let next = job(78, JobState::Queued, None);
+                let mut queries = 0;
+                let (_root, session, worker) = server_until_disconnect(move |request| {
+                    if request.command == "WRKUSRJOB" {
+                        queries += 1;
+                        rows(&[
+                            if queries == 1 {
+                                original.clone()
+                            } else {
+                                changed.clone()
+                            },
+                            next.clone(),
+                        ])
+                    } else {
+                        status("CPF0000", "fixture control acknowledged")
+                    }
+                });
+                let mut screen = WorkManagement::with_session(session);
+                if immediate {
+                    screen.handle_key(KeyEvent::from(KeyCode::F(10)));
+                } else {
+                    option(&mut screen, 0, '4');
+                    option(&mut screen, 1, '3');
+                    screen.handle_key(KeyEvent::from(KeyCode::Enter));
+                }
+                screen.handle_key(KeyEvent::from(KeyCode::Enter));
+                let detail = screen.detail.clone();
+                let stopped = screen.pending_action.is_none() && screen.queued.is_empty();
+                drop(screen);
+                let requests = worker.join().unwrap();
+                assert_eq!(requests.len(), 2, "{state:?}: {requests:?}");
+                assert!(
+                    requests
+                        .iter()
+                        .all(|request| request.command == "WRKUSRJOB")
+                );
+                assert!(stopped);
+                assert!(detail.unwrap().contains("cannot be ended"));
+            }
+        }
+    }
+
+    #[test]
+    fn end_confirmation_accepts_eligible_state_change_and_sends_once_by_number() {
+        use super::super::job_test_support::{job, rows, server_until_disconnect, status};
+        use l400::scheduler::JobState;
+        for (immediate, expected_option) in [(false, "*CNTRLD"), (true, "*IMMED")] {
+            let original = job(77, JobState::Queued, None);
+            let running = job(77, JobState::RunningHeld, Some(1234));
+            let mut queries = 0;
+            let (_root, session, worker) = server_until_disconnect(move |request| {
+                if request.command == "WRKUSRJOB" {
+                    queries += 1;
+                    rows(std::slice::from_ref(if queries == 1 {
+                        &original
+                    } else {
+                        &running
+                    }))
+                } else {
+                    status("CPF0000", "End requested")
+                }
+            });
+            let mut screen = WorkManagement::with_session(session);
+            if immediate {
+                screen.handle_key(KeyEvent::from(KeyCode::F(10)));
+            } else {
+                option(&mut screen, 0, '4');
+                screen.handle_key(KeyEvent::from(KeyCode::Enter));
+            }
+            screen.handle_key(KeyEvent::from(KeyCode::Enter));
+            let observed = screen.jobs[0].durable.as_ref().unwrap().state;
+            drop(screen);
+            let requests = worker.join().unwrap();
+            assert_eq!(requests.len(), 4, "immediate={immediate}: {requests:?}");
+            assert_eq!(requests[0].command, "WRKUSRJOB");
+            assert_eq!(requests[1].command, "WRKUSRJOB");
+            assert_eq!(requests[2].command, "ENDJOB");
+            assert_eq!(
+                requests[2].arguments,
+                ["JOB(77)", &format!("OPTION({expected_option})")]
+            );
+            assert_eq!(requests[3].command, "WRKUSRJOB");
+            assert_eq!(observed, JobState::RunningHeld);
+        }
+    }
+
     #[test]
     fn authenticated_subsystem_filter_cycles_actual_names_and_all() {
         use super::super::job_test_support::{job, rows, server};
