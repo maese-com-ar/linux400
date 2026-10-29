@@ -1,5 +1,17 @@
 # Plan preliminar reconciliado — 29/10/2026
 
+Actualización posterior: [PostgreSQL/SQL real acotado](pg-sql-revalidation-20261029.md).
+67 Rust SQL y14 controles separados del motor PASS; no reatribuir runtime/G06
+histórico ni aceptación instalada. Libre~4,13GiB <guard compilación4,5GiB; no
+poda adicional. Guard existente, reservas y gates conservados.
+
+Actualización posterior: [IF de bloque/ELSE conocido](llvm-block-else-20261029.md).
+151 Rust,17 Python y consumidor actual43 ejecuciones/79 rechazos PASS. CPF y
+RETURN conservados, ramas no seleccionadas prevalidadas. Retención de nuevas
+copias idénticas evita acumulación; sólo50 ELF históricos específicamente
+aprobados retirados. Inputs/status dinámicos y aceptación global siguen abiertos.
+PostgreSQL permanece activo; no inferir el alcance actual de Db2 de notas antiguas.
+
 Actualización posterior: [anidación IF inline cerrada](llvm-nested-if-20261029.md).
 144 Rust y consumidor actual PASS, profundidad parser32 conservada. Bloques/ELSE,
 inputs/status dinámicos y aceptación global siguen abiertos; próxima compilación

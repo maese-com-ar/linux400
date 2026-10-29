@@ -1,3 +1,37 @@
+## PostgreSQL/SQL actual:67 Rust y14 controles de motor — 29/10/2026
+
+[Revalidación y límites](pg-sql-revalidation-20261029.md) · [Recibo](pg-sql-revalidation-20261029.json).
+65 contratos/FFI SQL más dos tests live libpq17.11→PostgreSQL18.6 PASS; por
+separado14 controles D04 de motor/crash PASS. Dos fixtures nuevos retirados,
+imagen oficial fijada conservada; sin nuevas credenciales o poda histórica.
+Stop inicial de capacidad y create asíncrono reconciliados por identidad antes
+de reanudar. No acredita integración runtime/G06, checks históricos o CI nueva.
+
+Final4.434.092.032B (~4,13GiB), inferior al guard de compilación4,5GiB. No nueva
+compilación/poda: siguiente LLVM lógica conocida requiere presupuesto/capacidad;
+G06 requiere runtime actual calificado. Guards compilación intactos. PostgreSQL
+activo; Db2 no se convierte en bloqueo actual por notas históricas contradictorias.
+
+## LLVM22: IF de bloque/ELSE cerrado y recuperación de capacidad — 29/10/2026
+
+`85b111c` admite THEN(DO)/ELSE conocidos según D07AK/C, selección de secuencias,
+CPF/MONMSG internos/compuesto/programa y RETURN del PGM. Preflight completo de
+ambas ramas;32 niveles estructurados, sin alterar parser/límite inline.
+[Contrato y recursos](llvm-block-else-20261029.md) · [Recibo](llvm-block-else-20261029.json).
+
+151 Rust PASS (94 C/frontend +57 LLVM; siete nuevas),17 Python,43 ejecuciones
+nativas,79 rechazos y21 replays C. Clippy estricto/formato PASS. No CI nueva,
+suite global o aceptación del preliminar. Inputs/status dinámicos siguen fuera.
+
+Limpieza exacta de50 ELF aprobados:2.826.465.280 bytes físicos recuperados;
+copias idénticas, fuentes,13 locks,21 bundles, seis deps y401 nodos conservados.
+Nuevo driver compila/ejecuta y retira sólo duplicados recién generados por hash,
+sin hardlinks:21 copias de trabajo evitadas, no poda histórica adicional.
+Supervisor cerrado: pico542.228.480B incluyendo SQL local sobre el mismo volumen,
+final6.035.759.104B; reserva2GiB/stop3GiB/techo1,5GiB intactos.
+PG/SQL tiene calificación separada publicada en este cierre; Db2 no se convierte en bloqueo
+actual por inferencia de notas antiguas. PR17 draft, sin cuerpo/merge/deploy.
+
 ## LLVM22: IF inline anidado cerrado; próxima compilación limitada por capacidad — 29/10/2026
 
 61ad233 admite anidación de enteros conocidos en THEN/EXEC según D07AK/C, con

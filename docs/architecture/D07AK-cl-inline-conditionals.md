@@ -30,8 +30,9 @@ bytes/xattrs previos, aun en ramas que no se seleccionarían. Sin cambios de CMD
 scheduler16, C ABI/protocolo, policy2.6, formatos, lockfile o límites CALL.
 Actualización29/10: [LLVM22 califica IF inline entero cerrado y THEN simple](../plan/llvm-closed-if-20261029.md); [handlers IF cerrados](../plan/llvm-handler-if-20261029.md) también calificados;
 [anidación inline cerrada](../plan/llvm-nested-if-20261029.md) calificada después;
-bloques y predicados/estado dinámicos siguen excluidos de LLVM.
-No se incorporan ELSE nuevo, SELECT/DOFOR/GOTO/etiquetas o ABI de valor.
+[IF de bloque/ELSE conocidos](../plan/llvm-block-else-20261029.md) calificados
+posteriormente con alcance de MONMSG y RETURN según C. Predicados/estado dinámicos
+siguen excluidos de LLVM. No se incorporan SELECT/DOFOR/GOTO/etiquetas o ABI de valor.
 
 ## Evidencia
 

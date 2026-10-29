@@ -1,3 +1,20 @@
+## PostgreSQL/SQL: calificación actual acotada — 29/10/2026
+
+[67 Rust SQL y14 controles separados de motor](plan/pg-sql-revalidation-20261029.md)
+PASS, con libpq17.11 real y PostgreSQL18.6 en fixtures nuevos descartables.
+Parámetros/NULL/SQLSTATE/cursor/transacciones y primitivas de motor/crash;
+no nueva aceptación integral runtime/G06, powerloss o CI. PostgreSQL sigue activo.
+Compilación siguiente detenida por guard4,5GiB: libre final~4,13GiB, sin otra poda.
+
+## LLVM22: IF de bloque/ELSE conocido — 29/10/2026
+
+[THEN(DO)/ELSE cerrado y monitores según C](plan/llvm-block-else-20261029.md):
+151 Rust,17 Python,43 ejecuciones nativas y79 rechazos CLI; Clippy/formato PASS.
+Preflight de ambas ramas, alcance de CPF/MONMSG y RETURN del PGM preservados.
+Retención por identidad tras compilar/ejecutar cada LLVM nuevo evita duplicados
+de trabajo; limpieza histórica limitada a los50 ELF específicamente aprobados.
+Inputs/status dinámicos, LLVM general y aceptación del preliminar siguen abiertos.
+
 ## LLVM22: IF entero inline anidado — 29/10/2026
 
 [Anidación cerrada en THEN y MONMSG](plan/llvm-nested-if-20261029.md) según C:
