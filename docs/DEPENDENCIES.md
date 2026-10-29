@@ -1,3 +1,10 @@
+## LLVM22: anidación cerrada, sin rebuild — 29/10/2026
+
+61ad233 conserva Rust1.99.1/SDK22.1.8/perfil LLVM/dev y13 locks. Seis dependencias,
+C/runtime/guards y401 nodos build/tests/Clippy por hash intactos;144 Rust y consumidor
+privado PASS. Excepción LLVM23 pendiente. Próxima compilación bloqueada por presupuesto
+de capacidad, sin bajar reserva ni podar. [Calificación](plan/llvm-nested-if-20261029.md).
+
 ## LLVM22: IF en MONMSG, misma cache — 29/10/2026
 
 da99c0c conserva Rust1.99.1/SDK22.1.8/perfil LLVM/dev y13 locks. Seis dependencias,

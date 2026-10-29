@@ -1,5 +1,10 @@
 # Plan preliminar reconciliado — 29/10/2026
 
+Actualización posterior: [anidación IF inline cerrada](llvm-nested-if-20261029.md).
+144 Rust y consumidor actual PASS, profundidad parser32 conservada. Bloques/ELSE,
+inputs/status dinámicos y aceptación global siguen abiertos; próxima compilación
+no iniciada por capacidad con guards vigentes. No nueva poda.
+
 Actualización posterior: [MONMSG con IF conocido](llvm-handler-if-20261029.md).
 139 Rust y consumidor privado actuales PASS; anidación, bloques, inputs/status
 dinámicos y aceptación completa siguen abiertos. Sin nueva poda o rebuild.

@@ -1,3 +1,21 @@
+## LLVM22: IF inline anidado cerrado; próxima compilación limitada por capacidad — 29/10/2026
+
+61ad233 admite anidación de enteros conocidos en THEN/EXEC según D07AK/C, con
+límite parser32 intacto, valores léxicos, CPF/RETURN y preflight de todo descendiente.
+Rechaza IF raíz como Command sin vista estructurada. [Contrato y diseño siguiente](llvm-nested-if-20261029.md)
+· [Recibo](llvm-nested-if-20261029.json).
+
+144 Rust actuales PASS (94 C/frontend +50 LLVM; cinco nuevas), ocho Python,
+39 ejecuciones nativas,71 rechazos y19 replays C. Clippy estricto/formato PASS;
+no nueva suite global/CI PASS. Pico1.320.538.112 bytes; final supervisor3.691.921.408.
+Sin poda/rebuild:13 locks,20 bundles previos, C/runtime/guards y401 nodos conservados.
+
+Próxima sesión no iniciada: libre~3,44GiB <mínimo inicial4,5GiB; regresión/calificación
+estimada1,599GB superaría el margen hasta stop3GiB y proyecta libre menor que
+reserva2GiB. No bajar guard ni limpiar sin aprobación específica. Diseño de IF de
+bloque/ELSE y TDD sólo escrito, sin implementación/PASS. Inputs/status dinámicos,
+LLVM23/Db2/durable17 y preliminar completo siguen abiertos. PR17 draft, sin merge/deploy.
+
 ## LLVM22: MONMSG con IF cerrado — 29/10/2026
 
 da99c0c admite EXEC(IF entero conocido THEN simple) según D07AK/C: primer monitor,

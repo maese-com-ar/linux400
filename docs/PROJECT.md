@@ -1,3 +1,12 @@
+## LLVM22: IF entero inline anidado — 29/10/2026
+
+[Anidación cerrada en THEN y MONMSG](plan/llvm-nested-if-20261029.md) según C:
+144 Rust, ocho Python,39 ejecuciones nativas y71 rechazos CLI, Clippy estricto PASS.
+Conserva límite parser32, CPF, RETURN y validación de código falso/no alcanzado.
+Bloques/ELSE/inputs/status dinámicos siguen excluidos. Sin poda/rebuild; capacidad
+para la siguiente regresión insuficiente con guards vigentes, diseño sólo escrito.
+El preliminar y aceptación global permanecen abiertos.
+
 ## LLVM22: handlers MONMSG condicionales cerrados — 29/10/2026
 
 [EXEC(IF entero conocido THEN simple)](plan/llvm-handler-if-20261029.md) según C:
