@@ -114,7 +114,12 @@ fn probe_xattrs(root: &Path) -> bool {
     };
     xattr::set(file.path(), "user.l400_probe", b"1").is_ok()
 }
-fn persist_status(runtime: &LoaderRuntime, phase: &str, error: Option<&str>) -> Result<()> {
+fn persist_status(
+    runtime: &LoaderRuntime,
+    catalog_root: &Path,
+    phase: &str,
+    error: Option<&str>,
+) -> Result<()> {
     let mut status = runtime.status(phase, error);
     status.bind_current_process()?;
     status.btf_available = Some(aya::Btf::from_sys_fs().is_ok());
@@ -122,7 +127,7 @@ fn persist_status(runtime: &LoaderRuntime, phase: &str, error: Option<&str>) -> 
         .ok()
         .and_then(|s| s.split_whitespace().nth(2).map(str::to_owned));
     status.cgroups_v2 = Some(Path::new("/sys/fs/cgroup/cgroup.controllers").exists());
-    status.xattrs_supported = Some(probe_xattrs(Path::new("/l400")));
+    status.xattrs_supported = Some(probe_xattrs(catalog_root));
     write_loader_status(&status).context("No se pudo persistir loader-status")
 }
 fn lock_instance(root: &Path) -> Result<fs::File> {
@@ -289,12 +294,12 @@ async fn main() -> Result<()> {
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
     let bootstrap = LoaderRuntime::inactive(args.mode);
-    persist_status(&bootstrap, "starting", None)?;
+    persist_status(&bootstrap, &args.catalog_root, "starting", None)?;
     let (mut runtime, error) = match attach(args.mode, args.service_uid, &args.catalog_root) {
         Ok(runtime) => (runtime, None),
         Err(err) => {
             let detail = format!("{err:#}");
-            persist_status(&bootstrap, "failed", Some(&detail))?;
+            persist_status(&bootstrap, &args.catalog_root, "failed", Some(&detail))?;
             if matches!(args.mode, LoaderMode::Full) {
                 return Err(err);
             }
@@ -316,9 +321,14 @@ async fn main() -> Result<()> {
     } else {
         "fallback"
     };
-    if let Err(err) = persist_status(&runtime, phase, error.as_deref()) {
+    if let Err(err) = persist_status(&runtime, &args.catalog_root, phase, error.as_deref()) {
         runtime.stop();
-        let _ = persist_status(&runtime, "failed", Some(&format!("{err:#}")));
+        let _ = persist_status(
+            &runtime,
+            &args.catalog_root,
+            "failed",
+            Some(&format!("{err:#}")),
+        );
         return Err(err);
     }
     if !args.once {
@@ -336,7 +346,7 @@ async fn main() -> Result<()> {
         warn!("Estadísticas no disponibles: {err:#}");
     }
     runtime.stop();
-    persist_status(&runtime, "stopped", error.as_deref())
+    persist_status(&runtime, &args.catalog_root, "stopped", error.as_deref())
 }
 #[cfg(test)]
 mod tests {

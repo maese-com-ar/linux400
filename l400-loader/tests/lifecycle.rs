@@ -79,3 +79,41 @@ fn status_is_read_only_and_rejects_unwitnessed_active_report() {
     );
     assert_eq!(fs::read_to_string(&path).unwrap(), stale);
 }
+
+#[test]
+fn fallback_reports_xattrs_for_the_selected_catalog_and_preserves_its_files() {
+    let root = tempfile::tempdir().unwrap();
+    let catalog = root.path().join("catalog");
+    fs::create_dir(&catalog).unwrap();
+    let existing = catalog.join(".xattr_test");
+    fs::write(&existing, b"keep").unwrap();
+    xattr::set(&existing, "user.l400_test", b"original").unwrap();
+    let run_dir = root.path().join("run");
+    let output = loader(&run_dir)
+        .args(["--mode", "dev", "--once", "--catalog-root"])
+        .arg(&catalog)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let status = fs::read_to_string(run_dir.join("loader-status")).unwrap();
+    assert!(status.contains("xattrs_supported=1\n"), "{status}");
+    assert!(status.contains("protection_active=0\n"), "{status}");
+    assert_eq!(fs::read(&existing).unwrap(), b"keep");
+    assert_eq!(
+        xattr::get(&existing, "user.l400_test").unwrap().unwrap(),
+        b"original"
+    );
+    assert_eq!(fs::read_dir(&catalog).unwrap().count(), 1);
+
+    let missing = root.path().join("missing-catalog");
+    let missing_run = root.path().join("missing-run");
+    let output = loader(&missing_run)
+        .args(["--mode", "dev", "--once", "--catalog-root"])
+        .arg(&missing)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let status = fs::read_to_string(missing_run.join("loader-status")).unwrap();
+    assert!(status.contains("xattrs_supported=0\n"), "{status}");
+    assert!(!missing.exists());
+}
