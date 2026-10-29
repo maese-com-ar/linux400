@@ -1,0 +1,91 @@
+{
+  "date_utc": "2026-10-29T04:50:11.730484+00:00",
+  "base_commit": "38bd0ee396233d46b478a0289bce69ac9cf4028d",
+  "code_commit": "300a0e1650f80707456a936466481797d46d8ebe",
+  "scope": "R08_A03_SEU_DEBUGGER_VIEWPORT_CLIPPING",
+  "result": "PASS_FOCUSED_ONLY",
+  "functional_change": "Intersect setup/help requested Rect with Buffer.area; empty intersection is a no-op.",
+  "tdd": {
+    "red_passed": 0,
+    "red_failed": 2,
+    "red_reason": "Ratatui buffer index outside visible area",
+    "green_new_regressions": 2,
+    "test_geometry_note": "Title assertion viewport widened to display the asserted title; clipping failure remains the original defect."
+  },
+  "fresh_suites": {
+    "browser": {
+      "passed": 24,
+      "failed": 0,
+      "ignored": 0
+    },
+    "debug_dialog": {
+      "passed": 14,
+      "failed": 0,
+      "ignored": 0
+    },
+    "visual_debugger": {
+      "passed": 14,
+      "failed": 0,
+      "ignored": 0
+    }
+  },
+  "fresh_total": 52,
+  "new_distinct_tests": 2,
+  "checks": {
+    "fmt_source_tools": "PASS",
+    "clippy_lib_debug_dialog_strict": "PASS",
+    "diff_check": "PASS"
+  },
+  "commands": [
+    "cargo test --manifest-path source_tools/Cargo.toml --test debug_dialog --test visual_debugger --test browser --locked --offline",
+    "cargo fmt --manifest-path source_tools/Cargo.toml --check",
+    "cargo clippy --manifest-path source_tools/Cargo.toml --lib --test debug_dialog --locked --offline -- -D warnings"
+  ],
+  "build_settings": {
+    "CARGO_BUILD_JOBS": "1",
+    "CARGO_INCREMENTAL": "0",
+    "rust_toolchain": "1.99.1",
+    "offline": true
+  },
+  "unchanged_lockfiles_sha256": {
+    "Cargo.lock": "58754eff6d001604eead3a65e17b2039e84a713f22d65811f48629dfd6134275",
+    "cl_compiler/Cargo.lock": "def1aa11d93aa3975692cb7d589e1c7cf06e9373e568cd4f2b46a42f39885d55",
+    "dspf_compiler/Cargo.lock": "2de97b5faeff49ea073bbb1592a4041966faba1353621207fe576471361e7b61",
+    "dspf_tui/Cargo.lock": "3c7695157ab9faf3e4246e3984bd29ff96631532cbd4bac378e79855ab4c0dd6",
+    "examples/order_entry_memory/Cargo.lock": "ee51a50e0faffad40059f546e698e5a9cc989541275a12ad154b048ed8797e5e",
+    "format_bindings/Cargo.lock": "08b76e4de15c6a7799720489353b40ccad498672f7a39fa34b88fde4aad3daed",
+    "format_bindings/native_validation/Cargo.lock": "5e0a9678b5297e801bee67c0a2ee61fb0e3f769c47964a344d6f27b9ee4e233a",
+    "format_file/Cargo.lock": "db5c7d62b66cc5f3f1f00cbda9c0b4b863d1a39afffa97ae43c2a2c6fa57469c",
+    "prtf_compiler/Cargo.lock": "d981dcfba095694fb44c9b266b345d74cacdd09dfe17319e8e1af7eefba9a30d",
+    "rpg_frontend/Cargo.lock": "b7dfe64c31bb36d1c4943c272db8e1f774fb1c037ea6e422fa06caf3d3c444c2",
+    "rpg_frontend/native_example/Cargo.lock": "57733819013dfe76b3cf8f13765d5ae9dce952fa50ae60cc61e91027fb743e77",
+    "source_tools/Cargo.lock": "934bd717a710af9df9541ed5d6a507b648ca27f1bd63412305aba79fba4c10e6",
+    "sql_session/Cargo.lock": "e4153dd2ddac61f3b03df8023ab9c03f32fd9ab4442112a2164153b7d1d4d2d0"
+  },
+  "log_sha256": {
+    "red.log": "a14d805e30781ddc19d21f2d43e8adc3ceeecc86bf58557c4041fddb627fd71d",
+    "green.log": "f83a4378d61d1d9c5dd8728785e9d12754b4c27b71963294672f2a6d03bd7527",
+    "clippy.log": "305116b7c8c1eaa82f5fa7e214d0914e72a502bf85a61902885eaf62d5631c85",
+    "fmt.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "previous_aggregate": {
+    "receipt": "llvm22-bounded-qualification-20261029.json",
+    "rust_distinct": 762,
+    "python": 4,
+    "rerun_this_increment": false
+  },
+  "resource_limit": {
+    "initial_available_gib_approx": 1.5,
+    "current_available_bytes": 1152012288,
+    "heavy_compiles_started": false,
+    "files_deleted": false
+  },
+  "limitations": [
+    "No global suite rerun or installed/human acceptance.",
+    "No LLVM/BPF/kernel/VM/host service execution in this increment.",
+    "No preliminary-product or remote-CI PASS claim.",
+    "No SDK/archive/bundle/ref cleanup; additional heavy builds require resource preparation."
+  ],
+  "rollback": "git revert 300a0e1650f80707456a936466481797d46d8ebe",
+  "plan_reconciliation": "preliminary-reconciliation-20261029.md"
+}

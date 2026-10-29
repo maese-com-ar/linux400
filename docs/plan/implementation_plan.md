@@ -1,3 +1,12 @@
+## Reconciliación vigente del plan preliminar — 29/10/2026
+
+[Mapa completo R01–R15/F00–F13/N01–N08/A01–A11](preliminary-reconciliation-20261029.md):
+hecho acotado, probado parcial, bloqueado y faltante, con evidencia y condiciones
+de cierre separadas. Incluye los límites de LLVM, Db2, contratos IBM y SLS/futuro.
+La versión preliminar y sus gates globales siguen abiertos. Esta tanda corrige
+un panic de setup/ayuda del depurador SEU con TDD y52 pruebas focalizadas PASS;
+no acredita instalación, aceptación humana ni CI remota.
+
 ## D05DL — captura, prepublicación y conjunto externo integrados, 27/10/2026
 
 ## D05DN — coordinación operacional pura17 — 27/10/2026

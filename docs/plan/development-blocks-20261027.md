@@ -1,5 +1,9 @@
 # Desarrollo vigente y dependencias — 27/10/2026
 
+Actualización29/10: [reconciliación completa del preliminar](preliminary-reconciliation-20261029.md)
+incorpora incrementos Cloud, LLVM acotado y fix SEU; conserva este mapa como
+evidencia fechada, sin convertir cierres de componentes en gates del sistema.
+
 Reconciliado tras D05DL/D05DM y coordinación pura D05DN sobre
 `a9a2f479d314cd980445dd30e382b1177c4976ad`; el SHA de publicación y recibos se
 registran en el cierre. El [plan maestro R01–R15/F01–F13](implementation_plan.md)

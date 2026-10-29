@@ -1,3 +1,14 @@
+## Estado reconciliado del preliminar — 29/10/2026
+
+[Requisitos, fases, no funcionales y aceptación](plan/preliminary-reconciliation-20261029.md)
+conciliados con código/recibos actuales. Preliminar incompleto: integración durable17,
+datos/Db2, contratos IBM, recuperación/PTF e instalación/aceptación siguen abiertos
+en sus alcances respectivos. LLVM22 sólo califica un programa sin operaciones;
+SLS y clientes futuros se distinguen del alcance obligatorio actual.
+Fix funcional SEU `300a0e1`: setup/ayuda recortan al búfer visible, evitando panic;
+dos regresiones nuevas y52 pruebas relacionadas PASS. No nueva suite global,
+aceptación instalada o CI remota PASS.
+
 ## D05DL — captura, prepublicación y conjunto externo integrados, 27/10/2026
 
 ## D05DN — coordinación operacional pura17 — 27/10/2026

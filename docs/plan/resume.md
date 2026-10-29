@@ -1,3 +1,24 @@
+## Plan preliminar reconciliado y fix SEU — 29/10/2026
+
+[Mapa completo](preliminary-reconciliation-20261029.md) distingue hecho acotado,
+probado parcial, bloqueado y faltante para R01–R15/F00–F13/N01–N08/A01–A11.
+Se separan lowering LLVM ausente, driver Db2, contratos IBM incompletos y SLS/
+clientes futuros. No cierra gates globales, aceptación instalada/humana o CI.
+
+`300a0e1650f80707456a936466481797d46d8ebe` corrige panic de setup/ayuda del
+depurador SEU al dibujar fuera del búfer: intersección del área y retorno vacío.
+TDD2 FAIL→2 PASS; suites browser24 +debug_dialog14 +visual_debugger14 =52 PASS,
+fmt y Clippy lib/test focalizados PASS.13 locks conservados. No repetida suite
+global:762 Rust +4 Python siguen siendo evidencia del checkpoint anterior.
+[Recibo focalizado](seu-debugger-viewport-20261029.json).
+
+Cloud sólo, Cargo offline/locked con un job y sin incremental; espacio disponible
+aprox.1,1GiB. No compilación pesada nueva ni borrados. Propuesta antes de continuar
+toolchains pesadas: ampliar volumen; si imposible, manifestar artefactos Cargo
+reconstruibles y obtener aprobación específica antes de limpiar, preservando
+SDK/archives, código, backups/bundles/refs. PR17 sigue draft; no cuerpo denegado,
+merge, deploy o cambios de ramas permanentes.
+
 ## LLVM22 calificado sólo en alcance mínimo — 29/10/2026
 
 597e857 delega el enlace a llvm-sys221.1.1 con prefer-dynamic/fallback estático
