@@ -9,31 +9,65 @@ from pathlib import Path
 import hashlib
 import json
 import os
+import platform
+import shutil
 import subprocess
+import sys
+
+import llvm_native_oracle
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--llvm-compiler', type=Path, required=True)
+parser.add_argument('--llvm-compiler', type=Path)
 parser.add_argument('--c-compiler', type=Path, required=True)
 parser.add_argument('--runtime-library', type=Path, required=True)
 parser.add_argument('--evidence', type=Path, required=True)
 parser.add_argument('--compact-native', action='store_true',
                     help='Combine parity programs into one closed program to bound retained ELF storage')
+parser.add_argument('--prepare-c-oracle', action='store_true')
+parser.add_argument('--c-oracle', type=Path)
+parser.add_argument('--strip-native-debuginfo', action='store_true')
 args = parser.parse_args()
+if args.prepare_c_oracle and args.c_oracle:
+    parser.error('Preparing and reusing an oracle are separate operations')
+if not args.prepare_c_oracle and args.llvm_compiler is None:
+    parser.error('--llvm-compiler is required for LLVM validation')
 evidence = args.evidence.resolve()
 evidence.mkdir(mode=0o700, exist_ok=False)
 fixture = evidence / 'fixtures'
 fixture.mkdir(mode=0o700)
-llvm, normal = args.llvm_compiler.resolve(), args.c_compiler.resolve()
+llvm = args.llvm_compiler.resolve() if args.llvm_compiler else None
+normal = args.c_compiler.resolve()
 runtime = args.runtime_library.resolve()
-if runtime.name != 'libl400.a' or runtime.open('rb').read(8) != b'!<arch>\n':
+with runtime.open('rb') as stream:
+    archive_magic = stream.read(8)
+if runtime.name != 'libl400.a' or archive_magic != b'!<arch>\n':
     parser.error('Supply the qualified canonical libl400.a runtime archive')
 runtime_dir = runtime.parent
-sha = lambda path: hashlib.file_digest(path.open('rb'), 'sha256').hexdigest()
+sha = llvm_native_oracle.sha
 runtime_hash = sha(runtime)
 env = os.environ.copy()
 for name in ['ORACLE_SSH_PRIVATE_KEY', 'L400_RUNTIME_SOCKET', 'L400_RUNTIME_FD', 'L400_ROOT', 'L400_RUN_DIR', 'L400_SPOOL_DIR']:
     env.pop(name, None)
 env.update(L400_TOOLCHAIN_ARTIFACT_ONLY='1', L400_LIB_PATH=str(runtime_dir))
+real_cc = Path(shutil.which('cc')).resolve()
+identity = dict(c_compiler_sha256=sha(normal), runtime_archive_sha256=runtime_hash,
+                runtime_library_dir=str(runtime_dir), target=platform.machine(),
+                strip_native_debuginfo=args.strip_native_debuginfo, cc_sha256=sha(real_cc),
+                compact_native=args.compact_native, link_recipe='native-cc-v1')
+if args.strip_native_debuginfo:
+    linker_dir = evidence / 'linker'
+    linker_dir.mkdir(mode=0o700)
+    wrapper = linker_dir / 'cc'
+    wrapper_source = ('#!' + sys.executable + '\nimport os, sys\n'
+                       'args = sys.argv[1:]\n'
+                       "flags = [] if any(a in args for a in ['-c', '-S', '-E']) else ['-Wl,--strip-debug']\n"
+                      + 'os.execv(' + repr(str(real_cc)) + ', [' + repr(str(real_cc)) + '] + flags + args)\n')
+    identity['link_recipe'] = hashlib.sha256(wrapper_source.encode()).hexdigest()
+    wrapper.write_text(wrapper_source)
+    wrapper.chmod(0o700)
+    env['PATH'] = str(linker_dir) + os.pathsep + env['PATH']
+oracle = llvm_native_oracle.load(args.c_oracle, identity) if args.c_oracle else None
+
 results = []
 parity_programs = []
 
@@ -50,15 +84,17 @@ def compile_case(label, compiler, source, success, extra=()):
     (evidence / (label + '.stderr')).write_bytes(result.stderr)
     assert (result.returncode == 0) == success, (label, result)
     record = dict(case=label, compiler_sha256=sha(compiler), source_sha256=sha(input_path),
+                  source_path=str(input_path), compile_reused=False,
                   compile_exit=result.returncode, stdout_sha256=hashlib.sha256(result.stdout).hexdigest(),
                   stderr_sha256=hashlib.sha256(result.stderr).hexdigest())
     if success:
-        assert output_path.read_bytes()[:4] == b'\x7fELF'
+        with output_path.open('rb') as stream:
+            assert stream.read(4) == b'\x7fELF'
         assert not any(key.startswith('user.l400.') for key in os.listxattr(output_path))
         run = subprocess.run([str(output_path)], env=env, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, timeout=10)
         assert run.returncode == 0 and run.stderr == b'', (label, run)
-        record.update(elf_sha256=sha(output_path), elf_bytes=output_path.stat().st_size,
+        record.update(elf_sha256=sha(output_path), elf_bytes=output_path.stat().st_size, elf_path=str(output_path),
                       elf_exit=run.returncode, observed_stdout=run.stdout.decode('utf-8'))
     else:
         assert not output_path.exists(), label
@@ -72,11 +108,24 @@ messages = ['FIRST', '', 'último \'texto\' con "comillas" y \\ruta', 'FIRST']
 
 def check_messages(form, source, messages):
     expected = ''.join('[L400 SNDPGMMSG] ' + message + '\n' for message in messages)
-    for family, compiler in [('llvm', llvm), ('c', normal)]:
+    cached = llvm_native_oracle.case(*oracle, 'c-' + form, source) if oracle else None
+    families = [('c', normal)] if args.prepare_c_oracle else [('llvm', llvm), ('c', normal)]
+    for family, compiler in families:
         label = family + '-' + form
-        record = compile_case(label, compiler, source, True)
+        if family == 'c' and cached is not None:
+            record = cached
+            binary = Path(record['elf_path'])
+            assert not any(key.startswith('user.l400.') for key in os.listxattr(binary))
+            run = subprocess.run([str(binary)], env=env, capture_output=True, timeout=10)
+            assert run.returncode == 0 and run.stderr == b'', run
+            record.update(compile_reused=True, elf_exit=run.returncode, observed_stdout=run.stdout.decode('utf-8'))
+            (evidence / (label + '.replay.stdout')).write_bytes(run.stdout)
+            (evidence / (label + '.replay.stderr')).write_bytes(run.stderr)
+            results.append(record)
+        else:
+            record = compile_case(label, compiler, source, True)
         banner = ('[L400 SNDPGMMSG] [clc] Ejecutando programa CL compilado desde '
-                  + str(fixture / (label + '.clp')) + '\n') if family == 'c' else ''
+                  + record['source_path'] + '\n') if family == 'c' else ''
         assert record['observed_stdout'] == banner + expected, record
         record['existing_c_compiler_banner'] = banner
         record['observed_user_messages'] = record['observed_stdout'][len(banner):]
@@ -123,6 +172,12 @@ if args.compact_native:
         combined_messages.extend(expected)
     combined_lines.append('ENDPGM')
     check_messages('compact', '\n'.join(combined_lines) + '\n', combined_messages)
+if args.prepare_c_oracle:
+    assert sha(runtime) == runtime_hash
+    prepared = dict(result='C_ORACLE_PREPARED', oracle_version=1, identity=identity, cases=results)
+    (evidence / 'c-oracle.json').write_text(json.dumps(prepared, ensure_ascii=False, indent=2) + '\n')
+    print(f'PASS: prepared C oracle; {len(results)} native executions; no LLVM result claimed.')
+    raise SystemExit(0)
 empty = compile_case('llvm-empty', llvm, 'PGM\nENDPGM\n', True)
 assert empty['observed_stdout'] == ''
 for label, unsupported in [
@@ -172,6 +227,7 @@ report = dict(result='PASS_REAL_RUNTIME_LITERAL_INFO_USER_MESSAGES_C_PARITY_WITH
               positive_native_executions=sum('elf_exit' in case for case in results),
               negative_cli_cases=sum('elf_exit' not in case for case in results),
               compact_native=args.compact_native, parity_programs=8, messages=messages,
+              identity=identity, reused_c_compilations=sum(case.get('compile_reused', False) for case in results),
               catalog_publication=False, installed_CALL=False, cases=results)
 (evidence / 'literal-consumer.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
 print(f"PASS: real runtime, known-character C/LLVM user-message parity and byte boundaries; C banner checked separately; {report['negative_cli_cases']} unsupported cases rejected.")
