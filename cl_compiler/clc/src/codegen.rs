@@ -31,6 +31,41 @@ impl<'ctx> CodeGenerator<'ctx> {
         }
     }
 
+    /// Only the existing informational, literal C message ABI is lowered here.
+    /// Validate the entire program before creating any IR or touching an object.
+    fn literal_message(command: &Command) -> Result<Option<&str>, String> {
+        let unsupported = || {
+            format!(
+                "LLVM lowering is not implemented for this {} form; use the C backend",
+                command.name
+            )
+        };
+        if matches!(command.name.as_str(), "PGM" | "ENDPGM") && command.parameters.is_empty() {
+            return Ok(None);
+        }
+        if command.name != "SNDPGMMSG" {
+            return Err(unsupported());
+        }
+        let mut message = None;
+        let mut info_seen = false;
+        for parameter in &command.parameters {
+            match parameter {
+                Parameter::Named(name, Value::StringLiteral(text))
+                    if name == "MSG" && message.is_none() && !text.contains('\0') =>
+                {
+                    message = Some(text.as_str());
+                }
+                Parameter::Named(name, Value::Keyword(kind) | Value::StringLiteral(kind))
+                    if name == "MSGTYPE" && !info_seen && kind.eq_ignore_ascii_case("*INFO") =>
+                {
+                    info_seen = true;
+                }
+                _ => return Err(unsupported()),
+            }
+        }
+        message.map(Some).ok_or_else(unsupported)
+    }
+
     /// Generar código para el programa
     pub fn generate_program(&self, program: &Program) -> Result<(), String> {
         if !program.parameters.is_empty() {
@@ -38,23 +73,30 @@ impl<'ctx> CodeGenerator<'ctx> {
                 "LLVM lowering is not implemented for CL parameters; use the C backend".into(),
             );
         }
-        let is_frame = |command: &Command| {
-            matches!(command.name.as_str(), "PGM" | "ENDPGM") && command.parameters.is_empty()
-        };
-        if let Some(command) = program.commands.iter().find(|command| !is_frame(command)) {
-            return Err(format!(
-                "LLVM lowering is not implemented for {}; use the C backend",
-                command.name
-            ));
-        }
-        if program
-            .statements
+        let messages = program
+            .commands
             .iter()
-            .any(|statement| !matches!(statement, Statement::Command(command) if is_frame(command)))
+            .map(Self::literal_message)
+            .collect::<Result<Vec<_>, _>>()?;
+        for statement in &program.statements {
+            match statement {
+                Statement::Command(command) => {
+                    Self::literal_message(command)?;
+                }
+                _ => {
+                    return Err(
+                        "LLVM lowering is not implemented for CL statements; use the C backend"
+                            .into(),
+                    );
+                }
+            }
+        }
+        if program.statements.len() != program.commands.len()
+            || !program.statements.iter().zip(&program.commands).all(
+                |(statement, command)| matches!(statement, Statement::Command(other) if other == command),
+            )
         {
-            return Err(
-                "LLVM lowering is not implemented for CL statements; use the C backend".into(),
-            );
+            return Err("LLVM lowering is not implemented for inconsistent command/statement views; use the C backend".into());
         }
 
         let i32_type = self.context.i32_type();
@@ -63,6 +105,22 @@ impl<'ctx> CodeGenerator<'ctx> {
 
         let basic_block = self.context.append_basic_block(main_fn, "entry");
         self.builder.position_at_end(basic_block);
+
+        let messages = messages.into_iter().flatten().collect::<Vec<_>>();
+        if !messages.is_empty() {
+            let pointer = self.context.ptr_type(inkwell::AddressSpace::default());
+            let signature = self.context.void_type().fn_type(&[pointer.into()], false);
+            let runtime = self.module.add_function("l400_sndpgmmsg", signature, None);
+            for (index, text) in messages.iter().enumerate() {
+                let string = self
+                    .builder
+                    .build_global_string_ptr(text, &format!("message.{index}"))
+                    .map_err(|error| error.to_string())?;
+                self.builder
+                    .build_call(runtime, &[string.as_pointer_value().into()], "")
+                    .map_err(|error| error.to_string())?;
+            }
+        }
 
         // Devolver 0 para C main
         self.builder
@@ -141,7 +199,7 @@ mod tests {
     #[test]
     fn unsupported_commands_are_rejected_before_ir_is_created() {
         for commands in [
-            "SNDPGMMSG MSG('not dropped')",
+            "SNDPGMMSG MSG('not dropped') MSGTYPE(*ESCAPE)",
             "CALL PGM(QGPL/NEVER)",
             "DCL VAR(&TEXT) TYPE(*CHAR)\nCHGVAR VAR(&TEXT) VALUE('new')",
             "IF COND(1 *EQ 1) THEN(SNDPGMMSG MSG('not dropped'))",
@@ -192,7 +250,11 @@ mod tests {
     fn compiler_rejects_unsupported_code_before_touching_output() {
         let dir = tempfile::tempdir().unwrap();
         let source = dir.path().join("message.clp");
-        fs::write(&source, "PGM\nSNDPGMMSG MSG('not dropped')\nENDPGM\n").unwrap();
+        fs::write(
+            &source,
+            "PGM\nSNDPGMMSG MSG('not dropped') MSGTYPE(*ESCAPE)\nENDPGM\n",
+        )
+        .unwrap();
         let object = dir.path().join("keep.o");
         fs::write(&object, b"preserve existing output").unwrap();
         let error =
@@ -202,5 +264,122 @@ mod tests {
             "{error}"
         );
         assert_eq!(fs::read(&object).unwrap(), b"preserve existing output");
+    }
+
+    #[test]
+    fn literal_info_messages_generate_verified_calls_in_source_order() {
+        let program = parse_file(
+            "PGM\nSNDPGMMSG MSG('first')\nSNDPGMMSG MSG('') MSGTYPE(*INFO)\nSNDPGMMSG MSGTYPE('*info') MSG('last')\nENDPGM\n",
+        )
+        .unwrap();
+        let context = Context::create();
+        let generator = CodeGenerator::new(&context, "messages");
+        generator.generate_program(&program).unwrap();
+        generator.module.verify().unwrap();
+        let runtime = generator.module.get_function("l400_sndpgmmsg").unwrap();
+        assert!(runtime.get_type().get_return_type().is_none());
+        assert_eq!(runtime.count_params(), 1);
+        assert!(runtime.get_first_param().unwrap().is_pointer_value());
+        assert!(!runtime.get_type().is_var_arg());
+        let ir = generator.module.print_to_string().to_string();
+        assert!(ir.contains("first\\00"), "{ir}");
+        assert!(ir.contains("last\\00"), "{ir}");
+        let calls = ir
+            .lines()
+            .filter(|line| line.contains("call void @l400_sndpgmmsg"))
+            .collect::<Vec<_>>();
+        assert_eq!(calls.len(), 3, "{ir}");
+        for (index, call) in calls.iter().enumerate() {
+            assert!(call.contains(&format!("@message.{index}")), "{ir}");
+        }
+    }
+
+    #[test]
+    fn unsupported_message_forms_are_rejected_before_any_ir_or_partial_calls() {
+        let message = Parameter::Named("MSG".into(), Value::StringLiteral("text".into()));
+        for parameters in [
+            vec![],
+            vec![Parameter::Positional(Value::StringLiteral("text".into()))],
+            vec![Parameter::Named(
+                "MSG".into(),
+                Value::Variable("TEXT".into()),
+            )],
+            vec![Parameter::Named(
+                "MSG".into(),
+                Value::Identifier("TEXT".into()),
+            )],
+            vec![Parameter::Named(
+                "MSG".into(),
+                Value::StringLiteral("a\0b".into()),
+            )],
+            vec![message.clone(), message.clone()],
+            vec![
+                message.clone(),
+                Parameter::Named("MSGTYPE".into(), Value::Keyword("*ESCAPE".into())),
+            ],
+            vec![
+                message.clone(),
+                Parameter::Named("MSGTYPE".into(), Value::Keyword("*INQ".into())),
+            ],
+            vec![
+                message.clone(),
+                Parameter::Named("MSGTYPE".into(), Value::Variable("TYPE".into())),
+            ],
+            vec![
+                message.clone(),
+                Parameter::Named("MSGTYPE".into(), Value::Keyword("*INFO".into())),
+                Parameter::Named("MSGTYPE".into(), Value::Keyword("*INFO".into())),
+            ],
+            vec![
+                message.clone(),
+                Parameter::Named("MSGF".into(), Value::Identifier("QGPL/NEVER".into())),
+            ],
+            vec![
+                message.clone(),
+                Parameter::Named("MSGID".into(), Value::Identifier("CPF9898".into())),
+            ],
+            vec![
+                message.clone(),
+                Parameter::Named("TOMSGQ".into(), Value::Identifier("QSYSOPR".into())),
+            ],
+        ] {
+            let mut program = parse_file("PGM\nSNDPGMMSG MSG('first')\nENDPGM\n").unwrap();
+            let unsupported = Command {
+                name: "SNDPGMMSG".into(),
+                parameters,
+            };
+            program.commands.insert(2, unsupported.clone());
+            program
+                .statements
+                .insert(2, Statement::Command(unsupported));
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "unsupported-message");
+            let error = generator.generate_program(&program).unwrap_err();
+            assert!(
+                error.contains("LLVM lowering is not implemented"),
+                "{error}"
+            );
+            assert!(generator.module.get_first_function().is_none());
+            assert!(generator.module.get_first_global().is_none());
+        }
+    }
+
+    #[test]
+    fn command_and_statement_views_must_agree_before_emission() {
+        for missing_commands in [true, false] {
+            let mut program =
+                parse_file("PGM\nSNDPGMMSG MSG('must not disappear')\nENDPGM\n").unwrap();
+            if missing_commands {
+                program.commands.remove(1);
+            } else {
+                program.statements.remove(1);
+            }
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "inconsistent");
+            let error = generator.generate_program(&program).unwrap_err();
+            assert!(error.contains("inconsistent"), "{error}");
+            assert!(generator.module.get_first_function().is_none());
+            assert!(generator.module.get_first_global().is_none());
+        }
     }
 }
