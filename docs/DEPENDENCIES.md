@@ -1,3 +1,10 @@
+## LLVM22: IF en MONMSG, misma cache — 29/10/2026
+
+da99c0c conserva Rust1.99.1/SDK22.1.8/perfil LLVM/dev y13 locks. Seis dependencias,
+C/runtime/guards y401 nodos build/tests/Clippy mantienen hash, sin rebuild.
+139 Rust y consumidor privado PASS; excepción LLVM23 pendiente.
+[Contrato y recursos](plan/llvm-handler-if-20261029.md).
+
 ## LLVM22: IF entero cerrado, mismas dependencias — 29/10/2026
 
 4e6eb33 conserva Rust 1.99.1/SDK 22.1.8/perfil LLVM/dev y 13 locks. Sin rebuild de

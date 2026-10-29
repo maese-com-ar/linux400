@@ -1,3 +1,16 @@
+## LLVM22: MONMSG con IF cerrado — 29/10/2026
+
+da99c0c admite EXEC(IF entero conocido THEN simple) según D07AK/C: primer monitor,
+CPF limpio antes del handler, falso sin fallthrough, fallo propagado una vez y
+RETURN del PGM completo. Preflight vincula todo descendiente y ambas vistas.
+[Contrato/recursos](llvm-handler-if-20261029.md) · [Recibo](llvm-handler-if-20261029.json).
+139 Rust actuales PASS (94 C/frontend +45 LLVM; cuatro nuevos), ocho Python,
+35 ejecuciones nativas,61 rechazos y17 replays C; Clippy estricto/formato PASS.
+Sin nueva regresión global/CI PASS. Pico1.320.378.368 bytes y final del supervisor
+5.013.929.984; reserva2GiB intacta. Sin poda/rebuild;13 locks,19 bundles previos,
+C/runtime/guards y401 nodos conservados. Próximo presupuesto antes de otra compilación.
+Anidación/bloques/estado dinámico siguen fuera; PR17 draft, sin merge/deploy.
+
 ## LLVM22: IF inline con enteros conocidos — 29/10/2026
 
 4e6eb33 incorpora IF COND con enteros literales de hasta 15 dígitos y los 18 alias

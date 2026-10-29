@@ -1,3 +1,11 @@
+## LLVM22: handlers MONMSG condicionales cerrados — 29/10/2026
+
+[EXEC(IF entero conocido THEN simple)](plan/llvm-handler-if-20261029.md) según C:
+139 Rust, ocho Python,35 ejecuciones nativas y61 rechazos CLI, Clippy estricto PASS.
+Conserva CPF, primer monitor y RETURN del PGM; falso no cae en otro handler.
+Sin anidación, bloques o inputs/status dinámicos. No nueva poda/rebuild de dependencia;
+el preliminar y aceptación global permanecen abiertos.
+
 ## LLVM22: IF inline con predicado entero cerrado — 29/10/2026
 
 [IF de enteros conocidos y THEN simple](plan/llvm-closed-if-20261029.md) calificado

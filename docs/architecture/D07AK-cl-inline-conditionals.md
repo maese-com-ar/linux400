@@ -28,7 +28,8 @@ el módulo devuelve CPF exacto y el llamador C continúa con RPC.
 Las formas ocultas inválidas se rechazan antes de sustituir PGM/módulo y conservan
 bytes/xattrs previos, aun en ramas que no se seleccionarían. Sin cambios de CMD87,
 scheduler16, C ABI/protocolo, policy2.6, formatos, lockfile o límites CALL.
-Actualización29/10: [LLVM22 califica IF inline entero cerrado y THEN simple](../plan/llvm-closed-if-20261029.md); anidación, bloques y handlers IF siguen excluidos.
+Actualización29/10: [LLVM22 califica IF inline entero cerrado y THEN simple](../plan/llvm-closed-if-20261029.md); [handlers IF cerrados](../plan/llvm-handler-if-20261029.md) también calificados;
+anidación y bloques siguen excluidos de LLVM.
 No se incorporan ELSE nuevo, SELECT/DOFOR/GOTO/etiquetas o ABI de valor.
 
 ## Evidencia
