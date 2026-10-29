@@ -4,7 +4,7 @@ version = "0.2.0"
 edition = "2024"
 
 [dependencies]
-aya = "0.14.0"
+aya = "0.16.0"
 env_logger = "0.11.11"
 log = "0.4.34"
 tokio = { version = "1.54.1", features = ["macros", "rt", "rt-multi-thread", "signal", "time"] }
