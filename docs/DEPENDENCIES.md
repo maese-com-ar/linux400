@@ -1,3 +1,10 @@
+## LLVM22: RETURN cerrado, subgrafo conservado — 29/10/2026
+
+3650219 conserva Rust 1.99.1, SDK 22.1.8 y 13 locks, sin rebuild de dependencia.
+Los 401 nodos build/tests/Clippy mantienen metadata; C/runtime y seis dependencias
+calificadas por hash intactos.129 Rust y consumidor privado PASS; LLVM23 sigue
+como excepción pendiente. [Alcance y presupuesto](plan/llvm-closed-return-20261029.md).
+
 ## LLVM22: status conocido y modos de cache — 29/10/2026
 
 2d663db conserva Rust1.99.1, SDK22.1.8 y13 locks. Seis artifacts/runtime y C

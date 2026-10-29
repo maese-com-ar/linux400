@@ -21,8 +21,9 @@ El parser rechaza operandos/RTNVAL/VALUE con CPF0006 y ubicación de fuente,
 también en THEN/EXEC anidados. CRTCLPGM y CRTCLMOD conservan bytes y todos los
 xattrs del objeto previo ante un reemplazo inválido. No se incorpora RTNVAL ni
 una ABI de valores, LEAVE/ITERATE/GOTO, RPG, ILE/SRVPGM o funciones diferidas a v2.
-LLVM opcional rechaza explícitamente RETURN cuando corresponde; su build y
-lowering siguen sin validación en este entorno. CMD87, C ABI/protocolo,
+Actualización 29/10: [LLVM22 califica RETURN del PGM cerrado](../plan/llvm-closed-return-20261029.md),
+incluidos handlers MONMSG; IF/bucles y módulos continúan excluidos de LLVM.
+Los resultados inferiores corresponden al circuito C histórico. CMD87, C ABI/protocolo,
 scheduler16, formatos de persistencia, policy2.6 y Cargo.lock permanecen iguales.
 RETURN no es un RPC ni agrega una definición al catálogo de comandos.
 

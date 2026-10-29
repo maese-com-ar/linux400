@@ -1,3 +1,11 @@
+## LLVM22: RETURN cerrado y monitores — 29/10/2026
+
+[RETURN sin operandos en PGM y MONMSG](plan/llvm-closed-return-20261029.md)
+calificado según C: 129 Rust, ocho Python, 19 ejecuciones de calificación nativa
+y 43 rechazos CLI entre RETURN/CPF/literal, Clippy estricto PASS. Conserva CPF
+previo no manejado y preflight de código no alcanzado. Inputs/status dinámico,
+IF/bucles/módulos y el preliminar completo siguen abiertos. Sin nueva poda.
+
 ## LLVM22: errores CHAR conocidos y MONMSG — 29/10/2026
 
 [CPF0006 y monitores cerrados](plan/llvm-cpf-monmsg-retention-20261029.md) según C:

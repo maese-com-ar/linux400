@@ -1,3 +1,21 @@
+## LLVM22: RETURN del PGM cerrado — 29/10/2026
+
+3650219 baja RETURN sin operandos directo o en MONMSG según D07AI/C: cierre del
+PGM completo, status manejado limpio y CPF previo no manejado intacto. Preflight
+incluye fuente no alcanzada; módulos/inputs/estado dinámico/IF/bucles siguen fuera.
+[Contrato y recursos](llvm-closed-return-20261029.md) · [Recibo](llvm-closed-return-20261029.json).
+
+129 Rust actuales PASS (94 C/frontend +35 LLVM; cinco nuevos), ocho Python,
+Clippy all-targets estricto y formato PASS. RETURN: ocho ejecuciones (seis 0/dos 1
+esperado), ocho rechazos. CPF: ocho (cuatro 0/cuatro 1 esperado) y seis rechazos; literal: tres 0
+y 29 rechazos. Nueve replays C por identidad; no nueva suite global/CI PASS.
+
+Pico 817.520.640 bytes; final del supervisor 7.406.510.080, reserva 2 GiB intacta y
+sesión cerrada. Sin poda/rebuild de dependencia; 13 locks, 17 bundles previos,
+archives/C/runtime/guards y 401 nodos build/tests/Clippy conservados. Próximo
+bloque necesita presupuesto propio. PR17 draft, cuerpo/permanentes intactos;
+sin merge/deploy. El preliminar y la excepción LLVM23 siguen abiertos.
+
 ## LLVM22: CPF0006/MONMSG conocidos y retención acotada — 29/10/2026
 
 2d663db baja errores de capacidad CHAR conocidos y MONMSG simples con MSGID

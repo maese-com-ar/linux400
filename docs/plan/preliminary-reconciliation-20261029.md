@@ -1,5 +1,9 @@
 # Plan preliminar reconciliado — 29/10/2026
 
+Actualización posterior: [RETURN del PGM cerrado y MONMSG](llvm-closed-return-20261029.md).
+F07/F11 avanzan en LLVM según C: 129 Rust y consumidor nativo actual PASS; control
+adicional, inputs/status dinámicos y aceptación global siguen abiertos. Sin poda.
+
 Actualización posterior: [CPF0006/MONMSG conocidos y retención](llvm-cpf-monmsg-retention-20261029.md).
 124 Rust, ocho Python y consumidores actuales PASS; status/inputs/control
 dinámicos y aceptación global siguen abiertos. Limpieza92 específica, sin podas futuras.
