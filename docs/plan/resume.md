@@ -1,3 +1,25 @@
+## Aya/loader y BPF compilado en toolchain privada — 29/10/2026
+
+213c416 adapta Aya0.16, aya-obj0.6 y object0.40; la fase roja reprodujo dos
+incompatibilidades de referencias en mapas. c3e7190 corrige el reporte de xattrs
+para --catalog-root, con una regresión roja→verde en catálogos privados.
+757 pruebas Rust distintas +4 Python PASS, incluidas las752 base; formato,
+auditor estático y siete Clippy estrictos PASS. Checkout/locks intactos al validar.
+
+BPF release locked/offline compilado con nightly-2026-10-28/rust-src,
+bpf-linker0.12 y Clang23.1.4 oficiales privados, hashes verificados. Se resolvió
+la falta inicial de Clang sin instalar sistema ni cambiar la toolchain habitual.
+Objeto SHA25661f37509458995876d091459476178d4ae132556aabf74e486e27777eca7024c:
+Aya/aya-obj analizan ELF/BTF, verifican13 programas/cuatro mapas y el resolvedor
+real parcha17 llamadas en una copia con IDs sintéticos; original intacto.
+
+Auditoría directa oficial:29 crates/Rust, unresolved=[]/exit0. Excepción LLVM22
+frente a23 explícita, sin adaptación/calificación del backend CL. El Clang BPF
+no acepta ese perfil. Verificador kernel/carga/attachment/VM no ejecutados por
+el alcance explícito; quedan pendientes en laboratorio descartable preparado.
+[Fuentes, TDD, recibo, límites y rollback](aya-loader-bpf-validation-20261029.md).
+PR17 draft, cuerpo denegado intacto; ramas permanentes conservadas, sin merge/deploy.
+
 ## Prioridad1 userspace actualizada y validada — 29/10/2026
 
 Commit a2be4c2: cc1.9→1.10, rustix1.1.5→1.1.6 y xattr1.6.1→1.7 juntos

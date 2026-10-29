@@ -1,5 +1,16 @@
 # Versiones estables y excepciones verificadas
 
+Actualización Aya posterior29/10: Aya0.16.0/aya-obj0.6/object0.40 incorporados;
+757 Rust distintas +4 Python, siete Clippy y compilación BPF/offline consumers PASS.
+Auditoría oficial de29 crates/Rust: `unresolved=[]`, exit0, con excepción LLVM
+explícita pendiente. Nightly/linker/Clang23.1.4 privados sirven al build BPF;
+el backend CL sigue en ABI22 y no está adaptado/calificado para23. Verificador
+kernel/attachment, VM e integración instalada no ejecutados ni aceptados.
+[Compatibilidad, TDD, artefacto y rollback](plan/aya-loader-bpf-validation-20261029.md)
+· [Auditoría actual](plan/dependency-audit-aya-20261029.json).
+
+Los siguientes son checkpoints históricos:
+
 Actualización userspace posterior29/10: cc1.10.0, rustix1.1.6, xattr1.7.0 y
 unicode-width0.2.3 incorporados conjuntamente en tres manifests/cuatro locks.
 **752 pruebas Rust distintas +4 Python, formato, auditor estático y Clippy de

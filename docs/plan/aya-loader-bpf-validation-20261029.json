@@ -1,0 +1,443 @@
+{
+  "source_commit": "c3e71907bbb9979ab687c4badd288eea43ba0478",
+  "parent_commit": "cfda8496daca90745c8e57d1f5e82e81560c3a4c",
+  "dependency_commit": "213c41671eea4646237cc36b542973a2dbb9763e",
+  "catalog_fix_commit": "c3e71907bbb9979ab687c4badd288eea43ba0478",
+  "date_utc": "2026-10-29",
+  "result": "PASS_USERSPACE_AND_BPF_COMPILE_OFFLINE_CONSUMERS_ONLY",
+  "rust_distinct_passed": 757,
+  "python_tests_passed": 4,
+  "base_752_repeated": true,
+  "new_loader_regression": 1,
+  "policy_common_additional": 4,
+  "selections": {
+    "rpg": {
+      "passed": 29,
+      "failed": 0,
+      "ignored": 0,
+      "included_in_distinct_total": true,
+      "log_sha256": "32286ada4303f40791254f990714029d2f87e89a88a25361d5bb0520498d844b"
+    },
+    "cobol-caller": {
+      "passed": 14,
+      "failed": 0,
+      "ignored": 0,
+      "included_in_distinct_total": true,
+      "log_sha256": "6a4931921e7deaba36e694a62acb348d8e9bfcb3d5ec5dc1fc6c7dcf10dbb0eb"
+    },
+    "embedded-sql": {
+      "passed": 21,
+      "failed": 0,
+      "ignored": 0,
+      "included_in_distinct_total": true,
+      "log_sha256": "78e433d89cbd97e96d8f5149757357146b612322884c341d9608209c5068f7cc"
+    },
+    "frontend": {
+      "passed": 48,
+      "failed": 0,
+      "ignored": 0,
+      "included_in_distinct_total": true,
+      "log_sha256": "9afa9021319d982b7845737fdd38d381d5b3cff7fffab18101c230dc0b70ff5a"
+    },
+    "job-views": {
+      "passed": 8,
+      "failed": 0,
+      "ignored": 0,
+      "included_in_distinct_total": true,
+      "log_sha256": "0f1d8c827b186ae452374df956280d2fc4b6caf4b679d4c3a876a1221766c87e"
+    },
+    "clc": {
+      "passed": 94,
+      "failed": 0,
+      "ignored": 0,
+      "included_in_distinct_total": true,
+      "log_sha256": "a437c1443758f3df16c184ca3fccda16cfbca948d2702906e7b5e5d52c35ec25"
+    },
+    "tui": {
+      "passed": 354,
+      "failed": 0,
+      "ignored": 0,
+      "included_in_distinct_total": true,
+      "log_sha256": "b91b0f7ff23432fdd8fb9ac5015aa687671de849e013ff25961b97350ad0fffe"
+    },
+    "objects": {
+      "passed": 10,
+      "failed": 0,
+      "ignored": 0,
+      "included_in_distinct_total": true,
+      "log_sha256": "6c7b78bd2502d5461868b801e68176065d95967ce93950f866bc49f266afbba8"
+    },
+    "authority": {
+      "passed": 7,
+      "failed": 0,
+      "ignored": 0,
+      "included_in_distinct_total": true,
+      "log_sha256": "bfc13c65435acaf40c347a5e10a63bd34fc9aca247daddcc59d833ffd21b46b6"
+    },
+    "postgres-backup-inputs": {
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0,
+      "included_in_distinct_total": true,
+      "log_sha256": "b9aa9ebc796d4d96f8b86e16564f44a2a5310971cde9b0382fe8bd3f0113cbb6"
+    },
+    "descriptor-capture": {
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0,
+      "included_in_distinct_total": true,
+      "log_sha256": "57b177cd73a89d1383a3bc48df38b08fe726e68e8b1edb8149d77f4a7662e7ed"
+    },
+    "loader-userspace": {
+      "passed": 15,
+      "failed": 0,
+      "ignored": 0,
+      "included_in_distinct_total": true,
+      "log_sha256": "36d6a04149ebacedad077e13e04960b86d4fbdc2acc5bda7fc848d7b6274c987"
+    },
+    "dspf-tui": {
+      "passed": 18,
+      "failed": 0,
+      "ignored": 0,
+      "included_in_distinct_total": true,
+      "log_sha256": "392ee92a7b50d0e780c7ffb836aa87ae4e445195fd798c2d29da839481a1dc3e"
+    },
+    "source-tools": {
+      "passed": 126,
+      "failed": 0,
+      "ignored": 0,
+      "included_in_distinct_total": true,
+      "log_sha256": "0a5f473f537286b2b1a447379396d4c53684ef864467d3c1f5ebe0338da87222"
+    },
+    "policy-common": {
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0,
+      "included_in_distinct_total": true,
+      "log_sha256": "4d6a942514f3dadb940e967131b4905d73f5b89f4f34ae4402c0c3316ed80d07"
+    },
+    "clc-standalone-repeat": {
+      "passed": 94,
+      "failed": 0,
+      "ignored": 0,
+      "included_in_distinct_total": false,
+      "log_sha256": "8d4f7350f6ea5fcf7f85d5c8e73d8b6cee51c1ecf81df160977531df808d954c"
+    }
+  },
+  "checks": [
+    {
+      "label": "audit-tests",
+      "exit": 0,
+      "log_sha256": "84ff24306afcf5e19892adf32493aa9bc9dbc8db16870c6155e8e03c23864a33",
+      "command": "python3 -m unittest discover -s scripts/test -p test_dependency_version_audit.py"
+    },
+    {
+      "label": "clc-standalone",
+      "exit": 0,
+      "log_sha256": "8d4f7350f6ea5fcf7f85d5c8e73d8b6cee51c1ecf81df160977531df808d954c",
+      "command": "cargo test --manifest-path cl_compiler/Cargo.toml -p clc --no-default-features --locked --offline -- --test-threads=1"
+    },
+    {
+      "label": "clc",
+      "exit": 0,
+      "log_sha256": "a437c1443758f3df16c184ca3fccda16cfbca948d2702906e7b5e5d52c35ec25",
+      "command": "cargo test -p clc --no-default-features --locked --offline -- --test-threads=1"
+    },
+    {
+      "label": "clippy-caller",
+      "exit": 0,
+      "log_sha256": "5d3cfc114f496648557fee84e4d7eefd2d47af939f6dc6f9eedf8a343b866fae",
+      "command": "cargo clippy -p l400 --lib --tests --no-default-features --locked --offline -- -D warnings"
+    },
+    {
+      "label": "clippy-clc",
+      "exit": 0,
+      "log_sha256": "8d179d94631bd23b4fc37c5f06ddce44dfd9cf44180ca74d85b6fa1cf33a942d",
+      "command": "cargo clippy -p clc --all-targets --no-default-features --locked --offline -- -D warnings"
+    },
+    {
+      "label": "clippy-dspf",
+      "exit": 0,
+      "log_sha256": "a13905646e2aed93ec6ea9ed6ac91490a4e01f91af0215c3965279a910612149",
+      "command": "cargo clippy --manifest-path dspf_tui/Cargo.toml --all-targets --locked --offline -- -D warnings"
+    },
+    {
+      "label": "clippy-frontend",
+      "exit": 0,
+      "log_sha256": "02db5a66fa0c60ca8618bd08aac556eac4f3ec863e8630a0d353dba6a0f6e126",
+      "command": "cargo clippy --manifest-path rpg_frontend/Cargo.toml --lib --tests --no-default-features --locked --offline -- -D warnings"
+    },
+    {
+      "label": "clippy-loader",
+      "exit": 0,
+      "log_sha256": "cc023ccf9cba6f6d09f29e566db1236b88c989247495d9036729424012be4208",
+      "command": "cargo clippy -p l400-loader --all-targets --no-default-features --locked --offline -- -D warnings"
+    },
+    {
+      "label": "clippy-source-tools",
+      "exit": 0,
+      "log_sha256": "736e2582f563605dd272e5fb977840b0c0767377d27b6940c440caf75eec7157",
+      "command": "cargo clippy --manifest-path source_tools/Cargo.toml --all-targets --locked --offline -- -D warnings"
+    },
+    {
+      "label": "clippy-tui",
+      "exit": 0,
+      "log_sha256": "24cc0d291636521246b1c786e2d70b775770562bdff57a9ff288f60fb5cbe979",
+      "command": "cargo clippy -p os400-tui --lib --tests --no-default-features --locked --offline -- -D warnings"
+    },
+    {
+      "label": "core-auth",
+      "exit": 0,
+      "log_sha256": "bfc13c65435acaf40c347a5e10a63bd34fc9aca247daddcc59d833ffd21b46b6",
+      "command": "cargo test -p l400 --lib --no-default-features --locked --offline auth::tests:: -- --test-threads=1"
+    },
+    {
+      "label": "core-backup-inputs",
+      "exit": 0,
+      "log_sha256": "b9aa9ebc796d4d96f8b86e16564f44a2a5310971cde9b0382fe8bd3f0113cbb6",
+      "command": "cargo test -p l400 --lib --no-default-features --locked --offline postgres::backup::tests:: -- --test-threads=1"
+    },
+    {
+      "label": "core-objects",
+      "exit": 0,
+      "log_sha256": "6c7b78bd2502d5461868b801e68176065d95967ce93950f866bc49f266afbba8",
+      "command": "cargo test -p l400 --lib --no-default-features --locked --offline object::tests:: -- --test-threads=1"
+    },
+    {
+      "label": "descriptor-capture",
+      "exit": 0,
+      "log_sha256": "57b177cd73a89d1383a3bc48df38b08fe726e68e8b1edb8149d77f4a7662e7ed",
+      "command": "cargo test -p l400 --lib --no-default-features --locked --offline scheduler::registry::cohort::capture::tests:: -- --test-threads=1"
+    },
+    {
+      "label": "dspf-tui",
+      "exit": 0,
+      "log_sha256": "392ee92a7b50d0e780c7ffb836aa87ae4e445195fd798c2d29da839481a1dc3e",
+      "command": "cargo test --manifest-path dspf_tui/Cargo.toml --locked --offline -- --test-threads=1"
+    },
+    {
+      "label": "format",
+      "exit": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "command": "rustfmt --edition 2024 --check rpg_frontend/src/cobol_records/codec.rs rpg_frontend/src/cobol_records/runtime.rs rpg_frontend/src/cobol_records/tests.rs libl400/src/rpg_records/tests.rs os400-tui/src/screens/cmd_line.rs os400-tui/src/screens/work_mgmt.rs os400-tui/src/screens/job_test_support.rs l400-loader/src/main.rs l400-loader/tests/lifecycle.rs"
+    },
+    {
+      "label": "frontend-all",
+      "exit": 0,
+      "log_sha256": "9afa9021319d982b7845737fdd38d381d5b3cff7fffab18101c230dc0b70ff5a",
+      "command": "cargo test --manifest-path rpg_frontend/Cargo.toml --lib --no-default-features --locked --offline -- --test-threads=1"
+    },
+    {
+      "label": "job-views",
+      "exit": 0,
+      "log_sha256": "0f1d8c827b186ae452374df956280d2fc4b6caf4b679d4c3a876a1221766c87e",
+      "command": "cargo test -p l400 --lib --no-default-features --locked --offline service::job_view:: -- --test-threads=1"
+    },
+    {
+      "label": "loader",
+      "exit": 0,
+      "log_sha256": "36d6a04149ebacedad077e13e04960b86d4fbdc2acc5bda7fc848d7b6274c987",
+      "command": "cargo test -p l400-loader --locked --offline -- --test-threads=1"
+    },
+    {
+      "label": "native-and-callers",
+      "exit": 0,
+      "log_sha256": "b8aa24065bd2dca2ab37b0ce91f10fd60a3eac5eeebe91f9877d83a09e0e211a",
+      "command": "python3 scripts/dev/validate_rpg_report_candidate.py EVIDENCE/rpg-native"
+    },
+    {
+      "label": "policy-common",
+      "exit": 0,
+      "log_sha256": "4d6a942514f3dadb940e967131b4905d73f5b89f4f34ae4402c0c3316ed80d07",
+      "command": "cargo test -p l400-ebpf-common --lib --locked --offline -- --test-threads=1"
+    },
+    {
+      "label": "source-tools",
+      "exit": 0,
+      "log_sha256": "0a5f473f537286b2b1a447379396d4c53684ef864467d3c1f5ebe0338da87222",
+      "command": "cargo test --manifest-path source_tools/Cargo.toml --locked --offline -- --test-threads=1"
+    },
+    {
+      "label": "static",
+      "exit": 0,
+      "log_sha256": "84d285e26b3164dc03c4bc34caa8b518961b98862b9f18c7563cea7837e2b80a",
+      "command": "python3 scripts/dev/audit_cobol_record_candidate.py --evidence EVIDENCE/static.json"
+    }
+  ],
+  "packages": [
+    {
+      "name": "aya",
+      "version": "0.16.0",
+      "source": "https://crates.io/api/v1/crates/aya/0.16.0",
+      "checksum": "3c193744eaa31250fd29ceb101a85219ae3cc26ea595a2cdb848df5a866cf19e",
+      "rust_version": "1.98.0",
+      "license": "MIT OR Apache-2.0",
+      "vcs": {
+        "git": {
+          "sha1": "7192299e5e4680742b0ae87bf8fa1305a8b23d45"
+        },
+        "path_in_vcs": "aya"
+      }
+    },
+    {
+      "name": "aya-obj",
+      "version": "0.6.0",
+      "source": "https://crates.io/api/v1/crates/aya-obj/0.6.0",
+      "checksum": "66254e485eda05c8ab20b83fb55ea4bde22a8436981f435e35cffa5e6aa6196d",
+      "rust_version": "1.98.0",
+      "license": "MIT OR Apache-2.0",
+      "vcs": {
+        "git": {
+          "sha1": "2e7eb4fc58861f6ea3a9a2f046a47132aea90623"
+        },
+        "path_in_vcs": "aya-obj"
+      }
+    },
+    {
+      "name": "object",
+      "version": "0.40.0",
+      "source": "https://crates.io/api/v1/crates/object/0.40.0",
+      "checksum": "dd229a0361b9d0d4396176e02d65897f487eebeab7caa6d443855ee152ca0b9c",
+      "rust_version": "1.85",
+      "license": "Apache-2.0 OR MIT",
+      "vcs": {
+        "git": {
+          "sha1": "400e64fbcb03fddb4b1ae8aef1868976ab999acc"
+        },
+        "path_in_vcs": ""
+      }
+    }
+  ],
+  "version_audit": {
+    "result": "PASS_WITH_DOCUMENTED_LLVM_EXCEPTION",
+    "direct_crates": 29,
+    "unresolved": [],
+    "optional_exceptions_pending": [
+      {
+        "crate": "llvm-sys",
+        "exception": "Selected optional LLVM 22 ABI retained; Inkwell 0.11 supports LLVM 23 but that native toolchain/adaptation is not prepared or qualified here. See docs/DEPENDENCIES.md; not an accepted upgrade/gate."
+      }
+    ],
+    "not_full_gate_acceptance": true
+  },
+  "bpf": {
+    "source_commit": "c3e71907bbb9979ab687c4badd288eea43ba0478",
+    "result": "PASS_COMPILE_AND_OFFLINE_PARSE_ONLY",
+    "object_sha256": "61f37509458995876d091459476178d4ae132556aabf74e486e27777eca7024c",
+    "object_bytes": 309728,
+    "elf": "ELF64 little-endian ET_REL EM_BPF",
+    "btf_sha256": "bbfbe8b0c2345d27ec82aa38ba49cb3f3eed5acddec3ed03bff023822c3706ef",
+    "sections": [
+      "",
+      ".BTF",
+      ".BTF.ext",
+      ".debug_abbrev",
+      ".debug_addr",
+      ".debug_frame",
+      ".debug_info",
+      ".debug_line",
+      ".debug_line_str",
+      ".debug_loclists",
+      ".debug_rnglists",
+      ".debug_str",
+      ".debug_str_offsets",
+      ".rel.BTF",
+      ".rel.BTF.ext",
+      ".rel.debug_addr",
+      ".rel.debug_frame",
+      ".rel.debug_info",
+      ".rel.debug_line",
+      ".rel.debug_str_offsets",
+      ".rel.text",
+      ".rellsm.s/bprm_creds_from_file",
+      ".rellsm.s/file_open",
+      ".rellsm.s/inode_create",
+      ".rellsm.s/inode_mknod",
+      ".rellsm.s/inode_rename",
+      ".rellsm.s/inode_rmdir",
+      ".rellsm.s/inode_symlink",
+      ".rellsm.s/inode_unlink",
+      ".rellsm.s/path_link",
+      ".rellsm.s/path_mkdir",
+      ".rellsm/inode_post_removexattr",
+      ".rellsm/inode_removexattr",
+      ".rellsm/inode_setxattr",
+      ".rodata",
+      ".rodata.str1.1",
+      ".strtab",
+      ".symtab",
+      ".text",
+      "lsm.s/bprm_creds_from_file",
+      "lsm.s/file_open",
+      "lsm.s/inode_create",
+      "lsm.s/inode_mknod",
+      "lsm.s/inode_rename",
+      "lsm.s/inode_rmdir",
+      "lsm.s/inode_symlink",
+      "lsm.s/inode_unlink",
+      "lsm.s/path_link",
+      "lsm.s/path_mkdir",
+      "lsm/inode_post_removexattr",
+      "lsm/inode_removexattr",
+      "lsm/inode_setxattr",
+      "maps"
+    ],
+    "undefined_symbols_before_synthetic_patch": [
+      "bpf_get_file_xattr",
+      "bpf_get_dentry_xattr"
+    ],
+    "offline_consumer_stdout": "BPF_OFFLINE_CONSUMER_OK: 13 programs; four required maps; Aya ELF/BTF parsed; 17 calls patched in a private copy; original intact",
+    "offline_consumer_source_sha256": "ce5cbb694e9f80cc0e806fd28d8f059e9c32951973c37625d0002c38c0e17ff2",
+    "original_unchanged": true,
+    "BPF_loaded": false,
+    "BPF_attached": false,
+    "kernel_verifier_executed": false,
+    "synthetic_kfunc_ids": [
+      12001,
+      12002
+    ]
+  },
+  "toolchain": {
+    "userspace": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+    "bpf_nightly": "nightly-2026-10-28",
+    "bpf_rustc": "rustc 1.101.0-nightly (41089d07a 2026-10-27)",
+    "nightly_selection_source": "https://github.com/aya-rs/aya/commit/e0bc6916f893bbb14e7fab2431d58bc685600bed",
+    "linker": {
+      "tag": "v0.12.0",
+      "url": "https://github.com/aya-rs/bpf-linker/releases/tag/v0.12.0",
+      "asset": {
+        "name": "bpf-linker-x86_64-unknown-linux-musl.tar.zst",
+        "url": "https://github.com/aya-rs/bpf-linker/releases/download/v0.12.0/bpf-linker-x86_64-unknown-linux-musl.tar.zst",
+        "size": 27995844,
+        "digest": "sha256:6789717c8cb6a2a5d920f3b6bfac2bd7efc00f6228ecd149108a99699a75c679"
+      }
+    },
+    "clang": {
+      "tag": "llvmorg-23.1.4",
+      "url": "https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.4",
+      "asset": {
+        "name": "LLVM-23.1.4-Linux-X64.tar.zst",
+        "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.4/LLVM-23.1.4-Linux-X64.tar.zst",
+        "size": 1190060068,
+        "digest": "sha256:efdd1dbd089b99bfcfcde7b8eb1236163f2e88df5a981cca4f783ec9cb5e0378"
+      }
+    },
+    "private_only": true,
+    "rustup_usual_profile_unchanged": true,
+    "native_optional_CL_LLVM_qualified": false
+  },
+  "locks_sha256": {
+    "Cargo.lock": "58754eff6d001604eead3a65e17b2039e84a713f22d65811f48629dfd6134275",
+    "cl_compiler/Cargo.lock": "def1aa11d93aa3975692cb7d589e1c7cf06e9373e568cd4f2b46a42f39885d55",
+    "dspf_tui/Cargo.lock": "3c7695157ab9faf3e4246e3984bd29ff96631532cbd4bac378e79855ab4c0dd6",
+    "source_tools/Cargo.lock": "934bd717a710af9df9541ed5d6a507b648ca27f1bd63412305aba79fba4c10e6",
+    "rpg_frontend/Cargo.lock": "b7dfe64c31bb36d1c4943c272db8e1f774fb1c037ea6e422fa06caf3d3c444c2"
+  },
+  "limits": [
+    "No BPF load/attach, kernel verifier, host capabilities/security/kernel configuration or deployment",
+    "Loader lifecycle fixtures use explicit missing BPF paths and private catalogs/run directories",
+    "Offline object consumer uses synthetic IDs and patches only a private in-memory copy",
+    "Optional CL LLVM ABI remains selected 22; LLVM23 backend adaptation/qualification pending",
+    "Not full release/installed/platform acceptance; PR17 draft and description unchanged"
+  ]
+}

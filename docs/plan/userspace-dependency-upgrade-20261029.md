@@ -1,5 +1,8 @@
 # Dependencias userspace coherentes — 29/10/2026
 
+Checkpoint histórico. La [tanda posterior Aya/loader/BPF](aya-loader-bpf-validation-20261029.md)
+resuelve el desfase directo Aya y repite la base; LLVM y kernel siguen pendientes.
+
 La prioridad 1 se implementa sobre `ad84cb7cd282449cc6e618c4ce33d25a58a6c45c`
 en el commit `a2be4c2a43d50392576f81c26237d9cefeef364b`. No cambia código de
 producto: se actualizan tres manifests y cuatro lockfiles. La validación mide
