@@ -1,3 +1,51 @@
+## Runtime Cloud observado y regresiones READ ampliadas — 29/10/2026
+
+La herramienta soportada del runtime confirma observaciones actuales y política
+HTTP `disabled/enforced` en esta instancia, revisión2; snapshot local sin egress.
+Rust/Cargo y componentes siguen ausentes. No se reintentaron URLs403, Library ni
+instalaciones. La configuración editable se revisa en la tarea original01a18023,
+sin reemplazarla; no se presume que Republish transforme la VM existente.
+
+Se conserva63df4591 y se agregan regresiones CHAR y Context2, sólo unitarias,
+**no compiladas ni ejecutadas**. Producción y ABI siguen idénticos. Auditoría
+estática y cuatro C syntax-only, diff y sintaxis Bash comprobados; no PASS Rust.
+[Diagnóstico, preparación y traslado exclusivamente Cloud](cloud-runtime-readiness-20261029.md).
+No Andrex, nuevos entornos/tareas, publicación, F09, instalación o despliegue.
+
+## Revisión estática de READ y diseño pendiente de DELETE — 28/10/2026
+
+Se conserva byte a byte el cambio READ de `be537d39`. Sin Rust, se ejecutó el
+auditor offline: cuatro pares COBOL/config coherentes, declaraciones ABI1/2 y
+bridge idénticos a737bbdc8; cuatro instanciaciones de las plantillas C pasaron
+`cc -fsyntax-only`, sin producir ni ejecutar módulos. Es `STATIC_CHECKS_OK`,
+**no** PASS de READ ni ejecución de sus dos regresiones Rust.
+
+La revisión de DELETE identifica sus uniones concretas y el riesgo de salto del
+fixture por posición de índice después de borrar. El backend mantiene posición
+por claves/RRN, verifica TX/xmin/ctid y exige PF; se revisó, no ejecutó.
+[Revisión, fuentes, matriz y comandos](../architecture/cobol-delete-review-20261028.md).
+Las fuentes IBM de detalle siguen bloqueadas403 y DELETE rechazado. El runner
+offline preparado no configura herramientas, no se ejecutó aquí y no reemplaza
+la tarea de configuración independiente. Sin publicación/F09/instalación/deploy.
+
+## Cloud nuevo y preparación de lectura COBOL por clave — 28/10/2026
+
+Base publicada recuperada íntegra como checkout shallow exacto de PR17:
+`737bbdc8020b17c60a9e330224425558c6c4988b`, árbol
+`555350458aa5b70b3793e5637fc35433708a90a5`; blobs/árboles/commit verificados.
+No procede del main antiguo ni transfiere los ocho cambios locales del Cloud
+anterior. Sin refs remotas modificadas ni despliegue.
+
+Preparado arreglo independiente: READ por clave decodifica sólo RECORD KEY;
+WRITE/REWRITE mantienen FD completo. Dos regresiones nuevas escritas, **no
+ejecutadas**: falta Cargo/Rust y el acceso normal a sus fuentes devuelve403.
+DELETE permanece rechazado: las páginas primarias de detalle IBM i devolvieron403
+y no se reintentaron ni sustituyeron por semántica de otro producto.
+[Evidencia, alcance y bloqueos](../architecture/cobol-keyed-read-preparation-20261028.md).
+No se heredan como resultados actuales los221Rust/45CLI históricos de D05DN.
+El [plan vigente](development-blocks-20261027.md) continúa parcial; F09 y la
+aceptación instalada conservan sus exclusiones.
+
 ## D05DL — captura, prepublicación y conjunto externo integrados, 27/10/2026
 
 ## D05DN — coordinación operacional pura17 — 27/10/2026

@@ -254,14 +254,12 @@ unsafe extern "C" fn step(
         }
         let bytes = unsafe { std::slice::from_raw_parts_mut(record, len as usize) };
         let flags = unsafe { std::slice::from_raw_parts_mut(flags, flen as usize) };
-        let values = if op >= 5 {
-            scope
-                .program
-                .decode(bytes, flags)
-                .map_err(|e| Fault::local(*b"44", e.to_string()))?
-        } else {
-            BTreeMap::new()
-        };
+        let values = match op {
+            5 => scope.program.decode_key(bytes),
+            6 | 7 => scope.program.decode(bytes, flags),
+            _ => Ok(BTreeMap::new()),
+        }
+        .map_err(|e| Fault::local(*b"44", e.to_string()))?;
         let out = scope.io.command(op, &values)?;
         if let Some(row) = out.record {
             if !matches!(op, 4 | 5) || out.status != *b"00" {
@@ -427,6 +425,88 @@ mod tests {
         assert_eq!(source.calls, 1);
     }
     #[test]
+    fn keyed_read_ignores_unrelated_native_storage_but_validates_its_key() {
+        struct KeySource {
+            calls: usize,
+            rejected: bool,
+        }
+        impl Io for KeySource {
+            fn command(
+                &mut self,
+                op: u32,
+                values: &BTreeMap<String, Option<String>>,
+            ) -> Result<Outcome, Fault> {
+                self.calls += 1;
+                assert_eq!(op, 5);
+                assert_eq!(
+                    values,
+                    &BTreeMap::from([("ORDNO".into(), Some("2".into()))])
+                );
+                Ok(Outcome {
+                    status: *b"00",
+                    record: Some(BTreeMap::from([
+                        ("ORDNO".into(), Some("2".into())),
+                        ("AMOUNT".into(), None),
+                    ])),
+                })
+            }
+            fn reject_uncertain(&mut self) {
+                self.rejected = true;
+            }
+        }
+        let p = program();
+        let mut source = KeySource {
+            calls: 0,
+            rejected: false,
+        };
+        let mut bytes = vec![0xff; p.length()];
+        bytes[..6].copy_from_slice(b"00002+");
+        let before = bytes.clone();
+        let mut flags = *b"BAD!!";
+        let mut status = *b"??";
+        let report = with_io(&p, &mut source, |c| unsafe {
+            assert_eq!(
+                (c.step)(
+                    c.data,
+                    5,
+                    bytes.as_mut_ptr(),
+                    25,
+                    flags.as_mut_ptr(),
+                    5,
+                    status.as_mut_ptr(),
+                ),
+                0
+            );
+            (c.finish)(c.data, 0)
+        });
+        assert!(report.succeeded());
+        assert_eq!(status, *b"00");
+        assert_eq!(bytes, before); // NULL copy-out preserves the previous FD.
+        assert_eq!(flags, *b"0001-");
+        assert_eq!(source.calls, 1);
+        assert!(!source.rejected);
+
+        bytes[0] = b'?';
+        let before = bytes.clone();
+        let report = with_io(&p, &mut source, |c| unsafe {
+            (c.step)(
+                c.data,
+                5,
+                bytes.as_mut_ptr(),
+                25,
+                flags.as_mut_ptr(),
+                5,
+                status.as_mut_ptr(),
+            )
+        });
+        assert_eq!(report.returned, 0);
+        assert_eq!(status, *b"44");
+        assert_eq!(bytes, before);
+        assert_eq!(flags, *b"0001-");
+        assert_eq!(source.calls, 1); // No dispatch with an invalid RECORD KEY.
+        assert!(!source.rejected);
+    }
+    #[test]
     fn missing_or_repeated_completion_never_means_success() {
         let p = program();
         let mut source = Source {
@@ -449,6 +529,51 @@ mod tests {
         let report = with_io(&p, &mut source, |c| unsafe { (c.finish)(c.data, 17) });
         assert_eq!(report.program_return, Some(17));
         assert!(!report.succeeded());
+    }
+    #[test]
+    fn combined_keyed_read_preserves_null_storage_without_dispatching_sql() {
+        let p = Program::compile(
+            include_str!("../../../cob400_compiler/tests/record_programs/scansql.cob"),
+            Config::decode(include_bytes!(
+                "../../../cob400_compiler/tests/record_programs/scansql.json"
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        let mut source = Source {
+            row: BTreeMap::from([("ORDNO".into(), Some("2".into())), ("AMOUNT".into(), None)]),
+            calls: 0,
+            rejected: false,
+        };
+        let mut bytes = vec![0xff; p.length()];
+        bytes[..6].copy_from_slice(b"00002+");
+        let before = bytes.clone();
+        let mut flags = *b"BAD!!";
+        let mut status = *b"??";
+        let report = with_io_sql(&p, &mut source, |c| unsafe {
+            assert_eq!(
+                (c.base.step)(
+                    c.base.data,
+                    5,
+                    bytes.as_mut_ptr(),
+                    bytes.len() as u32,
+                    flags.as_mut_ptr(),
+                    5,
+                    status.as_mut_ptr(),
+                ),
+                0
+            );
+            (c.base.finish)(c.base.data, 0)
+        })
+        .unwrap();
+        assert!(report.succeeded());
+        assert_eq!(report.steps, 1);
+        assert_eq!(report.sql_steps, 0);
+        assert_eq!(status, *b"00");
+        assert_eq!(bytes, before);
+        assert_eq!(flags, *b"0001-");
+        assert_eq!(source.calls, 1);
+        assert!(!source.rejected);
     }
     #[test]
     fn combined_sql_errors_keep_entire_native_buffer_and_stop_record_dispatch() {

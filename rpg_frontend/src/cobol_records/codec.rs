@@ -5,17 +5,35 @@ impl Program {
         bytes: &[u8],
         flags: &[u8],
     ) -> Result<BTreeMap<String, Option<String>>, Diagnostic> {
-        if bytes.len() != self.length || flags.len() != self.flags_length() {
+        self.decode_fields(bytes, flags, false)
+    }
+    /// A keyed READ consumes only RECORD KEY. Its key is nonnullable by contract;
+    /// unrelated FD fields and their NULL indicators need not be initialized.
+    pub(crate) fn decode_key(
+        &self,
+        bytes: &[u8],
+    ) -> Result<BTreeMap<String, Option<String>>, Diagnostic> {
+        self.decode_fields(bytes, &[], true)
+    }
+    fn decode_fields(
+        &self,
+        bytes: &[u8],
+        flags: &[u8],
+        key_only: bool,
+    ) -> Result<BTreeMap<String, Option<String>>, Diagnostic> {
+        if bytes.len() != self.length || (!key_only && flags.len() != self.flags_length()) {
             return Err(error("Native FD/indicator length differs"));
         }
         let mut nulls = BTreeSet::new();
-        for (i, name) in self.config.nulls.keys().enumerate() {
-            match &flags[i * 5..i * 5 + 5] {
-                b"0000+" => (),
-                b"0001-" => {
-                    nulls.insert(name.as_str());
+        if !key_only {
+            for (i, name) in self.config.nulls.keys().enumerate() {
+                match &flags[i * 5..i * 5 + 5] {
+                    b"0000+" => (),
+                    b"0001-" => {
+                        nulls.insert(name.as_str());
+                    }
+                    _ => return Err(error("NULL indicator must be exact signed DISPLAY -1 or0")),
                 }
-                _ => return Err(error("NULL indicator must be exact signed DISPLAY -1 or0")),
             }
         }
         let mut offset = 0;
@@ -28,6 +46,9 @@ impl Program {
             };
             let b = &bytes[offset..offset + len];
             offset += len;
+            if key_only && f.name() != self.config.key {
+                continue;
+            }
             let value = if nulls.contains(f.name()) {
                 None
             } else {

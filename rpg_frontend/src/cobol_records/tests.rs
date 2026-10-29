@@ -67,6 +67,40 @@ fn exact_decimal_and_null_copyout_is_atomic() {
     assert!(p.decode(old, b"0002+").is_err());
 }
 #[test]
+fn keyed_read_decodes_only_its_nonnullable_key_at_the_declared_offset() {
+    let p = Program::compile(SOURCE, config()).unwrap();
+    let mut bytes = vec![0xff; p.length()];
+    bytes[..6].copy_from_slice(b"00002+");
+    assert_eq!(
+        p.decode_key(&bytes).unwrap(),
+        BTreeMap::from([("ORDNO".into(), Some("2".into()))])
+    );
+    assert!(p.decode(&bytes, b"0000+").is_err());
+    assert!(p.decode(&bytes, b"0002+").is_err());
+    assert!(p.decode_key(&bytes[..bytes.len() - 1]).is_err());
+    bytes[0] = b'?';
+    assert!(p.decode_key(&bytes).is_err());
+
+    // The key need not be the first FD field. Skip invalid preceding storage
+    // while retaining exact decimal validation of the selected field.
+    let mut c = config();
+    c.key = "AMOUNT".into();
+    c.nulls.clear();
+    let p = Program::compile(
+        &SOURCE.replace("record key is ORDNO", "record key is AMOUNT"),
+        c,
+    )
+    .unwrap();
+    let mut bytes = vec![0xff; p.length()];
+    bytes[6..].copy_from_slice(b"900719925474099203+");
+    assert_eq!(
+        p.decode_key(&bytes).unwrap(),
+        BTreeMap::from([("AMOUNT".into(), Some("9007199254740992.03".into()))])
+    );
+    bytes[6] = b'?';
+    assert!(p.decode_key(&bytes).is_err());
+}
+#[test]
 fn mismatched_layout_or_nullable_key_rejected() {
     let mut c = config();
     c.key = "AMOUNT".into();
@@ -110,6 +144,24 @@ fn char_records_are_exact_and_stateful_units_are_rejected() {
     let (bytes, flags) = p.encode(&row, old).unwrap();
     assert_eq!(&bytes[6..], b"KEEP");
     assert_eq!(&flags, b"0001-");
+    let mut char_key_config = c.clone();
+    char_key_config.key = "NOTE".into();
+    char_key_config.nulls.clear();
+    let char_key = Program::compile(
+        &source.replace("record key is ORDNO", "record key is NOTE"),
+        char_key_config,
+    )
+    .unwrap();
+    let mut key_bytes = vec![0xff; char_key.length()];
+    key_bytes[6..].copy_from_slice(b"HI  ");
+    assert_eq!(
+        char_key.decode_key(&key_bytes).unwrap(),
+        BTreeMap::from([("NOTE".into(), Some("HI".into()))])
+    );
+    for invalid in [b'\n', 0x80] {
+        key_bytes[6] = invalid;
+        assert!(char_key.decode_key(&key_bytes).is_err());
+    }
     assert!(Program::compile(&source.replace(" is initial program", ""), c).is_err());
 }
 
