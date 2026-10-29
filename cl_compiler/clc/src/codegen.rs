@@ -46,6 +46,11 @@ impl<'ctx> CodeGenerator<'ctx> {
         if command.name != "SNDPGMMSG" {
             return Err(unsupported());
         }
+        if let [Parameter::Positional(Value::StringLiteral(text))] = command.parameters.as_slice()
+            && !text.contains('\0')
+        {
+            return Ok(Some(text));
+        }
         let mut message = None;
         let mut info_seen = false;
         for parameter in &command.parameters {
@@ -295,11 +300,56 @@ mod tests {
     }
 
     #[test]
+    fn positional_literals_share_the_named_message_abi_and_source_order() {
+        let program =
+            parse_file("PGM\nSNDPGMMSG 'first'\nSNDPGMMSG MSG('named')\nSNDPGMMSG ''\nENDPGM\n")
+                .unwrap();
+        let context = Context::create();
+        let generator = CodeGenerator::new(&context, "positional");
+        generator.generate_program(&program).unwrap();
+        generator.module.verify().unwrap();
+        let ir = generator.module.print_to_string().to_string();
+        assert!(ir.contains("first\\00") && ir.contains("named\\00"), "{ir}");
+        let calls = ir
+            .lines()
+            .filter(|line| line.contains("call void @l400_sndpgmmsg"))
+            .collect::<Vec<_>>();
+        assert_eq!(calls.len(), 3, "{ir}");
+        for (index, call) in calls.iter().enumerate() {
+            assert!(call.contains(&format!("@message.{index}")), "{ir}");
+        }
+    }
+
+    #[test]
+    fn compiler_emits_a_native_object_for_a_positional_literal() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("positional.clp");
+        let object = dir.path().join("positional.o");
+        fs::write(&source, "PGM\nSNDPGMMSG 'native literal'\nENDPGM\n").unwrap();
+        Compiler::compile(source.to_str().unwrap(), object.to_str().unwrap()).unwrap();
+        assert_eq!(&fs::read(object).unwrap()[..4], b"\x7fELF");
+    }
+
+    #[test]
     fn unsupported_message_forms_are_rejected_before_any_ir_or_partial_calls() {
         let message = Parameter::Named("MSG".into(), Value::StringLiteral("text".into()));
         for parameters in [
             vec![],
-            vec![Parameter::Positional(Value::StringLiteral("text".into()))],
+            vec![Parameter::Positional(Value::Variable("TEXT".into()))],
+            vec![Parameter::Positional(Value::Identifier("TEXT".into()))],
+            vec![Parameter::Positional(Value::StringLiteral("a\0b".into()))],
+            vec![
+                Parameter::Positional(Value::StringLiteral("first".into())),
+                Parameter::Positional(Value::StringLiteral("second".into())),
+            ],
+            vec![
+                Parameter::Positional(Value::StringLiteral("text".into())),
+                message.clone(),
+            ],
+            vec![
+                Parameter::Positional(Value::StringLiteral("text".into())),
+                Parameter::Named("MSGTYPE".into(), Value::Keyword("*INFO".into())),
+            ],
             vec![Parameter::Named(
                 "MSG".into(),
                 Value::Variable("TEXT".into()),
