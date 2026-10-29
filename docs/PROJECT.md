@@ -1,3 +1,11 @@
+## LLVM22: errores CHAR conocidos y MONMSG — 29/10/2026
+
+[CPF0006 y monitores cerrados](plan/llvm-cpf-monmsg-retention-20261029.md) según C:
+124 Rust, ocho Python, consumidor real y Clippy estricto PASS. No habilita status/
+inputs/control dinámicos, tipos o CALL. Se calificó una ruta CLI estable y fixtures
+sin DWARF, con oráculos C reutilizados; sólo la limpieza92 aprobada. El preliminar,
+LLVM23 y aceptación instalada siguen abiertos.
+
 ## LLVM22: copias conocidas y capacidad CHAR — 29/10/2026
 
 [Copias DCL/CHGVAR y LEN1..2000](plan/llvm-char-copy-len-20261029.md) calificadas

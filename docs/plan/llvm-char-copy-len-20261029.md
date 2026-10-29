@@ -1,5 +1,8 @@
 # LLVM22: copias CHAR conocidas y LEN — 29/10/2026
 
+Este corte de434c7e9 es histórico. [CPF/MONMSG conocido](llvm-cpf-monmsg-retention-20261029.md)
+califica el camino runtime de error antes excluido, sin reescribir estas pruebas.
+
 `ef4ad2e` incorpora copias de valores CHAR conocidos en DCL y CHGVAR/VAL.
 `434c7e9d0ac4f5d5dd9f2e033397c5b958744856` agrega capacidad LEN explícita y
 admite ese descriptor en la entrada de Compiler, conservando su preflight.

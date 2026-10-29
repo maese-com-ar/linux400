@@ -1,0 +1,104 @@
+{
+  "date_utc": "2026-10-29T14:47:24.054194+00:00",
+  "code_commit": "2d663dbd6f3c0ca417b2066245f125282eda68c2",
+  "driver_commit": "73cbcd5",
+  "base": "9b609376711eeb63aba9bf709b614684ce4b27d2",
+  "tests": {
+    "rust_tests": 124,
+    "llvm_tests": 30,
+    "c_frontend_tests": 94,
+    "new_rust_tests": 4,
+    "python_oracle_tests": 8,
+    "cpf_native_executions": 8,
+    "cpf_native_exits": [
+      0,
+      0,
+      0,
+      0,
+      1,
+      1,
+      1,
+      1
+    ],
+    "cpf_cli_rejections": 6,
+    "literal_native_executions": 3,
+    "literal_cli_rejections": 29,
+    "c_oracle_reuses": 5
+  },
+  "checks": {
+    "clippy_all_targets_strict": "PASS",
+    "rustfmt": "PASS",
+    "diff_check": "PASS"
+  },
+  "compiler": {
+    "bytes": 126567736,
+    "sha256": "9eed315b5d7a4759440effeb2162582afc0ef2c16baaa297e8b23dcf160f440d",
+    "source_inputs_verified_against_commit": true,
+    "input_map_sha256": "721cd363ee8d199fb133246b166e7f72af43c8b83e2e1d8ca53075b7482e3cb7"
+  },
+  "cleanup": {
+    "manifest_sha256": "78a560b452375ce720cb7f1084f55ae70628b6b17cf213e4428d8cd256a256b8",
+    "deleted_files": 92,
+    "deleted_allocated_bytes": 5285822464,
+    "measured_available_gain": 5285801984,
+    "available_before": 3942125568,
+    "available_after": 9227927552
+  },
+  "preserved": {
+    "locks": 13,
+    "original_bundles": 16,
+    "qualified_dependencies": 6,
+    "previous_compilers_runtime": true,
+    "source_and_basal": true,
+    "no_future_cleanup_authorization": true
+  },
+  "resource_sessions": {
+    "main": {
+      "state": "DEPENDENCY_BUILD_STOP",
+      "initial_available": 9227898880,
+      "minimum_available": 8346349568,
+      "final_available": 8346386432,
+      "sampled_peak_consumption": 881549312,
+      "reserve_preserved": true
+    },
+    "first_clippy_repair": {
+      "state": "DEPENDENCY_BUILD_STOP",
+      "initial_available": 8346361856,
+      "minimum_available": 8318447616,
+      "final_available": 8318447616,
+      "sampled_peak_consumption": 27914240,
+      "reserve_preserved": true
+    },
+    "clippy_closure": {
+      "state": "CLOSED",
+      "initial_available": 8318427136,
+      "minimum_available": 8288866304,
+      "final_available": 8288866304,
+      "sampled_peak_consumption": 29560832,
+      "reserve_preserved": true
+    },
+    "final_validation": {
+      "state": "CLOSED",
+      "initial_available": 8288849920,
+      "minimum_available": 8225558528,
+      "final_available": 8225558528,
+      "sampled_peak_consumption": 63291392,
+      "reserve_preserved": true
+    }
+  },
+  "clippy_cold_cache": {
+    "original_inventory_missed_host_check_units": true,
+    "stops": 2,
+    "repair_local_dag_only": true,
+    "regenerated_approved_paths": 6,
+    "normal_archives_unchanged": true
+  },
+  "not_validated": [
+    "global regression/CI/preliminary acceptance",
+    "dynamic status/inputs/storage/control",
+    "general LLVM bool status matcher ABI",
+    "numeric types/CALL/modules/authenticated messages",
+    "LLVM23/Db2/durable17",
+    "installed runtime/kernel/BPF/VM"
+  ]
+}

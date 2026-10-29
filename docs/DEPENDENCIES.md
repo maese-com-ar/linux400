@@ -1,3 +1,11 @@
+## LLVM22: status conocido y modos de cache — 29/10/2026
+
+2d663db conserva Rust1.99.1, SDK22.1.8 y13 locks. Seis artifacts/runtime y C
+preservados por hash. Clippy recompuso unidades host/check locales omitidas por
+el inventario de limpieza; no rebuild de archives calificados ni registry nuevo.
+Conservar build/tests/Clippy y build scripts al inventariar futuros caches.
+[Calificación y límites](plan/llvm-cpf-monmsg-retention-20261029.md).
+
 ## LLVM22: copias CHAR y LEN, misma cache — 29/10/2026
 
 ef4ad2e/434c7e9 conservan Rust1.99.1, SDK22.1.8, LLVM/dev y13 locks. Seis

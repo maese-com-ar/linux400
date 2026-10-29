@@ -1,3 +1,28 @@
+## LLVM22: CPF0006/MONMSG conocidos y retención acotada — 29/10/2026
+
+2d663db baja errores de capacidad CHAR conocidos y MONMSG simples con MSGID
+literal nombrado según C/D07I: destino intacto, primer handler, fallback de
+programa y propagación sin retry/fallthrough. Preflight completo de AST/handlers;
+inputs/estado dinámico/control/tipos/CALL permanecen fuera.
+[Contrato, pruebas y recursos](llvm-cpf-monmsg-retention-20261029.md) ·
+[Recibo](llvm-cpf-monmsg-retention-20261029.json).
+
+124 Rust actuales PASS (94 C/frontend +30 LLVM; cuatro nuevos), ocho Python del
+oráculo, Clippy all-targets estricto y formato PASS. CPF: ocho ejecuciones nativas
+(cuatro0/cuatro1 esperado), seis rechazos; literal: tres ejecuciones/29 rechazos.
+Cinco oráculos C reejecutados por identidad sin recompilarlos. No CI/global PASS.
+
+Sólo92 archivos aprobados retirados; df recuperó5.285.801.984 bytes. Fuentes,13
+locks,16 bundles, compiladores/SDK/evidencia conservados; visibilidad parcial
+de infraestructura registrada. Clippy necesitó recomponer su subgrafo host/check
+omitido por el inventario; dos stops, reparación acotada y PASS final. Seis rutas
+de caché se regeneraron y no se volvieron a borrar. Mantener esos modos también.
+
+Ruta CLI estable y fixtures privados sin DWARF calificados; CLI~126,6MB/ELF~62,8MB.
+Mismo perfil/SDK, reservas2GiB/stop3GiB y guards previos preservados. No nuevas
+podas implícitas ni /tmp. Queda capacidad para próximos presupuestos específicos;
+PR17 draft, cuerpo/permanentes intactos, sin merge/deploy.
+
 ## LLVM22: copias CHAR conocidas y LEN — 29/10/2026
 
 ef4ad2e incorpora copias de valores en DCL/CHGVAR;434c7e9 agrega LEN CHAR1..2000
