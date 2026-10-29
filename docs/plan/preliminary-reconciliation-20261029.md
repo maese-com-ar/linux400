@@ -1,5 +1,9 @@
 # Plan preliminar reconciliado — 29/10/2026
 
+Actualización posterior: [copias CHAR conocidas y LEN](llvm-char-copy-len-20261029.md).
+120 Rust y tres ELF actuales PASS; runtime/inputs/control y aceptación global
+siguen abiertos. Sin otra poda o cambio de dependencias; presupuesto cerrado.
+
 Actualización posterior: [CHGVAR literal y consumidor compacto](llvm-literal-assignment-20261029.md).
 113 Rust y tres ELF actuales PASS; copias, expresiones, inputs/control y gates
 globales siguen abiertos. Sin otra limpieza; guards anteriores preservados.
@@ -82,7 +86,7 @@ contratos D04/D07 enlazados allí. Ninguna familia R01–R15 se difiere por conv
 
 | Frente | Estado exacto | Paso pendiente y condición |
 | --- | --- | --- |
-| LLVM lowering | **Probado parcial**: LLVM22.1.8 enlazado, vacío, MSG literal, inicializadores y asignaciones literales CHAR conocidos calificados. **Faltante**: copias/expresiones/inputs/control, mensajes fuera del perfil, CALL/módulos. | MSG literal ya probado según contrato C. Preparar recursos antes del siguiente bloque semántico del contrato existente; no compilar más con el volumen lleno. Migración ABI23/llvm-sys231 sigue excepción, no PASS opcional completo. C continúa predeterminado. |
+| LLVM lowering | **Probado parcial**: LLVM22.1.8 enlazado, vacío, MSG literal, inicializadores, asignaciones, copias CHAR conocidas y capacidad LEN calificados. **Faltante**: errores runtime/expresiones/inputs/control, mensajes fuera del perfil, CALL/módulos. | MSG literal ya probado según contrato C. Preparar recursos antes del siguiente bloque semántico del contrato existente; no compilar más con el volumen lleno. Migración ABI23/llvm-sys231 sigue excepción, no PASS opcional completo. C continúa predeterminado. |
 | Db2 | **Bloqueado y driver faltante**; puertos/modelos de23 hooks no son implementación Db2. PG/sled se califican aparte. | Resolver [SDK/headers/API, hashes, términos y plataforma](db2-driver-prerequisites-20261024.md), después preparar el motor autorizado y escribir/calificar los hooks. No descargar/aceptar términos o conectar por inferencia. |
 | Contratos IBM incompletos | **Bloqueados** DELETE COBOL y DDS fuera del subconjunto; reglas completas no recuperadas. | [Revisión DELETE](../architecture/cobol-delete-review-20261028.md) y [D07DG](../architecture/D07DG-dds-conditions-sflctl-spec.md). No repetir403/502 sin evidencia material nueva; fragmentos indexados no bastan. |
 | SLS / LIC / TIMI / direcciones persistentes | Análisis/futuro; **faltante como implementación y fuera del mínimo actual**, que conserva kernel/procesos/VM/filesystem Linux. | No confundir metadata/paquetes de objetos con SLS real. No hay autorización para iniciar esa arquitectura ni compatibilidad binaria IBM exigida en este corte. |

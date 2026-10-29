@@ -1,3 +1,11 @@
+## LLVM22: copias conocidas y capacidad CHAR — 29/10/2026
+
+[Copias DCL/CHGVAR y LEN1..2000](plan/llvm-char-copy-len-20261029.md) calificadas
+en programas cerrados según C:120 Rust, tres ELF compactos y36 rechazos CLI.
+Sin padding/truncamiento ni entradas/control/errores runtime. Se mantuvieron
+locks, dependencias, reserva2GiB y guards; no otra poda ni fixtures nuevos en/tmp.
+El plan, LLVM23 y aceptación global siguen abiertos.
+
 ## LLVM22: asignaciones literales CHAR cerradas — 29/10/2026
 
 [CHGVAR VALUE/VAL/vacío](plan/llvm-literal-assignment-20261029.md) sigue el

@@ -1,5 +1,8 @@
 # LLVM22: asignaciones literales CHAR cerradas — 29/10/2026
 
+Este corte de a041a7a es histórico. [Copias conocidas y LEN](llvm-char-copy-len-20261029.md)
+registra la ampliación posterior, sin reescribir los resultados de este informe.
+
 `a041a7ad2dd5948cef0c0b0ebe2276556853383b` permite `CHGVAR VAR(&TEXT)`
 con `VALUE('texto')`, su alias `VAL('texto')` o valor omitido/vacío. El destino
 debe estar declarado con `TYPE(*CHAR)` explícito, sin LEN. Es continuación del

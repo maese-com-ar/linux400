@@ -1,3 +1,24 @@
+## LLVM22: copias CHAR conocidas y LEN — 29/10/2026
+
+ef4ad2e incorpora copias de valores en DCL/CHGVAR;434c7e9 agrega LEN CHAR1..2000
+por bytes según D07I/C, sin padding. Se valida el valor actual contra el destino;
+legacy conserva1023 bytes. Preflight completo y objeto anterior intacto; tipos
+no CHAR, inputs/control/errores CPF/monitores permanecen excluidos.
+[Contrato, recursos y diseño siguiente](llvm-char-copy-len-20261029.md) ·
+[Recibo](llvm-char-copy-len-20261029.json).
+
+120 Rust actuales PASS (94 C/frontend +26 LLVM; siete nuevas), Clippy all-targets
+estricto y formato PASS. Consumidor compacto: tres ELF exit0,29 mensajes C/LLVM
+iguales y36 rechazos CLI.13 locks y dependencias/C/runtime intactos. No suite
+global repetida ni CI remota PASS.
+
+Una sesión LLVM/dev con guard previo idéntico, reserva2GiB y destino persistente:
+inicio4.901.875.712 bytes, pico957.161.472 y final3.944.714.240. Cero uso nuevo de
+/tmp para fixtures, rebuilds de dependencia o podas. Sesión cerrada: su mínimo
+inicial4,5GiB supera ahora el libre por887.123.968 bytes; sin otro build. Próximo
+CPF/monitor revisado en el informe, sin deshabilitar guards ni inventar externs
+para el helper C static inline. PR17 draft, cuerpo/permanentes intactos; no merge/deploy.
+
 ## LLVM22: CHGVAR literal y consumidor compacto — 29/10/2026
 
 a041a7a propaga asignaciones literales VALUE/VAL o vacío en CHAR sin LEN del

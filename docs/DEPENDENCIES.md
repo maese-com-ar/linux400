@@ -1,3 +1,11 @@
+## LLVM22: copias CHAR y LEN, misma cache — 29/10/2026
+
+ef4ad2e/434c7e9 conservan Rust1.99.1, SDK22.1.8, LLVM/dev y13 locks. Seis
+artifacts, C predeterminado/runtime y guards verificados por hash; ninguna
+dependencia recompilada.120 Rust, Clippy all-targets y consumidor compacto PASS;
+no adaptación LLVM23 ni reconstrucción global.
+[Calificación y capacidad restante](plan/llvm-char-copy-len-20261029.md).
+
 ## LLVM22: CHGVAR literal, mismas dependencias — 29/10/2026
 
 a041a7a conserva SDK22.1.8, Rust1.99.1, perfil LLVM/dev y13 locks. Seis artifacts
