@@ -15,6 +15,13 @@ use inkwell::module::Module;
 #[cfg(feature = "llvm-backend")]
 use std::path::Path;
 
+/// The old numeric gate can admit only a program validated by the complete
+/// closed planner. No independent broad exemption for numeric conditions.
+#[cfg(feature = "llvm-backend")]
+pub(crate) fn validate_closed_program(program: &Program) -> Result<(), String> {
+    closed_char::plan(program).map(|_| ())
+}
+
 #[cfg(feature = "llvm-backend")]
 pub struct CodeGenerator<'ctx> {
     pub context: &'ctx Context,
@@ -222,7 +229,7 @@ mod tests {
             "SNDPGMMSG MSG('not dropped') MSGTYPE(*ESCAPE)",
             "CALL PGM(QGPL/NEVER)",
             "DCL VAR(&TEXT) TYPE(*CHAR)\nCHGVAR VAR(&TEXT) VALUE(1 + 2)",
-            "IF COND(1 *EQ 1) THEN(SNDPGMMSG MSG('not dropped'))",
+            "IF COND(1 *EQ 1) THEN(DO)\nSNDPGMMSG MSG('not dropped')\nENDDO",
             "DOWHILE COND(1 *EQ 0)\nSNDPGMMSG MSG('not dropped')\nENDDO",
         ] {
             let program = parse_file(&format!("PGM\n{commands}\nENDPGM\n")).unwrap();
@@ -401,7 +408,7 @@ mod tests {
     }
 
     #[test]
-    fn closed_char_does_not_admit_numeric_types_expressions_or_control() {
+    fn closed_char_does_not_admit_numeric_types_expressions_or_dynamic_control() {
         for unsupported in [
             "DCL VAR(&B) TYPE(*INT) LEN(4)",
             "DCL VAR(&B) TYPE(*DEC)",
@@ -410,7 +417,7 @@ mod tests {
             "DCL VAR(&B)",
             "DCL VAR(&B) TYPE(*CHAR) VALUE(1 + 2)",
             "CHGVAR VAR(&A) VALUE(1 + 2)",
-            "IF COND(1 *EQ 1) THEN(SNDPGMMSG MSG(&A))",
+            "IF COND(&A *EQ 'first') THEN(SNDPGMMSG MSG(&A))",
         ] {
             let program = parse_file(&format!(
                 "PGM\nDCL VAR(&A) TYPE(*CHAR) VALUE('first')\nSNDPGMMSG MSG(&A)\n{unsupported}\nENDPGM\n"
@@ -1095,6 +1102,171 @@ mod tests {
             assert!(generator.generate_program(&program).is_err());
             assert!(generator.module.get_first_function().is_none());
             assert!(generator.module.get_first_global().is_none());
+        }
+    }
+
+    #[test]
+    fn closed_inline_integer_if_preserves_all_relational_aliases_and_signs() {
+        let program = parse_file(include_str!("../tests/fixtures/closed-if/I01.clp")).unwrap();
+        let mut expected: Vec<String> = (0..18).map(|i| format!("TRUE{i}")).collect();
+        expected.extend(["SIGNED".into(), "ZERO".into()]);
+        assert_eq!(closed_char::messages(&program).unwrap(), expected);
+        let context = Context::create();
+        let generator = CodeGenerator::new(&context, "closed-if");
+        generator.generate_program(&program).unwrap();
+        generator.module.verify().unwrap();
+        assert!(
+            !generator
+                .module
+                .print_to_string()
+                .to_string()
+                .contains("BAD_FALSE")
+        );
+    }
+
+    #[test]
+    fn closed_inline_if_then_return_and_capacity_error_preserve_whole_pgm_flow() {
+        for (source, expected) in [
+            (
+                include_str!("../tests/fixtures/closed-if/I02.clp"),
+                vec!["BEFORE"],
+            ),
+            (
+                include_str!("../tests/fixtures/closed-if/I03.clp"),
+                vec!["OK"],
+            ),
+            (
+                include_str!("../tests/fixtures/closed-if/I04.clp"),
+                vec!["BEFORE"],
+            ),
+        ] {
+            let program = parse_file(source).unwrap();
+            assert_eq!(closed_char::messages(&program).unwrap(), expected);
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "if-control");
+            generator.generate_program(&program).unwrap();
+            generator.module.verify().unwrap();
+            assert!(
+                !generator
+                    .module
+                    .print_to_string()
+                    .to_string()
+                    .contains("AFTER")
+            );
+            let dir = tempfile::tempdir().unwrap();
+            let input = dir.path().join("if.clp");
+            let output = dir.path().join("if.o");
+            fs::write(&input, source).unwrap();
+            Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).unwrap();
+            assert_eq!(&fs::read(output).unwrap()[..4], b"\x7fELF");
+        }
+        let program = parse_file("PGM\nDCL VAR(&A) TYPE(*CHAR) LEN(2) VALUE('ok')\nIF COND(1 *EQ 1) THEN(CHGVAR VAR(&A) VALUE('new'))\nMONMSG MSGID(CPF0006) EXEC(SNDPGMMSG MSG(&A))\nSNDPGMMSG MSG('END')\nENDPGM\n").unwrap();
+        assert_eq!(closed_char::messages(&program).unwrap(), ["ok", "END"]);
+    }
+
+    #[test]
+    fn closed_inline_if_then_assignments_follow_lexical_path() {
+        let program = parse_file("PGM\nDCL VAR(&A) TYPE(*CHAR) VALUE('first')\nIF COND(0 *EQ 1) THEN(CHGVAR VAR(&A) VALUE('skipped'))\nSNDPGMMSG MSG(&A)\nIF COND(-1 *LT 0) THEN(CHGVAR VAR(&A) VALUE('chosen'))\nSNDPGMMSG MSG(&A)\nENDPGM\n").unwrap();
+        assert_eq!(
+            closed_char::messages(&program).unwrap(),
+            ["first", "chosen"]
+        );
+    }
+
+    #[test]
+    fn closed_inline_if_rejects_hidden_effects_and_unknown_predicates_before_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("if.clp");
+        let output = dir.path().join("keep.o");
+        for commands in [
+            "IF COND(0 *EQ 1) THEN(CALL PGM(QGPL/NEVER))",
+            "IF COND(0 *EQ 1) THEN(IF COND(1 *EQ 1) THEN(RETURN))",
+            "IF COND(&A *EQ 1) THEN(RETURN)",
+            "RETURN\nIF COND(&A *EQ 1) THEN(RETURN)",
+            "IF COND(1 *EQ 1) THEN(DO)\nRETURN\nENDDO",
+            "MONMSG MSGID(CPF0006) EXEC(IF COND(1 *EQ 1) THEN(RETURN))",
+            "IF COND(1 *EQ 1 *AND 1 *EQ 1) THEN(RETURN)",
+        ] {
+            let source = format!("PGM\nDCL VAR(&A) TYPE(*CHAR) VALUE('1')\n{commands}\nENDPGM\n");
+            let program = parse_file(&source).unwrap();
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "hidden-if");
+            assert!(generator.generate_program(&program).is_err(), "{source}");
+            assert!(generator.module.get_first_function().is_none());
+            assert!(generator.module.get_first_global().is_none());
+            fs::write(&input, source).unwrap();
+            fs::write(&output, b"preserve object").unwrap();
+            assert!(Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).is_err());
+            assert_eq!(fs::read(&output).unwrap(), b"preserve object");
+        }
+    }
+
+    #[test]
+    fn closed_inline_if_requires_matching_predicate_child_and_raw_parameters() {
+        let original = parse_file("PGM\nIF COND(1 *EQ 1) THEN(RETURN)\nENDPGM\n").unwrap();
+        for change in 0..5 {
+            let mut program = original.clone();
+            match change {
+                0 => {
+                    if let Statement::If { condition, .. } = &mut program.statements[1] {
+                        *condition = crate::conditions::parse(&Value::List(vec![
+                            Value::Identifier("0".into()),
+                            Value::Keyword("*EQ".into()),
+                            Value::Identifier("1".into()),
+                        ]))
+                        .unwrap();
+                    }
+                }
+                1 => {
+                    if let Statement::If { then_branch, .. } = &mut program.statements[1] {
+                        *then_branch = vec![Statement::Command(Command {
+                            name: "SNDPGMMSG".into(),
+                            parameters: vec![Parameter::Named(
+                                "MSG".into(),
+                                Value::StringLiteral("hidden".into()),
+                            )],
+                        })];
+                    }
+                }
+                2 => program.commands[2].parameters.push(Parameter::Named(
+                    "OTHER".into(),
+                    Value::Identifier("1".into()),
+                )),
+                3 => {
+                    program.commands.remove(1);
+                }
+                _ => {
+                    if let Statement::If { else_branch, .. } = &mut program.statements[1] {
+                        *else_branch = vec![Statement::Command(program.commands[1].clone())];
+                    }
+                }
+            }
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "inconsistent-if");
+            assert!(generator.generate_program(&program).is_err(), "{program:?}");
+            assert!(generator.module.get_first_function().is_none());
+            assert!(generator.module.get_first_global().is_none());
+        }
+    }
+
+    #[test]
+    fn closed_inline_if_rejects_noninteger_or_out_of_subset_literals() {
+        for operand in [
+            "1.0",
+            "1e1",
+            "1000000000000000",
+            "-1000000000000000",
+            "'1'",
+            "bad",
+        ] {
+            let program = parse_file(&format!(
+                "PGM\nIF COND({operand} *EQ 1) THEN(RETURN)\nENDPGM\n"
+            ))
+            .unwrap();
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "unsupported-integer");
+            assert!(generator.generate_program(&program).is_err(), "{operand}");
+            assert!(generator.module.get_first_function().is_none());
         }
     }
 

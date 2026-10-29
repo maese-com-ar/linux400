@@ -1,8 +1,8 @@
-//! Preflight and constant propagation for the closed, straight-line LLVM profile.
-//! Only known text initializers/assignments/copies; no inputs or control flow
-//! or observable variable addresses. This does not allocate runtime variables.
+//! Preflight and constant propagation for the closed LLVM profile.
+//! Known text values, bounded monitors/RETURN and single inline integer IF;
+//! no inputs, dynamic predicates or observable runtime variable addresses.
 use crate::{
-    ast::{Command, Parameter, Program, Statement, Value},
+    ast::{Command, Condition, Parameter, Program, RelationalOperator, Statement, Value},
     declarations::{self, Spec},
 };
 use std::collections::BTreeMap;
@@ -173,12 +173,103 @@ fn monitor(command: &Command) -> Result<(String, Option<Command>), String> {
     Ok((id.ok_or_else(|| unsupported(command))?, exec))
 }
 
+fn integer(value: &Value) -> Result<i64, String> {
+    let error = || {
+        "LLVM lowering is not implemented for this IF integer predicate; use the C backend"
+            .to_string()
+    };
+    let Value::Identifier(raw) = value else {
+        return Err(error());
+    };
+    let digits = raw.strip_prefix(['+', '-']).unwrap_or(raw);
+    // Bounded exact decimal subset; no floats, exponents, quoted/variable inputs
+    // or runtime conversion failures. The existing C numeric contract is wider.
+    if digits.is_empty() || digits.len() > 15 || !digits.bytes().all(|c| c.is_ascii_digit()) {
+        return Err(error());
+    }
+    raw.parse().map_err(|_| error())
+}
+
+fn predicate(condition: &Condition) -> Result<bool, String> {
+    let Condition::Relational {
+        left,
+        operator,
+        right,
+    } = condition
+    else {
+        return Err(
+            "LLVM lowering is not implemented for this IF predicate; use the C backend".into(),
+        );
+    };
+    let left = integer(left)?;
+    let right = integer(right)?;
+    match RelationalOperator::parse(operator) {
+        Some(RelationalOperator::Eq) => Ok(left == right),
+        Some(RelationalOperator::Ne) => Ok(left != right),
+        Some(RelationalOperator::Gt) => Ok(left > right),
+        Some(RelationalOperator::Lt) => Ok(left < right),
+        Some(RelationalOperator::Ge) => Ok(left >= right),
+        Some(RelationalOperator::Le) => Ok(left <= right),
+        None => {
+            Err("LLVM lowering is not implemented for this IF operator; use the C backend".into())
+        }
+    }
+}
+
+fn inline_if(command: &Command) -> Result<(Condition, Command), String> {
+    if command.name != "IF" {
+        return Err(inconsistent());
+    }
+    let mut condition = None;
+    let mut child = None;
+    for parameter in &command.parameters {
+        match parameter {
+            Parameter::Named(name, value) if name == "COND" && condition.is_none() => {
+                condition =
+                    Some(crate::conditions::parse(value).map_err(|_| unsupported(command))?);
+            }
+            Parameter::Named(name, value) if name == "THEN" && child.is_none() => {
+                let parsed = crate::parser::command_from_value(value)
+                    .map_err(|_| unsupported(command))?
+                    .ok_or_else(|| unsupported(command))?;
+                if !matches!(parsed.name.as_str(), "SNDPGMMSG" | "CHGVAR" | "RETURN") {
+                    return Err(unsupported(command));
+                }
+                child = Some(parsed);
+            }
+            _ => return Err(unsupported(command)),
+        }
+    }
+    let condition = condition.ok_or_else(|| unsupported(command))?;
+    predicate(&condition)?;
+    Ok((condition, child.ok_or_else(|| unsupported(command))?))
+}
+
 fn validate_views(program: &Program) -> Result<(), String> {
     let mut index = 0;
     for statement in &program.statements {
         match statement {
             Statement::Command(command) => {
                 if program.commands.get(index) != Some(command) {
+                    return Err(inconsistent());
+                }
+                index += 1;
+            }
+            Statement::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => {
+                let [Statement::Command(child)] = then_branch.as_slice() else {
+                    return Err(inconsistent());
+                };
+                if !else_branch.is_empty() || program.commands.get(index) != Some(child) {
+                    return Err(inconsistent());
+                }
+                index += 1;
+                let raw = program.commands.get(index).ok_or_else(inconsistent)?;
+                let (parsed_condition, parsed_child) = inline_if(raw)?;
+                if &parsed_condition != condition || &parsed_child != child {
                     return Err(inconsistent());
                 }
                 index += 1;
@@ -271,6 +362,27 @@ impl<'a> Model<'a> {
         }
     }
 
+    fn statement(&mut self, statement: &'a Statement) -> Result<Flow, String> {
+        match statement {
+            Statement::Command(command) => self.command(command),
+            Statement::If {
+                condition,
+                then_branch,
+                else_branch,
+            } if else_branch.is_empty() => {
+                let [Statement::Command(child)] = then_branch.as_slice() else {
+                    return Err(inconsistent());
+                };
+                if predicate(condition)? {
+                    self.command(child)
+                } else {
+                    Ok(Flow::Continue)
+                }
+            }
+            _ => Err(inconsistent()),
+        }
+    }
+
     fn handle(
         &mut self,
         local: &[&'a Statement],
@@ -325,6 +437,9 @@ pub(super) fn plan(program: &Program) -> Result<Vec<Action<'_>>, String> {
             "MONMSG" => {
                 monitor(command)?;
             }
+            "IF" => {
+                inline_if(command)?;
+            }
             "DCL" => {
                 if let Some(value) = declaration(command)?.initializer {
                     text(value, &values).ok_or_else(|| unsupported(command))?;
@@ -365,10 +480,7 @@ pub(super) fn plan(program: &Program) -> Result<Vec<Action<'_>>, String> {
     };
     let mut index = 0;
     while index < executable.len() {
-        let Statement::Command(command) = executable[index] else {
-            return Err(inconsistent());
-        };
-        let flow = model.command(command)?;
+        let flow = model.statement(executable[index])?;
         index += 1;
         let first = index;
         while index < executable.len() && matches!(executable[index], Statement::MonMsg { .. }) {
