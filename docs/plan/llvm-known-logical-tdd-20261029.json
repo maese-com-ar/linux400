@@ -1,0 +1,163 @@
+{
+  "schema": 1,
+  "state": "TDD_DESIGN_NOT_IMPLEMENTED",
+  "base": "a9f3f166e36534034512e801d2ff2e481f4e8604",
+  "scope": "Known integer relational leaf predicates composed with existing NOT/AND/OR; no LGL scalars, variables, dynamic state/input or new grammar",
+  "truth_cases": [
+    {
+      "id": "NOT_0",
+      "condition": "*NOT (1 *EQ 0)",
+      "expected": true
+    },
+    {
+      "id": "NOT_1",
+      "condition": "*NOT (1 *EQ 1)",
+      "expected": false
+    },
+    {
+      "id": "AND_00",
+      "condition": "(1 *EQ 0) *AND (1 *EQ 0)",
+      "expected": false
+    },
+    {
+      "id": "AND_01",
+      "condition": "(1 *EQ 0) *AND (1 *EQ 1)",
+      "expected": false
+    },
+    {
+      "id": "AND_10",
+      "condition": "(1 *EQ 1) *AND (1 *EQ 0)",
+      "expected": false
+    },
+    {
+      "id": "AND_11",
+      "condition": "(1 *EQ 1) *AND (1 *EQ 1)",
+      "expected": true
+    },
+    {
+      "id": "OR_00",
+      "condition": "(1 *EQ 0) *OR (1 *EQ 0)",
+      "expected": false
+    },
+    {
+      "id": "OR_01",
+      "condition": "(1 *EQ 0) *OR (1 *EQ 1)",
+      "expected": true
+    },
+    {
+      "id": "OR_10",
+      "condition": "(1 *EQ 1) *OR (1 *EQ 0)",
+      "expected": true
+    },
+    {
+      "id": "OR_11",
+      "condition": "(1 *EQ 1) *OR (1 *EQ 1)",
+      "expected": true
+    },
+    {
+      "id": "PRECEDENCE",
+      "condition": "1 *EQ 1 *OR 1 *EQ 0 *AND 1 *EQ 0",
+      "expected": true
+    },
+    {
+      "id": "GROUP",
+      "condition": "(1 *EQ 1 *OR 1 *EQ 0) *AND 1 *EQ 0",
+      "expected": false
+    },
+    {
+      "id": "NOT_BINDING",
+      "condition": "*NOT 1 *EQ 1 *AND 1 *EQ 0",
+      "expected": false
+    },
+    {
+      "id": "NOT_GROUP",
+      "condition": "*NOT (1 *EQ 1 *AND 1 *EQ 0)",
+      "expected": true
+    },
+    {
+      "id": "SIGNED_BOUNDARY",
+      "condition": "-999999999999999 *LT +999999999999999 *AND 0001 *EQ +1",
+      "expected": true
+    },
+    {
+      "id": "ALIASES",
+      "condition": "1 <= 2 *AND 3 NE 4",
+      "expected": true
+    },
+    {
+      "id": "UNARY_32",
+      "condition": "*NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT *NOT 1 *EQ 1",
+      "expected": true
+    },
+    {
+      "id": "LEAVES_64",
+      "condition": "1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1 *AND 1 *EQ 1",
+      "expected": true
+    }
+  ],
+  "negative_preflight_cases": [
+    {
+      "id": "AND_HIDDEN_VARIABLE",
+      "condition": "1 *EQ 0 *AND &A *EQ 1",
+      "reason": "both leaves must pass known literal preflight, even skipped"
+    },
+    {
+      "id": "OR_HIDDEN_VARIABLE",
+      "condition": "1 *EQ 1 *OR &A *EQ 1",
+      "reason": "both leaves must pass known literal preflight, even skipped"
+    },
+    {
+      "id": "AND_HIDDEN_WIDE_INTEGER",
+      "condition": "1 *EQ 0 *AND 1000000000000000 *EQ 1",
+      "reason": "right operand exceeds existing15digit bound despite false left"
+    },
+    {
+      "id": "OR_HIDDEN_DECIMAL",
+      "condition": "1 *EQ 1 *OR 1.0 *EQ 1",
+      "reason": "decimal remains outside exact integer subset despite true left"
+    }
+  ],
+  "planned_rust_tests": [
+    "Known NOT/AND/OR truth table and precedence/grouping; strict15digit leaf domain and18 aliases unchanged",
+    "Traverse and validate both operands before bool folding; skipped variable/decimal/wide operands rejected",
+    "Program raw/structured condition agreement, false branch CALL/unknown parameters and output preservation",
+    "Logical IF in existing inline/nested/block/ELSE/MONMSG paths; lexical values/RETURN and failed handler propagate once",
+    "Parser32group/unary and256token limits unchanged; no recursion/token exemption"
+  ],
+  "native_programs": [
+    {
+      "id": "G01",
+      "purpose": "compact18 decisions + selected logical CHAR/CPF handler and RETURN",
+      "planned_expected_decisions": [
+        "NOT_0_TRUE",
+        "NOT_1_FALSE",
+        "AND_00_FALSE",
+        "AND_01_FALSE",
+        "AND_10_FALSE",
+        "AND_11_TRUE",
+        "OR_00_FALSE",
+        "OR_01_TRUE",
+        "OR_10_TRUE",
+        "OR_11_TRUE",
+        "PRECEDENCE_TRUE",
+        "GROUP_FALSE",
+        "NOT_BINDING_FALSE",
+        "NOT_GROUP_TRUE",
+        "SIGNED_BOUNDARY_TRUE",
+        "ALIASES_TRUE",
+        "UNARY_32_TRUE",
+        "LEAVES_64_TRUE"
+      ],
+      "planned_exit": 0
+    },
+    {
+      "id": "G02",
+      "purpose": "logical true handler fails capacity; no retry/fallthrough/later RETURN",
+      "planned_messages": [
+        "BEFORE"
+      ],
+      "planned_exit": 1
+    }
+  ],
+  "qualification": "Current binary baseline only; no success claimed for future lowering. At most2 C+2 LLVM unique native fixtures; reuse prior seven C oracles and exact duplicate LLVM retention."
+}

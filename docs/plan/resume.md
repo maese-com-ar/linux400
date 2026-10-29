@@ -1,3 +1,19 @@
+## Capacidad reconciliada y lógica conocida en diseño — 29/10/2026
+
+[Inventario, propuesta y continuación](capacity-logical-continuation-20261029.md).
+Consumo6,07→4,13GiB:~1,60GB ventana Docker/vfs,289MB SQL y190MB LLVM;
+cinco pares ELF redundantes suman314MB, insuficientes para siguiente bloque.
+Propuesta única: retirar imagen PG nueva/ociosa por ID, **pendiente de aprobación**.
+No borrar ni compilar. Exigir5,5GiB reales al iniciar y tope adicional512MiB
+para terminar con≥5GiB; guard compilación4,5GiB/reserva2/stop3 intactos.
+
+18 vectores futuros escritos; frontend C capturado sin compilación y18 modelos
+estáticos comprobados, tres sondas LLVM en rojo esperado. No feature lógica
+implementada ni nueva suite Rust/nativa/PG PASS. Gate previo de composición y
+validación de ambos operandos identificados. Puertos PG:23/23 hooks revisados
+estáticamente; aceptación runtime/PF/SQL sigue aparte. Recuperación incremental
+Git independiente prevista, sin crear otro bundle o duplicar ELF/SDK.
+
 ## PostgreSQL/SQL actual:67 Rust y14 controles de motor — 29/10/2026
 
 [Revalidación y límites](pg-sql-revalidation-20261029.md) · [Recibo](pg-sql-revalidation-20261029.json).

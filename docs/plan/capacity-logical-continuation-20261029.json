@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "state": "CAPACITY_PROPOSAL_AND_TDD_DESIGN_ONLY",
+  "base": "a9f3f166e36534034512e801d2ff2e481f4e8604",
+  "growth": {
+    "checked_utc": "2026-10-29T23:11:43.437910+00:00",
+    "available_after_exact50_cleanup": 6515720192,
+    "current_available": 4432117760,
+    "measured_net_consumption": 2083602432,
+    "windows": [
+      {
+        "window": "cleanup done \u2192 CL/SQL start",
+        "delta": 118784
+      },
+      {
+        "window": "CL/C fixtures/LLVM/records, net SQL removed from window",
+        "delta": 190443520
+      },
+      {
+        "window": "SQL local closure execution/build",
+        "delta": 289398784
+      },
+      {
+        "window": "CL end \u2192 PG start",
+        "delta": 8192
+      },
+      {
+        "window": "PG image acquisition plus all own fixture cycles, image retained",
+        "delta": 1601658880
+      },
+      {
+        "window": "PG end \u2192 current including Git/docs/this inventory",
+        "delta": 1974272
+      }
+    ],
+    "interpretation": "Temporal df deltas, not an exact physical per-directory attribution. Docker image acquisition dominates; its vfs directory cannot be read by current UID. No escalation or alternate collector.",
+    "no_cleanup": true
+  },
+  "cleanup_proposal": {
+    "state": "PROPOSED_NOT_APPROVED_NOT_EXECUTED",
+    "manifest_sha256": "4d0482399c5b50b8b0e5ed1630c16daa50892128ea2830bdf9a9c15d09e24348",
+    "action": [
+      "docker",
+      "--host",
+      "unix:///var/run/docker.sock",
+      "image",
+      "rm",
+      "sha256:57b23a0326ee442e83b3d3fa027c5a148be0a392d7c91d1ca4e1e70131ee859a"
+    ],
+    "scope": "Exactly one newly downloaded official unused PostgreSQL image and only its unreferenced layers, via Docker API; no filesystem deletion/prune/daemon/config/other cache changes",
+    "image": "sha256:57b23a0326ee442e83b3d3fa027c5a148be0a392d7c91d1ca4e1e70131ee859a",
+    "repo_digests": [
+      "postgres@sha256:3b0ef735388b2cb097fc29b8bb421d86d57d0ddbe7aa1fbd6493e06d65028503"
+    ],
+    "containers_referencing": 0,
+    "expected_reclaim_from_window": 1601658880,
+    "physical_guarantee": false,
+    "next_block": {
+      "compile_minimum_existing": 4831838208,
+      "required_start": 5905580032,
+      "new_execution_cap": 536870912,
+      "reserve": 2147483648,
+      "stop": 3221225472,
+      "minimum_end": 5368709120,
+      "required_actual_gain": 1473462272,
+      "expected_start_after_reclaim": 6033776640,
+      "expected_minimum_end": 5496905728,
+      "basis": "Measured preceding CL-only peak about253MB excluding SQL; new logical block at most2 C and2 LLVM unique retained ELFs (~251MB); serial test/CLI replacement and regression transient;512MiB hard additional cap, old4.5GiB guard unmodified",
+      "no_build_if_actual_goal_not_met": true,
+      "no_followup_pruning_authorized": true
+    }
+  },
+  "remaining_duplicate_ELF": {
+    "groups": 5,
+    "maximum_allocated_redundant": 314048512,
+    "removed": 0,
+    "not_selected_for_cleanup": true
+  },
+  "retention_index": {
+    "previous_hashes": 16,
+    "new_hashes": 17,
+    "index_sha256": "0399a04df4f5ee6c57d7802ff533ee34d96e1891af6a0819cff33bdae01e2c8b",
+    "new_elf_copies": 0,
+    "changed_existing_files": 0
+  },
+  "new_evidence": {
+    "c_frontend_capture_cases": 18,
+    "c_capture_is_native": false,
+    "static_expression_models": 18,
+    "model_scope": "Exact integer leaf whitelist Python interpretation of captured C expressions under clean CPF",
+    "llvm_red_cases": 3,
+    "llvm_feature_implemented": false,
+    "rust_tests_run": 0,
+    "native_tests_run": 0,
+    "new_native_builds": 0,
+    "frontend_net_consumption": 94208,
+    "runtime_pg_pf": "Static23/23 Operations hook review only"
+  },
+  "recovery": "Keep22 existing bundles. New coherent checkpoint to independent Git objects/ref via incremental fetch without alternates/auto-maintenance/prune, no new bundle.",
+  "preliminary_complete": false,
+  "ci": "NOT_RUN"
+}
