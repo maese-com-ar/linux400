@@ -1,0 +1,432 @@
+{
+  "date_utc": "2026-10-29T12:26:21.323911+00:00",
+  "base_commit": "91e1a3b216cad169fa65a907481fa8fada1fedd1",
+  "code_commit": "a4543cddde535292ddc477b258cb810310f491fb",
+  "result": "PASS_CLOSED_CHAR_INITIALIZATION_AND_KNOWN_MESSAGE_VALUES",
+  "tested_source_sha256": {
+    "cl_compiler/clc/src/codegen.rs": "44584bfe8292f9707e6cbe3f8ad5f72ebd518dcd22462474cbd5855eef23f29b",
+    "cl_compiler/clc/src/codegen/closed_char.rs": "03523c8a3952ce7b4fb9690b390ee5e06c56e8d08848b4715f9761195019152b",
+    "scripts/dev/validate_llvm_literal_candidate.py": "6a7eaf59c03d19d53947883fc3ccf4eceaf85b74ec9ab7c3c3ef6740bc6d732b"
+  },
+  "fresh_rust_distinct": 109,
+  "c_frontend_included": 94,
+  "llvm_specific_included": 15,
+  "new_rust_tests": 5,
+  "tdd": {
+    "red": {
+      "passed": 12,
+      "failed": 2
+    },
+    "initial_green": {
+      "passed": 14,
+      "failed": 0
+    },
+    "additional_raw_ast_preflight_test": 1,
+    "full_final": 109
+  },
+  "clippy": "PASS_CARGO_ALL_TARGETS_D_WARNINGS_LLVM_DEV",
+  "format": "PASS_RUSTFMT_AND_DIFF_CHECK",
+  "consumer": {
+    "result": "PASS_REAL_RUNTIME_LITERAL_INFO_USER_MESSAGES_C_PARITY_WITH_EXISTING_C_BANNER",
+    "runtime_archive_sha256": "0e9eaf7b1ad26ccadd9ef3c8a61aa02a83f5c41e803cd47e770155edf060822d",
+    "runtime_archive_bytes": 520916052,
+    "positive_native_executions": 9,
+    "negative_cli_cases": 22,
+    "messages": [
+      "FIRST",
+      "",
+      "último 'texto' con \"comillas\" y \\ruta",
+      "FIRST"
+    ],
+    "catalog_publication": false,
+    "installed_CALL": false
+  },
+  "consumer_case_hashes": [
+    {
+      "case": "llvm-literal",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "43d1d4bcc46f9a3c6eb7ef6e9360c6257577251d1c83b2512d0f3e368c5e34de",
+      "compile_exit": 0,
+      "stdout_sha256": "ae5a39166e974bd91f935315d471e503087e7d93ab82fee95ca20bdb1c8a2d61",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "elf_sha256": "39d9ab07e1abc4723ca2fc46a0a9362fec6ce7ef465a34ab8e60d47c3cde8df4",
+      "elf_bytes": 221607984,
+      "elf_exit": 0
+    },
+    {
+      "case": "c-literal",
+      "compiler_sha256": "9abcff982adc8a39a03e2f52db274cc755193f5d5b10466f907f7ec59ac87353",
+      "source_sha256": "43d1d4bcc46f9a3c6eb7ef6e9360c6257577251d1c83b2512d0f3e368c5e34de",
+      "compile_exit": 0,
+      "stdout_sha256": "ec253326834a75cf38fa5dfde0bdaafcb4876f549d31f2753b187a6d1022d6ab",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "elf_sha256": "2c694eb463be50c304340f4df70ca74e0aeded307f84b1a30785ca864dc04655",
+      "elf_bytes": 221607984,
+      "elf_exit": 0
+    },
+    {
+      "case": "llvm-positional",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "bf36648e800d47db4f2090b5abe47df9d49b5d80f0123a948e91ccc975744b59",
+      "compile_exit": 0,
+      "stdout_sha256": "cf0e8a46caff46daa7a450dfc559372d8ee18a1ff119ff5e13fa00b09bef3432",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "elf_sha256": "39d9ab07e1abc4723ca2fc46a0a9362fec6ce7ef465a34ab8e60d47c3cde8df4",
+      "elf_bytes": 221607984,
+      "elf_exit": 0
+    },
+    {
+      "case": "c-positional",
+      "compiler_sha256": "9abcff982adc8a39a03e2f52db274cc755193f5d5b10466f907f7ec59ac87353",
+      "source_sha256": "bf36648e800d47db4f2090b5abe47df9d49b5d80f0123a948e91ccc975744b59",
+      "compile_exit": 0,
+      "stdout_sha256": "9c1cfce0925e1ea5c14399c5ee3f53e87e4377e0ed2c5609da8622d43649f330",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "elf_sha256": "2701acade023c2f34b4619d3bee9da368a7d83823ad1da66792c613965921ba2",
+      "elf_bytes": 221607984,
+      "elf_exit": 0
+    },
+    {
+      "case": "llvm-closed-char",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "dd8acc45a5e925ee36ddc44409ec91a7422516938433f2c24690afc8a81a0f90",
+      "compile_exit": 0,
+      "stdout_sha256": "60dd3c1212f8aae09e417c91cb56cfba74459a7dffad3a250dda9cc2eb19e95d",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "elf_sha256": "0a23e63b50cbffc6fd068a62a2a07b2fe83d6f958155fd91685d262293bfeb14",
+      "elf_bytes": 221607984,
+      "elf_exit": 0
+    },
+    {
+      "case": "c-closed-char",
+      "compiler_sha256": "9abcff982adc8a39a03e2f52db274cc755193f5d5b10466f907f7ec59ac87353",
+      "source_sha256": "dd8acc45a5e925ee36ddc44409ec91a7422516938433f2c24690afc8a81a0f90",
+      "compile_exit": 0,
+      "stdout_sha256": "a26b18c348651d1b30b3db35c98033c2b8a4c7e379ed733ff3eb8f29d185eee5",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "elf_sha256": "162cc00624ae104875df5137541c81ccf2095b568947db32b91977a334bb15c2",
+      "elf_bytes": 221612256,
+      "elf_exit": 0
+    },
+    {
+      "case": "llvm-closed-char-edge",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "3cdc55be1dc826da7063fae17b4340242193d0e2e28614425ad51e17c3226b9a",
+      "compile_exit": 0,
+      "stdout_sha256": "ff48514b64e1fade42a8eed42b9f3d0f859bdfbb9a4dc17deb43270324abe835",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "elf_sha256": "bb2270dd8a3d3c892cd03b67d57bf6c49b4c491a641e280b3b877dc0cb5f9513",
+      "elf_bytes": 221607984,
+      "elf_exit": 0
+    },
+    {
+      "case": "c-closed-char-edge",
+      "compiler_sha256": "9abcff982adc8a39a03e2f52db274cc755193f5d5b10466f907f7ec59ac87353",
+      "source_sha256": "3cdc55be1dc826da7063fae17b4340242193d0e2e28614425ad51e17c3226b9a",
+      "compile_exit": 0,
+      "stdout_sha256": "d6047c81b692ed630bad90b5249ba0726b1aedb6247bda12c0c65cd1d9436d09",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "elf_sha256": "1d89b7c47e87ea111db82c7172dd4664259ff793af60479e49ee0cd0923c7a2b",
+      "elf_bytes": 221608160,
+      "elf_exit": 0
+    },
+    {
+      "case": "llvm-empty",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "a04f41d1cca6955961042f4d6c5692a21628a984be6e9e21f03b38a9108209db",
+      "compile_exit": 0,
+      "stdout_sha256": "70c87aeb52351f8858909102c13550f47de3e90c5efe9ac20f92d09c26c60735",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "elf_sha256": "c1c14c388d6e7ff76c0a8944abce676c34e817e4fd23e04805b2026c83fe6dac",
+      "elf_bytes": 15832,
+      "elf_exit": 0
+    },
+    {
+      "case": "llvm-reject-call",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "46e6a367c17eb121f9a1d75b1d70d68ade860d8814440bda4af39cbbfd3468dd",
+      "compile_exit": 1,
+      "stdout_sha256": "cded0db421e2050d9cfbac1bb05bbc7181ad87d9977228b3385a56d4d43cc8ad",
+      "stderr_sha256": "d985ac3d2a168f092dedbc718142576992dc471bbb2fe996c7be40e8ec4dbc47"
+    },
+    {
+      "case": "llvm-reject-escape",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "da66f05fc4d7b03a590469f55f938828d22289d367fd9cdc63383257c8a5c60f",
+      "compile_exit": 1,
+      "stdout_sha256": "0389a3feb447fa9dabb3a1ff3dc43bd654df4448f8ed57c6cbbb16e7e86be83f",
+      "stderr_sha256": "68befa1a4d762993405a1848436eda86b55cb14fa97d02b3a867c6199b771ec1"
+    },
+    {
+      "case": "llvm-reject-inquiry",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "797dd6fe3f1296910efd2f827dc001fee0cee729989f28b3e8f23e847f34a1c5",
+      "compile_exit": 1,
+      "stdout_sha256": "aa820e25bf2e7544049b6c77633c08205fd6fb30d7c9166e7d1f99703f416719",
+      "stderr_sha256": "68befa1a4d762993405a1848436eda86b55cb14fa97d02b3a867c6199b771ec1"
+    },
+    {
+      "case": "llvm-reject-message-file",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "8bf27e7eb5e27ed45afb138667a268e08f2fae517118ba41efa4782202538534",
+      "compile_exit": 1,
+      "stdout_sha256": "a0049c073769c40c26d24c3ce2746b4c6eee6511c17b0aac56fb4b3ef4a84f5f",
+      "stderr_sha256": "68befa1a4d762993405a1848436eda86b55cb14fa97d02b3a867c6199b771ec1"
+    },
+    {
+      "case": "llvm-reject-operator-queue",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "cbef349cf3dd9dc0a26a9af02edcb02e68ce5044c6fa5db6be6473532efb1a7a",
+      "compile_exit": 1,
+      "stdout_sha256": "66b4e5c0cf58062763d09d90abf0e837392f09169b299146796f3e10e8d268f9",
+      "stderr_sha256": "68befa1a4d762993405a1848436eda86b55cb14fa97d02b3a867c6199b771ec1"
+    },
+    {
+      "case": "llvm-reject-variable",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "cdeb8ccb64350ecce59e0a9588be6ad5511b64d908f231e45c6451251e4b63b5",
+      "compile_exit": 1,
+      "stdout_sha256": "d8a0891a79e5924c9ac04e2b190a2aba6eddbcfea7529d1643c63c68c31f6af0",
+      "stderr_sha256": "7a357a6f0652ae3d06100219e5e0d2527516304ad996dafc4a06f11e2f68e8c3"
+    },
+    {
+      "case": "llvm-reject-control",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "4e5929ff0d342b278530f31158e5ea23f69f05702f9407129fe440c4374af474",
+      "compile_exit": 1,
+      "stdout_sha256": "a95d272d3f8ba0c7d041c936b7b04126381eb579266ce12b5212826d571bddae",
+      "stderr_sha256": "deeb0620e327918ea5e63704fbeded5f4905cccae246e1c11192919e4ec8e6eb"
+    },
+    {
+      "case": "llvm-reject-duplicate-message",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "c6947f4cac7324ddb57d9ba8cdda07c76dc59139661b8c431d20a8ef24b10bd6",
+      "compile_exit": 1,
+      "stdout_sha256": "4e1cbe76a400b99fe54198bba5604f95ac5961172d647aa3bd0df0ada12323a2",
+      "stderr_sha256": "5f80fe32ef077b08f156b04ce26364048b3fcade26410c347a2b782d4338550c"
+    },
+    {
+      "case": "llvm-reject-duplicate-info",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "dba110eed80568ec113393635faca7679e7e7b497f9b54d798c63437752089b6",
+      "compile_exit": 1,
+      "stdout_sha256": "bd80df19dd95874010938a2be4bdea83db6844768384f774695e99e03c9881db",
+      "stderr_sha256": "6be1bc9fa12b53db00642021f1d1a877be77cfa9b97ae85b3c7fd996f3f8430c"
+    },
+    {
+      "case": "llvm-reject-positional-mixed",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "71608c8a6712facb7d80a6ddcdb0a7d9b516111ef47342948b2d12ae37ef8b59",
+      "compile_exit": 1,
+      "stdout_sha256": "94b75373523eaa4b2c443eb25d0b6946d897893283831c7b90b0123c64f49a95",
+      "stderr_sha256": "4b57f7c173c9a2d2d6b0a96227f820ca560f829350a3097e629dcf91f52f14b2"
+    },
+    {
+      "case": "llvm-reject-positional-many",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "8ae03945ee2cfa65637186f66e34ef69c3db28fde6d752faccc7fe1c390e7b5b",
+      "compile_exit": 1,
+      "stdout_sha256": "05a4a33a5393d48303bd8d3ac8b5fb9e30eb6b6a328c9522a6ee360980f7fe7b",
+      "stderr_sha256": "4b57f7c173c9a2d2d6b0a96227f820ca560f829350a3097e629dcf91f52f14b2"
+    },
+    {
+      "case": "llvm-reject-positional-dynamic",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "a672ce9edbb50e7d79fb94bd8654bc0b98fcc98958590afcfef14ebb03aa301e",
+      "compile_exit": 1,
+      "stdout_sha256": "fc3099695d828d463b237b70da3285c2609ef5a358c530d638eb1d27caed663b",
+      "stderr_sha256": "d6a3d683c3f322c29c7ce8fef0f381a87a6f5ad64f4a1ccb01e4e423459e23e2"
+    },
+    {
+      "case": "llvm-reject-positional-unquoted",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "ea8ab00e9a98674584556872f775f4b745be36346fd62d25bfe11fcae7eafbaf",
+      "compile_exit": 1,
+      "stdout_sha256": "1ebc1cc4def78e12dcad07e06a8dd9b1e5d43e0c9051fe8d723970a2b588e0d8",
+      "stderr_sha256": "4b57f7c173c9a2d2d6b0a96227f820ca560f829350a3097e629dcf91f52f14b2"
+    },
+    {
+      "case": "llvm-reject-nul",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "7542e960c8a666b4806f0866ccf3a355a508a44f0ef99a61e095f0a40a18e514",
+      "compile_exit": 1,
+      "stdout_sha256": "b66b777286290652527cf3dd9623702b45e0aa4992e3549733fcdd58680a8af6",
+      "stderr_sha256": "69591bac238965fa6f7d8d99879a057747787c8dc084006bedb0dde131f25aea"
+    },
+    {
+      "case": "llvm-reject-closed-char-change",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "49d105ebac3f040ddd9e6860b7fc76fdc770d0225bdf5ebd1504eafc5677b75f",
+      "compile_exit": 1,
+      "stdout_sha256": "0eb194ee5f00e24382f09cb9053d49a45920345a1349097986db48f8c139acf7",
+      "stderr_sha256": "a1075105f47ee02eaac1b6ef2def39771e672a7597c8ce727dea26bcad69329e"
+    },
+    {
+      "case": "llvm-reject-closed-char-copy",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "8421162f5fab196838a325cd0ffacc19b4e461e71571ecbb5282e7a8df63ae4f",
+      "compile_exit": 1,
+      "stdout_sha256": "3d56746754457c26381a35a036b26bc6143c1af7854c2e487048569f828416f6",
+      "stderr_sha256": "7a357a6f0652ae3d06100219e5e0d2527516304ad996dafc4a06f11e2f68e8c3"
+    },
+    {
+      "case": "llvm-reject-closed-char-bounds",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "e99f1771fdd5845132387f28bccf372557c91ecbb344e319b100dd1f78f50680",
+      "compile_exit": 1,
+      "stdout_sha256": "6b4128ccc1400caec85aae4615efd166782ac0f1ba274d47518311869f88665e",
+      "stderr_sha256": "46af51145ba486d734e191a4d3a1ca18554d92ff1cce45fcaf68bd113bc86caf"
+    },
+    {
+      "case": "llvm-reject-closed-char-numeric",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "4d5d816b60816dd3537cdc11f0c1c63a25d37b23a585186df248ddb518ede961",
+      "compile_exit": 1,
+      "stdout_sha256": "4a435c0d1df2558d529f34d97da398abe016dae6f45a849b716fbf3067a8b9e3",
+      "stderr_sha256": "7a357a6f0652ae3d06100219e5e0d2527516304ad996dafc4a06f11e2f68e8c3"
+    },
+    {
+      "case": "llvm-reject-closed-char-capacity",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "10b18ff0f31c7c846aad4d3a55e0888c554323b2081f54fc8be2f16b19761a94",
+      "compile_exit": 1,
+      "stdout_sha256": "5c2859577b1c8a27313a263604a5c4752b839fba00eb73e889daf3aaf59f7340",
+      "stderr_sha256": "7a357a6f0652ae3d06100219e5e0d2527516304ad996dafc4a06f11e2f68e8c3"
+    },
+    {
+      "case": "llvm-reject-closed-char-control",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "94bb54c61f2f8f4c66e95d14be5cf056d28edfc0af2ee22cc9f7b2555b3fa11d",
+      "compile_exit": 1,
+      "stdout_sha256": "c7bc88db410eba2a0ac7207c2027a635527c786c20890b27ffa313de1a3fdb61",
+      "stderr_sha256": "deeb0620e327918ea5e63704fbeded5f4905cccae246e1c11192919e4ec8e6eb"
+    },
+    {
+      "case": "llvm-reject-module",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "bf36648e800d47db4f2090b5abe47df9d49b5d80f0123a948e91ccc975744b59",
+      "compile_exit": 1,
+      "stdout_sha256": "8e0a444dc6819b64e5cc3129c7d7f9281b347734138199cba4e965711f73ae46",
+      "stderr_sha256": "80da156a09fc86e4f3b20ad28eb4fd908cc2a82c7d1fd7a9689dd9d19fafeea5"
+    },
+    {
+      "case": "llvm-reject-closed-char-input",
+      "compiler_sha256": "9d42a9568e9e796b8577841db113ca367936a26ce93c3f19f9ad8ba1ce2369ea",
+      "source_sha256": "e1883f54b48eb665e803bc8a06072741434bd70f4d41f6b59c1753ce5f09a9aa",
+      "compile_exit": 1,
+      "stdout_sha256": "1bdb16ea6c992ee8bf9a492eefd43b7e30cda73cb9783e3d86bcd329e6b2fdae",
+      "stderr_sha256": "e2f8041af05105943d54fdff85652c9c169985227165205ccb301724a5cade63"
+    }
+  ],
+  "c_contract_probe": [
+    {
+      "case": "lexical",
+      "build_exit": 0,
+      "exit": 0,
+      "stdout_sha256": "5129094446fd8cc11b7a4223400bb93b72c6afefdecac04a0334101337816d0b",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "source_sha256": "3b0c1d7e4c8e5266def2b5e5351e5d69ac6f27e451f001ae087ab1b17e39af27"
+    },
+    {
+      "case": "byte-edge",
+      "build_exit": 0,
+      "exit": 0,
+      "stdout_sha256": "c707b1007693cf8b9d581c0a8cc2eb24a9503469af7636a5f2b51464ef37354d",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "source_sha256": "8408f50d0e0e2f413b01f5b3e45cadef3f3bfc962d45862739506b33b0307186"
+    },
+    {
+      "case": "byte-overflow",
+      "build_exit": 0,
+      "exit": 1,
+      "stdout_sha256": "fc9ccb97fea50bc9953b0bd7d419f25bd016bed13c53d5b3c369cccd8964c491",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "source_sha256": "8a3bde29a30cee1ef883a0648d049373d5c1ef73beac1250e3089cc18fa84468"
+    }
+  ],
+  "scope": {
+    "declaration": "DCL VAR(&NAME) TYPE(*CHAR), no LEN; optional literal VALUE",
+    "storage_model": "Closed straight-line program, all text initially empty, initializer at lexical DCL; constant propagation of unobservable storage",
+    "legacy_byte_capacity": 1024,
+    "maximum_initializer_bytes": 1023,
+    "message_values": "Literal or declared known character; named MSG or one positional value",
+    "overflow": "C runtime failure; LLVM excludes error-producing initializers at compile time until error lowering exists",
+    "excluded": [
+      "TYPE omitted",
+      "explicit LEN",
+      "numeric/logical types",
+      "CHGVAR",
+      "initializer variable copies/expressions",
+      "PGM parameters",
+      "control/CALL/modules",
+      "routing/inquiry/escape"
+    ]
+  },
+  "unchanged_locks_sha256": {
+    "Cargo.lock": "58754eff6d001604eead3a65e17b2039e84a713f22d65811f48629dfd6134275",
+    "cl_compiler/Cargo.lock": "def1aa11d93aa3975692cb7d589e1c7cf06e9373e568cd4f2b46a42f39885d55",
+    "dspf_compiler/Cargo.lock": "2de97b5faeff49ea073bbb1592a4041966faba1353621207fe576471361e7b61",
+    "dspf_tui/Cargo.lock": "3c7695157ab9faf3e4246e3984bd29ff96631532cbd4bac378e79855ab4c0dd6",
+    "examples/order_entry_memory/Cargo.lock": "ee51a50e0faffad40059f546e698e5a9cc989541275a12ad154b048ed8797e5e",
+    "format_bindings/Cargo.lock": "08b76e4de15c6a7799720489353b40ccad498672f7a39fa34b88fde4aad3daed",
+    "format_bindings/native_validation/Cargo.lock": "5e0a9678b5297e801bee67c0a2ee61fb0e3f769c47964a344d6f27b9ee4e233a",
+    "format_file/Cargo.lock": "db5c7d62b66cc5f3f1f00cbda9c0b4b863d1a39afffa97ae43c2a2c6fa57469c",
+    "prtf_compiler/Cargo.lock": "d981dcfba095694fb44c9b266b345d74cacdd09dfe17319e8e1af7eefba9a30d",
+    "rpg_frontend/Cargo.lock": "b7dfe64c31bb36d1c4943c272db8e1f774fb1c037ea6e422fa06caf3d3c444c2",
+    "rpg_frontend/native_example/Cargo.lock": "57733819013dfe76b3cf8f13765d5ae9dce952fa50ae60cc61e91027fb743e77",
+    "source_tools/Cargo.lock": "934bd717a710af9df9541ed5d6a507b648ca27f1bd63412305aba79fba4c10e6",
+    "sql_session/Cargo.lock": "e4153dd2ddac61f3b03df8023ab9c03f32fd9ab4442112a2164153b7d1d4d2d0"
+  },
+  "resource_budget": {
+    "minimum_initial": 4831838208,
+    "growth_limit": 1610612736,
+    "reserve": 2147483648,
+    "early_stop_free": 3221225472,
+    "initial_available": 6069129216,
+    "minimum_available": 5639299072,
+    "sampled_peak_growth": 429830144,
+    "final_available": 5639299072,
+    "old6GiB_guard_preserved_sha256": "ce301f272640711623ca8433c9bad0fcbc1f1dde5fe64998a95d9f6c6624212e",
+    "scoped_guard_sha256": "08b10ef08119e69a58dafb6c09fdeee050d3c6c8b16493560ad993e27cbbe305",
+    "same_cached_profile": "clc/llvm-backend/dev",
+    "unexpected_dependencies_abort": true,
+    "dependency_artifacts_match": true,
+    "no_dependency_compilation_observed": true,
+    "capacity_stop_triggered": false,
+    "no_cleanup": true,
+    "new_threshold_disclosed_before_execution": true,
+    "sampling_seconds": 0.1
+  },
+  "preserved_native_evidence": {
+    "small_files": 95,
+    "archive_bytes": 138028967,
+    "archive_sha256": "7def21911a57727a9260fa0c943b960f67043551ce422d054ee033771bdfb796",
+    "retained_elf_hashes": {
+      "fixtures/llvm-closed-char": "0a23e63b50cbffc6fd068a62a2a07b2fe83d6f958155fd91685d262293bfeb14",
+      "fixtures/c-closed-char": "162cc00624ae104875df5137541c81ccf2095b568947db32b91977a334bb15c2",
+      "fixtures/llvm-closed-char-edge": "bb2270dd8a3d3c892cd03b67d57bf6c49b4c491a641e280b3b877dc0cb5f9513"
+    }
+  },
+  "logs_sha256": {
+    "closed-char-baseline.log": "7f031c3078430218e0b6197cbc06a629649df9d6f7fb7a07e207b618c35148f9",
+    "closed-char-c-contract.log": "38d1993b2cd0bf83353eb9cdbe293a07bcefc2a2ae3d8257265cfcae08656090",
+    "closed-char-cli-build.log": "3b615a0a0f970407f638be91c2437ff9402ad2a16d4b684749751cf037f70d81",
+    "closed-char-clippy.log": "f3366c8b408b22d7839574f1b88d8f568cb7191759cf6d88dc50145bccd73344",
+    "closed-char-full.log": "ca846f1f24232e8789a985456a3fb7580f2ca88634d69ecc3a6304492e665d53",
+    "closed-char-green.log": "927d0da5a7f7d108a0ad863ef8b19154be05dabf3ee95b6f9dde26594958d689",
+    "closed-char-native.log": "2e04e6bc471214d0926fcde00393d746c3c436064956e2989a45881c52ad092d",
+    "closed-char-preserve.log": "4fc201611a1ccc5d30f6986cd4b7c9dca7a9575d026e51f49b1554612bf415e4",
+    "closed-char-red.log": "ddb3f1e05b10e50432ce1b3b2637778725cf591ffcdb45516e5fe993bbc5a0e8"
+  },
+  "history_not_rerun": {
+    "global_rust_aggregate": 762,
+    "source_tools_at_prior_base": 128
+  },
+  "limits": [
+    "LLVM22 selected; no LLVM23 migration or full LLVM qualification.",
+    "No general runtime variable storage/debugging or input/assignment/control support.",
+    "No kernel/VM/BPF, installed CALL, new privileges, services or deploy.",
+    "Local tests do not imply remote CI PASS or preliminary-product acceptance."
+  ],
+  "rollback_code": "git revert a4543cddde535292ddc477b258cb810310f491fb"
+}

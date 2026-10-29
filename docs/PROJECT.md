@@ -1,3 +1,11 @@
+## LLVM CHAR conocido, presupuesto específico — 29/10/2026
+
+[Inicialización CHAR cerrada y mensajes](plan/llvm-closed-character-20261029.md)
+según el contrato C existente:109 Rust y consumidor real calificados. No amplía
+a variables mutables/inputs/control ni al resto de los lenguajes o runtime.
+El bloque reutilizó LLVM/dev con cache verificado, reserva2GiB y abort de rebuild;
+sin nuevas podas. El plan completo, LLVM23 y aceptación instalada siguen abiertos.
+
 ## Capacidad recuperada y LLVM posicional — 29/10/2026
 
 [Perfil literal nombrado/posicional LLVM22](plan/llvm-positional-capacity-20261029.md)

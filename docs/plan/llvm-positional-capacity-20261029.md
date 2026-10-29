@@ -1,5 +1,9 @@
 # Capacidad recuperada y LLVM literal posicional — 29/10/2026
 
+Checkpoint histórico fc26667. El incremento posterior
+[a4543cd](llvm-closed-character-20261029.md) añade inicializadores CHAR conocidos
+y un presupuesto específico informado, conservando este guard/baseline de6GiB.
+
 `fc266677661fb699714438ba9d4af5dbca4208ab` admite también
 `SNDPGMMSG 'literal'` en el perfil LLVM22. Es la forma de un único literal
 posicional que el backend C ya implementa y prueba. No cambia la ABI ni el

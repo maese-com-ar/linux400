@@ -1,3 +1,23 @@
+## LLVM22: inicializadores CHAR conocidos, con presupuesto acotado — 29/10/2026
+
+a4543cd permite DCL TYPE(*CHAR) sin LEN y VALUE literal opcional, con lecturas
+nombradas/posicionales. Programa cerrado:constantes conocidas, default vacío y
+orden léxico conforme a C/D07I; no runtime mutable general. CHGVAR/copia/inputs/
+control y demás guards permanecen. Overflow de initializer se rechaza; no se
+declara implementado el error/CPF runtime del C.13 locks/dependencias y C intactos.
+
+109 Rust actuales PASS (94 C/frontend +15 LLVM, cinco nuevas).9 ELF privados y
+22 rechazos CLI PASS; Cargo Clippy all-targets estricto y formato PASS.
+[Contrato y medición](llvm-closed-character-20261029.md) ·
+[Recibo](llvm-closed-character-20261029.json). No nueva regresión global/CI PASS.
+
+Guard previo6GiB byte-idéntico. Presupuesto informado para este cache/perfil:
+inicial4,5GiB, crecimiento1,5GiB, reserva2GiB y parada anticipada a3GiB, más abort
+de rebuild de dependencia. Inicio6.069.129.216 bytes; pico429.830.144; mínimo/final
+5.639.299.072. Cero dependencias recompiladas, cero podas, permisos/SDK sin cambios.
+Evidencia/ELF representativos persistidos. Otro alcance requiere preflight nuevo.
+PR17 draft, ramas permanentes y cuerpo intactos, sin merge de PR/deploy.
+
 ## Capacidad recuperada y LLVM literal posicional — 29/10/2026
 
 fc26667 implementa el único literal posicional SNDPGMMSG que C ya soporta;

@@ -1,3 +1,10 @@
+## LLVM22: inicialización CHAR cerrada con cache reutilizado — 29/10/2026
+
+a4543cd conserva SDK22.1.8, ABI221/InkWell0.11,13 locks y artifacts de dependencias
+verificados.109 pruebas y consumidor real PASS; no rebuild de dependencia, otro
+perfil, versión nueva o LLVM23. El presupuesto específico no aplica a un rebuild.
+[Calificación y límites](plan/llvm-closed-character-20261029.md).
+
 ## LLVM22: literal posicional, mismo perfil/dependencias — 29/10/2026
 
 fc26667 extiende sólo la forma de literal posicional existente en C; SDK22.1.8,
