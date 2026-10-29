@@ -1488,7 +1488,9 @@ impl Compiler {
             if arithmetic::used(ast) {
                 return Err("Assignment arithmetic requires the C backend; LLVM lowering is not implemented".into());
             }
-            if crate::conditions::has_composition(&ast.statements) {
+            if crate::conditions::has_composition(&ast.statements)
+                && crate::codegen::validate_closed_program(ast).is_err()
+            {
                 return Err("Logical condition composition requires the C backend; LLVM lowering is not implemented".into());
             }
             if crate::declarations::specs(ast).values().any(|spec| {

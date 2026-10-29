@@ -229,7 +229,7 @@ mod tests {
             "SNDPGMMSG MSG('not dropped') MSGTYPE(*ESCAPE)",
             "CALL PGM(QGPL/NEVER)",
             "DCL VAR(&TEXT) TYPE(*CHAR)\nCHGVAR VAR(&TEXT) VALUE(1 + 2)",
-            "IF COND(1 *EQ 1 *AND 1 *EQ 1) THEN(DO)\nSNDPGMMSG MSG('not dropped')\nENDDO",
+            "IF COND(1 *EQ 1 *AND 1.0 *EQ 1) THEN(DO)\nSNDPGMMSG MSG('not dropped')\nENDDO",
             "DOWHILE COND(1 *EQ 0)\nSNDPGMMSG MSG('not dropped')\nENDDO",
         ] {
             let program = parse_file(&format!("PGM\n{commands}\nENDPGM\n")).unwrap();
@@ -1184,8 +1184,8 @@ mod tests {
             "IF COND(&A *EQ 1) THEN(RETURN)",
             "RETURN\nIF COND(&A *EQ 1) THEN(RETURN)",
             "IF COND(&A *EQ 1) THEN(DO)\nRETURN\nENDDO",
-            "MONMSG MSGID(CPF0006) EXEC(IF COND(1 *EQ 1 *AND 1 *EQ 1) THEN(RETURN))",
-            "IF COND(1 *EQ 1 *AND 1 *EQ 1) THEN(RETURN)",
+            "MONMSG MSGID(CPF0006) EXEC(IF COND(1 *EQ 1 *AND 1.0 *EQ 1) THEN(RETURN))",
+            "IF COND(1 *EQ 1 *AND 1.0 *EQ 1) THEN(RETURN)",
         ] {
             let source = format!("PGM\nDCL VAR(&A) TYPE(*CHAR) VALUE('1')\n{commands}\nENDPGM\n");
             let program = parse_file(&source).unwrap();
@@ -1376,7 +1376,7 @@ mod tests {
         for then in [
             "CALL PGM(QGPL/NEVER)",
             "SNDPGMMSG MSG('x') OTHER(1)",
-            "IF COND(1 *EQ 1 *AND 1 *EQ 1) THEN(RETURN)",
+            "IF COND(1 *EQ 1 *AND 1.0 *EQ 1) THEN(RETURN)",
         ] {
             let source =
                 format!("PGM\nMONMSG MSGID(CPF0006) EXEC(IF COND(0 *EQ 1) THEN({then}))\nENDPGM\n");
@@ -1705,6 +1705,186 @@ mod tests {
                 ir.matches("call void @l400_clear_status").count(),
                 1,
                 "{ir}"
+            );
+        }
+    }
+
+    #[test]
+    fn closed_logical_truth_values_branches_and_effects_match_c() {
+        let program = parse_file(include_str!("../tests/fixtures/known-logical/G01.clp")).unwrap();
+        assert_eq!(
+            closed_char::messages(&program).unwrap(),
+            [
+                "NOT_0_TRUE",
+                "NOT_1_FALSE",
+                "AND_00_FALSE",
+                "AND_01_FALSE",
+                "AND_10_FALSE",
+                "AND_11_TRUE",
+                "OR_00_FALSE",
+                "OR_01_TRUE",
+                "OR_10_TRUE",
+                "OR_11_TRUE",
+                "PRECEDENCE_TRUE",
+                "GROUP_FALSE",
+                "NOT_BINDING_FALSE",
+                "NOT_GROUP_TRUE",
+                "SIGNED_BOUNDARY_TRUE",
+                "ALIASES_TRUE",
+                "UNARY_32_TRUE",
+                "LEAVES_64_TRUE",
+                "hi",
+                "HANDLED",
+                "hi",
+            ]
+        );
+        let context = Context::create();
+        let generator = CodeGenerator::new(&context, "known-logical");
+        generator.generate_program(&program).unwrap();
+        generator.module.verify().unwrap();
+        assert!(
+            !generator
+                .module
+                .print_to_string()
+                .to_string()
+                .contains("BAD_")
+        );
+    }
+
+    #[test]
+    fn closed_logical_compiler_gate_accepts_only_the_closed_plan() {
+        let dir = tempfile::tempdir().unwrap();
+        for (i, condition) in [
+            "*NOT (1 *EQ 0)",
+            "1 *EQ 1 *AND 2 *GT 1",
+            "1 *EQ 0 *OR 2 *GT 1",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let input = dir.path().join(format!("logic{i}.clp"));
+            let output = dir.path().join(format!("logic{i}.o"));
+            fs::write(
+                &input,
+                format!("PGM\nIF COND({condition}) THEN(RETURN)\nENDPGM\n"),
+            )
+            .unwrap();
+            Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).unwrap();
+            assert_eq!(&fs::read(output).unwrap()[..4], b"\x7fELF");
+        }
+    }
+
+    #[test]
+    fn closed_logical_preflight_checks_skipped_operands_and_hidden_effects() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("hidden.clp");
+        let output = dir.path().join("keep.o");
+        for body in [
+            "IF COND(1 *EQ 0 *AND &A *EQ 1) THEN(RETURN)",
+            "IF COND(1 *EQ 1 *OR &A *EQ 1) THEN(RETURN)",
+            "IF COND(1 *EQ 0 *AND 1000000000000000 *EQ 1) THEN(RETURN)",
+            "IF COND(1 *EQ 1 *OR 1.0 *EQ 1) THEN(RETURN)",
+            "IF COND(*NOT (&A *EQ 1)) THEN(RETURN)",
+            "IF COND(1 *EQ 0 *AND 1 *EQ 1) THEN(CALL PGM(QGPL/NEVER))",
+            "RETURN\nIF COND(1 *EQ 1 *OR 1 *EQ 0) THEN(SNDPGMMSG MSG('x') OTHER(1))",
+        ] {
+            let source = format!("PGM\nDCL VAR(&A) TYPE(*CHAR) VALUE('1')\n{body}\nENDPGM\n");
+            let program = parse_file(&source).unwrap();
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "logical-hidden");
+            assert!(generator.generate_program(&program).is_err(), "{source}");
+            assert!(generator.module.get_first_function().is_none());
+            assert!(generator.module.get_first_global().is_none());
+            fs::write(&input, source).unwrap();
+            fs::write(&output, b"keep object").unwrap();
+            assert!(Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).is_err());
+            assert_eq!(fs::read(&output).unwrap(), b"keep object");
+        }
+    }
+
+    #[test]
+    fn closed_logical_failed_handler_is_not_retried_or_cleared_twice() {
+        let program = parse_file(include_str!("../tests/fixtures/known-logical/G02.clp")).unwrap();
+        assert_eq!(closed_char::messages(&program).unwrap(), ["BEFORE"]);
+        let context = Context::create();
+        let generator = CodeGenerator::new(&context, "logical-handler-failure");
+        generator.generate_program(&program).unwrap();
+        generator.module.verify().unwrap();
+        let ir = generator.module.print_to_string().to_string();
+        assert_eq!(ir.matches("call void @l400_set_status_cpf").count(), 2);
+        assert_eq!(ir.matches("call void @l400_clear_status").count(), 1);
+        assert!(!ir.contains("BAD_"));
+    }
+
+    #[test]
+    fn closed_logical_raw_predicates_keep_the_existing_token_bound() {
+        for leaves in [64, 65] {
+            let mut program = parse_file("PGM\nIF COND(1 *EQ 1) THEN(RETURN)\nENDPGM\n").unwrap();
+            let mut raw = Vec::new();
+            for index in 0..leaves {
+                if index > 0 {
+                    raw.push(Value::Keyword("*AND".into()));
+                }
+                raw.extend([
+                    Value::Identifier("1".into()),
+                    Value::Keyword("*EQ".into()),
+                    Value::Identifier("1".into()),
+                ]);
+            }
+            let value = Value::List(raw);
+            let condition = crate::conditions::parse(&value).unwrap();
+            let command = program
+                .commands
+                .iter_mut()
+                .find(|c| c.name == "IF")
+                .unwrap();
+            *command
+                .parameters
+                .iter_mut()
+                .find(|p| matches!(p, Parameter::Named(n, _) if n == "COND"))
+                .unwrap() = Parameter::Named("COND".into(), value);
+            if let Statement::If { condition: c, .. } = &mut program.statements[1] {
+                *c = condition;
+            }
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "raw-logical-bound");
+            if leaves == 64 {
+                generator.generate_program(&program).unwrap();
+                generator.module.verify().unwrap();
+            } else {
+                assert!(
+                    generator
+                        .generate_program(&program)
+                        .unwrap_err()
+                        .contains("256")
+                );
+                assert!(generator.module.get_first_function().is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn closed_logical_views_must_match_and_parser_bounds_stay_unchanged() {
+        let mut program =
+            parse_file("PGM\nIF COND(1 *EQ 1 *AND 2 *GT 1) THEN(RETURN)\nENDPGM\n").unwrap();
+        if let Statement::If { condition, .. } = &mut program.statements[1] {
+            *condition = crate::conditions::parse(&Value::List(vec![
+                Value::Identifier("0".into()),
+                Value::Keyword("*EQ".into()),
+                Value::Identifier("1".into()),
+            ]))
+            .unwrap();
+        }
+        let context = Context::create();
+        let generator = CodeGenerator::new(&context, "logical-view-mismatch");
+        assert!(generator.generate_program(&program).is_err());
+        assert!(generator.module.get_first_function().is_none());
+        for condition in [
+            format!("{}1 *EQ 1", "*NOT ".repeat(33)),
+            vec!["1 *EQ 1"; 65].join(" *AND "),
+        ] {
+            assert!(
+                parse_file(&format!("PGM\nIF COND({condition}) THEN(RETURN)\nENDPGM\n")).is_err()
             );
         }
     }

@@ -192,6 +192,37 @@ fn integer(value: &Value) -> Result<i64, String> {
 }
 
 fn predicate(condition: &Condition) -> Result<bool, String> {
+    // Every AST node costs at least one source token; a relational leaf costs
+    // three. Preserve the parser's256-token upper bound even for raw AST callers,
+    // without treating a64-leaf left-associated chain as32 grouped levels.
+    predicate_with_budget(condition, &mut 256)
+}
+
+fn predicate_with_budget(condition: &Condition, remaining: &mut usize) -> Result<bool, String> {
+    let cost = if matches!(condition, Condition::Relational { .. }) {
+        3
+    } else {
+        1
+    };
+    *remaining = remaining.checked_sub(cost).ok_or_else(|| {
+        "LLVM lowering is not implemented beyond256 IF predicate tokens; use the C backend"
+            .to_string()
+    })?;
+    match condition {
+        Condition::Not(inner) => return Ok(!predicate_with_budget(inner, remaining)?),
+        Condition::And(left, right) | Condition::Or(left, right) => {
+            // Validate both sides before folding. Boolean short-circuit here
+            // would hide an unsupported operand in an unevaluated source branch.
+            let left = predicate_with_budget(left, remaining)?;
+            let right = predicate_with_budget(right, remaining)?;
+            return Ok(if matches!(condition, Condition::And(..)) {
+                left && right
+            } else {
+                left || right
+            });
+        }
+        _ => {}
+    }
     let Condition::Relational {
         left,
         operator,
