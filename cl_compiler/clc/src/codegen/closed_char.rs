@@ -217,36 +217,46 @@ fn predicate(condition: &Condition) -> Result<bool, String> {
     }
 }
 
-fn inline_if(command: &Command) -> Result<(Condition, Command), String> {
+fn if_parts(command: &Command) -> Result<(Condition, &Value), String> {
     if command.name != "IF" {
         return Err(inconsistent());
     }
     let mut condition = None;
-    let mut child = None;
+    let mut target = None;
     for parameter in &command.parameters {
         match parameter {
             Parameter::Named(name, value) if name == "COND" && condition.is_none() => {
                 condition =
                     Some(crate::conditions::parse(value).map_err(|_| unsupported(command))?);
             }
-            Parameter::Named(name, value) if name == "THEN" && child.is_none() => {
-                let parsed = crate::parser::command_from_value(value)
-                    .map_err(|_| unsupported(command))?
-                    .ok_or_else(|| unsupported(command))?;
-                if !matches!(
-                    parsed.name.as_str(),
-                    "SNDPGMMSG" | "CHGVAR" | "RETURN" | "IF"
-                ) {
-                    return Err(unsupported(command));
-                }
-                child = Some(parsed);
+            Parameter::Named(name, value) if name == "THEN" && target.is_none() => {
+                target = Some(value)
             }
             _ => return Err(unsupported(command)),
         }
     }
     let condition = condition.ok_or_else(|| unsupported(command))?;
     predicate(&condition)?;
-    Ok((condition, child.ok_or_else(|| unsupported(command))?))
+    Ok((condition, target.ok_or_else(|| unsupported(command))?))
+}
+
+fn block_condition(command: &Command) -> Result<Option<Condition>, String> {
+    let (condition, target) = if_parts(command)?;
+    Ok(matches!(target, Value::Identifier(value) if value == "DO").then_some(condition))
+}
+
+fn inline_if(command: &Command) -> Result<(Condition, Command), String> {
+    let (condition, target) = if_parts(command)?;
+    let child = crate::parser::command_from_value(target)
+        .map_err(|_| unsupported(command))?
+        .ok_or_else(|| unsupported(command))?;
+    if !matches!(
+        child.name.as_str(),
+        "SNDPGMMSG" | "CHGVAR" | "RETURN" | "IF"
+    ) {
+        return Err(unsupported(command));
+    }
+    Ok((condition, child))
 }
 
 fn consume_inline<'a>(
@@ -274,62 +284,72 @@ fn consume_inline<'a>(
     Ok(())
 }
 
-fn validate_views(program: &Program) -> Result<InlineChildren<'_>, String> {
-    let mut index = 0;
-    let mut inline_children = Vec::new();
-    for statement in &program.statements {
+fn validate_statements<'a>(
+    commands: &'a [Command],
+    statements: &'a [Statement],
+    index: &mut usize,
+    children: &mut InlineChildren<'a>,
+    depth: usize,
+) -> Result<(), String> {
+    if depth > 32 {
+        return Err("LLVM lowering is not implemented beyond32 structured IF block levels; use the C backend".into());
+    }
+    for statement in statements {
         match statement {
             Statement::Command(command) => {
-                // A root IF must have the structured view produced by the
-                // parser, including its complete flattened descendant inventory.
-                if command.name == "IF" || program.commands.get(index) != Some(command) {
+                if command.name == "IF" || commands.get(*index) != Some(command) {
                     return Err(inconsistent());
                 }
-                index += 1;
+                *index += 1;
             }
             Statement::If {
                 condition,
                 then_branch,
                 else_branch,
             } => {
-                let [Statement::Command(child)] = then_branch.as_slice() else {
-                    return Err(inconsistent());
+                let first = commands.get(*index).ok_or_else(inconsistent)?;
+                let block = if first.name == "IF" {
+                    block_condition(first)?
+                } else {
+                    None
                 };
-                if !else_branch.is_empty() {
-                    return Err(inconsistent());
+                if let Some(parsed) = block {
+                    if &parsed != condition {
+                        return Err(inconsistent());
+                    }
+                    *index += 1;
+                    // The parser omits ELSE/ENDDO from Commands. Structured
+                    // statements own branch boundaries, as in the C backend;
+                    // this view proves complete ordered inventory, not a second
+                    // independent encoding of those boundaries.
+                    validate_statements(commands, then_branch, index, children, depth + 1)?;
+                    validate_statements(commands, else_branch, index, children, depth + 1)?;
+                } else {
+                    let [Statement::Command(child)] = then_branch.as_slice() else {
+                        return Err(inconsistent());
+                    };
+                    if !else_branch.is_empty() {
+                        return Err(inconsistent());
+                    }
+                    consume_inline(child, commands, index, children, 1)?;
+                    let raw = commands.get(*index).ok_or_else(inconsistent)?;
+                    let (parsed_condition, parsed_child) = inline_if(raw)?;
+                    if &parsed_condition != condition || &parsed_child != child {
+                        return Err(inconsistent());
+                    }
+                    *index += 1;
                 }
-                consume_inline(
-                    child,
-                    &program.commands,
-                    &mut index,
-                    &mut inline_children,
-                    1,
-                )?;
-                let raw = program.commands.get(index).ok_or_else(inconsistent)?;
-                let (parsed_condition, parsed_child) = inline_if(raw)?;
-                if &parsed_condition != condition || &parsed_child != child {
-                    return Err(inconsistent());
-                }
-                index += 1;
             }
             Statement::MonMsg { msgid, exec } => {
-                // EXEC and its descendants precede their MONMSG parent.
-                // Bind borrowed children to exact owners, never parsed temporaries.
                 if let Some(child) = exec {
-                    consume_inline(
-                        child,
-                        &program.commands,
-                        &mut index,
-                        &mut inline_children,
-                        1,
-                    )?;
+                    consume_inline(child, commands, index, children, 1)?;
                 }
-                let raw = program.commands.get(index).ok_or_else(inconsistent)?;
+                let raw = commands.get(*index).ok_or_else(inconsistent)?;
                 let (id, child) = monitor(raw)?;
                 if id != msgid.trim().to_ascii_uppercase() || child.as_ref() != exec.as_ref() {
                     return Err(inconsistent());
                 }
-                index += 1;
+                *index += 1;
             }
             _ => {
                 return Err(
@@ -338,10 +358,23 @@ fn validate_views(program: &Program) -> Result<InlineChildren<'_>, String> {
             }
         }
     }
+    Ok(())
+}
+
+fn validate_views(program: &Program) -> Result<InlineChildren<'_>, String> {
+    let mut index = 0;
+    let mut children = Vec::new();
+    validate_statements(
+        &program.commands,
+        &program.statements,
+        &mut index,
+        &mut children,
+        0,
+    )?;
     if index != program.commands.len() {
         return Err(inconsistent());
     }
-    Ok(inline_children)
+    Ok(children)
 }
 
 #[derive(Clone, Copy)]
@@ -417,25 +450,70 @@ impl<'a> Model<'a> {
         }
     }
 
-    fn statement(&mut self, statement: &'a Statement) -> Result<Flow, String> {
+    fn statement(
+        &mut self,
+        statement: &'a Statement,
+        program: &[&'a Statement],
+    ) -> Result<Flow, String> {
         match statement {
             Statement::Command(command) => self.command(command),
             Statement::If {
                 condition,
                 then_branch,
                 else_branch,
-            } if else_branch.is_empty() => {
-                let [Statement::Command(child)] = then_branch.as_slice() else {
-                    return Err(inconsistent());
-                };
-                if predicate(condition)? {
-                    self.command(child)
+            } => {
+                let branch = if predicate(condition)? {
+                    then_branch
                 } else {
-                    Ok(Flow::Continue)
-                }
+                    else_branch
+                };
+                let executable: Vec<_> = branch.iter().collect();
+                self.sequence(&executable, program)
             }
+            // A leading/orphan monitor is reached with known clean status;
+            // adjacent monitors are consumed by sequence, program ones by plan.
+            Statement::MonMsg { .. } => Ok(Flow::Continue),
             _ => Err(inconsistent()),
         }
+    }
+
+    fn sequence(
+        &mut self,
+        statements: &[&'a Statement],
+        program: &[&'a Statement],
+    ) -> Result<Flow, String> {
+        let mut index = 0;
+        while index < statements.len() {
+            let compound = matches!(statements[index], Statement::If { .. });
+            let compound_monitored = compound
+                && statements
+                    .get(index + 1)
+                    .is_some_and(|s| matches!(s, Statement::MonMsg { .. }));
+            // Match C generate_statements: a monitored compound intercepts
+            // failure before a program monitor and skips remaining inner effects.
+            let flow = self.statement(
+                statements[index],
+                if compound_monitored { &[] } else { program },
+            )?;
+            index += 1;
+            let first = index;
+            while index < statements.len() && matches!(statements[index], Statement::MonMsg { .. })
+            {
+                index += 1;
+            }
+            let flow = match flow {
+                // An unmonitored compound inherits its caller's failure exit.
+                // Its inner sequence already tried the program handler; retrying
+                // here would clear/re-execute a failed handler at the same scope.
+                Flow::Failure if compound && !compound_monitored => return Ok(Flow::Failure),
+                Flow::Failure => self.handle(&statements[first..index], program)?,
+                other => other,
+            };
+            if !matches!(flow, Flow::Continue) {
+                return Ok(flow);
+            }
+        }
+        Ok(Flow::Continue)
     }
 
     fn handle(
@@ -493,7 +571,9 @@ pub(super) fn plan(program: &Program) -> Result<Vec<Action<'_>>, String> {
                 monitor(command)?;
             }
             "IF" => {
-                inline_if(command)?;
+                if block_condition(command)?.is_none() {
+                    inline_if(command)?;
+                }
             }
             "DCL" => {
                 if let Some(value) = declaration(command)?.initializer {
@@ -534,24 +614,7 @@ pub(super) fn plan(program: &Program) -> Result<Vec<Action<'_>>, String> {
         actions: Vec::new(),
         inline_children,
     };
-    let mut index = 0;
-    while index < executable.len() {
-        let flow = model.statement(executable[index])?;
-        index += 1;
-        let first = index;
-        while index < executable.len() && matches!(executable[index], Statement::MonMsg { .. }) {
-            index += 1;
-        }
-        let flow = match flow {
-            Flow::Failure => model.handle(&executable[first..index], &program_monitors)?,
-            other => other,
-        };
-        if !matches!(flow, Flow::Continue) {
-            // RETURN from a handler terminates the PGM, not just the handler.
-            // Unhandled failure propagates before a later RETURN is reached.
-            break;
-        }
-    }
+    model.sequence(&executable, &program_monitors)?;
     Ok(model.actions)
 }
 

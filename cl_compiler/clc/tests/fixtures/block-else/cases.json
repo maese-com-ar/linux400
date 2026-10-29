@@ -1,0 +1,30 @@
+{
+  "contract": "Closed known-integer block IF/ELSE and C monitor scopes; expectations only",
+  "cases": [
+    {
+      "id": "B01",
+      "source_file": "B01.clp",
+      "expected": {
+        "user_messages": [
+          "THEN",
+          "new",
+          "HANDLED",
+          "new",
+          "fix",
+          "RETURN"
+        ],
+        "exit": 0
+      }
+    },
+    {
+      "id": "B02",
+      "source_file": "B02.clp",
+      "expected": {
+        "user_messages": [
+          "BEFORE"
+        ],
+        "exit": 1
+      }
+    }
+  ]
+}

@@ -229,7 +229,7 @@ mod tests {
             "SNDPGMMSG MSG('not dropped') MSGTYPE(*ESCAPE)",
             "CALL PGM(QGPL/NEVER)",
             "DCL VAR(&TEXT) TYPE(*CHAR)\nCHGVAR VAR(&TEXT) VALUE(1 + 2)",
-            "IF COND(1 *EQ 1) THEN(DO)\nSNDPGMMSG MSG('not dropped')\nENDDO",
+            "IF COND(1 *EQ 1 *AND 1 *EQ 1) THEN(DO)\nSNDPGMMSG MSG('not dropped')\nENDDO",
             "DOWHILE COND(1 *EQ 0)\nSNDPGMMSG MSG('not dropped')\nENDDO",
         ] {
             let program = parse_file(&format!("PGM\n{commands}\nENDPGM\n")).unwrap();
@@ -1183,7 +1183,7 @@ mod tests {
             "IF COND(0 *EQ 1) THEN(IF COND(&A *EQ 1) THEN(RETURN))",
             "IF COND(&A *EQ 1) THEN(RETURN)",
             "RETURN\nIF COND(&A *EQ 1) THEN(RETURN)",
-            "IF COND(1 *EQ 1) THEN(DO)\nRETURN\nENDDO",
+            "IF COND(&A *EQ 1) THEN(DO)\nRETURN\nENDDO",
             "MONMSG MSGID(CPF0006) EXEC(IF COND(1 *EQ 1 *AND 1 *EQ 1) THEN(RETURN))",
             "IF COND(1 *EQ 1 *AND 1 *EQ 1) THEN(RETURN)",
         ] {
@@ -1528,6 +1528,185 @@ mod tests {
         assert!(generator.generate_program(&program).is_err());
         assert!(generator.module.get_first_function().is_none());
         assert!(generator.module.get_first_global().is_none());
+    }
+
+    #[test]
+    fn closed_block_else_selects_values_monitors_and_pgm_return_in_c_order() {
+        let source = include_str!("../tests/fixtures/block-else/B01.clp");
+        let program = parse_file(source).unwrap();
+        assert_eq!(
+            closed_char::messages(&program).unwrap(),
+            ["THEN", "new", "HANDLED", "new", "fix", "RETURN"]
+        );
+        let context = Context::create();
+        let generator = CodeGenerator::new(&context, "block-else");
+        generator.generate_program(&program).unwrap();
+        generator.module.verify().unwrap();
+        assert!(
+            !generator
+                .module
+                .print_to_string()
+                .to_string()
+                .contains("BAD_")
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("block.clp");
+        let output = dir.path().join("block.o");
+        fs::write(&input, source).unwrap();
+        Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).unwrap();
+        assert_eq!(&fs::read(output).unwrap()[..4], b"\x7fELF");
+    }
+
+    #[test]
+    fn closed_block_failed_outer_handler_never_falls_through_or_replays() {
+        let program = parse_file(include_str!("../tests/fixtures/block-else/B02.clp")).unwrap();
+        assert_eq!(closed_char::messages(&program).unwrap(), ["BEFORE"]);
+        let context = Context::create();
+        let generator = CodeGenerator::new(&context, "block-failure");
+        generator.generate_program(&program).unwrap();
+        generator.module.verify().unwrap();
+        let ir = generator.module.print_to_string().to_string();
+        assert_eq!(ir.matches("call void @l400_set_status_cpf").count(), 2);
+        assert_eq!(ir.matches("call void @l400_clear_status").count(), 1);
+        assert!(!ir.contains("BAD_"));
+    }
+
+    #[test]
+    fn closed_block_program_and_compound_monitor_scopes_match_c() {
+        for (outer, expected) in [
+            ("", vec!["PROGRAM", "INNER_AFTER", "TOP"]),
+            (
+                "MONMSG MSGID(CPF0010) EXEC(SNDPGMMSG MSG('BAD_LOCAL'))\n",
+                vec!["PROGRAM", "TOP"],
+            ),
+        ] {
+            let source = format!(
+                "PGM\nDCL VAR(&A) TYPE(*CHAR) LEN(2) VALUE('OK')\nMONMSG MSGID(CPF0006) EXEC(SNDPGMMSG MSG('PROGRAM'))\nIF COND(1 *EQ 1) THEN(DO)\nCHGVAR VAR(&A) VALUE('ABC')\nSNDPGMMSG MSG('INNER_AFTER')\nENDDO\n{outer}SNDPGMMSG MSG('TOP')\nENDPGM\n"
+            );
+            assert_eq!(
+                closed_char::messages(&parse_file(&source).unwrap()).unwrap(),
+                expected
+            );
+        }
+        let source = "PGM\nDCL VAR(&A) TYPE(*CHAR) LEN(2) VALUE('OK')\nIF COND(1 *EQ 1) THEN(DO)\nCHGVAR VAR(&A) VALUE('ABC')\nMONMSG MSGID(CPF0006) EXEC(CHGVAR VAR(&A) VALUE('XYZ'))\nSNDPGMMSG MSG('BAD_INNER')\nENDDO\nMONMSG MSGID(CPF0006) EXEC(SNDPGMMSG MSG('OUTER'))\nSNDPGMMSG MSG('TOP')\nENDPGM\n";
+        assert_eq!(
+            closed_char::messages(&parse_file(source).unwrap()).unwrap(),
+            ["OUTER", "TOP"]
+        );
+    }
+
+    #[test]
+    fn closed_block_return_exits_the_whole_pgm_from_either_selected_branch() {
+        for condition in ["1 *EQ 1", "0 *EQ 1"] {
+            let source = format!(
+                "PGM\nSNDPGMMSG MSG('BEFORE')\nIF COND({condition}) THEN(DO)\nRETURN\nSNDPGMMSG MSG('BAD_THEN')\nELSE\nRETURN\nSNDPGMMSG MSG('BAD_ELSE')\nENDDO\nSNDPGMMSG MSG('BAD_AFTER')\nENDPGM\n"
+            );
+            let program = parse_file(&source).unwrap();
+            assert_eq!(closed_char::messages(&program).unwrap(), ["BEFORE"]);
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "block-return");
+            generator.generate_program(&program).unwrap();
+            generator.module.verify().unwrap();
+            let ir = generator.module.print_to_string().to_string();
+            assert!(!ir.contains("BAD_"));
+            assert!(ir.contains("call i32 @l400_finish_program"));
+        }
+    }
+
+    #[test]
+    fn closed_block_preflight_validates_both_branches_raw_predicate_and_inventory() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("block.clp");
+        let output = dir.path().join("keep.o");
+        for body in [
+            "IF COND(0 *EQ 1) THEN(DO)\nCALL PGM(QGPL/NEVER)\nENDDO",
+            "IF COND(1 *EQ 1) THEN(DO)\nRETURN\nELSE\nCALL PGM(QGPL/NEVER)\nENDDO",
+            "IF COND(0 *EQ 1) THEN(DO)\nDCL VAR(&N) TYPE(*INT) LEN(4)\nENDDO",
+        ] {
+            let source = format!("PGM\n{body}\nENDPGM\n");
+            let program = parse_file(&source).unwrap();
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "block-hidden");
+            assert!(generator.generate_program(&program).is_err());
+            assert!(generator.module.get_first_function().is_none());
+            assert!(generator.module.get_first_global().is_none());
+            fs::write(&input, source).unwrap();
+            fs::write(&output, b"preserve object").unwrap();
+            assert!(Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).is_err());
+            assert_eq!(fs::read(&output).unwrap(), b"preserve object");
+        }
+        let original = parse_file("PGM\nIF COND(1 *EQ 1) THEN(DO)\nSNDPGMMSG MSG('then')\nELSE\nSNDPGMMSG MSG('else')\nENDDO\nENDPGM\n").unwrap();
+        for change in 0..3 {
+            let mut program = original.clone();
+            if change == 0 {
+                program.commands.remove(2);
+            } else if change == 2 {
+                program.commands[1].parameters.push(Parameter::Named(
+                    "OTHER".into(),
+                    Value::Identifier("1".into()),
+                ));
+            } else if let Statement::If { condition, .. } = &mut program.statements[1] {
+                *condition = crate::conditions::parse(&Value::List(vec![
+                    Value::Identifier("0".into()),
+                    Value::Keyword("*EQ".into()),
+                    Value::Identifier("1".into()),
+                ]))
+                .unwrap();
+            }
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "block-mismatch");
+            assert!(generator.generate_program(&program).is_err());
+            assert!(generator.module.get_first_function().is_none());
+        }
+    }
+
+    #[test]
+    fn closed_structured_block_depth_is_bounded_without_changing_the_parser() {
+        for depth in [32, 33] {
+            let source = format!(
+                "PGM\n{}SNDPGMMSG MSG('LEAF')\n{}ENDPGM\n",
+                "IF COND(1 *EQ 1) THEN(DO)\n".repeat(depth),
+                "ENDDO\n".repeat(depth)
+            );
+            let program = parse_file(&source).unwrap();
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "block-depth");
+            if depth == 32 {
+                generator.generate_program(&program).unwrap();
+                generator.module.verify().unwrap();
+            } else {
+                assert!(generator.generate_program(&program).is_err());
+                assert!(generator.module.get_first_function().is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn closed_block_failed_program_handler_is_not_retried_by_unmonitored_parents() {
+        for depth in [1, 3] {
+            let source = format!(
+                "PGM\nDCL VAR(&A) TYPE(*CHAR) LEN(2) VALUE('OK')\nMONMSG MSGID(CPF0006) EXEC(CHGVAR VAR(&A) VALUE('XYZ'))\nSNDPGMMSG MSG('BEFORE')\n{}CHGVAR VAR(&A) VALUE('ABC')\n{}SNDPGMMSG MSG('BAD_AFTER')\nENDPGM\n",
+                "IF COND(1 *EQ 1) THEN(DO)\n".repeat(depth),
+                "ENDDO\n".repeat(depth)
+            );
+            let program = parse_file(&source).unwrap();
+            assert_eq!(closed_char::messages(&program).unwrap(), ["BEFORE"]);
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "no-program-handler-retry");
+            generator.generate_program(&program).unwrap();
+            generator.module.verify().unwrap();
+            let ir = generator.module.print_to_string().to_string();
+            assert_eq!(
+                ir.matches("call void @l400_set_status_cpf").count(),
+                2,
+                "{ir}"
+            );
+            assert_eq!(
+                ir.matches("call void @l400_clear_status").count(),
+                1,
+                "{ir}"
+            );
+        }
     }
 
     #[test]

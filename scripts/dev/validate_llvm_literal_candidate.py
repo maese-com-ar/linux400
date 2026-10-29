@@ -16,6 +16,7 @@ import subprocess
 import sys
 
 import llvm_native_oracle
+import llvm_native_retention
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--llvm-compiler', type=Path)
@@ -24,10 +25,12 @@ parser.add_argument('--runtime-library', type=Path, required=True)
 parser.add_argument('--evidence', type=Path, required=True)
 parser.add_argument('--compact-native', action='store_true',
                     help='Combine parity programs into one closed program to bound retained ELF storage')
-parser.add_argument('--suite', choices=['literal', 'cpf', 'return', 'if', 'handler', 'nested'], default='literal')
+parser.add_argument('--suite', choices=['literal', 'cpf', 'return', 'if', 'handler', 'nested', 'block'], default='literal')
 parser.add_argument('--prepare-c-oracle', action='store_true')
 parser.add_argument('--c-oracle', type=Path)
 parser.add_argument('--strip-native-debuginfo', action='store_true')
+parser.add_argument('--llvm-retention-index', type=Path,
+                    help='Retire only newly generated exact duplicate LLVM outputs after fresh execution; keep canonical bytes, no hardlinks')
 args = parser.parse_args()
 if args.prepare_c_oracle and args.c_oracle:
     parser.error('Preparing and reusing an oracle are separate operations')
@@ -70,6 +73,7 @@ if args.strip_native_debuginfo:
     env['PATH'] = str(linker_dir) + os.pathsep + env['PATH']
 oracle = llvm_native_oracle.load(args.c_oracle, identity) if args.c_oracle else None
 
+retention = llvm_native_retention.Retention(args.llvm_retention_index, fixture, evidence / 'retention-journal.jsonl') if args.llvm_retention_index else None
 results = []
 parity_programs = []
 
@@ -101,6 +105,8 @@ def compile_case(label, compiler, source, success, extra=(), expected_exit=0):
     else:
         assert not output_path.exists(), label
         assert not list(fixture.glob('.clc-*')), label
+    if success and compiler == llvm and retention is not None:
+        record = retention.finish(record)
     results.append(record)
     return record
 
@@ -148,13 +154,13 @@ def prepared_oracle():
     raise SystemExit(0)
 
 
-if args.suite in ['cpf', 'return', 'if', 'handler', 'nested']:
-    fixture_name = {'cpf': 'cpf-monmsg', 'return': 'closed-return', 'if': 'closed-if', 'handler': 'handler-if', 'nested': 'nested-if'}[args.suite]
+if args.suite in ['cpf', 'return', 'if', 'handler', 'nested', 'block']:
+    fixture_name = {'cpf': 'cpf-monmsg', 'return': 'closed-return', 'if': 'closed-if', 'handler': 'handler-if', 'nested': 'nested-if', 'block': 'block-else'}[args.suite]
     catalog_dir = Path(__file__).resolve().parents[2] / 'cl_compiler/clc/tests/fixtures' / fixture_name
     catalog = {case['id']: case for case in json.loads((catalog_dir / 'cases.json').read_text())['cases']}
     groups = [('handled', ['CM03', 'CM01', 'CM04', 'CM06', 'CM07', 'CM09', 'CM10']),
               ('program-fallback', ['CM05']), ('unhandled', ['CM02']), ('handler-failure', ['CM08'])]
-    if args.suite in ['return', 'if', 'handler', 'nested']:
+    if args.suite in ['return', 'if', 'handler', 'nested', 'block']:
         groups = [(name.lower(), [name]) for name in catalog]
     for form, case_ids in groups:
         lines, expected = ['PGM'], []
@@ -191,7 +197,7 @@ if args.suite in ['cpf', 'return', 'if', 'handler', 'nested']:
             ('large-condition', "PGM\nIF COND(1000000000000000 *EQ 0) THEN(RETURN)\nENDPGM\n"),
             ('unsupported-false-child', "PGM\nIF COND(0 *EQ 1) THEN(CALL PGM(QGPL/NEVER))\nENDPGM\n"),
             ('nested-composed-if', "PGM\nIF COND(1 *EQ 1) THEN(IF COND(1 *EQ 1 *AND 1 *EQ 1) THEN(RETURN))\nENDPGM\n"),
-            ('block-if', "PGM\nIF COND(1 *EQ 1) THEN(DO)\nRETURN\nENDDO\nENDPGM\n"),
+            ('dynamic-block-if', "PGM\nDCL VAR(&A) TYPE(*CHAR) VALUE('1')\nIF COND(&A *EQ 1) THEN(DO)\nRETURN\nENDDO\nENDPGM\n"),
             ('handler-composed-if', "PGM\nMONMSG MSGID(CPF0006) EXEC(IF COND(1 *EQ 1 *AND 1 *EQ 1) THEN(RETURN))\nENDPGM\n"),
             ('unreachable-dynamic-if', "PGM\nDCL VAR(&A) TYPE(*CHAR) VALUE('1')\nRETURN\nIF COND(&A *EQ 1) THEN(RETURN)\nENDPGM\n"),
         ]
@@ -219,14 +225,23 @@ if args.suite in ['cpf', 'return', 'if', 'handler', 'nested']:
             ('decimal-nested', "PGM\nIF COND(1 *EQ 1) THEN(IF COND(1.0 *EQ 1) THEN(RETURN))\nENDPGM\n"),
             ('escape-nested', "PGM\nIF COND(0 *EQ 1) THEN(IF COND(1 *EQ 1) THEN(SNDPGMMSG MSG('x') MSGTYPE(*ESCAPE)))\nENDPGM\n"),
         ]
+    if args.suite == 'block':
+        negative_sources = [
+            ('false-call', "PGM\nIF COND(0 *EQ 1) THEN(DO)\nCALL PGM(QGPL/NEVER)\nENDDO\nENDPGM\n"),
+            ('false-else-call', "PGM\nIF COND(1 *EQ 1) THEN(DO)\nRETURN\nELSE\nCALL PGM(QGPL/NEVER)\nENDDO\nENDPGM\n"),
+            ('dynamic-block', "PGM\nDCL VAR(&A) TYPE(*CHAR) VALUE('1')\nIF COND(&A *EQ 1) THEN(DO)\nRETURN\nENDDO\nENDPGM\n"),
+            ('composed-block', "PGM\nIF COND(1 *EQ 1 *AND 1 *EQ 1) THEN(DO)\nRETURN\nENDDO\nENDPGM\n"),
+            ('while-block', "PGM\nDOWHILE COND(0 *EQ 1)\nRETURN\nENDDO\nENDPGM\n"),
+            ('block-keyword', "PGM\nIF COND(1 *EQ 1) THEN(DO) OTHER(1)\nRETURN\nENDDO\nENDPGM\n"),
+        ]
     for label, source in negative_sources:
         compile_case('llvm-reject-' + label, llvm, source, False)
-    if args.suite in ['return', 'if', 'handler', 'nested']:
-        compile_case('llvm-reject-return-module', llvm, (catalog_dir / ({'return': 'R01.clp', 'if': 'I01.clp', 'handler': 'H01.clp', 'nested': 'N01.clp'}[args.suite])).read_text(), False,
+    if args.suite in ['return', 'if', 'handler', 'nested', 'block']:
+        compile_case('llvm-reject-return-module', llvm, (catalog_dir / ({'return': 'R01.clp', 'if': 'I01.clp', 'handler': 'H01.clp', 'nested': 'N01.clp', 'block': 'B01.clp'}[args.suite])).read_text(), False,
                      ('--module', '--entry', 'L400CL_RETURN_EXCLUDED'))
     sentinel = fixture / 'keep-existing'
     sentinel.write_bytes(b'existing-output-preserved')
-    attempted = subprocess.run([str(llvm), '--input', str(catalog_dir / ({'cpf': 'CM02.clp', 'return': 'R04.clp', 'if': 'I04.clp', 'handler': 'H04.clp', 'nested': 'N02.clp'}[args.suite])), '--output', str(sentinel)],
+    attempted = subprocess.run([str(llvm), '--input', str(catalog_dir / ({'cpf': 'CM02.clp', 'return': 'R04.clp', 'if': 'I04.clp', 'handler': 'H04.clp', 'nested': 'N02.clp', 'block': 'B02.clp'}[args.suite])), '--output', str(sentinel)],
                                env=env, capture_output=True, timeout=10)
     assert attempted.returncode != 0 and b'Output already exists' in attempted.stderr
     assert sentinel.read_bytes() == b'existing-output-preserved'
@@ -234,13 +249,13 @@ if args.suite in ['cpf', 'return', 'if', 'handler', 'nested']:
     results.append(dict(case='existing-output-policy', compile_exit=attempted.returncode,
                         existing_output_preserved=True, stderr_sha256=hashlib.sha256(attempted.stderr).hexdigest()))
     assert sha(runtime) == runtime_hash
-    report = dict(result='PASS_BOUNDED_CLOSED_CHAR_CPF_MONMSG_C_PARITY' if args.suite == 'cpf' else ('PASS_CLOSED_PGM_RETURN_C_PARITY' if args.suite == 'return' else ('PASS_CLOSED_INLINE_INTEGER_IF_C_PARITY' if args.suite == 'if' else ('PASS_CLOSED_CONDITIONAL_MONMSG_C_PARITY' if args.suite == 'handler' else 'PASS_CLOSED_NESTED_IF_C_PARITY'))), identity=identity,
+    report = dict(result='PASS_BOUNDED_CLOSED_CHAR_CPF_MONMSG_C_PARITY' if args.suite == 'cpf' else ('PASS_CLOSED_PGM_RETURN_C_PARITY' if args.suite == 'return' else ('PASS_CLOSED_INLINE_INTEGER_IF_C_PARITY' if args.suite == 'if' else ('PASS_CLOSED_CONDITIONAL_MONMSG_C_PARITY' if args.suite == 'handler' else ('PASS_CLOSED_NESTED_IF_C_PARITY' if args.suite == 'nested' else 'PASS_CLOSED_BLOCK_ELSE_C_PARITY')))), identity=identity,
                   native_executions=sum('elf_exit' in case for case in results),
                   negative_cli_cases=sum('elf_exit' not in case for case in results),
                   reused_c_compilations=sum(case.get('compile_reused', False) for case in results),
                   expected_source_cases=10 if args.suite == 'cpf' else len(catalog), groups=len(groups), cases=results,
                   catalog_publication=False, installed_CALL=False)
-    (evidence / ({'cpf': 'cpf-consumer.json', 'return': 'return-consumer.json', 'if': 'if-consumer.json', 'handler': 'handler-consumer.json', 'nested': 'nested-consumer.json'}[args.suite])).write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
+    (evidence / ({'cpf': 'cpf-consumer.json', 'return': 'return-consumer.json', 'if': 'if-consumer.json', 'handler': 'handler-consumer.json', 'nested': 'nested-consumer.json', 'block': 'block-consumer.json'}[args.suite])).write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     print(f"PASS:{report['expected_source_cases']} source cases in{len(groups)} bounded programs,{report['native_executions']} fresh native executions,{report['negative_cli_cases']} CLI exclusions; C artifacts replayed by exact identity.")
     raise SystemExit(0)
 
@@ -290,7 +305,7 @@ for label, unsupported in [
     ('message-file', "SNDPGMMSG MSG('text') MSGF(QGPL/NEVER) MSGID(CPF9898)"),
     ('operator-queue', "SNDPGMMSG MSG('text') TOMSGQ(QSYSOPR)"),
     ('variable', "DCL VAR(&TEXT)\nSNDPGMMSG MSG(&TEXT)"),
-    ('block-control', "IF COND(1 *EQ 1) THEN(DO)\nSNDPGMMSG MSG('text')\nENDDO"),
+    ('composed-block-control', "IF COND(1 *EQ 1 *AND 1 *EQ 1) THEN(DO)\nSNDPGMMSG MSG('text')\nENDDO"),
     ('duplicate-message', "SNDPGMMSG MSG('first') MSG('second')"),
     ('duplicate-info', "SNDPGMMSG MSG('text') MSGTYPE(*INFO) MSGTYPE(*INFO)"),
     ('positional-mixed', "SNDPGMMSG 'text' MSGTYPE(*INFO)"),
