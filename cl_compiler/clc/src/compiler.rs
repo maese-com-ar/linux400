@@ -1473,7 +1473,8 @@ impl Compiler {
                     && named_param(command, "THEN")
                         .and_then(|value| crate::parser::command_from_value(value).ok().flatten())
                         .is_some_and(|child| child.name == "IF")
-            }) {
+            }) && crate::codegen::validate_closed_program(ast).is_err()
+            {
                 return Err(
                     "Nested inline IF requires the C backend; LLVM lowering is not implemented"
                         .into(),

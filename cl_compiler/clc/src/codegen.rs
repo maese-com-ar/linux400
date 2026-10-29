@@ -1180,7 +1180,7 @@ mod tests {
         let output = dir.path().join("keep.o");
         for commands in [
             "IF COND(0 *EQ 1) THEN(CALL PGM(QGPL/NEVER))",
-            "IF COND(0 *EQ 1) THEN(IF COND(1 *EQ 1) THEN(RETURN))",
+            "IF COND(0 *EQ 1) THEN(IF COND(&A *EQ 1) THEN(RETURN))",
             "IF COND(&A *EQ 1) THEN(RETURN)",
             "RETURN\nIF COND(&A *EQ 1) THEN(RETURN)",
             "IF COND(1 *EQ 1) THEN(DO)\nRETURN\nENDDO",
@@ -1376,7 +1376,7 @@ mod tests {
         for then in [
             "CALL PGM(QGPL/NEVER)",
             "SNDPGMMSG MSG('x') OTHER(1)",
-            "IF COND(1 *EQ 1) THEN(RETURN)",
+            "IF COND(1 *EQ 1 *AND 1 *EQ 1) THEN(RETURN)",
         ] {
             let source =
                 format!("PGM\nMONMSG MSGID(CPF0006) EXEC(IF COND(0 *EQ 1) THEN({then}))\nENDPGM\n");
@@ -1391,6 +1391,143 @@ mod tests {
             assert!(Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).is_err());
             assert_eq!(fs::read(&output).unwrap(), b"preserve object");
         }
+    }
+
+    #[test]
+    fn nested_closed_inline_if_preserves_selection_return_and_failed_handler() {
+        for (source, expected) in [
+            (
+                include_str!("../tests/fixtures/nested-if/N01.clp"),
+                vec!["new", "DEPTH32"],
+            ),
+            (
+                include_str!("../tests/fixtures/nested-if/N02.clp"),
+                vec!["BEFORE"],
+            ),
+        ] {
+            let program = parse_file(source).unwrap();
+            assert_eq!(closed_char::messages(&program).unwrap(), expected);
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "nested-closed-if");
+            generator.generate_program(&program).unwrap();
+            generator.module.verify().unwrap();
+            assert!(
+                !generator
+                    .module
+                    .print_to_string()
+                    .to_string()
+                    .contains("BAD_")
+            );
+            let dir = tempfile::tempdir().unwrap();
+            let input = dir.path().join("nested.clp");
+            let output = dir.path().join("nested.o");
+            fs::write(&input, source).unwrap();
+            Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).unwrap();
+            assert_eq!(&fs::read(output).unwrap()[..4], b"\x7fELF");
+        }
+    }
+
+    #[test]
+    fn nested_closed_inline_if_retains_shared_parser_embedding_boundary() {
+        let wrap = |n: usize| {
+            let mut leaf = "RETURN".to_string();
+            for _ in 0..n {
+                leaf = format!("IF COND(1 *EQ 1) THEN({leaf})");
+            }
+            leaf
+        };
+        for (handler, allowed) in [(false, 32), (true, 31)] {
+            let source = |n| {
+                let body = if handler {
+                    format!("MONMSG MSGID(CPF0006) EXEC({})", wrap(n))
+                } else {
+                    wrap(n)
+                };
+                format!("PGM\n{body}\nENDPGM\n")
+            };
+            let program = parse_file(&source(allowed)).unwrap();
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "bounded-closed-if");
+            generator.generate_program(&program).unwrap();
+            generator.module.verify().unwrap();
+            assert!(parse_file(&source(allowed + 1)).is_err());
+        }
+    }
+
+    #[test]
+    fn nested_closed_if_preflight_checks_hidden_commands_and_complete_views() {
+        let source = "PGM\nIF COND(0 *EQ 1) THEN(IF COND(1 *EQ 1) THEN(RETURN))\nENDPGM\n";
+        let original = parse_file(source).unwrap();
+        for change in 0..3 {
+            let mut program = original.clone();
+            match change {
+                0 => {
+                    program.commands.remove(2);
+                }
+                1 => program.commands[2].name = "CALL".into(),
+                _ => {
+                    program.commands[1].parameters.push(Parameter::Named(
+                        "OTHER".into(),
+                        Value::Identifier("1".into()),
+                    ));
+                    if let Statement::If { then_branch, .. } = &mut program.statements[1] {
+                        then_branch[0] = Statement::Command(program.commands[1].clone());
+                    }
+                }
+            }
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "hidden-nested-view");
+            assert!(generator.generate_program(&program).is_err());
+            assert!(generator.module.get_first_function().is_none());
+            assert!(generator.module.get_first_global().is_none());
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("nested.clp");
+        let output = dir.path().join("keep.o");
+        let source =
+            "PGM\nIF COND(0 *EQ 1) THEN(IF COND(1 *EQ 1) THEN(CALL PGM(QGPL/NEVER)))\nENDPGM\n";
+        let program = parse_file(source).unwrap();
+        let context = Context::create();
+        let generator = CodeGenerator::new(&context, "hidden-nested-call");
+        assert!(generator.generate_program(&program).is_err());
+        assert!(generator.module.get_first_function().is_none());
+        fs::write(&input, source).unwrap();
+        fs::write(&output, b"preserve object").unwrap();
+        assert!(Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).is_err());
+        assert_eq!(fs::read(output).unwrap(), b"preserve object");
+    }
+
+    #[test]
+    fn identical_nested_if_views_resolve_the_current_known_variable_value() {
+        let source = "PGM\nDCL VAR(&A) TYPE(*CHAR) VALUE('A')\nDCL VAR(&B) TYPE(*CHAR) VALUE('B')\nIF COND(1 *EQ 1) THEN(IF COND(1 *EQ 1) THEN(CHGVAR VAR(&A) VALUE(&B)))\nSNDPGMMSG MSG(&A)\nCHGVAR VAR(&B) VALUE('C')\nIF COND(1 *EQ 1) THEN(IF COND(1 *EQ 1) THEN(CHGVAR VAR(&A) VALUE(&B)))\nSNDPGMMSG MSG(&A)\nENDPGM\n";
+        assert_eq!(
+            closed_char::messages(&parse_file(source).unwrap()).unwrap(),
+            ["B", "C"]
+        );
+    }
+
+    #[test]
+    fn raw_command_if_cannot_hide_an_unflattened_false_descendant() {
+        let parsed = parse_file(
+            "PGM\nIF COND(0 *EQ 1) THEN(IF COND(1 *EQ 1) THEN(CALL PGM(QGPL/NEVER)))\nENDPGM\n",
+        )
+        .unwrap();
+        let commands = vec![
+            parsed.commands[0].clone(),
+            parsed.commands[3].clone(),
+            parsed.commands[4].clone(),
+        ];
+        assert_eq!(commands[1].name, "IF");
+        let program = Program {
+            statements: commands.iter().cloned().map(Statement::Command).collect(),
+            commands,
+            parameters: vec![],
+        };
+        let context = Context::create();
+        let generator = CodeGenerator::new(&context, "unflattened-if");
+        assert!(generator.generate_program(&program).is_err());
+        assert!(generator.module.get_first_function().is_none());
+        assert!(generator.module.get_first_global().is_none());
     }
 
     #[test]

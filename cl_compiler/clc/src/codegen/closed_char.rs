@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 type Values<'a> = BTreeMap<String, &'a str>;
 type Capacities = BTreeMap<String, usize>;
-type ConditionalHandlers<'a> = Vec<(&'a Command, &'a Command)>;
+type InlineChildren<'a> = Vec<(&'a Command, &'a Command)>;
 
 struct Declaration<'a> {
     name: String,
@@ -233,7 +233,10 @@ fn inline_if(command: &Command) -> Result<(Condition, Command), String> {
                 let parsed = crate::parser::command_from_value(value)
                     .map_err(|_| unsupported(command))?
                     .ok_or_else(|| unsupported(command))?;
-                if !matches!(parsed.name.as_str(), "SNDPGMMSG" | "CHGVAR" | "RETURN") {
+                if !matches!(
+                    parsed.name.as_str(),
+                    "SNDPGMMSG" | "CHGVAR" | "RETURN" | "IF"
+                ) {
                     return Err(unsupported(command));
                 }
                 child = Some(parsed);
@@ -246,13 +249,40 @@ fn inline_if(command: &Command) -> Result<(Condition, Command), String> {
     Ok((condition, child.ok_or_else(|| unsupported(command))?))
 }
 
-fn validate_views(program: &Program) -> Result<ConditionalHandlers<'_>, String> {
+fn consume_inline<'a>(
+    command: &'a Command,
+    commands: &'a [Command],
+    index: &mut usize,
+    children: &mut InlineChildren<'a>,
+    depth: usize,
+) -> Result<(), String> {
+    // Same embedding boundary as the shared parser, including the final
+    // simple command. Validate even a false or unreachable nested predicate.
+    if depth > 32 || commands.get(*index) != Some(command) {
+        return Err(inconsistent());
+    }
+    *index += 1;
+    if command.name == "IF" {
+        let (_, expected) = inline_if(command)?;
+        let child = commands.get(*index).ok_or_else(inconsistent)?;
+        if child != &expected {
+            return Err(inconsistent());
+        }
+        children.push((command, child));
+        consume_inline(child, commands, index, children, depth + 1)?;
+    }
+    Ok(())
+}
+
+fn validate_views(program: &Program) -> Result<InlineChildren<'_>, String> {
     let mut index = 0;
-    let mut conditional_handlers = Vec::new();
+    let mut inline_children = Vec::new();
     for statement in &program.statements {
         match statement {
             Statement::Command(command) => {
-                if program.commands.get(index) != Some(command) {
+                // A root IF must have the structured view produced by the
+                // parser, including its complete flattened descendant inventory.
+                if command.name == "IF" || program.commands.get(index) != Some(command) {
                     return Err(inconsistent());
                 }
                 index += 1;
@@ -265,10 +295,16 @@ fn validate_views(program: &Program) -> Result<ConditionalHandlers<'_>, String> 
                 let [Statement::Command(child)] = then_branch.as_slice() else {
                     return Err(inconsistent());
                 };
-                if !else_branch.is_empty() || program.commands.get(index) != Some(child) {
+                if !else_branch.is_empty() {
                     return Err(inconsistent());
                 }
-                index += 1;
+                consume_inline(
+                    child,
+                    &program.commands,
+                    &mut index,
+                    &mut inline_children,
+                    1,
+                )?;
                 let raw = program.commands.get(index).ok_or_else(inconsistent)?;
                 let (parsed_condition, parsed_child) = inline_if(raw)?;
                 if &parsed_condition != condition || &parsed_child != child {
@@ -277,25 +313,16 @@ fn validate_views(program: &Program) -> Result<ConditionalHandlers<'_>, String> 
                 index += 1;
             }
             Statement::MonMsg { msgid, exec } => {
-                // Parser flattens EXEC before its MONMSG parent. Neither view
-                // may hide/change an effect, including an unreachable handler.
+                // EXEC and its descendants precede their MONMSG parent.
+                // Bind borrowed children to exact owners, never parsed temporaries.
                 if let Some(child) = exec {
-                    if program.commands.get(index) != Some(child) {
-                        return Err(inconsistent());
-                    }
-                    index += 1;
-                    if child.name == "IF" {
-                        // EXEC descendants are flattened in preorder: IF, THEN,
-                        // MONMSG. Bind to that validated borrowed THEN so text
-                        // actions/assignments cannot outlive a parsed temporary.
-                        let (_, expected) = inline_if(child)?;
-                        let then = program.commands.get(index).ok_or_else(inconsistent)?;
-                        if then != &expected {
-                            return Err(inconsistent());
-                        }
-                        conditional_handlers.push((child, then));
-                        index += 1;
-                    }
+                    consume_inline(
+                        child,
+                        &program.commands,
+                        &mut index,
+                        &mut inline_children,
+                        1,
+                    )?;
                 }
                 let raw = program.commands.get(index).ok_or_else(inconsistent)?;
                 let (id, child) = monitor(raw)?;
@@ -314,7 +341,7 @@ fn validate_views(program: &Program) -> Result<ConditionalHandlers<'_>, String> 
     if index != program.commands.len() {
         return Err(inconsistent());
     }
-    Ok(conditional_handlers)
+    Ok(inline_children)
 }
 
 #[derive(Clone, Copy)]
@@ -328,7 +355,7 @@ struct Model<'a> {
     values: Values<'a>,
     capacities: Capacities,
     actions: Vec<Action<'a>>,
-    conditional_handlers: ConditionalHandlers<'a>,
+    inline_children: InlineChildren<'a>,
 }
 
 impl<'a> Model<'a> {
@@ -361,7 +388,7 @@ impl<'a> Model<'a> {
                     return Ok(Flow::Continue);
                 }
                 let child = self
-                    .conditional_handlers
+                    .inline_children
                     .iter()
                     .find(|(owner, _)| std::ptr::eq(*owner, command))
                     .map(|(_, child)| *child)
@@ -443,7 +470,7 @@ pub(super) fn plan(program: &Program) -> Result<Vec<Action<'_>>, String> {
     if !program.parameters.is_empty() {
         return Err("LLVM lowering is not implemented for CL parameters; use the C backend".into());
     }
-    let conditional_handlers = validate_views(program)?;
+    let inline_children = validate_views(program)?;
     declarations::validate(&program.commands, &program.parameters).map_err(|(_, error)| {
         format!("LLVM lowering is not implemented for invalid CL declarations: {error}")
     })?;
@@ -505,7 +532,7 @@ pub(super) fn plan(program: &Program) -> Result<Vec<Action<'_>>, String> {
         values,
         capacities,
         actions: Vec::new(),
-        conditional_handlers,
+        inline_children,
     };
     let mut index = 0;
     while index < executable.len() {
