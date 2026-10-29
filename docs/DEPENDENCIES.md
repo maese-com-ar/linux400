@@ -1,5 +1,16 @@
 # Versiones estables y excepciones verificadas
 
+Actualización userspace posterior29/10: cc1.10.0, rustix1.1.6, xattr1.7.0 y
+unicode-width0.2.3 incorporados conjuntamente en tres manifests/cuatro locks.
+**752 pruebas Rust distintas +4 Python, formato, auditor estático y Clippy de
+siete consumidores PASS.** Auditoría oficial:29 crates/Rust vigente; sólo Aya
+permanece en `unresolved`. El gate global sigue FAIL, con Aya0.14→0.16 y la
+excepción LLVM22→23 pendientes de adaptación/calificación separada.
+[Diferencias oficiales, recibo, límites y rollback](plan/userspace-dependency-upgrade-20261029.md)
+· [Auditoría posterior](plan/dependency-audit-userspace-20261029.json).
+
+Checkpoint previo, conservado como histórico:
+
 Auditoría29/10: Rust1.99.1 vigente. El auditor ahora reconoce pins exactos
 `=versión` y conserva las declaraciones originales; cuatro tests de regresión
 PASS. Las actualizaciones reales pendientes son aya0.16.0, cc1.10.0,

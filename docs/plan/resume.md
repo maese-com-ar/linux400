@@ -1,3 +1,24 @@
+## Prioridad1 userspace actualizada y validada — 29/10/2026
+
+Commit a2be4c2: cc1.9→1.10, rustix1.1.5→1.1.6 y xattr1.6.1→1.7 juntos
+por el cambio de consulta de tamaño de xattrs; unicode-width0.2.2→0.2.3
+(Unicode18 y ajuste katakana). Tres manifests/cuatro locks coherentes; el lock
+CL incorpora el cierre local existente que le faltaba, sin otros upgrades registry.
+Metadata/hashes/changelogs/historial oficiales revisados; Rust1.99.1 compatible.
+
+752 pruebas Rust distintas +4 Python PASS, incluidas las568 regresiones previas.
+CL pasa además94 casos desde su workspace independiente, sin doble conteo.
+Clippy estricto de siete consumidores, formato focalizado y auditor estático PASS;
+checkout y locks intactos durante validación. Loader en fixtures/dev fallback;
+sin aceptación BPF/kernel o del sistema instalado.
+
+Auditoría oficial: sólo Aya queda sin actualizar (0.14→0.16); gate global FAIL.
+LLVM conserva la excepción ABI22/llvm-sys221.1.1 frente a231.0.1 y requiere
+toolchain/adaptación opcional separada. No se habilitaron nuevas features.
+[Fuentes, diferencias, pruebas y rollback por commit](userspace-dependency-upgrade-20261029.md).
+La descripción PR17 denegada no se reintentó. Sin merge, promoción o deploy;
+DELETE/IBM, Db2 y backend durable17 siguen con sus bloqueos ya documentados.
+
 ## Salud agregada56df24d y corrección del auditor de versiones — 29/10/2026
 
 Se repitieron568 pruebas Rust distintas del mismo head:29 RPG con informe nativo,

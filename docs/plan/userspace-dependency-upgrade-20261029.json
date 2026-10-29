@@ -1,0 +1,605 @@
+{
+  "source_commit": "a2be4c2a43d50392576f81c26237d9cefeef364b",
+  "parent_commit": "ad84cb7cd282449cc6e618c4ce33d25a58a6c45c",
+  "date_utc": "2026-10-29",
+  "result": "PASS_USERSPACE_SELECTED_REGRESSION",
+  "rust_distinct_passed": 752,
+  "python_audit_tests_passed": 4,
+  "selections": {
+    "rpg": {
+      "passed": 29,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "89aa46d947d8a9b4db93f85c69136b9b3fbc414da665d74baad85073ec460d73",
+      "included_in_distinct_total": true
+    },
+    "cobol-caller": {
+      "passed": 14,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "7ced87f583a0d0a51785a4dd57d29c5cb7b7591042a9ffac8dac5bd707f3975a",
+      "included_in_distinct_total": true
+    },
+    "embedded-sql": {
+      "passed": 21,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "b56099ea0d77a0fd66b96cf454bffc0726481d2f2ade7b986a6da5c50d7e1fdc",
+      "included_in_distinct_total": true
+    },
+    "frontend": {
+      "passed": 48,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "9afa9021319d982b7845737fdd38d381d5b3cff7fffab18101c230dc0b70ff5a",
+      "included_in_distinct_total": true
+    },
+    "job-views": {
+      "passed": 8,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "f5c4e8b76cdadffd7077caf280b29a1212d1d78b832bc8f94c1420a68686505c",
+      "included_in_distinct_total": true
+    },
+    "clc": {
+      "passed": 94,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "232efe681e2f47c07b5d6f3fdd787edd125a99b70514ea1259c77b84f3712824",
+      "included_in_distinct_total": true
+    },
+    "tui": {
+      "passed": 354,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "8899186ee92efd7444fd2f07585462e1c6b9574598c494a2dda9b3296108e382",
+      "included_in_distinct_total": true,
+      "command": "cargo test -p os400-tui --lib --no-default-features --locked --offline -- --test-threads=1"
+    },
+    "objects": {
+      "passed": 10,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "6c7b78bd2502d5461868b801e68176065d95967ce93950f866bc49f266afbba8",
+      "included_in_distinct_total": true
+    },
+    "authority": {
+      "passed": 7,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "bfc13c65435acaf40c347a5e10a63bd34fc9aca247daddcc59d833ffd21b46b6",
+      "included_in_distinct_total": true
+    },
+    "postgres-backup-inputs": {
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "9caafa9dfd430c505e48e1e5aa07a57cc82c78a835d61c4ac221534005d494d3",
+      "included_in_distinct_total": true
+    },
+    "descriptor-capture": {
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "f69acb42cd3275adf7d7840eb2296748c78cb39357070afd11779f88a3422a2a",
+      "included_in_distinct_total": true,
+      "command": "cargo test -p l400 --lib --no-default-features --locked --offline scheduler::registry::cohort::capture::tests:: -- --test-threads=1"
+    },
+    "loader-userspace": {
+      "passed": 14,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "02ef1493bccbcb936285a24af96cc144ca6492dceac00847017215cd84e979cd",
+      "included_in_distinct_total": true,
+      "command": "cargo test -p l400-loader --no-default-features --locked --offline -- --test-threads=1"
+    },
+    "dspf-tui": {
+      "passed": 18,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "1f01718965977df57e4e7d6bef12ba2754f1f4b2e9641483d3bd6da17bc90ed3",
+      "included_in_distinct_total": true
+    },
+    "source-tools": {
+      "passed": 126,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "71062c0652809a3f00523f53969493ea1590e2f2bd198653be0c76281eb9b080",
+      "included_in_distinct_total": true
+    },
+    "clc-standalone-repeat": {
+      "passed": 94,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "316c141f18597a9e94881e151c33e34a16fe3fba51b902cb93a8ed36dbe07341",
+      "included_in_distinct_total": false
+    }
+  },
+  "checks": [
+    {
+      "label": "audit-tests",
+      "exit": 0,
+      "log_sha256": "0292b91377e3f5de5fc72b83a91ddacbecbc2c226b761793f9b4babe85f7ad63",
+      "command": "python3 -m unittest discover -s scripts/test -p test_dependency_version_audit.py"
+    },
+    {
+      "label": "clc-standalone",
+      "exit": 0,
+      "log_sha256": "316c141f18597a9e94881e151c33e34a16fe3fba51b902cb93a8ed36dbe07341",
+      "command": "cargo test --manifest-path cl_compiler/Cargo.toml -p clc --no-default-features --locked --offline -- --test-threads=1"
+    },
+    {
+      "label": "clc",
+      "exit": 0,
+      "log_sha256": "232efe681e2f47c07b5d6f3fdd787edd125a99b70514ea1259c77b84f3712824",
+      "command": "cargo test -p clc --no-default-features --locked --offline -- --test-threads=1"
+    },
+    {
+      "label": "clippy-caller",
+      "exit": 0,
+      "log_sha256": "f60166c8ee387a0a972a050d6d591c16719d63f8b2476531a613c32daef7693f",
+      "command": "cargo clippy -p l400 --lib --tests --no-default-features --locked --offline -- -D warnings"
+    },
+    {
+      "label": "clippy-clc",
+      "exit": 0,
+      "log_sha256": "018c09ea87e0316d5fa56baaf984fa1a290eb4f98672b73dc15e9d470be0cb0b",
+      "command": "cargo clippy -p clc --all-targets --no-default-features --locked --offline -- -D warnings"
+    },
+    {
+      "label": "clippy-dspf",
+      "exit": 0,
+      "log_sha256": "6c48f8eeda8e77d14accfb526b32c3e5ca645c560d23ea73f454fc6e9b824f18",
+      "command": "cargo clippy --manifest-path dspf_tui/Cargo.toml --all-targets --locked --offline -- -D warnings"
+    },
+    {
+      "label": "clippy-frontend",
+      "exit": 0,
+      "log_sha256": "02db5a66fa0c60ca8618bd08aac556eac4f3ec863e8630a0d353dba6a0f6e126",
+      "command": "cargo clippy --manifest-path rpg_frontend/Cargo.toml --lib --tests --no-default-features --locked --offline -- -D warnings"
+    },
+    {
+      "label": "clippy-loader",
+      "exit": 0,
+      "log_sha256": "7f50382506a880161a4c6c29f87dcb1536eab062ad10c04abd7cb5bb2d1d7b35",
+      "command": "cargo clippy -p l400-loader --all-targets --no-default-features --locked --offline -- -D warnings"
+    },
+    {
+      "label": "clippy-source-tools",
+      "exit": 0,
+      "log_sha256": "399636fabe9e2cb2609e00cb24f7c0b387b56a6c989ccde47b3ed0a1edfbaf3d",
+      "command": "cargo clippy --manifest-path source_tools/Cargo.toml --all-targets --locked --offline -- -D warnings"
+    },
+    {
+      "label": "clippy-tui",
+      "exit": 0,
+      "log_sha256": "5cd1c30eae3c840a1ef9450b985ab1bc4def851dbe460ebce92a6e220a38a42c",
+      "command": "cargo clippy -p os400-tui --lib --tests --no-default-features --locked --offline -- -D warnings"
+    },
+    {
+      "label": "core-auth",
+      "exit": 0,
+      "log_sha256": "bfc13c65435acaf40c347a5e10a63bd34fc9aca247daddcc59d833ffd21b46b6",
+      "command": "cargo test -p l400 --lib --no-default-features --locked --offline auth::tests:: -- --test-threads=1"
+    },
+    {
+      "label": "core-backup-inputs",
+      "exit": 0,
+      "log_sha256": "9caafa9dfd430c505e48e1e5aa07a57cc82c78a835d61c4ac221534005d494d3",
+      "command": "cargo test -p l400 --lib --no-default-features --locked --offline postgres::backup::tests:: -- --test-threads=1"
+    },
+    {
+      "label": "core-objects",
+      "exit": 0,
+      "log_sha256": "6c7b78bd2502d5461868b801e68176065d95967ce93950f866bc49f266afbba8",
+      "command": "cargo test -p l400 --lib --no-default-features --locked --offline object::tests:: -- --test-threads=1"
+    },
+    {
+      "label": "dspf-tui",
+      "exit": 0,
+      "log_sha256": "1f01718965977df57e4e7d6bef12ba2754f1f4b2e9641483d3bd6da17bc90ed3",
+      "command": "cargo test --manifest-path dspf_tui/Cargo.toml --locked --offline -- --test-threads=1"
+    },
+    {
+      "label": "format",
+      "exit": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "command": "rustfmt --edition 2024 --check rpg_frontend/src/cobol_records/codec.rs rpg_frontend/src/cobol_records/runtime.rs rpg_frontend/src/cobol_records/tests.rs libl400/src/rpg_records/tests.rs os400-tui/src/screens/cmd_line.rs os400-tui/src/screens/work_mgmt.rs os400-tui/src/screens/job_test_support.rs"
+    },
+    {
+      "label": "frontend-all",
+      "exit": 0,
+      "log_sha256": "9afa9021319d982b7845737fdd38d381d5b3cff7fffab18101c230dc0b70ff5a",
+      "command": "cargo test --manifest-path rpg_frontend/Cargo.toml --lib --no-default-features --locked --offline -- --test-threads=1"
+    },
+    {
+      "label": "job-views",
+      "exit": 0,
+      "log_sha256": "f5c4e8b76cdadffd7077caf280b29a1212d1d78b832bc8f94c1420a68686505c",
+      "command": "cargo test -p l400 --lib --no-default-features --locked --offline service::job_view:: -- --test-threads=1"
+    },
+    {
+      "label": "native-and-callers",
+      "exit": 0,
+      "log_sha256": "b8aa24065bd2dca2ab37b0ce91f10fd60a3eac5eeebe91f9877d83a09e0e211a",
+      "command": "python3 scripts/dev/validate_rpg_report_candidate.py EVIDENCE/rpg-native"
+    },
+    {
+      "label": "source-tools",
+      "exit": 0,
+      "log_sha256": "71062c0652809a3f00523f53969493ea1590e2f2bd198653be0c76281eb9b080",
+      "command": "cargo test --manifest-path source_tools/Cargo.toml --locked --offline -- --test-threads=1"
+    },
+    {
+      "label": "static",
+      "exit": 0,
+      "log_sha256": "84d285e26b3164dc03c4bc34caa8b518961b98862b9f18c7563cea7837e2b80a",
+      "command": "python3 scripts/dev/audit_cobol_record_candidate.py --evidence EVIDENCE/static.json"
+    },
+    {
+      "label": "git-diff-check",
+      "exit": 0,
+      "command": "git diff --check"
+    }
+  ],
+  "native_focal_included_in_rpg": true,
+  "clc_alternate_graph_not_counted_twice": true,
+  "cargo": "--locked --offline; default C backend; no optional LLVM/BPF features",
+  "locks_unchanged_during_validation": true,
+  "locks_sha256": {
+    "Cargo.lock": "6f2769cc050a0d64936fffd8e4f4cbcb02b62c1728d6c318d7b06b0421a21608",
+    "cl_compiler/Cargo.lock": "def1aa11d93aa3975692cb7d589e1c7cf06e9373e568cd4f2b46a42f39885d55",
+    "dspf_tui/Cargo.lock": "3c7695157ab9faf3e4246e3984bd29ff96631532cbd4bac378e79855ab4c0dd6",
+    "source_tools/Cargo.lock": "934bd717a710af9df9541ed5d6a507b648ca27f1bd63412305aba79fba4c10e6"
+  },
+  "packages": [
+    {
+      "crate": "cc",
+      "target": "1.10.0",
+      "latest_stable": "1.10.0",
+      "repository": "https://github.com/rust-lang/cc-rs",
+      "documentation": "https://docs.rs/cc",
+      "version": {
+        "num": "1.10.0",
+        "rust_version": "1.65.0",
+        "license": "MIT OR Apache-2.0",
+        "checksum": "86e055fa6e3e40ad6187ba25b6855eeb635d5271f8e0f0e1e9a5826b8d75bea0",
+        "created_at": "2026-10-23T08:35:43.203664Z",
+        "updated_at": "2026-10-23T08:35:43.203664Z",
+        "yanked": false,
+        "dl_path": "/api/v1/crates/cc/1.10.0/download"
+      },
+      "archive_sha256": "86e055fa6e3e40ad6187ba25b6855eeb635d5271f8e0f0e1e9a5826b8d75bea0",
+      "vcs": {
+        "git": {
+          "sha1": "8d06fcb73f6938c35c9bc59edbdcb9fb56f04d71"
+        },
+        "path_in_vcs": ""
+      },
+      "published_manifest": {
+        "version": "1.10.0",
+        "license": "MIT OR Apache-2.0",
+        "rust-version": "1.65.0"
+      },
+      "previous": {
+        "version": "1.9.0",
+        "license": "MIT OR Apache-2.0",
+        "rust-version": "1.65.0"
+      },
+      "registry_source": "https://crates.io/api/v1/crates/cc/1.10.0"
+    },
+    {
+      "crate": "rustix",
+      "target": "1.1.6",
+      "latest_stable": "1.1.6",
+      "repository": "https://github.com/bytecodealliance/rustix",
+      "documentation": "https://docs.rs/rustix",
+      "version": {
+        "num": "1.1.6",
+        "rust_version": "1.65",
+        "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+        "checksum": "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa",
+        "created_at": "2026-10-27T00:49:03.146056Z",
+        "updated_at": "2026-10-27T00:49:03.146056Z",
+        "yanked": false,
+        "dl_path": "/api/v1/crates/rustix/1.1.6/download"
+      },
+      "archive_sha256": "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa",
+      "vcs": {
+        "git": {
+          "sha1": "4a563ad698b2c20ff848515821023d2265a788d0"
+        },
+        "path_in_vcs": ""
+      },
+      "published_manifest": {
+        "version": "1.1.6",
+        "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+        "rust-version": "1.65"
+      },
+      "previous": {
+        "version": "1.1.5",
+        "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+        "rust-version": "1.65"
+      },
+      "registry_source": "https://crates.io/api/v1/crates/rustix/1.1.6"
+    },
+    {
+      "crate": "unicode-width",
+      "target": "0.2.3",
+      "latest_stable": "0.2.3",
+      "repository": "https://github.com/unicode-rs/unicode-width",
+      "documentation": null,
+      "version": {
+        "num": "0.2.3",
+        "rust_version": "1.66",
+        "license": "MIT OR Apache-2.0",
+        "checksum": "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557",
+        "created_at": "2026-10-28T00:24:47.852753Z",
+        "updated_at": "2026-10-28T00:24:47.852753Z",
+        "yanked": false,
+        "dl_path": "/api/v1/crates/unicode-width/0.2.3/download"
+      },
+      "archive_sha256": "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557",
+      "vcs": {
+        "git": {
+          "sha1": "f8c8b20d0ef0102dc4c136bcd5a1b39d2aef8a69"
+        },
+        "path_in_vcs": ""
+      },
+      "published_manifest": {
+        "version": "0.2.3",
+        "license": "MIT OR Apache-2.0",
+        "rust-version": "1.66"
+      },
+      "previous": {
+        "version": "0.2.2",
+        "license": "MIT OR Apache-2.0",
+        "rust-version": "1.66"
+      },
+      "registry_source": "https://crates.io/api/v1/crates/unicode-width/0.2.3"
+    },
+    {
+      "crate": "xattr",
+      "target": "1.7.0",
+      "latest_stable": "1.7.0",
+      "repository": "https://github.com/Stebalien/xattr",
+      "documentation": "https://docs.rs/xattr",
+      "version": {
+        "num": "1.7.0",
+        "rust_version": "1.65",
+        "license": "MIT OR Apache-2.0",
+        "checksum": "963d6fab92d5504b971dc8bd90ca743c2575e590bc8071ea5bc571598667ae08",
+        "created_at": "2026-10-28T03:29:08.516131Z",
+        "updated_at": "2026-10-28T03:29:08.516131Z",
+        "yanked": false,
+        "dl_path": "/api/v1/crates/xattr/1.7.0/download"
+      },
+      "archive_sha256": "963d6fab92d5504b971dc8bd90ca743c2575e590bc8071ea5bc571598667ae08",
+      "vcs": {
+        "git": {
+          "sha1": "c0d3de0d4229e496584c4beb5882cbb1739f0632"
+        },
+        "path_in_vcs": ""
+      },
+      "published_manifest": {
+        "version": "1.7.0",
+        "license": "MIT OR Apache-2.0",
+        "rust-version": "1.65"
+      },
+      "previous": {
+        "version": "1.6.1",
+        "license": "MIT OR Apache-2.0",
+        "rust-version": null
+      },
+      "registry_source": "https://crates.io/api/v1/crates/xattr/1.7.0"
+    }
+  ],
+  "lock_delta": [
+    {
+      "lockfile": "Cargo.lock",
+      "removed": [
+        [
+          "cc",
+          "1.9.0"
+        ],
+        [
+          "rustix",
+          "1.1.5"
+        ],
+        [
+          "unicode-width",
+          "0.2.2"
+        ],
+        [
+          "xattr",
+          "1.6.1"
+        ]
+      ],
+      "added": [
+        [
+          "cc",
+          "1.10.0"
+        ],
+        [
+          "rustix",
+          "1.1.6"
+        ],
+        [
+          "unicode-width",
+          "0.2.3"
+        ],
+        [
+          "xattr",
+          "1.7.0"
+        ]
+      ],
+      "final_updated_versions": {
+        "cc": "1.10.0",
+        "rustix": "1.1.6",
+        "unicode-width": "0.2.3",
+        "xattr": "1.7.0"
+      }
+    },
+    {
+      "lockfile": "cl_compiler/Cargo.lock",
+      "removed": [
+        [
+          "cc",
+          "1.9.0"
+        ],
+        [
+          "rustix",
+          "1.1.5"
+        ],
+        [
+          "xattr",
+          "1.6.1"
+        ]
+      ],
+      "added": [
+        [
+          "adler2",
+          "2.0.1"
+        ],
+        [
+          "cc",
+          "1.10.0"
+        ],
+        [
+          "filetime",
+          "0.2.29"
+        ],
+        [
+          "flate2",
+          "1.1.10"
+        ],
+        [
+          "l400-dspf",
+          "0.1.0"
+        ],
+        [
+          "l400-format-bindings",
+          "0.1.0"
+        ],
+        [
+          "l400-format-file",
+          "0.1.0"
+        ],
+        [
+          "l400-prtf",
+          "0.1.0"
+        ],
+        [
+          "l400-ptf-create",
+          "0.2.0"
+        ],
+        [
+          "l400-rpg-frontend",
+          "0.1.0"
+        ],
+        [
+          "l400-sql-session",
+          "0.1.0"
+        ],
+        [
+          "miniz_oxide",
+          "0.9.1"
+        ],
+        [
+          "rustix",
+          "1.1.6"
+        ],
+        [
+          "simd-adler32",
+          "0.3.10"
+        ],
+        [
+          "tar",
+          "0.4.46"
+        ],
+        [
+          "xattr",
+          "1.7.0"
+        ],
+        [
+          "zlib-rs",
+          "0.6.8"
+        ]
+      ],
+      "final_updated_versions": {
+        "cc": "1.10.0",
+        "rustix": "1.1.6",
+        "xattr": "1.7.0"
+      }
+    },
+    {
+      "lockfile": "dspf_tui/Cargo.lock",
+      "removed": [
+        [
+          "rustix",
+          "1.1.5"
+        ],
+        [
+          "unicode-width",
+          "0.2.2"
+        ]
+      ],
+      "added": [
+        [
+          "rustix",
+          "1.1.6"
+        ],
+        [
+          "unicode-width",
+          "0.2.3"
+        ]
+      ],
+      "final_updated_versions": {
+        "rustix": "1.1.6",
+        "unicode-width": "0.2.3"
+      }
+    },
+    {
+      "lockfile": "source_tools/Cargo.lock",
+      "removed": [
+        [
+          "rustix",
+          "1.1.5"
+        ],
+        [
+          "unicode-width",
+          "0.2.2"
+        ]
+      ],
+      "added": [
+        [
+          "rustix",
+          "1.1.6"
+        ],
+        [
+          "unicode-width",
+          "0.2.3"
+        ]
+      ],
+      "final_updated_versions": {
+        "rustix": "1.1.6",
+        "unicode-width": "0.2.3"
+      }
+    }
+  ],
+  "version_audit": {
+    "result": "FAIL",
+    "unresolved": [
+      "aya"
+    ],
+    "optional_llvm_exception_pending": true,
+    "source": "dependency-audit-userspace-20261029.json"
+  },
+  "limits": [
+    "Selected userspace regression, not full release gate or installed acceptance",
+    "Loader tests retain Aya 0.14.0; dev fallback/private fixtures, no BPF attachment",
+    "Native RPG main ELF compiled/inspected; producer called in process in a private fixture",
+    "No Db2 SDK or terms, host setup, credentials or security configuration changes",
+    "PR17 description unchanged; no permanent branch promotion, merge or deploy"
+  ]
+}

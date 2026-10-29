@@ -1,5 +1,9 @@
 # Salud agregada del candidato Cloud — 29/10/2026
 
+Checkpoint histórico. La [validación posterior de dependencias](userspace-dependency-upgrade-20261029.md)
+completa la prioridad1 de esta lista y repite la regresión con752 pruebas Rust
+distintas; sólo Aya sigue en `unresolved`, con la excepción LLVM aún pendiente.
+
 Se volvió a medir `56df24dc2e0e90367003ab1027cd68b4c9fc9b54` como conjunto,
 antes de elegir otro incremento. **Regresión funcional PASS; auditoría de últimas
 versiones FAIL por cinco actualizaciones reales pendientes.** No es el gate
