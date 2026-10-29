@@ -1,5 +1,15 @@
 # Versiones estables y excepciones verificadas
 
+Auditoría29/10: Rust1.99.1 vigente. El auditor ahora reconoce pins exactos
+`=versión` y conserva las declaraciones originales; cuatro tests de regresión
+PASS. Las actualizaciones reales pendientes son aya0.16.0, cc1.10.0,
+rustix1.1.6, unicode-width0.2.3 y xattr1.7.0; el gate de últimas versiones
+sigue FAIL hasta actualizarlas/validarlas. LLVM23 conserva su excepción de ABI22,
+sin aceptación opcional nueva. No se cambiaron manifests ni locks en esta tanda.
+[Salud agregada, fuentes y plan de adaptación](plan/candidate-health-20261029.md)
+· [Metadata oficial fechada](plan/dependency-audit-20261029.json).
+Los PASS históricos siguientes no sustituyen esta auditoría actual.
+
 Actualización22/10: [D11F](architecture/D11F-concurrency-batch-rc.md) repitió la
 auditoría oficial PASS, RC completo y casos PG/batch/concurrencia. El código
 userspace y los locks de D11E no cambian; la excepción LLVM opcional sigue abierta.

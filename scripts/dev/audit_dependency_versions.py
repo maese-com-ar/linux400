@@ -20,6 +20,12 @@ def fetch(url):
         return response.read()
 
 
+def declaration_version(value):
+    """Remove only an exact comparator; preserve other requirement expressions."""
+    version = value.strip() if isinstance(value, str) else ""
+    return version.removeprefix("=").strip()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
@@ -53,8 +59,8 @@ def main():
             latest = document["crate"]["max_stable_version"]
             report["latest_stable"] = latest
             report["resolved"] = {lock: [p["version"] for p in packages if p["name"] == name] for lock, packages in locks.items()}
-            report["declarations_current"] = all(d["version"] == latest for d in declared)
-            if name == "llvm-sys" and not report["declarations_current"] and selected_llvm22 and latest.startswith("231.") and all(d["version"].startswith("221.") for d in declared):
+            report["declarations_current"] = all(declaration_version(d["version"]) == latest for d in declared)
+            if name == "llvm-sys" and not report["declarations_current"] and selected_llvm22 and latest.startswith("231.") and all(declaration_version(d["version"]).startswith("221.") for d in declared):
                 report["exception"] = "Selected optional LLVM 22 ABI retained; Inkwell 0.11 supports LLVM 23 but that native toolchain/adaptation is not prepared or qualified here. See docs/DEPENDENCIES.md; not an accepted upgrade/gate."
         except Exception as error:
             report["error"] = str(error)

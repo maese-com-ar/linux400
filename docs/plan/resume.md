@@ -1,3 +1,20 @@
+## Salud agregada56df24d y corrección del auditor de versiones — 29/10/2026
+
+Se repitieron568 pruebas Rust distintas del mismo head:29 RPG con informe nativo,
+14 COBOL records,21 SQL embebido,48 frontend,8 vistas de jobs,94 CL y354 TUI.
+Sin fallos/ignorados; formato focalizado, estático COBOL y Clippy estricto de
+frontend/caller/TUI/CL PASS. Tres lockfiles intactos. Revisión cruzada de READ,
+cursor, artefactos nativos y ENDJOB sin regresiones en esas selecciones.
+
+La auditoría oficial requerida por AGENTS detectó pins exactos actuales mal
+comparados por el prefijo '='. TDD reprodujo y corrigió el auditor; cuatro tests
+Python PASS. La auditoría real corregida conserva cinco desfases genuinos:
+aya,cc,rustix,unicode-width,xattr. Rust1.99.1 está vigente; gate de últimas
+versiones FAIL, excepción LLVM22 abierta. No se actualizaron dependencias.
+[Recibo, coherencia y pendientes ordenados](candidate-health-20261029.md)
+separan regresión funcional de mantenimiento y aceptación instalada.
+Sin semántica IBM nueva, retries403/502, body PR, merge o deploy.
+
 ## Confirmación ENDJOB: estado revalidado antes del control — 29/10/2026
 
 Brecha UX/jobs del contrato existente: la identidad ya se reconsultaba, pero
