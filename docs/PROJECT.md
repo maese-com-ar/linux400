@@ -1,3 +1,11 @@
+## LLVM22: asignaciones literales CHAR cerradas — 29/10/2026
+
+[CHGVAR VALUE/VAL/vacío](plan/llvm-literal-assignment-20261029.md) sigue el
+contrato C en programas cerrados: 113 Rust, tres ELF compactos y 28 rechazos CLI
+aprobados. Copias/inputs/control y aceptación global siguen pendientes. La
+validación separada se detuvo por margen temporal; la compacta posterior pasó
+sin otra poda ni cambio de dependencias o guards anteriores.
+
 ## LLVM CHAR conocido, presupuesto específico — 29/10/2026
 
 [Inicialización CHAR cerrada y mensajes](plan/llvm-closed-character-20261029.md)

@@ -1,3 +1,22 @@
+## LLVM22: CHGVAR literal y consumidor compacto — 29/10/2026
+
+a041a7a propaga asignaciones literales VALUE/VAL o vacío en CHAR sin LEN del
+programa cerrado, según D07I/C. Copias, expresiones, inputs, control y errores
+runtime no se admiten. [Contrato, recursos y continuación](llvm-literal-assignment-20261029.md)
+y [recibo](llvm-literal-assignment-20261029.json).
+
+113 Rust actuales PASS (94 C/frontend +19 LLVM; cuatro nuevas), Clippy all-targets
+estricto y formato PASS. Consumidor compacto: tres ELF exit0, 20 mensajes C/LLVM
+iguales y 28 rechazos CLI. 13 locks, dependencias y C preservados. No suite global
+repetida ni CI remota PASS.
+
+Consumidor separado detenido por margen de /tmp, no PASS ni limpieza; evidencia
+conservada. Validación compacta posterior usa volumen del proyecto, mínimo4,5GiB,
+crecimiento1,5GiB, reserva2GiB y parada a3GiB, sin rebuild de dependencias. Pico
+443.719.680 bytes y final4.903.141.376. Guards previos intactos; sesiones cerradas.
+ELF/recibos finales persistentes, no dependientes de /tmp. Otro bloque exige
+preflight nuevo. PR17 draft, cuerpo/permanentes intactos, sin merge/deploy.
+
 ## LLVM22: inicializadores CHAR conocidos, con presupuesto acotado — 29/10/2026
 
 a4543cd permite DCL TYPE(*CHAR) sin LEN y VALUE literal opcional, con lecturas

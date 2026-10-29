@@ -1,3 +1,10 @@
+## LLVM22: CHGVAR literal, mismas dependencias — 29/10/2026
+
+a041a7a conserva SDK22.1.8, Rust1.99.1, perfil LLVM/dev y13 locks. Seis artifacts
+y C predeterminado verificados por hash; ninguna dependencia recompilada. 113
+Rust, Clippy all-targets y consumidor compacto PASS; LLVM23 sigue como excepción.
+[Recursos y límites](plan/llvm-literal-assignment-20261029.md).
+
 ## LLVM22: inicialización CHAR cerrada con cache reutilizado — 29/10/2026
 
 a4543cd conserva SDK22.1.8, ABI221/InkWell0.11,13 locks y artifacts de dependencias

@@ -1,5 +1,9 @@
 # LLVM22: inicializadores de caracteres conocidos — 29/10/2026
 
+Este corte de a4543cd es histórico. La continuación de
+[CHGVAR literal](llvm-literal-assignment-20261029.md) amplía las asignaciones
+conocidas y registra el consumidor compacto; no reescribe estos resultados.
+
 `a4543cddde535292ddc477b258cb810310f491fb` amplía el perfil LLVM22 a
 `DCL VAR(&TEXT) TYPE(*CHAR)` sin LEN, con VALUE literal opcional, y lecturas
 de ese texto en SNDPGMMSG nombrado o posicional. Se propagan valores conocidos
