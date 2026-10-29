@@ -130,6 +130,7 @@ pub(super) enum Action<'a> {
     Message(&'a str),
     Cpf0006,
     ClearStatus,
+    Return,
 }
 
 fn inconsistent() -> String {
@@ -161,7 +162,7 @@ fn monitor(command: &Command) -> Result<(String, Option<Command>), String> {
                     crate::parser::command_from_value(value).map_err(|_| unsupported(command))?;
                 if !matches!(
                     exec.as_ref().map(|c| c.name.as_str()),
-                    Some("CHGVAR" | "SNDPGMMSG")
+                    Some("CHGVAR" | "SNDPGMMSG" | "RETURN")
                 ) {
                     return Err(unsupported(command));
                 }
@@ -211,6 +212,13 @@ fn validate_views(program: &Program) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+enum Flow {
+    Continue,
+    Failure,
+    Return,
+}
+
 struct Model<'a> {
     values: Values<'a>,
     capacities: Capacities,
@@ -218,7 +226,7 @@ struct Model<'a> {
 }
 
 impl<'a> Model<'a> {
-    fn store(&mut self, command: &Command, name: String, value: &'a str) -> Result<bool, String> {
+    fn store(&mut self, command: &Command, name: String, value: &'a str) -> Result<Flow, String> {
         let capacity = self
             .capacities
             .get(&name)
@@ -227,23 +235,27 @@ impl<'a> Model<'a> {
             // Preserve the old value. Only this known capacity failure is
             // lowered; invalid/unsupported source forms remain preflight errors.
             self.actions.push(Action::Cpf0006);
-            Ok(false)
+            Ok(Flow::Failure)
         } else {
             self.values.insert(name, value);
-            Ok(true)
+            Ok(Flow::Continue)
         }
     }
 
-    fn command(&mut self, command: &'a Command) -> Result<bool, String> {
+    fn command(&mut self, command: &'a Command) -> Result<Flow, String> {
         match command.name.as_str() {
-            "PGM" | "ENDPGM" if command.parameters.is_empty() => Ok(true),
+            "PGM" | "ENDPGM" if command.parameters.is_empty() => Ok(Flow::Continue),
+            "RETURN" if command.parameters.is_empty() => {
+                self.actions.push(Action::Return);
+                Ok(Flow::Return)
+            }
             "DCL" => {
                 let declaration = declaration(command)?;
                 if let Some(value) = declaration.initializer {
                     let value = text(value, &self.values).ok_or_else(|| unsupported(command))?;
                     self.store(command, declaration.name, value)
                 } else {
-                    Ok(true)
+                    Ok(Flow::Continue)
                 }
             }
             "CHGVAR" => {
@@ -253,7 +265,7 @@ impl<'a> Model<'a> {
             "SNDPGMMSG" => {
                 self.actions
                     .push(Action::Message(message(command, &self.values)?));
-                Ok(true)
+                Ok(Flow::Continue)
             }
             _ => Err(unsupported(command)),
         }
@@ -263,7 +275,7 @@ impl<'a> Model<'a> {
         &mut self,
         local: &[&'a Statement],
         program: &[&'a Statement],
-    ) -> Result<bool, String> {
+    ) -> Result<Flow, String> {
         // All inputs and operations are closed/known. CPF0006 is the sole
         // possible status here; exact/generic selection can be folded. Do not
         // generalize this to dynamic status, inputs or authenticated commands.
@@ -280,10 +292,10 @@ impl<'a> Model<'a> {
             self.actions.push(Action::ClearStatus);
             return match exec {
                 Some(command) => self.command(command),
-                None => Ok(true),
+                None => Ok(Flow::Continue),
             };
         }
-        Ok(false)
+        Ok(Flow::Failure)
     }
 }
 
@@ -309,7 +321,7 @@ pub(super) fn plan(program: &Program) -> Result<Vec<Action<'_>>, String> {
     // Validate every flattened command before evaluating any known path.
     for command in &program.commands {
         match command.name.as_str() {
-            "PGM" | "ENDPGM" if command.parameters.is_empty() => {}
+            "PGM" | "ENDPGM" | "RETURN" if command.parameters.is_empty() => {}
             "MONMSG" => {
                 monitor(command)?;
             }
@@ -356,14 +368,20 @@ pub(super) fn plan(program: &Program) -> Result<Vec<Action<'_>>, String> {
         let Statement::Command(command) = executable[index] else {
             return Err(inconsistent());
         };
-        let success = model.command(command)?;
+        let flow = model.command(command)?;
         index += 1;
         let first = index;
         while index < executable.len() && matches!(executable[index], Statement::MonMsg { .. }) {
             index += 1;
         }
-        if !success && !model.handle(&executable[first..index], &program_monitors)? {
-            break; // Failed handler propagates; never retry/fall through.
+        let flow = match flow {
+            Flow::Failure => model.handle(&executable[first..index], &program_monitors)?,
+            other => other,
+        };
+        if !matches!(flow, Flow::Continue) {
+            // RETURN from a handler terminates the PGM, not just the handler.
+            // Unhandled failure propagates before a later RETURN is reached.
+            break;
         }
     }
     Ok(model.actions)

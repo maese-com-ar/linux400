@@ -52,9 +52,12 @@ impl<'ctx> CodeGenerator<'ctx> {
         self.builder.position_at_end(basic_block);
 
         let pointer = self.context.ptr_type(inkwell::AddressSpace::default());
-        let status_used = actions
-            .iter()
-            .any(|action| !matches!(action, closed_char::Action::Message(_)));
+        let status_used = actions.iter().any(|action| {
+            matches!(
+                action,
+                closed_char::Action::Cpf0006 | closed_char::Action::ClearStatus
+            )
+        });
         let status = if status_used {
             let setter = self.module.add_function(
                 "l400_set_status_cpf",
@@ -74,6 +77,20 @@ impl<'ctx> CodeGenerator<'ctx> {
                 .build_global_string_ptr("CPF0006", "cpf.0006")
                 .map_err(|e| e.to_string())?;
             Some((setter, clearer, finish, cpf))
+        } else {
+            None
+        };
+        let finish = if let Some((_, _, finish, _)) = status.as_ref() {
+            Some(*finish)
+        } else if actions
+            .iter()
+            .any(|action| matches!(action, closed_char::Action::Return))
+        {
+            Some(self.module.add_function(
+                "l400_finish_program",
+                i32_type.fn_type(&[], false),
+                None,
+            ))
         } else {
             None
         };
@@ -106,6 +123,7 @@ impl<'ctx> CodeGenerator<'ctx> {
                         .build_call(*setter, &[cpf.as_pointer_value().into()], "")
                         .map_err(|e| e.to_string())?;
                 }
+                closed_char::Action::Return => {} // Terminal in the prevalidated plan; finish below.
                 closed_char::Action::ClearStatus => {
                     let (_, clearer, _, _) = status.as_ref().ok_or("Missing status plan")?;
                     self.builder
@@ -114,7 +132,7 @@ impl<'ctx> CodeGenerator<'ctx> {
                 }
             }
         }
-        let exit = if let Some((_, _, finish, _)) = status {
+        let exit = if let Some(finish) = finish {
             self.builder
                 .build_call(finish, &[], "finish")
                 .map_err(|e| e.to_string())?
@@ -948,6 +966,133 @@ mod tests {
                 error.contains("LLVM lowering is not implemented"),
                 "{error}"
             );
+            assert!(generator.module.get_first_function().is_none());
+            assert!(generator.module.get_first_global().is_none());
+        }
+    }
+
+    #[test]
+    fn closed_return_ends_the_pgm_with_finish_without_failure_state() {
+        let program = parse_file(include_str!("../tests/fixtures/closed-return/R01.clp")).unwrap();
+        assert_eq!(closed_char::messages(&program).unwrap(), ["BEFORE"]);
+        let context = Context::create();
+        let generator = CodeGenerator::new(&context, "return-pgm");
+        generator.generate_program(&program).unwrap();
+        generator.module.verify().unwrap();
+        let ir = generator.module.print_to_string().to_string();
+        assert!(ir.contains("call i32 @l400_finish_program"), "{ir}");
+        assert!(!ir.contains("AFTER"), "{ir}");
+        assert!(
+            generator
+                .module
+                .get_function("l400_set_status_cpf")
+                .is_none()
+        );
+        let empty = parse_file("PGM\nRETURN\nDCL VAR(&A) TYPE(*CHAR) LEN(1) VALUE('AB')\nENDPGM\n")
+            .unwrap();
+        let empty_context = Context::create();
+        let empty_generator = CodeGenerator::new(&empty_context, "return-empty");
+        empty_generator.generate_program(&empty).unwrap();
+        empty_generator.module.verify().unwrap();
+        assert!(
+            empty_generator
+                .module
+                .get_function("l400_finish_program")
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn return_from_command_or_program_monitor_ends_the_whole_pgm() {
+        for (source, expected) in [
+            (
+                include_str!("../tests/fixtures/closed-return/R02.clp"),
+                vec!["BEFORE"],
+            ),
+            (
+                include_str!("../tests/fixtures/closed-return/R03.clp"),
+                vec![],
+            ),
+        ] {
+            let program = parse_file(source).unwrap();
+            assert_eq!(closed_char::messages(&program).unwrap(), expected);
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "return-handler");
+            generator.generate_program(&program).unwrap();
+            generator.module.verify().unwrap();
+            let ir = generator.module.print_to_string().to_string();
+            assert!(!ir.contains("AFTER"), "{ir}");
+            assert_eq!(
+                ir.matches("call void @l400_clear_status").count(),
+                1,
+                "{ir}"
+            );
+            let dir = tempfile::tempdir().unwrap();
+            let input = dir.path().join("return.clp");
+            let output = dir.path().join("return.o");
+            fs::write(&input, source).unwrap();
+            Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).unwrap();
+            assert_eq!(&fs::read(output).unwrap()[..4], b"\x7fELF");
+        }
+    }
+
+    #[test]
+    fn unreachable_return_does_not_clear_an_unhandled_error() {
+        let program = parse_file(include_str!("../tests/fixtures/closed-return/R04.clp")).unwrap();
+        assert_eq!(closed_char::messages(&program).unwrap(), ["BEFORE"]);
+        let context = Context::create();
+        let generator = CodeGenerator::new(&context, "unreached-return");
+        generator.generate_program(&program).unwrap();
+        generator.module.verify().unwrap();
+        let ir = generator.module.print_to_string().to_string();
+        assert_eq!(
+            ir.matches("call void @l400_set_status_cpf").count(),
+            1,
+            "{ir}"
+        );
+        assert!(
+            !ir.contains("call void @l400_clear_status") && !ir.contains("AFTER"),
+            "{ir}"
+        );
+    }
+
+    #[test]
+    fn unsupported_unreachable_code_after_return_keeps_output_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("unreachable.clp");
+        let output = dir.path().join("keep.o");
+        for source in [
+            "PGM\nRETURN\nCALL PGM(QGPL/NEVER)\nENDPGM\n",
+            "PGM\nRETURN\nMONMSG MSGID(CPF0006) EXEC(CALL PGM(QGPL/NEVER))\nENDPGM\n",
+        ] {
+            let program = parse_file(source).unwrap();
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "unreached-unsupported");
+            assert!(generator.generate_program(&program).is_err());
+            assert!(generator.module.get_first_function().is_none());
+            assert!(generator.module.get_first_global().is_none());
+            fs::write(&input, source).unwrap();
+            fs::write(&output, b"keep old object").unwrap();
+            assert!(Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).is_err());
+            assert_eq!(fs::read(&output).unwrap(), b"keep old object");
+        }
+    }
+
+    #[test]
+    fn raw_return_operands_cannot_bypass_the_no_value_contract() {
+        for parameters in [
+            vec![Parameter::Positional(Value::Identifier("0".into()))],
+            vec![Parameter::Named(
+                "RTNVAL".into(),
+                Value::Identifier("0".into()),
+            )],
+        ] {
+            let mut program = parse_file("PGM\nRETURN\nENDPGM\n").unwrap();
+            program.commands[1].parameters = parameters;
+            program.statements[1] = Statement::Command(program.commands[1].clone());
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "raw-return");
+            assert!(generator.generate_program(&program).is_err());
             assert!(generator.module.get_first_function().is_none());
             assert!(generator.module.get_first_global().is_none());
         }

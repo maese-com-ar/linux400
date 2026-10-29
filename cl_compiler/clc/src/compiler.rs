@@ -1461,7 +1461,7 @@ impl Compiler {
             if ast
                 .commands
                 .iter()
-                .any(|command| matches!(command.name.as_str(), "RETURN" | "LEAVE" | "ITERATE"))
+                .any(|command| matches!(command.name.as_str(), "LEAVE" | "ITERATE"))
             {
                 return Err(
                     "CL control transfers require the C backend; LLVM lowering is not implemented"

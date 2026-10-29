@@ -1,0 +1,44 @@
+{
+  "kind": "EXPECTATION_CATALOG_NOT_EXECUTION_REPORT",
+  "contract": "D07AI closed PGM RETURN only",
+  "cases": [
+    {
+      "id": "R01",
+      "source_file": "R01.clp",
+      "expected": {
+        "user_messages": [
+          "BEFORE"
+        ],
+        "exit": 0
+      }
+    },
+    {
+      "id": "R02",
+      "source_file": "R02.clp",
+      "expected": {
+        "user_messages": [
+          "BEFORE"
+        ],
+        "exit": 0
+      }
+    },
+    {
+      "id": "R03",
+      "source_file": "R03.clp",
+      "expected": {
+        "user_messages": [],
+        "exit": 0
+      }
+    },
+    {
+      "id": "R04",
+      "source_file": "R04.clp",
+      "expected": {
+        "user_messages": [
+          "BEFORE"
+        ],
+        "exit": 1
+      }
+    }
+  ]
+}
