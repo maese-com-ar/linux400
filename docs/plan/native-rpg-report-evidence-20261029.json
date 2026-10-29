@@ -1,0 +1,236 @@
+{
+  "date": "2026-10-29",
+  "result": "RPG_REPORT_AND_CALLER_CHECKS_OK",
+  "validated_source_commit": "570bee1a929acd341ce13c7b313fb3512cf86efb",
+  "runner_sha256": "93ecb86cd7b4b03958d8e3dfdcc897e2f135552cc6da476a57504f1f856dc01f",
+  "tests": {
+    "rpg-all": 29,
+    "cobol-records": 14,
+    "embedded-sql": 21
+  },
+  "distinct_tests_passed": 64,
+  "native_test_repetitions": 2,
+  "native_test_included_in_rpg_selection": true,
+  "commands": [
+    {
+      "label": "rust-version",
+      "argv": [
+        "rustc",
+        "--version"
+      ],
+      "exit": 0,
+      "stdout_sha256": "55cd0529c005d3f62869ea6e2271bfa9d5196f56dc65a8be00a371af114a4a98",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "cargo-version",
+      "argv": [
+        "cargo",
+        "--version"
+      ],
+      "exit": 0,
+      "stdout_sha256": "c35608815f43d0b8788a9b826fad2bb17384f49fb328dc4fe64da9db5f5ef4d6",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "runtime-build",
+      "argv": [
+        "cargo",
+        "build",
+        "-p",
+        "l400",
+        "--lib",
+        "--no-default-features",
+        "--locked",
+        "--offline",
+        "--message-format=json-render-diagnostics"
+      ],
+      "exit": 0,
+      "stdout_sha256": "8baeb43936051a19ba31f5c20fabcd97a0261f5582efdc3f0fc18f3c11bb3049",
+      "stderr_sha256": "99f71393b9903dca098310bb446022a4bdee195ea9996f351a787195555210a6"
+    },
+    {
+      "label": "producer-build",
+      "argv": [
+        "cargo",
+        "build",
+        "--manifest-path",
+        "source_tools/Cargo.toml",
+        "--bin",
+        "rpg400c",
+        "--locked",
+        "--offline",
+        "--message-format=json-render-diagnostics"
+      ],
+      "exit": 0,
+      "stdout_sha256": "ecf899ab4d92bf7046ed5ee8068bbfba3158909b8be04e4db38eb0a0d5bba955",
+      "stderr_sha256": "a13905646e2aed93ec6ea9ed6ac91490a4e01f91af0215c3965279a910612149"
+    },
+    {
+      "label": "rust-sysroot",
+      "argv": [
+        "rustc",
+        "--print",
+        "sysroot"
+      ],
+      "exit": 0,
+      "stdout_sha256": "85e6efdad65239bb6171e972baccd9c4cd661a9a66652a719d396d0151906a19",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "native-report",
+      "argv": [
+        "cargo",
+        "test",
+        "-p",
+        "l400",
+        "--lib",
+        "--no-default-features",
+        "--locked",
+        "--offline",
+        "service::spool::language_report_tests::rpg_program_tests::native_rpg_report_main_compiles_and_producer_submits_consistent_pages_with_typed_inputs",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "exit": 0,
+      "stdout_sha256": "54cbe654b4b8e6951fce425a8a339d6e3d86dd660177dda71f4a141cfea58944",
+      "stderr_sha256": "ca34dbe831e4f5266953f4db97fb093e12451a98d7e5c1cc7d442ac009fed7f0"
+    },
+    {
+      "label": "rpg-all",
+      "argv": [
+        "cargo",
+        "test",
+        "-p",
+        "l400",
+        "--lib",
+        "--no-default-features",
+        "--locked",
+        "--offline",
+        "rpg_",
+        "--",
+        "--test-threads=1"
+      ],
+      "exit": 0,
+      "stdout_sha256": "e54348be245819497d9f6497d176745013ccc68c2cb84c0a54cd6daf9d2bc3b5",
+      "stderr_sha256": "851720f6853ec05c637fa9ee3500064930a45b63d62db1676539db41f55f6145"
+    },
+    {
+      "label": "cobol-records",
+      "argv": [
+        "cargo",
+        "test",
+        "-p",
+        "l400",
+        "--lib",
+        "--no-default-features",
+        "--locked",
+        "--offline",
+        "cobol_records::",
+        "--",
+        "--test-threads=1"
+      ],
+      "exit": 0,
+      "stdout_sha256": "6a4931921e7deaba36e694a62acb348d8e9bfcb3d5ec5dc1fc6c7dcf10dbb0eb",
+      "stderr_sha256": "31553207e645c461a0336cdd1b0f95cd87bd2f405d9d5879619917a7b5a492c7"
+    },
+    {
+      "label": "embedded-sql",
+      "argv": [
+        "cargo",
+        "test",
+        "-p",
+        "l400",
+        "--lib",
+        "--no-default-features",
+        "--locked",
+        "--offline",
+        "embedded_sql::",
+        "--",
+        "--test-threads=1"
+      ],
+      "exit": 0,
+      "stdout_sha256": "b56099ea0d77a0fd66b96cf454bffc0726481d2f2ade7b986a6da5c50d7e1fdc",
+      "stderr_sha256": "31553207e645c461a0336cdd1b0f95cd87bd2f405d9d5879619917a7b5a492c7"
+    }
+  ],
+  "artifacts": {
+    "L400_PRTF_RUNTIME_RLIB": {
+      "sha256": "fc6dd60f4ff5f8b0465b1a2b9b2167a3627db4c7a9e0704f4cfcc551bb5803cf",
+      "bytes": 331241098
+    },
+    "L400_PRTF_RPG_RLIB": {
+      "sha256": "ec222938ba1e17e30c3c273930321316c2eeeda23090b858de9457e44b86e008",
+      "bytes": 53704494
+    },
+    "L400_PRTF_RPG400C": {
+      "sha256": "69018a9dfb5c6a0376df82a4c8834368105ef3ab45b4e4a74ad63f082f1f59b2",
+      "bytes": 52882816
+    },
+    "RUSTC": {
+      "sha256": "b53b780f77f952062f8ca8a3b70aef2390b1e45ad91939be94afdc9543026853",
+      "bytes": 648536
+    }
+  },
+  "locks_before": {
+    "Cargo.lock": "0a566894b0b13f7c279f43deddd0314b0966d8ec5dd1c71f2fd99fad84ce3a20",
+    "rpg_frontend/Cargo.lock": "b7dfe64c31bb36d1c4943c272db8e1f774fb1c037ea6e422fa06caf3d3c444c2",
+    "source_tools/Cargo.lock": "4ff8b07bc01c32ec6c5797bfe50862d3b5b10387bfe4ffd1a896f35afc5d2136"
+  },
+  "locks_after": {
+    "Cargo.lock": "0a566894b0b13f7c279f43deddd0314b0966d8ec5dd1c71f2fd99fad84ce3a20",
+    "rpg_frontend/Cargo.lock": "b7dfe64c31bb36d1c4943c272db8e1f774fb1c037ea6e422fa06caf3d3c444c2",
+    "source_tools/Cargo.lock": "4ff8b07bc01c32ec6c5797bfe50862d3b5b10387bfe4ffd1a896f35afc5d2136"
+  },
+  "locks_unchanged": true,
+  "source_tools_registry_archive_checksums_verified": 73,
+  "native_fixture_results": [
+    {
+      "ELF_sha256": "0ebf8973b997f0a24a4b913abbe9aa9f1a34aa51dfd28d49e78c6eb72b58ce90",
+      "actual_catalog_spool_handlers": true,
+      "default_total": "9007199254740992.20",
+      "invalid_argument_and_decimal_overflow_no_submission": true,
+      "language": "RPG native free",
+      "main_ELF_compiled_inspected": true,
+      "main_ELF_executed": false,
+      "native_body_executed_in_process": true,
+      "pages": 2,
+      "producer": "actual rpg400c",
+      "profile": "PRTFPGM2",
+      "source_interpreter": false,
+      "spool_numbers": [
+        1,
+        2
+      ],
+      "typed_total": "3.82"
+    },
+    {
+      "ELF_sha256": "0ebf8973b997f0a24a4b913abbe9aa9f1a34aa51dfd28d49e78c6eb72b58ce90",
+      "actual_catalog_spool_handlers": true,
+      "default_total": "9007199254740992.20",
+      "invalid_argument_and_decimal_overflow_no_submission": true,
+      "language": "RPG native free",
+      "main_ELF_compiled_inspected": true,
+      "main_ELF_executed": false,
+      "native_body_executed_in_process": true,
+      "pages": 2,
+      "producer": "actual rpg400c",
+      "profile": "PRTFPGM2",
+      "source_interpreter": false,
+      "spool_numbers": [
+        1,
+        2
+      ],
+      "typed_total": "3.82"
+    }
+  ],
+  "native_features_enabled": false,
+  "installed_acceptance": false,
+  "main_ELF_executed": false,
+  "native_body_executed_in_process": true,
+  "external_database": false,
+  "oracle": false,
+  "deployed": false,
+  "prior_missing_environment_failure": "Preserved in cursor-position/related.log; resolved by explicit private artifact profile, without modifying or skipping the test."
+}

@@ -1,3 +1,18 @@
+## Perfil RPG nativo preparado y selección completa PASS — 29/10/2026
+
+Se resolvió el bloqueo L400_NATIVE_BUILD_DIR con un directorio privado y
+artefactos reales offline/locked del mismo checkout. El runner nuevo registra
+inputs/hash/perfil/argv y conserva las comprobaciones del productor.64 pruebas
+distintas PASS:29 RPG completas,14 COBOL records,21 SQL embebido; el focal nativo
+está incluido en los29. El main ELF sólo se compila/inspecciona; el productor se
+llama en proceso con catálogo/spool del fixture. Tres lockfiles intactos.
+[Contrato, runner y recibo](native-rpg-report-validation-20261029.md).
+
+Se encontró un manual oficial alternativo V6R1: portada/índice accesibles,
+secciones de contrato502. Otro PDF7.5 dio403 y no se repitió. No se infiere
+semántica7.6 ni se habilita DELETE. Plan completo/ISO instalada siguen abiertos;
+sin Oracle, Worker/CALL instalado, recuperación/F09, merge o deploy.
+
 ## READ publicado y continuación TDD de cursores RPG — 29/10/2026
 
 Push fast-forward verificado de737bbdc8 a fd818ef en la WIP existente;
