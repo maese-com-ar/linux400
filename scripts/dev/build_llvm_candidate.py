@@ -16,11 +16,11 @@ args = parser.parse_args()
 work = args.work_dir.resolve()
 work.mkdir(mode=0o700, parents=True, exist_ok=True)
 prefix = work / 'clc-llvm'
-sources = subprocess.check_output(['git', 'ls-files', 'cl_compiler/clc'], text=True).splitlines()
-sources += ['cl_compiler/Cargo.toml', 'cl_compiler/Cargo.lock']
-
-
 def source_hashes():
+    sources = subprocess.check_output(
+        ['git', 'ls-files', '--cached', '--others', '--exclude-standard', 'cl_compiler/clc'],
+        text=True).splitlines()
+    sources += ['cl_compiler/Cargo.toml', 'cl_compiler/Cargo.lock']
     return {name: hashlib.sha256(Path(name).read_bytes()).hexdigest() for name in sources}
 
 
@@ -49,5 +49,6 @@ receipt = dict(compiler=str(binary), sha256=digest, bytes=binary.stat().st_size,
                source_head=subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
                command=command, mutable_work_output=True, dependencies_flags_unchanged=True)
 receipt['source_files_sha256'] = before
+receipt['source_worktree_clean'] = not bool(subprocess.check_output(['git', 'status', '--porcelain']))
 (work / 'compiler-current.json').write_text(json.dumps(receipt, indent=2) + '\n')
 print(json.dumps(receipt), flush=True)

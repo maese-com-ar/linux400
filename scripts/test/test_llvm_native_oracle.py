@@ -56,6 +56,12 @@ class OracleIntegrity(unittest.TestCase):
         with self.assertRaises(ValueError):
             oracle.case(self.report, self.base, 'c-compact', self.source)
 
+    def test_expected_runtime_failure_cannot_be_replayed_as_success(self):
+        self.entry['elf_exit'] = 1
+        self.assertEqual(oracle.case(self.report, self.base, 'c-compact', self.source, 1)['elf_exit'], 1)
+        with self.assertRaises(ValueError):
+            oracle.case(self.report, self.base, 'c-compact', self.source, 0)
+
     def test_modified_source_file_is_rejected(self):
         Path(self.entry['source_path']).write_text(self.source + '\n')
         with self.assertRaises(ValueError):

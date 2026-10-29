@@ -41,26 +41,8 @@ impl<'ctx> CodeGenerator<'ctx> {
                 "LLVM lowering is not implemented for CL parameters; use the C backend".into(),
             );
         }
-        if program
-            .statements
-            .iter()
-            .any(|statement| !matches!(statement, Statement::Command(_)))
-        {
-            return Err(
-                "LLVM lowering is not implemented for CL statements; use the C backend".into(),
-            );
-        }
-        if program.statements.len() != program.commands.len()
-            || !program.statements.iter().zip(&program.commands).all(
-                |(statement, command)| matches!(statement, Statement::Command(other) if other == command),
-            )
-        {
-            return Err("LLVM lowering is not implemented for inconsistent command/statement views; use the C backend".into());
-        }
-        // Resolve only the closed profile completely before creating any IR.
-        // In this subset text values are known and variable addresses cannot
-        // escape, so emitting their constants preserves the C observations.
-        let messages = closed_char::messages(program)?;
+        // Preflight both AST views, all handlers and forms before creating IR.
+        let actions = closed_char::plan(program)?;
 
         let i32_type = self.context.i32_type();
         let main_type = i32_type.fn_type(&[], false);
@@ -69,24 +51,82 @@ impl<'ctx> CodeGenerator<'ctx> {
         let basic_block = self.context.append_basic_block(main_fn, "entry");
         self.builder.position_at_end(basic_block);
 
-        if !messages.is_empty() {
-            let pointer = self.context.ptr_type(inkwell::AddressSpace::default());
-            let signature = self.context.void_type().fn_type(&[pointer.into()], false);
-            let runtime = self.module.add_function("l400_sndpgmmsg", signature, None);
-            for (index, text) in messages.iter().enumerate() {
-                let string = self
-                    .builder
-                    .build_global_string_ptr(text, &format!("message.{index}"))
-                    .map_err(|error| error.to_string())?;
-                self.builder
-                    .build_call(runtime, &[string.as_pointer_value().into()], "")
-                    .map_err(|error| error.to_string())?;
+        let pointer = self.context.ptr_type(inkwell::AddressSpace::default());
+        let status_used = actions
+            .iter()
+            .any(|action| !matches!(action, closed_char::Action::Message(_)));
+        let status = if status_used {
+            let setter = self.module.add_function(
+                "l400_set_status_cpf",
+                self.context.void_type().fn_type(&[pointer.into()], false),
+                None,
+            );
+            let clearer = self.module.add_function(
+                "l400_clear_status",
+                self.context.void_type().fn_type(&[], false),
+                None,
+            );
+            let finish =
+                self.module
+                    .add_function("l400_finish_program", i32_type.fn_type(&[], false), None);
+            let cpf = self
+                .builder
+                .build_global_string_ptr("CPF0006", "cpf.0006")
+                .map_err(|e| e.to_string())?;
+            Some((setter, clearer, finish, cpf))
+        } else {
+            None
+        };
+        let mut message_index = 0;
+        for action in actions {
+            match action {
+                closed_char::Action::Message(text) => {
+                    let runtime = self
+                        .module
+                        .get_function("l400_sndpgmmsg")
+                        .unwrap_or_else(|| {
+                            self.module.add_function(
+                                "l400_sndpgmmsg",
+                                self.context.void_type().fn_type(&[pointer.into()], false),
+                                None,
+                            )
+                        });
+                    let string = self
+                        .builder
+                        .build_global_string_ptr(text, &format!("message.{message_index}"))
+                        .map_err(|e| e.to_string())?;
+                    self.builder
+                        .build_call(runtime, &[string.as_pointer_value().into()], "")
+                        .map_err(|e| e.to_string())?;
+                    message_index += 1;
+                }
+                closed_char::Action::Cpf0006 => {
+                    let (setter, _, _, cpf) = status.as_ref().ok_or("Missing status plan")?;
+                    self.builder
+                        .build_call(*setter, &[cpf.as_pointer_value().into()], "")
+                        .map_err(|e| e.to_string())?;
+                }
+                closed_char::Action::ClearStatus => {
+                    let (_, clearer, _, _) = status.as_ref().ok_or("Missing status plan")?;
+                    self.builder
+                        .build_call(*clearer, &[], "")
+                        .map_err(|e| e.to_string())?;
+                }
             }
         }
-
-        // Devolver 0 para C main
+        let exit = if let Some((_, _, finish, _)) = status {
+            self.builder
+                .build_call(finish, &[], "finish")
+                .map_err(|e| e.to_string())?
+                .try_as_basic_value()
+                .basic()
+                .ok_or("Missing finish result")?
+                .into_int_value()
+        } else {
+            i32_type.const_int(0, false)
+        };
         self.builder
-            .build_return(Some(&i32_type.const_int(0, false)))
+            .build_return(Some(&exit))
             .map_err(|e| e.to_string())?;
 
         Ok(())
@@ -325,9 +365,20 @@ mod tests {
             )).unwrap();
             let context = Context::create();
             let generator = CodeGenerator::new(&context, "capacity-failure");
-            assert!(generator.generate_program(&program).is_err());
-            assert!(generator.module.get_first_function().is_none());
-            assert!(generator.module.get_first_global().is_none());
+            generator.generate_program(&program).unwrap();
+            generator.module.verify().unwrap();
+            assert!(
+                generator
+                    .module
+                    .get_function("l400_set_status_cpf")
+                    .is_some()
+            );
+            assert!(
+                generator
+                    .module
+                    .get_function("l400_finish_program")
+                    .is_some()
+            );
         }
     }
 
@@ -364,10 +415,7 @@ mod tests {
         let output = dir.path().join("keep.o");
         fs::write(
             &input,
-            format!(
-                "PGM\nDCL VAR(&TEXT) TYPE(*CHAR) VALUE('{}')\nENDPGM\n",
-                "x".repeat(1024)
-            ),
+            "PGM\nDCL VAR(&TEXT) TYPE(*CHAR)\nCHGVAR VAR(&TEXT) VALUE(1 + 2)\nENDPGM\n",
         )
         .unwrap();
         fs::write(&output, b"preserve current object").unwrap();
@@ -461,9 +509,20 @@ mod tests {
             )).unwrap();
             let context = Context::create();
             let generator = CodeGenerator::new(&context, "change-byte-overflow");
-            assert!(generator.generate_program(&program).is_err());
-            assert!(generator.module.get_first_function().is_none());
-            assert!(generator.module.get_first_global().is_none());
+            generator.generate_program(&program).unwrap();
+            generator.module.verify().unwrap();
+            assert!(
+                generator
+                    .module
+                    .get_function("l400_set_status_cpf")
+                    .is_some()
+            );
+            assert!(
+                generator
+                    .module
+                    .get_function("l400_finish_program")
+                    .is_some()
+            );
         }
     }
 
@@ -530,11 +589,11 @@ mod tests {
     }
 
     #[test]
-    fn literal_change_overflow_preserves_existing_output() {
+    fn unsupported_change_preserves_existing_output() {
         let dir = tempfile::tempdir().unwrap();
         let input = dir.path().join("change-too-long.clp");
         let output = dir.path().join("keep.o");
-        fs::write(&input, format!("PGM\nDCL VAR(&A) TYPE(*CHAR) VALUE('first')\nSNDPGMMSG &A\nCHGVAR VAR(&A) VALUE('{}')\nENDPGM\n", "é".repeat(512))).unwrap();
+        fs::write(&input, "PGM\nDCL VAR(&A) TYPE(*CHAR)\nCHGVAR VAR(&A) VALUE('new') EXTRA('not ignored')\nENDPGM\n").unwrap();
         fs::write(&output, b"preserve current object").unwrap();
         assert!(Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).is_err());
         assert_eq!(fs::read(output).unwrap(), b"preserve current object");
@@ -597,7 +656,7 @@ mod tests {
     }
 
     #[test]
-    fn explicit_char_byte_overflow_is_rejected_before_any_ir() {
+    fn explicit_char_byte_overflow_plans_runtime_cpf() {
         for commands in [
             "DCL VAR(&A) TYPE(*CHAR) LEN(1) VALUE('é')".into(),
             format!("DCL VAR(&A) TYPE(*CHAR) LEN(2000) VALUE('{}')", "x".repeat(2001)),
@@ -609,9 +668,10 @@ mod tests {
             let program = parse_file(&format!("PGM\nSNDPGMMSG MSG('before')\n{commands}\nENDPGM\n")).unwrap();
             let context = Context::create();
             let generator = CodeGenerator::new(&context, "typed-overflow");
-            assert!(generator.generate_program(&program).is_err(), "{commands}");
-            assert!(generator.module.get_first_function().is_none());
-            assert!(generator.module.get_first_global().is_none());
+            generator.generate_program(&program).unwrap();
+            generator.module.verify().unwrap();
+            assert!(generator.module.get_function("l400_set_status_cpf").is_some());
+            assert!(generator.module.get_function("l400_finish_program").is_some());
         }
     }
 
@@ -642,11 +702,15 @@ mod tests {
     }
 
     #[test]
-    fn explicit_char_copy_overflow_preserves_existing_output() {
+    fn unsupported_handler_preserves_existing_output() {
         let dir = tempfile::tempdir().unwrap();
         let input = dir.path().join("copy-too-long.clp");
         let output = dir.path().join("keep.o");
-        fs::write(&input, "PGM\nDCL VAR(&FROM) TYPE(*CHAR) LEN(4) VALUE('ABCD')\nDCL VAR(&TO) TYPE(*CHAR) LEN(2) VALUE('ok')\nSNDPGMMSG &TO\nCHGVAR VAR(&TO) VALUE(&FROM)\nENDPGM\n").unwrap();
+        fs::write(
+            &input,
+            include_str!("../tests/fixtures/cpf-monmsg/CM11.clp"),
+        )
+        .unwrap();
         fs::write(&output, b"preserve current object").unwrap();
         assert!(Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).is_err());
         assert_eq!(fs::read(output).unwrap(), b"preserve current object");
@@ -676,6 +740,133 @@ mod tests {
             );
             assert_eq!(fs::read(&output).unwrap(), b"preserve current object");
         }
+    }
+
+    #[test]
+    fn closed_char_monitors_follow_the_c_cases_and_keep_prior_values() {
+        for (source, expected) in [
+            (
+                include_str!("../tests/fixtures/cpf-monmsg/CM01.clp"),
+                vec!["HANDLED", "ok"],
+            ),
+            (
+                include_str!("../tests/fixtures/cpf-monmsg/CM03.clp"),
+                vec!["DECL", ""],
+            ),
+            (
+                include_str!("../tests/fixtures/cpf-monmsg/CM04.clp"),
+                vec!["GENERIC", "ok"],
+            ),
+            (
+                include_str!("../tests/fixtures/cpf-monmsg/CM05.clp"),
+                vec!["BEGIN", "PROGRAM", "ok"],
+            ),
+            (
+                include_str!("../tests/fixtures/cpf-monmsg/CM06.clp"),
+                vec!["FIRST", "ok"],
+            ),
+            (
+                include_str!("../tests/fixtures/cpf-monmsg/CM07.clp"),
+                vec!["FIRST_GENERIC", "ok"],
+            ),
+            (
+                include_str!("../tests/fixtures/cpf-monmsg/CM09.clp"),
+                vec!["ok"],
+            ),
+            (
+                include_str!("../tests/fixtures/cpf-monmsg/CM10.clp"),
+                vec!["X"],
+            ),
+        ] {
+            let program = parse_file(source).unwrap();
+            assert_eq!(
+                closed_char::messages(&program).unwrap(),
+                expected,
+                "{source}"
+            );
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "closed-monitors");
+            generator.generate_program(&program).unwrap();
+            generator.module.verify().unwrap();
+            let dir = tempfile::tempdir().unwrap();
+            let input = dir.path().join("monitor.clp");
+            let output = dir.path().join("monitor.o");
+            fs::write(&input, source).unwrap();
+            Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).unwrap();
+            assert_eq!(&fs::read(output).unwrap()[..4], b"\x7fELF");
+        }
+    }
+
+    #[test]
+    fn unhandled_and_handler_failure_stop_before_later_messages() {
+        for source in [
+            include_str!("../tests/fixtures/cpf-monmsg/CM02.clp"),
+            include_str!("../tests/fixtures/cpf-monmsg/CM08.clp"),
+        ] {
+            let program = parse_file(source).unwrap();
+            assert!(closed_char::messages(&program).unwrap().is_empty());
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "uncaught");
+            generator.generate_program(&program).unwrap();
+            generator.module.verify().unwrap();
+            let ir = generator.module.print_to_string().to_string();
+            assert!(ir.contains("call i32 @l400_finish_program"), "{ir}");
+            assert!(!ir.contains("AFTER") && !ir.contains("SECOND"), "{ir}");
+        }
+    }
+
+    #[test]
+    fn monitor_views_and_unknown_raw_keywords_cannot_bypass_preflight() {
+        for change_statement in [true, false] {
+            let mut program =
+                parse_file(include_str!("../tests/fixtures/cpf-monmsg/CM01.clp")).unwrap();
+            if change_statement {
+                let Statement::MonMsg { msgid, .. } = &mut program.statements[3] else {
+                    panic!("fixture changed")
+                };
+                *msgid = "CPF1234".into();
+            } else {
+                let monitor = program
+                    .commands
+                    .iter_mut()
+                    .find(|c| c.name == "MONMSG")
+                    .unwrap();
+                monitor.parameters.push(Parameter::Named(
+                    "OTHER".into(),
+                    Value::StringLiteral("not dropped".into()),
+                ));
+            }
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "bad-monitor-view");
+            assert!(generator.generate_program(&program).is_err());
+            assert!(generator.module.get_first_function().is_none());
+            assert!(generator.module.get_first_global().is_none());
+        }
+    }
+
+    #[test]
+    fn unused_program_monitor_keeps_empty_program_linkable_without_runtime() {
+        let program = parse_file("PGM\nMONMSG MSGID(CPF0006)\nENDPGM\n").unwrap();
+        let context = Context::create();
+        let generator = CodeGenerator::new(&context, "unused-monitor");
+        generator.generate_program(&program).unwrap();
+        generator.module.verify().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let object = dir.path().join("empty.o");
+        let binary = dir.path().join("empty");
+        generator
+            .emit_object_file(object.to_str().unwrap())
+            .unwrap();
+        let link = ProcessCommand::new("cc")
+            .arg(&object)
+            .arg("-Wl,--no-undefined")
+            .arg("-o")
+            .arg(&binary)
+            .output()
+            .unwrap();
+        assert!(link.status.success(), "{link:?}");
+        let run = ProcessCommand::new(binary).output().unwrap();
+        assert_eq!(run.status.code(), Some(0));
     }
 
     #[test]

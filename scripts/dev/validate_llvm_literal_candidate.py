@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -23,6 +24,7 @@ parser.add_argument('--runtime-library', type=Path, required=True)
 parser.add_argument('--evidence', type=Path, required=True)
 parser.add_argument('--compact-native', action='store_true',
                     help='Combine parity programs into one closed program to bound retained ELF storage')
+parser.add_argument('--suite', choices=['literal', 'cpf'], default='literal')
 parser.add_argument('--prepare-c-oracle', action='store_true')
 parser.add_argument('--c-oracle', type=Path)
 parser.add_argument('--strip-native-debuginfo', action='store_true')
@@ -72,7 +74,7 @@ results = []
 parity_programs = []
 
 
-def compile_case(label, compiler, source, success, extra=()):
+def compile_case(label, compiler, source, success, extra=(), expected_exit=0):
     input_path = fixture / (label + '.clp')
     output_path = fixture / label
     input_path.write_text(source)
@@ -93,7 +95,7 @@ def compile_case(label, compiler, source, success, extra=()):
         assert not any(key.startswith('user.l400.') for key in os.listxattr(output_path))
         run = subprocess.run([str(output_path)], env=env, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, timeout=10)
-        assert run.returncode == 0 and run.stderr == b'', (label, run)
+        assert run.returncode == expected_exit and run.stderr == b'', (label, run)
         record.update(elf_sha256=sha(output_path), elf_bytes=output_path.stat().st_size, elf_path=str(output_path),
                       elf_exit=run.returncode, observed_stdout=run.stdout.decode('utf-8'))
     else:
@@ -106,9 +108,9 @@ def compile_case(label, compiler, source, success, extra=()):
 messages = ['FIRST', '', 'último \'texto\' con "comillas" y \\ruta', 'FIRST']
 
 
-def check_messages(form, source, messages):
+def check_messages(form, source, messages, expected_exit=0):
     expected = ''.join('[L400 SNDPGMMSG] ' + message + '\n' for message in messages)
-    cached = llvm_native_oracle.case(*oracle, 'c-' + form, source) if oracle else None
+    cached = llvm_native_oracle.case(*oracle, 'c-' + form, source, expected_exit) if oracle else None
     families = [('c', normal)] if args.prepare_c_oracle else [('llvm', llvm), ('c', normal)]
     for family, compiler in families:
         label = family + '-' + form
@@ -117,13 +119,13 @@ def check_messages(form, source, messages):
             binary = Path(record['elf_path'])
             assert not any(key.startswith('user.l400.') for key in os.listxattr(binary))
             run = subprocess.run([str(binary)], env=env, capture_output=True, timeout=10)
-            assert run.returncode == 0 and run.stderr == b'', run
+            assert run.returncode == expected_exit and run.stderr == b'', run
             record.update(compile_reused=True, elf_exit=run.returncode, observed_stdout=run.stdout.decode('utf-8'))
             (evidence / (label + '.replay.stdout')).write_bytes(run.stdout)
             (evidence / (label + '.replay.stderr')).write_bytes(run.stderr)
             results.append(record)
         else:
-            record = compile_case(label, compiler, source, True)
+            record = compile_case(label, compiler, source, True, expected_exit=expected_exit)
         banner = ('[L400 SNDPGMMSG] [clc] Ejecutando programa CL compilado desde '
                   + record['source_path'] + '\n') if family == 'c' else ''
         assert record['observed_stdout'] == banner + expected, record
@@ -136,6 +138,62 @@ def compare_messages(form, source, messages):
         parity_programs.append((source, messages))
     else:
         check_messages(form, source, messages)
+
+
+def prepared_oracle():
+    assert sha(runtime) == runtime_hash
+    prepared = dict(result='C_ORACLE_PREPARED', oracle_version=1, identity=identity, cases=results)
+    (evidence / 'c-oracle.json').write_text(json.dumps(prepared, ensure_ascii=False, indent=2) + '\n')
+    print(f'PASS: prepared C oracle; {len(results)} native executions; no LLVM result claimed.')
+    raise SystemExit(0)
+
+
+if args.suite == 'cpf':
+    catalog_dir = Path(__file__).resolve().parents[2] / 'cl_compiler/clc/tests/fixtures/cpf-monmsg'
+    catalog = {case['id']: case for case in json.loads((catalog_dir / 'cases.json').read_text())['cases']}
+    groups = [('handled', ['CM03', 'CM01', 'CM04', 'CM06', 'CM07', 'CM09', 'CM10']),
+              ('program-fallback', ['CM05']), ('unhandled', ['CM02']), ('handler-failure', ['CM08'])]
+    for form, case_ids in groups:
+        lines, expected = ['PGM'], []
+        for case_id in case_ids:
+            case = catalog[case_id]
+            source = (catalog_dir / case['source_file']).read_text()
+            assert set(re.findall(r'&[A-Z0-9_]+', source)) == {'&A'}
+            commands = source.replace('&A', '&' + case_id).splitlines()
+            assert commands[0] == 'PGM' and commands[-1] == 'ENDPGM'
+            lines.extend(commands[1:-1])
+            expected.extend(case['expected']['user_messages'])
+        lines.append('ENDPGM')
+        check_messages(form, '\n'.join(lines) + '\n', expected, catalog[case_ids[-1]]['expected']['exit'])
+    if args.prepare_c_oracle:
+        prepared_oracle()
+    for label, source in [
+        ('unsupported-handler', (catalog_dir / 'CM11.clp').read_text()),
+        ('unsupported-unreached-handler', "PGM\nMONMSG MSGID(CPF0006) EXEC(CALL PGM(QGPL/NEVER))\nENDPGM\n"),
+        ('duplicate-id', "PGM\nMONMSG MSGID(CPF0006) MSGID(CPF0000)\nENDPGM\n"),
+        ('unknown-monitor-keyword', "PGM\nMONMSG MSGID(CPF0006) OTHER('not ignored')\nENDPGM\n"),
+        ('invalid-id', "PGM\nMONMSG MSGID(NOTCPF)\nENDPGM\n"),
+    ]:
+        compile_case('llvm-reject-' + label, llvm, source, False)
+    sentinel = fixture / 'keep-existing'
+    sentinel.write_bytes(b'existing-output-preserved')
+    attempted = subprocess.run([str(llvm), '--input', str(catalog_dir / 'CM02.clp'), '--output', str(sentinel)],
+                               env=env, capture_output=True, timeout=10)
+    assert attempted.returncode != 0 and b'Output already exists' in attempted.stderr
+    assert sentinel.read_bytes() == b'existing-output-preserved'
+    assert not list(fixture.glob('.clc-*'))
+    results.append(dict(case='existing-output-policy', compile_exit=attempted.returncode,
+                        existing_output_preserved=True, stderr_sha256=hashlib.sha256(attempted.stderr).hexdigest()))
+    assert sha(runtime) == runtime_hash
+    report = dict(result='PASS_BOUNDED_CLOSED_CHAR_CPF_MONMSG_C_PARITY', identity=identity,
+                  native_executions=sum('elf_exit' in case for case in results),
+                  negative_cli_cases=sum('elf_exit' not in case for case in results),
+                  reused_c_compilations=sum(case.get('compile_reused', False) for case in results),
+                  expected_source_cases=10, groups=len(groups), cases=results,
+                  catalog_publication=False, installed_CALL=False)
+    (evidence / 'cpf-consumer.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
+    print('PASS:10 source cases in4 bounded programs,8 fresh native executions,6 CLI exclusions; C artifacts replayed by exact identity.')
+    raise SystemExit(0)
 
 
 for form in ['literal', 'positional']:
@@ -173,11 +231,7 @@ if args.compact_native:
     combined_lines.append('ENDPGM')
     check_messages('compact', '\n'.join(combined_lines) + '\n', combined_messages)
 if args.prepare_c_oracle:
-    assert sha(runtime) == runtime_hash
-    prepared = dict(result='C_ORACLE_PREPARED', oracle_version=1, identity=identity, cases=results)
-    (evidence / 'c-oracle.json').write_text(json.dumps(prepared, ensure_ascii=False, indent=2) + '\n')
-    print(f'PASS: prepared C oracle; {len(results)} native executions; no LLVM result claimed.')
-    raise SystemExit(0)
+    prepared_oracle()
 empty = compile_case('llvm-empty', llvm, 'PGM\nENDPGM\n', True)
 assert empty['observed_stdout'] == ''
 for label, unsupported in [
@@ -198,22 +252,15 @@ for label, unsupported in [
     ('change-unknown-source', "DCL VAR(&A) TYPE(*CHAR) VALUE('first')\nCHGVAR VAR(&A) VALUE(&MISSING)"),
     ('change-expression', "DCL VAR(&A) TYPE(*CHAR)\nCHGVAR VAR(&A) VALUE(1 + 2)"),
     ('change-unquoted', "DCL VAR(&A) TYPE(*CHAR)\nCHGVAR VAR(&A) VALUE(TEXT)"),
-    ('change-overflow', "DCL VAR(&A) TYPE(*CHAR) VALUE('first')\nCHGVAR VAR(&A) VALUE('" + 'é' * 512 + "')"),
     ('change-both-aliases', "DCL VAR(&A) TYPE(*CHAR)\nCHGVAR VAR(&A) VALUE('first') VAL('other')"),
     ('change-duplicate-value', "DCL VAR(&A) TYPE(*CHAR)\nCHGVAR VAR(&A) VALUE('first') VALUE('other')"),
     ('change-unknown-target', "DCL VAR(&A) TYPE(*CHAR)\nCHGVAR VAR(&MISSING) VALUE('other')"),
     ('closed-char-expression', "DCL VAR(&A) TYPE(*CHAR) VALUE(1 + 2)"),
-    ('closed-char-bounds', "DCL VAR(&A) TYPE(*CHAR) LEN(4) VALUE('ABCDE')\nSNDPGMMSG MSG(&A)"),
     ('closed-char-numeric', "DCL VAR(&A) TYPE(*DEC) VALUE('1')\nSNDPGMMSG MSG(&A)"),
-    ('closed-char-capacity', "DCL VAR(&A) TYPE(*CHAR) VALUE('" + 'é' * 512 + "')\nSNDPGMMSG MSG(&A)"),
     ('char-length-zero', "DCL VAR(&A) TYPE(*CHAR) LEN(0)"),
     ('char-length-too-large', "DCL VAR(&A) TYPE(*CHAR) LEN(2001)"),
     ('char-length-dynamic', "DCL VAR(&SIZE) TYPE(*CHAR) VALUE('2')\nDCL VAR(&A) TYPE(*CHAR) LEN(&SIZE)"),
     ('char-length-duplicate', "DCL VAR(&A) TYPE(*CHAR) LEN(2) LEN(4)"),
-    ('char-length-utf8-overflow', "DCL VAR(&A) TYPE(*CHAR) LEN(2)\nCHGVAR VAR(&A) VALUE('éX')"),
-    ('char-init-copy-overflow', "DCL VAR(&FROM) TYPE(*CHAR) LEN(4) VALUE('ABCD')\nDCL VAR(&TO) TYPE(*CHAR) LEN(2) VALUE(&FROM)"),
-    ('char-change-copy-overflow', "DCL VAR(&FROM) TYPE(*CHAR) LEN(4) VALUE('ABCD')\nDCL VAR(&TO) TYPE(*CHAR) LEN(2)\nCHGVAR VAR(&TO) VAL(&FROM)"),
-    ('char-legacy-copy-overflow', "DCL VAR(&FROM) TYPE(*CHAR) LEN(2000) VALUE('" + 'x' * 1024 + "')\nDCL VAR(&TO) TYPE(*CHAR)\nCHGVAR VAR(&TO) VALUE(&FROM)"),
     ('closed-char-control', "DCL VAR(&A) TYPE(*CHAR) VALUE('first')\nIF COND(1 *EQ 1) THEN(SNDPGMMSG MSG(&A))"),
 ]:
     compile_case('llvm-reject-' + label, llvm, 'PGM\n' + unsupported + '\nENDPGM\n', False)
@@ -228,6 +275,7 @@ report = dict(result='PASS_REAL_RUNTIME_LITERAL_INFO_USER_MESSAGES_C_PARITY_WITH
               negative_cli_cases=sum('elf_exit' not in case for case in results),
               compact_native=args.compact_native, parity_programs=8, messages=messages,
               identity=identity, reused_c_compilations=sum(case.get('compile_reused', False) for case in results),
+              capacity_source_rejections_moved_to_runtime_cpf=['change-overflow', 'closed-char-bounds', 'closed-char-capacity', 'char-length-utf8-overflow', 'char-init-copy-overflow', 'char-change-copy-overflow', 'char-legacy-copy-overflow'],
               catalog_publication=False, installed_CALL=False, cases=results)
 (evidence / 'literal-consumer.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
 print(f"PASS: real runtime, known-character C/LLVM user-message parity and byte boundaries; C banner checked separately; {report['negative_cli_cases']} unsupported cases rejected.")

@@ -2,7 +2,7 @@
 //! Only known text initializers/assignments/copies; no inputs or control flow
 //! or observable variable addresses. This does not allocate runtime variables.
 use crate::{
-    ast::{Command, Parameter, Program, Value},
+    ast::{Command, Parameter, Program, Statement, Value},
     declarations::{self, Spec},
 };
 use std::collections::BTreeMap;
@@ -68,11 +68,7 @@ fn declaration(command: &Command) -> Result<Declaration<'_>, String> {
     }
 }
 
-fn assignment<'a>(
-    command: &'a Command,
-    values: &Values<'a>,
-    capacities: &Capacities,
-) -> Result<(String, &'a str), String> {
+fn assignment<'a>(command: &'a Command, values: &Values<'a>) -> Result<(String, &'a str), String> {
     let mut name = None;
     let mut literal = None;
     for parameter in &command.parameters {
@@ -96,10 +92,6 @@ fn assignment<'a>(
     }
     let name = name.ok_or_else(|| unsupported(command))?;
     let value = literal.unwrap_or("");
-    let capacity = capacities.get(&name).ok_or_else(|| unsupported(command))?;
-    if value.len() >= *capacity {
-        return Err(unsupported(command));
-    }
     Ok((name, value))
 }
 
@@ -133,46 +125,257 @@ fn message<'a>(command: &'a Command, values: &Values<'a>) -> Result<&'a str, Str
     message.ok_or_else(|| unsupported(command))
 }
 
-pub(super) fn messages(program: &Program) -> Result<Vec<&str>, String> {
+#[derive(Debug, PartialEq)]
+pub(super) enum Action<'a> {
+    Message(&'a str),
+    Cpf0006,
+    ClearStatus,
+}
+
+fn inconsistent() -> String {
+    "LLVM lowering is not implemented for inconsistent command/statement views; use the C backend"
+        .into()
+}
+
+fn monitor(command: &Command) -> Result<(String, Option<Command>), String> {
+    if command.name != "MONMSG" {
+        return Err(inconsistent());
+    }
+    let mut id = None;
+    let mut exec = None;
+    let mut exec_seen = false;
+    for parameter in &command.parameters {
+        match parameter {
+            Parameter::Named(key, Value::Identifier(value) | Value::StringLiteral(value))
+                if key == "MSGID" && id.is_none() =>
+            {
+                let value = value.trim().to_ascii_uppercase();
+                if !l400::status::is_cpf_identifier(&value) {
+                    return Err(unsupported(command));
+                }
+                id = Some(value);
+            }
+            Parameter::Named(key, value) if key == "EXEC" && !exec_seen => {
+                exec_seen = true;
+                exec =
+                    crate::parser::command_from_value(value).map_err(|_| unsupported(command))?;
+                if !matches!(
+                    exec.as_ref().map(|c| c.name.as_str()),
+                    Some("CHGVAR" | "SNDPGMMSG")
+                ) {
+                    return Err(unsupported(command));
+                }
+            }
+            _ => return Err(unsupported(command)),
+        }
+    }
+    Ok((id.ok_or_else(|| unsupported(command))?, exec))
+}
+
+fn validate_views(program: &Program) -> Result<(), String> {
+    let mut index = 0;
+    for statement in &program.statements {
+        match statement {
+            Statement::Command(command) => {
+                if program.commands.get(index) != Some(command) {
+                    return Err(inconsistent());
+                }
+                index += 1;
+            }
+            Statement::MonMsg { msgid, exec } => {
+                // Parser flattens EXEC before its MONMSG parent. Neither view
+                // may hide/change an effect, including an unreachable handler.
+                if let Some(child) = exec {
+                    if program.commands.get(index) != Some(child) {
+                        return Err(inconsistent());
+                    }
+                    index += 1;
+                }
+                let raw = program.commands.get(index).ok_or_else(inconsistent)?;
+                let (id, child) = monitor(raw)?;
+                if id != msgid.trim().to_ascii_uppercase() || child.as_ref() != exec.as_ref() {
+                    return Err(inconsistent());
+                }
+                index += 1;
+            }
+            _ => {
+                return Err(
+                    "LLVM lowering is not implemented for CL statements; use the C backend".into(),
+                );
+            }
+        }
+    }
+    if index != program.commands.len() {
+        return Err(inconsistent());
+    }
+    Ok(())
+}
+
+struct Model<'a> {
+    values: Values<'a>,
+    capacities: Capacities,
+    actions: Vec<Action<'a>>,
+}
+
+impl<'a> Model<'a> {
+    fn store(&mut self, command: &Command, name: String, value: &'a str) -> Result<bool, String> {
+        let capacity = self
+            .capacities
+            .get(&name)
+            .ok_or_else(|| unsupported(command))?;
+        if value.len() >= *capacity {
+            // Preserve the old value. Only this known capacity failure is
+            // lowered; invalid/unsupported source forms remain preflight errors.
+            self.actions.push(Action::Cpf0006);
+            Ok(false)
+        } else {
+            self.values.insert(name, value);
+            Ok(true)
+        }
+    }
+
+    fn command(&mut self, command: &'a Command) -> Result<bool, String> {
+        match command.name.as_str() {
+            "PGM" | "ENDPGM" if command.parameters.is_empty() => Ok(true),
+            "DCL" => {
+                let declaration = declaration(command)?;
+                if let Some(value) = declaration.initializer {
+                    let value = text(value, &self.values).ok_or_else(|| unsupported(command))?;
+                    self.store(command, declaration.name, value)
+                } else {
+                    Ok(true)
+                }
+            }
+            "CHGVAR" => {
+                let (name, value) = assignment(command, &self.values)?;
+                self.store(command, name, value)
+            }
+            "SNDPGMMSG" => {
+                self.actions
+                    .push(Action::Message(message(command, &self.values)?));
+                Ok(true)
+            }
+            _ => Err(unsupported(command)),
+        }
+    }
+
+    fn handle(
+        &mut self,
+        local: &[&'a Statement],
+        program: &[&'a Statement],
+    ) -> Result<bool, String> {
+        // All inputs and operations are closed/known. CPF0006 is the sole
+        // possible status here; exact/generic selection can be folded. Do not
+        // generalize this to dynamic status, inputs or authenticated commands.
+        for statement in local.iter().chain(program.iter()) {
+            let Statement::MonMsg { msgid, exec } = statement else {
+                return Err(inconsistent());
+            };
+            if !["CPF0006", "CPF0000"]
+                .iter()
+                .any(|id| msgid.trim().eq_ignore_ascii_case(id))
+            {
+                continue;
+            }
+            self.actions.push(Action::ClearStatus);
+            return match exec {
+                Some(command) => self.command(command),
+                None => Ok(true),
+            };
+        }
+        Ok(false)
+    }
+}
+
+pub(super) fn plan(program: &Program) -> Result<Vec<Action<'_>>, String> {
+    if !program.parameters.is_empty() {
+        return Err("LLVM lowering is not implemented for CL parameters; use the C backend".into());
+    }
+    validate_views(program)?;
     declarations::validate(&program.commands, &program.parameters).map_err(|(_, error)| {
         format!("LLVM lowering is not implemented for invalid CL declarations: {error}")
     })?;
     let declarations = program
         .commands
         .iter()
-        .filter(|command| command.name == "DCL")
+        .filter(|c| c.name == "DCL")
         .map(declaration)
         .collect::<Result<Vec<_>, _>>()?;
-    // C allocates all local text buffers empty on entry; DCL initializes at its
-    // lexical position. Forward references therefore observe empty text.
-    let mut values: Values<'_> = declarations
-        .iter()
-        .map(|declaration| (declaration.name.clone(), ""))
-        .collect();
+    let values: Values<'_> = declarations.iter().map(|d| (d.name.clone(), "")).collect();
     let capacities = declarations
         .iter()
-        .map(|declaration| (declaration.name.clone(), declaration.capacity))
+        .map(|d| (d.name.clone(), d.capacity))
         .collect();
-    let mut result = Vec::new();
+    // Validate every flattened command before evaluating any known path.
     for command in &program.commands {
         match command.name.as_str() {
             "PGM" | "ENDPGM" if command.parameters.is_empty() => {}
+            "MONMSG" => {
+                monitor(command)?;
+            }
             "DCL" => {
-                let declaration = declaration(command)?;
-                if let Some(value) = declaration.initializer {
-                    let value = text(value, &values)
-                        .filter(|text| text.len() < declaration.capacity)
-                        .ok_or_else(|| unsupported(command))?;
-                    values.insert(declaration.name, value);
+                if let Some(value) = declaration(command)?.initializer {
+                    text(value, &values).ok_or_else(|| unsupported(command))?;
                 }
             }
             "CHGVAR" => {
-                let (name, value) = assignment(command, &values, &capacities)?;
-                values.insert(name, value);
+                assignment(command, &values)?;
             }
-            "SNDPGMMSG" => result.push(message(command, &values)?),
+            "SNDPGMMSG" => {
+                message(command, &values)?;
+            }
             _ => return Err(unsupported(command)),
         }
     }
-    Ok(result)
+    // Match the C initial PGM/DCL monitor section; later monitors are adjacent
+    // command handlers. Values start empty and DCL executes lexically.
+    let mut initial = true;
+    let mut program_monitors = Vec::new();
+    let mut executable = Vec::new();
+    for statement in &program.statements {
+        match statement {
+            Statement::MonMsg { .. } if initial => program_monitors.push(statement),
+            Statement::Command(command)
+                if initial && matches!(command.name.as_str(), "PGM" | "DCL") =>
+            {
+                executable.push(statement)
+            }
+            _ => {
+                initial = false;
+                executable.push(statement);
+            }
+        }
+    }
+    let mut model = Model {
+        values,
+        capacities,
+        actions: Vec::new(),
+    };
+    let mut index = 0;
+    while index < executable.len() {
+        let Statement::Command(command) = executable[index] else {
+            return Err(inconsistent());
+        };
+        let success = model.command(command)?;
+        index += 1;
+        let first = index;
+        while index < executable.len() && matches!(executable[index], Statement::MonMsg { .. }) {
+            index += 1;
+        }
+        if !success && !model.handle(&executable[first..index], &program_monitors)? {
+            break; // Failed handler propagates; never retry/fall through.
+        }
+    }
+    Ok(model.actions)
+}
+
+#[cfg(test)]
+pub(super) fn messages(program: &Program) -> Result<Vec<&str>, String> {
+    Ok(plan(program)?
+        .into_iter()
+        .filter_map(|action| match action {
+            Action::Message(text) => Some(text),
+            _ => None,
+        })
+        .collect())
 }

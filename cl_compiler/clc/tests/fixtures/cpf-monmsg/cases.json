@@ -1,0 +1,142 @@
+{
+  "kind": "EXPECTATION_CATALOG_NOT_EXECUTION_REPORT",
+  "cases": [
+    {
+      "id": "CM01",
+      "source_file": "CM01.clp",
+      "expected": {
+        "user_messages": [
+          "HANDLED",
+          "ok"
+        ],
+        "exit": 0
+      }
+    },
+    {
+      "id": "CM02",
+      "source_file": "CM02.clp",
+      "expected": {
+        "user_messages": [],
+        "exit": 1,
+        "final_cpf": "CPF0006",
+        "destination_before_failure": "ok",
+        "forbidden_messages": [
+          "AFTER"
+        ]
+      }
+    },
+    {
+      "id": "CM03",
+      "source_file": "CM03.clp",
+      "expected": {
+        "user_messages": [
+          "DECL",
+          ""
+        ],
+        "exit": 0
+      }
+    },
+    {
+      "id": "CM04",
+      "source_file": "CM04.clp",
+      "expected": {
+        "user_messages": [
+          "GENERIC",
+          "ok"
+        ],
+        "exit": 0
+      }
+    },
+    {
+      "id": "CM05",
+      "source_file": "CM05.clp",
+      "expected": {
+        "user_messages": [
+          "BEGIN",
+          "PROGRAM",
+          "ok"
+        ],
+        "exit": 0,
+        "forbidden_messages": [
+          "WRONG"
+        ]
+      }
+    },
+    {
+      "id": "CM06",
+      "source_file": "CM06.clp",
+      "expected": {
+        "user_messages": [
+          "FIRST",
+          "ok"
+        ],
+        "exit": 0,
+        "forbidden_messages": [
+          "SECOND"
+        ]
+      }
+    },
+    {
+      "id": "CM07",
+      "source_file": "CM07.clp",
+      "expected": {
+        "user_messages": [
+          "FIRST_GENERIC",
+          "ok"
+        ],
+        "exit": 0,
+        "forbidden_messages": [
+          "SECOND_EXACT"
+        ]
+      }
+    },
+    {
+      "id": "CM08",
+      "source_file": "CM08.clp",
+      "expected": {
+        "user_messages": [],
+        "exit": 1,
+        "final_cpf": "CPF0006",
+        "forbidden_messages": [
+          "SECOND",
+          "AFTER"
+        ],
+        "original_command_executions": 1,
+        "handler_executions": 1
+      }
+    },
+    {
+      "id": "CM09",
+      "source_file": "CM09.clp",
+      "expected": {
+        "user_messages": [
+          "ok"
+        ],
+        "exit": 0
+      }
+    },
+    {
+      "id": "CM10",
+      "source_file": "CM10.clp",
+      "expected": {
+        "user_messages": [
+          "X"
+        ],
+        "exit": 0,
+        "forbidden_messages": [
+          "WRONG"
+        ]
+      }
+    },
+    {
+      "id": "CM11",
+      "source_file": "CM11.clp",
+      "expected": {
+        "compile": "REJECT",
+        "prior_object": "byte-identical",
+        "ir_functions": 0,
+        "ir_globals": 0
+      }
+    }
+  ]
+}

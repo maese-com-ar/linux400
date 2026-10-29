@@ -19,7 +19,7 @@ def load(path, identity):
     return report, path.parent
 
 
-def case(report, base, label, source):
+def case(report, base, label, source, expected_exit=0):
     matches = [entry for entry in report['cases'] if entry['case'] == label]
     if len(matches) != 1:
         raise ValueError('C oracle case missing or ambiguous')
@@ -38,6 +38,6 @@ def case(report, base, label, source):
         magic = stream.read(4)
     if binary.stat().st_size != entry['elf_bytes'] or magic != b'\x7fELF':
         raise ValueError('C oracle ELF identity changed')
-    if entry['elf_exit'] != 0:
-        raise ValueError('C oracle was not successful')
+    if entry['elf_exit'] != expected_exit:
+        raise ValueError('C oracle exit differs from the expected program outcome')
     return entry.copy()
