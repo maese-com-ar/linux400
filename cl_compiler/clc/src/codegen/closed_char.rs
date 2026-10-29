@@ -8,6 +8,13 @@ use crate::{
 use std::collections::BTreeMap;
 
 type Values<'a> = BTreeMap<String, &'a str>;
+type Capacities = BTreeMap<String, usize>;
+
+struct Declaration<'a> {
+    name: String,
+    initializer: Option<&'a Value>,
+    capacity: usize,
+}
 
 fn unsupported(command: &Command) -> String {
     format!(
@@ -16,10 +23,11 @@ fn unsupported(command: &Command) -> String {
     )
 }
 
-fn declaration(command: &Command) -> Result<(String, Option<&Value>), String> {
+fn declaration(command: &Command) -> Result<Declaration<'_>, String> {
     let mut name = None;
     let mut character = false;
     let mut initializer = None;
+    let mut length_seen = false;
     for parameter in &command.parameters {
         match parameter {
             Parameter::Named(key, Value::Variable(value))
@@ -37,16 +45,34 @@ fn declaration(command: &Command) -> Result<(String, Option<&Value>), String> {
             {
                 initializer = Some(value);
             }
+            Parameter::Named(key, _) if key == "LEN" && !length_seen => {
+                length_seen = true;
+            }
             _ => return Err(unsupported(command)),
         }
     }
     match name {
-        Some(name) if character => Ok((name, initializer)),
+        Some(name) if character => {
+            let specification =
+                declarations::specification(command, false).map_err(|_| unsupported(command))?;
+            if !matches!(specification, Spec::Legacy | Spec::Character(_)) {
+                return Err(unsupported(command));
+            }
+            Ok(Declaration {
+                name,
+                initializer,
+                capacity: specification.capacity(),
+            })
+        }
         _ => Err(unsupported(command)),
     }
 }
 
-fn assignment<'a>(command: &'a Command, values: &Values<'a>) -> Result<(String, &'a str), String> {
+fn assignment<'a>(
+    command: &'a Command,
+    values: &Values<'a>,
+    capacities: &Capacities,
+) -> Result<(String, &'a str), String> {
     let mut name = None;
     let mut literal = None;
     for parameter in &command.parameters {
@@ -63,17 +89,18 @@ fn assignment<'a>(command: &'a Command, values: &Values<'a>) -> Result<(String, 
             Parameter::Named(key, value)
                 if (key == "VALUE" || key == "VAL") && literal.is_none() =>
             {
-                literal = Some(
-                    text(value, values)
-                        .filter(|text| text.len() < Spec::Legacy.capacity())
-                        .ok_or_else(|| unsupported(command))?,
-                );
+                literal = Some(text(value, values).ok_or_else(|| unsupported(command))?);
             }
             _ => return Err(unsupported(command)),
         }
     }
-    name.map(|name| (name, literal.unwrap_or("")))
-        .ok_or_else(|| unsupported(command))
+    let name = name.ok_or_else(|| unsupported(command))?;
+    let value = literal.unwrap_or("");
+    let capacity = capacities.get(&name).ok_or_else(|| unsupported(command))?;
+    if value.len() >= *capacity {
+        return Err(unsupported(command));
+    }
+    Ok((name, value))
 }
 
 fn text<'a>(value: &'a Value, values: &Values<'a>) -> Option<&'a str> {
@@ -120,23 +147,27 @@ pub(super) fn messages(program: &Program) -> Result<Vec<&str>, String> {
     // lexical position. Forward references therefore observe empty text.
     let mut values: Values<'_> = declarations
         .iter()
-        .map(|(name, _)| (name.clone(), ""))
+        .map(|declaration| (declaration.name.clone(), ""))
+        .collect();
+    let capacities = declarations
+        .iter()
+        .map(|declaration| (declaration.name.clone(), declaration.capacity))
         .collect();
     let mut result = Vec::new();
     for command in &program.commands {
         match command.name.as_str() {
             "PGM" | "ENDPGM" if command.parameters.is_empty() => {}
             "DCL" => {
-                let (name, initializer) = declaration(command)?;
-                if let Some(value) = initializer {
+                let declaration = declaration(command)?;
+                if let Some(value) = declaration.initializer {
                     let value = text(value, &values)
-                        .filter(|text| text.len() < Spec::Legacy.capacity())
+                        .filter(|text| text.len() < declaration.capacity)
                         .ok_or_else(|| unsupported(command))?;
-                    values.insert(name, value);
+                    values.insert(declaration.name, value);
                 }
             }
             "CHGVAR" => {
-                let (name, value) = assignment(command, &values)?;
+                let (name, value) = assignment(command, &values, &capacities)?;
                 values.insert(name, value);
             }
             "SNDPGMMSG" => result.push(message(command, &values)?),

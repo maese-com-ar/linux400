@@ -1490,11 +1490,13 @@ impl Compiler {
             if crate::conditions::has_composition(&ast.statements) {
                 return Err("Logical condition composition requires the C backend; LLVM lowering is not implemented".into());
             }
-            if crate::declarations::specs(ast)
-                .values()
-                .any(|spec| *spec != crate::declarations::Spec::Legacy)
-            {
-                return Err("Explicit scalar declaration bounds require the C backend; LLVM lowering is not implemented".into());
+            if crate::declarations::specs(ast).values().any(|spec| {
+                !matches!(
+                    spec,
+                    crate::declarations::Spec::Legacy | crate::declarations::Spec::Character(_)
+                )
+            }) {
+                return Err("Non-character scalar declaration bounds require the C backend; LLVM lowering is not implemented".into());
             }
             if has_numeric_conditions(&ast.statements, &collect_numeric_variables(ast)) {
                 return Err("Exact numeric conditions require the C backend; LLVM lowering is not implemented".into());

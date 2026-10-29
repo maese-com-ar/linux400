@@ -109,6 +109,11 @@ change_source = "PGM\nCHGVAR VAR(&CHANGED) VALUE('before')\nSNDPGMMSG MSG(&CHANG
 compare_messages('literal-change', change_source, ['before', 'init', ' after ', '', ''])
 change_edge_source = "PGM\nDCL VAR(&CHGEDGE) TYPE(*CHAR) VALUE('first')\nCHGVAR VAR(&CHGEDGE) VALUE('" + edge + "')\nSNDPGMMSG &CHGEDGE\nENDPGM\n"
 compare_messages('literal-change-edge', change_edge_source, [edge])
+copy_source = "PGM\nDCL VAR(&COPTO) TYPE(*CHAR) VALUE(&COPFROM)\nSNDPGMMSG &COPTO\nDCL VAR(&COPFROM) TYPE(*CHAR) VALUE('first')\nCHGVAR VAR(&COPTO) VAL(&COPFROM)\nCHGVAR VAR(&COPFROM) VALUE('second')\nSNDPGMMSG &COPTO\nDCL VAR(&COPSAVED) TYPE(*CHAR) VALUE(&COPFROM)\nSNDPGMMSG &COPSAVED\nCHGVAR VAR(&COPTO) VALUE(&COPTO)\nSNDPGMMSG &COPTO\nENDPGM\n"
+compare_messages('known-char-copy', copy_source, ['', 'first', 'second', 'first'])
+typed_text = 'é' * 1000
+typed_source = "PGM\nDCL VAR(&TCWIDE) TYPE(*CHAR) LEN(2000) VALUE('AB')\nDCL VAR(&TCNAR) TYPE(*CHAR) LEN('02') VALUE(&TCWIDE)\nSNDPGMMSG &TCNAR\nCHGVAR VAR(&TCNAR) VALUE('é')\nSNDPGMMSG &TCNAR\nCHGVAR VAR(&TCWIDE) VALUE('" + typed_text + "')\nDCL VAR(&TCBIG) TYPE(*CHAR) LEN(2000) VALUE(&TCWIDE)\nSNDPGMMSG &TCBIG\nDCL VAR(&TCEMPTY) TYPE(*CHAR) LEN(1)\nSNDPGMMSG &TCEMPTY\nCHGVAR VAR(&TCNAR)\nSNDPGMMSG &TCNAR\nENDPGM\n"
+compare_messages('known-char-length', typed_source, ['AB', 'é', typed_text, '', ''])
 if args.compact_native:
     combined_lines, combined_messages = ['PGM'], []
     for source, expected in parity_programs:
@@ -135,17 +140,25 @@ for label, unsupported in [
     ('positional-dynamic', "SNDPGMMSG &TEXT"),
     ('positional-unquoted', "SNDPGMMSG TEXT"),
     ('nul', "SNDPGMMSG MSG('a\0b')"),
-    ('change-copy', "DCL VAR(&A) TYPE(*CHAR) VALUE('first')\nCHGVAR VAR(&A) VALUE(&A)"),
+    ('change-unknown-source', "DCL VAR(&A) TYPE(*CHAR) VALUE('first')\nCHGVAR VAR(&A) VALUE(&MISSING)"),
     ('change-expression', "DCL VAR(&A) TYPE(*CHAR)\nCHGVAR VAR(&A) VALUE(1 + 2)"),
     ('change-unquoted', "DCL VAR(&A) TYPE(*CHAR)\nCHGVAR VAR(&A) VALUE(TEXT)"),
     ('change-overflow', "DCL VAR(&A) TYPE(*CHAR) VALUE('first')\nCHGVAR VAR(&A) VALUE('" + 'é' * 512 + "')"),
     ('change-both-aliases', "DCL VAR(&A) TYPE(*CHAR)\nCHGVAR VAR(&A) VALUE('first') VAL('other')"),
     ('change-duplicate-value', "DCL VAR(&A) TYPE(*CHAR)\nCHGVAR VAR(&A) VALUE('first') VALUE('other')"),
     ('change-unknown-target', "DCL VAR(&A) TYPE(*CHAR)\nCHGVAR VAR(&MISSING) VALUE('other')"),
-    ('closed-char-copy', "DCL VAR(&A) TYPE(*CHAR) VALUE('first')\nDCL VAR(&B) TYPE(*CHAR) VALUE(&A)"),
-    ('closed-char-bounds', "DCL VAR(&A) TYPE(*CHAR) LEN(4) VALUE('X')\nSNDPGMMSG MSG(&A)"),
+    ('closed-char-expression', "DCL VAR(&A) TYPE(*CHAR) VALUE(1 + 2)"),
+    ('closed-char-bounds', "DCL VAR(&A) TYPE(*CHAR) LEN(4) VALUE('ABCDE')\nSNDPGMMSG MSG(&A)"),
     ('closed-char-numeric', "DCL VAR(&A) TYPE(*DEC) VALUE('1')\nSNDPGMMSG MSG(&A)"),
     ('closed-char-capacity', "DCL VAR(&A) TYPE(*CHAR) VALUE('" + 'é' * 512 + "')\nSNDPGMMSG MSG(&A)"),
+    ('char-length-zero', "DCL VAR(&A) TYPE(*CHAR) LEN(0)"),
+    ('char-length-too-large', "DCL VAR(&A) TYPE(*CHAR) LEN(2001)"),
+    ('char-length-dynamic', "DCL VAR(&SIZE) TYPE(*CHAR) VALUE('2')\nDCL VAR(&A) TYPE(*CHAR) LEN(&SIZE)"),
+    ('char-length-duplicate', "DCL VAR(&A) TYPE(*CHAR) LEN(2) LEN(4)"),
+    ('char-length-utf8-overflow', "DCL VAR(&A) TYPE(*CHAR) LEN(2)\nCHGVAR VAR(&A) VALUE('éX')"),
+    ('char-init-copy-overflow', "DCL VAR(&FROM) TYPE(*CHAR) LEN(4) VALUE('ABCD')\nDCL VAR(&TO) TYPE(*CHAR) LEN(2) VALUE(&FROM)"),
+    ('char-change-copy-overflow', "DCL VAR(&FROM) TYPE(*CHAR) LEN(4) VALUE('ABCD')\nDCL VAR(&TO) TYPE(*CHAR) LEN(2)\nCHGVAR VAR(&TO) VAL(&FROM)"),
+    ('char-legacy-copy-overflow', "DCL VAR(&FROM) TYPE(*CHAR) LEN(2000) VALUE('" + 'x' * 1024 + "')\nDCL VAR(&TO) TYPE(*CHAR)\nCHGVAR VAR(&TO) VALUE(&FROM)"),
     ('closed-char-control', "DCL VAR(&A) TYPE(*CHAR) VALUE('first')\nIF COND(1 *EQ 1) THEN(SNDPGMMSG MSG(&A))"),
 ]:
     compile_case('llvm-reject-' + label, llvm, 'PGM\n' + unsupported + '\nENDPGM\n', False)
@@ -158,7 +171,7 @@ report = dict(result='PASS_REAL_RUNTIME_LITERAL_INFO_USER_MESSAGES_C_PARITY_WITH
               runtime_archive_sha256=sha(runtime), runtime_archive_bytes=runtime.stat().st_size,
               positive_native_executions=sum('elf_exit' in case for case in results),
               negative_cli_cases=sum('elf_exit' not in case for case in results),
-              compact_native=args.compact_native, parity_programs=6, messages=messages,
+              compact_native=args.compact_native, parity_programs=8, messages=messages,
               catalog_publication=False, installed_CALL=False, cases=results)
 (evidence / 'literal-consumer.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
-print('PASS: real runtime, literal/closed-character C/LLVM user-message parity and byte boundaries; C banner checked separately; 28 unsupported cases rejected.')
+print(f"PASS: real runtime, known-character C/LLVM user-message parity and byte boundaries; C banner checked separately; {report['negative_cli_cases']} unsupported cases rejected.")

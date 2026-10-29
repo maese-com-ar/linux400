@@ -332,9 +332,9 @@ mod tests {
     }
 
     #[test]
-    fn closed_char_does_not_admit_typed_bounds_expressions_or_control() {
+    fn closed_char_does_not_admit_numeric_types_expressions_or_control() {
         for unsupported in [
-            "DCL VAR(&B) TYPE(*CHAR) LEN(4)",
+            "DCL VAR(&B) TYPE(*INT) LEN(4)",
             "DCL VAR(&B) TYPE(*DEC)",
             "DCL VAR(&B) TYPE(*INT)",
             "DCL VAR(&B) TYPE(*LGL)",
@@ -397,7 +397,7 @@ mod tests {
             vec![
                 var,
                 kind,
-                Parameter::Named("LEN".into(), Value::Identifier("4".into())),
+                Parameter::Named("LEN".into(), Value::Identifier("2001".into())),
             ],
         ] {
             let mut program = parse_file(
@@ -571,6 +571,111 @@ mod tests {
         let generator = CodeGenerator::new(&context, "self-copy");
         generator.generate_program(&program).unwrap();
         generator.module.verify().unwrap();
+    }
+
+    #[test]
+    fn explicit_char_capacity_uses_current_value_instead_of_source_descriptor() {
+        let big = "é".repeat(1000);
+        let source = format!(
+            "PGM\nDCL VAR(&WIDE) TYPE(*CHAR) LEN(2000) VALUE('AB')\nDCL VAR(&NARROW) TYPE(*CHAR) LEN('02') VALUE(&WIDE)\nSNDPGMMSG &NARROW\nCHGVAR VAR(&NARROW) VALUE('é')\nSNDPGMMSG &NARROW\nCHGVAR VAR(&WIDE) VALUE('{big}')\nDCL VAR(&BIGCOPY) TYPE(*CHAR) LEN(2000) VALUE(&WIDE)\nSNDPGMMSG &BIGCOPY\nCHGVAR VAR(&NARROW)\nSNDPGMMSG &NARROW\nDCL VAR(&ONE) TYPE(*CHAR) LEN(1) VALUE('A')\nSNDPGMMSG &ONE\nENDPGM\n"
+        );
+        let program = parse_file(&source).unwrap();
+        assert_eq!(
+            closed_char::messages(&program).unwrap(),
+            ["AB", "é", big.as_str(), "", "A"]
+        );
+        let context = Context::create();
+        let generator = CodeGenerator::new(&context, "typed-char-copies");
+        generator.generate_program(&program).unwrap();
+        generator.module.verify().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("typed.clp");
+        let output = dir.path().join("typed.o");
+        fs::write(&input, source).unwrap();
+        Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).unwrap();
+        assert_eq!(&fs::read(output).unwrap()[..4], b"\x7fELF");
+    }
+
+    #[test]
+    fn explicit_char_byte_overflow_is_rejected_before_any_ir() {
+        for commands in [
+            "DCL VAR(&A) TYPE(*CHAR) LEN(1) VALUE('é')".into(),
+            format!("DCL VAR(&A) TYPE(*CHAR) LEN(2000) VALUE('{}')", "x".repeat(2001)),
+            "DCL VAR(&A) TYPE(*CHAR) LEN(2)\nCHGVAR VAR(&A) VAL('éX')".into(),
+            "DCL VAR(&WIDE) TYPE(*CHAR) LEN(2000) VALUE('AB')\nDCL VAR(&A) TYPE(*CHAR) LEN(1) VALUE(&WIDE)".into(),
+            "DCL VAR(&WIDE) TYPE(*CHAR) LEN(2000) VALUE('AB')\nDCL VAR(&A) TYPE(*CHAR) LEN(1)\nCHGVAR VAR(&A) VALUE(&WIDE)".into(),
+            format!("DCL VAR(&WIDE) TYPE(*CHAR) LEN(2000) VALUE('{}')\nDCL VAR(&A) TYPE(*CHAR)\nCHGVAR VAR(&A) VALUE(&WIDE)", "x".repeat(1024)),
+        ] {
+            let program = parse_file(&format!("PGM\nSNDPGMMSG MSG('before')\n{commands}\nENDPGM\n")).unwrap();
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "typed-overflow");
+            assert!(generator.generate_program(&program).is_err(), "{commands}");
+            assert!(generator.module.get_first_function().is_none());
+            assert!(generator.module.get_first_global().is_none());
+        }
+    }
+
+    #[test]
+    fn explicit_char_raw_length_cannot_bypass_shared_specification() {
+        for length in [
+            Value::Identifier("0".into()),
+            Value::Identifier("2001".into()),
+            Value::Identifier("-1".into()),
+            Value::Variable("A".into()),
+            Value::List(vec![
+                Value::Identifier("1".into()),
+                Value::Identifier("2".into()),
+            ]),
+        ] {
+            let mut program =
+                parse_file("PGM\nDCL VAR(&A) TYPE(*CHAR)\nSNDPGMMSG &A\nENDPGM\n").unwrap();
+            program.commands[1]
+                .parameters
+                .push(Parameter::Named("LEN".into(), length));
+            program.statements[1] = Statement::Command(program.commands[1].clone());
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "invalid-char-length");
+            assert!(generator.generate_program(&program).is_err());
+            assert!(generator.module.get_first_function().is_none());
+            assert!(generator.module.get_first_global().is_none());
+        }
+    }
+
+    #[test]
+    fn explicit_char_copy_overflow_preserves_existing_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("copy-too-long.clp");
+        let output = dir.path().join("keep.o");
+        fs::write(&input, "PGM\nDCL VAR(&FROM) TYPE(*CHAR) LEN(4) VALUE('ABCD')\nDCL VAR(&TO) TYPE(*CHAR) LEN(2) VALUE('ok')\nSNDPGMMSG &TO\nCHGVAR VAR(&TO) VALUE(&FROM)\nENDPGM\n").unwrap();
+        fs::write(&output, b"preserve current object").unwrap();
+        assert!(Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).is_err());
+        assert_eq!(fs::read(output).unwrap(), b"preserve current object");
+    }
+
+    #[test]
+    fn compiler_keeps_noncharacter_descriptors_rejected_without_replacing_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("other-type.clp");
+        let output = dir.path().join("keep.o");
+        for declaration in [
+            "DCL VAR(&A) TYPE(*INT) LEN(4)",
+            "DCL VAR(&A) TYPE(*DEC) LEN(4 2)",
+            "DCL VAR(&A) TYPE(*LGL) LEN(1)",
+        ] {
+            fs::write(
+                &input,
+                format!("PGM\n{declaration}\nSNDPGMMSG &A\nENDPGM\n"),
+            )
+            .unwrap();
+            fs::write(&output, b"preserve current object").unwrap();
+            let error =
+                Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).unwrap_err();
+            assert!(
+                error.contains("LLVM lowering is not implemented"),
+                "{error}"
+            );
+            assert_eq!(fs::read(&output).unwrap(), b"preserve current object");
+        }
     }
 
     #[test]
