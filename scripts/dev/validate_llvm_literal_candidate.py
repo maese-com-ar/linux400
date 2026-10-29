@@ -24,7 +24,7 @@ parser.add_argument('--runtime-library', type=Path, required=True)
 parser.add_argument('--evidence', type=Path, required=True)
 parser.add_argument('--compact-native', action='store_true',
                     help='Combine parity programs into one closed program to bound retained ELF storage')
-parser.add_argument('--suite', choices=['literal', 'cpf', 'return', 'if'], default='literal')
+parser.add_argument('--suite', choices=['literal', 'cpf', 'return', 'if', 'handler'], default='literal')
 parser.add_argument('--prepare-c-oracle', action='store_true')
 parser.add_argument('--c-oracle', type=Path)
 parser.add_argument('--strip-native-debuginfo', action='store_true')
@@ -148,14 +148,14 @@ def prepared_oracle():
     raise SystemExit(0)
 
 
-if args.suite in ['cpf', 'return', 'if']:
-    fixture_name = {'cpf': 'cpf-monmsg', 'return': 'closed-return', 'if': 'closed-if'}[args.suite]
+if args.suite in ['cpf', 'return', 'if', 'handler']:
+    fixture_name = {'cpf': 'cpf-monmsg', 'return': 'closed-return', 'if': 'closed-if', 'handler': 'handler-if'}[args.suite]
     catalog_dir = Path(__file__).resolve().parents[2] / 'cl_compiler/clc/tests/fixtures' / fixture_name
     catalog = {case['id']: case for case in json.loads((catalog_dir / 'cases.json').read_text())['cases']}
     groups = [('handled', ['CM03', 'CM01', 'CM04', 'CM06', 'CM07', 'CM09', 'CM10']),
               ('program-fallback', ['CM05']), ('unhandled', ['CM02']), ('handler-failure', ['CM08'])]
-    if args.suite in ['return', 'if']:
-        prefix = 'R' if args.suite == 'return' else 'I'
+    if args.suite in ['return', 'if', 'handler']:
+        prefix = {'return': 'R', 'if': 'I', 'handler': 'H'}[args.suite]
         groups = [(name.lower(), [name]) for name in [prefix + f'{i:02d}' for i in range(1, 5)]]
     for form, case_ids in groups:
         lines, expected = ['PGM'], []
@@ -193,17 +193,26 @@ if args.suite in ['cpf', 'return', 'if']:
             ('unsupported-false-child', "PGM\nIF COND(0 *EQ 1) THEN(CALL PGM(QGPL/NEVER))\nENDPGM\n"),
             ('nested-if', "PGM\nIF COND(1 *EQ 1) THEN(IF COND(1 *EQ 1) THEN(RETURN))\nENDPGM\n"),
             ('block-if', "PGM\nIF COND(1 *EQ 1) THEN(DO)\nRETURN\nENDDO\nENDPGM\n"),
-            ('handler-if', "PGM\nMONMSG MSGID(CPF0006) EXEC(IF COND(1 *EQ 1) THEN(RETURN))\nENDPGM\n"),
+            ('handler-composed-if', "PGM\nMONMSG MSGID(CPF0006) EXEC(IF COND(1 *EQ 1 *AND 1 *EQ 1) THEN(RETURN))\nENDPGM\n"),
             ('unreachable-dynamic-if', "PGM\nDCL VAR(&A) TYPE(*CHAR) VALUE('1')\nRETURN\nIF COND(&A *EQ 1) THEN(RETURN)\nENDPGM\n"),
+        ]
+    if args.suite == 'handler':
+        negative_sources = [
+            ('nested-if', "PGM\nMONMSG MSGID(CPF0006) EXEC(IF COND(1 *EQ 1) THEN(IF COND(1 *EQ 1) THEN(RETURN)))\nENDPGM\n"),
+            ('hidden-call', "PGM\nMONMSG MSGID(CPF0006) EXEC(IF COND(0 *EQ 1) THEN(CALL PGM(QGPL/NEVER)))\nENDPGM\n"),
+            ('dynamic-if', "PGM\nDCL VAR(&A) TYPE(*CHAR) VALUE('1')\nMONMSG MSGID(CPF0006) EXEC(IF COND(&A *EQ 1) THEN(RETURN))\nENDPGM\n"),
+            ('unknown-child', "PGM\nMONMSG MSGID(CPF0006) EXEC(IF COND(0 *EQ 1) THEN(SNDPGMMSG MSG('x') OTHER(1)))\nENDPGM\n"),
+            ('invalid-return', "PGM\nMONMSG MSGID(CPF0006) EXEC(IF COND(0 *EQ 1) THEN(RETURN 0))\nENDPGM\n"),
+            ('invalid-integer', "PGM\nMONMSG MSGID(CPF0006) EXEC(IF COND(1.0 *EQ 1) THEN(RETURN))\nENDPGM\n"),
         ]
     for label, source in negative_sources:
         compile_case('llvm-reject-' + label, llvm, source, False)
-    if args.suite in ['return', 'if']:
-        compile_case('llvm-reject-return-module', llvm, (catalog_dir / ('R01.clp' if args.suite == 'return' else 'I01.clp')).read_text(), False,
+    if args.suite in ['return', 'if', 'handler']:
+        compile_case('llvm-reject-return-module', llvm, (catalog_dir / ({'return': 'R01.clp', 'if': 'I01.clp', 'handler': 'H01.clp'}[args.suite])).read_text(), False,
                      ('--module', '--entry', 'L400CL_RETURN_EXCLUDED'))
     sentinel = fixture / 'keep-existing'
     sentinel.write_bytes(b'existing-output-preserved')
-    attempted = subprocess.run([str(llvm), '--input', str(catalog_dir / ({'cpf': 'CM02.clp', 'return': 'R04.clp', 'if': 'I04.clp'}[args.suite])), '--output', str(sentinel)],
+    attempted = subprocess.run([str(llvm), '--input', str(catalog_dir / ({'cpf': 'CM02.clp', 'return': 'R04.clp', 'if': 'I04.clp', 'handler': 'H04.clp'}[args.suite])), '--output', str(sentinel)],
                                env=env, capture_output=True, timeout=10)
     assert attempted.returncode != 0 and b'Output already exists' in attempted.stderr
     assert sentinel.read_bytes() == b'existing-output-preserved'
@@ -211,13 +220,13 @@ if args.suite in ['cpf', 'return', 'if']:
     results.append(dict(case='existing-output-policy', compile_exit=attempted.returncode,
                         existing_output_preserved=True, stderr_sha256=hashlib.sha256(attempted.stderr).hexdigest()))
     assert sha(runtime) == runtime_hash
-    report = dict(result='PASS_BOUNDED_CLOSED_CHAR_CPF_MONMSG_C_PARITY' if args.suite == 'cpf' else ('PASS_CLOSED_PGM_RETURN_C_PARITY' if args.suite == 'return' else 'PASS_CLOSED_INLINE_INTEGER_IF_C_PARITY'), identity=identity,
+    report = dict(result='PASS_BOUNDED_CLOSED_CHAR_CPF_MONMSG_C_PARITY' if args.suite == 'cpf' else ('PASS_CLOSED_PGM_RETURN_C_PARITY' if args.suite == 'return' else ('PASS_CLOSED_INLINE_INTEGER_IF_C_PARITY' if args.suite == 'if' else 'PASS_CLOSED_CONDITIONAL_MONMSG_C_PARITY')), identity=identity,
                   native_executions=sum('elf_exit' in case for case in results),
                   negative_cli_cases=sum('elf_exit' not in case for case in results),
                   reused_c_compilations=sum(case.get('compile_reused', False) for case in results),
                   expected_source_cases=10 if args.suite == 'cpf' else 4, groups=len(groups), cases=results,
                   catalog_publication=False, installed_CALL=False)
-    (evidence / ({'cpf': 'cpf-consumer.json', 'return': 'return-consumer.json', 'if': 'if-consumer.json'}[args.suite])).write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
+    (evidence / ({'cpf': 'cpf-consumer.json', 'return': 'return-consumer.json', 'if': 'if-consumer.json', 'handler': 'handler-consumer.json'}[args.suite])).write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     print(f"PASS:{report['expected_source_cases']} source cases in{len(groups)} bounded programs,{report['native_executions']} fresh native executions,{report['negative_cli_cases']} CLI exclusions; C artifacts replayed by exact identity.")
     raise SystemExit(0)
 

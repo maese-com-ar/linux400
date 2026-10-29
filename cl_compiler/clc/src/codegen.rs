@@ -1184,7 +1184,7 @@ mod tests {
             "IF COND(&A *EQ 1) THEN(RETURN)",
             "RETURN\nIF COND(&A *EQ 1) THEN(RETURN)",
             "IF COND(1 *EQ 1) THEN(DO)\nRETURN\nENDDO",
-            "MONMSG MSGID(CPF0006) EXEC(IF COND(1 *EQ 1) THEN(RETURN))",
+            "MONMSG MSGID(CPF0006) EXEC(IF COND(1 *EQ 1 *AND 1 *EQ 1) THEN(RETURN))",
             "IF COND(1 *EQ 1 *AND 1 *EQ 1) THEN(RETURN)",
         ] {
             let source = format!("PGM\nDCL VAR(&A) TYPE(*CHAR) VALUE('1')\n{commands}\nENDPGM\n");
@@ -1267,6 +1267,129 @@ mod tests {
             let generator = CodeGenerator::new(&context, "unsupported-integer");
             assert!(generator.generate_program(&program).is_err(), "{operand}");
             assert!(generator.module.get_first_function().is_none());
+        }
+    }
+
+    #[test]
+    fn conditional_monitor_false_true_assignment_and_program_return_follow_c_flow() {
+        for (source, expected) in [
+            (
+                include_str!("../tests/fixtures/handler-if/H01.clp"),
+                vec!["OK"],
+            ),
+            (include_str!("../tests/fixtures/handler-if/H02.clp"), vec![]),
+            (
+                include_str!("../tests/fixtures/handler-if/H03.clp"),
+                vec!["FIX", "END"],
+            ),
+        ] {
+            let program = parse_file(source).unwrap();
+            assert_eq!(closed_char::messages(&program).unwrap(), expected);
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "conditional-handler");
+            generator.generate_program(&program).unwrap();
+            generator.module.verify().unwrap();
+            let ir = generator.module.print_to_string().to_string();
+            assert!(!ir.contains("BAD_"), "{ir}");
+            assert_eq!(
+                ir.matches("call void @l400_clear_status").count(),
+                1,
+                "{ir}"
+            );
+            let dir = tempfile::tempdir().unwrap();
+            let input = dir.path().join("handler.clp");
+            let output = dir.path().join("handler.o");
+            fs::write(&input, source).unwrap();
+            Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).unwrap();
+            assert_eq!(&fs::read(output).unwrap()[..4], b"\x7fELF");
+        }
+    }
+
+    #[test]
+    fn conditional_monitor_failed_then_propagates_once_without_next_handler() {
+        let program = parse_file(include_str!("../tests/fixtures/handler-if/H04.clp")).unwrap();
+        assert_eq!(closed_char::messages(&program).unwrap(), ["BEFORE"]);
+        let context = Context::create();
+        let generator = CodeGenerator::new(&context, "failed-handler-if");
+        generator.generate_program(&program).unwrap();
+        generator.module.verify().unwrap();
+        let ir = generator.module.print_to_string().to_string();
+        assert_eq!(
+            ir.matches("call void @l400_set_status_cpf").count(),
+            2,
+            "{ir}"
+        );
+        assert_eq!(
+            ir.matches("call void @l400_clear_status").count(),
+            1,
+            "{ir}"
+        );
+        assert!(!ir.contains("BAD_"), "{ir}");
+    }
+
+    #[test]
+    fn conditional_monitor_requires_exact_flattened_descendant_view() {
+        let original =
+            parse_file("PGM\nMONMSG MSGID(CPF0006) EXEC(IF COND(1 *EQ 1) THEN(RETURN))\nENDPGM\n")
+                .unwrap();
+        for change in 0..3 {
+            let mut program = original.clone();
+            match change {
+                0 => {
+                    program.commands.remove(2);
+                }
+                1 => {
+                    program.commands[2] = Command {
+                        name: "SNDPGMMSG".into(),
+                        parameters: vec![Parameter::Named(
+                            "MSG".into(),
+                            Value::StringLiteral("hidden".into()),
+                        )],
+                    }
+                }
+                _ => {
+                    if let Statement::MonMsg {
+                        exec: Some(command),
+                        ..
+                    } = &mut program.statements[1]
+                    {
+                        command.parameters.push(Parameter::Named(
+                            "OTHER".into(),
+                            Value::Identifier("1".into()),
+                        ));
+                    }
+                }
+            }
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "mismatch-handler-if");
+            assert!(generator.generate_program(&program).is_err(), "{program:?}");
+            assert!(generator.module.get_first_function().is_none());
+            assert!(generator.module.get_first_global().is_none());
+        }
+    }
+
+    #[test]
+    fn conditional_monitor_unreached_then_still_validates_supported_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("handler.clp");
+        let output = dir.path().join("keep.o");
+        for then in [
+            "CALL PGM(QGPL/NEVER)",
+            "SNDPGMMSG MSG('x') OTHER(1)",
+            "IF COND(1 *EQ 1) THEN(RETURN)",
+        ] {
+            let source =
+                format!("PGM\nMONMSG MSGID(CPF0006) EXEC(IF COND(0 *EQ 1) THEN({then}))\nENDPGM\n");
+            let program = parse_file(&source).unwrap();
+            let context = Context::create();
+            let generator = CodeGenerator::new(&context, "hidden-handler-effect");
+            assert!(generator.generate_program(&program).is_err());
+            assert!(generator.module.get_first_function().is_none());
+            assert!(generator.module.get_first_global().is_none());
+            fs::write(&input, source).unwrap();
+            fs::write(&output, b"preserve object").unwrap();
+            assert!(Compiler::compile(input.to_str().unwrap(), output.to_str().unwrap()).is_err());
+            assert_eq!(fs::read(&output).unwrap(), b"preserve object");
         }
     }
 

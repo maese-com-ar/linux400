@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 type Values<'a> = BTreeMap<String, &'a str>;
 type Capacities = BTreeMap<String, usize>;
+type ConditionalHandlers<'a> = Vec<(&'a Command, &'a Command)>;
 
 struct Declaration<'a> {
     name: String,
@@ -162,7 +163,7 @@ fn monitor(command: &Command) -> Result<(String, Option<Command>), String> {
                     crate::parser::command_from_value(value).map_err(|_| unsupported(command))?;
                 if !matches!(
                     exec.as_ref().map(|c| c.name.as_str()),
-                    Some("CHGVAR" | "SNDPGMMSG" | "RETURN")
+                    Some("CHGVAR" | "SNDPGMMSG" | "RETURN" | "IF")
                 ) {
                     return Err(unsupported(command));
                 }
@@ -245,8 +246,9 @@ fn inline_if(command: &Command) -> Result<(Condition, Command), String> {
     Ok((condition, child.ok_or_else(|| unsupported(command))?))
 }
 
-fn validate_views(program: &Program) -> Result<(), String> {
+fn validate_views(program: &Program) -> Result<ConditionalHandlers<'_>, String> {
     let mut index = 0;
+    let mut conditional_handlers = Vec::new();
     for statement in &program.statements {
         match statement {
             Statement::Command(command) => {
@@ -282,6 +284,18 @@ fn validate_views(program: &Program) -> Result<(), String> {
                         return Err(inconsistent());
                     }
                     index += 1;
+                    if child.name == "IF" {
+                        // EXEC descendants are flattened in preorder: IF, THEN,
+                        // MONMSG. Bind to that validated borrowed THEN so text
+                        // actions/assignments cannot outlive a parsed temporary.
+                        let (_, expected) = inline_if(child)?;
+                        let then = program.commands.get(index).ok_or_else(inconsistent)?;
+                        if then != &expected {
+                            return Err(inconsistent());
+                        }
+                        conditional_handlers.push((child, then));
+                        index += 1;
+                    }
                 }
                 let raw = program.commands.get(index).ok_or_else(inconsistent)?;
                 let (id, child) = monitor(raw)?;
@@ -300,7 +314,7 @@ fn validate_views(program: &Program) -> Result<(), String> {
     if index != program.commands.len() {
         return Err(inconsistent());
     }
-    Ok(())
+    Ok(conditional_handlers)
 }
 
 #[derive(Clone, Copy)]
@@ -314,6 +328,7 @@ struct Model<'a> {
     values: Values<'a>,
     capacities: Capacities,
     actions: Vec<Action<'a>>,
+    conditional_handlers: ConditionalHandlers<'a>,
 }
 
 impl<'a> Model<'a> {
@@ -339,6 +354,19 @@ impl<'a> Model<'a> {
             "RETURN" if command.parameters.is_empty() => {
                 self.actions.push(Action::Return);
                 Ok(Flow::Return)
+            }
+            "IF" => {
+                let (condition, _) = inline_if(command)?;
+                if !predicate(&condition)? {
+                    return Ok(Flow::Continue);
+                }
+                let child = self
+                    .conditional_handlers
+                    .iter()
+                    .find(|(owner, _)| std::ptr::eq(*owner, command))
+                    .map(|(_, child)| *child)
+                    .ok_or_else(inconsistent)?;
+                self.command(child)
             }
             "DCL" => {
                 let declaration = declaration(command)?;
@@ -415,7 +443,7 @@ pub(super) fn plan(program: &Program) -> Result<Vec<Action<'_>>, String> {
     if !program.parameters.is_empty() {
         return Err("LLVM lowering is not implemented for CL parameters; use the C backend".into());
     }
-    validate_views(program)?;
+    let conditional_handlers = validate_views(program)?;
     declarations::validate(&program.commands, &program.parameters).map_err(|(_, error)| {
         format!("LLVM lowering is not implemented for invalid CL declarations: {error}")
     })?;
@@ -477,6 +505,7 @@ pub(super) fn plan(program: &Program) -> Result<Vec<Action<'_>>, String> {
         values,
         capacities,
         actions: Vec::new(),
+        conditional_handlers,
     };
     let mut index = 0;
     while index < executable.len() {
