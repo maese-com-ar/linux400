@@ -1,3 +1,27 @@
+## LLVM22 calificado sólo en alcance mínimo — 29/10/2026
+
+597e857 delega el enlace a llvm-sys221.1.1 con prefer-dynamic/fallback estático
+soportado y strict-versioning22.1. 7dffd13 elimina aceptación silenciosa de
+comandos/parámetros/sentencias sin lowering: se rechazan antes de IR/objetos y
+se preserva salida previa. Helpers C tienen cfg de backend/test, sin ocultar
+warnings. El SDK22.1.8 oficial y XML2/FFI Debian verificados quedan privados.
+
+TDD1 PASS/4 FAIL→5 PASS. IR/objeto/enlace y ejecución del programa vacío exit0;
+LLVMGetVersion real22.1.8. CLI privado enlaza archive Cargo real y rechaza mensaje/
+módulo sin publicar. ABI22 rechaza el llvm-config oficial23.1.4; configuración22
+restaurada. Feature LLVM99 tests incluye94 C/frontend; sólo5 nuevos son LLVM.
+
+757 base repetidas +5 LLVM distintas =762 Rust +4 Python PASS, formato/estático,
+siete Clippy base y Clippy LLVM all-targets estrictos PASS.13 locks byte-idénticos.
+Compilador C normal restaurado; SNDPGMMSG compila/enlaza a ELF privado sin ejecutarlo.
+
+Calificación limitada al programa sin operaciones. Lowering real de CL, módulos/
+CALL y migración ABI23/llvm-sys231 siguen pendientes; no gate LLVM completo.
+Auditoría directa29/Rust sin unresolved con excepción23 conservada.
+[Fuentes, matrices, receta y rollback](llvm22-bounded-qualification-20261029.md).
+Todo Cloud, sin BPF/kernel/VM, permisos operativos nuevos o deploy. PR17 draft,
+cuerpo denegado intacto y ramas permanentes conservadas.
+
 ## Aya/loader y BPF compilado en toolchain privada — 29/10/2026
 
 213c416 adapta Aya0.16, aya-obj0.6 y object0.40; la fase roja reprodujo dos

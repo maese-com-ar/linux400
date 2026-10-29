@@ -1,5 +1,15 @@
 # Versiones estables y excepciones verificadas
 
+Calificación acotada LLVM22 posterior29/10: SDK oficial22.1.8 privado, enlace
+mediante llvm-sys con ABI estricto y rechazo del lowering no implementado.
+762 Rust distintas +4 Python y Clippy base/LLVM PASS;13 locks byte-idénticos.
+La semántica positiva LLVM se limita al programa sin operaciones, enlazado y
+ejecutado con retorno0. Mensajes/CALL/valores/control/módulos siguen sin lowering
+LLVM; el compilador C normal quedó restaurado. La migración LLVM23 y el gate
+completo permanecen pendientes, con excepción explícita de versión conservada.
+[Contrato, TDD, SDK y rollback](plan/llvm22-bounded-qualification-20261029.md)
+· [Auditoría posterior](plan/dependency-audit-llvm22-20261029.json).
+
 Actualización Aya posterior29/10: Aya0.16.0/aya-obj0.6/object0.40 incorporados;
 757 Rust distintas +4 Python, siete Clippy y compilación BPF/offline consumers PASS.
 Auditoría oficial de29 crates/Rust: `unresolved=[]`, exit0, con excepción LLVM

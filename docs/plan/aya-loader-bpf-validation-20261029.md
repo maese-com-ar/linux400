@@ -1,5 +1,9 @@
 # Aya/loader y compilación BPF aislada — 29/10/2026
 
+Checkpoint histórico. La [calificación acotada posterior LLVM22](llvm22-bounded-qualification-20261029.md)
+prueba su SDK/enlace/programa vacío y rechaza operaciones no implementadas.
+LLVM23, lowering funcional y calificación kernel siguen abiertos.
+
 Sobre `cfda8496daca90745c8e57d1f5e82e81560c3a4c`, se actualiza Aya y se
 corrige un reporte del loader. **757 pruebas Rust distintas +4 Python PASS**,
 Clippy estricto de siete consumidores y compilación BPF/offline consumers PASS.
