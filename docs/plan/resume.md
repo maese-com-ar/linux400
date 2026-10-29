@@ -1,3 +1,20 @@
+## LLVM22: IF inline con enteros conocidos — 29/10/2026
+
+4e6eb33 incorpora IF COND con enteros literales de hasta 15 dígitos y los 18 alias
+relacionales existentes. THEN cerrado SNDPGMMSG/CHGVAR/RETURN según C/D07AK;
+selección plegada, preflight de toda fuente y CPF/RETURN preservados. Variables/
+estado dinámico, bloques/anidación/ELSE/handler IF siguen excluidos.
+[Contrato y recursos](llvm-closed-if-20261029.md) · [Recibo](llvm-closed-if-20261029.json).
+
+135 Rust actuales PASS (94 C/frontend +41 LLVM; seis nuevos), ocho Python,
+27 ejecuciones nativas y53 rechazos CLI entre IF/RETURN/CPF/literal, 13 replays C.
+Clippy all-targets estricto y formato PASS. No nueva suite global/CI PASS.
+
+Pico 1.069.187.072 bytes; final del supervisor 6.335.836.160, reserva 2 GiB intacta y
+sesión cerrada. Sin poda/rebuild de dependencia; 13 locks, 18 bundles previos,
+C/runtime/archives/guards y 401 nodos build/tests/Clippy conservados. Próximo bloque
+requiere presupuesto propio. PR17 draft, cuerpo/permanentes intactos; sin merge/deploy.
+
 ## LLVM22: RETURN del PGM cerrado — 29/10/2026
 
 3650219 baja RETURN sin operandos directo o en MONMSG según D07AI/C: cierre del

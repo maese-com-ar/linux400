@@ -1,3 +1,12 @@
+## LLVM22: IF inline con predicado entero cerrado — 29/10/2026
+
+[IF de enteros conocidos y THEN simple](plan/llvm-closed-if-20261029.md) calificado
+según C: 135 Rust, ocho Python, 27 ejecuciones nativas,53 rechazos CLI y Clippy
+estricto PASS. Mantiene preflight de ramas falsas, CPF y RETURN del PGM completo.
+No admite entradas/estado dinámicos, bloques/ELSE/anidación o handlers IF.
+Mismo perfil y oráculos reutilizados, sin recompilar dependencias ni nuevas podas.
+El preliminar y LLVM general siguen abiertos.
+
 ## LLVM22: RETURN cerrado y monitores — 29/10/2026
 
 [RETURN sin operandos en PGM y MONMSG](plan/llvm-closed-return-20261029.md)

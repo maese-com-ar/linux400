@@ -22,7 +22,8 @@ también en THEN/EXEC anidados. CRTCLPGM y CRTCLMOD conservan bytes y todos los
 xattrs del objeto previo ante un reemplazo inválido. No se incorpora RTNVAL ni
 una ABI de valores, LEAVE/ITERATE/GOTO, RPG, ILE/SRVPGM o funciones diferidas a v2.
 Actualización 29/10: [LLVM22 califica RETURN del PGM cerrado](../plan/llvm-closed-return-20261029.md),
-incluidos handlers MONMSG; IF/bucles y módulos continúan excluidos de LLVM.
+incluidos handlers MONMSG. [IF entero cerrado](../plan/llvm-closed-if-20261029.md)
+admite THEN(RETURN); bloques/bucles y módulos continúan excluidos de LLVM.
 Los resultados inferiores corresponden al circuito C histórico. CMD87, C ABI/protocolo,
 scheduler16, formatos de persistencia, policy2.6 y Cargo.lock permanecen iguales.
 RETURN no es un RPC ni agrega una definición al catálogo de comandos.

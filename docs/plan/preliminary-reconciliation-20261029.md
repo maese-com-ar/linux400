@@ -1,5 +1,10 @@
 # Plan preliminar reconciliado — 29/10/2026
 
+Actualización posterior: [IF inline con enteros conocidos](llvm-closed-if-20261029.md).
+F07/R09 avanzan con predicados literales y THEN simple: 135 Rust actuales PASS;
+inputs/status dinámicos y control adicional/aceptación global siguen abiertos.
+Sin recompilar dependencias ni podar; nuevo bloque exige presupuesto propio.
+
 Actualización posterior: [RETURN del PGM cerrado y MONMSG](llvm-closed-return-20261029.md).
 F07/F11 avanzan en LLVM según C: 129 Rust y consumidor nativo actual PASS; control
 adicional, inputs/status dinámicos y aceptación global siguen abiertos. Sin poda.

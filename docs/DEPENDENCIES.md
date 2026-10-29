@@ -1,3 +1,10 @@
+## LLVM22: IF entero cerrado, mismas dependencias — 29/10/2026
+
+4e6eb33 conserva Rust 1.99.1/SDK 22.1.8/perfil LLVM/dev y 13 locks. Sin rebuild de
+dependencia; seis archives/dependencias, C/runtime/guards y 401 nodos build/tests/
+Clippy conservan hash. 135 Rust y consumidores privados PASS; LLVM23 sigue como
+excepción pendiente. [Calificación y presupuesto](plan/llvm-closed-if-20261029.md).
+
 ## LLVM22: RETURN cerrado, subgrafo conservado — 29/10/2026
 
 3650219 conserva Rust 1.99.1, SDK 22.1.8 y 13 locks, sin rebuild de dependencia.
