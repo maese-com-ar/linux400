@@ -23,6 +23,7 @@ const SOURCE: &[u8] = include_bytes!("tests.rs");
 const DDS: &str =
     include_str!("../../../../../../../format_bindings/tests/response_native/display.dds");
 const BACKEND: &str = "synthetic protocol driver; NO DATABASE";
+mod cl_adapter;
 #[derive(Default)]
 pub(in crate::service::activation::binder) struct Trace {
     pub(in crate::service::activation::binder) events: Vec<String>,

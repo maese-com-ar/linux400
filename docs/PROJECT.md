@@ -1,3 +1,15 @@
+## CL y Resource Job: adaptador local, calificación pendiente — 30/10/2026
+
+[Integración y evidencia separada](plan/cl-resource-adapter-20261030.md): motor de biblioteca normal,
+puente a identidad/cuota del Context real escrito. 37 tests aislados PASS,
+10 nuevos sobre Budget productivo; Clippy con tests y metadata sin cfg(test)
+PASS. Dos tests Context/manager escritos, aún no ejecutados; conector privado
+sin typecheck completo. El Host autenticado del servicio aún debe conectarse.
+No se habilita PARM ni CALL dinámico; daemon calificado sigue 4d2e18e.
+Conjunto local recuperable, publicación retenida hasta calificación; remoto
+fe085ae. Espacio 5,288 GiB bajo guarda 5,5 GiB, sin modificarla; 693 SHA intactos.
+Sin PG, poda, permisos, fingerprints o build pesado; no PASS global/CI.
+
 ## Mínimo CL dinámico implementado y probado aisladamente — 30/10/2026
 
 [Contrato, evidencia y calificación pendiente](plan/cl-dynamic-minimum-20261030.md): tokens tipados,

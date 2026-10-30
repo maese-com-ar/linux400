@@ -595,4 +595,5 @@ impl<S> Graph<'_, S> {
 pub(in crate::service::activation::binder) mod tests;
 
 mod record_program;
+mod cl_program;
 pub mod cobol_records;

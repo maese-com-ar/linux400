@@ -1,0 +1,90 @@
+//! Borrow an existing Resource invocation port and an already authorized Host.
+//! This API neither selects a program nor enables a wire/service CALL route.
+use super::{Argument, CallerFrame, DynamicHost, ExecuteError, Fault, Scope, Step, Template};
+use crate::compiler::cl_plan::Host;
+
+/// Only a trusted host can associate its existing invocation, identity and quota.
+/// Production implements this on the real Resource Context, never a new Budget.
+pub trait JobPort {
+    type Error;
+    fn identity(&mut self) -> Result<Scope, Self::Error>;
+    fn enter(&mut self) -> Result<(), Self::Error>;
+    fn leave(&mut self);
+    fn reject(&mut self);
+}
+#[derive(Debug)]
+pub enum Error<R, H> {
+    Resource(R),
+    Effect(H),
+    IdentityChanged,
+}
+pub type Outcome<R, H> = Result<(), ExecuteError<Error<R, H>>>;
+struct Caller<'a, P, H> {
+    port: &'a mut P,
+    host: &'a mut H,
+    scope: Scope,
+}
+impl<P: JobPort, H: Host> Caller<'_, P, H> {
+    fn check(&mut self) -> Result<(), Error<P::Error, H::Error>> {
+        let actual = self.port.identity().map_err(Error::Resource)?;
+        if !self.scope.same(&actual) {
+            return Err(Error::IdentityChanged);
+        }
+        Ok(())
+    }
+}
+impl<P: JobPort, H: Host> Host for Caller<'_, P, H> {
+    type Error = Error<P::Error, H::Error>;
+    fn run_sql(&mut self, sql: &str) -> Result<(), Self::Error> {
+        self.check()?;
+        self.host.run_sql(sql).map_err(Error::Effect)?;
+        self.check()
+    }
+    fn send_message(&mut self, message: &str) -> Result<(), Self::Error> {
+        self.check()?;
+        self.host.send_message(message).map_err(Error::Effect)?;
+        self.check()
+    }
+}
+impl<P: JobPort, H: Host> DynamicHost for Caller<'_, P, H> {
+    fn scope(&self) -> &Scope {
+        &self.scope
+    }
+    fn checkpoint(&mut self, _: Step) -> Result<(), Self::Error> {
+        self.check()
+    }
+}
+
+/// Host must already enforce selected object/command authority and use the
+/// caller's existing SQL port. Neither Host nor resources are recreated here.
+pub fn execute<P: JobPort, H: Host>(
+    port: &mut P,
+    host: &mut H,
+    frame: &mut CallerFrame,
+    program: &Template,
+    arguments: &[Argument],
+) -> Outcome<P::Error, H::Error> {
+    let scope = match port.identity() {
+        Ok(scope) => scope,
+        Err(e) => {
+            port.reject();
+            return Err(ExecuteError::Host(Error::Resource(e)));
+        }
+    };
+    // Reject a foreign frame before entering a local invocation or any effect.
+    if !frame.matches(&scope) {
+        port.reject();
+        return Err(ExecuteError::Local(Fault::ForeignScope));
+    }
+    if let Err(e) = port.enter() {
+        port.reject();
+        return Err(ExecuteError::Host(Error::Resource(e)));
+    }
+    let result = program.execute(&mut Caller { port, host, scope }, frame, arguments);
+    port.leave();
+    if result.is_err() {
+        // A producer cannot swallow an uncertain Host error and accept success.
+        port.reject();
+    }
+    result
+}

@@ -1,5 +1,7 @@
-//! Gated dynamic CL minimum. No service route, CPF mapping or native admission.
-//! Tested against the existing Host ABI; production CALL still rejects PARM.
+//! Dynamic CL library engine. No service route, CPF mapping or native admission.
+//! Production CALL still rejects PARM; Resource adapter qualification is separate.
+#[path = "cl_dynamic/resource.rs"]
+pub mod resource;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fault {
     Syntax(String),

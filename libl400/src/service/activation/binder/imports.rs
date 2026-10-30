@@ -164,62 +164,9 @@ pub struct Limits {
     pub calls: u32,
     pub depth: usize,
 }
-struct Budget {
-    work: u64,
-    calls: u32,
-    depth: usize,
-    stack: Vec<usize>,
-    local_depth: usize,
-    rejected: bool,
-}
-impl Budget {
-    fn new(l: Limits) -> Result<Self, Error> {
-        if !(1..=1_000_000).contains(&l.work)
-            || !(1..=4096).contains(&l.calls)
-            || !(1..=8).contains(&l.depth)
-        {
-            return Err(invalid("Shared work1..1000000/calls1..4096/depth1..8"));
-        }
-        Ok(Self {
-            work: l.work,
-            calls: l.calls,
-            depth: l.depth,
-            stack: vec![],
-            local_depth: 0,
-            rejected: false,
-        })
-    }
-    fn check(&self) -> Result<(), Error> {
-        if self.rejected {
-            Err(invalid("Shared invocation rejected; no acceptance"))
-        } else {
-            Ok(())
-        }
-    }
-    fn work(&mut self, units: u64) -> Result<(), Error> {
-        self.check()?;
-        if units == 0 || units > self.work {
-            self.rejected = true;
-            return Err(invalid("Shared work budget exhausted/invalid charge"));
-        }
-        self.work -= units;
-        Ok(())
-    }
-    fn enter(&mut self, node: usize) -> Result<(), Error> {
-        self.check()?;
-        if self.calls == 0
-            || self.stack.len() + self.local_depth >= self.depth
-            || self.stack.contains(&node)
-        {
-            self.rejected = true;
-            return Err(invalid("Shared calls/depth/reentry rejected"));
-        }
-        self.work(1)?;
-        self.calls -= 1;
-        self.stack.push(node);
-        Ok(())
-    }
-}
+mod budget;
+use budget::Budget;
+
 struct Pending<S> {
     version: Version,
     registry: Arc<Registry<S>>,

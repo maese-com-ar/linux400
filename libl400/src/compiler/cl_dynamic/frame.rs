@@ -10,6 +10,10 @@ impl Default for Scope {
     }
 }
 impl Scope {
+    /// Trusted host consistency identity; this alone grants no authority.
+    pub fn from_identity(identity: Arc<()>) -> Self {
+        Self(identity)
+    }
     pub fn new() -> Self {
         Self(Arc::new(()))
     }
@@ -35,6 +39,9 @@ pub struct CallerFrame {
     cells: Vec<Cell>,
 }
 impl CallerFrame {
+    pub fn matches(&self, scope: &Scope) -> bool {
+        self.scope.same(scope)
+    }
     pub fn new(scope: Scope) -> Self {
         Self {
             scope,
