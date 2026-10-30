@@ -1,3 +1,15 @@
+## Autoridad CL por instrucción y dependencias Cargo — 30/10/2026
+
+[Resultado y fronteras](cl-authority-checkpoints-20261030.md):164 pruebas distintas del core y Clippy de producción
+PASS. El Host autenticado revalida el programa/CALL también durante expresiones y
+asignaciones; dos pruebas nuevas cubren alias, revocación y Job ajeno. Rlib y
+runtime actualizados legítimamente;37 checks del daemon final sin DB PASS.
+RPG1c y SQL025 normales compilados; Cargo global y check completos siguen
+pendientes por salidas/grafo adicionales fuera de la selección acotada.
+PARM continúa cerrado; receta G06 del daemon final validada offline, propuesta
+sin aprobación/ejecución.693 protegidos, baseline y SDK conservados; sin poda,
+PG, credenciales, merge, deploy o CI PASS.
+
 ## Enlace final completo y daemon actual sin DB — 30/10/2026
 
 [Productos finales y cierre](cl-final-link-only-20261030.md): rlib y daemon del código954210c,

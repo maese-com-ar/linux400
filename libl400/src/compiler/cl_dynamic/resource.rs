@@ -19,10 +19,11 @@ pub enum Error<R, H> {
     IdentityChanged,
 }
 pub type Outcome<R, H> = Result<(), ExecuteError<Error<R, H>>>;
-struct Caller<'a, P, H> {
+struct Caller<'a, P, H: Host> {
     port: &'a mut P,
     host: &'a mut H,
     scope: Scope,
+    authorize: fn(&mut H) -> Result<(), H::Error>,
 }
 impl<P: JobPort, H: Host> Caller<'_, P, H> {
     fn check(&mut self) -> Result<(), Error<P::Error, H::Error>> {
@@ -30,7 +31,7 @@ impl<P: JobPort, H: Host> Caller<'_, P, H> {
         if !self.scope.same(&actual) {
             return Err(Error::IdentityChanged);
         }
-        Ok(())
+        (self.authorize)(self.host).map_err(Error::Effect)
     }
 }
 impl<P: JobPort, H: Host> Host for Caller<'_, P, H> {
@@ -64,6 +65,20 @@ pub fn execute<P: JobPort, H: Host>(
     program: &Template,
     arguments: &[Argument],
 ) -> Outcome<P::Error, H::Error> {
+    execute_checked(port, host, frame, program, arguments, |_| Ok(()))
+}
+
+/// Recheck the selected program's live authority at every engine checkpoint,
+/// including pure expressions and alias assignments. The callback must retain
+/// the actual selected object and authenticated caller, not select a new one.
+pub fn execute_checked<P: JobPort, H: Host>(
+    port: &mut P,
+    host: &mut H,
+    frame: &mut CallerFrame,
+    program: &Template,
+    arguments: &[Argument],
+    authorize: fn(&mut H) -> Result<(), H::Error>,
+) -> Outcome<P::Error, H::Error> {
     let scope = match port.identity() {
         Ok(scope) => scope,
         Err(e) => {
@@ -80,7 +95,16 @@ pub fn execute<P: JobPort, H: Host>(
         port.reject();
         return Err(ExecuteError::Host(Error::Resource(e)));
     }
-    let result = program.execute(&mut Caller { port, host, scope }, frame, arguments);
+    let result = program.execute(
+        &mut Caller {
+            port,
+            host,
+            scope,
+            authorize,
+        },
+        frame,
+        arguments,
+    );
     port.leave();
     if result.is_err() {
         // A producer cannot swallow an uncertain Host error and accept success.

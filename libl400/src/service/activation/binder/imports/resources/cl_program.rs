@@ -24,6 +24,13 @@ struct Authenticated<'a> {
     sql_allowed: bool,
     output: String,
 }
+impl Authenticated<'_> {
+    fn check_call(&mut self) -> Result<(), ClCallError> {
+        self.authority
+            .check(&self.selected, "CALL")
+            .map_err(ClCallError::Authority)
+    }
+}
 impl Host for Authenticated<'_> {
     type Error = ClCallError;
     fn run_sql(&mut self, sql: &str) -> Result<(), Self::Error> {
@@ -124,7 +131,14 @@ impl<S> Context<'_, '_, S> {
                 sql_allowed,
                 output: String::new(),
             };
-            cl::resource::execute(self, &mut host, &mut frame, &template, &[])?;
+            cl::resource::execute_checked(
+                self,
+                &mut host,
+                &mut frame,
+                &template,
+                &[],
+                Authenticated::check_call,
+            )?;
             // Final program authority is checked even for RETURN/no-effect bodies.
             host.authority
                 .check(&host.selected, "CALL")

@@ -239,3 +239,7 @@ mod frame_tests;
 #[cfg(test)]
 #[path = "cl_dynamic/execution_tests.rs"]
 mod execution_tests;
+
+#[cfg(test)]
+#[path = "cl_dynamic/resource_tests.rs"]
+mod resource_tests;
