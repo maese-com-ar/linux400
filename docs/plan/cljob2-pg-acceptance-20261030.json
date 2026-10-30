@@ -1,5 +1,5 @@
 {
-  "state": "READY_FOR_SPECIFIC_PG_APPROVAL_NOT_EXECUTED",
+  "state": "COMPLETED_PASS_FIXED_RESOURCE_FIXTURE",
   "source_base": "1fe4ae4bf7cd8caf8cc11575d24d33f426ed7d16",
   "no_db_checks": 36,
   "no_db_seconds": 0.4522995649895165,
@@ -35,8 +35,8 @@
     "execution_seconds": 2.114596067025559,
     "reserve": 2147483648
   },
-  "pg_executed": false,
-  "credential_created": false,
+  "pg_executed": true,
+  "credential_created": true,
   "wire_cljob2_enabled": false,
   "normal_runtime_provider_changed": false,
   "core_or_dependency_rebuilt": false,
@@ -76,5 +76,8 @@
     "maximum_compile_growth_bytes": 536870912,
     "standard_dual_output_build": "NOT_EXECUTED_OR_QUALIFIED; comparable output pair alone exceeds512MiB, before transients",
     "alternative": "Use documented cargo rustc --lib --crate-type rlib for Rust consumers; preserve normal manifest/archive requirements for C/package. No manufactured fingerprint, no archive inferred current from rlib success."
-  }
+  },
+  "ephemeral_credential_removed": true,
+  "live_result": "cljob2-pg-result-20261030.json",
+  "earlier_offline_recipe_is_preexecution_history": true
 }

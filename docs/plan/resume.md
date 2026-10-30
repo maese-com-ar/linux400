@@ -1,3 +1,14 @@
+## CLJOB2: integración Resource/PG cerrada PASS — 30/10/2026
+
+[Resultado y límites](cljob2-pg-result-20261030.md):60 controles PASS en94,707s incluido cierre,
+sobre a3ed098, usando el host Rust propio separado. Referencias/alias, literales,
+copyout, cursor y transacción compartida con COMMIT/ROLLBACK explícitos; errores
+por marco ajeno, ancho,128 visitas y admisión revocada. Wire PARM sigue cerrado;
+no atribuir el caller del fixture al daemon normal. Docker0/0, fixture y credencial
+sintética retirados,800 fuentes/693 protegidos intactos,5,89GiB finales. Sin build,
+poda ni cambio del límite512MiB. Tanda autorizada consumida; no otra PG autorizada.
+Cargo completo/CI/G06 general y aceptación de wire PARM siguen pendientes.
+
 ## CLJOB2: preflight real y receta PG preparada — 30/10/2026
 
 [Consumidor y receta](cljob2-pg-acceptance-20261030.md): host Rust propio separado, sin activar proveedor en

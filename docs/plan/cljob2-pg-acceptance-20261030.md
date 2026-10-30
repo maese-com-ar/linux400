@@ -1,4 +1,9 @@
-# CLJOB2 PostgreSQL acceptance prepared, not executed — 2026-10-30
+# CLJOB2 PostgreSQL acceptance preparation history — 2026-10-30
+
+**Later result:** the exact recipe was specifically authorized and completed once,
+60 controls PASS in94.7071s including closure. See the
+[final result](cljob2-pg-result-20261030.md). The preparation text below records
+the earlier pre-execution state; it is not the current authorization status.
 
 An explicit own linked Rust fixture now uses the public reviewed-provider API and
 `Context.call_cl_with` from the qualified Cargo rlib. It is a separate executable;
