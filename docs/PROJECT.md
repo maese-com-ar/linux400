@@ -1,3 +1,13 @@
+## Runtime/PG/PF real: calificación parcial — 30/10/2026
+
+[Ensayo actual con SCRAM/Unix](plan/g06-current-partial-20261030.md): siete vectores
+SQL/PF y cinco controles de infraestructura PASS con runtime Cargo CL/dev.
+**G06 no pasó**: publicación CRTSRCPF rechazada después de activar SQL; CALL y
+transacciones no alcanzados. Gate intacto; fixture corregido para publicar antes
+del primer SQL, pendiente de prueba live. Dos regresiones Python TDD PASS.
+Tres intentos cerrados en399s del mismo plazo; recursos/secretos propios retirados,
+final~5,66GiB, sin otra poda. Root-default/release y aceptación global siguen abiertos.
+
 ## Runtime actual: build Cargo acotado calificado — 30/10/2026
 
 [Cargo con grafo existente](plan/runtime-cargo-selection-20261030.md): selección

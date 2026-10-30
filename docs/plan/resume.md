@@ -1,3 +1,19 @@
+## Runtime/PG/PF actual: ensayo parcial y fixture corregido — 30/10/2026
+
+[Alcance y límites](g06-current-partial-20261030.md) · [Recibo](g06-current-partial-20261030.json).
+Cargo CL/dev runtime real + PG18.6 SCRAM/Unix: siete vectores SQL/PF y cinco
+controles de infraestructura PASS. **Ensayo G06 parcial, no PASS conjunto**:
+CRTSRCPF rechazado tras estacionar SQL; CALL/cursor/COMMIT/ROLLBACK no alcanzados.
+Guard conservado. Receta futura publica antes del primer SQL, mismo job fresco;
+orden corregido sin nueva ejecución live. Dos regresiones Python red→green PASS.
+Readiness exige PID1 final más pg_isready; no confunde initdb con base lista.
+
+Tres intentos en el mismo reloj, cierre398,865s<540s; cada fixture/imagen/secretos
+retirados. Limpieza aprobada exacta de dos ELF: ganancia512.860.160B. Pico2,226GB
+bajo2,5GiB, final~5,66GiB≥5,5GiB; guards/reservas y22 bundles intactos. Sin nueva
+poda, ELF/bundle completo, root-default/release, Rust global/Clippy o CI nuevos.
+RPG70833 no reconstruido; Cargo CL/dev anterior conservado. Preliminar parcial.
+
 ## Runtime actual: Cargo normal con grafo reutilizado — 30/10/2026
 
 [Corrección y límites](runtime-cargo-selection-20261030.md) · [Recibo](runtime-cargo-selection-20261030.json).
