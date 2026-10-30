@@ -777,3 +777,37 @@ mod tests {
         assert!(parameters(&["PGM(P)".into(), format!("PARM({})", "x ".repeat(65))]).is_err());
     }
 }
+
+/// Shared CALL envelope: exact typed escapes survive; diagnostic text never selects a CPF.
+pub(super) fn completion(result: io::Result<String>) -> super::Response {
+    match result {
+        Ok(message) => super::Response::status("CPF0000", message),
+        Err(error) => {
+            let code = error
+                .get_ref()
+                .and_then(|e| e.downcast_ref::<Escape>())
+                .map_or("CPF0001", |e| e.code.as_str());
+            super::Response::status(code, &error)
+        }
+    }
+}
+#[cfg(test)]
+mod completion_tests {
+    use super::*;
+    #[test]
+    fn exact_typed_escape_is_preserved_without_success_tables_or_session() {
+        let reply = completion(Err(propagated("CPF12AB".into(), "failed body".into())));
+        assert_eq!(reply.code, "CPF12AB");
+        assert!(!reply.succeeded());
+        assert!(reply.tables.is_empty() && reply.session.is_none());
+    }
+    #[test]
+    fn diagnostic_cpf_text_cannot_forge_the_typed_escape_and_success_is_exact() {
+        let failed = completion(Err(io::Error::other("CPF2204 CPF0000 untrusted text")));
+        assert_eq!(failed.code, "CPF0001");
+        assert!(failed.tables.is_empty());
+        let success = completion(Ok("literal output".into()));
+        assert_eq!(success.code, "CPF0000");
+        assert_eq!(success.message, "literal output");
+    }
+}

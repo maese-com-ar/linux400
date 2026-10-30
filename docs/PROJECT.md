@@ -1,3 +1,16 @@
+## Cierre autenticado y CPF del adaptador literal — 30/10/2026
+
+[Lifecycle y aceptación](plan/cl-wire-lifecycle-20261030.md): la sesión real presta identidad y deadline;
+se verifican llamador/catálogo/autoridad antes de parsear y al cerrar. Respuesta
+con Job/UID reales, constantes privadas y cuotas originales; cancelación,
+peer desconectado, Job cerrado y errores capturados no aceptan salida. Conversión
+CALL compartida conserva escapes tipados y CPF0001 genérico sin inferir del texto.
+272 Rust distintos PASS, Clippy estricto y189 controles de socket propio PASS,
+2,538s incluido cierre. Pico221,1MiB y81,497s incluido RED bajo512MiB/300s;
+rutas estables reutilizadas, baseline/SDK/693 protegidos intactos, sin poda/DB.
+Daemon normal sin reemplazo y wire PARM cerrado: faltan ingress directo, admisión
+y entrega final. No Cargo estándar/PG nuevo-core/CI ni emulación CPF general PASS.
+
 ## Literal Request adapter sobre CL-only real — 30/10/2026
 
 [Adaptador y consumidor](plan/cl-wire-adapter-20261030.md): Request real con INT2/4 explícitos, constantes

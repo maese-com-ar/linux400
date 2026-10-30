@@ -213,3 +213,6 @@ impl<S> Context<'_, '_, S> {
         cl::resource::execute(self, host, frame, program, arguments)
     }
 }
+
+#[path = "cl_program/wire.rs"]
+mod wire;

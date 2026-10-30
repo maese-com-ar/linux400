@@ -4,6 +4,10 @@ use super::*;
 use crate::compiler::cl_dynamic as cl;
 use crate::service::activation::binder::imports::resources::host::admission::Candidate;
 thread_local! { static OBSERVED: std::cell::RefCell<Vec<(bool, i64)>> = const { std::cell::RefCell::new(Vec::new()) }; }
+thread_local! { static RESPONSES: std::cell::RefCell<Vec<crate::service::Response>> = const { std::cell::RefCell::new(Vec::new()) }; }
+fn responses() -> Vec<crate::service::Response> {
+    RESPONSES.with(|v| std::mem::take(&mut *v.borrow_mut()))
+}
 fn observed() -> Vec<(bool, i64)> {
     OBSERVED.with(|v| std::mem::take(&mut *v.borrow_mut()))
 }
@@ -33,6 +37,36 @@ fn entry(
     frame
         .define("&X", cl::Width::Int4, 7)
         .map_err(|e| format!("{e:?}"))?;
+    if ["9", "10", "11", "12", "13"].contains(&mode.as_str()) {
+        let raw = if mode == "9" {
+            "PGM(APP/CLJOB) PARM((3 (*INT 4)) (4 (*INT 4)))"
+        } else {
+            "PGM(APP/CLJOB) PARM(&X &X)"
+        };
+        let request = wire_request(raw);
+        let response = match mode.as_str() {
+            "11" => crate::cancellation::scope(
+                Arc::new(std::sync::atomic::AtomicBool::new(true)),
+                || context.respond_cl_wire_candidate(&request),
+            ),
+            "12" => crate::cancellation::deadline(std::time::Duration::ZERO, || {
+                context.respond_cl_wire_candidate(&request)
+            }),
+            "13" => {
+                let (monitor, peer) = std::os::unix::net::UnixStream::pair().unwrap();
+                drop(peer);
+                crate::cancellation::peer(monitor, || context.respond_cl_wire_candidate(&request))
+            }
+            _ => context.respond_cl_wire_candidate(&request),
+        };
+        let accepted = response.succeeded();
+        RESPONSES.with(|v| v.borrow_mut().push(response));
+        let value = frame.value("&X").map_err(|e| format!("{e:?}"))?;
+        OBSERVED.with(|v| v.borrow_mut().push((accepted, value)));
+        let value = if accepted { value } else { 99 };
+        args.set(1, format!("{value}.00"))?;
+        return Ok(Some(value.to_string()));
+    }
     let raw = match mode.as_str() {
         "1" => "PGM(APP/CLJOB) PARM((3 (*INT 4)) (4 (*INT 4)))",
         "3" => "PGM(APP/CLJOB) PGM(APP/CLJOB) PARM(&X &X)",
@@ -423,5 +457,140 @@ fn pending_wire_candidate_retains_program_and_command_authority_for_private_cons
         assert_eq!(observed(), [(false, 7)]);
         assert!(f.session(0).database.is_none());
         assert!(job.finish().unwrap().teardown.succeeded());
+    }
+}
+
+#[test]
+fn response_candidate_uses_actual_authenticated_session_without_constant_copyout() {
+    observed();
+    responses();
+    let (mut f, mut job, lock, program) = setup(SOURCE, false);
+    let expected = f.session(0).info();
+    let result = job
+        .invoke(f.session_mut(0), &program, &["9".into()], lock)
+        .unwrap();
+    let outer: Reply = serde_json::from_str(&result).unwrap();
+    assert_eq!(outer.result, Some("7".into()));
+    let response = responses().pop().unwrap();
+    assert_eq!(response.code, "CPF0000");
+    assert!(response.message.contains("pure"));
+    assert!(response.tables.is_empty());
+    assert_eq!(
+        serde_json::to_value(response.session.unwrap()).unwrap(),
+        serde_json::to_value(expected).unwrap()
+    );
+    assert_eq!(observed(), [(true, 7)]);
+    assert!(f.session(0).database.is_none());
+    assert!(job.finish().unwrap().teardown.succeeded());
+}
+#[test]
+fn response_candidate_rejects_client_aliases_and_cannot_accept_a_caught_error() {
+    observed();
+    responses();
+    let (mut f, mut job, lock, program) = setup(SOURCE, false);
+    let expected = f.session(0).job_id.clone();
+    assert!(
+        job.invoke(f.session_mut(0), &program, &["10".into()], lock)
+            .is_err()
+    );
+    let response = responses().pop().unwrap();
+    assert_eq!(response.code, "CPF0001");
+    assert!(response.tables.is_empty());
+    assert_eq!(response.session.unwrap().job_id, expected);
+    assert_eq!(observed(), [(false, 7)]);
+    assert!(job.finish().unwrap().teardown.succeeded());
+}
+#[test]
+fn response_candidate_checks_cancel_deadline_and_disconnect_before_client_alias_parsing() {
+    for mode in ["11", "12", "13"] {
+        observed();
+        responses();
+        let (mut f, mut job, lock, program) = setup(SOURCE, false);
+        assert!(
+            job.invoke(f.session_mut(0), &program, &[mode.into()], lock)
+                .is_err()
+        );
+        let response = responses().pop().unwrap();
+        assert_eq!(response.code, "CPF0001");
+        assert!(
+            response.message.contains("cancelled"),
+            "{}",
+            response.message
+        );
+        assert!(response.tables.is_empty() && response.session.is_none());
+        assert_eq!(observed(), [(false, 7)]);
+        assert!(!crate::cancellation::requested());
+        assert!(job.finish().unwrap().teardown.succeeded());
+    }
+}
+#[test]
+fn response_candidate_keeps_real_program_and_command_authority() {
+    for spec in ["APP/CLJOB", "QSYS/CALL", "QSYS/SNDPGMMSG"] {
+        observed();
+        responses();
+        let (mut f, mut job, lock, program) = setup(SOURCE, false);
+        let path = f.root.path().join(spec);
+        let (uid, _) = crate::identity::named_account("DAEMON").unwrap().unwrap();
+        xattr::set(&path, object::L400_OWNER_ATTR, b"DAEMON").unwrap();
+        xattr::set(
+            &path,
+            object::L400_OWNER_UID_ATTR,
+            uid.to_string().as_bytes(),
+        )
+        .unwrap();
+        f.rights(spec, L400Authority::Exclude);
+        assert!(
+            job.invoke(f.session_mut(0), &program, &["9".into()], lock)
+                .is_err()
+        );
+        let response = responses().pop().unwrap();
+        assert_eq!(response.code, "CPF0001");
+        assert!(response.tables.is_empty());
+        assert_eq!(observed(), [(false, 7)]);
+        assert!(job.finish().unwrap().teardown.succeeded());
+    }
+}
+#[test]
+fn response_candidate_cannot_reset_the_original_call_work_or_depth_quota() {
+    for limit in 0..3 {
+        observed();
+        responses();
+        let (mut f, mut job, lock, mut program) = setup(SOURCE, false);
+        match limit {
+            0 => program.calls = 1,
+            1 => program.work = 16,
+            _ => program.depth = 1,
+        }
+        assert!(
+            job.invoke(f.session_mut(0), &program, &["9".into()], lock)
+                .is_err()
+        );
+        assert!(
+            responses()
+                .iter()
+                .all(|r| !r.succeeded() && r.tables.is_empty())
+        );
+        assert!(observed().iter().all(|(ok, _)| !ok));
+        assert!(f.session(0).database.is_none());
+        assert!(job.finish().unwrap().teardown.succeeded());
+    }
+}
+#[test]
+fn response_candidate_finished_job_and_changed_peer_do_not_reenter_or_fabricate_reply() {
+    for changed_peer in [false, true] {
+        observed();
+        responses();
+        let (mut f, mut job, lock, program) = setup(SOURCE, false);
+        if changed_peer {
+            f.session_mut(0).peer.uid = u32::MAX;
+        } else {
+            assert!(job.finish().is_none());
+        }
+        assert!(
+            job.invoke(f.session_mut(0), &program, &["9".into()], lock)
+                .is_err()
+        );
+        assert!(responses().is_empty());
+        assert!(observed().is_empty());
     }
 }

@@ -1,6 +1,11 @@
 //! Borrowed authenticated metadata only; never a Session clone or SQL owner.
 use super::*;
+pub(in crate::service) struct CallBoundary {
+    pub(in crate::service) info: service::SessionInfo,
+    pub(in crate::service) seconds: u64,
+}
 pub(in crate::service) trait Authorization {
+    fn boundary(&self) -> io::Result<CallBoundary>;
     fn execution_context(&self) -> &crate::context::ExecutionContext;
     fn select(&self, reference: &str) -> io::Result<Selected>;
     fn check(&self, selected: &Selected, command: &str) -> io::Result<()>;
@@ -15,6 +20,21 @@ impl<'a> Borrowed<'a> {
     }
 }
 impl Authorization for Borrowed<'_> {
+    fn boundary(&self) -> io::Result<CallBoundary> {
+        let _read = self
+            .catalog
+            .try_read()
+            .map_err(|_| invalid("CL caller catalog busy"))?;
+        super::check_caller(
+            self.session,
+            self.catalog,
+            self.session.kernel_guard.as_ref(),
+        )?;
+        Ok(CallBoundary {
+            info: self.session.info(),
+            seconds: service::call::elapsed_seconds(self.session)?,
+        })
+    }
     fn execution_context(&self) -> &crate::context::ExecutionContext {
         &self.session.context
     }

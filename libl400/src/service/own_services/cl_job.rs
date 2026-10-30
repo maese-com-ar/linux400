@@ -41,29 +41,7 @@ impl Selected {
         let _read = catalog
             .try_read()
             .map_err(|_| invalid("CL job catalog busy"))?;
-        if let Some(g) = guard {
-            g.check()?;
-        }
-        if crate::cancellation::requested() || service::filesystem::pending(&session.context.root)?
-        {
-            return Err(invalid(
-                "CL job cancelled or catalog pending; inspect effects before retry",
-            ));
-        }
-        super::native_identity(session)?;
-        session.writer_live()?;
-        service::command_catalog::authorize_compiled(session, "CALL")?;
-        service::batch::definitions::verify(session)?;
-        if let Some(binding) = &session.batch_binding {
-            service::batch::verify_binding(session, binding)?;
-        }
-        let shared = session
-            .writer_catalog
-            .as_ref()
-            .ok_or_else(|| invalid("CL job requires actual catalog Arc"))?;
-        if !std::ptr::eq(catalog, shared.as_ref()) {
-            return Err(invalid("CL job catalog mismatch"));
-        }
+        check_caller(session, catalog, guard)?;
         if service::service_program::capture(session, &self.path, "*PGM", self.attribute)?
             != self.bytes
             || service::filesystem::object_id(&self.path)? != self.id
@@ -263,3 +241,35 @@ pub(in crate::service) use resource_authority::{Authorization, Borrowed};
 
 // Candidate preparation only; execute_call/select keep wire admission closed.
 pub(in crate::service) mod wire;
+
+/// Caller boundary shared by selected CL checks and the dormant Request adapter.
+/// Caller holds the real catalog read lock; no Session, authority or Job is minted.
+pub(in crate::service) fn check_caller(
+    session: &Session,
+    catalog: &RwLock<()>,
+    guard: Option<&KernelGuard>,
+) -> io::Result<()> {
+    if let Some(g) = guard {
+        g.check()?;
+    }
+    if crate::cancellation::requested() || service::filesystem::pending(&session.context.root)? {
+        return Err(invalid(
+            "CL job cancelled or catalog pending; inspect effects before retry",
+        ));
+    }
+    super::native_identity(session)?;
+    session.writer_live()?;
+    service::command_catalog::authorize_compiled(session, "CALL")?;
+    service::batch::definitions::verify(session)?;
+    if let Some(binding) = &session.batch_binding {
+        service::batch::verify_binding(session, binding)?;
+    }
+    let shared = session
+        .writer_catalog
+        .as_ref()
+        .ok_or_else(|| invalid("CL job requires actual catalog Arc"))?;
+    if !std::ptr::eq(catalog, shared.as_ref()) {
+        return Err(invalid("CL job catalog mismatch"));
+    }
+    Ok(())
+}

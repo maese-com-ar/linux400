@@ -14,9 +14,9 @@ use std::time::Duration;
 
 pub mod activation;
 pub mod authority;
-pub mod own_services;
 mod interactive_log;
 mod messages;
+pub mod own_services;
 mod peer_namespace;
 mod spool;
 #[derive(Clone)]
@@ -29,11 +29,11 @@ struct Managers {
     own_embedding: Option<Arc<own_services::ReviewedEmbedding>>,
 }
 mod batch;
-pub(crate) use batch::definitions::cohort::validate as validate_cohort_catalog;
 pub(crate) use batch::definitions::cohort::capture as capture_cohort_catalog;
-pub(crate) use filesystem::prepublication::Payload as CatalogPayloadPreparation;
+pub(crate) use batch::definitions::cohort::validate as validate_cohort_catalog;
 pub(crate) use batch::inspect_committed_batch_log;
 pub(crate) use batch::inspect_complete_batch_log;
+pub(crate) use filesystem::prepublication::Payload as CatalogPayloadPreparation;
 mod command_catalog;
 pub(crate) mod data_area;
 mod data_queue_wait;
@@ -2035,16 +2035,7 @@ fn execute_request_inner(
         .unwrap_or_else(|| call::execute(session, &request.arguments, catalog_lock, kernel_guard));
         return Response {
             session: Some(session.info()),
-            ..match result {
-                Ok(message) => Response::status("CPF0000", message),
-                Err(error) => {
-                    let code = error
-                        .get_ref()
-                        .and_then(|e| e.downcast_ref::<call::Escape>())
-                        .map_or("CPF0001", |e| e.code.as_str());
-                    Response::status(code, &error)
-                }
-            }
+            ..call::completion(result)
         };
     }
     let root = session.context.root.clone();

@@ -212,6 +212,28 @@ def main():
             check(f'mode{mode} preserves only prior authorized caller writes', value['after'], after)
             check(f'mode{mode} cannot accept caught scalar or copyout', not result.get('tables'))
             close_peer(rejected)
+        # The completion envelope comes from the real borrowed Session, not Request fields.
+        expected_completion_jobs = {19: session.info['job_id'], 23: session.info['job_id']}
+        for mode in [19, 23]:
+            native(session, check, mode, 3, 3, latest)
+        for mode in [20, 21, 22]:
+            rejected = peer()
+            expected_completion_jobs[mode] = rejected.info['job_id']
+            result = rejected.call('CALL', 'PGM(QGPL/CLCCALL)', f'PARM({mode} 3)', succeeds=False)
+            check(f'response mode{mode} cannot accept caught scalar or copyout', not result.get('tables'))
+            close_peer(rejected)
+        response_observations = [json.loads(line.split('CL_WIRE_RESPONSE ', 1)[1])
+                                 for line in host_log.read_text().splitlines() if line.startswith('CL_WIRE_RESPONSE ')]
+        check('all five new completion modes enter once', len(response_observations), 5)
+        for value in response_observations:
+            mode, response = value['mode'], value['response']
+            check(f'response mode{mode} has exact completion CPF', response['code'], 'CPF0000' if mode in [19, 23] else 'CPF0001')
+            check(f'response mode{mode} has no constant copyout tables', not response.get('tables'))
+            check(f'response mode{mode} derives UID from actual kernel caller', response['session']['uid'], os.geteuid())
+            check(f'response mode{mode} retains exact live Job identity', response['session']['job_id'], expected_completion_jobs[mode])
+        check('successful envelopes retain outer authenticated Job',
+              all(v['response']['session']['job_id'] == session.info['job_id'] for v in response_observations if v['mode'] in [19, 23]))
+        report['completion_observations'] = response_observations
         sql_peer = peer()
         native(sql_peer, check, 0, 0, 1, latest)
         sql_peer.call('STRSQL', 'SELECT 1', succeeds=False)
