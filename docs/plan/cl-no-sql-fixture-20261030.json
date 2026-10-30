@@ -37,5 +37,7 @@
   "core187_repeated": false,
   "cargo_standard_qualified": false,
   "ci_qualified": false,
-  "carrier_plan_sha256": "8c1d3be773b5755f7447c4fac46704c20fe4ba07cea6cf5c0cc7b14a6cf46ff3"
+  "carrier_plan_sha256": "8c1d3be773b5755f7447c4fac46704c20fe4ba07cea6cf5c0cc7b14a6cf46ff3",
+  "superseded_by": "cl-only-carrier-20261030.json",
+  "historical_diagnostic_not_current_capability": true
 }

@@ -66,6 +66,7 @@ fn reg(name: &str, imports: Vec<Import>, generation: u8, root: bool) -> Registry
         ),
         profile(imports),
         Requirements {
+            cl: false,
             sql: true,
             display: None,
         },
@@ -653,6 +654,7 @@ fn approved_own_c_carrier_calls_rust_through_host_with_real_finite_display() {
             DisplayLoan::new("SCREEN".into(), operation, &mut catalog, &mut screen).unwrap();
         let mut config = producer::tests::config();
         config.requirements = Requirements {
+            cl: false,
             sql: true,
             display: Some(display.contract().clone()),
         };

@@ -297,6 +297,7 @@ fn loaded_rpg_object_runs_sql_and_finite_dspf_cf_ca_cancel_with_exact_types() {
             let (built, b, c) = setup(
                 &f,
                 res::Requirements {
+                    cl: false,
                     sql: true,
                     display: Some(loan.contract().clone()),
                 },
@@ -342,6 +343,7 @@ fn changed_rpg_source_proves_loaded_body_and_versions_have_private_lifecycle() {
     let (first, b_unused, c) = setup(
         &f,
         res::Requirements {
+            cl: false,
             sql: true,
             display: None,
         },
@@ -444,6 +446,7 @@ fn loaded_rpg_types_budget_and_foreign_scope_fail_without_output() {
     let (own, b, c) = setup(
         &f,
         res::Requirements {
+            cl: false,
             sql: true,
             display: None,
         },
@@ -506,6 +509,7 @@ fn loaded_rpg_late_a3_and_caught_sql_uncertainty_withhold_output_without_replay(
         let (own, b, c) = setup(
             &f,
             res::Requirements {
+                cl: false,
                 sql: true,
                 display: None,
             },
@@ -577,6 +581,7 @@ fn image_bundle_pins_abi_runtime_and_metadata_reject_before_mapping() {
     let (own, b, c) = setup(
         &f,
         res::Requirements {
+            cl: false,
             sql: true,
             display: None,
         },
@@ -614,6 +619,7 @@ fn mixed_host_invokes_own_rpg_carrier_and_rust_dependency() {
     };
     let f = Fixture::new();
     let mut c = config(res::Requirements {
+        cl: false,
         sql: true,
         display: None,
     });
@@ -703,6 +709,7 @@ fn job_lifecycle_owns_rpg_image_and_disposes_state_before_logical_close() {
 
     let mut f = Fixture::new();
     let mut c = config(res::Requirements {
+        cl: false,
         sql: true,
         display: None,
     });

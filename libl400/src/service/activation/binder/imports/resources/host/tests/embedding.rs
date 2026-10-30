@@ -1,17 +1,14 @@
 //! Actual scoped review -> catalog -> admission -> native registration/lifecycle.
 //! Own sources only, synthetic SQL port, no installed request/Worker/CALL/history.
+use super::super::admission::Candidate;
 use super::*;
 use crate::{
-    compiler::service::{resources as build, image::RpgImageTools},
+    compiler::service::{image::RpgImageTools, resources as build},
     service::{
+        activation::binder::{cobol, image::resources as images},
         own_services::{Job, Program, ReviewedEmbedding, ReviewedServices, ScopedReviews},
-        activation::binder::{
-            cobol,
-            image::{resources as images},
-        },
     },
 };
-use super::super::admission::Candidate;
 use std::{path::PathBuf, sync::atomic::AtomicUsize};
 #[derive(Clone, Copy)]
 enum Language {
@@ -41,6 +38,7 @@ fn leaf(export: Export) -> Candidate {
             ),
             profile(vec![]),
             Requirements {
+                cl: false,
                 sql: true,
                 display: None,
             },
@@ -62,6 +60,7 @@ fn construct(
     rotate_cobol: bool,
 ) -> ScopedReviews {
     let req = Requirements {
+        cl: false,
         sql: true,
         display: None,
     };

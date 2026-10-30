@@ -40,6 +40,7 @@ pub(crate) fn config() -> Config {
             export: e("STEP", "resource_step"),
         }]),
         requirements: resource::Requirements {
+            cl: false,
             sql: true,
             display: Some(resource::DisplayContract {
                 alias: "SCREEN".into(),
@@ -104,6 +105,7 @@ fn config_rejects_cross_profile_missing_resources_unknown_fields_and_reserved_sy
     assert!(bad.validate().is_err());
     let mut bad = c.clone();
     bad.requirements = resource::Requirements {
+        cl: false,
         sql: false,
         display: None,
     };

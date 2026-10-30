@@ -304,6 +304,7 @@ fn binder(f: &Fixture, requirements: Requirements) -> (Binder<State>, Descriptor
         "ROOT",
         vec![i],
         Requirements {
+            cl: false,
             sql: true,
             display: None,
         },
@@ -317,6 +318,7 @@ fn binder(f: &Fixture, requirements: Requirements) -> (Binder<State>, Descriptor
 }
 fn sql_requirements() -> Requirements {
     Requirements {
+        cl: false,
         sql: true,
         display: None,
     }
@@ -646,6 +648,7 @@ fn real_catalog_exchange_preserves_cf_ca_cancel_and_single_use() {
             let mut display =
                 DisplayLoan::new("SCREEN".into(), exchange, &mut cat, &mut screen).unwrap();
             let requirements = Requirements {
+                cl: false,
                 sql: true,
                 display: Some(display.contract().clone()),
             };
@@ -676,6 +679,7 @@ fn display_owner_capabilities_and_pinned_definition_reject_before_use() {
     let mut screen = Screen::default();
     let mut display = DisplayLoan::new("SCREEN".into(), exchange, &mut cat, &mut screen).unwrap();
     let mut requirements = Requirements {
+        cl: false,
         sql: false,
         display: Some(display.contract().clone()),
     };
@@ -718,6 +722,7 @@ fn late_service_revocation_after_display_input_withholds_reply_without_replay() 
         let (b, d) = binder(
             &f,
             Requirements {
+                cl: false,
                 sql: true,
                 display: Some(display.contract().clone()),
             },
@@ -821,6 +826,7 @@ fn actual_nested_sql_result_is_presented_and_edited_by_the_same_display_exchange
         let (b, d) = binder(
             &f,
             Requirements {
+                cl: false,
                 sql: true,
                 display: Some(display.contract().clone()),
             },
@@ -859,6 +865,7 @@ fn sql_and_display_share_budget_without_refund_or_automatic_rollback() {
         let (b, d) = binder(
             &f,
             Requirements {
+                cl: false,
                 sql: true,
                 display: Some(display.contract().clone()),
             },

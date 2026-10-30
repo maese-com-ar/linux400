@@ -3,13 +3,13 @@
 use super::*;
 use crate::{
     rpg_records::{CallerRecords, Commands, Target},
-    service::activation::binder::{Arguments, Export, Parameter, Mode, Scalar, Registry},
+    service::activation::binder::{Arguments, Export, Mode, Parameter, Registry, Scalar},
 };
+use l400_format_bindings::{Kind, RecordBinding};
 use l400_rpg_frontend::{
-    sql::SqlProgram, io::port::combined::SqlRecordProgram, native::NativeSqlProgram,
-    ExecutionLimits,
+    ExecutionLimits, io::port::combined::SqlRecordProgram, native::NativeSqlProgram,
+    sql::SqlProgram,
 };
-use l400_format_bindings::{RecordBinding, Kind};
 use std::collections::BTreeMap;
 pub const SOURCE: &str = include_str!("order_adjustment.rpgle");
 mod generated {
@@ -154,6 +154,7 @@ pub(crate) fn registry() -> Result<Registry<mixed::State>, Error> {
         ),
         resources::profile(vec![]),
         resources::Requirements {
+            cl: false,
             sql: true,
             display: None,
         },

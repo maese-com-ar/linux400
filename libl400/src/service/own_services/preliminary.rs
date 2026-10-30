@@ -34,6 +34,7 @@ pub const RPG_SOURCE: &str = include_str!("preliminary/root.rpgle");
 pub const COBOL_SOURCE: &str = include_str!("preliminary/root.cob");
 fn requirements() -> resources::Requirements {
     resources::Requirements {
+        cl: false,
         sql: true,
         display: None,
     }

@@ -355,6 +355,7 @@ fn loaded_cobol_object_runs_sql_and_finite_dspf_cf_ca_cancel_with_exact_types() 
             let (built, b, c) = setup(
                 &f,
                 res::Requirements {
+                    cl: false,
                     sql: true,
                     display: Some(loan.contract().clone()),
                 },
@@ -404,6 +405,7 @@ fn changed_cobol_source_proves_loaded_body_and_versions_have_private_lifecycle()
     let (first, b_unused, c) = setup(
         &f,
         res::Requirements {
+            cl: false,
             sql: true,
             display: None,
         },
@@ -510,6 +512,7 @@ fn loaded_cobol_types_budget_and_foreign_scope_fail_without_output() {
     let (own, b, c) = setup(
         &f,
         res::Requirements {
+            cl: false,
             sql: true,
             display: None,
         },
@@ -576,6 +579,7 @@ fn loaded_cobol_late_a3_and_caught_sql_uncertainty_withhold_output_without_repla
         let (own, b, c) = setup(
             &f,
             res::Requirements {
+                cl: false,
                 sql: true,
                 display: None,
             },
@@ -651,6 +655,7 @@ fn image_bundle_pins_abi_runtime_and_metadata_reject_before_mapping() {
     let (own, b, c) = setup(
         &f,
         res::Requirements {
+            cl: false,
             sql: true,
             display: None,
         },
@@ -697,6 +702,7 @@ fn image_bundle_pins_abi_runtime_and_metadata_reject_before_mapping() {
 fn construction_is_inactive_and_config_frames_and_modules_reject_mismatches() {
     assert_eq!(unsafe { cob_is_initialized() }, 0);
     let c = config(res::Requirements {
+        cl: false,
         sql: true,
         display: None,
     });
@@ -733,6 +739,7 @@ fn module_and_runtime_leases_reject_nested_entry_and_drain_without_effects() {
     let (own, b, c) = setup(
         &f,
         res::Requirements {
+            cl: false,
             sql: true,
             display: None,
         },
@@ -771,6 +778,7 @@ fn module_and_runtime_leases_reject_nested_entry_and_drain_without_effects() {
 #[test]
 fn runtime_generation_pins_change_and_next_owned_scope_starts_with_private_state() {
     let mut c = config(res::Requirements {
+        cl: false,
         sql: true,
         display: None,
     });
@@ -835,6 +843,7 @@ fn mixed_host_invokes_own_cobol_carrier_and_rust_dependency() {
     let mut rt = scope();
     let f = Fixture::new();
     let mut c = config(res::Requirements {
+        cl: false,
         sql: true,
         display: None,
     });
@@ -926,6 +935,7 @@ fn job_lifecycle_owns_cobol_image_and_disposes_state_before_logical_close() {
     let mut rt = scope();
     let mut f = Fixture::new();
     let mut c = config(res::Requirements {
+        cl: false,
         sql: true,
         display: None,
     });

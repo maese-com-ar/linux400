@@ -205,6 +205,7 @@ fn reject(g: &Graph<'_, Node>, scope: &mut Scope<'_, ed::Synthetic>, e: &Export,
 #[test]
 fn actual_rpg_emission_native_object_and_static_service_are_exactly_associated() {
     let c = config(res::Requirements {
+        cl: false,
         sql: true,
         display: None,
     });
@@ -234,6 +235,7 @@ fn actual_rpg_emission_native_object_and_static_service_are_exactly_associated()
 #[test]
 fn config_types_profiles_aliases_and_native_const_modes_reject_incompatibilities() {
     let c = config(res::Requirements {
+        cl: false,
         sql: true,
         display: None,
     });
@@ -312,6 +314,7 @@ fn native_rpg_calls_sql_and_finite_display_preserving_cf_ca_cancel_and_decimal_t
             let (b, c) = setup(
                 &f,
                 res::Requirements {
+                    cl: false,
                     sql: true,
                     display: Some(loan.contract().clone()),
                 },
@@ -354,6 +357,7 @@ fn native_rpg_state_is_private_per_job_and_reclaimed_on_close() {
     let (b, c) = setup(
         &f,
         res::Requirements {
+            cl: false,
             sql: true,
             display: None,
         },
@@ -406,6 +410,7 @@ fn root_types_scope_and_shared_budget_fail_without_partial_outputs() {
     let (b, c) = setup(
         &f,
         res::Requirements {
+            cl: false,
             sql: true,
             display: None,
         },
@@ -468,6 +473,7 @@ fn late_a3_and_caught_uncertain_sql_withhold_outputs_without_replay() {
         let (b, c) = setup(
             &f,
             res::Requirements {
+                cl: false,
                 sql: true,
                 display: None,
             },
@@ -535,6 +541,7 @@ fn late_a3_and_caught_uncertain_sql_withhold_outputs_without_replay() {
 #[test]
 fn module_hash_canonical_form_expected_resources_and_frontend_pin_are_checked() {
     let c = config(res::Requirements {
+        cl: false,
         sql: true,
         display: None,
     });
@@ -578,6 +585,7 @@ fn module_hash_canonical_form_expected_resources_and_frontend_pin_are_checked() 
 fn native_rpg_versions_get_distinct_state_and_stale_reference_is_rejected() {
     let f = Fixture::new();
     let mut c = config(res::Requirements {
+        cl: false,
         sql: true,
         display: None,
     });

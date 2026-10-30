@@ -45,6 +45,7 @@ pub(super) fn own_entry(
             ),
             profile(vec![]),
             Requirements {
+                cl: false,
                 sql: true,
                 display: None,
             },

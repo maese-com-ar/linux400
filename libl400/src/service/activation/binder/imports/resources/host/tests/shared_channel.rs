@@ -1,12 +1,12 @@
 //! Actual retained entry and SQL wire route with finite synthetic physical port.
 //! No installed request executor, Worker/CALL, journal, recovery, sockets or engine.
+use super::super::super::DisplayContract;
+use super::super::admission::Candidate;
 use super::*;
 use crate::service::{
-    own_services::{self, Job, Program, ReviewedServices},
     Request,
+    own_services::{self, Job, Program, ReviewedServices},
 };
-use super::super::admission::Candidate;
-use super::super::super::DisplayContract;
 pub(super) fn own(f: &mut Fixture) -> (Program, Arc<RwLock<()>>) {
     let candidate = Candidate::rust("APP/LINKED".into(), "linked-id".into(), || {
         Ok(reg("LINKED", vec![], 1, false))
@@ -267,11 +267,11 @@ fn foreign_scope_job_library_and_untyped_routes_do_not_gain_another_sql_path() {
 fn application_sql_display_cf_ca_cancel_and_late_revocation_use_real_loans() {
     use crate::{
         display_exchange::CatalogSession,
-        display_transport::{channel::tests::with_loan, Close},
+        display_transport::{Close, channel::tests::with_loan},
     };
-    use l400_format_file::{CompiledFile, FileName, Kind};
-    use l400_format_bindings::response::exchange::Input;
     use l400_dspf::Event;
+    use l400_format_bindings::response::exchange::Input;
+    use l400_format_file::{CompiledFile, FileName, Kind};
     struct Source {
         model: CompiledFile,
         info: crate::service::SessionInfo,
@@ -341,6 +341,7 @@ fn application_sql_display_cf_ca_cancel_and_late_revocation_use_real_loans() {
         )
         .unwrap();
         let req = Requirements {
+            cl: false,
             sql: true,
             display: Some(DisplayContract {
                 alias: "SCREEN".into(),

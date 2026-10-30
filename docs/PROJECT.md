@@ -1,3 +1,15 @@
+## Préstamo CL-only real sin SQL calificado — 30/10/2026
+
+[Implementación y consumidor](plan/cl-only-carrier-20261030.md): capacidad CL explícita para grafo Rust
+revisado completo, Owner/Job/autoridad/cuotas reales, sin Driver/Session SQL ni
+display ficticios.235 tests core PASS y un helper previo ignorado; Clippy PASS.
+Fixture por socket120 controles PASS,1,789s incluido cierre, tres exit0 y namespace
+retirado. Alias/literales INT2/4 y errores no aceptan salidas capturadas. SQL oculto,
+upgrade implícito y perfil vacío rechazan. Normal daemon y wire PARM sin cambios.
+Bitcode LLVM omitido sin LTO: pico271,7MiB bajo512MiB,693 protegidos intactos,
+sin poda/ampliación/DB/credenciales.5,38GiB finales; no iniciar otro build bajo
+mínimo inicial5,5GiB. Cargo estándar, PG nuevo-core y CI siguen pendientes.
+
 ## Fixture CL puro: fronteras verificadas, carrier no SQL pendiente — 30/10/2026
 
 [Resultado parcial y bloqueo](plan/cl-no-sql-fixture-20261030.md): cuerpo del fixture tipado compilado

@@ -50,12 +50,17 @@ impl DisplayContract {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Requirements {
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub cl: bool,
     pub sql: bool,
     pub display: Option<DisplayContract>,
 }
+fn is_false(value: &bool) -> bool {
+    !*value
+}
 impl Requirements {
     pub fn validate(&self) -> Result<(), ActivationError> {
-        if !self.sql && self.display.is_none() {
+        if !self.cl && !self.sql && self.display.is_none() {
             return Err(ActivationError::Invalid(
                 "At least one explicit resource capability required",
             ));
@@ -587,6 +592,16 @@ impl<S> Graph<'_, S> {
     pub fn invoke_with_resources<D: Driver>(
         &self,
         scope: &mut Scope<'_, D>,
+        export: &Export,
+        inputs: &[&str],
+        limits: super::Limits,
+        output: &mut [u8],
+    ) -> Result<usize, ActivationError> {
+        self.invoke_with_access(scope, export, inputs, limits, output)
+    }
+    fn invoke_with_access(
+        &self,
+        scope: &dyn Access,
         export: &Export,
         inputs: &[&str],
         limits: super::Limits,

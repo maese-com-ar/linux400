@@ -150,6 +150,7 @@ fn root_candidate(scan: &Candidate, edit: &Candidate) -> Result<Candidate, Activ
             ),
             profile(imports.clone()),
             Requirements {
+                cl: false,
                 sql: true,
                 display: None,
             },

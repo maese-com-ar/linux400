@@ -1,5 +1,10 @@
 # Pure typed-text fixture: compiled body, unsupported Resource carrier — 2026-10-30
 
+**Later result:** an explicit CL-only capability and real no-SQL loan are now
+[qualified separately](cl-only-carrier-20261030.md). The empty capability profile
+below remains rejected. This document records the e8598f4 diagnostic, not the
+current lifecycle implementation.
+
 The intended pure-message fixture is implemented and linked against the actual
 qualified private core graph, including `Context.call_cl_invocation`. Its35,559,616B
 binary embeds the exact source file, verified byte-for-byte. It has no database

@@ -416,6 +416,7 @@ fn create(job: &mut Job, f: &mut Fixture, lock: &RwLock<()>, lib: &str) {
 }
 #[path = "shared_data/cl_integrated.rs"]
 mod cl_integrated;
+mod cl_only;
 mod cl_parameters;
 mod cl_resource;
 #[test]

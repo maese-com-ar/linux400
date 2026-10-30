@@ -179,7 +179,8 @@ struct JobContext {
     host: Host,
     job: Job<mixed::State>,
     owner: Owner,
-    sql: Parked,
+    sql: Option<Parked>,
+    library: String,
     codes: Vec<Code>,
     mark: Arc<JobMark>,
     finished: bool,
@@ -188,7 +189,9 @@ impl Drop for JobContext {
     fn drop(&mut self) {
         if !self.finished {
             self.mark.terminal.store(true, Ordering::Release);
-            self.sql.poison();
+            if let Some(sql) = self.sql.as_ref() {
+                sql.poison();
+            }
         }
         // No foreign calls, SQL cleanup, waits or recovery in Drop. An abandoned
         // context is unusable; explicit normal teardown below is the only close.
@@ -225,7 +228,13 @@ impl JobContext {
         report
     }
     fn verify(&self, session: &crate::service::Session) -> Result<(), Error> {
-        if !self.sql.library_matches(&session.context.current_library) {
+        if self.library != session.context.current_library
+            || self
+                .sql
+                .as_ref()
+                .is_some_and(|sql| !sql.library_matches(&session.context.current_library))
+            || self.sql.is_none() && session.database.is_some()
+        {
             return Err(Error::OwnerChanged);
         }
         if self.finished || self.mark.terminal.load(Ordering::Acquire) {
@@ -295,12 +304,17 @@ impl JobView<'_> {
             .database
             .as_deref_mut()
             .ok_or(Error::Unavailable)?;
-        self.context.sql.change_library(
-            &self.context.owner,
-            job,
-            &self.session.context.current_library,
-            &next.current_library,
-        )?;
+        self.context
+            .sql
+            .as_mut()
+            .ok_or(Error::Unavailable)?
+            .change_library(
+                &self.context.owner,
+                job,
+                &self.session.context.current_library,
+                &next.current_library,
+            )?;
+        self.context.library = next.current_library.clone();
         self.session.context = next;
         Ok(())
     }
@@ -316,7 +330,11 @@ impl JobView<'_> {
             .database
             .as_deref_mut()
             .ok_or(Error::Unavailable)?;
-        self.context.sql.with_job(&self.context.owner, job, body)
+        self.context
+            .sql
+            .as_mut()
+            .ok_or(Error::Unavailable)?
+            .with_job(&self.context.owner, job, body)
     }
     /// Trusted host body may run typed RPG record programs over this exact
     /// caller facade. Handles are explicitly opened/closed by the body; returning
@@ -352,6 +370,36 @@ impl JobView<'_> {
         let host = &self.context.host;
         let residence = &self.context.job;
         let mut display = display.map(ForwardDisplay);
+        if self.context.sql.is_none() {
+            if display.is_some() {
+                return Err(Error::Invalid("CL-only invocation has no display loan"));
+            }
+            let authorization =
+                crate::service::own_services::cl_job::Borrowed::new(self.session, &host.catalog);
+            struct Unwind<'a>(&'a AtomicBool, bool);
+            impl Drop for Unwind<'_> {
+                fn drop(&mut self) {
+                    if !self.1 {
+                        self.0.store(true, Ordering::Release);
+                    }
+                }
+            }
+            let mut unwind = Unwind(&self.context.mark.terminal, false);
+            let result = host.invoke_cl_only_for(
+                owner,
+                residence,
+                Invocation {
+                    root,
+                    export,
+                    inputs,
+                    limits,
+                },
+                out,
+                &authorization,
+            );
+            unwind.1 = true;
+            return result;
+        }
         // Move only the existing DB box into a short loan guard, leaving the
         // same Session available immutably for live authority checks. Restore
         // the exact box on success, error or unwind; Drop makes no SQL call.
@@ -371,28 +419,32 @@ impl JobView<'_> {
         };
         let session = &*loan.session;
         let job = loan.database.as_deref_mut().ok_or(Error::Unavailable)?;
-        self.context.sql.with_job(owner, job, |sql| {
-            let loan = display.as_mut().map(|d| d as &mut dyn Display);
-            let authorization =
-                crate::service::own_services::cl_job::Borrowed::new(session, &host.catalog);
-            host.invoke_for(
-                owner,
-                residence,
-                sql,
-                Invocation {
-                    root,
-                    export,
-                    inputs,
-                    limits,
-                },
-                out,
-                super::Effects {
-                    display: loan,
-                    records: Some(super::super::record_command),
-                    cl: Some((&authorization, super::super::cl_command)),
-                },
-            )
-        })
+        self.context
+            .sql
+            .as_mut()
+            .ok_or(Error::Unavailable)?
+            .with_job(owner, job, |sql| {
+                let loan = display.as_mut().map(|d| d as &mut dyn Display);
+                let authorization =
+                    crate::service::own_services::cl_job::Borrowed::new(session, &host.catalog);
+                host.invoke_for(
+                    owner,
+                    residence,
+                    sql,
+                    Invocation {
+                        root,
+                        export,
+                        inputs,
+                        limits,
+                    },
+                    out,
+                    super::Effects {
+                        display: loan,
+                        records: Some(super::super::record_command),
+                        cl: Some((&authorization, super::super::cl_command)),
+                    },
+                )
+            })
     }
 }
 /// Connection-thread owner. Explicitly retained between requests; never stored
@@ -412,8 +464,10 @@ impl RunningJob {
     }
     pub(in crate::service) fn complete<R>(mut self, value: Result<R, Error>) -> Completed<R> {
         let teardown = self.0.finish();
-        if !teardown.succeeded() {
-            self.0.sql.poison();
+        if !teardown.succeeded()
+            && let Some(sql) = self.0.sql.as_ref()
+        {
+            sql.poison();
         }
         let retained = if teardown.succeeded() {
             None
@@ -502,6 +556,7 @@ impl crate::service::Session {
             let admissions = {
                 let _read = catalog.try_read().map_err(|_| Error::Busy)?;
                 let mut admissions = vec![];
+                let mut cl_only = true;
                 // Complete catalog/provenance checks before STATUS or factories.
                 for (reference, object_id, registry) in candidates {
                     let image = owner.image(&reference)?;
@@ -510,15 +565,20 @@ impl crate::service::Session {
                     {
                         return Err(Error::VersionChanged);
                     }
-                    mixed::Manifest::decode(image.bytes())?;
+                    let manifest = mixed::Manifest::decode(image.bytes())?;
+                    cl_only &= manifest.language == mixed::Language::Rust
+                        && manifest.requirements.cl
+                        && !manifest.requirements.sql
+                        && manifest.requirements.display.is_none();
                     admissions.push(Admission::new(
                         reference,
                         image.version().object_id().into(),
                         registry,
                     )?);
                 }
-                admissions
+                (admissions, cl_only)
             };
+            let (admissions, cl_only) = admissions;
             let mut host = Host::with_catalog(1, 8, admissions, catalog)?;
             host.binder.admission_guard = guard;
             for r in host.roots() {
@@ -537,9 +597,11 @@ impl crate::service::Session {
                     self.database.as_deref().ok_or(Error::Unavailable)?,
                     &self.context.current_library,
                 )?;
-                sql_slot.take().ok_or(Error::Unavailable)?
+                Some(sql_slot.take().ok_or(Error::Unavailable)?)
+            } else if self.database.is_none() && cl_only {
+                None
             } else {
-                self.borrow_resource_sql(&owner)?.park()?
+                Some(self.borrow_resource_sql(&owner)?.park()?)
             };
             Ok((host, job, owner, sql))
         })();
@@ -560,6 +622,7 @@ impl crate::service::Session {
             job,
             owner,
             sql,
+            library: self.context.current_library.clone(),
             codes,
             mark,
             finished: false,

@@ -308,6 +308,7 @@ fn job_lifecycle_owns_c_image_and_forwards_single_use_display_cf_ca_cancel() {
             DisplayLoan::new("SCREEN".into(), prepared, &mut catalog, &mut screen).unwrap();
         let mut c = producer::tests::config();
         c.requirements = Requirements {
+            cl: false,
             sql: true,
             display: Some(loan.contract().clone()),
         };

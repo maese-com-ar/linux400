@@ -120,6 +120,7 @@ fn new_native_image_version_invalidates_old_graph_and_gets_its_own_state() {
     let own = setup(
         &f,
         res::Requirements {
+            cl: false,
             sql: true,
             display: None,
         },
@@ -271,6 +272,7 @@ fn own_image_executes_finite_sql_and_dspf_cf_ca_cancel_without_installed_runtime
             own = setup(
                 &f,
                 res::Requirements {
+                    cl: false,
                     sql: true,
                     display: Some(display.contract().clone()),
                 },
@@ -319,6 +321,7 @@ fn native_state_is_private_per_job_and_explicit_drain_dispose_unload_are_coheren
     let own = setup(
         &f,
         res::Requirements {
+            cl: false,
             sql: true,
             display: None,
         },
@@ -400,6 +403,7 @@ fn late_authority_or_uncertain_sql_does_not_copy_outputs_replay_or_undo_prior_ef
         let own = setup(
             &f,
             res::Requirements {
+                cl: false,
                 sql: true,
                 display: None,
             },
@@ -458,6 +462,7 @@ fn incompatible_approval_config_or_private_staging_is_rejected_before_mapping() 
     let own = setup(
         &f,
         res::Requirements {
+            cl: false,
             sql: true,
             display: None,
         },
@@ -491,6 +496,7 @@ fn foreign_job_resource_scope_is_rejected_without_native_or_sql_effects() {
     let own = setup(
         &f,
         res::Requirements {
+            cl: false,
             sql: true,
             display: None,
         },
@@ -526,6 +532,7 @@ fn invalid_arguments_and_shared_budget_exhaustion_do_not_publish_partial_output(
     let own = setup(
         &f,
         res::Requirements {
+            cl: false,
             sql: true,
             display: None,
         },

@@ -11,6 +11,7 @@ use crate::{
 fn own(f: &Fixture) -> (tempfile::TempDir, Provisioner) {
     let mut config = producer::tests::config();
     config.requirements = Requirements {
+        cl: false,
         sql: true,
         display: None,
     };
@@ -571,6 +572,7 @@ fn production_provider_configuration_is_metadata_only_and_starts_unadmitted() {
             ),
             profile(vec![]),
             Requirements {
+                cl: false,
                 sql: true,
                 display: None,
             },
@@ -641,6 +643,7 @@ fn unsupported_display_requirement_in_dependency_stops_before_job_preparation() 
             descriptor("RLEAF".into(), "own-linked".into(), vec![e.clone()]),
             profile(vec![]),
             Requirements {
+                cl: false,
                 sql: true,
                 display: Some(
                     crate::service::activation::binder::imports::resources::DisplayContract {
@@ -669,6 +672,7 @@ fn unsupported_display_requirement_in_dependency_stops_before_job_preparation() 
             descriptor("RROOT".into(), "own-linked".into(), vec![super::export()]),
             profile(vec![import.clone()]),
             Requirements {
+                cl: false,
                 sql: true,
                 display: None,
             },

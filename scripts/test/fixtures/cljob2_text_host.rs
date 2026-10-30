@@ -108,6 +108,7 @@ fn registry() -> Result<Registry<mixed::State>, Error> {
         ),
         resources::profile(vec![]),
         resources::Requirements {
+            cl: false,
             sql: false,
             display: None,
         },

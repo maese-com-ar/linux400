@@ -386,6 +386,7 @@ pub(in crate::service::activation::binder) unsafe fn registry_core(
         descriptor,
         profile(vec![]),
         Requirements {
+            cl: false,
             sql: true,
             display: None,
         },

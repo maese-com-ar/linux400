@@ -87,6 +87,7 @@ fn setup(
             res::descriptor("CROOT".into(), "own-reviewed-C11".into(), vec![e.clone()]),
             res::profile(vec![import.clone()]),
             res::Requirements {
+                cl: false,
                 sql: true,
                 display: None,
             },
@@ -169,6 +170,7 @@ fn real_c_entry_calls_rust_sql_display_resources_and_returns_exact_cf_ca_cancel(
             let (b, d) = setup(
                 &f,
                 res::Requirements {
+                    cl: false,
                     sql: true,
                     display: Some(loan.contract().clone()),
                 },
@@ -209,6 +211,7 @@ fn native_error_paths_preserve_bytes_and_never_replay_or_undo_sql() {
         let (b, d) = setup(
             &f,
             res::Requirements {
+                cl: false,
                 sql: true,
                 display: None,
             },
@@ -237,6 +240,7 @@ fn native_cannot_capture_uncertain_sql_or_late_a3_and_publish_success() {
         let (b, d) = setup(
             &f,
             res::Requirements {
+                cl: false,
                 sql: true,
                 display: None,
             },
@@ -287,6 +291,7 @@ fn native_loan_is_job_bound_and_resource_budget_is_shared() {
     let (b, d) = setup(
         &f,
         res::Requirements {
+            cl: false,
             sql: true,
             display: None,
         },
@@ -328,6 +333,7 @@ fn native_roundtrips_retain_provider_residence_and_isolate_two_jobs() {
     let (b, d) = setup(
         &f,
         res::Requirements {
+            cl: false,
             sql: true,
             display: None,
         },

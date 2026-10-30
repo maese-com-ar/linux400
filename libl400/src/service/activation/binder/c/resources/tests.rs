@@ -119,6 +119,7 @@ fn registration_rejects_incomplete_declarations_without_constructing_state() {
                 ),
                 profile.clone(),
                 res::Requirements {
+                    cl: false,
                     sql: true,
                     display: None,
                 },
