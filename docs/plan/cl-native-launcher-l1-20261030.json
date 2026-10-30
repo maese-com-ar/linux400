@@ -1,0 +1,56 @@
+{
+  "state": "L1_QUALIFIED_PRIVATE_DEFAULT_PROFILE",
+  "base": "d5d73d79a2d4ae19deb7acb907509fd572975536",
+  "prepared_draft": "868942519264a3ca5a5270cf55f28ba0346e1e5f",
+  "changed_source_sha256": {
+    "libl400/src/service/batch.rs": "69eb597c75c98e85afeff7ef290fc16cd76d8f8862990129540be05ee43efa56",
+    "libl400/src/service/batch/service_activity.rs": "54f589063d233740ef4e3bca9de33a80ebd04fee639de17949f0a9aa3194b0ae",
+    "libl400/src/service/call.rs": "11dead82565d8e2f5961de7b19069f4ec3bc9a1063b043b14c3756dac9b21808",
+    "libl400/src/service/activation/binder/imports/resources/host/tests/shared_data/cl_only/direct.rs": "7c43541e3f7dc31902615e717fa86739d0bb00791877b93853e215e0628da615",
+    "scripts/test/fixtures/native_private_rpc.c": "e434d154e61d28fa99953fc99f157c613bdb9d84046c83effbaad29e9262cbc2"
+  },
+  "distinct_Rust_pass": 197,
+  "new_tests": 8,
+  "socket_controls": 224,
+  "fixture_children_closed": true,
+  "fixture_removed": true,
+  "runtime_exits": [
+    0,
+    0,
+    0
+  ],
+  "socket_seconds_including_cleanup": 3.2179945449752267,
+  "protected_hashes_verified": 704,
+  "native_cases": [
+    "Full dispatcher/native sealed image/launcher: two direct CL RPCs on one real retained Job",
+    "Real scheduled native caller: two reviewed CL producer RPCs without batch direct opt-in",
+    "Real bound worker metadata success: Exit0, zero RPC loans, children reaped, Completed",
+    "Real bound worker closes private RPC and exits0: zero loans and children reaped, retained uncertainty, Interrupted; sender Session cannot borrow worker binding"
+  ],
+  "fixed_defect": "Unexpected RPC abort could be reported Completed solely because child exit0. Local RPC completion token now distinguishes uncertainty without parsing error text or inventing an exit code.",
+  "production_clippy": "PASS -D warnings private default profile",
+  "format_changed_files": "PASS skip_children=true; native C compiled -Wall -Wextra -Werror",
+  "normal_wire_closed": true,
+  "retained_unit_utility_artifacts": {
+    "files": 8,
+    "bytes": 67740,
+    "pruned": false
+  },
+  "unqualified": [
+    "standard Cargo/staticlib/release and all-targets gate",
+    "CI and recursive inherited formatting",
+    "Actual HLD/ENDJOB control during service work, cooperative pause and controlled cleanup",
+    "Acknowledged immediate ENDJOB vs unknown RPC failure classification; conservative Interrupted is not Ended acceptance",
+    "multiUID",
+    "New PostgreSQL acceptance"
+  ],
+  "budget": {
+    "execution_seconds": 147.5325758960098,
+    "maximum_execution_seconds": 180,
+    "initial_available": 5943443456,
+    "minimum_available": 5710065664,
+    "final_available": 5942263808,
+    "sampled_peak": 233377792,
+    "maximum_growth": 536870912
+  }
+}

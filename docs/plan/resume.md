@@ -1,3 +1,15 @@
+## 2026-10-30 — native launcher and service-work ownership L1
+
+The actual sealed native launcher and a real scheduled C caller now pass local
+qualification with the retained Resource Job. A failed private RPC followed by
+child exit zero stays Interrupted for reconciliation. Service-work accounting
+prevents a false hold acknowledgement while the daemon still executes that RPC.
+The private default profile passes 197 distinct Rust tests, strict production
+Clippy and 224 socket controls. Normal wire stays closed; actual ENDJOB/HLD races,
+cooperative pause, full controlled cleanup, multiUID, new PostgreSQL, standard
+Cargo and CI remain outside this result.
+See [L1 qualification](cl-native-launcher-l1-20261030.md).
+
 ## 2026-10-30 — retained private CALL broker B0
 
 B0 now passes in the private default core/rlib profile: 189 distinct Rust tests,

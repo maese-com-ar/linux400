@@ -423,6 +423,126 @@ fn private_broker_preserves_quota_rejection_and_single_typed_return() {
     assert!(job.finish().unwrap().teardown.succeeded());
     assert!(job.finish().is_none());
 }
+
+fn install_native_launcher_fixture(f: &Fixture) {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../scripts/test/fixtures/native_private_rpc.c");
+    let target = f.root.path().join("APP/NATIVE");
+    let built = std::process::Command::new("/usr/bin/cc")
+        .args(["-std=c11", "-O0", "-g0", "-Wall", "-Wextra", "-Werror"])
+        .arg(&source)
+        .arg("-o")
+        .arg(&target)
+        .output()
+        .unwrap();
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    object::catalog_object(&target, "*PGM", Some("C"), None).unwrap();
+    crate::storage::write_toolchain_manifest(
+        &target,
+        "c400c",
+        env!("CARGO_PKG_VERSION"),
+        Some(source.to_str().unwrap()),
+    )
+    .unwrap();
+    crate::storage::verify_toolchain_manifest(&target).unwrap();
+    f.rights("APP/NATIVE", L400Authority::Use);
+}
+
+#[test]
+fn native_launcher_sealed_image_reaches_retained_cl_broker_twice() {
+    assert_ne!(
+        unsafe { libc::geteuid() },
+        0,
+        "Same-UID fixture never changes accounts"
+    );
+    let (mut f, mut job, lock) = prepared_direct("CL_REQUEST");
+    install_native_launcher_fixture(&f);
+    let caller = f.session(0).job_id.clone();
+    let response = call(&mut job, &mut f, &lock, "PGM(APP/NATIVE) PARM('direct')");
+    assert!(response.succeeded(), "{}", response.message);
+    let replies: Vec<service::Response> = response
+        .message
+        .lines()
+        .filter(|s| s.starts_with('{'))
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(replies.len(), 2);
+    for reply in replies {
+        assert!(reply.succeeded() && reply.message.contains("[L400 SNDPGMMSG] pure"));
+        assert_eq!(reply.session.unwrap().job_id, caller);
+    }
+    assert!(f.session(0).resource_job.is_some() && f.session(0).database.is_none());
+    assert!(job.finish().unwrap().teardown.succeeded());
+    assert!(job.finish().is_none());
+}
+
+#[test]
+fn native_scheduled_caller_reaches_reviewed_cl_producer_without_batch_direct_opt_in() {
+    assert_ne!(
+        unsafe { libc::geteuid() },
+        0,
+        "Same-UID fixture never changes accounts"
+    );
+    let (f, mut unused, lock, program) = setup(SOURCE, false);
+    let target = f.root.path().join("APP/RUN");
+    fs::write(&target, program.bytes().unwrap()).unwrap();
+    object::catalog_object(&target, "*PGM", Some(own_services::ATTRIBUTE), None).unwrap();
+    f.rights("APP/RUN", L400Authority::Use);
+    install_native_launcher_fixture(&f);
+    let mut manager = service::batch::Manager::open(f.root.path()).unwrap();
+    Arc::get_mut(&mut manager).unwrap().own_services = f.session(0).own_services.clone();
+    let request = service::Request {
+        version: service::PROTOCOL_VERSION,
+        command: "SBMJOB".into(),
+        arguments: crate::cl::tokenize("CMD(CALL PGM(APP/NATIVE) PARM('resource')) JOB(NATIVECL)")
+            .unwrap(),
+        structured: true,
+    };
+    let submitted = manager.command(f.session(0), &request).unwrap();
+    let number: u64 = submitted
+        .message
+        .split_whitespace()
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap();
+    manager
+        .tick(
+            None,
+            None,
+            lock,
+            None,
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            None,
+        )
+        .unwrap();
+    manager.join().unwrap();
+    let log =
+        fs::read_to_string(f.root.path().join(format!(".scheduler/logs/{number}.log"))).unwrap();
+    let (counts, _) = manager.stored_status(f.session(0)).unwrap();
+    assert_eq!(counts["Completed"], 1, "{log}");
+    let replies: Vec<service::Response> = log
+        .lines()
+        .filter(|s| s.starts_with('{'))
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(replies.len(), 2, "{log}");
+    let worker = replies[0].session.as_ref().unwrap().job_id.clone();
+    assert_ne!(worker, f.session(0).job_id);
+    for reply in replies {
+        assert!(reply.succeeded(), "{}", reply.message);
+        assert_eq!(reply.session.unwrap().job_id, worker);
+        let result: crate::service::activation::binder::Reply =
+            serde_json::from_str(&reply.message).unwrap();
+        assert_eq!(result.result.as_deref(), Some("2"));
+        assert_eq!(result.values, vec![(1, "2.00".into())]);
+    }
+    assert!(unused.finish().is_none());
+}
 #[test]
 fn direct_ingress_default_is_closed_and_unmarked_exports_cannot_be_contexts() {
     for enabled in [false, true] {

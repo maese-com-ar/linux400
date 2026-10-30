@@ -394,8 +394,13 @@ pub(super) fn broker_request(
     resources: &mut super::own_services::Job,
     escape: &mut Option<String>,
 ) -> io::Result<()> {
+    let mut service_work = session
+        .control
+        .clone()
+        .map(|control| control.enter_service_work(session))
+        .transpose()?;
     let monitor = broker.try_clone()?;
-    crate::cancellation::peer(monitor, || -> io::Result<()> {
+    let result = crate::cancellation::peer(monitor, || -> io::Result<()> {
         let mut response = if request.command == "L400RETURNCPF" {
             match returned_cpf(&request) {
                 Ok(code) if escape.is_none() => {
@@ -411,12 +416,24 @@ pub(super) fn broker_request(
         };
         let deadline = resources.take_cl_delivery_deadline();
         resources.verify_cl_delivery(session, lock, guard, &mut response);
+        if crate::cancellation::requested() {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "Private CALL cancelled before result delivery; no replay",
+            ));
+        }
         broker.set_nonblocking(false)?;
         let written =
             super::own_services::cl_job::write_candidate_response(broker, &response, deadline);
         let restored = broker.set_nonblocking(true);
         written.and(restored)
-    })
+    });
+    if result.is_ok()
+        && let Some(work) = service_work.as_mut()
+    {
+        work.finish_local();
+    }
+    result
 }
 
 fn run(

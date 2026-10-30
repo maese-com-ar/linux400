@@ -12,6 +12,7 @@ mod pools;
 mod registry;
 mod resources;
 mod series;
+mod service_activity;
 use super::{
     KernelGuard, PROTOCOL_VERSION, PeerCredentials, Request, Response, ResultTable, Session,
     compile, execute_request,
@@ -95,6 +96,39 @@ pub(super) struct Processes {
     primary: Option<u32>,
     outcome: Option<JobResult>,
     held: bool,
+    service_activity: service_activity::Activity,
+}
+/// Metadata-only lease: no Control/catalog lock is retained across service work.
+/// No callback, signal or scheduler settlement runs from Drop.
+pub(super) struct ServiceWork {
+    control: Arc<Control>,
+    returned_normally: bool,
+}
+impl ServiceWork {
+    /// Local handler and whole frame write returned normally. This is not a
+    /// claim that the peer consumed the frame or acknowledged application work.
+    pub(super) fn finish_local(&mut self) {
+        self.returned_normally = true;
+    }
+}
+impl Drop for ServiceWork {
+    fn drop(&mut self) {
+        let balanced = self
+            .control
+            .state
+            .lock()
+            .map(|mut state| {
+                let balanced = state.service_activity.leave().is_ok();
+                if !self.returned_normally {
+                    state.service_activity.mark_uncertain();
+                }
+                balanced && self.returned_normally
+            })
+            .unwrap_or(false);
+        if !balanced {
+            self.control.cancellation.store(true, Ordering::Release);
+        }
+    }
 }
 impl Control {
     pub(super) fn new(store: Arc<Mutex<Scheduler>>, number: u64) -> Arc<Self> {
@@ -105,6 +139,44 @@ impl Control {
             launched: AtomicBool::new(false),
             log_failed: AtomicBool::new(false),
             cancellation: Arc::new(AtomicBool::new(false)),
+        })
+    }
+    /// Only the actual registered native worker's authenticated Session may
+    /// borrow service execution. Controlled ending retains its existing bounded
+    /// signal/cleanup behavior; immediate ending cannot admit another RPC.
+    pub(super) fn enter_service_work(
+        self: &Arc<Self>,
+        session: &Session,
+    ) -> io::Result<ServiceWork> {
+        let mut processes = locked(&self.state)?;
+        if self.cancellation.load(Ordering::Acquire) || processes.groups.is_empty() {
+            return Err(invalid(
+                "Native service owner cancelled or no longer registered",
+            ));
+        }
+        let store = locked(&self.store)?;
+        let snapshot = store.snapshot()?;
+        let job = snapshot
+            .jobs
+            .get(&self.number)
+            .ok_or_else(|| invalid("Native service job missing"))?;
+        let binding = store
+            .session_binding(self.number)?
+            .ok_or_else(|| invalid("Native service session is not durably bound"))?;
+        if !matches!(
+            job.state,
+            JobState::Running | JobState::RunningHeld | JobState::Ending
+        ) || binding.session.as_str() != session.job_id
+            || binding.context.uid != session.peer.uid
+            || binding.context.profile != session.context.identity.profile
+        {
+            return Err(invalid("Native service owner/session changed"));
+        }
+        let held = processes.held;
+        processes.service_activity.enter(held)?;
+        Ok(ServiceWork {
+            control: self.clone(),
+            returned_normally: false,
         })
     }
     pub(super) fn current_binding(
@@ -153,6 +225,11 @@ impl Control {
     }
     fn set_hold(&self, held: bool) -> io::Result<()> {
         let mut processes = locked(&self.state)?;
+        if held {
+            // Reject before any signal or durable Held acknowledgement. A
+            // stopped child does not stop its in-flight RPC on this service.
+            processes.service_activity.require_idle_for_hold()?;
+        }
         if processes.groups.is_empty() {
             return Err(invalid("Worker is completing; refresh job"));
         }
@@ -1587,6 +1664,7 @@ impl Manager {
                     processes.outcome.clone(),
                     processes.groups.is_empty(),
                     processes.primary,
+                    processes.service_activity.idle(),
                 )
             });
             let settlement = locked(&owner.store).and_then(|mut store| {
@@ -1598,7 +1676,10 @@ impl Manager {
                     {
                         return store.interrupt(job.number);
                     }
-                    let (outcome, groups_empty, primary) = completion?;
+                    let (outcome, groups_empty, primary, service_idle) = completion?;
+                    if !service_idle || !groups_empty {
+                        return store.interrupt(job.number);
+                    }
                     let settled = if let Some(outcome) = outcome {
                         store.finish(job.number, outcome)
                     } else if current == JobState::Starting
