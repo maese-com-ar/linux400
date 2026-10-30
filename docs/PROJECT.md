@@ -1,3 +1,15 @@
+## CL consolidado: revisión de interacciones y pendientes separados — 30/10/2026
+
+[Revisión y propuesta mínima](plan/cl-consolidated-review-20261030.md):79 Rust aislados PASS, ocho nuevos,
+Clippy/formato PASS. Matrices de control/RETURN, asignación y fallos del Host
+incluido resultado incierto sin replay. Sin cambio de semántica o sintaxis;
+no defecto funcional reproducido en estas matrices. Riesgo de selección:
+el filtro histórico omitiría8 tests nuevos; propuesta exige namespace/registro
+y source/build/hash verificables. Mismos slots, pico1,77MiB,693 hashes intactos.
+Daemon4d2 sigue sin las extensiones de fuente; build/consumidor bloqueados por
+guarda, CL dinámico ausente por implementación, G06/global/instalado pendientes.
+Sin build pesado, PG, poda, permisos o cambios de guardas.
+
 ## Aritmética y DOWHILE locales conocidos — 30/10/2026
 
 [Conjunto CL e inventario/propuesta de calificación](plan/cl-known-arithmetic-loop-20261030.md):71 Rust

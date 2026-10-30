@@ -134,3 +134,7 @@ impl Plan {
 #[cfg(test)]
 #[path = "cl_plan/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "cl_plan/interaction_tests.rs"]
+mod interaction_tests;
