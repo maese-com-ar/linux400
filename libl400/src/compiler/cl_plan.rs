@@ -11,6 +11,7 @@ const MAGIC: &[u8] = b"L400CLJOB1\n";
 enum Operation {
     RunSql(String),
     SendMessage(String),
+    Return,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,7 +65,8 @@ impl Plan {
     }
 
     /// Initial closed subset: PGM/ENDPGM with RUNSQL SQL('literal') and
-    /// SNDPGMMSG MSG('literal'). Other syntax is rejected, never skipped or
+    /// SNDPGMMSG MSG('literal'), plus local RETURN without parameters.
+    /// Other syntax is rejected, never skipped or
     /// handed to a shell/ELF. SQL grammar and message semantics remain the host's.
     pub fn compile(source: &str) -> Result<Self, String> {
         if source.len() > 65536 || source.contains('\0') {
@@ -88,6 +90,13 @@ impl Plan {
             }
             if tokens.len() == 1 && tokens[0].eq_ignore_ascii_case("ENDPGM") {
                 ended = true;
+                continue;
+            }
+            if tokens.len() == 1 && tokens[0].eq_ignore_ascii_case("RETURN") {
+                if operations.len() >= 128 {
+                    return Err("CL plan operation capacity".into());
+                }
+                operations.push(Operation::Return);
                 continue;
             }
             if tokens.len() != 2 || operations.len() >= 128 {
@@ -117,6 +126,7 @@ impl Plan {
             match operation {
                 Operation::RunSql(sql) => host.run_sql(sql)?,
                 Operation::SendMessage(text) => host.send_message(text)?,
+                Operation::Return => return Ok(()),
             }
         }
         Ok(())

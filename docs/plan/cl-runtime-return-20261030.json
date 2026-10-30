@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "result": "PASS_PRIVATE_CURRENT_RUNTIME_AND_LOCAL_RETURN",
+  "profile": "Private rustc1.99.1 default opt0/debug0, original e2 graph. No Cargo/fingerprint/dependency rebuild, not root-default/release/global PASS.",
+  "runtime": {
+    "bytes": 41656216,
+    "sha256": "3ff19c82b59162d2425c200b9d08da653509f64fd3cbe61850efa2562c0fe737",
+    "inode": 396676
+  },
+  "library": {
+    "bytes": 171229870,
+    "sha256": "ce7ef382990561e06c385e509c58bdb40c2408ff9ccb0029fd02138e06e1d864",
+    "inode": 396658
+  },
+  "tests": {
+    "distinct_core_rust": 78,
+    "host_including_nine_integrated_consumers": 47,
+    "plan": 15,
+    "call": 4,
+    "compile": 4,
+    "program_view": 4,
+    "command_catalog": 4,
+    "standalone_plan_and_grammar": 19,
+    "standalone_plan_overlap_core": 15,
+    "real_daemon_no_database": 26
+  },
+  "production_clippy_exit": 0,
+  "fmt_check": true,
+  "budget": {
+    "state": "CLOSED_PASS",
+    "initial_available": 5922869248,
+    "minimum_available": 5533986816,
+    "final_available": 5698674688,
+    "minimum_initial": 5905580032,
+    "minimum_final": 5368709120,
+    "maximum_growth": 536870912,
+    "reserve": 2147483648,
+    "stop_at": 3221225472,
+    "execution_seconds": 68.5546621260437,
+    "sampled_peak": 388882432
+  },
+  "protected_files": 688,
+  "protected_mismatches": 0,
+  "fixture_children_closed": true,
+  "fixture_removed": true,
+  "no_pg_credentials_or_pruning": true,
+  "global_cargo_pass": false,
+  "g06": "PARTIAL_CLOSED_NO_NEW_TRIAL",
+  "harness_sha256": "ecf63652eab3f39a8be6ba66887bdeae2c0d3a6d216e27eaaae9c40dfbcfcf5c"
+}

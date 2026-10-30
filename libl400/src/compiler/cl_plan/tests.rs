@@ -1,5 +1,45 @@
 use super::*;
 #[test]
+fn return_stops_only_the_current_plan_and_preserves_the_borrowed_context() {
+    let plan = Plan::compile("PGM\nRUNSQL SQL('first')\nRETURN\nRUNSQL SQL('not sent')\nSNDPGMMSG MSG('not emitted')\nENDPGM").unwrap();
+    let mut context = Context {
+        job: 42,
+        cursor: 2,
+        active: true,
+        ..Context::default()
+    };
+    plan.execute(&mut context).unwrap();
+    assert_eq!(context.sql, ["first"]);
+    assert!(context.messages.is_empty());
+    assert_eq!((context.job, context.cursor, context.active), (42, 2, true));
+    Plan::compile("PGM\nSNDPGMMSG MSG('caller continues')\nENDPGM")
+        .unwrap()
+        .execute(&mut context)
+        .unwrap();
+    assert_eq!(context.messages, ["caller continues"]);
+}
+#[test]
+fn return_at_entry_has_no_host_effects_and_accepts_no_parameters() {
+    let plan = Plan::compile("PGM\nreturn /* local */\nRUNSQL SQL('not sent')\nENDPGM").unwrap();
+    let mut context = Context {
+        fail_sql: true,
+        ..Context::default()
+    };
+    plan.execute(&mut context).unwrap();
+    assert!(context.sql.is_empty() && context.messages.is_empty());
+    for statement in ["RETURN 1", "RETURN VALUE(1)", "RETURN RTNVAL(&X)"] {
+        assert!(Plan::compile(&format!("PGM\n{statement}\nENDPGM")).is_err());
+    }
+}
+#[test]
+fn return_does_not_skip_source_validation_or_static_operation_budget() {
+    assert!(
+        Plan::compile("PGM\nRUNSQL SQL('first')\nRETURN\nCALL PGM(APP/OTHER)\nENDPGM").is_err()
+    );
+    assert!(Plan::compile(&format!("PGM\n{}ENDPGM", "RETURN\n".repeat(128))).is_ok());
+    assert!(Plan::compile(&format!("PGM\n{}ENDPGM", "RETURN\n".repeat(129))).is_err());
+}
+#[test]
 fn integrated_artifact_requires_version_and_validates_every_statement() {
     let bytes = Plan::artifact("PGM\nSNDPGMMSG MSG('caller')\nENDPGM").unwrap();
     assert!(bytes.starts_with(b"L400CLJOB1\n"));
@@ -100,7 +140,6 @@ fn unsupported_dynamic_control_and_transaction_commands_remain_rejected() {
         "ROLLBACK",
         "STRCMTCTL",
         "CALL PGM(QGPL/X)",
-        "RETURN",
         "SBMJOB CMD(DSPLIBL)",
     ] {
         assert!(

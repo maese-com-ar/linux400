@@ -4,6 +4,81 @@ use super::*;
 use crate::service::{self, Response};
 const UPDATE: &str = "UPDATE synthetic SET amount=amount+0.01";
 
+#[test]
+fn cl_integrated_return_keeps_caller_transaction_cursor_and_call_scope() {
+    let (mut f, mut job, lock) = prepared(Some(UPDATE));
+    write_source(
+        &mut job,
+        &mut f,
+        &lock,
+        &format!(
+            "PGM\nRUNSQL SQL('{UPDATE}')\nRETURN\nRUNSQL SQL('synthetic failure')\nSNDPGMMSG MSG('not emitted')\nENDPGM"
+        ),
+    );
+    ok(issue(
+        &mut job,
+        &mut f,
+        &lock,
+        "CRTCLPGM",
+        "PGM(APP/CLJOB) SRCFILE(APP/CLSOURCE) SRCMBR(MAIN) L400CTX(*JOB) REPLACE(*YES)",
+    ));
+    let (log, trace, _, _) = attach(&mut f, 0);
+    let caller = f.session(0).job_id.clone();
+    let scope = dispatch(&mut job, f.session_mut(0), &lock, 0, wire::Op::Status).scope;
+    dispatch(
+        &mut job,
+        f.session_mut(0),
+        &lock,
+        scope,
+        wire::Op::Transaction(wire::Control::Begin),
+    )
+    .result
+    .unwrap();
+    dispatch(
+        &mut job,
+        f.session_mut(0),
+        &lock,
+        scope,
+        wire::Op::Open {
+            cursor: "l400_sql_cursor_99".into(),
+            query: query(),
+        },
+    )
+    .result
+    .unwrap();
+    let result = ok(issue(&mut job, &mut f, &lock, "CALL", "PGM(APP/CLJOB)"));
+    assert!(result.message.is_empty());
+    assert_eq!(result.session.unwrap().job_id, caller);
+    assert_eq!(f.session(0).call_depth, 0);
+    let fetched = dispatch(
+        &mut job,
+        f.session_mut(0),
+        &lock,
+        scope,
+        wire::Op::Fetch {
+            cursor: "l400_sql_cursor_99".into(),
+            columns: 1,
+            bounds: query().bounds,
+        },
+    );
+    assert_eq!(fetched.transaction, wire::Tx::Active);
+    assert!(
+        matches!(fetched.result.unwrap(),wire::Reply::Rows{rows,..} if rows==[vec![Some("41".into())]])
+    );
+    assert_eq!(
+        *log.lock().unwrap(),
+        [
+            "enter-call",
+            "command:STRSQL:APP:UPDATE synthetic SET amount=amount+0.01",
+            "leave-call"
+        ]
+    );
+    assert!(!trace.lock().unwrap().iter().any(|(r, _)| matches!(
+        r.operation,
+        wire::Op::Transaction(wire::Control::Commit | wire::Control::Rollback)
+    )));
+}
+
 fn issue(
     job: &mut Job,
     f: &mut Fixture,

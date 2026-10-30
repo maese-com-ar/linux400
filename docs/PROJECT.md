@@ -1,3 +1,14 @@
+## Runtime real sin DB y RETURN local PASS — 30/10/2026
+
+[Runtime actual y control local](plan/cl-runtime-return-20261030.md): nuevo núcleo/runtime en perfil privado
+rustc1.99.1 default/opt0/debug0, grafo existente sin reconstruir dependencias.
+78 Rust de regresión y26 comprobaciones del daemon Unix real PASS; Clippy estricto
+de producción y formato focal PASS. RETURN conserva job/tx/cursor del llamador
+y omite operaciones posteriores, validando antes toda la fuente.688 protegidos
+intactos, pico388,9MB bajo512MiB, final~5,31GiB. G06 parcial/cerrado; nueva receta
+PG sólo propuesta, sin aprobación/ejecución y con déficit~325MiB para su guarda.
+No Cargo global/raíz/release/CI o instalación calificados, ni otra poda/credencial.
+
 ## CALL CL conectado y consumidor local PASS — 30/10/2026
 
 [Publicación, selección y Job/Session reales](plan/cl-integrated-service-20261030.md): CRTCLPGM L400CTX(*JOB)
