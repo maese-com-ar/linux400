@@ -1,3 +1,12 @@
+## CLJOB2: preflight real y receta PG preparada — 30/10/2026
+
+[Consumidor y receta](cljob2-pg-acceptance-20261030.md): host Rust propio separado, sin activar proveedor en
+el runtime normal.36 controles reales sin DB PASS: publicación/admisión, siete
+formas de PARM rechazadas y falta de SQL configurado. Dos exit0, cierre durable y
+fixture retirado. Receta exacta12min validada offline, PENDIENTE nueva aprobación;
+no PG ni credencial nuevos. Compilación bajo512MiB, sin poda ni rebuild del core.
+Cargo estándar sigue requiriendo `.a` para C/empaquetado; rlib-only no lo califica.
+
 ## CLJOB2 Resource y G06 cerrado — 30/10/2026
 
 [Formato y consumidor parametrizado](cl-jobparm-20261030.md):177 pruebas core, Clippy privado y45
