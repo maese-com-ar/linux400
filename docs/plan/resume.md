@@ -1,3 +1,14 @@
+## CALL tipado offline sobre marco Resource real — 30/10/2026
+
+[API y controles](cl-typed-invocation-20261030.md): Invocation conserva tipos/alias y el Context
+real prepara texto sin convertir todo a cadenas ni inventar almacenamiento.
+187 tests distintos y Clippy de producción PASS en grafo privado; seis tests del
+parser y cuatro del consumidor real nuevos. INT2/4, autoridad, rechazo de salida
+capturada y cuotas del mismo Job comprobados. Pico120,3MiB bajo512MiB;693
+protegidos intactos, sin nueva PG/credencial/poda. Wire PARM y daemon normal sin
+cambios. Próximo gate: host propio sin SQL con programa puro de mensajes; diseño
+preparado, fixture/runner aún pendientes. No Cargo estándar/CI PASS.
+
 ## CLJOB2: integración Resource/PG cerrada PASS — 30/10/2026
 
 [Resultado y límites](cljob2-pg-result-20261030.md):60 controles PASS en94,707s incluido cierre,

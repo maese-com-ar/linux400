@@ -97,6 +97,18 @@ impl<S> cl::resource::JobPort for Context<'_, '_, S> {
     }
 }
 impl<S> Context<'_, '_, S> {
+    /// Prepare typed CALL text from a reviewed producer using its actual frame.
+    /// No wire dispatcher calls this helper or creates caller storage from text.
+    pub fn call_cl_invocation(&mut self, raw: &str, frame: &mut cl::CallerFrame) -> ClCallResult {
+        let invocation = match cl::Invocation::parse(raw) {
+            Ok(invocation) => invocation,
+            Err(error) => {
+                self.inner.budget.rejected = true;
+                return Err(cl::ExecuteError::Local(error));
+            }
+        };
+        self.call_cl_with(invocation.reference(), frame, invocation.arguments())
+    }
     /// Invoke an explicitly selected existing CLJOB1 body on this authenticated
     /// caller's exact facade and quota. No parameters, native/ELF fallback,
     /// Session clone, new SQL context, wire CALL or implicit transaction cleanup.

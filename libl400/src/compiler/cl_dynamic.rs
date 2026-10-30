@@ -83,6 +83,10 @@ mod expr;
 mod program;
 pub use program::Template;
 
+#[path = "cl_dynamic/invocation.rs"]
+mod invocation;
+pub use invocation::Invocation;
+
 fn name(raw: &str) -> Result<String, Fault> {
     let value = raw.strip_prefix('&').ok_or(Fault::InvalidName)?;
     if value.is_empty()
