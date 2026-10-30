@@ -2,9 +2,9 @@
 
 The caller owns the disposable SCRAM fixture, lifecycle, budgets and redaction.
 This module only uses the existing authenticated Session API.
-The classic ELF producer is now known to be rejected by bound resource CALL.
-Full CALL assertions remain an unqualified specification, not a reason to
-repeat PostgreSQL acquisition with this producer or bypass its admission gate.
+The classic ELF producer is rejected by bound resource CALL. The explicit
+integrated preflight requires a runtime qualified with CLJOB1/L400CTX(*JOB).
+Full PG/CALL assertions remain unqualified until a newly approved live window.
 """
 
 CL_SOURCE = """PGM
@@ -14,7 +14,7 @@ ENDPGM
 """
 
 
-def prepare_cl(first, check):
+def prepare_cl(first, check, *, integrated=False):
     """Publish own source on a fresh job before any data/SQL facade is parked."""
     first.call("CRTSRCPF", "FILE(QGPL/G06SRC)")
     first.call("ADDPFM", "FILE(QGPL/G06SRC)", "MBR(G06CALL)", "SRCTYPE(CLP)")
@@ -23,7 +23,8 @@ def prepare_cl(first, check):
     quoted = "'" + CL_SOURCE.replace("'", "''") + "'"
     first.call("L400SRC", "OP(WRITE)", "FILE(QGPL/G06SRC)", "MBR(G06CALL)",
                f"CONTENT({quoted})", f"REVISION({revision})")
-    first.call("CRTCLPGM", "PGM(QGPL/G06CALL)", "SRCFILE(QGPL/G06SRC)", "SRCMBR(G06CALL)")
+    options = ("L400CTX(*JOB)",) if integrated else ()
+    first.call("CRTCLPGM", "PGM(QGPL/G06CALL)", "SRCFILE(QGPL/G06SRC)", "SRCMBR(G06CALL)", *options)
     check("own CL source compiles through the authenticated service", True)
 
 

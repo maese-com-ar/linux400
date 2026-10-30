@@ -191,9 +191,24 @@ impl Toolchain {
             "RPTSRCMBR",
             "RCDSRCFILE",
             "RCDSRCMBR",
+            "L400CTX",
         ];
         if fields.keys().any(|k| !allowed.contains(&k.as_str())) {
             return Err(invalid("Unsupported compilation parameter"));
+        }
+        // Explicit Linux/400 extension; absent retains the existing native path.
+        let integrated_cl = fields.contains_key("L400CTX");
+        if integrated_cl
+            && (command != "CRTCLPGM"
+                || !fields["L400CTX"].eq_ignore_ascii_case("*JOB")
+                || fields.keys().any(|k| {
+                    !["PGM", "SRCFILE", "SRCMBR", "REPLACE", "TEXT", "L400CTX"]
+                        .contains(&k.as_str())
+                }))
+        {
+            return Err(invalid(
+                "L400CTX(*JOB) requires closed CRTCLPGM source without native options",
+            ));
         }
         crate::compiler::rpg::validate_options(command, &fields).map_err(invalid)?;
         let sql_prefix = crate::compiler::cobol_sql::options(command, &fields).map_err(invalid)?;
@@ -218,7 +233,7 @@ impl Toolchain {
         if module_output && fields.contains_key("PGM") {
             return Err(invalid("Module compilation requires MODULE, not PGM"));
         }
-        if catalog_binding || command == crate::compiler::rpg::COMMAND {
+        if catalog_binding || integrated_cl || command == crate::compiler::rpg::COMMAND {
             super::command_catalog::authorize_compiled(session, command)?;
         }
         let root = object::resolve_l400_root();
@@ -307,8 +322,13 @@ impl Toolchain {
             ),
             _ => return Err(invalid("Unsupported compiler command")),
         };
-        let tool = tool.ok_or_else(|| invalid("Requested compiler is not configured"))?;
-        trusted(tool, false)?;
+        let (attribute, compiler) = if integrated_cl {
+            (crate::compiler::cl_plan::ATTRIBUTE, "clc")
+        } else {
+            let tool = tool.ok_or_else(|| invalid("Requested compiler is not configured"))?;
+            trusted(tool, false)?;
+            (attribute, compiler)
+        };
         let format = fields
             .get("SRCFMT")
             .map(String::as_str)
@@ -421,13 +441,19 @@ impl Toolchain {
         compile_inputs.module = module_output;
         compile_inputs.module_entry = module_entry.as_deref();
         compile_inputs.modules = &modules;
-        let outcome = self.run(
-            tool,
-            extension,
-            compile_inputs,
-            peer,
-            Duration::from_secs(30),
-        );
+        let outcome = if integrated_cl {
+            crate::compiler::cl_plan::Plan::artifact(&source.content)
+                .map(|bytes| (bytes, String::new()))
+                .map_err(invalid)
+        } else {
+            self.run(
+                tool.expect("native compiler checked above"),
+                extension,
+                compile_inputs,
+                peer,
+                Duration::from_secs(30),
+            )
+        };
         let aliases: Vec<_> = std::iter::once(format!("source.{extension}"))
             .chain(includes.iter().map(|s| format!("includes/{}", s.name)))
             .collect();

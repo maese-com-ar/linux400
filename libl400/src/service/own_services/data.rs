@@ -15,8 +15,27 @@ pub(in crate::service) fn route(
     catalog: &RwLock<()>,
     guard: Option<&super::super::KernelGuard>,
 ) -> Option<io::Result<Response>> {
+    route_selected(job, session, request, catalog, guard, false)
+}
+pub(super) fn integrated(
+    job: &mut Job,
+    session: &mut Session,
+    request: &Request,
+    catalog: &RwLock<()>,
+    guard: Option<&super::super::KernelGuard>,
+) -> Option<io::Result<Response>> {
+    route_selected(job, session, request, catalog, guard, true)
+}
+fn route_selected(
+    job: &mut Job,
+    session: &mut Session,
+    request: &Request,
+    catalog: &RwLock<()>,
+    guard: Option<&super::super::KernelGuard>,
+    integrated: bool,
+) -> Option<io::Result<Response>> {
     let name = request.command.trim().to_ascii_uppercase();
-    if !(job.shared_sql || job.bound() || session.resource_job.is_some())
+    if !(integrated || job.shared_sql || job.bound() || session.resource_job.is_some())
         || !(crate::embedded_sql::commands::handles(&name) || context_command(&name))
     {
         return None;

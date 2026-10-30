@@ -281,6 +281,9 @@ impl std::fmt::Display for Escape {
     }
 }
 impl std::error::Error for Escape {}
+pub(super) fn propagated(code: String, output: String) -> io::Error {
+    io::Error::other(Escape { code, output })
+}
 
 fn returned_cpf(request: &Request) -> io::Result<String> {
     if request.version != super::PROTOCOL_VERSION || request.arguments.len() != 1 {

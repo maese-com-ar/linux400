@@ -208,6 +208,7 @@ struct DataPort {
     lose: Arc<AtomicBool>,
     corrupt: Arc<AtomicBool>,
     live: BTreeSet<String>,
+    hook: Option<Box<dyn FnMut() + Send>>,
 }
 impl data::CatalogLookup for DataPort {
     fn contains_file(&self, lib: &str, name: &str) -> data::Result<bool> {
@@ -269,6 +270,7 @@ impl data::JobSession for DataPort {
             .push(format!("command:{name}:{library}:{raw}"));
         let result = if name == "STRSQL" {
             match raw {
+                "UPDATE synthetic SET amount=amount+0.01" => Ok("finite update in caller transaction".to_string().into()),
                 "SELECT oversized FROM synthetic" => Ok(CommandOutput {
                     message: "x".repeat(crate::service::MAX_FRAME),
                     tables: vec![],
@@ -300,6 +302,7 @@ impl data::JobSession for DataPort {
             crate::data::commands::execute(&mut self.records, name, raw, library)
                 .map_err(|e| wire::Fault::local("22023", e.to_string()))
         };
+        if let Some(hook) = self.hook.as_mut() { hook(); }
         if self.lose.load(Ordering::Relaxed) {
             return Err(wire::Fault::unknown(
                 "finite lost acknowledgement; no retry",
@@ -339,10 +342,10 @@ impl data::JobSession for DataPort {
         unused()
     }
     fn enter_call(&mut self) {
-        panic!("No installed CALL")
+        self.records.log.lock().unwrap().push("enter-call".into());
     }
     fn leave_call(&mut self) {
-        panic!("No installed CALL")
+        self.records.log.lock().unwrap().push("leave-call".into());
     }
 }
 type Attached = (
@@ -364,6 +367,7 @@ fn attach(f: &mut Fixture, n: usize) -> Attached {
         lose: lose.clone(),
         corrupt: corrupt.clone(),
         live: Default::default(),
+        hook: None,
     }));
     (log, trace, lose, corrupt)
 }
@@ -407,6 +411,8 @@ fn create(job: &mut Job, f: &mut Fixture, lock: &RwLock<()>, lib: &str) {
         &format!("FILE({lib}/ORDERS) FIELDS(AMOUNT:DEC:18:2,N:CHAR:8) KEY(AMOUNT)"),
     ));
 }
+#[path = "shared_data/cl_integrated.rs"]
+mod cl_integrated;
 #[test]
 fn shared_pf_lf_records_dynamic_sql_and_native_app_keep_single_scope() {
     let mut f = Fixture::new();

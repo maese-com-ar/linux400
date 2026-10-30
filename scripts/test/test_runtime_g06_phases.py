@@ -2,7 +2,7 @@
 """The actual service rejects source publication after SQL resource binding."""
 import unittest
 
-from runtime_g06_cl_probe import exercise
+from runtime_g06_cl_probe import exercise, prepare_cl
 
 
 class ReachedDataPhase(Exception):
@@ -36,6 +36,20 @@ class FreshJob:
 
 
 class PhaseTests(unittest.TestCase):
+    def test_integrated_preflight_requests_explicit_job_context(self):
+        first = FreshJob('one')
+        original = first.call
+        compilation = []
+
+        def call(command, *arguments, **kwargs):
+            if command == 'CRTCLPGM':
+                compilation.append(arguments)
+            return original(command, *arguments, **kwargs)
+
+        first.call = call
+        prepare_cl(first, lambda *args: None, integrated=True)
+        self.assertIn('L400CTX(*JOB)', compilation[0])
+
     def test_same_fresh_job_publishes_source_before_its_first_sql(self):
         first, other = FreshJob('one'), FreshJob('two')
 

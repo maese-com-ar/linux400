@@ -97,7 +97,7 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
     if !before.is_file()
         || before.nlink() != 1
         || before.mode() & 0o6000 != 0
-        || !(64..=super::compile::MAX_PROGRAM).contains(&before.len())
+        || !(1..=super::compile::MAX_PROGRAM).contains(&before.len())
     {
         return Err(invalid(
             "Program must be bounded regular single-link non-setid file",
@@ -111,6 +111,34 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
     let attribute = file
         .get_xattr("user.l400.objattr")?
         .ok_or_else(|| invalid("Missing program attribute"))?;
+    if attribute == crate::compiler::cl_plan::ATTRIBUTE.as_bytes() {
+        let bytes = super::service_program::capture(
+            session,
+            &path,
+            "*PGM",
+            crate::compiler::cl_plan::ATTRIBUTE,
+        )?;
+        crate::compiler::cl_plan::Plan::decode(&bytes).map_err(invalid)?;
+        crate::storage::verify_toolchain_manifest(&path).map_err(invalid)?;
+        if super::filesystem::object_id(&path)?.as_bytes() != id {
+            return Err(invalid("CL job program identity changed"));
+        }
+        super::command_catalog::authorize_compiled(session, "DSPPGM")?;
+        return Ok(Response {
+            tables: vec![ResultTable {
+                columns: ["PGM", "OBJID", "CONTEXT", "ARTIFACT_SHA256"]
+                    .map(String::from)
+                    .to_vec(),
+                rows: vec![vec![
+                    Some(reference),
+                    Some(String::from_utf8(id).map_err(invalid)?),
+                    Some("CLJOB1; same caller job, closed literal commands".into()),
+                    Some(crate::spool::digest(&bytes)),
+                ]],
+            }],
+            ..Response::status("CPF0000", "Integrated CL build record; no execution")
+        });
+    }
     if attribute == super::own_services::ATTRIBUTE.as_bytes() {
         let bytes = super::service_program::capture(
             session,

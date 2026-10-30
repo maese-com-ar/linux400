@@ -1,0 +1,207 @@
+//! Closed CL interpreter on the authenticated caller's actual retained job.
+//! CLJOB1 is selected explicitly; known invalid data never falls through to ELF.
+use super::{Job, Session, data, invalid};
+use crate::service::{self, KernelGuard, Request};
+use crate::{
+    auth::L400Authority,
+    auth_granular::Operation,
+    compiler::cl_plan::{self, Host, Plan},
+};
+use std::{io, path::PathBuf, sync::RwLock};
+use xattr::FileExt;
+
+struct Selected {
+    path: PathBuf,
+    id: String,
+    bytes: Vec<u8>,
+    plan: Plan,
+}
+impl Selected {
+    fn check(
+        &self,
+        session: &Session,
+        catalog: &RwLock<()>,
+        guard: Option<&KernelGuard>,
+    ) -> io::Result<()> {
+        let _read = catalog
+            .try_read()
+            .map_err(|_| invalid("CL job catalog busy"))?;
+        if let Some(g) = guard {
+            g.check()?;
+        }
+        if crate::cancellation::requested() || service::filesystem::pending(&session.context.root)?
+        {
+            return Err(invalid(
+                "CL job cancelled or catalog pending; inspect effects before retry",
+            ));
+        }
+        super::native_identity(session)?;
+        session.writer_live()?;
+        service::command_catalog::authorize_compiled(session, "CALL")?;
+        service::batch::definitions::verify(session)?;
+        if let Some(binding) = &session.batch_binding {
+            service::batch::verify_binding(session, binding)?;
+        }
+        let shared = session
+            .writer_catalog
+            .as_ref()
+            .ok_or_else(|| invalid("CL job requires actual catalog Arc"))?;
+        if !std::ptr::eq(catalog, shared.as_ref()) {
+            return Err(invalid("CL job catalog mismatch"));
+        }
+        if service::service_program::capture(session, &self.path, "*PGM", cl_plan::ATTRIBUTE)?
+            != self.bytes
+            || service::filesystem::object_id(&self.path)? != self.id
+        {
+            return Err(invalid(
+                "CL job program changed; inspect effects before retry",
+            ));
+        }
+        crate::storage::verify_toolchain_manifest(&self.path).map_err(invalid)?;
+        service::service_program::allowed(
+            session,
+            &self.path,
+            L400Authority::Use,
+            Operation::Execute,
+        )
+    }
+}
+
+struct Caller<'a> {
+    selected: &'a Selected,
+    job: &'a mut Job,
+    session: &'a mut Session,
+    catalog: &'a RwLock<()>,
+    guard: Option<&'a KernelGuard>,
+    output: String,
+}
+impl Host for Caller<'_> {
+    type Error = io::Error;
+    fn run_sql(&mut self, sql: &str) -> io::Result<()> {
+        self.selected
+            .check(self.session, self.catalog, self.guard)?;
+        // RUNSQL in CL lowers to the existing STRSQL ingress. RUNSQL is also
+        // a private wire operation, not a compiled *CMD catalog definition.
+        service::command_catalog::authorize_compiled(self.session, "STRSQL")?;
+        let request = Request {
+            version: service::PROTOCOL_VERSION,
+            command: "STRSQL".into(),
+            arguments: vec![sql.into()],
+            structured: false,
+        };
+        let response = data::integrated(self.job, self.session, &request, self.catalog, self.guard)
+            .ok_or_else(|| {
+                invalid("CL job requires the configured shared data adapter; no legacy fallback")
+            })??;
+        if !response.succeeded() {
+            return Err(service::call::propagated(response.code, response.message));
+        }
+        Ok(())
+    }
+    fn send_message(&mut self, text: &str) -> io::Result<()> {
+        self.selected
+            .check(self.session, self.catalog, self.guard)?;
+        service::command_catalog::authorize_compiled(self.session, "SNDPGMMSG")?;
+        // Same immediate compiled CL output as l400_sndpgmmsg, not TOMSGQ or
+        // a fabricated durable message delivery. Keep the existing output cap.
+        let text: String = text
+            .chars()
+            .map(|c| {
+                if c.is_control() && !matches!(c, '\n' | '\t') {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .collect();
+        let line = format!("[L400 SNDPGMMSG] {text}\n");
+        let remaining = (128 * 1024usize).saturating_sub(self.output.len());
+        let mut n = line.len().min(remaining);
+        while !line.is_char_boundary(n) {
+            n -= 1;
+        }
+        self.output.push_str(&line[..n]);
+        Ok(())
+    }
+}
+
+pub(super) fn execute_call(
+    job: &mut Job,
+    session: &mut Session,
+    arguments: &[String],
+    catalog: &RwLock<()>,
+    guard: Option<&KernelGuard>,
+) -> Option<io::Result<String>> {
+    let selection = (|| -> io::Result<Option<Selected>> {
+        use std::os::unix::fs::OpenOptionsExt;
+        let (name, lib, values) = service::call::parameters(arguments)?;
+        let _read = catalog
+            .try_read()
+            .map_err(|_| invalid("CL selection catalog busy"))?;
+        let path = crate::context::with_context(&session.context, || {
+            crate::object::resolve_object_path(&session.context.root, &name, lib.as_deref())
+        })
+        .map_err(invalid)?;
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(&path)?;
+        if file.get_xattr(crate::object::L400_OBJATTR_ATTR)?.as_deref()
+            != Some(cl_plan::ATTRIBUTE.as_bytes())
+        {
+            return Ok(None);
+        }
+        if !values.is_empty() || super::display::requested(arguments)? {
+            return Err(invalid("CLJOB1 has no parameters or display channel"));
+        }
+        let bytes = service::service_program::capture(session, &path, "*PGM", cl_plan::ATTRIBUTE)?;
+        let id = service::filesystem::object_id(&path)?;
+        if file.get_xattr(crate::object::L400_ID_ATTR)?.as_deref() != Some(id.as_bytes()) {
+            return Err(invalid("CL job OBJID changed during selection"));
+        }
+        let plan = Plan::decode(&bytes).map_err(invalid)?;
+        Ok(Some(Selected {
+            path,
+            id,
+            bytes,
+            plan,
+        }))
+    })();
+    let selected = match selection {
+        Ok(None) => return None,
+        Err(e) => return Some(Err(e)),
+        Ok(Some(s)) => s,
+    };
+    Some((|| {
+        if job.failed {
+            return Err(invalid("Resource job closed; integrated CL not executed"));
+        }
+        selected.check(session, catalog, guard)?;
+        if session.call_depth >= 16 {
+            return Err(invalid("Maximum CALL nesting depth is 16"));
+        }
+        let seconds = service::call::elapsed_seconds(session)?;
+        session.call_depth += 1;
+        if let Some(db) = session.database.as_mut() {
+            db.enter_call();
+        }
+        let result = crate::cancellation::deadline(std::time::Duration::from_secs(seconds), || {
+            let mut caller = Caller {
+                selected: &selected,
+                job,
+                session,
+                catalog,
+                guard,
+                output: String::new(),
+            };
+            selected.plan.execute(&mut caller)?;
+            selected.check(caller.session, catalog, guard)?;
+            Ok(caller.output)
+        });
+        if let Some(db) = session.database.as_mut() {
+            db.leave_call();
+        }
+        session.call_depth -= 1;
+        result
+    })())
+}

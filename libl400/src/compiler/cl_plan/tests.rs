@@ -1,4 +1,16 @@
 use super::*;
+#[test]
+fn integrated_artifact_requires_version_and_validates_every_statement() {
+    let bytes = Plan::artifact("PGM\nSNDPGMMSG MSG('caller')\nENDPGM").unwrap();
+    assert!(bytes.starts_with(b"L400CLJOB1\n"));
+    let mut context = Context::default();
+    Plan::decode(&bytes).unwrap().execute(&mut context).unwrap();
+    assert_eq!(context.messages, ["caller"]);
+    assert!(Plan::decode(b"PGM\nENDPGM").is_err());
+    assert!(Plan::decode(b"L400CLJOB2\nPGM\nENDPGM").is_err());
+    assert!(Plan::decode(b"L400CLJOB1\nPGM\nCALL PGM(X)\nENDPGM").is_err());
+    assert!(Plan::decode(b"L400CLJOB1\n\xff").is_err());
+}
 #[derive(Default)]
 struct Context {
     sql: Vec<String>,

@@ -32,6 +32,7 @@ pub use embedding::{ReviewedEmbedding, ScopedReviews};
 mod display;
 mod sql;
 mod data;
+mod cl_job;
 pub(super) use data::route as data_route;
 pub(super) use commands::command;
 pub(super) use sql::route as sql_route;
@@ -585,6 +586,9 @@ pub(super) fn execute_call(
     guard: Option<&super::KernelGuard>,
     channel: Option<&mut dyn crate::display_transport::channel::Duplex>,
 ) -> Option<io::Result<String>> {
+    if let Some(result) = cl_job::execute_call(job, session, arguments, catalog, guard) {
+        return Some(result);
+    }
     let selected = (|| {
         let _read = catalog
             .try_read()

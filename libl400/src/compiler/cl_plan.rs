@@ -1,9 +1,11 @@
-//! Bounded CL preparation for an eventual caller-owned service executor.
+//! Bounded CL preparation and explicit CLJOB1 interpreted catalog format.
 //!
-//! This is not a catalog format, native ABI, admission token or CALL endpoint.
+//! This is not a native ABI or native admission token.
 //! Preparation validates the whole straight-line subset before any host effect.
 //! Execution borrows one host; it never opens, closes or ends a SQL context.
 use crate::cl;
+pub const ATTRIBUTE: &str = "CLJOB1";
+const MAGIC: &[u8] = b"L400CLJOB1\n";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Operation {
@@ -16,7 +18,7 @@ pub struct Plan {
     operations: Vec<Operation>,
 }
 
-/// The eventual authenticated service adapter must retain its existing job,
+/// The authenticated service adapter retains its existing job,
 /// authority checks, cancellation, SQL errors and program-message delivery.
 /// An error is returned unchanged, with no replay or transaction cleanup here.
 pub trait Host {
@@ -46,6 +48,21 @@ fn literal(token: &str, keyword: &str, maximum: usize) -> Result<String, String>
 }
 
 impl Plan {
+    /// Source is data for the closed interpreter, never native approval/ELF.
+    pub fn artifact(source: &str) -> Result<Vec<u8>, String> {
+        Self::compile(source)?;
+        let mut bytes = MAGIC.to_vec();
+        bytes.extend_from_slice(source.as_bytes());
+        Ok(bytes)
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self, String> {
+        let source = bytes
+            .strip_prefix(MAGIC)
+            .ok_or("Explicit CLJOB1 format required")?;
+        Self::compile(std::str::from_utf8(source).map_err(|_| "CLJOB1 source must be UTF-8")?)
+    }
+
     /// Initial closed subset: PGM/ENDPGM with RUNSQL SQL('literal') and
     /// SNDPGMMSG MSG('literal'). Other syntax is rejected, never skipped or
     /// handed to a shell/ELF. SQL grammar and message semantics remain the host's.

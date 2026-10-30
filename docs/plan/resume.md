@@ -1,3 +1,13 @@
+## CALL CL conectado y consumidor local PASS — 30/10/2026
+
+[Publicación, selección y Job/Session reales](cl-integrated-service-20261030.md): CRTCLPGM L400CTX(*JOB)
+produce CLJOB1 con autoridad/OBJID; CALL usa la misma fachada mediante STRSQL.
+74 Rust distintos (ocho casos nuevos incluidos),2 Python y Clippy directo del
+núcleo de producción PASS. Puerto SQL sintético, sin PG real. Rechazo legacy
+conservado; G06v2 parcial/cerrado.688 protegidos intactos, final~5,52GiB.
+No runtime nuevo/Cargo global/raíz/release/CI calificados ni poda/SCRAM nuevos.
+Mismo entorno recuperado tras desconexión; fuentes y recibos cotejados.
+
 ## Preparación CL integrada y siguiente gate Cargo — 30/10/2026
 
 [Plan CL cerrado y validado localmente](cl-integrated-preparation-20261030.md):15 Rust (11 nuevos/4 gramática),
