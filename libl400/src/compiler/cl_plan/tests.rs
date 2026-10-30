@@ -1,0 +1,182 @@
+use super::*;
+#[derive(Default)]
+struct Context {
+    sql: Vec<String>,
+    messages: Vec<String>,
+    fail_sql: bool,
+    fail_message: bool,
+    job: u64,
+    cursor: usize,
+    active: bool,
+}
+impl Host for Context {
+    type Error = (&'static str, &'static str);
+    fn run_sql(&mut self, sql: &str) -> Result<(), Self::Error> {
+        self.sql.push(sql.into());
+        if self.fail_sql {
+            Err(("22012", "original SQL failure"))
+        } else {
+            Ok(())
+        }
+    }
+    fn send_message(&mut self, text: &str) -> Result<(), Self::Error> {
+        if self.fail_message {
+            return Err(("CPF9898", "message failed"));
+        }
+        self.messages.push(text.into());
+        Ok(())
+    }
+}
+#[test]
+fn caller_context_and_literal_text_are_retained_without_implicit_transaction_end() {
+    let p = Plan::compile(
+        "PGM\nRUNSQL SQL('UPDATE t SET x=''O''''Brien&''')\nSNDPGMMSG MSG('done')\nENDPGM",
+    )
+    .unwrap();
+    let mut h = Context {
+        job: 42,
+        cursor: 2,
+        active: true,
+        ..Context::default()
+    };
+    p.execute(&mut h).unwrap();
+    assert_eq!(h.sql, ["UPDATE t SET x='O''Brien&'"]);
+    assert_eq!(h.messages, ["done"]);
+    assert_eq!((h.job, h.cursor, h.active), (42, 2, true));
+}
+#[test]
+fn original_sql_failure_stops_before_message_and_is_not_replayed() {
+    let p = Plan::compile("PGM\nRUNSQL SQL('SELECT 1/0')\nSNDPGMMSG MSG('never')\nENDPGM").unwrap();
+    let mut h = Context {
+        fail_sql: true,
+        ..Context::default()
+    };
+    assert_eq!(p.execute(&mut h), Err(("22012", "original SQL failure")));
+    assert_eq!(h.sql.len(), 1);
+    assert!(h.messages.is_empty());
+}
+#[test]
+fn message_failure_does_not_replay_or_undo_sql() {
+    let p = Plan::compile(
+        "PGM\nRUNSQL SQL('UPDATE t SET x=1')\nSNDPGMMSG MSG('done')\nRUNSQL SQL('never')\nENDPGM",
+    )
+    .unwrap();
+    let mut h = Context {
+        fail_message: true,
+        active: true,
+        ..Context::default()
+    };
+    assert_eq!(p.execute(&mut h), Err(("CPF9898", "message failed")));
+    assert_eq!(h.sql, ["UPDATE t SET x=1"]);
+    assert!(h.active);
+}
+#[test]
+fn the_entire_source_is_validated_before_host_effects() {
+    assert!(
+        Plan::compile("PGM\nRUNSQL SQL('UPDATE t SET x=1')\nCALL PGM(QGPL/OTHER)\nENDPGM").is_err()
+    );
+}
+#[test]
+fn unsupported_dynamic_control_and_transaction_commands_remain_rejected() {
+    for command in [
+        "DCL VAR(&X) TYPE(*CHAR)",
+        "RUNSQL SQL(&X)",
+        "SNDPGMMSG MSG(&X)",
+        "IF COND(1) THEN(DO)",
+        "MONMSG MSGID(CPF0000)",
+        "COMMIT",
+        "ROLLBACK",
+        "STRCMTCTL",
+        "CALL PGM(QGPL/X)",
+        "RETURN",
+        "SBMJOB CMD(DSPLIBL)",
+    ] {
+        assert!(
+            Plan::compile(&format!("PGM\n{command}\nENDPGM")).is_err(),
+            "{command}"
+        );
+    }
+}
+#[test]
+fn unsupported_parameters_and_duplicate_arguments_are_not_ignored() {
+    for command in [
+        "RUNSQL SQL('x') COMMIT(*NONE)",
+        "RUNSQL SQL('x') SQL('y')",
+        "SNDPGMMSG MSG('x') MSGTYPE(*ESCAPE)",
+        "RUNSQL 'x'",
+        "RUNSQL SQL='x'",
+        "SNDPGMMSG MSG('x') EXTRA",
+    ] {
+        assert!(
+            Plan::compile(&format!("PGM\n{command}\nENDPGM")).is_err(),
+            "{command}"
+        );
+    }
+}
+#[test]
+fn only_one_complete_character_literal_is_accepted() {
+    for value in [
+        "'', 'x'",
+        "'a' 'b'",
+        "'a' *CAT 'b'",
+        "'unclosed",
+        "\"double\"",
+        "*",
+    ] {
+        assert!(
+            Plan::compile(&format!("PGM\nRUNSQL SQL({value})\nENDPGM")).is_err(),
+            "{value}"
+        );
+    }
+}
+#[test]
+fn framing_cannot_hide_code_or_program_parameters() {
+    for source in [
+        "RUNSQL SQL('x')",
+        "PGM",
+        "ENDPGM",
+        "PGM PARM(&X)\nENDPGM",
+        "PGM\nENDPGM\nRUNSQL SQL('x')",
+        "PGM\nPGM\nENDPGM",
+        "PGM\nENDPGM\nENDPGM",
+    ] {
+        assert!(Plan::compile(source).is_err(), "{source}");
+    }
+}
+#[test]
+fn comments_case_utf8_and_quoted_comment_markers_use_shared_grammar() {
+    let p = Plan::compile("/* start */ pgm\n/* comment\ncontinued */ runsQl SQL('/*é*/')\nsndpgmmsg MSG('l''été')\nendpgm /* end */").unwrap();
+    let mut h = Context::default();
+    p.execute(&mut h).unwrap();
+    assert_eq!(h.sql, ["/*é*/"]);
+    assert_eq!(h.messages, ["l'été"]);
+}
+#[test]
+fn capacities_are_bytes_and_checked_before_execution() {
+    assert!(Plan::compile(&format!("PGM\nRUNSQL SQL('{}')\nENDPGM", "é".repeat(2501))).is_err());
+    assert!(Plan::compile(&format!("PGM\nRUNSQL SQL('{}')\nENDPGM", "x".repeat(5000))).is_ok());
+    assert!(
+        Plan::compile(&format!(
+            "PGM\n{}ENDPGM",
+            "SNDPGMMSG MSG('x')\n".repeat(129)
+        ))
+        .is_err()
+    );
+    assert!(
+        Plan::compile(&format!(
+            "PGM\n{}ENDPGM",
+            "SNDPGMMSG MSG('x')\n".repeat(128)
+        ))
+        .is_ok()
+    );
+    assert!(Plan::compile(&" ".repeat(65537)).is_err());
+    assert!(Plan::compile("PGM\n/* \0 */\nENDPGM").is_err());
+}
+#[test]
+fn empty_program_has_no_host_effects_but_empty_sql_is_rejected() {
+    let p = Plan::compile("PGM\nENDPGM").unwrap();
+    let mut h = Context::default();
+    p.execute(&mut h).unwrap();
+    assert!(h.sql.is_empty() && h.messages.is_empty());
+    assert!(Plan::compile("PGM\nRUNSQL SQL('')\nENDPGM").is_err());
+}

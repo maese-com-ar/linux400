@@ -1,3 +1,13 @@
+## Preparación CL integrada y siguiente gate Cargo — 30/10/2026
+
+[Plan CL cerrado y validado localmente](plan/cl-integrated-preparation-20261030.md):15 Rust (11 nuevos/4 gramática),
+Clippy directo estricto y5 Python PASS. RUNSQL/mensaje literales sobre host
+prestado; todavía sin publicar/seleccionar/ejecutar CALL integrado del servicio.
+Script6ea compilado; generadores no ejecutados. Cargo101 al gate anterior a
+RPG1c6619; presupuesto96MiB, pico14MB, piso5,5GiB preservado. Runtime0f4 y G06v2
+parcial/cerrado conservados, sin PG/poda adicional. Pendiente autoridad/OBJID,
+adaptador Job/Session y consumidor antes de nueva aceptación live.
+
 ## G06 v2 real parcial y restauración RPG — 30/10/2026
 
 [28 comprobaciones reales](plan/g06-v2-and-rpg-recovery-20261030.md): preflight CL,

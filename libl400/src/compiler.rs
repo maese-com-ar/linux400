@@ -2,6 +2,7 @@
 //! assigns final catalog metadata itself; temporary compiler xattrs are untrusted.
 use std::ffi::OsStr;
 pub mod cobol_sql;
+pub mod cl_plan;
 pub mod diagnostics;
 pub mod prtf;
 pub mod rpg;
