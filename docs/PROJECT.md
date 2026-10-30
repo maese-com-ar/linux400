@@ -1,3 +1,13 @@
+## Capacidad y mínimo CL dinámico: análisis sin cambiar controles — 30/10/2026
+
+[Opciones medidas y contrato mínimo](plan/cl-capacity-dynamic-options-20261030.md):59,6MB de bitcode
+identificados; sondeo sin bitcode conserva79 tests y ejecutable idéntico.
+Clippy→rlib probado sólo en fixture; candidato estimado224,8MB, pico real
+pendiente y guarda inicial5,5GiB incumplida. No build del core/daemon ni
+reducción de controles. Baseline4d2 intacto; CL dinámico necesita tokens
+tipados, frame/alias, evaluación secuencial y presupuesto del Job. Diseño/TDD
+delimitado, parámetros aún rechazados; sin PG, permisos, poda o fingerprints.
+
 ## CL consolidado: revisión de interacciones y pendientes separados — 30/10/2026
 
 [Revisión y propuesta mínima](plan/cl-consolidated-review-20261030.md):79 Rust aislados PASS, ocho nuevos,

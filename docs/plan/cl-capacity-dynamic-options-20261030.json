@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "state": "ANALYSIS_ONLY_NO_CONTROL_CHANGE_NO_FULL_CANDIDATE",
+  "existing_full_and_core_metadata_initial_guard": 5905580032,
+  "free_at_review": 5686083584,
+  "initial_guard_deficit": 219496448,
+  "light_probe": {
+    "isolated_tests_repeated": 79,
+    "new_distinct_project_tests": 0,
+    "no_bitcode_only_binary_identical_to_preserved_baseline": true,
+    "tiny_library_default_bytes": 20120,
+    "tiny_library_no_bitcode_bytes": 11740,
+    "sampled_growth_bytes": 3309568,
+    "growth_limit": 4194304,
+    "cumulative_execution_seconds": 1.1802032860287,
+    "no_existing_artifact_changed": true
+  },
+  "initial_guard_invariant": "Reducing future output bytes cannot raise current free space before build admission; no strict same-guard immediate unblock is demonstrated",
+  "no_deletion_pg_permissions_or_control_change": true,
+  "recommended_future_estimated_bytes": 224807702,
+  "full_candidate_built": false,
+  "daemon_commit": "4d2e18e1c41fe5c924f48dd282bd7086cae013c0",
+  "isolated_source_distinct_tests": 79
+}
