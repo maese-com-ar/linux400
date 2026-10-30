@@ -21,6 +21,29 @@ impl<S> Context<'_, '_, S> {
         &mut self,
         request: &crate::service::Request,
     ) -> crate::service::Response {
+        self.respond_cl_wire_pinned(request, None)
+    }
+    pub(super) fn call_cl_wire_pinned(
+        &mut self,
+        request: &crate::service::Request,
+        selection: Option<crate::service::own_services::cl_job::Selected>,
+    ) -> ClCallResult {
+        let result = (|| {
+            let call = crate::service::own_services::cl_job::wire::prepare(request)
+                .map_err(cl::ExecuteError::Local)?;
+            let mut frame = self.cl_frame().map_err(resource_error)?;
+            self.call_cl_with_selection(call.reference(), &mut frame, call.arguments(), selection)
+        })();
+        if result.is_err() {
+            self.inner.budget.rejected = true;
+        }
+        result
+    }
+    pub(in crate::service) fn respond_cl_wire_pinned(
+        &mut self,
+        request: &crate::service::Request,
+        selection: Option<crate::service::own_services::cl_job::Selected>,
+    ) -> crate::service::Response {
         let mut completed_session = None;
         let result = (|| {
             let authority = self
@@ -34,7 +57,7 @@ impl<S> Context<'_, '_, S> {
             self.cl_frame()
                 .map_err(|e| std::io::Error::other(format!("{e:?}")))?;
             crate::cancellation::deadline(std::time::Duration::from_secs(before.seconds), || {
-                let value = self.call_cl_wire_candidate(request);
+                let value = self.call_cl_wire_pinned(request, selection);
                 // Deadline remains bound through final acceptance. Rechecking even
                 // failures preserves the no-retry/uncertain-effects boundary.
                 let after = authority.boundary()?;

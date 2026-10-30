@@ -27,6 +27,7 @@ struct Managers {
     shutdown: Arc<AtomicBool>,
     own_services: Option<Arc<activation::binder::imports::resources::host::admission::Provisioner>>,
     own_embedding: Option<Arc<own_services::ReviewedEmbedding>>,
+    candidate_cl_ingress: Option<String>,
 }
 mod batch;
 pub(crate) use batch::definitions::cohort::capture as capture_cohort_catalog;
@@ -504,6 +505,7 @@ pub struct Service {
     toolchain: Option<Arc<compile::Toolchain>>,
     own_services: Option<Arc<activation::binder::imports::resources::host::admission::Provisioner>>,
     own_embedding: Option<Arc<own_services::ReviewedEmbedding>>,
+    candidate_cl_ingress: Option<String>,
 }
 
 impl Service {
@@ -577,6 +579,7 @@ impl Service {
             toolchain: None,
             own_services: None,
             own_embedding: None,
+            candidate_cl_ingress: None,
         })
     }
 
@@ -623,6 +626,30 @@ impl Service {
             .ok_or_else(|| invalid("Configure own reviews before sharing service"))?;
         batch.own_services = Some(provider.clone());
         self.own_services = Some(provider);
+        Ok(self)
+    }
+
+    /// Trusted host opt-in for candidate qualification only. No file/client input
+    /// creates review or admission; normal runtime builders never call this.
+    pub fn with_candidate_cl_ingress(mut self, anchor: &str) -> io::Result<Self> {
+        if self.own_services.is_none()
+            || self.own_embedding.is_some()
+            || self.candidate_cl_ingress.is_some()
+        {
+            return Err(invalid(
+                "Configure one explicit reviewed provider before CL ingress",
+            ));
+        }
+        let (lib, name) = anchor
+            .split_once('/')
+            .ok_or_else(|| invalid("Explicit CL context anchor required"))?;
+        for part in [lib, name] {
+            crate::object::validate_object_name(part).map_err(invalid)?;
+            if part != part.to_ascii_uppercase() {
+                return Err(invalid("Canonical CL context anchor required"));
+            }
+        }
+        self.candidate_cl_ingress = Some(anchor.into());
         Ok(self)
     }
 
@@ -702,6 +729,7 @@ impl Service {
                         shutdown: cancellation.clone(),
                         own_services: self.own_services.clone(),
                         own_embedding: self.own_embedding.clone(),
+                        candidate_cl_ingress: self.candidate_cl_ingress.clone(),
                     };
                     let catalog_lock = catalog_lock.clone();
                     let active = active.clone();
@@ -812,6 +840,7 @@ fn reap_connections(
 struct Session {
     own_services: Option<Arc<activation::binder::imports::resources::host::admission::Provisioner>>,
     own_embedding: Option<Arc<own_services::ReviewedEmbedding>>,
+    candidate_cl_ingress: Option<String>,
     resource_job: Option<Arc<activation::binder::imports::resources::host::lifecycle::JobMark>>,
     job_id: String,
     context: crate::context::ExecutionContext,
@@ -847,6 +876,7 @@ impl Session {
         Ok(Self {
             own_services: None,
             own_embedding: None,
+            candidate_cl_ingress: None,
             job_id: self.job_id.clone(),
             context: self.context.clone(),
             directory: self.directory.clone(),
@@ -924,6 +954,7 @@ impl Session {
         let mut session = Self {
             own_services: None,
             own_embedding: None,
+            candidate_cl_ingress: None,
             job_id,
             context,
             directory,
@@ -1559,6 +1590,7 @@ fn serve_connection(
     session.toolchain = toolchain;
     session.own_services = managers.own_services;
     session.own_embedding = managers.own_embedding;
+    session.candidate_cl_ingress = managers.candidate_cl_ingress;
     session.kernel_guard = kernel_guard.clone();
     session.batch = Some(managers.batch);
     session.messages = Some(managers.messages);
@@ -1600,7 +1632,7 @@ fn serve_connection(
                     "Service is stopping",
                 ));
             }
-            let response = execute_request_with_resources(
+            let mut response = execute_request_with_resources(
                 &mut session,
                 request,
                 &catalog_lock,
@@ -1613,7 +1645,18 @@ fn serve_connection(
                     "Display channel ended; command framing not resumed",
                 ));
             }
-            write_frame(&mut stream, &response)?;
+            let delivery_deadline = resource_job.take_cl_delivery_deadline();
+            resource_job.verify_cl_delivery(
+                &mut session,
+                &catalog_lock,
+                kernel_guard.as_ref(),
+                &mut response,
+            );
+            own_services::cl_job::write_candidate_response(
+                &mut stream,
+                &response,
+                delivery_deadline,
+            )?;
         }
     })();
     let teardown = resource_job.finish();
@@ -2024,6 +2067,15 @@ fn execute_request_inner(
         };
     }
     if request.command.trim().eq_ignore_ascii_case("CALL") {
+        if let Some(response) = own_services::cl_job::candidate(
+            resources,
+            session,
+            &request,
+            catalog_lock,
+            kernel_guard,
+        ) {
+            return response;
+        }
         let result = own_services::execute_call(
             resources,
             session,

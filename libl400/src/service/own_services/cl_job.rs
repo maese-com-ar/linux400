@@ -10,14 +10,20 @@ use crate::{
 use std::{io, path::PathBuf, sync::RwLock};
 use xattr::FileExt;
 
+#[derive(Clone)]
 pub(in crate::service) struct Selected {
     path: PathBuf,
+    logical_reference: Option<String>,
     id: String,
     bytes: Vec<u8>,
     attribute: &'static str,
     plan: Option<Plan>,
 }
 impl Selected {
+    pub(in crate::service) fn matches_reference(&self, reference: &str) -> bool {
+        self.logical_reference.as_deref() == Some(reference)
+    }
+
     pub(in crate::service) fn template(&self) -> io::Result<crate::compiler::cl_dynamic::Template> {
         if self.attribute == crate::compiler::cl_dynamic::artifact::ATTRIBUTE {
             return crate::compiler::cl_dynamic::artifact::decode(&self.bytes)
@@ -157,6 +163,12 @@ fn select_inner(
         None
     };
     Ok(Some(Selected {
+        logical_reference: if name.contains('/') {
+            Some(name.to_ascii_uppercase())
+        } else {
+            lib.as_ref()
+                .map(|lib| format!("{lib}/{name}").to_ascii_uppercase())
+        },
         path,
         id,
         bytes,
@@ -273,3 +285,6 @@ pub(in crate::service) fn check_caller(
     }
     Ok(())
 }
+
+mod ingress;
+pub(in crate::service) use ingress::{Delivery, candidate, write_candidate_response};

@@ -101,21 +101,7 @@ impl<S> Context<'_, '_, S> {
     /// The normal wire dispatcher does not call it. Constants use a private frame
     /// minted by this actual Context; no client variable storage or copyout exists.
     pub fn call_cl_wire_candidate(&mut self, request: &crate::service::Request) -> ClCallResult {
-        let call = match crate::service::own_services::cl_job::wire::prepare(request) {
-            Ok(call) => call,
-            Err(error) => {
-                self.inner.budget.rejected = true;
-                return Err(cl::ExecuteError::Local(error));
-            }
-        };
-        let mut frame = match self.cl_frame() {
-            Ok(frame) => frame,
-            Err(error) => {
-                self.inner.budget.rejected = true;
-                return Err(resource_error(error));
-            }
-        };
-        self.call_cl_with(call.reference(), &mut frame, call.arguments())
+        self.call_cl_wire_pinned(request, None)
     }
 
     /// Prepare typed CALL text from a reviewed producer using its actual frame.
@@ -146,6 +132,15 @@ impl<S> Context<'_, '_, S> {
         frame: &mut cl::CallerFrame,
         arguments: &[cl::Argument],
     ) -> ClCallResult {
+        self.call_cl_with_selection(reference, frame, arguments, None)
+    }
+    fn call_cl_with_selection(
+        &mut self,
+        reference: &str,
+        frame: &mut cl::CallerFrame,
+        arguments: &[cl::Argument],
+        selection: Option<crate::service::own_services::cl_job::Selected>,
+    ) -> ClCallResult {
         let result = (|| {
             let access = self
                 .inner
@@ -158,7 +153,20 @@ impl<S> Context<'_, '_, S> {
                     "Authenticated CL authority loan absent",
                 ))
                 .map_err(|e| resource_error(e.into()))?;
-            let selected = authority.select(reference).map_err(authority_error)?;
+            let selected = match selection {
+                Some(selected) => {
+                    if !selected.matches_reference(reference) {
+                        return Err(authority_error(std::io::Error::other(
+                            "CL selected target differs",
+                        )));
+                    }
+                    authority
+                        .check(&selected, "CALL")
+                        .map_err(authority_error)?;
+                    selected
+                }
+                None => authority.select(reference).map_err(authority_error)?,
+            };
             let template = selected.template().map_err(authority_error)?;
             let sql_allowed = self.inner.graph.nodes[self.inner.node]
                 .service

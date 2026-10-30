@@ -1,0 +1,363 @@
+//! Direct request body and final delivery on the actual retained authenticated Job.
+use super::*;
+use crate::service;
+fn prepared_direct(export: &str) -> (Fixture, own_services::Job, Arc<RwLock<()>>) {
+    prepared_limits(
+        export,
+        Limits {
+            work: 2048,
+            calls: 64,
+            depth: 8,
+        },
+    )
+}
+fn prepared_limits(export: &str, limits: Limits) -> (Fixture, own_services::Job, Arc<RwLock<()>>) {
+    let (mut f, job, lock, _) = setup(SOURCE, false);
+    // Canonical unit catalog construction; the socket fixture separately uses
+    // public SRVPKG publication and its actual published IDs.
+    let mut program = own_services::Program::from_service(
+        "APP/PURE".into(),
+        "pure-cl-id".into(),
+        &pure_registry(false).artifact().unwrap(),
+        export,
+    )
+    .unwrap();
+    program.work = limits.work;
+    program.calls = limits.calls;
+    program.depth = limits.depth;
+    let path = object::create_object_with_metadata(
+        &f.root.path().join("APP"),
+        "CLANCHOR",
+        "*PGM",
+        Some(own_services::ATTRIBUTE),
+        None,
+    )
+    .unwrap();
+    fs::write(&path, program.bytes().unwrap()).unwrap();
+    object::catalog_object(&path, "*PGM", Some(own_services::ATTRIBUTE), None).unwrap();
+    f.rights("APP/CLANCHOR", L400Authority::All);
+    f.session_mut(0).candidate_cl_ingress = Some("APP/CLANCHOR".into());
+    (f, job, lock)
+}
+fn call(
+    job: &mut own_services::Job,
+    f: &mut Fixture,
+    lock: &Arc<RwLock<()>>,
+    raw: &str,
+) -> service::Response {
+    issue(job, f, lock, "CALL", raw)
+}
+fn exclude(f: &Fixture, spec: &str) {
+    let path = f.root.path().join(spec);
+    let (uid, _) = crate::identity::named_account("DAEMON").unwrap().unwrap();
+    xattr::set(&path, object::L400_OWNER_ATTR, b"DAEMON").unwrap();
+    xattr::set(
+        &path,
+        object::L400_OWNER_UID_ATTR,
+        uid.to_string().as_bytes(),
+    )
+    .unwrap();
+    f.rights(spec, L400Authority::Exclude);
+}
+#[test]
+fn direct_ingress_runs_actual_cl_without_entering_a_producer_and_retains_job() {
+    observed();
+    responses();
+    let (mut f, mut job, lock) = prepared_direct("CL_REQUEST");
+    let caller = f.session(0).job_id.clone();
+    for _ in 0..2 {
+        let mut response = call(
+            &mut job,
+            &mut f,
+            &lock,
+            "PGM(APP/CLJOB) PARM((3 (*INT 4)) (4 (*INT 4)))",
+        );
+        assert!(response.succeeded(), "{}", response.message);
+        assert!(response.message.contains("pure") && response.tables.is_empty());
+        assert_eq!(response.session.as_ref().unwrap().job_id, caller);
+        job.verify_cl_delivery(f.session_mut(0), &lock, None, &mut response);
+        assert!(response.succeeded(), "{}", response.message);
+        assert!(f.session(0).resource_job.is_some() && f.session(0).database.is_none());
+    }
+    assert!(
+        observed().is_empty() && responses().is_empty(),
+        "No producer entry is permitted"
+    );
+    assert!(job.finish().unwrap().teardown.succeeded());
+}
+#[test]
+fn direct_ingress_default_is_closed_and_unmarked_exports_cannot_be_contexts() {
+    for enabled in [false, true] {
+        observed();
+        responses();
+        let (mut f, mut job, lock) = prepared_direct("RUN");
+        if !enabled {
+            f.session_mut(0).candidate_cl_ingress = None;
+        }
+        let response = call(
+            &mut job,
+            &mut f,
+            &lock,
+            "PGM(APP/CLJOB) PARM((3 (*INT 4)) (4 (*INT 4)))",
+        );
+        assert!(!response.succeeded());
+        assert!(response.tables.is_empty());
+        assert!(observed().is_empty() && responses().is_empty());
+        job.finish();
+    }
+}
+#[test]
+fn direct_ingress_rejects_aliases_and_does_not_gain_sql_or_legacy_handoff() {
+    let (mut f, mut job, lock) = prepared_direct("CL_REQUEST");
+    let response = call(&mut job, &mut f, &lock, "PGM(APP/CLJOB) PARM(&X &X)");
+    assert!(!response.succeeded() && response.tables.is_empty());
+    let response = call(
+        &mut job,
+        &mut f,
+        &lock,
+        "PGM(APP/CLJOB) PARM((3 (*INT 4)) (4 (*INT 4)))",
+    );
+    assert!(response.succeeded(), "{}", response.message);
+    assert!(!issue(&mut job, &mut f, &lock, "STRSQL", "SELECT 1").succeeded());
+    assert!(f.session(0).database.is_none());
+    assert!(job.finish().unwrap().teardown.succeeded());
+}
+#[test]
+fn direct_delivery_rechecks_actual_target_anchor_and_cancellation_before_handoff() {
+    for variant in 0..4 {
+        let (mut f, mut job, lock) = prepared_direct("CL_REQUEST");
+        let mut response = call(
+            &mut job,
+            &mut f,
+            &lock,
+            "PGM(APP/CLJOB) PARM((3 (*INT 4)) (4 (*INT 4)))",
+        );
+        assert!(response.succeeded(), "{}", response.message);
+        if variant == 0 {
+            exclude(&f, "APP/CLJOB");
+        }
+        if variant == 1 {
+            exclude(&f, "APP/CLANCHOR");
+        }
+        if variant == 3 {
+            f.session(0)
+                .own_services
+                .clone()
+                .unwrap()
+                .revoke(f.session(0), "APP/PURE", &lock)
+                .unwrap();
+        }
+        crate::cancellation::scope(
+            Arc::new(std::sync::atomic::AtomicBool::new(variant == 2)),
+            || {
+                job.verify_cl_delivery(f.session_mut(0), &lock, None, &mut response);
+            },
+        );
+        assert!(!response.succeeded() && !response.message.contains("[L400 SNDPGMMSG] pure"));
+        assert!(response.tables.is_empty() && response.session.is_none());
+        assert!(job.finish().unwrap().teardown.succeeded());
+    }
+}
+#[test]
+fn direct_during_execution_revocation_and_cancellation_do_not_release_buffered_output() {
+    use crate::service::activation::binder::imports::resources::host::lifecycle::Registration;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    for revoke in [false, true] {
+        observed();
+        responses();
+        let (mut f, _job, lock, _) = setup(
+            "PGM PARM(&A &B)\nDCL VAR(&A) TYPE(*INT)\nDCL VAR(&B) TYPE(*INT)\nDOWHILE COND(&A GT 0)\nSNDPGMMSG MSG('buffered')\nCHGVAR VAR(&A) VALUE(&A - 1)\nENDDO\nENDPGM",
+            false,
+        );
+        let armed = Arc::new(AtomicBool::new(false));
+        let calls = Arc::new(AtomicUsize::new(0));
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let path = f.root.path().join("APP/CLJOB");
+        let profile = f.session(0).context.identity.profile.clone();
+        let (uid, _) = crate::identity::named_account("DAEMON").unwrap().unwrap();
+        let guard = {
+            let armed = armed.clone();
+            let calls = calls.clone();
+            let cancelled = cancelled.clone();
+            Arc::new(move || {
+                if armed.load(Ordering::Acquire) && calls.fetch_add(1, Ordering::AcqRel) == 39 {
+                    if revoke {
+                        xattr::set(&path, object::L400_OWNER_ATTR, b"DAEMON").unwrap();
+                        xattr::set(
+                            &path,
+                            object::L400_OWNER_UID_ATTR,
+                            uid.to_string().as_bytes(),
+                        )
+                        .unwrap();
+                        crate::auth::set_object_authorities(
+                            &path,
+                            &[
+                                (profile.clone(), L400Authority::Exclude),
+                                ("*PUBLIC".into(), L400Authority::Exclude),
+                            ]
+                            .into(),
+                        )
+                        .unwrap();
+                    } else {
+                        cancelled.store(true, Ordering::Release);
+                    }
+                }
+                Ok(())
+            })
+        };
+        let registration =
+            Registration::rust("APP/PURE".into(), "pure-cl-id".into(), pure_registry(false))
+                .unwrap();
+        let mut running = f
+            .session_mut(0)
+            .start_resource_host_guarded(vec![registration], lock.clone(), Some(guard))
+            .unwrap_or_else(|e| panic!("{}", e.error));
+        let selected = crate::service::own_services::cl_job::Authorization::select(
+            &crate::service::own_services::cl_job::Borrowed::new(f.session(0), &lock),
+            "APP/CLJOB",
+        )
+        .unwrap();
+        let request = wire_request("PGM(APP/CLJOB) PARM((3 (*INT 4)) (4 (*INT 4)))");
+        let result = crate::cancellation::job_scope(cancelled, || {
+            running.enter(f.session_mut(0), |view| {
+                armed.store(true, Ordering::Release);
+                view.respond_cl_request(
+                    0,
+                    "CL_REQUEST",
+                    Limits {
+                        work: 2048,
+                        calls: 64,
+                        depth: 8,
+                    },
+                    &request,
+                    selected,
+                )
+            })
+        });
+        assert!(
+            calls.load(Ordering::Acquire) >= 40,
+            "Execution checkpoint trigger did not fire"
+        );
+        let response = result.unwrap();
+        assert!(!response.succeeded(), "{}", response.message);
+        assert!(
+            !response.message.contains("[L400 SNDPGMMSG] buffered") && response.tables.is_empty()
+        );
+        assert!(observed().is_empty() && responses().is_empty());
+        assert!(running.complete(Ok(())).teardown.succeeded());
+    }
+}
+
+#[test]
+fn direct_delivery_keeps_the_original_deadline_after_execution_scope_ends() {
+    let (mut f, mut job, lock) = prepared_direct("CL_REQUEST");
+    let mut response = crate::cancellation::deadline(std::time::Duration::from_secs(2), || {
+        call(
+            &mut job,
+            &mut f,
+            &lock,
+            "PGM(APP/CLJOB) PARM((3 (*INT 4)) (4 (*INT 4)))",
+        )
+    });
+    assert!(response.succeeded(), "{}", response.message);
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    assert!(!crate::cancellation::requested());
+    job.verify_cl_delivery(f.session_mut(0), &lock, None, &mut response);
+    assert!(!response.succeeded() && response.message.contains("deadline"));
+    assert!(response.tables.is_empty() && response.session.is_none());
+    assert!(job.finish().unwrap().teardown.succeeded());
+}
+#[test]
+fn direct_socket_write_is_bounded_restores_old_timeout_and_never_retries_partial_frames() {
+    use std::time::{Duration, Instant};
+    let (mut writer, _reader) = std::os::unix::net::UnixStream::pair().unwrap();
+    let response = service::Response::status("CPF0000", "x".repeat(512 * 1024));
+    writer
+        .set_write_timeout(Some(Duration::from_millis(5)))
+        .unwrap();
+    let old = writer.write_timeout().unwrap();
+    assert!(
+        own_services::cl_job::write_candidate_response(
+            &mut writer,
+            &response,
+            Some(Instant::now() + Duration::from_millis(200))
+        )
+        .is_err()
+    );
+    assert_eq!(writer.write_timeout().unwrap(), old);
+    assert!(
+        own_services::cl_job::write_candidate_response(
+            &mut writer,
+            &response,
+            Some(Instant::now() - Duration::from_secs(1))
+        )
+        .is_err()
+    );
+    assert_eq!(writer.write_timeout().unwrap(), old);
+}
+
+#[test]
+fn direct_ingress_consumes_the_anchors_actual_root_and_local_quotas() {
+    for limits in [
+        Limits {
+            work: 1,
+            calls: 64,
+            depth: 8,
+        },
+        Limits {
+            work: 2048,
+            calls: 1,
+            depth: 8,
+        },
+        Limits {
+            work: 2048,
+            calls: 64,
+            depth: 1,
+        },
+    ] {
+        observed();
+        responses();
+        let (mut f, mut job, lock) = prepared_limits("CL_REQUEST", limits);
+        let reply = call(
+            &mut job,
+            &mut f,
+            &lock,
+            "PGM(APP/CLJOB) PARM((3 (*INT 4)) (4 (*INT 4)))",
+        );
+        assert!(!reply.succeeded(), "{}", reply.message);
+        assert!(reply.tables.is_empty() && !reply.message.contains("[L400 SNDPGMMSG] pure"));
+        assert!(observed().is_empty() && responses().is_empty());
+        assert!(
+            job.take_cl_delivery_deadline().is_some(),
+            "An error must retain its transport deadline"
+        );
+        assert!(
+            job.take_cl_delivery_deadline().is_none(),
+            "A deadline is consumed once per response"
+        );
+        assert!(job.finish().unwrap().teardown.succeeded());
+    }
+}
+
+#[test]
+fn direct_ingress_pins_the_resolved_qtemp_target_without_reconstructing_its_physical_path() {
+    let (mut f, mut job, lock) = prepared_direct("CL_REQUEST");
+    let created = issue(
+        &mut job,
+        &mut f,
+        &lock,
+        "CRTCLPGM",
+        "PGM(QTEMP/TEMPCL) SRCFILE(APP/CLSOURCE) SRCMBR(MAIN) L400CTX(*JOBPARM)",
+    );
+    assert!(created.succeeded(), "{}", created.message);
+    let mut reply = call(
+        &mut job,
+        &mut f,
+        &lock,
+        "PGM(QTEMP/TEMPCL) PARM((3 (*INT 4)) (4 (*INT 4)))",
+    );
+    assert!(reply.succeeded(), "{}", reply.message);
+    job.verify_cl_delivery(f.session_mut(0), &lock, None, &mut reply);
+    assert!(reply.succeeded(), "{}", reply.message);
+    assert!(job.finish().unwrap().teardown.succeeded());
+}

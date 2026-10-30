@@ -10,6 +10,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub(crate) struct JobMark {
     terminal: AtomicBool,
 }
+struct InvocationUnwind<'a>(&'a AtomicBool, bool);
+impl Drop for InvocationUnwind<'_> {
+    fn drop(&mut self) {
+        if !self.1 {
+            self.0.store(true, Ordering::Release);
+        }
+    }
+}
 enum Code {
     Rust,
     LinkedContext2,
@@ -350,6 +358,72 @@ impl JobView<'_> {
     ) -> Result<R, Error> {
         self.with_sql(|sql| body(&mut crate::rpg_records::CallerRecords::new(sql)))
     }
+    pub(in crate::service) fn respond_cl_request(
+        &mut self,
+        index: usize,
+        export: &str,
+        limits: Limits,
+        request: &crate::service::Request,
+        selected: crate::service::own_services::cl_job::Selected,
+    ) -> Result<crate::service::Response, Error> {
+        self.context.verify(self.session)?;
+        if self.context.sql.is_some() || self.session.database.is_some() {
+            return Err(Error::Invalid("Direct candidate CL has no SQL port"));
+        }
+        let root = self
+            .context
+            .host
+            .roots
+            .get(index)
+            .ok_or(Error::Invalid("Unknown admitted CL root"))?;
+        let authorization = crate::service::own_services::cl_job::Borrowed::new(
+            self.session,
+            &self.context.host.catalog,
+        );
+        let mut unwind = InvocationUnwind(&self.context.mark.terminal, false);
+        let result = self.context.host.respond_cl_request_for(
+            &self.context.owner,
+            &self.context.job,
+            super::cl_only::DirectCall {
+                root,
+                export,
+                limits,
+                request,
+                selected,
+            },
+            &authorization,
+        );
+        unwind.1 = true;
+        result
+    }
+    pub(in crate::service) fn verify_cl_delivery(
+        &mut self,
+        pin: &super::super::super::Import,
+    ) -> Result<(), Error> {
+        self.context.verify(self.session)?;
+        if let Some(guard) = &self.context.host.binder.admission_guard {
+            guard()?;
+        }
+        let root = self
+            .context
+            .host
+            .roots
+            .iter()
+            .find(|r| {
+                r.reference() == pin.service
+                    && r.object_id() == pin.object_id
+                    && r.digest() == pin.artifact_sha256
+                    && r.descriptor.exports.contains(&pin.export)
+            })
+            .ok_or(Error::VersionChanged)?;
+        Graph::<mixed::State>::preflight(
+            &self.context.host.binder,
+            &self.context.owner,
+            &self.context.host.catalog,
+            &root.pin,
+            &root.descriptor,
+        )
+    }
     pub(in crate::service) fn invoke<'a>(
         &'a mut self,
         index: usize,
@@ -376,15 +450,7 @@ impl JobView<'_> {
             }
             let authorization =
                 crate::service::own_services::cl_job::Borrowed::new(self.session, &host.catalog);
-            struct Unwind<'a>(&'a AtomicBool, bool);
-            impl Drop for Unwind<'_> {
-                fn drop(&mut self) {
-                    if !self.1 {
-                        self.0.store(true, Ordering::Release);
-                    }
-                }
-            }
-            let mut unwind = Unwind(&self.context.mark.terminal, false);
+            let mut unwind = InvocationUnwind(&self.context.mark.terminal, false);
             let result = host.invoke_cl_only_for(
                 owner,
                 residence,

@@ -226,3 +226,8 @@ mod tests {
         assert!(!requested());
     }
 }
+
+/// Internal delivery guard borrows the existing effective deadline; never client-set.
+pub(crate) fn bound_deadline() -> Option<std::time::Instant> {
+    DEADLINE.with(std::cell::Cell::get)
+}

@@ -136,7 +136,21 @@ fn registry() -> Result<Registry<mixed::State>, Error> {
         context: resources::CONTEXT.into(),
     };
     mixed::rust_registry(
-        resources::descriptor("CLCSRV".into(), "own-cl-only-probe-v1".into(), vec![export]),
+        resources::descriptor(
+            "CLCSRV".into(),
+            "own-cl-only-probe-v1".into(),
+            vec![
+                export,
+                Export {
+                    name: "CL_REQUEST".into(),
+                    native_symbol: "own_cl_request_context_v1".into(),
+                    semantic_version: 1,
+                    parameters: vec![],
+                    result: None,
+                    context: resources::CONTEXT.into(),
+                },
+            ],
+        ),
         resources::profile(vec![]),
         resources::Requirements {
             cl: true,
@@ -220,6 +234,8 @@ enum Action {
         #[arg(long)]
         service_id: Option<String>,
         #[arg(long)]
+        candidate_ingress: bool,
+        #[arg(long)]
         toolchain_config: PathBuf,
     },
 }
@@ -236,6 +252,7 @@ fn main() -> io::Result<()> {
             root,
             socket,
             service_id,
+            candidate_ingress,
             toolchain_config,
         } => {
             let mut service =
@@ -246,6 +263,9 @@ fn main() -> io::Result<()> {
                 service = service.with_reviewed_own_services(
                     ReviewedServices::new(vec![candidate]).map_err(invalid)?,
                 )?;
+            }
+            if candidate_ingress {
+                service = service.with_candidate_cl_ingress("QGPL/CLDIRECT")?;
             }
             println!(
                 "Linux/400 CLJOB2 fixture runtime ready: {}",

@@ -105,7 +105,7 @@ def main():
     config.write_text(json.dumps({'library_directory': str(args.library_dir.absolute())}))
     config.chmod(0o600)
 
-    def start(label, service_id=None, candidate=False):
+    def start(label, service_id=None, candidate=False, direct=False):
         nonlocal child, session
         if stop.is_set():
             raise RuntimeError(guard_reason)
@@ -113,6 +113,8 @@ def main():
             command = [str(args.fixture_host), 'serve'] if candidate or service_id is not None else [str(args.runtime)]
             if service_id is not None:
                 command += ['--service-id', service_id]
+            if direct:
+                command += ['--candidate-ingress']
             child = subprocess.Popen(command + ['--root', str(root), '--socket', str(socket),
                                       '--toolchain-config', str(config)], env=env,
                                      stdout=log, stderr=log, start_new_session=True)
@@ -183,10 +185,20 @@ def main():
         check('construction refusal preserves catalog identity and grants', snapshot(root / 'QGPL/CLCPKG'), package)
         start('candidate-publication', candidate=True)
         service_id = publish(session, check, metadata)
+        session.call('L400BNDSRV', 'SRVPGM(QGPL/CLCSRV)', f"CONTRACT({metadata['contract']})", 'ACTION(*PGM)', 'PGM(QGPL/CLDIRECT)', 'EXPORT(CL_REQUEST)')
+        check('explicit context-only anchor is cataloged without native admission', True)
+        from runtime_g06_cljob2_probe import WIRE_VECTORS
+        closed_target = snapshot(root / 'QGPL/CLT4')
+        for i, arguments in enumerate(WIRE_VECTORS):
+            failed = session.call('CALL', 'PGM(QGPL/CLT4)', *arguments, succeeds=False)
+            expected = 'CALL DSPMODE supports *NONE/*CHANNEL' if i == 6 else 'Resource caller frame'
+            check(f'new core default wire gate{i} remains closed without opt-in', expected in failed['message'])
+            check(f'new core default wire gate{i} preserves program identity/grants', snapshot(root / 'QGPL/CLT4'), closed_target)
+            check(f'new core default wire gate{i} retains exact authenticated Job', failed['session']['job_id'], session.info['job_id'])
         report['actual_service_id'] = service_id
         report['contract'] = metadata['contract']
         stop_runtime()
-        start('candidate-reviewed', service_id)
+        start('candidate-reviewed', service_id, direct=True)
         before_admit = peer()
         before_admit.call('CALL', 'PGM(QGPL/CLCCALL)', 'PARM(0 3)', succeeds=False)
         close_peer(before_admit)
@@ -200,6 +212,28 @@ def main():
             if not values:
                 raise AssertionError('No actual Resource entry observation')
             return values[-1]
+        direct_replies = []
+        for name, width in [('CLT4', 4), ('CLT2', 2)]:
+            reply = session.call('CALL', f'PGM(QGPL/{name})', f'PARM((3 (*INT {width})) (3 (*INT {width})))')
+            check(f'direct INT{width} uses exact authenticated Job', reply['session']['job_id'], session.info['job_id'])
+            check(f'direct INT{width} returns message result without native copyout', reply['message'].count('CLOOP'), 3)
+            check(f'direct INT{width} has no constant copyout tables', not reply.get('tables'))
+            direct_replies.append(reply)
+        check('direct ingress never enters the native producer', len(observations()), 0)
+        alias_peer = peer()
+        rejected = alias_peer.call('CALL', 'PGM(QGPL/CLT4)', 'PARM(&N &N)', succeeds=False)
+        check('direct client aliases reject before creating variable storage', 'ForeignScope' in rejected['message'])
+        rejected = alias_peer.call('CALL', 'PGM(QGPL/CLT2)', 'PARM((3 (*INT 4)) (3 (*INT 4)))', succeeds=False)
+        check('direct width mismatch has no accepted tables', not rejected.get('tables'))
+        recovered = alias_peer.call('CALL', 'PGM(QGPL/CLT4)', 'PARM((0 (*INT 4)) (0 (*INT 4)))')
+        check('rejected invocation preserves the same retained Job without replay', recovered['session']['job_id'], alias_peer.info['job_id'])
+        close_peer(alias_peer)
+        quota_peer = peer()
+        rejected = quota_peer.call('CALL', 'PGM(QGPL/CLTLIMIT)', 'PARM((3 (*INT 4)) (3 (*INT 4)))', succeeds=False)
+        check('direct infinite control is bounded without output acceptance', not rejected.get('tables') and 'Capacity' in rejected['message'])
+        close_peer(quota_peer)
+        check('all direct variants still skip the native entry', len(observations()), 0)
+        report['direct_ingress_replies'] = direct_replies
         for mode, count, after in [(0, 3, 1), (1, 3, 3), (6, 3, 1), (7, 3, 3), (0, 0, 1), (12, 3, 3), (13, 3, 3)]:
             native(session, check, mode, count, after, latest)
         for mode, fault, after in [(2, 'ForeignScope', 3), (3, 'TypeMismatch', 3), (4, 'DuplicateName', 3), (5, 'UnknownVariable', 3), (8, 'Capacity', 3), (9, 'TypeMismatch', 3), (10, 'TypeMismatch', 3), (11, 'Undeclared CL SQL capability', 1), (14, 'ForeignScope', 3), (15, 'TypeMismatch', 3), (16, 'TypeMismatch', 3), (17, 'Unsupported', 3), (18, 'Unsupported', 3)]:
@@ -245,6 +279,10 @@ def main():
         revoked.call('CALL', 'PGM(QGPL/CLCCALL)', 'PARM(0 3)', succeeds=False)
         check('revoked actual provider cannot enter again', len(observations()), count_before)
         close_peer(revoked)
+        denied_direct = peer()
+        rejected = denied_direct.call('CALL', 'PGM(QGPL/CLT4)', 'PARM((3 (*INT 4)) (3 (*INT 4)))', succeeds=False)
+        check('revoked actual context provider prevents direct entry and success tables', not rejected.get('tables'))
+        close_peer(denied_direct)
         report['entry_observations'] = observations()
         report['pure_resource_entry_executed'] = True
         report['sql_driver_or_session_created'] = False

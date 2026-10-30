@@ -141,3 +141,68 @@ impl Host {
         )
     }
 }
+
+pub(super) struct DirectCall<'a> {
+    pub(super) root: &'a super::Root,
+    pub(super) export: &'a str,
+    pub(super) limits: super::super::super::Limits,
+    pub(super) request: &'a crate::service::Request,
+    pub(super) selected: crate::service::own_services::cl_job::Selected,
+}
+impl Host {
+    pub(super) fn respond_cl_request_for(
+        &self,
+        owner: &Owner,
+        job: &Job<mixed::State>,
+        call: DirectCall<'_>,
+        authorization: &dyn crate::service::own_services::cl_job::Authorization,
+    ) -> Result<crate::service::Response, ActivationError> {
+        let DirectCall {
+            root,
+            export,
+            limits,
+            request,
+            selected,
+        } = call;
+        if !Arc::ptr_eq(&self.identity, &root.host) {
+            return Err(ActivationError::OwnerChanged);
+        }
+        let identity = self
+            .binder
+            .manager
+            .job(owner, &job.handle, false)?
+            .resource_identity
+            .clone();
+        let graph = Graph::link_pinned(
+            &self.binder,
+            owner,
+            job,
+            &self.catalog,
+            &root.pin,
+            &root.descriptor,
+        )?;
+        if graph.nodes.iter().any(|n| {
+            n.service
+                .registry
+                .resource_requirements
+                .as_ref()
+                .is_none_or(|r| !r.cl || r.sql || r.display.is_some())
+        }) {
+            return Err(ActivationError::Invalid(
+                "Direct CL requires a wholly CL-only graph",
+            ));
+        }
+        graph.respond_cl_request(
+            &ClOnly {
+                owner: owner.clone(),
+                identity,
+                authorization,
+                rejected: Cell::new(false),
+            },
+            export,
+            limits,
+            request,
+            selected,
+        )
+    }
+}

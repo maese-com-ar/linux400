@@ -107,18 +107,7 @@ fn setup(
     );
     assert!(response.succeeded(), "{}", response.message);
     let candidate = Candidate::rust("APP/PURE".into(), "pure-cl-id".into(), move || {
-        mixed::rust_registry(
-            descriptor("PURE".into(), "own-cl-only".into(), vec![export()]),
-            profile(vec![]),
-            Requirements {
-                cl: !sql,
-                sql,
-                display: None,
-            },
-            b"actual-cl-only-v1".to_vec(),
-            entry,
-            || Ok(()),
-        )
+        Ok(pure_registry(sql))
     })
     .unwrap();
     let mut program = own_services::Program::from_service(
@@ -594,3 +583,35 @@ fn response_candidate_finished_job_and_changed_peer_do_not_reenter_or_fabricate_
         assert!(observed().is_empty());
     }
 }
+
+fn context_export() -> crate::service::activation::binder::Export {
+    crate::service::activation::binder::Export {
+        name: "CL_REQUEST".into(),
+        native_symbol: "own_cl_request_context_v1".into(),
+        semantic_version: 1,
+        parameters: vec![],
+        result: None,
+        context: CONTEXT.into(),
+    }
+}
+fn pure_registry(sql: bool) -> crate::service::activation::binder::imports::Registry<mixed::State> {
+    mixed::rust_registry(
+        descriptor(
+            "PURE".into(),
+            "own-cl-only".into(),
+            vec![export(), context_export()],
+        ),
+        profile(vec![]),
+        Requirements {
+            cl: !sql,
+            sql,
+            display: None,
+        },
+        b"actual-cl-only-v1".to_vec(),
+        entry,
+        || Ok(()),
+    )
+    .unwrap()
+}
+#[path = "cl_only/direct.rs"]
+mod direct;

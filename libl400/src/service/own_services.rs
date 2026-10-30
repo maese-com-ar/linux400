@@ -179,6 +179,8 @@ pub(super) struct Job {
     embedding: Option<embedding::Bound>,
     provider: Option<Arc<Provisioner>>,
     failed: bool,
+    delivery: Option<cl_job::Delivery>,
+    delivery_deadline: Option<std::time::Instant>,
     sql: Option<resources::job::Parked>,
     display_operations: crate::display_transport::channel::Operations,
     shared_sql: bool,
@@ -237,59 +239,12 @@ impl Job {
         catalog: Arc<RwLock<()>>,
         display: Option<&mut dyn resources::Display>,
     ) -> io::Result<String> {
-        program.bytes().map_err(invalid)?;
-        self.prepare_embedding(session)?;
-        native_identity(session)?;
-        if self.failed {
-            return Err(invalid("Resource job unusable; no recreation"));
-        }
-        let provider = session
-            .own_services
-            .clone()
-            .ok_or_else(|| invalid("No explicitly reviewed own provider configured"))?;
-        if !provider.contains(&program.root.service) {
-            return Err(invalid(
-                "Program has no reviewed own service; no legacy fallback",
-            ));
-        }
-        if self
-            .provider
-            .as_ref()
-            .is_some_and(|p| !Arc::ptr_eq(p, &provider))
-        {
-            return Err(invalid("Resource job provider changed; no adoption"));
-        }
-        if display.is_none() {
-            provider.check_pin(&program.root).map_err(invalid)?;
-        } else {
-            provider
-                .check_pin_with_display(&program.root, display.as_ref().map(|d| d.contract()))
-                .map_err(invalid)?;
-        }
-        if self.active.is_none() {
-            if let Some(sql) = self.sql.as_ref() {
-                sql.validate(
-                    &session.resource_owner().map_err(invalid)?,
-                    session
-                        .database
-                        .as_deref()
-                        .ok_or_else(|| invalid("Resource SQL port unavailable"))?,
-                    &session.context.current_library,
-                )
-                .map_err(invalid)?;
-            }
-            self.active = Some(
-                provider
-                    .start_with_sql(
-                        session,
-                        &program.root.service,
-                        catalog.clone(),
-                        &mut self.sql,
-                    )
-                    .map_err(|e| invalid(format!("{}; teardown {:?}", e.error, e.teardown)))?,
-            );
-        }
-        self.provider = Some(provider);
+        self.prepare_program(
+            session,
+            program,
+            catalog.clone(),
+            display.as_ref().map(|d| d.contract()),
+        )?;
         let mut display = display.map(resources::host::lifecycle::ForwardDisplay);
         let refs: Vec<_> = values.iter().map(String::as_str).collect();
         let value = self.active.as_mut().unwrap().enter(session, |v| {
@@ -325,6 +280,128 @@ impl Job {
         });
         native_identity(session)?;
         value.map_err(invalid)
+    }
+    fn prepare_program(
+        &mut self,
+        session: &mut Session,
+        program: &Program,
+        catalog: Arc<RwLock<()>>,
+        display: Option<&resources::DisplayContract>,
+    ) -> io::Result<()> {
+        program.bytes().map_err(invalid)?;
+        self.prepare_embedding(session)?;
+        native_identity(session)?;
+        if self.failed {
+            return Err(invalid("Resource job unusable; no recreation"));
+        }
+        let provider = session
+            .own_services
+            .clone()
+            .ok_or_else(|| invalid("No explicitly reviewed own provider configured"))?;
+        if !provider.contains(&program.root.service) {
+            return Err(invalid(
+                "Program has no reviewed own service; no legacy fallback",
+            ));
+        }
+        if self
+            .provider
+            .as_ref()
+            .is_some_and(|p| !Arc::ptr_eq(p, &provider))
+        {
+            return Err(invalid("Resource job provider changed; no adoption"));
+        }
+        if display.is_none() {
+            provider.check_pin(&program.root).map_err(invalid)?;
+        } else {
+            provider
+                .check_pin_with_display(&program.root, display)
+                .map_err(invalid)?;
+        }
+        if self.active.is_none() {
+            if let Some(sql) = self.sql.as_ref() {
+                sql.validate(
+                    &session.resource_owner().map_err(invalid)?,
+                    session
+                        .database
+                        .as_deref()
+                        .ok_or_else(|| invalid("Resource SQL port unavailable"))?,
+                    &session.context.current_library,
+                )
+                .map_err(invalid)?;
+            }
+            self.active = Some(
+                provider
+                    .start_with_sql(
+                        session,
+                        &program.root.service,
+                        catalog.clone(),
+                        &mut self.sql,
+                    )
+                    .map_err(|e| invalid(format!("{}; teardown {:?}", e.error, e.teardown)))?,
+            );
+        }
+        self.provider = Some(provider);
+        Ok(())
+    }
+    pub(super) fn invoke_cl_request(
+        &mut self,
+        session: &mut Session,
+        program: &Program,
+        request: &super::Request,
+        selected: cl_job::Selected,
+        catalog: Arc<RwLock<()>>,
+    ) -> io::Result<super::Response> {
+        self.prepare_program(session, program, catalog.clone(), None)?;
+        let response = self
+            .active
+            .as_mut()
+            .unwrap()
+            .enter(session, |view| {
+                if !Arc::ptr_eq(view.catalog(), &catalog) {
+                    return Err(Error::OwnerChanged);
+                }
+                let (index, _) = view
+                    .roots()
+                    .iter()
+                    .enumerate()
+                    .find(|(_, root)| {
+                        root.reference() == program.root.service
+                            && root.object_id() == program.root.object_id
+                            && root.digest() == program.root.artifact_sha256
+                    })
+                    .ok_or(Error::VersionChanged)?;
+                view.respond_cl_request(
+                    index,
+                    &program.root.export.name,
+                    Limits {
+                        work: program.work,
+                        calls: program.calls,
+                        depth: program.depth,
+                    },
+                    request,
+                    selected,
+                )
+            })
+            .map_err(invalid)?;
+        native_identity(session)?;
+        Ok(response)
+    }
+    pub(in crate::service) fn take_cl_delivery_deadline(&mut self) -> Option<std::time::Instant> {
+        self.delivery_deadline.take()
+    }
+    pub(in crate::service) fn verify_cl_delivery(
+        &mut self,
+        session: &mut Session,
+        catalog: &RwLock<()>,
+        guard: Option<&super::KernelGuard>,
+        response: &mut super::Response,
+    ) {
+        if let Some(pin) = self.delivery.take() {
+            let result = pin.verify(self, session, catalog, guard);
+            if let Err(error) = result {
+                *response = super::call::completion(Err(error));
+            }
+        }
     }
     pub(super) fn with_sql<R>(
         &mut self,
