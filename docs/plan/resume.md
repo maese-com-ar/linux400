@@ -1,3 +1,15 @@
+## Mínimo CL dinámico implementado y probado aisladamente — 30/10/2026
+
+[Contrato, evidencia y calificación pendiente](cl-dynamic-minimum-20261030.md): tokens tipados,
+frame/alias y evaluación secuencial INT2/4 con checkpoints del mismo proveedor.
+28 tests del consumidor PASS (27 nuevos + un smoke ABI), Clippy/formato PASS;
+regresión cerrada 79 PASS. Registro sólo cfg(test), PARM sigue rechazado en
+servicio. El proveedor de prueba conserva presupuesto entre llamadas; falta
+adaptador al Resource Job real, productor y calificación core/daemon. Runtime
+real sigue 4d2e18e. Pico final 1,01 MiB, 693 hashes intactos, espacio 5,29 GiB;
+guarda completa 5,5 GiB sin modificar. Sin PG, poda, permisos o fingerprints;
+no Cargo global, CI o preliminar completo.
+
 ## Capacidad y mínimo CL dinámico: análisis sin cambiar controles — 30/10/2026
 
 [Opciones medidas y contrato mínimo](cl-capacity-dynamic-options-20261030.md):59,6MB de bitcode

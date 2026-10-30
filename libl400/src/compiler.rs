@@ -3,6 +3,9 @@
 use std::ffi::OsStr;
 pub mod cobol_sql;
 pub mod cl_plan;
+// Unqualified dynamic execution stays out of every production/service build.
+#[cfg(test)]
+pub(crate) mod cl_dynamic;
 pub mod diagnostics;
 pub mod prtf;
 pub mod rpg;
