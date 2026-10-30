@@ -1,3 +1,15 @@
+## Próximo gate operativo preparado, no ejecutado — 30/10/2026
+
+[Propuesta ENDJOB/multiUID](plan/cl-operational-acceptance-proposal-20261030.md): el código calificado sigue en `ec83d65`.
+El broker heredado aún crea un Job por RPC y no aplica la entrega retenida;
+borrador privado de tres archivos preparado, sólo sintaxis/aplicabilidad verificadas.
+Batch no recibe el opt-in y su control exige un proceso real; ENDJOB directo necesita
+integración y testigo de ejecución, no un PID inventado. Un segundo UID también
+requiere runner y autorización resueltos; la identidad in-process actual debe rechazarlo.
+Nuevo bloque sugerido: broker retenido, ventana nueva medida300s/512MiB con piso5,5GiB,
+sin reabrir los292,668s previos. No builds, señales, credenciales o permisos nuevos.
+Wire normal cerrado; no se agregan afirmaciones de aceptación, CI o deploy.
+
 ## Ingress CL directo optativo y entrega final — 30/10/2026
 
 [Contrato y calificación](plan/cl-direct-ingress-20261030.md): CALL INT2/4 sobre el Job real retenido,
