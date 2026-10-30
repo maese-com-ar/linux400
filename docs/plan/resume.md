@@ -1,3 +1,18 @@
+## Runtime actual: Cargo normal con grafo reutilizado — 30/10/2026
+
+[Corrección y límites](runtime-cargo-selection-20261030.md) · [Recibo](runtime-cargo-selection-20261030.json).
+Selección l400+clc/llvm y filtro del único binario conserva grafo transitivo;
+Cargo build CL-workspace/dev real PASS,136 artefactos/sólo runtime nuevo.
+Reuso caliente136 fresh/hash-inodo-mtime iguales, help0 y tres tests Python TDD.
+La variante RPG ausente no se reconstruyó; núcleo, perfiles y locks intactos.
+Workspace raíz/release y servicio/G06 siguen aparte del Cargo CL/dev aprobado.
+
+Pico204MB dentro320MiB; final~5,19GiB, reserva/guards intactos.250 outputs y16
+build dirs registrados para conservar reuso;13 locks/22 bundles/deps intactos.
+Propuesta exacta agrupada de espacio+PG18.6+SCRAM sintético efímero+runtime/PF/
+SQL/CALL CL preparada, **pendiente de aprobación específica**, nada ejecutado.
+No nueva poda, imagen, credencial, servicio, CI/merge/deploy. Preliminar parcial.
+
 ## Runtime actual: tres enlaces privados y plan readonly — 29/10/2026
 
 [Alcance y límites](runtime-current-entry-20261029.md) · [Recibo](runtime-current-entry-20261029.json).

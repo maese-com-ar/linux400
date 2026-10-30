@@ -9,7 +9,8 @@ El primer intento Cargo no fue un build aprobado: seleccionó un grafo local de
 build distinto y pidió reconstruir una variante RPG sin su rlib. El guard lo
 detuvo, conservando el log; no se amplió la allowlist para hacer esa reconstrucción.
 Coincidir en features de paquete no demuestra identidad de todo el grafo de
-proc macros/build. La compilación Cargo normal sigue sin calificarse aquí.
+proc macros/build. La compilación Cargo normal quedó sin calificarse en este corte. La continuación
+[del30/10](runtime-cargo-selection-20261030.md) califica el build real CL/dev.
 
 La alternativa compiló únicamente cada archivo de entrada real con rustc1.99.1
 y --extern explícitos hacia l400-e2f638ce076c8381, clap/libc y serde_json ya

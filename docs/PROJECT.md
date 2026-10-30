@@ -1,3 +1,13 @@
+## Runtime actual: build Cargo acotado calificado — 30/10/2026
+
+[Cargo con grafo existente](plan/runtime-cargo-selection-20261030.md): selección
+l400+clc/llvm filtrada al runtime corrige variante RPG ausente sin reconstruir
+bibliotecas. Cargo CL-workspace/dev PASS;136 artefactos/sólo runtime nuevo,
+reuso caliente136 fresh y tres pruebas Python TDD PASS. Help0; no califica perfil
+raíz/release o servicio/G06. Índice250 archivos/16 dirs conserva dependencias.
+Final~5,19GiB; propuesta agrupada para capacidad y fixture PG/PF/SQL/CALL CL con
+SCRAM efímero pendiente de aprobación. Sin nueva poda/descarga/servicio o CI.
+
 ## LLVM22: composición lógica entera conocida — 29/10/2026
 
 [*NOT/*AND/*OR cerrados](plan/llvm-known-logical-20261029.md) con preflight de ambos
