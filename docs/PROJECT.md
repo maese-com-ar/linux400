@@ -1,3 +1,13 @@
+## SQL: cursores mixtos y límites de transacción, unidad local — 30/10/2026
+
+[65 contratos Rust locales](plan/sql-mixed-cursor-units-20261030.md), tres nuevos:
+COMMIT/ROLLBACK, SQLSTATE fallido y COMMIT incierto sobre typed/raw compartidos.
+Driver de protocolo; no motor/PG real o nueva aceptación G06. Producción intacta.
+Perfil privado rustc con deps existentes, Clippy directo estricto PASS; sin PASS
+root-default/release. Final~5,65GiB. Nueva ventana G0612min sólo propuesta, con
+preflight nativo antes de imagen y datos/transacciones antes de CALL. Sin nueva
+poda/credencial/imagen o CI; el preliminar sigue parcial.
+
 ## Runtime/PG/PF real: calificación parcial — 30/10/2026
 
 [Ensayo actual con SCRAM/Unix](plan/g06-current-partial-20261030.md): siete vectores

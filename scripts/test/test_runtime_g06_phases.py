@@ -46,7 +46,7 @@ class PhaseTests(unittest.TestCase):
             exercise(first, other, check)
         self.assertTrue(first.compiled)
         self.assertEqual(other.requests, ['SESSION'])
-        self.assertEqual(first.requests[-2:], ['CRTCLPGM', 'STRSQL'])
+        self.assertLess(first.requests.index('CRTCLPGM'), first.requests.index('STRSQL'))
 
 
 if __name__ == '__main__':

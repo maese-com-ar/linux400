@@ -11,7 +11,25 @@ ENDPGM
 """
 
 
+def prepare_cl(first, check):
+    """Publish own source on a fresh job before any data/SQL facade is parked."""
+    first.call("CRTSRCPF", "FILE(QGPL/G06SRC)")
+    first.call("ADDPFM", "FILE(QGPL/G06SRC)", "MBR(G06CALL)", "SRCTYPE(CLP)")
+    document = first.call("L400SRC", "OP(READ)", "FILE(QGPL/G06SRC)", "MBR(G06CALL)", structured=True)
+    revision = document["tables"][0]["rows"][0][1]
+    quoted = "'" + CL_SOURCE.replace("'", "''") + "'"
+    first.call("L400SRC", "OP(WRITE)", "FILE(QGPL/G06SRC)", "MBR(G06CALL)",
+               f"CONTENT({quoted})", f"REVISION({revision})")
+    first.call("CRTCLPGM", "PGM(QGPL/G06CALL)", "SRCFILE(QGPL/G06SRC)", "SRCMBR(G06CALL)")
+    check("own CL source compiles through the authenticated service", True)
+
+
 def exercise(first, second, check):
+    prepare_cl(first, check)
+    exercise_prepared(first, second, check)
+
+
+def exercise_prepared(first, second, check):
     def rows(session, sql):
         return session.call("STRSQL", sql, structured=True)["tables"][0]["rows"]
 
@@ -28,16 +46,6 @@ def exercise(first, second, check):
     before = first.call("SESSION")["session"]["job_id"]
     other = second.call("SESSION")["session"]["job_id"]
     check("two authenticated jobs have distinct identities", before != other)
-    first.call("CRTSRCPF", "FILE(QGPL/G06SRC)")
-    first.call("ADDPFM", "FILE(QGPL/G06SRC)", "MBR(G06CALL)", "SRCTYPE(CLP)")
-    document = first.call("L400SRC", "OP(READ)", "FILE(QGPL/G06SRC)", "MBR(G06CALL)", structured=True)
-    revision = document["tables"][0]["rows"][0][1]
-    quoted = "'" + CL_SOURCE.replace("'", "''") + "'"
-    first.call("L400SRC", "OP(WRITE)", "FILE(QGPL/G06SRC)", "MBR(G06CALL)",
-               f"CONTENT({quoted})", f"REVISION({revision})")
-    first.call("CRTCLPGM", "PGM(QGPL/G06CALL)", "SRCFILE(QGPL/G06SRC)", "SRCMBR(G06CALL)")
-    check("own CL source compiles through the authenticated service", True)
-
     typed = rows(first, "SELECT E'a\\tb\\nc'::text, NULL::text, 9007199254740992.01::numeric(20,2)")
     check("structured SQL preserves separators NULL and exact decimal", typed,
           [["a\tb\nc", None, "9007199254740992.01"]])
@@ -56,6 +64,32 @@ def exercise(first, second, check):
     check("default SQL view excludes the other member", rows(first, "SELECT id FROM qgpl.g06data ORDER BY id"), [["1"], ["2"]])
     member = first.call("DSPPFM", "FILE(QGPL/G06DATA)", "MBR(SECOND)", structured=True)
     check("explicit PF member retains its own data", any("7.77" in row for row in member["tables"][0]["rows"]))
+
+    first.call("STRCMTCTL")
+    first.sql("UPDATE qgpl.g06data SET amount=9007199254740992.09 WHERE id=1")
+    check("standalone update stays private before rollback", amount(second), "9007199254740992.02")
+    first.call("ROLLBACK")
+    check("standalone rollback restores the original record", amount(first), "9007199254740992.02")
+    first.call("STRCMTCTL")
+    first.sql("UPDATE qgpl.g06data SET amount=9007199254740992.08 WHERE id=1")
+    check("standalone update stays private before commit", amount(second), "9007199254740992.02")
+    first.call("COMMIT")
+    check("standalone commit publishes to the second job", amount(second), "9007199254740992.08")
+    first.sql("UPDATE qgpl.g06data SET amount=9007199254740992.02 WHERE id=1")
+    check("committed baseline restored before CALL", amount(second), "9007199254740992.02")
+    failed = first.call("STRSQL", "UPDATE qgpl.g06data SET amount=1/0 WHERE id=1", succeeds=False, structured=True)
+    check("SQL error preserves SQLSTATE", "22012" in failed["message"])
+    check("failed SQL publishes no result rows", failed.get("tables", []), [])
+    check("failed SQL does not mutate committed record", amount(second), "9007199254740992.02")
+    check("job remains usable with the same identity after SQL error", first.call("SESSION")["session"]["job_id"], before)
+
+    first.call("STRCMTCTL")
+    failed = first.call("STRSQL", "SELECT 1/0", succeeds=False)
+    check("failed transaction retains division SQLSTATE", "22012" in failed["message"])
+    rejected = first.call("COMMIT", succeeds=False)
+    check("failed transaction rejects COMMIT explicitly", "25P02" in rejected["message"])
+    first.call("ROLLBACK")
+    check("explicit rollback recovers the same job", rows(first, "SELECT 42"), [["42"]])
 
     record("OPEN", FILE="QGPL/G06DATA")
     initial = record("READ")["tables"][1]["rows"][0]
@@ -77,9 +111,3 @@ def exercise(first, second, check):
     check("second called update remains private before commit", amount(second), "9007199254740992.02")
     first.call("COMMIT")
     check("explicit caller commit publishes called SQL", amount(second), "9007199254740992.03")
-
-    failed = first.call("STRSQL", "UPDATE qgpl.g06data SET amount=1/0 WHERE id=1", succeeds=False, structured=True)
-    check("SQL error preserves SQLSTATE", "22012" in failed["message"])
-    check("failed SQL publishes no result rows", failed.get("tables", []), [])
-    check("failed SQL does not mutate committed record", amount(second), "9007199254740992.03")
-    check("job remains usable with the same identity after SQL error", first.call("SESSION")["session"]["job_id"], before)

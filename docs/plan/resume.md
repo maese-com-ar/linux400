@@ -1,3 +1,20 @@
+## SQL: contratos mixtos locales; nueva ventana G06 sólo propuesta — 30/10/2026
+
+[Alcance y perfil](sql-mixed-cursor-units-20261030.md) · [Recibo](sql-mixed-cursor-units-20261030.json).
+65 Rust PASS:49 resources (tres nuevos),12 contract,3 raw_shared y1 biblioteca.
+COMMIT/ROLLBACK invalidan typed/raw sin revivir aliases;23505 queda Failed hasta
+ROLLBACK explícito; COMMIT incierto08006 no permite replay/cleanup automático.
+Perfil privado rustc default opt0/debug0 con dependencias Cargo-dev ya calificadas;
+Clippy directo estricto y formato PASS. No Cargo raíz/release, libpq o PG live nuevos.
+Código de producción sin cambios; G06 real permanece parcial, ventana cerrada.
+
+Pico observado17,32MB dentro24MiB; final~5,65GiB y piso5,625/reservas intactos.
+RPG70833 no reconstruido:~49MB excede margen del próximo preflight. Sin otra poda.
+Nueva receta G0612min preparada: compilar fuente sin DB antes de descargar imagen,
+cierre durable, datos/transacciones antes de CALL, Unix/SCRAM y una adquisición.
+**Pendiente de nueva aprobación**, no ejecución/password. Sin otra copia ELF/SDK,
+bundle completo, CI/merge/deploy. Preliminar parcial.
+
 ## Runtime/PG/PF actual: ensayo parcial y fixture corregido — 30/10/2026
 
 [Alcance y límites](g06-current-partial-20261030.md) · [Recibo](g06-current-partial-20261030.json).

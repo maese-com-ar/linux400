@@ -11,6 +11,9 @@ use std::{
     rc::Rc,
 };
 
+#[path = "resources/mixed.rs"]
+mod mixed_lifecycle;
+
 #[test]
 fn debug_body_uses_same_session_cursor_null_sqlstate_and_explicit_commit_contract() {
     use l400_rpg_frontend::debug::{Command, Options, SiteKind, SqlStatus};
