@@ -6,6 +6,8 @@
 use crate::cl;
 pub const ATTRIBUTE: &str = "CLJOB1";
 const MAGIC: &[u8] = b"L400CLJOB1\n";
+#[path = "cl_plan/arithmetic.rs"]
+mod arithmetic;
 #[path = "cl_plan/blocks.rs"]
 mod blocks;
 #[path = "cl_plan/integers.rs"]

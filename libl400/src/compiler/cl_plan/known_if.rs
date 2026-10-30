@@ -44,3 +44,16 @@ pub(super) fn parse_else(tokens: &[String]) -> Result<Vec<String>, String> {
     }
     cl::tokenize(&raw).map_err(|e| e.to_string())
 }
+
+pub(super) fn parse_while(tokens: &[String]) -> Result<String, String> {
+    if tokens.len() != 2 || !tokens[0].eq_ignore_ascii_case("DOWHILE") {
+        return Err("CLJOB1 DOWHILE requires explicit COND(...)".into());
+    }
+    let (key, raw) = cl::named_argument(&tokens[1])
+        .map_err(|e| e.to_string())?
+        .ok_or("CLJOB1 DOWHILE requires named COND")?;
+    if key != "COND" || !tokens[1].to_ascii_uppercase().starts_with("COND(") {
+        return Err("CLJOB1 DOWHILE requires explicit COND(...)".into());
+    }
+    Ok(raw)
+}

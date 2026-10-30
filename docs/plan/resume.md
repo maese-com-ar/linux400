@@ -1,3 +1,14 @@
+## Aritmética y DOWHILE locales conocidos — 30/10/2026
+
+[Conjunto CL e inventario/propuesta de calificación](cl-known-arithmetic-loop-20261030.md):71 Rust
+aislados PASS (17 nuevos; incluyen62/54 anteriores), Clippy/formato PASS.
+VALUE +/−/* con intermedios INT4 comprobados y DOWHILE pretest acotado,
+validación de cuerpos inactivos, RETURN y SQL sin replay. Mismo ejecutable/
+metadata, pico1,63MiB,693 hashes intactos. Daemon4d2 sigue sin las extensiones
+IF/ELSE/lógica/DO/INT/aritmética/bucles. Calificación core/daemon propuesta
+pero no ejecutada bajo guarda5,5GiB; G06, Cargo global, CI e instalación
+pendientes. Sin PG, poda, permisos o cambios de guardas.
+
 ## INT local conocido: DCL, CHGVAR y condiciones — 30/10/2026
 
 [Subconjunto tipado e inventario/preliminar pendiente](cl-known-integers-20261030.md):54 Rust

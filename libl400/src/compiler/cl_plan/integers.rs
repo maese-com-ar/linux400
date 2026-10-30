@@ -103,16 +103,18 @@ impl KnownInts {
         let key = name(fields.get("VAR").ok_or("CLJOB1 CHGVAR requires VAR")?)?;
         let target = *self.0.get(&key).ok_or("Unknown CLJOB1 CHGVAR target")?;
         let raw = fields.get("VALUE").ok_or("CLJOB1 CHGVAR requires VALUE")?;
-        if raw.starts_with('&') {
-            let source = self
-                .0
-                .get(&name(raw)?)
-                .ok_or("Unknown CLJOB1 CHGVAR source")?;
-            if source.bytes > target.bytes {
-                return Err("CLJOB1 integer narrowing conversion is not implemented".into());
+        let value = super::arithmetic::evaluate(raw, |operand| {
+            if operand.starts_with('&') {
+                let source = self
+                    .0
+                    .get(&name(operand)?)
+                    .ok_or("Unknown CLJOB1 CHGVAR source")?;
+                if source.bytes > target.bytes {
+                    return Err("CLJOB1 integer narrowing conversion is not implemented".into());
+                }
             }
-        }
-        let value = self.resolve(raw)?;
+            self.resolve(operand)
+        })?;
         if !fits(target.bytes, value) {
             return Err("CLJOB1 assigned literal does not fit declared INT length".into());
         }

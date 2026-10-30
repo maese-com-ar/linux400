@@ -1,5 +1,5 @@
 //! Validate all closed block source before retaining selected operations.
-use super::{Operation, charge, integers::KnownInts, known_if, operation};
+use super::{Operation, charge, integers::KnownInts, known_condition, known_if, operation};
 use crate::cl;
 
 struct Parser {
@@ -38,10 +38,45 @@ impl Parser {
         self.sequence("ENDDO", depth + 1, active)
     }
 
+    fn while_group(&mut self, tokens: &[String], depth: usize, active: bool) -> Result<(), String> {
+        if depth >= 16 {
+            return Err("CLJOB1 exceeds 16 DO group levels".into());
+        }
+        let raw = known_if::parse_while(tokens)?;
+        let mut selected = known_condition::parse(&raw, &self.values)?;
+        if !active || !selected {
+            // Validate even a zero-iteration body, without changing its locals
+            // or emitting operations. Never spin on an inactive true condition.
+            return self.sequence("ENDDO", depth + 1, false);
+        }
+        let body_start = self.at;
+        while selected {
+            self.at = body_start;
+            let operations_start = self.operations.len();
+            self.sequence("ENDDO", depth + 1, true)?;
+            if self.operations[operations_start..]
+                .iter()
+                .any(|v| matches!(v, Operation::Return))
+            {
+                break;
+            }
+            // Every repeated body visit and condition test consumes the same
+            // preparation budget. An unbounded loop fails before any host call.
+            charge(&mut self.used)?;
+            selected = known_condition::parse(&raw, &self.values)?;
+        }
+        Ok(())
+    }
+
     fn command(&mut self, tokens: &[String], depth: usize, active: bool) -> Result<(), String> {
         charge(&mut self.used)?;
         if exactly(tokens, "DO") {
             self.group(depth, active)
+        } else if tokens
+            .first()
+            .is_some_and(|v| v.eq_ignore_ascii_case("DOWHILE"))
+        {
+            self.while_group(tokens, depth, active)
         } else {
             self.simple(tokens, active)
         }
@@ -88,6 +123,11 @@ impl Parser {
                 self.command(&command, depth, active && !selected)?;
             } else if exactly(&tokens, "DO") {
                 self.group(depth, active)?;
+            } else if tokens
+                .first()
+                .is_some_and(|v| v.eq_ignore_ascii_case("DOWHILE"))
+            {
+                self.while_group(&tokens, depth, active)?;
             } else {
                 // Even an inactive or unreachable command is fully validated.
                 self.simple(&tokens, active)?;

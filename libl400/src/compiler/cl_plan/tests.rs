@@ -1,5 +1,294 @@
 use super::*;
 #[test]
+fn known_while_pretests_and_updates_local_values_before_each_iteration() {
+    for count in [0, 3] {
+        let source = format!(
+            "PGM\nDCL VAR(&I) TYPE(*INT)\nDOWHILE COND(&I LT {count})\nSNDPGMMSG MSG('iteration')\nCHGVAR VAR(&I) VALUE(&I + 1)\nENDDO\nIF COND(&I EQ {count}) THEN(SNDPGMMSG MSG('done'))\nENDPGM"
+        );
+        let mut context = Context::default();
+        Plan::decode(&Plan::artifact(&source).unwrap())
+            .unwrap()
+            .execute(&mut context)
+            .unwrap();
+        let mut expected = vec!["iteration"; count];
+        expected.push("done");
+        assert_eq!(context.messages, expected);
+    }
+}
+#[test]
+fn known_while_nested_loops_preserve_order_and_independent_group_associations() {
+    let source = "PGM\nDCL VAR(&I) TYPE(*INT)\nDCL VAR(&J) TYPE(*INT)\nDOWHILE COND(&I LT 2)\nSNDPGMMSG MSG('outer')\nCHGVAR VAR(&J) VALUE(0)\nDOWHILE COND(&J LT 2)\nSNDPGMMSG MSG('inner')\nCHGVAR VAR(&J) VALUE(&J + 1)\nENDDO\nCHGVAR VAR(&I) VALUE(&I + 1)\nENDDO\nIF COND(&I EQ 2 *AND &J EQ 2) THEN(SNDPGMMSG MSG('done'))\nENDPGM";
+    let mut context = Context::default();
+    Plan::compile(source)
+        .unwrap()
+        .execute(&mut context)
+        .unwrap();
+    assert_eq!(
+        context.messages,
+        ["outer", "inner", "inner", "outer", "inner", "inner", "done"]
+    );
+}
+#[test]
+fn known_while_can_be_an_if_command_and_inactive_true_loops_do_not_iterate() {
+    let source = "PGM\nDCL VAR(&I) TYPE(*INT)\nIF COND(&I EQ 0) THEN(DOWHILE COND(&I LT 2))\nSNDPGMMSG MSG('selected')\nCHGVAR VAR(&I) VALUE(&I + 1)\nENDDO\nELSE CMD(SNDPGMMSG MSG('wrong'))\nIF COND(1 EQ 2) THEN(DOWHILE COND(1 EQ 1))\nCHGVAR VAR(&I) VALUE(99)\nENDDO\nIF COND(&I EQ 2) THEN(SNDPGMMSG MSG('unchanged'))\nENDPGM";
+    let mut context = Context::default();
+    Plan::compile(source)
+        .unwrap()
+        .execute(&mut context)
+        .unwrap();
+    assert_eq!(context.messages, ["selected", "selected", "unchanged"]);
+}
+#[test]
+fn known_while_return_leaves_the_plan_without_another_iteration_or_caller_cleanup() {
+    let source = "PGM\nDOWHILE COND(1 EQ 1)\nSNDPGMMSG MSG('once')\nRETURN\nENDDO\nRUNSQL SQL('not reached')\nENDPGM";
+    let mut context = Context {
+        job: 42,
+        cursor: 2,
+        active: true,
+        fail_sql: true,
+        ..Context::default()
+    };
+    Plan::compile(source)
+        .unwrap()
+        .execute(&mut context)
+        .unwrap();
+    Plan::compile("PGM\nSNDPGMMSG MSG('caller')\nENDPGM")
+        .unwrap()
+        .execute(&mut context)
+        .unwrap();
+    assert_eq!(context.messages, ["once", "caller"]);
+    assert!(context.sql.is_empty());
+    assert_eq!((context.job, context.cursor, context.active), (42, 2, true));
+}
+#[test]
+fn known_while_sql_iterations_are_explicit_and_errors_stop_without_replay() {
+    let source = "PGM\nDCL VAR(&I) TYPE(*INT)\nDOWHILE COND(&I LT 3)\nRUNSQL SQL('one per iteration')\nCHGVAR VAR(&I) VALUE(&I + 1)\nENDDO\nENDPGM";
+    let plan = Plan::compile(source).unwrap();
+    let mut context = Context {
+        fail_sql: true,
+        ..Context::default()
+    };
+    assert_eq!(
+        plan.execute(&mut context),
+        Err(("22012", "original SQL failure"))
+    );
+    assert_eq!(context.sql, ["one per iteration"]);
+    let mut context = Context::default();
+    plan.execute(&mut context).unwrap();
+    assert_eq!(
+        context.sql,
+        [
+            "one per iteration",
+            "one per iteration",
+            "one per iteration"
+        ]
+    );
+}
+#[test]
+fn known_while_rejects_malformed_conditions_delimiters_and_cross_level_else() {
+    for body in [
+        "DOWHILE\nENDDO",
+        "DOWHILE COND(1 EQ 1)",
+        "DOWHILE COND(1 EQ 2) EXTRA(1)\nENDDO",
+        "DOWHILE COND=0\nENDDO",
+        "DOWHILE COND(&MISSING EQ 0)\nENDDO",
+        "DOWHILE COND(1 EQ 2)\nIF COND(1 EQ 1) THEN(RETURN)\nENDDO\nELSE CMD(RETURN)",
+    ] {
+        assert!(
+            Plan::compile(&format!("PGM\n{body}\nENDPGM")).is_err(),
+            "{body}"
+        );
+    }
+}
+#[test]
+fn known_while_validates_zero_iteration_and_unreachable_source_before_publication() {
+    for body in [
+        "DOWHILE COND(1 EQ 2)\nCALL PGM(APP/OTHER)\nENDDO",
+        "RETURN\nDOWHILE COND(1 EQ 2)\nRUNSQL SQL('')\nENDDO",
+        "IF COND(1 EQ 2) THEN(DOWHILE COND(1 EQ 1))\nMONMSG MSGID(CPF0001)\nENDDO",
+    ] {
+        assert!(Plan::artifact(&format!("PGM\n{body}\nENDPGM")).is_err());
+    }
+}
+#[test]
+fn known_while_charges_repeated_preparation_and_bounds_depth_before_any_effect() {
+    for (count, valid) in [(42, true), (43, false)] {
+        let source = format!(
+            "PGM\nDCL VAR(&I) TYPE(*INT)\nDOWHILE COND(&I LT {count})\nCHGVAR VAR(&I) VALUE(&I + 1)\nENDDO\nENDPGM"
+        );
+        assert_eq!(Plan::compile(&source).is_ok(), valid);
+    }
+    assert!(
+        Plan::artifact("PGM\nDOWHILE COND(1 EQ 1)\nSNDPGMMSG MSG('never emitted')\nENDDO\nENDPGM")
+            .is_err()
+    );
+    for (depth, valid) in [(16, true), (17, false)] {
+        let source = format!(
+            "PGM\n{}SNDPGMMSG MSG('not emitted')\n{}ENDPGM",
+            "DOWHILE COND(1 EQ 2)\n".repeat(depth),
+            "ENDDO\n".repeat(depth)
+        );
+        assert_eq!(Plan::compile(&source).is_ok(), valid);
+    }
+}
+#[test]
+fn known_while_rejects_known_overflow_before_constructing_the_artifact() {
+    let source = "PGM\nDCL VAR(&I) TYPE(*INT) LEN(2) VALUE(32766)\nDOWHILE COND(&I LT 32768)\nSNDPGMMSG MSG('not emitted before validation')\nCHGVAR VAR(&I) VALUE(&I + 1)\nENDDO\nENDPGM";
+    assert!(Plan::artifact(source).is_err());
+}
+#[test]
+fn known_arithmetic_obeys_precedence_groups_and_signed_unary_operators() {
+    for (value, expected) in [
+        ("2 + 3 * 4", 14),
+        ("(2 + 3) * 4", 20),
+        ("8 - 3 - 2", 3),
+        ("- (2 + 3) * + 4", -20),
+        ("-4 * -3 + 1", 13),
+        ("+ (7 - 2)", 5),
+    ] {
+        let source = format!(
+            "PGM\nDCL VAR(&N) TYPE(*INT)\nCHGVAR VAR(&N) VALUE({value})\nIF COND(&N EQ {expected}) THEN(SNDPGMMSG MSG('matched'))\nENDPGM"
+        );
+        let mut context = Context::default();
+        Plan::compile(&source)
+            .unwrap()
+            .execute(&mut context)
+            .unwrap();
+        assert_eq!(context.messages, ["matched"], "{value}");
+    }
+}
+#[test]
+fn known_arithmetic_reads_local_values_and_only_selected_assignments_update_them() {
+    let source = "PGM\nDCL VAR(&N) TYPE(*INT) VALUE(3)\nDCL VAR(&S) TYPE(*INT) LEN(2) VALUE(2)\nCHGVAR VAR(&N) VALUE(&N * &S + 1)\nIF COND(&N EQ 7) THEN(CHGVAR VAR(&N) VALUE(&N + 1))\nELSE CMD(CHGVAR VAR(&N) VALUE(&N + 100))\nIF COND(&N EQ 8) THEN(SNDPGMMSG MSG('selected'))\nENDPGM";
+    let mut context = Context::default();
+    Plan::decode(&Plan::artifact(source).unwrap())
+        .unwrap()
+        .execute(&mut context)
+        .unwrap();
+    assert_eq!(context.messages, ["selected"]);
+}
+#[test]
+fn known_arithmetic_checks_each_int32_intermediate_and_the_final_target_width() {
+    for (length, value) in [
+        (2, "30000 + 30000 - 30000"),
+        (2, "- 32768"),
+        (4, "-2147483648 + 1"),
+        (4, "2147483647 - 1"),
+    ] {
+        assert!(
+            Plan::compile(&format!(
+                "PGM\nDCL VAR(&N) TYPE(*INT) LEN({length})\nCHGVAR VAR(&N) VALUE({value})\nENDPGM"
+            ))
+            .is_ok()
+        );
+    }
+    for (length, value) in [
+        (2, "32767 + 1"),
+        (2, "-32768 - 1"),
+        (4, "2147483647 + 1"),
+        (4, "-2147483648 - 1"),
+        (4, "- -2147483648"),
+        (4, "50000 * 50000"),
+        (4, "2147483647 + 1 - 1"),
+    ] {
+        assert!(
+            Plan::artifact(&format!(
+                "PGM\nDCL VAR(&N) TYPE(*INT) LEN({length})\nCHGVAR VAR(&N) VALUE({value})\nENDPGM"
+            ))
+            .is_err(),
+            "{value}"
+        );
+    }
+}
+#[test]
+fn known_arithmetic_rejects_unsupported_operations_and_syntax_before_artifact_creation() {
+    for value in [
+        "1 / 2",
+        "2 ** 3",
+        "1.0 + 2",
+        "'1' + 2",
+        "1 +",
+        "* 2",
+        "1 2",
+        "%BIN('x')",
+        "1 * (2 / 0)",
+        "1 + ()",
+    ] {
+        assert!(
+            Plan::artifact(&format!(
+                "PGM\nDCL VAR(&N) TYPE(*INT)\nCHGVAR VAR(&N) VALUE({value})\nENDPGM"
+            ))
+            .is_err(),
+            "{value}"
+        );
+    }
+}
+#[test]
+fn known_arithmetic_does_not_hide_unknown_or_narrow_operands_behind_zero() {
+    for value in ["0 * &MISSING", "0 * &BIG", "&BIG - &BIG"] {
+        let source = format!(
+            "PGM\nDCL VAR(&N) TYPE(*INT) LEN(2)\nDCL VAR(&BIG) TYPE(*INT)\nCHGVAR VAR(&N) VALUE({value})\nENDPGM"
+        );
+        assert!(Plan::compile(&source).is_err(), "{value}");
+    }
+}
+#[test]
+fn known_arithmetic_validates_inactive_and_unreachable_assignments() {
+    for prefix in ["IF COND(1 EQ 2) THEN", "RETURN\nIF COND(1 EQ 1) THEN"] {
+        let source = format!(
+            "PGM\nDCL VAR(&N) TYPE(*INT)\n{prefix}(CHGVAR VAR(&N) VALUE(2147483647 + 1))\nENDPGM"
+        );
+        assert!(Plan::artifact(&source).is_err());
+    }
+}
+#[test]
+fn known_arithmetic_bounds_depth_and_total_expression_work() {
+    for (value, valid) in [
+        (format!("{}1{}", "(".repeat(32), ")".repeat(32)), true),
+        (format!("{}1{}", "(".repeat(33), ")".repeat(33)), false),
+        (format!("{}1", "+ ".repeat(32)), true),
+        (format!("{}1", "+ ".repeat(33)), false),
+        (
+            std::iter::repeat_n("1", 128)
+                .collect::<Vec<_>>()
+                .join(" + "),
+            true,
+        ),
+        (
+            std::iter::repeat_n("1", 129)
+                .collect::<Vec<_>>()
+                .join(" + "),
+            false,
+        ),
+    ] {
+        assert_eq!(
+            Plan::compile(&format!(
+                "PGM\nDCL VAR(&N) TYPE(*INT)\nCHGVAR VAR(&N) VALUE({value})\nENDPGM"
+            ))
+            .is_ok(),
+            valid
+        );
+    }
+}
+#[test]
+fn known_arithmetic_preserves_sql_errors_and_the_single_borrowed_host() {
+    let source = "PGM\nDCL VAR(&N) TYPE(*INT) VALUE(2)\nCHGVAR VAR(&N) VALUE(&N * 3 + 1)\nIF COND(&N EQ 7) THEN(RUNSQL SQL('one attempt'))\nSNDPGMMSG MSG('not reached')\nENDPGM";
+    let mut context = Context {
+        job: 42,
+        cursor: 2,
+        active: true,
+        fail_sql: true,
+        ..Context::default()
+    };
+    assert_eq!(
+        Plan::compile(source).unwrap().execute(&mut context),
+        Err(("22012", "original SQL failure"))
+    );
+    assert_eq!(context.sql, ["one attempt"]);
+    assert!(context.messages.is_empty());
+    assert_eq!((context.job, context.cursor, context.active), (42, 2, true));
+}
+#[test]
 fn known_int_declarations_use_signed_widths_and_zero_defaults_in_conditions() {
     for (declarations, condition) in [
         ("DCL VAR(&N) TYPE(*INT)", "&N EQ 0"),
@@ -116,7 +405,7 @@ fn known_int_rejects_unknown_operands_narrowing_and_arithmetic_before_any_effect
         "CHGVAR VAR(&N) VALUE(&BIG)",
         "CHGVAR VAR(&N) VALUE(&MISSING)",
         "CHGVAR VAR(&MISSING) VALUE(1)",
-        "CHGVAR VAR(&N) VALUE(1 + 2)",
+        "CHGVAR VAR(&N) VALUE(1 / 2)",
         "CHGVAR VAR(&N) VALUE('1')",
         "CHGVAR VAR(&N) VALUE(1) EXTRA(1)",
         "CHGVAR VAR(&N) VALUE(1) VALUE(2)",
