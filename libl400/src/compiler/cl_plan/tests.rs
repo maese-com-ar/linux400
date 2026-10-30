@@ -1,5 +1,159 @@
 use super::*;
 #[test]
+fn known_int_declarations_use_signed_widths_and_zero_defaults_in_conditions() {
+    for (declarations, condition) in [
+        ("DCL VAR(&N) TYPE(*INT)", "&N EQ 0"),
+        (
+            "DCL VAR(&N) TYPE(*INT) LEN(2) VALUE(-32768)",
+            "&N EQ -32768",
+        ),
+        ("DCL VAR(&N) TYPE(*INT) LEN(2) VALUE(32767)", "&N EQ 32767"),
+        (
+            "DCL VAR(&N) TYPE(*INT) VALUE(-2147483648)",
+            "&N EQ -2147483648",
+        ),
+        (
+            "DCL TYPE(*INT) VALUE(2147483647) VAR(&N) LEN(4)",
+            "&N EQ 2147483647",
+        ),
+        ("DCL VAR(&ABCDEFGHIJ) TYPE(*INT)", "&abcdefghij EQ 0"),
+    ] {
+        let source = format!(
+            "PGM\n{declarations}\nIF COND({condition}) THEN(SNDPGMMSG MSG('matched'))\nENDPGM"
+        );
+        let mut context = Context::default();
+        Plan::decode(&Plan::artifact(&source).unwrap())
+            .unwrap()
+            .execute(&mut context)
+            .unwrap();
+        assert_eq!(context.messages, ["matched"]);
+    }
+}
+#[test]
+fn known_int_change_and_widening_copy_feed_later_logic_in_one_local_environment() {
+    let source = "PGM\nDCL VAR(&SMALL) TYPE(*INT) LEN(2) VALUE(-4)\nDCL VAR(&BIG) TYPE(*INT)\nCHGVAR VAR(&BIG) VALUE(&SMALL)\nCHGVAR VALUE(9) VAR(&small)\nIF COND(&BIG EQ -4 *AND &SMALL EQ 9) THEN(SNDPGMMSG MSG('copied by value'))\nCHGVAR VAR(&BIG) VALUE(&BIG)\nENDPGM";
+    let mut context = Context::default();
+    Plan::compile(source)
+        .unwrap()
+        .execute(&mut context)
+        .unwrap();
+    assert_eq!(context.messages, ["copied by value"]);
+}
+#[test]
+fn known_int_assignments_follow_selected_simple_and_group_branches() {
+    let source = "PGM\nDCL VAR(&N) TYPE(*INT) VALUE(1)\nIF COND(&N EQ 1) THEN(CHGVAR VAR(&N) VALUE(2))\nELSE CMD(CHGVAR VAR(&N) VALUE(99))\nIF COND(&N EQ 2) THEN(DO)\nCHGVAR VAR(&N) VALUE(3)\nIF COND(&N EQ 3) THEN(SNDPGMMSG MSG('inside'))\nENDDO\nELSE CMD(DO)\nCHGVAR VAR(&N) VALUE(100)\nENDDO\nIF COND(&N EQ 3) THEN(SNDPGMMSG MSG('outside'))\nENDPGM";
+    let mut context = Context::default();
+    Plan::compile(source)
+        .unwrap()
+        .execute(&mut context)
+        .unwrap();
+    assert_eq!(context.messages, ["inside", "outside"]);
+    let source = "PGM\nDCL VAR(&N) TYPE(*INT) LEN(2)\nIF COND(1 EQ 2) THEN(CHGVAR VAR(&N) VALUE(32767))\nELSE CMD(CHGVAR VAR(&N) VALUE(-32768))\nIF COND(&N EQ -32768) THEN(SNDPGMMSG MSG('false alternative'))\nENDPGM";
+    Plan::decode(&Plan::artifact(source).unwrap())
+        .unwrap()
+        .execute(&mut context)
+        .unwrap();
+    assert_eq!(context.messages, ["inside", "outside", "false alternative"]);
+}
+#[test]
+fn known_int_bindings_are_local_and_return_and_sql_errors_keep_the_host_unchanged() {
+    let source = "PGM\nDCL VAR(&N) TYPE(*INT)\nIF COND(&N EQ 0) THEN(SNDPGMMSG MSG('fresh'))\nCHGVAR VAR(&N) VALUE(1)\nIF COND(&N EQ 1) THEN(RETURN)\nRUNSQL SQL('not reached')\nENDPGM";
+    let mut context = Context {
+        job: 42,
+        cursor: 2,
+        active: true,
+        fail_sql: true,
+        ..Context::default()
+    };
+    let plan = Plan::compile(source).unwrap();
+    plan.execute(&mut context).unwrap();
+    plan.execute(&mut context).unwrap();
+    assert_eq!(context.messages, ["fresh", "fresh"]);
+    assert!(context.sql.is_empty());
+    assert_eq!((context.job, context.cursor, context.active), (42, 2, true));
+    let failure = Plan::compile("PGM\nDCL VAR(&N) TYPE(*INT) VALUE(1)\nIF COND(&N EQ 1) THEN(RUNSQL SQL('one attempt'))\nENDPGM").unwrap();
+    assert_eq!(
+        failure.execute(&mut context),
+        Err(("22012", "original SQL failure"))
+    );
+    assert_eq!(context.sql, ["one attempt"]);
+}
+#[test]
+fn known_int_rejects_unsupported_declarations_placement_names_and_duplicates() {
+    for body in [
+        "DCL VAR(&N) TYPE(*INT) LEN(8)",
+        "DCL VAR(&N) TYPE(*INT) LEN(1)",
+        "DCL VAR(&N) TYPE(*UINT)",
+        "DCL VAR(&N) TYPE(*DEC)",
+        "DCL VAR(&N) TYPE(*INT) LEN(2) VALUE(32768)",
+        "DCL VAR(&N) TYPE(*INT) LEN(2) VALUE(-32769)",
+        "DCL VAR(&N) TYPE(*INT) VALUE(2147483648)",
+        "DCL VAR(&N) TYPE(*INT) VALUE(-2147483649)",
+        "DCL VAR(&N) TYPE(*INT) VALUE(&OTHER)",
+        "DCL VAR(&N) TYPE(*INT) VALUE(1.0)",
+        "DCL VAR(&N) TYPE(*INT) STG(*DEFINED)",
+        "DCL VAR(&N) TYPE(*INT) VAR(&OTHER)",
+        "DCL VAR(&N) TYPE(*INT)\nDCL VAR(&n) TYPE(*INT)",
+        "DCL VAR(&1N) TYPE(*INT)",
+        "DCL VAR(&TOOLONGNAME) TYPE(*INT)",
+        "DCL VAR=N TYPE(*INT)",
+        "DCL VAR(&N)",
+        "SNDPGMMSG MSG('before')\nDCL VAR(&N) TYPE(*INT)",
+        "DO\nDCL VAR(&N) TYPE(*INT)\nENDDO",
+        "IF COND(1 EQ 1) THEN(DCL VAR(&N) TYPE(*INT))",
+    ] {
+        assert!(
+            Plan::artifact(&format!("PGM\n{body}\nENDPGM")).is_err(),
+            "{body}"
+        );
+    }
+}
+#[test]
+fn known_int_rejects_unknown_operands_narrowing_and_arithmetic_before_any_effect() {
+    let declarations = "DCL VAR(&N) TYPE(*INT) LEN(2)\nDCL VAR(&BIG) TYPE(*INT)";
+    for statement in [
+        "CHGVAR VAR(&N) VALUE(32768)",
+        "CHGVAR VAR(&N) VALUE(&BIG)",
+        "CHGVAR VAR(&N) VALUE(&MISSING)",
+        "CHGVAR VAR(&MISSING) VALUE(1)",
+        "CHGVAR VAR(&N) VALUE(1 + 2)",
+        "CHGVAR VAR(&N) VALUE('1')",
+        "CHGVAR VAR(&N) VALUE(1) EXTRA(1)",
+        "CHGVAR VAR(&N) VALUE(1) VALUE(2)",
+        "IF COND(1 EQ 1 *OR &MISSING EQ 0) THEN(RETURN)",
+        "IF COND(&N) THEN(RETURN)",
+    ] {
+        let source =
+            format!("PGM\n{declarations}\nSNDPGMMSG MSG('never emitted')\n{statement}\nENDPGM");
+        assert!(Plan::artifact(&source).is_err(), "{statement}");
+    }
+}
+#[test]
+fn known_int_validates_inactive_assignments_and_counts_local_statements() {
+    let source = "PGM\nDCL VAR(&N) TYPE(*INT) LEN(2)\nIF COND(1 EQ 2) THEN(CHGVAR VAR(&N) VALUE(32768))\nENDPGM";
+    assert!(Plan::compile(source).is_err());
+    let declarations = (0..128)
+        .map(|i| format!("DCL VAR(&N{i}) TYPE(*INT)\n"))
+        .collect::<String>();
+    assert!(Plan::compile(&format!("PGM\n{declarations}ENDPGM")).is_ok());
+    assert!(Plan::compile(&format!("PGM\n{declarations}RETURN\nENDPGM")).is_err());
+    let prefix = "PGM\nDCL VAR(&N) TYPE(*INT)\n";
+    assert!(
+        Plan::compile(&format!(
+            "{prefix}{}ENDPGM",
+            "CHGVAR VAR(&N) VALUE(1)\n".repeat(127)
+        ))
+        .is_ok()
+    );
+    assert!(
+        Plan::compile(&format!(
+            "{prefix}{}ENDPGM",
+            "CHGVAR VAR(&N) VALUE(1)\n".repeat(128)
+        ))
+        .is_err()
+    );
+}
+#[test]
 fn known_do_group_runs_each_command_in_order_and_roundtrips() {
     let source = "PGM\nDO\nSNDPGMMSG MSG('first')\nDO\nSNDPGMMSG MSG('nested')\nENDDO\nSNDPGMMSG MSG('last')\nENDDO\nENDPGM";
     let mut context = Context::default();

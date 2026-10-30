@@ -3,7 +3,10 @@
 use crate::cl;
 use std::collections::BTreeMap;
 
-pub(super) fn parse(tokens: &[String]) -> Result<(bool, Vec<String>), String> {
+pub(super) fn parse(
+    tokens: &[String],
+    values: &super::integers::KnownInts,
+) -> Result<(bool, Vec<String>), String> {
     if tokens.len() != 3 || !tokens[0].eq_ignore_ascii_case("IF") {
         return Err("CLJOB1 IF requires explicit COND(...) and THEN(...)".into());
     }
@@ -24,7 +27,7 @@ pub(super) fn parse(tokens: &[String]) -> Result<(bool, Vec<String>), String> {
     // Parse both operands before selecting; caller validates the command even
     // for false conditions before discarding its closed operation.
     Ok((
-        super::known_condition::parse(raw_condition)?,
+        super::known_condition::parse(raw_condition, values)?,
         cl::tokenize(raw_command).map_err(|e| e.to_string())?,
     ))
 }

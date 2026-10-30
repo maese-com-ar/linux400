@@ -1,5 +1,5 @@
 //! Validate all closed block source before retaining selected operations.
-use super::{Operation, charge, known_if, operation};
+use super::{Operation, charge, integers::KnownInts, known_if, operation};
 use crate::cl;
 
 struct Parser {
@@ -7,6 +7,8 @@ struct Parser {
     at: usize,
     used: usize,
     operations: Vec<Operation>,
+    values: KnownInts,
+    declarations_open: bool,
 }
 
 fn exactly(tokens: &[String], keyword: &str) -> bool {
@@ -14,6 +16,21 @@ fn exactly(tokens: &[String], keyword: &str) -> bool {
 }
 
 impl Parser {
+    fn simple(&mut self, tokens: &[String], active: bool) -> Result<(), String> {
+        if tokens
+            .first()
+            .is_some_and(|v| v.eq_ignore_ascii_case("CHGVAR"))
+        {
+            self.values.assign(tokens, active)
+        } else {
+            let next = operation(tokens)?;
+            if active {
+                self.operations.push(next);
+            }
+            Ok(())
+        }
+    }
+
     fn group(&mut self, depth: usize, active: bool) -> Result<(), String> {
         if depth >= 16 {
             return Err("CLJOB1 exceeds 16 DO group levels".into());
@@ -26,11 +43,7 @@ impl Parser {
         if exactly(tokens, "DO") {
             self.group(depth, active)
         } else {
-            let next = operation(tokens)?;
-            if active {
-                self.operations.push(next);
-            }
-            Ok(())
+            self.simple(tokens, active)
         }
     }
 
@@ -48,11 +61,22 @@ impl Parser {
                 return Err("Mismatched CLJOB1 group/program delimiter".into());
             }
             charge(&mut self.used)?;
+            if tokens
+                .first()
+                .is_some_and(|v| v.eq_ignore_ascii_case("DCL"))
+            {
+                if depth != 0 || !self.declarations_open {
+                    return Err("CLJOB1 DCL must precede all executable statements".into());
+                }
+                self.values.declare(&tokens)?;
+                continue;
+            }
+            self.declarations_open = false;
             // Association belongs to this sequence; nested groups cannot lend
             // an IF to an outer ELSE or consume an outer IF's alternative.
             let previous_if = preceding_if.take();
             if tokens.first().is_some_and(|v| v.eq_ignore_ascii_case("IF")) {
-                let (selected, command) = known_if::parse(&tokens)?;
+                let (selected, command) = known_if::parse(&tokens, &self.values)?;
                 self.command(&command, depth, active && selected)?;
                 preceding_if = Some(selected);
             } else if tokens
@@ -66,10 +90,7 @@ impl Parser {
                 self.group(depth, active)?;
             } else {
                 // Even an inactive or unreachable command is fully validated.
-                let next = operation(&tokens)?;
-                if active {
-                    self.operations.push(next);
-                }
+                self.simple(&tokens, active)?;
             }
         }
         Err(format!("CLJOB1 requires closing {end}"))
@@ -91,6 +112,8 @@ pub(super) fn compile(source: &str) -> Result<Vec<Operation>, String> {
         at: 1,
         used: 0,
         operations: Vec::new(),
+        values: KnownInts::default(),
+        declarations_open: true,
     };
     parser.sequence("ENDPGM", 0, true)?;
     if parser.at != parser.lines.len() {

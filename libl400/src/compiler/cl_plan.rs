@@ -8,6 +8,8 @@ pub const ATTRIBUTE: &str = "CLJOB1";
 const MAGIC: &[u8] = b"L400CLJOB1\n";
 #[path = "cl_plan/blocks.rs"]
 mod blocks;
+#[path = "cl_plan/integers.rs"]
+mod integers;
 #[path = "cl_plan/known_condition.rs"]
 mod known_condition;
 #[path = "cl_plan/known_if.rs"]

@@ -1,5 +1,6 @@
 //! Literal i64 relations with *NOT, *AND, *OR and explicit groups.
 //! Evaluate every operand while validating, including unselected alternatives.
+use super::integers::KnownInts;
 use crate::cl;
 
 fn charge(remaining: &mut usize, cost: usize) -> Result<(), String> {
@@ -9,13 +10,9 @@ fn charge(remaining: &mut usize, cost: usize) -> Result<(), String> {
     Ok(())
 }
 
-fn relation(tokens: &[String]) -> Result<bool, String> {
-    let left = tokens[0]
-        .parse::<i64>()
-        .map_err(|_| "CLJOB1 COND requires signed integer literals")?;
-    let right = tokens[2]
-        .parse::<i64>()
-        .map_err(|_| "CLJOB1 COND requires signed integer literals")?;
+fn relation(tokens: &[String], values: &KnownInts) -> Result<bool, String> {
+    let left = values.resolve(&tokens[0])?;
+    let right = values.resolve(&tokens[2])?;
     match tokens[1].to_ascii_uppercase().as_str() {
         "*EQ" | "EQ" | "=" => Ok(left == right),
         "*NE" | "NE" | "<>" => Ok(left != right),
@@ -32,6 +29,7 @@ struct Parser<'a, 'b> {
     at: usize,
     depth: usize,
     remaining: &'b mut usize,
+    values: &'a KnownInts,
 }
 
 impl Parser<'_, '_> {
@@ -81,7 +79,7 @@ impl Parser<'_, '_> {
         {
             charge(self.remaining, 1)?;
             self.at += 1;
-            return parse_at(raw, depth + 1, self.remaining);
+            return parse_at(raw, depth + 1, self.remaining, self.values);
         }
         let tokens = self
             .tokens
@@ -89,17 +87,23 @@ impl Parser<'_, '_> {
             .ok_or("CLJOB1 COND requires integer relation integer")?;
         charge(self.remaining, 3)?;
         self.at += 3;
-        relation(tokens)
+        relation(tokens, self.values)
     }
 }
 
-fn parse_at(raw: &str, depth: usize, remaining: &mut usize) -> Result<bool, String> {
+fn parse_at(
+    raw: &str,
+    depth: usize,
+    remaining: &mut usize,
+    values: &KnownInts,
+) -> Result<bool, String> {
     let tokens = cl::tokenize(raw).map_err(|e| e.to_string())?;
     let mut parser = Parser {
         tokens: &tokens,
         at: 0,
         depth,
         remaining,
+        values,
     };
     let value = parser.expression()?;
     if parser.at != tokens.len() {
@@ -108,6 +112,6 @@ fn parse_at(raw: &str, depth: usize, remaining: &mut usize) -> Result<bool, Stri
     Ok(value)
 }
 
-pub(super) fn parse(raw: &str) -> Result<bool, String> {
-    parse_at(raw, 0, &mut 256)
+pub(super) fn parse(raw: &str, values: &KnownInts) -> Result<bool, String> {
+    parse_at(raw, 0, &mut 256, values)
 }

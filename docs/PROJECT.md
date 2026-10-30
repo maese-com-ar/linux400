@@ -1,3 +1,14 @@
+## INT local conocido: DCL, CHGVAR y condiciones — 30/10/2026
+
+[Subconjunto tipado e inventario/preliminar pendiente](plan/cl-known-integers-20261030.md):54 Rust
+aislados PASS (siete nuevos; incluyen47 anteriores), Clippy/formato PASS.
+INT firmado2/4 bytes, defaults0/4, copia por valor/ampliación y asignaciones
+seleccionadas; inputs externos, aritmética, estrechamiento y otros tipos
+rechazados. Mismo ejecutable/metadata, pico1,49MiB y693 hashes intactos.
+Daemon real4d2e18e sigue sin IF/ELSE/lógica/DO/INT local; core/daemon actual,
+G06, Cargo global, CI y aceptación instalada pendientes. Diagnóstico capacidad
+cerrado; sin poda, PG, permisos o cambios de guardas.
+
 ## Lógica literal y grupos DO probados aisladamente — 30/10/2026
 
 [Conjunto CLJOB1 e inventario separado](plan/cl-logical-groups-20261030.md):47 Rust aislados PASS

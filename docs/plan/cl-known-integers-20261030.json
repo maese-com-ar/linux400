@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "result": "PASS_ISOLATED_KNOWN_LOCAL_SIGNED_INTEGERS",
+  "plan_scope": "R04/R08/R09 CL typed variables, expressions and control; closed CLJOB1 subset only",
+  "qualified_daemon": {
+    "commit": "4d2e18e1c41fe5c924f48dd282bd7086cae013c0",
+    "features": [
+      "explicit CLJOB1 publication and authority/OBJID selection",
+      "RUNSQL literal through retained Job/Session",
+      "SNDPGMMSG literal immediate output",
+      "RETURN local"
+    ],
+    "historical_no_db_daemon_checks": 26,
+    "new_source_features_present": false
+  },
+  "source_isolated_only": {
+    "features": [
+      "integer IF and simple ELSE",
+      "NOT/AND/OR and grouped known conditions",
+      "DO/ENDDO and nested block IF/ELSE",
+      "local DCL TYPE(*INT) LEN(2/4), zero/default4 initialization",
+      "CHGVAR literal and same-width/widening local copies",
+      "known local operands in relational/logical conditions"
+    ],
+    "final_distinct_rust": 54,
+    "plan_rust": 50,
+    "grammar_rust": 4,
+    "new_tests": 7,
+    "red_failures": 5,
+    "clippy_isolated_pass": true,
+    "fmt_diff_pass": true
+  },
+  "still_rejected_in_cljob1": [
+    "external parameters or dynamic job/SQL inputs",
+    "arithmetic or integer narrowing conversion",
+    "INT8/ILE, UINT, DEC, CHAR, LGL and pointer declarations",
+    "dynamic CPF/status MONMSG",
+    "loops, inline nested IF and nested CALL statements",
+    "general native ABI or durable message delivery"
+  ],
+  "budget": {
+    "source_capacity_operations": 128,
+    "condition_units": 256,
+    "condition_group_unary_depth": 32,
+    "do_depth": 16,
+    "maximum_build_growth": 4194304,
+    "minimum_final": 5368709120,
+    "guard_changes": false
+  },
+  "protected_unchanged": 693,
+  "binary_metadata_slots_reused": true,
+  "new_binary_sdk_bundles": false,
+  "g06": "PARTIAL_CLOSED_NO_NEW_TRIAL; old future recipe source pins stale",
+  "cargo_global_pass": false,
+  "ci_pass": false,
+  "capacity_diagnostic": "CLOSED_NOT_REOPENED",
+  "new_pruning_pg_permissions": false,
+  "preliminary_acceptance_pending": [
+    "qualify current core/runtime and real no-DB consumer under existing budget",
+    "G06 runtime/PG/PF/SQL/CALL integrated acceptance after new approval",
+    "remaining CL/language semantics and installed end-to-end gates from the reconciled plan; no full preliminary acceptance claimed"
+  ]
+}
