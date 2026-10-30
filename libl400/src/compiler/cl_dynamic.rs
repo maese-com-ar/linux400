@@ -87,6 +87,10 @@ pub use program::Template;
 mod invocation;
 pub use invocation::Invocation;
 
+#[path = "cl_dynamic/wire.rs"]
+mod wire;
+pub use wire::InteractiveCall;
+
 fn name(raw: &str) -> Result<String, Fault> {
     let value = raw.strip_prefix('&').ok_or(Fault::InvalidName)?;
     if value.is_empty()

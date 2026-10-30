@@ -7,6 +7,15 @@ thread_local! { static OBSERVED: std::cell::RefCell<Vec<(bool, i64)>> = const { 
 fn observed() -> Vec<(bool, i64)> {
     OBSERVED.with(|v| std::mem::take(&mut *v.borrow_mut()))
 }
+
+fn wire_request(raw: &str) -> crate::service::Request {
+    crate::service::Request {
+        version: crate::service::PROTOCOL_VERSION,
+        command: "CALL".into(),
+        arguments: crate::cl::tokenize(raw).unwrap(),
+        structured: true,
+    }
+}
 fn entry(
     _: &mut (),
     args: &mut Arguments<'_>,
@@ -29,7 +38,14 @@ fn entry(
         "3" => "PGM(APP/CLJOB) PGM(APP/CLJOB) PARM(&X &X)",
         _ => "PGM(APP/CLJOB) PARM(&X &X)",
     };
-    let result = context.call_cl_invocation(raw, &mut frame);
+    let result = match mode.as_str() {
+        "6" => context.call_cl_wire_candidate(&wire_request(
+            "PGM(APP/CLJOB) PARM((3 (*INT 4)) (4 (*INT 4)))",
+        )),
+        "7" => context.call_cl_wire_candidate(&wire_request("PGM(APP/CLJOB) PARM(&X &X)")),
+        "8" => context.call_cl_wire_candidate(&wire_request("PGM(APP/CLJOB) PARM('3' 3)")),
+        _ => context.call_cl_invocation(raw, &mut frame),
+    };
     let value = frame.value("&X").map_err(|e| format!("{e:?}"))?;
     OBSERVED.with(|v| v.borrow_mut().push((result.is_ok(), value)));
     // Catch deliberately; the actual invocation budget must prevent acceptance.
@@ -333,4 +349,79 @@ fn empty_registration_cannot_mint_a_cl_only_capability_without_a_declared_root()
     assert!(result.is_err());
     assert!(f.session(0).database.is_none());
     assert!(f.session(0).resource_job.is_none());
+}
+
+#[test]
+fn pending_wire_literal_adapter_keeps_private_constants_and_actual_caller_job() {
+    observed();
+    let (mut f, mut job, lock, program) = setup(SOURCE, false);
+    let owner = f.session(0).job_id.clone();
+    let result = job
+        .invoke(f.session_mut(0), &program, &["6".into()], lock)
+        .unwrap();
+    let reply: Reply = serde_json::from_str(&result).unwrap();
+    assert_eq!(reply.result, Some("7".into()));
+    assert_eq!(observed(), [(true, 7)]);
+    assert_eq!(f.session(0).job_id, owner);
+    assert!(f.session(0).database.is_none());
+    assert!(job.finish().unwrap().teardown.succeeded());
+}
+#[test]
+fn pending_wire_literal_adapter_rejects_even_existing_caller_references_and_caught_bad_types() {
+    for mode in ["7", "8"] {
+        observed();
+        let (mut f, mut job, lock, program) = setup(SOURCE, false);
+        assert!(
+            job.invoke(f.session_mut(0), &program, &[mode.into()], lock)
+                .is_err()
+        );
+        assert_eq!(observed(), [(false, 7)]);
+        assert!(f.session(0).database.is_none());
+        assert!(job.finish().unwrap().teardown.succeeded());
+    }
+}
+#[test]
+fn pending_wire_literal_adapter_does_not_create_an_independent_call_or_work_budget() {
+    for limit in [0, 1, 2] {
+        observed();
+        let (mut f, mut job, lock, mut program) = setup(SOURCE, false);
+        match limit {
+            0 => program.calls = 1,
+            1 => program.work = 16,
+            _ => program.depth = 1,
+        }
+        assert!(
+            job.invoke(f.session_mut(0), &program, &["6".into()], lock)
+                .is_err()
+        );
+        let records = observed();
+        assert!(records.is_empty() || !records[0].0);
+        assert!(f.session(0).database.is_none());
+        assert!(job.finish().unwrap().teardown.succeeded());
+    }
+}
+
+#[test]
+fn pending_wire_candidate_retains_program_and_command_authority_for_private_constants() {
+    for spec in ["APP/CLJOB", "QSYS/CALL", "QSYS/SNDPGMMSG"] {
+        observed();
+        let (mut f, mut job, lock, program) = setup(SOURCE, false);
+        let path = f.root.path().join(spec);
+        let (uid, _) = crate::identity::named_account("DAEMON").unwrap().unwrap();
+        xattr::set(&path, object::L400_OWNER_ATTR, b"DAEMON").unwrap();
+        xattr::set(
+            &path,
+            object::L400_OWNER_UID_ATTR,
+            uid.to_string().as_bytes(),
+        )
+        .unwrap();
+        f.rights(spec, L400Authority::Exclude);
+        assert!(
+            job.invoke(f.session_mut(0), &program, &["6".into()], lock)
+                .is_err()
+        );
+        assert_eq!(observed(), [(false, 7)]);
+        assert!(f.session(0).database.is_none());
+        assert!(job.finish().unwrap().teardown.succeeded());
+    }
 }

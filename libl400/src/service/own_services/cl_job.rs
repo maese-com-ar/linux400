@@ -260,3 +260,6 @@ pub(in crate::service) fn append_output(output: &mut String, text: &str) {
 
 mod resource_authority;
 pub(in crate::service) use resource_authority::{Authorization, Borrowed};
+
+// Candidate preparation only; execute_call/select keep wire admission closed.
+pub(in crate::service) mod wire;

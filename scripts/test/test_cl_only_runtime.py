@@ -200,9 +200,9 @@ def main():
             if not values:
                 raise AssertionError('No actual Resource entry observation')
             return values[-1]
-        for mode, count, after in [(0, 3, 1), (1, 3, 3), (6, 3, 1), (7, 3, 3), (0, 0, 1)]:
+        for mode, count, after in [(0, 3, 1), (1, 3, 3), (6, 3, 1), (7, 3, 3), (0, 0, 1), (12, 3, 3), (13, 3, 3)]:
             native(session, check, mode, count, after, latest)
-        for mode, fault, after in [(2, 'ForeignScope', 3), (3, 'TypeMismatch', 3), (4, 'DuplicateName', 3), (5, 'UnknownVariable', 3), (8, 'Capacity', 3), (9, 'TypeMismatch', 3), (10, 'TypeMismatch', 3), (11, 'Undeclared CL SQL capability', 1)]:
+        for mode, fault, after in [(2, 'ForeignScope', 3), (3, 'TypeMismatch', 3), (4, 'DuplicateName', 3), (5, 'UnknownVariable', 3), (8, 'Capacity', 3), (9, 'TypeMismatch', 3), (10, 'TypeMismatch', 3), (11, 'Undeclared CL SQL capability', 1), (14, 'ForeignScope', 3), (15, 'TypeMismatch', 3), (16, 'TypeMismatch', 3), (17, 'Unsupported', 3), (18, 'Unsupported', 3)]:
             rejected = peer()
             count_before = len(observations())
             result = rejected.call('CALL', 'PGM(QGPL/CLCCALL)', f'PARM({mode} 3)', succeeds=False)

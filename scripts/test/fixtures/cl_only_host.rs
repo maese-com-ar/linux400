@@ -29,15 +29,15 @@ fn entry(
 ) -> Result<Option<String>, String> {
     let mode = args.get(0)?.parse::<i16>().map_err(|e| e.to_string())?;
     let count = args.get(1)?.parse::<i16>().map_err(|e| e.to_string())?;
-    if !(0..=11).contains(&mode) || !(0..=3).contains(&count) {
-        return Err("Own text fixture modes0..11/counts0..3 only".into());
+    if !(0..=18).contains(&mode) || !(0..=3).contains(&count) {
+        return Err("Own text fixture modes0..18/counts0..3 only".into());
     }
     let mut frame = if mode == 2 {
         cl::CallerFrame::new(cl::Scope::new())
     } else {
         context.cl_frame().map_err(|e| e.to_string())?
     };
-    let width = if matches!(mode, 6 | 7) {
+    let width = if matches!(mode, 6 | 7 | 13) {
         cl::Width::Int2
     } else {
         cl::Width::Int4
@@ -46,17 +46,17 @@ fn entry(
         .define("&N", width, i64::from(count))
         .map_err(|e| format!("{e:?}"))?;
     let reference = match mode {
-        6 | 7 => "QGPL/CLT2",
+        6 | 7 | 13 => "QGPL/CLT2",
         8 => "QGPL/CLTLIMIT",
         11 => "QGPL/CLTSQL",
         _ => "QGPL/CLT4",
     };
     let parameters = match mode {
-        1 => format!("({count} (*INT 4)) ({count} (*INT 4))"),
-        3 | 7 => format!("({count} (*INT 2)) ({count} (*INT 2))"),
+        1 | 12 | 17 | 18 => format!("({count} (*INT 4)) ({count} (*INT 4))"),
+        3 | 7 | 13 => format!("({count} (*INT 2)) ({count} (*INT 2))"),
         5 => "&N &UNKNOWN".into(),
-        9 => "'3' '3'".into(),
-        10 => "3 3".into(),
+        9 | 15 => "'3' '3'".into(),
+        10 | 16 => "3 3".into(),
         _ => "&N &N".into(),
     };
     let text = if mode == 4 {
@@ -64,7 +64,25 @@ fn entry(
     } else {
         format!("PGM({reference}) PARM({parameters}) DSPMODE(*NONE)")
     };
-    let result = context.call_cl_invocation(&text, &mut frame);
+    let result = if mode >= 12 {
+        let request = l400::service::Request {
+            version: if mode == 17 {
+                l400::service::PROTOCOL_VERSION + 1
+            } else {
+                l400::service::PROTOCOL_VERSION
+            },
+            command: if mode == 18 {
+                "STRSQL".into()
+            } else {
+                "CALL".into()
+            },
+            arguments: l400::cl::tokenize(&text).map_err(|e| e.to_string())?,
+            structured: true,
+        };
+        context.call_cl_wire_candidate(&request)
+    } else {
+        context.call_cl_invocation(&text, &mut frame)
+    };
     eprintln!(
         "CL_TEXT_OBSERVATION {}",
         serde_json::json!({

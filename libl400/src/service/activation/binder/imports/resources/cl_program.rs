@@ -97,6 +97,27 @@ impl<S> cl::resource::JobPort for Context<'_, '_, S> {
     }
 }
 impl<S> Context<'_, '_, S> {
+    /// Candidate adapter for future interactive literal CALL, reviewed producer only.
+    /// The normal wire dispatcher does not call it. Constants use a private frame
+    /// minted by this actual Context; no client variable storage or copyout exists.
+    pub fn call_cl_wire_candidate(&mut self, request: &crate::service::Request) -> ClCallResult {
+        let call = match crate::service::own_services::cl_job::wire::prepare(request) {
+            Ok(call) => call,
+            Err(error) => {
+                self.inner.budget.rejected = true;
+                return Err(cl::ExecuteError::Local(error));
+            }
+        };
+        let mut frame = match self.cl_frame() {
+            Ok(frame) => frame,
+            Err(error) => {
+                self.inner.budget.rejected = true;
+                return Err(resource_error(error));
+            }
+        };
+        self.call_cl_with(call.reference(), &mut frame, call.arguments())
+    }
+
     /// Prepare typed CALL text from a reviewed producer using its actual frame.
     /// No wire dispatcher calls this helper or creates caller storage from text.
     pub fn call_cl_invocation(&mut self, raw: &str, frame: &mut cl::CallerFrame) -> ClCallResult {

@@ -1,3 +1,14 @@
+## Literal Request adapter sobre CL-only real — 30/10/2026
+
+[Adaptador y consumidor](cl-wire-adapter-20261030.md): Request real con INT2/4 explícitos, constantes
+privadas y autoridad/cuotas del mismo Context/Job.254 tests Rust distintos PASS
+(245 core,9 adicionales; un helper previo ignorado), Clippy estricto PASS.
+Fixture propia sin DB152 controles PASS en2,234s incluido cierre, tres exit0 y
+namespace retirado. Referencias cliente, casts implícitos, protocolo/comando y
+salidas capturadas rechazan. Pico198,2MiB y56,596s bajo512MiB/300s; baseline,
+SDK y693 protegidos conservados. Daemon normal sin cambios; wire PARM cerrado. Faltan
+lifecycle de ingress y Response/CPF. Sin nueva PG, Cargo estándar o CI PASS.
+
 ## Préstamo CL-only real sin SQL calificado — 30/10/2026
 
 [Implementación y consumidor](cl-only-carrier-20261030.md): capacidad CL explícita para grafo Rust
