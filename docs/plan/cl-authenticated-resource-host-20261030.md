@@ -1,5 +1,10 @@
 # Host CL autenticado dentro del préstamo Resource — 30/10/2026
 
+Actualización posterior: tras el retiro exacto de los 20 temporales aprobado,
+se completaron rlib y daemon del código final, con 37 comprobaciones sin DB.
+Ver [cierre del enlace final](cl-final-link-only-20261030.md). El corte de
+capacidad narrado abajo queda como evidencia de la primera etapa, sin cambiarla.
+
 El productor Resource revisado ya puede invocar un cuerpo **CLJOB1 existente,
 sin parámetros**, mediante `Context::call_cl("LIB/PGM")`. Selecciona el objeto
 real por catálogo, valida bytes/OBJID/toolchain y conserva las comprobaciones

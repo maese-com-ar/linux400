@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "at": "2026-10-30T14:56:50.713787+00:00",
+  "state": "PASS_FINAL_CURRENT_SOURCE_RLIB_RUNTIME_NO_DATABASE_ONLY",
+  "source_code_commit": "954210c463b9da393ae54348c6830189e369896f",
+  "source_hashes_match": true,
+  "legitimate_rustc_rlib_exit": 0,
+  "daemon_link_exit": 0,
+  "final_daemon_no_database_checks": 37,
+  "final_daemon_includes_execution_context_fix": true,
+  "daemon_exits": [
+    0,
+    0
+  ],
+  "fixture_removed": true,
+  "core_tests_prior_pass_preserved_not_repeated": 162,
+  "production_clippy_prior_pass_preserved_not_repeated": true,
+  "test_executable_and_metadata_hashes_unchanged": true,
+  "protected_verified": 693,
+  "protected_mismatches": [],
+  "sdk_hash_unchanged": true,
+  "global_guard_hash_unchanged": true,
+  "prior_stopped_ledger_preserved": true,
+  "manual_unlinks_only_approved_count": 20,
+  "physical_recovered_bytes": 346128384,
+  "extra_manual_deletions": 0,
+  "residual_compiler_temp_files": [],
+  "old_approved_paths_all_absent": true,
+  "artifacts": {
+    "bin/libl400.rlib": {
+      "bytes": 174632178,
+      "sha256": "9a607995dffb925f197b383b24703510f7fd54a0d8361630482ec0fc7f5fc5b1"
+    },
+    "bin/l400-runtime": {
+      "bytes": 41822800,
+      "sha256": "3328a055948261294dc0318309a26bef10bac8f5f2098e18a3236dc8a6c82455"
+    },
+    "core-tests": {
+      "bytes": 72316080,
+      "sha256": "eb0f18118936b59cbd4d1a6aa0acb76c2a933e1ce93ae3a2e4a363969385f16d"
+    },
+    "production-clippy.rmeta": {
+      "bytes": 10192667,
+      "sha256": "7bdd72b2924b6a7595cbcc61977816f54b2575f48e6b7a0937f4b77457f44fca"
+    }
+  },
+  "minimum_initial": 5905580032,
+  "minimum_final": 5368709120,
+  "maximum_growth": 536870912,
+  "initial_available": 6563459072,
+  "minimum_available": 6214262784,
+  "execution_seconds": 16.717693647980923,
+  "maximum_execution_seconds": 300,
+  "sampled_growth": 349196288,
+  "workspace_available": 6563434496,
+  "wire_parm_rejected": true,
+  "internal_authenticated_call_parameters": false,
+  "g06": "PARTIAL_CLOSED_NO_NEW_TRIAL",
+  "postgres_real_acceptance": false,
+  "cargo_global_root_default_release_rpg_or_ci_pass": false,
+  "merge_or_deploy": false,
+  "no_core_or_clippy_repeat": true,
+  "current_final_daemon_not_prior_binary": true
+}

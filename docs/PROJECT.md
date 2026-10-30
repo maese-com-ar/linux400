@@ -1,3 +1,14 @@
+## Enlace final completo y daemon actual sin DB — 30/10/2026
+
+[Productos finales y cierre](plan/cl-final-link-only-20261030.md): rlib y daemon del código954210c,
+incluida corrección de contexto SQL, generados legítimamente;37 checks del
+binario final PASS. Dos procesos exit0 y fixture cerrado/retirado.162 tests y
+Clippy previos preservados por hash, sin repetirlos. Se retiraron sólo20
+archivos aprobados y se recuperaron346.128.384B;693 protegidos y SDK intactos.
+Nueva fase autorizada dentro512MiB: pico333,0MiB,16,718s;sin temporales
+residuales,unos6,11GiB libres. Gate PARM cerrado;sin PG/G06/Cargo global,
+root-default/release/RPG/CI o instalación PASS. No merge/deploy.
+
 ## Host CL autenticado conectado a Resource — 30/10/2026
 
 [Consumidor real, pruebas y límite final](plan/cl-authenticated-resource-host-20261030.md): selección CLJOB1 por
