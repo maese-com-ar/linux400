@@ -1,3 +1,13 @@
+## G06 v2 real parcial y restauración RPG — 30/10/2026
+
+[28 comprobaciones reales](plan/g06-v2-and-rpg-recovery-20261030.md): preflight CL,
+PG/SCRAM, datos, COMMIT/ROLLBACK, SQLSTATE y record OPEN/READ. Tanda cerrada73,7s;
+G06 no pasó: CALL legacy rechaza segunda conexión bajo fachada bound, sin bypass.
+Todos sus recursos/secretos propios retirados. Cargo restauró RPG70833 CL/dev;
+3 pruebas del guard PASS, siguiente build script detenido antes de compilar.
+Sin PASS global Cargo/raíz/release, sólo runtime CL/dev anterior conservado.
+Final~5,60GiB, sin otra poda. Contrato CL/resource-aware y preliminar pendientes.
+
 ## SQL: cursores mixtos y límites de transacción, unidad local — 30/10/2026
 
 [65 contratos Rust locales](plan/sql-mixed-cursor-units-20261030.md), tres nuevos:

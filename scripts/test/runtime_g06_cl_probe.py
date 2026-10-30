@@ -2,6 +2,9 @@
 
 The caller owns the disposable SCRAM fixture, lifecycle, budgets and redaction.
 This module only uses the existing authenticated Session API.
+The classic ELF producer is now known to be rejected by bound resource CALL.
+Full CALL assertions remain an unqualified specification, not a reason to
+repeat PostgreSQL acquisition with this producer or bypass its admission gate.
 """
 
 CL_SOURCE = """PGM

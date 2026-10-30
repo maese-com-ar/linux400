@@ -1,3 +1,18 @@
+## G06 v2 cerrado y RPG70833 restaurado — 30/10/2026
+
+[Resultados/perfiles](g06-v2-and-rpg-recovery-20261030.md) · [Recibo](g06-v2-and-rpg-recovery-20261030.json).
+Tanda real73,669s<720s:28 comprobaciones PASS, G06 **parcial**. Preflight CL real,
+SCRAM/Unix, datos/transacciones/SQLSTATE y record OPEN/READ pasaron; CALL rechazado
+por contrato legacy ELF/segunda conexión. Gate intacto, no retry ni otra tanda.
+Cierre sin errores, imagen/container/tmpfs/secretos ausentes; /tmp al baseline.
+
+Después Cargo restauró RPG70833 opt0/debug2 de selección l400 CL/dev;3 tests del
+wrapper PASS. Sólo RPG compilado, argumentos/fingerprints intactos. Cargo global
+exit101: siguiente build script6ea4951 detenido antes del compilador; root/lib y
+runtime anteriores preservados, no build completo/raíz/release PASS. Crecimiento
+50,8MB dentro128MiB, final~5,60GiB≥5,5; reserva2/stop3 intactos.688 archivos y573
+inputs calificados conservados. Sin otra poda, CI/merge/deploy; preliminar parcial.
+
 ## SQL: contratos mixtos locales; nueva ventana G06 sólo propuesta — 30/10/2026
 
 [Alcance y perfil](sql-mixed-cursor-units-20261030.md) · [Recibo](sql-mixed-cursor-units-20261030.json).
