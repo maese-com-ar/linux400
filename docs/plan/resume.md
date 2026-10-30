@@ -1,3 +1,15 @@
+## Core y Context CL calificados en perfil privado — 30/10/2026
+
+[149 tests distintos y evidencia](cl-core-context-qualification-20261030.md): core actual compilado, incluidos
+los dos consumidores Context/manager pendientes; Clippy de producción PASS.
+Motor normal de biblioteca, identidad del Job y cuota Resource reales.
+Guarda 5,5 GiB satisfecha sin cambios tras retirar sólo el instalador LLVM
+aprobado; 1,11 GiB recuperados, SDK y 693 archivos protegidos intactos.
+Pico 188,3 MiB y 60,1 s acumulados; ejecutable/metadata únicos del candidato.
+Falta conectar el Host autenticado sin duplicar Session/SQL; PARM continúa
+rechazado. Daemon calificado sigue 4d2e18e; no nuevo runtime, Cargo global,
+RPG/root-default/release, PG/G06 o CI PASS. PR17 draft, sin merge o deploy.
+
 ## CL y Resource Job: adaptador local, calificación pendiente — 30/10/2026
 
 [Integración y evidencia separada](cl-resource-adapter-20261030.md): motor de biblioteca normal,

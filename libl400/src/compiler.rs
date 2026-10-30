@@ -1,8 +1,8 @@
 //! Compiler output mode. The authenticated daemon imports only ELF bytes and
 //! assigns final catalog metadata itself; temporary compiler xattrs are untrusted.
 use std::ffi::OsStr;
-pub mod cobol_sql;
 pub mod cl_plan;
+pub mod cobol_sql;
 // Library engine only; authenticated CALL still rejects dynamic admission.
 pub mod cl_dynamic;
 pub mod diagnostics;

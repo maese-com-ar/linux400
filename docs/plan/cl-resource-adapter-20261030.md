@@ -1,10 +1,10 @@
 # Adaptador CL a Resource Job: fuente local y calificación pendiente — 30/10/2026
 
-El motor CL ahora es un módulo de biblioteca normal, separado de sus módulos
-de tests. Se agregó el conector al `resources::Context` productivo existente;
-**la ruta autenticada CALL no lo usa y sigue rechazando PARM**. El daemon
-calificado continúa en 4d2e18e. Este avance queda en checkpoint local: el
-conector completo aún no fue typechecked ni ejecutado en un core nuevo.
+El motor CL es un módulo de biblioteca normal, separado de sus tests. El conector
+al `resources::Context` productivo pasó typecheck y sus dos consumidores en un
+core nuevo: [calificación privada, 149 tests y límites](cl-core-context-qualification-20261030.md).
+**La ruta autenticada CALL no lo usa y sigue rechazando PARM**. El daemon
+calificado continúa en 4d2e18e. La conexión del Host autenticado sigue pendiente.
 
 ## Integración implementada
 
@@ -47,7 +47,7 @@ siguen siendo las del mínimo previo; no se amplió su semántica o conjunto de 
 
 ## Pruebas ejecutadas y límites de evidencia
 
-PASS **37 tests aislados: 27 anteriores del motor y 10 nuevos que usan el Budget
+En la fase aislada previa pasaron **37 tests: 27 anteriores del motor y 10 nuevos que usan el Budget
 productivo y el puente CL**. Owner/efectos se modelan en estos diez; no son el
 manager ni el Context real. Cubren cuota compartida de trabajo/calls/depth,
 bucles puros, alias y efectos previos a error, identidad reemplazada, rechazo
@@ -67,9 +67,9 @@ typecheck del conector privado Context**. Formato de módulos nuevos y diff-chec
 PASS. Rust 1.99.1, perfil privado debuginfo=0/strip=symbols/embed-bitcode=no;
 no se cambiaron los flags del runtime calificado.
 
-Se escribieron **dos tests del consumidor Context/manager real**, pendientes
-de ejecución en un core nuevo. Verifican identidad/cuota/alias con transacción
-exterior retenida y respuesta retenida ante error capturado o calls agotadas.
+Los **dos tests del consumidor Context/manager real pasaron en el core nuevo**.
+Verifican identidad/cuota/alias con transacción exterior retenida y respuesta
+retenida ante error capturado o calls agotadas.
 Su driver y efecto de mensajes son sintéticos; incluso al pasar no calificarán
 PG, el vínculo SQL del servicio o mensajes reales. El futuro registro debe
 incluir `service::activation::binder::imports::budget::tests::` (10),
@@ -85,12 +85,10 @@ ejecutable/metadata para todos los pasos; sin SDK/dependencias o bundles copiado
 Los 693 archivos protegidos y la guarda global conservaron SHA. Servicio
 cl_job/call y fuentes del control cerrado permanecieron sin cambios.
 
-Disponibilidad verificada: 5.678.059.520 B, debajo de la guarda inicial completa
-de 5.905.580.032 B. **No se intentó la compilación pesada ni se cambió la guarda.**
-La acción pendiente es producir un único core test bajo el perfil/guardas
-vigentes y ejecutar los namespaces anteriores, luego calificar el consumidor
-del servicio antes de admitir parámetros. No se publica el conector no
-calificado como si hubiera pasado: el remoto permanece en fe085ae y este
-conjunto queda recuperable localmente. Cargo global/RPG, G06, PG, CI y daemon
-nuevo no tienen PASS en esta entrega. Sin poda, permisos, fingerprints, merge
-o deploy.
+El primer checkpoint tuvo 5.678.059.520 B, debajo de la guarda inicial completa;
+su compilación no se intentó entonces. Tras el retiro exacto del instalador LLVM
+aprobado se acreditó la guarda sin cambiarla y se completó la calificación
+privada del core y los namespaces anteriores. Queda conectar/calificar el Host
+del servicio antes de admitir parámetros. Cargo global/RPG, G06, PG, CI y daemon
+nuevo siguen sin PASS; no se amplió la limpieza a otros archivos ni se cambiaron
+permisos, fingerprints o guardas. Sin merge o deploy.

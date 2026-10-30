@@ -594,6 +594,6 @@ impl<S> Graph<'_, S> {
 #[cfg(test)]
 pub(in crate::service::activation::binder) mod tests;
 
-mod record_program;
 mod cl_program;
 pub mod cobol_records;
+mod record_program;
