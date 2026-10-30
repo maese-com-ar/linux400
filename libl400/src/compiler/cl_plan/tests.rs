@@ -1,5 +1,248 @@
 use super::*;
 #[test]
+fn known_do_group_runs_each_command_in_order_and_roundtrips() {
+    let source = "PGM\nDO\nSNDPGMMSG MSG('first')\nDO\nSNDPGMMSG MSG('nested')\nENDDO\nSNDPGMMSG MSG('last')\nENDDO\nENDPGM";
+    let mut context = Context::default();
+    Plan::decode(&Plan::artifact(source).unwrap())
+        .unwrap()
+        .execute(&mut context)
+        .unwrap();
+    assert_eq!(context.messages, ["first", "nested", "last"]);
+}
+#[test]
+fn known_if_do_else_do_selects_only_one_whole_group() {
+    for taken in [true, false] {
+        let source = format!(
+            "PGM\nIF COND(1 EQ {} *AND *NOT (2 EQ 3)) THEN(DO)\nSNDPGMMSG MSG('then1')\nSNDPGMMSG MSG('then2')\nENDDO\nELSE CMD(DO)\nSNDPGMMSG MSG('else1')\nSNDPGMMSG MSG('else2')\nENDDO\nSNDPGMMSG MSG('after')\nENDPGM",
+            if taken { 1 } else { 2 }
+        );
+        let mut context = Context::default();
+        Plan::compile(&source)
+            .unwrap()
+            .execute(&mut context)
+            .unwrap();
+        assert_eq!(
+            context.messages,
+            if taken {
+                vec!["then1", "then2", "after"]
+            } else {
+                vec!["else1", "else2", "after"]
+            }
+        );
+    }
+}
+#[test]
+fn known_nested_group_else_binds_at_its_own_level() {
+    let source = "PGM\nIF COND(1 EQ 1) THEN(DO)\nIF COND(1 EQ 2) THEN(SNDPGMMSG MSG('wrong inner'))\nELSE CMD(DO)\nSNDPGMMSG MSG('inner else')\nENDDO\nENDDO\nELSE CMD(SNDPGMMSG MSG('wrong outer'))\nIF COND(1 EQ 2) THEN(DO)\nIF COND(1 EQ 1) THEN(SNDPGMMSG MSG('inactive inner'))\nENDDO\nELSE CMD(SNDPGMMSG MSG('outer else'))\nENDPGM";
+    let mut context = Context::default();
+    Plan::compile(source)
+        .unwrap()
+        .execute(&mut context)
+        .unwrap();
+    assert_eq!(context.messages, ["inner else", "outer else"]);
+}
+#[test]
+fn known_return_in_a_group_ends_the_plan_and_preserves_the_callers_context() {
+    let source = "PGM\nDO\nSNDPGMMSG MSG('before')\nIF COND(1 EQ 1) THEN(DO)\nDO\nRETURN\nENDDO\nRUNSQL SQL('not reached')\nENDDO\nENDDO\nSNDPGMMSG MSG('not reached')\nENDPGM";
+    let mut context = Context {
+        job: 42,
+        cursor: 2,
+        active: true,
+        fail_sql: true,
+        ..Context::default()
+    };
+    Plan::compile(source)
+        .unwrap()
+        .execute(&mut context)
+        .unwrap();
+    assert_eq!(context.messages, ["before"]);
+    assert!(context.sql.is_empty());
+    assert_eq!((context.job, context.cursor, context.active), (42, 2, true));
+    Plan::compile("PGM\nSNDPGMMSG MSG('caller')\nENDPGM")
+        .unwrap()
+        .execute(&mut context)
+        .unwrap();
+    assert_eq!(context.messages, ["before", "caller"]);
+}
+#[test]
+fn known_group_sql_is_never_replayed_and_inactive_groups_have_no_effects() {
+    let source = "PGM\nIF COND(1 EQ 2) THEN(DO)\nRUNSQL SQL('not sent')\nENDDO\nELSE CMD(DO)\nSNDPGMMSG MSG('before')\nRUNSQL SQL('one attempt')\nSNDPGMMSG MSG('not reached')\nENDDO\nENDPGM";
+    let mut context = Context {
+        fail_sql: true,
+        ..Context::default()
+    };
+    assert_eq!(
+        Plan::compile(source).unwrap().execute(&mut context),
+        Err(("22012", "original SQL failure"))
+    );
+    assert_eq!(context.sql, ["one attempt"]);
+    assert_eq!(context.messages, ["before"]);
+}
+#[test]
+fn known_groups_reject_mismatched_delimiters_and_cross_group_else() {
+    for body in [
+        "DO",
+        "ENDDO",
+        "DO\nENDDO EXTRA(1)",
+        "DO VAR(&X)\nENDDO",
+        "DO\nPGM\nENDDO",
+        "IF COND(1 EQ 1) THEN(DO)\nELSE CMD(RETURN)\nENDDO",
+        "DO\nIF COND(1 EQ 2) THEN(RETURN)\nENDDO\nELSE CMD(RETURN)",
+        "IF COND(1 EQ 2) THEN(DO)\nENDDO\nELSE CMD(DO)",
+    ] {
+        assert!(
+            Plan::compile(&format!("PGM\n{body}\nENDPGM")).is_err(),
+            "{body}"
+        );
+    }
+}
+#[test]
+fn known_groups_validate_inactive_and_unreachable_source_before_any_effect() {
+    for body in [
+        "IF COND(1 EQ 2) THEN(DO)\nCALL PGM(APP/OTHER)\nENDDO",
+        "IF COND(1 EQ 1) THEN(RETURN)\nELSE CMD(DO)\nRUNSQL SQL('')\nENDDO",
+        "RETURN\nDO\nIF COND(&X EQ 1) THEN(RETURN)\nENDDO",
+        "DO\nMONMSG MSGID(CPF0001)\nENDDO",
+    ] {
+        assert!(
+            Plan::artifact(&format!("PGM\n{body}\nENDPGM")).is_err(),
+            "{body}"
+        );
+    }
+}
+#[test]
+fn known_groups_bound_depth_and_charge_delimiters_even_when_empty_or_unreachable() {
+    for (depth, valid) in [(16, true), (17, false)] {
+        let source = format!(
+            "PGM\n{}SNDPGMMSG MSG('deep')\n{}ENDPGM",
+            "DO\n".repeat(depth),
+            "ENDDO\n".repeat(depth)
+        );
+        assert_eq!(Plan::compile(&source).is_ok(), valid);
+    }
+    assert!(Plan::compile(&format!("PGM\n{}ENDPGM", "DO\nENDDO\n".repeat(64))).is_ok());
+    assert!(Plan::compile(&format!("PGM\n{}ENDPGM", "DO\nENDDO\n".repeat(65))).is_err());
+    assert!(Plan::compile(&format!("PGM\nRETURN\n{}ENDPGM", "DO\nENDDO\n".repeat(64))).is_err());
+}
+#[test]
+fn known_logic_obeys_not_and_or_precedence_and_relational_literals() {
+    for (condition, expected) in [
+        ("1 EQ 1 *OR 1 EQ 2 *AND 2 EQ 3", true),
+        ("1 EQ 2 *AND 1 EQ 1 *OR 2 EQ 2", true),
+        ("1 EQ 2 *OR 1 EQ 1 *AND 2 EQ 3", false),
+        ("*NOT 1 EQ 2 *AND 3 GE 2", true),
+        ("*NOT 1 EQ 1 *OR 3 LT 2", false),
+        ("*NOT *NOT -2 LE +1", true),
+    ] {
+        let mut context = Context::default();
+        Plan::compile(&format!("PGM\nIF COND({condition}) THEN(SNDPGMMSG MSG('yes'))\nELSE CMD(SNDPGMMSG MSG('no'))\nENDPGM")).unwrap().execute(&mut context).unwrap();
+        assert_eq!(
+            context.messages,
+            [if expected { "yes" } else { "no" }],
+            "{condition}"
+        );
+    }
+}
+#[test]
+fn known_logic_parentheses_override_precedence_and_allow_negated_groups() {
+    for (condition, expected) in [
+        ("(1 EQ 1 *OR 1 EQ 2) *AND 2 EQ 3", false),
+        ("*NOT (1 EQ 2 *OR 2 EQ 3)", true),
+        ("((1 EQ 1)) *AND (*NOT (2 EQ 3))", true),
+        ("(1 EQ 1 *OR (2 EQ 3 *AND 4 EQ 5))", true),
+    ] {
+        let mut context = Context::default();
+        Plan::compile(&format!(
+            "PGM\nIF COND({condition}) THEN(SNDPGMMSG MSG('yes'))\nENDPGM"
+        ))
+        .unwrap()
+        .execute(&mut context)
+        .unwrap();
+        assert_eq!(!context.messages.is_empty(), expected, "{condition}");
+    }
+}
+#[test]
+fn known_logic_does_not_hide_invalid_operands_behind_boolean_selection() {
+    for condition in [
+        "1 EQ 1 *OR &MISSING EQ 2",
+        "1 EQ 2 *AND 1.0 EQ 1",
+        "1 EQ 1 *OR 9223372036854775808 EQ 0",
+        "1 EQ 2 *AND (1 BAD 2)",
+        "1 EQ 1 *OR (1 EQ 1 *OR &X EQ 1)",
+        "1 EQ 1 *OR",
+        "*NOT",
+        "1 EQ 1 2 EQ 2",
+        "1 EQ 1 *XOR 2 EQ 2",
+    ] {
+        assert!(
+            Plan::artifact(&format!("PGM\nIF COND({condition}) THEN(RETURN)\nENDPGM")).is_err(),
+            "{condition}"
+        );
+    }
+}
+#[test]
+fn known_logic_has_bounded_group_unary_depth_and_total_condition_work() {
+    for (condition, valid) in [
+        (format!("{}1 EQ 1{}", "(".repeat(32), ")".repeat(32)), true),
+        (format!("{}1 EQ 1{}", "(".repeat(33), ")".repeat(33)), false),
+        (format!("{}1 EQ 1", "*NOT ".repeat(32)), true),
+        (format!("{}1 EQ 1", "*NOT ".repeat(33)), false),
+        (
+            std::iter::repeat_n("1 EQ 1", 64)
+                .collect::<Vec<_>>()
+                .join(" *OR "),
+            true,
+        ),
+        (
+            std::iter::repeat_n("1 EQ 1", 65)
+                .collect::<Vec<_>>()
+                .join(" *OR "),
+            false,
+        ),
+    ] {
+        assert_eq!(
+            Plan::compile(&format!("PGM\nIF COND({condition}) THEN(RETURN)\nENDPGM")).is_ok(),
+            valid,
+            "{condition}"
+        );
+    }
+}
+#[test]
+fn known_logic_keeps_sql_errors_and_one_borrowed_context() {
+    let mut context = Context {
+        job: 42,
+        cursor: 2,
+        active: true,
+        fail_sql: true,
+        ..Context::default()
+    };
+    let plan = Plan::compile("PGM\nIF COND(1 EQ 2 *OR *NOT (2 EQ 2)) THEN(RUNSQL SQL('not sent'))\nELSE CMD(SNDPGMMSG MSG('selected'))\nIF COND(1 EQ 1 *AND (2 GE 1)) THEN(RUNSQL SQL('one attempt'))\nENDPGM").unwrap();
+    assert_eq!(
+        plan.execute(&mut context),
+        Err(("22012", "original SQL failure"))
+    );
+    assert_eq!(context.sql, ["one attempt"]);
+    assert_eq!(context.messages, ["selected"]);
+    assert_eq!((context.job, context.cursor, context.active), (42, 2, true));
+}
+#[test]
+fn known_logic_rejects_bare_and_dynamic_values_without_general_logical_typing() {
+    for condition in [
+        "1",
+        "0",
+        "*TRUE",
+        "&FLAG",
+        "*NOT &FLAG",
+        "'1'",
+        "1 EQ 1 *AND &FLAG",
+    ] {
+        assert!(
+            Plan::compile(&format!("PGM\nIF COND({condition}) THEN(RETURN)\nENDPGM")).is_err(),
+            "{condition}"
+        );
+    }
+}
+#[test]
 fn known_else_selects_exactly_one_branch_and_roundtrips_the_artifact() {
     for taken in [true, false] {
         let source = format!(
@@ -231,8 +474,6 @@ fn known_if_rejects_dynamic_noninteger_and_ambiguous_conditions() {
         "'1' *EQ 1",
         "1 *EQ &B",
         "1 *UNKNOWN 1",
-        "1 *EQ 1 *OR 2 *EQ 2",
-        "(1 *EQ 1)",
         "1",
         "9223372036854775808 *EQ 1",
         "-9223372036854775809 *EQ 1",

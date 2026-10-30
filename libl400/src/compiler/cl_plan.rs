@@ -6,6 +6,10 @@
 use crate::cl;
 pub const ATTRIBUTE: &str = "CLJOB1";
 const MAGIC: &[u8] = b"L400CLJOB1\n";
+#[path = "cl_plan/blocks.rs"]
+mod blocks;
+#[path = "cl_plan/known_condition.rs"]
+mod known_condition;
 #[path = "cl_plan/known_if.rs"]
 mod known_if;
 
@@ -96,8 +100,9 @@ impl Plan {
 
     /// Initial closed subset: PGM/ENDPGM with RUNSQL SQL('literal') and
     /// SNDPGMMSG MSG('literal'), plus local RETURN without parameters.
-    /// Known integer IF COND(...) THEN(simple command), optionally followed by
-    /// ELSE CMD(simple command), is folded only after validating both commands.
+    /// Known integer/logical IF COND(...) THEN(command), optionally followed by
+    /// ELSE CMD(command), is folded only after validating both commands. A
+    /// command can be a bounded DO/ENDDO group of this same closed subset.
     /// Other syntax is rejected, never skipped or
     /// handed to a shell/ELF. SQL grammar and message semantics remain the host's.
     pub fn compile(source: &str) -> Result<Self, String> {
@@ -105,57 +110,9 @@ impl Plan {
             return Err("CL plan source exceeds capacity or contains NUL".into());
         }
         let source = cl::strip_comments(source).map_err(|e| e.to_string())?;
-        let mut started = false;
-        let mut ended = false;
-        let mut operations = Vec::new();
-        let mut used = 0;
-        let mut preceding_if = None;
-        for line in source.lines().map(str::trim).filter(|s| !s.is_empty()) {
-            let tokens = cl::tokenize(line).map_err(|e| e.to_string())?;
-            if !started {
-                if tokens.len() != 1 || !tokens[0].eq_ignore_ascii_case("PGM") {
-                    return Err("CL plan requires PGM without parameters".into());
-                }
-                started = true;
-                continue;
-            }
-            if ended {
-                return Err("Text after ENDPGM is not accepted".into());
-            }
-            if tokens.len() == 1 && tokens[0].eq_ignore_ascii_case("ENDPGM") {
-                ended = true;
-                continue;
-            }
-            charge(&mut used)?;
-            // Only the next statement can consume this association. Comments
-            // and blank lines were removed above; a second ELSE cannot reuse it.
-            let previous_if = preceding_if.take();
-            if tokens[0].eq_ignore_ascii_case("IF") {
-                let (selected, command) = known_if::parse(&tokens)?;
-                charge(&mut used)?;
-                let next = operation(&command)?;
-                if selected {
-                    operations.push(next);
-                }
-                preceding_if = Some(selected);
-            } else if tokens[0].eq_ignore_ascii_case("ELSE") {
-                let selected = previous_if.ok_or("CLJOB1 ELSE requires an adjacent IF")?;
-                let command = known_if::parse_else(&tokens)?;
-                charge(&mut used)?;
-                // Validate even when the IF was true or a prior RETURN makes
-                // the branch unreachable. No host effects happen in compile.
-                let next = operation(&command)?;
-                if !selected {
-                    operations.push(next);
-                }
-            } else {
-                operations.push(operation(&tokens)?);
-            }
-        }
-        if !started || !ended {
-            return Err("CL plan requires PGM and ENDPGM".into());
-        }
-        Ok(Self { operations })
+        Ok(Self {
+            operations: blocks::compile(&source)?,
+        })
     }
 
     pub fn execute<H: Host>(&self, host: &mut H) -> Result<(), H::Error> {

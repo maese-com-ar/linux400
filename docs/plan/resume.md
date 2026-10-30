@@ -1,3 +1,13 @@
+## Lógica literal y grupos DO probados aisladamente — 30/10/2026
+
+[Conjunto CLJOB1 e inventario separado](cl-logical-groups-20261030.md):47 Rust aislados PASS
+(14 nuevos; incluyen39 de la etapa lógica), Clippy/formato PASS. NOT/AND/OR,
+paréntesis y DO/ENDDO con IF/ELSE anidado; validación de ramas inactivas,
+RETURN local y errores SQL intactos. Binario/metadata reutilizados, pico1,25MiB,
+693 hashes protegidos intactos. Daemon real4d2e18e sigue sin IF/ELSE/lógica/DO;
+calificación completa, Cargo global, CI y G06 pendientes. Diagnóstico de
+capacidad cerrado; sin poda, PG o cambio de guardas/permisos.
+
 ## ELSE literal probado como módulo — 30/10/2026
 
 [ELSE de CLJOB1](cl-known-else-20261030.md):33 Rust aislados PASS (siete nuevos),

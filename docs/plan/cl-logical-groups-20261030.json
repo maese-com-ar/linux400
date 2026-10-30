@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "result": "PASS_ISOLATED_LOGICAL_CONDITIONS_AND_DO_GROUPS",
+  "qualified_daemon": {
+    "commit": "4d2e18e1c41fe5c924f48dd282bd7086cae013c0",
+    "features": [
+      "CLJOB1 explicit publication and captured authority/OBJID",
+      "RUNSQL literal through retained Job/Session adapter",
+      "SNDPGMMSG literal immediate output",
+      "RETURN local without parameters"
+    ],
+    "historical_no_db_daemon_checks": 26,
+    "historical_core_tests": 78,
+    "new_head_qualified": false
+  },
+  "source_isolated_only": {
+    "features": [
+      "literal integer IF",
+      "ELSE CMD simple",
+      "*NOT/*AND/*OR and grouped literal comparisons",
+      "DO/ENDDO groups, including branches and nested block IF/ELSE"
+    ],
+    "logic_stage_rust": 39,
+    "final_rust": 47,
+    "final_plan_rust": 43,
+    "grammar_rust": 4,
+    "new_tests": 14,
+    "red_failures_by_stage": [
+      4,
+      6
+    ],
+    "isolated_clippy_pass_both_stages": true,
+    "final_rust_includes_previous_stages": true
+  },
+  "closed_plan_not_implemented": [
+    "dynamic variables or logical typing",
+    "DCL/CHGVAR",
+    "loops or LEAVE/ITERATE",
+    "MONMSG and dynamic CPF/status handlers",
+    "inline THEN(IF...)/ELSE CMD(IF...)",
+    "nested CALL as a plan statement",
+    "general native/ILE semantics or durable message delivery"
+  ],
+  "guards": {
+    "condition_units": 256,
+    "group_unary_condition_depth": 32,
+    "do_group_depth": 16,
+    "source_operations": 128,
+    "maximum_build_growth": 4194304,
+    "minimum_final": 5368709120,
+    "global_initial_unchanged": 4831838208,
+    "full_runtime_initial_unchanged": 5905580032,
+    "pg_initial_unchanged": 6039797760
+  },
+  "protected_unchanged": 693,
+  "new_binary_sdk_copies": false,
+  "g06": "PARTIAL_CLOSED_NO_NEW_TRIAL; previous future recipe source pins stale",
+  "cargo_global_pass": false,
+  "ci_pass": false,
+  "capacity_diagnostic": "CLOSED_NO_SAFE_SELECTION_NO_REOPEN",
+  "new_pruning": false
+}
