@@ -10,14 +10,24 @@ use crate::{
 use std::{io, path::PathBuf, sync::RwLock};
 use xattr::FileExt;
 
-struct Selected {
+pub(in crate::service) struct Selected {
     path: PathBuf,
     id: String,
     bytes: Vec<u8>,
     plan: Plan,
 }
 impl Selected {
-    fn check(
+    pub(in crate::service) fn template(&self) -> io::Result<crate::compiler::cl_dynamic::Template> {
+        let raw = self
+            .bytes
+            .strip_prefix(b"L400CLJOB1\n")
+            .ok_or_else(|| invalid("Explicit CLJOB1 source required"))?;
+        let source = std::str::from_utf8(raw).map_err(invalid)?;
+        crate::compiler::cl_dynamic::Template::parse(source)
+            .map_err(|e| invalid(format!("CL Resource subset: {e:?}")))
+    }
+
+    pub(in crate::service) fn check(
         &self,
         session: &Session,
         catalog: &RwLock<()>,
@@ -104,25 +114,49 @@ impl Host for Caller<'_> {
         service::command_catalog::authorize_compiled(self.session, "SNDPGMMSG")?;
         // Same immediate compiled CL output as l400_sndpgmmsg, not TOMSGQ or
         // a fabricated durable message delivery. Keep the existing output cap.
-        let text: String = text
-            .chars()
-            .map(|c| {
-                if c.is_control() && !matches!(c, '\n' | '\t') {
-                    ' '
-                } else {
-                    c
-                }
-            })
-            .collect();
-        let line = format!("[L400 SNDPGMMSG] {text}\n");
-        let remaining = (128 * 1024usize).saturating_sub(self.output.len());
-        let mut n = line.len().min(remaining);
-        while !line.is_char_boundary(n) {
-            n -= 1;
-        }
-        self.output.push_str(&line[..n]);
+        append_output(&mut self.output, text);
         Ok(())
     }
+}
+
+pub(in crate::service) fn select(
+    session: &Session,
+    arguments: &[String],
+    catalog: &RwLock<()>,
+) -> io::Result<Option<Selected>> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let (name, lib, values) = service::call::parameters(arguments)?;
+    let _read = catalog
+        .try_read()
+        .map_err(|_| invalid("CL selection catalog busy"))?;
+    let path = crate::context::with_context(&session.context, || {
+        crate::object::resolve_object_path(&session.context.root, &name, lib.as_deref())
+    })
+    .map_err(invalid)?;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(&path)?;
+    if file.get_xattr(crate::object::L400_OBJATTR_ATTR)?.as_deref()
+        != Some(cl_plan::ATTRIBUTE.as_bytes())
+    {
+        return Ok(None);
+    }
+    if !values.is_empty() || super::display::requested(arguments)? {
+        return Err(invalid("CLJOB1 has no parameters or display channel"));
+    }
+    let bytes = service::service_program::capture(session, &path, "*PGM", cl_plan::ATTRIBUTE)?;
+    let id = service::filesystem::object_id(&path)?;
+    if file.get_xattr(crate::object::L400_ID_ATTR)?.as_deref() != Some(id.as_bytes()) {
+        return Err(invalid("CL job OBJID changed during selection"));
+    }
+    let plan = Plan::decode(&bytes).map_err(invalid)?;
+    Ok(Some(Selected {
+        path,
+        id,
+        bytes,
+        plan,
+    }))
 }
 
 pub(super) fn execute_call(
@@ -132,41 +166,7 @@ pub(super) fn execute_call(
     catalog: &RwLock<()>,
     guard: Option<&KernelGuard>,
 ) -> Option<io::Result<String>> {
-    let selection = (|| -> io::Result<Option<Selected>> {
-        use std::os::unix::fs::OpenOptionsExt;
-        let (name, lib, values) = service::call::parameters(arguments)?;
-        let _read = catalog
-            .try_read()
-            .map_err(|_| invalid("CL selection catalog busy"))?;
-        let path = crate::context::with_context(&session.context, || {
-            crate::object::resolve_object_path(&session.context.root, &name, lib.as_deref())
-        })
-        .map_err(invalid)?;
-        let file = std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(&path)?;
-        if file.get_xattr(crate::object::L400_OBJATTR_ATTR)?.as_deref()
-            != Some(cl_plan::ATTRIBUTE.as_bytes())
-        {
-            return Ok(None);
-        }
-        if !values.is_empty() || super::display::requested(arguments)? {
-            return Err(invalid("CLJOB1 has no parameters or display channel"));
-        }
-        let bytes = service::service_program::capture(session, &path, "*PGM", cl_plan::ATTRIBUTE)?;
-        let id = service::filesystem::object_id(&path)?;
-        if file.get_xattr(crate::object::L400_ID_ATTR)?.as_deref() != Some(id.as_bytes()) {
-            return Err(invalid("CL job OBJID changed during selection"));
-        }
-        let plan = Plan::decode(&bytes).map_err(invalid)?;
-        Ok(Some(Selected {
-            path,
-            id,
-            bytes,
-            plan,
-        }))
-    })();
+    let selection = select(session, arguments, catalog);
     let selected = match selection {
         Ok(None) => return None,
         Err(e) => return Some(Err(e)),
@@ -205,3 +205,26 @@ pub(super) fn execute_call(
         result
     })())
 }
+
+pub(in crate::service) fn append_output(output: &mut String, text: &str) {
+    let text: String = text
+        .chars()
+        .map(|c| {
+            if c.is_control() && !matches!(c, '\n' | '\t') {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    let line = format!("[L400 SNDPGMMSG] {text}\n");
+    let remaining = (128 * 1024usize).saturating_sub(output.len());
+    let mut n = line.len().min(remaining);
+    while !line.is_char_boundary(n) {
+        n -= 1;
+    }
+    output.push_str(&line[..n]);
+}
+
+mod resource_authority;
+pub(in crate::service) use resource_authority::{Authorization, Borrowed};

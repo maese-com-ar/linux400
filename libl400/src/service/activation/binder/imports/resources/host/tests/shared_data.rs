@@ -1,16 +1,15 @@
 //! Finite synthetic SQL/storage port + real command parser, retained facade,
 //! catalog authority and native application entry. No engine/socket/worker/history.
+use super::shared_channel::{call, dispatch, own, query};
 use super::*;
 use crate::{
     data::{Field, FileDefinition, Values, operations::Operations},
     service::{
-        CommandOutput, ResultTable,
+        CommandOutput, Request, ResultTable,
         own_services::{self, Job},
-        Request,
     },
 };
 use std::collections::{BTreeMap, BTreeSet};
-use super::shared_channel::{own, dispatch, call, query};
 #[derive(Default)]
 struct Records {
     files: BTreeMap<(String, String), FileDefinition>,
@@ -270,7 +269,9 @@ impl data::JobSession for DataPort {
             .push(format!("command:{name}:{library}:{raw}"));
         let result = if name == "STRSQL" {
             match raw {
-                "UPDATE synthetic SET amount=amount+0.01" => Ok("finite update in caller transaction".to_string().into()),
+                "UPDATE synthetic SET amount=amount+0.01" => {
+                    Ok("finite update in caller transaction".to_string().into())
+                }
                 "SELECT oversized FROM synthetic" => Ok(CommandOutput {
                     message: "x".repeat(crate::service::MAX_FRAME),
                     tables: vec![],
@@ -302,7 +303,9 @@ impl data::JobSession for DataPort {
             crate::data::commands::execute(&mut self.records, name, raw, library)
                 .map_err(|e| wire::Fault::local("22023", e.to_string()))
         };
-        if let Some(hook) = self.hook.as_mut() { hook(); }
+        if let Some(hook) = self.hook.as_mut() {
+            hook();
+        }
         if self.lose.load(Ordering::Relaxed) {
             return Err(wire::Fault::unknown(
                 "finite lost acknowledgement; no retry",
@@ -413,6 +416,7 @@ fn create(job: &mut Job, f: &mut Fixture, lock: &RwLock<()>, lib: &str) {
 }
 #[path = "shared_data/cl_integrated.rs"]
 mod cl_integrated;
+mod cl_resource;
 #[test]
 fn shared_pf_lf_records_dynamic_sql_and_native_app_keep_single_scope() {
     let mut f = Fixture::new();

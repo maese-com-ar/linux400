@@ -74,6 +74,14 @@ pub struct Host {
     identity: Arc<()>,
     catalog: Arc<RwLock<()>>,
 }
+pub(in crate::service) struct Effects<'a, D> {
+    pub(in crate::service) display: Option<&'a mut (dyn Display + 'a)>,
+    pub(in crate::service) records: Option<super::RecordCommand<D>>,
+    pub(in crate::service) cl: Option<(
+        &'a dyn crate::service::own_services::cl_job::Authorization,
+        super::RecordCommand<D>,
+    )>,
+}
 impl Host {
     pub fn new(
         max_jobs: usize,
@@ -133,12 +141,13 @@ impl Host {
         session: &'a mut Session<D>,
         invocation: Invocation<'_>,
         out: &mut [u8],
-        resources: (
-            Option<&'a mut (dyn Display + 'a)>,
-            Option<super::RecordCommand<D>>,
-        ),
+        resources: Effects<'a, D>,
     ) -> Result<usize, Error> {
-        let (display, records) = resources;
+        let Effects {
+            display,
+            records,
+            cl,
+        } = resources;
         let Invocation {
             root,
             export,
@@ -156,6 +165,10 @@ impl Host {
             .ok_or(Error::Invalid("Export not in pinned root"))?;
         let mut scope = Scope::new(&self.binder, owner, job, session, display)?;
         scope.record_command = records;
+        if let Some((authorization, command)) = cl {
+            scope.cl_authorization = Some(authorization);
+            scope.cl_command = Some(command);
+        }
         let graph = Graph::link_pinned(
             &self.binder,
             owner,
@@ -241,7 +254,11 @@ impl<D: Driver> Caller<'_, '_, D> {
                 limits,
             },
             out,
-            (display, self.records),
+            Effects {
+                display,
+                records: self.records,
+                cl: None,
+            },
         )
     }
 

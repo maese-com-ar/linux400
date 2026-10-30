@@ -348,17 +348,33 @@ impl JobView<'_> {
             .roots
             .get(index)
             .ok_or(Error::Invalid("Unknown admitted root"))?;
-        let job = self
-            .session
-            .database
-            .as_deref_mut()
-            .ok_or(Error::Unavailable)?;
         let owner = &self.context.owner;
         let host = &self.context.host;
         let residence = &self.context.job;
         let mut display = display.map(ForwardDisplay);
+        // Move only the existing DB box into a short loan guard, leaving the
+        // same Session available immutably for live authority checks. Restore
+        // the exact box on success, error or unwind; Drop makes no SQL call.
+        struct DatabaseLoan<'a> {
+            session: &'a mut crate::service::Session,
+            database: Option<Box<dyn crate::data::JobSession>>,
+        }
+        impl Drop for DatabaseLoan<'_> {
+            fn drop(&mut self) {
+                self.session.database = self.database.take();
+            }
+        }
+        let database = self.session.database.take().ok_or(Error::Unavailable)?;
+        let mut loan = DatabaseLoan {
+            session: self.session,
+            database: Some(database),
+        };
+        let session = &*loan.session;
+        let job = loan.database.as_deref_mut().ok_or(Error::Unavailable)?;
         self.context.sql.with_job(owner, job, |sql| {
             let loan = display.as_mut().map(|d| d as &mut dyn Display);
+            let authorization =
+                crate::service::own_services::cl_job::Borrowed::new(session, &host.catalog);
             host.invoke_for(
                 owner,
                 residence,
@@ -370,7 +386,11 @@ impl JobView<'_> {
                     limits,
                 },
                 out,
-                (loan, Some(super::super::record_command)),
+                super::Effects {
+                    display: loan,
+                    records: Some(super::super::record_command),
+                    cl: Some((&authorization, super::super::cl_command)),
+                },
             )
         })
     }

@@ -254,6 +254,8 @@ pub struct Scope<'a, D> {
     display: RefCell<Option<&'a mut dyn Display>>,
     display_contract: Option<DisplayContract>,
     record_command: Option<RecordCommand<D>>,
+    cl_authorization: Option<&'a dyn crate::service::own_services::cl_job::Authorization>,
+    cl_command: Option<RecordCommand<D>>,
 }
 pub(crate) type RecordCommand<D> =
     fn(&mut Session<D>, &str) -> Result<crate::service::CommandOutput, sql::Failure>;
@@ -269,6 +271,21 @@ where
 {
     session.execute_command(crate::embedded_sql::commands::Command {
         name: "L400RCD",
+        raw,
+    })
+}
+pub(crate) fn cl_command<D>(
+    session: &mut Session<D>,
+    raw: &str,
+) -> Result<crate::service::CommandOutput, sql::Failure>
+where
+    D: for<'c> sql::CommandDriver<
+            crate::embedded_sql::commands::Command<'c>,
+            Output = crate::service::CommandOutput,
+        >,
+{
+    session.execute_command(crate::embedded_sql::commands::Command {
+        name: "STRSQL",
         raw,
     })
 }
@@ -297,6 +314,8 @@ impl<'a, D: Driver> Scope<'a, D> {
             display: RefCell::new(display),
             display_contract,
             record_command: None,
+            cl_authorization: None,
+            cl_command: None,
         })
     }
     /// Existing caller may perform explicit operations outside a service call.
@@ -307,6 +326,12 @@ impl<'a, D: Driver> Scope<'a, D> {
 // Shared access allows nested services to reborrow the same loan. Each actual
 // backend operation has a short exclusive dynamic borrow; reentry fails Busy.
 pub(super) trait Access {
+    fn cl_authorization(&self) -> Option<&dyn crate::service::own_services::cl_job::Authorization> {
+        None
+    }
+    fn cl_sql(&self, _: &str) -> Result<crate::service::CommandOutput, Error> {
+        Err(ActivationError::Invalid("Authenticated CL command port absent").into())
+    }
     fn verify(&self, owner: &Owner, job_identity: &Arc<()>) -> Result<(), ActivationError>;
     fn usable(&self) -> Result<bool, ActivationError>;
     fn record(&self, raw: &str) -> Result<crate::service::CommandOutput, Error>;
@@ -349,6 +374,15 @@ impl<D: Driver> Scope<'_, D> {
     }
 }
 impl<D: Driver> Access for Scope<'_, D> {
+    fn cl_authorization(&self) -> Option<&dyn crate::service::own_services::cl_job::Authorization> {
+        self.cl_authorization
+    }
+    fn cl_sql(&self, raw: &str) -> Result<crate::service::CommandOutput, Error> {
+        let command = self
+            .cl_command
+            .ok_or(ActivationError::Invalid("Authenticated CL SQL port absent"))?;
+        self.with_sql(|sql| command(sql, raw))
+    }
     fn verify(&self, owner: &Owner, token: &Arc<()>) -> Result<(), ActivationError> {
         if self.owner != *owner || !Arc::ptr_eq(token, &self.job_identity) {
             return Err(ActivationError::OwnerChanged);
@@ -595,5 +629,6 @@ impl<S> Graph<'_, S> {
 pub(in crate::service::activation::binder) mod tests;
 
 mod cl_program;
+pub use cl_program::{ClCallError, ClCallResult};
 pub mod cobol_records;
 mod record_program;

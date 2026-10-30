@@ -1,0 +1,48 @@
+//! Borrowed authenticated metadata only; never a Session clone or SQL owner.
+use super::*;
+pub(in crate::service) trait Authorization {
+    fn execution_context(&self) -> &crate::context::ExecutionContext;
+    fn select(&self, reference: &str) -> io::Result<Selected>;
+    fn check(&self, selected: &Selected, command: &str) -> io::Result<()>;
+}
+pub(in crate::service) struct Borrowed<'a> {
+    session: &'a Session,
+    catalog: &'a RwLock<()>,
+}
+impl<'a> Borrowed<'a> {
+    pub(in crate::service) fn new(session: &'a Session, catalog: &'a RwLock<()>) -> Self {
+        Self { session, catalog }
+    }
+}
+impl Authorization for Borrowed<'_> {
+    fn execution_context(&self) -> &crate::context::ExecutionContext {
+        &self.session.context
+    }
+    fn select(&self, reference: &str) -> io::Result<Selected> {
+        let (library, name) = reference
+            .split_once('/')
+            .ok_or_else(|| invalid("Explicit CL library/program required"))?;
+        for part in [library, name] {
+            crate::object::validate_object_name(part).map_err(invalid)?;
+            if part != part.to_ascii_uppercase() {
+                return Err(invalid("Canonical CL program reference required"));
+            }
+        }
+        if self.session.call_depth >= 16 {
+            return Err(invalid("Maximum CALL nesting depth is 16"));
+        }
+        let arguments = crate::cl::tokenize(&format!("PGM({reference})")).map_err(invalid)?;
+        let selected = super::select(self.session, &arguments, self.catalog)?
+            .ok_or_else(|| invalid("Resource CL requires CLJOB1; no legacy handoff"))?;
+        self.check(&selected, "CALL")?;
+        Ok(selected)
+    }
+    fn check(&self, selected: &Selected, command: &str) -> io::Result<()> {
+        selected.check(
+            self.session,
+            self.catalog,
+            self.session.kernel_guard.as_ref(),
+        )?;
+        service::command_catalog::authorize_compiled(self.session, command)
+    }
+}

@@ -40,6 +40,7 @@ def main():
     for name in ['runtime', 'bootstrap', 'library-dir', 'work-dir', 'evidence']:
         parser.add_argument('--' + name, type=Path, required=True)
     parser.add_argument('--expect-return', action='store_true')
+    parser.add_argument('--expect-known-control', action='store_true')
     args = parser.parse_args()
     work, evidence = args.work_dir.absolute(), args.evidence.absolute()
     assert not work.exists() and not evidence.exists(), 'Never adopt an existing fixture or evidence'
@@ -170,6 +171,11 @@ def main():
         called = session.call('CALL', 'PGM(QGPL/CLGOOD)')
         check('real daemon returns the exact literal', called['message'], "[L400 SNDPGMMSG] same caller: it's é\n")
         check('CALL preserves the authenticated job', called['session']['job_id'], first_job)
+        denied_parameters = session.call('CALL', 'PGM(QGPL/CLGOOD)', "PARM('3')", succeeds=False)
+        check('wire PARM remains explicitly rejected', 'no parameters' in denied_parameters['message'])
+        check('rejected PARM preserves the selected program', snapshot(program), original)
+        publish('CLGOOD', 'PGM PARM(&N)\nDCL VAR(&N) TYPE(*INT)\nENDPGM\n', replace=True, succeeds=False)
+        check('parameter source remains rejected without replacing the object', snapshot(program), original)
         view = session.call('DSPPGM', 'PGM(QGPL/CLGOOD)', structured=True)
         check('DSPPGM identifies the integrated context', 'CLJOB1' in view['tables'][0]['rows'][0][2])
         publish('CLGOOD', 'PGM\nCALL PGM(QGPL/OTHER)\nENDPGM\n', replace=True, succeeds=False)
@@ -189,6 +195,19 @@ def main():
             before = snapshot(root / 'QGPL/CLRETURN')
             publish('CLRETURN', 'PGM\nRETURN\nCALL PGM(QGPL/OTHER)\nENDPGM\n', replace=True, succeeds=False)
             check('RETURN does not hide unsupported source during validation', snapshot(root / 'QGPL/CLRETURN'), before)
+        if args.expect_known_control:
+            controls = [
+                ("PGM\nDCL VAR(&N) TYPE(*INT) VALUE(3)\nCHGVAR VAR(&N) VALUE(&N * 2 - 1)\nIF COND(*NOT (&N NE 5) *AND 1 EQ 1) THEN(SNDPGMMSG MSG('chosen'))\nELSE CMD(SNDPGMMSG MSG('wrong'))\nENDPGM", '[L400 SNDPGMMSG] chosen\n'),
+                ("PGM\nDCL VAR(&N) TYPE(*INT) VALUE(3)\nDOWHILE COND(&N GT 0)\nSNDPGMMSG MSG('loop')\nCHGVAR VAR(&N) VALUE(&N - 1)\nENDDO\nENDPGM", '[L400 SNDPGMMSG] loop\n' * 3),
+                ("PGM\nDCL VAR(&N) TYPE(*INT)\nDOWHILE COND(&N GT 0)\nRUNSQL SQL('UPDATE absent SET x=1')\nENDDO\nSNDPGMMSG MSG('done')\nENDPGM", '[L400 SNDPGMMSG] done\n'),
+                ("PGM\nDCL VAR(&N) TYPE(*INT) VALUE(3)\nDOWHILE COND(&N GT 0)\nSNDPGMMSG MSG('before')\nRETURN\nENDDO\nRUNSQL SQL('UPDATE absent SET x=1')\nENDPGM", '[L400 SNDPGMMSG] before\n'),
+            ]
+            for index, (source, expected) in enumerate(controls):
+                name = f'CLCTL{index}'
+                publish(name, source)
+                result = session.call('CALL', f'PGM(QGPL/{name})')
+                check(f'known control {index} exact output in real daemon', result['message'], expected)
+                check(f'known control {index} retains the same caller', result['session']['job_id'], first_job)
         stop_runtime()
         check('clean shutdown preserves the cataloged program', snapshot(program), original)
         start('second-runtime')

@@ -1,3 +1,17 @@
+## Host CL autenticado conectado a Resource — 30/10/2026
+
+[Consumidor real, pruebas y límite final](cl-authenticated-resource-host-20261030.md): selección CLJOB1 por
+catálogo/OBJID/autoridad y mismo préstamo Job/Session/DB; sin parámetros.
+162 Rust del core PASS (ocho nuevos autenticados), Clippy de producción PASS.
+TDD reprodujo y corrigió contexto de ejecución faltante en SQL. Wire PARM
+sigue rechazado; sin nuevo formato de programa o ABI de parámetros.
+El daemon anterior a esa última corrección pasó37 checks sin DB y cerró su
+fixture; no califica el código final. Su reenlace fue detenido por crecimiento
+muestreado536,9MiB frente al umbral512MiB, sin reiniciar/bajar guardas.
+Quedaron20 temporales propios (330,1MiB), inventariados sin borrar; unos5,79GiB
+libres. Baseline4d2 y693 archivos intactos. Biblioteca/daemon final, G06/PG,
+Cargo global/root-default/release/RPG y CI pendientes; sin merge/deploy/poda.
+
 ## Core y Context CL calificados en perfil privado — 30/10/2026
 
 [149 tests distintos y evidencia](cl-core-context-qualification-20261030.md): core actual compilado, incluidos

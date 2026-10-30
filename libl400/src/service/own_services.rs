@@ -26,15 +26,15 @@ use std::{
 };
 mod commands;
 mod embedding;
-pub mod preliminary;
 pub mod order_adjustment;
+pub mod preliminary;
 pub use embedding::{ReviewedEmbedding, ScopedReviews};
+pub(in crate::service) mod cl_job;
+mod data;
 mod display;
 mod sql;
-mod data;
-mod cl_job;
-pub(super) use data::route as data_route;
 pub(super) use commands::command;
+pub(super) use data::route as data_route;
 pub(super) use sql::route as sql_route;
 
 /// Trusted embedding supplies opaque, already reviewed code. Not Deserialize,

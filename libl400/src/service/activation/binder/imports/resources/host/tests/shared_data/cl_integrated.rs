@@ -79,7 +79,7 @@ fn cl_integrated_return_keeps_caller_transaction_cursor_and_call_scope() {
     )));
 }
 
-fn issue(
+pub(super) fn issue(
     job: &mut Job,
     f: &mut Fixture,
     lock: &Arc<RwLock<()>>,
@@ -100,7 +100,7 @@ fn issue(
         None,
     )
 }
-fn write_source(job: &mut Job, f: &mut Fixture, lock: &Arc<RwLock<()>>, source: &str) {
+pub(super) fn write_source(job: &mut Job, f: &mut Fixture, lock: &Arc<RwLock<()>>, source: &str) {
     let r = ok(issue(
         job,
         f,
@@ -120,7 +120,7 @@ fn write_source(job: &mut Job, f: &mut Fixture, lock: &Arc<RwLock<()>>, source: 
         ),
     ));
 }
-fn prepared(sql: Option<&str>) -> (Fixture, Job, Arc<RwLock<()>>) {
+pub(super) fn prepared(sql: Option<&str>) -> (Fixture, Job, Arc<RwLock<()>>) {
     let mut f = Fixture::new();
     f.rights("APP", L400Authority::All);
     let lock = Arc::new(RwLock::new(()));

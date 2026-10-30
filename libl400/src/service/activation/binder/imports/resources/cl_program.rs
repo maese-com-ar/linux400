@@ -3,6 +3,57 @@
 use super::*;
 use crate::compiler::{cl_dynamic as cl, cl_plan::Host};
 
+#[derive(Debug)]
+pub enum ClCallError {
+    Authority(std::io::Error),
+    Resource(Error),
+}
+pub type ClCallResult = Result<String, cl::ExecuteError<cl::resource::Error<Error, ClCallError>>>;
+fn authority_error(
+    error: std::io::Error,
+) -> cl::ExecuteError<cl::resource::Error<Error, ClCallError>> {
+    cl::ExecuteError::Host(cl::resource::Error::Effect(ClCallError::Authority(error)))
+}
+fn resource_error(error: Error) -> cl::ExecuteError<cl::resource::Error<Error, ClCallError>> {
+    cl::ExecuteError::Host(cl::resource::Error::Resource(error))
+}
+struct Authenticated<'a> {
+    authority: &'a dyn crate::service::own_services::cl_job::Authorization,
+    selected: crate::service::own_services::cl_job::Selected,
+    access: &'a dyn Access,
+    sql_allowed: bool,
+    output: String,
+}
+impl Host for Authenticated<'_> {
+    type Error = ClCallError;
+    fn run_sql(&mut self, sql: &str) -> Result<(), Self::Error> {
+        self.authority
+            .check(&self.selected, "STRSQL")
+            .map_err(ClCallError::Authority)?;
+        if !self.sql_allowed {
+            return Err(ClCallError::Resource(
+                ActivationError::Invalid("Undeclared CL SQL capability").into(),
+            ));
+        }
+        crate::context::with_context(self.authority.execution_context(), || {
+            self.access.cl_sql(sql)
+        })
+        .map_err(ClCallError::Resource)?;
+        self.authority
+            .check(&self.selected, "STRSQL")
+            .map_err(ClCallError::Authority)
+    }
+    fn send_message(&mut self, text: &str) -> Result<(), Self::Error> {
+        self.authority
+            .check(&self.selected, "SNDPGMMSG")
+            .map_err(ClCallError::Authority)?;
+        crate::service::own_services::cl_job::append_output(&mut self.output, text);
+        self.authority
+            .check(&self.selected, "SNDPGMMSG")
+            .map_err(ClCallError::Authority)
+    }
+}
+
 impl<S> cl::resource::JobPort for Context<'_, '_, S> {
     type Error = Error;
     fn identity(&mut self) -> Result<cl::Scope, Error> {
@@ -39,6 +90,52 @@ impl<S> cl::resource::JobPort for Context<'_, '_, S> {
     }
 }
 impl<S> Context<'_, '_, S> {
+    /// Invoke an explicitly selected existing CLJOB1 body on this authenticated
+    /// caller's exact facade and quota. No parameters, native/ELF fallback,
+    /// Session clone, new SQL context, wire CALL or implicit transaction cleanup.
+    pub fn call_cl(&mut self, reference: &str) -> ClCallResult {
+        let result = (|| {
+            let access = self
+                .inner
+                .resources
+                .ok_or(ActivationError::Invalid("Caller resource loan absent"))
+                .map_err(|e| resource_error(e.into()))?;
+            let authority = access
+                .cl_authorization()
+                .ok_or(ActivationError::Invalid(
+                    "Authenticated CL authority loan absent",
+                ))
+                .map_err(|e| resource_error(e.into()))?;
+            let selected = authority.select(reference).map_err(authority_error)?;
+            let template = selected.template().map_err(authority_error)?;
+            let sql_allowed = self.inner.graph.nodes[self.inner.node]
+                .service
+                .registry
+                .resource_requirements
+                .as_ref()
+                .ok_or(ActivationError::Invalid("Resource requirements absent"))
+                .map_err(|e| resource_error(e.into()))?
+                .sql;
+            let mut frame = self.cl_frame().map_err(resource_error)?;
+            let mut host = Authenticated {
+                authority,
+                selected,
+                access,
+                sql_allowed,
+                output: String::new(),
+            };
+            cl::resource::execute(self, &mut host, &mut frame, &template, &[])?;
+            // Final program authority is checked even for RETURN/no-effect bodies.
+            host.authority
+                .check(&host.selected, "CALL")
+                .map_err(authority_error)?;
+            Ok(host.output)
+        })();
+        if result.is_err() {
+            self.inner.budget.rejected = true;
+        }
+        result
+    }
     /// Trusted producer frame bound to the actual Resource Job identity.
     /// No native selection/admission or installed CALL entry is implied.
     pub fn cl_frame(&mut self) -> Result<cl::CallerFrame, Error> {
