@@ -1,3 +1,12 @@
+## ELSE literal probado como módulo — 30/10/2026
+
+[ELSE de CLJOB1](plan/cl-known-else-20261030.md):33 Rust aislados PASS (siete nuevos),
+Clippy/formato PASS; selección exclusiva, RETURN local y validación de ambas
+ramas antes de publicar. Mismo ejecutable focal reutilizado, sin copias de SDK.
+Runtime real4d2e18e sigue sin IF/ELSE; aceptación de núcleo/daemon pendiente.
+G06 parcial/cerrado, Cargo global y CI pendientes. Diagnóstico de capacidad
+cerrado sin selección segura, borrado, PG ni cambio de guardas.
+
 ## IF literal probado como módulo; runtime4d2 intacto — 30/10/2026
 
 [IF cerrado y capacidad reconciliada](plan/cl-known-if-capacity-20261030.md):26 Rust aislados (siete nuevos),

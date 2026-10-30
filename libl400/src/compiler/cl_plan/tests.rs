@@ -1,5 +1,125 @@
 use super::*;
 #[test]
+fn known_else_selects_exactly_one_branch_and_roundtrips_the_artifact() {
+    for taken in [true, false] {
+        let source = format!(
+            "PGM\nIF COND(1 *EQ {}) THEN(SNDPGMMSG MSG('then'))\nELSE CMD(SNDPGMMSG MSG('else it''s é'))\nSNDPGMMSG MSG('after')\nENDPGM",
+            if taken { 1 } else { 2 }
+        );
+        let plan = Plan::decode(&Plan::artifact(&source).unwrap()).unwrap();
+        let mut context = Context {
+            job: 42,
+            cursor: 2,
+            active: true,
+            ..Context::default()
+        };
+        plan.execute(&mut context).unwrap();
+        assert_eq!(
+            context.messages,
+            if taken {
+                vec!["then", "after"]
+            } else {
+                vec!["else it's é", "after"]
+            }
+        );
+        assert_eq!((context.job, context.cursor, context.active), (42, 2, true));
+    }
+}
+#[test]
+fn known_else_return_is_local_and_unselected_return_does_not_stop_the_plan() {
+    for taken in [true, false] {
+        let plan = Plan::compile(&format!("PGM\nIF COND(1 *EQ {}) THEN(SNDPGMMSG MSG('then'))\nELSE CMD(RETURN)\nSNDPGMMSG MSG('after')\nENDPGM", if taken { 1 } else { 2 })).unwrap();
+        let mut context = Context::default();
+        plan.execute(&mut context).unwrap();
+        assert_eq!(
+            context.messages,
+            if taken { vec!["then", "after"] } else { vec![] }
+        );
+        Plan::compile("PGM\nSNDPGMMSG MSG('caller')\nENDPGM")
+            .unwrap()
+            .execute(&mut context)
+            .unwrap();
+        assert_eq!(context.messages.last(), Some(&"caller".to_string()));
+    }
+    let mut context = Context::default();
+    Plan::compile("PGM\nIF COND(1 EQ 1) THEN(RETURN)\nELSE CMD(SNDPGMMSG MSG('not selected'))\nSNDPGMMSG MSG('not reached')\nENDPGM").unwrap().execute(&mut context).unwrap();
+    assert!(context.messages.is_empty());
+}
+#[test]
+fn known_else_sql_preserves_selected_error_and_never_replays_or_sends_unselected_sql() {
+    for taken in [true, false] {
+        let plan = Plan::compile(&format!("PGM\nIF COND(1 EQ {}) THEN(SNDPGMMSG MSG('then'))\nELSE CMD(RUNSQL SQL('one attempt'))\nSNDPGMMSG MSG('after')\nENDPGM", if taken { 1 } else { 2 })).unwrap();
+        let mut context = Context {
+            fail_sql: true,
+            ..Context::default()
+        };
+        if taken {
+            plan.execute(&mut context).unwrap();
+            assert!(context.sql.is_empty());
+            assert_eq!(context.messages, ["then", "after"]);
+        } else {
+            assert_eq!(
+                plan.execute(&mut context),
+                Err(("22012", "original SQL failure"))
+            );
+            assert_eq!(context.sql, ["one attempt"]);
+            assert!(context.messages.is_empty());
+        }
+    }
+}
+#[test]
+fn known_else_validates_unselected_and_unreachable_commands_before_artifact_creation() {
+    for command in [
+        "CALL PGM(APP/OTHER)",
+        "RUNSQL SQL('')",
+        "DO",
+        "IF COND(1 EQ 1) THEN(RETURN)",
+        "SNDPGMMSG MSG(&X)",
+    ] {
+        for prefix in ["", "RETURN\n"] {
+            let source =
+                format!("PGM\n{prefix}IF COND(1 EQ 1) THEN(RETURN)\nELSE CMD({command})\nENDPGM");
+            assert!(Plan::artifact(&source).is_err(), "{source}");
+        }
+    }
+}
+#[test]
+fn known_else_requires_an_immediately_preceding_unpaired_if() {
+    for body in [
+        "ELSE CMD(RETURN)",
+        "IF COND(1 EQ 2) THEN(RETURN)\nSNDPGMMSG MSG('between')\nELSE CMD(RETURN)",
+        "IF COND(1 EQ 2) THEN(RETURN)\nELSE CMD(RETURN)\nELSE CMD(RETURN)",
+        "IF COND(1 EQ 2) THEN(RETURN)\nELSE",
+        "IF COND(1 EQ 2) THEN(RETURN)\nELSE CMD()",
+        "IF COND(1 EQ 2) THEN(RETURN)\nELSE CMD(RETURN) EXTRA(1)",
+        "IF COND(1 EQ 2) THEN(RETURN)\nELSE CMD=RETURN",
+        "IF COND(1 EQ 2) THEN(RETURN)\nELSE THEN(RETURN)",
+        "IF COND(1 EQ 2) THEN(RETURN)\nELSE CMD(RETURN RETURN)",
+    ] {
+        assert!(
+            Plan::compile(&format!("PGM\n{body}\nENDPGM")).is_err(),
+            "{body}"
+        );
+    }
+}
+#[test]
+fn known_else_ignores_comments_and_associates_with_the_last_adjacent_if() {
+    let source = "PGM\nIF COND(1 EQ 2) THEN(RETURN)\nIF COND(1 EQ 1) THEN(SNDPGMMSG MSG('nearest'))\n/* comment only */\n\nelse cmd(SNDPGMMSG MSG('not selected'))\nIF COND(1 EQ 2) THEN(RETURN)\nELSE CMD(SNDPGMMSG MSG('second'))\nENDPGM";
+    let mut context = Context::default();
+    Plan::compile(source)
+        .unwrap()
+        .execute(&mut context)
+        .unwrap();
+    assert_eq!(context.messages, ["nearest", "second"]);
+}
+#[test]
+fn known_else_budget_counts_both_control_and_commands_even_after_return() {
+    let pair = "IF COND(1 EQ 1) THEN(RETURN)\nELSE CMD(SNDPGMMSG MSG('not selected'))\n";
+    assert!(Plan::compile(&format!("PGM\n{}ENDPGM", pair.repeat(32))).is_ok());
+    assert!(Plan::compile(&format!("PGM\n{}ENDPGM", pair.repeat(33))).is_err());
+    assert!(Plan::compile(&format!("PGM\nRETURN\n{}ENDPGM", pair.repeat(32))).is_err());
+}
+#[test]
 fn known_integer_if_selects_then_and_continues_without_touching_other_context() {
     for (condition, taken) in [
         ("1 *EQ 1", true),

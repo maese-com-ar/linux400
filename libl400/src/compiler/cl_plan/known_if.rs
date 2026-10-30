@@ -50,3 +50,16 @@ pub(super) fn parse(tokens: &[String]) -> Result<(bool, Vec<String>), String> {
         cl::tokenize(raw_command).map_err(|e| e.to_string())?,
     ))
 }
+
+pub(super) fn parse_else(tokens: &[String]) -> Result<Vec<String>, String> {
+    if tokens.len() != 2 || !tokens[0].eq_ignore_ascii_case("ELSE") {
+        return Err("CLJOB1 ELSE requires explicit CMD(simple command)".into());
+    }
+    let (key, raw) = cl::named_argument(&tokens[1])
+        .map_err(|e| e.to_string())?
+        .ok_or("CLJOB1 ELSE requires named CMD")?;
+    if key != "CMD" || !tokens[1].to_ascii_uppercase().starts_with("CMD(") {
+        return Err("CLJOB1 ELSE requires explicit CMD(simple command)".into());
+    }
+    cl::tokenize(&raw).map_err(|e| e.to_string())
+}

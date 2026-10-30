@@ -1,7 +1,7 @@
 //! Bounded CL preparation and explicit CLJOB1 interpreted catalog format.
 //!
 //! This is not a native ABI or native admission token.
-//! Preparation validates the whole straight-line subset before any host effect.
+//! Preparation validates the whole closed subset before any host effect.
 //! Execution borrows one host; it never opens, closes or ends a SQL context.
 use crate::cl;
 pub const ATTRIBUTE: &str = "CLJOB1";
@@ -96,8 +96,9 @@ impl Plan {
 
     /// Initial closed subset: PGM/ENDPGM with RUNSQL SQL('literal') and
     /// SNDPGMMSG MSG('literal'), plus local RETURN without parameters.
-    /// Known integer IF COND(...) THEN(simple command) is folded only after
-    /// validating that command. Other syntax is rejected, never skipped or
+    /// Known integer IF COND(...) THEN(simple command), optionally followed by
+    /// ELSE CMD(simple command), is folded only after validating both commands.
+    /// Other syntax is rejected, never skipped or
     /// handed to a shell/ELF. SQL grammar and message semantics remain the host's.
     pub fn compile(source: &str) -> Result<Self, String> {
         if source.len() > 65536 || source.contains('\0') {
@@ -108,6 +109,7 @@ impl Plan {
         let mut ended = false;
         let mut operations = Vec::new();
         let mut used = 0;
+        let mut preceding_if = None;
         for line in source.lines().map(str::trim).filter(|s| !s.is_empty()) {
             let tokens = cl::tokenize(line).map_err(|e| e.to_string())?;
             if !started {
@@ -125,11 +127,25 @@ impl Plan {
                 continue;
             }
             charge(&mut used)?;
+            // Only the next statement can consume this association. Comments
+            // and blank lines were removed above; a second ELSE cannot reuse it.
+            let previous_if = preceding_if.take();
             if tokens[0].eq_ignore_ascii_case("IF") {
                 let (selected, command) = known_if::parse(&tokens)?;
                 charge(&mut used)?;
                 let next = operation(&command)?;
                 if selected {
+                    operations.push(next);
+                }
+                preceding_if = Some(selected);
+            } else if tokens[0].eq_ignore_ascii_case("ELSE") {
+                let selected = previous_if.ok_or("CLJOB1 ELSE requires an adjacent IF")?;
+                let command = known_if::parse_else(&tokens)?;
+                charge(&mut used)?;
+                // Validate even when the IF was true or a prior RETURN makes
+                // the branch unreachable. No host effects happen in compile.
+                let next = operation(&command)?;
+                if !selected {
                     operations.push(next);
                 }
             } else {
