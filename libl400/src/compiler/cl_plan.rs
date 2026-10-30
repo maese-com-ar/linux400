@@ -6,6 +6,8 @@
 use crate::cl;
 pub const ATTRIBUTE: &str = "CLJOB1";
 const MAGIC: &[u8] = b"L400CLJOB1\n";
+#[path = "cl_plan/known_if.rs"]
+mod known_if;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Operation {
@@ -48,6 +50,34 @@ fn literal(token: &str, keyword: &str, maximum: usize) -> Result<String, String>
     Ok(text)
 }
 
+fn operation(tokens: &[String]) -> Result<Operation, String> {
+    if tokens.len() == 1 && tokens[0].eq_ignore_ascii_case("RETURN") {
+        return Ok(Operation::Return);
+    }
+    if tokens.len() != 2 {
+        return Err("Unsupported CL statement".into());
+    }
+    match tokens[0].to_ascii_uppercase().as_str() {
+        "RUNSQL" => {
+            let sql = literal(&tokens[1], "SQL", 5000)?;
+            if sql.is_empty() {
+                return Err("RUNSQL requires a nonempty SQL statement".into());
+            }
+            Ok(Operation::RunSql(sql))
+        }
+        "SNDPGMMSG" => Ok(Operation::SendMessage(literal(&tokens[1], "MSG", 4096)?)),
+        _ => Err("Command is outside the closed CL plan subset".into()),
+    }
+}
+
+fn charge(used: &mut usize) -> Result<(), String> {
+    *used += 1;
+    if *used > 128 {
+        return Err("CL plan operation capacity".into());
+    }
+    Ok(())
+}
+
 impl Plan {
     /// Source is data for the closed interpreter, never native approval/ELF.
     pub fn artifact(source: &str) -> Result<Vec<u8>, String> {
@@ -66,7 +96,8 @@ impl Plan {
 
     /// Initial closed subset: PGM/ENDPGM with RUNSQL SQL('literal') and
     /// SNDPGMMSG MSG('literal'), plus local RETURN without parameters.
-    /// Other syntax is rejected, never skipped or
+    /// Known integer IF COND(...) THEN(simple command) is folded only after
+    /// validating that command. Other syntax is rejected, never skipped or
     /// handed to a shell/ELF. SQL grammar and message semantics remain the host's.
     pub fn compile(source: &str) -> Result<Self, String> {
         if source.len() > 65536 || source.contains('\0') {
@@ -76,6 +107,7 @@ impl Plan {
         let mut started = false;
         let mut ended = false;
         let mut operations = Vec::new();
+        let mut used = 0;
         for line in source.lines().map(str::trim).filter(|s| !s.is_empty()) {
             let tokens = cl::tokenize(line).map_err(|e| e.to_string())?;
             if !started {
@@ -92,28 +124,17 @@ impl Plan {
                 ended = true;
                 continue;
             }
-            if tokens.len() == 1 && tokens[0].eq_ignore_ascii_case("RETURN") {
-                if operations.len() >= 128 {
-                    return Err("CL plan operation capacity".into());
+            charge(&mut used)?;
+            if tokens[0].eq_ignore_ascii_case("IF") {
+                let (selected, command) = known_if::parse(&tokens)?;
+                charge(&mut used)?;
+                let next = operation(&command)?;
+                if selected {
+                    operations.push(next);
                 }
-                operations.push(Operation::Return);
-                continue;
+            } else {
+                operations.push(operation(&tokens)?);
             }
-            if tokens.len() != 2 || operations.len() >= 128 {
-                return Err("Unsupported CL statement or plan capacity".into());
-            }
-            let operation = match tokens[0].to_ascii_uppercase().as_str() {
-                "RUNSQL" => {
-                    let sql = literal(&tokens[1], "SQL", 5000)?;
-                    if sql.is_empty() {
-                        return Err("RUNSQL requires a nonempty SQL statement".into());
-                    }
-                    Operation::RunSql(sql)
-                }
-                "SNDPGMMSG" => Operation::SendMessage(literal(&tokens[1], "MSG", 4096)?),
-                _ => return Err("Command is outside the closed CL plan subset".into()),
-            };
-            operations.push(operation);
         }
         if !started || !ended {
             return Err("CL plan requires PGM and ENDPGM".into());

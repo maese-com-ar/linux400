@@ -1,5 +1,159 @@
 use super::*;
 #[test]
+fn known_integer_if_selects_then_and_continues_without_touching_other_context() {
+    for (condition, taken) in [
+        ("1 *EQ 1", true),
+        ("1 *EQ 2", false),
+        ("1 *NE 1", false),
+        ("1 *NE 2", true),
+        ("-2 *LT 1", true),
+        ("1 *LT 1", false),
+        ("-2 *GT 1", false),
+        ("2 *GT 1", true),
+        ("2 *GE 2", true),
+        ("1 *GE 2", false),
+        ("2 *LE 1", false),
+        ("1 *LE 2", true),
+        ("+1 = 01", true),
+        ("1 <> 1", false),
+        ("1 < 2", true),
+        ("2 > 1", true),
+        ("1 <= 2", true),
+        ("1 >= 2", false),
+        ("1 EQ 1", true),
+        ("1 NE 2", true),
+        ("2 LT 1", false),
+        ("2 GT 1", true),
+        ("2 LE 1", false),
+        ("9223372036854775807 GE -9223372036854775808", true),
+    ] {
+        let plan = Plan::compile(&format!("PGM\nIF COND({condition}) THEN(SNDPGMMSG MSG('then it''s é'))\nSNDPGMMSG MSG('next')\nENDPGM")).unwrap();
+        let mut context = Context {
+            job: 42,
+            cursor: 2,
+            active: true,
+            ..Context::default()
+        };
+        plan.execute(&mut context).unwrap();
+        assert_eq!(
+            context.messages,
+            if taken {
+                vec!["then it's é", "next"]
+            } else {
+                vec!["next"]
+            }
+        );
+        assert_eq!((context.job, context.cursor, context.active), (42, 2, true));
+    }
+}
+#[test]
+fn known_if_runs_sql_only_when_selected_and_preserves_the_original_error() {
+    let mut context = Context {
+        fail_sql: true,
+        ..Context::default()
+    };
+    Plan::compile("PGM\nIF COND(1 *EQ 2) THEN(RUNSQL SQL('not sent'))\nENDPGM")
+        .unwrap()
+        .execute(&mut context)
+        .unwrap();
+    assert!(context.sql.is_empty());
+    let selected = Plan::compile(
+        "PGM\nIF COND(1 *EQ 1) THEN(RUNSQL SQL('one attempt'))\nSNDPGMMSG MSG('never')\nENDPGM",
+    )
+    .unwrap();
+    assert_eq!(
+        selected.execute(&mut context),
+        Err(("22012", "original SQL failure"))
+    );
+    assert_eq!(context.sql, ["one attempt"]);
+    assert!(context.messages.is_empty());
+}
+#[test]
+fn known_if_return_is_local_and_only_returns_when_selected() {
+    for taken in [true, false] {
+        let plan = Plan::compile(&format!(
+            "PGM\nIF COND(1 *EQ {}) THEN(RETURN)\nSNDPGMMSG MSG('continues')\nENDPGM",
+            if taken { 1 } else { 2 }
+        ))
+        .unwrap();
+        let mut context = Context::default();
+        plan.execute(&mut context).unwrap();
+        assert_eq!(
+            context.messages,
+            if taken { vec![] } else { vec!["continues"] }
+        );
+    }
+}
+#[test]
+fn false_if_and_prior_return_do_not_hide_unsupported_then_or_later_source() {
+    for statement in [
+        "CALL PGM(APP/OTHER)",
+        "IF COND(1 *EQ 1) THEN(RETURN)",
+        "DO",
+        "MONMSG MSGID(CPF0001)",
+    ] {
+        assert!(
+            Plan::compile(&format!("PGM\nIF COND(1 *EQ 2) THEN({statement})\nENDPGM")).is_err()
+        );
+        assert!(
+            Plan::compile(&format!(
+                "PGM\nRETURN\nIF COND(1 *EQ 2) THEN({statement})\nENDPGM"
+            ))
+            .is_err()
+        );
+    }
+}
+#[test]
+fn known_if_rejects_dynamic_noninteger_and_ambiguous_conditions() {
+    for condition in [
+        "&A *EQ 1",
+        "1.0 *EQ 1",
+        "'1' *EQ 1",
+        "1 *EQ &B",
+        "1 *UNKNOWN 1",
+        "1 *EQ 1 *OR 2 *EQ 2",
+        "(1 *EQ 1)",
+        "1",
+        "9223372036854775808 *EQ 1",
+        "-9223372036854775809 *EQ 1",
+    ] {
+        assert!(
+            Plan::compile(&format!("PGM\nIF COND({condition}) THEN(RETURN)\nENDPGM")).is_err(),
+            "{condition}"
+        );
+    }
+}
+#[test]
+fn known_if_requires_exact_named_fields_and_one_simple_then_command() {
+    let mut context = Context::default();
+    Plan::compile("PGM\nif THEN(SNDPGMMSG MSG('/*literal*/')) COND(1 eq 1)\nENDPGM")
+        .unwrap()
+        .execute(&mut context)
+        .unwrap();
+    assert_eq!(context.messages, ["/*literal*/"]);
+    for line in [
+        "IF COND(1 *EQ 1)",
+        "IF THEN(RETURN)",
+        "IF COND(1 *EQ 1) THEN(RETURN) EXTRA(1)",
+        "IF COND(1 *EQ 1) COND(2 *EQ 2) THEN(RETURN)",
+        "IF COND=1 THEN(RETURN)",
+        "IF COND(1 *EQ 1) THEN()",
+        "IF COND(1 *EQ 1) THEN(RETURN RETURN)",
+        "ELSE CMD(RETURN)",
+    ] {
+        assert!(
+            Plan::compile(&format!("PGM\n{line}\nENDPGM")).is_err(),
+            "{line}"
+        );
+    }
+}
+#[test]
+fn known_if_budget_counts_control_and_unselected_commands_before_effects() {
+    let statement = "IF COND(1 *EQ 2) THEN(SNDPGMMSG MSG('not emitted'))\n";
+    assert!(Plan::compile(&format!("PGM\n{}ENDPGM", statement.repeat(64))).is_ok());
+    assert!(Plan::compile(&format!("PGM\n{}ENDPGM", statement.repeat(65))).is_err());
+}
+#[test]
 fn return_stops_only_the_current_plan_and_preserves_the_borrowed_context() {
     let plan = Plan::compile("PGM\nRUNSQL SQL('first')\nRETURN\nRUNSQL SQL('not sent')\nSNDPGMMSG MSG('not emitted')\nENDPGM").unwrap();
     let mut context = Context {

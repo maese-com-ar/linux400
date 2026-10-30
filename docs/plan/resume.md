@@ -1,3 +1,15 @@
+## IF literal probado como módulo; runtime4d2 intacto — 30/10/2026
+
+[IF cerrado y capacidad reconciliada](cl-known-if-capacity-20261030.md):26 Rust aislados (siete nuevos),
+Clippy del módulo/formato PASS. Comparaciones i64 y THEN de un comando, validación
+incluso en ramas falsas y presupuesto128. Runtime real calificado4d2e18e sigue
+intacto y **no incluye IF**; falta recalificar el nuevo núcleo/daemon.693 archivos
+protegidos sin cambios. Guarda global4,5 y monolítica5,5 intactas; focal≤4MiB.
+Déficit327MiB previo explicado:111,5MiB anteriores +215,6MiB de calificación.
+Borrador de cuatro candidatos~1,16GiB, sin autorización ni borrado y con límites
+de visibilidad de uso. G06 parcial/cerrado; receta anterior tiene pins de fuente
+obsoletos y no debe ejecutarse ni actualizar hashes sin nueva calificación.
+
 ## Runtime real sin DB y RETURN local PASS — 30/10/2026
 
 [Runtime actual y control local](cl-runtime-return-20261030.md): nuevo núcleo/runtime en perfil privado
