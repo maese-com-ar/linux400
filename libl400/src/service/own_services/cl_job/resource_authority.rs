@@ -32,8 +32,8 @@ impl Authorization for Borrowed<'_> {
             return Err(invalid("Maximum CALL nesting depth is 16"));
         }
         let arguments = crate::cl::tokenize(&format!("PGM({reference})")).map_err(invalid)?;
-        let selected = super::select(self.session, &arguments, self.catalog)?
-            .ok_or_else(|| invalid("Resource CL requires CLJOB1; no legacy handoff"))?;
+        let selected = super::select_inner(self.session, &arguments, self.catalog, true)?
+            .ok_or_else(|| invalid("Resource CL requires CLJOB1 or CLJOB2; no legacy handoff"))?;
         self.check(&selected, "CALL")?;
         Ok(selected)
     }

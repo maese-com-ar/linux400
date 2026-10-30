@@ -101,6 +101,18 @@ impl<S> Context<'_, '_, S> {
     /// caller's exact facade and quota. No parameters, native/ELF fallback,
     /// Session clone, new SQL context, wire CALL or implicit transaction cleanup.
     pub fn call_cl(&mut self, reference: &str) -> ClCallResult {
+        let mut frame = self.cl_frame().map_err(resource_error)?;
+        self.call_cl_with(reference, &mut frame, &[])
+    }
+    /// Reviewed Resource producer only: borrow the actual caller's typed frame.
+    /// Selection, authority and the invocation quota are retained by this Context.
+    /// CLJOB2 publication does not enable wire PARM or arbitrary native admission.
+    pub fn call_cl_with(
+        &mut self,
+        reference: &str,
+        frame: &mut cl::CallerFrame,
+        arguments: &[cl::Argument],
+    ) -> ClCallResult {
         let result = (|| {
             let access = self
                 .inner
@@ -123,7 +135,6 @@ impl<S> Context<'_, '_, S> {
                 .ok_or(ActivationError::Invalid("Resource requirements absent"))
                 .map_err(|e| resource_error(e.into()))?
                 .sql;
-            let mut frame = self.cl_frame().map_err(resource_error)?;
             let mut host = Authenticated {
                 authority,
                 selected,
@@ -134,9 +145,9 @@ impl<S> Context<'_, '_, S> {
             cl::resource::execute_checked(
                 self,
                 &mut host,
-                &mut frame,
+                frame,
                 &template,
-                &[],
+                arguments,
                 Authenticated::check_call,
             )?;
             // Final program authority is checked even for RETURN/no-effect bodies.

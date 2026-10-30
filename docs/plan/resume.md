@@ -1,3 +1,16 @@
+## CLJOB2 Resource y G06 cerrado — 30/10/2026
+
+[Formato y consumidor parametrizado](cl-jobparm-20261030.md):177 pruebas core, Clippy privado y45
+controles del daemon sin DB PASS. Publicación explícita `L400CTX(*JOBPARM)`,
+INT2/4 sobre marco real del llamador, alias/autoridad/cuotas preservados. Wire
+CALL/PARM sigue cerrado. Cargo rlib-only real PASS15,097s, sin regenerar staticlib;
+perfil exacto y advertencia de jobserver documentados. Baseline, SDK y693
+protegidos intactos; sin poda ni ampliación de cuotas.
+
+[G06 anterior](g06-final-20261030.md) PASS40 controles en70,233s incluido cierre, sobre45e88dd y
+daemon91cd7f; Docker0/0 y fixture retirado. No se atribuye al CLJOB2 posterior ni
+acepta G06/F09 completo, Cargo global, CI o instalación. PR17 draft, sin merge/deploy.
+
 ## Autoridad CL por instrucción y dependencias Cargo — 30/10/2026
 
 [Resultado y fronteras](cl-authority-checkpoints-20261030.md):164 pruebas distintas del core y Clippy de producción

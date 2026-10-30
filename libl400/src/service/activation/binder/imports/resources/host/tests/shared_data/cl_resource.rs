@@ -24,7 +24,19 @@ fn entry(
     Ok(Some("1".into()))
 }
 fn own(f: &mut Fixture, lock: &Arc<RwLock<()>>) -> own_services::Program {
-    let candidate = Candidate::rust("APP/RCALL".into(), "resource-cl-id".into(), || {
+    own_entry(f, lock, entry)
+}
+type Entry = fn(
+    &mut ed::State,
+    &mut Arguments<'_>,
+    &mut Context<'_, '_, mixed::State>,
+) -> Result<Option<String>, String>;
+pub(super) fn own_entry(
+    f: &mut Fixture,
+    lock: &Arc<RwLock<()>>,
+    invoke: Entry,
+) -> own_services::Program {
+    let candidate = Candidate::rust("APP/RCALL".into(), "resource-cl-id".into(), move || {
         mixed::rust_registry(
             descriptor(
                 "RCALL".into(),
@@ -37,7 +49,7 @@ fn own(f: &mut Fixture, lock: &Arc<RwLock<()>>) -> own_services::Program {
                 display: None,
             },
             b"authenticated-cl-consumer-v1".to_vec(),
-            entry,
+            invoke,
             || Ok(ed::state()),
         )
     })

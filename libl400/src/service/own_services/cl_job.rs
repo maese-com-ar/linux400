@@ -14,10 +14,15 @@ pub(in crate::service) struct Selected {
     path: PathBuf,
     id: String,
     bytes: Vec<u8>,
-    plan: Plan,
+    attribute: &'static str,
+    plan: Option<Plan>,
 }
 impl Selected {
     pub(in crate::service) fn template(&self) -> io::Result<crate::compiler::cl_dynamic::Template> {
+        if self.attribute == crate::compiler::cl_dynamic::artifact::ATTRIBUTE {
+            return crate::compiler::cl_dynamic::artifact::decode(&self.bytes)
+                .map_err(|e| invalid(format!("CL parameter artifact: {e:?}")));
+        }
         let raw = self
             .bytes
             .strip_prefix(b"L400CLJOB1\n")
@@ -59,7 +64,7 @@ impl Selected {
         if !std::ptr::eq(catalog, shared.as_ref()) {
             return Err(invalid("CL job catalog mismatch"));
         }
-        if service::service_program::capture(session, &self.path, "*PGM", cl_plan::ATTRIBUTE)?
+        if service::service_program::capture(session, &self.path, "*PGM", self.attribute)?
             != self.bytes
             || service::filesystem::object_id(&self.path)? != self.id
         {
@@ -124,6 +129,14 @@ pub(in crate::service) fn select(
     arguments: &[String],
     catalog: &RwLock<()>,
 ) -> io::Result<Option<Selected>> {
+    select_inner(session, arguments, catalog, false)
+}
+fn select_inner(
+    session: &Session,
+    arguments: &[String],
+    catalog: &RwLock<()>,
+    parameters: bool,
+) -> io::Result<Option<Selected>> {
     use std::os::unix::fs::OpenOptionsExt;
     let (name, lib, values) = service::call::parameters(arguments)?;
     let _read = catalog
@@ -137,24 +150,39 @@ pub(in crate::service) fn select(
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(&path)?;
-    if file.get_xattr(crate::object::L400_OBJATTR_ATTR)?.as_deref()
-        != Some(cl_plan::ATTRIBUTE.as_bytes())
-    {
-        return Ok(None);
-    }
+    let attr = file.get_xattr(crate::object::L400_OBJATTR_ATTR)?;
+    let attribute = match attr.as_deref() {
+        Some(a) if a == cl_plan::ATTRIBUTE.as_bytes() => cl_plan::ATTRIBUTE,
+        Some(a) if a == crate::compiler::cl_dynamic::artifact::ATTRIBUTE.as_bytes() => {
+            if !parameters {
+                return Err(invalid(
+                    "CLJOB2 requires an authenticated Resource caller frame; wire CALL disabled",
+                ));
+            }
+            crate::compiler::cl_dynamic::artifact::ATTRIBUTE
+        }
+        _ => return Ok(None),
+    };
     if !values.is_empty() || super::display::requested(arguments)? {
         return Err(invalid("CLJOB1 has no parameters or display channel"));
     }
-    let bytes = service::service_program::capture(session, &path, "*PGM", cl_plan::ATTRIBUTE)?;
+    let bytes = service::service_program::capture(session, &path, "*PGM", attribute)?;
     let id = service::filesystem::object_id(&path)?;
     if file.get_xattr(crate::object::L400_ID_ATTR)?.as_deref() != Some(id.as_bytes()) {
         return Err(invalid("CL job OBJID changed during selection"));
     }
-    let plan = Plan::decode(&bytes).map_err(invalid)?;
+    let plan = if attribute == cl_plan::ATTRIBUTE {
+        Some(Plan::decode(&bytes).map_err(invalid)?)
+    } else {
+        crate::compiler::cl_dynamic::artifact::decode(&bytes)
+            .map_err(|e| invalid(format!("CL parameter artifact: {e:?}")))?;
+        None
+    };
     Ok(Some(Selected {
         path,
         id,
         bytes,
+        attribute,
         plan,
     }))
 }
@@ -194,7 +222,11 @@ pub(super) fn execute_call(
                 guard,
                 output: String::new(),
             };
-            selected.plan.execute(&mut caller)?;
+            selected
+                .plan
+                .as_ref()
+                .ok_or_else(|| invalid("Closed CLJOB1 plan required"))?
+                .execute(&mut caller)?;
             selected.check(caller.session, catalog, guard)?;
             Ok(caller.output)
         });

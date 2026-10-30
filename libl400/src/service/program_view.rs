@@ -111,14 +111,23 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
     let attribute = file
         .get_xattr("user.l400.objattr")?
         .ok_or_else(|| invalid("Missing program attribute"))?;
-    if attribute == crate::compiler::cl_plan::ATTRIBUTE.as_bytes() {
-        let bytes = super::service_program::capture(
-            session,
-            &path,
-            "*PGM",
-            crate::compiler::cl_plan::ATTRIBUTE,
-        )?;
-        crate::compiler::cl_plan::Plan::decode(&bytes).map_err(invalid)?;
+    if attribute == crate::compiler::cl_plan::ATTRIBUTE.as_bytes()
+        || attribute == crate::compiler::cl_dynamic::artifact::ATTRIBUTE.as_bytes()
+    {
+        let parameterized =
+            attribute == crate::compiler::cl_dynamic::artifact::ATTRIBUTE.as_bytes();
+        let format = if parameterized {
+            crate::compiler::cl_dynamic::artifact::ATTRIBUTE
+        } else {
+            crate::compiler::cl_plan::ATTRIBUTE
+        };
+        let bytes = super::service_program::capture(session, &path, "*PGM", format)?;
+        if parameterized {
+            crate::compiler::cl_dynamic::artifact::decode(&bytes)
+                .map_err(|e| invalid(format!("CL parameter artifact: {e:?}")))?;
+        } else {
+            crate::compiler::cl_plan::Plan::decode(&bytes).map_err(invalid)?;
+        }
         crate::storage::verify_toolchain_manifest(&path).map_err(invalid)?;
         if super::filesystem::object_id(&path)?.as_bytes() != id {
             return Err(invalid("CL job program identity changed"));
@@ -132,7 +141,14 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
                 rows: vec![vec![
                     Some(reference),
                     Some(String::from_utf8(id).map_err(invalid)?),
-                    Some("CLJOB1; same caller job, closed literal commands".into()),
+                    Some(
+                        if parameterized {
+                            "CLJOB2; authenticated Resource caller frame only; wire CALL disabled"
+                        } else {
+                            "CLJOB1; same caller job, closed literal commands"
+                        }
+                        .into(),
+                    ),
                     Some(crate::spool::digest(&bytes)),
                 ]],
             }],

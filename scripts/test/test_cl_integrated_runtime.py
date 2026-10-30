@@ -41,6 +41,7 @@ def main():
         parser.add_argument('--' + name, type=Path, required=True)
     parser.add_argument('--expect-return', action='store_true')
     parser.add_argument('--expect-known-control', action='store_true')
+    parser.add_argument('--expect-jobparm', action='store_true')
     args = parser.parse_args()
     work, evidence = args.work_dir.absolute(), args.evidence.absolute()
     assert not work.exists() and not evidence.exists(), 'Never adopt an existing fixture or evidence'
@@ -63,7 +64,8 @@ def main():
               'checks': [], 'runtime_sha256': digest(args.runtime), 'bootstrap_sha256': digest(args.bootstrap),
               'database_configured': False, 'credentials_created': False, 'initial_available': initial,
               'minimum_available': initial, 'maximum_growth': 64 * 1024**2, 'minimum_final': 5 * 1024**3,
-              'deadline_seconds': 90, 'return_selected': args.expect_return, 'runtime_exits': []}
+              'deadline_seconds': 90, 'return_selected': args.expect_return,
+              'parameter_format_selected': args.expect_jobparm, 'runtime_exits': []}
     child = None
     session = None
     started = time.monotonic()
@@ -144,7 +146,7 @@ def main():
         check('runtime closes cleanly ' + str(len(report['runtime_exits'])), status, 0)
         check('runtime retires its own socket ' + str(len(report['runtime_exits'])), not socket.exists())
 
-    def publish(program, source, *, replace=False, succeeds=True):
+    def publish(program, source, *, replace=False, succeeds=True, parameterized=False):
         document = session.call('L400SRC', 'OP(READ)', 'FILE(QGPL/CLSOURCE)', 'MBR(MAIN)', structured=True)
         revision = document['tables'][0]['rows'][0][1]
         quote = "'" + source.replace("'", "''") + "'"
@@ -152,7 +154,8 @@ def main():
                      f'REVISION({revision})', f'CONTENT({quote})')
         options = ['REPLACE(*YES)'] if replace else []
         return session.call('CRTCLPGM', f'PGM(QGPL/{program})', 'SRCFILE(QGPL/CLSOURCE)',
-                            'SRCMBR(MAIN)', 'L400CTX(*JOB)', *options, succeeds=succeeds)
+                            'SRCMBR(MAIN)', 'L400CTX(*JOBPARM)' if parameterized else 'L400CTX(*JOB)',
+                            *options, succeeds=succeeds)
 
     try:
         with (evidence / 'bootstrap.log').open('w') as log:
@@ -208,12 +211,29 @@ def main():
                 result = session.call('CALL', f'PGM(QGPL/{name})')
                 check(f'known control {index} exact output in real daemon', result['message'], expected)
                 check(f'known control {index} retains the same caller', result['session']['job_id'], first_job)
+        if args.expect_jobparm:
+            publish('CLPARM', 'PGM PARM(&N)\nDCL VAR(&N) TYPE(*INT)\nCHGVAR VAR(&N) VALUE(&N + 1)\nENDPGM', parameterized=True)
+            parameter_program = root / 'QGPL/CLPARM'
+            parameter_snapshot = snapshot(parameter_program)
+            check('explicit JOBPARM publishes CLJOB2 in the actual daemon', os.getxattr(parameter_program, 'user.l400.objattr'), b'CLJOB2')
+            check('CLJOB2 has its versioned source header', parameter_program.read_bytes().startswith(b'L400CLJOB2\n'))
+            parameter_view = session.call('DSPPGM', 'PGM(QGPL/CLPARM)', structured=True)
+            check('DSPPGM identifies the Resource-only parameter context', 'CLJOB2' in parameter_view['tables'][0]['rows'][0][2])
+            for raw in [(), ('PARM((3 (*INT 4)))',)]:
+                denied = session.call('CALL', 'PGM(QGPL/CLPARM)', *raw, succeeds=False)
+                check('CLJOB2 wire CALL stays closed ' + str(bool(raw)), 'authenticated Resource caller frame' in denied['message'])
+            publish('CLPARM', 'PGM\nENDPGM', replace=True, succeeds=False, parameterized=True)
+            check('failed parameter recompile preserves bytes OBJID and grants', snapshot(parameter_program), parameter_snapshot)
         stop_runtime()
         check('clean shutdown preserves the cataloged program', snapshot(program), original)
         start('second-runtime')
         check('reopen creates a distinct authenticated job', session.info['job_id'] != first_job)
         check('reopened daemon calls the same compiled object', 'same caller' in session.call('CALL', 'PGM(QGPL/CLGOOD)')['message'])
         check('reopen preserves original program identity and bytes', snapshot(program), original)
+        if args.expect_jobparm:
+            check('reopen preserves the parameter artifact identity and bytes', snapshot(parameter_program), parameter_snapshot)
+            reopened = session.call('DSPPGM', 'PGM(QGPL/CLPARM)', structured=True)
+            check('reopened daemon validates CLJOB2 without native fallback', 'CLJOB2' in reopened['tables'][0]['rows'][0][2])
         stop_runtime()
         report['state'] = 'PASS_NO_DATABASE_CL_RUNTIME'
     except Exception as error:

@@ -345,6 +345,10 @@ impl<H: DynamicHost> Executor<'_, H> {
     }
 }
 impl Template {
+    pub fn parameter_count(&self) -> usize {
+        self.parameters.len()
+    }
+
     pub fn parse(source: &str) -> Result<Self, Fault> {
         if source.len() > 65536 || source.contains('\0') {
             return Err(Fault::Capacity);

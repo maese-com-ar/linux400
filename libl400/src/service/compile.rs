@@ -198,16 +198,19 @@ impl Toolchain {
         }
         // Explicit Linux/400 extension; absent retains the existing native path.
         let integrated_cl = fields.contains_key("L400CTX");
+        let parameter_cl = fields
+            .get("L400CTX")
+            .is_some_and(|v| v.eq_ignore_ascii_case("*JOBPARM"));
         if integrated_cl
             && (command != "CRTCLPGM"
-                || !fields["L400CTX"].eq_ignore_ascii_case("*JOB")
+                || !(fields["L400CTX"].eq_ignore_ascii_case("*JOB") || parameter_cl)
                 || fields.keys().any(|k| {
                     !["PGM", "SRCFILE", "SRCMBR", "REPLACE", "TEXT", "L400CTX"]
                         .contains(&k.as_str())
                 }))
         {
             return Err(invalid(
-                "L400CTX(*JOB) requires closed CRTCLPGM source without native options",
+                "L400CTX(*JOB|*JOBPARM) requires explicit CRTCLPGM source without native options",
             ));
         }
         crate::compiler::rpg::validate_options(command, &fields).map_err(invalid)?;
@@ -323,7 +326,14 @@ impl Toolchain {
             _ => return Err(invalid("Unsupported compiler command")),
         };
         let (attribute, compiler) = if integrated_cl {
-            (crate::compiler::cl_plan::ATTRIBUTE, "clc")
+            (
+                if parameter_cl {
+                    crate::compiler::cl_dynamic::artifact::ATTRIBUTE
+                } else {
+                    crate::compiler::cl_plan::ATTRIBUTE
+                },
+                "clc",
+            )
         } else {
             let tool = tool.ok_or_else(|| invalid("Requested compiler is not configured"))?;
             trusted(tool, false)?;
@@ -441,7 +451,11 @@ impl Toolchain {
         compile_inputs.module = module_output;
         compile_inputs.module_entry = module_entry.as_deref();
         compile_inputs.modules = &modules;
-        let outcome = if integrated_cl {
+        let outcome = if parameter_cl {
+            crate::compiler::cl_dynamic::artifact::encode(&source.content)
+                .map(|bytes| (bytes, String::new()))
+                .map_err(|e| invalid(format!("CL parameter source: {e:?}")))
+        } else if integrated_cl {
             crate::compiler::cl_plan::Plan::artifact(&source.content)
                 .map(|bytes| (bytes, String::new()))
                 .map_err(invalid)

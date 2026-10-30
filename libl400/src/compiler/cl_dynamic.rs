@@ -1,5 +1,7 @@
-//! Dynamic CL library engine. No service route, CPF mapping or native admission.
-//! Production CALL still rejects PARM; Resource adapter qualification is separate.
+//! Dynamic CL engine and explicit CLJOB2 publication for reviewed Resource hosts.
+//! Wire CALL still rejects PARM; no CPF mapping or native admission is added.
+#[path = "cl_dynamic/artifact.rs"]
+pub mod artifact;
 #[path = "cl_dynamic/resource.rs"]
 pub mod resource;
 #[derive(Clone, Debug, PartialEq, Eq)]

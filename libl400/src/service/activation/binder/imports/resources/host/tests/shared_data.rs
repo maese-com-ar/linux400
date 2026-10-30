@@ -416,6 +416,7 @@ fn create(job: &mut Job, f: &mut Fixture, lock: &RwLock<()>, lib: &str) {
 }
 #[path = "shared_data/cl_integrated.rs"]
 mod cl_integrated;
+mod cl_parameters;
 mod cl_resource;
 #[test]
 fn shared_pf_lf_records_dynamic_sql_and_native_app_keep_single_scope() {
