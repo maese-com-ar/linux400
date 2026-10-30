@@ -288,3 +288,5 @@ pub(in crate::service) fn check_caller(
 
 mod ingress;
 pub(in crate::service) use ingress::{Delivery, candidate, write_candidate_response};
+
+mod delivery_write;

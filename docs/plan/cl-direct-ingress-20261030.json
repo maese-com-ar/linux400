@@ -1,7 +1,7 @@
 {
-  "state": "QUALIFIED_OPT_IN_DIRECT_CL_INGRESS_AND_FINAL_DELIVERY",
-  "new_tests": 9,
-  "rust_distinct_passed": 281,
+  "state": "QUALIFIED_DIRECT_INGRESS_ABSOLUTE_FRAME_DEADLINE",
+  "new_tests": 12,
+  "rust_distinct_passed": 284,
   "selected_core_passed": 268,
   "selected_core_registered": 269,
   "unchanged_ignored_helper": "compiler::service::resources::tests::prepare_resource_cli_sources",
@@ -13,7 +13,7 @@
   "direct_INT2_INT4_replies": 2,
   "native_producer_observations_unchanged": 26,
   "new_core_default_wire_negative_vectors": 7,
-  "fixture_seconds_including_cleanup": 3.217830449983012,
+  "fixture_seconds_including_cleanup": 3.202729073003866,
   "fixture_runtime_exits": [
     0,
     0,
@@ -24,20 +24,26 @@
   "execution_checkpoint_cancellation_and_revocation": "Actual manager/Context tests, armed graph checkpoint40, no producer callback or SQL driver",
   "delivery_negative_tests": "Target/anchor authority, provider revocation, original deadline after scope, stricter socket timeout, no partial-frame replay",
   "qtemp": "Actual compiler/catalog/retained Job unit integration PASS",
-  "budget_seconds_including_failed_attempts": 231.62050441390602,
-  "sampled_peak_bytes": 233889792,
+  "budget_seconds_including_failed_attempts": 292.66766199091217,
+  "sampled_peak_bytes": 239722496,
   "initial_available": 5983772672,
-  "final_available": 5981351936,
+  "final_available": 5976059904,
   "every_build_initial_floor": 5905580032,
   "hard_growth_limit_bytes": 536870912,
   "protected_original_count": 693,
   "protected_total_verified": 702,
   "normal_baseline_sdk_original_cl_only_products_preserved": true,
-  "candidate_rlib_sha256": "5ea69a72faedb6fb95cc11e71f4365554016c278ada52fa53ad549bcc56ba9b2",
-  "candidate_host_sha256": "ceeaaafe51a702351cde0b01921e30dd1c7ffcb879b9b36292e1d2fea5614b62",
+  "candidate_rlib_sha256": "0fb58f9f63c0e210c290194edcbe90f51e83de11c6a28265906c755001e07176",
+  "candidate_host_sha256": "fbff0b23474419aea2988f71076cf640ec0d35a2a3b2b6695793b0840a4bd388",
   "normal_runtime_replaced": false,
   "default_wire_enabled": false,
   "new_pruning_db_credentials_permissions": false,
   "standard_cargo_or_ci_qualified": false,
-  "remaining": "Default runtime/admission rollout, live scheduler ENDJOB and multiUID acceptance; general CPF/percolation, atomic authority/write, new-core PostgreSQL and standard Cargo remain separate"
+  "remaining": "Default runtime/admission rollout, live scheduler ENDJOB and multiUID acceptance; general CPF/percolation, atomic authority/write, new-core PostgreSQL and standard Cargo remain separate",
+  "transport_io_new_tests": 3,
+  "partial_progress_red": {
+    "failed": 2,
+    "passed": 1
+  },
+  "absolute_frame_deadline": "Rechecked before/after partial progress; remaining bytes only; cancellation priority; no replay"
 }

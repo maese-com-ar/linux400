@@ -4,12 +4,13 @@
 sin callback productor, sólo con host revisado/ancla de contexto/admisión explícitos.
 Programa y ancla conservan path/OBJID/bytes; QTEMP usa el destino resuelto del Job.
 Autoridad, proveedor, cancelación y deadline se revalidan antes de enviar; timeout
-previo más estricto se conserva y una escritura parcial no se reintenta.281 Rust
-PASS, nueve tests nuevos, Clippy estricto y224 controles de socket propio PASS en
-3,218s incluido cierre. Siete vectores prueban cerrado el default del core nuevo.
-Pico223,1MiB y231,621s incluidos fallos corregidos bajo512MiB/300s, sin poda/DB/
+previo más estricto se conserva y una escritura parcial no se reintenta.284 Rust
+PASS, doce tests nuevos, Clippy estricto y224 controles de socket propio PASS en
+3,203s incluido cierre. Siete vectores prueban cerrado el default del core nuevo.
+Pico228,6MiB y292,668s incluidos fallos corregidos bajo512MiB/300s, sin poda/DB/
 credenciales ni acumulación de binarios. Baseline/SDK/693 protegidos intactos.
-Runtime normal sin reemplazo ni opt-in; rollout operativo, ENDJOB real, multiUID,
+Runtime normal sin reemplazo ni opt-in; plazo absoluto recalculado por cada avance parcial.
+Rollout operativo, ENDJOB real, multiUID,
 CPF general, PG nuevo-core, Cargo estándar y CI siguen pendientes. Sin merge/deploy.
 
 ## Cierre autenticado y CPF del adaptador literal — 30/10/2026

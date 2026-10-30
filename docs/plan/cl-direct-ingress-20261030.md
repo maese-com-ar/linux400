@@ -69,15 +69,15 @@ guard arms cancellation or changes actual target authority at checkpoint40 durin
 a loop; neither case releases accumulated CL message output. No substitute Owner,
 Job, SQL driver or critical Resource type is used.
 
-281 distinct Rust tests passed:268 selected core tests plus13 additional CALL/wire
-regressions, counting overlap once. One unchanged data-only CLI preparation helper
+284 distinct Rust tests passed:268 selected core tests,13 additional CALL/wire
+regressions and three transport tests, counting overlap once. One unchanged data-only CLI preparation helper
 remains ignored: `compiler::service::resources::tests::prepare_resource_cli_sources`.
 Production Clippy with `-D warnings`, touched Rust formatting and Python syntax pass.
 Failed qualification attempts remain in local evidence; fixture provenance, reserved
 symbol, qualified-name bookkeeping and lint errors were corrected without weakening
 controls. The final runs use the exact promoted source manifest.
 
-The owned no-database socket fixture passed224 controls in3.218s including cleanup.
+The owned no-database socket fixture passed224 controls in3.203s including cleanup.
 It publishes the real package/service and context anchor using public metadata
 commands and the actual returned OBJID, then requires own review and admission.
 Direct INT2/INT4 calls return messages and the exact authenticated Job without a
@@ -92,11 +92,33 @@ No database, credential or host permission was created or changed.
 
 The private profile remains Rust1.99.1/default/opt0/debug0, existing dependency graph,
 root embed-bitcode=no without LTO. Every build checked the5.5GiB initial floor.
-Cumulative compile/test execution, including failed attempts, was231.621s of300;
-sampled peak233,889,792 bytes (223.1MiB) stayed below512MiB. Stable candidate library,
-host, test executable and Clippy output paths were reused. No new binary cohort,
+Cumulative compile/test execution, including failed attempts, was292.668s of300;
+sampled peak239,722,496 bytes (228.6MiB) stayed below512MiB. Stable candidate library,
+host, test executable and Clippy output paths were reused. A small focused writer-test executable was retained; no redundant product cohort,
 full bundle or pruning was introduced. Baseline, SDK and original693 protected
-inputs remain intact; final free space was approximately5.57GiB before publishing.
+inputs remain intact; final free space was approximately5.56GiB before publishing.
+
+## Absolute deadline under partial progress
+
+Final review found that one socket timeout per syscall could renew the time
+allowance when `write_all` made partial progress. The follow-up uses one encoded
+frame and an advancing offset, checking the original absolute deadline and
+cancellation before every attempt and after partial progress. Remaining CALL time
+is recalculated each time and compared with the old stricter transport timeout.
+No prefix or frame is restarted. Errors restore the old setting and close the
+connection under the existing no-replay contract.
+
+The focused RED used the exact production writer with real service types and real
+Unix sockets: two failures, one pass. A slow reader failed the absolute-frame
+reason, and cancellation at a partial-write boundary was reported as WouldBlock.
+All three passed after correction, then passed inside the full core. The actual
+core/host and224 socket controls were rebuilt/rechecked, and the final distinct
+Rust total is284. Nine already-passed direct tests were skipped only in the second
+host suite; overlapping focal and core test results are not added together.
+
+The original CLOSED receipt remains immutable. Follow-up execution retained the
+same original disk baseline, sampled minimum and cumulative300-second ceiling;
+its budget did not restart at zero. This fix has no normal-runtime activation.
 
 ## Remaining acceptance
 

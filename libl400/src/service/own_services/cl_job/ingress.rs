@@ -139,34 +139,10 @@ pub(in crate::service) fn candidate(
     }
 }
 
-/// A failed or partial write closes the existing connection; never replay a frame.
-/// Preserve a stricter pre-existing transport timeout and restore it on every Result.
 pub(in crate::service) fn write_candidate_response(
     stream: &mut std::os::unix::net::UnixStream,
     response: &Response,
     deadline: Option<std::time::Instant>,
 ) -> io::Result<()> {
-    let Some(deadline) = deadline else {
-        return service::write_frame(stream, response);
-    };
-    if crate::cancellation::requested() {
-        return Err(io::Error::new(
-            io::ErrorKind::Interrupted,
-            "CL delivery cancelled; inspect effects before retry",
-        ));
-    }
-    let remaining = deadline
-        .checked_duration_since(std::time::Instant::now())
-        .filter(|d| !d.is_zero())
-        .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::TimedOut,
-                "CL response delivery deadline elapsed; no replay",
-            )
-        })?;
-    let old = stream.write_timeout()?;
-    stream.set_write_timeout(Some(old.map_or(remaining, |old| old.min(remaining))))?;
-    let written = service::write_frame(stream, response);
-    let restored = stream.set_write_timeout(old);
-    written.and(restored)
+    super::delivery_write::write(stream, response, deadline, &crate::cancellation::requested)
 }
