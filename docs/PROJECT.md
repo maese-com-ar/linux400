@@ -1,3 +1,14 @@
+## Fixture CL puro: fronteras verificadas, carrier no SQL pendiente — 30/10/2026
+
+[Resultado parcial y bloqueo](plan/cl-no-sql-fixture-20261030.md): cuerpo del fixture tipado compilado
+con Context real;36 controles de fronteras PASS sin DB/credenciales. CLJOB1 puro
+funciona y CLJOB2 wire rechaza conservando Job/objetos. La entrada Resource pura
+no ejecutó: el contrato exige SQL/display y el lifecycle toma SQL incondicionalmente.
+Es una dependencia de implementación, no una nueva aprobación humana pendiente.
+Esquema CL-only sin calificar guardado fuera de fuentes activas; build detenido
+por guarda512MiB, pico muestreado537,3MiB, sin reinicio/poda.693 protegidos y
+productos intactos,5,53GiB libres; daemon normal y wire PARM sin cambios.
+
 ## CALL tipado offline sobre marco Resource real — 30/10/2026
 
 [API y controles](plan/cl-typed-invocation-20261030.md): Invocation conserva tipos/alias y el Context
