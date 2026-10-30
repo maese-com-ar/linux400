@@ -1,3 +1,13 @@
+## 2026-10-30 — retained private CALL broker B0
+
+B0 now passes in the private default core/rlib profile: 189 distinct Rust tests,
+including five broker cases, strict production Clippy and 224 socket controls.
+The native private broker shares the authenticated caller's actual Resource Job
+and uses its delivery pin and absolute response writer. Normal wire stays closed.
+Standard Cargo, recursive repository formatting, CI, native launcher end-to-end,
+PostgreSQL on this code, real ENDJOB and multiUID are not newly qualified.
+See [B0 evidence](plan/cl-retained-broker-b0-20261030.md).
+
 ## Próximo gate operativo preparado, no ejecutado — 30/10/2026
 
 [Propuesta ENDJOB/multiUID](plan/cl-operational-acceptance-proposal-20261030.md): el código calificado sigue en `ec83d65`.

@@ -1,0 +1,35 @@
+{
+  "state": "B0_QUALIFIED_PRIVATE_PROFILE",
+  "previous_runtime_source": "ec83d65cf977b61c12cd8223bc3eb34b85a53526",
+  "prepared_draft": "f8cf622b133fd578cbccf92b0c231579d8f21f22",
+  "changed_source_sha256": {
+    "libl400/src/service/call.rs": "9ad6a419f476b9a419fcf86df2a71fa344a49d9ec72ce5c1a9879971c2e934f3",
+    "libl400/src/service/mod.rs": "7d0832f4c8155eacaed448e6afb14ab482f5230016c1117258102792d741b833",
+    "libl400/src/service/activation/binder/imports/resources/host/tests/shared_data/cl_only/direct.rs": "e7744cd2c9490bfcc52980e1a37f43ddc12397f84e39a18c6e45c1489cdc1c5a"
+  },
+  "Rust_tests_passed": 189,
+  "new_broker_tests": 5,
+  "socket_controls_passed": 224,
+  "socket_fixture_closed_and_removed": true,
+  "runtime_exits": [
+    0,
+    0,
+    0
+  ],
+  "strict_production_clippy": "PASS private profile",
+  "format_changed_files": "PASS",
+  "recursive_format": "FAIL inherited unchanged-file differences",
+  "execution_seconds": 129.03073281495017,
+  "maximum_execution_seconds": 300,
+  "sampled_peak_bytes": 234074112,
+  "maximum_growth_bytes": 536870912,
+  "initial_available_bytes": 5959942144,
+  "final_available_bytes": 5958189056,
+  "protected_hashes_verified": 704,
+  "normal_wire_closed": true,
+  "standard_Cargo_qualified": false,
+  "CI_qualified": false,
+  "PostgreSQL_retested": false,
+  "ENDJOB_and_multiUID_executed": false,
+  "native_launcher_end_to_end_qualified": false
+}

@@ -2084,7 +2084,15 @@ fn execute_request_inner(
             kernel_guard,
             channel,
         )
-        .unwrap_or_else(|| call::execute(session, &request.arguments, catalog_lock, kernel_guard));
+        .unwrap_or_else(|| {
+            call::execute_with_resources(
+                session,
+                &request.arguments,
+                catalog_lock,
+                kernel_guard,
+                resources,
+            )
+        });
         return Response {
             session: Some(session.info()),
             ..call::completion(result)

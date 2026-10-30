@@ -12,7 +12,14 @@ fn prepared_direct(export: &str) -> (Fixture, own_services::Job, Arc<RwLock<()>>
     )
 }
 fn prepared_limits(export: &str, limits: Limits) -> (Fixture, own_services::Job, Arc<RwLock<()>>) {
-    let (mut f, job, lock, _) = setup(SOURCE, false);
+    prepared_source(SOURCE, export, limits)
+}
+fn prepared_source(
+    source: &str,
+    export: &str,
+    limits: Limits,
+) -> (Fixture, own_services::Job, Arc<RwLock<()>>) {
+    let (mut f, job, lock, _) = setup(source, false);
     // Canonical unit catalog construction; the socket fixture separately uses
     // public SRVPKG publication and its actual published IDs.
     let mut program = own_services::Program::from_service(
@@ -84,6 +91,337 @@ fn direct_ingress_runs_actual_cl_without_entering_a_producer_and_retains_job() {
         "No producer entry is permitted"
     );
     assert!(job.finish().unwrap().teardown.succeeded());
+}
+
+/// Native C owns the inherited duplex descriptor; the production broker handles
+/// both requests on the real retained Job, independent of a closed submitter.
+#[test]
+fn private_broker_two_native_rpcs_retain_job_and_restore_submitter_peer() {
+    use std::os::fd::OwnedFd;
+    use std::process::{Command, Stdio};
+    struct ChildGuard(Option<std::process::Child>);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            if let Some(mut child) = self.0.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+    observed();
+    responses();
+    let (mut f, mut job, lock) = prepared_direct("CL_REQUEST");
+    let files = tempfile::tempdir().unwrap();
+    let source = files.path().join("peer.c");
+    let binary = files.path().join("peer");
+    fs::write(
+        &source,
+        r#"
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+static int all(int write_mode, void *buf, size_t size) {
+    char *p=buf;
+    while(size) { ssize_t n=write_mode?write(0,p,size):read(0,p,size);
+        if(n<=0) return 0; p+=n;size-=(size_t)n; }
+    return 1;
+}
+int main(int argc,char **argv) {
+    alarm(5);
+    for(int i=1;i<argc;i++) {
+        size_t size=strlen(argv[i]);
+        unsigned char h[4]={(size>>24)&255,(size>>16)&255,(size>>8)&255,size&255};
+        if(!all(1,h,4)||!all(1,argv[i],size)||!all(0,h,4)) return 11;
+        size=((size_t)h[0]<<24)|((size_t)h[1]<<16)|((size_t)h[2]<<8)|h[3];
+        char result[65537];if(size>65536||!all(0,result,size)) return 12;
+        result[size]=0;puts(result);
+    }
+    return 0;
+}
+"#,
+    )
+    .unwrap();
+    assert!(
+        Command::new("/usr/bin/cc")
+            .args(["-std=c11", "-O0", "-g0"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&binary)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let request = wire_request("PGM(APP/CLJOB) PARM((3 (*INT 4)) (4 (*INT 4)))");
+    let raw = serde_json::to_string(&request).unwrap();
+    let (mut broker, endpoint) = std::os::unix::net::UnixStream::pair().unwrap();
+    broker
+        .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+        .unwrap();
+    broker
+        .set_write_timeout(Some(std::time::Duration::from_secs(2)))
+        .unwrap();
+    let mut child = ChildGuard(Some(
+        Command::new(&binary)
+            .args([&raw, &raw])
+            .stdin(Stdio::from(OwnedFd::from(endpoint)))
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    ));
+    let (submitter, gone) = std::os::unix::net::UnixStream::pair().unwrap();
+    drop(gone);
+    let caller = f.session(0).job_id.clone();
+    let mut mark = None;
+    crate::cancellation::peer(submitter, || {
+        assert_eq!(
+            crate::cancellation::reason(),
+            Some(crate::cancellation::Reason::PeerDisconnected)
+        );
+        let mut escape = None;
+        for _ in 0..2 {
+            broker.set_nonblocking(false).unwrap();
+            let request = service::read_frame::<service::Request>(&mut broker).unwrap();
+            broker.set_nonblocking(true).unwrap();
+            service::call::broker_request(
+                f.session_mut(0),
+                &mut broker,
+                request,
+                &lock,
+                None,
+                &mut job,
+                &mut escape,
+            )
+            .unwrap();
+            assert_eq!(f.session(0).job_id, caller);
+            let current = f.session(0).resource_job.as_ref().unwrap().clone();
+            if let Some(prior) = &mark {
+                assert!(Arc::ptr_eq(prior, &current));
+            }
+            mark = Some(current);
+            assert!(f.session(0).database.is_none());
+            assert_eq!(
+                crate::cancellation::reason(),
+                Some(crate::cancellation::Reason::PeerDisconnected)
+            );
+        }
+    });
+    let output = child.0.take().unwrap().wait_with_output().unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    let replies: Vec<service::Response> = text
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(replies.len(), 2);
+    assert!(
+        replies
+            .iter()
+            .all(|r| r.succeeded() && r.message.contains("pure") && r.tables.is_empty())
+    );
+    assert!(!issue(&mut job, &mut f, &lock, "STRSQL", "SELECT 1").succeeded());
+    assert!(!call(&mut job, &mut f, &lock, "PGM(APP/LEGACY)").succeeded());
+    assert!(f.session(0).database.is_none());
+    assert!(observed().is_empty() && responses().is_empty());
+    assert!(job.finish().unwrap().teardown.succeeded());
+    assert!(job.finish().is_none());
+}
+
+#[test]
+fn private_broker_closed_child_never_accepts_or_replays_a_request() {
+    let (mut f, mut job, lock) = prepared_direct("CL_REQUEST");
+    let (mut broker, child) = std::os::unix::net::UnixStream::pair().unwrap();
+    broker.set_nonblocking(true).unwrap();
+    drop(child);
+    let request = wire_request("PGM(APP/CLJOB) PARM((3 (*INT 4)) (4 (*INT 4)))");
+    let mut escape = None;
+    assert!(
+        service::call::broker_request(
+            f.session_mut(0),
+            &mut broker,
+            request,
+            &lock,
+            None,
+            &mut job,
+            &mut escape
+        )
+        .is_err()
+    );
+    assert!(f.session(0).database.is_none());
+    assert!(crate::cancellation::reason().is_none());
+    if let Some(done) = job.finish() {
+        assert!(done.teardown.succeeded());
+    }
+    assert!(job.finish().is_none());
+}
+
+#[test]
+fn private_broker_busy_catalog_rejects_before_effect_on_retained_job() {
+    let (mut f, mut job, lock) = prepared_direct("CL_REQUEST");
+    assert!(
+        call(
+            &mut job,
+            &mut f,
+            &lock,
+            "PGM(APP/CLJOB) PARM((3 (*INT 4)) (4 (*INT 4)))"
+        )
+        .succeeded()
+    );
+    let mark = f.session(0).resource_job.as_ref().unwrap().clone();
+    let (mut broker, mut child) = std::os::unix::net::UnixStream::pair().unwrap();
+    broker.set_nonblocking(true).unwrap();
+    let writer = lock.write().unwrap();
+    let request = wire_request("PGM(APP/CLJOB) PARM((3 (*INT 4)) (4 (*INT 4)))");
+    service::call::broker_request(
+        f.session_mut(0),
+        &mut broker,
+        request,
+        &lock,
+        None,
+        &mut job,
+        &mut None,
+    )
+    .unwrap();
+    let reply = service::read_frame::<service::Response>(&mut child).unwrap();
+    assert!(!reply.succeeded() && reply.tables.is_empty());
+    assert!(!reply.message.contains("[L400 SNDPGMMSG] pure"));
+    assert!(Arc::ptr_eq(
+        &mark,
+        f.session(0).resource_job.as_ref().unwrap()
+    ));
+    assert!(f.session(0).database.is_none());
+    drop(writer);
+    assert!(job.finish().unwrap().teardown.succeeded());
+    assert!(job.finish().is_none());
+}
+
+#[test]
+fn private_broker_child_disconnect_during_partial_delivery_is_not_replayed() {
+    use std::io::Read;
+    use std::os::fd::AsRawFd;
+    let text = "x".repeat(2048);
+    let body = format!("SNDPGMMSG MSG('{text}')\n").repeat(24);
+    let source =
+        format!("PGM PARM(&A &B)\nDCL VAR(&A) TYPE(*INT)\nDCL VAR(&B) TYPE(*INT)\n{body}ENDPGM");
+    let (mut f, mut job, lock) = prepared_source(
+        &source,
+        "CL_REQUEST",
+        Limits {
+            work: 2048,
+            calls: 64,
+            depth: 8,
+        },
+    );
+    let (mut broker, mut child) = std::os::unix::net::UnixStream::pair().unwrap();
+    let size: libc::c_int = 1024;
+    assert_eq!(
+        unsafe {
+            libc::setsockopt(
+                broker.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_SNDBUF,
+                (&size as *const libc::c_int).cast(),
+                std::mem::size_of_val(&size) as libc::socklen_t,
+            )
+        },
+        0
+    );
+    broker
+        .set_write_timeout(Some(std::time::Duration::from_millis(250)))
+        .unwrap();
+    broker.set_nonblocking(true).unwrap();
+    child
+        .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+        .unwrap();
+    let reader = std::thread::spawn(move || {
+        let mut header = [0; 4];
+        child.read_exact(&mut header).unwrap();
+        assert!(u32::from_be_bytes(header) > 4096);
+        let mut partial = [0; 1];
+        child.read_exact(&mut partial).unwrap();
+        // A full response was never consumed/accepted by this actual peer.
+        drop(child);
+    });
+    let request = wire_request("PGM(APP/CLJOB) PARM((3 (*INT 4)) (4 (*INT 4)))");
+    let result = service::call::broker_request(
+        f.session_mut(0),
+        &mut broker,
+        request,
+        &lock,
+        None,
+        &mut job,
+        &mut None,
+    );
+    reader.join().unwrap();
+    assert!(result.is_err());
+    assert_ne!(
+        unsafe { libc::fcntl(broker.as_raw_fd(), libc::F_GETFL) } & libc::O_NONBLOCK,
+        0
+    );
+    assert!(crate::cancellation::reason().is_none());
+    assert!(f.session(0).database.is_none());
+    assert!(job.finish().unwrap().teardown.succeeded());
+    assert!(job.finish().is_none());
+}
+
+#[test]
+fn private_broker_preserves_quota_rejection_and_single_typed_return() {
+    let (mut f, mut job, lock) = prepared_limits(
+        "CL_REQUEST",
+        Limits {
+            work: 1,
+            calls: 64,
+            depth: 8,
+        },
+    );
+    let (mut broker, mut child) = std::os::unix::net::UnixStream::pair().unwrap();
+    broker.set_nonblocking(true).unwrap();
+    let mut escape = None;
+    let request = wire_request("PGM(APP/CLJOB) PARM((3 (*INT 4)) (4 (*INT 4)))");
+    service::call::broker_request(
+        f.session_mut(0),
+        &mut broker,
+        request,
+        &lock,
+        None,
+        &mut job,
+        &mut escape,
+    )
+    .unwrap();
+    let response = service::read_frame::<service::Response>(&mut child).unwrap();
+    assert!(!response.succeeded() && !response.message.contains("[L400 SNDPGMMSG] pure"));
+    for (command, raw, code) in [
+        ("L400RETURNCPF", "MSGID(CPF2204)", "CPF0000"),
+        ("L400RETURNCPF", "MSGID(CPF1234)", "CPF0006"),
+        (
+            "CALL",
+            "PGM(APP/CLJOB) PARM((3 (*INT 4)) (4 (*INT 4)))",
+            "CPF0006",
+        ),
+    ] {
+        let request = service::Request {
+            version: service::PROTOCOL_VERSION,
+            command: command.into(),
+            arguments: crate::cl::tokenize(raw).unwrap(),
+            structured: true,
+        };
+        service::call::broker_request(
+            f.session_mut(0),
+            &mut broker,
+            request,
+            &lock,
+            None,
+            &mut job,
+            &mut escape,
+        )
+        .unwrap();
+        let response = service::read_frame::<service::Response>(&mut child).unwrap();
+        assert_eq!(response.code, code);
+    }
+    assert_eq!(escape.as_deref(), Some("CPF2204"));
+    assert!(f.session(0).database.is_none());
+    assert!(job.finish().unwrap().teardown.succeeded());
+    assert!(job.finish().is_none());
 }
 #[test]
 fn direct_ingress_default_is_closed_and_unmarked_exports_cannot_be_contexts() {

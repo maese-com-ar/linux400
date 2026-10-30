@@ -1,5 +1,5 @@
 //! Native program invocation with a private channel into the calling job.
-use super::{KernelGuard, MAX_FRAME, Request, Session, execute_request, write_frame};
+use super::{KernelGuard, MAX_FRAME, Request, Session, execute_request_with_resources};
 use crate::{auth::L400Authority, object};
 use std::{
     fs::{self, File},
@@ -308,11 +308,34 @@ fn returned_cpf(request: &Request) -> io::Result<String> {
     Ok(code.clone())
 }
 
+/// Standalone native fixture adapter; production supplies its retained caller Job.
+#[cfg(test)]
 pub(super) fn execute(
     session: &mut Session,
     arguments: &[String],
     lock: &RwLock<()>,
     guard: Option<&KernelGuard>,
+) -> io::Result<String> {
+    let mut resources = super::own_services::Job::default();
+    let result = execute_with_resources(session, arguments, lock, guard, &mut resources);
+    if let Some(completed) = resources.finish()
+        && !completed.teardown.succeeded()
+    {
+        return Err(invalid(
+            "Native caller Resource teardown uncertain; no replay",
+        ));
+    }
+    result
+}
+
+/// Existing native CALL, sharing the authenticated caller's retained Resource Job.
+/// This adds no candidate batch opt-in, account transition or new SQL context.
+pub(super) fn execute_with_resources(
+    session: &mut Session,
+    arguments: &[String],
+    lock: &RwLock<()>,
+    guard: Option<&KernelGuard>,
+    resources: &mut super::own_services::Job,
 ) -> io::Result<String> {
     if session.call_depth >= 16 {
         return Err(invalid("Maximum CALL nesting depth is 16"));
@@ -349,13 +372,51 @@ pub(super) fn execute(
         job.enter_call();
     }
     let result = crate::cancellation::deadline(Duration::from_secs(elapsed), || {
-        run(session, executable, &program, &values, lock, guard)
+        run(
+            session, executable, &program, &values, lock, guard, resources,
+        )
     });
     if let Some(job) = session.database.as_mut() {
         job.leave_call();
     }
     session.call_depth -= 1;
     result.map(|output| format!("Program completed: {program}\n{output}"))
+}
+
+/// One private RPC on the native caller's actual retained Resource Job.
+/// Only this private endpoint supplies peer cancellation for the RPC.
+pub(super) fn broker_request(
+    session: &mut Session,
+    broker: &mut UnixStream,
+    request: Request,
+    lock: &RwLock<()>,
+    guard: Option<&KernelGuard>,
+    resources: &mut super::own_services::Job,
+    escape: &mut Option<String>,
+) -> io::Result<()> {
+    let monitor = broker.try_clone()?;
+    crate::cancellation::peer(monitor, || -> io::Result<()> {
+        let mut response = if request.command == "L400RETURNCPF" {
+            match returned_cpf(&request) {
+                Ok(code) if escape.is_none() => {
+                    *escape = Some(code);
+                    super::Response::status("CPF0000", "Private program return recorded")
+                }
+                _ => super::Response::status("CPF0006", "Invalid or repeated private return"),
+            }
+        } else if escape.is_some() {
+            super::Response::status("CPF0006", "Program already returned; command denied")
+        } else {
+            execute_request_with_resources(session, request, lock, guard, resources, None)
+        };
+        let deadline = resources.take_cl_delivery_deadline();
+        resources.verify_cl_delivery(session, lock, guard, &mut response);
+        broker.set_nonblocking(false)?;
+        let written =
+            super::own_services::cl_job::write_candidate_response(broker, &response, deadline);
+        let restored = broker.set_nonblocking(true);
+        written.and(restored)
+    })
 }
 
 fn run(
@@ -365,6 +426,7 @@ fn run(
     values: &[String],
     lock: &RwLock<()>,
     guard: Option<&KernelGuard>,
+    resources: &mut super::own_services::Job,
 ) -> io::Result<String> {
     let daemon_uid = unsafe { libc::geteuid() };
     let peer = session.peer;
@@ -551,24 +613,15 @@ fn run(
                 if requests > 10000 {
                     return Err(invalid("CALL exceeded 10000 runtime requests"));
                 }
-                let response = if request.command == "L400RETURNCPF" {
-                    match returned_cpf(&request) {
-                        Ok(code) if escape.is_none() => {
-                            escape = Some(code);
-                            super::Response::status("CPF0000", "Private program return recorded")
-                        }
-                        _ => {
-                            super::Response::status("CPF0006", "Invalid or repeated private return")
-                        }
-                    }
-                } else if escape.is_some() {
-                    super::Response::status("CPF0006", "Program already returned; command denied")
-                } else {
-                    execute_request(session, request, lock, guard)
-                };
-                broker.set_nonblocking(false)?;
-                write_frame(&mut broker, &response)?;
-                broker.set_nonblocking(true)?;
+                broker_request(
+                    session,
+                    &mut broker,
+                    request,
+                    lock,
+                    guard,
+                    resources,
+                    &mut escape,
+                )?;
             }
         }
         if let Some(status) = process.poll()? {
