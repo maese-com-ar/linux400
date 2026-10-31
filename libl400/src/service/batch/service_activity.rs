@@ -54,6 +54,9 @@ impl Activity {
         self.requested_stop = true;
         Ok(())
     }
+    pub(super) fn quiescent_for_cleanup(&self) -> bool {
+        self.in_flight == 0 && !self.failed && self.requested_stop
+    }
     pub(super) fn mark_uncertain(&mut self) {
         self.failed = true;
     }

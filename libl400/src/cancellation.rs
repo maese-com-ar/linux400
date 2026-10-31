@@ -35,7 +35,7 @@ fn job_requested() -> bool {
 
 // Any non-owned cause prevents classification as an acknowledged owned stop.
 // This check also catches peer loss when reason() prioritizes the job flag.
-fn ambient_requested() -> bool {
+pub(crate) fn ambient_requested() -> bool {
     CURRENT.with(|flag| {
         flag.borrow()
             .as_ref()

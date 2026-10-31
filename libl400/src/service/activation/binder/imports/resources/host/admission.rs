@@ -154,7 +154,8 @@ impl Candidate {
         &self,
         runtime: Option<&crate::service::activation::binder::cobol::Runtime>,
     ) -> Result<bool, Error> {
-        if let Reviewed::Cobol { core, .. } | Reviewed::LinkedContext2 { core, .. } = &self.reviewed {
+        if let Reviewed::Cobol { core, .. } | Reviewed::LinkedContext2 { core, .. } = &self.reviewed
+        {
             let expected = runtime
                 .ok_or(Error::Invalid(
                     "COBOL reviewed embedding must retain its runtime owner",
@@ -599,6 +600,15 @@ pub(in crate::service) struct Active {
     stages: Option<Vec<tempfile::TempDir>>,
 }
 impl Active {
+    pub(in crate::service) fn no_sql_close_owner(
+        &self,
+        session: &crate::service::Session,
+    ) -> Result<Owner, Error> {
+        self.running
+            .as_ref()
+            .ok_or(Error::Closed)?
+            .no_sql_close_owner(session)
+    }
     pub(in crate::service) fn enter<R>(
         &mut self,
         session: &mut crate::service::Session,

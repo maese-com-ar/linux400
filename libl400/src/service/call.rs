@@ -208,6 +208,14 @@ pub(super) fn admit(root: &Path, program: &str, library: Option<&str>) -> io::Re
     image(&mut Images::default(), root, program, library).map(|_| ())
 }
 
+#[derive(Debug)]
+struct ControlledStop;
+impl std::fmt::Display for ControlledStop {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Owned controlled engine stop")
+    }
+}
+impl std::error::Error for ControlledStop {}
 struct Process(Child, Option<Arc<super::batch::Control>>, bool);
 impl Process {
     fn poll(&mut self) -> io::Result<Option<std::process::ExitStatus>> {
@@ -436,6 +444,9 @@ pub(super) fn broker_request(
         {
             if let Some(work) = service_work.as_mut() {
                 work.finish_requested_stop(exit)?;
+                if work.controlled_stop() {
+                    return Err(io::Error::other(ControlledStop));
+                }
             }
             return Err(io::Error::new(
                 io::ErrorKind::Interrupted,
@@ -630,7 +641,43 @@ fn run(
     let mut requests = 0;
     let mut connected = true;
     let mut escape = None;
+    let mut controlled = false;
     let status = loop {
+        if controlled {
+            let control = session
+                .control
+                .as_ref()
+                .ok_or_else(|| invalid("Controlled owner absent"))?;
+            let waiting = match control.controlled_wait() {
+                Ok(waiting) => waiting,
+                Err(error) => {
+                    control.abandon_controlled_ending()?;
+                    return Err(error);
+                }
+            };
+            if crate::cancellation::ambient_requested() || !waiting {
+                control.abandon_controlled_ending()?;
+                return Err(invalid(
+                    "Controlled grace expired or outer cancellation observed; forced termination is not cleanup success",
+                ));
+            }
+            if let Some(guard) = guard
+                && let Err(error) = guard.check()
+            {
+                control.abandon_controlled_ending()?;
+                return Err(error);
+            }
+            match process.poll() {
+                Ok(Some(status)) => break status,
+                Ok(None) => {}
+                Err(error) => {
+                    control.abandon_controlled_ending()?;
+                    return Err(error);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(2));
+            continue;
+        }
         if let Some(reason) = crate::cancellation::reason() {
             let cause = match reason {
                 crate::cancellation::Reason::ExplicitCancellation => {
@@ -676,7 +723,7 @@ fn run(
                 if requests > 10000 {
                     return Err(invalid("CALL exceeded 10000 runtime requests"));
                 }
-                broker_request(
+                if let Err(error) = broker_request(
                     session,
                     &mut broker,
                     request,
@@ -684,7 +731,30 @@ fn run(
                     guard,
                     resources,
                     &mut escape,
-                )?;
+                ) {
+                    if error
+                        .get_ref()
+                        .is_some_and(|error| error.is::<ControlledStop>())
+                        && session.control.is_some()
+                        && buffer.is_empty()
+                    {
+                        // Deliberate endpoint retirement gives this owned carrier
+                        // its cleanup opportunity. EOF itself is never an ack.
+                        broker.shutdown(std::net::Shutdown::Both)?;
+                        session
+                            .control
+                            .as_ref()
+                            .ok_or_else(|| invalid("Controlled owner absent"))?
+                            .begin_controlled_wait()?;
+                        connected = false;
+                        controlled = true;
+                        // Check the original deadline before observing an exit;
+                        // zero DELAY must not accidentally gain a cleanup window.
+                        continue;
+                    } else {
+                        return Err(error);
+                    }
+                }
             }
         }
         if let Some(status) = process.poll()? {
@@ -693,6 +763,14 @@ fn run(
         std::thread::sleep(Duration::from_millis(2));
     };
     drop(process);
+    if controlled && status.code().is_none() {
+        if let Some(control) = &session.control {
+            control.abandon_controlled_ending()?;
+        }
+        return Err(invalid(
+            "Controlled carrier was signalled, not naturally reaped",
+        ));
+    }
     let mut bytes = Vec::new();
     File::open(output_path)?
         .take(MAX_OUTPUT + 1)

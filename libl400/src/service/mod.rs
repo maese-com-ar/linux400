@@ -629,6 +629,30 @@ impl Service {
         Ok(self)
     }
 
+    /// Explicit reviewed-host no-SQL fixture only. Supplies a finite cleanup
+    /// opportunity; no default DELAY, wire PARM activation or Ended guarantee.
+    pub fn with_candidate_controlled_cleanup(
+        mut self,
+        delay: crate::scheduler::ending::Delay,
+    ) -> io::Result<Self> {
+        if self.database.is_some()
+            || self.own_services.is_none()
+            || self.own_embedding.is_some()
+            || self.candidate_cl_ingress.is_none()
+        {
+            return Err(invalid(
+                "Configure explicit reviewed no-SQL CL ingress before controlled cleanup",
+            ));
+        }
+        let batch = Arc::get_mut(&mut self.batch)
+            .ok_or_else(|| invalid("Configure candidate before sharing service"))?;
+        if batch.controlled_cleanup_candidate.is_some() {
+            return Err(invalid("Controlled cleanup candidate already configured"));
+        }
+        batch.controlled_cleanup_candidate = Some(delay);
+        Ok(self)
+    }
+
     /// Trusted host opt-in for candidate qualification only. No file/client input
     /// creates review or admission; normal runtime builders never call this.
     pub fn with_candidate_cl_ingress(mut self, anchor: &str) -> io::Result<Self> {
@@ -864,6 +888,9 @@ struct Session {
     writer_catalog: Option<Arc<std::sync::RwLock<()>>>,
     writer_stop: Option<Arc<AtomicBool>>,
     owns_directory: bool,
+    end_cleanup_claimed: bool,
+    session_cleanup_attempted: bool,
+    directory_identity: Option<(u64, u64)>,
 }
 
 impl Session {
@@ -900,6 +927,9 @@ impl Session {
             writer_catalog: self.writer_catalog.clone(),
             writer_stop: Some(stop),
             owns_directory: false,
+            end_cleanup_claimed: false,
+            session_cleanup_attempted: false,
+            directory_identity: None,
         })
     }
     fn writer_live(&self) -> io::Result<()> {
@@ -978,6 +1008,9 @@ impl Session {
             writer_catalog: None,
             writer_stop: None,
             owns_directory: true,
+            end_cleanup_claimed: false,
+            session_cleanup_attempted: false,
+            directory_identity: None,
         };
         fs::DirBuilder::new()
             .mode(0o700)
@@ -991,6 +1024,11 @@ impl Session {
             )
         })
         .map_err(io::Error::other)?;
+        let metadata = session.directory.symlink_metadata()?;
+        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+            return Err(invalid("Owned Session directory changed during creation"));
+        }
+        session.directory_identity = Some((metadata.dev(), metadata.ino()));
         session.database = crate::data::open_session(database, peer.uid, &session.job_id)
             .map_err(io::Error::other)?;
         Ok(session)
@@ -1547,7 +1585,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        if !self.owns_directory {
+        if !self.owns_directory || self.end_cleanup_claimed {
             return;
         }
         if let Some(manager) = &self.messages {
@@ -1758,6 +1796,36 @@ fn execute_request(
         &mut resources,
         None,
     );
+    if let Some(control) = session.control.clone() {
+        match control.has_controlled_ending() {
+            Ok(true) => {
+                let closed = control.cleanup_after_return(session, &mut resources, catalog_lock);
+                // A failed/partial attempt is quarantined, never retried in Drop.
+                session.end_cleanup_claimed = true;
+                let reconciled = control.abandon_controlled_ending();
+                return Response::status(
+                    "CPF9898",
+                    match (closed, reconciled) {
+                        (Ok(()), Ok(())) => {
+                            "Controlled no-SQL cleanup observed; terminal acceptance remains closed"
+                                .to_string()
+                        }
+                        (first, second) => format!(
+                            "Controlled cleanup/recovery incomplete; no replay: {first:?}; {second:?}"
+                        ),
+                    },
+                );
+            }
+            Err(error) => {
+                session.end_cleanup_claimed = true;
+                return Response::status(
+                    "CPF9898",
+                    format!("Ending persistence uncertain; no cleanup replay: {error}"),
+                );
+            }
+            Ok(false) => {}
+        }
+    }
     let (completed, cleanup) = resources.finish_with_report(session);
     if let Some(control) = &session.control {
         control.note_resource_cleanup(cleanup);
@@ -1780,6 +1848,12 @@ fn execute_request_with_resources(
     resources: &mut own_services::Job,
     channel: Option<&mut dyn crate::display_transport::channel::Duplex>,
 ) -> Response {
+    if session.end_cleanup_claimed {
+        return Response::status(
+            "CPF9898",
+            "Controlled cleanup claimed; execution and replay are closed",
+        );
+    }
     if session.interactive_history_failed {
         return Response::status(
             "CPF9898",

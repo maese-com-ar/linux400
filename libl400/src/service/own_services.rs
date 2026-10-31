@@ -200,7 +200,57 @@ pub(super) struct ResourceCleanup {
     _session_close_pending: bool,
     _qtemp_close_pending: bool,
 }
+/// Non-serializable receipt produced only by the exact Resource owner's close.
+pub(in crate::service) struct ClosedNoSql {
+    pub(in crate::service) owner: super::activation::Owner,
+    pub(in crate::service) mark:
+        Arc<super::activation::binder::imports::resources::host::lifecycle::JobMark>,
+}
 impl Job {
+    pub(super) fn close_for_requested_end(
+        &mut self,
+        session: &Session,
+        claim: &crate::scheduler::ending::Claim,
+    ) -> io::Result<ClosedNoSql> {
+        session
+            .control
+            .as_ref()
+            .ok_or_else(|| invalid("Owned controlled worker required"))?
+            .permit_resource_cleanup(session, claim)?;
+        if self.failed
+            || self.sql.is_some()
+            || self.sql_scope.is_some()
+            || !self.sql_aliases.is_empty()
+            || self.embedding.is_some()
+            || session.database.is_some()
+            || self.display_poisoned()
+        {
+            return Err(invalid(
+                "Controlled cleanup requires an open linked-Rust no-SQL Resource Job",
+            ));
+        }
+        let owner = self
+            .active
+            .as_ref()
+            .ok_or_else(|| invalid("Actual Resource Job absent"))?
+            .no_sql_close_owner(session)
+            .map_err(invalid)?;
+        let mark = session
+            .resource_job
+            .as_ref()
+            .ok_or_else(|| invalid("Resource mark absent"))?
+            .clone();
+        let completed = self
+            .finish()
+            .ok_or_else(|| invalid("Resource close did not produce an observation"))?;
+        if !completed.teardown.succeeded() || completed.retained.is_some() {
+            return Err(invalid(
+                "Resource cleanup failed or retained work remains; not replayed",
+            ));
+        }
+        Ok(ClosedNoSql { owner, mark })
+    }
+
     /// Exactly the existing explicit finish path, once, with observations only.
     /// Never creates a transaction, invokes SQL, or certifies Session/QTEMP close.
     pub(super) fn finish_with_report(

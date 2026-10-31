@@ -7,6 +7,7 @@
 
 pub mod aging;
 pub mod dispatch_priority;
+pub mod ending;
 pub mod execution;
 pub mod pools;
 pub mod priority;
@@ -30,7 +31,8 @@ pub mod routing;
 mod sessions;
 pub use sessions::{SessionBinding, SessionId};
 
-const VERSION: u32 = 16;
+//17 is reserved by the separately gated qualified registry.
+const VERSION: u32 = 18;
 const MAX_STATE_BYTES: u64 = 16 * 1024 * 1024;
 
 fn invalid(message: impl ToString) -> io::Error {
@@ -344,6 +346,8 @@ pub struct Snapshot {
     pub resources: resources::Budgets,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub cursors: BTreeMap<u64, cursors::Cursor>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub endings: BTreeMap<u64, ending::Record>,
 }
 
 impl Default for Snapshot {
@@ -358,17 +362,19 @@ impl Default for Snapshot {
             catalog_queues: BTreeMap::new(),
             resources: resources::Budgets::default(),
             cursors: BTreeMap::new(),
+            endings: BTreeMap::new(),
         }
     }
 }
 
 impl Snapshot {
     fn validate(&self) -> io::Result<()> {
-        if !matches!(self.version, VERSION | registry::VERSION) || self.next_number == 0 {
+        if !matches!(self.version, 16 | VERSION | registry::VERSION) || self.next_number == 0 {
             return Err(invalid("Unsupported scheduler state version or sequence"));
         }
         registry::validate_namespace(self)?;
         resources::validate(self)?;
+        ending::validate(self)?;
         recurrence::validate(self)?;
         cursors::validate(self)?;
         for job in self.jobs.values() {
@@ -550,7 +556,12 @@ impl Scheduler {
             ));
         }
         let legacy_version = state.version;
-        let migrated = matches!(state.version, 1..=15);
+        let migrated = matches!(state.version, 1..=16);
+        if state.version < VERSION && !state.endings.is_empty() {
+            return Err(invalid(
+                "Legacy scheduler cannot contain controlled-ending records",
+            ));
+        }
         if state.version < 16
             && state
                 .resources
@@ -705,6 +716,9 @@ impl Scheduler {
                 {
                     job.state = JobState::Interrupted;
                     job.result = Some(JobResult::Interrupted);
+                    if let Some(record) = state.endings.get_mut(&job.number) {
+                        record.recover();
+                    }
                 }
                 Ok(())
             })?;
@@ -1042,6 +1056,9 @@ impl Scheduler {
             }
             job.state = JobState::Interrupted;
             job.result = Some(JobResult::Interrupted);
+            if let Some(record) = state.endings.get_mut(&number) {
+                record.recover();
+            }
             Ok(())
         })
     }

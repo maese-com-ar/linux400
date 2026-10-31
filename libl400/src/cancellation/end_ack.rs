@@ -50,12 +50,12 @@ impl Signal {
         });
     }
     fn matches(&self, intent: &Arc<Intent>) -> bool {
-        intent.mode == Mode::Immediate
-            && Arc::ptr_eq(&intent.control, &self.identity)
-            && self
-                .immediate
-                .get()
-                .is_some_and(|current| Arc::ptr_eq(current, intent))
+        let current = match intent.mode {
+            Mode::Immediate => self.immediate.get(),
+            Mode::Controlled => self.controlled.get(),
+        };
+        Arc::ptr_eq(&intent.control, &self.identity)
+            && current.is_some_and(|current| Arc::ptr_eq(current, intent))
     }
     pub(crate) fn bind(self: &Arc<Self>, owner: Owner) -> RpcScope {
         let state = Arc::new(Invocation {
@@ -110,6 +110,11 @@ pub(crate) struct EngineExit {
     owner: Owner,
 }
 /// Recognition only. Resource/SQL/Session/QTEMP cleanup is a separate boundary.
+impl RecognizedStop {
+    pub(crate) fn controlled(&self) -> bool {
+        self._intent.mode == Mode::Controlled
+    }
+}
 pub(crate) struct RecognizedStop {
     _intent: Arc<Intent>,
     _owner: Owner,
@@ -151,7 +156,12 @@ pub(crate) fn requested(owner: &Owner) -> Option<Stop> {
         if state.owner != *owner || state.invalid.load(Ordering::Acquire) {
             return None;
         }
-        let intent = state.signal.immediate.get()?.clone();
+        let intent = state
+            .signal
+            .immediate
+            .get()
+            .or_else(|| state.signal.controlled.get())?
+            .clone();
         Some(Stop {
             intent,
             invocation: Arc::downgrade(state),

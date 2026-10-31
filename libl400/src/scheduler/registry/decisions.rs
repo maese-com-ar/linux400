@@ -352,6 +352,11 @@ pub(in crate::scheduler) fn apply_finished(
     number: u64,
     result: JobResult,
 ) -> io::Result<()> {
+    if state.endings.contains_key(&number) {
+        return Err(invalid(
+            "Recorded controlled ending requires a live complete-cleanup receipt; terminal gate remains closed",
+        ));
+    }
     let job = state
         .jobs
         .get_mut(&number)

@@ -80,7 +80,10 @@ impl Manager {
         self.spool.prepare_compilation_listing(session, queue)
     }
     pub(super) fn stop_spool_session(&self, session: &str) {
-        let _ = self.spool.stop_workers(Some(session));
+        let _ = self.stop_spool_session_checked(session);
+    }
+    pub(super) fn stop_spool_session_checked(&self, session: &str) -> io::Result<()> {
+        self.spool.stop_workers(Some(session))
     }
     pub(super) fn handles(command: &str) -> bool {
         matches!(

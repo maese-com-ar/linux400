@@ -517,6 +517,26 @@ impl JobView<'_> {
 /// in Send Session/snapshots or thread-local globals. Drop performs no callbacks.
 pub(in crate::service) struct RunningJob(JobContext);
 impl RunningJob {
+    pub(in crate::service) fn no_sql_close_owner(
+        &self,
+        session: &crate::service::Session,
+    ) -> Result<Owner, Error> {
+        if self.0.finished
+            || self.0.sql.is_some()
+            || session.database.is_some()
+            || !session
+                .resource_job
+                .as_ref()
+                .is_some_and(|mark| Arc::ptr_eq(mark, &self.0.mark))
+            || self.0.codes.iter().any(|code| !matches!(code, Code::Rust))
+            || session.resource_owner()? != self.0.owner
+        {
+            return Err(Error::Invalid(
+                "Exact live linked-Rust no-SQL Resource owner required",
+            ));
+        }
+        Ok(self.0.owner.clone())
+    }
     pub(in crate::service) fn enter<R>(
         &mut self,
         session: &mut crate::service::Session,
@@ -693,5 +713,116 @@ impl crate::service::Session {
             mark,
             finished: false,
         }))
+    }
+}
+
+/// Explicit Session/QTEMP closure. This is not an Ended receipt and has no
+/// deserialization, client constructor or implicit fallback/retry from Drop.
+pub(in crate::service) struct ClosedSession {
+    owner: Owner,
+    directory: (u64, u64),
+}
+impl crate::service::Session {
+    pub(in crate::service) fn close_resources_for_requested_end(
+        &mut self,
+        resources: &mut crate::service::own_services::Job,
+        claim: &crate::scheduler::ending::Claim,
+    ) -> std::io::Result<crate::service::own_services::ClosedNoSql> {
+        if self.end_cleanup_claimed {
+            return Err(std::io::Error::other("Cleanup already claimed; no replay"));
+        }
+        self.end_cleanup_claimed = true;
+        resources.close_for_requested_end(self, claim)
+    }
+    pub(in crate::service) fn close_requested_no_sql(
+        &mut self,
+        closed: crate::service::own_services::ClosedNoSql,
+        claim: &crate::scheduler::ending::Claim,
+        catalog: &std::sync::RwLock<()>,
+    ) -> std::io::Result<ClosedSession> {
+        use std::os::unix::fs::MetadataExt;
+        let invalid = |message| std::io::Error::other(message);
+        // Claim once before any callback/cache/namespace effect. On any error,
+        // Drop preserves the directory instead of silently retrying cleanup.
+        if !self.end_cleanup_claimed || self.session_cleanup_attempted {
+            return Err(invalid("Session cleanup absent or already attempted"));
+        }
+        self.session_cleanup_attempted = true;
+        if !self.owns_directory
+            || self.database.is_some()
+            || self.writer_channel.is_some()
+            || self.call_depth != 0
+            || self.interactive_log.is_some()
+        {
+            return Err(invalid("Owned noninteractive no-SQL Session required"));
+        }
+        let control = self
+            .control
+            .as_ref()
+            .ok_or_else(|| invalid("Actual Control absent"))?
+            .clone();
+        // The Resource receipt was produced at CleanupClaimed. The caller must
+        // persist ResourcesClosed and observe/persist the actual child wait
+        // before presenting it here; an absent PID is never a reap.
+        control.permit_session_cleanup(self, claim)?;
+        let owner = self
+            .resource_owner()
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
+        if owner != closed.owner
+            || !self
+                .resource_job
+                .as_ref()
+                .is_some_and(|mark| Arc::ptr_eq(mark, &closed.mark))
+        {
+            return Err(invalid("Resource close receipt belongs to another Session"));
+        }
+        if !self
+            .writer_catalog
+            .as_ref()
+            .is_some_and(|installed| std::ptr::eq(installed.as_ref(), catalog))
+        {
+            return Err(invalid(
+                "Exact existing catalog lock required for Session cleanup",
+            ));
+        }
+        let _write = catalog
+            .try_write()
+            .map_err(|_| invalid("Catalog busy during explicit cleanup"))?;
+        if crate::service::filesystem::pending(&self.context.root)? {
+            return Err(invalid(
+                "Filesystem recovery pending; Session cleanup not attempted",
+            ));
+        }
+        if let Some(messages) = &self.messages {
+            messages.stop_spool_session_checked(&self.job_id)?;
+        }
+        let expected = self
+            .directory_identity
+            .ok_or_else(|| invalid("Original Session directory identity absent"))?;
+        let verify = || -> std::io::Result<()> {
+            let metadata = self.directory.symlink_metadata()?;
+            if !metadata.is_dir()
+                || metadata.file_type().is_symlink()
+                || metadata.uid() != self.peer.uid
+                || (metadata.dev(), metadata.ino()) != expected
+            {
+                return Err(invalid(
+                    "Owned Session directory changed; preserved for recovery",
+                ));
+            }
+            Ok(())
+        };
+        verify()?;
+        crate::storage::close_sled_under(&self.directory).map_err(std::io::Error::other)?;
+        verify()?;
+        std::fs::remove_dir_all(&self.directory)?;
+        if self.directory.try_exists()? {
+            return Err(invalid("Session directory remains after explicit cleanup"));
+        }
+        self.owns_directory = false;
+        Ok(ClosedSession {
+            owner,
+            directory: expected,
+        })
     }
 }

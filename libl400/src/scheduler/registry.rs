@@ -4,9 +4,9 @@
 //! no installed sidecars are converted or activated.
 use super::*;
 pub mod cohort;
+pub(super) mod configuration;
 /// Pure pre-executor decisions; does not enable the installed schema17 backend.
 pub mod decisions;
-pub(super) mod configuration;
 mod unique;
 pub(super) const VERSION: u32 = 17;
 
@@ -281,7 +281,12 @@ impl Registry {
         unique::check(bytes)?;
         let mut state: Snapshot = serde_json::from_slice(bytes).map_err(invalid)?;
         state.validate()?;
-        if state.version == super::VERSION {
+        if !state.endings.is_empty() {
+            return Err(invalid(
+                "Controlled-ending ledger cannot be qualified as another registry",
+            ));
+        }
+        if matches!(state.version, 16) || state.version == super::VERSION {
             qualify(&mut state);
         }
         state.validate()?;

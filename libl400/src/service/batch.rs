@@ -90,6 +90,7 @@ pub(super) struct Control {
     log_failed: AtomicBool,
     cancellation: Arc<AtomicBool>,
     stop_signal: Arc<crate::cancellation::end_ack::Signal>,
+    controlled_grace: Mutex<Option<crate::scheduler::ending::Grace>>,
     #[cfg(test)]
     witness: Option<Arc<crate::execution_witness::Trace>>,
 }
@@ -102,6 +103,7 @@ pub(super) struct Processes {
     service_activity: service_activity::Activity,
     _recognized_stop: Option<crate::cancellation::end_ack::RecognizedStop>,
     _resource_cleanup: Option<super::own_services::ResourceCleanup>,
+    controlled_handoff: bool,
 }
 /// Metadata-only lease: no Control/catalog lock is retained across service work.
 /// No callback, signal or scheduler settlement runs from Drop.
@@ -111,6 +113,11 @@ pub(super) struct ServiceWork {
     requested_stop: Option<crate::cancellation::end_ack::RecognizedStop>,
 }
 impl ServiceWork {
+    pub(super) fn controlled_stop(&self) -> bool {
+        self.requested_stop
+            .as_ref()
+            .is_some_and(|stop| stop.controlled())
+    }
     pub(super) fn has_requested_stop(&self) -> bool {
         self.requested_stop.is_some()
     }
@@ -196,6 +203,7 @@ impl Control {
             log_failed: AtomicBool::new(false),
             cancellation: Arc::new(AtomicBool::new(false)),
             stop_signal: crate::cancellation::end_ack::Signal::new(),
+            controlled_grace: Mutex::new(None),
             #[cfg(test)]
             witness: None,
         })
@@ -243,6 +251,230 @@ impl Control {
             returned_normally: false,
             requested_stop: None,
         })
+    }
+    pub(super) fn begin_controlled_cleanup(
+        &self,
+        delay: crate::scheduler::ending::Delay,
+    ) -> io::Result<()> {
+        let processes = locked(&self.state)?;
+        if processes.held
+            || processes.groups.is_empty()
+            || self.cancellation.load(Ordering::Acquire)
+        {
+            return Err(invalid(
+                "New controlled request requires a live non-held owned worker",
+            ));
+        }
+        for process in processes.groups.values() {
+            if !process.is_current()? {
+                return Err(invalid("Controlled worker identity changed"));
+            }
+        }
+        let mut store = locked(&self.store)?;
+        let binding = store
+            .session_binding(self.number)?
+            .ok_or_else(|| invalid("Worker binding absent"))?
+            .clone();
+        if binding.context != store.snapshot()?.jobs[&self.number].context {
+            return Err(invalid(
+                "Actual controlled worker/Session association differs",
+            ));
+        }
+        let grace = match store.begin_controlled_end(self.number, &binding.session, delay) {
+            Ok(grace) => grace,
+            Err(error) => {
+                // Persistence may be uncertain: stop further work without fabricating
+                // a matching durable acknowledgement or automatically repeating it.
+                self.cancellation.store(true, Ordering::Release);
+                return Err(error);
+            }
+        };
+        *locked(&self.controlled_grace)? = Some(grace);
+        self.stop_signal
+            .issue_after_durable_intent(crate::cancellation::end_ack::Mode::Controlled);
+        #[cfg(test)]
+        self.witness(crate::execution_witness::Kind::EndIntentControlled, 0);
+        self.cancellation.store(true, Ordering::Release);
+        #[cfg(test)]
+        self.witness(crate::execution_witness::Kind::CancelFlagSet, 0);
+        Ok(())
+    }
+    pub(super) fn begin_controlled_wait(&self) -> io::Result<()> {
+        let mut processes = locked(&self.state)?;
+        if !processes
+            ._recognized_stop
+            .as_ref()
+            .is_some_and(|stop| stop.controlled())
+            || !processes.service_activity.quiescent_for_cleanup()
+            || processes.controlled_handoff
+        {
+            return Err(invalid("Controlled handoff absent, failed or repeated"));
+        }
+        processes.controlled_handoff = true;
+        Ok(())
+    }
+    pub(super) fn controlled_wait(&self) -> io::Result<bool> {
+        let processes = locked(&self.state)?;
+        if !processes
+            ._recognized_stop
+            .as_ref()
+            .is_some_and(|stop| stop.controlled())
+            || !processes.service_activity.quiescent_for_cleanup()
+        {
+            return Err(invalid(
+                "Controlled wait lacks an actual engine stop acknowledgement",
+            ));
+        }
+        Ok(locked(&self.controlled_grace)?
+            .as_ref()
+            .is_some_and(|grace| {
+                grace.decision() == crate::scheduler::ending::Deadline::CleanupOpportunity
+            }))
+    }
+    pub(super) fn has_controlled_ending(&self) -> io::Result<bool> {
+        Ok(locked(&self.store)?
+            .snapshot()?
+            .endings
+            .contains_key(&self.number))
+    }
+    pub(super) fn abandon_controlled_ending(&self) -> io::Result<()> {
+        let mut store = locked(&self.store)?;
+        if store.snapshot()?.jobs[&self.number].state == JobState::Ending {
+            store.interrupt(self.number)?;
+        }
+        Ok(())
+    }
+    pub(super) fn cleanup_after_return(
+        &self,
+        session: &mut Session,
+        resources: &mut super::own_services::Job,
+        catalog: &RwLock<()>,
+    ) -> io::Result<()> {
+        let binding = locked(&self.store)?
+            .session_binding(self.number)?
+            .ok_or_else(|| invalid("Ending Session binding absent"))?
+            .clone();
+        if binding.session.as_str() != session.job_id {
+            return Err(invalid("Ending Session differs"));
+        }
+        {
+            let processes = locked(&self.state)?;
+            if !processes.controlled_handoff
+                || !processes
+                    ._recognized_stop
+                    .as_ref()
+                    .is_some_and(|stop| stop.controlled())
+                || !processes.service_activity.quiescent_for_cleanup()
+                || !processes.groups.is_empty()
+                || !matches!(processes.outcome, Some(JobResult::Exit(_)))
+            {
+                return Err(invalid(
+                    "Actual typed controlled stop, released loan and natural owned-child exit required",
+                ));
+            }
+        }
+        locked(&self.store)?.record_end_progress(
+            self.number,
+            &binding.session,
+            crate::scheduler::ending::Stage::EngineStopped,
+        )?;
+        let claim = locked(&self.store)?.claim_end_cleanup(self.number, &binding.session)?;
+        let closed = session.close_resources_for_requested_end(resources, &claim)?;
+        locked(&self.store)?.record_end_progress(
+            self.number,
+            &binding.session,
+            crate::scheduler::ending::Stage::ResourcesClosed,
+        )?;
+        // permit_session_cleanup independently checks actual ownership/reap too.
+        locked(&self.store)?.record_end_progress(
+            self.number,
+            &binding.session,
+            crate::scheduler::ending::Stage::ChildReaped,
+        )?;
+        let _closed_session = session.close_requested_no_sql(closed, &claim, catalog)?;
+        locked(&self.store)?.record_end_progress(
+            self.number,
+            &binding.session,
+            crate::scheduler::ending::Stage::SessionClosed,
+        )?;
+        Ok(())
+    }
+    pub(super) fn permit_resource_cleanup(
+        &self,
+        session: &Session,
+        claim: &crate::scheduler::ending::Claim,
+    ) -> io::Result<()> {
+        let processes = locked(&self.state)?;
+        let store = locked(&self.store)?;
+        let record = store
+            .snapshot()?
+            .endings
+            .get(&self.number)
+            .ok_or_else(|| invalid("Durable cleanup intent absent"))?;
+        if claim.number() != self.number
+            || claim.session().as_str() != session.job_id
+            || record.session() != claim.session()
+            || record.stage() != crate::scheduler::ending::Stage::CleanupClaimed
+            || processes.primary != Some(claim.process().pid)
+            || processes._recognized_stop.is_none()
+            || !processes.service_activity.quiescent_for_cleanup()
+            || !self.cancellation.load(Ordering::Acquire)
+        {
+            return Err(invalid(
+                "Actual owned engine stop and persisted one-shot claim required",
+            ));
+        }
+        Ok(())
+    }
+    pub(super) fn permit_session_cleanup(
+        &self,
+        session: &Session,
+        claim: &crate::scheduler::ending::Claim,
+    ) -> io::Result<()> {
+        let processes = locked(&self.state)?;
+        if claim.number() != self.number
+            || claim.session().as_str() != session.job_id
+            || processes.primary != Some(claim.process().pid)
+            || !processes.groups.is_empty()
+            || processes.outcome.is_none()
+            || processes._recognized_stop.is_none()
+            || !processes.service_activity.quiescent_for_cleanup()
+            || !self.cancellation.load(Ordering::Acquire)
+        {
+            return Err(invalid(
+                "Actual owned stop, loan release and child reap required before Session cleanup",
+            ));
+        }
+        // A reaped leader alone is insufficient: an extant process group may
+        // still hold Session files. Signal zero only probes; failure/EPERM and
+        // PID/group reuse are uncertainty, never grounds for deletion/adoption.
+        let pid = i32::try_from(claim.process().pid)
+            .map_err(|_| invalid("Invalid owned group identity"))?;
+        if unsafe { libc::kill(-pid, 0) } == 0
+            || io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+        {
+            return Err(invalid(
+                "Owned process group still exists or cannot be observed; Session preserved",
+            ));
+        }
+        let store = locked(&self.store)?;
+        let job = &store.snapshot()?.jobs[&self.number];
+        let record = store
+            .snapshot()?
+            .endings
+            .get(&self.number)
+            .ok_or_else(|| invalid("Durable ending intent absent"))?;
+        if job.state != JobState::Ending
+            || job.process.as_ref() != Some(claim.process())
+            || record.session() != claim.session()
+            || record.stage() != crate::scheduler::ending::Stage::ChildReaped
+            || !record.cleanup_claimed()
+        {
+            return Err(invalid(
+                "Durable cleanup stage or exact process/session changed",
+            ));
+        }
+        Ok(())
     }
     pub(super) fn note_resource_cleanup(&self, report: super::own_services::ResourceCleanup) {
         if let Ok(mut state) = self.state.lock() {
@@ -399,7 +631,18 @@ impl Control {
             }
         }
         // Persist intent first. A failed signal leaves ENDING, never a false Ended.
-        locked(&self.store)?.mark_ending(self.number)?;
+        {
+            let mut store = locked(&self.store)?;
+            if store.snapshot()?.endings.contains_key(&self.number) {
+                // Explicit immediate escalation cannot certify a controlled end.
+                if !immediate {
+                    return Err(invalid("Controlled request already exists"));
+                }
+                store.interrupt(self.number)?;
+            } else {
+                store.mark_ending(self.number)?;
+            }
+        }
         self.stop_signal.issue_after_durable_intent(if immediate {
             crate::cancellation::end_ack::Mode::Immediate
         } else {
@@ -514,11 +757,24 @@ pub(super) struct Manager {
     worker_failed: AtomicBool,
     cursor_turn: AtomicU64,
     pub(super) host_execution_seconds: u64,
+    pub(super) controlled_cleanup_candidate: Option<crate::scheduler::ending::Delay>,
     logs: Mutex<()>,
     root: std::path::PathBuf,
 }
 impl Manager {
     /// Read-only actual scheduler record for an explicitly configured fixture.
+    #[cfg(test)]
+    pub(super) fn witness_ending(
+        &self,
+        number: u64,
+    ) -> io::Result<crate::scheduler::ending::Record> {
+        locked(&self.store)?
+            .snapshot()?
+            .endings
+            .get(&number)
+            .cloned()
+            .ok_or_else(|| invalid("Ending witness absent"))
+    }
     #[cfg(test)]
     pub(super) fn witness_job(&self, number: u64) -> io::Result<crate::scheduler::ScheduledJob> {
         locked(&self.store)?
@@ -618,6 +874,7 @@ impl Manager {
             controls: Mutex::new(BTreeMap::new()),
             workers: Mutex::new(Vec::new()),
             worker_failed: AtomicBool::new(false),
+            controlled_cleanup_candidate: None,
             #[cfg(test)]
             execution_witness: None,
             own_services: None,
@@ -1478,7 +1735,15 @@ impl Manager {
             match command.as_str() {
                 "HLDJOB" => control.set_hold(true)?,
                 "RLSJOB" => control.set_hold(false)?,
-                "ENDJOB" => control.end(option == "*IMMED")?,
+                "ENDJOB" => {
+                    if option == "*CNTRLD"
+                        && let Some(delay) = self.controlled_cleanup_candidate
+                    {
+                        control.begin_controlled_cleanup(delay)?;
+                    } else {
+                        control.end(option == "*IMMED")?;
+                    }
+                }
                 _ => return Err(invalid("Unsupported executor control")),
             }
         }
@@ -1805,6 +2070,13 @@ impl Manager {
             let settlement = locked(&owner.store).and_then(|mut store| {
                 let result = (|| {
                     let current = store.snapshot()?.jobs[&job.number].state;
+                    if current == JobState::Interrupted
+                        && store.snapshot()?.endings.contains_key(&job.number)
+                    {
+                        // The explicit candidate already quarantined this attempt.
+                        // Never replay cleanup or convert it into terminal success.
+                        return Ok(());
+                    }
                     if log.is_err()
                         || control.log_failed.load(Ordering::Acquire)
                         || stop.load(Ordering::Acquire)
