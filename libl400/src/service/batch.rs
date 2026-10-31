@@ -309,9 +309,16 @@ impl Control {
         }
         let prepared = store.prepare_controlled_end(self.number, &binding.session, delay)?;
         let mut grace_slot = locked(&self.controlled_grace)?;
+        // The actual engine must be between its validation/effect leases. Busy
+        // admission rejects before intent/preservation/cancellation. Once reserved,
+        // a checkpoint waits only under the original finite deadlines, never under
+        // a Control/catalog lock and never by pausing the passive witness.
+        let admission = self
+            .stop_signal
+            .try_admit_controlled(prepared.deadline(), &self.controlled_requested)?;
         // All fallible latch locks are acquired before committing the intent.
-        // Metadata-only Drop protection must precede a possibly uncertain write.
-        self.controlled_requested.store(true, Ordering::Release);
+        // Admission already armed metadata-only Drop protection atomically with
+        // publishing-phase visibility, including DELAY0 and uncertain writes.
         let grace = match store.commit_controlled_end(prepared) {
             Ok(grace) => grace,
             Err(error) => {
@@ -327,6 +334,7 @@ impl Control {
         #[cfg(test)]
         self.witness(crate::execution_witness::Kind::EndIntentControlled, 0);
         self.cancellation.store(true, Ordering::Release);
+        admission.published()?;
         #[cfg(test)]
         self.witness(crate::execution_witness::Kind::CancelFlagSet, 0);
         Ok(())

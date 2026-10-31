@@ -2,6 +2,10 @@
 
 Base qualified code: `30ad2fe32e23f28c75f9a391b88a2e09a305ba2c`. Original offline draft `7d553cad3d96fb5e2b047479e5a3c86608e4ac14` is preserved independently. Candidate08924bb6 was compiled and exercised in a bounded private-profile qualification. It failed the actual controlled-cleanup gate and remains unpublished. Two local corrections bind the test Session before mark_started and simplify an equivalent Delivery Drop condition for strict Clippy. Normal wire remains closed. No existing user namespace or normal daemon was modified. Private qualification outputs were rebuilt in their stable paths.
 
+## Subsequent offline boundary draft
+
+An unqualified protocol correction follows in [the boundary draft](cl-controlled-boundary-draft-20261031.md). Its new source has not passed final typecheck or executed tests. The qualification results below remain tied to537b0e4 and earlier candidates, not this new patch.
+
 ## Resulting behavior
 
 Ordinary scheduler namespaces remain schema16; opening them does not upgrade them. Only admission of the first controlled request creates schema18 and its ending record in one atomic write.18 keeps the installed bare/QSYS namespace, distinct from qualified/offline17. Incomplete18, injected legacy records and mismatched durable Session/context/queue/no-SQL references fail before recovery writes.

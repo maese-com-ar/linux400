@@ -63,6 +63,16 @@ impl Host for Authenticated<'_> {
 
 impl<S> cl::resource::JobPort for Context<'_, '_, S> {
     type Error = Error;
+    fn boundary(&mut self) -> Result<cl::resource::Boundary, Error> {
+        crate::cancellation::end_ack::enter_boundary(self.inner.graph.owner)
+            .map_err(ActivationError::from)
+            .map_err(Error::from)
+    }
+    fn engine_boundary(&mut self) -> Result<cl::resource::EngineBoundary, Error> {
+        crate::cancellation::end_ack::enter_engine(self.inner.graph.owner)
+            .map_err(ActivationError::from)
+            .map_err(Error::from)
+    }
     fn identity(&mut self) -> Result<cl::Scope, Error> {
         // Common access barrier charges the same budget and verifies live graph,
         // actual owner/resource identity, capabilities and SQL facade usability.

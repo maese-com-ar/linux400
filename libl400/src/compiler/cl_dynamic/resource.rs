@@ -1,7 +1,7 @@
 //! Borrow an existing Resource invocation port and an already authorized Host.
 //! This API neither selects a program nor enables a wire/service CALL route.
 use super::{Argument, CallerFrame, DynamicHost, ExecuteError, Fault, Scope, Step, Template};
-pub use crate::cancellation::end_ack::Stop;
+pub use crate::cancellation::end_ack::{Boundary, EngineBoundary, Stop};
 use crate::compiler::cl_plan::Host;
 
 /// Only a trusted host can associate its existing invocation, identity and quota.
@@ -12,6 +12,12 @@ pub trait JobPort {
     fn enter(&mut self) -> Result<(), Self::Error>;
     fn leave(&mut self);
     fn reject(&mut self);
+    fn boundary(&mut self) -> Result<Boundary, Self::Error> {
+        Ok(Boundary::untracked())
+    }
+    fn engine_boundary(&mut self) -> Result<EngineBoundary, Self::Error> {
+        Ok(EngineBoundary::untracked())
+    }
     /// Opaque request provenance from the actual retained Context only.
     /// Returning this value cannot publish an engine-exit acknowledgement.
     fn requested_stop(&mut self) -> Option<Stop> {
@@ -34,6 +40,7 @@ struct Caller<'a, P, H: Host> {
 }
 impl<P: JobPort, H: Host> Caller<'_, P, H> {
     fn check(&mut self) -> Result<(), Error<P::Error, H::Error>> {
+        let _boundary = self.port.boundary().map_err(Error::Resource)?;
         if let Some(stop) = self.port.requested_stop() {
             return Err(Error::Stopped(stop));
         }
@@ -47,11 +54,13 @@ impl<P: JobPort, H: Host> Caller<'_, P, H> {
 impl<P: JobPort, H: Host> Host for Caller<'_, P, H> {
     type Error = Error<P::Error, H::Error>;
     fn run_sql(&mut self, sql: &str) -> Result<(), Self::Error> {
+        let _effect = self.port.boundary().map_err(Error::Resource)?;
         self.check()?;
         self.host.run_sql(sql).map_err(Error::Effect)?;
         self.check()
     }
     fn send_message(&mut self, message: &str) -> Result<(), Self::Error> {
+        let _effect = self.port.boundary().map_err(Error::Resource)?;
         self.check()?;
         self.host.send_message(message).map_err(Error::Effect)?;
         self.check()
@@ -89,6 +98,13 @@ pub fn execute_checked<P: JobPort, H: Host>(
     arguments: &[Argument],
     authorize: fn(&mut H) -> Result<(), H::Error>,
 ) -> Outcome<P::Error, H::Error> {
+    let initial_boundary = match port.boundary() {
+        Ok(boundary) => boundary,
+        Err(error) => {
+            port.reject();
+            return Err(ExecuteError::Host(Error::Resource(error)));
+        }
+    };
     let scope = match port.identity() {
         Ok(scope) => scope,
         Err(e) => {
@@ -105,7 +121,16 @@ pub fn execute_checked<P: JobPort, H: Host>(
         port.reject();
         return Err(ExecuteError::Host(Error::Resource(e)));
     }
-    let result = program.execute(
+    let engine = match port.engine_boundary() {
+        Ok(engine) => engine,
+        Err(error) => {
+            port.leave();
+            port.reject();
+            return Err(ExecuteError::Host(Error::Resource(error)));
+        }
+    };
+    drop(initial_boundary);
+    let mut result = program.execute(
         &mut Caller {
             port,
             host,
@@ -115,6 +140,25 @@ pub fn execute_checked<P: JobPort, H: Host>(
         frame,
         arguments,
     );
+    // Keep admission excluded through the final observation and local-frame
+    // retirement. Only a previously successful body may become a typed stop;
+    // an identity/authority/effect failure is never relabelled afterwards.
+    let final_boundary = match port.boundary() {
+        Ok(boundary) => {
+            if result.is_ok()
+                && let Some(stop) = port.requested_stop()
+            {
+                result = Err(ExecuteError::Host(Error::Stopped(stop)));
+            }
+            Some(boundary)
+        }
+        Err(error) => {
+            if result.is_ok() {
+                result = Err(ExecuteError::Host(Error::Resource(error)));
+            }
+            None
+        }
+    };
     #[cfg(test)]
     crate::execution_witness::current(
         if result.is_ok() {
@@ -129,5 +173,10 @@ pub fn execute_checked<P: JobPort, H: Host>(
         // A producer cannot swallow an uncertain Host error and accept success.
         port.reject();
     }
+    if final_boundary.is_some() {
+        engine.retire();
+    }
+    // A failed final boundary leaves EngineBoundary's fail-closed Drop intact.
+    drop(final_boundary);
     result
 }

@@ -134,6 +134,12 @@ impl Record {
 /// Pure validated plan; not serializable and not a committed cleanup claim.
 pub(crate) struct Prepared {
     change: super::registry::decisions::Change<Grace>,
+    deadline: Instant,
+}
+impl Prepared {
+    pub(crate) fn deadline(&self) -> Instant {
+        self.deadline
+    }
 }
 
 /// Returned only after the claim commit succeeds. No cleanup/Ended authority
@@ -244,6 +250,10 @@ impl Scheduler {
             .clone()
             .ok_or_else(|| invalid("Actual primary identity required"))?;
         let grace = Grace::start(delay);
+        let deadline = grace
+            .began
+            .checked_add(Duration::from_secs(u64::from(delay.seconds)))
+            .ok_or_else(|| invalid("Controlled monotonic deadline overflow"))?;
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(invalid)?
@@ -271,7 +281,7 @@ impl Scheduler {
             Ok(grace)
         })?;
         self.validate_end_bindings(change.snapshot())?;
-        Ok(Prepared { change })
+        Ok(Prepared { change, deadline })
     }
     /// Logical preimage comparison is not authority or a durable CAS: the live
     /// owner still holds the scheduler and Control locks across prepare/commit.

@@ -1166,6 +1166,17 @@ fn cancellation_inside_identity_validation_never_relabels_failure_as_engine_ack(
             let peer = peer.clone();
             Arc::new(move || {
                 if armed.load(Ordering::Acquire) && calls.fetch_add(1, Ordering::AcqRel) == 39 {
+                    if mode.ends_with("controlled") {
+                        assert!(
+                            signal
+                                .try_admit_controlled(
+                                    std::time::Instant::now() + std::time::Duration::from_secs(1),
+                                    &AtomicBool::new(false)
+                                )
+                                .is_err(),
+                            "Actual in-flight identity validation must reject admission before intent"
+                        );
+                    }
                     if mode != "absent" {
                         signal.issue_after_durable_intent(if mode.ends_with("controlled") {
                             Mode::Controlled

@@ -12,6 +12,19 @@ use std::{
     },
 };
 
+mod boundary;
+pub use boundary::{Boundary, EngineBoundary};
+
+/// Only rejected admission before preservation/intent may carry this type.
+#[derive(Debug)]
+pub(crate) struct BoundaryBusy;
+impl fmt::Display for BoundaryBusy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Controlled-stop boundary busy; no intent persisted")
+    }
+}
+impl std::error::Error for BoundaryBusy {}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Mode {
     Immediate,
@@ -26,6 +39,7 @@ pub(crate) struct Signal {
     identity: Arc<()>,
     immediate: OnceLock<Arc<Intent>>,
     controlled: OnceLock<Arc<Intent>>,
+    boundary: Arc<boundary::Gate>,
 }
 impl Signal {
     pub(crate) fn new() -> Arc<Self> {
@@ -33,6 +47,7 @@ impl Signal {
             identity: Arc::new(()),
             immediate: OnceLock::new(),
             controlled: OnceLock::new(),
+            boundary: boundary::Gate::new(),
         })
     }
     /// Actual Control calls only after successful durable mark_ending, while
@@ -54,8 +69,16 @@ impl Signal {
             Mode::Immediate => self.immediate.get(),
             Mode::Controlled => self.controlled.get(),
         };
-        Arc::ptr_eq(&intent.control, &self.identity)
+        !self.boundary.failed()
+            && Arc::ptr_eq(&intent.control, &self.identity)
             && current.is_some_and(|current| Arc::ptr_eq(current, intent))
+    }
+    pub(crate) fn try_admit_controlled(
+        &self,
+        deadline: std::time::Instant,
+        preserve: &AtomicBool,
+    ) -> std::io::Result<boundary::Admission> {
+        self.boundary.admit(deadline, preserve)
     }
     pub(crate) fn bind(self: &Arc<Self>, owner: Owner) -> RpcScope {
         let state = Arc::new(Invocation {
@@ -92,6 +115,27 @@ struct Invocation {
     exit: OnceLock<EngineExit>,
 }
 thread_local! { static CURRENT: RefCell<Option<Arc<Invocation>>> = const { RefCell::new(None) }; }
+
+fn current_boundary(owner: &Owner) -> std::io::Result<Option<Arc<boundary::Gate>>> {
+    CURRENT.with(|value| {
+        let current = value.borrow();
+        let Some(current) = current.as_ref() else {
+            return Ok(None);
+        };
+        if current.owner != *owner || current.invalid.load(Ordering::Acquire) {
+            return Err(std::io::Error::other(
+                "Owned CL boundary association changed",
+            ));
+        }
+        Ok(Some(current.signal.boundary.clone()))
+    })
+}
+pub(crate) fn enter_boundary(owner: &Owner) -> std::io::Result<Boundary> {
+    current_boundary(owner)?.map_or_else(|| Ok(Boundary::untracked()), |gate| gate.enter())
+}
+pub(crate) fn enter_engine(owner: &Owner) -> std::io::Result<EngineBoundary> {
+    current_boundary(owner)?.map_or_else(|| Ok(EngineBoundary::untracked()), |gate| gate.engine())
+}
 
 /// Public only as an opaque CL error payload. It cannot be constructed or
 /// deserialized by providers/clients and does not itself acknowledge engine exit.
