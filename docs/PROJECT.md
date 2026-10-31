@@ -1,3 +1,14 @@
+## 2026-10-31 — observed CL engine interruption and busy-hold rejection E2
+
+Real owned native fixtures now witness durable ENDJOB intent, cancellation inside
+the actual CL engine, loan release and child reap before the persisted Interrupted
+record. A real HLDJOB is rejected while service work is active, without a false
+Held acknowledgement. This is not Ended acceptance or full cooperative pause.
+The private default profile passes 204 distinct Rust tests, production Clippy and
+224 socket controls. Normal wire remains closed. Typed cancellation acknowledgement,
+cooperative pause/controlled cleanup, standard Cargo/CI and broader acceptance
+remain pending. See [E2 evidence](plan/cl-engine-control-e2-20261031.md).
+
 ## 2026-10-30 — native launcher and service-work ownership L1
 
 The actual sealed native launcher and a real scheduled C caller now pass local

@@ -105,6 +105,15 @@ pub fn execute_checked<P: JobPort, H: Host>(
         frame,
         arguments,
     );
+    #[cfg(test)]
+    crate::execution_witness::current(
+        if result.is_ok() {
+            crate::execution_witness::Kind::EngineReturnedOk
+        } else {
+            crate::execution_witness::Kind::EngineReturnedErr
+        },
+        0,
+    );
     port.leave();
     if result.is_err() {
         // A producer cannot swallow an uncertain Host error and accept success.

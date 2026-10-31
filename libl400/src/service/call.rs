@@ -239,6 +239,11 @@ impl Process {
             libc::kill(-(self.0.id() as i32), libc::SIGKILL);
         }
         let status = self.0.wait()?;
+        #[cfg(test)]
+        crate::execution_witness::current(
+            crate::execution_witness::Kind::ChildReaped,
+            u64::from(self.0.id()),
+        );
         self.2 = false;
         super::batch::Control::exited(&mut processes, self.0.id(), status);
         Ok(Some(status))
@@ -258,6 +263,11 @@ impl Drop for Process {
                     libc::kill(-(self.0.id() as i32), libc::SIGKILL);
                 }
                 if let Ok(status) = self.0.wait() {
+                    #[cfg(test)]
+                    crate::execution_witness::current(
+                        crate::execution_witness::Kind::ChildReaped,
+                        u64::from(self.0.id()),
+                    );
                     super::batch::Control::exited(&mut processes, self.0.id(), status);
                 }
             }
@@ -426,6 +436,17 @@ pub(super) fn broker_request(
         let written =
             super::own_services::cl_job::write_candidate_response(broker, &response, deadline);
         let restored = broker.set_nonblocking(true);
+        #[cfg(test)]
+        if written.is_ok() {
+            crate::execution_witness::current(
+                if response.succeeded() {
+                    crate::execution_witness::Kind::ReplyWrittenSuccess
+                } else {
+                    crate::execution_witness::Kind::ReplyWrittenError
+                },
+                0,
+            );
+        }
         written.and(restored)
     });
     if result.is_ok()

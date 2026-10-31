@@ -89,6 +89,8 @@ pub(super) struct Control {
     launched: AtomicBool,
     log_failed: AtomicBool,
     cancellation: Arc<AtomicBool>,
+    #[cfg(test)]
+    witness: Option<Arc<crate::execution_witness::Trace>>,
 }
 #[derive(Default)]
 pub(super) struct Processes {
@@ -119,7 +121,19 @@ impl Drop for ServiceWork {
             .lock()
             .map(|mut state| {
                 let balanced = state.service_activity.leave().is_ok();
+                #[cfg(test)]
+                if balanced {
+                    crate::execution_witness::current(
+                        crate::execution_witness::Kind::RpcReleased,
+                        u64::from(state.service_activity.remaining()),
+                    );
+                }
                 if !self.returned_normally {
+                    #[cfg(test)]
+                    crate::execution_witness::current(
+                        crate::execution_witness::Kind::RpcUncertain,
+                        0,
+                    );
                     state.service_activity.mark_uncertain();
                 }
                 balanced && self.returned_normally
@@ -131,6 +145,12 @@ impl Drop for ServiceWork {
     }
 }
 impl Control {
+    #[cfg(test)]
+    fn witness(&self, kind: crate::execution_witness::Kind, detail: u64) {
+        if let Some(trace) = &self.witness {
+            trace.record(self.number, kind, detail);
+        }
+    }
     pub(super) fn new(store: Arc<Mutex<Scheduler>>, number: u64) -> Arc<Self> {
         Arc::new(Self {
             state: Mutex::new(Processes::default()),
@@ -139,6 +159,8 @@ impl Control {
             launched: AtomicBool::new(false),
             log_failed: AtomicBool::new(false),
             cancellation: Arc::new(AtomicBool::new(false)),
+            #[cfg(test)]
+            witness: None,
         })
     }
     /// Only the actual registered native worker's authenticated Session may
@@ -174,6 +196,11 @@ impl Control {
         }
         let held = processes.held;
         processes.service_activity.enter(held)?;
+        #[cfg(test)]
+        crate::execution_witness::current(
+            crate::execution_witness::Kind::RpcEntered,
+            u64::from(processes.service_activity.remaining()),
+        );
         Ok(ServiceWork {
             control: self.clone(),
             returned_normally: false,
@@ -228,7 +255,15 @@ impl Control {
         if held {
             // Reject before any signal or durable Held acknowledgement. A
             // stopped child does not stop its in-flight RPC on this service.
-            processes.service_activity.require_idle_for_hold()?;
+            let readiness = processes.service_activity.require_idle_for_hold();
+            #[cfg(test)]
+            if readiness.is_err() {
+                self.witness(
+                    crate::execution_witness::Kind::HoldRejected,
+                    u64::from(processes.service_activity.remaining()),
+                );
+            }
+            readiness?;
         }
         if processes.groups.is_empty() {
             return Err(invalid("Worker is completing; refresh job"));
@@ -273,6 +308,15 @@ impl Control {
                 }
             }
             locked(&self.store)?.acknowledge_hold(self.number, held)?;
+            #[cfg(test)]
+            self.witness(
+                if held {
+                    crate::execution_witness::Kind::ProcessHeldAcknowledged
+                } else {
+                    crate::execution_witness::Kind::ProcessReleaseAcknowledged
+                },
+                0,
+            );
             Ok(())
         })();
         if let Err(error) = change {
@@ -313,10 +357,21 @@ impl Control {
         }
         // Persist intent first. A failed signal leaves ENDING, never a false Ended.
         locked(&self.store)?.mark_ending(self.number)?;
+        #[cfg(test)]
+        self.witness(
+            if immediate {
+                crate::execution_witness::Kind::EndIntentImmediate
+            } else {
+                crate::execution_witness::Kind::EndIntentControlled
+            },
+            0,
+        );
         // Immediate intent is durable before cancelling nested runtime/SQL.
         // Controlled termination retains its existing bounded signal behavior.
         if immediate {
             self.cancellation.store(true, Ordering::Release);
+            #[cfg(test)]
+            self.witness(crate::execution_witness::Kind::CancelFlagSet, 0);
         }
         for identity in processes.groups.values() {
             signal(identity.pid, libc::SIGCONT)?;
@@ -399,6 +454,8 @@ type WorkerServices = (
 );
 
 pub(super) struct Manager {
+    #[cfg(test)]
+    pub(super) execution_witness: Option<Arc<crate::execution_witness::Trace>>,
     pub(super) own_embedding: Option<Arc<super::own_services::ReviewedEmbedding>>,
     pub(super) own_services:
         Option<Arc<super::activation::binder::imports::resources::host::admission::Provisioner>>,
@@ -413,6 +470,16 @@ pub(super) struct Manager {
     root: std::path::PathBuf,
 }
 impl Manager {
+    /// Read-only actual scheduler record for an explicitly configured fixture.
+    #[cfg(test)]
+    pub(super) fn witness_job(&self, number: u64) -> io::Result<crate::scheduler::ScheduledJob> {
+        locked(&self.store)?
+            .snapshot()?
+            .jobs
+            .get(&number)
+            .cloned()
+            .ok_or_else(|| invalid("Witness job missing"))
+    }
     pub(super) fn open(root: &Path) -> io::Result<Arc<Self>> {
         let mut store = Scheduler::open(&root.join(".scheduler"))?;
         let bootstrap_subsystem =
@@ -503,6 +570,8 @@ impl Manager {
             controls: Mutex::new(BTreeMap::new()),
             workers: Mutex::new(Vec::new()),
             worker_failed: AtomicBool::new(false),
+            #[cfg(test)]
+            execution_witness: None,
             own_services: None,
             own_embedding: None,
             cursor_turn: AtomicU64::new(0),
@@ -1575,10 +1644,28 @@ impl Manager {
             return Ok(());
         };
         let control = Control::new(self.store.clone(), job.number);
+        #[cfg(test)]
+        let control = {
+            let mut control = control;
+            if let Some(trace) = &self.execution_witness {
+                if !trace.matches_root(&self.root) {
+                    trace.invalidate();
+                }
+                Arc::get_mut(&mut control)
+                    .expect("New Control has one owner")
+                    .witness = Some(trace.clone());
+            }
+            control
+        };
         locked(&self.controls)?.insert(job.number, control.clone());
         let number = job.number;
         let owner = self.clone();
         let work = Box::new(move || {
+            #[cfg(test)]
+            let _witness = control
+                .witness
+                .as_ref()
+                .map(|trace| crate::execution_witness::bind(trace.clone(), job.number));
             let result = crate::cancellation::scope(stop.clone(), || {
                 crate::cancellation::job_scope(
                     control.cancellation.clone(),
@@ -1692,6 +1779,28 @@ impl Manager {
                     settled?;
                     pools::reap(&owner, &mut store, job.number, groups_empty, primary)
                 })();
+                #[cfg(test)]
+                if result.is_ok()
+                    && let Some(trace) = &control.witness
+                {
+                    match store.snapshot() {
+                        Ok(snapshot) => match snapshot.jobs.get(&job.number) {
+                            Some(job) => {
+                                if let Some(detail) =
+                                    crate::execution_witness::terminal_detail(job.state)
+                                {
+                                    trace.record(
+                                        job.number,
+                                        crate::execution_witness::Kind::TerminalCommitted,
+                                        detail,
+                                    );
+                                }
+                            }
+                            None => trace.invalidate(),
+                        },
+                        Err(_) => trace.invalidate(),
+                    }
+                }
                 if result.is_err() {
                     owner.worker_failed.store(true, Ordering::Release);
                 }

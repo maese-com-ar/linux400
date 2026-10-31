@@ -34,6 +34,8 @@ pub(crate) fn reason() -> Option<Reason> {
             .as_ref()
             .is_some_and(|flag| flag.load(Ordering::Acquire))
     }) {
+        #[cfg(test)]
+        crate::execution_witness::cancellation_observed(Reason::ExplicitCancellation);
         return Some(Reason::ExplicitCancellation);
     }
     if DEADLINE.with(|deadline| {
@@ -41,6 +43,8 @@ pub(crate) fn reason() -> Option<Reason> {
             .get()
             .is_some_and(|time| std::time::Instant::now() >= time)
     }) {
+        #[cfg(test)]
+        crate::execution_witness::cancellation_observed(Reason::ElapsedDeadline);
         return Some(Reason::ElapsedDeadline);
     }
     if PEER.with(|peer| {
@@ -56,6 +60,8 @@ pub(crate) fn reason() -> Option<Reason> {
             descriptor.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0
         })
     }) {
+        #[cfg(test)]
+        crate::execution_witness::cancellation_observed(Reason::PeerDisconnected);
         return Some(Reason::PeerDisconnected);
     }
     None

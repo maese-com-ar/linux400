@@ -47,6 +47,10 @@ impl Activity {
     pub(super) fn mark_uncertain(&mut self) {
         self.failed = true;
     }
+    #[cfg(test)]
+    pub(super) fn remaining(&self) -> u32 {
+        self.in_flight
+    }
     pub(super) fn idle(&self) -> bool {
         self.in_flight == 0 && !self.failed
     }

@@ -22,6 +22,8 @@ pub mod display_exchange;
 pub mod display_transport;
 pub mod dtaq;
 pub mod embedded_sql;
+#[cfg(test)]
+mod execution_witness;
 pub mod ffi;
 pub mod ffi_commands;
 mod ffi_result;

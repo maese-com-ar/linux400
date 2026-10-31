@@ -543,6 +543,205 @@ fn native_scheduled_caller_reaches_reviewed_cl_producer_without_batch_direct_opt
     }
     assert!(unused.finish().is_none());
 }
+
+/// Future explicit gate only. No callbacks, sleeps or waits are inserted in the
+/// engine. The controller waits outside catalog/Control locks for its eventfd.
+fn run_actual_control_witness(action: Option<bool>) {
+    use crate::execution_witness::{Kind, Trace};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    assert_ne!(unsafe { libc::geteuid() }, 0);
+    let source = "PGM PARM(&A &B)\nDCL VAR(&A) TYPE(*INT)\nDCL VAR(&B) TYPE(*INT)\nCHGVAR VAR(&A) VALUE(30)\nDOWHILE COND(&A GT 0)\nSNDPGMMSG MSG('bounded')\nCHGVAR VAR(&A) VALUE(&A - 1)\nENDDO\nENDPGM";
+    let (f, mut unused, lock, program) = setup(source, false);
+    let target = f.root.path().join("APP/RUN");
+    fs::write(&target, program.bytes().unwrap()).unwrap();
+    object::catalog_object(&target, "*PGM", Some(own_services::ATTRIBUTE), None).unwrap();
+    f.rights("APP/RUN", L400Authority::Use);
+    install_native_launcher_fixture(&f);
+    let trace = Trace::new(f.root.path()).unwrap();
+    let mut manager = service::batch::Manager::open(f.root.path()).unwrap();
+    let configured = Arc::get_mut(&mut manager).unwrap();
+    configured.own_services = f.session(0).own_services.clone();
+    configured.execution_witness = Some(trace.clone());
+    let stop = Arc::new(AtomicBool::new(false));
+    struct Close {
+        manager: Arc<service::batch::Manager>,
+        stop: Arc<AtomicBool>,
+    }
+    impl Drop for Close {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Release);
+            let _ = self.manager.join();
+        }
+    }
+    let _close = Close {
+        manager: manager.clone(),
+        stop: stop.clone(),
+    };
+    let submitted = manager
+        .command(
+            f.session(0),
+            &service::Request {
+                version: service::PROTOCOL_VERSION,
+                command: "SBMJOB".into(),
+                arguments: crate::cl::tokenize(
+                    "CMD(CALL PGM(APP/NATIVE) PARM('resource')) JOB(CLWITNESS)",
+                )
+                .unwrap(),
+                structured: true,
+            },
+        )
+        .unwrap();
+    let number: u64 = submitted
+        .message
+        .split_whitespace()
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap();
+    manager
+        .tick(None, None, lock, None, stop.clone(), None)
+        .unwrap();
+    let mut wake = libc::pollfd {
+        fd: trace.wake_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    assert_eq!(
+        unsafe { libc::poll(&mut wake, 1, 2000) },
+        1,
+        "No actual engine statement witness"
+    );
+    let primary = manager
+        .witness_job(number)
+        .unwrap()
+        .process
+        .expect("Actual registered native child");
+    assert_ne!(
+        primary.pid,
+        std::process::id(),
+        "A daemon PID is never a job executor"
+    );
+    assert!(
+        primary.is_current().unwrap(),
+        "Fixture primary must still match its authentic kernel identity"
+    );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+    let before = loop {
+        match trace.snapshot() {
+            Ok(events) => break events,
+            Err(crate::execution_witness::Incomplete::PublicationPending)
+                if std::time::Instant::now() < deadline =>
+            {
+                std::thread::yield_now();
+            }
+            Err(error) => {
+                panic!("Incomplete/lost trace cannot authorize a control attempt: {error:?}")
+            }
+        }
+    };
+    assert!(
+        before
+            .iter()
+            .any(|e| e.job == number && e.kind == Kind::EngineStatement)
+    );
+    println!("E2_BEFORE_CONTROL action={action:?} job={number} events={before:?}");
+    let mut control_outcome = None;
+    if let Some(immediate) = action {
+        assert!(
+            !before.iter().any(|e| e.job == number
+                && matches!(e.kind, Kind::EngineReturnedOk | Kind::EngineReturnedErr)),
+            "INCONCLUSIVE: engine finished before controller; no control issued, never replay this job"
+        );
+        let request = service::Request {
+            version: service::PROTOCOL_VERSION,
+            command: if immediate { "ENDJOB" } else { "HLDJOB" }.into(),
+            arguments: crate::cl::tokenize(&if immediate {
+                format!("JOB({number}) OPTION(*IMMED)")
+            } else {
+                format!("JOB({number})")
+            })
+            .unwrap(),
+            structured: true,
+        };
+        let outcome = manager.command(f.session(0), &request);
+        if !immediate && outcome.is_ok() {
+            // Unexpected process-only hold must not deadlock fixture cleanup.
+            // This private fixture's stop flag is not ENDJOB evidence.
+            stop.store(true, Ordering::Release);
+        }
+        control_outcome = Some((immediate, outcome));
+    }
+    manager.join().unwrap();
+
+    let events = trace
+        .snapshot()
+        .expect("Every producer is closed; trace must be complete");
+    let job = manager.witness_job(number).unwrap();
+    println!(
+        "E2_AFTER_JOIN action={action:?} job={number} primary={} state={:?} events={events:?}",
+        primary.pid, job.state
+    );
+    assert!(
+        !stop.load(Ordering::Acquire),
+        "Fixture shutdown cannot substitute for ENDJOB cancellation or hold rejection"
+    );
+    if let Some((immediate, outcome)) = control_outcome {
+        if immediate {
+            assert!(outcome.is_ok(), "{outcome:?}");
+        } else {
+            assert!(
+                outcome.is_err(),
+                "Service hold must reject before a process-only acknowledgement"
+            );
+        }
+    }
+    match action {
+        Some(true) => {
+            crate::execution_witness::verify_interruption_after_join(&events, number, primary.pid)
+                .unwrap();
+            assert_eq!(
+                job.state,
+                crate::scheduler::JobState::Interrupted,
+                "This gate does not implement or certify an Ended acknowledgement"
+            );
+        }
+        Some(false) => {
+            crate::execution_witness::verify_busy_hold_after_join(&events, number).unwrap();
+            assert_eq!(job.state, crate::scheduler::JobState::Completed);
+        }
+        None => {
+            assert_eq!(job.state, crate::scheduler::JobState::Completed);
+            assert!(
+                events
+                    .iter()
+                    .any(|e| e.job == number && e.kind == Kind::EngineReturnedOk)
+            );
+        }
+    }
+    println!(
+        "E2_PASSIVE_WITNESS action={action:?} job={number} primary={} events={events:?}",
+        primary.pid
+    );
+    assert!(unused.finish().is_none());
+}
+
+#[test]
+#[ignore = "Requires a new measured native fixture window; not covered by closed L1"]
+fn actual_engine_witness_preflight_without_control() {
+    run_actual_control_witness(None);
+}
+
+#[test]
+#[ignore = "Requires explicit real ENDJOB fixture authorization and a new measured window"]
+fn actual_endjob_engine_interruption_witness() {
+    run_actual_control_witness(Some(true));
+}
+
+#[test]
+#[ignore = "Requires explicit HLDJOB fixture authorization and a new measured window"]
+fn actual_hold_rejects_service_work_without_claiming_cooperative_pause() {
+    run_actual_control_witness(Some(false));
+}
 #[test]
 fn direct_ingress_default_is_closed_and_unmarked_exports_cannot_be_contexts() {
     for enabled in [false, true] {

@@ -247,6 +247,8 @@ fn pulse<H: DynamicHost>(
     if !frame.matches(host.scope()) {
         return Err(ExecuteError::Local(Fault::ForeignScope));
     }
+    #[cfg(test)]
+    let _checkpoint = crate::execution_witness::checkpoint();
     host.checkpoint(kind).map_err(ExecuteError::Host)?;
     if !frame.matches(host.scope()) {
         return Err(ExecuteError::Local(Fault::ForeignScope));
@@ -284,6 +286,11 @@ impl<H: DynamicHost> Executor<'_, H> {
             if let Statement::While(condition, body) = statement {
                 loop {
                     self.visit(frame)?;
+                    #[cfg(test)]
+                    crate::execution_witness::current(
+                        crate::execution_witness::Kind::EngineStatement,
+                        0,
+                    );
                     if !self
                         .value(condition, frame)?
                         .logical()
@@ -298,6 +305,8 @@ impl<H: DynamicHost> Executor<'_, H> {
                 continue;
             }
             self.visit(frame)?;
+            #[cfg(test)]
+            crate::execution_witness::current(crate::execution_witness::Kind::EngineStatement, 0);
             match statement {
                 Statement::Return => return Ok(true),
                 Statement::Assign(target, value) => {
