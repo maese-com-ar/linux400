@@ -1854,6 +1854,15 @@ fn execute_request(
                     format!("Ending persistence uncertain; no cleanup replay: {error}"),
                 );
             }
+            Ok(false) if control.preserve_session_on_drop() => {
+                // C1 may have armed preservation before a pre-write failure.
+                // Missing ledger data is not authority to run normal teardown.
+                session.end_cleanup_claimed = true;
+                return Response::status(
+                    "CPF9898",
+                    "Controlled admission not confirmed; resources and Session retained without cleanup replay",
+                );
+            }
             Ok(false) => {}
         }
     }

@@ -113,6 +113,7 @@ fn enter(
     match catch_unwind(AssertUnwindSafe(|| state.engine.invoke(args, context))) {
         Ok(result) => result,
         Err(_) => {
+            crate::cancellation::end_ack::note_unowned_failure();
             state.usable = false;
             context.reject();
             Err("Mixed producer unwound; state retained for explicit retirement".into())

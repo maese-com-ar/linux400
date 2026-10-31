@@ -204,6 +204,15 @@ fn capture_cleanup_unwind<T>(close: impl FnOnce() -> T) -> io::Result<T> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(close))
         .map_err(|_| invalid("Resource cleanup unwound; effects uncertain, never replayed"))
 }
+fn capture_cleanup_with_checks<T>(
+    check: impl Fn() -> io::Result<()>,
+    close: impl FnOnce() -> T,
+) -> io::Result<T> {
+    check()?;
+    let observation = capture_cleanup_unwind(close)?;
+    check()?;
+    Ok(observation)
+}
 
 /// Non-serializable receipt produced only by the exact Resource owner's close.
 pub(in crate::service) struct ClosedNoSql {
@@ -217,11 +226,11 @@ impl Job {
         session: &Session,
         claim: &crate::scheduler::ending::Claim,
     ) -> io::Result<ClosedNoSql> {
-        session
+        let control = session
             .control
             .as_ref()
-            .ok_or_else(|| invalid("Owned controlled worker required"))?
-            .permit_resource_cleanup(session, claim)?;
+            .ok_or_else(|| invalid("Owned controlled worker required"))?;
+        control.permit_resource_cleanup(session, claim)?;
         if self.failed
             || self.sql.is_some()
             || self.sql_scope.is_some()
@@ -248,13 +257,19 @@ impl Job {
         // Panic containment is not preemption or a timeout. This Job is frozen
         // and never resumed/retried, so an unwind is an uncertain effect, not a
         // recoverable producer error or successful teardown.
-        let completed = capture_cleanup_unwind(|| self.finish())?
-            .ok_or_else(|| invalid("Resource close did not produce an observation"))?;
+        let completed = capture_cleanup_with_checks(
+            || control.require_cleanup_opportunity(),
+            || self.finish(),
+        )?
+        .ok_or_else(|| invalid("Resource close did not produce an observation"))?;
         if !completed.teardown.succeeded() || completed.retained.is_some() {
             return Err(invalid(
                 "Resource cleanup failed or retained work remains; not replayed",
             ));
         }
+        // A callback crossing grace may already have effects; never turn its
+        // late return into a cleanup receipt or replay that callback.
+        control.permit_resource_cleanup(session, claim)?;
         Ok(ClosedNoSql { owner, mark })
     }
 
@@ -837,13 +852,54 @@ mod controlled_cleanup_review_tests {
     #[test]
     fn cleanup_unwind_is_uncertain_and_not_retried_by_capture() {
         let calls = std::cell::Cell::new(0);
-        let result: std::io::Result<()> = super::capture_cleanup_unwind(|| {
-            calls.set(calls.get() + 1);
-            panic!("synthetic disposal unwind");
-        });
+        let result: std::io::Result<()> = super::capture_cleanup_with_checks(
+            || Ok(()),
+            || {
+                calls.set(calls.get() + 1);
+                panic!("synthetic disposal unwind");
+            },
+        );
         assert!(result.is_err());
         assert_eq!(calls.get(), 1);
         // This proves panic containment only, not callback preemption or a real
         // Resource lifecycle. Blocking destructors remain an explicit open gate.
+    }
+    #[test]
+    fn policy_rejection_before_disposal_never_calls_the_callback() {
+        let calls = std::cell::Cell::new(0);
+        let result = super::capture_cleanup_with_checks(
+            || Err(std::io::Error::other("expired before callback")),
+            || {
+                calls.set(calls.get() + 1);
+                7u32
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(calls.get(), 0);
+    }
+    #[test]
+    fn policy_rejection_after_disposal_never_returns_a_success_observation() {
+        let permitted = std::cell::Cell::new(true);
+        let calls = std::cell::Cell::new(0);
+        let checks = std::cell::Cell::new(0);
+        let result = super::capture_cleanup_with_checks(
+            || {
+                checks.set(checks.get() + 1);
+                if permitted.get() {
+                    Ok(())
+                } else {
+                    Err(std::io::Error::other("expired during callback"))
+                }
+            },
+            || {
+                calls.set(calls.get() + 1);
+                permitted.set(false);
+                7u32
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(checks.get(), 2);
+        assert_eq!(calls.get(), 1);
+        // Policy-wrapper semantics only, not a fabricated Resource/Owner receipt.
     }
 }

@@ -63,6 +63,11 @@ pub use frame::{CallerFrame, Declaration, Frame, Scope};
 pub trait DynamicHost: crate::compiler::cl_plan::Host {
     fn scope(&self) -> &Scope;
     fn checkpoint(&mut self, kind: Step) -> Result<(), Self::Error>;
+    /// Keep controlled admission excluded through a caller-visible alias write.
+    /// Generic compiler hosts have no actual Control and return only a no-op.
+    fn mutation_boundary(&mut self) -> Result<resource::Boundary, Self::Error> {
+        Ok(resource::Boundary::untracked())
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {

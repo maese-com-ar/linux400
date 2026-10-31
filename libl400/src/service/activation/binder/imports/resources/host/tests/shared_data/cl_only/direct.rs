@@ -1303,7 +1303,7 @@ pub(super) fn stop_probe_entry(
             if probe.mode != "absent" {
                 probe
                     .signal
-                    .issue_after_durable_intent(if probe.mode.ends_with("controlled") {
+                    .issue_after_durable_intent(if probe.mode.contains("controlled") {
                         crate::cancellation::end_ack::Mode::Controlled
                     } else {
                         crate::cancellation::end_ack::Mode::Immediate
@@ -1329,9 +1329,20 @@ pub(super) fn stop_probe_entry(
     let template =
         cl::Template::parse("PGM\nSNDPGMMSG MSG('first')\nSNDPGMMSG MSG('must-not-run')\nENDPGM")
             .map_err(|e| format!("{e:?}"))?;
-    context
-        .execute_cl(&mut ProbeHost, &mut frame, &template, &[])
-        .map_err(|e| format!("{e:?}"))?;
+    let execution = context.execute_cl(&mut ProbeHost, &mut frame, &template, &[]);
+    if STOP_PROBE.with(|value| {
+        value
+            .borrow()
+            .as_ref()
+            .is_some_and(|probe| probe.mode.ends_with("unwind"))
+    }) {
+        assert!(matches!(
+            execution,
+            Err(cl::ExecuteError::Host(cl::resource::Error::Stopped(_)))
+        ));
+        panic!("owned producer unwind after actual typed engine exit");
+    }
+    execution.map_err(|e| format!("{e:?}"))?;
     Err("Stopped producer must not accept output".into())
 }
 #[test]
@@ -1347,6 +1358,8 @@ fn typed_stop_receipt_from_actual_context_requires_intent_and_live_peer() {
     for mode in [
         "owned",
         "owned-controlled",
+        "owned-unwind",
+        "owned-controlled-unwind",
         "absent",
         "peer",
         "peer-controlled",
@@ -1381,7 +1394,7 @@ fn typed_stop_receipt_from_actual_context_requires_intent_and_live_peer() {
             "Cancellation cannot accept producer output"
         );
         let exit = binding.take_engine_exit();
-        if mode.starts_with("owned") {
+        if mode.starts_with("owned") && !mode.ends_with("unwind") {
             let exit = exit.expect("Actual Context frame exit must issue typed receipt");
             assert!(binding.take_engine_exit().is_none());
             assert!(Signal::new().accept(exit.clone()).is_none());

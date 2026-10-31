@@ -14,6 +14,8 @@ struct JobPort {
     revoke_message: bool,
     switch_message: bool,
     checks: usize,
+    reject_mutation: bool,
+    mutations: usize,
     job: (u64, u64, bool),
 }
 impl JobPort {
@@ -29,6 +31,8 @@ impl JobPort {
             revoke_message: false,
             switch_message: false,
             checks: 0,
+            reject_mutation: false,
+            mutations: 0,
             job: (42, 2, true),
         }
     }
@@ -75,6 +79,34 @@ impl DynamicHost for JobPort {
         }
         Ok(())
     }
+    fn mutation_boundary(&mut self) -> Result<resource::Boundary, Self::Error> {
+        self.mutations += 1;
+        if self.reject_mutation {
+            Err(self.error.clone())
+        } else {
+            Ok(resource::Boundary::untracked())
+        }
+    }
+}
+/// Compiler/frame semantics only; this host is not an authenticated Context.
+#[test]
+fn rejection_between_expression_and_alias_write_preserves_the_caller_cell() {
+    let program = Template::parse(
+        "PGM PARM(&N)\nDCL VAR(&N) TYPE(*INT)\nCHGVAR VAR(&N) VALUE(&N + 1)\nENDPGM",
+    )
+    .unwrap();
+    let owner = Scope::new();
+    let mut cells = CallerFrame::new(owner.clone());
+    cells.define("&X", Width::Int4, 7).unwrap();
+    let mut host = JobPort::new(owner, 1000);
+    host.reject_mutation = true;
+    let result = program.execute(&mut host, &mut cells, &arguments("&X").unwrap());
+    assert!(
+        matches!(result, Err(ExecuteError::Host(ref error)) if Arc::ptr_eq(error, &host.error))
+    );
+    assert_eq!(host.mutations, 1);
+    assert_eq!(cells.value("&X").unwrap(), 7);
+    assert!(host.events.is_empty());
 }
 #[test]
 fn dynamic_inputs_drive_a_sequential_loop_and_write_back_by_reference() {

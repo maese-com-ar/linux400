@@ -808,6 +808,7 @@ impl crate::service::Session {
         // No recursive delete, writer join or cache eviction by a mutable
         // pathname. These require a separately qualified descriptor/tree lifetime
         // boundary. Preserve all remaining handles/files for reconciliation.
+        control.require_cleanup_opportunity()?;
         self.owns_directory = false;
         Ok(RetainedSession {
             owner,

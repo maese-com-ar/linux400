@@ -173,6 +173,12 @@ impl ServiceWork {
 }
 impl Drop for ServiceWork {
     fn drop(&mut self) {
+        let unwinding = std::thread::panicking();
+        if unwinding {
+            // RpcScope may already have restored an outer TLS binding. Poison
+            // this exact Control directly, never a guessed/current invocation.
+            self.control.stop_signal.invalidate();
+        }
         let balanced = self
             .control
             .state
@@ -186,7 +192,7 @@ impl Drop for ServiceWork {
                         u64::from(state.service_activity.remaining()),
                     );
                 }
-                let recognized = if let Some(stop) = self.requested_stop.take() {
+                let recognized = if !unwinding && let Some(stop) = self.requested_stop.take() {
                     if state.service_activity.mark_requested_stop().is_ok() {
                         state._recognized_stop = Some(stop);
                         true
@@ -196,7 +202,7 @@ impl Drop for ServiceWork {
                 } else {
                     false
                 };
-                if !self.returned_normally && !recognized {
+                if unwinding || (!self.returned_normally && !recognized) {
                     #[cfg(test)]
                     crate::execution_witness::current(
                         crate::execution_witness::Kind::RpcUncertain,
@@ -204,7 +210,7 @@ impl Drop for ServiceWork {
                     );
                     state.service_activity.mark_uncertain();
                 }
-                balanced && self.returned_normally
+                balanced && self.returned_normally && !unwinding
             })
             .unwrap_or(false);
         if !balanced {
@@ -347,7 +353,7 @@ impl Control {
         if !processes
             ._recognized_stop
             .as_ref()
-            .is_some_and(|stop| stop.controlled())
+            .is_some_and(|stop| self.stop_signal.recognizes_controlled(stop))
             || !processes.service_activity.quiescent_for_cleanup()
             || processes.controlled_handoff
         {
@@ -361,7 +367,7 @@ impl Control {
         if !processes
             ._recognized_stop
             .as_ref()
-            .is_some_and(|stop| stop.controlled())
+            .is_some_and(|stop| self.stop_signal.recognizes_controlled(stop))
             || !processes.service_activity.quiescent_for_cleanup()
         {
             return Err(invalid(
@@ -373,6 +379,17 @@ impl Control {
             .is_some_and(|grace| {
                 grace.decision() == crate::scheduler::ending::Deadline::CleanupOpportunity
             }))
+    }
+    pub(super) fn require_cleanup_opportunity(&self) -> io::Result<()> {
+        if crate::cancellation::ambient_requested() {
+            return Err(invalid(
+                "Outer cancellation/deadline prevents controlled cleanup",
+            ));
+        }
+        locked(&self.controlled_grace)?
+            .as_ref()
+            .ok_or_else(|| invalid("Original controlled cleanup grace absent"))?
+            .require_cleanup_opportunity()
     }
     pub(super) fn has_controlled_ending(&self) -> io::Result<bool> {
         Ok(locked(&self.store)?
@@ -395,6 +412,7 @@ impl Control {
     ) -> io::Result<()> {
         // Freeze before persistence, callbacks or any possible unwind.
         session.end_cleanup_claimed = true;
+        self.require_cleanup_opportunity()?;
         if let Some(messages) = &session.messages
             && messages.has_session_writers(&session.job_id)?
         {
@@ -420,7 +438,7 @@ impl Control {
                 || !processes
                     ._recognized_stop
                     .as_ref()
-                    .is_some_and(|stop| stop.controlled())
+                    .is_some_and(|stop| self.stop_signal.recognizes_controlled(stop))
                 || !processes.service_activity.quiescent_for_cleanup()
                 || !processes.groups.is_empty()
                 || !matches!(processes.outcome, Some(JobResult::Exit(_)))
@@ -435,20 +453,24 @@ impl Control {
             &binding.session,
             crate::scheduler::ending::Stage::EngineStopped,
         )?;
+        self.require_cleanup_opportunity()?;
         let claim = locked(&self.store)?.claim_end_cleanup(self.number, &binding.session)?;
         let closed = session.close_resources_for_requested_end(resources, &claim)?;
+        self.require_cleanup_opportunity()?;
         locked(&self.store)?.record_end_progress(
             self.number,
             &binding.session,
             crate::scheduler::ending::Stage::ResourcesClosed,
         )?;
         // permit_session_cleanup independently checks actual ownership/reap too.
+        self.require_cleanup_opportunity()?;
         locked(&self.store)?.record_end_progress(
             self.number,
             &binding.session,
             crate::scheduler::ending::Stage::ChildReaped,
         )?;
         let _retained_session = session.retain_requested_no_sql(closed, &claim, catalog)?;
+        self.require_cleanup_opportunity()?;
         locked(&self.store)?.record_end_progress(
             self.number,
             &binding.session,
@@ -461,6 +483,7 @@ impl Control {
         session: &Session,
         claim: &crate::scheduler::ending::Claim,
     ) -> io::Result<()> {
+        self.require_cleanup_opportunity()?;
         let processes = locked(&self.state)?;
         let store = locked(&self.store)?;
         let record = store
@@ -475,7 +498,10 @@ impl Control {
             || processes.primary != Some(claim.process().pid)
             || processes.primary_identity.as_ref() != Some(claim.process())
             || store.snapshot()?.jobs[&self.number].process.as_ref() != Some(claim.process())
-            || processes._recognized_stop.is_none()
+            || !processes
+                ._recognized_stop
+                .as_ref()
+                .is_some_and(|stop| self.stop_signal.recognizes_controlled(stop))
             || !processes.service_activity.quiescent_for_cleanup()
             || !self.cancellation.load(Ordering::Acquire)
         {
@@ -490,6 +516,7 @@ impl Control {
         session: &Session,
         claim: &crate::scheduler::ending::Claim,
     ) -> io::Result<()> {
+        self.require_cleanup_opportunity()?;
         let processes = locked(&self.state)?;
         if claim.number() != self.number
             || claim.session().as_str() != session.job_id
@@ -497,7 +524,10 @@ impl Control {
             || processes.primary_identity.as_ref() != Some(claim.process())
             || !processes.groups.is_empty()
             || processes.outcome.is_none()
-            || processes._recognized_stop.is_none()
+            || !processes
+                ._recognized_stop
+                .as_ref()
+                .is_some_and(|stop| self.stop_signal.recognizes_controlled(stop))
             || !processes.service_activity.quiescent_for_cleanup()
             || !self.cancellation.load(Ordering::Acquire)
         {
@@ -4851,5 +4881,34 @@ mod controlled_cleanup_review_tests {
         );
         assert_eq!(fs::read(sentinel).unwrap(), b"unique-fixture-state");
         assert!(directory.exists());
+    }
+    #[test]
+    fn preserved_admission_without_a_ledger_does_not_fall_back_to_normal_teardown() {
+        let (_root, mut session) = crate::service::catalog_contention_tests::fixture();
+        let store = Scheduler::open(&session.context.root.join(".scheduler")).unwrap();
+        // Metadata/quarantine policy only. This Control has no running attempt,
+        // native identity, signal, accepted ENDJOB or fabricated cleanup receipt.
+        let control = Control::new(Arc::new(Mutex::new(store)), 1);
+        control.controlled_requested.store(true, Ordering::Release);
+        session.control = Some(control);
+        let directory = session.directory.clone();
+        let sentinel = directory.join("retain-unconfirmed-admission");
+        fs::write(&sentinel, b"retained").unwrap();
+        let response = crate::service::execute_request(
+            &mut session,
+            Request {
+                version: crate::service::PROTOCOL_VERSION,
+                command: "SNDPGMMSG".into(),
+                arguments: vec![],
+                structured: true,
+            },
+            &RwLock::new(()),
+            None,
+        );
+        assert!(!response.succeeded());
+        assert!(session.end_cleanup_claimed);
+        session.control = None;
+        drop(session);
+        assert_eq!(fs::read(sentinel).unwrap(), b"retained");
     }
 }

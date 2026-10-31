@@ -51,6 +51,15 @@ impl Grace {
     pub fn decision(&self) -> Deadline {
         self.after(self.began.elapsed())
     }
+    pub(crate) fn require_cleanup_opportunity(&self) -> io::Result<()> {
+        if self.decision() == Deadline::CleanupOpportunity {
+            Ok(())
+        } else {
+            Err(invalid(
+                "Original controlled cleanup grace expired; no cleanup receipt",
+            ))
+        }
+    }
     fn after(&self, elapsed: Duration) -> Deadline {
         if elapsed < Duration::from_secs(u64::from(self.delay.seconds)) {
             Deadline::CleanupOpportunity
@@ -387,6 +396,21 @@ mod tests {
             Deadline::ImmediateRequired
         );
     }
+    #[test]
+    fn expired_grace_cannot_authorize_cleanup_or_reset_after_a_check() {
+        let expired = Grace::start(Delay::bounded(0, 3).unwrap());
+        assert!(expired.require_cleanup_opportunity().is_err());
+        assert!(expired.require_cleanup_opportunity().is_err());
+        let elapsed = Grace {
+            began: Instant::now() - Duration::from_secs(2),
+            delay: Delay::bounded(1, 3).unwrap(),
+        };
+        assert!(elapsed.require_cleanup_opportunity().is_err());
+        assert_eq!(
+            elapsed.after(Duration::from_secs(1)),
+            Deadline::ImmediateRequired
+        );
+    }
     // Actual persistence and the test process's authentic identity, not evidence
     // of a runtime engine, foreign UID, native child or successful termination.
     fn running() -> (tempfile::TempDir, Scheduler, u64, SessionId) {
@@ -638,5 +662,59 @@ mod tests {
         assert!(Scheduler::open(&root.path().join("scheduler")).is_err());
         assert!(!path.exists());
         assert_eq!(std::fs::read(saved).unwrap(), bytes);
+    }
+    #[test]
+    fn known_rename_error_poisoning_preserves_requested_intent_without_replay() {
+        let (root, mut store, number, id) = running();
+        let path = root.path().join("scheduler/state.json");
+        let before = std::fs::read(&path).unwrap();
+        let _fault = crate::persistence::fail_after_rename_once(&path);
+        assert!(
+            store
+                .begin_controlled_end(number, &id, Delay::bounded(1, 1).unwrap())
+                .is_err()
+        );
+        let bytes = std::fs::read(&path).unwrap();
+        assert_ne!(bytes, before);
+        let disk: Snapshot = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(disk.version, VERSION);
+        assert_eq!(disk.endings[&number].stage(), Stage::Requested);
+        assert!(!disk.endings[&number].cleanup_claimed());
+        assert!(store.snapshot().is_err());
+        drop(store);
+        let mut reopened = Scheduler::open(&root.path().join("scheduler")).unwrap();
+        assert_eq!(
+            reopened.snapshot().unwrap().jobs[&number].state,
+            JobState::Interrupted
+        );
+        assert_eq!(
+            reopened.snapshot().unwrap().endings[&number].recovered_from(),
+            Some(Stage::Requested)
+        );
+        assert!(reopened.claim_end_cleanup(number, &id).is_err());
+    }
+    #[test]
+    fn uncertain_claim_after_actual_rename_is_never_reissued_on_reopen() {
+        let (root, mut store, number, id) = running();
+        store
+            .begin_controlled_end(number, &id, Delay::bounded(1, 1).unwrap())
+            .unwrap();
+        store
+            .record_end_progress(number, &id, Stage::EngineStopped)
+            .unwrap();
+        let path = root.path().join("scheduler/state.json");
+        let _fault = crate::persistence::fail_after_rename_once(&path);
+        assert!(store.claim_end_cleanup(number, &id).is_err());
+        let disk: Snapshot = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(disk.endings[&number].stage(), Stage::CleanupClaimed);
+        assert!(disk.endings[&number].cleanup_claimed());
+        assert!(store.snapshot().is_err());
+        drop(store);
+        let mut reopened = Scheduler::open(&root.path().join("scheduler")).unwrap();
+        let observed = &reopened.snapshot().unwrap().endings[&number];
+        assert_eq!(observed.stage(), Stage::RecoveryRequired);
+        assert_eq!(observed.recovered_from(), Some(Stage::CleanupClaimed));
+        assert!(observed.cleanup_claimed());
+        assert!(reopened.claim_end_cleanup(number, &id).is_err());
     }
 }

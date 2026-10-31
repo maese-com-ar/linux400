@@ -3,8 +3,10 @@
 //! reader count is an admission lease, not permission to finish or replay work.
 use std::{
     io,
+    marker::PhantomData,
+    rc::Rc,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::Instant,
@@ -20,6 +22,7 @@ pub(super) struct Gate {
     engines: AtomicUsize,
     failed: AtomicBool,
     published: AtomicBool,
+    admission_deadline: OnceLock<Instant>,
 }
 fn unavailable() -> io::Error {
     io::Error::other("Controlled-stop boundary unavailable; no acknowledgement")
@@ -32,14 +35,40 @@ impl Gate {
             engines: AtomicUsize::new(0),
             failed: AtomicBool::new(false),
             published: AtomicBool::new(false),
+            admission_deadline: OnceLock::new(),
         })
     }
     pub(super) fn failed(&self) -> bool {
-        self.failed.load(Ordering::Acquire)
+        self.failed.load(Ordering::Acquire) || self.phase.is_poisoned()
+    }
+    pub(super) fn invalidate(&self) {
+        self.failed.store(true, Ordering::Release);
+    }
+    pub(super) fn quiescent(&self) -> bool {
+        self.published.load(Ordering::Acquire)
+            && self.readers.load(Ordering::Acquire) == 0
+            && self.engines.load(Ordering::Acquire) == 0
+            && !self.failed()
+    }
+    fn pending_expired(&self) -> bool {
+        !self.published.load(Ordering::Acquire)
+            && self
+                .admission_deadline
+                .get()
+                .is_some_and(|deadline| Instant::now() >= *deadline)
     }
     fn probe(self: &Arc<Self>) -> io::Result<Option<Boundary>> {
         if self.failed() {
             return Err(unavailable());
+        }
+        // The original deadline remains observable even if a metadata reader
+        // is descheduled while holding phase. Never fall back to a longer host
+        // deadline merely because that lock is busy.
+        if self.pending_expired() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "Controlled publication grace expired",
+            ));
         }
         let phase = match self.phase.try_lock() {
             Ok(phase) => phase,
@@ -51,7 +80,10 @@ impl Gate {
                 self.readers
                     .try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_add(1))
                     .map_err(|_| unavailable())?;
-                Ok(Some(Boundary(Some(self.clone()))))
+                Ok(Some(Boundary {
+                    gate: Some(self.clone()),
+                    _thread: PhantomData,
+                }))
             }
             Phase::Publishing(deadline) => {
                 // Release/acquire publishes the already committed intent and job
@@ -98,6 +130,7 @@ impl Gate {
             .map_err(|_| unavailable())?;
         Ok(EngineBoundary {
             gate: Some(self.clone()),
+            _thread: PhantomData,
         })
     }
     pub(super) fn admit(
@@ -137,6 +170,12 @@ impl Gate {
         // the same metadata lock BEFORE a worker can observe Publishing/expiry.
         // Rejected/busy admission never arms it; no callback runs here.
         preserve.store(true, Ordering::Release);
+        // Preserve must precede even this lock-free deadline exposure: DELAY0
+        // can make a worker leave before phase's metadata lock is released.
+        if self.admission_deadline.set(deadline).is_err() {
+            self.failed.store(true, Ordering::Release);
+            return Err(unavailable());
+        }
         *phase = Phase::Publishing(deadline);
         Ok(Admission {
             gate: self.clone(),
@@ -147,25 +186,54 @@ impl Gate {
 
 /// Opaque public type solely for the public JobPort trait's default no-op.
 /// Clients cannot create a lease on the actual Control's private Gate.
-pub struct Boundary(Option<Arc<Gate>>);
+///
+/// ```compile_fail
+/// fn require_send<T: Send>() {}
+/// require_send::<l400::compiler::cl_dynamic::resource::Boundary>();
+/// ```
+/// ```compile_fail
+/// fn require_sync<T: Sync>() {}
+/// require_sync::<l400::compiler::cl_dynamic::resource::Boundary>();
+/// ```
+pub struct Boundary {
+    gate: Option<Arc<Gate>>,
+    _thread: PhantomData<Rc<()>>,
+}
 impl Boundary {
     pub(crate) fn untracked() -> Self {
-        Self(None)
+        Self {
+            gate: None,
+            _thread: PhantomData,
+        }
     }
 }
 impl Drop for Boundary {
     fn drop(&mut self) {
-        if let Some(gate) = &self.0 {
+        if let Some(gate) = &self.gate {
             gate.readers.fetch_sub(1, Ordering::AcqRel);
         }
     }
 }
+/// Scoped to the actual engine/RPC thread, like its TLS provenance binding.
+///
+/// ```compile_fail
+/// fn require_send<T: Send>() {}
+/// require_send::<l400::compiler::cl_dynamic::resource::EngineBoundary>();
+/// ```
+/// ```compile_fail
+/// fn require_sync<T: Sync>() {}
+/// require_sync::<l400::compiler::cl_dynamic::resource::EngineBoundary>();
+/// ```
 pub struct EngineBoundary {
     gate: Option<Arc<Gate>>,
+    _thread: PhantomData<Rc<()>>,
 }
 impl EngineBoundary {
     pub(crate) fn untracked() -> Self {
-        Self { gate: None }
+        Self {
+            gate: None,
+            _thread: PhantomData,
+        }
     }
     /// Called only while the final boundary lease still excludes admission.
     pub(crate) fn retire(mut self) {
@@ -306,5 +374,61 @@ mod tests {
         drop(worker_metadata);
         assert!(gate.probe().unwrap().is_some());
         engine.retire();
+    }
+    #[test]
+    fn expired_original_grace_is_observed_while_phase_metadata_is_locked() {
+        let (gate, engine) = active();
+        let intent = admit(&gate, Instant::now()).unwrap();
+        let _reader = gate.phase.lock().unwrap();
+        let error = crate::cancellation::deadline(Duration::from_secs(5), || gate.enter())
+            .err()
+            .unwrap();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert!(gate.pending_expired());
+        drop(intent);
+        engine.retire();
+    }
+    #[test]
+    fn published_intent_is_not_quiescence_and_late_failure_is_sticky() {
+        let (gate, engine) = active();
+        let intent = admit(&gate, Instant::now() + Duration::from_secs(1)).unwrap();
+        intent.published();
+        assert!(!gate.quiescent());
+        engine.retire();
+        assert!(gate.quiescent());
+        gate.failed.store(true, Ordering::Release);
+        assert!(!gate.quiescent());
+        assert!(gate.published.load(Ordering::Acquire));
+        assert!(gate.probe().is_err());
+    }
+    #[test]
+    fn metadata_poison_after_publication_cannot_keep_a_receipt_eligible() {
+        let (gate, engine) = active();
+        admit(&gate, Instant::now() + Duration::from_secs(1))
+            .unwrap()
+            .published();
+        engine.retire();
+        assert!(gate.quiescent());
+        let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _metadata = gate.phase.lock().unwrap();
+            panic!("owned metadata fault model");
+        }));
+        assert!(unwound.is_err());
+        assert!(gate.failed());
+        assert!(!gate.quiescent());
+        assert!(gate.published.load(Ordering::Acquire));
+        assert!(gate.probe().is_err());
+    }
+    #[test]
+    fn reader_or_engine_overflow_never_wraps_into_an_idle_boundary() {
+        let gate = Gate::new();
+        gate.readers.store(usize::MAX, Ordering::Release);
+        assert!(gate.probe().is_err());
+        assert_eq!(gate.readers.load(Ordering::Acquire), usize::MAX);
+        let gate = Gate::new();
+        let _boundary = gate.enter().unwrap();
+        gate.engines.store(usize::MAX, Ordering::Release);
+        assert!(gate.engine().is_err());
+        assert_eq!(gate.engines.load(Ordering::Acquire), usize::MAX);
     }
 }

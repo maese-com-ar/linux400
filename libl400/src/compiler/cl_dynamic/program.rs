@@ -314,6 +314,10 @@ impl<H: DynamicHost> Executor<'_, H> {
                         .value(value, frame)?
                         .integer()
                         .map_err(ExecuteError::Local)?;
+                    let _mutation = self.host.mutation_boundary().map_err(ExecuteError::Host)?;
+                    if !frame.matches(self.host.scope()) {
+                        return Err(ExecuteError::Local(Fault::ForeignScope));
+                    }
                     frame.write(target, value).map_err(ExecuteError::Local)?;
                 }
                 Statement::Message(text) => {

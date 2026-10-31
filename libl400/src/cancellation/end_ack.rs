@@ -70,6 +70,7 @@ impl Signal {
             Mode::Controlled => self.controlled.get(),
         };
         !self.boundary.failed()
+            && !(intent.mode == Mode::Controlled && self.immediate.get().is_some())
             && Arc::ptr_eq(&intent.control, &self.identity)
             && current.is_some_and(|current| Arc::ptr_eq(current, intent))
     }
@@ -104,6 +105,12 @@ impl Signal {
         } else {
             None
         }
+    }
+    pub(crate) fn recognizes_controlled(&self, stop: &RecognizedStop) -> bool {
+        stop.controlled() && self.matches(&stop._intent) && self.boundary.quiescent()
+    }
+    pub(crate) fn invalidate(&self) {
+        self.boundary.invalidate();
     }
 }
 
@@ -291,5 +298,25 @@ mod tests {
         let first = signal.immediate.get().unwrap().clone();
         signal.issue_after_durable_intent(Mode::Immediate);
         assert!(Arc::ptr_eq(&first, signal.immediate.get().unwrap()));
+    }
+    #[test]
+    fn immediate_escalation_invalidates_an_earlier_controlled_provenance() {
+        let signal = Signal::new();
+        signal.issue_after_durable_intent(Mode::Controlled);
+        let controlled = signal.controlled.get().unwrap().clone();
+        assert!(signal.matches(&controlled));
+        signal.issue_after_durable_intent(Mode::Immediate);
+        assert!(!signal.matches(&controlled));
+        assert!(signal.matches(signal.immediate.get().unwrap()));
+    }
+    #[test]
+    fn invalidated_provenance_cannot_be_healed_by_reissuing_the_intent() {
+        let signal = Signal::new();
+        signal.issue_after_durable_intent(Mode::Controlled);
+        let intent = signal.controlled.get().unwrap().clone();
+        assert!(signal.matches(&intent));
+        signal.invalidate();
+        signal.issue_after_durable_intent(Mode::Controlled);
+        assert!(!signal.matches(&intent));
     }
 }

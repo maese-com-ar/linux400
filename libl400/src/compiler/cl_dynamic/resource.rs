@@ -73,6 +73,11 @@ impl<P: JobPort, H: Host> DynamicHost for Caller<'_, P, H> {
     fn checkpoint(&mut self, _: Step) -> Result<(), Self::Error> {
         self.check()
     }
+    fn mutation_boundary(&mut self) -> Result<Boundary, Self::Error> {
+        let boundary = self.port.boundary().map_err(Error::Resource)?;
+        self.check()?;
+        Ok(boundary)
+    }
 }
 
 /// Host must already enforce selected object/command authority and use the

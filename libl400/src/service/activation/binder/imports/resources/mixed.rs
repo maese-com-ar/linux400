@@ -86,6 +86,7 @@ fn enter(
     match catch_unwind(AssertUnwindSafe(|| s.engine.invoke(a, c))) {
         Ok(r) => r,
         Err(_) => {
+            crate::cancellation::end_ack::note_unowned_failure();
             s.usable = false;
             c.inner.reject();
             Err("Mixed resource entry unwound; no replay/compensation".into())

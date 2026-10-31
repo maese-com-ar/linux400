@@ -2,6 +2,10 @@
 
 A controlled request racing an in-flight CL validator used to interrupt it with a generic error, losing the typed engine-stop proof. The trusted candidate now arbitrates admission with the actual Resource Context. A busy validation/effect rejects before intent; an admitted request excludes new validation/effects until its durable intent and cancellation flag are published. Normal wire/daemon activation remains closed. This qualifies a private no-SQL component, not general IBM ENDJOB, complete cleanup, Ended or cooperative pause.
 
+## Current consolidated static review
+
+The [complete static model and integral proposal](../architecture/cl-controlled-stop-review-20261031.md) supersede the earlier per-case qualification plan. The consolidated candidate also covers caller alias mutation, deadline visibility under metadata contention, current receipt/quiescence/escalation checks, pre/post-disposal grace and exact-path after-rename recovery tests. It has not run metadata/Clippy/build/doctest/Rust/native/socket validation. Existing counts below remain historical component results. The proposal is one600s window, not authorization to execute it or a reset of prior accounting.
+
 ## Resulting contract
 
 The actual Control Signal and retained Context share a live Gate, never serialized. Initial validation, engine checks and complete precheck/effect/postcheck hold reader leases. No Gate mutex or new Control/catalog lock remains held while executing a Host effect. Only a live actual engine can admit a request. Final engine retirement occurs under its final boundary; admission rechecks live-engine/failure state after observing the last reader release.

@@ -8,6 +8,32 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(test)]
+thread_local! {
+    static FAIL_AFTER_RENAME: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+/// Fault model on a test thread's exact private path, after an actual rename.
+/// It does not simulate power loss or certify physical durability.
+#[cfg(test)]
+pub(crate) struct AfterRenameFailure {
+    previous: Option<PathBuf>,
+    _thread: std::marker::PhantomData<std::rc::Rc<()>>,
+}
+#[cfg(test)]
+pub(crate) fn fail_after_rename_once(path: &Path) -> AfterRenameFailure {
+    let previous = FAIL_AFTER_RENAME.with(|slot| slot.replace(Some(path.to_path_buf())));
+    AfterRenameFailure {
+        previous,
+        _thread: std::marker::PhantomData,
+    }
+}
+#[cfg(test)]
+impl Drop for AfterRenameFailure {
+    fn drop(&mut self) {
+        FAIL_AFTER_RENAME.with(|slot| *slot.borrow_mut() = self.previous.take());
+    }
+}
+
 /// Enforce the byte limit on the stream, even when a file grows after fstat.
 /// The extra byte detects overflow; partial data is never returned on failure.
 pub(crate) fn read_bounded(reader: impl Read, limit: u64) -> io::Result<Vec<u8>> {
@@ -61,6 +87,20 @@ pub fn atomic_write(path: &Path, payload: &[u8], mode: u32) -> io::Result<()> {
     file.write_all(payload)?;
     file.sync_all()?;
     fs::rename(&pending.0, path)?;
+    #[cfg(test)]
+    if FAIL_AFTER_RENAME.with(|slot| {
+        let mut selected = slot.borrow_mut();
+        if selected.as_deref() == Some(path) {
+            selected.take();
+            true
+        } else {
+            false
+        }
+    }) {
+        return Err(io::Error::other(
+            "Test interruption after actual rename, before directory sync",
+        ));
+    }
     directory.sync_all()
 }
 
