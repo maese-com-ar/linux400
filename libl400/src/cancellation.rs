@@ -7,6 +7,8 @@ use std::{
     },
 };
 
+pub(crate) mod end_ack;
+
 thread_local! {
     static JOB: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
     static CURRENT: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
@@ -23,7 +25,44 @@ pub(crate) enum Reason {
     PeerDisconnected,
 }
 
+fn job_requested() -> bool {
+    JOB.with(|job| {
+        job.borrow()
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Acquire))
+    })
+}
+
+// Any non-owned cause prevents classification as an acknowledged owned stop.
+// This check also catches peer loss when reason() prioritizes the job flag.
+fn ambient_requested() -> bool {
+    CURRENT.with(|flag| {
+        flag.borrow()
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Acquire))
+    }) || DEADLINE.with(|deadline| {
+        deadline
+            .get()
+            .is_some_and(|time| std::time::Instant::now() >= time)
+    }) || PEER.with(|peer| {
+        peer.get().is_some_and(|fd| {
+            let mut descriptor = libc::pollfd {
+                fd,
+                events: 0,
+                revents: 0,
+            };
+            unsafe {
+                libc::poll(&mut descriptor, 1, 0);
+            }
+            descriptor.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0
+        })
+    })
+}
+
 pub(crate) fn reason() -> Option<Reason> {
+    if ambient_requested() {
+        end_ack::note_unowned_failure();
+    }
     if CURRENT.with(|current| {
         current
             .borrow()

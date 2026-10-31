@@ -1758,7 +1758,11 @@ fn execute_request(
         &mut resources,
         None,
     );
-    if let Some(c) = resources.finish()
+    let (completed, cleanup) = resources.finish_with_report(session);
+    if let Some(control) = &session.control {
+        control.note_resource_cleanup(cleanup);
+    }
+    if let Some(c) = completed
         && !c.teardown.succeeded()
     {
         response = Response::status(

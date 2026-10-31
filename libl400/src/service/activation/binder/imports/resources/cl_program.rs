@@ -92,11 +92,31 @@ impl<S> cl::resource::JobPort for Context<'_, '_, S> {
     fn leave(&mut self) {
         self.inner.leave_local();
     }
+    fn requested_stop(&mut self) -> Option<cl::resource::Stop> {
+        self.inner.graph.owner.fresh().ok()?;
+        let stop = crate::cancellation::end_ack::requested(self.inner.graph.owner)?;
+        #[cfg(test)]
+        crate::execution_witness::cancellation_observed(
+            crate::cancellation::Reason::ExplicitCancellation,
+        );
+        Some(stop)
+    }
     fn reject(&mut self) {
         self.inner.budget.rejected = true;
     }
 }
 impl<S> Context<'_, '_, S> {
+    // This adapter passed the actual Context to the engine; the generic JobPort
+    // helper cannot mint an acknowledgement on behalf of a substituted port.
+    fn note_cl_exit<H>(&self, result: &cl::resource::Outcome<Error, H>) {
+        // A nested local return alone does not witness the outer engine exit.
+        if self.inner.local_frames != 0 {
+            return;
+        }
+        if let Err(cl::ExecuteError::Host(cl::resource::Error::Stopped(stop))) = result {
+            crate::cancellation::end_ack::actual_engine_left(self.inner.graph.owner, stop);
+        }
+    }
     /// Candidate adapter for future interactive literal CALL, reviewed producer only.
     /// The normal wire dispatcher does not call it. Constants use a private frame
     /// minted by this actual Context; no client variable storage or copyout exists.
@@ -183,14 +203,16 @@ impl<S> Context<'_, '_, S> {
                 sql_allowed,
                 output: String::new(),
             };
-            cl::resource::execute_checked(
+            let execution = cl::resource::execute_checked(
                 self,
                 &mut host,
                 frame,
                 &template,
                 arguments,
                 Authenticated::check_call,
-            )?;
+            );
+            self.note_cl_exit(&execution);
+            execution?;
             // Final program authority is checked even for RETURN/no-effect bodies.
             host.authority
                 .check(&host.selected, "CALL")
@@ -218,7 +240,9 @@ impl<S> Context<'_, '_, S> {
         program: &cl::Template,
         arguments: &[cl::Argument],
     ) -> cl::resource::Outcome<Error, H::Error> {
-        cl::resource::execute(self, host, frame, program, arguments)
+        let result = cl::resource::execute(self, host, frame, program, arguments);
+        self.note_cl_exit(&result);
+        result
     }
 }
 

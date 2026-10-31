@@ -1,6 +1,7 @@
 //! Borrow an existing Resource invocation port and an already authorized Host.
 //! This API neither selects a program nor enables a wire/service CALL route.
 use super::{Argument, CallerFrame, DynamicHost, ExecuteError, Fault, Scope, Step, Template};
+pub use crate::cancellation::end_ack::Stop;
 use crate::compiler::cl_plan::Host;
 
 /// Only a trusted host can associate its existing invocation, identity and quota.
@@ -11,12 +12,18 @@ pub trait JobPort {
     fn enter(&mut self) -> Result<(), Self::Error>;
     fn leave(&mut self);
     fn reject(&mut self);
+    /// Opaque request provenance from the actual retained Context only.
+    /// Returning this value cannot publish an engine-exit acknowledgement.
+    fn requested_stop(&mut self) -> Option<Stop> {
+        None
+    }
 }
 #[derive(Debug)]
 pub enum Error<R, H> {
     Resource(R),
     Effect(H),
     IdentityChanged,
+    Stopped(Stop),
 }
 pub type Outcome<R, H> = Result<(), ExecuteError<Error<R, H>>>;
 struct Caller<'a, P, H: Host> {
@@ -27,6 +34,9 @@ struct Caller<'a, P, H: Host> {
 }
 impl<P: JobPort, H: Host> Caller<'_, P, H> {
     fn check(&mut self) -> Result<(), Error<P::Error, H::Error>> {
+        if let Some(stop) = self.port.requested_stop() {
+            return Err(Error::Stopped(stop));
+        }
         let actual = self.port.identity().map_err(Error::Resource)?;
         if !self.scope.same(&actual) {
             return Err(Error::IdentityChanged);

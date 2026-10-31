@@ -6,10 +6,11 @@ use std::io;
 pub(super) struct Activity {
     in_flight: u32,
     failed: bool,
+    requested_stop: bool,
 }
 impl Activity {
     pub(super) fn enter(&mut self, held: bool) -> io::Result<()> {
-        if self.failed {
+        if self.failed || self.requested_stop {
             return Err(io::Error::other("Service RPC ownership uncertain"));
         }
         if held {
@@ -44,6 +45,15 @@ impl Activity {
             ))
         }
     }
+    /// Recognition is deliberately not terminal success or an idle/held state.
+    /// An earlier unknown failure is sticky and cannot be healed by a late ack.
+    pub(super) fn mark_requested_stop(&mut self) -> io::Result<()> {
+        if self.failed {
+            return Err(io::Error::other("Earlier service ownership failure"));
+        }
+        self.requested_stop = true;
+        Ok(())
+    }
     pub(super) fn mark_uncertain(&mut self) {
         self.failed = true;
     }
@@ -52,13 +62,35 @@ impl Activity {
         self.in_flight
     }
     pub(super) fn idle(&self) -> bool {
-        self.in_flight == 0 && !self.failed
+        self.in_flight == 0 && !self.failed && !self.requested_stop
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn recognized_stop_releases_count_without_certifying_cleanup_or_hold() {
+        let mut activity = Activity::default();
+        activity.enter(false).unwrap();
+        activity.mark_requested_stop().unwrap();
+        activity.leave().unwrap();
+        assert_eq!(activity.remaining(), 0);
+        assert!(!activity.idle());
+        assert!(activity.enter(false).is_err());
+        assert!(activity.require_idle_for_hold().is_err());
+    }
+    #[test]
+    fn late_stop_cannot_heal_a_transport_failure() {
+        let mut activity = Activity::default();
+        activity.enter(false).unwrap();
+        activity.mark_uncertain();
+        assert!(activity.mark_requested_stop().is_err());
+        activity.leave().unwrap();
+        assert!(activity.failed);
+        assert!(!activity.requested_stop);
+        assert!(!activity.idle());
+    }
     #[test]
     fn nested_service_work_prevents_hold_until_the_last_exit() {
         let mut activity = Activity::default();

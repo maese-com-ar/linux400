@@ -89,6 +89,7 @@ pub(super) struct Control {
     launched: AtomicBool,
     log_failed: AtomicBool,
     cancellation: Arc<AtomicBool>,
+    stop_signal: Arc<crate::cancellation::end_ack::Signal>,
     #[cfg(test)]
     witness: Option<Arc<crate::execution_witness::Trace>>,
 }
@@ -99,14 +100,39 @@ pub(super) struct Processes {
     outcome: Option<JobResult>,
     held: bool,
     service_activity: service_activity::Activity,
+    _recognized_stop: Option<crate::cancellation::end_ack::RecognizedStop>,
+    _resource_cleanup: Option<super::own_services::ResourceCleanup>,
 }
 /// Metadata-only lease: no Control/catalog lock is retained across service work.
 /// No callback, signal or scheduler settlement runs from Drop.
 pub(super) struct ServiceWork {
     control: Arc<Control>,
     returned_normally: bool,
+    requested_stop: Option<crate::cancellation::end_ack::RecognizedStop>,
 }
 impl ServiceWork {
+    pub(super) fn has_requested_stop(&self) -> bool {
+        self.requested_stop.is_some()
+    }
+    pub(super) fn bind_stop(
+        &self,
+        session: &Session,
+    ) -> io::Result<crate::cancellation::end_ack::RpcScope> {
+        let owner = session.resource_owner().map_err(invalid)?;
+        Ok(self.control.stop_signal.bind(owner))
+    }
+    pub(super) fn finish_requested_stop(
+        &mut self,
+        exit: crate::cancellation::end_ack::EngineExit,
+    ) -> io::Result<()> {
+        self.requested_stop = Some(
+            self.control
+                .stop_signal
+                .accept(exit)
+                .ok_or_else(|| invalid("Owned stop acknowledgement changed"))?,
+        );
+        Ok(())
+    }
     /// Local handler and whole frame write returned normally. This is not a
     /// claim that the peer consumed the frame or acknowledged application work.
     pub(super) fn finish_local(&mut self) {
@@ -128,7 +154,17 @@ impl Drop for ServiceWork {
                         u64::from(state.service_activity.remaining()),
                     );
                 }
-                if !self.returned_normally {
+                let recognized = if let Some(stop) = self.requested_stop.take() {
+                    if state.service_activity.mark_requested_stop().is_ok() {
+                        state._recognized_stop = Some(stop);
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
+                if !self.returned_normally && !recognized {
                     #[cfg(test)]
                     crate::execution_witness::current(
                         crate::execution_witness::Kind::RpcUncertain,
@@ -159,6 +195,7 @@ impl Control {
             launched: AtomicBool::new(false),
             log_failed: AtomicBool::new(false),
             cancellation: Arc::new(AtomicBool::new(false)),
+            stop_signal: crate::cancellation::end_ack::Signal::new(),
             #[cfg(test)]
             witness: None,
         })
@@ -204,7 +241,13 @@ impl Control {
         Ok(ServiceWork {
             control: self.clone(),
             returned_normally: false,
+            requested_stop: None,
         })
+    }
+    pub(super) fn note_resource_cleanup(&self, report: super::own_services::ResourceCleanup) {
+        if let Ok(mut state) = self.state.lock() {
+            state._resource_cleanup = Some(report);
+        }
     }
     pub(super) fn current_binding(
         &self,
@@ -357,6 +400,11 @@ impl Control {
         }
         // Persist intent first. A failed signal leaves ENDING, never a false Ended.
         locked(&self.store)?.mark_ending(self.number)?;
+        self.stop_signal.issue_after_durable_intent(if immediate {
+            crate::cancellation::end_ack::Mode::Immediate
+        } else {
+            crate::cancellation::end_ack::Mode::Controlled
+        });
         #[cfg(test)]
         self.witness(
             if immediate {

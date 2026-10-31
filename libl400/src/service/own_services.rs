@@ -187,7 +187,46 @@ pub(super) struct Job {
     sql_scope: Option<u64>,
     sql_aliases: std::collections::BTreeMap<String, l400_sql_session::Cursor>,
 }
+/// Observation at the actual Resource boundary, not an Ended capability.
+/// Session/QTEMP teardown and SQL settlement remain explicitly uncertified.
+/// Stored diagnostically only; the worker's conservative settlement is unchanged.
+#[derive(Debug)]
+pub(super) struct ResourceCleanup {
+    _had_active_resource: bool,
+    _resource_teardown_succeeded: bool,
+    _retained_cleanup: bool,
+    _sql_settlement_pending: bool,
+    _display_poisoned: bool,
+    _session_close_pending: bool,
+    _qtemp_close_pending: bool,
+}
 impl Job {
+    /// Exactly the existing explicit finish path, once, with observations only.
+    /// Never creates a transaction, invokes SQL, or certifies Session/QTEMP close.
+    pub(super) fn finish_with_report(
+        &mut self,
+        session: &Session,
+    ) -> (Option<Completed<()>>, ResourceCleanup) {
+        let had_active = self.active.is_some() || self.embedding.is_some();
+        let sql_pending = self.sql.is_some()
+            || self.sql_scope.is_some()
+            || !self.sql_aliases.is_empty()
+            || session.database.is_some();
+        let display_poisoned = self.display_poisoned();
+        let completed = self.finish();
+        let report = ResourceCleanup {
+            _had_active_resource: had_active,
+            _resource_teardown_succeeded: had_active
+                && completed.as_ref().is_none_or(|c| c.teardown.succeeded()),
+            _retained_cleanup: completed.as_ref().is_some_and(|c| c.retained.is_some()),
+            _sql_settlement_pending: sql_pending,
+            _display_poisoned: display_poisoned,
+            _session_close_pending: true,
+            _qtemp_close_pending: true,
+        };
+        (completed, report)
+    }
+
     /// Metadata-only constructor for the already authenticated connection loop.
     pub(super) fn for_channel() -> Self {
         Self {

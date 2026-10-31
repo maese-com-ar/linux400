@@ -409,6 +409,10 @@ pub(super) fn broker_request(
         .clone()
         .map(|control| control.enter_service_work(session))
         .transpose()?;
+    let stop_scope = service_work
+        .as_ref()
+        .map(|work| work.bind_stop(session))
+        .transpose()?;
     let monitor = broker.try_clone()?;
     let result = crate::cancellation::peer(monitor, || -> io::Result<()> {
         let mut response = if request.command == "L400RETURNCPF" {
@@ -424,6 +428,20 @@ pub(super) fn broker_request(
         } else {
             execute_request_with_resources(session, request, lock, guard, resources, None)
         };
+        // Only a receipt from the actual Context after leaving its local frame
+        // can classify this abort. No CPF/error text or socket EOF is an ack.
+        if let Some(exit) = stop_scope
+            .as_ref()
+            .and_then(|scope| scope.take_engine_exit())
+        {
+            if let Some(work) = service_work.as_mut() {
+                work.finish_requested_stop(exit)?;
+            }
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "Owned CL stop recognized; cleanup and child collection remain pending",
+            ));
+        }
         let deadline = resources.take_cl_delivery_deadline();
         resources.verify_cl_delivery(session, lock, guard, &mut response);
         if crate::cancellation::requested() {
@@ -449,6 +467,13 @@ pub(super) fn broker_request(
         }
         written.and(restored)
     });
+    if result.is_err()
+        && service_work
+            .as_ref()
+            .is_none_or(|work| !work.has_requested_stop())
+    {
+        crate::cancellation::end_ack::note_unowned_failure();
+    }
     if result.is_ok()
         && let Some(work) = service_work.as_mut()
     {
