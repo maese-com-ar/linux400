@@ -91,6 +91,7 @@ pub(super) struct Control {
     cancellation: Arc<AtomicBool>,
     stop_signal: Arc<crate::cancellation::end_ack::Signal>,
     controlled_grace: Mutex<Option<crate::scheduler::ending::Grace>>,
+    controlled_requested: AtomicBool,
     #[cfg(test)]
     witness: Option<Arc<crate::execution_witness::Trace>>,
 }
@@ -98,6 +99,7 @@ pub(super) struct Control {
 pub(super) struct Processes {
     pub(super) groups: BTreeMap<u32, ProcessIdentity>,
     primary: Option<u32>,
+    primary_identity: Option<ProcessIdentity>,
     outcome: Option<JobResult>,
     held: bool,
     service_activity: service_activity::Activity,
@@ -112,7 +114,30 @@ pub(super) struct ServiceWork {
     returned_normally: bool,
     requested_stop: Option<crate::cancellation::end_ack::RecognizedStop>,
 }
+pub(super) struct Delivery {
+    control: Arc<Control>,
+}
+impl Drop for Delivery {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.control.state.lock() {
+            if state.service_activity.end_delivery().is_err() {
+                state.service_activity.mark_uncertain();
+            }
+        }
+    }
+}
 impl ServiceWork {
+    pub(super) fn begin_delivery(&self, session: &Session) -> io::Result<Delivery> {
+        let mut processes = locked(&self.control.state)?;
+        if self.control.cancellation.load(Ordering::Acquire) {
+            return Err(invalid("Delivery cancelled"));
+        }
+        self.control.current_binding(session)?;
+        processes.service_activity.begin_delivery()?;
+        Ok(Delivery {
+            control: self.control.clone(),
+        })
+    }
     pub(super) fn controlled_stop(&self) -> bool {
         self.requested_stop
             .as_ref()
@@ -204,6 +229,7 @@ impl Control {
             cancellation: Arc::new(AtomicBool::new(false)),
             stop_signal: crate::cancellation::end_ack::Signal::new(),
             controlled_grace: Mutex::new(None),
+            controlled_requested: AtomicBool::new(false),
             #[cfg(test)]
             witness: None,
         })
@@ -257,6 +283,7 @@ impl Control {
         delay: crate::scheduler::ending::Delay,
     ) -> io::Result<()> {
         let processes = locked(&self.state)?;
+        processes.service_activity.require_no_delivery()?;
         if processes.held
             || processes.groups.is_empty()
             || self.cancellation.load(Ordering::Acquire)
@@ -280,7 +307,12 @@ impl Control {
                 "Actual controlled worker/Session association differs",
             ));
         }
-        let grace = match store.begin_controlled_end(self.number, &binding.session, delay) {
+        let prepared = store.prepare_controlled_end(self.number, &binding.session, delay)?;
+        let mut grace_slot = locked(&self.controlled_grace)?;
+        // All fallible latch locks are acquired before committing the intent.
+        // Metadata-only Drop protection must precede a possibly uncertain write.
+        self.controlled_requested.store(true, Ordering::Release);
+        let grace = match store.commit_controlled_end(prepared) {
             Ok(grace) => grace,
             Err(error) => {
                 // Persistence may be uncertain: stop further work without fabricating
@@ -289,7 +321,7 @@ impl Control {
                 return Err(error);
             }
         };
-        *locked(&self.controlled_grace)? = Some(grace);
+        *grace_slot = Some(grace);
         self.stop_signal
             .issue_after_durable_intent(crate::cancellation::end_ack::Mode::Controlled);
         #[cfg(test)]
@@ -298,6 +330,9 @@ impl Control {
         #[cfg(test)]
         self.witness(crate::execution_witness::Kind::CancelFlagSet, 0);
         Ok(())
+    }
+    pub(super) fn preserve_session_on_drop(&self) -> bool {
+        self.controlled_requested.load(Ordering::Acquire)
     }
     pub(super) fn begin_controlled_wait(&self) -> io::Result<()> {
         let mut processes = locked(&self.state)?;
@@ -350,6 +385,15 @@ impl Control {
         resources: &mut super::own_services::Job,
         catalog: &RwLock<()>,
     ) -> io::Result<()> {
+        // Freeze before persistence, callbacks or any possible unwind.
+        session.end_cleanup_claimed = true;
+        if let Some(messages) = &session.messages
+            && messages.has_session_writers(&session.job_id)?
+        {
+            return Err(invalid(
+                "Writer work remains; controlled Resource cleanup is not admitted or joined",
+            ));
+        }
         let binding = locked(&self.store)?
             .session_binding(self.number)?
             .ok_or_else(|| invalid("Ending Session binding absent"))?
@@ -357,9 +401,14 @@ impl Control {
         if binding.session.as_str() != session.job_id {
             return Err(invalid("Ending Session differs"));
         }
+        let expected_primary = locked(&self.store)?.snapshot()?.jobs[&self.number]
+            .process
+            .clone();
         {
             let processes = locked(&self.state)?;
-            if !processes.controlled_handoff
+            if processes.primary_identity.as_ref() != expected_primary.as_ref()
+                || expected_primary.is_none()
+                || !processes.controlled_handoff
                 || !processes
                     ._recognized_stop
                     .as_ref()
@@ -391,11 +440,11 @@ impl Control {
             &binding.session,
             crate::scheduler::ending::Stage::ChildReaped,
         )?;
-        let _closed_session = session.close_requested_no_sql(closed, &claim, catalog)?;
+        let _retained_session = session.retain_requested_no_sql(closed, &claim, catalog)?;
         locked(&self.store)?.record_end_progress(
             self.number,
             &binding.session,
-            crate::scheduler::ending::Stage::SessionClosed,
+            crate::scheduler::ending::Stage::SessionRetained,
         )?;
         Ok(())
     }
@@ -416,6 +465,8 @@ impl Control {
             || record.session() != claim.session()
             || record.stage() != crate::scheduler::ending::Stage::CleanupClaimed
             || processes.primary != Some(claim.process().pid)
+            || processes.primary_identity.as_ref() != Some(claim.process())
+            || store.snapshot()?.jobs[&self.number].process.as_ref() != Some(claim.process())
             || processes._recognized_stop.is_none()
             || !processes.service_activity.quiescent_for_cleanup()
             || !self.cancellation.load(Ordering::Acquire)
@@ -435,6 +486,7 @@ impl Control {
         if claim.number() != self.number
             || claim.session().as_str() != session.job_id
             || processes.primary != Some(claim.process().pid)
+            || processes.primary_identity.as_ref() != Some(claim.process())
             || !processes.groups.is_empty()
             || processes.outcome.is_none()
             || processes._recognized_stop.is_none()
@@ -509,6 +561,7 @@ impl Control {
         if processes.primary.is_none() {
             locked(&self.store)?.mark_started(self.number, identity.clone())?;
             processes.primary = Some(pid);
+            processes.primary_identity = Some(identity.clone());
         }
         processes.groups.insert(pid, identity);
         if processes.held {
@@ -517,8 +570,11 @@ impl Control {
         Ok(())
     }
     pub(super) fn exited(processes: &mut Processes, pid: u32, status: ExitStatus) {
-        processes.groups.remove(&pid);
-        if processes.primary == Some(pid) {
+        let exited_identity = processes.groups.remove(&pid);
+        if processes.primary == Some(pid)
+            && exited_identity.is_some()
+            && exited_identity.as_ref() == processes.primary_identity.as_ref()
+        {
             processes.outcome = Some(match status.code() {
                 Some(code) => JobResult::Exit(code),
                 None => JobResult::Signal(status.signal().unwrap_or(libc::SIGKILL)),
@@ -1739,6 +1795,17 @@ impl Manager {
                     if option == "*CNTRLD"
                         && let Some(delay) = self.controlled_cleanup_candidate
                     {
+                        if let Some(messages) = &session.messages {
+                            let binding = locked(&self.store)?
+                                .session_binding(number)?
+                                .ok_or_else(|| invalid("Target worker binding absent"))?
+                                .clone();
+                            if messages.has_session_writers(binding.session.as_str())? {
+                                return Err(invalid(
+                                    "Active or joining writers are outside controlled cleanup candidate; no intent accepted",
+                                ));
+                            }
+                        }
                         control.begin_controlled_cleanup(delay)?;
                     } else {
                         control.end(option == "*IMMED")?;
@@ -4734,5 +4801,32 @@ int main(int argc, char **argv) {
             fs::read(root.path().join(".scheduler/state.json")).unwrap(),
             before
         );
+    }
+}
+
+#[cfg(test)]
+mod controlled_cleanup_review_tests {
+    use super::*;
+    #[test]
+    fn preservation_latch_skips_session_drop_effects_before_claim_or_on_unwind() {
+        let (_root, mut session) = crate::service::catalog_contention_tests::fixture();
+        let store = Scheduler::open(&session.context.root.join(".scheduler")).unwrap();
+        // Metadata-latch unit only: no native identity, running attempt, signal
+        // or authority claim is manufactured by this unlaunched Control.
+        let control = Control::new(Arc::new(Mutex::new(store)), 1);
+        control.controlled_requested.store(true, Ordering::Release);
+        session.control = Some(control);
+        let directory = session.directory.clone();
+        let sentinel = directory.join("keep-after-unwind");
+        fs::write(&sentinel, b"unique-fixture-state").unwrap();
+        assert!(
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+                let _owned = session;
+                panic!("synthetic unwind before cleanup coordinator");
+            }))
+            .is_err()
+        );
+        assert_eq!(fs::read(sentinel).unwrap(), b"unique-fixture-state");
+        assert!(directory.exists());
     }
 }

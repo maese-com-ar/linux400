@@ -5,6 +5,7 @@ use std::io;
 #[derive(Default)]
 pub(super) struct Activity {
     in_flight: u32,
+    deliveries: u32,
     failed: bool,
     requested_stop: bool,
 }
@@ -23,6 +24,36 @@ impl Activity {
             .checked_add(1)
             .ok_or_else(|| io::Error::other("Service RPC nesting exhausted"))?;
         Ok(())
+    }
+    pub(super) fn begin_delivery(&mut self) -> io::Result<()> {
+        if self.failed || self.requested_stop || self.in_flight == 0 {
+            return Err(io::Error::other(
+                "No active usable service loan for delivery",
+            ));
+        }
+        self.deliveries = self
+            .deliveries
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("Delivery ownership exhausted"))?;
+        Ok(())
+    }
+    pub(super) fn end_delivery(&mut self) -> io::Result<()> {
+        if let Some(left) = self.deliveries.checked_sub(1) {
+            self.deliveries = left;
+            Ok(())
+        } else {
+            self.failed = true;
+            Err(io::Error::other("Delivery ownership unbalanced"))
+        }
+    }
+    pub(super) fn require_no_delivery(&self) -> io::Result<()> {
+        if self.deliveries == 0 && !self.failed {
+            Ok(())
+        } else {
+            Err(io::Error::other(
+                "Delivery already reserved; controlled intent not accepted, inspect job",
+            ))
+        }
     }
     pub(super) fn leave(&mut self) -> io::Result<()> {
         match self.in_flight.checked_sub(1) {
@@ -55,7 +86,7 @@ impl Activity {
         Ok(())
     }
     pub(super) fn quiescent_for_cleanup(&self) -> bool {
-        self.in_flight == 0 && !self.failed && self.requested_stop
+        self.in_flight == 0 && self.deliveries == 0 && !self.failed && self.requested_stop
     }
     pub(super) fn mark_uncertain(&mut self) {
         self.failed = true;
@@ -65,7 +96,7 @@ impl Activity {
         self.in_flight
     }
     pub(super) fn idle(&self) -> bool {
-        self.in_flight == 0 && !self.failed && !self.requested_stop
+        self.in_flight == 0 && self.deliveries == 0 && !self.failed && !self.requested_stop
     }
 }
 
@@ -262,5 +293,25 @@ mod tests {
                     && r.session.as_ref().unwrap().job_id == binding.session.as_str())
             );
         }
+    }
+    #[test]
+    fn delivery_reservation_rejects_controlled_intent_without_holding_io_lock() {
+        let mut activity = Activity::default();
+        assert!(activity.begin_delivery().is_err());
+        activity.enter(false).unwrap();
+        activity.begin_delivery().unwrap();
+        assert!(activity.require_no_delivery().is_err());
+        activity.end_delivery().unwrap();
+        assert!(activity.require_no_delivery().is_ok());
+        activity.leave().unwrap();
+        assert!(activity.idle());
+    }
+    #[test]
+    fn failed_delivery_accounting_cannot_authorize_cleanup_or_another_delivery() {
+        let mut activity = Activity::default();
+        assert!(activity.end_delivery().is_err());
+        assert!(activity.require_no_delivery().is_err());
+        assert!(activity.enter(false).is_err());
+        assert!(!activity.quiescent_for_cleanup());
     }
 }

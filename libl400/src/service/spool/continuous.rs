@@ -148,6 +148,19 @@ impl Manager {
         w.stop.store(true, Ordering::Release);
         Ok(())
     }
+    /// Observation only: never join or invoke a callback while admitting cleanup.
+    /// Unavailable visibility is uncertainty, not proof that no writer exists.
+    pub(in crate::service) fn has_session_workers(&self, session: &str) -> io::Result<bool> {
+        let workers = self
+            .workers
+            .try_lock()
+            .map_err(|_| invalid("Writer ownership unavailable during controlled admission"))?;
+        let joining = self.joining.try_lock().map_err(|_| {
+            invalid("Writer join ownership unavailable during controlled admission")
+        })?;
+        Ok(workers.values().any(|worker| worker.session == session)
+            || joining.values().any(|owner| owner == session))
+    }
     pub(in crate::service) fn stop_workers(&self, session: Option<&str>) -> io::Result<()> {
         let handles = match self.workers.lock() {
             Ok(mut workers) => {

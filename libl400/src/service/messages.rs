@@ -82,6 +82,9 @@ impl Manager {
     pub(super) fn stop_spool_session(&self, session: &str) {
         let _ = self.stop_spool_session_checked(session);
     }
+    pub(super) fn has_session_writers(&self, session: &str) -> io::Result<bool> {
+        self.spool.has_session_workers(session)
+    }
     pub(super) fn stop_spool_session_checked(&self, session: &str) -> io::Result<()> {
         self.spool.stop_workers(Some(session))
     }

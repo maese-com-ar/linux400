@@ -66,12 +66,12 @@ pub(crate) fn canonical_name(value: &str) -> io::Result<QualifiedName> {
 }
 
 /// Exact stored representation. Lifecycle writers preserve the original bare
-/// spelling in16;17 preserves the whole qualified name. No implicit case fold.
+/// spelling in16/18;17 preserves the whole qualified name. No implicit case fold.
 pub(crate) fn exact_key(state: &Snapshot, value: &str) -> io::Result<String> {
     let value = QualifiedName::parse(value)?;
     match state.version {
         VERSION => Ok(value.0),
-        super::VERSION => value
+        super::VERSION | super::ending::VERSION => value
             .0
             .strip_prefix("QSYS/")
             .map(str::to_owned)
@@ -79,11 +79,11 @@ pub(crate) fn exact_key(state: &Snapshot, value: &str) -> io::Result<String> {
         _ => Err(invalid("Unsupported registry namespace")),
     }
 }
-/// Historical read/control CL normalization is confined to16.
+/// Historical read/control CL normalization is confined to the installed16/18 namespace.
 pub(crate) fn query_key(state: &Snapshot, value: &str) -> io::Result<String> {
     exact_key(
         state,
-        &if state.version == super::VERSION {
+        &if matches!(state.version, super::VERSION | super::ending::VERSION) {
             value.to_ascii_uppercase()
         } else {
             value.into()
@@ -105,12 +105,12 @@ pub(crate) fn control_key(state: &Snapshot, value: &str) -> io::Result<String> {
 pub(super) fn validate_key(state: &Snapshot, value: &str) -> io::Result<()> {
     match state.version {
         VERSION => QualifiedName::parse(value).map(|_| ()),
-        super::VERSION => name(value),
+        super::VERSION | super::ending::VERSION => name(value),
         _ => Err(invalid("Unsupported registry namespace")),
     }
 }
 
-// Schema16 is exclusively bare/QSYS; schema17 exclusively qualified.
+// Installed16/18 is bare/QSYS; schema17 is exclusively qualified.
 pub(super) fn validate_namespace(state: &Snapshot) -> io::Result<()> {
     let check = |value: &str| validate_key(state, value);
     let binding = |b: &QueueBinding| -> io::Result<()> {
@@ -286,7 +286,7 @@ impl Registry {
                 "Controlled-ending ledger cannot be qualified as another registry",
             ));
         }
-        if matches!(state.version, 16) || state.version == super::VERSION {
+        if state.version == super::VERSION {
             qualify(&mut state);
         }
         state.validate()?;

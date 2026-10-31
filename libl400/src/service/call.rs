@@ -461,6 +461,13 @@ pub(super) fn broker_request(
                 "Private CALL cancelled before result delivery; no replay",
             ));
         }
+        // A reservation serializes candidate intent against the whole bounded
+        // write. No Control lock is held during I/O: a concurrent candidate end
+        // is rejected before persistence if delivery has already started.
+        let _delivery = service_work
+            .as_ref()
+            .map(|work| work.begin_delivery(session))
+            .transpose()?;
         broker.set_nonblocking(false)?;
         let written =
             super::own_services::cl_job::write_candidate_response(broker, &response, deadline);

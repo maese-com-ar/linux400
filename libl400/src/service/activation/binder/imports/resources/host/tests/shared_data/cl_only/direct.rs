@@ -889,12 +889,12 @@ fn run_actual_controlled_cleanup_witness(
     if expect_clean {
         assert_eq!(
             record.recovered_from(),
-            Some(crate::scheduler::ending::Stage::SessionClosed)
+            Some(crate::scheduler::ending::Stage::SessionRetained)
         );
         assert!(record.cleanup_claimed());
         assert!(
-            !directory.exists(),
-            "Actual owned Session/QTEMP namespace must be removed by explicit successful close"
+            directory.exists(),
+            "Verified Resource close is not authority for path-based Session/QTEMP deletion"
         );
     } else {
         assert_eq!(
@@ -938,7 +938,7 @@ fn run_actual_controlled_cleanup_witness(
 
 #[test]
 #[ignore = "Requires a new approved measured no-SQL native controlled-cleanup window"]
-fn actual_controlled_no_sql_cleanup_reaps_then_explicitly_closes_without_ended_promotion() {
+fn actual_controlled_no_sql_cleanup_reaps_and_retains_namespace_without_ended_promotion() {
     run_actual_controlled_cleanup_witness(
         crate::scheduler::ending::Delay::bounded(2, 2).unwrap(),
         true,

@@ -716,9 +716,10 @@ impl crate::service::Session {
     }
 }
 
-/// Explicit Session/QTEMP closure. This is not an Ended receipt and has no
-/// deserialization, client constructor or implicit fallback/retry from Drop.
-pub(in crate::service) struct ClosedSession {
+/// Explicit retention, not namespace deletion or full Session closure. A path
+/// check followed by recursive path removal cannot certify the same directory
+/// under replacement. This receipt grants no Ended or cache-retirement authority.
+pub(in crate::service) struct RetainedSession {
     owner: Owner,
     directory: (u64, u64),
 }
@@ -728,24 +729,26 @@ impl crate::service::Session {
         resources: &mut crate::service::own_services::Job,
         claim: &crate::scheduler::ending::Claim,
     ) -> std::io::Result<crate::service::own_services::ClosedNoSql> {
-        if self.end_cleanup_claimed {
-            return Err(std::io::Error::other("Cleanup already claimed; no replay"));
+        if !self.end_cleanup_claimed || self.resource_cleanup_attempted {
+            return Err(std::io::Error::other(
+                "Cleanup not frozen or already attempted; no replay",
+            ));
         }
-        self.end_cleanup_claimed = true;
+        self.resource_cleanup_attempted = true;
         resources.close_for_requested_end(self, claim)
     }
-    pub(in crate::service) fn close_requested_no_sql(
+    pub(in crate::service) fn retain_requested_no_sql(
         &mut self,
         closed: crate::service::own_services::ClosedNoSql,
         claim: &crate::scheduler::ending::Claim,
         catalog: &std::sync::RwLock<()>,
-    ) -> std::io::Result<ClosedSession> {
+    ) -> std::io::Result<RetainedSession> {
         use std::os::unix::fs::MetadataExt;
         let invalid = |message| std::io::Error::other(message);
         // Claim once before any callback/cache/namespace effect. On any error,
         // Drop preserves the directory instead of silently retrying cleanup.
         if !self.end_cleanup_claimed || self.session_cleanup_attempted {
-            return Err(invalid("Session cleanup absent or already attempted"));
+            return Err(invalid("Session retention absent or already attempted"));
         }
         self.session_cleanup_attempted = true;
         if !self.owns_directory
@@ -782,19 +785,8 @@ impl crate::service::Session {
             .is_some_and(|installed| std::ptr::eq(installed.as_ref(), catalog))
         {
             return Err(invalid(
-                "Exact existing catalog lock required for Session cleanup",
+                "Exact existing catalog lock required for Session retention",
             ));
-        }
-        let _write = catalog
-            .try_write()
-            .map_err(|_| invalid("Catalog busy during explicit cleanup"))?;
-        if crate::service::filesystem::pending(&self.context.root)? {
-            return Err(invalid(
-                "Filesystem recovery pending; Session cleanup not attempted",
-            ));
-        }
-        if let Some(messages) = &self.messages {
-            messages.stop_spool_session_checked(&self.job_id)?;
         }
         let expected = self
             .directory_identity
@@ -813,14 +805,11 @@ impl crate::service::Session {
             Ok(())
         };
         verify()?;
-        crate::storage::close_sled_under(&self.directory).map_err(std::io::Error::other)?;
-        verify()?;
-        std::fs::remove_dir_all(&self.directory)?;
-        if self.directory.try_exists()? {
-            return Err(invalid("Session directory remains after explicit cleanup"));
-        }
+        // No recursive delete, writer join or cache eviction by a mutable
+        // pathname. These require a separately qualified descriptor/tree lifetime
+        // boundary. Preserve all remaining handles/files for reconciliation.
         self.owns_directory = false;
-        Ok(ClosedSession {
+        Ok(RetainedSession {
             owner,
             directory: expected,
         })

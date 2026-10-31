@@ -200,6 +200,11 @@ pub(super) struct ResourceCleanup {
     _session_close_pending: bool,
     _qtemp_close_pending: bool,
 }
+fn capture_cleanup_unwind<T>(close: impl FnOnce() -> T) -> io::Result<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(close))
+        .map_err(|_| invalid("Resource cleanup unwound; effects uncertain, never replayed"))
+}
+
 /// Non-serializable receipt produced only by the exact Resource owner's close.
 pub(in crate::service) struct ClosedNoSql {
     pub(in crate::service) owner: super::activation::Owner,
@@ -240,8 +245,10 @@ impl Job {
             .as_ref()
             .ok_or_else(|| invalid("Resource mark absent"))?
             .clone();
-        let completed = self
-            .finish()
+        // Panic containment is not preemption or a timeout. This Job is frozen
+        // and never resumed/retried, so an unwind is an uncertain effect, not a
+        // recoverable producer error or successful teardown.
+        let completed = capture_cleanup_unwind(|| self.finish())?
             .ok_or_else(|| invalid("Resource close did not produce an observation"))?;
         if !completed.teardown.succeeded() || completed.retained.is_some() {
             return Err(invalid(
@@ -823,4 +830,20 @@ pub(super) fn execute_call(
         )?;
         Ok(result)
     })())
+}
+
+#[cfg(test)]
+mod controlled_cleanup_review_tests {
+    #[test]
+    fn cleanup_unwind_is_uncertain_and_not_retried_by_capture() {
+        let calls = std::cell::Cell::new(0);
+        let result: std::io::Result<()> = super::capture_cleanup_unwind(|| {
+            calls.set(calls.get() + 1);
+            panic!("synthetic disposal unwind");
+        });
+        assert!(result.is_err());
+        assert_eq!(calls.get(), 1);
+        // This proves panic containment only, not callback preemption or a real
+        // Resource lifecycle. Blocking destructors remain an explicit open gate.
+    }
 }

@@ -544,24 +544,29 @@ impl Service {
                 Err(error) => return Err(error),
             }
         }
-        filesystem::recover(&root)?;
         private_directory(&root.join(".jobs"))?;
-        // The root lock proves no previous service can still own these sessions.
-        // Only generated job directory names are eligible for crash cleanup.
-        for entry in fs::read_dir(root.join(".jobs"))? {
-            let entry = entry?;
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            if name.len() == 32 && name.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-                if !entry.file_type()?.is_dir() {
-                    return Err(invalid("Unexpected entry in private job storage"));
+        match fs::symlink_metadata(root.join(".scheduler/state.json")) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                if fs::read_dir(root.join(".jobs"))?
+                    .next()
+                    .transpose()?
+                    .is_some()
+                {
+                    return Err(invalid(
+                        "Missing scheduler metadata beside retained job storage; no automatic reconstruction or deletion",
+                    ));
                 }
-                fs::remove_dir_all(entry.path())?;
             }
+            Err(error) => return Err(error),
+            Ok(_) => {} // Scheduler::open applies full file/owner/schema checks.
         }
+        filesystem::recover(&root)?;
         let batch = batch::Manager::open(&root)?;
         let messages = messages::Manager::open(&root)?;
         let interactive_log = interactive_log::Manager::open(&root)?;
+        // Generated names and a root lock do not prove namespace disposal or
+        // whole job-tree death. Startup inspects but never prunes Session data.
+        inspect_retained_job_storage(&root)?;
         let listener = UnixListener::bind(socket)?;
         fs::set_permissions(socket, fs::Permissions::from_mode(0o660))?;
         let socket_inode = fs::symlink_metadata(socket)?.ino();
@@ -890,6 +895,7 @@ struct Session {
     owns_directory: bool,
     end_cleanup_claimed: bool,
     session_cleanup_attempted: bool,
+    resource_cleanup_attempted: bool,
     directory_identity: Option<(u64, u64)>,
 }
 
@@ -929,6 +935,7 @@ impl Session {
             owns_directory: false,
             end_cleanup_claimed: false,
             session_cleanup_attempted: false,
+            resource_cleanup_attempted: false,
             directory_identity: None,
         })
     }
@@ -1010,6 +1017,7 @@ impl Session {
             owns_directory: true,
             end_cleanup_claimed: false,
             session_cleanup_attempted: false,
+            resource_cleanup_attempted: false,
             directory_identity: None,
         };
         fs::DirBuilder::new()
@@ -1583,9 +1591,32 @@ impl Session {
     }
 }
 
+fn inspect_retained_job_storage(root: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(root.join(".jobs"))? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.len() == 32
+            && name.bytes().all(|byte| byte.is_ascii_hexdigit())
+            && !entry.file_type()?.is_dir()
+        {
+            return Err(invalid(
+                "Unexpected entry in retained private job storage; preserved",
+            ));
+        }
+    }
+    Ok(())
+}
+
 impl Drop for Session {
     fn drop(&mut self) {
-        if !self.owns_directory || self.end_cleanup_claimed {
+        if !self.owns_directory
+            || self.end_cleanup_claimed
+            || self
+                .control
+                .as_ref()
+                .is_some_and(|control| control.preserve_session_on_drop())
+        {
             return;
         }
         if let Some(manager) = &self.messages {
@@ -1807,7 +1838,7 @@ fn execute_request(
                     "CPF9898",
                     match (closed, reconciled) {
                         (Ok(()), Ok(())) => {
-                            "Controlled no-SQL cleanup observed; terminal acceptance remains closed"
+                            "Controlled Resource close and Session retention observed; terminal acceptance remains closed"
                                 .to_string()
                         }
                         (first, second) => format!(
@@ -1848,7 +1879,12 @@ fn execute_request_with_resources(
     resources: &mut own_services::Job,
     channel: Option<&mut dyn crate::display_transport::channel::Duplex>,
 ) -> Response {
-    if session.end_cleanup_claimed {
+    if session.end_cleanup_claimed
+        || session
+            .control
+            .as_ref()
+            .is_some_and(|control| control.preserve_session_on_drop())
+    {
         return Response::status(
             "CPF9898",
             "Controlled cleanup claimed; execution and replay are closed",
@@ -2445,5 +2481,38 @@ mod catalog_contention_tests {
             .as_deref(),
             Some(b"*DTAQ".as_slice())
         );
+    }
+}
+
+#[cfg(test)]
+mod controlled_cleanup_startup_review_tests {
+    use super::*;
+    #[test]
+    fn name_and_root_lock_are_not_authority_to_prune_retained_namespace() {
+        let (_root, session) = super::catalog_contention_tests::fixture();
+        let sentinel = session.directory.join("unique-marker");
+        fs::write(&sentinel, b"retained").unwrap();
+        inspect_retained_job_storage(&session.context.root).unwrap();
+        assert_eq!(fs::read(&sentinel).unwrap(), b"retained");
+    }
+    #[test]
+    fn missing_scheduler_beside_job_storage_fails_before_empty_bootstrap() {
+        let root = tempfile::tempdir().unwrap();
+        private_directory(&root.path().join(".jobs")).unwrap();
+        let directory = root.path().join(".jobs/1234567890abcdef1234567890abcdef");
+        fs::create_dir(&directory).unwrap();
+        let sentinel = directory.join("unique-marker");
+        fs::write(&sentinel, b"retained").unwrap();
+        let result = Service::bind(root.path(), &root.path().join("unused.sock"));
+        assert!(result.is_err());
+        assert!(
+            result
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("Missing scheduler metadata")
+        );
+        assert_eq!(fs::read(&sentinel).unwrap(), b"retained");
+        assert!(!root.path().join(".scheduler/state.json").exists());
     }
 }

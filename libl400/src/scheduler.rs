@@ -31,8 +31,9 @@ pub mod routing;
 mod sessions;
 pub use sessions::{SessionBinding, SessionId};
 
-//17 is reserved by the separately gated qualified registry.
-const VERSION: u32 = 18;
+// Ordinary namespaces remain16. Controlled endings explicitly promote to18;
+//17 belongs to the separately gated qualified registry.
+const VERSION: u32 = 16;
 const MAX_STATE_BYTES: u64 = 16 * 1024 * 1024;
 
 fn invalid(message: impl ToString) -> io::Error {
@@ -369,7 +370,9 @@ impl Default for Snapshot {
 
 impl Snapshot {
     fn validate(&self) -> io::Result<()> {
-        if !matches!(self.version, 16 | VERSION | registry::VERSION) || self.next_number == 0 {
+        if !matches!(self.version, VERSION | registry::VERSION | ending::VERSION)
+            || self.next_number == 0
+        {
             return Err(invalid("Unsupported scheduler state version or sequence"));
         }
         registry::validate_namespace(self)?;
@@ -547,7 +550,19 @@ impl Scheduler {
                 let bytes = crate::persistence::read_bounded(file, MAX_STATE_BYTES)?;
                 serde_json::from_slice::<Snapshot>(&bytes).map_err(invalid)?
             }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Snapshot::default(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                // A lock file may exist for a fresh namespace. Other retained
+                // material is history, not permission to reset job numbers and
+                // overwrite logs by inventing an empty scheduler.
+                for entry in fs::read_dir(directory)? {
+                    if entry?.file_name().as_os_str() != std::ffi::OsStr::new(".runtime.lock") {
+                        return Err(invalid(
+                            "Scheduler state missing beside existing history; restore/reconcile, never recreate automatically",
+                        ));
+                    }
+                }
+                Snapshot::default()
+            }
             Err(error) => return Err(error),
         };
         if state.version == registry::VERSION {
@@ -556,8 +571,8 @@ impl Scheduler {
             ));
         }
         let legacy_version = state.version;
-        let migrated = matches!(state.version, 1..=16);
-        if state.version < VERSION && !state.endings.is_empty() {
+        let migrated = matches!(state.version, 1..=15);
+        if state.version != ending::VERSION && !state.endings.is_empty() {
             return Err(invalid(
                 "Legacy scheduler cannot contain controlled-ending records",
             ));
@@ -701,6 +716,7 @@ impl Scheduler {
             sessions,
             poisoned: false,
         };
+        scheduler.validate_end_bindings(&scheduler.state)?;
         if migrated
             || scheduler
                 .state
@@ -812,6 +828,7 @@ impl Scheduler {
         self.healthy()?;
         let (next, bytes, result) =
             registry::decisions::prepare_change(&self.state, operation)?.into_parts();
+        self.validate_end_bindings(&next)?;
         if let Err(error) =
             crate::persistence::atomic_write(&self.directory.join("state.json"), &bytes, 0o600)
         {
