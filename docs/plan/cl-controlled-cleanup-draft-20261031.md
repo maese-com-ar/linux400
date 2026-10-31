@@ -1,10 +1,10 @@
-# Controlled Resource retirement and namespace retention — qualification blocked
+# Controlled Resource retirement and namespace retention — limited boundary qualified
 
 Base qualified code: `30ad2fe32e23f28c75f9a391b88a2e09a305ba2c`. Original offline draft `7d553cad3d96fb5e2b047479e5a3c86608e4ac14` is preserved independently. Candidate08924bb6 was compiled and exercised in a bounded private-profile qualification. It failed the actual controlled-cleanup gate and remains unpublished. Two local corrections bind the test Session before mark_started and simplify an equivalent Delivery Drop condition for strict Clippy. Normal wire remains closed. No existing user namespace or normal daemon was modified. Private qualification outputs were rebuilt in their stable paths.
 
-## Subsequent offline boundary draft
+## Current boundary qualification
 
-An unqualified protocol correction follows in [the boundary draft](cl-controlled-boundary-draft-20261031.md). Its new source has not passed final typecheck or executed tests. The qualification results below remain tied to537b0e4 and earlier candidates, not this new patch.
+The subsequent [boundary correction and qualification](cl-controlled-boundary-draft-20261031.md) passed the validation/effect component tests in the private no-SQL profile, but stable acceptance remains blocked by the publication-contention finding documented there. It passed422 selected Rust tests and224 socket controls, including deterministic interleavings and actual positive/zero native gates. Normal wire, full cleanup/Ended and cooperative pause remain closed. The historical failed qualification below is preserved as history; it is superseded only for the limited boundary gate described in that report.
 
 ## Resulting behavior
 

@@ -187,9 +187,13 @@ pub(crate) struct Admission {
 impl Admission {
     pub(crate) fn published(mut self) -> io::Result<()> {
         let mut phase = self.gate.phase.try_lock().map_err(|_| unavailable())?;
-        if self.gate.failed() || !matches!(*phase, Phase::Publishing(_)) {
+        if !matches!(*phase, Phase::Publishing(_)) {
             return Err(unavailable());
         }
+        // The caller already committed the durable intent. An engine that
+        // expired/unwound meanwhile must not turn that known commit into an
+        // ambiguous request result. Keep failed sticky: probe/matches still
+        // reject all receipts and cleanup; Armed only closes publication.
         *phase = Phase::Armed;
         self.published = true;
         Ok(())
@@ -280,6 +284,17 @@ mod tests {
         let final_phase = gate.enter().unwrap();
         engine.retire();
         drop(final_phase);
+        assert!(admit(&gate, Instant::now() + Duration::from_secs(1)).is_err());
+    }
+    #[test]
+    fn durable_publication_after_expired_engine_is_not_a_cleanup_receipt() {
+        let (gate, engine) = active();
+        let intent = admit(&gate, Instant::now()).unwrap();
+        drop(engine);
+        assert!(gate.failed());
+        intent.published().unwrap();
+        assert!(gate.failed());
+        assert!(gate.probe().is_err());
         assert!(admit(&gate, Instant::now() + Duration::from_secs(1)).is_err());
     }
 }

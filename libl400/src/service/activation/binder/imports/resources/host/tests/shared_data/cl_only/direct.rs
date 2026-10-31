@@ -847,7 +847,40 @@ fn run_actual_controlled_cleanup_witness(
             .unwrap(),
             structured: true,
         };
-        let outcome = manager.command(f.session(0), &request);
+        // Only the typed rejection before preservation/intent may be retried.
+        // Never retry an accepted, generic or uncertain persistence outcome.
+        let admission_deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+        let mut busy = 0;
+        let outcome = loop {
+            let before_state = fs::read(f.root.path().join(".scheduler/state.json")).unwrap();
+            let outcome = manager.command(f.session(0), &request);
+            if outcome.as_ref().err().is_some_and(|error| {
+                error
+                    .get_ref()
+                    .is_some_and(|error| error.is::<crate::cancellation::end_ack::BoundaryBusy>())
+            }) {
+                busy += 1;
+                assert_eq!(
+                    fs::read(f.root.path().join(".scheduler/state.json")).unwrap(),
+                    before_state
+                );
+                assert_eq!(
+                    manager.witness_control_boundary(number).unwrap(),
+                    (false, false, false)
+                );
+                assert_eq!(
+                    manager.witness_job(number).unwrap().state,
+                    crate::scheduler::JobState::Running
+                );
+                assert!(primary.is_current().unwrap());
+                if std::time::Instant::now() < admission_deadline {
+                    std::thread::yield_now();
+                    continue;
+                }
+            }
+            break outcome;
+        };
+        println!("CONTROL_BOUNDARY_BUSY_REJECTIONS={busy}");
         if !immediate && outcome.is_ok() {
             // Unexpected process-only hold must not deadlock fixture cleanup.
             // This private fixture's stop flag is not ENDJOB evidence.

@@ -848,6 +848,21 @@ impl Manager {
             .cloned()
             .ok_or_else(|| invalid("Witness job missing"))
     }
+    #[cfg(test)]
+    pub(super) fn witness_control_boundary(&self, number: u64) -> io::Result<(bool, bool, bool)> {
+        let control = locked(&self.controls)?
+            .get(&number)
+            .cloned()
+            .ok_or_else(|| invalid("Witness control absent"))?;
+        Ok((
+            control.controlled_requested.load(Ordering::Acquire),
+            control.cancellation.load(Ordering::Acquire),
+            locked(&self.store)?
+                .snapshot()?
+                .endings
+                .contains_key(&number),
+        ))
+    }
     pub(super) fn open(root: &Path) -> io::Result<Arc<Self>> {
         let mut store = Scheduler::open(&root.join(".scheduler"))?;
         let bootstrap_subsystem =
