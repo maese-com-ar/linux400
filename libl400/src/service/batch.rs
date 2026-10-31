@@ -334,7 +334,7 @@ impl Control {
         #[cfg(test)]
         self.witness(crate::execution_witness::Kind::EndIntentControlled, 0);
         self.cancellation.store(true, Ordering::Release);
-        admission.published()?;
+        admission.published();
         #[cfg(test)]
         self.witness(crate::execution_witness::Kind::CancelFlagSet, 0);
         Ok(())

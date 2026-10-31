@@ -13,13 +13,13 @@ use std::{
 enum Phase {
     Open,
     Publishing(Instant),
-    Armed,
 }
 pub(super) struct Gate {
     phase: Mutex<Phase>,
     readers: AtomicUsize,
     engines: AtomicUsize,
     failed: AtomicBool,
+    published: AtomicBool,
 }
 fn unavailable() -> io::Error {
     io::Error::other("Controlled-stop boundary unavailable; no acknowledgement")
@@ -31,6 +31,7 @@ impl Gate {
             readers: AtomicUsize::new(0),
             engines: AtomicUsize::new(0),
             failed: AtomicBool::new(false),
+            published: AtomicBool::new(false),
         })
     }
     pub(super) fn failed(&self) -> bool {
@@ -52,11 +53,13 @@ impl Gate {
                     .map_err(|_| unavailable())?;
                 Ok(Some(Boundary(Some(self.clone()))))
             }
-            // Publication includes the real intent and cancellation flag. This
-            // guard cannot construct Stop; the actual Context still checks it.
-            Phase::Armed => Ok(Some(Boundary::untracked())),
             Phase::Publishing(deadline) => {
-                if Instant::now() >= deadline {
+                // Release/acquire publishes the already committed intent and job
+                // flag without a final lock acquisition in the publisher. This
+                // is not a Stop/receipt; failed above remains an independent veto.
+                if self.published.load(Ordering::Acquire) {
+                    Ok(Some(Boundary::untracked()))
+                } else if Instant::now() >= deadline {
                     Err(unavailable())
                 } else {
                     Ok(None)
@@ -185,18 +188,12 @@ pub(crate) struct Admission {
     published: bool,
 }
 impl Admission {
-    pub(crate) fn published(mut self) -> io::Result<()> {
-        let mut phase = self.gate.phase.try_lock().map_err(|_| unavailable())?;
-        if !matches!(*phase, Phase::Publishing(_)) {
-            return Err(unavailable());
-        }
-        // The caller already committed the durable intent. An engine that
-        // expired/unwound meanwhile must not turn that known commit into an
-        // ambiguous request result. Keep failed sticky: probe/matches still
-        // reject all receipts and cleanup; Armed only closes publication.
-        *phase = Phase::Armed;
+    pub(crate) fn published(mut self) {
+        // Only Gate::admit can construct this one-shot guard, and its Publishing
+        // phase is never reset. A known durable commit must not report metadata
+        // contention as uncertainty. The failed bit is deliberately untouched.
+        self.gate.published.store(true, Ordering::Release);
         self.published = true;
-        Ok(())
     }
 }
 impl Drop for Admission {
@@ -245,7 +242,7 @@ mod tests {
         drop(phase);
         let intent = admit(&gate, Instant::now() + Duration::from_secs(1)).unwrap();
         assert!(gate.probe().unwrap().is_none());
-        intent.published().unwrap();
+        intent.published();
         assert!(gate.probe().unwrap().is_some());
         engine.retire();
     }
@@ -255,7 +252,7 @@ mod tests {
         let intent = admit(&gate, Instant::now() + Duration::from_secs(1)).unwrap();
         assert!(gate.probe().unwrap().is_none());
         assert!(admit(&gate, Instant::now() + Duration::from_secs(1)).is_err());
-        intent.published().unwrap();
+        intent.published();
         assert!(gate.probe().unwrap().is_some());
         assert!(admit(&gate, Instant::now() + Duration::from_secs(1)).is_err());
         engine.retire();
@@ -292,9 +289,22 @@ mod tests {
         let intent = admit(&gate, Instant::now()).unwrap();
         drop(engine);
         assert!(gate.failed());
-        intent.published().unwrap();
+        intent.published();
         assert!(gate.failed());
         assert!(gate.probe().is_err());
         assert!(admit(&gate, Instant::now() + Duration::from_secs(1)).is_err());
+    }
+    #[test]
+    fn known_commit_publication_needs_no_worker_metadata_lock() {
+        let (gate, engine) = active();
+        let intent = admit(&gate, Instant::now() + Duration::from_secs(1)).unwrap();
+        let worker_metadata = gate.phase.lock().unwrap();
+        // The former try_lock implementation deterministically failed here.
+        intent.published();
+        assert!(gate.published.load(Ordering::Acquire));
+        assert!(!gate.failed());
+        drop(worker_metadata);
+        assert!(gate.probe().unwrap().is_some());
+        engine.retire();
     }
 }
