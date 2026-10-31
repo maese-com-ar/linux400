@@ -1,6 +1,6 @@
-# Controlled-stop protocol: consolidated static review
+# Controlled-stop protocol: reviewed and qualified private scope
 
-Review base:9e79175c8865643cd20a8ad7871d41f11486b489. This document covers that atomic-publication draft plus the consolidated corrections below. **No candidate metadata check, Clippy, build, doctest or Rust/native/socket test ran during this review.** Formatting/parser and whitespace checks are editing checks only. The earlier422Rust/224socket component result belongs tobb1d28d6, not this candidate. Normal wire, Ended and cooperative pause remain closed.
+Review base:9e79175c8865643cd20a8ad7871d41f11486b489. The consolidated production implementation ac67575db4765fa03946b9241222386d74e5db0e passed the integral private-profile qualification below, together with two test-only corrections: owned-primary diagnostics and a semantic authority-revocation sweep. The earlier422Rust/224socket component result belongs tobb1d28d6 and is not added to these counts. Normal wire, Ended and cooperative pause remain closed.
 
 ## Scope and authoritative state
 
@@ -76,11 +76,11 @@ These classes cover the protocol's modeled ordering boundaries, not every kernel
 4. Cross-thread/opaque-token misuse, stale caches, nested invocations and late metadata poison need the targeted tests; static checks do not establish runtime acceptance.
 5. Private-profile qualification is not standard Cargo/staticlib/release/all-targets/CI/installation or full IBM DELAY/QENDJOBLMT semantics. Busy rejection is not a deferred accepted job request.
 6. A hard execution stop must not assume that killing the Rust test process group reaps native groups created separately. The proposed runner must record fresh-root ownership and actual primary boot/PID/start identity, allow graceful closure, and control only still-matching owned identities. Unknown/escaped groups make closure uncertain and prohibit PASS or data pruning; no process-tree containment is claimed.
-7. The consolidated source has not passed final typecheck, Clippy or executed tests. Prior component counts must not be quoted as acceptance of this revision.
+7. The qualification below covers a private default userspace profile and selected consumers. It does not accept standard Cargo, staticlib/release/all-targets, remote CI, installation or the remaining risk boundaries above.
 
-## One integral validation proposal — not authorized or started
+## Integral validation scope — executed after authorization
 
-Request one600s accumulated window in this same Cloud task, with60s reserved for closure (no new build/test command after480s; stop owned fixture execution by540s). Preserve prior381.022/420 history separately and link it in the new record; do not reset it or spend its remainder as an implicit new tanda. Stop as soon as the whole block passes or a real limit is reached.
+The owner authorized one600s accumulated window in this same Cloud task, with60s reserved for closure (no new build/test command after480s; stop owned fixture execution by540s). Preserve prior381.022/420 history separately and link it in the new record; do not reset it or spend its remainder as an implicit new tanda. Stop as soon as the whole block passes or a real limit is reached.
 
 Keep fresh5.5GiB before every build, max512MiB growth, proactive480MiB and final5GiB floor. Reuse the same verified dependency graph, output paths, C oracle and fixtures. Use a new short persistent fixture root under/workspace (for example linux400-recovery/cl-stop-q600, only if absent), avoiding Unix-socket path overflow and the separate/tmp capacity; do not delete/reuse an existing evidence root. No new full ELF/bundle copies, SDK duplication, pruning, DB, credential, permission/capability/kernel or multiUID changes. Only owned fresh disposable roots/processes; no old runtime on retained roots. Publication remains conditional on complete stable PASS in PR17 draft, with no merge/deploy and normal wire/Ended closed.
 
@@ -93,3 +93,18 @@ Measured existing costs: test metadata13s, strict production Clippy9s, test bina
 5. Fresh actual native body/identity preflight, positive controlled and zero/expiry cases. Keep original accepted-request assertions and typed-Busy no-effect checks; no retry of accepted/generic/uncertain outcomes. Exercise failed/late cleanup policy through the real wrapper and verify durable stages never replay claims on reopen. Unsupported callback preemption remains a declared limit, not a skipped PASS.
 6. Rebuild private rlib/host on stable paths,224 cooperative no-DB socket controls, final source/product/immutable baseline/protected hashes, fixture children reaped/removal and actual capacity/elapsed accounting. No extra source edit after those pins without revalidation.
 7. Only after complete PASS: coherent local commit, independent recovery ref/evidence, remote/PR/branch/workflow review, fast-forward publication to existing PR17 draft and remote SHA/status readback. CI remains separate; no automatic dispatch, metadata changes, merge or deploy.
+
+
+## Qualification result — 2026-10-31
+
+PASS for the declared private controlled-stop scope:438 distinct Rust tests (including three explicitly selected native cases),224 cooperative socket controls, positive public type resolution and four real-rlib compile-fail Send/Sync examples. Strict production Clippy and formatting of affected Rust sources passed. Rust1.99.1, default feature, opt0/debug0/embed-bitcode=no, existing verified dependencies; direct rustc rlib/test/fixture outputs. This is not standard Cargo/staticlib/release/all-targets or remote CI.
+
+The first dynamic-compiler selection failed one test because it revoked authority after an assumed fixed number of checks. The mutation lease correctly adds a validation. Its replacement sweeps revocation thresholds and requires immediate rejection, preservation of a completed first alias write when a later validation fails, and a fully successful case. The original failed log is retained. All affected selections passed on the final source manifest; no production check was removed. A harness-only format-list type error occurred before launching rustfmt and was corrected; it is not a passed format run.
+
+Deterministic tests cover validator/effect-first and admission-first ordering, publication under the metadata mutex, original deadline visibility/zero grace, failure/poison/escalation and invocation provenance, alias quotas/authority, grace around cleanup, and actual rename followed by injected persistence failure without replay. Context tests exercise actual owned stops and caught/unwinding producers. Scheduler migration/recovery, delivery/activity, Host/lifecycle, wire, budget and startup/preservation regressions passed. Physical powerloss and arbitrary callback preemption remain outside this result.
+
+The native controlled case observed actual engine entry, accepted intent, owned typed exit, loan release and primary reaping, retaining the namespace at SessionRetained/Interrupted. Zero delay retained uncertain recovery without repeating cleanup. The preflight and both native cases passed once on the same final source; both race orders were established by deterministic tests, not by repeated timing attempts. Fresh boot/PID/start identities were captured, and all three primary identities were absent at closure. Socket fixture processes exited0/0/0 and its root was removed. Private regression roots were retained as evidence; no pruning was needed.
+
+The new window consumed114.663/600 accumulated execution seconds, including final verification, with225.477MiB sampled peak growth against512MiB. Each build started with at least5.5GiB; final closure measured5,905,518,592 free bytes. The previous381.022/420s accounting stayed byte-identical.704 protected hash entries (702 unique paths),24 dependency artifacts and generated inputs were reverified. Immutable normal daemon hash remained bdfadc4acaa1776695cf381ce525b6be570c5bc080293e83e18eff2f3f6c8872. No DB, credential, permission or multiUID action, normal-wire activation, merge or deployment occurred.
+
+The next acceptance work is controlled final resource/namespace retirement sufficient for Ended, under the same retained identity and at-most-once obligations. General callback containment, SQL settlement, descriptor/tree lifetime and cooperative HLDJOB pause are still open. No existing retained root may be opened by the older schema16 runtime.

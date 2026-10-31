@@ -52,8 +52,12 @@ impl Host for Authority {
 #[test]
 fn selected_authority_is_checked_before_alias_writes_and_prior_writes_survive_revocation() {
     let template = Template::parse("PGM PARM(&A &B)\nDCL VAR(&A) TYPE(*INT)\nDCL VAR(&B) TYPE(*INT)\nCHGVAR VAR(&A) VALUE(1)\nCHGVAR VAR(&B) VALUE(2)\nSNDPGMMSG MSG('after')\nENDPGM").unwrap();
-    // Entry, two declarations, first statement and its value: five checkpoints.
-    for (remaining, expected) in [(0, 7), (5, 1)] {
+    // Sweep the authority boundary instead of assuming a fixed checkpoint count.
+    // New write barriers may add checks, but a revocation after the first alias
+    // write must preserve that write and stop before the second/message.
+    let mut observed_partial_write = false;
+    let mut observed_success = false;
+    for remaining in 0..32 {
         let mut port = Port {
             scope: Scope::new(),
             depth: 0,
@@ -74,15 +78,37 @@ fn selected_authority_is_checked_before_alias_writes_and_prior_writes_survive_re
             &arguments("&X &X").unwrap(),
             Authority::check,
         );
-        assert!(matches!(
-            result,
-            Err(ExecuteError::Host(resource::Error::Effect("revoked")))
-        ));
-        assert_eq!(frame.value("&X").unwrap(), expected);
-        assert_eq!(host.effects, 0);
+        let value = frame.value("&X").unwrap();
+        if remaining == 0 {
+            assert!(matches!(
+                result,
+                Err(ExecuteError::Host(resource::Error::Effect("revoked")))
+            ));
+            assert_eq!(value, 7);
+            assert_eq!(host.effects, 0);
+        } else if value == 1 {
+            observed_partial_write = true;
+            assert!(matches!(
+                result,
+                Err(ExecuteError::Host(resource::Error::Effect("revoked")))
+            ));
+            assert_eq!(host.effects, 0);
+        } else if result.is_ok() {
+            observed_success = true;
+            assert_eq!(value, 2);
+            assert_eq!(host.effects, 1);
+        } else {
+            assert!(matches!(
+                result,
+                Err(ExecuteError::Host(resource::Error::Effect("revoked")))
+            ));
+            assert!(matches!(value, 7 | 2));
+        }
         assert_eq!(port.depth, 0);
-        assert!(port.rejected);
+        assert_eq!(port.rejected, result.is_err());
     }
+    assert!(observed_partial_write);
+    assert!(observed_success);
 }
 
 #[test]

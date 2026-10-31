@@ -625,6 +625,10 @@ fn run_actual_control_witness(action: Option<bool>) {
         primary.is_current().unwrap(),
         "Fixture primary must still match its authentic kernel identity"
     );
+    eprintln!(
+        "OWNED_PRIMARY_JSON={}",
+        serde_json::json!({"root": f.root.path(), "identity": &primary})
+    );
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
     let before = loop {
         match trace.snapshot() {
@@ -808,6 +812,10 @@ fn run_actual_controlled_cleanup_witness(
     assert!(
         primary.is_current().unwrap(),
         "Fixture primary must still match its authentic kernel identity"
+    );
+    eprintln!(
+        "OWNED_PRIMARY_JSON={}",
+        serde_json::json!({"root": f.root.path(), "identity": &primary})
     );
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
     let before = loop {

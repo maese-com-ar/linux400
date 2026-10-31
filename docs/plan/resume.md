@@ -1,3 +1,9 @@
+## 2026-10-31 — controlled-stop integral private qualification
+
+Production candidate ac67575d passed438 distinct selected Rust tests,224 cooperative no-DB socket controls, positive type resolution and four Send/Sync compile-fail checks. Strict production Clippy and affected-source formatting passed. The native preflight, controlled cleanup and zero-delay cases passed with actual owned-primary closure. The state remains SessionRetained/Interrupted; normal wire, Ended and full cooperative pause stay closed.
+
+The first revocation test failed due to a fixed checkpoint count; a semantic threshold sweep now covers immediate/partial/successful writes without removing validation. Test-only primary diagnostics capture cleanup identity. Execution114.663/600s, sampled peak225.477MiB/512MiB, final5,905,518,592B free; previous381.022/420 accounting unchanged. Protected704 hashes and baseline preserved, no pruning/DB/credentials/permissions/multiUID. Private Rust1.99.1 default opt0/debug0 rlib/test/fixture profile only; standard Cargo/staticlib/release/all-targets/CI unqualified. See [protocol review and qualification](../architecture/cl-controlled-stop-review-20261031.md) for boundaries and next acceptance work.
+
 ## 2026-10-31 — typed owned-stop provenance, limited private qualification
 
 The actual Resource Context now distinguishes its typed stop receipt from an
