@@ -127,6 +127,12 @@ pub(crate) struct RpcScope {
 }
 impl RpcScope {
     pub(crate) fn take_engine_exit(&self) -> Option<EngineExit> {
+        #[cfg(test)]
+        crate::execution_witness::current(
+            crate::execution_witness::Kind::BrokerStopState,
+            u64::from(self.state.invalid.load(Ordering::Acquire))
+                | (u64::from(self.state.exit.get().is_some()) << 1),
+        );
         if self.state.invalid.load(Ordering::Acquire) || super::ambient_requested() {
             return None;
         }

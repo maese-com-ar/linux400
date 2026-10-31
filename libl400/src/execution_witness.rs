@@ -38,6 +38,8 @@ pub(crate) enum Kind {
     HoldRejected,
     ProcessHeldAcknowledged,
     ProcessReleaseAcknowledged,
+    EngineExitClass,
+    BrokerStopState,
 }
 impl Kind {
     fn decode(raw: u64) -> Option<Self> {
@@ -61,6 +63,8 @@ impl Kind {
             17 => Self::HoldRejected,
             18 => Self::ProcessHeldAcknowledged,
             19 => Self::ProcessReleaseAcknowledged,
+            20 => Self::EngineExitClass,
+            21 => Self::BrokerStopState,
             _ => return None,
         })
     }

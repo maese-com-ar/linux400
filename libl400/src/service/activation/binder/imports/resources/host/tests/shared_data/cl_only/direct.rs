@@ -1140,7 +1140,13 @@ fn cancellation_inside_identity_validation_never_relabels_failure_as_engine_ack(
     use crate::cancellation::end_ack::{Mode, Signal};
     use crate::service::activation::binder::imports::resources::host::lifecycle::Registration;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    for mode in ["owned", "absent", "peer"] {
+    for mode in [
+        "owned",
+        "owned-controlled",
+        "absent",
+        "peer",
+        "peer-controlled",
+    ] {
         let (mut f, _job, lock, _) = setup(
             "PGM PARM(&A &B)\nDCL VAR(&A) TYPE(*INT)\nDCL VAR(&B) TYPE(*INT)\nDOWHILE COND(&A GT 0)\nSNDPGMMSG MSG('buffered')\nCHGVAR VAR(&A) VALUE(&A - 1)\nENDDO\nENDPGM",
             false,
@@ -1161,9 +1167,13 @@ fn cancellation_inside_identity_validation_never_relabels_failure_as_engine_ack(
             Arc::new(move || {
                 if armed.load(Ordering::Acquire) && calls.fetch_add(1, Ordering::AcqRel) == 39 {
                     if mode != "absent" {
-                        signal.issue_after_durable_intent(Mode::Immediate);
+                        signal.issue_after_durable_intent(if mode.ends_with("controlled") {
+                            Mode::Controlled
+                        } else {
+                            Mode::Immediate
+                        });
                     }
-                    if mode == "peer" {
+                    if mode.starts_with("peer") {
                         drop(peer.lock().unwrap().take());
                     }
                     cancelled.store(true, Ordering::Release);
@@ -1249,9 +1259,13 @@ pub(super) fn stop_probe_entry(
             if probe.mode != "absent" {
                 probe
                     .signal
-                    .issue_after_durable_intent(crate::cancellation::end_ack::Mode::Immediate);
+                    .issue_after_durable_intent(if probe.mode.ends_with("controlled") {
+                        crate::cancellation::end_ack::Mode::Controlled
+                    } else {
+                        crate::cancellation::end_ack::Mode::Immediate
+                    });
             }
-            if probe.mode == "peer" {
+            if probe.mode.starts_with("peer") {
                 drop(probe.peer.take());
             }
             // Preserve the live peer through the actual engine return.
@@ -1286,7 +1300,13 @@ fn typed_stop_receipt_from_actual_context_requires_intent_and_live_peer() {
             STOP_PROBE.with(|value| value.borrow_mut().take());
         }
     }
-    for mode in ["owned", "absent", "peer"] {
+    for mode in [
+        "owned",
+        "owned-controlled",
+        "absent",
+        "peer",
+        "peer-controlled",
+    ] {
         let _restore = Restore;
         let (mut f, mut job, lock, program) = setup(SOURCE, false);
         let signal = Signal::new();
@@ -1317,7 +1337,7 @@ fn typed_stop_receipt_from_actual_context_requires_intent_and_live_peer() {
             "Cancellation cannot accept producer output"
         );
         let exit = binding.take_engine_exit();
-        if mode == "owned" {
+        if mode.starts_with("owned") {
             let exit = exit.expect("Actual Context frame exit must issue typed receipt");
             assert!(binding.take_engine_exit().is_none());
             assert!(Signal::new().accept(exit.clone()).is_none());

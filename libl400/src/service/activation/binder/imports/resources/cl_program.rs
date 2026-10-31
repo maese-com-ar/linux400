@@ -109,6 +109,18 @@ impl<S> Context<'_, '_, S> {
     // This adapter passed the actual Context to the engine; the generic JobPort
     // helper cannot mint an acknowledgement on behalf of a substituted port.
     fn note_cl_exit<H>(&self, result: &cl::resource::Outcome<Error, H>) {
+        #[cfg(test)]
+        if result.is_err() {
+            crate::execution_witness::current(
+                crate::execution_witness::Kind::EngineExitClass,
+                match result {
+                    Err(cl::ExecuteError::Host(cl::resource::Error::Stopped(_))) => 1,
+                    Err(cl::ExecuteError::Host(cl::resource::Error::Resource(_))) => 2,
+                    Err(cl::ExecuteError::Host(cl::resource::Error::Effect(_))) => 3,
+                    _ => 4,
+                },
+            );
+        }
         // A nested local return alone does not witness the outer engine exit.
         if self.inner.local_frames != 0 {
             return;
