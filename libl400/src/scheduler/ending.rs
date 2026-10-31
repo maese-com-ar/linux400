@@ -383,13 +383,13 @@ mod tests {
         let (root, mut store) = super::super::tests::fixture(1);
         let number = super::super::tests::submit(&mut store, 5);
         assert_eq!(store.claim_next().unwrap().unwrap().number, number);
-        store
-            .mark_started(number, ProcessIdentity::read(std::process::id()).unwrap())
-            .unwrap();
         let id = SessionId::try_from("1234567890abcdef1234567890abcdef".to_string()).unwrap();
         let context = store.snapshot().unwrap().jobs[&number].context.clone();
         store
             .bind_session_database(number, id.clone(), &context, false)
+            .unwrap();
+        store
+            .mark_started(number, ProcessIdentity::read(std::process::id()).unwrap())
             .unwrap();
         (root, store, number, id)
     }

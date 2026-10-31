@@ -119,10 +119,10 @@ pub(super) struct Delivery {
 }
 impl Drop for Delivery {
     fn drop(&mut self) {
-        if let Ok(mut state) = self.control.state.lock() {
-            if state.service_activity.end_delivery().is_err() {
-                state.service_activity.mark_uncertain();
-            }
+        if let Ok(mut state) = self.control.state.lock()
+            && state.service_activity.end_delivery().is_err()
+        {
+            state.service_activity.mark_uncertain();
         }
     }
 }

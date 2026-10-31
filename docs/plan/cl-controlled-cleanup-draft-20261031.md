@@ -1,6 +1,6 @@
-# Controlled Resource retirement and namespace retention — consolidated offline review
+# Controlled Resource retirement and namespace retention — qualification blocked
 
-Base qualified code: `30ad2fe32e23f28c75f9a391b88a2e09a305ba2c`. Original offline draft `7d553cad3d96fb5e2b047479e5a3c86608e4ac14` is preserved independently. This consolidated revision is uncompiled, unexecuted and unpublished. Normal wire remains closed. No existing user namespace or qualified product was modified.
+Base qualified code: `30ad2fe32e23f28c75f9a391b88a2e09a305ba2c`. Original offline draft `7d553cad3d96fb5e2b047479e5a3c86608e4ac14` is preserved independently. Candidate08924bb6 was compiled and exercised in a bounded private-profile qualification. It failed the actual controlled-cleanup gate and remains unpublished. Two local corrections bind the test Session before mark_started and simplify an equivalent Delivery Drop condition for strict Clippy. Normal wire remains closed. No existing user namespace or normal daemon was modified. Private qualification outputs were rebuilt in their stable paths.
 
 ## Resulting behavior
 
@@ -30,17 +30,23 @@ Source history is independently recoverable. Data rollback is different: the pro
 
 Every ending row must reference its original job/process and actual durable Session binding. Missing primary metadata, orphan rows, changed epochs, wrong Session and stale prepared changes reject without repair. Repeated recovery preserves the original observed stage and never resets a claimed callback. General descriptor-anchored release, escaped descendants, kernel containment, powerloss and resource-reference retirement are not proven by this design.
 
-## Prepared verification, not run
+## Qualification result, 2026-10-31
 
-Twenty tests are written relative to30ad2fe: ordered durable stages/reopen/no replay, explicit grace/zero boundary, schema16 no-op and opt-in18/QSYS rules, stale preparation, orphan/epoch/session corruption, repeated recovery, missing primary metadata, delivery accounting, panic capture and unwind/Drop preservation, startup retention, plus two ignored actual native gates. The native positive gate now requires Resource retirement and **retained** namespace; it must not claim Session deletion. The zero-delay case requires forced-termination quarantine and no cleanup replay.
+**NOT QUALIFIED.** 416 distinct Rust cases passed across the selected regressions, plus224 CL-only socket controls. Strict production Clippy (-D warnings), changed-file formatting, private default core/rlib/fixture-host compilation, scheduler migration/recovery and the actual native preflight passed. The actual zero-delay case passed with uncertain Session retention and no cleanup replay. Socket children exited0/0/0 and their fresh fixture was removed.
 
-Only Rust syntax/format and patch applicability are checked offline. There is no new typecheck, Clippy, Rust/runtime test, process signal or publication result. Prior187Rust/224socket results belong only to the qualified30ad2fe baseline.
+The actual controlled native case failed: after durable intent the engine observed explicit cancellation, returned an error, released its loan, and the owned child was reaped. RpcUncertain was recorded; the ending row recovered from Requested rather than SessionRetained. No cleanup claim or successful terminal state is accepted. This failed gate was not repeated. The normal wire/daemon remains unchanged. Publication was conditional on PASS, so no code/results were pushed.
 
-## One grouped next proposal
+The initial scheduler tests failed because their common setup bound a Session after mark_started. Correcting that setup made all12 ending tests pass. Clippy then found a collapsible conditional in Delivery Drop; its equivalent simplification passed Clippy and recompiled/regressed core. Both failed logs are retained alongside the native failure. A broad service selection was rejected before execution; reviewed affected selections ran instead.
 
-The single candidate can be assessed in a fresh300s accumulated window including closure: private-default core/rlib/fixture host, strict production Clippy and changed-file format; scheduler migration/registry/session/persistence, CL/resource/authority/alias/quota/delivery regressions;20 new tests with native gates explicitly selected only after authentic own-body/identity preflight;224 no-DB cooperative socket controls. Repeated tests count once. All roots are synthetic and fresh; no user scheduler is opened/upgraded. Native expiry/forced cleanup is restricted to authenticated owned fixture processes. No DB/credential, permission/security/capability, multiUID, BPF/cgroup, normal activation, merge or deploy. Publication would need the next authorization to include verified code/results on existing PR17 draft.
+These are private Rust1.99.1/default opt0/debug0/embed-bitcode=no builds against verified existing dependencies. They do not qualify standard Cargo/staticlib/release/all-targets/CI or a replacement production daemon. Earlier baseline counts are not added to this run.
 
-Keep fresh5.5GiB before each build,512MiB max growth,480MiB proactive stop, final5GiB floor and2GiB reserve. Reuse existing source/output paths and verified dependencies; no full source/bundle/ELF copies. Expected transient384MiB and net target8MiB are estimates from the prior223.19MiB measured peak, not an expanded quota or full-rebuild estimate. No new window has started. The user's direct cleanup authorization applies only to demonstrably recoverable unused outputs/caches/redundant backups, preserving last valid recovery, SDK, baseline,704 protected entries and unique evidence; no cleanup was needed here.
+## Closure and next action
+
+The accumulated qualification, including close verification, used 135.321s of300s. Sampled peak growth was 236015616bytes, below512MiB; no guard triggered. Fresh5.5GiB was checked before each build; final free capacity was 5913022464bytes.704 protected hash entries (702 unique paths), immutable baseline runtime and source/build pins were reverified. No cache/backup pruning, DB, credentials, permission change or multiUID operation occurred. The window is closed and remaining time is not a new authorization.
+
+The failure localizes the missing proof to the actual Context→broker stop receipt/handoff. A cancellation arriving between the typed checkpoint and subsequent identity/budget/authority checks can conservatively produce a generic error; that is a source-level hypothesis, not a demonstrated cause of this run. The existing negative identity-cancellation case must continue to reject recognition. The next development step must preserve error/provenance diagnostics and distinguish typed engine exit, ambient failure and authority/identity failure without manufacturing an acknowledgement from an error string or EOF. A fresh actual controlled gate is still required after a concrete correction; do not repeat the failed job or weaken its expected state.
+
+Source rollback is available through the independently retained baseline and candidate refs. Data rollback to the older schema16 runtime remains prohibited on retained/admitted roots. Any future integration uses fresh disposable roots and the same resource/identity protections.
 
 ## Gates that stay open after such qualification
 
