@@ -235,17 +235,30 @@ enum Action {
         service_id: Option<String>,
         #[arg(long)]
         candidate_ingress: bool,
+        /// Fixture-owned pipe only: EOF requests normal Service shutdown.
+        #[arg(long)]
+        shutdown_stdin: bool,
         #[arg(long)]
         toolchain_config: PathBuf,
     },
 }
 fn main() -> io::Result<()> {
+    let action = Args::parse().action;
+    let cooperative = matches!(
+        &action,
+        Action::Serve {
+            shutdown_stdin: true,
+            ..
+        }
+    );
     unsafe {
         libc::umask(0o077);
-        libc::signal(libc::SIGTERM, stop as *const () as libc::sighandler_t);
-        libc::signal(libc::SIGINT, stop as *const () as libc::sighandler_t);
+        if !cooperative {
+            libc::signal(libc::SIGTERM, stop as *const () as libc::sighandler_t);
+            libc::signal(libc::SIGINT, stop as *const () as libc::sighandler_t);
+        }
     }
-    match Args::parse().action {
+    match action {
         Action::Describe => describe(),
         Action::Prepare { root } => prepare(&root),
         Action::Serve {
@@ -253,8 +266,17 @@ fn main() -> io::Result<()> {
             socket,
             service_id,
             candidate_ingress,
+            shutdown_stdin,
             toolchain_config,
         } => {
+            if shutdown_stdin {
+                std::thread::spawn(|| {
+                    use std::io::Read;
+                    let mut byte = [0u8; 1];
+                    let _ = io::stdin().lock().read(&mut byte);
+                    STOP.store(true, Ordering::Release);
+                });
+            }
             let mut service =
                 l400::service::Service::bind(&root, &socket)?.with_toolchain(&toolchain_config)?;
             if let Some(service_id) = service_id {

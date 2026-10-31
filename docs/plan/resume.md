@@ -1,3 +1,17 @@
+## 2026-10-31 — typed owned-stop provenance, limited private qualification
+
+The actual Resource Context now distinguishes its typed stop receipt from an
+uncertain transport failure; the real-Context unit covers matching intent/live
+peer, absent intent, peer loss and identity-validation failure. This is not actual
+ENDJOB/durable-recovery or Ended acceptance. Resource boundary observations leave
+SQL/Session/QTEMP completion pending; aborted work still settles Interrupted.
+Selected private-default qualification:187 distinct Rust tests (seven new),
+strict production Clippy, changed-file format and224 no-DB socket controls.
+Fixture shutdown used its owned stdin pipe without signals; the immutable normal
+daemon is preserved. 118.104/180s, peak223.19MiB;704 hash entries verified.
+Normal wire stays closed. Controlled cleanup, cooperative pause, standard Cargo,
+CI and wider acceptance remain pending. See [typed-stop evidence](cl-typed-stop-offline-20261031.md).
+
 ## 2026-10-31 — observed CL engine interruption and busy-hold rejection E2
 
 Real owned native fixtures now witness durable ENDJOB intent, cancellation inside

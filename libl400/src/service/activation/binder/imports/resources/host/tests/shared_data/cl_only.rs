@@ -26,6 +26,9 @@ fn entry(
     context: &mut Context<'_, '_, mixed::State>,
 ) -> Result<Option<String>, String> {
     let mode = args.get(0)?.to_string();
+    if mode == "14" {
+        return direct::stop_probe_entry(context);
+    }
     if mode == "5" {
         panic!("own CL-only producer unwind");
     }

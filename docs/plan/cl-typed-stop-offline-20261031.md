@@ -1,35 +1,31 @@
-# Typed owned-stop draft — offline review, 2026-10-31
+# Typed owned CL stop — limited private qualification, 2026-10-31
 
-Base: `ae9980533f7a9e7fa06d5b9c15598bf2929e9790` (limited E2 interruption).
-This delta is uncompiled and unqualified. The normal daemon/wire remains closed.
+Source delta: `40a6ab52f5a043786daf6c441256a417d9386f45`, based on limited E2 `ae9980533f7a9e7fa06d5b9c15598bf2929e9790`. Production code is byte-identical to that draft. Qualification adds test-only Context probes and an optional cooperative shutdown for the explicit fixture host/driver. Normal runtime/wire admission stays closed.
 
-## Implemented draft
+## Behavior and acceptance boundary
 
-- The real Control issues an opaque in-memory request only after durable Ending intent. A new Control has a distinct identity; replayed text/CPF/EOF cannot produce a receipt.
-- An RPC binds its actual authenticated Resource Owner. An immediate owned stop can propagate as a typed CL error at an actual Context checkpoint. The generic JobPort helper cannot publish an exit receipt.
-- The actual Context records an engine exit only after the real engine returns and its local frames reach zero. The private broker can record a recognized stop without delivering a success response. Earlier uncertain RPC failures, observed daemon shutdown/deadline/peer loss and counter imbalance remain failures.
-- Resource finish is still called exactly once at the existing outer boundary. Its report records acquired Resource teardown/retention, outstanding SQL state and display poison. Session and QTEMP close remain explicitly pending. No transaction, cleanup callback or scheduler settlement is added to Drop.
-- Recognized stop is not idle: new RPC and process-only HLD acknowledgement remain rejected. Worker settlement is unchanged and remains Interrupted after the abort. No Ended promotion or cooperative pause is implemented.
+The actual Control issues opaque request provenance after durable Ending intent. A private RPC binds its actual authenticated Resource Owner. The real Context can return a typed stop and record its exit after its local CL frames reach zero. The broker separates recognized stop from uncertain transport and suppresses output. An absent intent, different Control, repeated receipt or peer loss cannot authenticate that receipt. Earlier failures remain sticky.
 
-## Static review findings / remaining implementation
+The new positive Context unit uses a real retained Resource Job, Context, frame and budget. Its test Host requests cancellation after its first CL message; the next check returns the typed error. This test supplies in-memory protocol intent. It does **not** prove durable scheduler intent, actual ENDJOB signalling, child reap or full job termination. A cancellation arising within identity validation remains an unacknowledged failure instead of being reclassified afterwards.
 
-1. Current IMMED signals the owned child immediately. Its private socket can close before the engine acknowledgement is collected. Such a race must stay uncertain; owned intent alone cannot authenticate EOF. This delta deliberately does not delay, replace or weaken the existing signal path. A future bounded stop/drain/cleanup handshake needs separate design and actual lifecycle proof before any Ended acceptance.
-2. CNTRLD intent is recorded but does not manufacture an immediate stop acknowledgement. Application cleanup, DELAY semantics, SQL rollback/cursor handling, Session/QTEMP teardown and failure/recovery rules are still absent. Resource boundary diagnostics are not full job cleanup.
-3. The typed acknowledgement is per live Control/invocation and is not persisted. Restart recovery remains conservative. Failed signal or durable-write paths must never be represented as successful termination.
-4. Five new protocol/counter unit tests are written, not executed. Positive actual Context/provenance, deadline/peer/cross-Job rejection and teardown-error integration tests still need implementation/calification. Existing E2 evidence belongs to the base only.
+Resource finish still executes once at the existing boundary and records acquired teardown, retention, possible SQL state and display poison. Session/QTEMP and SQL settlement remain uncertified. Recognized stop is not idle or a Held acknowledgement. The worker still settles aborted service execution as Interrupted. No Ended promotion, controlled/DELAY completion, cooperative pause or durable stop-recovery protocol is introduced.
 
-## IBM i contract
+## Local qualification
 
-IBM documents controlled ENDJOB as an opportunity for application cleanup with DELAY, and immediate ending as a distinct system termination/cleanup path. A Unix child death does not prove that complete contract. HLDJOB applies to a job's threads; rejecting a busy service loan is not full pause/resume.
+- 187 distinct Rust tests passed in the selected CL/resource/authority/alias/quota, cancellation, RPC accounting and delivery groups, including seven new protocol/counter/actual Context tests. Repeated regressions are counted once. Native control tests were ignored/excluded; this is a different selection from the previous E2 total.
+- Private Rust 1.99.1/default, opt0/debug0/`embed-bitcode=no`: test executable and rlib built; strict production Clippy `-D warnings` passed; changed Rust files passed rustfmt with `skip_children=true`. Verified existing dependencies/generated build outputs were reused. Standard Cargo/staticlib/release/all-targets/global format and CI were not run.
+- 224 controls passed against the explicit CL-only socket fixture, with no database or new credential. Three fixture processes exited zero, interactive jobs closed durably and sockets were retired. The ordinary phase used the fixture host's default Service wiring; the immutable normal daemon was preserved and is not newly qualified by that phase.
+- Optional `--shutdown-stdin` closes the fixture Service after its parent pipe closes. The driver selected that mode for all three processes; no termination signal or signal handler was used on that selected path. Legacy fixture invocation keeps its previous shutdown behavior. Configuration gets its private mode at creation, without a chmod operation.
+- Execution consumed 118.103521/180 accumulated seconds including fixture shutdown and final protection checks. Sampled peak 234029056 bytes (223.19 MiB), below512 MiB. Initial free 5922603008 bytes, minimum observed 5688573952, final 5921034240. Each build met the fresh5.5GiB floor; the final5GiB floor/reserve was preserved. Outputs were reused rather than copied. All704 manifest hash entries (702 unique paths) matched, including immutable baseline/SDK inputs. No pruning, host permission changes, multiUID, merge or deploy.
 
-Primary contract references already reviewed:
-- https://www.ibm.com/docs/en/i/7.5.0?topic=e-end-job
-- https://www.ibm.com/docs/en/i/7.5.0?topic=h-hold-job
+## Failures preserved and resolved within the same window
 
-## Next grouped qualification proposal (not executed)
+1. The driver failed before service launch because `Path.open` has no opener parameter. It was corrected to builtin `open` with a private creation mode. No command or uncertain effect was replayed; its exact empty pre-start fixture was removed at close after identity/content checks.
+2. A fresh socket fixture exceeded Unix `SUN_LEN` at startup. Its child exited and its owned root was removed. A shorter fresh root then passed all224 controls and closed normally.
+3. The first extra Context probe cancelled within identity validation, which correctly produced no typed receipt. That behavior is retained as a negative regression; the deterministic Host-effect probe separately tests an actual engine return. Production error handling was not relaxed to satisfy the probe.
 
-Use one fresh window of at most 180 accumulated seconds including shutdown. Compile the exact draft with the existing private Rust 1.99.1/default opt0 debug0 rlib profile, strict production Clippy and changed-file format; run the five new state units plus the existing CL/resource/cancellation/service-activity regressions that create no native controls, then the no-control socket fixture. No standard Cargo/staticlib/release/CI claim follows from this profile. No ENDJOB/HLDJOB signals, database, credential, multiUID, permission change or pruning belongs to this minimal window. No publication is included.
+## Next implementation work
 
-Retain the independent base commit and immutable normal products. Avoid another full source snapshot: stage a private candidate branch/tree in the existing checkout after checking it is clean and pin its exact tree, preserving the base via independent refs. Reuse the existing mutable candidate output paths; never mutable hardlink/symlink aliases or fabricated Cargo fingerprints. Initial free disk must be at least 5.5 GiB before each build; maximum growth stays 512 MiB, proactive stop 480 MiB, final free floor 5 GiB and reserve above 2 GiB. Estimate 384 MiB transient peak (E2 measured 223 MiB; not a general rebuild bound). Aim for at most 8 MiB net retained growth. If preflight fails, do not compile or prune. Budget changes require a new decision.
+IMMED can kill the owned child and close the peer before an acknowledgement is collected. That race stays uncertain. Design a bounded stop/drain/cleanup handshake before proposing another owned-process control window. Controlled ending still needs its application cleanup/DELAY contract, SQL rollback/cursor handling, Session/QTEMP close, teardown failures and restart recovery. Full HLD/RLS must pause all relevant service/child work, not just a child process. None is accepted here. No further execution window or publication beyond this qualified block is implied.
 
-After typechecking, prepare the real positive and negative Context/stop-handshake cases before proposing a separate owned-process control window. No preapproved signal test or Ended promotion is implied by this document.
+Primary IBM i contracts already reviewed: [ENDJOB](https://www.ibm.com/docs/en/i/7.5.0?topic=e-end-job), [HLDJOB](https://www.ibm.com/docs/en/i/7.5.0?topic=h-hold-job). Unix child death alone is not proof of those complete contracts.

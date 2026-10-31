@@ -41,6 +41,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ['runtime', 'bootstrap', 'library-dir', 'fixture-host', 'work-dir', 'evidence']:
         parser.add_argument('--' + name, type=Path, required=True)
+    parser.add_argument('--cooperative-shutdown', action='store_true',
+                        help='Use the fixture Service with an owned stdin shutdown pipe; send no signals')
     args = parser.parse_args()
     work, evidence = args.work_dir.absolute(), args.evidence.absolute()
     assert not work.exists() and not evidence.exists(), 'Never adopt an existing fixture or evidence'
@@ -63,7 +65,8 @@ def main():
               'checks': [], 'runtime_sha256': digest(args.runtime), 'bootstrap_sha256': digest(args.bootstrap),
               'database_configured': False, 'credentials_created': False, 'initial_available': initial,
               'minimum_available': initial, 'maximum_growth': 64 * 1024**2, 'minimum_final': 5 * 1024**3,
-              'deadline_seconds': 90, 'runtime_exits': [], 'fixture_host_sha256': digest(args.fixture_host)}
+              'deadline_seconds': 90, 'runtime_exits': [], 'fixture_host_sha256': digest(args.fixture_host), 'cooperative_shutdown': args.cooperative_shutdown,
+              'ordinary_phase_uses_fixture_service': args.cooperative_shutdown}
     child = None
     session = None
     peers = []
@@ -95,29 +98,35 @@ def main():
                 guard_reason.append(reason)
                 stop.set()
                 if child is not None and child.poll() is None:
-                    os.killpg(child.pid, signal.SIGTERM)
+                    if args.cooperative_shutdown:
+                        child.stdin.close()
+                    else:
+                        os.killpg(child.pid, signal.SIGTERM)
                 return
 
     watcher = threading.Thread(target=monitor, daemon=True)
     watcher.start()
     socket = work / 'runtime.sock'
     config = work / 'toolchain.json'
-    config.write_text(json.dumps({'library_directory': str(args.library_dir.absolute())}))
-    config.chmod(0o600)
+    with open(config, 'x', opener=lambda path, flags: os.open(path, flags, 0o600)) as stream:
+        stream.write(json.dumps({'library_directory': str(args.library_dir.absolute())}))
 
     def start(label, service_id=None, candidate=False, direct=False):
         nonlocal child, session
         if stop.is_set():
             raise RuntimeError(guard_reason)
         with (work / (label + '.log')).open('w') as log:
-            command = [str(args.fixture_host), 'serve'] if candidate or service_id is not None else [str(args.runtime)]
+            command = [str(args.fixture_host), 'serve'] if args.cooperative_shutdown or candidate or service_id is not None else [str(args.runtime)]
+            if args.cooperative_shutdown:
+                command += ['--shutdown-stdin']
             if service_id is not None:
                 command += ['--service-id', service_id]
             if direct:
                 command += ['--candidate-ingress']
             child = subprocess.Popen(command + ['--root', str(root), '--socket', str(socket),
                                       '--toolchain-config', str(config)], env=env,
-                                     stdout=log, stderr=log, start_new_session=True)
+                                     stdout=log, stderr=log, start_new_session=True,
+                                     stdin=subprocess.PIPE if args.cooperative_shutdown else None)
 
         def ready():
             if child.poll() is not None:
@@ -143,7 +152,10 @@ def main():
 
         wait_until(closed, 'durable interactive job closure', 5)
         check('interactive job closed durably ' + str(len(report['runtime_exits']) + 1), True)
-        child.terminate()
+        if args.cooperative_shutdown:
+            child.stdin.close()
+        else:
+            child.terminate()
         status = child.wait(timeout=10)
         report['runtime_exits'].append(status)
         child = None
@@ -298,12 +310,21 @@ def main():
         if session is not None:
             session.close()
         if child is not None and child.poll() is None:
-            child.terminate()
-            try:
-                child.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                os.killpg(child.pid, signal.SIGKILL)
-                child.wait(timeout=5)
+            if args.cooperative_shutdown:
+                child.stdin.close()
+                try:
+                    child.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    report['state'] = 'FAILED'
+                    report['error'] = 'Cooperative shutdown incomplete; no signal or root deletion permitted'
+                    raise
+            else:
+                child.terminate()
+                try:
+                    child.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    os.killpg(child.pid, signal.SIGKILL)
+                    child.wait(timeout=5)
         finished.set()
         watcher.join(timeout=2)
         for path in work.glob('*.log'):

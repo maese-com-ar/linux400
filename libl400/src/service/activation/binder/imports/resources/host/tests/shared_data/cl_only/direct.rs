@@ -905,6 +905,206 @@ fn direct_during_execution_revocation_and_cancellation_do_not_release_buffered_o
     }
 }
 
+/// In-process real Context/CL adapter qualification only. The unit fixture
+/// supplies protocol intent; this is not durable Control/ENDJOB or child proof.
+#[test]
+fn cancellation_inside_identity_validation_never_relabels_failure_as_engine_ack() {
+    use crate::cancellation::end_ack::{Mode, Signal};
+    use crate::service::activation::binder::imports::resources::host::lifecycle::Registration;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    for mode in ["owned", "absent", "peer"] {
+        let (mut f, _job, lock, _) = setup(
+            "PGM PARM(&A &B)\nDCL VAR(&A) TYPE(*INT)\nDCL VAR(&B) TYPE(*INT)\nDOWHILE COND(&A GT 0)\nSNDPGMMSG MSG('buffered')\nCHGVAR VAR(&A) VALUE(&A - 1)\nENDDO\nENDPGM",
+            false,
+        );
+        let armed = Arc::new(AtomicBool::new(false));
+        let calls = Arc::new(AtomicUsize::new(0));
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let signal = Signal::new();
+        let binding = signal.bind(f.session(0).resource_owner().unwrap());
+        let (monitor, peer) = std::os::unix::net::UnixStream::pair().unwrap();
+        let peer = Arc::new(std::sync::Mutex::new(Some(peer)));
+        let guard = {
+            let armed = armed.clone();
+            let calls = calls.clone();
+            let cancelled = cancelled.clone();
+            let signal = signal.clone();
+            let peer = peer.clone();
+            Arc::new(move || {
+                if armed.load(Ordering::Acquire) && calls.fetch_add(1, Ordering::AcqRel) == 39 {
+                    if mode != "absent" {
+                        signal.issue_after_durable_intent(Mode::Immediate);
+                    }
+                    if mode == "peer" {
+                        drop(peer.lock().unwrap().take());
+                    }
+                    cancelled.store(true, Ordering::Release);
+                }
+                Ok(())
+            })
+        };
+        let registration =
+            Registration::rust("APP/PURE".into(), "pure-cl-id".into(), pure_registry(false))
+                .unwrap();
+        let mut running = f
+            .session_mut(0)
+            .start_resource_host_guarded(vec![registration], lock.clone(), Some(guard))
+            .unwrap_or_else(|e| panic!("{}", e.error));
+        let selected = crate::service::own_services::cl_job::Authorization::select(
+            &crate::service::own_services::cl_job::Borrowed::new(f.session(0), &lock),
+            "APP/CLJOB",
+        )
+        .unwrap();
+        let request = wire_request("PGM(APP/CLJOB) PARM((3 (*INT 4)) (4 (*INT 4)))");
+        let result = crate::cancellation::peer(monitor, || {
+            crate::cancellation::job_scope(cancelled, || {
+                running.enter(f.session_mut(0), |view| {
+                    armed.store(true, Ordering::Release);
+                    view.respond_cl_request(
+                        0,
+                        "CL_REQUEST",
+                        Limits {
+                            work: 2048,
+                            calls: 64,
+                            depth: 8,
+                        },
+                        &request,
+                        selected,
+                    )
+                })
+            })
+        });
+        assert!(
+            calls.load(Ordering::Acquire) >= 40,
+            "Engine trigger did not fire: {mode}"
+        );
+        let response = result.unwrap();
+        assert!(!response.succeeded() && response.tables.is_empty());
+        assert!(!response.message.contains("[L400 SNDPGMMSG] buffered"));
+        assert!(
+            binding.take_engine_exit().is_none(),
+            "Failure inside identity validation must not be reclassified after the fact: {mode}"
+        );
+        assert!(running.complete(Ok(())).teardown.succeeded());
+    }
+}
+
+struct StopProbe {
+    mode: &'static str,
+    signal: Arc<crate::cancellation::end_ack::Signal>,
+    cancelled: Arc<std::sync::atomic::AtomicBool>,
+    peer: Option<std::os::unix::net::UnixStream>,
+    entered: Arc<std::sync::atomic::AtomicBool>,
+}
+thread_local! {
+    static STOP_PROBE: std::cell::RefCell<Option<StopProbe>> = const { std::cell::RefCell::new(None) };
+}
+/// Test producer deliberately requests a stop after its first real Host effect.
+/// The Resource Context/Job/frame/budget are genuine. No scheduler intent, child,
+/// SQL capability or ENDJOB acceptance is claimed by this in-process test.
+pub(super) fn stop_probe_entry(
+    context: &mut Context<'_, '_, mixed::State>,
+) -> Result<Option<String>, String> {
+    struct ProbeHost;
+    impl crate::compiler::cl_plan::Host for ProbeHost {
+        type Error = &'static str;
+        fn run_sql(&mut self, _: &str) -> Result<(), Self::Error> {
+            Err("No SQL in stop probe")
+        }
+        fn send_message(&mut self, _: &str) -> Result<(), Self::Error> {
+            let mut probe = STOP_PROBE
+                .with(|value| value.borrow_mut().take())
+                .ok_or("Unexpected second effect")?;
+            probe
+                .entered
+                .store(true, std::sync::atomic::Ordering::Release);
+            if probe.mode != "absent" {
+                probe
+                    .signal
+                    .issue_after_durable_intent(crate::cancellation::end_ack::Mode::Immediate);
+            }
+            if probe.mode == "peer" {
+                drop(probe.peer.take());
+            }
+            // Preserve the live peer through the actual engine return.
+            STOP_PROBE.with(|value| *value.borrow_mut() = Some(probe));
+            STOP_PROBE.with(|value| {
+                value
+                    .borrow()
+                    .as_ref()
+                    .unwrap()
+                    .cancelled
+                    .store(true, std::sync::atomic::Ordering::Release)
+            });
+            Ok(())
+        }
+    }
+    let mut frame = context.cl_frame().map_err(|e| e.to_string())?;
+    let template =
+        cl::Template::parse("PGM\nSNDPGMMSG MSG('first')\nSNDPGMMSG MSG('must-not-run')\nENDPGM")
+            .map_err(|e| format!("{e:?}"))?;
+    context
+        .execute_cl(&mut ProbeHost, &mut frame, &template, &[])
+        .map_err(|e| format!("{e:?}"))?;
+    Err("Stopped producer must not accept output".into())
+}
+#[test]
+fn typed_stop_receipt_from_actual_context_requires_intent_and_live_peer() {
+    use crate::cancellation::end_ack::Signal;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            STOP_PROBE.with(|value| value.borrow_mut().take());
+        }
+    }
+    for mode in ["owned", "absent", "peer"] {
+        let _restore = Restore;
+        let (mut f, mut job, lock, program) = setup(SOURCE, false);
+        let signal = Signal::new();
+        let binding = signal.bind(f.session(0).resource_owner().unwrap());
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let entered = Arc::new(AtomicBool::new(false));
+        let (monitor, peer) = std::os::unix::net::UnixStream::pair().unwrap();
+        STOP_PROBE.with(|value| {
+            *value.borrow_mut() = Some(StopProbe {
+                mode,
+                signal: signal.clone(),
+                cancelled: cancelled.clone(),
+                peer: Some(peer),
+                entered: entered.clone(),
+            })
+        });
+        let result = crate::cancellation::peer(monitor, || {
+            crate::cancellation::job_scope(cancelled, || {
+                job.invoke(f.session_mut(0), &program, &["14".into()], lock)
+            })
+        });
+        assert!(
+            entered.load(Ordering::Acquire),
+            "Actual CL Host effect must have run: {mode}"
+        );
+        assert!(
+            result.is_err(),
+            "Cancellation cannot accept producer output"
+        );
+        let exit = binding.take_engine_exit();
+        if mode == "owned" {
+            let exit = exit.expect("Actual Context frame exit must issue typed receipt");
+            assert!(binding.take_engine_exit().is_none());
+            assert!(Signal::new().accept(exit.clone()).is_none());
+            assert!(signal.accept(exit).is_some());
+        } else {
+            assert!(
+                exit.is_none(),
+                "No intent or lost peer cannot acknowledge: {mode}"
+            );
+        }
+        assert!(job.finish().unwrap().teardown.succeeded());
+        assert!(f.session(0).database.is_none());
+    }
+}
+
 #[test]
 fn direct_delivery_keeps_the_original_deadline_after_execution_scope_ends() {
     let (mut f, mut job, lock) = prepared_direct("CL_REQUEST");
