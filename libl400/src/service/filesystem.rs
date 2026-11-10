@@ -11,7 +11,8 @@ use std::path::{Component, Path, PathBuf};
 const PENDING: &str = ".catalog-pending";
 const AUDIT: &str = ".catalog-audit";
 const STAGE: &str = ".catalog-stage";
-#[cfg(test)]
+// The production read-only audit viewer shares this bounded input limit;
+// gating replay helpers must not remove its safety bound or its import.
 const MAX_RECOVERY_BYTES: u64 = 1_048_576;
 pub(crate) const ID_ATTR: &str = crate::object::L400_ID_ATTR;
 fn invalid(message: impl std::fmt::Display) -> io::Error {
