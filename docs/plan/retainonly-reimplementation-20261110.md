@@ -1,194 +1,143 @@
-# RetainOnly local reimplementation 20261110
+# RetainOnly reimplementation and local qualification 20261110
 
-This is new unqualified source from published commit
-987dca22dfe34b81f8ece5c342d1d52db66a4148, not a restoration of November commits.
-The reference clone remains unchanged. No build or test has run in this phase.
-One bounded formatting/source-check account has completed; see below.
-The historical 82 PASS belong only to b9637afab6f53fe1e40c06ab93b1c2cb5de502a9.
-The Toolchain account on 4bb1f7e4ef4850f6ec21f869d2b56cc57cac68d6 remains uncertain.
-Neither its paths, session34867, budget nor resources are adopted or recreated.
+This is a new reimplementation from published commit
+987dca22dfe34b81f8ece5c342d1d52db66a4148. It does not restore the missing November
+workspace, commits or private dependency graph. The original/reference checkouts
+remain intact. The old Toolchain execution on4bb1f7e and session34867 remains
+uncertain and untouched. Its results and the historical82PASS are not reused.
 
-## Contract matrix
+The Rust source qualified here is bdd91ce27635961fa137638ebfb8b555c4884d71.
+Later documentation-only consolidation does not claim a new code execution.
 
-| Boundary | Published source | Verified historical decision | New source and remaining evidence |
+## Contract and observed coverage
+
+| Boundary | Published behaviour | New behaviour and evidence | Remaining gate |
 | --- | --- | --- | --- |
-| Ordinary Session Drop | Closes DB, evicts cache and may recursively remove its directory | RetainOnly until original authority and all consumers are accounted for | Stops existing own writers/tears down local DB state, but never evicts cache or removes the namespace; eleven cases are prepared, not run |
-| Startup catalogue | Automatically replays pending operations, deletes temporary intents and unclaimed staging | Preserve partial or uncertain original evidence, no replay/adoption from a path | Under the original root lock, product startup validates existing catalogue directories and rejects pending/staging entries before socket probing/removal or manager creation; missing catalogue directories are created only after empty admission |
-| SQL startup and Job Drop | Removes temporary SQL objects, journal rows and roles during startup/Drop | Drop/persistence are not proof of successful controlled cleanup | Automatic SQL cleanup calls and their private implementation are removed; local transport teardown remains; PostgreSQL acceptance is pending |
-| Lifetime authority | Root lock directly owned by Service, references outside it not fully accounted for | Original live owner, identities and leases must survive all actual consumers | Design only below; no substitute authority, restored module, count-based proof or complete-close claim |
-| Explicit catalogue commands | Existing authenticated operations may mutate/delete expressly selected objects | Preserve existing actor/authority and fail-closed intent rules | Not rewritten or qualified here; this increment closes implicit Session/startup disposal, not all explicit deletion commands |
-| Lifecycle | Controlled path retains a Session and settles Interrupted | Ended, retirement and normal wire closed | Unchanged; no new terminal acceptance, caller delivery or external-effect attestation |
+| Ordinary Session Drop | Could evict sled cache and recursively remove namespace | Removes neither namespace nor cache; tests observe namespace/QTEMP/file dev/ino and bytes, actual writer snapshots, unwind and a real cached sled backend | Original lifetime authority, all consumers and controlled closure |
+| Startup catalogue | Replayed pending intents and discarded temporary/staging entries | Under the original root lock, validates existing directories and refuses any pending/staging entry before socket probing/removal or managers; fresh empty admission initializes required directories | Atomicity against non-cooperating external namespace changes |
+| Refusal side effects | Socket could be removed before finding retained intent | Stale socket inode and original intent survive refusal; manager/catalogue directories stay absent | Opening/creating .runtime.lock remains an explicitly permitted effect |
+| SQL startup/Job Drop | Automatically reconciled/deleted temporary objects and roles | Automatic cleanup calls and private implementation removed; local connection teardown remains | No real SQL, backend-exit, rollback or durability acceptance in this gate |
+| Read-only audit | Imports shared bounded-input constant | MAX_RECOVERY_BYTES remains available in production after typecheck found an erroneous cfg(test) gate | No replay or repair authority gained |
+| Explicit catalogue commands | Authenticated operations can mutate/delete selected objects | Existing Service::run, DLTOBJ and commit/resume/Action::Remove paths remain in source, outside this execution | RetainOnly is this phase's execution restriction, not a global API delete ban |
+| Lifecycle | Retained/interrupted candidate paths | No change or new terminal acceptance | Ended, destructive retirement and normal wire remain closed |
 
-The former filesystem::recover replay routine and its private readers are now
-cfg(test) legacy fixture helpers. Product Service::bind calls
-initialize_retaining. Existing helper tests characterize those fixtures, not a
-supported startup recovery route; their PASS must not be presented as new
-product recovery acceptance. New retention tests exercise product admission and
-actual Session Drop. No removed recovery capability is exposed through a flag,
-serialized receipt or alternate constructor.
+The former filesystem::recover routine/readers remain cfg(test) legacy helpers.
+Product startup calls initialize_retaining. Selected old fixtures initialize
+empty fresh catalogues through that helper; this is not product replay/recovery
+acceptance. All runtime/storage test roots in this operation were new and own.
+No retained roots, real DB, credentials, native program images or normal runtime
+were adopted or executed. No spool/batch worker shutdown was tested. The sled
+case uses real internal backend threads; the contention cases use bounded own
+lock-holder threads, not a production spool worker lifecycle.
 
-Retained SQL roles/objects and filesystem staging can consume space. There is no
-automatic cleanup/repair fallback. Controlled explicit disposal needs a separate
-qualified contract. PostgreSQL, native children, multiUID, full Session/global
-closure and durability after powerloss remain outside this source-only phase.
+Retained roles/objects/staging can consume space. There is no automatic disposal
+fallback. Explicit disposal needs its own authority, lifetime and effect contract.
+Session Drop still calls stop_spool_session when a manager exists; that path
+hides errors, joins workers without a demonstrated timeout and may persist an
+interruption. This gate attaches no such workers and does not certify that path.
 
-## Original lifetime authority design, not implemented
+## Original lifetime authority design still unimplemented
 
-Only the actual Service owner may acquire the root lock and original directory
-identity. A future private Owner is non-Clone; only that live Owner issues Lease
-values. Runtime state is separate from serializable configuration. No path,
-serialized Context, inode number, hash, diagnostic counter or historical receipt
-may mint or import authority.
+A future private non-Clone Owner must acquire the original root lock and directory
+identity. Only that live owner can issue leases. Configuration, paths, Context,
+inodes, hashes, counters or historical receipts cannot mint/import authority.
+Constructors, mutators and clones must retain the same original lease until
+actual resources are destroyed, including failed-constructor locals. Owner loss
+closes admission. Zero counts or a reacquired lock do not authorize retirement.
 
-Every constructor, mutator and handle must obtain the same original authority
-before resource effects. Clones retain the original lease; they never revive
-admission after Owner loss. Resources and failed-constructor locals must be
-destroyed before their final lease. Shutdown closes new admission but is not a
-close receipt. Retention remains the only decision even if participating counts
-reach zero, a lock can be reacquired or a driver returns.
+Existing Session actor/object authority, cancellation and namespace checks remain
+necessary. Path pre/post observations are not atomicity against external rename.
+Database/Job, Toolchain, Provisioner, ReviewedEmbedding, native images, transport,
+writers and raw sled references require connected boundaries. None is inferred
+from this first retention gate. Caller delivery remains NotRecorded; external
+effects NotAttested; Command close remains unverified; complete Session/global
+closure, powerloss, multiUID and daemon/CI acceptance are not claimed.
 
-The original root/directory/lock identities, existing Session actor and object
-authorities all remain necessary. Namespace crossings, owner loss, cancellation,
-poisoning and unwind fail closed without automatic adoption or replay. Mutable
-path pre/post checks are observations, not atomicity against rename or external
-actors. Descriptor-bound IO and evidence for every actual consumer must precede
-any proposal to retire a namespace. Database/Job, Toolchain, Provisioner,
-ReviewedEmbedding, native images, transport and raw sled references need their
-own connected boundaries; none is claimed by this first retention increment.
+## Executed selection and exact profile
 
-## Prepared deterministic regression selection
+The final source passed21 distinct tests: all11 cases in
+service::retention_reimplementation_tests,2 in service::root_lock::tests,
+2 in service::controlled_cleanup_startup_review_tests,3 in
+service::catalog_contention_tests and3 in storage::tests. Repeated executions
+on prior attempts do not increase that count. No failed/ignored/zero-match run
+is accepted as final success.
 
-Module service::retention_reimplementation_tests contains eleven cases:
+Actual Rust/Cargo1.99.1 and Clippy0.1.99 were used on x86_64-unknown-linux-gnu.
+The real default-feature l400 lib target was built by Cargo with jobs=1,
+CARGO_PROFILE_DEV_DEBUG=0, CARGO_PROFILE_TEST_DEBUG=0 and CARGO_INCREMENTAL=0.
+One new dedicated target directory was used throughout this operation. It did
+not reuse old binary/receipt/private graph data. Real build.rs generated its
+RPG input through the versioned frontend and compiled the PRTF C adapter.
+No optional external-language/native-image fixture was enabled.
 
-1. ordinary owning Session Drop preserves directory identity and source bytes;
-2. actual writer snapshot and the last Session Drop do not authorize retirement;
-3. unwind preserves original bytes;
-4. an already-claimed Session is not retried by Drop;
-5. temporary and malformed pending records remain untouched across repeated admission;
-6. an orphan staging directory remains untouched;
-7. the actual Service constructor refuses pending metadata before manager open;
-8. empty startup retains prior audit bytes without treating them as authority;
-9. a substituted catalogue-directory symlink is rejected without following it;
-10. a live real sled backend remains reusable through the product cache after Session Drop;
-11. pending evidence rejects actual Service admission while preserving a stale socket inode and leaving manager/catalogue directories absent.
+Cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path
+libl400/Cargo.toml acquired official registry inputs. All locked external
+sources are crates.io.267 available crate archives match their Cargo.lock
+SHA256 values;29 platform/optional archives remain unnecessary to this selected
+graph. Lockfile/pins were not changed. All later checks ran --offline --locked.
 
-All fixtures create fresh private temporary roots and actual same-UID sockets.
-They do not open SQL, invoke external compilers, send signals, change host
-permissions or touch retained task roots. Session Drop assertions are physical
-file/identity observations, not mock close receipts. No tests were executed. These fixtures do not attach messages workers to Session.
-The cache case uses an actual sled backend, not a spool worker; its references
-are released before explicit fixture-only cache closure. Real spool worker
-join, persistence errors hidden by stop_spool_session, and bounded Session
-shutdown remain unqualified.
-SQL retention currently has static call-site evidence only; synthetic callback
-success would not qualify real PostgreSQL cleanup, backend exit or rollback.
+For each test module, cargo test -p l400 --lib MODULE -- --test-threads=1
+--nocapture passed. cargo check -p l400 --lib and
+cargo clippy -p l400 --lib -- -D warnings passed. Rustfmt --edition2024 --check
+--config skip_children=true passed on the four changed Rust files, and
+git diff --check passed. This is not a full workspace build, staticlib link,
+all-target Clippy, complete suite, daemon execution or CI result.
 
-## Independent qualification account and technical gates
+## Preserved failures and corrections
 
-Do not reopen or reuse any old account. Before a new build, inventory the actual
-compiler, lockfiles, native/generated inputs, cached dependency identities and
-all existing SDK/baseline outputs. The former private graph and704-entry manifest
-are absent: do not invent them or label a new inventory as their restoration.
-Record a new source SHA/tree and immutable input hashes, plus old/reference refs.
+1.80a944f0 compiled but the first test attempt had5PASS/6FAIL: the harness TMPDIR
+made socket paths exceed SUN_LEN. Only the harness changed to a fresh short
+private directory; assertions and product code were unchanged. Then all21
+selected cases passed on that source.
+2. Production typecheck of80a944f0 failed E0432 because cfg(test) hid
+MAX_RECOVERY_BYTES from the production read-only audit viewer. Commitbdd91ce
+restored that shared input bound; production check and all21 cases were rerun.
+3. The first Clippy invocation onbdd91ce failed before analysis while selecting
+/home/agent/.rustup on a read-only filesystem. The verified installed user-owned
+RUSTUP_HOME and explicit1.99.1 toolchain were selected, without changing any
+permissions. Clippy then passed. The21 tests were not unnecessarily rerun.
 
-Use an independent evidence root and fixture TMPDIR, no old runtime/data roots,
-no DB, external compiler or multiple UID. Pin one legitimate profile, proposed
-Rust default-feature lib tests with debug info disabled and incremental off.
-Do not execute a full workspace/staticlib/native build merely to obtain these
-eleven tests. Derive real dependency/type information through supported Cargo;
-never simulate critical types, edit fingerprints or forge cached success.
+Every original log and phase receipt is retained under the independent
+practical-qualification-20261110 evidence directory. Evidence includes argv,
+SHA/tree, lock hash, exact test names, binary digest, official checksums, log
+bytes/hashes, timings and process-group closure.
 
-The coordinator authorized one independent qualification account with360s continuous time,30s closure
-reserve, no new command at310s, stop own active commands at330s. Require at least
-5905580032B free initially and throughout execution, maximum own-artifact
-growth536870912B. An early sampling stop alone is not a hard growth bound: the
-plan must account for maximum writes during sampling, termination latency and
-closure. No build starts without a defensible bound. First estimate a cold
-or reusable build peak: if the real graph does not fit, prepare a new budget
-proposal and do not start an inevitable overflow. No new pruning or threshold
-reduction is implied. Time/space counters belong only to that new account.
+## Resources and closed accounts
 
-Proposed checks in that account, after preflight:
+The earlier source-format account remains closed at0.816384233s, with its
+360s/512MiB controls and original receipt untouched. It did not run Rust tests.
+The coordinator subsequently authorized this separate practical operation,
+explicitly replacing those inherited limits for this operation only. No old
+account was reopened or its counters rewritten; the old Toolchain account
+remains uncertain.
 
-- source formatting and git diff --check;
-- production metadata/typecheck and strict Clippy for the real l400 library;
-- compile the real library test target using the pinned graph/profile;
-- run exactly service::retention_reimplementation_tests:: with one test thread,
-  require all eleven names and zero failures/ignored/zero-match runs;
-- select relevant fresh-start/root-lock regressions only after inspecting their
-  actual resource needs; do not count legacy replay helpers as product recovery;
-- verify final source/input hashes, reference integrity, exact names/results,
-  resource growth and all recorded own child groups after wait/join.
+The new preflight observed31.7GB available disk,16GiB cgroup memory and4 CPUs.
+One compiler job, debug/incremental disabled,8GiB disk reserve and2GiB memory
+headroom were selected. A1s monitor could terminate only its own process group,
+wait up to10s and then kill/wait if necessary. Each command had a30min watchdog;
+target growth had a16GiB soft stop. No stop was needed. These sampled controls
+are not strict quotas or guarantees against unrelated writers.
 
-Example test selection once the actual Cargo profile is established:
-cargo test --offline --locked -p l400 --lib service::retention_reimplementation_tests:: -- --test-threads=1
+Observed minimum free disk31101505536B; sampled cgroup
+memory peak2974310400B; sampled target peak
+583589888B; final target485560320B.
+Commands ended with31213916160B free. Active phase timings
+sum to337.115187s. Continuous elapsed wall time
+from2026-11-10T21:42:54.552771+00:00 through
+2026-11-10T21:52:18.707626+00:00 was564.154855s, including preparation
+between phases. All recorded own groups were absent after wait. No backups,
+old target outputs, SDK, protected files or retained roots were cleaned.
 
-This is a recipe, not an executed command or an assurance that the cold graph
-fits512MiB. Preserve failures and stop safely at a gate instead of opening an
-extra account. Write argv/source/profile/exit codes, timings, peak/free bytes,
-process identities and observed closure. An unknown session or lost executor
-is uncertainty, never proof of a closed process or permission to retry.
+## Preservation and next gate
 
-## Preservation
+Preserve the exact source delta, checksums, receipts and original failures in the
+existing recovery Page and its history, retaining the earlier attachment as
+historical. Read current source back remotely and reconstruct/verify its tree;
+never claim an external backup from a same-filesystem copy alone. A source-tree
+package is not the missing November history or proof of an old execution.
 
-Export a UTF-8 JSON source delta with exact base/tree, changed-file hashes and
-full-index binary-safe Git patch to the existing authorized Space Page. Read
-that uploaded source back through the remote Page file API and compare exact
-bytes/digest before claiming an external backup. Preserve unrelated Page
-content and use a single attachment identity, without duplicate creates.
-The package restores the source tree from the published base; it is not a full
-Git history or a substitute for the missing November account. No credentials,
-real data, SDK or runtime roots belong in it. A same-filesystem clone alone is
-not an external backup. Backup status belongs in the final checkpoint receipt.
-
-## Review boundaries and current graph inventory
-
-Creating or opening .runtime.lock under the original root lock is a permitted
-admission effect. Refusing pending/staging is not a promise of zero root IO.
-The protected check is not replaced by a precheck outside the lock. Existing
-path checks do not establish atomicity against non-cooperating rename.
-
-RetainOnly remains a restriction of this development/qualification phase, not
-a global prohibition enforced across the published API. Service::run and
-authenticated DLTOBJ remain preexisting explicit routes; move_or_delete /
-movement_actions can close_sled_under, and commit_using / resume_using /
-Action::Remove can remove selected files/directories. They are outside this
-execution selection and have not been requalified. No normal wire/runtime or
-destructive route is run by this phase.
-
-The new checkout has no target graph. The accessible older checkout has no
-compatible RPG frontend, format-bindings or PRTF compiled dependencies. The
-exact locked graph has missing required cached sources including cc1.10.0,
-serde_json1.0.154, rustix1.1.6, sha2 0.11.1, xattr1.7.0 and libc0.2.191.
-Default libl400/build.rs also builds the real RPG frontend to generate Rust
-input and compiles the PRTF C adapter with cc. No graph/private artifacts or
-704-entry protected manifest from November were restored. Existing old
-artifacts remain intact and are not relabelled as this graph.
-
-No credible bound for the cold graph plus closure under512MiB and360s has
-been established. Therefore typecheck, Clippy, test compilation and all eleven
-prepared cases remain pending. The account may be used for bounded formatting
-and source checks; doing so does not qualify runtime behaviour. Completing the
-Rust gate needs exact locked dependencies and a measured/contained compatible
-graph with a justified budget; no lock changes, forged fingerprints, simulated
-critical types or historical PASS may substitute.
-
-## Recorded source checks
-
-The sole new account ran from2026-11-10T21:36:07.860673Z through
-2026-11-10T21:36:08.645511Z; final receipt accounting was0.816384233s
-continuous. It is closed and will not be reopened. Rustfmt from the installed
-Rust1.99.1 toolchain formatted and then checked the four changed Rust files
-with edition2024 and skip_children=true. Both commands and git diff --check
-exited0. This checks formatting/parsing, not Rust name/type resolution.
-The final Rust hashes are in evidence/qualification-1/budget.json outside
-the source repository and are included in the preservation package.
-
-Initial free space31734296576B, final/minimum observed31734292480B;
-measured growth4096B. All three recorded child process groups were waited;
-no Cargo, tests, fixture, real worker or dependency acquisition was launched.
-The conservative output bound for this source-only selection was16MiB, with
-per-child2MiB file limits, bounded logs and explicit four-file formatting;
-that bound does not apply to a future Rust compilation. No second account
-is opened. All eleven product tests, typecheck and Clippy remain pending
-for the graph/budget reasons above; the source increment is not qualified.
+Next: implement the original lifetime authority primitive and connect one actual
+consumer, then test its ownership/clone/revocation/failure ordering. Do not infer
+that this retention gate closes all references, records a delivered result or
+permits namespace disposal. No GitHub publication, PR changes, merge, tags,
+deploy, security/credential changes or Notion edits were performed here.
