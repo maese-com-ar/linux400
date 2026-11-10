@@ -11,6 +11,7 @@ use std::path::{Component, Path, PathBuf};
 const PENDING: &str = ".catalog-pending";
 const AUDIT: &str = ".catalog-audit";
 const STAGE: &str = ".catalog-stage";
+#[cfg(test)]
 const MAX_RECOVERY_BYTES: u64 = 1_048_576;
 pub(crate) const ID_ATTR: &str = crate::object::L400_ID_ATTR;
 fn invalid(message: impl std::fmt::Display) -> io::Error {
@@ -219,6 +220,7 @@ fn apply_using(
         }
     }
 }
+#[cfg(test)]
 fn resume(root: &Path, operation: &mut Operation) -> io::Result<()> {
     resume_using(root, operation, None)
 }
@@ -299,6 +301,7 @@ fn commit_using(
 pub(crate) fn pending(root: &Path) -> io::Result<bool> {
     Ok(fs::read_dir(root.join(PENDING))?.next().is_some())
 }
+#[cfg(test)]
 fn read_operation(path: &Path) -> io::Result<Operation> {
     let file = fs::OpenOptions::new()
         .read(true)
@@ -316,6 +319,26 @@ fn read_operation(path: &Path) -> io::Result<Operation> {
     let bytes = crate::persistence::read_bounded(file, MAX_RECOVERY_BYTES)?;
     serde_json::from_slice(&bytes).map_err(invalid)
 }
+/// Fresh startup may initialize private directories but cannot dispose of or
+/// replay an existing intent, including a temporary or malformed record. This
+/// is an emptiness observation, not an atomic lifetime or recovery authority.
+pub(crate) fn initialize_retaining(root: &Path) -> io::Result<()> {
+    for directory in [PENDING, AUDIT, STAGE] {
+        super::private_directory(&root.join(directory))?;
+    }
+    for directory in [PENDING, STAGE] {
+        if fs::read_dir(root.join(directory))?.next().transpose()?.is_some() {
+            return Err(invalid(
+                "Catalog intent or staging retained; automatic replay and deletion disabled",
+            ));
+        }
+    }
+    Ok(())
+}
+
+// Historical replay is a legacy fixture helper, not a production startup API.
+// Its tests do not qualify the new RetainOnly admission boundary.
+#[cfg(test)]
 pub(crate) fn recover(root: &Path) -> io::Result<()> {
     for directory in [PENDING, AUDIT, STAGE] {
         super::private_directory(&root.join(directory))?;

@@ -560,7 +560,7 @@ impl Service {
             Err(error) => return Err(error),
             Ok(_) => {} // Scheduler::open applies full file/owner/schema checks.
         }
-        filesystem::recover(&root)?;
+        filesystem::initialize_retaining(&root)?;
         let batch = batch::Manager::open(&root)?;
         let messages = messages::Manager::open(&root)?;
         let interactive_log = interactive_log::Manager::open(&root)?;
@@ -1623,13 +1623,10 @@ impl Drop for Session {
             manager.stop_spool_session(&self.job_id);
         }
         drop(self.database.take());
-        // Only this job can resolve its QTEMP; no worker retains a handle after
-        // an invocation finishes. Release the cache before removing its files.
-        if !filesystem::pending(&self.context.root).unwrap_or(true)
-            && crate::storage::close_sled_under(&self.directory).is_ok()
-        {
-            let _ = fs::remove_dir_all(&self.directory);
-        }
+        // RetainOnly: dropping local state neither proves all borrowers closed
+        // nor grants namespace retirement. Keep files and cache entries intact;
+        // an empty cache or a generated directory name is not disposal authority.
+        // Explicit descriptor-bound retirement remains unavailable.
     }
 }
 
@@ -2525,3 +2522,6 @@ mod controlled_cleanup_startup_review_tests {
         assert!(!root.path().join(".scheduler/state.json").exists());
     }
 }
+
+#[cfg(test)]
+mod retention_reimplementation_tests;

@@ -228,7 +228,8 @@ impl Database {
                 database_id,
             }),
         });
-        database.cleanup_temporary(None)?;
+        // Retain SQL scopes and roles. Reopening a connection is not authority
+        // to reconcile or delete temporary objects left by another attempt.
         Ok(database)
     }
 
@@ -294,55 +295,7 @@ impl Database {
         })
     }
 
-    fn cleanup_temporary(&self, scope: Option<&str>) -> Result<()> {
-        let mut admin = self.admin()?;
-        let admin_database_id = admin.database_id;
-        let mut transaction = admin.client.transaction()?;
-        let rows = transaction.query("SELECT id,sql_schema,attribute FROM l400_catalog.objects WHERE scope <> '' AND ($1::text IS NULL OR scope=$1) ORDER BY base_id NULLS LAST", &[&scope])?;
-        for row in &rows {
-            let schema: String = row.get("sql_schema");
-            transaction.batch_execute(&format!(
-                "DROP SCHEMA IF EXISTS {} CASCADE",
-                identifier(&schema)
-            ))?;
-            if row.get::<_, String>("attribute") == "PF" {
-                transaction.batch_execute(&format!(
-                    "DROP TABLE IF EXISTS {} CASCADE",
-                    table(row.get("id"))
-                ))?;
-            } else {
-                let id: i64 = row.get("id");
-                transaction.batch_execute(&format!("DROP INDEX IF EXISTS l400_data.lf_{id}"))?;
-            }
-        }
-        transaction.execute("DELETE FROM l400_catalog.journal WHERE object_id IN (SELECT id FROM l400_catalog.objects WHERE scope <> '' AND ($1::text IS NULL OR scope=$1))", &[&scope])?;
-        transaction.execute("DELETE FROM l400_catalog.objects WHERE scope <> '' AND base_id IS NOT NULL AND ($1::text IS NULL OR scope=$1)", &[&scope])?;
-        transaction.execute(
-            "DELETE FROM l400_catalog.objects WHERE scope <> '' AND ($1::text IS NULL OR scope=$1)",
-            &[&scope],
-        )?;
-        let prefix = format!("l400_{}_j_", admin_database_id);
-        let roles = transaction.query(
-            "SELECT rolname FROM pg_roles WHERE starts_with(rolname,$1)",
-            &[&prefix],
-        )?;
-        for row in roles {
-            let role: String = row.get(0);
-            let suffix = &role[prefix.len()..];
-            if suffix.len() == 32
-                && suffix.bytes().all(|b| b.is_ascii_hexdigit())
-                && scope.is_none_or(|scope| scope == suffix)
-            {
-                transaction.batch_execute(&format!(
-                    "DROP OWNED BY {}; DROP ROLE {}",
-                    identifier(&role),
-                    identifier(&role)
-                ))?;
-            }
-        }
-        transaction.commit()?;
-        Ok(())
-    }
+
 }
 
 pub struct Job {
@@ -820,9 +773,9 @@ impl Job {
 
 impl Drop for Job {
     fn drop(&mut self) {
-        // Closing the connection rolls back the active transaction before an
-        // administrator removes temporary tables owned by this job.
+        // Local transport teardown only. Drop cannot acknowledge backend exit,
+        // rollback, SQL namespace retirement or delivery. Preserve SQL objects,
+        // journal and roles for an explicit future recovery contract.
         drop(self.client.take());
-        let _ = self.database.cleanup_temporary(Some(&self.job_id));
     }
 }
