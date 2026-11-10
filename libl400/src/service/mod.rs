@@ -528,6 +528,9 @@ impl Service {
             ));
         }
         let lock = lock_catalog_root(&root)?;
+        // Check retained evidence under the original root lock before probing
+        // or replacing the transport and before opening runtime managers.
+        filesystem::initialize_retaining(&root)?;
         if let Ok(metadata) = fs::symlink_metadata(socket) {
             use std::os::unix::fs::FileTypeExt;
             if !metadata.file_type().is_socket() || metadata.uid() != unsafe { libc::geteuid() } {
@@ -560,7 +563,6 @@ impl Service {
             Err(error) => return Err(error),
             Ok(_) => {} // Scheduler::open applies full file/owner/schema checks.
         }
-        filesystem::initialize_retaining(&root)?;
         let batch = batch::Manager::open(&root)?;
         let messages = messages::Manager::open(&root)?;
         let interactive_log = interactive_log::Manager::open(&root)?;

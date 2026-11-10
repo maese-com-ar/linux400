@@ -323,15 +323,32 @@ fn read_operation(path: &Path) -> io::Result<Operation> {
 /// replay an existing intent, including a temporary or malformed record. This
 /// is an emptiness observation, not an atomic lifetime or recovery authority.
 pub(crate) fn initialize_retaining(root: &Path) -> io::Result<()> {
+    // Inspect existing directories first, so refusal does not manufacture
+    // additional catalogue directories beside the retained evidence. The
+    // Service caller holds the original root lock; this is not an atomic
+    // defence against namespace changes by non-cooperating external actors.
     for directory in [PENDING, AUDIT, STAGE] {
-        super::private_directory(&root.join(directory))?;
+        let path = root.join(directory);
+        match fs::symlink_metadata(&path) {
+            Ok(_) => super::private_directory(&path)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
     }
     for directory in [PENDING, STAGE] {
-        if fs::read_dir(root.join(directory))?.next().transpose()?.is_some() {
+        let mut entries = match fs::read_dir(root.join(directory)) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        if entries.next().transpose()?.is_some() {
             return Err(invalid(
                 "Catalog intent or staging retained; automatic replay and deletion disabled",
             ));
         }
+    }
+    for directory in [PENDING, AUDIT, STAGE] {
+        super::private_directory(&root.join(directory))?;
     }
     Ok(())
 }
@@ -1279,7 +1296,15 @@ pub(crate) fn create_catalog_payload(
     payload: &[u8],
     command: &str,
 ) -> io::Result<()> {
-    let prepared = prepublication::Payload::prepare(root,destination,kind,attribute,text,payload,command)?;
+    let prepared = prepublication::Payload::prepare(
+        root,
+        destination,
+        kind,
+        attribute,
+        text,
+        payload,
+        command,
+    )?;
     if fs::symlink_metadata(destination).is_ok() {
         return Err(invalid("Catalog object already exists"));
     }
@@ -1293,7 +1318,13 @@ pub(crate) fn create_catalog_payload(
         .open(&target)?;
     use std::io::Write;
     file.write_all(prepared.bytes)?;
-    crate::object::catalog_object(&target, prepared.kind, Some(prepared.attribute), Some(prepared.text)).map_err(invalid)?;
+    crate::object::catalog_object(
+        &target,
+        prepared.kind,
+        Some(prepared.attribute),
+        Some(prepared.text),
+    )
+    .map_err(invalid)?;
     crate::auth::set_object_authorities(
         &target,
         &[("*PUBLIC".into(), crate::auth::L400Authority::Exclude)].into(),

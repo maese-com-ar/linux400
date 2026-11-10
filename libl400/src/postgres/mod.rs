@@ -294,8 +294,6 @@ impl Database {
             resource_health: crate::data::ResourceHealth::new(),
         })
     }
-
-
 }
 
 pub struct Job {
