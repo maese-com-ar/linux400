@@ -30,7 +30,7 @@ pub(super) struct Owner {
 
 /// Last field of its consumer, so that consumer state dies before the lock.
 #[derive(Clone)]
-pub(super) struct Lease {
+pub(crate) struct Lease {
     original: Arc<Original>,
     #[cfg(test)]
     _fixture_owner: Option<Arc<Owner>>,
@@ -74,6 +74,31 @@ impl Drop for Owner {
 }
 
 impl Lease {
+    pub(crate) fn same_original(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.original, &other.original)
+    }
+
+    pub(crate) fn storage_path(&self, path: &Path) -> io::Result<PathBuf> {
+        self.check()?;
+        let canonical = match fs::canonicalize(path) {
+            Ok(path) => path,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                let parent = path
+                    .parent()
+                    .ok_or_else(|| denied("Storage parent required"))?;
+                let name = path
+                    .file_name()
+                    .ok_or_else(|| denied("Storage name required"))?;
+                fs::canonicalize(parent)?.join(name)
+            }
+            Err(error) => return Err(error),
+        };
+        if !canonical.starts_with(&self.original.root) || canonical == self.original.root {
+            return Err(denied("Storage belongs to another lifetime root"));
+        }
+        Ok(canonical)
+    }
+
     fn identity(&self) -> io::Result<()> {
         let root = self.original.directory.metadata()?;
         let current = fs::symlink_metadata(&self.original.root)?;
@@ -100,7 +125,7 @@ impl Lease {
         Ok(())
     }
 
-    pub(super) fn check(&self) -> io::Result<()> {
+    pub(crate) fn check(&self) -> io::Result<()> {
         if !self.original.open.load(Ordering::Acquire) {
             return Err(denied("Original lifetime owner closed"));
         }

@@ -55,7 +55,7 @@ mod compile;
 mod filesystem;
 pub(crate) mod integrity;
 mod kernel_guard;
-mod lifetime;
+pub(crate) mod lifetime;
 mod message_queue;
 mod policy_view;
 mod program_view;
@@ -1202,6 +1202,12 @@ impl Session {
     }
 
     fn execute(&mut self, request: Request) -> Response {
+        let lease = self.lifetime.clone();
+        crate::storage::with_runtime_lifetime(&lease, || self.execute_scoped(request))
+            .unwrap_or_else(|error| Response::status("CPF9898", error))
+    }
+
+    fn execute_scoped(&mut self, request: Request) -> Response {
         if let Err(error) = self.lifetime.check_root(&self.context.root) {
             return Response::status("CPF9898", error);
         }
@@ -1933,6 +1939,28 @@ fn execute_request_with_resources(
     resources: &mut own_services::Job,
     channel: Option<&mut dyn crate::display_transport::channel::Duplex>,
 ) -> Response {
+    let lease = session.lifetime.clone();
+    crate::storage::with_runtime_lifetime(&lease, || {
+        execute_request_with_resources_scoped(
+            session,
+            request,
+            catalog_lock,
+            kernel_guard,
+            resources,
+            channel,
+        )
+    })
+    .unwrap_or_else(|error| Response::status("CPF9898", error))
+}
+
+fn execute_request_with_resources_scoped(
+    session: &mut Session,
+    request: Request,
+    catalog_lock: &std::sync::RwLock<()>,
+    kernel_guard: Option<&KernelGuard>,
+    resources: &mut own_services::Job,
+    channel: Option<&mut dyn crate::display_transport::channel::Duplex>,
+) -> Response {
     // Admission precedes producers such as interactive history, not just commands.
     if let Err(error) = session.lifetime.check_root(&session.context.root) {
         return Response::status("CPF9898", error);
@@ -2583,3 +2611,6 @@ mod retention_reimplementation_tests;
 
 #[cfg(test)]
 mod session_lifetime_tests;
+
+#[cfg(test)]
+mod storage_lifetime_tests;

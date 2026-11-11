@@ -34,7 +34,40 @@ pub const L400_JOBQ_STATUS_ATTR: &str = "user.l400.jobq.status";
 pub const L400_JOBQ_SUBSYSTEM_ATTR: &str = "user.l400.jobq.subsystem";
 pub const L400_JOBQ_MAX_ACTIVE_ATTR: &str = "user.l400.jobq.max_active";
 pub const L400_JOBQ_PRIORITY_ATTR: &str = "user.l400.jobq.priority";
-static SLED_DB_CACHE: OnceLock<Mutex<HashMap<PathBuf, sled::Db>>> = OnceLock::new();
+// The cache is a real owner independent of Session. Its original lease is last,
+// so backend state is dropped first. Raw Db/Tree values still escape this cache;
+// their use and complete backend closure are deliberately not accredited here.
+struct CachedDb {
+    db: sled::Db,
+    directory: Option<fs::File>,
+    lifetime: Option<crate::service::lifetime::Lease>,
+}
+static SLED_DB_CACHE: OnceLock<Mutex<HashMap<PathBuf, CachedDb>>> = OnceLock::new();
+thread_local! {
+    static RUNTIME_LIFETIME: std::cell::RefCell<Option<crate::service::lifetime::Lease>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Only a live original Service-issued capability enters this dynamic scope.
+/// Nothing is derived from ExecutionContext, a path, UID or a serialized record.
+pub(crate) fn with_runtime_lifetime<T>(
+    lease: &crate::service::lifetime::Lease,
+    operation: impl FnOnce() -> T,
+) -> std::io::Result<T> {
+    lease.check()?;
+    struct Restore(Option<crate::service::lifetime::Lease>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            RUNTIME_LIFETIME.with(|current| *current.borrow_mut() = self.0.take());
+        }
+    }
+    let previous = RUNTIME_LIFETIME.with(|current| current.replace(Some(lease.clone())));
+    let _restore = Restore(previous);
+    Ok(operation())
+}
+
+fn lifetime_error(error: impl ToString) -> sled::Error {
+    sled::Error::Unsupported(error.to_string())
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StorageBackend {
@@ -96,14 +129,68 @@ pub fn read_storage_backend(path: &Path) -> Result<Option<StorageBackend>, Stora
 }
 
 pub fn open_sled_db(path: &Path) -> Result<sled::Db, sled::Error> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let lifetime = RUNTIME_LIFETIME.with(|current| current.borrow().clone());
+    let key = match &lifetime {
+        Some(lease) => lease.storage_path(path).map_err(lifetime_error)?,
+        None => fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()),
+    };
     let cache = SLED_DB_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    let mut cache = cache.lock().expect("sled db cache poisoned");
-    if let Some(db) = cache.get(path) {
-        return Ok(db.clone());
+    let mut cache = cache
+        .lock()
+        .map_err(|_| lifetime_error("sled db cache poisoned"))?;
+    // Revalidate after waiting for the shared cache lock.
+    if let Some(lease) = &lifetime {
+        lease.check().map_err(lifetime_error)?;
+    }
+    if let Some(entry) = cache.get(&key) {
+        match (&entry.lifetime, &lifetime) {
+            (Some(original), Some(caller)) if original.same_original(caller) => {
+                original.check().map_err(lifetime_error)?;
+                let observed = fs::symlink_metadata(&key).map_err(lifetime_error)?;
+                let held = entry
+                    .directory
+                    .as_ref()
+                    .ok_or_else(|| lifetime_error("Bound cache directory missing"))?
+                    .metadata()
+                    .map_err(lifetime_error)?;
+                if !observed.is_dir()
+                    || observed.file_type().is_symlink()
+                    || (observed.dev(), observed.ino()) != (held.dev(), held.ino())
+                {
+                    return Err(lifetime_error("Bound storage directory changed"));
+                }
+            }
+            (None, None) => {}
+            _ => {
+                return Err(lifetime_error(
+                    "Storage cache original lifetime mismatch; no adoption",
+                ));
+            }
+        }
+        return Ok(entry.db.clone());
     }
 
-    let db = sled::open(path)?;
-    cache.insert(path.to_path_buf(), db.clone());
+    let db = sled::open(&key)?;
+    let directory = if let Some(lease) = &lifetime {
+        let directory = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(&key)
+            .map_err(lifetime_error)?;
+        lease.check().map_err(lifetime_error)?;
+        Some(directory)
+    } else {
+        None
+    };
+    cache.insert(
+        key,
+        CachedDb {
+            db: db.clone(),
+            directory,
+            lifetime,
+        },
+    );
     Ok(db)
 }
 
@@ -222,7 +309,7 @@ pub(crate) fn close_sled_under(root: &Path) -> Result<(), sled::Error> {
     let health = crate::dtaq::quiesce_health_under(root)
         .map_err(|e| sled::Error::Unsupported(e.to_string()))?;
     for (_, db) in cache.iter().filter(|(path, _)| path.starts_with(root)) {
-        db.flush()?;
+        db.db.flush()?;
     }
     cache.retain(|path, _| !path.starts_with(root));
     health.commit();
@@ -246,7 +333,7 @@ pub(crate) fn quiesce_sled_for_backup(
     for (_, db) in cache.iter().filter(|(path, _)| {
         path.starts_with(root) || std::fs::canonicalize(path).is_ok_and(|p| p.starts_with(root))
     }) {
-        db.flush()?;
+        db.db.flush()?;
     }
     cache.retain(|path, _| {
         !(path.starts_with(root) || std::fs::canonicalize(path).is_ok_and(|p| p.starts_with(root)))
