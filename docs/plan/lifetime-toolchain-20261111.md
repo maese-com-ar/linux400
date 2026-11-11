@@ -67,6 +67,30 @@ same8GiB disk reserve/2GiB memory headroom and1s monitoring used successfully in
 the prior operation; no old512MiB/360s restriction is inherited. No hard quota is
 claimed. Stop only own process groups with safe termination/wait if necessary.
 
-At this source checkpoint these ten tests, typecheck and Clippy are NOT RUN.
-Preserve the source checkpoint externally before qualification and revalidate
-any correction. No publication, permissions, cleanup, Notion or deployment.
+The initial source checkpoint50a7c7d was preserved externally before execution.
+Qualification of that exact source completed: all10 new tests plus22 affected
+regressions passed (32 distinct names), as did production Cargo check --lib,
+Clippy --lib with -D warnings, six-file rustfmt --check and git diff --check.
+The old native worker/compiler tests and synthetic SQL host tests were compiled
+but not selected. No prior tests or receipts were relabelled as these results.
+The source-only historical checkpoint remains available in the same Page history.
+
+The subsequent documentation-only commit does not change any tracked code or
+lockfile relative to the qualified source. Evidence records the real test
+binary digest, exact argv/profile, all32 names and11 logs, dependency lock hash,
+resources and wait/group-absence results. Existing original/reference checkouts,
+backups and the prior208097B external package remain unchanged.
+No publication, permissions, cleanup, Notion or deployment.
+
+## Observed resources and closed operation
+
+Continuous measured operation: 120.502277s, from
+2026-11-11T12:08:56.505852+00:00 to 2026-11-11T12:10:57.035366+00:00.
+Initial free 31212535808B; minimum observed free
+31082835968B; free at command closure
+31212314624B. Sampled environment memory peak
+2399514624B; sampled target peak
+608899072B; target at closure
+485728256B. These are observations, not strict quotas.
+All recorded own child groups were absent after wait; no stop was required.
+No earlier account was reopened, and4bb1f7e remains uncertain and separate.
