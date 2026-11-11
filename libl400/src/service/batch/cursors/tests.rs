@@ -102,8 +102,13 @@ fn complete(m: &Manager, id: u64) {
         .unwrap();
 }
 fn tick(m: &Manager) {
-    m.materialize_cursors(&RwLock::new(()), None, &AtomicBool::new(false))
-        .unwrap();
+    m.materialize_cursors(
+        &RwLock::new(()),
+        None,
+        &AtomicBool::new(false),
+        &crate::service::lifetime::fixture_lease(&m.root).unwrap(),
+    )
+    .unwrap();
 }
 #[test]
 fn full_window_idle_reopen_and_concurrent_ticks_never_replay() {
@@ -204,11 +209,21 @@ fn replaced_binding_stale_nss_stop_and_catalog_contention_never_advance_position
     xattr::set(&path, attr, &old).unwrap();
     let catalog = RwLock::new(());
     let writer = catalog.write().unwrap();
-    m.materialize_cursors(&catalog, None, &AtomicBool::new(false))
-        .unwrap();
+    m.materialize_cursors(
+        &catalog,
+        None,
+        &AtomicBool::new(false),
+        &crate::service::lifetime::fixture_lease(&m.root).unwrap(),
+    )
+    .unwrap();
     drop(writer);
-    m.materialize_cursors(&catalog, None, &AtomicBool::new(true))
-        .unwrap();
+    m.materialize_cursors(
+        &catalog,
+        None,
+        &AtomicBool::new(true),
+        &crate::service::lifetime::fixture_lease(&m.root).unwrap(),
+    )
+    .unwrap();
     assert_eq!(
         std::fs::read(r.path().join(".scheduler/state.json")).unwrap(),
         before
@@ -388,9 +403,19 @@ fn idle_cursors_do_not_touch_catalog_even_when_it_is_poisoned() {
         let _write = catalog.write().unwrap();
         panic!("synthetic poison");
     });
-    m.materialize_cursors(&catalog, None, &AtomicBool::new(false))
-        .unwrap();
+    m.materialize_cursors(
+        &catalog,
+        None,
+        &AtomicBool::new(false),
+        &crate::service::lifetime::fixture_lease(&m.root).unwrap(),
+    )
+    .unwrap();
     admit(&m, &s);
-    m.materialize_cursors(&catalog, None, &AtomicBool::new(false))
-        .unwrap();
+    m.materialize_cursors(
+        &catalog,
+        None,
+        &AtomicBool::new(false),
+        &crate::service::lifetime::fixture_lease(&m.root).unwrap(),
+    )
+    .unwrap();
 }

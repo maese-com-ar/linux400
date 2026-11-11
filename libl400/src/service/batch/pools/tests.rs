@@ -268,7 +268,12 @@ fn cursor_materialization_rechecks_pool_route_without_advancing_an_unrouted_temp
     let before = locked(&manager.store).unwrap().snapshot().unwrap().clone();
     let config = bytes(&manager);
     manager
-        .materialize_cursors(&RwLock::new(()), None, &AtomicBool::new(false))
+        .materialize_cursors(
+            &RwLock::new(()),
+            None,
+            &AtomicBool::new(false),
+            &crate::service::lifetime::fixture_lease(&manager.root).unwrap(),
+        )
         .unwrap();
     assert_eq!(locked(&manager.store).unwrap().snapshot().unwrap(), &before);
     assert_eq!(bytes(&manager), config);
@@ -281,7 +286,12 @@ fn cursor_materialization_rechecks_pool_route_without_advancing_an_unrouted_temp
             .unwrap();
     }
     manager
-        .materialize_cursors(&RwLock::new(()), None, &AtomicBool::new(false))
+        .materialize_cursors(
+            &RwLock::new(()),
+            None,
+            &AtomicBool::new(false),
+            &crate::service::lifetime::fixture_lease(&manager.root).unwrap(),
+        )
         .unwrap();
     let store = locked(&manager.store).unwrap();
     let after = store.snapshot().unwrap();
