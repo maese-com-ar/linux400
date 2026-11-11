@@ -904,6 +904,7 @@ struct Session {
     writer_shutdown: Option<Arc<AtomicBool>>,
     writer_catalog: Option<Arc<std::sync::RwLock<()>>>,
     writer_stop: Option<Arc<AtomicBool>>,
+    writer_ancestor_stops: Vec<Arc<AtomicBool>>,
     owns_directory: bool,
     end_cleanup_claimed: bool,
     session_cleanup_attempted: bool,
@@ -921,6 +922,10 @@ impl Session {
             .as_ref()
             .ok_or_else(|| invalid("Live service connection required for continuous writer"))?
             .try_clone()?;
+        let mut writer_ancestor_stops = self.writer_ancestor_stops.clone();
+        if let Some(stop) = &self.writer_stop {
+            writer_ancestor_stops.push(stop.clone());
+        }
         let snapshot = Self {
             own_services: None,
             own_embedding: None,
@@ -947,6 +952,7 @@ impl Session {
             writer_shutdown: self.writer_shutdown.clone(),
             writer_catalog: self.writer_catalog.clone(),
             writer_stop: Some(stop),
+            writer_ancestor_stops,
             owns_directory: false,
             end_cleanup_claimed: false,
             session_cleanup_attempted: false,
@@ -963,6 +969,10 @@ impl Session {
             .writer_stop
             .as_ref()
             .is_some_and(|s| s.load(Ordering::Acquire))
+            || self
+                .writer_ancestor_stops
+                .iter()
+                .any(|s| s.load(Ordering::Acquire))
             || self
                 .writer_shutdown
                 .as_ref()
@@ -1044,6 +1054,7 @@ impl Session {
             writer_shutdown: None,
             writer_catalog: None,
             writer_stop: None,
+            writer_ancestor_stops: Vec::new(),
             owns_directory: true,
             end_cleanup_claimed: false,
             session_cleanup_attempted: false,
@@ -1922,6 +1933,10 @@ fn execute_request_with_resources(
     resources: &mut own_services::Job,
     channel: Option<&mut dyn crate::display_transport::channel::Duplex>,
 ) -> Response {
+    // Admission precedes producers such as interactive history, not just commands.
+    if let Err(error) = session.lifetime.check_root(&session.context.root) {
+        return Response::status("CPF9898", error);
+    }
     if session.end_cleanup_claimed
         || session
             .control

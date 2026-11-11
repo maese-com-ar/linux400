@@ -263,3 +263,30 @@ fn actual_dispatch_refuses_owner_loss_before_command_effects() {
     assert_eq!(response.code, "CPF9898");
     assert!(response.message.contains("owner closed"));
 }
+
+#[test]
+fn revoked_dispatch_does_not_append_real_interactive_history() {
+    fn contents(root: &Path, result: &mut std::collections::BTreeMap<PathBuf, Vec<u8>>) {
+        for entry in fs::read_dir(root).unwrap() {
+            let entry = entry.unwrap();
+            let kind = entry.file_type().unwrap();
+            if kind.is_dir() {
+                contents(&entry.path(), result);
+            } else if kind.is_file() {
+                result.insert(entry.path(), fs::read(entry.path()).unwrap());
+            }
+        }
+    }
+    let (_outer, service, mut session, _peer) = fixture();
+    service.interactive_log.start(&session).unwrap();
+    session.interactive_log = Some(service.interactive_log.clone());
+    let root = service.root.clone();
+    drop(service);
+    let mut before = std::collections::BTreeMap::new();
+    contents(&root, &mut before);
+    let response = execute_request(&mut session, request(), &std::sync::RwLock::new(()), None);
+    assert_eq!(response.code, "CPF9898");
+    let mut after = std::collections::BTreeMap::new();
+    contents(&root, &mut after);
+    assert_eq!(after, before);
+}
