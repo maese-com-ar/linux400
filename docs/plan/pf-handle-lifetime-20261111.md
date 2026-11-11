@@ -7,7 +7,7 @@ not qualification of this new PF code. No formal PR approval was emitted.
 
 Only PhysicalFile is extended here. create_pf, open and open_member reserve an
 original issued capability from the current runtime scope before backend work.
-A bound handle retains a descriptor of its original backend directory and its
+A bound handle retains a descriptor of its original backend resource and its
 original lease after the real storage enum. No path, UID, metadata or receipt
 can issue that lease. Failure preserves partial state rather than replaying or
 retiring it. Standalone constructors outside any runtime scope keep their existing
@@ -30,7 +30,7 @@ handles, LogicalFile/DataQueue ownership and remaining managers are still outsid
 this increment. Cache eviction is not evidence that these references are gone.
 RetainOnly, no Ended/destructive retirement/normal wire acceptance remains.
 
-Twenty deterministic tests are prepared, not run: real constructors and members,
+Twenty deterministic tests passed on641e2cbbfe254e8acaf17a794b57f4a68c120e05: real constructors and members,
 cache eviction with surviving PF/Arc references, owner closure, surviving live
 Service, all public record operations refused on revocation, cancellation,
 foreign public path/scope, changed original directory, constructor error,
@@ -41,9 +41,9 @@ previous retained root is executed. Constructor error covers pre-backend failure
 not a synthetic powerloss or every post-open failure. Revocation during an
 already admitted individual IO is not newly certified.
 
-The next local gate is these20 cases and65 affected regressions plus locked
-production lib check/Clippy and changed-source format. Pin exact source SHA in
-new receipts and preserve failures, profiling and own-group closure. Previous
+The completed local gate is these20 cases and65 affected regressions plus locked
+production lib check/Clippy and changed-source format. Exact source SHA, commands,
+profiling and own-group closure are recorded in the new receipts. Previous
 accounts, the uncertain4bb1f7e execution and the prior verified backup chain stay
 untouched. Retain a new external delta before qualification; remove only new
 regenerable outputs after closure and exact external preservation.
@@ -67,7 +67,7 @@ admission of its target beneath the original root. The returned LF remains outsi
 this lifetime gate. New regressions cover each boundary and a known partial
 PF/index failure after eviction. The regular-file case exercises only actual
 File descriptors and original Service authority, not the native BDB runtime.
-The revised source still requires its own review and execution results.
+The revised source received independent scoped LGTM and execution results below.
 
 ## Optional backend test boundary
 
@@ -77,5 +77,39 @@ found that the PF thread test would not compile with native BDB enabled: the
 existing BdbHandle raw pointer makes PhysicalFile non-Send/non-Sync for that
 feature. The thread-transfer case is therefore cfg(not(berkeleydb)); local shared
 PF tests use Rc under that feature and Arc otherwise. No unsafe Send/Sync or
-backend change was introduced. The revised test source needs requalification;
-85PASS on7609af5 is not transferred to it. Native BDB remains unexecuted.
+backend change was introduced. The revised test source641e2cb was requalified independently;
+85PASS on7609af5 was not transferred to it. Native BDB remains unexecuted.
+
+## Final qualified checkpoint
+
+Qualified Rust:641e2cbbfe254e8acaf17a794b57f4a68c120e05. A later commit changes
+only documentation. Independent read-only review gave scoped LGTM on this exact
+candidate, closing the four initial P2 findings and the optional-test compile
+finding. No formal GitHub review was emitted. There were no failing local
+qualification commands in this increment; the initial de4ef43 source was revised
+before execution after static findings.7609af5 and641e2cb have separate receipts.
+
+85 distinct tests pass on641e2cb:20 PF and65 affected regressions. Repeats on the
+previous source do not increase this count. Default features, installed Rust1.99.1,
+real offline locked Cargo -p l400 --lib, jobs1/debug0/incremental0. All267 cached
+locked archives matched checksums; no pin/lock/configuration change. Production
+check, strict Clippy --lib -- -D warnings, changed-source rustfmt and diff checks
+passed. This is not all-target/workspace/staticlib/release/nativeBDB/daemon/CI.
+
+The final phase took71.379560s; two separately recorded active phases total
+252.579523s, not one continuous wall window. All17 commands in the final phase
+returned0 and all recorded own groups were waited and absent. Sampled peak
+memory2746961920B, target609583104B and minimum free31083896832B fit the selected
+8GiB disk/2GiB memory reserves. Monitoring is sampled, not a strict quota.
+
+After closure, the private new target alone was inventoried and removed by
+Cargo clean:1696 files,486477824B allocated. Free31206903808 to31674068992B,
+physically467165184B recovered. SDK, dependency cache, all source/config/Git,
+compact commands/test names/hashes, independent review receipts and valid external
+backup chain are retained. Raw logs are removed only after exact external
+preservation. No denied fd/maps inspection, permissions or old4bb1f7e execution.
+
+Next gate is LogicalFile ownership, then DTAQ and raw Db/Tree escapes and remaining
+global owners. RetainOnly remains; no global closure, Ended, namespace retirement
+or normal wire acceptance. Publication requires an applicable grant for the
+existing WIP branch; this checkpoint is local only, without push/PR mutation.

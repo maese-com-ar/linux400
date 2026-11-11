@@ -78,8 +78,10 @@ No previously denied fd/maps inspection or permission change was attempted.
 Raw logs can be removed after exact external preservation; final command/result,
 selected test names, source and test-binary hashes remain in the compact receipt.
 
-Independent review of this new delta remains pending with the coordinator; no
-LGTM is asserted. Review of the prior Session delta is not reused for this code.
+Independent read-only review of this exact cache delta573f7a89 subsequently
+returned scoped LGTM. It did not rerun tests or issue a formal PR approval. See
+[the subsequent PF gate](pf-handle-lifetime-20261111.md) for the review closure;
+review of the prior Session delta was not reused for this code.
 The next functional gate is original authority retained by escaping product
 PF/LF/DTAQ handles, with honest treatment of cache eviction and raw references.
 Complete global closure, delivery and external effects remain unqualified.

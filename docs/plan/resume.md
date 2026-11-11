@@ -1,3 +1,22 @@
+## 2026-11-11 — escaping PhysicalFile original ownership
+
+Qualified Rust641e2cbbfe254e8acaf17a794b57f4a68c120e05 passes85 distinct tests
+(20 new PF,65 affected), real default-feature lib check/strict Clippy and format.
+Independent review closed the prior cache gate, found four initial PF admission/
+identity defects and one optional-test compile defect, and returned scoped LGTM
+on the corrected final source. Static findings were corrected without executing
+the initial draft. No unsafe Send/Sync, pin/lock or configuration changes.
+
+PF constructors and borrowed LF construction now retain/admit original capability;
+PF/Arc retains the real root lock beyond Session/cache eviction. Returned LF,
+DTAQ, raw Db/Tree and complete global closure remain pending. Native BDB, atomic
+IO, SQL, real workers and daemon/CI are not newly qualified. RetainOnly, Ended/
+retirement/normal wire closed. New target cleaned after own closure and source
+backed to the existing recovery Page; old4bb1f7e remains uncertain and untouched.
+19 commits will be local including the documentary checkpoint; no push without
+an applicable grant for the existing draft PR17 WIP branch. See [PF scope and
+qualification](pf-handle-lifetime-20261111.md).
+
 ## 2026-11-11 — new Cloud cache ownership increment
 
 New reimplementation from published987dca22; this does not recover the missing
