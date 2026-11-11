@@ -8,6 +8,7 @@ mod native_provider {
 }
 const SOURCE: &str = include_str!("counter.rpgle");
 pub(super) struct Fixture {
+    pub(in crate::service) _toolchain_lifetime_owner: Option<crate::service::lifetime::Owner>,
     pub(super) root: tempfile::TempDir,
     sessions: Vec<Session>,
 }
@@ -62,7 +63,11 @@ impl Fixture {
             )
             .unwrap();
         }
-        Self { root, sessions }
+        Self {
+            _toolchain_lifetime_owner: None,
+            root,
+            sessions,
+        }
     }
     pub(super) fn session_mut(&mut self, n: usize) -> &mut Session {
         &mut self.sessions[n]

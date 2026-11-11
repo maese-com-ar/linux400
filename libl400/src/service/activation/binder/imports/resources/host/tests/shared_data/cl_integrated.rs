@@ -135,9 +135,10 @@ pub(super) fn prepared(sql: Option<&str>) -> (Fixture, Job, Arc<RwLock<()>>) {
         serde_json::to_vec(&serde_json::json!({"library_directory":tools})).unwrap(),
     )
     .unwrap();
-    f.session_mut(0).toolchain = Some(Arc::new(
-        service::compile::Toolchain::load(&config).unwrap(),
-    ));
+    let owner = service::lifetime::Owner::acquire(f.root.path()).unwrap();
+    let toolchain = service::compile::Toolchain::load(&config, &owner).unwrap();
+    f._toolchain_lifetime_owner = Some(owner);
+    f.session_mut(0).toolchain = Some(Arc::new(toolchain));
     let mut job = Job::for_channel();
     ok(issue(
         &mut job,

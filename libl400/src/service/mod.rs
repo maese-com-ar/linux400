@@ -54,6 +54,7 @@ mod compile;
 mod filesystem;
 pub(crate) mod integrity;
 mod kernel_guard;
+mod lifetime;
 mod message_queue;
 mod policy_view;
 mod program_view;
@@ -496,7 +497,7 @@ pub struct Service {
     root: PathBuf,
     socket: PathBuf,
     socket_inode: u64,
-    _lock: File,
+    lifetime_owner: lifetime::Owner,
     kernel_guard: Option<KernelGuard>,
     batch: Arc<batch::Manager>,
     messages: Arc<messages::Manager>,
@@ -527,7 +528,7 @@ impl Service {
                 "Unsafe socket directory",
             ));
         }
-        let lock = lock_catalog_root(&root)?;
+        let owner = lifetime::Owner::acquire(&root)?;
         // Check retained evidence under the original root lock before probing
         // or replacing the transport and before opening runtime managers.
         filesystem::initialize_retaining(&root)?;
@@ -577,7 +578,7 @@ impl Service {
             root,
             socket: socket.into(),
             socket_inode,
-            _lock: lock,
+            lifetime_owner: owner,
             kernel_guard: None,
             batch,
             messages,
@@ -615,7 +616,10 @@ impl Service {
     }
 
     pub fn with_toolchain(mut self, config: &Path) -> io::Result<Self> {
-        self.toolchain = Some(Arc::new(compile::Toolchain::load(config)?));
+        self.toolchain = Some(Arc::new(compile::Toolchain::load(
+            config,
+            &self.lifetime_owner,
+        )?));
         Ok(self)
     }
 

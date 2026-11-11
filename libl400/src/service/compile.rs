@@ -75,12 +75,22 @@ fn invalid(error: impl std::fmt::Display) -> io::Error {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Configuration {
+    library_directory: PathBuf,
+    c: Option<PathBuf>,
+    cl: Option<PathBuf>,
+    cobol: Option<PathBuf>,
+    rpg: Option<crate::compiler::rpg::Toolchain>,
+}
+
 pub(super) struct Toolchain {
     library_directory: PathBuf,
     c: Option<PathBuf>,
     cl: Option<PathBuf>,
     cobol: Option<PathBuf>,
     rpg: Option<crate::compiler::rpg::Toolchain>,
+    // Configuration is destroyed before this original, non-importable lease.
+    lease: super::lifetime::Lease,
 }
 
 /// Privileged deployments accept only root-controlled paths. Development
@@ -104,7 +114,8 @@ fn trusted(path: &Path, directory: bool) -> io::Result<PathBuf> {
 }
 
 impl Toolchain {
-    pub(super) fn load(path: &Path) -> io::Result<Self> {
+    pub(super) fn load(path: &Path, owner: &super::lifetime::Owner) -> io::Result<Self> {
+        let lease = owner.lease()?;
         let file = fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -121,13 +132,14 @@ impl Toolchain {
         }
         trusted(path, false)?;
         let bytes = crate::persistence::read_bounded(file, 65536).map_err(invalid)?;
-        let config: Self = serde_json::from_slice(&bytes).map_err(invalid)?;
+        let config: Configuration = serde_json::from_slice(&bytes).map_err(invalid)?;
         let canonical = Self {
             library_directory: trusted(&config.library_directory, true)?,
             c: config.c.map(|p| trusted(&p, false)).transpose()?,
             cl: config.cl.map(|p| trusted(&p, false)).transpose()?,
             cobol: config.cobol.map(|p| trusted(&p, false)).transpose()?,
             rpg: config.rpg.map(|c| c.canonicalize(trusted)).transpose()?,
+            lease,
         };
         trusted(&canonical.library_directory.join("libl400.a"), false)?;
         if canonical
@@ -138,6 +150,7 @@ impl Toolchain {
         {
             trusted(&canonical.library_directory.join("libl400.so"), false)?;
         }
+        canonical.lease.check()?;
         Ok(canonical)
     }
 
@@ -168,6 +181,7 @@ impl Toolchain {
         raw: &str,
         reported: &mut Vec<crate::compiler::diagnostics::Diagnostic>,
     ) -> io::Result<String> {
+        self.lease.check_root(&session.context.root)?;
         let job = session.database.as_ref();
         let peer = session.peer;
         let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
@@ -534,6 +548,7 @@ impl Toolchain {
                 }
             }
         }
+        self.lease.check_root(&session.context.root)?;
         let listing_reference = if let Some(listing) = listing {
             let content = listing::render(
                 command,
@@ -557,6 +572,7 @@ impl Toolchain {
                 "Compilation cancelled before publication\n{listing_reference}"
             )));
         }
+        self.lease.check_root(&session.context.root)?;
         super::filesystem::publish_program(
             &root,
             &target,
@@ -577,6 +593,9 @@ impl Toolchain {
                 "Program publication failed: {error}\n{listing_reference}"
             ))
         })?;
+        self.lease.check_root(&session.context.root).map_err(|error| invalid(format!(
+            "Lifetime validation after publication failed; catalog effects may have occurred: {error}"
+        )))?;
         Ok(format!(
             "{} created: {}\n{}\n{}",
             if module_output { "Module" } else { "Program" },
@@ -594,6 +613,7 @@ impl Toolchain {
         peer: PeerCredentials,
         timeout: Duration,
     ) -> io::Result<(Vec<u8>, String)> {
+        self.lease.check()?;
         let CompileInputs {
             source,
             includes,
@@ -817,9 +837,13 @@ impl Toolchain {
                 Ok(())
             });
         }
+        self.lease.check()?;
         let mut child = process.spawn()?;
         let started = Instant::now();
         let outcome = loop {
+            if let Err(error) = self.lease.check() {
+                break Err(error);
+            }
             if crate::cancellation::requested() || started.elapsed() >= timeout {
                 break Err(invalid("Compilation cancelled or exceeded its time limit"));
             }
@@ -835,6 +859,7 @@ impl Toolchain {
         }
         let _ = child.wait();
         let status = outcome?;
+        self.lease.check()?;
         let mut bytes = Vec::new();
         File::open(log_path)?
             .take(MAX_DIAGNOSTICS + 1)
@@ -903,25 +928,35 @@ impl Toolchain {
 mod tests {
     use super::*;
 
-    fn fixture(script: &str) -> (tempfile::TempDir, PathBuf, Toolchain, PeerCredentials) {
+    fn fixture(
+        script: &str,
+    ) -> (
+        tempfile::TempDir,
+        PathBuf,
+        Toolchain,
+        PeerCredentials,
+        super::super::lifetime::Owner,
+    ) {
         let directory = tempfile::tempdir().unwrap();
         fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o755)).unwrap();
         let tool = directory.path().join("compiler");
         fs::write(&tool, format!("#!/bin/sh\nset -eu\n{script}\n")).unwrap();
         fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+        let owner = super::super::lifetime::Owner::acquire(directory.path()).unwrap();
         let config = Toolchain {
             library_directory: directory.path().into(),
             c: Some(tool.clone()),
             cl: None,
             cobol: None,
             rpg: None,
+            lease: owner.lease().unwrap(),
         };
         let peer = PeerCredentials {
             uid: unsafe { libc::geteuid() },
             gid: unsafe { libc::getegid() },
             pid: std::process::id() as i32,
         };
-        (directory, tool, config, peer)
+        (directory, tool, config, peer, owner)
     }
 
     #[test]
@@ -930,7 +965,7 @@ mod tests {
         let fd = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_DUPFD, 100) };
         assert!(fd >= 100);
         let _inherited = unsafe { File::from_raw_fd(fd) };
-        let (_directory, tool, config, peer) = fixture(&format!(
+        let (_directory, tool, config, peer, _owner) = fixture(&format!(
             "test -z \"${{L400_RUNTIME_SOCKET-}}${{LD_PRELOAD-}}${{PGPASSWORD-}}\"\n\
              test \"$(id -u)\" != 0\n\
              test \"$(awk '/NoNewPrivs:/ {{print $2}}' /proc/self/status)\" = 1\n\
@@ -964,7 +999,7 @@ mod tests {
             "printf invalid > program",
             "cp /bin/true program; ln program alias",
         ] {
-            let (_directory, tool, config, peer) = fixture(script);
+            let (_directory, tool, config, peer, _owner) = fixture(script);
             assert!(
                 config
                     .run(
@@ -982,7 +1017,7 @@ mod tests {
 
     #[test]
     fn cancels_process_group_and_bounds_diagnostics() {
-        let (_directory, tool, config, peer) = fixture("sleep 20 & wait");
+        let (_directory, tool, config, peer, _owner) = fixture("sleep 20 & wait");
         let start = Instant::now();
         assert!(
             config
@@ -1014,7 +1049,7 @@ mod tests {
                 );
             },
         );
-        let (_directory, tool, config, peer) =
+        let (_directory, tool, config, peer, _owner) =
             fixture("head -c 200000 /dev/zero; cp /bin/true program");
         let (_, diagnostics) = config
             .run(
@@ -1032,14 +1067,18 @@ mod tests {
     #[test]
     fn config_rejects_writable_symlink_and_unknown_fields() {
         let temp = tempfile::tempdir().unwrap();
+        let owner = super::super::lifetime::Owner::acquire(temp.path()).unwrap();
         let path = temp.path().join("config.json");
         fs::write(&path, "{}").unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o666)).unwrap();
-        assert!(Toolchain::load(&path).is_err());
+        assert!(Toolchain::load(&path, &owner).is_err());
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
         std::os::unix::fs::symlink(&path, temp.path().join("link")).unwrap();
-        assert!(Toolchain::load(&temp.path().join("link")).is_err());
+        assert!(Toolchain::load(&temp.path().join("link"), &owner).is_err());
         fs::write(&path, r#"{"library_directory":"/", "unexpected":true}"#).unwrap();
-        assert!(Toolchain::load(&path).is_err());
+        assert!(Toolchain::load(&path, &owner).is_err());
     }
 }
+
+#[cfg(test)]
+mod lifetime_tests;
