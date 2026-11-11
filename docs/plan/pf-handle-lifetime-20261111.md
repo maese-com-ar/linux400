@@ -68,3 +68,14 @@ this lifetime gate. New regressions cover each boundary and a known partial
 PF/index failure after eviction. The regular-file case exercises only actual
 File descriptors and original Service authority, not the native BDB runtime.
 The revised source still requires its own review and execution results.
+
+## Optional backend test boundary
+
+7609af5 passed85 distinct default-feature tests, production lib check/strict
+Clippy and changed-source formatting. Independent supplementary review then
+found that the PF thread test would not compile with native BDB enabled: the
+existing BdbHandle raw pointer makes PhysicalFile non-Send/non-Sync for that
+feature. The thread-transfer case is therefore cfg(not(berkeleydb)); local shared
+PF tests use Rc under that feature and Arc otherwise. No unsafe Send/Sync or
+backend change was introduced. The revised test source needs requalification;
+85PASS on7609af5 is not transferred to it. Native BDB remains unexecuted.

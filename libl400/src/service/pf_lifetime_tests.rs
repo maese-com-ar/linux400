@@ -1,6 +1,10 @@
 //! Actual PF constructors and surviving product handles, with original Service.
 use super::*;
 use crate::{db::PhysicalFile, storage::with_runtime_lifetime};
+#[cfg(feature = "berkeleydb")]
+use std::rc::Rc as Shared;
+#[cfg(not(feature = "berkeleydb"))]
+use std::sync::Arc as Shared;
 
 struct Fixture {
     outer: tempfile::TempDir,
@@ -58,9 +62,9 @@ impl Drop for Fixture {
 }
 
 #[test]
-fn escaped_pf_and_arc_clones_hold_original_lock_after_cache_eviction() {
+fn escaped_pf_and_shared_clones_hold_original_lock_after_cache_eviction() {
     let mut f = Fixture::new();
-    let pf = Arc::new(f.file());
+    let pf = Shared::new(f.file());
     let survivor = pf.clone();
     f.evict();
     f.session.take();
@@ -218,6 +222,7 @@ fn failed_open_drops_reservation_without_leaking_root_authority() {
 }
 
 #[test]
+#[cfg(not(feature = "berkeleydb"))]
 fn thread_borrows_real_handle_and_owner_loss_refuses_later_work() {
     let mut f = Fixture::new();
     let pf = Arc::new(f.file());
@@ -247,7 +252,7 @@ fn thread_borrows_real_handle_and_owner_loss_refuses_later_work() {
 #[test]
 fn unwind_releases_surviving_pf_only_after_actual_last_reference() {
     let mut f = Fixture::new();
-    let pf = Arc::new(f.file());
+    let pf = Shared::new(f.file());
     let borrowed = pf.clone();
     assert!(
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
