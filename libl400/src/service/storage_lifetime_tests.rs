@@ -54,7 +54,7 @@ fn request(command: &str, raw: &str) -> Request {
     Request {
         version: PROTOCOL_VERSION,
         command: command.into(),
-        arguments: vec![raw.into()],
+        arguments: crate::cl::tokenize(raw).unwrap(),
         structured: true,
     }
 }
@@ -306,4 +306,33 @@ fn concurrent_openers_reuse_one_live_original_backend() {
         handle.join().unwrap();
     }
     assert_eq!(f.open().len(), 2);
+}
+
+#[test]
+fn standalone_relative_path_reuses_existing_cache_semantics() {
+    // A new relative fixture, without changing the process working directory.
+    let directory = tempfile::tempdir_in(".").unwrap();
+    let path = directory.path().join("STORE");
+    let db = open_sled_db(&path).unwrap();
+    db.insert(b"first", b"same").unwrap();
+    let second = open_sled_db(&path).unwrap();
+    assert_eq!(second.get(b"first").unwrap().as_deref(), Some(&b"same"[..]));
+    drop(second);
+    drop(db);
+    crate::storage::close_sled_under(directory.path()).unwrap();
+}
+
+#[test]
+fn canonical_alias_cannot_bypass_bound_cache_scope() {
+    let f = Fixture::new();
+    drop(f.open());
+    let alias = f.outer.path().join("alias");
+    std::os::unix::fs::symlink(&f.root, &alias).unwrap();
+    let path = alias.join(f.path().strip_prefix(&f.root).unwrap());
+    assert!(open_sled_db(&path).is_err());
+    drop(
+        with_runtime_lifetime(&f.lease(), || open_sled_db(&path))
+            .unwrap()
+            .unwrap(),
+    );
 }

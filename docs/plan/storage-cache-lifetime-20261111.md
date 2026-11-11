@@ -2,7 +2,11 @@
 
 New local increment from bbe978c238feace98ce493a1ec2f349ac7ddf4bf. The first
 storage consumer covered is the actual global sled cache, not all PF/LF/DTAQ
-handles. Tests in service::storage_lifetime_tests are prepared, not yet run.
+handles. Sixteen tests in service::storage_lifetime_tests are prepared. First candidate
+7dc976b compiled and ran13PASS/1FAIL: fixture argument tokenization was wrong
+and rejected before the PF constructor. The fixture now uses the real tokenizer.
+Standalone relative-key compatibility and bound-alias refusal cases were added;
+this corrected source is not yet qualified.
 
 Session command dispatch and the outer resource dispatcher issue a dynamically
 scoped original lease; ExecutionContext, path, UID and serialized data cannot

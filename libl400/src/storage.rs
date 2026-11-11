@@ -131,14 +131,24 @@ pub fn read_storage_backend(path: &Path) -> Result<Option<StorageBackend>, Stora
 pub fn open_sled_db(path: &Path) -> Result<sled::Db, sled::Error> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     let lifetime = RUNTIME_LIFETIME.with(|current| current.borrow().clone());
-    let key = match &lifetime {
+    let mut key = match &lifetime {
         Some(lease) => lease.storage_path(path).map_err(lifetime_error)?,
-        None => fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()),
+        None => path.to_path_buf(),
     };
     let cache = SLED_DB_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     let mut cache = cache
         .lock()
         .map_err(|_| lifetime_error("sled db cache poisoned"))?;
+    // Preserve standalone key semantics (including relative paths). An alias
+    // to an already-bound canonical entry still cannot bypass its capability.
+    if lifetime.is_none()
+        && let Ok(canonical) = fs::canonicalize(path)
+        && cache
+            .get(&canonical)
+            .is_some_and(|entry| entry.lifetime.is_some())
+    {
+        key = canonical;
+    }
     // Revalidate after waiting for the shared cache lock.
     if let Some(lease) = &lifetime {
         lease.check().map_err(lifetime_error)?;
