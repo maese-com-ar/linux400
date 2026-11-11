@@ -30,7 +30,7 @@ handles, LogicalFile/DataQueue ownership and remaining managers are still outsid
 this increment. Cache eviction is not evidence that these references are gone.
 RetainOnly, no Ended/destructive retirement/normal wire acceptance remains.
 
-Fourteen deterministic tests are prepared, not run: real constructors and members,
+Twenty deterministic tests are prepared, not run: real constructors and members,
 cache eviction with surviving PF/Arc references, owner closure, surviving live
 Service, all public record operations refused on revocation, cancellation,
 foreign public path/scope, changed original directory, constructor error,
@@ -41,7 +41,7 @@ previous retained root is executed. Constructor error covers pre-backend failure
 not a synthetic powerloss or every post-open failure. Revocation during an
 already admitted individual IO is not newly certified.
 
-The next local gate is these14 cases and65 affected regressions plus locked
+The next local gate is these20 cases and65 affected regressions plus locked
 production lib check/Clippy and changed-source format. Pin exact source SHA in
 new receipts and preserve failures, profiling and own-group closure. Previous
 accounts, the uncertain4bb1f7e execution and the prior verified backup chain stay
@@ -52,3 +52,19 @@ Publication stays pending an applicable grant to fast-forward the existing WIP
 branch wip/cloud-f05-writers-2026-10-08 in maese-com-ar/linux400 for draft PR17.
 The conditional Andrex migration instruction does not authorize this Cloud push.
 No branch/PR mutation, merge, release, tag or deploy is performed.
+
+## Pre-execution independent review
+
+Independent review of de4ef43 requested changes for four concrete P2 defects:
+symlink rejection before the identity latch, directory-only descriptors breaking
+native-BDB file paths, standalone handles entering a runtime scope, and LF
+construction accessing a borrowed PF backend before admission. These were static
+findings on unexecuted source. The corrected candidate checks/latches original
+resource identity before caller-path canonicalization, validates descriptor kind
+(directory for sled, regular file for BDB), rejects standalone-to-runtime use,
+and scopes the whole LF constructor with PF authority before effects, including
+admission of its target beneath the original root. The returned LF remains outside
+this lifetime gate. New regressions cover each boundary and a known partial
+PF/index failure after eviction. The regular-file case exercises only actual
+File descriptors and original Service authority, not the native BDB runtime.
+The revised source still requires its own review and execution results.

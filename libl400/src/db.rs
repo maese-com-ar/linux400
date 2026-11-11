@@ -185,7 +185,9 @@ pub fn create_pf(lib_path: &Path, name: &str, record_len: usize) -> Result<Physi
         StorageBackend::BerkeleyDb => open_bdb_pf(&target, true)?,
     };
 
-    let lifetime = reserved.map(|reserved| reserved.bind()).transpose()?;
+    let lifetime = reserved
+        .map(|reserved| reserved.bind(backend))
+        .transpose()?;
     check_pf_lifetime(&lifetime, &target)?;
     catalog_object(&target, "*FILE", Some("PF"), Some("Physical file"))?;
     write_storage_backend(&target, backend)?;
@@ -324,7 +326,10 @@ impl PhysicalFile {
     ) -> Result<T, DbError> {
         match &self.lifetime {
             Some(lifetime) => lifetime.with_scope(&self.path, operation)?,
-            None => operation(),
+            None => {
+                crate::storage::ResourceLease::require_standalone_scope()?;
+                operation()
+            }
         }
     }
 
@@ -341,7 +346,9 @@ impl PhysicalFile {
 
         require_physical_file(path)?;
         let backend = read_storage_backend(path)?.unwrap_or(default_storage_backend());
-        let lifetime = reserved.map(|reserved| reserved.bind()).transpose()?;
+        let lifetime = reserved
+            .map(|reserved| reserved.bind(backend))
+            .transpose()?;
         let storage = match backend {
             StorageBackend::Sled => open_sled_pf(path)?,
             StorageBackend::BerkeleyDb => open_bdb_pf(path, false)?,
@@ -383,7 +390,9 @@ impl PhysicalFile {
 
         require_physical_file(path)?;
         let backend = read_storage_backend(path)?.unwrap_or(default_storage_backend());
-        let lifetime = reserved.map(|reserved| reserved.bind()).transpose()?;
+        let lifetime = reserved
+            .map(|reserved| reserved.bind(backend))
+            .transpose()?;
         let storage = match backend {
             StorageBackend::Sled => open_sled_pf_member(path, member)?,
             StorageBackend::BerkeleyDb => open_bdb_pf(path, false)?,
@@ -717,6 +726,20 @@ pub fn create_lf_filtered(
     select_value: Option<&str>,
     omit_value: Option<&str>,
 ) -> Result<LogicalFile, DbError> {
+    over_pf.with_lifetime(|| {
+        let result = create_lf_filtered_scoped(lib_path, name, over_pf, select_value, omit_value);
+        check_pf_lifetime(&over_pf.lifetime, &over_pf.path)?;
+        result
+    })
+}
+
+fn create_lf_filtered_scoped(
+    lib_path: &Path,
+    name: &str,
+    over_pf: &PhysicalFile,
+    select_value: Option<&str>,
+    omit_value: Option<&str>,
+) -> Result<LogicalFile, DbError> {
     crate::object::validate_object_name(name)?;
     require_data_authority(lib_path, crate::auth::L400Authority::Change)?;
     require_physical_file(&over_pf.path)?;
@@ -731,6 +754,7 @@ pub fn create_lf_filtered(
     }
 
     let lf_path = lib_path.join(name);
+    let _target_admission = crate::storage::reserve_resource(&lf_path)?;
     if lf_path.exists() {
         return Err(DbError::CpfFileNotFound(name.to_string()));
     }

@@ -304,3 +304,102 @@ fn surviving_pf_uses_original_scope_for_real_dependent_index_updates() {
     .unwrap();
     assert_eq!(entries, vec![(b"indexed".to_vec(), b"key".to_vec())]);
 }
+
+#[test]
+fn symlink_substitution_latches_refusal_before_path_canonicalization() {
+    let f = Fixture::new();
+    let pf = f.file();
+    let retained = pf.path.with_extension("original");
+    fs::rename(&pf.path, &retained).unwrap();
+    std::os::unix::fs::symlink(&retained, &pf.path).unwrap();
+    assert!(pf.read_all().is_err());
+    fs::remove_file(&pf.path).unwrap();
+    fs::rename(retained, &pf.path).unwrap();
+    assert!(pf.read_all().is_err());
+}
+
+#[test]
+fn real_regular_file_descriptor_kind_works_without_claiming_native_bdb() {
+    let mut f = Fixture::new();
+    let path = f.session.as_ref().unwrap().context.qtemp.join("regular");
+    fs::write(&path, b"synthetic regular resource, not a BDB fixture").unwrap();
+    let reserved = f
+        .scope(|| crate::storage::reserve_resource(&path))
+        .unwrap()
+        .unwrap();
+    let bound = reserved
+        .bind(crate::storage::StorageBackend::BerkeleyDb)
+        .unwrap();
+    bound.check(&path).unwrap();
+    let wrong = f
+        .scope(|| crate::storage::reserve_resource(&path))
+        .unwrap()
+        .unwrap();
+    assert!(wrong.bind(crate::storage::StorageBackend::Sled).is_err());
+    f.session.take();
+    f.service.take();
+    assert!(bound.check(&path).is_err());
+    assert_eq!(
+        lock_catalog_root(&f.root).unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    drop(bound);
+    assert!(lock_catalog_root(&f.root).is_ok());
+}
+
+#[test]
+fn standalone_pf_stays_standalone_and_is_not_admitted_into_runtime_scope() {
+    let f = Fixture::new();
+    let context = &f.session.as_ref().unwrap().context;
+    let pf =
+        crate::context::with_context(context, || crate::db::create_pf(&context.qtemp, "OLD", 32))
+            .unwrap();
+    pf.write_rcd(b"keep", b"standalone").unwrap();
+    assert!(f.scope(|| pf.write_rcd(b"bad", b"not adopted")).is_err());
+    assert_eq!(
+        pf.read_all().unwrap(),
+        vec![(b"keep".to_vec(), b"standalone".to_vec())]
+    );
+}
+
+#[test]
+fn already_revoked_pf_cannot_create_lf_paths_or_backend_index_tree() {
+    let mut f = Fixture::new();
+    let pf = f.file();
+    let directory = f.session.as_ref().unwrap().context.qtemp.clone();
+    let raw = f.scope(|| crate::storage::open_sled_db(&pf.path)).unwrap();
+    let before = raw.tree_names();
+    f.service.take();
+    assert!(crate::db::create_lf(&directory, "NOIDX", &pf).is_err());
+    assert!(!directory.join("NOIDX").exists());
+    assert_eq!(raw.tree_names(), before);
+}
+
+#[test]
+fn dependent_index_reopen_failure_after_eviction_preserves_partial_record() {
+    let f = Fixture::new();
+    let pf = f.file();
+    let context = &f.session.as_ref().unwrap().context;
+    let lf = f
+        .scope(|| crate::db::create_lf(&context.qtemp, "IDX", &pf))
+        .unwrap();
+    drop(lf);
+    f.evict();
+    // Existing non-transactional behavior: the PF owns the backend while a
+    // cache-miss LF reopen cannot acquire sled's lock. No replay or rollback.
+    assert!(pf.write_rcd(b"partial", b"preserved").is_err());
+    assert_eq!(pf.chain_rcd(b"partial").unwrap(), b"preserved");
+}
+
+#[test]
+fn borrowing_bound_pf_does_not_authorize_lf_creation_in_foreign_root() {
+    let f = Fixture::new();
+    let foreign = Fixture::new();
+    let pf = f.file();
+    let foreign_library = &foreign.session.as_ref().unwrap().context.qtemp;
+    let raw = f.scope(|| crate::storage::open_sled_db(&pf.path)).unwrap();
+    let before = raw.tree_names();
+    assert!(crate::db::create_lf(foreign_library, "NOIDX", &pf).is_err());
+    assert!(!foreign_library.join("NOIDX").exists());
+    assert_eq!(raw.tree_names(), before);
+}

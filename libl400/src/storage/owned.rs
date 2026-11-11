@@ -1,4 +1,5 @@
 //! Issued storage capabilities, never reconstructed from persisted paths.
+use super::StorageBackend;
 use crate::service::lifetime::Lease;
 use std::{
     fs::{self, File, OpenOptions},
@@ -20,7 +21,8 @@ pub(crate) struct Reservation {
 
 /// The consumer places this after its backend. No Clone, import or serialization.
 pub(crate) struct ResourceLease {
-    directory: File,
+    resource: File,
+    backend: StorageBackend,
     path: PathBuf,
     compromised: AtomicBool,
     lifetime: Lease,
@@ -39,14 +41,23 @@ pub(crate) fn reserve_resource(path: &Path) -> io::Result<Option<Reservation>> {
 }
 
 impl Reservation {
-    pub(crate) fn bind(self) -> io::Result<ResourceLease> {
+    pub(crate) fn bind(self, backend: StorageBackend) -> io::Result<ResourceLease> {
         self.lifetime.check()?;
-        let directory = OpenOptions::new()
+        let flags = libc::O_NOFOLLOW
+            | libc::O_CLOEXEC
+            | libc::O_NONBLOCK
+            | if backend == StorageBackend::Sled {
+                libc::O_DIRECTORY
+            } else {
+                0
+            };
+        let resource = OpenOptions::new()
             .read(true)
-            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .custom_flags(flags)
             .open(&self.path)?;
         let bound = ResourceLease {
-            directory,
+            resource,
+            backend,
             path: self.path,
             compromised: AtomicBool::new(false),
             lifetime: self.lifetime,
@@ -57,6 +68,18 @@ impl Reservation {
 }
 
 impl ResourceLease {
+    pub(crate) fn require_standalone_scope() -> io::Result<()> {
+        super::RUNTIME_LIFETIME.with(|scope| {
+            if scope.borrow().is_some() {
+                Err(denied(
+                    "Standalone PF cannot enter an original runtime scope",
+                ))
+            } else {
+                Ok(())
+            }
+        })
+    }
+
     pub(crate) fn with_scope<T>(
         &self,
         path: &Path,
@@ -82,23 +105,27 @@ impl ResourceLease {
         if self.compromised.load(Ordering::Acquire) {
             return Err(denied("Storage handle identity was compromised"));
         }
-        if self.lifetime.storage_path(path)? != self.path {
-            return Err(denied("Storage handle path changed"));
-        }
         let identity = || {
-            let held = self.directory.metadata()?;
+            let held = self.resource.metadata()?;
             let observed = fs::symlink_metadata(&self.path)?;
-            if !observed.is_dir()
+            let kind_matches = match self.backend {
+                StorageBackend::Sled => held.is_dir() && observed.is_dir(),
+                StorageBackend::BerkeleyDb => held.is_file() && observed.is_file(),
+            };
+            if !kind_matches
                 || observed.file_type().is_symlink()
                 || (held.dev(), held.ino()) != (observed.dev(), observed.ino())
             {
-                return Err(denied("Storage handle directory changed"));
+                return Err(denied("Storage handle resource changed"));
             }
             Ok(())
         };
         if let Err(error) = identity() {
             self.compromised.store(true, Ordering::Release);
             return Err(error);
+        }
+        if self.lifetime.storage_path(path)? != self.path {
+            return Err(denied("Storage handle path changed"));
         }
         self.lifetime.check()
     }
