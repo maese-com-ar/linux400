@@ -1,3 +1,5 @@
+mod owned;
+pub(crate) use owned::{ResourceLease, reserve_resource};
 use sha2::Digest;
 use std::collections::HashMap;
 use std::env;

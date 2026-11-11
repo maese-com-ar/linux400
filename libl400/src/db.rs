@@ -90,6 +90,8 @@ pub struct PhysicalFile {
     pub backend: StorageBackend,
     pub record_len: u32,
     storage: PhysicalFileStorage,
+    // Backend state is destroyed before its original lifetime authority.
+    lifetime: Option<crate::storage::ResourceLease>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -168,6 +170,7 @@ pub fn create_pf(lib_path: &Path, name: &str, record_len: usize) -> Result<Physi
     }
 
     let target = lib_path.join(name);
+    let reserved = crate::storage::reserve_resource(&target)?;
     if target.exists() {
         return Err(DbError::CpfFileAlreadyExists(name.to_string()));
     }
@@ -182,6 +185,8 @@ pub fn create_pf(lib_path: &Path, name: &str, record_len: usize) -> Result<Physi
         StorageBackend::BerkeleyDb => open_bdb_pf(&target, true)?,
     };
 
+    let lifetime = reserved.map(|reserved| reserved.bind()).transpose()?;
+    check_pf_lifetime(&lifetime, &target)?;
     catalog_object(&target, "*FILE", Some("PF"), Some("Physical file"))?;
     write_storage_backend(&target, backend)?;
     write_u32_attr(&target, L400_RECORD_LEN_ATTR, record_len as u32)?;
@@ -193,12 +198,14 @@ pub fn create_pf(lib_path: &Path, name: &str, record_len: usize) -> Result<Physi
     write_string_attr(&target, L400_KEY_FIELDS_ATTR, "KEY")?;
     write_string_attr(&target, L400_PF_MEMBERS_ATTR, DEFAULT_PF_MEMBER)?;
 
+    check_pf_lifetime(&lifetime, &target)?;
     Ok(PhysicalFile {
         name: name.to_string(),
         path: target.to_path_buf(),
         backend,
         record_len: record_len as u32,
         storage,
+        lifetime,
     })
 }
 
@@ -300,8 +307,29 @@ pub fn add_pf_member(path: &Path, member: &str) -> Result<(), DbError> {
     Ok(())
 }
 
+fn check_pf_lifetime(
+    lifetime: &Option<crate::storage::ResourceLease>,
+    path: &Path,
+) -> Result<(), DbError> {
+    if let Some(lifetime) = lifetime {
+        lifetime.check(path)?;
+    }
+    Ok(())
+}
+
 impl PhysicalFile {
+    fn with_lifetime<T>(
+        &self,
+        operation: impl FnOnce() -> Result<T, DbError>,
+    ) -> Result<T, DbError> {
+        match &self.lifetime {
+            Some(lifetime) => lifetime.with_scope(&self.path, operation)?,
+            None => operation(),
+        }
+    }
+
     pub fn open(path: &Path) -> Result<Self, DbError> {
+        let reserved = crate::storage::reserve_resource(path)?;
         if !path.exists() {
             return Err(DbError::CpfFileNotFound(
                 path.file_name()
@@ -313,11 +341,14 @@ impl PhysicalFile {
 
         require_physical_file(path)?;
         let backend = read_storage_backend(path)?.unwrap_or(default_storage_backend());
+        let lifetime = reserved.map(|reserved| reserved.bind()).transpose()?;
         let storage = match backend {
             StorageBackend::Sled => open_sled_pf(path)?,
             StorageBackend::BerkeleyDb => open_bdb_pf(path, false)?,
         };
 
+        let record_len = read_u32_attr(path, L400_RECORD_LEN_ATTR)?.unwrap_or_default();
+        check_pf_lifetime(&lifetime, path)?;
         Ok(PhysicalFile {
             name: path
                 .file_name()
@@ -326,12 +357,14 @@ impl PhysicalFile {
                 .to_string(),
             path: path.to_path_buf(),
             backend,
-            record_len: read_u32_attr(path, L400_RECORD_LEN_ATTR)?.unwrap_or_default(),
+            record_len,
             storage,
+            lifetime,
         })
     }
 
     pub fn open_member(path: &Path, member: &str) -> Result<Self, DbError> {
+        let reserved = crate::storage::reserve_resource(path)?;
         crate::object::validate_object_name(member)?;
         if !list_pf_members(path)?
             .iter()
@@ -350,6 +383,7 @@ impl PhysicalFile {
 
         require_physical_file(path)?;
         let backend = read_storage_backend(path)?.unwrap_or(default_storage_backend());
+        let lifetime = reserved.map(|reserved| reserved.bind()).transpose()?;
         let storage = match backend {
             StorageBackend::Sled => open_sled_pf_member(path, member)?,
             StorageBackend::BerkeleyDb => open_bdb_pf(path, false)?,
@@ -357,6 +391,7 @@ impl PhysicalFile {
 
         let record_len = read_u32_attr(path, L400_RECORD_LEN_ATTR)?.unwrap_or_default();
 
+        check_pf_lifetime(&lifetime, path)?;
         Ok(PhysicalFile {
             name: path
                 .file_name()
@@ -367,10 +402,16 @@ impl PhysicalFile {
             backend,
             record_len,
             storage,
+            lifetime,
         })
     }
 
     pub fn write_rcd(&self, key: &[u8], buffer: &[u8]) -> Result<(), DbError> {
+        self.with_lifetime(|| self.write_rcd_scoped(key, buffer))
+    }
+
+    fn write_rcd_scoped(&self, key: &[u8], buffer: &[u8]) -> Result<(), DbError> {
+        check_pf_lifetime(&self.lifetime, &self.path)?;
         require_data_authority(&self.path, crate::auth::L400Authority::Change)?;
         self.validate_write(key, buffer)?;
         let old = match self.chain_rcd(key) {
@@ -378,6 +419,7 @@ impl PhysicalFile {
             Err(DbError::CpfNoRecords(_)) => None,
             Err(error) => return Err(error),
         };
+        check_pf_lifetime(&self.lifetime, &self.path)?;
         match &self.storage {
             PhysicalFileStorage::Sled { db, tree } => {
                 tree.insert(key, buffer)?;
@@ -387,10 +429,13 @@ impl PhysicalFile {
                 db.put(key, buffer)?;
             }
         }
+        check_pf_lifetime(&self.lifetime, &self.path)?;
         if let Some(old) = old {
             self.delete_dependent_lfs(key, &old)?;
         }
+        check_pf_lifetime(&self.lifetime, &self.path)?;
         self.update_dependent_lfs(key, buffer)?;
+        check_pf_lifetime(&self.lifetime, &self.path)?;
         Ok(())
     }
 
@@ -429,6 +474,11 @@ impl PhysicalFile {
     }
 
     pub fn append_rcd(&self, buffer: &[u8]) -> Result<u64, DbError> {
+        self.with_lifetime(|| self.append_rcd_scoped(buffer))
+    }
+
+    fn append_rcd_scoped(&self, buffer: &[u8]) -> Result<u64, DbError> {
+        check_pf_lifetime(&self.lifetime, &self.path)?;
         let rrn = match &self.storage {
             PhysicalFileStorage::Sled { db, .. } => db.generate_id()? + 1,
             PhysicalFileStorage::BerkeleyDb { db } => match db.last_key()? {
@@ -441,6 +491,11 @@ impl PhysicalFile {
     }
 
     pub fn chain_rcd(&self, key: &[u8]) -> Result<Vec<u8>, DbError> {
+        self.with_lifetime(|| self.chain_rcd_scoped(key))
+    }
+
+    fn chain_rcd_scoped(&self, key: &[u8]) -> Result<Vec<u8>, DbError> {
+        check_pf_lifetime(&self.lifetime, &self.path)?;
         require_data_authority(&self.path, crate::auth::L400Authority::Use)?;
         let file_name = self
             .path
@@ -448,7 +503,7 @@ impl PhysicalFile {
             .unwrap_or_default()
             .to_string_lossy()
             .to_string();
-        match &self.storage {
+        let result = match &self.storage {
             PhysicalFileStorage::Sled { tree, .. } => match tree.get(key)? {
                 Some(ivec) => Ok(ivec.to_vec()),
                 None => Err(DbError::CpfNoRecords(file_name.clone())),
@@ -457,12 +512,19 @@ impl PhysicalFile {
                 BdbError::NotFound => DbError::CpfNoRecords(file_name.clone()),
                 other => DbError::Bdb(other),
             }),
-        }
+        };
+        check_pf_lifetime(&self.lifetime, &self.path)?;
+        result
     }
 
     pub fn read_all(&self) -> Result<RecordSet, DbError> {
+        self.with_lifetime(|| self.read_all_scoped())
+    }
+
+    fn read_all_scoped(&self) -> Result<RecordSet, DbError> {
+        check_pf_lifetime(&self.lifetime, &self.path)?;
         require_data_authority(&self.path, crate::auth::L400Authority::Use)?;
-        match &self.storage {
+        let result = match &self.storage {
             PhysicalFileStorage::Sled { tree, .. } => {
                 let mut result = Vec::new();
                 for item in tree.iter() {
@@ -472,10 +534,17 @@ impl PhysicalFile {
                 Ok(result)
             }
             PhysicalFileStorage::BerkeleyDb { db } => Ok(db.read_all()?),
-        }
+        };
+        check_pf_lifetime(&self.lifetime, &self.path)?;
+        result
     }
 
     pub fn delete_rcd(&self, key: &[u8]) -> Result<(), DbError> {
+        self.with_lifetime(|| self.delete_rcd_scoped(key))
+    }
+
+    fn delete_rcd_scoped(&self, key: &[u8]) -> Result<(), DbError> {
+        check_pf_lifetime(&self.lifetime, &self.path)?;
         require_data_authority(&self.path, crate::auth::L400Authority::Change)?;
         let old = match self.chain_rcd(key) {
             Ok(data) => Some(data),
@@ -500,13 +569,20 @@ impl PhysicalFile {
                 })?;
             }
         }
+        check_pf_lifetime(&self.lifetime, &self.path)?;
         if let Some(old) = old {
             self.delete_dependent_lfs(key, &old)?;
         }
+        check_pf_lifetime(&self.lifetime, &self.path)?;
         Ok(())
     }
 
     pub fn clear(&self) -> Result<(), DbError> {
+        self.with_lifetime(|| self.clear_scoped())
+    }
+
+    fn clear_scoped(&self) -> Result<(), DbError> {
+        check_pf_lifetime(&self.lifetime, &self.path)?;
         require_data_authority(&self.path, crate::auth::L400Authority::Change)?;
         let keys = self
             .read_all()?
@@ -516,11 +592,13 @@ impl PhysicalFile {
         for key in keys {
             self.delete_rcd(&key)?;
         }
+        check_pf_lifetime(&self.lifetime, &self.path)?;
         Ok(())
     }
 
     fn update_dependent_lfs(&self, key: &[u8], buffer: &[u8]) -> Result<(), DbError> {
         for lf_path in dependent_lfs_for_pf(&self.path)? {
+            check_pf_lifetime(&self.lifetime, &self.path)?;
             let lf = LogicalFile::open(&lf_path)?;
             lf.insert_idx(buffer, key)?;
         }
@@ -529,6 +607,7 @@ impl PhysicalFile {
 
     fn delete_dependent_lfs(&self, _key: &[u8], old_buffer: &[u8]) -> Result<(), DbError> {
         for lf_path in dependent_lfs_for_pf(&self.path)? {
+            check_pf_lifetime(&self.lifetime, &self.path)?;
             let lf = LogicalFile::open(&lf_path)?;
             let _ = lf.delete_idx(old_buffer);
         }
