@@ -512,12 +512,10 @@ fn native_scheduled_caller_reaches_reviewed_cl_producer_without_batch_direct_opt
         .unwrap();
     manager
         .tick(
-            None,
-            None,
+            (None, None, None, f.session(0).lifetime.clone()),
             lock,
             None,
             Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            None,
         )
         .unwrap();
     manager.join().unwrap();
@@ -599,7 +597,12 @@ fn run_actual_control_witness(action: Option<bool>) {
         .parse()
         .unwrap();
     manager
-        .tick(None, None, lock, None, stop.clone(), None)
+        .tick(
+            (None, None, None, f.session(0).lifetime.clone()),
+            lock,
+            None,
+            stop.clone(),
+        )
         .unwrap();
     let mut wake = libc::pollfd {
         fd: trace.wake_fd(),
@@ -787,7 +790,12 @@ fn run_actual_controlled_cleanup_witness(
         .parse()
         .unwrap();
     manager
-        .tick(None, None, lock, None, stop.clone(), None)
+        .tick(
+            (None, None, None, f.session(0).lifetime.clone()),
+            lock,
+            None,
+            stop.clone(),
+        )
         .unwrap();
     let mut wake = libc::pollfd {
         fd: trace.wake_fd(),

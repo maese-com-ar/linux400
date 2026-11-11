@@ -184,7 +184,8 @@ pub(in crate::service) fn command(
                 return Err(invalid("Registration MAXACT supports 1..64"));
             }
             if queue {
-                let subsystem_name = crate::scheduler::registry::exact_key(snapshot, required("SBS")?)?;
+                let subsystem_name =
+                    crate::scheduler::registry::exact_key(snapshot, required("SBS")?)?;
                 let subsystem = subsystem_name.as_str();
                 let subsystem_id = reviewed(session, subsystem, "*SBSD", required("SBSID")?)?;
                 if snapshot.catalog_subsystems.get(subsystem) != Some(&subsystem_id) {
@@ -651,7 +652,12 @@ mod tests {
             - 1;
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         manager
-            .tick(None, None, catalog.clone(), None, stop.clone(), None)
+            .tick(
+                (None, None, None, session.lifetime.clone()),
+                catalog.clone(),
+                None,
+                stop.clone(),
+            )
             .unwrap();
         assert_eq!(
             manager.store.lock().unwrap().snapshot().unwrap().jobs[&n].state,
@@ -660,7 +666,12 @@ mod tests {
         success(&mut session, "STRSBS", "SBS(TESTSBS)", &catalog);
         success(&mut session, "RLSJOBQ", "JOBQ(TESTQ)", &catalog);
         manager
-            .tick(None, None, catalog.clone(), None, stop, None)
+            .tick(
+                (None, None, None, session.lifetime.clone()),
+                catalog.clone(),
+                None,
+                stop,
+            )
             .unwrap();
         manager.join().unwrap();
         assert_eq!(

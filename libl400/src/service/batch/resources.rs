@@ -406,12 +406,15 @@ mod tests {
         catalog: &std::sync::Arc<std::sync::RwLock<()>>,
     ) -> io::Result<()> {
         m.tick(
-            None,
-            None,
+            (
+                None,
+                None,
+                None,
+                crate::service::lifetime::fixture_lease(&m.root)?,
+            ),
             catalog.clone(),
             None,
             std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            None,
         )
     }
     #[test]
@@ -514,12 +517,10 @@ mod tests {
         );
         assert!(
             m.tick(
-                None,
-                None,
+                (None, None, None, s.lifetime.clone()),
                 std::sync::Arc::new(std::sync::RwLock::new(())),
                 None,
-                std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-                None
+                std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false))
             )
             .is_err()
         );
