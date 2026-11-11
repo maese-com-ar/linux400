@@ -41,6 +41,10 @@ pub(crate) fn reserve_resource(path: &Path) -> io::Result<Option<Reservation>> {
 }
 
 impl Reservation {
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
     pub(crate) fn bind(self, backend: StorageBackend) -> io::Result<ResourceLease> {
         self.lifetime.check()?;
         let flags = libc::O_NOFOLLOW
@@ -68,6 +72,10 @@ impl Reservation {
 }
 
 impl ResourceLease {
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
     pub(crate) fn require_standalone_scope() -> io::Result<()> {
         super::RUNTIME_LIFETIME.with(|scope| {
             if scope.borrow().is_some() {

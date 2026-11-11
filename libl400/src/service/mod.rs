@@ -2617,3 +2617,6 @@ mod storage_lifetime_tests;
 
 #[cfg(test)]
 mod pf_lifetime_tests;
+
+#[cfg(test)]
+mod lf_lifetime_tests;

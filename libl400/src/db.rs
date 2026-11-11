@@ -1,3 +1,4 @@
+mod logical_lifetime;
 use crate::bdb_native::{BdbError, BdbHandle};
 use crate::object::{ObjectError, catalog_object};
 use crate::storage::{
@@ -656,7 +657,12 @@ pub struct LogicalFile {
     pub name: String,
     pub backend: StorageBackend,
     pub base_pf: String,
+    path: std::path::PathBuf,
+    base_path: std::path::PathBuf,
+    initializing: bool,
     storage: LogicalFileStorage,
+    // All backend state dies before either original resource descriptor/lease.
+    lifetime: Option<logical_lifetime::LogicalLifetime>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -754,7 +760,11 @@ fn create_lf_filtered_scoped(
     }
 
     let lf_path = lib_path.join(name);
-    let _target_admission = crate::storage::reserve_resource(&lf_path)?;
+    let target_admission = crate::storage::reserve_resource(&lf_path)?;
+    let physical_backend_attribute = read_storage_backend(&over_pf.path)?;
+    let physical = crate::storage::reserve_resource(&over_pf.path)?
+        .map(|reserved| reserved.bind(over_pf.backend))
+        .transpose()?;
     if lf_path.exists() {
         return Err(DbError::CpfFileNotFound(name.to_string()));
     }
@@ -788,11 +798,30 @@ fn create_lf_filtered_scoped(
     }
     write_storage_backend(&lf_path, over_pf.backend)?;
 
-    let lf = LogicalFile {
+    let logical = target_admission
+        .map(|reserved| reserved.bind(over_pf.backend))
+        .transpose()?;
+    let lifetime = logical_lifetime::LogicalLifetime::bind(
+        logical,
+        physical,
+        over_pf.path.to_string_lossy().to_string(),
+        Some(over_pf.backend),
+        physical_backend_attribute,
+        over_pf.backend,
+    )?;
+    let captured_path = lifetime
+        .as_ref()
+        .map(|bound| bound.path().to_path_buf())
+        .unwrap_or_else(|| lf_path.clone());
+    let mut lf = LogicalFile {
         name: name.to_string(),
         backend: over_pf.backend,
         base_pf: over_pf.path.to_string_lossy().to_string(),
+        path: captured_path,
+        base_path: over_pf.path.clone(),
+        initializing: true,
         storage,
+        lifetime,
     };
 
     for (key, value) in over_pf.read_all()? {
@@ -800,11 +829,42 @@ fn create_lf_filtered_scoped(
     }
 
     catalog_object(&lf_path, "*FILE", Some("LF"), Some("Logical file"))?;
+    lf.initializing = false;
+    lf.with_lifetime(crate::auth::L400Authority::Use, || Ok(()))?;
     Ok(lf)
 }
 
 impl LogicalFile {
+    fn with_lifetime<T>(
+        &self,
+        required: crate::auth::L400Authority,
+        operation: impl FnOnce() -> Result<T, DbError>,
+    ) -> Result<T, DbError> {
+        match &self.lifetime {
+            Some(bound) => bound.with_scope(self, || {
+                if !self.initializing {
+                    let object = crate::object::describe_object(&self.path)?;
+                    if object.objtype != "*FILE" || object.attribute.as_deref() != Some("LF") {
+                        return Err(DbError::InvalidType("expected *FILE LF".into()));
+                    }
+                    require_data_authority(&self.path, required)?;
+                }
+                operation()
+            }),
+            None => {
+                crate::storage::ResourceLease::require_standalone_scope()?;
+                operation()
+            }
+        }
+    }
+
     pub fn open(path: &Path) -> Result<Self, DbError> {
+        let target_admission = crate::storage::reserve_resource(path)?;
+        let lookup = target_admission
+            .as_ref()
+            .map(|reserved| reserved.path().to_path_buf())
+            .unwrap_or_else(|| path.to_path_buf());
+        let path = lookup.as_path();
         if !path.exists() {
             return Err(DbError::CpfFileNotFound(
                 path.file_name()
@@ -814,7 +874,8 @@ impl LogicalFile {
             ));
         }
 
-        let backend = read_storage_backend(path)?.unwrap_or(default_storage_backend());
+        let backend_attribute = read_storage_backend(path)?;
+        let backend = backend_attribute.unwrap_or(default_storage_backend());
         let pf_path_str = read_string_attr(path, L400_BASE_PF_ATTR)?
             .ok_or_else(|| DbError::InvalidType("LF object missing base_pf attribute".into()))?;
         let pf_path = Path::new(&pf_path_str);
@@ -822,25 +883,67 @@ impl LogicalFile {
             return Err(DbError::CpfFileNotFound(pf_path_str));
         }
 
-        let name = path
+        let physical_backend_attribute = read_storage_backend(pf_path)?;
+        if target_admission.is_some() {
+            let object = crate::object::describe_object(path)?;
+            if object.objtype != "*FILE" || object.attribute.as_deref() != Some("LF") {
+                return Err(DbError::InvalidType("expected *FILE LF".into()));
+            }
+            require_data_authority(path, crate::auth::L400Authority::Use)?;
+            require_physical_file(pf_path)?;
+            if physical_backend_attribute.unwrap_or(default_storage_backend()) != backend {
+                return Err(DbError::InvalidType("LF/PF backend mismatch".into()));
+            }
+        }
+        let physical = crate::storage::reserve_resource(pf_path)?
+            .map(|reserved| reserved.bind(backend))
+            .transpose()?;
+        let logical = target_admission
+            .map(|reserved| reserved.bind(backend))
+            .transpose()?;
+        let lifetime = logical_lifetime::LogicalLifetime::bind(
+            logical,
+            physical,
+            pf_path_str.clone(),
+            backend_attribute,
+            physical_backend_attribute,
+            backend,
+        )?;
+        let actual_path = lifetime
+            .as_ref()
+            .map(|bound| bound.path().to_path_buf())
+            .unwrap_or_else(|| path.to_path_buf());
+        let name = actual_path
             .file_name()
             .unwrap_or_default()
             .to_string_lossy()
             .to_string();
         let storage = match backend {
-            StorageBackend::Sled => open_sled_lf(path, &name, pf_path)?,
-            StorageBackend::BerkeleyDb => open_bdb_lf(path, false)?,
+            StorageBackend::Sled => open_sled_lf(&actual_path, &name, pf_path)?,
+            StorageBackend::BerkeleyDb => open_bdb_lf(&actual_path, false)?,
         };
 
-        Ok(LogicalFile {
+        let lf = LogicalFile {
             name,
             backend,
+            base_path: pf_path.to_path_buf(),
             base_pf: pf_path_str,
+            path: actual_path,
+            initializing: false,
             storage,
-        })
+            lifetime,
+        };
+        lf.with_lifetime(crate::auth::L400Authority::Use, || Ok(()))?;
+        Ok(lf)
     }
 
     pub fn insert_idx(&self, secondary_key: &[u8], primary_key: &[u8]) -> Result<(), DbError> {
+        self.with_lifetime(crate::auth::L400Authority::Change, || {
+            self.insert_idx_scoped(secondary_key, primary_key)
+        })
+    }
+
+    fn insert_idx_scoped(&self, secondary_key: &[u8], primary_key: &[u8]) -> Result<(), DbError> {
         if !self.accepts_secondary_key(secondary_key)? {
             return Ok(());
         }
@@ -858,22 +961,23 @@ impl LogicalFile {
 
     fn accepts_secondary_key(&self, secondary_key: &[u8]) -> Result<bool, DbError> {
         let value = String::from_utf8_lossy(secondary_key);
-        let lf_path = Path::new(&self.base_pf)
-            .parent()
-            .map(|library| library.join(&self.name));
-        let Some(lf_path) = lf_path else {
-            return Ok(true);
-        };
-        if let Some(select) = read_string_attr(&lf_path, "user.l400.lf.select")? {
+        let lf_path = &self.path;
+        if let Some(select) = read_string_attr(lf_path, "user.l400.lf.select")? {
             return Ok(value == select);
         }
-        if let Some(omit) = read_string_attr(&lf_path, "user.l400.lf.omit")? {
+        if let Some(omit) = read_string_attr(lf_path, "user.l400.lf.omit")? {
             return Ok(value != omit);
         }
         Ok(true)
     }
 
     pub fn setll(&self, secondary_key: &[u8]) -> Result<Vec<u8>, DbError> {
+        self.with_lifetime(crate::auth::L400Authority::Use, || {
+            self.setll_scoped(secondary_key)
+        })
+    }
+
+    fn setll_scoped(&self, secondary_key: &[u8]) -> Result<Vec<u8>, DbError> {
         match &self.storage {
             LogicalFileStorage::Sled { index, .. } => match index.get(secondary_key)? {
                 Some(ivec) => Ok(ivec.to_vec()),
@@ -889,6 +993,12 @@ impl LogicalFile {
     }
 
     pub fn read_all_idx(&self) -> Result<RecordSet, DbError> {
+        self.with_lifetime(crate::auth::L400Authority::Use, || {
+            self.read_all_idx_scoped()
+        })
+    }
+
+    fn read_all_idx_scoped(&self) -> Result<RecordSet, DbError> {
         match &self.storage {
             LogicalFileStorage::Sled { index, .. } => {
                 let mut result = Vec::new();
@@ -903,6 +1013,12 @@ impl LogicalFile {
     }
 
     pub fn delete_idx(&self, secondary_key: &[u8]) -> Result<(), DbError> {
+        self.with_lifetime(crate::auth::L400Authority::Change, || {
+            self.delete_idx_scoped(secondary_key)
+        })
+    }
+
+    fn delete_idx_scoped(&self, secondary_key: &[u8]) -> Result<(), DbError> {
         match &self.storage {
             LogicalFileStorage::Sled { db, index } => {
                 index.remove(secondary_key)?;
