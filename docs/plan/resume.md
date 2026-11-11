@@ -1,3 +1,27 @@
+## 2026-11-11 — LF ownership qualified locally; prior checkpoint published
+
+PR17 remains open/draft with35e974ed09ef40becc2abed489d8893096edf4f4 published
+by normal fast-forward from987dca22. All19 prior commits received cumulative
+independent scoped LGTM; Git and GitHub readback agreed. No workflow changes or
+manual CI, formal review approval, PR body mutation, merge, tag or deploy. Those
+checks do not certify remote CI; filters exclude WIP pushes and PRdevelop.
+
+New local Rust7d3a60eaa156b22488cd00c6857aa77f5dd06b46 passes113 distinct tests
+(24 LF,85 affected,4 direct LF), lib check/strict Clippy and format. Independent
+review closed two static P2 findings before qualification. LF retains real LF/PF
+descriptors and original leases beyond PF/Session/cache destruction. Private
+PF-derived maintenance retains PFChange without granting public LF access;
+index rejection propagates after partial effects rather than reporting success.
+Source binding, aliases, filter origin and live authorization are covered within
+the documented contract. Native BDB, raw handles, full catalog-generation and
+global closure/atomic IO remain outside acceptance. See [LF evidence and limits](lf-handle-lifetime-20261111.md).
+
+DTAQ health/registration/receive waits are the next separate technical gate.
+RetainOnly remains; Ended, destructive retirement and normal wire closed. No
+old runtime or4bb1f7e execution reused. New target cleaned after own closure;
+exact source and evidence preserved on the existing recovery Page. LF is local
+and was not mixed into the19-commit publication.
+
 ## 2026-11-11 — escaping PhysicalFile original ownership
 
 Qualified Rust641e2cbbfe254e8acaf17a794b57f4a68c120e05 passes85 distinct tests
