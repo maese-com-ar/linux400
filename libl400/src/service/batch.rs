@@ -2038,7 +2038,7 @@ impl Manager {
         }
         // Keep publication serialized with other ticks and join: a durable
         // Starting reservation must not become detached from its handle.
-        self.materialize_cursors(&catalog, guard.as_ref(), &stop)?;
+        self.materialize_cursors(&catalog, guard.as_ref(), &stop, &lifetime)?;
         // Like cursor materialization, idle/full/future/uncertain polling needs
         // no catalog lock. This is advisory only; drop store before catalog,
         // then claim below with fresh time and current identities/limits.

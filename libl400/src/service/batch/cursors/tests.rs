@@ -5,6 +5,25 @@ use crate::scheduler::{
     cursors::Template,
 };
 use crate::service::{PROTOCOL_VERSION, Request};
+
+#[test]
+fn revoked_original_lifetime_refuses_cursor_scan_even_when_empty() {
+    let outer = tempfile::tempdir().unwrap();
+    let root = outer.path().join("root");
+    crate::service::private_directory(&root).unwrap();
+    let service = crate::service::Service::bind(&root, &outer.path().join("s")).unwrap();
+    let lease = service.lifetime_owner.lease().unwrap();
+    let manager = service.batch.clone();
+    drop(service);
+    let before = std::fs::read(root.join(".scheduler/state.json")).unwrap();
+    let result =
+        manager.materialize_cursors(&RwLock::new(()), None, &AtomicBool::new(false), &lease);
+    assert!(result.unwrap_err().to_string().contains("owner closed"));
+    assert_eq!(
+        std::fs::read(root.join(".scheduler/state.json")).unwrap(),
+        before
+    );
+}
 // A parallel fork-based executor test can momentarily inherit another test's
 // flock before exec closes CLOEXEC descriptors. Reopen assertions must observe
 // their own process lifetime, not unrelated worker forks in the test harness.

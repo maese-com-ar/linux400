@@ -23,10 +23,14 @@ pub(super) fn authorize(session: &Session, binding: &QueueBinding) -> io::Result
     Manager::authority(session, &binding.queue, "*JOBQ", L400Authority::All)?;
     Manager::authority(session, &binding.subsystem, "*SBSD", L400Authority::All)
 }
-fn original_session(root: &std::path::Path, cursor: &Cursor) -> io::Result<Session> {
+fn original_session(
+    root: &std::path::Path,
+    cursor: &Cursor,
+    lifetime: crate::service::lifetime::Lease,
+) -> io::Result<Session> {
     let a = &cursor.template.admission;
     let c = &a.context;
-    let mut session = Session::create(
+    let mut session = Session::create_with_lifetime(
         root,
         PeerCredentials {
             pid: std::process::id() as i32,
@@ -34,6 +38,7 @@ fn original_session(root: &std::path::Path, cursor: &Cursor) -> io::Result<Sessi
             gid: c.gid,
         },
         None,
+        lifetime,
     )?;
     if session.context.identity.profile != c.profile
         || session.context.identity.group_ids != c.supplementary_gids
@@ -80,7 +85,9 @@ impl Manager {
         catalog: &RwLock<()>,
         guard: Option<&super::KernelGuard>,
         stop: &AtomicBool,
+        lifetime: &crate::service::lifetime::Lease,
     ) -> io::Result<()> {
+        lifetime.check_root(&self.root)?;
         if stop.load(Ordering::SeqCst) || crate::cancellation::requested() {
             return Ok(());
         }
@@ -133,7 +140,7 @@ impl Manager {
                 continue;
             }
             let cursor = store.snapshot()?.cursors[&id].clone();
-            if original_session(&self.root, &cursor).is_err() {
+            if original_session(&self.root, &cursor, lifetime.clone()).is_err() {
                 continue;
             }
             let binding = cursor
@@ -196,7 +203,12 @@ pub(super) fn command(
         0
     };
     let review = store.review_cursor(id)?;
-    let current = original_session(&session.context.root, &review.cursor).is_ok();
+    let current = original_session(
+        &session.context.root,
+        &review.cursor,
+        session.lifetime.clone(),
+    )
+    .is_ok();
     Ok(Response {
         tables: vec![ResultTable {
             columns: [
