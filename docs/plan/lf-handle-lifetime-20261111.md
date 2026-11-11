@@ -31,7 +31,7 @@ from the PF. Standalone use remains outside runtime scope; a standalone handle
 cannot enter an original runtime scope. This preserves the existing embedding
 boundary; it does not certify raw APIs as an authenticated service.
 
-Twenty-one tests are prepared, not executed: actual create/open, surviving handles
+Twenty-four tests are prepared, not executed: actual create/open, surviving handles
 and shared clones after PF/Session/cache loss, original-owner revocation, cancelled
 IO, public/persisted origin changes, both resource substitutions, root/lock
 replacement, wrong owner/foreign source, constructor error release, standalone
@@ -55,3 +55,25 @@ SQL/active native compilers/real workers/normal wire/Ended/destructive retiremen
 remain unqualified. No old runtime runs on a retained root, no4bb1f7e material
 is adopted or rerun. Keep source/config/SDK/Git and last valid backup chain;
 remove only new recoverable outputs after closure and external preservation.
+
+## Initial independent review findings, corrected before qualification
+
+205d8f4 received two P2 findings by read-only review: ignored derived-index delete
+errors could become false PF success, and LF creation accepted a preexisting PF
+backend-attribute contradiction. The revised constructor rejects the mismatch
+before LF path/tree creation. PF index errors now propagate except benign
+NotFound. Derived-index maintenance uses a private wrapper borrowing the actual
+PF, its original lifetime and current PF Change; it preserves the preexisting
+PF-write operation without granting public LF Use/Change or requiring LF Change
+for an automatic index update. Its constructor verifies that the LF belongs to
+the borrowed PF. Regular LF mutators continue checking their own public Change.
+
+A cfg(test) one-shot observer changes the real LF base attribute after actual
+maintenance admission and before deletion, while the PF owner stays valid. This
+must return an error after the PF effect, preserving the stale index for explicit
+inspection. Actual leases, backends and error propagation are not replaced. The
+observer restores its slot on return/unwind and is absent in production. Another
+case covers a PF writer with only LF Use, and another rejects a contradictory PF
+backend before any LF creation. This does not claim concurrent-process recovery,
+IO atomicity or automatic repair of partial effects. The revised source requires
+its own review and execution; the initial draft was not run.

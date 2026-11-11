@@ -102,3 +102,70 @@ impl LogicalLifetime {
         Ok(())
     }
 }
+
+/// Private derived-index work. The real PF borrow, its original lifetime and
+/// current Change authority are required; no public LF handle is granted.
+pub(super) struct Maintenance<'a> {
+    lf: LogicalFile,
+    pf: &'a PhysicalFile,
+}
+impl<'a> Maintenance<'a> {
+    pub(super) fn open(path: &Path, pf: &'a PhysicalFile) -> Result<Self, DbError> {
+        let lf = pf.with_lifetime(|| {
+            require_data_authority(&pf.path, crate::auth::L400Authority::Change)?;
+            LogicalFile::open_checked(path, Some(pf))
+        })?;
+        Ok(Self { lf, pf })
+    }
+    fn access<T>(
+        &self,
+        operation: impl FnOnce(&LogicalFile) -> Result<T, DbError>,
+    ) -> Result<T, DbError> {
+        self.pf.with_lifetime(|| {
+            require_data_authority(&self.pf.path, crate::auth::L400Authority::Change)?;
+            self.lf.with_original_resources(|| {
+                if self.lf.lifetime.is_some() {
+                    self.lf.require_lf_kind()?;
+                }
+                operation(&self.lf)
+            })
+        })
+    }
+    pub(super) fn insert(&self, key: &[u8], value: &[u8]) -> Result<(), DbError> {
+        self.access(|lf| lf.insert_idx_scoped(key, value))
+    }
+    pub(super) fn delete(&self, key: &[u8]) -> Result<(), DbError> {
+        #[cfg(test)]
+        before_index_delete();
+        self.access(|lf| lf.delete_idx_scoped(key))
+    }
+}
+
+// Deterministic one-shot fixture metadata change after real index admission.
+// Production authority/resources and error propagation are never substituted.
+#[cfg(test)]
+thread_local! {
+    static INDEX_DELETE: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
+}
+#[cfg(test)]
+fn before_index_delete() {
+    let callback = INDEX_DELETE.with(|slot| slot.borrow_mut().take());
+    if let Some(callback) = callback {
+        callback();
+    }
+}
+#[cfg(test)]
+pub(crate) fn with_index_delete_observer<T>(
+    observer: impl FnOnce() + 'static,
+    operation: impl FnOnce() -> T,
+) -> T {
+    struct Restore(Option<Box<dyn FnOnce()>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            INDEX_DELETE.with(|slot| *slot.borrow_mut() = self.0.take());
+        }
+    }
+    let previous = INDEX_DELETE.with(|slot| slot.replace(Some(Box::new(observer))));
+    let _restore = Restore(previous);
+    operation()
+}

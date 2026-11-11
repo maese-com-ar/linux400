@@ -467,3 +467,76 @@ fn original_lock_replacement_revokes_both_lf_resources_after_restore() {
     fs::rename(held, lock).unwrap();
     assert!(lf.read_all_idx().is_err());
 }
+
+#[test]
+fn pf_change_keeps_derived_indexes_consistent_without_granting_public_lf_change() {
+    let f = Fixture::new();
+    let pf = f.pf();
+    let lf = f.lf(&pf);
+    let path = f.library().join("IDX");
+    let profile = f.session.as_ref().unwrap().context.identity.profile.clone();
+    xattr::set(&path, crate::object::L400_OWNER_ATTR, b"OTHER").unwrap();
+    crate::auth::set_object_authorities(
+        &path,
+        &std::collections::HashMap::from([(profile, crate::auth::L400Authority::Use)]),
+    )
+    .unwrap();
+    assert!(lf.insert_idx(b"direct", b"denied").is_err());
+    pf.write_rcd(b"key", b"before").unwrap();
+    assert_eq!(lf.setll(b"before").unwrap(), b"key");
+    pf.write_rcd(b"key", b"after").unwrap();
+    assert!(lf.setll(b"before").is_err());
+    assert_eq!(lf.setll(b"after").unwrap(), b"key");
+    pf.delete_rcd(b"key").unwrap();
+    assert!(lf.setll(b"after").is_err());
+}
+
+#[test]
+fn rejected_index_delete_after_real_admission_does_not_become_pf_success() {
+    let f = Fixture::new();
+    let pf = f.pf();
+    let lf = f.lf(&pf);
+    let path = f.library().join("IDX");
+    pf.write_rcd(b"key", b"before").unwrap();
+    let other = f
+        .scope(|| crate::db::create_pf(&f.library(), "OTHER", 32))
+        .unwrap();
+    let raw = f.scope(|| crate::storage::open_sled_db(&pf.path)).unwrap();
+    let tree = raw.open_tree("LF_IDX_IDX").unwrap();
+    let other_path = other.path.to_string_lossy().to_string();
+    let result = crate::db::with_index_delete_observer(
+        move || {
+            crate::storage::write_string_attr(
+                &path,
+                crate::storage::L400_BASE_PF_ATTR,
+                &other_path,
+            )
+            .unwrap();
+        },
+        || pf.delete_rcd(b"key"),
+    );
+    assert!(result.is_err());
+    assert!(matches!(
+        pf.chain_rcd(b"key"),
+        Err(crate::db::DbError::CpfNoRecords(_))
+    ));
+    assert_eq!(tree.get(b"before").unwrap().as_deref(), Some(&b"key"[..]));
+    assert!(lf.read_all_idx().is_err());
+}
+
+#[test]
+fn contradictory_pf_backend_is_refused_before_lf_directory_or_tree_creation() {
+    let f = Fixture::new();
+    let pf = f.pf();
+    let path = f.library().join("NOIDX");
+    let raw = f.scope(|| crate::storage::open_sled_db(&pf.path)).unwrap();
+    let before = raw.tree_names();
+    crate::storage::write_storage_backend(&pf.path, crate::storage::StorageBackend::BerkeleyDb)
+        .unwrap();
+    assert!(
+        f.scope(|| crate::db::create_lf(&f.library(), "NOIDX", &pf))
+            .is_err()
+    );
+    assert!(!path.exists());
+    assert_eq!(raw.tree_names(), before);
+}

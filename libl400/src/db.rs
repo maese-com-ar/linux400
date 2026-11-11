@@ -8,6 +8,8 @@ use crate::storage::{
     read_string_attr, read_u32_attr, write_storage_backend, write_string_attr, write_u32_attr,
 };
 use crate::zfs::{ZfsError, get_objtype, validate_objtype};
+#[cfg(test)]
+pub(crate) use logical_lifetime::with_index_delete_observer;
 use sled::{Db, Tree};
 use std::path::Path;
 use thiserror::Error;
@@ -609,8 +611,8 @@ impl PhysicalFile {
     fn update_dependent_lfs(&self, key: &[u8], buffer: &[u8]) -> Result<(), DbError> {
         for lf_path in dependent_lfs_for_pf(&self.path)? {
             check_pf_lifetime(&self.lifetime, &self.path)?;
-            let lf = LogicalFile::open(&lf_path)?;
-            lf.insert_idx(buffer, key)?;
+            let index = logical_lifetime::Maintenance::open(&lf_path, self)?;
+            index.insert(buffer, key)?;
         }
         Ok(())
     }
@@ -618,8 +620,11 @@ impl PhysicalFile {
     fn delete_dependent_lfs(&self, _key: &[u8], old_buffer: &[u8]) -> Result<(), DbError> {
         for lf_path in dependent_lfs_for_pf(&self.path)? {
             check_pf_lifetime(&self.lifetime, &self.path)?;
-            let lf = LogicalFile::open(&lf_path)?;
-            let _ = lf.delete_idx(old_buffer);
+            let index = logical_lifetime::Maintenance::open(&lf_path, self)?;
+            match index.delete(old_buffer) {
+                Ok(()) | Err(DbError::NotFound) => {}
+                Err(error) => return Err(error),
+            }
         }
         Ok(())
     }
@@ -762,6 +767,13 @@ fn create_lf_filtered_scoped(
     let lf_path = lib_path.join(name);
     let target_admission = crate::storage::reserve_resource(&lf_path)?;
     let physical_backend_attribute = read_storage_backend(&over_pf.path)?;
+    if target_admission.is_some()
+        && physical_backend_attribute.unwrap_or(default_storage_backend()) != over_pf.backend
+    {
+        return Err(DbError::InvalidType(
+            "PF persisted/backend mismatch before LF creation".into(),
+        ));
+    }
     let physical = crate::storage::reserve_resource(&over_pf.path)?
         .map(|reserved| reserved.bind(over_pf.backend))
         .transpose()?;
@@ -835,22 +847,12 @@ fn create_lf_filtered_scoped(
 }
 
 impl LogicalFile {
-    fn with_lifetime<T>(
+    fn with_original_resources<T>(
         &self,
-        required: crate::auth::L400Authority,
         operation: impl FnOnce() -> Result<T, DbError>,
     ) -> Result<T, DbError> {
         match &self.lifetime {
-            Some(bound) => bound.with_scope(self, || {
-                if !self.initializing {
-                    let object = crate::object::describe_object(&self.path)?;
-                    if object.objtype != "*FILE" || object.attribute.as_deref() != Some("LF") {
-                        return Err(DbError::InvalidType("expected *FILE LF".into()));
-                    }
-                    require_data_authority(&self.path, required)?;
-                }
-                operation()
-            }),
+            Some(bound) => bound.with_scope(self, operation),
             None => {
                 crate::storage::ResourceLease::require_standalone_scope()?;
                 operation()
@@ -858,7 +860,33 @@ impl LogicalFile {
         }
     }
 
+    fn require_lf_kind(&self) -> Result<(), DbError> {
+        let object = crate::object::describe_object(&self.path)?;
+        if object.objtype != "*FILE" || object.attribute.as_deref() != Some("LF") {
+            return Err(DbError::InvalidType("expected *FILE LF".into()));
+        }
+        Ok(())
+    }
+
+    fn with_lifetime<T>(
+        &self,
+        required: crate::auth::L400Authority,
+        operation: impl FnOnce() -> Result<T, DbError>,
+    ) -> Result<T, DbError> {
+        self.with_original_resources(|| {
+            if self.lifetime.is_some() && !self.initializing {
+                self.require_lf_kind()?;
+                require_data_authority(&self.path, required)?;
+            }
+            operation()
+        })
+    }
+
     pub fn open(path: &Path) -> Result<Self, DbError> {
+        Self::open_checked(path, None)
+    }
+
+    fn open_checked(path: &Path, maintenance: Option<&PhysicalFile>) -> Result<Self, DbError> {
         let target_admission = crate::storage::reserve_resource(path)?;
         let lookup = target_admission
             .as_ref()
@@ -889,10 +917,20 @@ impl LogicalFile {
             if object.objtype != "*FILE" || object.attribute.as_deref() != Some("LF") {
                 return Err(DbError::InvalidType("expected *FILE LF".into()));
             }
-            require_data_authority(path, crate::auth::L400Authority::Use)?;
+            if maintenance.is_none() {
+                require_data_authority(path, crate::auth::L400Authority::Use)?;
+            }
             require_physical_file(pf_path)?;
             if physical_backend_attribute.unwrap_or(default_storage_backend()) != backend {
                 return Err(DbError::InvalidType("LF/PF backend mismatch".into()));
+            }
+        }
+        if let Some(pf) = maintenance {
+            require_data_authority(&pf.path, crate::auth::L400Authority::Change)?;
+            if std::fs::canonicalize(pf_path)? != std::fs::canonicalize(&pf.path)? {
+                return Err(DbError::InvalidType(
+                    "Maintenance LF belongs to another PF".into(),
+                ));
             }
         }
         let physical = crate::storage::reserve_resource(pf_path)?
@@ -933,7 +971,11 @@ impl LogicalFile {
             storage,
             lifetime,
         };
-        lf.with_lifetime(crate::auth::L400Authority::Use, || Ok(()))?;
+        if maintenance.is_some() {
+            lf.with_original_resources(|| Ok(()))?;
+        } else {
+            lf.with_lifetime(crate::auth::L400Authority::Use, || Ok(()))?;
+        }
         Ok(lf)
     }
 
