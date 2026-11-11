@@ -1,3 +1,16 @@
+## 2026-11-11 — new Cloud cache ownership increment
+
+New reimplementation from published987dca22; this does not recover the missing
+November workspace or settle the uncertain4bb1f7e execution. Qualified Rust
+573f7a89baa5e0e649e28c4669497a9c56dd1c80 passes65 distinct tests, production
+Cargo check/strict Clippy --lib and changed-source format. The original lease is
+now held by the actual global sled cache past Session destruction. Raw Db/Tree
+references and full PF/LF/DTAQ/global closure remain pending; RetainOnly, no
+Ended/destructive retirement/normal wire acceptance. Independent review and
+current publication authority remain pending; PR17 still draft at987dca22.
+Only the new regenerable target was cleaned after own process closure. See
+[scope, failure, commands and limits](storage-cache-lifetime-20261111.md).
+
 ## 2026-10-31 — controlled-stop integral private qualification
 
 Production candidate ac67575d passed438 distinct selected Rust tests,224 cooperative no-DB socket controls, positive type resolution and four Send/Sync compile-fail checks. Strict production Clippy and affected-source formatting passed. The native preflight, controlled cleanup and zero-delay cases passed with actual owned-primary closure. The state remains SessionRetained/Interrupted; normal wire, Ended and full cooperative pause stay closed.
