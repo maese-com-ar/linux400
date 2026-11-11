@@ -115,7 +115,11 @@ fn trusted(path: &Path, directory: bool) -> io::Result<PathBuf> {
 
 impl Toolchain {
     pub(super) fn load(path: &Path, owner: &super::lifetime::Owner) -> io::Result<Self> {
-        let lease = owner.lease()?;
+        Self::load_leased(path, owner.lease()?)
+    }
+
+    pub(super) fn load_leased(path: &Path, lease: super::lifetime::Lease) -> io::Result<Self> {
+        lease.check()?;
         let file = fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)

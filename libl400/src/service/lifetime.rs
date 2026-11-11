@@ -32,6 +32,8 @@ pub(super) struct Owner {
 #[derive(Clone)]
 pub(super) struct Lease {
     original: Arc<Original>,
+    #[cfg(test)]
+    _fixture_owner: Option<Arc<Owner>>,
 }
 
 impl Owner {
@@ -56,6 +58,8 @@ impl Owner {
     pub(super) fn lease(&self) -> io::Result<Lease> {
         let lease = Lease {
             original: self.original.clone(),
+            #[cfg(test)]
+            _fixture_owner: None,
         };
         lease.check()?;
         Ok(lease)
@@ -125,4 +129,31 @@ impl Lease {
         }
         Ok(())
     }
+}
+
+// Compatibility for old isolated fixtures only. Always acquires a real owner
+// and OS lock, and holds that owner for the fixture lease. This is unavailable
+// in production; new contract tests use Service-issued leases instead.
+#[cfg(test)]
+pub(super) fn fixture_lease(root: &Path) -> io::Result<Lease> {
+    use std::{
+        collections::HashMap,
+        sync::{Mutex, OnceLock, Weak},
+    };
+    static FIXTURES: OnceLock<Mutex<HashMap<PathBuf, Weak<Owner>>>> = OnceLock::new();
+    let mut fixtures = FIXTURES
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .map_err(|_| denied("Fixture owner registry poisoned"))?;
+    let owner = match fixtures.get(root).and_then(Weak::upgrade) {
+        Some(owner) => owner,
+        None => {
+            let owner = Arc::new(Owner::acquire(root)?);
+            fixtures.insert(root.into(), Arc::downgrade(&owner));
+            owner
+        }
+    };
+    let mut lease = owner.lease()?;
+    lease._fixture_owner = Some(owner);
+    Ok(lease)
 }

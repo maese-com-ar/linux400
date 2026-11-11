@@ -28,6 +28,7 @@ struct Managers {
     own_services: Option<Arc<activation::binder::imports::resources::host::admission::Provisioner>>,
     own_embedding: Option<Arc<own_services::ReviewedEmbedding>>,
     candidate_cl_ingress: Option<String>,
+    lifetime: lifetime::Lease,
 }
 mod batch;
 pub(crate) use batch::definitions::cohort::capture as capture_cohort_catalog;
@@ -707,6 +708,7 @@ impl Service {
 
     pub fn run(&self, stop: &AtomicBool) -> io::Result<()> {
         self.listener.set_nonblocking(true)?;
+        let runtime_lifetime = self.lifetime_owner.lease()?;
         let active = Arc::new(AtomicUsize::new(0));
         let catalog_lock = Arc::new(std::sync::RwLock::new(()));
         let mut workers = Vec::new();
@@ -728,12 +730,15 @@ impl Service {
                 next_check = std::time::Instant::now() + Duration::from_millis(100);
             }
             if let Err(error) = self.batch.tick(
-                self.database.clone(),
-                self.toolchain.clone(),
+                (
+                    self.database.clone(),
+                    self.toolchain.clone(),
+                    Some(self.messages.clone()),
+                    runtime_lifetime.clone(),
+                ),
                 catalog_lock.clone(),
                 self.kernel_guard.clone(),
                 cancellation.clone(),
-                Some(self.messages.clone()),
             ) {
                 protection_error = Some(error);
                 break;
@@ -765,6 +770,7 @@ impl Service {
                         own_services: self.own_services.clone(),
                         own_embedding: self.own_embedding.clone(),
                         candidate_cl_ingress: self.candidate_cl_ingress.clone(),
+                        lifetime: runtime_lifetime.clone(),
                     };
                     let catalog_lock = catalog_lock.clone();
                     let active = active.clone();
@@ -903,16 +909,19 @@ struct Session {
     session_cleanup_attempted: bool,
     resource_cleanup_attempted: bool,
     directory_identity: Option<(u64, u64)>,
+    // All Session resources are destroyed before this original lease.
+    lifetime: lifetime::Lease,
 }
 
 impl Session {
     fn writer_snapshot(&self, stop: Arc<AtomicBool>) -> io::Result<Self> {
+        self.writer_live()?;
         let channel = self
             .writer_channel
             .as_ref()
             .ok_or_else(|| invalid("Live service connection required for continuous writer"))?
             .try_clone()?;
-        Ok(Self {
+        let snapshot = Self {
             own_services: None,
             own_embedding: None,
             candidate_cl_ingress: None,
@@ -942,10 +951,14 @@ impl Session {
             end_cleanup_claimed: false,
             session_cleanup_attempted: false,
             resource_cleanup_attempted: false,
-            directory_identity: None,
-        })
+            directory_identity: None, // A lifetime lease is not namespace-disposal authority.
+            lifetime: self.lifetime.clone(),
+        };
+        snapshot.lifetime.check_root(&snapshot.context.root)?;
+        Ok(snapshot)
     }
     fn writer_live(&self) -> io::Result<()> {
+        self.lifetime.check_root(&self.context.root)?;
         if self
             .writer_stop
             .as_ref()
@@ -973,11 +986,22 @@ impl Session {
         }
         Ok(())
     }
+    #[cfg(test)]
     fn create(
         root: &Path,
         peer: PeerCredentials,
         database: Option<Arc<dyn crate::data::Engine>>,
     ) -> io::Result<Self> {
+        Self::create_with_lifetime(root, peer, database, lifetime::fixture_lease(root)?)
+    }
+
+    fn create_with_lifetime(
+        root: &Path,
+        peer: PeerCredentials,
+        database: Option<Arc<dyn crate::data::Engine>>,
+        lifetime: lifetime::Lease,
+    ) -> io::Result<Self> {
+        lifetime.check_root(root)?;
         let identity = crate::identity::account_identity(peer.uid, peer.gid)?;
         let mut random = [0u8; 16];
         File::open("/dev/urandom")?.read_exact(&mut random)?;
@@ -1025,7 +1049,9 @@ impl Session {
             session_cleanup_attempted: false,
             resource_cleanup_attempted: false,
             directory_identity: None,
+            lifetime,
         };
+        session.lifetime.check_root(root)?;
         fs::DirBuilder::new()
             .mode(0o700)
             .create(&session.context.qtemp)?;
@@ -1043,8 +1069,10 @@ impl Session {
             return Err(invalid("Owned Session directory changed during creation"));
         }
         session.directory_identity = Some((metadata.dev(), metadata.ino()));
+        session.lifetime.check_root(root)?;
         session.database = crate::data::open_session(database, peer.uid, &session.job_id)
             .map_err(io::Error::other)?;
+        session.lifetime.check_root(root)?;
         Ok(session)
     }
 
@@ -1163,6 +1191,9 @@ impl Session {
     }
 
     fn execute(&mut self, request: Request) -> Response {
+        if let Err(error) = self.lifetime.check_root(&self.context.root) {
+            return Response::status("CPF9898", error);
+        }
         if request.version != PROTOCOL_VERSION {
             return Response::status("CPF9898", "Unsupported protocol version");
         }
@@ -1650,7 +1681,7 @@ fn serve_connection(
     }
     let admitted = peer_credentials(&stream).and_then(|peer| {
         peer_namespace::verify(peer.uid, peer.gid)?;
-        Session::create(root, peer, database)
+        Session::create_with_lifetime(root, peer, database, managers.lifetime.clone())
     });
     let mut session = match admitted {
         Ok(session) => session,
@@ -1981,6 +2012,9 @@ fn execute_request_inner(
     resources: &mut own_services::Job,
     channel: Option<&mut dyn crate::display_transport::channel::Duplex>,
 ) -> Response {
+    if let Err(error) = session.lifetime.check_root(&session.context.root) {
+        return Response::status("CPF9898", error);
+    }
     if request.version != PROTOCOL_VERSION {
         return Response::status("CPF9898", "Unsupported protocol version");
     }
@@ -2531,3 +2565,6 @@ mod controlled_cleanup_startup_review_tests {
 
 #[cfg(test)]
 mod retention_reimplementation_tests;
+
+#[cfg(test)]
+mod session_lifetime_tests;

@@ -832,10 +832,11 @@ fn catalog_identity(root: &Path, name: &str, kind: &str) -> io::Result<String> {
     Ok(id)
 }
 
-type WorkerServices = (
+pub(super) type WorkerServices = (
     Option<Arc<dyn crate::data::Engine>>,
     Option<Arc<compile::Toolchain>>,
     Option<Arc<super::messages::Manager>>,
+    super::lifetime::Lease,
 );
 
 pub(super) struct Manager {
@@ -1999,24 +2000,16 @@ impl Manager {
 
     pub(super) fn tick(
         self: &Arc<Self>,
-        database: Option<Arc<dyn crate::data::Engine>>,
-        toolchain: Option<Arc<compile::Toolchain>>,
+        services: WorkerServices,
         catalog: Arc<RwLock<()>>,
         guard: Option<KernelGuard>,
         stop: Arc<AtomicBool>,
-        messages: Option<Arc<super::messages::Manager>>,
     ) -> io::Result<()> {
-        self.tick_with_spawn(
-            (database, toolchain, messages),
-            catalog,
-            guard,
-            stop,
-            |work| {
-                std::thread::Builder::new()
-                    .name("l400-batch".into())
-                    .spawn(work)
-            },
-        )
+        self.tick_with_spawn(services, catalog, guard, stop, |work| {
+            std::thread::Builder::new()
+                .name("l400-batch".into())
+                .spawn(work)
+        })
     }
     fn tick_with_spawn(
         self: &Arc<Self>,
@@ -2026,7 +2019,8 @@ impl Manager {
         stop: Arc<AtomicBool>,
         spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> io::Result<JoinHandle<()>>,
     ) -> io::Result<()> {
-        let (database, toolchain, messages) = services;
+        let (database, toolchain, messages, lifetime) = services;
+        lifetime.check_root(&self.root)?;
         self.require_worker_health()?;
         let mut workers = locked(&self.workers)?;
         let mut index = 0;
@@ -2123,7 +2117,12 @@ impl Manager {
                                     uid: job.context.uid,
                                     gid: job.context.gid,
                                 };
-                                let mut session = Session::create(&owner.root, peer, database)?;
+                                let mut session = Session::create_with_lifetime(
+                                    &owner.root,
+                                    peer,
+                                    database,
+                                    lifetime.clone(),
+                                )?;
                                 if session.context.identity.profile != job.context.profile
                                     || session.context.identity.group_ids
                                         != job.context.supplementary_gids
@@ -2839,7 +2838,17 @@ int main(int argc, char **argv) {
     }
     pub(super) fn tick(manager: &Arc<Manager>, stop: Arc<AtomicBool>) {
         manager
-            .tick(None, None, Arc::new(RwLock::new(())), None, stop, None)
+            .tick(
+                (
+                    None,
+                    None,
+                    None,
+                    crate::service::lifetime::fixture_lease(&manager.root).unwrap(),
+                ),
+                Arc::new(RwLock::new(())),
+                None,
+                stop,
+            )
             .unwrap();
     }
 
@@ -3659,7 +3668,12 @@ int main(int argc, char **argv) {
         let (number, effect) = effect_job(root.path(), &session, &manager);
         let pending = submit(&manager, &session, "TRUE");
         let result = manager.tick_with_spawn(
-            (None, None, None),
+            (
+                None,
+                None,
+                None,
+                crate::service::lifetime::fixture_lease(&manager.root).unwrap(),
+            ),
             Arc::new(RwLock::new(())),
             None,
             Arc::new(AtomicBool::new(false)),
@@ -3778,7 +3792,12 @@ int main(int argc, char **argv) {
                     start.wait();
                     owner
                         .tick_with_spawn(
-                            (None, None, None),
+                            (
+                                None,
+                                None,
+                                None,
+                                crate::service::lifetime::fixture_lease(&owner.root).unwrap(),
+                            ),
                             Arc::new(RwLock::new(())),
                             None,
                             Arc::new(AtomicBool::new(false)),
@@ -3954,24 +3973,20 @@ int main(int argc, char **argv) {
         }
         manager.workers.lock().unwrap().push(worker);
         let result = manager.tick(
-            None,
-            None,
+            (None, None, None, session.lifetime.clone()),
             Arc::new(RwLock::new(())),
             None,
             Arc::new(AtomicBool::new(false)),
-            None,
         );
         assert!(result.unwrap_err().to_string().contains("panicked"));
         assert_eq!(state(&manager, number), JobState::Queued);
         assert!(
             manager
                 .tick(
-                    None,
-                    None,
+                    (None, None, None, session.lifetime.clone()),
                     Arc::new(RwLock::new(())),
                     None,
-                    Arc::new(AtomicBool::new(false)),
-                    None
+                    Arc::new(AtomicBool::new(false))
                 )
                 .is_err()
         );
@@ -4372,7 +4387,12 @@ int main(int argc, char **argv) {
         let mut holder = None;
         manager
             .tick_with_spawn(
-                (None, None, None),
+                (
+                    None,
+                    None,
+                    None,
+                    crate::service::lifetime::fixture_lease(&manager.root).unwrap(),
+                ),
                 catalog,
                 None,
                 Arc::new(AtomicBool::new(false)),

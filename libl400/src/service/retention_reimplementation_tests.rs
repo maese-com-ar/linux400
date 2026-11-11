@@ -7,7 +7,13 @@ fn fixture() -> (tempfile::TempDir, tempfile::TempDir, Service, Session) {
     let sockets = tempfile::tempdir().unwrap();
     let service = Service::bind(root.path(), &sockets.path().join("runtime.sock")).unwrap();
     let (socket, _peer) = UnixStream::pair().unwrap();
-    let session = Session::create(root.path(), peer_credentials(&socket).unwrap(), None).unwrap();
+    let session = Session::create_with_lifetime(
+        root.path(),
+        peer_credentials(&socket).unwrap(),
+        None,
+        service.lifetime_owner.lease().unwrap(),
+    )
+    .unwrap();
     (root, sockets, service, session)
 }
 fn marker(session: &Session) -> PathBuf {

@@ -22,10 +22,11 @@ fn fixture() -> (tempfile::TempDir, Service, Session) {
         .with_toolchain(&config)
         .unwrap();
     let (socket, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
-    let session = Session::create(
+    let session = Session::create_with_lifetime(
         &root,
         crate::service::peer_credentials(&socket).unwrap(),
         None,
+        service.lifetime_owner.lease().unwrap(),
     )
     .unwrap();
     (outer, service, session)
