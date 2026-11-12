@@ -533,6 +533,7 @@ impl Service {
         // Check retained evidence under the original root lock before probing
         // or replacing the transport and before opening runtime managers.
         filesystem::initialize_retaining(&root)?;
+        owner.bind_catalog_origins()?;
         if let Ok(metadata) = fs::symlink_metadata(socket) {
             use std::os::unix::fs::FileTypeExt;
             if !metadata.file_type().is_socket() || metadata.uid() != unsafe { libc::geteuid() } {
@@ -2626,3 +2627,6 @@ mod dtaq_lifetime_tests;
 
 #[cfg(test)]
 mod pf_metadata_lifetime_tests;
+
+#[cfg(test)]
+mod catalog_attribute_lifetime_tests;

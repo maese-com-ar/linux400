@@ -6,7 +6,7 @@ use std::{
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
 };
@@ -15,9 +15,16 @@ fn denied(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::PermissionDenied, message)
 }
 
+struct CatalogOrigins {
+    text_gate: Mutex<()>,
+    pending: File,
+    audit: File,
+}
+
 struct Original {
     root: PathBuf,
     directory: File,
+    catalog: OnceLock<CatalogOrigins>,
     lock: File,
     open: AtomicBool,
 }
@@ -48,11 +55,33 @@ impl Owner {
                 root: root.into(),
                 directory,
                 lock,
+                catalog: OnceLock::new(),
                 open: AtomicBool::new(true),
             }),
         };
         owner.lease()?;
         Ok(owner)
+    }
+
+    /// Bound exactly once by real Service::bind after RetainOnly admission.
+    pub(super) fn bind_catalog_origins(&self) -> io::Result<()> {
+        self.lease()?.check()?;
+        let open = |name| {
+            OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+                .open(self.original.root.join(name))
+        };
+        let origins = CatalogOrigins {
+            text_gate: Mutex::new(()),
+            pending: open(".catalog-pending")?,
+            audit: open(".catalog-audit")?,
+        };
+        self.original
+            .catalog
+            .set(origins)
+            .map_err(|_| denied("Original catalog already bound"))?;
+        self.lease()?.check_catalog_origins()
     }
 
     pub(super) fn lease(&self) -> io::Result<Lease> {
@@ -74,6 +103,63 @@ impl Drop for Owner {
 }
 
 impl Lease {
+    pub(super) fn check_catalog_origins(&self) -> io::Result<()> {
+        self.check()?;
+        let origins = self
+            .original
+            .catalog
+            .get()
+            .ok_or_else(|| denied("Original catalog not bound by Service"))?;
+        for (name, held) in [
+            (".catalog-pending", &origins.pending),
+            (".catalog-audit", &origins.audit),
+        ] {
+            let identity = || {
+                let original = held.metadata()?;
+                let current = fs::symlink_metadata(self.original.root.join(name))?;
+                if !current.is_dir()
+                    || current.file_type().is_symlink()
+                    || (original.dev(), original.ino(), original.uid())
+                        != (current.dev(), current.ino(), current.uid())
+                    || current.uid() != unsafe { libc::geteuid() }
+                    || current.mode() & 0o077 != 0
+                {
+                    return Err(denied("Original catalog directory changed"));
+                }
+                Ok(())
+            };
+            if let Err(error) = identity() {
+                self.original.open.store(false, Ordering::Release);
+                return Err(error);
+            }
+        }
+        self.check()
+    }
+
+    pub(super) fn original_catalog_text_gate(&self) -> io::Result<&Mutex<()>> {
+        self.check_catalog_origins()?;
+        Ok(&self
+            .original
+            .catalog
+            .get()
+            .ok_or_else(|| denied("Original catalog not bound"))?
+            .text_gate)
+    }
+
+    pub(super) fn original_catalog_directory(&self, audit: bool) -> io::Result<&File> {
+        self.check_catalog_origins()?;
+        let catalog = self
+            .original
+            .catalog
+            .get()
+            .ok_or_else(|| denied("Original catalog not bound"))?;
+        Ok(if audit {
+            &catalog.audit
+        } else {
+            &catalog.pending
+        })
+    }
+
     pub(crate) fn same_original(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.original, &other.original)
     }

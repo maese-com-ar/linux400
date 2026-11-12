@@ -350,16 +350,7 @@ pub(crate) fn execute(
             }
             if command == "CHGOBJD" {
                 validate_text(value)?;
-                super::filesystem::attributes(
-                    &root,
-                    &path,
-                    command,
-                    [(
-                        object::L400_TEXT_ATTR.into(),
-                        Some(value.as_bytes().to_vec()),
-                    )]
-                    .into(),
-                )?;
+                super::filesystem::change_text_as_original(&root, &path, id, library, value)?;
             } else {
                 if !matches!(
                     row[2].as_deref(),
