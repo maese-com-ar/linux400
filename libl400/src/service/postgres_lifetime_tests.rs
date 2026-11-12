@@ -16,6 +16,9 @@ struct Fixture {
 }
 impl Fixture {
     fn new() -> Self {
+        Self::new_with_transport(None)
+    }
+    fn new_with_transport(proxy: Option<&Path>) -> Self {
         assert_eq!(
             std::env::var("L400_PRIVATE_PG_FIXTURE").as_deref(),
             Ok("original-20261112")
@@ -74,12 +77,13 @@ impl Fixture {
             .open(&path)
             .unwrap();
         use std::io::Write;
-        out.write_all(
-            source
-                .replace("dbname=postgres", &format!("dbname={name}"))
-                .as_bytes(),
-        )
-        .unwrap();
+        let mut product_config = source.replace("dbname=postgres", &format!("dbname={name}"));
+        if let Some(proxy) = proxy {
+            product_config = product_config
+                .replace("host=/fixture/socket", &format!("host={}", proxy.display()));
+            product_config.push_str(" sslmode=disable");
+        }
+        out.write_all(product_config.as_bytes()).unwrap();
         drop(out);
         let service = Service::bind(&root, &outer.path().join("service.sock"))
             .unwrap()
@@ -789,3 +793,5 @@ fn healthy_known_catalog_absence_preserves_legacy_authority_fallback() {
     assert!(!response.tables.is_empty());
     f.job = session.database.take();
 }
+
+mod wire_faults;
