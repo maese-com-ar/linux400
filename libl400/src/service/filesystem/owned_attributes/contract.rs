@@ -211,12 +211,12 @@ impl Origin {
 pub(super) enum RecordedOrigin {
     #[default]
     Legacy,
-    V2(Origin),
+    V2(Box<Origin>),
 }
 pub(super) fn read_origin<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> Result<RecordedOrigin, D::Error> {
-    Origin::deserialize(d).map(RecordedOrigin::V2)
+    Origin::deserialize(d).map(|origin| RecordedOrigin::V2(Box::new(origin)))
 }
 
 #[derive(Serialize)]
