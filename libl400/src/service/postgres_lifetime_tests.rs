@@ -732,7 +732,10 @@ fn terminal_sql_job_cannot_fall_through_to_mutate_homonymous_legacy_file() {
     let response = session.execute(Request {
         version: PROTOCOL_VERSION,
         command: "GRTOBJAUT".into(),
-        arguments: vec!["OBJ(QGPL/ROWS) OBJTYPE(*FILE) USER(*PUBLIC) AUT(*ALL)".into()],
+        arguments: "OBJ(QGPL/ROWS) OBJTYPE(*FILE) USER(*PUBLIC) AUT(*ALL)"
+            .split_whitespace()
+            .map(str::to_string)
+            .collect(),
         structured: false,
     });
     assert!(!response.succeeded());
@@ -763,7 +766,10 @@ fn healthy_known_catalog_absence_preserves_legacy_authority_fallback() {
     let response = session.execute(Request {
         version: PROTOCOL_VERSION,
         command: "DSPOBJAUT".into(),
-        arguments: vec!["OBJ(QGPL/LEGACY) OBJTYPE(*FILE)".into()],
+        arguments: "OBJ(QGPL/LEGACY) OBJTYPE(*FILE)"
+            .split_whitespace()
+            .map(str::to_string)
+            .collect(),
         structured: true,
     });
     assert!(response.succeeded(), "{}", response.message);
