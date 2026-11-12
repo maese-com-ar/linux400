@@ -134,7 +134,6 @@ pub fn read_storage_backend(path: &Path) -> Result<Option<StorageBackend>, Stora
 /// Validate an existing cache owner without opening or creating a backend.
 /// Used by descriptor-only metadata IO; no authority is issued by this lookup.
 pub(crate) fn check_existing_cache_lifetime(path: &Path) -> Result<(), sled::Error> {
-    use std::os::unix::fs::MetadataExt;
     let caller = runtime_lifetime();
     if let Some(caller) = &caller {
         caller.check().map_err(lifetime_error)?;
@@ -155,19 +154,6 @@ pub(crate) fn check_existing_cache_lifetime(path: &Path) -> Result<(), sled::Err
             (None, None) => {}
             (Some(original), Some(caller)) if original.same_original(caller) => {
                 entry.check()?;
-                let held = entry
-                    .directory
-                    .as_ref()
-                    .ok_or_else(|| lifetime_error("Bound cache directory missing"))?
-                    .metadata()
-                    .map_err(lifetime_error)?;
-                let observed = fs::symlink_metadata(&canonical).map_err(lifetime_error)?;
-                if !observed.is_dir()
-                    || observed.file_type().is_symlink()
-                    || (held.dev(), held.ino()) != (observed.dev(), observed.ino())
-                {
-                    return Err(lifetime_error("Bound storage directory changed"));
-                }
             }
             _ => {
                 return Err(lifetime_error(
@@ -186,7 +172,7 @@ pub(crate) fn check_existing_cache_lifetime(path: &Path) -> Result<(), sled::Err
 /// API migration: callers use SledDb/SledTree; len/is_empty/tree_names are fallible.
 /// Direct third-party sled::open and offline backup staging remain separate.
 pub fn open_sled_db(path: &Path) -> Result<SledDb, sled::Error> {
-    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    use std::os::unix::fs::OpenOptionsExt;
     let lifetime = RUNTIME_LIFETIME.with(|current| current.borrow().clone());
     let mut key = match &lifetime {
         Some(lease) => lease.storage_path(path).map_err(lifetime_error)?,
@@ -212,22 +198,7 @@ pub fn open_sled_db(path: &Path) -> Result<SledDb, sled::Error> {
     }
     if let Some(entry) = cache.get(&key) {
         match (&entry.lifetime, &lifetime) {
-            (Some(original), Some(caller)) if original.same_original(caller) => {
-                entry.check()?;
-                let observed = fs::symlink_metadata(&key).map_err(lifetime_error)?;
-                let held = entry
-                    .directory
-                    .as_ref()
-                    .ok_or_else(|| lifetime_error("Bound cache directory missing"))?
-                    .metadata()
-                    .map_err(lifetime_error)?;
-                if !observed.is_dir()
-                    || observed.file_type().is_symlink()
-                    || (observed.dev(), observed.ino()) != (held.dev(), held.ino())
-                {
-                    return Err(lifetime_error("Bound storage directory changed"));
-                }
-            }
+            (Some(original), Some(caller)) if original.same_original(caller) => {}
             (None, None) => {}
             _ => {
                 return Err(lifetime_error(

@@ -51,26 +51,44 @@ impl Backend {
                 "Sled handle directory identity was compromised",
             ));
         }
-        let identity = || -> Result<()> {
+        let identity = || -> std::io::Result<()> {
+            // Final inode equality alone misses replaced ancestors leading to an
+            // original directory moved outside the root. No path-derived authority.
+            if original.storage_path(&self.path)? != self.path {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "Bound sled path changed",
+                ));
+            }
             let held = self
                 .directory
                 .as_ref()
-                .ok_or_else(|| lifetime_error("Bound sled directory missing"))?
-                .metadata()
-                .map_err(lifetime_error)?;
-            let observed = fs::symlink_metadata(&self.path).map_err(lifetime_error)?;
+                .ok_or_else(|| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::PermissionDenied,
+                        "Bound sled directory missing",
+                    )
+                })?
+                .metadata()?;
+            let observed = fs::symlink_metadata(&self.path)?;
             if !held.is_dir()
                 || !observed.is_dir()
                 || observed.file_type().is_symlink()
                 || (held.dev(), held.ino()) != (observed.dev(), observed.ino())
             {
-                return Err(lifetime_error("Bound sled directory changed"));
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "Bound sled directory changed",
+                ));
             }
             Ok(())
         };
         if let Err(error) = identity() {
-            self.compromised.store(true, Ordering::Release);
-            return Err(error);
+            // Per-job cancellation is not permanent revocation of shared state.
+            if error.kind() != std::io::ErrorKind::Interrupted {
+                self.compromised.store(true, Ordering::Release);
+            }
+            return Err(lifetime_error(error));
         }
         original.check().map_err(lifetime_error)
     }

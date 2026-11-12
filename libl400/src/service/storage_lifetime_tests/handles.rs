@@ -90,6 +90,7 @@ fn closed_original_denies_database_read_write_flush_and_tree_creation() {
     let mut f = Fixture::new();
     let db = f.open();
     db.insert(b"kept", b"value").unwrap();
+    let tree = db.open_tree(b"records").unwrap();
     f.service.take();
     assert!(db.get(b"kept").is_err());
     assert!(db.insert(b"late", b"bad").is_err());
@@ -97,6 +98,11 @@ fn closed_original_denies_database_read_write_flush_and_tree_creation() {
     assert!(db.generate_id().is_err());
     assert!(db.flush().is_err());
     assert!(db.open_tree(b"late").is_err());
+    assert!(db.tree_names().is_err());
+    assert!(db.len().is_err());
+    assert!(db.is_empty().is_err());
+    assert!(tree.len().is_err());
+    assert!(tree.is_empty().is_err());
 }
 
 #[test]
@@ -155,7 +161,9 @@ fn iterator_alone_blocks_root_and_rejects_after_owner_closure() {
     let db = f.open();
     let tree = db.open_tree(b"records").unwrap();
     tree.insert(b"kept", b"value").unwrap();
+    tree.insert(b"other", b"still unconsumed").unwrap();
     let mut rows = tree.iter();
+    assert!(rows.next().unwrap().is_ok());
     drop(tree);
     drop(db);
     stop_and_evict(&mut f);
@@ -339,4 +347,30 @@ fn ancestor_alias_outside_root_revokes_handles_even_with_same_final_inode() {
     );
     assert!(clone.get(b"a").is_err());
     assert!(tree.get(b"kept").is_err());
+}
+
+#[test]
+fn cache_and_metadata_observation_revoke_all_derived_handles() {
+    for metadata in [false, true] {
+        let f = Fixture::new();
+        let db = f.open();
+        let clone = db.clone();
+        let tree = db.open_tree(b"records").unwrap();
+        let saved = f.path().with_extension("saved");
+        fs::rename(f.path(), &saved).unwrap();
+        fs::create_dir(f.path()).unwrap();
+        let rejected = with_runtime_lifetime(&f.lease(), || {
+            if metadata {
+                crate::storage::check_existing_cache_lifetime(&f.path()).is_err()
+            } else {
+                open_sled_db(&f.path()).is_err()
+            }
+        })
+        .unwrap();
+        fs::remove_dir(f.path()).unwrap();
+        fs::rename(saved, f.path()).unwrap();
+        assert!(rejected);
+        assert!(clone.get(b"a").is_err());
+        assert!(tree.get(b"a").is_err());
+    }
 }
