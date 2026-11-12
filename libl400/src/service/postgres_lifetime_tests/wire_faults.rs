@@ -737,3 +737,5 @@ fn actual_close_observation_rejects_foreign_ambient_original_scope() {
             .is_some()
     );
 }
+
+mod batch_dispatch;

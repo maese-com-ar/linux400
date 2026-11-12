@@ -14,6 +14,8 @@ mod registry;
 mod resources;
 mod series;
 mod service_activity;
+#[cfg(test)]
+pub(super) mod sql_dispatch_probe;
 use super::{
     KernelGuard, PROTOCOL_VERSION, PeerCredentials, Request, Response, ResultTable, Session,
     compile, execute_request,
@@ -877,6 +879,8 @@ pub(super) struct Manager {
     pub(super) own_embedding: Option<Arc<super::own_services::ReviewedEmbedding>>,
     pub(super) own_services:
         Option<Arc<super::activation::binder::imports::resources::host::admission::Provisioner>>,
+    #[cfg(test)]
+    sql_dispatch_probe: Mutex<Option<Arc<sql_dispatch_probe::Probe>>>,
     store: Arc<Mutex<Scheduler>>,
     pools: Mutex<Option<crate::scheduler::pools::FileBackend>>,
     controls: Mutex<BTreeMap<u64, Arc<Control>>>,
@@ -1011,6 +1015,8 @@ impl Manager {
         }
         super::private_directory(&root.join(".scheduler/logs"))?;
         Ok(Arc::new(Self {
+            #[cfg(test)]
+            sql_dispatch_probe: Mutex::new(None),
             store: Arc::new(Mutex::new(store)),
             pools: Mutex::new(pools::open(root)?),
             controls: Mutex::new(BTreeMap::new()),
@@ -2215,6 +2221,10 @@ impl Manager {
                                     guard.as_ref(),
                                 );
                                 sql_boundary_failed.set(finished.is_err());
+                                #[cfg(test)]
+                                if let Some(probe) = locked(&owner.sql_dispatch_probe)?.clone() {
+                                    probe.observe(&session, &finished)?;
+                                }
                                 finished
                             },
                         )
