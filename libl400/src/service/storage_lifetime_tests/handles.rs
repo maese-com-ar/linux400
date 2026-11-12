@@ -406,22 +406,28 @@ fn cache_and_metadata_observation_revoke_all_derived_handles() {
 fn foreign_cache_observer_cannot_poison_legitimate_original() {
     for metadata in [false, true] {
         for variant in 0..3 {
-            let f = Fixture::new();
-            let foreign = Fixture::new();
-            let db = f.open();
-            db.insert(b"kept", b"original").unwrap();
-            let rejected = with_changed_path(&f, variant, || {
-                with_runtime_lifetime(&foreign.lease(), || {
-                    if metadata {
-                        crate::storage::check_existing_cache_lifetime(&f.path()).is_err()
+            for foreign_scope in [false, true] {
+                let f = Fixture::new();
+                let foreign = Fixture::new();
+                let db = f.open();
+                db.insert(b"kept", b"original").unwrap();
+                let rejected = with_changed_path(&f, variant, || {
+                    let observe = || {
+                        if metadata {
+                            crate::storage::check_existing_cache_lifetime(&f.path()).is_err()
+                        } else {
+                            open_sled_db(&f.path()).is_err()
+                        }
+                    };
+                    if foreign_scope {
+                        with_runtime_lifetime(&foreign.lease(), observe).unwrap()
                     } else {
-                        open_sled_db(&f.path()).is_err()
+                        observe()
                     }
-                })
-                .unwrap()
-            });
-            assert!(rejected);
-            assert_eq!(db.get(b"kept").unwrap().as_deref(), Some(&b"original"[..]));
+                });
+                assert!(rejected);
+                assert_eq!(db.get(b"kept").unwrap().as_deref(), Some(&b"original"[..]));
+            }
         }
     }
 }

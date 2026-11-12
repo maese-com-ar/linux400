@@ -131,35 +131,46 @@ pub fn read_storage_backend(path: &Path) -> Result<Option<StorageBackend>, Stora
     }
 }
 
+// Present-but-rejected is always Err, never an absent entry eligible for open.
+// Match Original before observing identity: a foreign caller cannot poison it.
+fn validate_cached(
+    entry: &CachedDb,
+    caller: &Option<crate::service::lifetime::Lease>,
+) -> Result<(), sled::Error> {
+    match (&entry.lifetime, caller) {
+        (None, None) => {}
+        (Some(original), Some(caller)) if original.same_original(caller) => {}
+        _ => {
+            return Err(lifetime_error(
+                "Storage cache original lifetime mismatch; no adoption",
+            ));
+        }
+    }
+    entry.check()
+}
+
 /// Validate an existing cache owner without opening or creating a backend.
-/// Used by descriptor-only metadata IO; no authority is issued by this lookup.
+/// Known exact keys are checked before fallible resolution. No authority issued.
 pub(crate) fn check_existing_cache_lifetime(path: &Path) -> Result<(), sled::Error> {
     let caller = runtime_lifetime();
     if let Some(caller) = &caller {
         caller.check().map_err(lifetime_error)?;
     }
-    let canonical = fs::canonicalize(path).map_err(lifetime_error)?;
     let cache = SLED_DB_CACHE
         .get_or_init(|| Mutex::new(HashMap::new()))
         .lock()
         .map_err(|_| lifetime_error("sled db cache poisoned"))?;
+    if let Some(entry) = cache.get(path) {
+        return validate_cached(entry, &caller);
+    }
+    // Unrecognized unresolved aliases cannot identify a backend to revoke. A
+    // surviving handle still validates its captured canonical path independently.
+    let canonical = fs::canonicalize(path).map_err(lifetime_error)?;
     for (key, entry) in cache.iter() {
-        if key.as_path() != path
-            && key.as_path() != canonical.as_path()
-            && !fs::canonicalize(key).is_ok_and(|p| p == canonical)
+        if key.as_path() == canonical.as_path()
+            || fs::canonicalize(key).is_ok_and(|p| p == canonical)
         {
-            continue;
-        }
-        match (&entry.lifetime, &caller) {
-            (None, None) => {}
-            (Some(original), Some(caller)) if original.same_original(caller) => {
-                entry.check()?;
-            }
-            _ => {
-                return Err(lifetime_error(
-                    "Storage cache original lifetime mismatch; no adoption",
-                ));
-            }
+            validate_cached(entry, &caller)?;
         }
     }
     if let Some(caller) = &caller {
@@ -173,17 +184,28 @@ pub(crate) fn check_existing_cache_lifetime(path: &Path) -> Result<(), sled::Err
 /// Direct third-party sled::open and offline backup staging remain separate.
 pub fn open_sled_db(path: &Path) -> Result<SledDb, sled::Error> {
     use std::os::unix::fs::OpenOptionsExt;
-    let lifetime = RUNTIME_LIFETIME.with(|current| current.borrow().clone());
+    let lifetime = runtime_lifetime();
+    if let Some(lease) = &lifetime {
+        lease.check().map_err(lifetime_error)?;
+    }
+    let mut cache = SLED_DB_CACHE
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .map_err(|_| lifetime_error("sled db cache poisoned"))?;
+    // Under the same existing cache lock, known paths observe changed/absent
+    // ancestors before storage_path can return early without latching the owner.
+    if let Some(entry) = cache.get(path) {
+        validate_cached(entry, &lifetime)?;
+        return Ok(SledDb {
+            owner: entry.clone(),
+        });
+    }
     let mut key = match &lifetime {
         Some(lease) => lease.storage_path(path).map_err(lifetime_error)?,
         None => path.to_path_buf(),
     };
-    let cache = SLED_DB_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    let mut cache = cache
-        .lock()
-        .map_err(|_| lifetime_error("sled db cache poisoned"))?;
-    // Preserve standalone key semantics (including relative paths). An alias
-    // to an already-bound canonical entry still cannot bypass its capability.
+    // Preserve relative standalone keys. Canonical aliases cannot adopt a bound
+    // cache owner without its Original, nor poison it through an unauthorized read.
     if lifetime.is_none()
         && let Ok(canonical) = fs::canonicalize(path)
         && cache
@@ -192,26 +214,15 @@ pub fn open_sled_db(path: &Path) -> Result<SledDb, sled::Error> {
     {
         key = canonical;
     }
-    // Revalidate after waiting for the shared cache lock.
-    if let Some(lease) = &lifetime {
-        lease.check().map_err(lifetime_error)?;
-    }
     if let Some(entry) = cache.get(&key) {
-        match (&entry.lifetime, &lifetime) {
-            (Some(original), Some(caller)) if original.same_original(caller) => {}
-            (None, None) => {}
-            _ => {
-                return Err(lifetime_error(
-                    "Storage cache original lifetime mismatch; no adoption",
-                ));
-            }
-        }
-        entry.check()?;
+        validate_cached(entry, &lifetime)?;
         return Ok(SledDb {
             owner: entry.clone(),
         });
     }
-
+    if let Some(lease) = &lifetime {
+        lease.check().map_err(lifetime_error)?;
+    }
     let db = sled::open(&key)?;
     let directory = if let Some(lease) = &lifetime {
         let directory = fs::OpenOptions::new()
