@@ -509,6 +509,8 @@ impl Provisioner {
         if epoch == u64::MAX {
             return Err(Error::Capacity);
         } // Permanent disabled sentinel; no wrap/ABA.
+        #[cfg(test)]
+        original_tests::after_epoch();
         Ok(AdmissionObservation {
             reference: reference.into(),
             object_id: slot.candidate.object_id.clone(),
@@ -859,3 +861,6 @@ impl crate::service::Session {
         Ok(Selected::Own(Box::new(active.complete(value))))
     }
 }
+
+#[cfg(test)]
+mod original_tests;
