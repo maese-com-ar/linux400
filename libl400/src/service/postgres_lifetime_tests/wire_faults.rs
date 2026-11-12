@@ -519,7 +519,19 @@ fn actual_sql_close_reaches_existing_wrkjob_without_settlement_promotion() {
     let (viewer, manager, number) = lifecycle_view(&mut f);
     let session = f.session.as_mut().unwrap();
     session.database = f.job.take();
-    session.close_database().unwrap();
+    let response = crate::service::batch::Manager::execute_bound_request(
+        session,
+        Request {
+            version: PROTOCOL_VERSION,
+            command: "STRSQL".into(),
+            arguments: vec!["SELECT 1".into()],
+            structured: true,
+        },
+        &std::sync::RwLock::new(()),
+        None,
+    )
+    .unwrap();
+    assert!(response.succeeded());
     assert!(session.database.is_none());
     let observed = lifecycle_query(&viewer, &manager, number);
     keep_unknown(&observed);
@@ -545,13 +557,23 @@ fn controlled_cancel_scheduling_timeout_is_unknown_in_real_lifecycle() {
     session.database = f.job.take();
     let start = Instant::now();
     let error = crate::postgres::test_observers::with_close_delays(true, false, || {
-        session.close_database()
+        crate::service::batch::Manager::execute_bound_request(
+            session,
+            Request {
+                version: PROTOCOL_VERSION,
+                command: "STRSQL".into(),
+                arguments: vec!["SELECT 1".into()],
+                structured: true,
+            },
+            &std::sync::RwLock::new(()),
+            None,
+        )
     })
     .unwrap_err();
     assert!(start.elapsed() >= Duration::from_secs(2) && start.elapsed() < Duration::from_secs(7));
     assert!(session.database.is_some());
     let again = session.close_database().unwrap_err();
-    assert_eq!(again.to_string(), error.to_string());
+    assert!(error.to_string().contains(&again.to_string()));
     let observed = lifecycle_query(&viewer, &manager, number);
     keep_unknown(&observed);
     assert_eq!(

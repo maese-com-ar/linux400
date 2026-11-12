@@ -2142,6 +2142,7 @@ impl Manager {
         let number = job.number;
         let owner = self.clone();
         let work = Box::new(move || {
+            let sql_boundary_failed = std::cell::Cell::new(false);
             #[cfg(test)]
             let _witness = control
                 .witness
@@ -2202,7 +2203,7 @@ impl Manager {
                                 session.control = Some(control.clone());
                                 owner.bind_worker(&session, &job, &catalog, guard.as_ref())?;
                                 let tokens = crate::cl::tokenize(&job.command).map_err(invalid)?;
-                                Ok(execute_request(
+                                let finished = Manager::execute_bound_request(
                                     &mut session,
                                     Request {
                                         version: PROTOCOL_VERSION,
@@ -2212,7 +2213,9 @@ impl Manager {
                                     },
                                     &catalog,
                                     guard.as_ref(),
-                                ))
+                                );
+                                sql_boundary_failed.set(finished.is_err());
+                                finished
                             },
                         )
                     },
@@ -2251,6 +2254,7 @@ impl Manager {
                         return Ok(());
                     }
                     if log.is_err()
+                        || sql_boundary_failed.get()
                         || control.log_failed.load(Ordering::Acquire)
                         || stop.load(Ordering::Acquire)
                     {
@@ -4984,5 +4988,51 @@ mod controlled_cleanup_review_tests {
         session.control = None;
         drop(session);
         assert_eq!(fs::read(sentinel).unwrap(), b"retained");
+    }
+}
+
+impl Manager {
+    /// The actual batch root-request boundary. SQL close is observed after the
+    /// existing Resource finish, never used as global cleanup/settlement proof.
+    pub(super) fn execute_bound_request(
+        session: &mut Session,
+        request: Request,
+        catalog: &RwLock<()>,
+        guard: Option<&KernelGuard>,
+    ) -> io::Result<Response> {
+        let response = execute_request(session, request, catalog, guard);
+        if session.end_cleanup_claimed {
+            return Err(invalid("Ending resources retained; no SQL close replay"));
+        }
+        match session.close_database() {
+            Ok(()) => Ok(response),
+            Err(close) => {
+                #[derive(Debug)]
+                struct Failure {
+                    code: String,
+                    message: String,
+                    close: io::Error,
+                }
+                impl std::fmt::Display for Failure {
+                    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(
+                            f,
+                            "Batch response {}: {}; SQL close uncertain without replay: {}",
+                            self.code, self.message, self.close
+                        )
+                    }
+                }
+                impl std::error::Error for Failure {
+                    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                        Some(&self.close)
+                    }
+                }
+                Err(io::Error::other(Failure {
+                    code: response.code,
+                    message: response.message,
+                    close,
+                }))
+            }
+        }
     }
 }
