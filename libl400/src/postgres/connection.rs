@@ -98,10 +98,10 @@ impl JobConnection {
         let driver = runtime.spawn(async move {
             let result = connection.await.map_err(std::sync::Arc::new);
             ended_health.poison();
-            if let Ok(mut first) = observed.lock() {
-                if first.is_none() {
-                    *first = Some(result.clone());
-                }
+            if let Ok(mut first) = observed.lock()
+                && first.is_none()
+            {
+                *first = Some(result.clone());
             }
             result
         });
@@ -157,7 +157,7 @@ impl JobConnection {
         self.check_poll()
     }
     fn run<'a, T>(
-        &'a self,
+        &self,
         sql: &str,
         operation: impl FnOnce(
             std::sync::Arc<tokio_postgres::Client>,
@@ -306,12 +306,11 @@ impl JobConnection {
                 *self.driver.borrow_mut() = Some(driver);
             }
         }
-        if record.driver_error.is_none() {
-            if let Ok(outcome) = self.outcome.lock() {
-                if let Some(Err(error)) = outcome.as_ref() {
-                    record.driver_error = Some(error.clone());
-                }
-            }
+        if record.driver_error.is_none()
+            && let Ok(outcome) = self.outcome.lock()
+            && let Some(Err(error)) = outcome.as_ref()
+        {
+            record.driver_error = Some(error.clone());
         }
         let result = record.result();
         *self.closed.borrow_mut() = Some(record);

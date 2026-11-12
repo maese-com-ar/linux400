@@ -352,7 +352,7 @@ impl Database {
             uid,
             role,
             principal,
-            job_id: job_id.into(),
+            job_id,
             pid,
             cursors: HashMap::new(),
             overrides: overrides::Overrides::default(),

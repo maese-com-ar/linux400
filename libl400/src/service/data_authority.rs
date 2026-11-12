@@ -46,10 +46,10 @@ impl DataAuthority {
             None => crate::storage::ResourceLease::require_standalone_scope(),
             Some(original) => {
                 original.check()?;
-                if let Some(caller) = crate::storage::runtime_lifetime() {
-                    if !caller.same_original(original) {
-                        return Err(invalid("Database Job belongs to another Original"));
-                    }
+                if let Some(caller) = crate::storage::runtime_lifetime()
+                    && !caller.same_original(original)
+                {
+                    return Err(invalid("Database Job belongs to another Original"));
                 }
                 if let (Some(current), Some(expected)) = (crate::context::current(), &self.context)
                     && (current.root != expected.root
