@@ -2614,6 +2614,8 @@ mod retention_reimplementation_tests;
 mod session_lifetime_tests;
 
 #[cfg(test)]
+mod postgres_lifetime_tests;
+#[cfg(test)]
 mod storage_lifetime_tests;
 
 #[cfg(test)]
