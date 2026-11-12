@@ -1,3 +1,19 @@
+## 2026-11-12 — original embedding factory/Bound qualified locally
+
+Published base23a4b3d1532f3537db352bf169257e350097e339 remains intact. New Rust
+3522d4fc2b2cdaf8786121ddbfb3d8bbf2d4b6bf passes427 distinct tests (14 new/413
+regressions), lib check/strict Clippy, format/diff. Independent scoped LGTM has no
+P1/P2. Actual Rust/noSQL factory receives authentic original scope before callback;
+Bound retains lease and exact Session/provider, rejects adoption, and permits
+local teardown without treating it as new effects authority. Same Job never
+replays a failed/unwound factory. [Contract and limits](embedding-original-lifetime-20261112.md).
+Measured final163.62s/all attempts257.94s accumulated; own processes closed.
+No native Runtime/SQL/admin-epochs/control cleanup acceptance, no panic=abort
+containment. RetainOnly/NotRecorded/NotAttested remain; Ended/retire/wire/replay
+closed. Historical4bb1f7e stays uncertain and untouched. New source/evidence locally
+recoverable, not externally backed up; no new publication or Space mutation.
+Next separate gate: Provisioner administrative/metadata authority and epoch reuse.
+
 ## 2026-11-12 — direct RunningJob/Active lifetime qualified locally
 
 Rustd1de41be853e0696ae55131166a6e5a9834d2993:413 distinct tests PASS,18 new/395

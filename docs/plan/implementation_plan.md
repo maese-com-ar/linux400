@@ -1,3 +1,13 @@
+## D02/D05/F05 — fábrica de embedding y Bound originales, 12/11/2026 (parcial)
+
+[Contrato y evidencia](embedding-original-lifetime-20261112.md): prepare_embedding
+verifica el original antes del callback, instala scope auténtico y Bound retiene
+lease/Session/proveedor. Error/unwind no reejecutan fábrica en el mismo Job;
+publicación de metadata sólo tras validar. Rust3522d4fc2b2cdaf8786121ddbfb3d8bbf2d4b6bf:
+427 pruebas distintas PASS (14 nuevas/413 regresiones), check/Clippy/formato y
+LGTM independiente acotado. No runtime nativo/admin/epochs/SQL, G05/A05, cierre
+global, Ended ni retiro acreditados. RetainOnly continúa; nuevo código sólo local.
+
 ## D05/F05 — autoridad original de entrada directa, 12/11/2026 (parcial)
 
 [Contrato y evidencia](direct-resource-lifetime-20261112.md): RunningJob/Active
