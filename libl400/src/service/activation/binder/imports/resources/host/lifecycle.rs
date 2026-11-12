@@ -155,6 +155,13 @@ pub(in crate::service) struct Retained {
     context: JobContext,
 }
 impl Retained {
+    pub(in crate::service) fn matches_original_owner(
+        &self,
+        owner: &Owner,
+        lifetime: &crate::service::lifetime::Lease,
+    ) -> bool {
+        &self.context.owner == owner && self.context.lifetime.same_original(lifetime)
+    }
     /// Explicit retry only of a known Busy residence drain. Once disposal/image
     /// close was attempted, finished forbids replay of any foreign callback.
     pub(in crate::service) fn finish_pending(&mut self) -> Teardown {

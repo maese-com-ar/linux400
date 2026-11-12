@@ -41,42 +41,68 @@ impl ReviewedEmbedding {
             _ => Ok(None),
         }
     }
-    pub(super) fn open(&self, root: &std::path::Path) -> io::Result<Bound> {
-        let ScopedReviews {
-            services,
-            mut runtime,
-        } = (self.factory)().map_err(invalid)?;
-        let provider = services
-            .bind_scoped(root, runtime.as_ref())
-            .and_then(|mut p| {
-                let mut shared = self
-                    .admissions
-                    .try_lock()
-                    .map_err(|_| invalid("Embedding admission epochs busy/unavailable"))?;
-                Arc::get_mut(&mut p)
-                    .ok_or_else(|| invalid("New embedding provider unexpectedly shared"))?
-                    .share_admissions(&mut shared);
-                *self
-                    .current
-                    .try_lock()
-                    .map_err(|_| invalid("Embedding metadata provider busy/unavailable"))? =
-                    Arc::downgrade(&p);
-                Ok(p)
-            });
-        match provider {
-            Ok(provider) => Ok(Bound { provider, runtime }),
-            Err(e) => {
-                // Explicit construction failure before provisioning any image.
-                // close itself refuses outstanding leases/calls; never retried.
-                let close = runtime.as_mut().map(Runtime::close).transpose();
-                match close {
-                    Ok(_) => Err(e),
-                    Err(c) => Err(invalid(format!(
-                        "{e}; libcob close failed, quarantined: {c}"
-                    ))),
+    pub(super) fn open(&self, session: &Session) -> io::Result<Bound> {
+        use crate::service::activation::binder::imports::resources::host::lifecycle::verify_original;
+        verify_original(&session.lifetime, session).map_err(invalid)?;
+        let owner = session.resource_owner().map_err(invalid)?;
+        let lifetime = session.lifetime.clone();
+        let context = session.context.clone();
+        crate::storage::with_runtime_lifetime(&lifetime, || {
+            crate::context::with_context(&context, || {
+                let ScopedReviews {
+                    services,
+                    mut runtime,
+                } = (self.factory)().map_err(invalid)?;
+                // Own the returned runtime before any fallible postcheck, so
+                // every error below attempts exact local close once, not Drop.
+                let provider = (|| {
+                    verify_original(&lifetime, session).map_err(invalid)?;
+                    if session.resource_owner().map_err(invalid)? != owner {
+                        return Err(invalid("Embedding owner changed during factory"));
+                    }
+                    let mut provider = services.bind_scoped(&context.root, runtime.as_ref())?;
+                    let unique = Arc::get_mut(&mut provider)
+                        .ok_or_else(|| invalid("New embedding provider unexpectedly shared"))?;
+                    // No callback under these locks. Both must be acquired and
+                    // all fallible checks pass before epochs/Weak publication.
+                    let mut shared = self
+                        .admissions
+                        .try_lock()
+                        .map_err(|_| invalid("Embedding admission epochs busy/unavailable"))?;
+                    let mut current = self
+                        .current
+                        .try_lock()
+                        .map_err(|_| invalid("Embedding metadata provider busy/unavailable"))?;
+                    verify_original(&lifetime, session).map_err(invalid)?;
+                    if session.resource_owner().map_err(invalid)? != owner {
+                        return Err(invalid("Embedding owner changed before publication"));
+                    }
+                    unique.share_admissions(&mut shared);
+                    *current = Arc::downgrade(&provider);
+                    // No fallible acceptance step follows this publication.
+                    Ok(provider)
+                })();
+                match provider {
+                    Ok(provider) => Ok(Bound {
+                        provider,
+                        owner,
+                        runtime,
+                        lifetime: lifetime.clone(),
+                    }),
+                    Err(error) => {
+                        // Exact returned ownership, even after revocation. This
+                        // does not assert closure if close fails or blocks.
+                        let close = runtime.as_mut().map(Runtime::close).transpose();
+                        match close {
+                            Ok(_) => Err(error),
+                            Err(close) => Err(invalid(format!(
+                                "{error}; libcob close failed, quarantined: {close}"
+                            ))),
+                        }
+                    }
                 }
-            }
-        }
+            })
+        })?
     }
 }
 /// Deliberately !Send through Runtime; created inside the owning thread, never
@@ -101,13 +127,39 @@ impl ScopedReviews {
 }
 pub(super) struct Bound {
     pub provider: Arc<Provisioner>,
+    owner: crate::service::activation::Owner,
     runtime: Option<Runtime>,
+    // Last: all owned provider/runtime fields die before the original lock.
+    lifetime: crate::service::lifetime::Lease,
 }
 impl Bound {
+    pub(super) fn verify(&self, session: &Session) -> io::Result<()> {
+        crate::service::activation::binder::imports::resources::host::lifecycle::verify_original(
+            &self.lifetime,
+            session,
+        )
+        .map_err(invalid)?;
+        if session.resource_owner().map_err(invalid)? != self.owner
+            || !session
+                .own_services
+                .as_ref()
+                .is_some_and(|p| Arc::ptr_eq(p, &self.provider))
+        {
+            return Err(invalid(
+                "Embedding Bound owner/provider changed; no adoption",
+            ));
+        }
+        Ok(())
+    }
     pub fn retain(
         self,
         pending: &mut super::super::activation::binder::imports::resources::host::lifecycle::Retained,
     ) -> Result<(), Error> {
+        // Teardown may proceed after owner closure, but never transfer runtime
+        // ownership to a different original or authenticated job.
+        if !pending.matches_original_owner(&self.owner, &self.lifetime) {
+            return Err(Error::OwnerChanged);
+        }
         if let Some(runtime) = self.runtime {
             pending.retain_runtime(runtime)?;
         }

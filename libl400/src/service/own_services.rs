@@ -362,13 +362,21 @@ impl Job {
         if self.failed {
             return Err(invalid("Resource job closed; no embedding recreation"));
         }
+        if let Some(scope) = &self.embedding {
+            return scope.verify(session);
+        }
         if session.own_services.is_none()
-            && self.embedding.is_none()
             && let Some(factory) = session.own_embedding.clone()
         {
+            crate::service::activation::binder::imports::resources::host::lifecycle::verify_original(
+                &session.lifetime, session,
+            ).map_err(invalid)?;
             native_identity(session)?;
             session.resource_owner().map_err(invalid)?;
-            let scope = match factory.open(&session.context.root) {
+            // A callback error or unwind may already have effects. Only an
+            // accepted Bound clears this; same Job cannot replay the factory.
+            self.failed = true;
+            let scope = match factory.open(session) {
                 Ok(scope) => scope,
                 Err(e) => {
                     self.failed = true;
@@ -377,6 +385,7 @@ impl Job {
             };
             session.own_services = Some(scope.provider.clone());
             self.embedding = Some(scope);
+            self.failed = false;
         }
         Ok(())
     }
