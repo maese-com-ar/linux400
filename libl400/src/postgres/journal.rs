@@ -27,7 +27,7 @@ fn bounds(fields: &BTreeMap<String, String>) -> Result<(i64, i64)> {
 }
 
 pub(super) fn authorize(
-    tx: &mut ::postgres::Transaction<'_>,
+    tx: &mut admin::Transaction<'_>,
     file: &FileDefinition,
     uid: u32,
     groups: &[u32],
@@ -62,10 +62,13 @@ impl Job {
             .contains_key("RCVID")
             .then(|| positive(fields, "RCVID", 0))
             .transpose()?;
-        let mut admin = self.database.admin()?;
-        let groups = admin.principals.get(&self.uid).cloned().unwrap_or_default();
+        let mut admin = self.admin()?;
+        let groups = admin
+            .principals()
+            .get(&self.uid)
+            .cloned()
+            .unwrap_or_default();
         let mut tx = admin
-            .client
             .build_transaction()
             .isolation_level(::postgres::IsolationLevel::RepeatableRead)
             .read_only(true)

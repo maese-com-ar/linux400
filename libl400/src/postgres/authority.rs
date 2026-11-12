@@ -1,7 +1,7 @@
 //! File authorities and their effective PostgreSQL role privileges. PostgreSQL
 //! PUBLIC is never used: explicit exclusions must override public/group access.
+use super::admin::Sql as GenericClient;
 use super::*;
-use ::postgres::GenericClient;
 
 #[derive(Clone, Debug)]
 pub(super) struct Entry {
@@ -122,7 +122,7 @@ fn terminate_principal(
 }
 
 pub(super) fn project_principal(
-    client: &mut Client,
+    client: &mut admin::Borrow<'_>,
     uid: u32,
     groups: &[u32],
     principal: &str,
@@ -157,9 +157,13 @@ pub(super) fn project_principal(
 impl Job {
     pub(super) fn check_authority(&self, file: &FileDefinition, required: i16) -> Result<()> {
         self.check_file(file)?;
-        let mut admin = self.database.admin()?;
-        let groups = admin.principals.get(&self.uid).cloned().unwrap_or_default();
-        require(&mut admin.client, file, self.uid, &groups, required)
+        let mut admin = self.admin()?;
+        let groups = admin
+            .principals()
+            .get(&self.uid)
+            .cloned()
+            .unwrap_or_default();
+        require(&mut admin, file, self.uid, &groups, required)
     }
     pub(super) fn display_authorities(&self, file: &FileDefinition) -> Result<ResultTable> {
         self.check_authority(file, 1)?;
@@ -169,7 +173,7 @@ impl Job {
             Some("*OWNER".into()),
             Some("*ALL".into()),
         ]];
-        for entry in entries(&mut self.database.admin()?.client, file.id)? {
+        for entry in entries(&mut self.admin()?, file.id)? {
             rows.push(vec![
                 Some(entry.kind),
                 Some(entry.id.to_string()),
@@ -196,14 +200,14 @@ impl Job {
         }
         let (uid, _) =
             crate::identity::named_account(user)?.ok_or_else(|| invalid("Unknown user profile"))?;
-        let mut admin = self.database.admin()?;
+        let mut admin = self.admin()?;
         let groups = admin
-            .principals
+            .principals()
             .get(&uid)
             .cloned()
             .map(Ok)
             .unwrap_or_else(|| crate::identity::account_group_ids(uid))?;
-        require(&mut admin.client, file, uid, &groups, required)
+        require(&mut admin, file, uid, &groups, required)
     }
     pub(super) fn change_authority(
         &self,
@@ -244,11 +248,11 @@ impl Job {
             ),
             _ => return Err(invalid("Specify exactly one USER or GROUP")),
         };
-        let mut admin = self.database.admin()?;
-        let principals = admin.principals.clone();
-        let database_id = admin.database_id;
+        let mut admin = self.admin()?;
+        let principals = admin.principals().clone();
+        let database_id = admin.database_id();
         let groups = principals.get(&self.uid).cloned().unwrap_or_default();
-        let mut transaction = admin.client.transaction()?;
+        let mut transaction = admin.transaction()?;
         require(&mut transaction, file, self.uid, &groups, 3)?;
         let row = transaction.query_one(
             "SELECT * FROM l400_catalog.objects WHERE id=$1 AND scope=''",

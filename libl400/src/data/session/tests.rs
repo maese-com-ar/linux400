@@ -16,7 +16,12 @@ fn unsupported<T>() -> Result<T> {
     Err(Error::Invalid("not implemented by port fixture".into()))
 }
 impl Engine for FixtureEngine {
-    fn open_session(self: Arc<Self>, uid: u32, job_id: &str) -> Result<Box<dyn JobSession>> {
+    fn open_session(
+        self: Arc<Self>,
+        authority: crate::service::DataAuthority,
+    ) -> Result<Box<dyn JobSession>> {
+        let uid = authority.uid();
+        let job_id = authority.job_id();
         let label = format!("{uid}:{job_id}");
         self.calls.lock().unwrap().push(format!("open:{label}"));
         if self.fail {
@@ -92,6 +97,17 @@ impl JobSession for FixtureSession {
     fn leave_call(&mut self) {
         panic!("port fixture must not execute CALL")
     }
+}
+// Standalone port fixtures mint no Original; real SQL acceptance uses actual Session.
+fn open_session(
+    engine: Option<Arc<dyn Engine>>,
+    uid: u32,
+    job_id: &str,
+) -> Result<Option<Box<dyn JobSession>>> {
+    super::open_session(
+        engine,
+        crate::service::DataAuthority::standalone(uid, job_id)?,
+    )
 }
 fn engine(calls: &Calls, fail: bool) -> Arc<dyn Engine> {
     Arc::new(FixtureEngine {

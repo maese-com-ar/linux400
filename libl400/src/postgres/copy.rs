@@ -17,10 +17,13 @@ impl Job {
         let schema = self.sql_schema(&target_library)?;
         let scope = self.scope(&target_library);
         let grantee = self.grantee(&target_library);
-        let mut admin = self.database.admin()?;
-        let groups = admin.principals.get(&self.uid).cloned().unwrap_or_default();
+        let mut admin = self.admin()?;
+        let groups = admin
+            .principals()
+            .get(&self.uid)
+            .cloned()
+            .unwrap_or_default();
         let mut tx = admin
-            .client
             .build_transaction()
             .isolation_level(::postgres::IsolationLevel::RepeatableRead)
             .start()?;

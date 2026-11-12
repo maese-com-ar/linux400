@@ -5,12 +5,16 @@ impl Job {
     pub(crate) fn catalog_rows(&self, library: &str, filter: &str) -> Result<Vec<CatalogRow>> {
         crate::object::validate_object_name(library).map_err(|e| invalid(e.to_string()))?;
         let library = library.to_uppercase();
-        let mut admin = self.database.admin()?;
-        let groups = admin.principals.get(&self.uid).cloned().unwrap_or_default();
+        let mut admin = self.admin()?;
+        let groups = admin
+            .principals()
+            .get(&self.uid)
+            .cloned()
+            .unwrap_or_default();
         let prefix = filter.strip_suffix('*');
         let selection = prefix.unwrap_or(filter);
         let generic = prefix.is_some();
-        let rows = admin.client.query("SELECT o.*,extract(epoch FROM created_at)::bigint::text AS created,extract(epoch FROM changed_at)::bigint::text AS changed,COALESCE((SELECT authority FROM l400_catalog.authorities WHERE object_id=o.id AND kind='PUBLIC'),0)::smallint AS public_authority FROM l400_catalog.objects o WHERE scope=$1 AND library=$2 AND ($3='' OR name=$3 OR ($4 AND starts_with(name,$3))) ORDER BY name LIMIT 1001", &[&self.scope(&library),&library,&selection,&generic])?;
+        let rows = admin.query("SELECT o.*,extract(epoch FROM created_at)::bigint::text AS created,extract(epoch FROM changed_at)::bigint::text AS changed,COALESCE((SELECT authority FROM l400_catalog.authorities WHERE object_id=o.id AND kind='PUBLIC'),0)::smallint AS public_authority FROM l400_catalog.objects o WHERE scope=$1 AND library=$2 AND ($3='' OR name=$3 OR ($4 AND starts_with(name,$3))) ORDER BY name LIMIT 1001", &[&self.scope(&library),&library,&selection,&generic])?;
         if rows.len() > 1000 {
             return Err(invalid(
                 "Catalog result exceeds 1000 objects; narrow the selection",
@@ -19,13 +23,12 @@ impl Job {
         let mut output = Vec::new();
         for row in rows {
             let file = FileDefinition::from_row(&row)?;
-            match authority::require(&mut admin.client, &file, self.uid, &groups, 1) {
+            match authority::require(&mut admin, &file, self.uid, &groups, 1) {
                 Ok(()) => {}
                 Err(Error::Invalid(_)) => continue,
                 Err(error) => return Err(error),
             }
             let size: i64 = admin
-                .client
                 .query_one(
                     "SELECT pg_total_relation_size($1::text::regclass)",
                     &[&table(file.physical_id())],
@@ -87,9 +90,13 @@ impl Job {
                 "Object text is limited to 256 characters without NUL",
             ));
         }
-        let mut admin = self.database.admin()?;
-        let groups = admin.principals.get(&self.uid).cloned().unwrap_or_default();
-        let mut tx = admin.client.transaction()?;
+        let mut admin = self.admin()?;
+        let groups = admin
+            .principals()
+            .get(&self.uid)
+            .cloned()
+            .unwrap_or_default();
+        let mut tx = admin.transaction()?;
         let row = tx
             .query_opt(
                 "SELECT * FROM l400_catalog.objects WHERE scope=$1 AND library=$2 AND name=$3",

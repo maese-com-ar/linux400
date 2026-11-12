@@ -45,7 +45,10 @@ impl ResourceHealth {
 /// One configured engine. UID/job binding comes from the authenticated service.
 /// No default implementation, alternative engine, retry, or credential discovery.
 pub(crate) trait Engine: Send + Sync {
-    fn open_session(self: Arc<Self>, uid: u32, job_id: &str) -> Result<Box<dyn JobSession>>;
+    fn open_session(
+        self: Arc<Self>,
+        authority: crate::service::DataAuthority,
+    ) -> Result<Box<dyn JobSession>>;
 }
 
 /// One job owns one session for commands, native SQL, catalog and call scopes.
@@ -53,6 +56,12 @@ pub(crate) trait Engine: Send + Sync {
 /// Catalog rows use the existing service columns and logical i64 object IDs.
 /// Authority, transaction and resource lifetime remain the implementation's responsibility.
 pub(crate) trait JobSession: CatalogLookup + Send {
+    /// Explicit owned transport close. Unsupported providers cannot invent success.
+    fn close(&mut self) -> Result<()> {
+        Err(super::Error::Invalid(
+            "Provider has no observed SQL close contract".into(),
+        ))
+    }
     /// Unknown implementations fail closed, without opening another engine.
     fn resource_binding(&self) -> Option<ResourceBinding> {
         None
@@ -107,11 +116,10 @@ pub(crate) trait JobSession: CatalogLookup + Send {
 
 pub(crate) fn open_session(
     engine: Option<Arc<dyn Engine>>,
-    uid: u32,
-    job_id: &str,
+    authority: crate::service::DataAuthority,
 ) -> Result<Option<Box<dyn JobSession>>> {
     engine
-        .map(|engine| engine.open_session(uid, job_id))
+        .map(|engine| engine.open_session(authority))
         .transpose()
 }
 

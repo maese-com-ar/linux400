@@ -12,10 +12,13 @@ impl Job {
         self.require_autocommit()?;
         let library = name(library)?;
         let file = name(file)?;
-        let mut admin = self.database.admin()?;
-        let groups = admin.principals.get(&self.uid).cloned().unwrap_or_default();
+        let mut admin = self.admin()?;
+        let groups = admin
+            .principals()
+            .get(&self.uid)
+            .cloned()
+            .unwrap_or_default();
         let mut tx = admin
-            .client
             .build_transaction()
             .isolation_level(::postgres::IsolationLevel::RepeatableRead)
             .read_only(true)

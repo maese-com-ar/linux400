@@ -10,7 +10,7 @@ impl Job {
             .transpose()
             .map_err(|e| invalid(e.to_string()))?;
         let inherited = if let Some(id) = file.base_id {
-            let row = self.database.admin()?.client.query_one(
+            let row = self.admin()?.query_one(
                 "SELECT library,name FROM l400_catalog.objects WHERE id=$1",
                 &[&id],
             )?;

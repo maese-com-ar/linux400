@@ -8,12 +8,18 @@ use crate::{
 use std::sync::Arc;
 
 impl Engine for Database {
-    fn open_session(self: Arc<Self>, uid: u32, job_id: &str) -> Result<Box<dyn JobSession>> {
-        self.open_job(uid, job_id)
+    fn open_session(
+        self: Arc<Self>,
+        authority: crate::service::DataAuthority,
+    ) -> Result<Box<dyn JobSession>> {
+        self.open_job_with_authority(authority)
             .map(|job| Box::new(job) as Box<dyn JobSession>)
     }
 }
 impl JobSession for Job {
+    fn close(&mut self) -> Result<()> {
+        Job::close(self)
+    }
     fn resource_binding(&self) -> Option<crate::data::ResourceBinding> {
         Some(crate::data::ResourceBinding {
             uid: self.uid,

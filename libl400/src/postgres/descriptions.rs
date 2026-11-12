@@ -59,26 +59,28 @@ impl Job {
         }
         self.check_file(file)?;
         let (catalog, base, members) = {
-            let mut admin = self.database.admin()?;
-            let groups = admin.principals.get(&self.uid).cloned().unwrap_or_default();
-            let catalog = admin.client.query_one(
+            let mut admin = self.admin()?;
+            let groups = admin
+                .principals()
+                .get(&self.uid)
+                .cloned()
+                .unwrap_or_default();
+            let catalog = admin.query_one(
                 "SELECT * FROM l400_catalog.objects WHERE id=$1",
                 &[&file.id],
             )?;
-            authority::require(&mut admin.client, file, self.uid, &groups, 1)?;
+            authority::require(&mut admin, file, self.uid, &groups, 1)?;
             let base = if let Some(id) = file.base_id {
                 let base = FileDefinition::from_row(
-                    &admin
-                        .client
-                        .query_one("SELECT * FROM l400_catalog.objects WHERE id=$1", &[&id])?,
+                    &admin.query_one("SELECT * FROM l400_catalog.objects WHERE id=$1", &[&id])?,
                 )?;
-                authority::require(&mut admin.client, &base, self.uid, &groups, 1)?;
+                authority::require(&mut admin, &base, self.uid, &groups, 1)?;
                 base
             } else {
                 file.clone()
             };
             let members = if types.iter().any(|t| matches!(*t, "*MBR" | "*MBRLIST")) {
-                let rows = admin.client.query("SELECT name FROM l400_catalog.members WHERE object_id=$1 ORDER BY name LIMIT 1001", &[&file.physical_id()])?;
+                let rows = admin.query("SELECT name FROM l400_catalog.members WHERE object_id=$1 ORDER BY name LIMIT 1001", &[&file.physical_id()])?;
                 if rows.len() > 1000 {
                     return Err(invalid("Member list exceeds 1000 rows"));
                 }
@@ -147,25 +149,27 @@ impl Job {
                 "Shared record-format relations are not implemented; RCDFMT supports *NONE",
             ));
         }
-        let mut admin = self.database.admin()?;
-        let groups = admin.principals.get(&self.uid).cloned().unwrap_or_default();
-        authority::require(&mut admin.client, file, self.uid, &groups, 1)?;
+        let mut admin = self.admin()?;
+        let groups = admin
+            .principals()
+            .get(&self.uid)
+            .cloned()
+            .unwrap_or_default();
+        authority::require(&mut admin, file, self.uid, &groups, 1)?;
         if let Some(base) = file.base_id {
             let base = FileDefinition::from_row(
-                &admin
-                    .client
-                    .query_one("SELECT * FROM l400_catalog.objects WHERE id=$1", &[&base])?,
+                &admin.query_one("SELECT * FROM l400_catalog.objects WHERE id=$1", &[&base])?,
             )?;
-            authority::require(&mut admin.client, &base, self.uid, &groups, 1)?;
+            authority::require(&mut admin, &base, self.uid, &groups, 1)?;
         }
-        let rows = admin.client.query("SELECT * FROM l400_catalog.objects WHERE base_id=$1 AND (scope='' OR scope=$2) ORDER BY library,name LIMIT 1001", &[&file.id, &self.job_id])?;
+        let rows = admin.query("SELECT * FROM l400_catalog.objects WHERE base_id=$1 AND (scope='' OR scope=$2) ORDER BY library,name LIMIT 1001", &[&file.id, &self.job_id])?;
         if rows.len() > 1000 {
             return Err(invalid("Dependency list exceeds 1000 rows"));
         }
         let mut relations = Vec::new();
         for related in rows {
             let dependent = FileDefinition::from_row(&related)?;
-            match authority::require(&mut admin.client, &dependent, self.uid, &groups, 1) {
+            match authority::require(&mut admin, &dependent, self.uid, &groups, 1) {
                 Ok(()) => {}
                 Err(Error::Invalid(_)) => continue,
                 Err(error) => return Err(error),

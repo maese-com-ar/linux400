@@ -612,8 +612,13 @@ impl Service {
     }
 
     pub fn with_database(mut self, config: &Path) -> io::Result<Self> {
-        self.database =
-            Some(crate::postgres::Database::from_config_file(config).map_err(io::Error::other)?);
+        self.database = Some(
+            crate::postgres::Database::from_config_file_with_lifetime(
+                config,
+                self.lifetime_owner.lease()?,
+            )
+            .map_err(io::Error::other)?,
+        );
         Ok(self)
     }
 
@@ -916,6 +921,13 @@ struct Session {
 }
 
 impl Session {
+    fn close_database(&mut self) -> io::Result<()> {
+        if let Some(database) = self.database.as_mut() {
+            database.close().map_err(io::Error::other)?;
+            self.database.take();
+        }
+        Ok(())
+    }
     fn writer_snapshot(&self, stop: Arc<AtomicBool>) -> io::Result<Self> {
         self.writer_live()?;
         let channel = self
@@ -1082,8 +1094,9 @@ impl Session {
         }
         session.directory_identity = Some((metadata.dev(), metadata.ino()));
         session.lifetime.check_root(root)?;
-        session.database = crate::data::open_session(database, peer.uid, &session.job_id)
-            .map_err(io::Error::other)?;
+        session.database =
+            crate::data::open_session(database, DataAuthority::for_session(&session)?)
+                .map_err(io::Error::other)?;
         session.lifetime.check_root(root)?;
         Ok(session)
     }
@@ -1787,6 +1800,14 @@ fn serve_connection(
             c.teardown
         ))),
         _ => result,
+    };
+    let result = match (result, session.close_database()) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(error), Ok(())) => Err(error),
+        (Ok(()), Err(close)) => Err(close),
+        (Err(error), Err(close)) => Err(invalid(format!(
+            "Request failed: {error}; SQL close failed without replay: {close}"
+        ))),
     };
     session.interactive_log.as_ref().unwrap().finish(
         &session,
@@ -2613,8 +2634,10 @@ mod retention_reimplementation_tests;
 #[cfg(test)]
 mod session_lifetime_tests;
 
+mod data_authority;
 #[cfg(test)]
 mod postgres_lifetime_tests;
+pub(crate) use data_authority::DataAuthority;
 #[cfg(test)]
 mod storage_lifetime_tests;
 

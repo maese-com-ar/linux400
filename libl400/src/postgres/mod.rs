@@ -12,7 +12,9 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+mod admin;
 mod authority;
+use admin::Sql;
 pub mod backup;
 mod catalog;
 mod copy;
@@ -86,7 +88,7 @@ fn random_secret() -> Result<String> {
 }
 
 fn install_pf_interface(
-    client: &mut impl ::postgres::GenericClient,
+    client: &mut impl admin::Sql,
     id: i64,
     schema: &str,
     file: &str,
@@ -130,6 +132,8 @@ struct Administration {
 pub struct Database {
     config: tokio_postgres::Config,
     administration: Mutex<Administration>,
+    // All physical administration state drops before this original authority.
+    lifetime: Option<crate::service::lifetime::Lease>,
 }
 
 fn load_config(path: &Path) -> Result<tokio_postgres::Config> {
@@ -174,8 +178,39 @@ fn load_config(path: &Path) -> Result<tokio_postgres::Config> {
 
 impl Database {
     pub fn from_config_file(path: &Path) -> Result<Arc<Self>> {
+        Self::from_config_file_bound(path, None)
+    }
+    pub(crate) fn from_config_file_with_lifetime(
+        path: &Path,
+        lifetime: crate::service::lifetime::Lease,
+    ) -> Result<Arc<Self>> {
+        Self::from_config_file_bound(path, Some(lifetime))
+    }
+    fn check_binding(lifetime: Option<&crate::service::lifetime::Lease>) -> Result<()> {
+        match lifetime {
+            Some(original) => {
+                original.check()?;
+                if crate::storage::runtime_lifetime()
+                    .is_some_and(|caller| !caller.same_original(original))
+                {
+                    return Err(invalid("Database belongs to another Original"));
+                }
+                Ok(())
+            }
+            None => Ok(crate::storage::ResourceLease::require_standalone_scope()?),
+        }
+    }
+    fn check_lifetime(&self) -> Result<()> {
+        Self::check_binding(self.lifetime.as_ref())
+    }
+    fn from_config_file_bound(
+        path: &Path,
+        lifetime: Option<crate::service::lifetime::Lease>,
+    ) -> Result<Arc<Self>> {
+        Self::check_binding(lifetime.as_ref())?;
         let config = load_config(path)?;
         let mut client = ::postgres::Config::from(config.clone()).connect(NoTls)?;
+        Self::check_binding(lifetime.as_ref())?;
         let locked: bool = client
             .query_one("SELECT pg_try_advisory_lock($1)", &[&OWNER_LOCK])?
             .get(0);
@@ -184,14 +219,18 @@ impl Database {
                 "Database already owned by another Linux/400 runtime",
             ));
         }
+        Self::check_binding(lifetime.as_ref())?;
         let database_id = client
             .query_one(
                 "SELECT oid::bigint FROM pg_database WHERE datname=current_database()",
                 &[],
             )?
             .get(0);
+        Self::check_binding(lifetime.as_ref())?;
         let mut transaction = client.transaction()?;
+        Self::check_binding(lifetime.as_ref())?;
         transaction.batch_execute(include_str!("catalog.sql"))?;
+        Self::check_binding(lifetime.as_ref())?;
         let version: i32 = transaction
             .query_one(
                 "SELECT version FROM l400_catalog.version WHERE singleton",
@@ -202,24 +241,42 @@ impl Database {
             return Err(invalid("Unsupported catalog version; migration required"));
         }
         if version == 1 {
+            Self::check_binding(lifetime.as_ref())?;
             transaction.batch_execute(include_str!("authority.sql"))?;
+            Self::check_binding(lifetime.as_ref())?;
         }
         if version <= 2 {
+            Self::check_binding(lifetime.as_ref())?;
             transaction.batch_execute(include_str!("catalog_v3.sql"))?;
+            Self::check_binding(lifetime.as_ref())?;
         }
         if version <= 3 {
+            Self::check_binding(lifetime.as_ref())?;
             transaction.batch_execute(include_str!("catalog_v4.sql"))?;
+            Self::check_binding(lifetime.as_ref())?;
         }
         if version <= 4 {
+            Self::check_binding(lifetime.as_ref())?;
             transaction.batch_execute(include_str!("catalog_v5.sql"))?;
+            Self::check_binding(lifetime.as_ref())?;
         }
         if version <= 5 {
+            Self::check_binding(lifetime.as_ref())?;
             transaction.batch_execute(include_str!("catalog_v6.sql"))?;
+            Self::check_binding(lifetime.as_ref())?;
         }
         if version <= 6 {
+            Self::check_binding(lifetime.as_ref())?;
             transaction.batch_execute(include_str!("catalog_v7.sql"))?;
+            Self::check_binding(lifetime.as_ref())?;
         }
+        Self::check_binding(lifetime.as_ref())?;
         transaction.commit()?;
+        Self::check_binding(lifetime.as_ref()).map_err(|e| {
+            invalid(format!(
+                "SQL catalog commit completed; final Original validation failed, no replay: {e}"
+            ))
+        })?;
         let database = Arc::new(Self {
             config,
             administration: Mutex::new(Administration {
@@ -227,61 +284,68 @@ impl Database {
                 principals: HashMap::new(),
                 database_id,
             }),
+            lifetime,
         });
         // Retain SQL scopes and roles. Reopening a connection is not authority
         // to reconcile or delete temporary objects left by another attempt.
         Ok(database)
     }
 
-    fn admin(&self) -> Result<std::sync::MutexGuard<'_, Administration>> {
-        self.administration
-            .lock()
-            .map_err(|_| invalid("Database administration unavailable"))
-    }
-
     pub fn open_job(self: &Arc<Self>, uid: u32, job_id: &str) -> Result<Job> {
+        self.open_job_with_authority(crate::service::DataAuthority::standalone(uid, job_id)?)
+    }
+    pub(crate) fn open_job_with_authority(
+        self: &Arc<Self>,
+        authority: crate::service::DataAuthority,
+    ) -> Result<Job> {
+        authority.check_database(self.lifetime.as_ref())?;
+        let uid = authority.uid();
+        let job_id = authority.job_id().to_string();
         if job_id.len() != 32 || !job_id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(invalid("Invalid job identifier"));
         }
         let (role, principal, password) = {
-            let mut admin = self.admin()?;
-            let principal = format!("l400_{}_u_{uid}", admin.database_id);
-            if !admin.principals.contains_key(&uid) {
-                if let Some(row) = admin.client.query_opt("SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls OR EXISTS(SELECT 1 FROM pg_auth_members WHERE member=r.oid) FROM pg_roles r WHERE rolname=$1", &[&principal])? {
+            let mut admin = self.admin_for(Some(&authority), None)?;
+            let principal = format!("l400_{}_u_{uid}", admin.database_id());
+            if !admin.principals().contains_key(&uid) {
+                if let Some(row) = admin.query_opt("SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls OR EXISTS(SELECT 1 FROM pg_auth_members WHERE member=r.oid) FROM pg_roles r WHERE rolname=$1", &[&principal])? {
                     if row.get::<_, bool>(0) { return Err(invalid("Existing database role has excessive privileges")); }
                 } else {
-                    admin.client.batch_execute(&format!("CREATE ROLE {} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS", identifier(&principal)))?;
+                    admin.batch_execute(&format!("CREATE ROLE {} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS", identifier(&principal)))?;
                 }
-                admin.client.batch_execute(&format!("ALTER ROLE {} NOLOGIN; GRANT USAGE ON SCHEMA l400_data,l400_catalog TO {}; GRANT SELECT ON l400_catalog.journal TO {}", identifier(&principal), identifier(&principal), identifier(&principal)))?;
+                admin.batch_execute(&format!("ALTER ROLE {} NOLOGIN; GRANT USAGE ON SCHEMA l400_data,l400_catalog TO {}; GRANT SELECT ON l400_catalog.journal TO {}", identifier(&principal), identifier(&principal), identifier(&principal)))?;
             }
             let groups = crate::identity::account_group_ids(uid)?;
-            let previous = admin.principals.get(&uid).cloned();
+            let previous = admin.principals().get(&uid).cloned();
             if previous.as_ref() != Some(&groups) {
-                let database_id = admin.database_id;
+                let database_id = admin.database_id();
                 authority::project_principal(
-                    &mut admin.client,
+                    &mut admin,
                     uid,
                     &groups,
                     &principal,
                     previous.as_deref(),
                     database_id,
                 )?;
-                admin.principals.insert(uid, groups);
+                admin.remember_principal(uid, groups)?;
             }
-            let role = format!("l400_{}_j_{job_id}", admin.database_id);
+            let role = format!("l400_{}_j_{job_id}", admin.database_id());
             let password = random_secret()?;
-            admin.client.batch_execute(&format!("CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOREPLICATION NOBYPASSRLS PASSWORD {}; GRANT {} TO {} WITH INHERIT TRUE, SET FALSE", identifier(&role), literal(&password), identifier(&principal), identifier(&role)))?;
+            admin.batch_execute(&format!("CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOREPLICATION NOBYPASSRLS PASSWORD {}; GRANT {} TO {} WITH INHERIT TRUE, SET FALSE", identifier(&role), literal(&password), identifier(&principal), identifier(&role)))?;
             (role, principal, password)
         };
+        let health = crate::data::ResourceHealth::new();
         let mut config = self.config.clone();
         config
             .user(&role)
             .password(&password)
             .options("-c statement_timeout=30000 -c lock_timeout=2000 -c search_path=pg_catalog");
-        let mut client = connection::JobConnection::connect(config)?;
+        authority.check_database(self.lifetime.as_ref())?;
+        let mut client =
+            connection::JobConnection::connect(config, authority.clone(), health.clone())?;
         let pid = client.query_one("SELECT pg_backend_pid()", &[])?.get(0);
+        authority.check_database(self.lifetime.as_ref())?;
         Ok(Job {
-            database: self.clone(),
             client: Some(client),
             uid,
             role,
@@ -291,13 +355,14 @@ impl Database {
             cursors: HashMap::new(),
             overrides: overrides::Overrides::default(),
             embedded: crate::embedded_sql::Server::default(),
-            resource_health: crate::data::ResourceHealth::new(),
+            resource_health: health,
+            authority,
+            database: self.clone(),
         })
     }
 }
 
 pub struct Job {
-    database: Arc<Database>,
     client: Option<connection::JobConnection>,
     uid: u32,
     role: String,
@@ -308,9 +373,29 @@ pub struct Job {
     overrides: overrides::Overrides,
     embedded: crate::embedded_sql::Server,
     resource_health: crate::data::ResourceHealth,
+    authority: crate::service::DataAuthority,
+    // Kept after client/cursors/context/authority, through their actual teardown.
+    database: Arc<Database>,
 }
 
 impl Job {
+    fn admin(&self) -> Result<admin::Borrow<'_>> {
+        self.database.admin_for(
+            Some(&self.authority),
+            Some(
+                self.client
+                    .as_ref()
+                    .ok_or_else(|| invalid("Job connection closed"))?,
+            ),
+        )
+    }
+    /// Exactly owned local SQL transport close; no backend/TX/namespace receipt.
+    pub fn close(&mut self) -> Result<()> {
+        self.client
+            .as_ref()
+            .ok_or_else(|| invalid("Job connection closed"))?
+            .close()
+    }
     fn client(&mut self) -> &mut connection::JobConnection {
         self.client.as_mut().expect("job connection closed")
     }
@@ -345,9 +430,8 @@ impl Job {
     }
 
     pub fn transaction_state(&self) -> Result<Option<String>> {
-        let mut admin = self.database.admin()?;
+        let mut admin = self.admin()?;
         let row = admin
-            .client
             .query_opt(
                 "SELECT state FROM pg_stat_activity WHERE pid=$1 AND usename::text=$2 AND datname=current_database()",
                 &[&self.pid, &self.role],
@@ -393,18 +477,22 @@ impl Job {
 
     pub(crate) fn contains_file(&self, library: &str, file: &str) -> Result<bool> {
         let library = name(library)?;
-        Ok(self.database.admin()?.client.query_opt("SELECT 1 FROM l400_catalog.objects WHERE scope=$1 AND library=$2 AND name=$3 AND objtype='*FILE'", &[&self.scope(&library), &library, &name(file)?])?.is_some())
+        Ok(self.admin()?.query_opt("SELECT 1 FROM l400_catalog.objects WHERE scope=$1 AND library=$2 AND name=$3 AND objtype='*FILE'", &[&self.scope(&library), &library, &name(file)?])?.is_some())
     }
 
     pub fn lookup(&self, library: &str, file: &str) -> Result<FileDefinition> {
         let library = name(library)?;
         let file = name(file)?;
-        let mut admin = self.database.admin()?;
-        let row = admin.client.query_opt("SELECT * FROM l400_catalog.objects WHERE scope=$1 AND library=$2 AND name=$3 AND objtype='*FILE'", &[&self.scope(&library), &library, &file])?
+        let mut admin = self.admin()?;
+        let row = admin.query_opt("SELECT * FROM l400_catalog.objects WHERE scope=$1 AND library=$2 AND name=$3 AND objtype='*FILE'", &[&self.scope(&library), &library, &file])?
             .ok_or_else(|| invalid("File not found"))?;
         let definition = FileDefinition::from_row(&row)?;
-        let groups = admin.principals.get(&self.uid).cloned().unwrap_or_default();
-        authority::require(&mut admin.client, &definition, self.uid, &groups, 1)?;
+        let groups = admin
+            .principals()
+            .get(&self.uid)
+            .cloned()
+            .unwrap_or_default();
+        authority::require(&mut admin, &definition, self.uid, &groups, 1)?;
         Ok(definition)
     }
 
@@ -479,8 +567,8 @@ impl Job {
             })
             .collect::<Result<Vec<_>>>()?
             .join(",");
-        let mut admin = self.database.admin()?;
-        let mut transaction = admin.client.transaction()?;
+        let mut admin = self.admin()?;
+        let mut transaction = admin.transaction()?;
         transaction.batch_execute(&format!(
             "CREATE SCHEMA IF NOT EXISTS {}; GRANT USAGE ON SCHEMA {} TO {}",
             identifier(&sql_schema),
@@ -565,10 +653,14 @@ impl Job {
         if library != "QTEMP" && base.library == "QTEMP" {
             return Err(invalid("Permanent LF cannot depend on QTEMP"));
         }
-        let mut admin = self.database.admin()?;
-        let groups = admin.principals.get(&self.uid).cloned().unwrap_or_default();
-        authority::require(&mut admin.client, base, self.uid, &groups, 1)?;
-        let mut transaction = admin.client.transaction()?;
+        let mut admin = self.admin()?;
+        let groups = admin
+            .principals()
+            .get(&self.uid)
+            .cloned()
+            .unwrap_or_default();
+        authority::require(&mut admin, base, self.uid, &groups, 1)?;
+        let mut transaction = admin.transaction()?;
         let id: i64 = transaction.query_one("INSERT INTO l400_catalog.objects(scope,library,name,attribute,owner_uid,sql_schema,fields_json,keys_json,base_id,dds_source,descending_json) VALUES($1,$2,$3,'LF',$4,$5,$6,$7,$8,$9,$10) RETURNING id",
             &[&self.scope(&library), &library, &file, &(self.uid as i64), &sql_schema, &serde_json::to_string(&base.fields)?, &serde_json::to_string(&keys)?, &base.id, &source, &serde_json::to_string(&descending)?])?.get(0);
         let keys = key_order(&keys, &descending, "", false).join(",");
@@ -589,10 +681,14 @@ impl Job {
             return Err(invalid("Member creation requires PF"));
         }
         let member = name(member)?;
-        let mut admin = self.database.admin()?;
-        let groups = admin.principals.get(&self.uid).cloned().unwrap_or_default();
-        authority::require(&mut admin.client, file, self.uid, &groups, 3)?;
-        admin.client.execute(
+        let mut admin = self.admin()?;
+        let groups = admin
+            .principals()
+            .get(&self.uid)
+            .cloned()
+            .unwrap_or_default();
+        authority::require(&mut admin, file, self.uid, &groups, 3)?;
+        admin.execute(
             "INSERT INTO l400_catalog.members(object_id,name) VALUES($1,$2)",
             &[&file.id, &member],
         )?;

@@ -255,7 +255,10 @@ fn lock_substitution_rejects_actual_existing_job() {
 #[ignore = "explicit owned PostgreSQL container only"]
 fn active_transaction_drop_observation_is_not_an_explicit_close_receipt() {
     let mut f = Fixture::new();
-    f.sql("INSERT INTO public.fixture_markers VALUES ('committed'); BEGIN; INSERT INTO public.fixture_markers VALUES ('uncommitted')").unwrap();
+    f.sql("INSERT INTO public.fixture_markers VALUES ('committed')")
+        .unwrap();
+    f.sql("BEGIN; INSERT INTO public.fixture_markers VALUES ('uncommitted')")
+        .unwrap();
     assert_eq!(f.marker_count(), 1);
     f.job.take();
     // PostgreSQL itself aborts uncommitted work on disconnect; no client repair.

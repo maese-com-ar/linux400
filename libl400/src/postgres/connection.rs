@@ -22,51 +22,157 @@ impl<'a> postgres::types::FromSql<'a> for ColumnSize {
     }
 }
 
-pub(super) struct JobConnection {
-    runtime: tokio::runtime::Runtime,
-    client: tokio_postgres::Client,
-    driver: tokio::task::JoinHandle<()>,
-    failed: std::cell::Cell<bool>,
+type DriverResult = std::result::Result<(), std::sync::Arc<::postgres::Error>>;
+#[derive(Clone)]
+struct CloseOutcome {
+    cancel_error: Option<std::sync::Arc<::postgres::Error>>,
+    driver_error: Option<std::sync::Arc<::postgres::Error>>,
+    driver_collected: bool,
+    cancel_timed_out: bool,
+    forced: bool,
+    join_error: Option<String>,
+}
+impl CloseOutcome {
+    fn result(&self) -> Result<()> {
+        if let Some(error) = self.driver_error.as_ref().or(self.cancel_error.as_ref()) {
+            return Err(super::Error::Database(crate::data::BackendFailure::new(
+                "postgresql",
+                error.clone(),
+                None,
+            )));
+        }
+        if !self.driver_collected
+            || self.cancel_timed_out
+            || self.forced
+            || self.join_error.is_some()
+        {
+            return Err(invalid(
+                "SQL close could not establish clean driver completion; backend/TX uncertain, no replay",
+            ));
+        }
+        Ok(())
+    }
 }
 
+pub(super) struct JobConnection {
+    client: std::cell::RefCell<Option<tokio_postgres::Client>>,
+    driver: std::cell::RefCell<Option<tokio::task::JoinHandle<DriverResult>>>,
+    outcome: std::sync::Arc<std::sync::Mutex<Option<DriverResult>>>,
+    first_failure: std::cell::RefCell<Option<String>>,
+    closed: std::cell::RefCell<Option<CloseOutcome>>,
+    health: crate::data::ResourceHealth,
+    // Runtime/task/client teardown precedes the original capability.
+    runtime: tokio::runtime::Runtime,
+    authority: crate::service::DataAuthority,
+}
 impl JobConnection {
-    pub fn connect(config: tokio_postgres::Config) -> Result<Self> {
+    pub fn connect(
+        config: tokio_postgres::Config,
+        authority: crate::service::DataAuthority,
+        health: crate::data::ResourceHealth,
+    ) -> Result<Self> {
+        authority.check()?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
         let (client, connection) = runtime.block_on(config.connect(NoTls))?;
+        authority.check()?;
+        let outcome = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let observed = outcome.clone();
+        let ended_health = health.clone();
         let driver = runtime.spawn(async move {
-            let _ = connection.await;
+            let result = connection.await.map_err(std::sync::Arc::new);
+            ended_health.poison();
+            if let Ok(mut first) = observed.lock() {
+                if first.is_none() {
+                    *first = Some(result.clone());
+                }
+            }
+            result
         });
         Ok(Self {
+            client: std::cell::RefCell::new(Some(client)),
+            driver: std::cell::RefCell::new(Some(driver)),
+            outcome,
+            first_failure: std::cell::RefCell::new(None),
+            closed: std::cell::RefCell::new(None),
+            health,
             runtime,
-            client,
-            driver,
-            failed: std::cell::Cell::new(false),
+            authority,
         })
     }
-
+    fn note_failure(&self, reason: &str) {
+        self.health.poison();
+        let mut first = self.first_failure.borrow_mut();
+        if first.is_none() {
+            *first = Some(reason.into());
+        }
+    }
+    pub(super) fn note_administrative_failure(&self) {
+        self.note_failure("Administrative SQL phase uncertain; no replay");
+    }
+    fn check_poll(&self) -> Result<()> {
+        self.authority.check()?;
+        if !self.health.usable() || self.closed.borrow().is_some() {
+            let outcome = self
+                .outcome
+                .lock()
+                .map_err(|_| invalid("SQL driver status unavailable"))?;
+            if let Some(Err(error)) = outcome.as_ref() {
+                return Err(super::Error::Database(crate::data::BackendFailure::new(
+                    "postgresql",
+                    error.clone(),
+                    None,
+                )));
+            }
+            return Err(invalid(self.first_failure.borrow().clone().unwrap_or_else(
+                || "Database session ended; no reconnect/replay".into(),
+            )));
+        }
+        Ok(())
+    }
+    pub(super) fn check_entry(&self) -> Result<()> {
+        if crate::cancellation::requested() {
+            self.note_failure("Database request cancelled; effects/TX uncertain");
+            let _ = self.close();
+            return Err(invalid(
+                "Database request cancelled; close outcome retained, no replay",
+            ));
+        }
+        self.check_poll()?;
+        self.runtime.block_on(async {
+            tokio::task::yield_now().await;
+        });
+        self.check_poll()
+    }
     fn run<'a, T>(
         &'a self,
         operation: impl FnOnce(
-            &'a tokio_postgres::Client,
+            tokio_postgres::Client,
         ) -> std::pin::Pin<Box<dyn Future<Output = Result<T>> + 'a>>,
     ) -> Result<T> {
-        if self.failed.get() {
-            return Err(invalid("Database session ended; reconnect required"));
-        }
+        self.check_entry()?;
+        // One internal handle clone to the SAME physical connection, consumed by
+        // the one pending future; no reconnect or second SQL context.
+        let client = self
+            .client
+            .borrow()
+            .as_ref()
+            .ok_or_else(|| invalid("SQL transport already closed"))?
+            .clone();
         let result = self.runtime.block_on(async {
-            let mut operation = operation(&self.client);
+            let mut operation = operation(client);
             let deadline = tokio::time::Instant::now() + DEADLINE;
             loop {
-                if crate::cancellation::requested() {
-                    break Err(true);
+                if let Err(error) = self.check_poll() {
+                    break Err(error);
                 }
                 let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
                 if remaining.is_zero() {
-                    break Err(false);
+                    break Err(invalid(
+                        "Database request deadline expired; effects/TX uncertain",
+                    ));
                 }
-                // Retain the same future across short polls; SQL is never replayed.
                 if let Ok(result) =
                     tokio::time::timeout(remaining.min(Duration::from_millis(25)), &mut operation)
                         .await
@@ -75,35 +181,103 @@ impl JobConnection {
                 }
             }
         });
+        // The pending future and its client borrow must die before close takes it.
         match result {
-            Ok(result) => result,
-            Err(cancelled) => {
+            Ok(result) => {
+                if matches!(&result,Err(super::Error::Database(e)) if e.diagnostic().is_none()) {
+                    self.note_failure("SQL transport operation failed; first cause retained");
+                }
+                match result {
+                    Err(error) => Err(error),
+                    Ok(value) => {
+                        if let Err(error) = self.check_poll() {
+                            self.note_failure(
+                                "SQL completed but final validation failed; effects uncertain",
+                            );
+                            self.cancel_and_close();
+                            return Err(invalid(format!(
+                                "SQL operation completed; final validation failed, no rollback/replay: {error}"
+                            )));
+                        }
+                        Ok(value)
+                    }
+                }
+            }
+            Err(error) => {
+                self.note_failure("SQL interrupted; effects/TX uncertain");
                 self.cancel_and_close();
-                Err(invalid(if cancelled {
-                    "Database request cancelled; service stopping. Check committed effects before retrying"
-                } else {
-                    "Database request timed out; session ended. Check committed effects before retrying"
-                }))
+                Err(error)
             }
         }
     }
-
-    fn cancel_and_close(&self) {
-        if self.failed.replace(true) {
-            return;
+    pub(super) fn close(&self) -> Result<()> {
+        if let Some(outcome) = self.closed.borrow().as_ref() {
+            return outcome.result();
         }
-        self.runtime.block_on(async {
-            let _ = tokio::time::timeout(
-                Duration::from_secs(2),
-                self.client.cancel_token().cancel_query(NoTls),
-            )
-            .await;
-        });
-        self.driver.abort();
-        // Poll the cancellation so the socket closes before catalog cleanup.
-        self.runtime.block_on(async {
-            tokio::task::yield_now().await;
-        });
+        self.note_failure("SQL transport explicitly closed; transaction outcome not attested");
+        let client = self.client.borrow_mut().take();
+        let (cancel_error, cancel_timed_out) = client
+            .as_ref()
+            .map(|client| {
+                self.runtime.block_on(async {
+                    match tokio::time::timeout(
+                        Duration::from_secs(2),
+                        client.cancel_token().cancel_query(NoTls),
+                    )
+                    .await
+                    {
+                        Ok(Ok(())) => (None, false),
+                        Ok(Err(error)) => (Some(std::sync::Arc::new(error)), false),
+                        Err(_) => (None, true),
+                    }
+                })
+            })
+            .unwrap_or((None, false));
+        drop(client);
+        let mut record = CloseOutcome {
+            cancel_error,
+            cancel_timed_out,
+            driver_error: None,
+            driver_collected: false,
+            forced: false,
+            join_error: None,
+        };
+        if let Some(mut driver) = self.driver.borrow_mut().take() {
+            self.runtime.block_on(async {
+                match tokio::time::timeout(Duration::from_secs(2), &mut driver).await {
+                    Ok(Ok(result)) => {
+                        record.driver_collected = true;
+                        record.driver_error = result.err();
+                    }
+                    Ok(Err(error)) => {
+                        record.driver_collected = true;
+                        record.join_error = Some(error.to_string());
+                    }
+                    Err(_) => {
+                        record.forced = true;
+                        driver.abort();
+                        match tokio::time::timeout(Duration::from_secs(1), &mut driver).await {
+                            Ok(result) => {
+                                record.driver_collected = true;
+                                record.join_error =
+                                    Some(format!("forced collection: {}", result.is_err()));
+                            }
+                            Err(_) => {
+                                record.join_error =
+                                    Some("driver collection timeout; no clean close".into())
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        let result = record.result();
+        *self.closed.borrow_mut() = Some(record);
+        result
+    }
+    fn cancel_and_close(&self) {
+        self.note_failure("SQL cancellation/result bound ended this Job; effects uncertain");
+        let _ = self.close(); // First actual close outcome remains available explicitly.
     }
 
     pub fn query(&mut self, sql: &str, parameters: &[&(dyn ToSql + Sync)]) -> Result<Vec<Row>> {
@@ -211,7 +385,7 @@ fn text_projection(sql: &str, columns: usize) -> String {
 }
 impl JobConnection {
     pub(super) fn is_usable(&self) -> bool {
-        !self.failed.get()
+        self.check_entry().is_ok()
     }
     pub(super) fn embedded_execute(
         &mut self,
@@ -229,7 +403,7 @@ impl JobConnection {
                 .map(|affected_rows| Reply::Command { affected_rows });
         }
         let columns =
-            self.run(|c| Box::pin(async { Ok(c.prepare(&q.sql).await?.columns().len()) }))?;
+            self.run(|c| Box::pin(async move { Ok(c.prepare(&q.sql).await?.columns().len()) }))?;
         if columns != q.columns || columns == 0 || columns > q.bounds.columns {
             return Err(super::Error::EmbeddedSql(
                 crate::embedded_sql::wire::Fault::local(
@@ -251,7 +425,7 @@ impl JobConnection {
         q: &crate::embedded_sql::wire::Query,
     ) -> Result<usize> {
         let columns =
-            self.run(|c| Box::pin(async { Ok(c.prepare(&q.sql).await?.columns().len()) }))?;
+            self.run(|c| Box::pin(async move { Ok(c.prepare(&q.sql).await?.columns().len()) }))?;
         if columns == 0 || columns > q.bounds.columns {
             return Err(super::Error::EmbeddedSql(
                 crate::embedded_sql::wire::Fault::local(
@@ -322,7 +496,13 @@ impl JobConnection {
 }
 impl Drop for JobConnection {
     fn drop(&mut self) {
-        self.cancel_and_close();
+        self.health.poison();
+        self.client.get_mut().take();
+        if let Some(driver) = self.driver.get_mut().take() {
+            driver.abort();
+        }
+        // No cancel query, rollback, await or success receipt in fallback Drop.
+        // Runtime drops the owned tasks/socket before authority, no backend claim.
     }
 }
 

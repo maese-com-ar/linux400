@@ -101,7 +101,7 @@ const RECEIVER_COLUMNS: &str = "id::text AS rcvid,name AS rcv,object_id::text,
  'SEALED'::text AS state";
 
 fn list(
-    tx: &mut ::postgres::Transaction<'_>,
+    tx: &mut admin::Transaction<'_>,
     file: i64,
     history: bool,
     from: i64,
@@ -128,12 +128,7 @@ fn list(
     let mut entries = table_rows(&rows, max as usize)?;
     // Keep column names even for an empty page, without a second snapshot.
     if entries.columns.is_empty() {
-        entries.columns = tx
-            .prepare(&query)?
-            .columns()
-            .iter()
-            .map(|col| col.name().to_ascii_uppercase())
-            .collect();
+        entries.columns = tx.column_names(&query)?;
     }
     let next = if more {
         let last: String = rows[max as usize - 1].try_get(0)?;
@@ -174,10 +169,13 @@ impl Job {
         if !matches!(action, Action::List { .. }) {
             self.require_autocommit()?;
         }
-        let mut admin = self.database.admin()?;
-        let groups = admin.principals.get(&self.uid).cloned().unwrap_or_default();
+        let mut admin = self.admin()?;
+        let groups = admin
+            .principals()
+            .get(&self.uid)
+            .cloned()
+            .unwrap_or_default();
         let mut tx = admin
-            .client
             .build_transaction()
             .isolation_level(::postgres::IsolationLevel::RepeatableRead)
             .read_only(matches!(action, Action::List { .. }))
@@ -263,7 +261,7 @@ impl Job {
 }
 
 fn receiver_event(
-    tx: &mut ::postgres::Transaction<'_>,
+    tx: &mut admin::Transaction<'_>,
     id: i64,
     operation: &str,
     uid: u32,
