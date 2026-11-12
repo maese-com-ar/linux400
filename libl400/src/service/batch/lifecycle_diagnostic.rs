@@ -165,8 +165,6 @@ fn before_state() {
         observer();
     }
 }
-#[cfg(test)]
-mod tests;
 
 #[cfg(test)]
 impl Manager {
@@ -227,3 +225,6 @@ impl Manager {
         Ok(locked(&self.store)?.snapshot()?.jobs[&number].state)
     }
 }
+
+#[cfg(test)]
+mod tests;

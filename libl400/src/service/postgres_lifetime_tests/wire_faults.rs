@@ -517,6 +517,8 @@ fn keep_unknown(response: &Response) {
 fn actual_sql_close_reaches_existing_wrkjob_without_settlement_promotion() {
     let mut f = Fixture::new_lifecycle(None);
     let (viewer, manager, number) = lifecycle_view(&mut f);
+    let before = manager.fixture_sql_job_state(number).unwrap();
+    assert_eq!(before, crate::scheduler::JobState::Starting);
     let session = f.session.as_mut().unwrap();
     session.database = f.job.take();
     let response = crate::service::batch::Manager::execute_bound_request(
@@ -543,10 +545,7 @@ fn actual_sql_close_reaches_existing_wrkjob_without_settlement_promotion() {
         sql_fact(&observed, "SQL_DRIVER_AT_BOUNDARY"),
         "COLLECTED_CLEAN"
     );
-    assert_eq!(
-        manager.fixture_sql_job_state(number).unwrap(),
-        crate::scheduler::JobState::Running
-    );
+    assert_eq!(manager.fixture_sql_job_state(number).unwrap(), before);
 }
 #[test]
 #[ignore = "explicit owned PostgreSQL container only"]
