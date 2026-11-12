@@ -379,6 +379,19 @@ fn terminated_owned_backend_keeps_error_and_does_not_poison_other_jobs() {
         panic!("missing native driver cause");
     };
     assert_eq!(failure.diagnostic().unwrap().sqlstate, "57P01");
+    let session = f.session.as_mut().unwrap();
+    session.database = f.job.take();
+    let error = session.close_database().unwrap_err();
+    let Some(crate::data::Error::Database(cause)) = error
+        .get_ref()
+        .and_then(|e| e.downcast_ref::<crate::data::Error>())
+    else {
+        panic!("Session must retain native close cause");
+    };
+    assert_eq!(cause.diagnostic().unwrap().sqlstate, "57P01");
+    assert!(session.database.is_some());
+    assert!(session.close_database().is_err());
+    f.job = session.database.take();
     let (channel, _peer) = UnixStream::pair().unwrap();
     let service = f.service.as_ref().unwrap();
     let mut other = Session::create_with_lifetime(
