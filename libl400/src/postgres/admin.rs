@@ -110,6 +110,21 @@ pub(super) struct Borrow<'a> {
     permit: Permit<'a>,
 }
 impl Database {
+    /// Actual owned administration backend identity for opt-in private SQL fixtures.
+    #[cfg(test)]
+    pub(crate) fn fixture_administration_pid(&self) -> Result<i32> {
+        self.check_lifetime()?;
+        let mut guard = self
+            .administration
+            .lock()
+            .map_err(|_| invalid("Admin fixture lock unavailable"))?;
+        let pid = guard
+            .client
+            .query_one("SELECT pg_backend_pid()", &[])?
+            .get(0);
+        self.check_lifetime()?;
+        Ok(pid)
+    }
     #[cfg(test)]
     pub(crate) fn with_fixture_admin_lock<T>(&self, run: impl FnOnce() -> T) -> T {
         let _guard = self.administration.lock().unwrap();
@@ -151,6 +166,8 @@ impl Borrow<'_> {
     pub(super) fn transaction(&mut self) -> Result<Transaction<'_>> {
         self.permit.check()?;
         let permit = self.permit;
+        #[cfg(test)]
+        super::test_observers::observe("admin-before-begin", "borrow");
         let inner = self.guard.client.transaction()?;
         permit.check()?;
         Ok(Transaction { inner, permit })
@@ -178,6 +195,8 @@ impl<'a> Builder<'a> {
     }
     pub(super) fn start(self) -> Result<Transaction<'a>> {
         self.permit.check()?;
+        #[cfg(test)]
+        super::test_observers::observe("admin-before-begin", "builder");
         let inner = self.inner.start()?;
         self.permit.check()?;
         Ok(Transaction {

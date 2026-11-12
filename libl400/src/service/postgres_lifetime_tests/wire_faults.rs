@@ -14,6 +14,7 @@ const PASS: usize = 0;
 const CUT_COMMIT: usize = 1;
 const HOLD_REPLY: usize = 2;
 const HOLD_CANCEL_PEER: usize = 3;
+const CUT_ADMIN_BEGIN: usize = 4;
 const TAGGED_QUERY: &str = "SELECT 42 /* L4_DRIVER_STALL */";
 #[derive(Default, Clone, Debug)]
 struct Facts {
@@ -27,6 +28,8 @@ struct Facts {
     held_ready_idle: usize,
     cancel_requests: usize,
     held_cancel_peers: usize,
+    admin_begin_cuts: usize,
+    admin_fatal_replies: usize,
     worker_failures: usize,
 }
 struct Shared {
@@ -172,6 +175,16 @@ fn forward(client: UnixStream, backend: UnixStream, shared: Arc<Shared>) -> io::
                     // previous SET future may resolve before its Z is read.
                     front_cycles.lock().unwrap().push_back(Cycle::Normal);
                 }
+                if !job
+                    && packet[0] == b'Q'
+                    && front_shared.mode.load(Ordering::Acquire) == CUT_ADMIN_BEGIN
+                    && (packet[5..].starts_with(b"BEGIN")
+                        || packet[5..].starts_with(b"START TRANSACTION"))
+                {
+                    front_shared.note(|f| f.admin_begin_cuts += 1);
+                    shutdown(&front, &upstream);
+                    break;
+                }
                 upstream.write_all(&packet)?;
             }
             Ok(())
@@ -186,6 +199,14 @@ fn forward(client: UnixStream, backend: UnixStream, shared: Arc<Shared>) -> io::
     let back_result = (|| {
         let mut startup_ready = false;
         while let Some(packet) = frame(&mut backend)? {
+            if !job && packet[0] == b'E' {
+                let fields = packet[5..].split(|c| *c == 0).collect::<Vec<_>>();
+                if fields.iter().any(|f| *f == b"SFATAL" || *f == b"VFATAL")
+                    && fields.iter().any(|f| *f == b"C57P01")
+                {
+                    shared.note(|f| f.admin_fatal_replies += 1);
+                }
+            }
             if job && !startup_ready {
                 if packet[0] == b'Z' {
                     startup_ready = true;
@@ -775,3 +796,5 @@ fn real_cancel_peer_without_reply_does_not_stall_nontls_cancel_send() {
     );
     relay.close().unwrap();
 }
+
+mod admin_begin;
