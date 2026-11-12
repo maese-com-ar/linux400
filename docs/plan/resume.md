@@ -13954,3 +13954,28 @@ externalLFbackup unchanged. No external writes/publication; historical4bb1f7e
 untouched/uncertain. See [contract/results/rollback limits](catalog-durable-contract-20261112.md).
 Next: separately typed writer-validation/effect evidence and readonly evaluation;
 never upgrade caller delivery or effective disposition from recorded metadata.
+
+
+### 2026-11-12: writer checks/readback declarations separate from delivery
+
+Rust8850401ea13a0beec4d87b91a70e2ca0e2a69178:343 distinct PASS
+(16 new,327 affected),22 final commands0 inclproductionlibcheck/strictClippy/
+format/diff. Independent exact-source scopedLGTM, noP1/P2 pending. No failed
+build/test in this increment.191.36s, all own children/groups closed.
+
+Actual producer writesv3: initial intent records no writer observations; audit
+declares checks before publication and sequential planned-attribute readbacks
+after sync. Non-deserializable Checked token borrows the real Guard/intent/
+payload, validates exact plan/target and cannot be reused for another payload.
+Typed declarations remain separate from current samples, recorded identity,
+live provenance, external effects and caller delivery. V1/v2 are not promoted;
+invalid/partial claims rejected; DSPAUD readonly projection supports allthree.
+Writer evidence cannot remove the unconditional RetainOnly disposition blockers.
+No effective disposition/repair/replay/Ended/retirement/normalwire/global recovery
+or authenticated durable provenance/SQL/nativeBDB/daemon/remoteCI acceptance.
+
+Source/evidence local recovery verified before own-output cleanup; externalLF
+backup unchanged. No external mutations/publication; uncertain4bb1f7e untouched.
+See [contract/results/limits](catalog-writer-evidence-20261112.md).
+Next: conservative lifecycle assessment with actual close/reap facts and explicit
+missing/uncertain evidence, remaining RetainOnly without global-closure proof.
