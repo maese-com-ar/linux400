@@ -24,6 +24,7 @@ struct Probe {
     created: AtomicUsize,
     invoked: AtomicUsize,
     dropped: AtomicUsize,
+    cancel_on_drop: std::sync::Mutex<Option<Arc<AtomicBool>>>,
 }
 struct State {
     probe: Arc<Probe>,
@@ -33,6 +34,9 @@ struct State {
 impl Drop for State {
     fn drop(&mut self) {
         self.probe.dropped.fetch_add(1, Ordering::SeqCst);
+        if let Some(stop) = self.probe.cancel_on_drop.lock().unwrap().as_ref() {
+            stop.store(true, Ordering::SeqCst);
+        }
         assert!(!self.panic_drop, "own finite linked Rust disposal failure");
     }
 }
@@ -63,7 +67,7 @@ fn registry(
     probe: Arc<Probe>,
     panic_drop: bool,
     fail_create: bool,
-) -> Result<crate::service::activation::binder::imports::Registry<mixed::State>, Error> {
+) -> Result<crate::service::activation::binder::Registry<mixed::State>, Error> {
     mixed::rust_registry(
         resources::descriptor(
             if root { "ACTIVE" } else { "LEAF" }.into(),
@@ -317,7 +321,30 @@ fn original_owner_loss_withholds_observation_but_local_teardown_still_runs() {
     f.service.take();
     assert!(active.invoke(&mut f).is_err());
     // Teardown drops only its already-owned in-process states. No new entry or IO.
-    active.finish(&f).unwrap();
+    let completed = active.finish(&f).unwrap();
+    assert!(completed.teardown.succeeded());
+    assert_eq!(completed.teardown.states_attempted, 2);
+    assert!(completed.retained.is_none());
     active.counts(1, 1, 1);
     assert!(f.query().is_err());
+}
+
+#[test]
+fn cancellation_during_actual_disposal_withholds_delivery_without_replaying_close() {
+    let mut f = Fixture::new();
+    let mut active = Active::new(&mut f, false, false, false);
+    active.invoke(&mut f).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    *active.root.cancel_on_drop.lock().unwrap() = Some(stop.clone());
+    crate::cancellation::scope(stop.clone(), || {
+        let completed = active.finish(&f).unwrap();
+        assert!(completed.teardown.succeeded());
+        assert_eq!(completed.teardown.states_attempted, 2);
+        assert!(stop.load(Ordering::SeqCst));
+        assert!(f.query().is_err());
+    });
+    active.counts(1, 1, 1);
+    observed(&f, "TEARDOWN_RETURNED_SUCCESS");
+    assert!(active.job.finish().is_none());
+    active.counts(1, 1, 1);
 }
