@@ -1,3 +1,13 @@
+## D05/F05 — recurso linked-Rust/noSQL activo, 12/11/2026 (parcial)
+
+[Recurso, defecto y evidencia](active-rust-resource-finish-20261112.md): cierre real
+de dos estados Rust invocados, con fallo de uno/dos destructores y reporte consumido
+por WRKJOB. Se corrige contención por instancia para unwind ordinario; dev/release
+panic=abort no ganan esa garantía. Rust18806c5f74fa6f05faf09370b3d8c4251f7c564c:
+395 pruebas distintas PASS (8 nuevas/387 regresiones), check/Clippy/formato y LGTM
+independiente acotado. Cierra el slice ordinario activo que faltaba al diagnóstico,
+**no G05/A05**, cleanup controlado, Session completa ni Ended. RetainOnly continúa.
+
 ## F05/R05 — diagnóstico vivo de cierre, 12/11/2026 (parcial)
 
 [Contrato y evidencia](lifecycle-live-diagnostic-20261112.md): WRKJOB JOB(number)
@@ -7,7 +17,7 @@ histórica informa evidencia no disponible. No nuevo ledger ni transición.
 Rust2730c08ae7d806fb9ee2e128b0fbac7c6dddfd72:367 pruebas distintas PASS,
 11 nuevas y356 regresiones, check/Clippy/formato; revisión independiente acotada.
 Esto aporta diagnóstico operativo y evidencia/ausencia explícita de G00/D05.
-**No cierra G05/A05**, el teardown de Resource activo, Ended, retiro ni versión
+**No cierra G05/A05**, cleanup controlado, Ended, retiro ni versión
 preliminar. La aceptación de cleanup nativo controlado sigue separada y pendiente.
 
 ## Reconciliación vigente del plan preliminar — 29/10/2026

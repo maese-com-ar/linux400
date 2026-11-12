@@ -1,3 +1,19 @@
+## 2026-11-12 — active linked-Rust/noSQL finish qualified locally
+
+Rust18806c5f74fa6f05faf09370b3d8c4251f7c564c passes395 distinct tests (8 new,
+387 regressions), lib check/Clippy and touched-source format. Scoped independent
+LGTM has no P1/P2. Real Candidate→Job invocation constructs two actual Rust states;
+finish observes their disposal and WRKJOB reads the original-scoped boundary.
+Per-instance ordinary-unwind containment fixes a reproduced destructor panic;
+Cargo dev/release abort strategy is unchanged and not qualified for containment.
+See [active Resource contract and limits](active-rust-resource-finish-20261112.md).
+RetainOnly, delivery NotRecorded and effects NotAttested remain. No controlled
+ClosedNoSql/Ended/retirement/wire/full Session acceptance; historical4bb1f7e stays
+uncertain and untouched. All new own processes closed. Measured final runner172.51s,
+all attempts321.14s accumulated. New code and all post-LF commits remain local;
+no external backup mutation or publication authorized. Local bundle recovery is
+verified before cleaning only this attempt's regenerable outputs.
+
 ## 2026-11-11 — LF ownership qualified locally; prior checkpoint published
 
 PR17 remains open/draft with35e974ed09ef40becc2abed489d8893096edf4f4 published
