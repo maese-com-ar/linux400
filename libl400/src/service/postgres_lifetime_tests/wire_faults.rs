@@ -721,8 +721,10 @@ fn actual_close_observation_rejects_foreign_ambient_original_scope() {
             .unwrap()
             .is_some()
     );
-    let root = tempfile::tempdir().unwrap();
-    let foreign = Service::bind(root.path(), &root.path().join("runtime.sock")).unwrap();
+    let outer = tempfile::tempdir().unwrap();
+    let root = outer.path().join("foreign");
+    private_directory(&root).unwrap();
+    let foreign = Service::bind(&root, &outer.path().join("runtime.sock")).unwrap();
     let foreign_lease = foreign.lifetime_owner.lease().unwrap();
     let result = crate::storage::with_runtime_lifetime(&foreign_lease, || {
         observation.diagnostic(viewer, &viewer.job_id, viewer.peer.uid)
