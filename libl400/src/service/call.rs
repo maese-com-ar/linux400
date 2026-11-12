@@ -862,12 +862,12 @@ pub(super) fn fixture_observe_owned_wait(
     let child = Command::new("/bin/true").process_group(0).spawn()?;
     let mut process = Process(child, Some(control.clone()), true, session.lifetime.clone());
     control.spawned(process.0.id())?;
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
     loop {
         if process.poll()?.is_some() {
             return Ok(());
         }
-        if Instant::now() >= deadline {
+        if std::time::Instant::now() >= deadline {
             return Err(invalid("Own wait fixture deadline"));
         }
         std::thread::sleep(Duration::from_millis(1));
@@ -923,13 +923,13 @@ mod tests {
             true,
             super::super::lifetime::fixture_lease(root.path()).unwrap(),
         );
-        let deadline = Instant::now() + Duration::from_secs(2);
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
         loop {
             if let Some(status) = process.poll().unwrap() {
                 assert!(status.success());
                 break;
             }
-            assert!(Instant::now() < deadline);
+            assert!(std::time::Instant::now() < deadline);
             std::thread::sleep(Duration::from_millis(1));
         }
         assert!(
