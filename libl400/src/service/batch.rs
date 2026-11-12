@@ -1269,7 +1269,7 @@ impl Manager {
                     "This scheduler executor currently requires CMD(CALL PGM(...)); other command executors remain pending",
                 ));
             }
-            let (program, library, _) = super::call::parameters(&tokens[1..])?;
+            let (program, library, values) = super::call::parameters(&tokens[1..])?;
             let path = crate::context::with_context(&effective, || {
                 crate::object::resolve_object_path(&self.root, &program, library.as_deref())
             })
@@ -1278,9 +1278,11 @@ impl Manager {
                 return Err(invalid("Pending batch cannot reference submitting QTEMP"));
             }
             // Resolve now, and check again at dispatch. No untrusted executable path.
-            crate::context::with_context(&effective, || {
-                super::call::admit(&self.root, &program, library.as_deref())
-            })?;
+            if !super::own_services::cl_job::admit_closed_batch_plan(session, &path, &values)? {
+                crate::context::with_context(&effective, || {
+                    super::call::admit(&self.root, &program, library.as_deref())
+                })?;
+            }
             let identity = &session.context.identity;
             let context = JobContext {
                 uid: identity.uid,

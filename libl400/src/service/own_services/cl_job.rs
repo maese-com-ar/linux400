@@ -108,6 +108,45 @@ impl Host for Caller<'_> {
     }
 }
 
+/// Explicit preflight for an already resolved batch target. This validates data,
+/// never mints native admission; the actual caller reselects/checks before effect.
+pub(in crate::service) fn admit_closed_batch_plan(
+    session: &Session,
+    path: &std::path::Path,
+    values: &[String],
+) -> io::Result<bool> {
+    use std::os::unix::fs::OpenOptionsExt;
+    session.writer_live()?;
+    session.lifetime.check_root(&session.context.root)?;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    match file.get_xattr(crate::object::L400_OBJATTR_ATTR)?.as_deref() {
+        Some(a) if a == crate::compiler::cl_dynamic::artifact::ATTRIBUTE.as_bytes() => {
+            return Err(invalid(
+                "CLJOB2 batch admission requires a qualified caller frame; disabled",
+            ));
+        }
+        Some(a) if a == cl_plan::ATTRIBUTE.as_bytes() => {}
+        _ => return Ok(false),
+    }
+    if !values.is_empty() {
+        return Err(invalid("CLJOB1 batch has no parameters"));
+    }
+    let bytes = service::service_program::capture(session, path, "*PGM", cl_plan::ATTRIBUTE)?;
+    Plan::decode(&bytes).map_err(invalid)?;
+    let id = service::filesystem::object_id(path)?;
+    if file.get_xattr(crate::object::L400_ID_ATTR)?.as_deref() != Some(id.as_bytes()) {
+        return Err(invalid("CL batch program OBJID changed during preflight"));
+    }
+    crate::storage::verify_toolchain_manifest(path).map_err(invalid)?;
+    service::service_program::allowed(session, path, L400Authority::Use, Operation::Execute)?;
+    session.writer_live()?;
+    session.lifetime.check_root(&session.context.root)?;
+    Ok(true)
+}
+
 pub(in crate::service) fn select(
     session: &Session,
     arguments: &[String],
