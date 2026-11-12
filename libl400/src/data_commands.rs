@@ -770,13 +770,9 @@ pub fn execute(command: &str, raw: &str) -> Result<String> {
             let member = member(&fields)?;
             if command == "ADDPFM" {
                 required(&fields, "MBR")?;
-                if db::list_pf_members(&path)
-                    .map_err(backend)?
-                    .contains(&member)
-                {
+                if !db::add_pf_member_if_absent(&path, &member).map_err(backend)? {
                     return Err(invalid("Member already exists"));
                 }
-                db::add_pf_member(&path, &member).map_err(backend)?;
                 return Ok("Member added".into());
             }
             if !db::list_pf_members(&path)

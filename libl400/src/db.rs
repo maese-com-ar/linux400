@@ -1,4 +1,5 @@
 mod logical_lifetime;
+mod metadata;
 use crate::bdb_native::{BdbError, BdbHandle};
 use crate::object::{ObjectError, catalog_object};
 use crate::storage::{
@@ -10,6 +11,8 @@ use crate::storage::{
 use crate::zfs::{ZfsError, get_objtype, validate_objtype};
 #[cfg(test)]
 pub(crate) use logical_lifetime::with_index_delete_observer;
+#[cfg(test)]
+pub(crate) use metadata::with_metadata_observer;
 use sled::{Db, Tree};
 use std::path::Path;
 use thiserror::Error;
@@ -215,29 +218,7 @@ pub fn create_pf(lib_path: &Path, name: &str, record_len: usize) -> Result<Physi
 }
 
 pub fn write_pf_schema(path: &Path, schema: &PfSchema) -> Result<(), DbError> {
-    write_u32_attr(path, L400_RECORD_LEN_ATTR, schema.record_len)?;
-    write_u32_attr(
-        path,
-        L400_DATA_FORMAT_VERSION_ATTR,
-        L400_DATA_FORMAT_VERSION,
-    )?;
-    let fields = schema
-        .fields
-        .iter()
-        .map(|field| {
-            format!(
-                "{}:{}:{}:{}",
-                field.name,
-                field.type_,
-                field.length,
-                field.text.as_deref().unwrap_or("")
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(",");
-    write_string_attr(path, L400_FIELD_SCHEMA_ATTR, &fields)?;
-    write_string_attr(path, L400_KEY_FIELDS_ATTR, &schema.key_fields.join(","))?;
-    Ok(())
+    metadata::write_schema(path, schema)
 }
 
 pub fn read_pf_schema(path: &Path) -> Result<PfSchema, DbError> {
@@ -290,26 +271,12 @@ pub fn list_pf_members(path: &Path) -> Result<Vec<String>, DbError> {
 }
 
 pub fn add_pf_member(path: &Path, member: &str) -> Result<(), DbError> {
-    require_physical_file(path)?;
-    require_data_authority(path, crate::auth::L400Authority::Change)?;
-    let member = member.trim().to_uppercase();
-    crate::object::validate_object_name(&member)?;
-    if member.is_empty() {
-        return Err(DbError::InvalidQuery("member name is empty".to_string()));
-    }
-    let backend = read_storage_backend(path)?.unwrap_or(default_storage_backend());
-    if backend == StorageBackend::Sled {
-        let _ = open_sled_pf_member(path, &member)?;
-    }
-    let mut members = list_pf_members(path)?;
-    if !members
-        .iter()
-        .any(|entry| entry.eq_ignore_ascii_case(&member))
-    {
-        members.push(member);
-    }
-    write_string_attr(path, L400_PF_MEMBERS_ATTR, &members.join(","))?;
-    Ok(())
+    metadata::add_member(path, member).map(|_| ())
+}
+
+/// Atomic presence decision for the command consumer; legacy helper stays idempotent.
+pub(crate) fn add_pf_member_if_absent(path: &Path, member: &str) -> Result<bool, DbError> {
+    metadata::add_member(path, member)
 }
 
 fn check_pf_lifetime(
