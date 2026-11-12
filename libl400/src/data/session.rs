@@ -66,6 +66,17 @@ pub(crate) trait JobSession: CatalogLookup + Send {
             "Provider has no observed SQL close contract".into(),
         ))
     }
+    fn close_observation(&self) -> Option<crate::service::SqlCloseObservation> {
+        None
+    }
+    #[cfg(test)]
+    fn postgres_fixture_driver_state(&self) -> Option<(bool, bool)> {
+        None
+    }
+    #[cfg(test)]
+    fn postgres_fixture_collect_retained(&mut self) -> Result<bool> {
+        Err(super::Error::Invalid("No actual retained driver".into()))
+    }
     /// Unknown implementations fail closed, without opening another engine.
     fn resource_binding(&self) -> Option<ResourceBinding> {
         None

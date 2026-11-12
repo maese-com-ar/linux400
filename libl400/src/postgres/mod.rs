@@ -31,6 +31,7 @@ mod temporal;
 pub(crate) use crate::data::CopyTarget;
 pub mod commands;
 mod connection;
+pub(crate) use connection::CloseWitness;
 mod embedded_sql;
 
 const CATALOG_VERSION: i32 = 7;

@@ -2,8 +2,14 @@
 //! scheduler settlement, resource disposal, process probing or recovery.
 use super::*;
 
-fn table(reap: &str, resource: &str, sql: &str, activity: &str) -> ResultTable {
-    ResultTable {
+fn table(
+    reap: &str,
+    resource: &str,
+    sql: &str,
+    activity: &str,
+    close: Option<crate::service::sql_close::Facts>,
+) -> ResultTable {
+    let mut result = ResultTable {
         columns: vec!["FACT".into(), "OBSERVATION".into()],
         rows: [
             ("LIFECYCLE_DECISION", "RetainOnly"),
@@ -19,7 +25,9 @@ fn table(reap: &str, resource: &str, sql: &str, activity: &str) -> ResultTable {
         .into_iter()
         .map(|(a, b)| vec![Some(a.into()), Some(b.into())])
         .collect(),
-    }
+    };
+    crate::service::sql_close::append(&mut result, close);
+    result
 }
 impl Manager {
     fn diagnostic_authority(
@@ -62,6 +70,7 @@ impl Manager {
                 "UNAVAILABLE",
                 "UNAVAILABLE",
                 "UNAVAILABLE",
+                None,
             ));
         }
         let Some(binding) = binding else {
@@ -70,6 +79,7 @@ impl Manager {
                 "UNAVAILABLE",
                 "UNAVAILABLE",
                 "UNAVAILABLE",
+                None,
             ));
         };
         let control = locked(&self.controls)?.get(&selected.number).cloned();
@@ -80,11 +90,12 @@ impl Manager {
                 "UNAVAILABLE",
                 "UNAVAILABLE",
                 "UNAVAILABLE",
+                None,
             ));
         };
         #[cfg(test)]
         before_state();
-        let (reap, resource, sql, activity) = {
+        let (reap, resource, sql, activity, close) = {
             // No scheduler/controls guard is held while taking Control.state.
             let state = locked(&control.state)?;
             let reaped = match (&state.reaped_child, &selected.process) {
@@ -110,6 +121,12 @@ impl Manager {
                 } else {
                     "ACTIVE_OR_UNCERTAIN"
                 },
+                state
+                    .sql_close
+                    .as_ref()
+                    .map(|o| o.diagnostic(viewer, binding.session.as_str(), selected.context.uid))
+                    .transpose()?
+                    .flatten(),
             )
         };
         // Control.state is released before touching the scheduler again. Do not
@@ -133,9 +150,10 @@ impl Manager {
                 "UNAVAILABLE",
                 "UNAVAILABLE",
                 "UNAVAILABLE",
+                None,
             ));
         }
-        Ok(table(reap, resource, sql, activity))
+        Ok(table(reap, resource, sql, activity, close))
     }
 }
 
@@ -149,3 +167,61 @@ fn before_state() {
 }
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+impl Manager {
+    /// Only new own fixture roots. Real scheduler admission and binding; no fake
+    /// Control, SQL witness, process/reap or cleanup receipt is constructed.
+    pub(in crate::service) fn fixture_bind_sql_diagnostic(
+        self: &Arc<Self>,
+        worker: &mut Session,
+        viewer: &Session,
+    ) -> io::Result<u64> {
+        let program = self.root.join("QGPL/TRUE");
+        fs::copy("/bin/true", &program)?;
+        crate::catalog_object(&program, "*PGM", Some("C"), None)?;
+        crate::storage::write_toolchain_manifest(
+            &program,
+            "c400c",
+            env!("CARGO_PKG_VERSION"),
+            None,
+        )?;
+        let response = self.command(
+            viewer,
+            &Request {
+                version: PROTOCOL_VERSION,
+                command: "SBMJOB".into(),
+                arguments: crate::cl::tokenize("CMD(CALL PGM(QGPL/TRUE)) JOB(SQLCLOSE)")?,
+                structured: true,
+            },
+        )?;
+        let number = response
+            .message
+            .split_whitespace()
+            .nth(1)
+            .ok_or_else(|| invalid("No fixture job"))?
+            .parse::<u64>()
+            .map_err(invalid)?;
+        {
+            let mut store = locked(&self.store)?;
+            let selected = store
+                .claim_next()?
+                .ok_or_else(|| invalid("No admitted fixture job"))?;
+            if selected.number != number {
+                return Err(invalid("Different admitted fixture job"));
+            }
+            store.bind_session(
+                number,
+                worker.job_id.clone().try_into().map_err(invalid)?,
+                &selected.context,
+            )?;
+        }
+        let control = Control::new(self.store.clone(), number);
+        worker.control = Some(control.clone());
+        locked(&self.controls)?.insert(number, control);
+        Ok(number)
+    }
+    pub(in crate::service) fn fixture_sql_job_state(&self, number: u64) -> io::Result<JobState> {
+        Ok(locked(&self.store)?.snapshot()?.jobs[&number].state)
+    }
+}

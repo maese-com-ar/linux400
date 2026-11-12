@@ -71,3 +71,25 @@ impl DataAuthority {
         self.check()
     }
 }
+
+/// Non-owning producer identity, never an authority or a lease.
+pub(crate) struct DataOrigin {
+    uid: u32,
+    job_id: String,
+    original: super::lifetime::WeakOriginal,
+}
+impl DataAuthority {
+    pub(crate) fn close_origin(&self) -> Option<DataOrigin> {
+        self.lifetime.as_ref().map(|original| DataOrigin {
+            uid: self.uid,
+            job_id: self.job_id.clone(),
+            original: original.downgrade(),
+        })
+    }
+}
+impl DataOrigin {
+    pub(super) fn matches(&self, viewer: &Session, job_id: &str, uid: u32) -> io::Result<bool> {
+        viewer.lifetime.check_root(&viewer.context.root)?;
+        Ok(self.uid == uid && self.job_id == job_id && self.original.matches(&viewer.lifetime))
+    }
+}

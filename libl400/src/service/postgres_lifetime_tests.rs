@@ -19,6 +19,12 @@ impl Fixture {
         Self::new_with_transport(None)
     }
     fn new_with_transport(proxy: Option<&Path>) -> Self {
+        Self::new_options(proxy, false)
+    }
+    fn new_lifecycle(proxy: Option<&Path>) -> Self {
+        Self::new_options(proxy, true)
+    }
+    fn new_options(proxy: Option<&Path>, bootstrap: bool) -> Self {
         assert_eq!(
             std::env::var("L400_PRIVATE_PG_FIXTURE").as_deref(),
             Ok("original-20261112")
@@ -69,6 +75,9 @@ impl Fixture {
         let outer = tempfile::tempdir().unwrap();
         let root = outer.path().join("root");
         private_directory(&root).unwrap();
+        if bootstrap {
+            crate::bootstrap_l400_root(&root).unwrap();
+        }
         let path = outer.path().join("database.conf");
         let mut out = fs::OpenOptions::new()
             .create_new(true)

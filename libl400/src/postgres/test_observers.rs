@@ -23,3 +23,30 @@ pub(super) fn observe(stage: &str, sql: &str) {
         HOOK.with(|h| *h.borrow_mut() = Some(hook));
     }
 }
+
+// Controlled scheduling delays around REAL futures/handles. This does not
+// simulate a PostgreSQL transport timeout or shorten production deadlines.
+thread_local! {static CLOSE_DELAYS:std::cell::Cell<(bool,bool)>=const{std::cell::Cell::new((false,false))};}
+pub(crate) fn with_close_delays<T>(cancel: bool, collect: bool, run: impl FnOnce() -> T) -> T {
+    struct Restore((bool, bool));
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            CLOSE_DELAYS.with(|s| s.set(self.0));
+        }
+    }
+    let previous = CLOSE_DELAYS.with(|s| s.replace((cancel, collect)));
+    let _restore = Restore(previous);
+    run()
+}
+pub(super) async fn close_delay(phase: &str) {
+    let delay = CLOSE_DELAYS.with(|s| {
+        if phase == "cancel" {
+            s.get().0
+        } else {
+            s.get().1
+        }
+    });
+    if delay {
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    }
+}

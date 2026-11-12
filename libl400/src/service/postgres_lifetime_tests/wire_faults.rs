@@ -447,3 +447,242 @@ fn real_pending_response_forces_driver_collection_and_retains_failed_job_authori
     f.assert_backend_gone(pid);
     assert!(lock_catalog_root(&f.root).is_ok());
 }
+
+fn lifecycle_view(f: &mut Fixture) -> (Session, Arc<crate::service::batch::Manager>, u64) {
+    let service = f.service.as_ref().unwrap();
+    let (channel, _peer) = UnixStream::pair().unwrap();
+    let viewer = Session::create_with_lifetime(
+        &f.root,
+        peer_credentials(&channel).unwrap(),
+        None,
+        service.lifetime_owner.lease().unwrap(),
+    )
+    .unwrap();
+    let manager = service.batch.clone();
+    let lease = viewer.lifetime.clone();
+    let number = crate::storage::with_runtime_lifetime(&lease, || {
+        crate::context::with_context(&viewer.context, || {
+            manager.fixture_bind_sql_diagnostic(f.session.as_mut().unwrap(), &viewer)
+        })
+    })
+    .unwrap()
+    .unwrap();
+    (viewer, manager, number)
+}
+fn lifecycle_query(
+    viewer: &Session,
+    manager: &crate::service::batch::Manager,
+    number: u64,
+) -> Response {
+    crate::storage::with_runtime_lifetime(&viewer.lifetime, || {
+        crate::context::with_context(&viewer.context, || {
+            manager.command(
+                viewer,
+                &Request {
+                    version: PROTOCOL_VERSION,
+                    command: "WRKJOB".into(),
+                    arguments: vec![format!("JOB({number})")],
+                    structured: true,
+                },
+            )
+        })
+    })
+    .unwrap()
+    .unwrap()
+}
+fn sql_fact(response: &Response, name: &str) -> String {
+    response
+        .tables
+        .iter()
+        .flat_map(|t| &t.rows)
+        .find(|r| r[0].as_deref() == Some(name))
+        .unwrap()[1]
+        .clone()
+        .unwrap()
+}
+fn keep_unknown(response: &Response) {
+    for (name, value) in [
+        ("LIFECYCLE_DECISION", "RetainOnly"),
+        ("SQL_BACKEND_EXIT", "NOT_OBSERVED"),
+        ("SQL_TRANSACTION_OUTCOME", "UNKNOWN"),
+        ("CALLER_DELIVERY", "NotRecorded"),
+        ("EXTERNAL_EFFECTS", "NotAttested"),
+        ("SESSION_AND_QTEMP_CLOSE", "NOT_CERTIFIED"),
+    ] {
+        assert_eq!(sql_fact(response, name), value);
+    }
+}
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn actual_sql_close_reaches_existing_wrkjob_without_settlement_promotion() {
+    let mut f = Fixture::new_lifecycle(None);
+    let (viewer, manager, number) = lifecycle_view(&mut f);
+    let session = f.session.as_mut().unwrap();
+    session.database = f.job.take();
+    session.close_database().unwrap();
+    assert!(session.database.is_none());
+    let observed = lifecycle_query(&viewer, &manager, number);
+    keep_unknown(&observed);
+    assert_eq!(
+        sql_fact(&observed, "SQL_LOCAL_CLOSE_AT_BOUNDARY"),
+        "RETURNED_SUCCESS"
+    );
+    assert_eq!(
+        sql_fact(&observed, "SQL_DRIVER_AT_BOUNDARY"),
+        "COLLECTED_CLEAN"
+    );
+    assert_eq!(
+        manager.fixture_sql_job_state(number).unwrap(),
+        crate::scheduler::JobState::Running
+    );
+}
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn controlled_cancel_scheduling_timeout_is_unknown_in_real_lifecycle() {
+    let mut f = Fixture::new_lifecycle(None);
+    let (viewer, manager, number) = lifecycle_view(&mut f);
+    let session = f.session.as_mut().unwrap();
+    session.database = f.job.take();
+    let start = Instant::now();
+    let error = crate::postgres::test_observers::with_close_delays(true, false, || {
+        session.close_database()
+    })
+    .unwrap_err();
+    assert!(start.elapsed() >= Duration::from_secs(2) && start.elapsed() < Duration::from_secs(7));
+    assert!(session.database.is_some());
+    let again = session.close_database().unwrap_err();
+    assert_eq!(again.to_string(), error.to_string());
+    let observed = lifecycle_query(&viewer, &manager, number);
+    keep_unknown(&observed);
+    assert_eq!(
+        sql_fact(&observed, "SQL_CANCEL_AT_BOUNDARY"),
+        "TIMED_OUT_UNKNOWN"
+    );
+    assert_eq!(
+        sql_fact(&observed, "SQL_DRIVER_AT_BOUNDARY"),
+        "COLLECTED_CLEAN"
+    );
+    assert_eq!(
+        sql_fact(&observed, "SQL_LOCAL_CLOSE_AT_BOUNDARY"),
+        "RETURNED_ERROR"
+    );
+    println!(
+        "CONTROLLED SCHEDULING INJECTION: cancel future not polled before2s; actual driver cleanly collected; close {:?}",
+        start.elapsed()
+    );
+    f.job = f.session.as_mut().unwrap().database.take();
+}
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn controlled_second_collection_timeout_retains_real_handle_and_cached_unknown() {
+    let mut relay = Relay::new();
+    let mut f = Fixture::new_lifecycle(Some(relay.path()));
+    let pid = f.pid();
+    let (viewer, manager, number) = lifecycle_view(&mut f);
+    relay.arm(HOLD_REPLY);
+    let mut job = f.job.take().unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let flag = cancel.clone();
+    let worker = thread::spawn(move || {
+        crate::cancellation::scope(flag, || {
+            crate::postgres::test_observers::with_close_delays(false, true, || {
+                let result = job.execute_command("STRSQL", TAGGED_QUERY, "QGPL");
+                (result, job)
+            })
+        })
+    });
+    let ready = relay.shared.ready();
+    cancel.store(true, Ordering::Release);
+    let start = Instant::now();
+    let (result, job) = worker.join().unwrap();
+    assert!(ready && result.is_err());
+    let session = f.session.as_mut().unwrap();
+    session.database = Some(job);
+    assert!(session.close_database().is_err());
+    let state = session
+        .database
+        .as_ref()
+        .unwrap()
+        .postgres_fixture_driver_state()
+        .unwrap();
+    assert!(state.0, "actual uncollected JoinHandle must remain owned");
+    let observed = lifecycle_query(&viewer, &manager, number);
+    keep_unknown(&observed);
+    assert_eq!(
+        sql_fact(&observed, "SQL_DRIVER_AT_BOUNDARY"),
+        "RETAINED_UNCOLLECTED"
+    );
+    assert_eq!(
+        sql_fact(&observed, "SQL_JOIN_HANDLE_AT_BOUNDARY"),
+        "RETAINED"
+    );
+    // The task may already be finished: uncollected NEVER means still running.
+    let later = session
+        .database
+        .as_mut()
+        .unwrap()
+        .postgres_fixture_collect_retained()
+        .unwrap();
+    assert!(later, "later real join must observe cancellation");
+    assert!(session.close_database().is_err());
+    assert_eq!(
+        sql_fact(
+            &lifecycle_query(&viewer, &manager, number),
+            "SQL_DRIVER_AT_BOUNDARY"
+        ),
+        "RETAINED_UNCOLLECTED"
+    );
+    assert!(start.elapsed() < Duration::from_secs(9));
+    let backend = f
+        .observer
+        .as_mut()
+        .unwrap()
+        .query_one(
+            "SELECT state FROM pg_stat_activity WHERE pid=$1 AND datname=$2",
+            &[&pid, &f.name],
+        )
+        .unwrap();
+    assert_eq!(backend.get::<_, String>(0), "idle");
+    println!(
+        "CONTROLLED SCHEDULING INJECTION: postabort join not observed within1s; retained={state:?}, later_join_cancelled={later}, elapsed={:?}",
+        start.elapsed()
+    );
+    f.job = f.session.as_mut().unwrap().database.take();
+    f.job.take();
+    relay.close().unwrap();
+    f.assert_backend_gone(pid);
+}
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn actual_sql_close_from_another_session_cannot_fill_selected_lifecycle() {
+    let mut f = Fixture::new_lifecycle(None);
+    let (viewer, manager, number) = lifecycle_view(&mut f);
+    let control = f.session.as_ref().unwrap().control.clone().unwrap();
+    let service = f.service.as_ref().unwrap();
+    let (channel, _peer) = UnixStream::pair().unwrap();
+    let mut other = Session::create_with_lifetime(
+        &f.root,
+        peer_credentials(&channel).unwrap(),
+        service.database.clone(),
+        service.lifetime_owner.lease().unwrap(),
+    )
+    .unwrap();
+    other.control = Some(control);
+    other.close_database().unwrap();
+    let observed = lifecycle_query(&viewer, &manager, number);
+    keep_unknown(&observed);
+    assert_eq!(
+        sql_fact(&observed, "SQL_LOCAL_CLOSE_AT_BOUNDARY"),
+        "NOT_RECORDED"
+    );
+    let worker = f.session.as_mut().unwrap();
+    worker.database = f.job.take();
+    worker.close_database().unwrap();
+    assert_eq!(
+        sql_fact(
+            &lifecycle_query(&viewer, &manager, number),
+            "SQL_LOCAL_CLOSE_AT_BOUNDARY"
+        ),
+        "RETURNED_SUCCESS"
+    );
+}

@@ -22,6 +22,21 @@ impl<'a> postgres::types::FromSql<'a> for ColumnSize {
     }
 }
 
+pub(crate) struct CloseWitness {
+    origin: crate::service::data_authority::DataOrigin,
+    facts: crate::service::sql_close::Facts,
+}
+impl CloseWitness {
+    pub(crate) fn into_parts(
+        self,
+    ) -> (
+        crate::service::data_authority::DataOrigin,
+        crate::service::sql_close::Facts,
+    ) {
+        (self.origin, self.facts)
+    }
+}
+
 type DriverResult = std::result::Result<(), std::sync::Arc<::postgres::Error>>;
 fn native_failure(error: std::sync::Arc<::postgres::Error>) -> super::Error {
     let diagnostic = error.as_db_error().map(|e| crate::data::ServerDiagnostic {
@@ -43,6 +58,7 @@ struct CloseOutcome {
     forced: bool,
     join_error: Option<std::sync::Arc<tokio::task::JoinError>>,
     collection_timed_out: bool,
+    cancel_attempted: bool,
 }
 impl CloseOutcome {
     fn result(&self) -> Result<()> {
@@ -236,20 +252,85 @@ impl JobConnection {
             }
         }
     }
+    pub(super) fn observation(&self) -> Option<CloseWitness> {
+        let closed = self.closed.borrow();
+        let record = closed.as_ref()?;
+        let facts = crate::service::sql_close::Facts {
+            cancel: if record.cancel_timed_out {
+                "TIMED_OUT_UNKNOWN"
+            } else if record.cancel_error.is_some() {
+                "FAILED_UNKNOWN"
+            } else if record.cancel_attempted {
+                "SENT_LOCALLY"
+            } else {
+                "NOT_ATTEMPTED"
+            },
+            driver: if !record.driver_collected {
+                "RETAINED_UNCOLLECTED"
+            } else if record.forced {
+                "COLLECTED_AFTER_ABORT"
+            } else if record.driver_error.is_some() || record.join_error.is_some() {
+                "COLLECTED_ERROR"
+            } else {
+                "COLLECTED_CLEAN"
+            },
+            handle: if record.driver_collected {
+                "NO_PENDING_JOIN_OBSERVED"
+            } else {
+                "RETAINED"
+            },
+            result: if record.result().is_ok() {
+                "RETURNED_SUCCESS"
+            } else {
+                "RETURNED_ERROR"
+            },
+        };
+        Some(CloseWitness {
+            origin: self.authority.close_origin()?,
+            facts,
+        })
+    }
+    #[cfg(test)]
+    pub(super) fn fixture_driver_state(&self) -> (bool, bool) {
+        let handle = self.driver.borrow();
+        (
+            handle.is_some(),
+            handle.as_ref().is_some_and(|h| h.is_finished()),
+        )
+    }
+    #[cfg(test)]
+    pub(super) fn fixture_collect_retained(&self) -> Result<bool> {
+        let Some(mut handle) = self.driver.borrow_mut().take() else {
+            return Err(invalid("No retained handle"));
+        };
+        let result = self
+            .runtime
+            .block_on(async { tokio::time::timeout(Duration::from_secs(1), &mut handle).await });
+        match result {
+            Ok(Err(join)) => Ok(join.is_cancelled()),
+            Ok(Ok(_)) => Ok(false),
+            Err(_) => {
+                *self.driver.borrow_mut() = Some(handle);
+                Err(invalid("Test-only later collection still pending"))
+            }
+        }
+    }
     pub(super) fn close(&self) -> Result<()> {
         if let Some(outcome) = self.closed.borrow().as_ref() {
             return outcome.result();
         }
         self.note_failure("SQL transport explicitly closed; transaction outcome not attested");
         let client = self.client.borrow_mut().take();
+        let cancel_attempted = client.is_some();
         let (cancel_error, cancel_timed_out) = client
             .as_ref()
             .map(|client| {
                 self.runtime.block_on(async {
-                    match tokio::time::timeout(
-                        Duration::from_secs(2),
-                        client.cancel_token().cancel_query(NoTls),
-                    )
+                    match tokio::time::timeout(Duration::from_secs(2), async {
+                        #[cfg(test)]
+                        super::test_observers::close_delay("cancel").await;
+                        client.cancel_token().cancel_query(NoTls).await
+                    })
                     .await
                     {
                         Ok(Ok(())) => (None, false),
@@ -268,6 +349,7 @@ impl JobConnection {
             forced: false,
             join_error: None,
             collection_timed_out: false,
+            cancel_attempted,
         };
         let driver = self.driver.borrow_mut().take();
         if let Some(mut driver) = driver {
@@ -284,7 +366,13 @@ impl JobConnection {
                     Err(_) => {
                         record.forced = true;
                         driver.abort();
-                        match tokio::time::timeout(Duration::from_secs(1), &mut driver).await {
+                        match tokio::time::timeout(Duration::from_secs(1), async {
+                            #[cfg(test)]
+                            super::test_observers::close_delay("collect").await;
+                            (&mut driver).await
+                        })
+                        .await
+                        {
                             Ok(Ok(result)) => {
                                 record.driver_collected = true;
                                 record.driver_error = result.err();

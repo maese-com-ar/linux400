@@ -24,6 +24,20 @@ impl JobSession for Job {
     fn close(&mut self) -> Result<()> {
         Job::close(self)
     }
+    fn close_observation(&self) -> Option<crate::service::SqlCloseObservation> {
+        self.client.as_ref()?.observation().map(Into::into)
+    }
+    #[cfg(test)]
+    fn postgres_fixture_driver_state(&self) -> Option<(bool, bool)> {
+        self.client.as_ref().map(|c| c.fixture_driver_state())
+    }
+    #[cfg(test)]
+    fn postgres_fixture_collect_retained(&mut self) -> Result<bool> {
+        self.client
+            .as_ref()
+            .ok_or_else(|| super::invalid("No actual driver"))?
+            .fixture_collect_retained()
+    }
     fn resource_binding(&self) -> Option<crate::data::ResourceBinding> {
         Some(crate::data::ResourceBinding {
             uid: self.uid,

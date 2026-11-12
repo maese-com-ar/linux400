@@ -106,6 +106,7 @@ pub(super) struct Processes {
     service_activity: service_activity::Activity,
     _recognized_stop: Option<crate::cancellation::end_ack::RecognizedStop>,
     _resource_cleanup: Option<super::own_services::ResourceCleanup>,
+    sql_close: Option<super::SqlCloseObservation>,
     reaped_child: Option<super::call::ReapedChild>,
     controlled_handoff: bool,
 }
@@ -567,6 +568,29 @@ impl Control {
             ));
         }
         Ok(())
+    }
+    pub(super) fn note_sql_close(
+        &self,
+        session: &Session,
+        observation: super::SqlCloseObservation,
+    ) {
+        let matches_binding = {
+            let Ok(store) = self.store.lock() else {
+                return;
+            };
+            let Ok(Some(binding)) = store.session_binding(self.number) else {
+                return;
+            };
+            binding.session.as_str() == session.job_id
+                && binding.context.uid == session.peer.uid
+                && binding.context.profile == session.context.identity.profile
+        };
+        if matches_binding
+            && let Ok(mut state) = self.state.lock()
+            && state.sql_close.is_none()
+        {
+            state.sql_close = Some(observation);
+        }
     }
     pub(super) fn note_resource_cleanup(&self, report: super::own_services::ResourceCleanup) {
         if let Ok(mut state) = self.state.lock() {

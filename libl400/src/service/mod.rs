@@ -923,7 +923,13 @@ struct Session {
 impl Session {
     fn close_database(&mut self) -> io::Result<()> {
         if let Some(database) = self.database.as_mut() {
-            database.close().map_err(io::Error::other)?;
+            let closed = database.close();
+            if let Some(observation) = database.close_observation()
+                && let Some(control) = &self.control
+            {
+                control.note_sql_close(self, observation);
+            }
+            closed.map_err(io::Error::other)?;
             self.database.take();
         }
         Ok(())
@@ -2648,7 +2654,9 @@ mod retention_reimplementation_tests;
 #[cfg(test)]
 mod session_lifetime_tests;
 
-mod data_authority;
+pub(crate) mod data_authority;
+pub(crate) mod sql_close;
+pub(crate) use sql_close::SqlCloseObservation;
 #[cfg(test)]
 mod postgres_lifetime_tests;
 pub(crate) use data_authority::DataAuthority;
