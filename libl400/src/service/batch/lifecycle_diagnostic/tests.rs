@@ -320,3 +320,6 @@ fn closing_original_service_owner_withholds_the_live_diagnostic() {
     f.service.take();
     assert!(f.query().is_err());
 }
+
+#[path = "tests/active_resource.rs"]
+mod active_resource;
