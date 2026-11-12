@@ -90,6 +90,7 @@ pub(super) struct Control {
     store: Arc<Mutex<Scheduler>>,
     number: u64,
     launched: AtomicBool,
+    interpreter_entered: AtomicBool,
     log_failed: AtomicBool,
     cancellation: Arc<AtomicBool>,
     stop_signal: Arc<crate::cancellation::end_ack::Signal>,
@@ -236,6 +237,7 @@ impl Control {
             store,
             number,
             launched: AtomicBool::new(false),
+            interpreter_entered: AtomicBool::new(false),
             log_failed: AtomicBool::new(false),
             cancellation: Arc::new(AtomicBool::new(false)),
             stop_signal: crate::cancellation::end_ack::Signal::new(),
@@ -244,6 +246,10 @@ impl Control {
             #[cfg(test)]
             witness: None,
         })
+    }
+    /// Actual closed-interpreter entry, not a Child/exit/SQL/cleanup receipt.
+    pub(super) fn entered_interpreter(&self) {
+        self.interpreter_entered.store(true, Ordering::Release);
     }
     /// Only the actual registered native worker's authenticated Session may
     /// borrow service execution. Controlled ending retains its existing bounded
@@ -1278,10 +1284,27 @@ impl Manager {
                 return Err(invalid("Pending batch cannot reference submitting QTEMP"));
             }
             // Resolve now, and check again at dispatch. No untrusted executable path.
-            if !super::own_services::cl_job::admit_closed_batch_plan(session, &path, &values)? {
+            let closed_cl =
+                super::own_services::cl_job::admit_closed_batch_plan(session, &path, &values)?;
+            if closed_cl {
+                let call_fields =
+                    crate::cl::parse_fields(&tokens[1..].join(" ")).map_err(invalid)?;
+                if call_fields
+                    .get("DSPMODE")
+                    .is_some_and(|v| !v.eq_ignore_ascii_case("*NONE"))
+                {
+                    return Err(invalid("CLJOB1 batch has no display channel"));
+                }
+            } else {
                 crate::context::with_context(&effective, || {
                     super::call::admit(&self.root, &program, library.as_deref())
                 })?;
+            }
+            let plan = calendar::plan(&fields)?;
+            if closed_cl && matches!(&plan, calendar::Plan::Cursor(_)) {
+                return Err(invalid(
+                    "CLJOB1 unbounded cursor materialization is not qualified; not admitted",
+                ));
             }
             let identity = &session.context.identity;
             let context = JobContext {
@@ -1301,7 +1324,6 @@ impl Manager {
                 Ok(definition.as_ref().map_or(50, |(d, _)| d.priority)),
                 |text| text.parse::<u8>().map_err(invalid),
             )?;
-            let plan = calendar::plan(&fields)?;
             let admission = crate::scheduler::calendar::Admission {
                 name: fields.get("JOB").map_or("QBATCH", String::as_str).into(),
                 queue: queue.into(),
@@ -2280,6 +2302,7 @@ impl Manager {
                         store.finish(job.number, outcome)
                     } else if current == JobState::Starting
                         && !control.launched.load(Ordering::Acquire)
+                        && !control.interpreter_entered.load(Ordering::Acquire)
                     {
                         store.finish(job.number, JobResult::LaunchError(message))
                     } else {

@@ -13,6 +13,7 @@ use std::{
 const PASS: usize = 0;
 const CUT_COMMIT: usize = 1;
 const HOLD_REPLY: usize = 2;
+const HOLD_CANCEL_PEER: usize = 3;
 const TAGGED_QUERY: &str = "SELECT 42 /* L4_DRIVER_STALL */";
 #[derive(Default, Clone, Debug)]
 struct Facts {
@@ -25,6 +26,7 @@ struct Facts {
     client_commit_acks: usize,
     held_ready_idle: usize,
     cancel_requests: usize,
+    held_cancel_peers: usize,
     worker_failures: usize,
 }
 struct Shared {
@@ -121,6 +123,14 @@ fn forward(client: UnixStream, backend: UnixStream, shared: Arc<Shared>) -> io::
     if cancel {
         shared.note(|f| f.cancel_requests += 1);
         backend.shutdown(Shutdown::Write)?;
+        if shared.mode.load(Ordering::Acquire) == HOLD_CANCEL_PEER {
+            shared.note(|f| f.held_cancel_peers += 1);
+            let until = Instant::now() + Duration::from_secs(5);
+            while !shared.stop.load(Ordering::Acquire) && Instant::now() < until {
+                thread::sleep(Duration::from_millis(2));
+            }
+            shared.note(|f| f.held_cancel_peers -= 1);
+        }
         return Ok(());
     }
     let job = is_job_startup(&packet)?;
@@ -739,3 +749,29 @@ fn actual_close_observation_rejects_foreign_ambient_original_scope() {
 }
 
 mod batch_dispatch;
+
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn real_cancel_peer_without_reply_does_not_stall_nontls_cancel_send() {
+    let mut relay = Relay::new();
+    let mut f = Fixture::new_with_transport(Some(relay.path()));
+    relay.arm(HOLD_CANCEL_PEER);
+    let start = Instant::now();
+    f.job.as_mut().unwrap().close().unwrap();
+    let elapsed = start.elapsed();
+    let until = Instant::now() + Duration::from_secs(1);
+    while relay.shared.snapshot().held_cancel_peers == 0 && Instant::now() < until {
+        thread::sleep(Duration::from_millis(2));
+    }
+    let facts = relay.shared.snapshot();
+    assert_eq!(facts.cancel_requests, 1);
+    assert_eq!(
+        facts.held_cancel_peers, 1,
+        "remote cancel peer remains open with no response"
+    );
+    assert!(elapsed < Duration::from_secs(2));
+    println!(
+        "REAL CANCEL PEER held open/no reply: actual local close={elapsed:?}; {facts:?}; send timeout NOT observed, no server acceptance claim"
+    );
+    relay.close().unwrap();
+}
