@@ -517,10 +517,10 @@ fn original_is_revalidated_after_waiting_for_actual_admin_lock() {
     let mut go = Some(go_tx);
     let result = crate::postgres::test_observers::with_observer(
         move |stage, _| {
-            if stage == "admin-before-lock" {
-                if let Some(tx) = go.take() {
-                    tx.send(()).unwrap();
-                }
+            if stage == "admin-before-lock"
+                && let Some(tx) = go.take()
+            {
+                tx.send(()).unwrap();
             }
         },
         || f.job.as_ref().unwrap().catalog_rows("QGPL", ""),

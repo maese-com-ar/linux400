@@ -236,10 +236,12 @@ fn actual_active_linked_rust_finish_closes_two_invoked_states_once_and_reports_b
 }
 #[test]
 fn actual_two_disposal_panics_are_errors_not_abort_success_or_replay() {
-    assert!(
-        cfg!(panic = "unwind"),
-        "This fixture qualifies unwind, never panic=abort"
-    );
+    const {
+        assert!(
+            cfg!(panic = "unwind"),
+            "This fixture qualifies unwind, never panic=abort"
+        );
+    }
     let mut f = Fixture::new();
     let mut active = Active::new(&mut f, true, true, false);
     active.invoke(&mut f).unwrap();

@@ -113,10 +113,7 @@ mod tests {
                     Ok(_) => (),
                     Err(e)
                         if [io::ErrorKind::WouldBlock, io::ErrorKind::TimedOut]
-                            .contains(&e.kind()) =>
-                    {
-                        ()
-                    }
+                            .contains(&e.kind()) => {}
                     Err(_) => break,
                 }
                 std::thread::sleep(Duration::from_millis(5));

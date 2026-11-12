@@ -305,13 +305,12 @@ impl Relay {
     fn close(&mut self) -> io::Result<()> {
         self.shared.stop.store(true, Ordering::Release);
         let mut error = None;
-        if let Some(h) = self.acceptor.take() {
-            if h.join()
+        if let Some(h) = self.acceptor.take()
+            && h.join()
                 .map_err(|_| io::Error::other("acceptor unwind"))?
                 .is_err()
-            {
-                error = Some(io::Error::other("acceptor failed"));
-            }
+        {
+            error = Some(io::Error::other("acceptor failed"));
         }
         for stream in self.shared.streams.lock().unwrap().drain(..) {
             let _ = stream.shutdown(Shutdown::Both);
