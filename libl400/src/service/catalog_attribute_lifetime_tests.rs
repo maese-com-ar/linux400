@@ -130,7 +130,7 @@ fn real_session_chgobjd_commits_text_with_original_actor_and_v1_audit() {
     assert_eq!(f.text(), b"new");
     assert!(f.files(false).is_empty());
     let audit = f.record(true);
-    assert_eq!(audit["version"], 2);
+    assert_eq!(audit["version"], 3);
     assert_eq!(audit["next"], 1);
     assert_eq!(audit["command"], "CHGOBJD");
     assert_eq!(

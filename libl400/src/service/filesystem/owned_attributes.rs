@@ -2,6 +2,7 @@
 mod contract;
 mod inspect;
 mod provenance;
+mod writer;
 use super::*;
 pub(super) use inspect::historical_text;
 pub(crate) use inspect::inspect_retained_attributes;
@@ -19,6 +20,8 @@ use std::{
         unix::ffi::OsStringExt,
     },
 };
+#[cfg(test)]
+pub(crate) use writer::{EffectObservation, WriterValidationObservation};
 use xattr::FileExt;
 
 fn denied(message: &str) -> io::Error {
@@ -434,7 +437,7 @@ pub(crate) fn change_text_as_original(
     observe("before_origin_capture")?;
     let origin = contract::Origin::capture(&guard)?;
     let mut operation = Operation {
-        version: 2,
+        version: 3,
         id: random_id()?,
         actor_uid: guard.context.identity.uid,
         profile: guard.context.identity.profile.clone(),
@@ -468,7 +471,7 @@ pub(crate) fn change_text_as_original(
     if operation.job.len() != 32 || !operation.job.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(invalid("Original session namespace required"));
     }
-    let payload = contract::encode(&operation, &origin)?;
+    let payload = contract::encode(&operation, &origin, None)?;
     if payload.len() > 1_000_000 {
         return Err(invalid("Catalog change exceeds journal limit"));
     }
@@ -507,17 +510,9 @@ pub(crate) fn change_text_as_original(
         }
         guard.check()?;
     }
-    guard.object.sync_all()?;
-    observe("effect_synced")?;
-    guard.check()?;
-    for (name, value) in values {
-        guard.check()?;
-        if guard.object.get_xattr(name)? != *value {
-            return Err(invalid("Attribute observation changed; intent retained"));
-        }
-    }
+    let checked = writer::validate(&guard, &operation, &origin, &intent, &payload)?;
     operation.next = 1;
-    let audit = contract::encode(&operation, &origin)?;
+    let audit = contract::encode(&operation, &origin, Some(&checked))?;
     if audit.len() > 1_000_000 {
         return Err(invalid("Catalog audit exceeds limit"));
     }

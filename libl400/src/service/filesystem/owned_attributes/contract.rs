@@ -224,10 +224,15 @@ struct Recorded<'a> {
     #[serde(flatten)]
     operation: &'a Operation,
     origin: &'a Origin,
+    writer_observation: writer::Declaration,
 }
-pub(super) fn encode(operation: &Operation, origin: &Origin) -> io::Result<Vec<u8>> {
-    if operation.version != 2 {
-        return Err(invalid("Original contract requires v2"));
+pub(super) fn encode(
+    operation: &Operation,
+    origin: &Origin,
+    checked: Option<&writer::Checked<'_>>,
+) -> io::Result<Vec<u8>> {
+    if operation.version != 3 {
+        return Err(invalid("Writer observation contract requires v3"));
     }
     let [
         Action::Attributes {
@@ -256,5 +261,25 @@ pub(super) fn encode(operation: &Operation, origin: &Origin) -> io::Result<Vec<u
     }
     inspect::validate_attributes(before, values, origin.effective_id())
         .map_err(|_| invalid("Invalid original attribute plan"))?;
-    serde_json::to_vec(&Recorded { operation, origin }).map_err(invalid)
+    let writer_observation = match (operation.next, checked) {
+        (0, None) => writer::Declaration::initial(),
+        (1, Some(checked)) => {
+            let mut initial = operation.clone();
+            initial.next = 0;
+            let payload = serde_json::to_vec(&Recorded {
+                operation: &initial,
+                origin,
+                writer_observation: writer::Declaration::initial(),
+            })
+            .map_err(invalid)?;
+            checked.validate(&operation.id, &payload)?
+        }
+        _ => return Err(invalid("Writer observation/phase mismatch")),
+    };
+    serde_json::to_vec(&Recorded {
+        operation,
+        origin,
+        writer_observation,
+    })
+    .map_err(invalid)
 }

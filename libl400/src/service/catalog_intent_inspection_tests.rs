@@ -418,7 +418,7 @@ fn malformed_json_and_duplicate_root_keys_are_not_repaired() {
         let changed = if duplicate {
             String::from_utf8(bytes)
                 .unwrap()
-                .replacen("\"version\":2", "\"version\":2,\"version\":2", 1)
+                .replacen("\"version\":3", "\"version\":3,\"version\":3", 1)
                 .into_bytes()
         } else {
             b"{".to_vec()
@@ -861,6 +861,7 @@ fn issuance_copied_audit_plan_and_actor_labels_do_not_mint_issuance() {
     let path = f.pending_path();
     let mut value: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     value["next"] = 1.into();
+    value["writer_observation"] = writer_audit_claim();
     let copy = f
         .root
         .join(".catalog-audit")
@@ -1178,7 +1179,7 @@ fn durable_real_v2_records_descriptor_and_logical_identity_without_permission() 
     f.retain("intent_published");
     let value: serde_json::Value =
         serde_json::from_slice(&fs::read(f.pending_path()).unwrap()).unwrap();
-    assert_eq!(value["version"], 2);
+    assert_eq!(value["version"], 3);
     assert_eq!(value["origin"]["contract"], 1);
     assert_eq!(value["origin"]["disposition"], "RetainOnly");
     assert_eq!(value["origin"]["delivery"], "NotRecorded");
@@ -1212,6 +1213,7 @@ fn durable_historical_v1_is_read_without_synthesizing_origin_or_provenance() {
     f.change_record(|r| {
         r["version"] = 1.into();
         r.as_object_mut().unwrap().remove("origin");
+        r.as_object_mut().unwrap().remove("writer_observation");
     });
     let before = f.state();
     let result = f.inspect(&f.name()).unwrap();
@@ -1251,7 +1253,7 @@ fn durable_missing_unknown_future_and_incomplete_contracts_are_rejected() {
             0 => {
                 r.as_object_mut().unwrap().remove("origin");
             }
-            1 => r["version"] = 3.into(),
+            1 => r["version"] = 4.into(),
             2 => r["origin"]["contract"] = 2.into(),
             3 => {
                 r["origin"].as_object_mut().unwrap().remove("runtime");
@@ -1486,6 +1488,7 @@ fn durable_actual_history_consumer_reads_mixed_versions_without_claiming_deliver
     let mut legacy: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     legacy["version"] = 1.into();
     legacy.as_object_mut().unwrap().remove("origin");
+    legacy.as_object_mut().unwrap().remove("writer_observation");
     legacy["id"] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into();
     let legacy_path = path
         .parent()
@@ -1598,4 +1601,310 @@ fn durable_private_qtemp_plan_preserves_its_exact_session_namespace() {
         Provenance::LiveOriginalPublicationObserved,
     );
     assert_eq!(fs::read(path).unwrap(), b"private payload");
+}
+
+use filesystem::{EffectObservation, WriterValidationObservation};
+fn writer_audit_claim() -> serde_json::Value {
+    serde_json::json!({"contract":1,"validation":"ChecksObservedBeforeAuditPublication",
+        "effects":"PlannedValuesReadBackAfterSync","delivery":"NotRecorded"})
+}
+fn writer_fields(result: &Inspection, location: Location, observed: bool) {
+    Fixture::policy(result);
+    let entry = result
+        .entries
+        .iter()
+        .find(|e| e.location == location)
+        .unwrap();
+    assert_eq!(
+        entry.writer_validation,
+        if observed {
+            WriterValidationObservation::RecordedChecksBeforeAuditPublication
+        } else {
+            WriterValidationObservation::NotRecorded
+        }
+    );
+    assert_eq!(
+        entry.writer_effects,
+        if observed {
+            EffectObservation::RecordedPlannedValuesReadBackAfterSync
+        } else {
+            EffectObservation::NotRecorded
+        }
+    );
+    for blocker in [
+        DispositionBlocker::EffectiveDispositionDisabled,
+        DispositionBlocker::EffectsNotAttested,
+        DispositionBlocker::CallerDeliveryNotRecorded,
+        DispositionBlocker::ContinuousIntegrityNotProven,
+    ] {
+        assert!(entry.disposition_blockers.contains(&blocker));
+    }
+}
+
+#[test]
+fn writer_initial_intent_has_no_validation_or_effect_declaration() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    let r: serde_json::Value =
+        serde_json::from_slice(&fs::read(f.pending_path()).unwrap()).unwrap();
+    assert_eq!(r["version"], 3);
+    assert_eq!(r["writer_observation"]["validation"], "NotRecorded");
+    assert_eq!(r["writer_observation"]["effects"], "NotRecorded");
+    writer_fields(&f.inspect(&f.name()).unwrap(), Location::Pending, false);
+}
+#[test]
+fn writer_audit_declares_only_real_checks_and_readback_before_publication() {
+    let f = Fixture::new();
+    f.retain("audit_published");
+    let before = f.state();
+    let result = f.inspect(&f.name()).unwrap();
+    writer_fields(&result, Location::Pending, false);
+    writer_fields(&result, Location::Audit, true);
+    assert_eq!(result.relation, Relation::RecordedPlansAgree);
+    issuance(
+        &result,
+        Location::Audit,
+        Provenance::LiveOriginalPublicationObserved,
+    );
+    assert_eq!(before, f.state());
+}
+#[test]
+fn writer_audit_without_pending_still_does_not_prove_caller_delivery() {
+    let f = Fixture::new();
+    f.change().unwrap();
+    assert!(f.files(false).is_empty());
+    writer_fields(&f.inspect(&f.name()).unwrap(), Location::Audit, true);
+}
+#[test]
+fn writer_failures_after_sync_and_during_readback_create_no_audit_claim() {
+    for stage in ["effect_synced", "effect_value_read", "writer_observed"] {
+        let f = Fixture::new();
+        f.retain(stage);
+        assert!(f.files(true).is_empty());
+        writer_fields(&f.inspect(&f.name()).unwrap(), Location::Pending, false);
+    }
+}
+#[test]
+fn writer_changed_value_after_sync_is_not_read_back_as_planned() {
+    let f = Fixture::new();
+    let path = f.path();
+    assert!(
+        f.observed("effect_synced", move || xattr::set(
+            path,
+            crate::object::L400_TEXT_ATTR,
+            b"outside value"
+        ))
+        .is_err()
+    );
+    assert!(f.files(true).is_empty());
+    writer_fields(&f.inspect(&f.name()).unwrap(), Location::Pending, false);
+}
+#[test]
+fn writer_cancellation_at_validation_boundary_does_not_publish_a_receipt() {
+    let f = Fixture::new();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let c = cancel.clone();
+    assert!(
+        crate::cancellation::scope(cancel, || f.observed("writer_observed", move || {
+            c.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }))
+        .is_err()
+    );
+    assert!(f.files(true).is_empty());
+    writer_fields(&f.inspect(&f.name()).unwrap(), Location::Pending, false);
+}
+#[test]
+fn writer_intent_substitution_after_validation_blocks_the_real_token() {
+    let f = Fixture::new();
+    let pending = f.root.join(".catalog-pending");
+    assert!(
+        f.observed("writer_observed", move || {
+            let path = fs::read_dir(&pending)?.next().unwrap()?.path();
+            let bytes = fs::read(&path)?;
+            let replacement = pending.join("other");
+            fs::write(&replacement, bytes)?;
+            fs::set_permissions(&replacement, fs::Permissions::from_mode(0o600))?;
+            fs::rename(replacement, path)
+        })
+        .is_err()
+    );
+    assert!(f.files(true).is_empty());
+    writer_fields(&f.inspect(&f.name()).unwrap(), Location::Pending, false);
+}
+#[test]
+fn writer_uncommitted_audit_temporary_is_a_declaration_without_live_issuance() {
+    let f = Fixture::new();
+    f.retain("audit_before_rename");
+    let result = f.inspect(&f.name()).unwrap();
+    writer_fields(&result, Location::AuditTemporary, true);
+    issuance(&result, Location::AuditTemporary, Provenance::NotAttested);
+}
+#[test]
+fn writer_forged_recorded_declaration_cannot_mint_original_provenance() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    let mut value: serde_json::Value =
+        serde_json::from_slice(&fs::read(f.pending_path()).unwrap()).unwrap();
+    value["next"] = 1.into();
+    value["writer_observation"] = writer_audit_claim();
+    let path = f.root.join(".catalog-audit").join(f.name());
+    fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    let result = f.inspect(&f.name()).unwrap();
+    writer_fields(&result, Location::Audit, true);
+    issuance(&result, Location::Audit, Provenance::NotAttested);
+}
+#[test]
+fn writer_historical_v2_audit_does_not_gain_checks_from_its_phase_or_samples() {
+    let f = Fixture::new();
+    f.change().unwrap();
+    let (path, bytes) = f.files(true).pop().unwrap();
+    let mut r: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    r["version"] = 2.into();
+    r.as_object_mut().unwrap().remove("writer_observation");
+    fs::write(path, serde_json::to_vec(&r).unwrap()).unwrap();
+    let result = f.inspect(&f.name()).unwrap();
+    Fixture::sample(&result, Location::Audit, Sample::PlannedObserved);
+    writer_fields(&result, Location::Audit, false);
+    issuance(&result, Location::Audit, Provenance::NotAttested);
+}
+#[test]
+fn writer_missing_null_future_unknown_and_duplicate_declarations_are_rejected() {
+    for variant in 0..6 {
+        let f = Fixture::new();
+        f.retain("intent_published");
+        if variant == 5 {
+            let path = f.pending_path();
+            let mut text = fs::read_to_string(&path).unwrap();
+            text.insert_str(1, "\"writer_observation\":null,");
+            fs::write(path, text).unwrap();
+        } else {
+            f.change_record(|r| match variant {
+                0 => {
+                    r.as_object_mut().unwrap().remove("writer_observation");
+                }
+                1 => r["writer_observation"] = serde_json::Value::Null,
+                2 => r["writer_observation"]["contract"] = 2.into(),
+                3 => r["writer_observation"]["delivery"] = "Delivered".into(),
+                _ => r["writer_observation"]["unexpected"] = true.into(),
+            });
+        }
+        let result = f.inspect(&f.name()).unwrap();
+        assert!(!matches!(result.entries[0].status, Status::Observed { .. }));
+        writer_fields(&result, Location::Pending, false);
+    }
+}
+#[test]
+fn writer_partial_or_wrong_phase_claims_and_old_version_injection_are_rejected() {
+    for variant in 0..4 {
+        let f = Fixture::new();
+        f.retain("intent_published");
+        f.change_record(|r| match variant {
+            0 => r["writer_observation"] = writer_audit_claim(),
+            1 => {
+                r["writer_observation"]["validation"] =
+                    "ChecksObservedBeforeAuditPublication".into()
+            }
+            2 => r["writer_observation"]["effects"] = "PlannedValuesReadBackAfterSync".into(),
+            _ => r["version"] = 2.into(),
+        });
+        Fixture::status(
+            &f.inspect(&f.name()).unwrap(),
+            Location::Pending,
+            Status::UnsupportedProducer,
+        );
+    }
+}
+#[test]
+fn writer_late_record_replacement_removes_declarations_from_the_result() {
+    let f = Fixture::new();
+    f.change().unwrap();
+    let path = f.files(true).pop().unwrap().0;
+    let result = filesystem::with_attribute_observer(
+        "inspection_observed",
+        move || {
+            let copy = path.with_extension("replacement");
+            let bytes = fs::read(&path)?;
+            fs::write(&copy, bytes)?;
+            fs::set_permissions(&copy, fs::Permissions::from_mode(0o600))?;
+            fs::rename(copy, path)
+        },
+        || f.inspect(&f.name()),
+    )
+    .unwrap();
+    writer_fields(&result, Location::Audit, false);
+}
+#[test]
+fn writer_real_history_consumer_accepts_v1_v2_v3_and_rejects_forged_stronger_claims() {
+    let f = durable_history_fixture();
+    f.change().unwrap();
+    let (original_path, bytes) = f.files(true).pop().unwrap();
+    for (id, version) in [
+        ("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", 2),
+        ("cccccccccccccccccccccccccccccccc", 1),
+    ] {
+        let mut r: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        r["id"] = id.into();
+        r["version"] = version.into();
+        r.as_object_mut().unwrap().remove("writer_observation");
+        if version == 1 {
+            r.as_object_mut().unwrap().remove("origin");
+        }
+        let path = f.root.join(".catalog-audit").join(format!("{id}.json"));
+        fs::write(&path, serde_json::to_vec(&r).unwrap()).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    assert_eq!(durable_history(&f).unwrap().tables[0].rows.len(), 3);
+    let path = original_path;
+    let mut r: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    r["writer_observation"]["effects"] = "AllEffectsVerified".into();
+    fs::write(path, serde_json::to_vec(&r).unwrap()).unwrap();
+    assert!(durable_history(&f).is_err());
+}
+
+#[test]
+fn writer_authority_revocation_after_samples_prevents_audit_declaration() {
+    let f = Fixture::new();
+    let path = f.path();
+    let profile = f.session.as_ref().unwrap().context.identity.profile.clone();
+    let callback_profile = profile.clone();
+    let callback_path = path.clone();
+    assert!(
+        f.observed("writer_observed", move || {
+            xattr::set(&callback_path, crate::object::L400_OWNER_ATTR, b"OTHER")?;
+            crate::auth::set_object_authorities(
+                &callback_path,
+                &std::collections::HashMap::from([(
+                    callback_profile,
+                    crate::auth::L400Authority::Exclude,
+                )]),
+            )
+            .map_err(io::Error::other)
+        })
+        .is_err()
+    );
+    assert!(f.files(true).is_empty());
+    crate::auth::set_object_authorities(
+        &path,
+        &std::collections::HashMap::from([(profile, crate::auth::L400Authority::Use)]),
+    )
+    .unwrap();
+    writer_fields(&f.inspect(&f.name()).unwrap(), Location::Pending, false);
+}
+
+#[test]
+fn writer_owner_loss_after_samples_is_not_returned_as_success() {
+    let mut f = Fixture::new();
+    let service = f.service.take().unwrap();
+    assert!(
+        f.observed("writer_observed", move || {
+            drop(service);
+            Ok(())
+        })
+        .is_err()
+    );
+    assert!(f.files(true).is_empty());
+    assert!(!f.files(false).is_empty());
+    assert!(f.inspect(&f.name()).is_err());
 }

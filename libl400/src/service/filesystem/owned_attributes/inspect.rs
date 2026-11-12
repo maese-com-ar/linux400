@@ -57,6 +57,8 @@ struct ReadOperation {
     actions: Vec<ReadAction>,
     #[serde(default, deserialize_with = "contract::read_origin")]
     origin: contract::RecordedOrigin,
+    #[serde(default, deserialize_with = "writer::read")]
+    writer_observation: writer::Recorded,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,6 +134,8 @@ pub(crate) struct Entry {
     pub provenance: Provenance,
     pub recorded_identity: RecordedIdentity,
     pub disposition_blockers: Vec<DispositionBlocker>,
+    pub writer_validation: writer::WriterValidationObservation,
+    pub writer_effects: writer::EffectObservation,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RecordedIdentity {
@@ -149,6 +153,8 @@ pub(crate) enum DispositionBlocker {
     EffectsNotAttested,
     CallerDeliveryNotRecorded,
     ContinuousIntegrityNotProven,
+    WriterValidationNotRecorded,
+    WriterEffectsNotRecorded,
 }
 impl Entry {
     fn evaluate(&mut self) {
@@ -171,6 +177,12 @@ impl Entry {
         if self.provenance != Provenance::LiveOriginalPublicationObserved {
             self.disposition_blockers
                 .push(OriginalPublicationNotAttested);
+        }
+        if self.writer_validation == writer::WriterValidationObservation::NotRecorded {
+            self.disposition_blockers.push(WriterValidationNotRecorded);
+        }
+        if self.writer_effects == writer::EffectObservation::NotRecorded {
+            self.disposition_blockers.push(WriterEffectsNotRecorded);
         }
         if !matches!(self.status, Status::Observed { .. }) {
             self.disposition_blockers
@@ -237,10 +249,12 @@ impl Inspection {
                     status => format!("{status:?}"),
                 };
                 format!(
-                    "{:?}={label}/{:?}/{:?}/blockers={:?}",
+                    "{:?}={label}/{:?}/{:?}/writer={:?}/readback={:?}/blockers={:?}",
                     entry.location,
                     entry.provenance,
                     entry.recorded_identity,
+                    entry.writer_validation,
+                    entry.writer_effects,
                     entry.disposition_blockers
                 )
             })
@@ -337,8 +351,9 @@ fn parse_plan(
     let record: ReadOperation = serde_json::from_slice(bytes).map_err(|_| Status::Malformed)?;
     if !matches!(
         (&record.origin, record.version),
-        (contract::RecordedOrigin::Legacy, 1) | (contract::RecordedOrigin::V2(_), 2)
-    ) || record.id != id
+        (contract::RecordedOrigin::Legacy, 1) | (contract::RecordedOrigin::V2(_), 2 | 3)
+    ) || !record.writer_observation.valid(record.version, record.next)
+        || record.id != id
         || record.command != "CHGOBJD"
         || record.next != location.phase()
         || record.actions.len() != 1
@@ -470,6 +485,8 @@ fn read_entry(guard: &Guard, location: Location, id: &str) -> io::Result<Observe
                 provenance: Provenance::NotAttested,
                 recorded_identity: RecordedIdentity::NotRecorded,
                 disposition_blockers: Vec::new(),
+                writer_validation: writer::WriterValidationObservation::NotRecorded,
+                writer_effects: writer::EffectObservation::NotRecorded,
             },
             record: None,
             witness: None,
@@ -491,6 +508,8 @@ fn read_entry(guard: &Guard, location: Location, id: &str) -> io::Result<Observe
                 provenance: Provenance::NotAttested,
                 recorded_identity: RecordedIdentity::NotRecorded,
                 disposition_blockers: Vec::new(),
+                writer_validation: writer::WriterValidationObservation::NotRecorded,
+                writer_effects: writer::EffectObservation::NotRecorded,
             },
             record: None,
             witness: None,
@@ -509,6 +528,8 @@ fn read_entry(guard: &Guard, location: Location, id: &str) -> io::Result<Observe
                     provenance: Provenance::NotAttested,
                     recorded_identity: RecordedIdentity::NotRecorded,
                     disposition_blockers: Vec::new(),
+                    writer_validation: writer::WriterValidationObservation::NotRecorded,
+                    writer_effects: writer::EffectObservation::NotRecorded,
                 },
                 record: None,
                 witness: None,
@@ -532,6 +553,8 @@ fn read_entry(guard: &Guard, location: Location, id: &str) -> io::Result<Observe
                 provenance: Provenance::NotAttested,
                 recorded_identity: RecordedIdentity::NotRecorded,
                 disposition_blockers: Vec::new(),
+                writer_validation: writer::WriterValidationObservation::NotRecorded,
+                writer_effects: writer::EffectObservation::NotRecorded,
             },
             record: None,
             witness: Some(witness),
@@ -547,6 +570,8 @@ fn read_entry(guard: &Guard, location: Location, id: &str) -> io::Result<Observe
                     provenance: Provenance::NotAttested,
                     recorded_identity: RecordedIdentity::NotRecorded,
                     disposition_blockers: Vec::new(),
+                    writer_validation: writer::WriterValidationObservation::NotRecorded,
+                    writer_effects: writer::EffectObservation::NotRecorded,
                 },
                 record: None,
                 witness: Some(witness),
@@ -612,6 +637,8 @@ fn read_entry(guard: &Guard, location: Location, id: &str) -> io::Result<Observe
                 }
             },
             disposition_blockers: Vec::new(),
+            writer_validation: record.writer_observation.observations().0,
+            writer_effects: record.writer_observation.observations().1,
         },
         record: Some(record),
         witness: Some(witness),
@@ -663,6 +690,8 @@ pub(crate) fn inspect_retained_attributes(
             item.entry.status = Status::Unstable;
             item.entry.provenance = Provenance::NotAttested;
             item.entry.recorded_identity = RecordedIdentity::NotRecorded;
+            item.entry.writer_validation = writer::WriterValidationObservation::NotRecorded;
+            item.entry.writer_effects = writer::EffectObservation::NotRecorded;
             item.record = None;
         }
     }
@@ -672,6 +701,7 @@ pub(crate) fn inspect_retained_attributes(
         .map(|r| {
             let mut copy = r.clone();
             copy.next = 0;
+            copy.writer_observation = copy.writer_observation.normalized();
             copy
         })
         .collect::<Vec<_>>();
@@ -695,7 +725,7 @@ pub(crate) fn inspect_retained_attributes(
 }
 
 /// Labels only for the existing readonly history consumer. No Operation/actions
-/// are returned, so a display adapter cannot become a v2 replay adapter.
+/// are returned, so a display adapter cannot become a replay adapter.
 pub(in crate::service::filesystem) struct HistoryText {
     pub at: u64,
     pub id: String,
@@ -707,9 +737,10 @@ pub(in crate::service::filesystem) struct HistoryText {
 pub(in crate::service::filesystem) fn historical_text(bytes: &[u8]) -> io::Result<HistoryText> {
     let r: ReadOperation = serde_json::from_slice(bytes).map_err(invalid)?;
     let contract::RecordedOrigin::V2(origin) = &r.origin else {
-        return Err(invalid("No v2 contract"));
+        return Err(invalid("No supported origin contract"));
     };
-    if r.version != 2
+    if !matches!(r.version, 2 | 3)
+        || !r.writer_observation.valid(r.version, r.next)
         || r.command != "CHGOBJD"
         || r.next != 1
         || r.actions.len() != 1
@@ -718,7 +749,7 @@ pub(in crate::service::filesystem) fn historical_text(bytes: &[u8]) -> io::Resul
         || r.job.len() != 32
         || !r.job.bytes().all(|b| b.is_ascii_hexdigit())
     {
-        return Err(invalid("Unsupported v2 historical text record"));
+        return Err(invalid("Unsupported historical text record"));
     }
     let ReadAction::Attributes {
         path,
@@ -733,7 +764,7 @@ pub(in crate::service::filesystem) fn historical_text(bytes: &[u8]) -> io::Resul
         before,
         values,
     ) {
-        return Err(invalid("Contradictory v2 historical contract"));
+        return Err(invalid("Contradictory historical contract"));
     }
     validate_attributes(before, values, origin.effective_id())
         .map_err(|_| invalid("Invalid text plan"))?;

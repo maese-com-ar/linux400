@@ -74,7 +74,7 @@ enum Action {
         identity: Identity,
     },
 }
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Operation {
     version: u32,
@@ -2711,3 +2711,6 @@ pub(crate) use owned_attributes::{
     Attribute, CatalogIdentity, Decision, Delivery, DispositionBlocker, Inspection, Location,
     Match, Provenance, RecordedIdentity, Relation, Sample, Snapshot, Status,
 };
+
+#[cfg(test)]
+pub(crate) use owned_attributes::{EffectObservation, WriterValidationObservation};
