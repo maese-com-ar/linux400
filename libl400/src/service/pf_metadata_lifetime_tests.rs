@@ -6,7 +6,7 @@ use crate::{
 };
 
 struct Fixture {
-    outer: tempfile::TempDir,
+    _outer: tempfile::TempDir,
     service: Option<Service>,
     session: Option<Session>,
     root: PathBuf,
@@ -26,7 +26,7 @@ impl Fixture {
         )
         .unwrap();
         Self {
-            outer,
+            _outer: outer,
             root,
             service: Some(service),
             session: Some(session),
@@ -461,4 +461,45 @@ fn real_session_addpfm_preserves_duplicate_rejection() {
     assert_eq!(first.code, "CPF0000", "{first:?}");
     let again = f.session.as_mut().unwrap().execute(request());
     assert_ne!(again.code, "CPF0000", "{again:?}");
+}
+
+#[test]
+fn standalone_relative_path_keeps_original_backend_cache_key() {
+    let directory = tempfile::tempdir_in(".").unwrap();
+    let relative = PathBuf::from(".").join(directory.path().file_name().unwrap());
+    let library = crate::object::create_library(&relative, "LIB").unwrap();
+    let pf = crate::db::create_pf(&library, "ROWS", 32).unwrap();
+    assert!(!pf.path.is_absolute());
+    write_pf_schema(&pf.path, &PfSchema::minimal(64)).unwrap();
+    add_pf_member(&pf.path, "ONE").unwrap();
+    assert_eq!(crate::db::read_pf_schema(&pf.path).unwrap().record_len, 64);
+    assert_eq!(
+        crate::db::list_pf_members(&pf.path).unwrap(),
+        vec!["PF_MEMBER", "ONE"]
+    );
+    drop(pf);
+    crate::storage::close_sled_under(&relative).unwrap();
+}
+
+#[test]
+fn schema_does_not_reopen_backend_after_eviction_with_live_pf() {
+    let f = Fixture::new();
+    let pf = f.file();
+    f.evict();
+    f.scope(|| write_pf_schema(&pf.path, &PfSchema::minimal(64)))
+        .unwrap();
+    assert_eq!(crate::db::read_pf_schema(&pf.path).unwrap().record_len, 64);
+}
+
+#[test]
+fn standalone_schema_alias_does_not_open_a_second_backend() {
+    let directory = tempfile::tempdir().unwrap();
+    let library = crate::object::create_library(directory.path(), "LIB").unwrap();
+    let pf = crate::db::create_pf(&library, "ROWS", 32).unwrap();
+    let alias = library.join("ALIAS");
+    std::os::unix::fs::symlink(&pf.path, &alias).unwrap();
+    write_pf_schema(&alias, &PfSchema::minimal(64)).unwrap();
+    assert_eq!(crate::db::read_pf_schema(&pf.path).unwrap().record_len, 64);
+    drop(pf);
+    crate::storage::close_sled_under(directory.path()).unwrap();
 }

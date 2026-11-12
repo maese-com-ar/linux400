@@ -42,8 +42,14 @@ struct Operation {
     lifetime: Option<crate::storage::ResourceLease>,
 }
 impl Operation {
-    fn open(path: &Path) -> Result<Self, DbError> {
+    fn open(path: &Path, needs_backend: bool) -> Result<Self, DbError> {
         let reserved = crate::storage::reserve_resource(path)?;
+        let cache_path = if let Some(reservation) = &reserved {
+            reservation.path()
+        } else {
+            path
+        }
+        .to_path_buf();
         let path = match &reserved {
             Some(r) => r.path().to_path_buf(),
             None => fs::canonicalize(path)?,
@@ -66,8 +72,8 @@ impl Operation {
             return Err(denied("PF metadata resource kind changed"));
         }
         // Use the real cache admission; a raw standalone cache is not adopted.
-        let db = if backend == StorageBackend::Sled {
-            Some(open_sled_db(&path)?)
+        let db = if needs_backend && backend == StorageBackend::Sled {
+            Some(open_sled_db(&cache_path)?)
         } else {
             None
         };
@@ -94,6 +100,7 @@ impl Operation {
         {
             return Err(denied("PF metadata original descriptor changed"));
         }
+        crate::storage::check_existing_cache_lifetime(&self.path)?;
         require_physical_file(&self.path)?;
         require_data_authority(&self.path, crate::auth::L400Authority::Change)?;
         if read_storage_backend(&self.path)? != self.backend_attribute {
@@ -115,7 +122,7 @@ impl Operation {
 }
 
 pub(super) fn write_schema(path: &Path, schema: &PfSchema) -> Result<(), DbError> {
-    let operation = Operation::open(path)?;
+    let operation = Operation::open(path, false)?;
     #[cfg(test)]
     observe("reserved");
     let _guard = operation
@@ -156,7 +163,7 @@ pub(super) fn write_schema(path: &Path, schema: &PfSchema) -> Result<(), DbError
 pub(super) fn add_member(path: &Path, member: &str) -> Result<bool, DbError> {
     let member = member.trim().to_uppercase();
     crate::object::validate_object_name(&member)?;
-    let operation = Operation::open(path)?;
+    let operation = Operation::open(path, true)?;
     #[cfg(test)]
     observe("reserved");
     let _guard = operation

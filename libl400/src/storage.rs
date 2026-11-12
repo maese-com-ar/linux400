@@ -134,6 +134,57 @@ pub fn read_storage_backend(path: &Path) -> Result<Option<StorageBackend>, Stora
     }
 }
 
+/// Validate an existing cache owner without opening or creating a backend.
+/// Used by descriptor-only metadata IO; no authority is issued by this lookup.
+pub(crate) fn check_existing_cache_lifetime(path: &Path) -> Result<(), sled::Error> {
+    use std::os::unix::fs::MetadataExt;
+    let caller = runtime_lifetime();
+    if let Some(caller) = &caller {
+        caller.check().map_err(lifetime_error)?;
+    }
+    let canonical = fs::canonicalize(path).map_err(lifetime_error)?;
+    let cache = SLED_DB_CACHE
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .map_err(|_| lifetime_error("sled db cache poisoned"))?;
+    for (key, entry) in cache.iter() {
+        if key.as_path() != path
+            && key.as_path() != canonical.as_path()
+            && !fs::canonicalize(key).is_ok_and(|p| p == canonical)
+        {
+            continue;
+        }
+        match (&entry.lifetime, &caller) {
+            (None, None) => {}
+            (Some(original), Some(caller)) if original.same_original(caller) => {
+                original.check().map_err(lifetime_error)?;
+                let held = entry
+                    .directory
+                    .as_ref()
+                    .ok_or_else(|| lifetime_error("Bound cache directory missing"))?
+                    .metadata()
+                    .map_err(lifetime_error)?;
+                let observed = fs::symlink_metadata(&canonical).map_err(lifetime_error)?;
+                if !observed.is_dir()
+                    || observed.file_type().is_symlink()
+                    || (held.dev(), held.ino()) != (observed.dev(), observed.ino())
+                {
+                    return Err(lifetime_error("Bound storage directory changed"));
+                }
+            }
+            _ => {
+                return Err(lifetime_error(
+                    "Storage cache original lifetime mismatch; no adoption",
+                ));
+            }
+        }
+    }
+    if let Some(caller) = &caller {
+        caller.check().map_err(lifetime_error)?;
+    }
+    Ok(())
+}
+
 pub fn open_sled_db(path: &Path) -> Result<sled::Db, sled::Error> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     let lifetime = RUNTIME_LIFETIME.with(|current| current.borrow().clone());
