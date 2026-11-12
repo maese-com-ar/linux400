@@ -509,6 +509,7 @@ fn original_lease_does_not_grant_missing_pf_change_authority() {
     let f = Fixture::new();
     let pf = f.file();
     let profile = f.scope(|| crate::auth::L400Identity::from_env().profile);
+    xattr::set(&pf.path, crate::object::L400_OWNER_ATTR, b"OTHER").unwrap();
     crate::auth::set_object_authorities(
         &pf.path,
         &std::collections::HashMap::from([(profile, crate::auth::L400Authority::Use)]),
@@ -532,6 +533,12 @@ fn object_authority_revoked_after_first_descriptor_write_preserves_partial_error
     let pf = f.file();
     let path = pf.path.clone();
     let profile = f.scope(|| crate::auth::L400Identity::from_env().profile);
+    xattr::set(&pf.path, crate::object::L400_OWNER_ATTR, b"OTHER").unwrap();
+    crate::auth::set_object_authorities(
+        &pf.path,
+        &std::collections::HashMap::from([(profile.clone(), crate::auth::L400Authority::Change)]),
+    )
+    .unwrap();
     assert!(
         f.scope(|| crate::db::with_metadata_observer(
             "written",
