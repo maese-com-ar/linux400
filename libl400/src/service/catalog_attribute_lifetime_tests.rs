@@ -667,3 +667,28 @@ fn changed_pending_bytes_are_retained_even_when_inode_is_unchanged() {
     assert_eq!(f.files(false)[0].1, b"changed same-inode intent");
     assert_eq!(f.record(true)["next"], 1);
 }
+
+#[test]
+fn real_command_preserves_256_unicode_character_text_limit() {
+    let mut f = Fixture::new();
+    let id = filesystem::object_id(&f.path()).unwrap();
+    let text = "é".repeat(256);
+    let request = |text: &str| Request {
+        version: PROTOCOL_VERSION,
+        command: "CHGOBJD".into(),
+        arguments: crate::cl::tokenize(&format!(
+            "OBJ(QGPL/NOTE) OBJTYPE(*PGM) OBJID({id}) TEXT('{text}')"
+        ))
+        .unwrap(),
+        structured: true,
+    };
+    let response = f.session.as_mut().unwrap().execute(request(&text));
+    assert_eq!(response.code, "CPF0000", "{response:?}");
+    assert_eq!(f.text(), text.as_bytes());
+    let too_long = "é".repeat(257);
+    let response = f.session.as_mut().unwrap().execute(request(&too_long));
+    assert_ne!(response.code, "CPF0000");
+    assert_eq!(f.text(), text.as_bytes());
+    assert_eq!(f.files(true).len(), 1);
+    assert!(f.files(false).is_empty());
+}

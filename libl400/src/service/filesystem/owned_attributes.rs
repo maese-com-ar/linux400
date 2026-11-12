@@ -308,7 +308,7 @@ pub(crate) fn change_text_as_original(
     library: &str,
     text: &str,
 ) -> io::Result<()> {
-    if text.len() > 256 || text.contains('\0') {
+    if text.chars().count() > 256 || text.contains('\0') {
         return Err(invalid("Invalid object text"));
     }
     let guard = Guard::capture(root, path, expected_id, library)?;
