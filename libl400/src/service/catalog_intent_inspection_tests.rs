@@ -418,7 +418,7 @@ fn malformed_json_and_duplicate_root_keys_are_not_repaired() {
         let changed = if duplicate {
             String::from_utf8(bytes)
                 .unwrap()
-                .replacen("\"version\":1", "\"version\":1,\"version\":1", 1)
+                .replacen("\"version\":2", "\"version\":2,\"version\":2", 1)
                 .into_bytes()
         } else {
             b"{".to_vec()
@@ -1456,6 +1456,14 @@ fn durable_v2_is_not_deserializable_by_the_legacy_replay_reader() {
     );
 }
 
+fn durable_history_fixture() -> Fixture {
+    let f = Fixture::new();
+    // Real product bootstrap installs the compiled DSPAUD definition used by
+    // its authority gate. No test substitute for the command catalog.
+    f.scope(|| crate::bootstrap_l400_root(&f.root)).unwrap();
+    f
+}
+
 fn durable_history(f: &Fixture) -> io::Result<Response> {
     f.scope(|| {
         filesystem::audit_view::command(
@@ -1472,7 +1480,7 @@ fn durable_history(f: &Fixture) -> io::Result<Response> {
 
 #[test]
 fn durable_actual_history_consumer_reads_mixed_versions_without_claiming_delivery() {
-    let f = Fixture::new();
+    let f = durable_history_fixture();
     f.change().unwrap();
     let (path, bytes) = f.files(true).pop().unwrap();
     let mut legacy: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
@@ -1496,8 +1504,9 @@ fn durable_actual_history_consumer_reads_mixed_versions_without_claiming_deliver
 
 #[test]
 fn durable_actual_history_consumer_rejects_bad_v2_without_partial_projection() {
-    let f = Fixture::new();
+    let f = durable_history_fixture();
     f.change().unwrap();
+    assert_eq!(durable_history(&f).unwrap().tables[0].rows.len(), 1);
     let (path, bytes) = f.files(true).pop().unwrap();
     let mut record: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     record["origin"]["effects"] = "Verified".into();
@@ -1505,4 +1514,51 @@ fn durable_actual_history_consumer_rejects_bad_v2_without_partial_projection() {
     let before = f.state();
     assert!(durable_history(&f).is_err());
     assert_eq!(before, f.state());
+}
+
+#[test]
+fn durable_regression_attribute_id_cannot_disappear_into_an_equal_fallback() {
+    let f = Fixture::new();
+    let meta = fs::metadata(f.path()).unwrap();
+    let fallback = format!("FS:{}:{}", meta.dev(), meta.ino());
+    xattr::set(f.path(), crate::object::L400_ID_ATTR, fallback.as_bytes()).unwrap();
+    f.retain("intent_published");
+    xattr::remove(f.path(), crate::object::L400_ID_ATTR).unwrap();
+    assert_eq!(filesystem::object_id(&f.path()).unwrap(), fallback);
+    durable_check(
+        &f.inspect(&f.name()).unwrap(),
+        Location::Pending,
+        RecordedIdentity::RecordedMismatch,
+    );
+}
+
+#[test]
+fn durable_regression_extra_path_prefix_cannot_be_truncated_into_another_target() {
+    let f = durable_history_fixture();
+    f.change().unwrap();
+    assert_eq!(durable_history(&f).unwrap().tables[0].rows.len(), 1);
+    let (path, bytes) = f.files(true).pop().unwrap();
+    let mut r: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    r["actions"][0]["path"] = "EXTRA/QGPL/NOTE".into();
+    fs::write(path, serde_json::to_vec(&r).unwrap()).unwrap();
+    assert!(durable_history(&f).is_err());
+}
+
+#[test]
+fn durable_regression_inconsistent_id_snapshot_is_rejected_before_journal_publication() {
+    let f = Fixture::new();
+    xattr::remove(f.path(), crate::object::L400_ID_ATTR).unwrap();
+    let id = filesystem::object_id(&f.path()).unwrap();
+    let path = f.path();
+    let called = Arc::new(AtomicBool::new(false));
+    let callback_called = called.clone();
+    let result = f.observed("before_origin_capture", move || {
+        callback_called.store(true, std::sync::atomic::Ordering::SeqCst);
+        xattr::set(path, crate::object::L400_ID_ATTR, id.as_bytes())
+    });
+    assert!(called.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(result.is_err());
+    assert!(f.files(false).is_empty());
+    assert!(f.files(true).is_empty());
+    assert_eq!(f.text(), b"old");
 }

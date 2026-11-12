@@ -431,6 +431,7 @@ pub(crate) fn change_text_as_original(
         .keys()
         .map(|name| Ok((name.clone(), guard.object.get_xattr(name)?)))
         .collect::<io::Result<_>>()?;
+    observe("before_origin_capture")?;
     let origin = contract::Origin::capture(&guard)?;
     let mut operation = Operation {
         version: 2,
