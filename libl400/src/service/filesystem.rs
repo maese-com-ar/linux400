@@ -2708,6 +2708,6 @@ mod spool_restore_recovery_tests {
 
 #[cfg(test)]
 pub(crate) use owned_attributes::{
-    Attribute, CatalogIdentity, Decision, Delivery, Inspection, Location, Match, Provenance,
-    Relation, Sample, Snapshot, Status,
+    Attribute, CatalogIdentity, Decision, Delivery, DispositionBlocker, Inspection, Location,
+    Match, Provenance, RecordedIdentity, Relation, Sample, Snapshot, Status,
 };

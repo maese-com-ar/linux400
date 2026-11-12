@@ -98,8 +98,8 @@ impl Drop for Fixture {
 }
 
 use filesystem::{
-    Attribute, CatalogIdentity, Decision, Delivery, Inspection, Location, Match, Provenance,
-    Relation, Sample, Snapshot, Status,
+    Attribute, CatalogIdentity, Decision, Delivery, DispositionBlocker, Inspection, Location,
+    Match, Provenance, RecordedIdentity, Relation, Sample, Snapshot, Status,
 };
 impl Fixture {
     fn retain(&self, stage: &'static str) {
@@ -1152,4 +1152,357 @@ fn issuance_cancellation_at_last_validation_never_leaves_a_witness() {
     let result = f.inspect(&f.name()).unwrap();
     Fixture::sample(&result, Location::Pending, Sample::BeforeObserved);
     issuance(&result, Location::Pending, Provenance::NotAttested);
+}
+
+fn durable_check(result: &Inspection, location: Location, expected: RecordedIdentity) {
+    Fixture::policy(result);
+    let entry = result
+        .entries
+        .iter()
+        .find(|e| e.location == location)
+        .unwrap();
+    assert_eq!(entry.recorded_identity, expected, "{result:?}");
+    for blocker in [
+        DispositionBlocker::EffectiveDispositionDisabled,
+        DispositionBlocker::EffectsNotAttested,
+        DispositionBlocker::CallerDeliveryNotRecorded,
+        DispositionBlocker::ContinuousIntegrityNotProven,
+    ] {
+        assert!(entry.disposition_blockers.contains(&blocker), "{result:?}");
+    }
+}
+
+#[test]
+fn durable_real_v2_records_descriptor_and_logical_identity_without_permission() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    let value: serde_json::Value =
+        serde_json::from_slice(&fs::read(f.pending_path()).unwrap()).unwrap();
+    assert_eq!(value["version"], 2);
+    assert_eq!(value["origin"]["contract"], 1);
+    assert_eq!(value["origin"]["disposition"], "RetainOnly");
+    assert_eq!(value["origin"]["delivery"], "NotRecorded");
+    assert_eq!(value["origin"]["effects"], "NotAttested");
+    assert_eq!(
+        value["origin"]["target"]["effective_id"],
+        filesystem::object_id(&f.path()).unwrap()
+    );
+    assert_eq!(
+        value["origin"]["target"]["id_observed"]["state"],
+        "Attribute"
+    );
+    let result = f.inspect(&f.name()).unwrap();
+    durable_check(
+        &result,
+        Location::Pending,
+        RecordedIdentity::RecordedMatchesCurrentSample,
+    );
+    issuance(
+        &result,
+        Location::Pending,
+        Provenance::LiveOriginalPublicationObserved,
+    );
+    assert!(f.change().is_err());
+}
+
+#[test]
+fn durable_historical_v1_is_read_without_synthesizing_origin_or_provenance() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    f.change_record(|r| {
+        r["version"] = 1.into();
+        r.as_object_mut().unwrap().remove("origin");
+    });
+    let before = f.state();
+    let result = f.inspect(&f.name()).unwrap();
+    Fixture::sample(&result, Location::Pending, Sample::BeforeObserved);
+    durable_check(&result, Location::Pending, RecordedIdentity::NotRecorded);
+    issuance(&result, Location::Pending, Provenance::NotAttested);
+    assert_eq!(before, f.state());
+}
+
+#[test]
+fn durable_v1_with_origin_and_origin_null_are_never_promoted() {
+    for variant in 0..3 {
+        let f = Fixture::new();
+        f.retain("intent_published");
+        f.change_record(|r| match variant {
+            0 => r["version"] = 1.into(),
+            1 => {
+                r["version"] = 1.into();
+                r["origin"] = serde_json::Value::Null;
+            }
+            _ => r["origin"] = serde_json::Value::Null,
+        });
+        let result = f.inspect(&f.name()).unwrap();
+        let entry = &result.entries[0];
+        assert!(!matches!(entry.status, Status::Observed { .. }));
+        durable_check(&result, Location::Pending, RecordedIdentity::NotRecorded);
+        issuance(&result, Location::Pending, Provenance::NotAttested);
+    }
+}
+
+#[test]
+fn durable_missing_unknown_future_and_incomplete_contracts_are_rejected() {
+    for variant in 0..7 {
+        let f = Fixture::new();
+        f.retain("intent_published");
+        f.change_record(|r| match variant {
+            0 => {
+                r.as_object_mut().unwrap().remove("origin");
+            }
+            1 => r["version"] = 3.into(),
+            2 => r["origin"]["contract"] = 2.into(),
+            3 => {
+                r["origin"].as_object_mut().unwrap().remove("runtime");
+            }
+            4 => r["origin"]["unexpected"] = true.into(),
+            5 => {
+                r["origin"]["target"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("id_observed");
+            }
+            _ => r["origin"]["disposition"] = "Ready".into(),
+        });
+        let result = f.inspect(&f.name()).unwrap();
+        assert!(!matches!(result.entries[0].status, Status::Observed { .. }));
+        durable_check(&result, Location::Pending, RecordedIdentity::NotRecorded);
+    }
+}
+
+#[test]
+fn durable_duplicate_origin_fields_and_nested_identity_keys_are_rejected() {
+    for nested in [false, true] {
+        let f = Fixture::new();
+        f.retain("intent_published");
+        let path = f.pending_path();
+        let mut text = fs::read_to_string(&path).unwrap();
+        if nested {
+            let index = text.find("\"origin\":{").unwrap() + "\"origin\":{ ".len() - 1;
+            text.insert_str(index, "\"contract\":1,");
+        } else {
+            text.insert_str(1, "\"origin\":null,");
+        }
+        fs::write(path, text).unwrap();
+        Fixture::status(
+            &f.inspect(&f.name()).unwrap(),
+            Location::Pending,
+            Status::Malformed,
+        );
+    }
+}
+
+#[test]
+fn durable_origin_action_and_existing_id_contradictions_are_rejected() {
+    for variant in 0..4 {
+        let f = Fixture::new();
+        f.retain("intent_published");
+        f.change_record(|r| match variant {
+            0 => r["origin"]["target"]["physical"]["inode"] = 7.into(),
+            1 => r["origin"]["target"]["effective_id"] = "wrong".into(),
+            2 => r["origin"]["target"]["id_observed"] = serde_json::json!({"state":"Missing"}),
+            _ => r["origin"]["library_name"] = "OTHER".into(),
+        });
+        Fixture::status(
+            &f.inspect(&f.name()).unwrap(),
+            Location::Pending,
+            Status::UnsupportedProducer,
+        );
+    }
+}
+
+#[test]
+fn durable_missing_id_is_explicit_and_not_called_a_preexisting_attribute() {
+    let f = Fixture::new();
+    xattr::remove(f.path(), crate::object::L400_ID_ATTR).unwrap();
+    let fallback = filesystem::object_id(&f.path()).unwrap();
+    assert!(fallback.starts_with("FS:"));
+    f.retain("intent_published");
+    let value: serde_json::Value =
+        serde_json::from_slice(&fs::read(f.pending_path()).unwrap()).unwrap();
+    assert_eq!(
+        value["origin"]["target"]["id_observed"],
+        serde_json::json!({"state":"Missing"})
+    );
+    assert_eq!(value["origin"]["target"]["effective_id"], fallback);
+    assert!(value["actions"][0]["before"][crate::object::L400_ID_ATTR].is_null());
+    assert!(
+        xattr::get(f.path(), crate::object::L400_ID_ATTR)
+            .unwrap()
+            .is_none()
+    );
+    durable_check(
+        &f.inspect(&f.name()).unwrap(),
+        Location::Pending,
+        RecordedIdentity::RecordedMatchesCurrentSample,
+    );
+}
+
+#[test]
+fn durable_missing_id_observation_stays_usable_after_the_real_plan_inserts_id() {
+    let f = Fixture::new();
+    xattr::remove(f.path(), crate::object::L400_ID_ATTR).unwrap();
+    f.retain("audit_published");
+    assert!(
+        xattr::get(f.path(), crate::object::L400_ID_ATTR)
+            .unwrap()
+            .is_some()
+    );
+    let result = f.inspect(&f.name()).unwrap();
+    durable_check(
+        &result,
+        Location::Audit,
+        RecordedIdentity::RecordedMatchesCurrentSample,
+    );
+    issuance(
+        &result,
+        Location::Audit,
+        Provenance::LiveOriginalPublicationObserved,
+    );
+}
+
+#[test]
+fn durable_forged_matching_record_has_samples_but_no_issuer_capability() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    let path = f.pending_path();
+    let bytes = fs::read(&path).unwrap();
+    let copy = f.outer.path().join("copy");
+    fs::write(&copy, bytes).unwrap();
+    fs::set_permissions(&copy, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::rename(copy, path).unwrap();
+    let result = f.inspect(&f.name()).unwrap();
+    durable_check(
+        &result,
+        Location::Pending,
+        RecordedIdentity::RecordedMatchesCurrentSample,
+    );
+    issuance(&result, Location::Pending, Provenance::NotAttested);
+    assert!(
+        result.entries[0]
+            .disposition_blockers
+            .contains(&DispositionBlocker::OriginalPublicationNotAttested)
+    );
+}
+
+#[test]
+fn durable_runtime_or_library_record_mismatch_is_observed_not_adopted() {
+    for library in [false, true] {
+        let f = Fixture::new();
+        f.retain("intent_published");
+        f.change_record(|r| {
+            if library {
+                r["origin"]["library"]["physical"]["inode"] = 7.into();
+            } else {
+                r["origin"]["runtime"][0]["inode"] = 7.into();
+            }
+        });
+        let result = f.inspect(&f.name()).unwrap();
+        durable_check(
+            &result,
+            Location::Pending,
+            RecordedIdentity::RecordedMismatch,
+        );
+        assert!(
+            result.entries[0]
+                .disposition_blockers
+                .contains(&DispositionBlocker::RecordedIdentityMismatch)
+        );
+    }
+}
+
+#[test]
+fn durable_companion_origin_disagreement_cannot_be_hidden_by_matching_values() {
+    let f = Fixture::new();
+    f.retain("audit_published");
+    let (path, bytes) = f.files(true).pop().unwrap();
+    let mut record: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    record["origin"]["runtime"][0]["inode"] = 7.into();
+    fs::write(path, serde_json::to_vec(&record).unwrap()).unwrap();
+    let result = f.inspect(&f.name()).unwrap();
+    assert_eq!(result.relation, Relation::ConflictingRecordedPlans);
+    durable_check(&result, Location::Audit, RecordedIdentity::RecordedMismatch);
+}
+
+#[test]
+fn durable_library_id_revocation_after_partial_effect_is_retained_and_not_replayed() {
+    let f = Fixture::new();
+    let library = f.root.join("QGPL");
+    let result = f.observed("written", move || {
+        xattr::set(library, crate::object::L400_ID_ATTR, b"changed-library-id")
+    });
+    assert!(result.is_err());
+    assert!(!f.files(false).is_empty());
+    assert!(f.files(true).is_empty());
+    durable_check(
+        &f.inspect(&f.name()).unwrap(),
+        Location::Pending,
+        RecordedIdentity::RecordedMismatch,
+    );
+}
+
+#[test]
+fn durable_v2_is_not_deserializable_by_the_legacy_replay_reader() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    let before = f.state();
+    assert!(filesystem::recover(&f.root).is_err());
+    assert_eq!(before, f.state());
+    durable_check(
+        &f.inspect(&f.name()).unwrap(),
+        Location::Pending,
+        RecordedIdentity::RecordedMatchesCurrentSample,
+    );
+}
+
+fn durable_history(f: &Fixture) -> io::Result<Response> {
+    f.scope(|| {
+        filesystem::audit_view::command(
+            f.session.as_ref().unwrap(),
+            &Request {
+                version: PROTOCOL_VERSION,
+                command: "DSPAUD".into(),
+                arguments: crate::cl::tokenize("SCOPE(*CATALOG)").unwrap(),
+                structured: true,
+            },
+        )
+    })
+}
+
+#[test]
+fn durable_actual_history_consumer_reads_mixed_versions_without_claiming_delivery() {
+    let f = Fixture::new();
+    f.change().unwrap();
+    let (path, bytes) = f.files(true).pop().unwrap();
+    let mut legacy: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    legacy["version"] = 1.into();
+    legacy.as_object_mut().unwrap().remove("origin");
+    legacy["id"] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into();
+    let legacy_path = path
+        .parent()
+        .unwrap()
+        .join("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json");
+    fs::write(&legacy_path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+    fs::set_permissions(&legacy_path, fs::Permissions::from_mode(0o600)).unwrap();
+    let before = f.state();
+    let response = durable_history(&f).unwrap();
+    assert_eq!(response.code, "CPF0000");
+    assert_eq!(response.tables[0].rows.len(), 2);
+    assert!(response.message.contains("Recorded catalog changes"));
+    assert!(!response.message.contains("effective_id"));
+    assert_eq!(before, f.state());
+}
+
+#[test]
+fn durable_actual_history_consumer_rejects_bad_v2_without_partial_projection() {
+    let f = Fixture::new();
+    f.change().unwrap();
+    let (path, bytes) = f.files(true).pop().unwrap();
+    let mut record: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    record["origin"]["effects"] = "Verified".into();
+    fs::write(path, serde_json::to_vec(&record).unwrap()).unwrap();
+    let before = f.state();
+    assert!(durable_history(&f).is_err());
+    assert_eq!(before, f.state());
 }

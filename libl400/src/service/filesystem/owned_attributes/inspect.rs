@@ -55,6 +55,8 @@ struct ReadOperation {
     recorded_at: u64,
     next: usize,
     actions: Vec<ReadAction>,
+    #[serde(default, deserialize_with = "contract::read_origin")]
+    origin: contract::RecordedOrigin,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,6 +130,53 @@ pub(crate) struct Entry {
     pub location: Location,
     pub status: Status,
     pub provenance: Provenance,
+    pub recorded_identity: RecordedIdentity,
+    pub disposition_blockers: Vec<DispositionBlocker>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RecordedIdentity {
+    NotRecorded,
+    RecordedMatchesCurrentSample,
+    RecordedMismatch,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DispositionBlocker {
+    EffectiveDispositionDisabled,
+    DurableIdentityNotRecorded,
+    RecordedIdentityMismatch,
+    OriginalPublicationNotAttested,
+    CurrentObservationUnavailable,
+    EffectsNotAttested,
+    CallerDeliveryNotRecorded,
+    ContinuousIntegrityNotProven,
+}
+impl Entry {
+    fn evaluate(&mut self) {
+        use DispositionBlocker::*;
+        self.disposition_blockers = vec![
+            EffectiveDispositionDisabled,
+            EffectsNotAttested,
+            CallerDeliveryNotRecorded,
+            ContinuousIntegrityNotProven,
+        ];
+        match self.recorded_identity {
+            RecordedIdentity::NotRecorded => {
+                self.disposition_blockers.push(DurableIdentityNotRecorded)
+            }
+            RecordedIdentity::RecordedMismatch => {
+                self.disposition_blockers.push(RecordedIdentityMismatch)
+            }
+            RecordedIdentity::RecordedMatchesCurrentSample => {}
+        }
+        if self.provenance != Provenance::LiveOriginalPublicationObserved {
+            self.disposition_blockers
+                .push(OriginalPublicationNotAttested);
+        }
+        if !matches!(self.status, Status::Observed { .. }) {
+            self.disposition_blockers
+                .push(CurrentObservationUnavailable);
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Relation {
@@ -187,7 +236,13 @@ impl Inspection {
                     ),
                     status => format!("{status:?}"),
                 };
-                format!("{:?}={label}/{:?}", entry.location, entry.provenance)
+                format!(
+                    "{:?}={label}/{:?}/{:?}/blockers={:?}",
+                    entry.location,
+                    entry.provenance,
+                    entry.recorded_identity,
+                    entry.disposition_blockers
+                )
             })
             .collect::<Vec<_>>()
             .join(";");
@@ -280,8 +335,10 @@ fn parse_plan(
     bytes: &[u8],
 ) -> Result<ReadOperation, Status> {
     let record: ReadOperation = serde_json::from_slice(bytes).map_err(|_| Status::Malformed)?;
-    if record.version != 1
-        || record.id != id
+    if !matches!(
+        (&record.origin, record.version),
+        (contract::RecordedOrigin::Legacy, 1) | (contract::RecordedOrigin::V2(_), 2)
+    ) || record.id != id
         || record.command != "CHGOBJD"
         || record.next != location.phase()
         || record.actions.len() != 1
@@ -323,6 +380,20 @@ fn parse_plan(
     if (identity.device, identity.inode) != (actual.dev(), actual.ino()) {
         return Err(Status::IdentityMismatch);
     }
+    if let contract::RecordedOrigin::V2(origin) = &record.origin
+        && !origin.agrees_plan(path, (identity.device, identity.inode), before, values)
+    {
+        return Err(Status::UnsupportedProducer);
+    }
+    validate_attributes(before, values, &guard.expected_id)?;
+    Ok(record)
+}
+
+fn validate_attributes(
+    before: &Attributes,
+    values: &Attributes,
+    expected_id: &str,
+) -> Result<(), Status> {
     if !before.keys().eq(values.keys())
         || !(2..=3).contains(&values.len())
         || !values.contains_key(crate::object::L400_TEXT_ATTR)
@@ -354,11 +425,11 @@ fn parse_plan(
         return Err(Status::UnsupportedProducer);
     }
     if let Some(value) = values.get(ID_ATTR)
-        && (value.as_deref() != Some(guard.expected_id.as_bytes()) || before[ID_ATTR].is_some())
+        && (value.as_deref() != Some(expected_id.as_bytes()) || before[ID_ATTR].is_some())
     {
         return Err(Status::UnsupportedProducer);
     }
-    Ok(record)
+    Ok(())
 }
 
 fn read_entry(guard: &Guard, location: Location, id: &str) -> io::Result<Observed> {
@@ -391,6 +462,8 @@ fn read_entry(guard: &Guard, location: Location, id: &str) -> io::Result<Observe
                 location,
                 status,
                 provenance: Provenance::NotAttested,
+                recorded_identity: RecordedIdentity::NotRecorded,
+                disposition_blockers: Vec::new(),
             },
             record: None,
             witness: None,
@@ -410,6 +483,8 @@ fn read_entry(guard: &Guard, location: Location, id: &str) -> io::Result<Observe
                 location,
                 status: Status::UnsafeFile,
                 provenance: Provenance::NotAttested,
+                recorded_identity: RecordedIdentity::NotRecorded,
+                disposition_blockers: Vec::new(),
             },
             record: None,
             witness: None,
@@ -426,6 +501,8 @@ fn read_entry(guard: &Guard, location: Location, id: &str) -> io::Result<Observe
                     location,
                     status: Status::UnsafeFile,
                     provenance: Provenance::NotAttested,
+                    recorded_identity: RecordedIdentity::NotRecorded,
+                    disposition_blockers: Vec::new(),
                 },
                 record: None,
                 witness: None,
@@ -447,6 +524,8 @@ fn read_entry(guard: &Guard, location: Location, id: &str) -> io::Result<Observe
                 location,
                 status: Status::Unstable,
                 provenance: Provenance::NotAttested,
+                recorded_identity: RecordedIdentity::NotRecorded,
+                disposition_blockers: Vec::new(),
             },
             record: None,
             witness: Some(witness),
@@ -460,6 +539,8 @@ fn read_entry(guard: &Guard, location: Location, id: &str) -> io::Result<Observe
                     location,
                     status,
                     provenance: Provenance::NotAttested,
+                    recorded_identity: RecordedIdentity::NotRecorded,
+                    disposition_blockers: Vec::new(),
                 },
                 record: None,
                 witness: Some(witness),
@@ -514,6 +595,17 @@ fn read_entry(guard: &Guard, location: Location, id: &str) -> io::Result<Observe
                 &witness.file,
                 &bytes,
             )?,
+            recorded_identity: match &record.origin {
+                contract::RecordedOrigin::Legacy => RecordedIdentity::NotRecorded,
+                contract::RecordedOrigin::V2(origin) => {
+                    if origin.matches_current(guard)? {
+                        RecordedIdentity::RecordedMatchesCurrentSample
+                    } else {
+                        RecordedIdentity::RecordedMismatch
+                    }
+                }
+            },
+            disposition_blockers: Vec::new(),
         },
         record: Some(record),
         witness: Some(witness),
@@ -564,6 +656,7 @@ pub(crate) fn inspect_retained_attributes(
         {
             item.entry.status = Status::Unstable;
             item.entry.provenance = Provenance::NotAttested;
+            item.entry.recorded_identity = RecordedIdentity::NotRecorded;
             item.record = None;
         }
     }
@@ -587,7 +680,57 @@ pub(crate) fn inspect_retained_attributes(
             }
         }
     };
+    for item in &mut observed {
+        item.entry.evaluate();
+    }
     result.entries = observed.into_iter().map(|o| o.entry).collect();
     guard.check()?;
     Ok(result)
+}
+
+/// Labels only for the existing readonly history consumer. No Operation/actions
+/// are returned, so a display adapter cannot become a v2 replay adapter.
+pub(in crate::service::filesystem) struct HistoryText {
+    pub at: u64,
+    pub id: String,
+    pub uid: u32,
+    pub profile: String,
+    pub job: String,
+    pub path: PathBuf,
+}
+pub(in crate::service::filesystem) fn historical_text(bytes: &[u8]) -> io::Result<HistoryText> {
+    let r: ReadOperation = serde_json::from_slice(bytes).map_err(invalid)?;
+    let contract::RecordedOrigin::V2(origin) = &r.origin else {
+        return Err(invalid("No v2 contract"));
+    };
+    if r.version != 2
+        || r.command != "CHGOBJD"
+        || r.next != 1
+        || r.actions.len() != 1
+        || r.id.len() != 32
+        || !r.id.bytes().all(|b| b.is_ascii_hexdigit())
+        || r.job.len() != 32
+        || !r.job.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err(invalid("Unsupported v2 historical text record"));
+    }
+    let ReadAction::Attributes {
+        path,
+        identity,
+        before,
+        values,
+    } = &r.actions[0];
+    if !origin.agrees_plan(path, (identity.device, identity.inode), before, values) {
+        return Err(invalid("Contradictory v2 historical contract"));
+    }
+    validate_attributes(before, values, origin.effective_id())
+        .map_err(|_| invalid("Invalid text plan"))?;
+    Ok(HistoryText {
+        at: r.recorded_at,
+        id: r.id,
+        uid: r.actor_uid,
+        profile: r.profile,
+        job: r.job,
+        path: path.clone(),
+    })
 }

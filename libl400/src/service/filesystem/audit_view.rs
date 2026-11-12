@@ -1,4 +1,4 @@
-//! Read-only projection of completed namespace changes. Never replay actions or
+//! Read-only projection of recorded namespace changes. Never replay actions or
 //! expose their attribute values, physical staging paths or object contents.
 use super::{AUDIT, Action, MAX_RECOVERY_BYTES, Operation};
 use crate::service::{Request, Response, ResultTable, Session};
@@ -95,6 +95,32 @@ impl Row {
         .collect()
     }
 }
+fn project_bytes(bytes: &[u8], filename: &str) -> io::Result<Row> {
+    if let Ok(operation) = serde_json::from_slice::<Operation>(bytes) {
+        return project(operation, filename);
+    }
+    let record = super::owned_attributes::historical_text(bytes)?;
+    if filename != format!("{}.json", record.id) {
+        return Err(invalid("Historical filename/contract mismatch"));
+    }
+    crate::object::validate_object_name(&record.profile)
+        .map_err(|_| invalid("Invalid catalog-history profile"))?;
+    let target = object(&record.path)?.unwrap_or_default();
+    if target.len() > MAX_TARGETS {
+        return Err(invalid("Catalog-history target capacity exceeded"));
+    }
+    Ok(Row {
+        at: record.at,
+        id: record.id,
+        uid: record.uid,
+        profile: record.profile,
+        job: record.job,
+        command: "CHGOBJD".into(),
+        actions: 1,
+        targets: target,
+    })
+}
+
 fn project(operation: Operation, filename: &str) -> io::Result<Row> {
     if operation.version != 1
         || operation.next != operation.actions.len()
@@ -250,9 +276,7 @@ fn rows(root: &Path) -> io::Result<Vec<Row>> {
             return Err(invalid("Catalog-history scan byte capacity exceeded"));
         }
         let bytes = crate::persistence::read_bounded(f.try_clone()?, MAX_RECOVERY_BYTES)?;
-        let operation: Operation = serde_json::from_slice(&bytes)
-            .map_err(|_| invalid("Corrupt catalog-history record"))?;
-        let row = project(operation, name)?;
+        let row = project_bytes(&bytes, name)?;
         if !ids.insert(row.id.clone()) {
             return Err(invalid("Duplicate canonical catalog-history identity"));
         }
@@ -418,7 +442,7 @@ pub(in crate::service) fn command(session: &Session, request: &Request) -> io::R
         },
     ];
     let mut text = format!(
-        "Completed catalog changes\nScope: *CATALOG  User: {}  Limit: {}\n",
+        "Recorded catalog changes\nScope: *CATALOG  User: {}  Limit: {}\n",
         if query.all { "*ALL" } else { "*CURRENT" },
         query.limit
     );

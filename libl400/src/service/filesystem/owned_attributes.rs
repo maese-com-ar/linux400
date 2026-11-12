@@ -1,12 +1,14 @@
 //! One real CHGOBJD producer. No replay, authority import or namespace retirement.
+mod contract;
 mod inspect;
 mod provenance;
 use super::*;
+pub(super) use inspect::historical_text;
 pub(crate) use inspect::inspect_retained_attributes;
 #[cfg(test)]
 pub(crate) use inspect::{
-    Attribute, CatalogIdentity, Decision, Delivery, Inspection, Location, Match, Provenance,
-    Relation, Sample, Snapshot, Status,
+    Attribute, CatalogIdentity, Decision, Delivery, DispositionBlocker, Inspection, Location,
+    Match, Provenance, RecordedIdentity, Relation, Sample, Snapshot, Status,
 };
 pub(in crate::service) use provenance::PublicationRegistry;
 use std::{
@@ -68,6 +70,8 @@ struct Guard {
     root: PathBuf,
     path: PathBuf,
     library_path: PathBuf,
+    logical_library: String,
+    library_id: String,
     expected_id: String,
     object_type: Vec<u8>,
     context: crate::context::ExecutionContext,
@@ -112,7 +116,9 @@ impl Guard {
         } else if path.parent() != Some(library_path.as_path()) {
             return Err(denied("Object library origin mismatch"));
         }
+        let logical_library = library.to_owned();
         let library = open(&library_path, true)?;
+        let library_id = file_id(&library)?;
         let pending = lifetime.original_catalog_directory(false)?.try_clone()?;
         let audit = lifetime.original_catalog_directory(true)?.try_clone()?;
         let guard = Self {
@@ -124,6 +130,8 @@ impl Guard {
             root: root.into(),
             path,
             library_path,
+            logical_library,
+            library_id,
             expected_id: expected_id.into(),
             object_type,
             context,
@@ -158,7 +166,8 @@ impl Guard {
             return Err(denied("Original attribute resource gained aliases"));
         }
         same_file(&self.library, &self.library_path)?;
-        if file_id(&self.object)? != self.expected_id
+        if file_id(&self.library)? != self.library_id
+            || file_id(&self.object)? != self.expected_id
             || self.object.get_xattr("user.l400.objtype")?.as_deref()
                 != Some(self.object_type.as_slice())
             || self.library.get_xattr("user.l400.objtype")?.as_deref() != Some(b"*LIB")
@@ -422,8 +431,9 @@ pub(crate) fn change_text_as_original(
         .keys()
         .map(|name| Ok((name.clone(), guard.object.get_xattr(name)?)))
         .collect::<io::Result<_>>()?;
+    let origin = contract::Origin::capture(&guard)?;
     let mut operation = Operation {
-        version: 1,
+        version: 2,
         id: random_id()?,
         actor_uid: guard.context.identity.uid,
         profile: guard.context.identity.profile.clone(),
@@ -457,7 +467,7 @@ pub(crate) fn change_text_as_original(
     if operation.job.len() != 32 || !operation.job.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(invalid("Original session namespace required"));
     }
-    let payload = serde_json::to_vec(&operation)?;
+    let payload = contract::encode(&operation, &origin)?;
     if payload.len() > 1_000_000 {
         return Err(invalid("Catalog change exceeds journal limit"));
     }
@@ -506,7 +516,7 @@ pub(crate) fn change_text_as_original(
         }
     }
     operation.next = 1;
-    let audit = serde_json::to_vec(&operation)?;
+    let audit = contract::encode(&operation, &origin)?;
     if audit.len() > 1_000_000 {
         return Err(invalid("Catalog audit exceeds limit"));
     }

@@ -138,6 +138,28 @@ impl Lease {
         self.check()
     }
 
+    /// Descriptor observations only, never an importable ownership capability.
+    pub(super) fn recorded_catalog_identity(&self) -> io::Result<[(u64, u64); 4]> {
+        self.check_catalog_origins()?;
+        let catalog = self
+            .original
+            .catalog
+            .get()
+            .ok_or_else(|| denied("Original catalog not bound"))?;
+        let mut result = [(0, 0); 4];
+        for (slot, file) in result.iter_mut().zip([
+            &self.original.directory,
+            &self.original.lock,
+            &catalog.pending,
+            &catalog.audit,
+        ]) {
+            let m = file.metadata()?;
+            *slot = (m.dev(), m.ino());
+        }
+        self.check_catalog_origins()?;
+        Ok(result)
+    }
+
     pub(super) fn original_catalog_publications(
         &self,
     ) -> io::Result<&Mutex<super::filesystem::PublicationRegistry>> {
