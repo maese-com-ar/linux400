@@ -1,3 +1,13 @@
+## D03/D05/F05 — dispatch SQL batch real, 12/11/2026 (parcial)
+
+[Contrato y corte candidato](sql-batch-dispatch-20261112.md): Rusta3f3e51 prueba
+SBMJOB→hilo real→CLJOB1/RUNSQL→cierre→Control/WRKJOB→join/settlement,113 casos
+PASS y LGTM acotado. AdmisiónCL explícita y latch de entrada real corrigen dos
+fallos; sin resultado Child conservaInterrupted en vezdeLaunchError inventado.
+TCPfuera del loaderUnix no se habilita para fabricar aceptación de timeout.
+Dos plazos por transporte puro siguen pendientes; resultados process-free tipados,
+G05/A05 y cierre global pendientes. RetainOnly, Ended/retiro/wire cerrados.
+
 ## D03/D05/F05 — SQL close real y consumidor lifecycle, 12/11/2026 (parcial)
 
 [Contrato y evidencia](sql-lifecycle-timeouts-20261112.md): Rust800249f0 conecta

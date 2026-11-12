@@ -1,3 +1,22 @@
+## 2026-11-12 — actual threaded SQL batch and conservative settlement
+
+Rust **a3f3e51b7c3af4852171740535c633351293e4bf**: **113 distinct PASS**
+(44 private PG-fixture including2 scheduling injections;69 noSQL/abstract), lib
+check, strict lib/tests Clippy, format/diff; independent scoped LGTM, no P1/P2.
+[Real path, two preserved failures, transport causality and candidate cut](sql-batch-dispatch-20261112.md).
+SBMJOB now explicitly admits verified closed CLJOB1; real worker/Session/RUNSQL/
+close/Control/WRKJOB executes. Actual interpreter entry prevents false LaunchError;
+without Child result it remains Interrupted, not fabricated Exit/Completed/Ended.
+ACK-cut keeps observer-confirmed effect/client error/no replay. Exact worker PID
+separates driver collection from backend exit. Real no-reply cancel peer closes
+locally334µs; only Unix transport is supported, TCP backlog kernel observation is
+not PG acceptance. Two transport-only deadline causes remain unobserved/pending;
+controlled-injection labels preserved. RetainOnly/NotRecorded/NotAttested; no
+Ended/retire/wire/global cleanup. Final252.58s/all runner attempts500.58s accumulated,
+not a continuous window. New candidate lot47 commits afterknownpublished23a4b3d
+is local; older42-commit published lot is separate. Global/documentary review,
+publication permission and remote CI remain pending. Historical4bb1f7e untouched.
+
 ## 2026-11-12 — actual SQL close reaches lifecycle; two controlled timeout branches
 
 Rust **800249f073c1b62e74e3cd34050f36d6c5c9e9bd**: **88 distinct PASS**
