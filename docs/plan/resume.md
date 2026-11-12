@@ -13847,3 +13847,22 @@ permission to publish it inferred. External LF backup unchanged. New source and
 evidence are locally recoverable; no claim of new external preservation.
 See [contract/results](dtaq-handle-lifetime-20261112.md). Next gate inventories
 raw Db/Tree and catalogue/path mutation consumers before any full-close claim.
+
+## 2026-11-12 — PF metadata writers, local
+
+Rust73a1716458b48c9e035905ebf97332e8a034b9bb:216 distinct PASS
+(23 new,193 affected), production lib check/strictClippy/format/diff PASS.
+Schema/member writers retain original descriptor/lifetime and recheck PFChange;
+mutex by(dev,ino) serializes cooperating writers. ADDPFM existence decision is
+inside that gate; public helper remains idempotent. Descriptor writes do not
+claim atomic multiattr publication. Relative-key compatibility corrected; two
+failed authority fixtures preserved and corrected using synthetic OTHER owner.
+Independent LGTM exact Rust; four runners separately closed, no old PASS reused.
+
+RetainOnly; rawDb/Tree APIs, readers, generic xattr helpers and journal mutators
+remain pending. No durable metadata quarantine/replay/rollback/globalclose,
+Ended/retirement/wire/nativeBDB/CI acceptance. DTAQ and this increment local,
+no new publication or external writes; external LF backup unchanged.
+See [contract/inventory/results](pf-metadata-lifetime-20261112.md). Next gate:
+one original-owner filesystem::attributes producer with explicit partial-state
+evidence, not broad adoption of old roots or automatic repair.
