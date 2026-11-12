@@ -1,3 +1,14 @@
+## D03/D05/F05 — handles sled escapados con autoridad original, 12/11/2026 (parcial)
+
+[Contrato, migración API y evidencia](sled-handle-original-lifetime-20261112.md):
+Db/Tree/Iter reales comparten dueño backend/lease hasta destruirse; observación
+exacta de caché valida Original antes de resolución y de latch. Clones rechazan
+uso cerrado/ajeno; cierre físico observado en fixtures propios, sin inferir
+quiescencia global. Rustdfa7e132dc351ad04eef6ce10e9140b040eabaab:461 pruebas
+(19 nuevas/442 regresiones), check/Clippy/formato y LGTM acotado sin P1/P2.
+Ruptura API Rust explícita. SQL Database/Job, raw Config offline, nativo/G05/A05,
+cleanup/Ended/retiro siguen pendientes. RetainOnly, sólo commits locales.
+
 ## D02/D03/D05/F05 — Provisioner y epochs originales, 12/11/2026 (parcial)
 
 [Contrato y evidencia](provisioner-original-authority-20261112.md): administrador y

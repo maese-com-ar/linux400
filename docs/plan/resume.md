@@ -1,3 +1,21 @@
+## 2026-11-12 — escaping actual sled Db/Tree/Iter lifetime qualified locally
+
+Rustdfa7e132dc351ad04eef6ce10e9140b040eabaab passes461 distinct tests:19 new/442
+regressions, default lib check/strict Clippy/format/diff. Scoped independent LGTM,
+no P1/P2. Cache and finite Db/Tree/Iter facade share the actual Backend and original
+Lease; surviving values retain root/backend locks and reject closed/foreign use.
+Known same-Original cache observations latch changed paths before resolution;
+unauthorized observers cannot poison it. Real post-effect revocation preserves
+partial state without replay/rollback. [Contract/API migration/evidence](sled-handle-original-lifetime-20261112.md).
+Public Rust API changes (guarded return types, fallible len/is_empty/tree_names)
+require external caller migration. Final124.46s/all attempts690.15s accumulated;
+original failures and corrected unordered-inventory oracle preserved; own groups
+closed. RetainOnly/NotRecorded/NotAttested, no Ended/retire/wire/cleanup/replay.
+PostgreSQL Database/Job, offline raw Config, native/panic=abort/global quiescence
+remain separate. Published23a4b3d unchanged; source/evidence locally recoverable,
+not external backup. Historical4bb1f7e uncertain/untouched. Next gate: real SQL
+Database→Job owner/close contract, requiring separate isolated execution scope.
+
 ## 2026-11-12 — Provisioner admin/metadata original authority qualified locally
 
 Rust3d54a760d514e7056ddd6e98ab84fedeb595ddd9 passes442 distinct tests:15 new/427
