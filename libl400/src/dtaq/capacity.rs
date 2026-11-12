@@ -223,7 +223,7 @@ mod tests {
         assert!(q.rcvdtaq(0).is_err());
         assert!(q.snddtaq(b"x").is_err());
         assert!(q.maximum_entries().is_err());
-        assert_eq!(tree.len(), 3);
+        assert_eq!(tree.len().unwrap(), 3);
         assert!(!*q.health.lock().unwrap());
     }
     #[test]

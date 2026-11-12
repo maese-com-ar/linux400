@@ -184,7 +184,7 @@ mod tests {
         };
         tree.insert([0u8], b"bad").unwrap();
         assert!(queue.receive_fifo_bounded(3).is_err());
-        assert_eq!(tree.len(), 1);
+        assert_eq!(tree.len().unwrap(), 1);
         let keyed = crtdtaq_keyed(&root.path().join("QGPL"), "KEYED", 1).unwrap();
         keyed.send_keyed(&[1], b"kept").unwrap();
         assert!(keyed.receive_fifo_bounded(4).is_err());

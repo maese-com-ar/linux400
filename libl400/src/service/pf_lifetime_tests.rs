@@ -373,11 +373,18 @@ fn already_revoked_pf_cannot_create_lf_paths_or_backend_index_tree() {
     let pf = f.file();
     let directory = f.session.as_ref().unwrap().context.qtemp.clone();
     let raw = f.scope(|| crate::storage::open_sled_db(&pf.path)).unwrap();
-    let before = raw.tree_names();
+    let before = raw.tree_names().unwrap();
     f.service.take();
     assert!(crate::db::create_lf(&directory, "NOIDX", &pf).is_err());
     assert!(!directory.join("NOIDX").exists());
-    assert_eq!(raw.tree_names(), before);
+    assert!(raw.tree_names().is_err());
+    let path = pf.path.clone();
+    drop(raw);
+    drop(pf);
+    f.session.take();
+    f.evict();
+    assert!(lock_catalog_root(&f.root).is_ok());
+    assert_eq!(sled::open(path).unwrap().tree_names(), before);
 }
 
 #[test]
@@ -403,8 +410,8 @@ fn borrowing_bound_pf_does_not_authorize_lf_creation_in_foreign_root() {
     let pf = f.file();
     let foreign_library = &foreign.session.as_ref().unwrap().context.qtemp;
     let raw = f.scope(|| crate::storage::open_sled_db(&pf.path)).unwrap();
-    let before = raw.tree_names();
+    let before = raw.tree_names().unwrap();
     assert!(crate::db::create_lf(foreign_library, "NOIDX", &pf).is_err());
     assert!(!foreign_library.join("NOIDX").exists());
-    assert_eq!(raw.tree_names(), before);
+    assert_eq!(raw.tree_names().unwrap(), before);
 }

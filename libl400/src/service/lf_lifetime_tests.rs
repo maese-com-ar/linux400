@@ -137,6 +137,19 @@ fn original_closure_refuses_all_lf_operations_and_preserves_real_index() {
     assert!(lf.setll(b"keep").is_err());
     assert!(lf.read_all_idx().is_err());
     assert!(lf.delete_idx(b"keep").is_err());
+    assert!(tree.get(b"keep").is_err());
+    // The former raw oracle is now guarded too. Inspect only this fresh fixture
+    // offline, after every original resource/lease and cache owner is gone.
+    let path = pf.path.clone();
+    drop(tree);
+    drop(raw);
+    drop(lf);
+    drop(pf);
+    f.session.take();
+    f.evict();
+    assert!(lock_catalog_root(&f.root).is_ok());
+    let offline = sled::open(path).unwrap();
+    let tree = offline.open_tree("LF_IDX_IDX").unwrap();
     assert_eq!(
         tree.get(b"keep").unwrap().as_deref(),
         Some(&b"original"[..])
@@ -152,14 +165,22 @@ fn lf_open_in_already_revoked_scope_does_not_create_another_index() {
     let path = f.library().join("IDX");
     let lease = f.lease();
     let raw = f.scope(|| crate::storage::open_sled_db(&pf.path)).unwrap();
-    let before = raw.tree_names();
+    let before = raw.tree_names().unwrap();
     with_runtime_lifetime(&lease, || {
         f.service.take();
         assert!(LogicalFile::open(&path).is_err());
     })
     .unwrap();
-    assert_eq!(raw.tree_names(), before);
+    assert!(raw.tree_names().is_err());
+    let pf_path = pf.path.clone();
+    drop(raw);
     drop(lf);
+    drop(pf);
+    drop(lease);
+    f.session.take();
+    f.evict();
+    assert!(lock_catalog_root(&f.root).is_ok());
+    assert_eq!(sled::open(pf_path).unwrap().tree_names(), before);
 }
 
 #[test]
@@ -284,7 +305,7 @@ fn foreign_persisted_source_is_rejected_before_opening_its_backend() {
     let raw = foreign
         .scope(|| crate::storage::open_sled_db(&other.path))
         .unwrap();
-    let before = raw.tree_names();
+    let before = raw.tree_names().unwrap();
     let path = f.library().join("IDX");
     crate::storage::write_string_attr(
         &path,
@@ -293,7 +314,7 @@ fn foreign_persisted_source_is_rejected_before_opening_its_backend() {
     )
     .unwrap();
     assert!(f.scope(|| LogicalFile::open(&path)).is_err());
-    assert_eq!(raw.tree_names(), before);
+    assert_eq!(raw.tree_names().unwrap(), before);
     drop(lf);
     drop(pf);
     f.evict();
@@ -346,11 +367,11 @@ fn authorized_alias_opens_original_index_instead_of_creating_alias_named_tree() 
     let alias = f.library().join("ALIAS");
     std::os::unix::fs::symlink(f.library().join("IDX"), &alias).unwrap();
     let raw = f.scope(|| crate::storage::open_sled_db(&pf.path)).unwrap();
-    let before = raw.tree_names();
+    let before = raw.tree_names().unwrap();
     let opened = f.scope(|| LogicalFile::open(&alias)).unwrap();
     assert_eq!(opened.name, "IDX");
     assert_eq!(opened.setll(b"keep").unwrap(), b"key");
-    assert_eq!(raw.tree_names(), before);
+    assert_eq!(raw.tree_names().unwrap(), before);
 }
 
 #[test]
@@ -530,7 +551,7 @@ fn contradictory_pf_backend_is_refused_before_lf_directory_or_tree_creation() {
     let pf = f.pf();
     let path = f.library().join("NOIDX");
     let raw = f.scope(|| crate::storage::open_sled_db(&pf.path)).unwrap();
-    let before = raw.tree_names();
+    let before = raw.tree_names().unwrap();
     crate::storage::write_storage_backend(&pf.path, crate::storage::StorageBackend::BerkeleyDb)
         .unwrap();
     assert!(
@@ -538,5 +559,5 @@ fn contradictory_pf_backend_is_refused_before_lf_directory_or_tree_creation() {
             .is_err()
     );
     assert!(!path.exists());
-    assert_eq!(raw.tree_names(), before);
+    assert_eq!(raw.tree_names().unwrap(), before);
 }

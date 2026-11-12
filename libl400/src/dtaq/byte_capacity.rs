@@ -181,7 +181,7 @@ mod tests {
         assert!(q.read_all().is_err());
         assert!(q.rcvdtaq(0).is_err());
         assert!(q.snddtaq(b"x").is_err());
-        assert_eq!(tree.len(), 2);
+        assert_eq!(tree.len().unwrap(), 2);
         assert!(!*q.health.lock().unwrap());
     }
     #[test]

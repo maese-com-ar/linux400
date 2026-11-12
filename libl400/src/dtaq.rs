@@ -11,11 +11,11 @@ use crate::storage::{
     default_storage_backend, open_sled_db, read_storage_backend, write_storage_backend,
     write_u32_attr,
 };
+use crate::storage::{SledDb as Db, SledTree as Tree};
 use crate::zfs::{ZfsError, get_objtype, validate_objtype};
 pub use fifo::FifoEntry;
 pub(crate) use keyed::{HealthClose, quiesce_health_for_backup, quiesce_health_under};
 pub use keyed::{KeyOrder, KeyedEntry};
-use sled::{Db, Tree};
 use std::path::Path;
 use thiserror::Error;
 

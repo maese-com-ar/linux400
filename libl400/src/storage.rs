@@ -1,13 +1,15 @@
 mod owned;
+mod sled_handles;
 pub(crate) use owned::{ResourceLease, reserve_resource};
 use sha2::Digest;
+pub use sled_handles::{SledDb, SledIter, SledTree};
 use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::io::Read;
 use std::path::Path;
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use thiserror::Error;
 
 pub const L400_STORAGE_BACKEND_ATTR: &str = "user.l400.storage_backend";
@@ -36,14 +38,9 @@ pub const L400_JOBQ_STATUS_ATTR: &str = "user.l400.jobq.status";
 pub const L400_JOBQ_SUBSYSTEM_ATTR: &str = "user.l400.jobq.subsystem";
 pub const L400_JOBQ_MAX_ACTIVE_ATTR: &str = "user.l400.jobq.max_active";
 pub const L400_JOBQ_PRIORITY_ATTR: &str = "user.l400.jobq.priority";
-// The cache is a real owner independent of Session. Its original lease is last,
-// so backend state is dropped first. Raw Db/Tree values still escape this cache;
-// their use and complete backend closure are deliberately not accredited here.
-struct CachedDb {
-    db: sled::Db,
-    directory: Option<fs::File>,
-    lifetime: Option<crate::service::lifetime::Lease>,
-}
+// Cache, Db, Tree and Iter share the same actual backend owner. Explicit eviction
+// does not certify closure while any derived value survives.
+type CachedDb = Arc<sled_handles::Backend>;
 static SLED_DB_CACHE: OnceLock<Mutex<HashMap<PathBuf, CachedDb>>> = OnceLock::new();
 thread_local! {
     static RUNTIME_LIFETIME: std::cell::RefCell<Option<crate::service::lifetime::Lease>> = const { std::cell::RefCell::new(None) };
@@ -157,7 +154,7 @@ pub(crate) fn check_existing_cache_lifetime(path: &Path) -> Result<(), sled::Err
         match (&entry.lifetime, &caller) {
             (None, None) => {}
             (Some(original), Some(caller)) if original.same_original(caller) => {
-                original.check().map_err(lifetime_error)?;
+                entry.check()?;
                 let held = entry
                     .directory
                     .as_ref()
@@ -185,7 +182,10 @@ pub(crate) fn check_existing_cache_lifetime(path: &Path) -> Result<(), sled::Err
     Ok(())
 }
 
-pub fn open_sled_db(path: &Path) -> Result<sled::Db, sled::Error> {
+/// Opens the finite original-scoped facade, not a raw sled handle.
+/// API migration: callers use SledDb/SledTree; len/is_empty/tree_names are fallible.
+/// Direct third-party sled::open and offline backup staging remain separate.
+pub fn open_sled_db(path: &Path) -> Result<SledDb, sled::Error> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     let lifetime = RUNTIME_LIFETIME.with(|current| current.borrow().clone());
     let mut key = match &lifetime {
@@ -213,7 +213,7 @@ pub fn open_sled_db(path: &Path) -> Result<sled::Db, sled::Error> {
     if let Some(entry) = cache.get(&key) {
         match (&entry.lifetime, &lifetime) {
             (Some(original), Some(caller)) if original.same_original(caller) => {
-                original.check().map_err(lifetime_error)?;
+                entry.check()?;
                 let observed = fs::symlink_metadata(&key).map_err(lifetime_error)?;
                 let held = entry
                     .directory
@@ -235,7 +235,10 @@ pub fn open_sled_db(path: &Path) -> Result<sled::Db, sled::Error> {
                 ));
             }
         }
-        return Ok(entry.db.clone());
+        entry.check()?;
+        return Ok(SledDb {
+            owner: entry.clone(),
+        });
     }
 
     let db = sled::open(&key)?;
@@ -250,15 +253,15 @@ pub fn open_sled_db(path: &Path) -> Result<sled::Db, sled::Error> {
     } else {
         None
     };
-    cache.insert(
-        key,
-        CachedDb {
-            db: db.clone(),
-            directory,
-            lifetime,
-        },
-    );
-    Ok(db)
+    let owner = Arc::new(sled_handles::Backend::new(
+        db,
+        directory,
+        key.clone(),
+        lifetime,
+    ));
+    owner.check()?;
+    cache.insert(key, owner.clone());
+    Ok(SledDb { owner })
 }
 
 pub fn write_string_attr(path: &Path, attr: &str, value: &str) -> Result<(), StorageError> {

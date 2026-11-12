@@ -36,7 +36,7 @@ impl Fixture {
     fn path(&self) -> PathBuf {
         self.session.as_ref().unwrap().context.qtemp.join("STORE")
     }
-    fn open(&self) -> sled::Db {
+    fn open(&self) -> crate::storage::SledDb {
         with_runtime_lifetime(&self.lease(), || open_sled_db(&self.path()))
             .unwrap()
             .unwrap()
@@ -77,7 +77,12 @@ fn actual_session_command_binds_real_pf_cache_to_original_owner() {
     let db = with_runtime_lifetime(&f.lease(), || open_sled_db(&path))
         .unwrap()
         .unwrap();
-    assert!(db.tree_names().iter().any(|n| n.as_ref() == b"PF_MEMBER"));
+    assert!(
+        db.tree_names()
+            .unwrap()
+            .iter()
+            .any(|n| n.as_ref() == b"PF_MEMBER")
+    );
 }
 
 #[test]
@@ -238,9 +243,13 @@ fn changed_storage_directory_is_rejected_against_original_descriptor() {
             .unwrap()
             .is_err()
     );
-    assert_eq!(db.get(b"old").unwrap().as_deref(), Some(&b"kept"[..]));
+    assert!(db.get(b"old").is_err());
     fs::remove_dir(f.path()).unwrap();
     fs::rename(retained, f.path()).unwrap();
+    assert!(db.get(b"old").is_err(), "identity revocation is sticky");
+    drop(db);
+    crate::storage::close_sled_under(&f.root).unwrap();
+    assert_eq!(f.open().get(b"old").unwrap().as_deref(), Some(&b"kept"[..]));
 }
 
 #[test]
@@ -306,7 +315,7 @@ fn concurrent_openers_reuse_one_live_original_backend() {
     for handle in handles {
         handle.join().unwrap();
     }
-    assert_eq!(f.open().len(), 2);
+    assert_eq!(f.open().len().unwrap(), 2);
 }
 
 #[test]

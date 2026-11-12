@@ -8,12 +8,12 @@ use crate::storage::{
     StorageBackend, StorageError, default_storage_backend, open_sled_db, read_storage_backend,
     read_string_attr, read_u32_attr, write_storage_backend, write_string_attr, write_u32_attr,
 };
+use crate::storage::{SledDb as Db, SledTree as Tree};
 use crate::zfs::{ZfsError, get_objtype, validate_objtype};
 #[cfg(test)]
 pub(crate) use logical_lifetime::with_index_delete_observer;
 #[cfg(test)]
 pub(crate) use metadata::with_metadata_observer;
-use sled::{Db, Tree};
 use std::path::Path;
 use thiserror::Error;
 

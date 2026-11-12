@@ -283,3 +283,37 @@ fn ordinary_unwind_destroys_retained_handles_without_new_authority() {
     );
     assert!(lock_catalog_root(&f.root).is_ok());
 }
+
+#[test]
+fn revocation_inside_real_insert_reports_partial_effect_without_rollback() {
+    // sled converts Into<IVec> after the facade's entry check. This real callback
+    // deterministically closes the owner at that boundary, without fake IO/types.
+    struct ClosingValue(Service);
+    impl From<ClosingValue> for sled::IVec {
+        fn from(value: ClosingValue) -> Self {
+            drop(value.0);
+            Self::from(&b"actual partial value"[..])
+        }
+    }
+    let mut f = Fixture::new();
+    let path = f.path();
+    let db = f.open();
+    let owner = f.service.take().unwrap();
+    let error = db.insert(b"partial", ClosingValue(owner)).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("operation completed; final validation failed")
+    );
+    assert!(db.get(b"partial").is_err());
+    drop(db);
+    f.session.take();
+    crate::storage::close_sled_under(&f.root).unwrap();
+    assert!(lock_catalog_root(&f.root).is_ok());
+    // Offline inspection of this fresh fixture, not a new runtime/adoption.
+    let offline = sled::open(path).unwrap();
+    assert_eq!(
+        offline.get(b"partial").unwrap().as_deref(),
+        Some(&b"actual partial value"[..])
+    );
+}

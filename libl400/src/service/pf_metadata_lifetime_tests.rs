@@ -89,7 +89,7 @@ fn revoked_scope_refuses_both_writers_without_changing_metadata_or_trees() {
     let pf = f.file();
     let lease = f.lease();
     let raw = f.scope(|| crate::storage::open_sled_db(&pf.path)).unwrap();
-    let trees = raw.tree_names();
+    let trees = raw.tree_names().unwrap();
     with_runtime_lifetime(&lease, || {
         f.service.take();
         assert!(write_pf_schema(&pf.path, &PfSchema::minimal(64)).is_err());
@@ -97,7 +97,15 @@ fn revoked_scope_refuses_both_writers_without_changing_metadata_or_trees() {
     })
     .unwrap();
     assert_eq!(crate::db::read_pf_schema(&pf.path).unwrap().record_len, 32);
-    assert_eq!(raw.tree_names(), trees);
+    assert!(raw.tree_names().is_err());
+    let path = pf.path.clone();
+    drop(raw);
+    drop(pf);
+    drop(lease);
+    f.session.take();
+    crate::storage::close_sled_under(&f.root).unwrap();
+    assert!(lock_catalog_root(&f.root).is_ok());
+    assert_eq!(sled::open(path).unwrap().tree_names(), trees);
 }
 
 #[test]
@@ -179,8 +187,17 @@ fn owner_closed_after_mutex_admission_refuses_first_effect() {
         crate::db::list_pf_members(&pf.path).unwrap(),
         vec!["PF_MEMBER"]
     );
+    assert!(raw.tree_names().is_err());
+    let path = pf.path.clone();
+    drop(raw);
+    drop(pf);
+    f.session.take();
+    crate::storage::close_sled_under(&f.root).unwrap();
+    assert!(lock_catalog_root(&f.root).is_ok());
+    let offline = sled::open(path).unwrap();
     assert!(
-        !raw.tree_names()
+        !offline
+            .tree_names()
             .iter()
             .any(|n| n.as_ref() == b"PF_MEMBER_NOPE")
     );
