@@ -9,6 +9,7 @@ pub struct FifoEntry {
 
 impl DataQueue {
     fn fifo_authority(&self) -> Result<(), DtaqError> {
+        self.check_lifetime()?;
         if self.key_length.is_some() {
             return Err(DtaqError::InvalidType(
                 "FIFO operation requires a FIFO queue".into(),
@@ -57,6 +58,16 @@ impl DataQueue {
             *guard = true;
         }
         effect
+    }
+
+    #[cfg(test)]
+    pub(crate) fn receive_with_lost_ack(&self) -> Result<FifoEntry, DtaqError> {
+        self.pop_fifo(64512, true, |db, _| {
+            db.flush()?;
+            Err(DtaqError::InvalidType(
+                "synthetic lost acknowledgement after actual flush".into(),
+            ))
+        })
     }
 
     /// Nonblocking; reject an oversized head without skipping or consuming it.

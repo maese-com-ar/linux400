@@ -31,7 +31,7 @@ pub(super) fn read(path: &Path) -> Result<Option<usize>, DtaqError> {
 }
 impl DataQueue {
     pub fn maximum_entry_length(&self) -> Result<Option<usize>, DtaqError> {
-        self.check_entry_definition()?;
+        let _guard = self.queue_guard()?;
         Ok(self.entry_maximum)
     }
     pub(super) fn check_entry_definition(&self) -> Result<(), DtaqError> {

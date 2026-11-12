@@ -72,6 +72,10 @@ impl Reservation {
 }
 
 impl ResourceLease {
+    pub(crate) fn backend(&self) -> StorageBackend {
+        self.backend
+    }
+
     pub(crate) fn path(&self) -> &Path {
         &self.path
     }

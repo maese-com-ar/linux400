@@ -58,19 +58,57 @@ pub struct KeyedEntry {
     pub data: Vec<u8>,
 }
 type Health = Arc<Mutex<bool>>;
+struct RegisteredHealth {
+    health: Health,
+    // Retained until backend flush/eviction commits, including failed constructors.
+    lifetime: Option<crate::service::lifetime::Lease>,
+}
 #[derive(Default)]
-struct Registry(Mutex<HashMap<std::path::PathBuf, Health>>);
+struct Registry(Mutex<HashMap<std::path::PathBuf, RegisteredHealth>>);
 impl Registry {
     fn health(&self, path: &Path) -> Result<Health, DtaqError> {
         let mut entries = self
             .0
             .lock()
             .map_err(|_| invalid("Queue health registry unavailable; process recovery required"))?;
-        Ok(entries
-            .entry(path.into())
-            .or_insert_with(|| Arc::new(Mutex::new(false)))
-            .clone())
+        let caller = crate::storage::runtime_lifetime();
+        let mut key = match &caller {
+            Some(lease) => lease.storage_path(path).map_err(StorageError::from)?,
+            None => path.to_path_buf(),
+        };
+        if caller.is_none()
+            && let Ok(canonical) = std::fs::canonicalize(path)
+            && entries
+                .get(&canonical)
+                .is_some_and(|entry| entry.lifetime.is_some())
+        {
+            key = canonical;
+        }
+        if let Some(entry) = entries.get(&key) {
+            match (&entry.lifetime, &caller) {
+                (Some(original), Some(caller)) if original.same_original(caller) => {
+                    original.check().map_err(StorageError::from)?;
+                }
+                (None, None) => {}
+                _ => {
+                    return Err(invalid(
+                        "DTAQ health original lifetime mismatch; no adoption",
+                    ));
+                }
+            }
+            return Ok(entry.health.clone());
+        }
+        let health = Arc::new(Mutex::new(false));
+        entries.insert(
+            key,
+            RegisteredHealth {
+                health: health.clone(),
+                lifetime: caller,
+            },
+        );
+        Ok(health)
     }
+
     fn quiesce(&self, root: &Path) -> Result<HealthClose<'_>, DtaqError> {
         self.quiesce_mode(root, false)
     }
@@ -80,7 +118,7 @@ impl Registry {
             .lock()
             .map_err(|_| invalid("Queue health registry unavailable; process recovery required"))?;
         if entries.iter().any(|(path, health)| {
-            health_path_matches(path, root, canonical) && Arc::strong_count(health) > 1
+            health_path_matches(path, root, canonical) && Arc::strong_count(&health.health) > 1
         }) {
             return Err(invalid(
                 "Active data queue handles; stop users before cache close",
@@ -115,7 +153,7 @@ pub(super) fn health(path: &Path) -> Result<Health, DtaqError> {
 /// Keep registration excluded through backend flush/eviction. On any error,
 /// dropping this gate preserves all health decisions, including poison.
 pub(crate) struct HealthClose<'a> {
-    entries: MutexGuard<'a, HashMap<std::path::PathBuf, Health>>,
+    entries: MutexGuard<'a, HashMap<std::path::PathBuf, RegisteredHealth>>,
     root: std::path::PathBuf,
     canonical: bool,
 }
@@ -127,6 +165,7 @@ impl HealthClose<'_> {
             .filter(|(path, _)| health_path_matches(path, &self.root, self.canonical))
         {
             let poisoned = health
+                .health
                 .lock()
                 .map_err(|_| invalid("Queue health unavailable; explicit recovery required"))?;
             if *poisoned {
@@ -164,6 +203,7 @@ impl DataQueue {
         self.key_length
     }
     fn keyed_tree(&self, key: &[u8]) -> Result<(&Db, &Tree), DtaqError> {
+        self.check_lifetime()?;
         if self.key_length != Some(key.len()) {
             return Err(invalid(
                 "Exact configured key length required; no padding or truncation",
@@ -178,10 +218,12 @@ impl DataQueue {
         }
     }
     pub(super) fn queue_guard(&self) -> Result<std::sync::MutexGuard<'_, bool>, DtaqError> {
+        self.check_lifetime()?;
         let guard = self
             .health
             .lock()
             .map_err(|_| invalid("Queue poisoned; explicit recovery required"))?;
+        self.check_lifetime()?;
         if *guard {
             return Err(invalid(
                 "Queue persistence uncertain; no automatic retry/reopen",
@@ -261,7 +303,10 @@ impl DataQueue {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(wait as u64);
         loop {
             match self.receive_keyed_bounded(key, order, 64512, peek) {
-                Err(DtaqError::Empty) if wait != 0 => {}
+                Err(DtaqError::Empty) if wait != 0 => {
+                    #[cfg(test)]
+                    observe_empty();
+                }
                 other => return other,
             }
             if std::time::Instant::now() >= deadline {

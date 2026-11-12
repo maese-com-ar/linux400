@@ -67,6 +67,10 @@ pub(crate) fn with_runtime_lifetime<T>(
     Ok(operation())
 }
 
+pub(crate) fn runtime_lifetime() -> Option<crate::service::lifetime::Lease> {
+    RUNTIME_LIFETIME.with(|scope| scope.borrow().clone())
+}
+
 fn lifetime_error(error: impl ToString) -> sled::Error {
     sled::Error::Unsupported(error.to_string())
 }

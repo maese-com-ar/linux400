@@ -2620,3 +2620,6 @@ mod pf_lifetime_tests;
 
 #[cfg(test)]
 mod lf_lifetime_tests;
+
+#[cfg(test)]
+mod dtaq_lifetime_tests;

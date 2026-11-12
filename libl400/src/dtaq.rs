@@ -71,7 +71,10 @@ pub struct DataQueue {
     entry_maximum: Option<usize>,
     entry_capacity: Option<usize>,
     byte_capacity: Option<usize>,
+    backend_attribute: Option<StorageBackend>,
     health: std::sync::Arc<std::sync::Mutex<bool>>,
+    // Backend and health are destroyed before this original capability.
+    lifetime: Option<crate::storage::ResourceLease>,
 }
 
 fn require_queue_authority(
@@ -169,6 +172,58 @@ pub fn crtdtaq_with_byte_capacity(
     )
 }
 
+#[cfg(test)]
+thread_local! {
+    static AFTER_EMPTY: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
+    static AFTER_REGISTRATION: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn with_registration_observer<T>(
+    observer: impl FnOnce() + 'static,
+    run: impl FnOnce() -> T,
+) -> T {
+    struct Restore(Option<Box<dyn FnOnce()>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            AFTER_REGISTRATION.with(|v| *v.borrow_mut() = self.0.take());
+        }
+    }
+    let _restore = Restore(AFTER_REGISTRATION.with(|v| v.replace(Some(Box::new(observer)))));
+    run()
+}
+
+#[cfg(test)]
+pub(crate) fn with_empty_observer<T>(
+    observer: impl FnOnce() + 'static,
+    run: impl FnOnce() -> T,
+) -> T {
+    struct Restore(Option<Box<dyn FnOnce()>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            AFTER_EMPTY.with(|v| *v.borrow_mut() = self.0.take());
+        }
+    }
+    let _restore = Restore(AFTER_EMPTY.with(|v| v.replace(Some(Box::new(observer)))));
+    run()
+}
+
+#[cfg(test)]
+fn observe_empty() {
+    let observer = AFTER_EMPTY.with(|v| v.borrow_mut().take());
+    if let Some(observer) = observer {
+        observer();
+    }
+}
+
+#[cfg(test)]
+fn observe_registration() {
+    let observer = AFTER_REGISTRATION.with(|v| v.borrow_mut().take());
+    if let Some(observer) = observer {
+        observer();
+    }
+}
+
 fn create_queue(
     lib_path: &Path,
     name: &str,
@@ -194,6 +249,10 @@ fn create_queue(
     }
 
     let target = lib_path.join(name);
+    let reservation = crate::storage::reserve_resource(&target).map_err(StorageError::from)?;
+    let target = reservation
+        .as_ref()
+        .map_or(target.clone(), |r| r.path().to_path_buf());
     if std::fs::symlink_metadata(&target).is_ok() {
         return Err(DtaqError::AlreadyExists);
     }
@@ -213,10 +272,20 @@ fn create_queue(
     // Registration precedes cache acquisition, so close sees constructing as
     // well as fully open handles. No registry lock is held while opening sled.
     let health = keyed::health(&target)?;
+    #[cfg(test)]
+    observe_registration();
     let storage = match backend {
         StorageBackend::Sled => open_sled_dtaq(&target)?,
         StorageBackend::BerkeleyDb => open_bdb_dtaq(&target, true)?,
     };
+
+    let lifetime = reservation
+        .map(|r| r.bind(backend))
+        .transpose()
+        .map_err(StorageError::from)?;
+    if let Some(bound) = &lifetime {
+        bound.check(&target).map_err(StorageError::from)?;
+    }
 
     if let Some(length) = key_length {
         write_u32_attr(&target, keyed::KEY_LENGTH, length as u32)?;
@@ -242,7 +311,12 @@ fn create_queue(
         },
     )?;
 
+    if let Some(bound) = &lifetime {
+        bound.check(&target).map_err(StorageError::from)?;
+    }
     Ok(DataQueue {
+        backend_attribute: Some(backend),
+        lifetime,
         health,
         key_length,
         entry_maximum,
@@ -256,7 +330,33 @@ fn create_queue(
 }
 
 impl DataQueue {
+    fn check_lifetime(&self) -> Result<(), DtaqError> {
+        if let Some(bound) = &self.lifetime {
+            bound.check(&self.path).map_err(StorageError::from)?;
+            if bound.backend() != self.backend
+                || read_storage_backend(&self.path)? != self.backend_attribute
+                || get_objtype(&self.path)? != "*DTAQ"
+            {
+                return Err(DtaqError::InvalidType(
+                    "DTAQ original backend/type changed".into(),
+                ));
+            }
+        } else {
+            crate::storage::ResourceLease::require_standalone_scope()
+                .map_err(StorageError::from)?;
+        }
+        Ok(())
+    }
+
     pub fn open(path: &Path) -> Result<Self, DtaqError> {
+        let reservation = crate::storage::reserve_resource(path).map_err(StorageError::from)?;
+        let canonical;
+        let path = if let Some(bound) = &reservation {
+            canonical = bound.path().to_path_buf();
+            canonical.as_path()
+        } else {
+            path
+        };
         if get_objtype(path)? != "*DTAQ" {
             return Err(DtaqError::InvalidType("expected *DTAQ".into()));
         }
@@ -273,7 +373,8 @@ impl DataQueue {
                 "Unsupported DTAQ storage layout; no reinterpretation".into(),
             ));
         }
-        let backend = read_storage_backend(path)?.unwrap_or(default_storage_backend());
+        let backend_attribute = read_storage_backend(path)?;
+        let backend = backend_attribute.unwrap_or(default_storage_backend());
         if (key_length.is_some() || entry_maximum.is_some() || entry_capacity.is_some())
             && backend != StorageBackend::Sled
         {
@@ -281,13 +382,24 @@ impl DataQueue {
                 "Keyed or configured DTAQ limits require sled; no backend fallback".into(),
             ));
         }
+        let lifetime = reservation
+            .map(|r| r.bind(backend))
+            .transpose()
+            .map_err(StorageError::from)?;
         let health = keyed::health(path)?;
+        #[cfg(test)]
+        observe_registration();
         let storage = match backend {
             StorageBackend::Sled => open_sled_dtaq(path)?,
             StorageBackend::BerkeleyDb => open_bdb_dtaq(path, false)?,
         };
 
+        if let Some(bound) = &lifetime {
+            bound.check(path).map_err(StorageError::from)?;
+        }
         Ok(DataQueue {
+            backend_attribute,
+            lifetime,
             key_length,
             entry_maximum,
             entry_capacity,
@@ -309,6 +421,7 @@ impl DataQueue {
     }
 
     pub fn rcvdtaq(&self, wait_time: i32) -> Result<Vec<u8>, DtaqError> {
+        self.check_lifetime()?;
         if self.key_length.is_some() {
             return Err(DtaqError::InvalidType(
                 "Keyed DTAQ requires an exact key".into(),
@@ -326,7 +439,10 @@ impl DataQueue {
         loop {
             match self.try_pop_min() {
                 Ok(value) => return Ok(value),
-                Err(DtaqError::Empty) => {}
+                Err(DtaqError::Empty) => {
+                    #[cfg(test)]
+                    observe_empty();
+                }
                 Err(other) => return Err(other),
             }
             if std::time::Instant::now() >= end_time {
