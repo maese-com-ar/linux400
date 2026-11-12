@@ -190,8 +190,10 @@ pub(super) struct Job {
 /// Observation at the actual Resource boundary, not an Ended capability.
 /// Session/QTEMP teardown and SQL settlement remain explicitly uncertified.
 /// Stored diagnostically only; the worker's conservative settlement is unchanged.
-#[derive(Debug)]
 pub(super) struct ResourceCleanup {
+    session: String,
+    uid: u32,
+    lifetime: super::lifetime::Lease,
     _had_active_resource: bool,
     _resource_teardown_succeeded: bool,
     _retained_cleanup: bool,
@@ -199,6 +201,37 @@ pub(super) struct ResourceCleanup {
     _display_poisoned: bool,
     _session_close_pending: bool,
     _qtemp_close_pending: bool,
+}
+impl ResourceCleanup {
+    pub(super) fn diagnostic(
+        &self,
+        viewer: &Session,
+        session_id: &str,
+        uid: u32,
+    ) -> io::Result<Option<(&'static str, &'static str)>> {
+        if self.session != session_id
+            || self.uid != uid
+            || !self.lifetime.same_original(&viewer.lifetime)
+        {
+            return Ok(None);
+        }
+        self.lifetime.check()?;
+        let resource = if !self._had_active_resource {
+            "NO_ACTIVE_RESOURCE_OBSERVED"
+        } else if !self._resource_teardown_succeeded {
+            "TEARDOWN_FAILURE_OBSERVED"
+        } else if self._retained_cleanup {
+            "TEARDOWN_RETAINED"
+        } else {
+            "TEARDOWN_RETURNED_SUCCESS"
+        };
+        let sql = if self._sql_settlement_pending {
+            "SETTLEMENT_UNCERTIFIED"
+        } else {
+            "NO_SQL_AT_FINISH_BOUNDARY"
+        };
+        Ok(Some((resource, sql)))
+    }
 }
 fn capture_cleanup_unwind<T>(close: impl FnOnce() -> T) -> io::Result<T> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(close))
@@ -287,6 +320,9 @@ impl Job {
         let display_poisoned = self.display_poisoned();
         let completed = self.finish();
         let report = ResourceCleanup {
+            session: session.job_id.clone(),
+            uid: session.peer.uid,
+            lifetime: session.lifetime.clone(),
             _had_active_resource: had_active,
             _resource_teardown_succeeded: had_active
                 && completed.as_ref().is_none_or(|c| c.teardown.succeeded()),

@@ -216,44 +216,62 @@ impl std::fmt::Display for ControlledStop {
     }
 }
 impl std::error::Error for ControlledStop {}
-struct Process(Child, Option<Arc<super::batch::Control>>, bool);
+/// Issued only adjacent to the owned Child::wait, never from a PID/result record.
+/// Retains original runtime authority until this live observation is discarded.
+pub(super) struct ReapedChild {
+    identity: crate::scheduler::ProcessIdentity,
+    lifetime: super::lifetime::Lease,
+}
+impl ReapedChild {
+    pub(super) fn matches(
+        &self,
+        session: &Session,
+        expected: &crate::scheduler::ProcessIdentity,
+    ) -> io::Result<bool> {
+        if !self.lifetime.same_original(&session.lifetime) || &self.identity != expected {
+            return Ok(false);
+        }
+        self.lifetime.check()?;
+        Ok(true)
+    }
+}
+struct Process(
+    Child,
+    Option<Arc<super::batch::Control>>,
+    bool,
+    super::lifetime::Lease,
+);
 impl Process {
     fn poll(&mut self) -> io::Result<Option<std::process::ExitStatus>> {
-        let Some(control) = &self.1 else {
+        if !self.2 {
             return self.0.try_wait();
+        }
+        let Some(control) = &self.1 else {
+            let status = wait_ready_owned(&mut self.0)?;
+            if status.is_some() {
+                self.2 = false;
+            }
+            return Ok(status);
         };
         let mut processes = control
             .state
             .lock()
             .map_err(|_| invalid("Batch control lock poisoned"))?;
-        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-        if unsafe {
-            libc::waitid(
-                libc::P_PID,
-                self.0.id(),
-                &mut info,
-                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
-            )
-        } != 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        if unsafe { info.si_pid() } == 0 {
+        let identity = processes.groups.get(&self.0.id()).cloned();
+        let Some(status) = wait_ready_owned(&mut self.0)? else {
             return Ok(None);
-        }
-        // Kill remaining descendants while the unreaped leader still owns its
-        // PID/group. Never signal a group after reaping and releasing that PID.
-        unsafe {
-            libc::kill(-(self.0.id() as i32), libc::SIGKILL);
-        }
-        let status = self.0.wait()?;
+        };
+        let reaped = identity.map(|identity| ReapedChild {
+            identity,
+            lifetime: self.3.clone(),
+        });
         #[cfg(test)]
         crate::execution_witness::current(
             crate::execution_witness::Kind::ChildReaped,
             u64::from(self.0.id()),
         );
         self.2 = false;
-        super::batch::Control::exited(&mut processes, self.0.id(), status);
+        super::batch::Control::exited(&mut processes, self.0.id(), status, reaped);
         Ok(Some(status))
     }
 }
@@ -270,22 +288,51 @@ impl Drop for Process {
                 unsafe {
                     libc::kill(-(self.0.id() as i32), libc::SIGKILL);
                 }
+                let identity = processes.groups.get(&self.0.id()).cloned();
                 if let Ok(status) = self.0.wait() {
+                    let reaped = identity.map(|identity| ReapedChild {
+                        identity,
+                        lifetime: self.3.clone(),
+                    });
                     #[cfg(test)]
                     crate::execution_witness::current(
                         crate::execution_witness::Kind::ChildReaped,
                         u64::from(self.0.id()),
                     );
-                    super::batch::Control::exited(&mut processes, self.0.id(), status);
+                    super::batch::Control::exited(&mut processes, self.0.id(), status, reaped);
                 }
             }
-        } else {
+        } else if self.2 {
             unsafe {
                 libc::kill(-(self.0.id() as i32), libc::SIGKILL);
             }
             let _ = self.0.wait();
         }
     }
+}
+
+fn wait_ready_owned(child: &mut Child) -> io::Result<Option<std::process::ExitStatus>> {
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    if unsafe {
+        libc::waitid(
+            libc::P_PID,
+            child.id(),
+            &mut info,
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        )
+    } != 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    if unsafe { info.si_pid() } == 0 {
+        return Ok(None);
+    }
+    // Kill remaining descendants while the unreaped leader still owns its
+    // PID/group. Never signal a group after reaping and releasing that PID.
+    unsafe {
+        libc::kill(-(child.id() as i32), libc::SIGKILL);
+    }
+    child.wait().map(Some)
 }
 
 #[derive(Debug)]
@@ -634,6 +681,7 @@ fn run(
             .map_err(|error| invalid(format!("Native spawn failed: {error}")))?,
         session.control.clone(),
         true,
+        session.lifetime.clone(),
     );
     if let Some(control) = &process.1
         && let Err(error) = control.spawned(process.0.id())
@@ -807,6 +855,26 @@ fn run(
 }
 
 #[cfg(test)]
+pub(super) fn fixture_observe_owned_wait(
+    session: &Session,
+    control: Arc<super::batch::Control>,
+) -> io::Result<()> {
+    let child = Command::new("/bin/true").process_group(0).spawn()?;
+    let mut process = Process(child, Some(control.clone()), true, session.lifetime.clone());
+    control.spawned(process.0.id())?;
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        if process.poll()?.is_some() {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(invalid("Own wait fixture deadline"));
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]
@@ -844,6 +912,42 @@ mod tests {
         };
         assert!(returned_cpf(&r).is_err());
     }
+    #[test]
+    fn uncontrolled_wait_releases_signal_ownership_before_drop_or_second_poll() {
+        let root = tempfile::tempdir().unwrap();
+        let child = Command::new("/bin/true").process_group(0).spawn().unwrap();
+        let pid = child.id();
+        let mut process = Process(
+            child,
+            None,
+            true,
+            super::super::lifetime::fixture_lease(root.path()).unwrap(),
+        );
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            if let Some(status) = process.poll().unwrap() {
+                assert!(status.success());
+                break;
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(
+            !process.2,
+            "A reaped PID must no longer grant group-signal ownership"
+        );
+        assert!(process.poll().unwrap().unwrap().success());
+        drop(process);
+        assert_eq!(
+            unsafe { libc::waitpid(pid as i32, std::ptr::null_mut(), libc::WNOHANG) },
+            -1
+        );
+        assert_eq!(
+            io::Error::last_os_error().raw_os_error(),
+            Some(libc::ECHILD)
+        );
+    }
+
     #[test]
     fn failed_batch_registration_still_kills_and_reaps_owned_child() {
         use crate::scheduler::{JobContext, JobQueue, Scheduler, Subsystem};
@@ -893,7 +997,12 @@ mod tests {
             .spawn()
             .unwrap();
         let pid = child.id();
-        let process = Process(child, Some(control.clone()), true);
+        let process = Process(
+            child,
+            Some(control.clone()),
+            true,
+            super::super::lifetime::fixture_lease(root.path()).unwrap(),
+        );
         assert!(control.spawned(pid).is_err());
         drop(process);
         assert!(control.state.lock().unwrap().groups.is_empty());

@@ -6,6 +6,7 @@ mod legacy;
 mod log;
 pub(crate) use log::committed::inspect as inspect_committed_batch_log;
 pub(crate) use log::committed::inspect_complete as inspect_complete_batch_log;
+mod lifecycle_diagnostic;
 pub(super) mod objects;
 mod output;
 mod pools;
@@ -105,6 +106,7 @@ pub(super) struct Processes {
     service_activity: service_activity::Activity,
     _recognized_stop: Option<crate::cancellation::end_ack::RecognizedStop>,
     _resource_cleanup: Option<super::own_services::ResourceCleanup>,
+    reaped_child: Option<super::call::ReapedChild>,
     controlled_handoff: bool,
 }
 /// Metadata-only lease: no Control/catalog lock is retained across service work.
@@ -607,12 +609,18 @@ impl Control {
         }
         Ok(())
     }
-    pub(super) fn exited(processes: &mut Processes, pid: u32, status: ExitStatus) {
+    pub(super) fn exited(
+        processes: &mut Processes,
+        pid: u32,
+        status: ExitStatus,
+        reaped: Option<super::call::ReapedChild>,
+    ) {
         let exited_identity = processes.groups.remove(&pid);
         if processes.primary == Some(pid)
             && exited_identity.is_some()
             && exited_identity.as_ref() == processes.primary_identity.as_ref()
         {
+            processes.reaped_child = reaped;
             processes.outcome = Some(match status.code() {
                 Some(code) => JobResult::Exit(code),
                 None => JobResult::Signal(status.signal().unwrap_or(libc::SIGKILL)),
@@ -1469,7 +1477,15 @@ impl Manager {
                         .map(|b| (b.session.as_str().to_string(), b.database_context)))
                 })
                 .collect::<io::Result<Vec<_>>>()?;
-            return Ok(Response {
+            let selected = if command == "WRKJOB" && number.is_some() {
+                Some((
+                    (*jobs[0]).clone(),
+                    store.session_binding(jobs[0].number)?.cloned(),
+                ))
+            } else {
+                None
+            };
+            let mut response = Response {
                 tables: vec![ResultTable {
                     columns: [
                         "NUMBER",
@@ -1630,7 +1646,21 @@ impl Manager {
                             .join("\n")
                     ),
                 )
-            });
+            };
+            drop(store);
+            if let Some((selected, binding)) = selected {
+                let diagnostic = self.lifecycle_diagnostic(session, &selected, binding.as_ref())?;
+                response.message.push_str("\nLive lifecycle observations\n");
+                for row in &diagnostic.rows {
+                    response.message.push_str(&format!(
+                        "{}: {}\n",
+                        row[0].as_deref().unwrap_or_default(),
+                        row[1].as_deref().unwrap_or_default()
+                    ));
+                }
+                response.tables.push(diagnostic);
+            }
+            return Ok(response);
         }
         let number = fields
             .get("JOB")
