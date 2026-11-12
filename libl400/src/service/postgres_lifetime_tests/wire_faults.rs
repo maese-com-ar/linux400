@@ -2,6 +2,7 @@
 //! Auth frames, query contents and backend keys are never logged or persisted.
 use super::*;
 use std::{
+    collections::VecDeque,
     io::{self, Read, Write},
     net::Shutdown,
     sync::{Condvar, Mutex, atomic::AtomicUsize},
@@ -105,6 +106,12 @@ fn shutdown(a: &UnixStream, b: &UnixStream) {
     let _ = a.shutdown(Shutdown::Both);
     let _ = b.shutdown(Shutdown::Both);
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Cycle {
+    Normal,
+    Commit,
+    Held,
+}
 fn forward(client: UnixStream, backend: UnixStream, shared: Arc<Shared>) -> io::Result<()> {
     let mut client = client;
     let mut backend = backend;
@@ -121,6 +128,8 @@ fn forward(client: UnixStream, backend: UnixStream, shared: Arc<Shared>) -> io::
         shared.note(|f| f.job_connections += 1);
     }
     let holding = Arc::new(AtomicBool::new(false));
+    let cycles = Arc::new(Mutex::new(VecDeque::new()));
+    let front_cycles = cycles.clone();
     let mut front = client.try_clone()?;
     let mut upstream = backend.try_clone()?;
     let front_hold = holding.clone();
@@ -129,21 +138,29 @@ fn forward(client: UnixStream, backend: UnixStream, shared: Arc<Shared>) -> io::
         let result = (|| {
             while let Some(packet) = frame(&mut front)? {
                 if job && packet[0] == b'Q' {
-                    if packet[5..] == *b"COMMIT\0" {
+                    let cycle = if packet[5..] == *b"COMMIT\0" {
                         front_shared.note(|f| f.commit_requests += 1);
-                    }
+                        Cycle::Commit
+                    } else if front_shared.mode.load(Ordering::Acquire) == HOLD_REPLY
+                        && packet[5..] == *format!("{TAGGED_QUERY}\0").as_bytes()
+                    {
+                        front_shared.note(|f| f.tagged_requests += 1);
+                        front_hold.store(true, Ordering::Release);
+                        Cycle::Held
+                    } else {
+                        Cycle::Normal
+                    };
                     if packet[5..]
                         .windows(b"INSERT INTO public.fixture_markers".len())
                         .any(|p| p == b"INSERT INTO public.fixture_markers")
                     {
                         front_shared.note(|f| f.marker_insert_requests += 1);
                     }
-                    if front_shared.mode.load(Ordering::Acquire) == HOLD_REPLY
-                        && packet[5..] == *format!("{TAGGED_QUERY}\0").as_bytes()
-                    {
-                        front_shared.note(|f| f.tagged_requests += 1);
-                        front_hold.store(true, Ordering::Release);
-                    }
+                    front_cycles.lock().unwrap().push_back(cycle);
+                } else if job && packet[0] == b'S' {
+                    // Extended protocol query/prepare cycle ends at Sync. A
+                    // previous SET future may resolve before its Z is read.
+                    front_cycles.lock().unwrap().push_back(Cycle::Normal);
                 }
                 upstream.write_all(&packet)?;
             }
@@ -157,8 +174,22 @@ fn forward(client: UnixStream, backend: UnixStream, shared: Arc<Shared>) -> io::
         result
     });
     let back_result = (|| {
+        let mut startup_ready = false;
         while let Some(packet) = frame(&mut backend)? {
-            if job && packet[0] == b'C' && packet[5..] == *b"COMMIT\0" {
+            if job && !startup_ready {
+                if packet[0] == b'Z' {
+                    startup_ready = true;
+                }
+                client.write_all(&packet)?;
+                continue;
+            }
+            let cycle = cycles
+                .lock()
+                .unwrap()
+                .front()
+                .copied()
+                .unwrap_or(Cycle::Normal);
+            if job && cycle == Cycle::Commit && packet[0] == b'C' && packet[5..] == *b"COMMIT\0" {
                 shared.note(|f| f.server_commit_acks += 1);
                 if shared.mode.load(Ordering::Acquire) == CUT_COMMIT {
                     // Actual PostgreSQL bytes received; none of this ACK is
@@ -170,7 +201,14 @@ fn forward(client: UnixStream, backend: UnixStream, shared: Arc<Shared>) -> io::
                 shared.note(|f| f.client_commit_acks += 1);
                 continue;
             }
-            if holding.load(Ordering::Acquire) {
+            if job && packet[0] == b'Z' {
+                cycles
+                    .lock()
+                    .unwrap()
+                    .pop_front()
+                    .ok_or_else(invalid_frame)?;
+            }
+            if job && cycle == Cycle::Held {
                 if packet[0] == b'C' && packet[5..] == *b"SELECT 1\0" {
                     shared.note(|f| f.held_command_completes += 1);
                 }
@@ -320,6 +358,7 @@ fn real_commit_ack_cut_keeps_applied_effect_and_client_uncertainty_without_repla
     let pid = f.pid();
     f.sql("BEGIN; INSERT INTO public.fixture_markers VALUES ('applied')")
         .unwrap();
+    assert_eq!(f.marker_count(), 0); // uncommitted before intercepting real COMMIT ACK
     relay.arm(CUT_COMMIT);
     let outcome = f.sql("COMMIT");
     assert!(outcome.is_err());
