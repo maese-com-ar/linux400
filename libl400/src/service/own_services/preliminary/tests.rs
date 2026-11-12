@@ -3,16 +3,14 @@
 //! No installed requests, sockets, Worker/CALL, history, recovery or F09.
 use super::*;
 use crate::{
+    embedded_sql::session as sql,
     service::{
-        Session, PeerCredentials,
-        activation::{
-            binder::{
-                Binder,
-                imports::{Graph, Limits, resources::Scope},
-            },
+        PeerCredentials, Session,
+        activation::binder::{
+            Binder,
+            imports::{Graph, Limits, resources::Scope},
         },
     },
-    embedded_sql::session as sql,
 };
 use l400_rpg_frontend::sql::HostType;
 use std::{

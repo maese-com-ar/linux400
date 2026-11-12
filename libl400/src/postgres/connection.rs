@@ -30,7 +30,8 @@ struct CloseOutcome {
     driver_collected: bool,
     cancel_timed_out: bool,
     forced: bool,
-    join_error: Option<String>,
+    join_error: Option<std::sync::Arc<tokio::task::JoinError>>,
+    collection_timed_out: bool,
 }
 impl CloseOutcome {
     fn result(&self) -> Result<()> {
@@ -41,10 +42,17 @@ impl CloseOutcome {
                 None,
             )));
         }
+        if let Some(error) = &self.join_error {
+            return Err(super::Error::Database(crate::data::BackendFailure::new(
+                "postgresql-driver-task",
+                error.clone(),
+                None,
+            )));
+        }
         if !self.driver_collected
             || self.cancel_timed_out
             || self.forced
-            || self.join_error.is_some()
+            || self.collection_timed_out
         {
             return Err(invalid(
                 "SQL close could not establish clean driver completion; backend/TX uncertain, no replay",
@@ -147,6 +155,7 @@ impl JobConnection {
     }
     fn run<'a, T>(
         &'a self,
+        sql: &str,
         operation: impl FnOnce(
             std::sync::Arc<tokio_postgres::Client>,
         ) -> std::pin::Pin<Box<dyn Future<Output = Result<T>> + 'a>>,
@@ -184,6 +193,10 @@ impl JobConnection {
         // The pending future and its client borrow must die before close takes it.
         match result {
             Ok(result) => {
+                #[cfg(test)]
+                super::test_observers::observe("job-after-result", sql);
+                #[cfg(not(test))]
+                let _ = sql;
                 if matches!(&result,Err(super::Error::Database(e)) if e.diagnostic().is_none()) {
                     self.note_failure("SQL transport operation failed; first cause retained");
                 }
@@ -241,8 +254,10 @@ impl JobConnection {
             driver_collected: false,
             forced: false,
             join_error: None,
+            collection_timed_out: false,
         };
-        if let Some(mut driver) = self.driver.borrow_mut().take() {
+        let driver = self.driver.borrow_mut().take();
+        if let Some(mut driver) = driver {
             self.runtime.block_on(async {
                 match tokio::time::timeout(Duration::from_secs(2), &mut driver).await {
                     Ok(Ok(result)) => {
@@ -251,25 +266,39 @@ impl JobConnection {
                     }
                     Ok(Err(error)) => {
                         record.driver_collected = true;
-                        record.join_error = Some(error.to_string());
+                        record.join_error = Some(std::sync::Arc::new(error));
                     }
                     Err(_) => {
                         record.forced = true;
                         driver.abort();
                         match tokio::time::timeout(Duration::from_secs(1), &mut driver).await {
-                            Ok(result) => {
+                            Ok(Ok(result)) => {
                                 record.driver_collected = true;
-                                record.join_error =
-                                    Some(format!("forced collection: {}", result.is_err()));
+                                record.driver_error = result.err();
+                            }
+                            Ok(Err(error)) => {
+                                record.driver_collected = true;
+                                record.join_error = Some(std::sync::Arc::new(error));
                             }
                             Err(_) => {
-                                record.join_error =
-                                    Some("driver collection timeout; no clean close".into())
+                                record.collection_timed_out = true;
                             }
                         }
                     }
                 }
             });
+            if !record.driver_collected {
+                // The timed-out handle remains owned, never detached. Fallback
+                // Drop aborts it and destroys the runtime before the authority.
+                *self.driver.borrow_mut() = Some(driver);
+            }
+        }
+        if record.driver_error.is_none() {
+            if let Ok(outcome) = self.outcome.lock() {
+                if let Some(Err(error)) = outcome.as_ref() {
+                    record.driver_error = Some(error.clone());
+                }
+            }
         }
         let result = record.result();
         *self.closed.borrow_mut() = Some(record);
@@ -281,7 +310,7 @@ impl JobConnection {
     }
 
     pub fn query(&mut self, sql: &str, parameters: &[&(dyn ToSql + Sync)]) -> Result<Vec<Row>> {
-        let result = self.run(|client| {
+        let result = self.run(sql, |client| {
             Box::pin(async move {
                 let stream = client.query_raw(sql, parameters.iter().copied()).await?;
                 futures_util::pin_mut!(stream);
@@ -309,24 +338,32 @@ impl JobConnection {
         result
     }
     pub fn query_one(&mut self, sql: &str, parameters: &[&(dyn ToSql + Sync)]) -> Result<Row> {
-        self.run(|client| Box::pin(async move { Ok(client.query_one(sql, parameters).await?) }))
+        self.run(sql, |client| {
+            Box::pin(async move { Ok(client.query_one(sql, parameters).await?) })
+        })
     }
     pub fn query_opt(
         &mut self,
         sql: &str,
         parameters: &[&(dyn ToSql + Sync)],
     ) -> Result<Option<Row>> {
-        self.run(|client| Box::pin(async move { Ok(client.query_opt(sql, parameters).await?) }))
+        self.run(sql, |client| {
+            Box::pin(async move { Ok(client.query_opt(sql, parameters).await?) })
+        })
     }
     pub fn execute(&mut self, sql: &str, parameters: &[&(dyn ToSql + Sync)]) -> Result<u64> {
-        self.run(|client| Box::pin(async move { Ok(client.execute(sql, parameters).await?) }))
+        self.run(sql, |client| {
+            Box::pin(async move { Ok(client.execute(sql, parameters).await?) })
+        })
     }
     pub fn batch_execute(&mut self, sql: &str) -> Result<()> {
-        self.run(|client| Box::pin(async move { Ok(client.batch_execute(sql).await?) }))
+        self.run(sql, |client| {
+            Box::pin(async move { Ok(client.batch_execute(sql).await?) })
+        })
     }
 
     pub fn sql(&mut self, sql: &str) -> Result<CommandOutput> {
-        let result = self.run(|client| Box::pin(async move {
+        let result = self.run(sql, |client| Box::pin(async move {
             let stream = client.simple_query_raw(sql).await?;
             futures_util::pin_mut!(stream);
             let mut output = String::new();
@@ -402,8 +439,9 @@ impl JobConnection {
                 .execute(&q.sql, &parameters)
                 .map(|affected_rows| Reply::Command { affected_rows });
         }
-        let columns =
-            self.run(|c| Box::pin(async move { Ok(c.prepare(&q.sql).await?.columns().len()) }))?;
+        let columns = self.run(&q.sql, |c| {
+            Box::pin(async move { Ok(c.prepare(&q.sql).await?.columns().len()) })
+        })?;
         if columns != q.columns || columns == 0 || columns > q.bounds.columns {
             return Err(super::Error::EmbeddedSql(
                 crate::embedded_sql::wire::Fault::local(
@@ -424,8 +462,9 @@ impl JobConnection {
         name: &str,
         q: &crate::embedded_sql::wire::Query,
     ) -> Result<usize> {
-        let columns =
-            self.run(|c| Box::pin(async move { Ok(c.prepare(&q.sql).await?.columns().len()) }))?;
+        let columns = self.run(&q.sql, |c| {
+            Box::pin(async move { Ok(c.prepare(&q.sql).await?.columns().len()) })
+        })?;
         if columns == 0 || columns > q.bounds.columns {
             return Err(super::Error::EmbeddedSql(
                 crate::embedded_sql::wire::Fault::local(
@@ -461,7 +500,7 @@ impl JobConnection {
         columns: usize,
         b: &crate::embedded_sql::wire::Bounds,
     ) -> Result<crate::embedded_sql::wire::Reply> {
-        let result = self.run(|c| {
+        let result = self.run(sql, |c| {
             Box::pin(async move {
                 let stream = c.query_raw(sql, parameters.iter().copied()).await?;
                 futures_util::pin_mut!(stream);

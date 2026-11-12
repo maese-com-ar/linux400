@@ -1,6 +1,6 @@
 //! Linux/400 bounded class extensions; immutable definitions, never identity overrides.
-mod lifecycle;
 pub(in crate::service) mod cohort;
+mod lifecycle;
 #[cfg(test)]
 mod namespace_tests;
 #[cfg(test)]
@@ -73,9 +73,21 @@ fn path(
     kind: &str,
     authority: L400Authority,
 ) -> io::Result<PathBuf> {
-    path_for(&session.context.root,&session.context.identity,spec,kind,authority)
+    path_for(
+        &session.context.root,
+        &session.context.identity,
+        spec,
+        kind,
+        authority,
+    )
 }
-fn path_for(root: &Path, identity: &crate::L400Identity, spec: &str, kind: &str, authority: L400Authority) -> io::Result<PathBuf> {
+fn path_for(
+    root: &Path,
+    identity: &crate::L400Identity,
+    spec: &str,
+    kind: &str,
+    authority: L400Authority,
+) -> io::Result<PathBuf> {
     let (lib, name) = spec
         .split_once('/')
         .ok_or_else(|| invalid("Explicit LIB/OBJECT required"))?;
@@ -87,31 +99,22 @@ fn path_for(root: &Path, identity: &crate::L400Identity, spec: &str, kind: &str,
     let library = root.join(lib);
     if !fs::symlink_metadata(&library)?.is_dir()
         || object::describe_object(&library).map_err(invalid)?.objtype != "*LIB"
-        || !auth::check_authority_for_identity(
-            &library,
-            identity,
-            L400Authority::Use,
-        )
-        .map_err(invalid)?
+        || !auth::check_authority_for_identity(&library, identity, L400Authority::Use)
+            .map_err(invalid)?
     {
         return Err(invalid("Definition library authority denied"));
     }
     let path = library.join(name);
     if kind.is_empty() {
-        if !auth::check_authority_for_identity(
-            &library,
-            identity,
-            L400Authority::Change,
-        )
-        .map_err(invalid)?
+        if !auth::check_authority_for_identity(&library, identity, L400Authority::Change)
+            .map_err(invalid)?
         {
             return Err(invalid("Library *CHANGE required"));
         }
         return Ok(path);
     }
     if object::describe_object(&path).map_err(invalid)?.objtype != kind
-        || !auth::check_authority_for_identity(&path, identity, authority)
-            .map_err(invalid)?
+        || !auth::check_authority_for_identity(&path, identity, authority).map_err(invalid)?
     {
         return Err(invalid("Definition authority/type denied"));
     }

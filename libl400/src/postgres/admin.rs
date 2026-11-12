@@ -63,11 +63,31 @@ impl Permit<'_> {
         }
         Ok(())
     }
+    fn finish_sql<T>(
+        self,
+        sql: &str,
+        result: std::result::Result<T, ::postgres::Error>,
+    ) -> Result<T> {
+        #[cfg(test)]
+        if result.is_ok() {
+            super::test_observers::observe("admin-after-sql", sql);
+        }
+        #[cfg(not(test))]
+        let _ = sql;
+        let value = self.finish(result)?;
+        #[cfg(test)]
+        super::test_observers::observe("admin-after-phase", sql);
+        Ok(value)
+    }
     fn finish<T>(self, result: std::result::Result<T, ::postgres::Error>) -> Result<T> {
         let value = match result {
             Ok(value) => value,
             Err(error) => {
-                if let Some(c) = self.connection {
+                let fatal = error.is_closed()
+                    || error
+                        .as_db_error()
+                        .is_none_or(|e| matches!(e.severity(), "FATAL" | "PANIC"));
+                if fatal && let Some(c) = self.connection {
                     c.note_administrative_failure();
                 }
                 return Err(error.into());
@@ -90,6 +110,11 @@ pub(super) struct Borrow<'a> {
     permit: Permit<'a>,
 }
 impl Database {
+    #[cfg(test)]
+    pub(crate) fn with_fixture_admin_lock<T>(&self, run: impl FnOnce() -> T) -> T {
+        let _guard = self.administration.lock().unwrap();
+        run()
+    }
     pub(super) fn admin_for<'a>(
         &'a self,
         authority: Option<&'a DataAuthority>,
@@ -101,6 +126,8 @@ impl Database {
             connection,
         };
         permit.check()?;
+        #[cfg(test)]
+        super::test_observers::observe("admin-before-lock", "");
         let guard = self
             .administration
             .lock()
@@ -181,23 +208,23 @@ macro_rules! guarded_sql {
         impl Sql for $kind {
             fn query(&mut self, s: &str, p: &[&(dyn ToSql + Sync)]) -> Result<Vec<Row>> {
                 self.permit.check()?;
-                self.permit.finish(self.$field.query(s, p))
+                self.permit.finish_sql(s, self.$field.query(s, p))
             }
             fn query_one(&mut self, s: &str, p: &[&(dyn ToSql + Sync)]) -> Result<Row> {
                 self.permit.check()?;
-                self.permit.finish(self.$field.query_one(s, p))
+                self.permit.finish_sql(s, self.$field.query_one(s, p))
             }
             fn query_opt(&mut self, s: &str, p: &[&(dyn ToSql + Sync)]) -> Result<Option<Row>> {
                 self.permit.check()?;
-                self.permit.finish(self.$field.query_opt(s, p))
+                self.permit.finish_sql(s, self.$field.query_opt(s, p))
             }
             fn execute(&mut self, s: &str, p: &[&(dyn ToSql + Sync)]) -> Result<u64> {
                 self.permit.check()?;
-                self.permit.finish(self.$field.execute(s, p))
+                self.permit.finish_sql(s, self.$field.execute(s, p))
             }
             fn batch_execute(&mut self, s: &str) -> Result<()> {
                 self.permit.check()?;
-                self.permit.finish(self.$field.batch_execute(s))
+                self.permit.finish_sql(s, self.$field.batch_execute(s))
             }
             fn column_names(&mut self, s: &str) -> Result<Vec<String>> {
                 self.permit.check()?;
@@ -207,7 +234,7 @@ macro_rules! guarded_sql {
                         .map(|c| c.name().to_ascii_uppercase())
                         .collect()
                 });
-                self.permit.finish(result)
+                self.permit.finish_sql(s, result)
             }
         }
     };
@@ -217,23 +244,24 @@ macro_rules! guarded_sql {
 impl Sql for Borrow<'_> {
     fn query(&mut self, s: &str, p: &[&(dyn ToSql + Sync)]) -> Result<Vec<Row>> {
         self.permit.check()?;
-        self.permit.finish(self.guard.client.query(s, p))
+        self.permit.finish_sql(s, self.guard.client.query(s, p))
     }
     fn query_one(&mut self, s: &str, p: &[&(dyn ToSql + Sync)]) -> Result<Row> {
         self.permit.check()?;
-        self.permit.finish(self.guard.client.query_one(s, p))
+        self.permit.finish_sql(s, self.guard.client.query_one(s, p))
     }
     fn query_opt(&mut self, s: &str, p: &[&(dyn ToSql + Sync)]) -> Result<Option<Row>> {
         self.permit.check()?;
-        self.permit.finish(self.guard.client.query_opt(s, p))
+        self.permit.finish_sql(s, self.guard.client.query_opt(s, p))
     }
     fn execute(&mut self, s: &str, p: &[&(dyn ToSql + Sync)]) -> Result<u64> {
         self.permit.check()?;
-        self.permit.finish(self.guard.client.execute(s, p))
+        self.permit.finish_sql(s, self.guard.client.execute(s, p))
     }
     fn batch_execute(&mut self, s: &str) -> Result<()> {
         self.permit.check()?;
-        self.permit.finish(self.guard.client.batch_execute(s))
+        self.permit
+            .finish_sql(s, self.guard.client.batch_execute(s))
     }
     fn column_names(&mut self, s: &str) -> Result<Vec<String>> {
         self.permit.check()?;
@@ -243,7 +271,7 @@ impl Sql for Borrow<'_> {
                 .map(|c| c.name().to_ascii_uppercase())
                 .collect()
         });
-        self.permit.finish(result)
+        self.permit.finish_sql(s, result)
     }
 }
 guarded_sql!(Transaction<'_>, inner);

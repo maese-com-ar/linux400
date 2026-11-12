@@ -14,6 +14,8 @@ use std::time::Duration;
 
 mod admin;
 mod authority;
+#[cfg(test)]
+pub(crate) mod test_observers;
 use admin::Sql;
 pub mod backup;
 mod catalog;

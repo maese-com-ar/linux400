@@ -1,10 +1,10 @@
 //! Coordinated byte-only cold candidate for state, sessions and pool metadata.
 //! This codec performs no I/O. `provision` persists private candidate packages,
 //! never admission, scheduler opening, physical quiescence proof or activation.
+pub mod capture;
 pub mod catalog;
 /// Pure operational proposals over the existing documents, never activation.
 pub mod operational;
-pub mod capture;
 pub mod provision;
 pub mod sidecars;
 use super::*;

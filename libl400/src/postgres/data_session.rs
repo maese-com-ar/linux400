@@ -8,6 +8,10 @@ use crate::{
 use std::sync::Arc;
 
 impl Engine for Database {
+    #[cfg(test)]
+    fn postgres_fixture_database(&self) -> Option<&Database> {
+        Some(self)
+    }
     fn open_session(
         self: Arc<Self>,
         authority: crate::service::DataAuthority,

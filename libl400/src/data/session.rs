@@ -45,6 +45,10 @@ impl ResourceHealth {
 /// One configured engine. UID/job binding comes from the authenticated service.
 /// No default implementation, alternative engine, retry, or credential discovery.
 pub(crate) trait Engine: Send + Sync {
+    #[cfg(test)]
+    fn postgres_fixture_database(&self) -> Option<&crate::postgres::Database> {
+        None
+    }
     fn open_session(
         self: Arc<Self>,
         authority: crate::service::DataAuthority,

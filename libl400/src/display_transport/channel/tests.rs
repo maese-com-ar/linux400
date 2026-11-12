@@ -7,8 +7,8 @@ use crate::{
         activation::binder::imports::resources::{Display, DisplayLoan},
     },
 };
-use l400_format_file::{CompiledFile, FileName, Kind};
 use l400_dspf::{Event, Values};
+use l400_format_file::{CompiledFile, FileName, Kind};
 use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 const SOURCE: &str = include_str!("../../../../format_bindings/tests/response_native/display.dds");
 fn info() -> SessionInfo {

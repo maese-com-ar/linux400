@@ -10,9 +10,9 @@ use std::{
     path::{Component, PathBuf},
 };
 
+pub(in crate::scheduler) mod coordination;
 mod fixture;
 mod manager;
-pub(in crate::scheduler) mod coordination;
 pub(in crate::scheduler) mod persistent;
 pub use fixture::FixtureBackend;
 pub use manager::PoolManager;

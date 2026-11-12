@@ -1,7 +1,9 @@
 //! Existing CRTSRVPGM/DSPSRVPGM/L400BNDSRV route. Publication is metadata only;
 //! administrative admission requires a separately reviewed host candidate.
 use super::*;
-use crate::service::{Response, ResultTable, command_catalog, filesystem, service_program as catalog};
+use crate::service::{
+    Response, ResultTable, command_catalog, filesystem, service_program as catalog,
+};
 use crate::{auth::L400Authority, auth_granular::Operation};
 use std::{collections::BTreeMap, path::Path};
 use xattr::FileExt;

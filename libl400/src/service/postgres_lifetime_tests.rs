@@ -4,7 +4,7 @@ use ::postgres::{Client, NoTls};
 use std::os::unix::fs::OpenOptionsExt;
 
 struct Fixture {
-    outer: tempfile::TempDir,
+    _outer: tempfile::TempDir,
     root: PathBuf,
     name: String,
     oid: i64,
@@ -95,7 +95,7 @@ impl Fixture {
         .unwrap();
         let job = session.database.take().unwrap();
         Self {
-            outer,
+            _outer: outer,
             root,
             name,
             oid,
@@ -112,8 +112,41 @@ impl Fixture {
             .unwrap()
             .execute_command("STRSQL", sql, "QGPL")
     }
-    fn lease(&self) -> lifetime::Lease {
-        self.session.as_ref().unwrap().lifetime.clone()
+    fn command(&mut self, command: &str, raw: &str) -> crate::data::Result<CommandOutput> {
+        self.job
+            .as_mut()
+            .unwrap()
+            .execute_command(command, raw, "QGPL")
+    }
+    fn pid(&mut self) -> i32 {
+        self.sql("SELECT pg_backend_pid()").unwrap().tables[0].rows[0][0]
+            .as_ref()
+            .unwrap()
+            .parse()
+            .unwrap()
+    }
+    fn assert_backend_gone(&mut self, pid: i32) {
+        let until = std::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            let count: i64 = self
+                .observer
+                .as_mut()
+                .unwrap()
+                .query_one(
+                    "SELECT count(*) FROM pg_stat_activity WHERE pid=$1 AND datname=$2",
+                    &[&pid, &self.name],
+                )
+                .unwrap()
+                .get(0);
+            if count == 0 {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < until,
+                "owned backend still active"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
     fn stop_owner(&mut self) {
         self.session.take();
@@ -263,4 +296,211 @@ fn active_transaction_drop_observation_is_not_an_explicit_close_receipt() {
     f.job.take();
     // PostgreSQL itself aborts uncommitted work on disconnect; no client repair.
     assert_eq!(f.marker_count(), 1);
+}
+
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn explicit_idle_close_is_cached_and_backend_exit_is_observed_separately() {
+    let mut f = Fixture::new();
+    let pid = f.pid();
+    f.sql("INSERT INTO public.fixture_markers VALUES ('kept')")
+        .unwrap();
+    f.job.as_mut().unwrap().close().unwrap();
+    f.job.as_mut().unwrap().close().unwrap();
+    f.assert_backend_gone(pid);
+    assert!(f.sql("SELECT 1").is_err());
+    assert_eq!(f.marker_count(), 1);
+}
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn explicit_close_of_active_transaction_does_not_commit_or_repair() {
+    let mut f = Fixture::new();
+    let pid = f.pid();
+    f.sql("INSERT INTO public.fixture_markers VALUES ('committed')")
+        .unwrap();
+    f.sql("BEGIN; INSERT INTO public.fixture_markers VALUES ('pending')")
+        .unwrap();
+    f.job.as_mut().unwrap().close().unwrap();
+    f.assert_backend_gone(pid);
+    assert_eq!(f.marker_count(), 1);
+    // Server disconnect semantics observed; client close is not a TX receipt.
+}
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn closed_original_allows_only_owned_teardown_and_keeps_lease_until_drop() {
+    let mut f = Fixture::new();
+    let pid = f.pid();
+    f.stop_owner();
+    f.job.as_mut().unwrap().close().unwrap();
+    f.assert_backend_gone(pid);
+    assert!(lock_catalog_root(&f.root).is_err());
+    f.job.take();
+    assert!(lock_catalog_root(&f.root).is_ok());
+}
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn terminated_owned_backend_keeps_error_and_does_not_poison_other_jobs() {
+    let mut f = Fixture::new();
+    let pid = f.pid();
+    let killed: bool = f
+        .observer
+        .as_mut()
+        .unwrap()
+        .query_one(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE pid=$1 AND datname=$2",
+            &[&pid, &f.name],
+        )
+        .unwrap()
+        .get(0);
+    assert!(killed);
+    f.assert_backend_gone(pid);
+    assert!(f.sql("SELECT 1").is_err());
+    assert!(f.job.as_ref().unwrap().catalog_rows("QGPL", "").is_err());
+    assert!(f.job.as_mut().unwrap().close().is_err());
+    assert!(f.job.as_mut().unwrap().close().is_err());
+    let (channel, _peer) = UnixStream::pair().unwrap();
+    let service = f.service.as_ref().unwrap();
+    let mut other = Session::create_with_lifetime(
+        &f.root,
+        peer_credentials(&channel).unwrap(),
+        service.database.clone(),
+        service.lifetime_owner.lease().unwrap(),
+    )
+    .unwrap();
+    other
+        .database
+        .as_mut()
+        .unwrap()
+        .execute_command("STRSQL", "SELECT 1", "QGPL")
+        .unwrap();
+    other.close_database().unwrap();
+}
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn known_administrative_unique_violation_does_not_poison_live_job() {
+    let mut f = Fixture::new();
+    f.command("CRTPF", "FILE(QGPL/ROWS) RCDLEN(32)").unwrap();
+    assert!(
+        f.command("ADDPFM", "FILE(QGPL/ROWS) MBR(PF_MEMBER)")
+            .is_err()
+    );
+    f.sql("SELECT 1").unwrap();
+    f.job.as_ref().unwrap().catalog_rows("QGPL", "").unwrap();
+}
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn actual_admin_effect_followed_by_revocation_is_reported_uncertain_without_replay() {
+    let mut f = Fixture::new();
+    f.command("CRTPF", "FILE(QGPL/ROWS) RCDLEN(32)").unwrap();
+    let mut owner = f.service.take();
+    let result = crate::postgres::test_observers::with_observer(
+        move |stage, sql| {
+            if stage == "admin-after-sql" && sql.contains("INSERT INTO l400_catalog.members") {
+                owner.take();
+            }
+        },
+        || f.command("ADDPFM", "FILE(QGPL/ROWS) MBR(SECOND)"),
+    );
+    assert!(result.is_err());
+    let n: i64 = f
+        .observer
+        .as_mut()
+        .unwrap()
+        .query_one(
+            "SELECT count(*) FROM l400_catalog.members WHERE name='SECOND'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(n, 1);
+    assert!(f.job.as_ref().unwrap().catalog_rows("QGPL", "").is_err());
+}
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn commit_acknowledged_internally_but_revoked_before_return_is_not_caller_success() {
+    let mut f = Fixture::new();
+    f.sql("BEGIN; INSERT INTO public.fixture_markers VALUES ('committed')")
+        .unwrap();
+    let mut owner = f.service.take();
+    let result = crate::postgres::test_observers::with_observer(
+        move |stage, sql| {
+            if stage == "job-after-result" && sql.trim() == "COMMIT" {
+                owner.take();
+            }
+        },
+        || f.sql("COMMIT"),
+    );
+    assert!(result.is_err());
+    assert_eq!(f.marker_count(), 1);
+    assert!(f.sql("COMMIT").is_err()); // no replay, no success inferred from the row
+}
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn bound_database_rejects_standalone_and_foreign_original_admission() {
+    let f = Fixture::new();
+    let engine = f.service.as_ref().unwrap().database.clone().unwrap();
+    let db = engine.postgres_fixture_database().unwrap();
+    assert!(db.open_job(unsafe { libc::geteuid() }, "unbound").is_err());
+    let outer = tempfile::tempdir().unwrap();
+    let root = outer.path().join("foreign");
+    private_directory(&root).unwrap();
+    let service = Service::bind(&root, &outer.path().join("sock")).unwrap();
+    let (channel, _peer) = UnixStream::pair().unwrap();
+    assert!(
+        Session::create_with_lifetime(
+            &root,
+            peer_credentials(&channel).unwrap(),
+            Some(engine),
+            service.lifetime_owner.lease().unwrap()
+        )
+        .is_err()
+    );
+}
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn original_is_revalidated_after_waiting_for_actual_admin_lock() {
+    let mut f = Fixture::new();
+    let engine = f.service.as_ref().unwrap().database.clone().unwrap();
+    let owner = f.service.take().unwrap();
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+    let (go_tx, go_rx) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        engine
+            .postgres_fixture_database()
+            .unwrap()
+            .with_fixture_admin_lock(|| {
+                ready_tx.send(()).unwrap();
+                go_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+                drop(owner);
+            })
+    });
+    ready_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    let mut go = Some(go_tx);
+    let result = crate::postgres::test_observers::with_observer(
+        move |stage, _| {
+            if stage == "admin-before-lock" {
+                if let Some(tx) = go.take() {
+                    tx.send(()).unwrap();
+                }
+            }
+        },
+        || f.job.as_ref().unwrap().catalog_rows("QGPL", ""),
+    );
+    holder.join().unwrap();
+    assert!(result.is_err());
+}
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn actual_job_thread_transfer_and_unwind_release_resources_before_original_lock() {
+    let mut f = Fixture::new();
+    let job = f.job.take().unwrap();
+    f.stop_owner();
+    assert!(lock_catalog_root(&f.root).is_err());
+    let result = std::thread::spawn(move || {
+        let _job = job;
+        panic!("owned fixture unwind")
+    })
+    .join();
+    assert!(result.is_err());
+    assert!(lock_catalog_root(&f.root).is_ok());
 }

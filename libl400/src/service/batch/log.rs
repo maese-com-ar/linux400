@@ -8,8 +8,8 @@ const MAX_BYTES: usize = 256 * 1024;
 const MAX_EVENTS: usize = 1024;
 const MAX_PAGES: usize = 16;
 const MAX_HISTORY_EVENTS: usize = MAX_EVENTS * MAX_PAGES;
-mod pages;
 pub(super) mod committed;
+mod pages;
 // Only this validated, pre-write intent refusal is known to have no effect.
 // I/O failures (including filesystem ENOSPC/EDQUOT), corrupt state and result
 // failures remain uncertain; neither their text nor ErrorKind authorizes reuse.
