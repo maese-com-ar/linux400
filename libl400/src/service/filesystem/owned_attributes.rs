@@ -8,7 +8,7 @@ pub(crate) use inspect::{
     Attribute, CatalogIdentity, Decision, Delivery, Inspection, Location, Match, Provenance,
     Relation, Sample, Snapshot, Status,
 };
-pub(super) use provenance::PublicationRegistry;
+pub(in crate::service) use provenance::PublicationRegistry;
 use std::{
     ffi::{CStr, CString, OsStr, OsString},
     io::Write,
@@ -292,8 +292,8 @@ impl Guard {
         directory.sync_all()?;
         self.verify_record(audit, id, &file, payload)?;
         self.check()?;
+        // No fallible producer step follows advisory issuance.
         provenance::issue(self, audit, id, &file, payload);
-        self.check()?;
         Ok(file)
     }
     fn verify_record(
