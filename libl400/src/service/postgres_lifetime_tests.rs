@@ -439,8 +439,9 @@ fn commit_acknowledged_internally_but_revoked_before_return_is_not_caller_succes
 fn bound_database_rejects_standalone_and_foreign_original_admission() {
     let f = Fixture::new();
     let engine = f.service.as_ref().unwrap().database.clone().unwrap();
-    let db = engine.postgres_fixture_database().unwrap();
-    assert!(db.open_job(unsafe { libc::geteuid() }, "unbound").is_err());
+    let standalone =
+        crate::service::DataAuthority::standalone(unsafe { libc::geteuid() }, "unbound").unwrap();
+    assert!(engine.clone().open_session(standalone).is_err());
     let outer = tempfile::tempdir().unwrap();
     let root = outer.path().join("foreign");
     private_directory(&root).unwrap();
