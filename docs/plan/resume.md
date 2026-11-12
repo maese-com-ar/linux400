@@ -13829,3 +13829,21 @@ python3 scripts/test/report_tui_coverage.py \
 ```
 
 La instalación GnuCOBOL indicada es temporal; si desaparece, utilizar una instalación equivalente o el compilador del host. PostgreSQL y las pruebas de identidad requieren Docker. No reconstruir artefactos sin cambios de fuente o una necesidad de validación identificada.
+
+## 2026-11-12 — DTAQ original lifetime (local)
+
+Rust0959c3335ab9e316c469dd49a4f3020f007293a4:163 distinct tests PASS
+(17 new,146 affected), production lib check/strictClippy/format/diff PASS.
+Actual DataQueue and persistent health entries retain the original lifetime;
+no standalone/foreign adoption. Registration→backend opening releases registry
+lock; cache→registry close order retained. Constructor failure, unwind, waits,
+revocation/substitution and actual partial receive/health persistence tested.
+Initial missing Instant import failed before tests, preserved separately.
+Independent static LGTM exact source; no Ended/retirement/wire/global-close claim.
+
+LF publication explicitly authorized later: remote PR17 WIP verified at
+d9fdffaa7a7656823bc5e29d4548a3e41da509c0, open/draft. DTAQ stays local; no
+permission to publish it inferred. External LF backup unchanged. New source and
+evidence are locally recoverable; no claim of new external preservation.
+See [contract/results](dtaq-handle-lifetime-20261112.md). Next gate inventories
+raw Db/Tree and catalogue/path mutation consumers before any full-close claim.
