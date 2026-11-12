@@ -503,3 +503,57 @@ fn standalone_schema_alias_does_not_open_a_second_backend() {
     drop(pf);
     crate::storage::close_sled_under(directory.path()).unwrap();
 }
+
+#[test]
+fn original_lease_does_not_grant_missing_pf_change_authority() {
+    let f = Fixture::new();
+    let pf = f.file();
+    let profile = f.scope(|| crate::auth::L400Identity::from_env().profile);
+    crate::auth::set_object_authorities(
+        &pf.path,
+        &std::collections::HashMap::from([(profile, crate::auth::L400Authority::Use)]),
+    )
+    .unwrap();
+    assert!(
+        f.scope(|| write_pf_schema(&pf.path, &PfSchema::minimal(64)))
+            .is_err()
+    );
+    assert!(f.scope(|| add_pf_member(&pf.path, "DENIED")).is_err());
+    assert_eq!(crate::db::read_pf_schema(&pf.path).unwrap().record_len, 32);
+    assert_eq!(
+        crate::db::list_pf_members(&pf.path).unwrap(),
+        vec!["PF_MEMBER"]
+    );
+}
+
+#[test]
+fn object_authority_revoked_after_first_descriptor_write_preserves_partial_error() {
+    let f = Fixture::new();
+    let pf = f.file();
+    let path = pf.path.clone();
+    let profile = f.scope(|| crate::auth::L400Identity::from_env().profile);
+    assert!(
+        f.scope(|| crate::db::with_metadata_observer(
+            "written",
+            move || {
+                crate::auth::set_object_authorities(
+                    &path,
+                    &std::collections::HashMap::from([(profile, crate::auth::L400Authority::Use)]),
+                )
+                .unwrap();
+            },
+            || write_pf_schema(
+                &pf.path,
+                &PfSchema {
+                    record_len: 64,
+                    fields: vec![],
+                    key_fields: vec!["NOPE".into()]
+                }
+            )
+        ))
+        .is_err()
+    );
+    let schema = crate::db::read_pf_schema(&pf.path).unwrap();
+    assert_eq!(schema.record_len, 64);
+    assert_eq!(schema.key_fields, vec!["KEY"]);
+}
