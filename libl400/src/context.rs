@@ -32,3 +32,31 @@ pub(crate) fn with_context<T>(context: &ExecutionContext, operation: impl FnOnce
     let _restore = Restore(previous);
     operation()
 }
+
+/// Refresh only the current authenticated scope after the same job's library
+/// transition. The enclosing with_context guard still restores its caller.
+/// Identity/root/QTEMP changes cannot be smuggled in as a library transition.
+pub(crate) fn update_scoped_context(
+    previous: &ExecutionContext,
+    next: &ExecutionContext,
+) -> std::io::Result<()> {
+    CURRENT.with(|slot| {
+        let mut scope = slot.borrow_mut();
+        let current = scope
+            .as_mut()
+            .ok_or_else(|| std::io::Error::other("Authenticated context scope absent"))?;
+        if current.root != previous.root
+            || current.identity != previous.identity
+            || current.qtemp != previous.qtemp
+            || current.current_library != previous.current_library
+            || current.library_list != previous.library_list
+            || next.root != previous.root
+            || next.identity != previous.identity
+            || next.qtemp != previous.qtemp
+        {
+            return Err(std::io::Error::other("Authenticated context scope changed"));
+        }
+        *current = next.clone();
+        Ok(())
+    })
+}

@@ -318,3 +318,76 @@ fn replacing_original_lock_permanently_revokes_direct_entry_without_replay() {
     assert!(job.complete(Ok(())).teardown.succeeded());
     a.counts(1, 1, 1);
 }
+
+#[test]
+fn borrowed_view_cannot_use_a_foreign_execution_context_inside_the_same_runtime() {
+    let mut f = Fixture::new();
+    let a = Active::new(&mut f, false, false, false);
+    let mut job = start(&mut f, &a);
+    let other = Fixture::new();
+    let mut output = [165; 512];
+    job.enter(f.worker.as_mut().unwrap(), |view| {
+        crate::context::with_context(&other.viewer().context, || {
+            assert!(invoke(view, &mut output).is_err())
+        });
+        assert_eq!(output, [165; 512]);
+        Ok(())
+    })
+    .unwrap();
+    assert!(job.complete(Ok(())).teardown.succeeded());
+    a.counts(0, 0, 0);
+}
+#[test]
+fn context_refresh_is_origin_bound_and_restored_without_claiming_a_sql_transition() {
+    let mut f = Fixture::new();
+    let a = Active::new(&mut f, false, false, false);
+    let mut job = start(&mut f, &a);
+    let caller = crate::context::current();
+    let original = f.worker.as_ref().unwrap().context.clone();
+    assert!(crate::context::update_scoped_context(&original, &original).is_err());
+    job.enter(f.worker.as_mut().unwrap(), |_| {
+        let mut next = original.clone();
+        next.current_library = "OTHER".into();
+        crate::context::update_scoped_context(&original, &next)?;
+        assert_eq!(crate::context::current().unwrap().current_library, "OTHER");
+        let mut foreign = next.clone();
+        foreign.root = foreign.root.join("foreign");
+        assert!(crate::context::update_scoped_context(&next, &foreign).is_err());
+        assert_eq!(crate::context::current().unwrap().root, original.root);
+        crate::context::update_scoped_context(&next, &original)?;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        crate::context::current().map(|c| c.root),
+        caller.map(|c| c.root)
+    );
+    assert!(job.complete(Ok(())).teardown.succeeded());
+    a.counts(0, 0, 0);
+}
+#[test]
+fn actual_failed_disposal_retains_original_lock_until_retained_context_drop() {
+    let mut f = Fixture::new();
+    let a = Active::new(&mut f, true, false, false);
+    let mut active = active_start(&mut f, &a);
+    active
+        .enter(f.worker.as_mut().unwrap(), |v| {
+            invoke(v, &mut [165; 512]).map(|_| ())
+        })
+        .unwrap();
+    let mut done = active.complete(Ok(()));
+    assert!(!done.teardown.succeeded());
+    assert_eq!(done.teardown.states_attempted, 2);
+    let retained = done.retained.take().unwrap();
+    a.counts(1, 1, 1);
+    f.worker.take();
+    f.viewer.take();
+    f.service.take();
+    f.control.take();
+    f.manager.take();
+    crate::storage::close_sled_under(f.root.path()).unwrap();
+    assert!(crate::service::lifetime::Owner::acquire(f.root.path()).is_err());
+    drop(retained);
+    assert!(crate::service::lifetime::Owner::acquire(f.root.path()).is_ok());
+    a.counts(1, 1, 1);
+}

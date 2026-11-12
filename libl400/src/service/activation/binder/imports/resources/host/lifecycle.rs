@@ -150,8 +150,9 @@ pub(in crate::service) fn retire(registrations: Vec<Registration>) -> Teardown {
 /// Not Send: Host owns native residences/libcob leases. Session stores only the
 /// Send identity marker; snapshots do not inherit code, facade, or native state.
 pub(in crate::service) struct Retained {
-    context: JobContext,
+    // Drop an optional retained runtime before JobContext's last original lease.
     runtime: Option<crate::service::activation::binder::cobol::Runtime>,
+    context: JobContext,
 }
 impl Retained {
     /// Explicit retry only of a known Busy residence drain. Once disposal/image
@@ -192,6 +193,8 @@ struct JobContext {
     codes: Vec<Code>,
     mark: Arc<JobMark>,
     finished: bool,
+    // Keep the original root lock until all host/state/code fields are destroyed.
+    lifetime: crate::service::lifetime::Lease,
 }
 impl Drop for JobContext {
     fn drop(&mut self) {
@@ -204,6 +207,32 @@ impl Drop for JobContext {
         // No foreign calls, SQL cleanup, waits or recovery in Drop. An abandoned
         // context is unusable; explicit normal teardown below is the only close.
     }
+}
+// An authenticated Session supplies a real original lease, never a path-based
+// reconstruction. A foreign ambient original must not be silently replaced.
+pub(super) fn verify_original(
+    lifetime: &crate::service::lifetime::Lease,
+    session: &crate::service::Session,
+) -> Result<(), Error> {
+    lifetime.check_root(&session.context.root)?;
+    if !lifetime.same_original(&session.lifetime) {
+        return Err(Error::OwnerChanged);
+    }
+    if let Some(current) = crate::storage::runtime_lifetime() {
+        if !lifetime.same_original(&current) {
+            return Err(Error::OwnerChanged);
+        }
+        if let Some(context) = crate::context::current()
+            && (context.root != session.context.root
+                || context.identity != session.context.identity
+                || context.qtemp != session.context.qtemp
+                || context.current_library != session.context.current_library
+                || context.library_list != session.context.library_list)
+        {
+            return Err(Error::OwnerChanged);
+        }
+    }
+    Ok(())
 }
 impl JobContext {
     fn finish(&mut self) -> Teardown {
@@ -236,6 +265,7 @@ impl JobContext {
         report
     }
     fn verify(&self, session: &crate::service::Session) -> Result<(), Error> {
+        verify_original(&self.lifetime, session)?;
         if self.library != session.context.current_library
             || self
                 .sql
@@ -322,9 +352,13 @@ impl JobView<'_> {
                 &self.session.context.current_library,
                 &next.current_library,
             )?;
+        let previous = self.session.context.clone();
         self.context.library = next.current_library.clone();
         self.session.context = next;
-        Ok(())
+        // Keep the entry's authenticated ambient scope current after a genuine
+        // library transition. Failure is partial/uncertain, never rollback.
+        crate::context::update_scoped_context(&previous, &self.session.context)?;
+        self.context.verify(self.session)
     }
     pub(in crate::service) fn with_sql<R>(
         &mut self,
@@ -338,11 +372,14 @@ impl JobView<'_> {
             .database
             .as_deref_mut()
             .ok_or(Error::Unavailable)?;
-        self.context
+        let result = self
+            .context
             .sql
             .as_mut()
             .ok_or(Error::Unavailable)?
-            .with_job(&self.context.owner, job, body)
+            .with_job(&self.context.owner, job, body);
+        self.context.verify(self.session)?;
+        result
     }
     /// Trusted host body may run typed RPG record programs over this exact
     /// caller facade. Handles are explicitly opened/closed by the body; returning
@@ -521,7 +558,11 @@ impl RunningJob {
         &self,
         session: &crate::service::Session,
     ) -> Result<Owner, Error> {
-        if self.0.finished
+        // This only associates already-owned local teardown. It intentionally
+        // does not require a live invocation/cancellation permit: controlled
+        // cleanup has its own stricter opportunity checks, outside this gate.
+        if !self.0.lifetime.same_original(&session.lifetime)
+            || self.0.finished
             || self.0.sql.is_some()
             || session.database.is_some()
             || !session
@@ -543,10 +584,21 @@ impl RunningJob {
         body: impl FnOnce(&mut JobView<'_>) -> Result<R, Error>,
     ) -> Result<R, Error> {
         self.0.verify(session)?;
-        body(&mut JobView {
-            session,
-            context: &mut self.0,
-        })
+        let lifetime = self.0.lifetime.clone();
+        let context = session.context.clone();
+        crate::storage::with_runtime_lifetime(&lifetime, || {
+            crate::context::with_context(&context, || {
+                let mark = self.0.mark.clone();
+                let mut unwind = InvocationUnwind(&mark.terminal, false);
+                let value = body(&mut JobView {
+                    session,
+                    context: &mut self.0,
+                });
+                self.0.verify(session)?;
+                unwind.1 = true;
+                value
+            })
+        })?
     }
     pub(in crate::service) fn complete<R>(mut self, value: Result<R, Error>) -> Completed<R> {
         let teardown = self.0.finish();
@@ -622,74 +674,90 @@ impl crate::service::Session {
             codes.push(r.code);
             candidates.push((r.reference, r.object_id, r.registry));
         }
+        let lifetime = self.lifetime.clone();
+        let context = self.context.clone();
+        let admitted_lifetime = lifetime.clone();
+        let admitted_root = context.root.clone();
+        let guard: Arc<dyn Fn() -> Result<(), Error> + Send + Sync> = Arc::new(move || {
+            admitted_lifetime.check_root(&admitted_root)?;
+            if let Some(check) = &guard {
+                check()?;
+            }
+            admitted_lifetime.check_root(&admitted_root)?;
+            Ok(())
+        });
         let prepared = (|| {
-            if self.resource_job.is_some() {
-                return Err(Error::Invalid("Job host already bound; no recreation"));
-            }
-            if self
-                .writer_catalog
-                .as_ref()
-                .is_some_and(|installed| !Arc::ptr_eq(installed, &catalog))
-            {
-                return Err(Error::Invalid(
-                    "Host must use the existing job catalog lock",
-                ));
-            }
-            if let Some(g) = &guard {
-                g()?;
-            }
-            let owner = self.resource_owner()?;
-            let admissions = {
-                let _read = catalog.try_read().map_err(|_| Error::Busy)?;
-                let mut admissions = vec![];
-                let mut cl_only = true;
-                // Complete catalog/provenance checks before STATUS or factories.
-                for (reference, object_id, registry) in candidates {
-                    let image = owner.image(&reference)?;
-                    if image.version().object_id() != object_id
-                        || image.bytes() != registry.artifact()?
-                    {
-                        return Err(Error::VersionChanged);
+            verify_original(&lifetime, self)?;
+            crate::storage::with_runtime_lifetime(&lifetime, || {
+                crate::context::with_context(&context, || {
+                    if self.resource_job.is_some() {
+                        return Err(Error::Invalid("Job host already bound; no recreation"));
                     }
-                    let manifest = mixed::Manifest::decode(image.bytes())?;
-                    cl_only &= manifest.language == mixed::Language::Rust
-                        && manifest.requirements.cl
-                        && !manifest.requirements.sql
-                        && manifest.requirements.display.is_none();
-                    admissions.push(Admission::new(
-                        reference,
-                        image.version().object_id().into(),
-                        registry,
-                    )?);
-                }
-                (admissions, cl_only)
-            };
-            let (admissions, cl_only) = admissions;
-            let mut host = Host::with_catalog(1, 8, admissions, catalog)?;
-            host.binder.admission_guard = guard;
-            for r in host.roots() {
-                Graph::<mixed::State>::preflight(
-                    &host.binder,
-                    &owner,
-                    &host.catalog,
-                    &r.pin,
-                    &r.descriptor,
-                )?;
-            }
-            let job = host.binder.open(&owner)?;
-            let sql = if let Some(parked) = sql_slot.as_ref() {
-                parked.validate(
-                    &owner,
-                    self.database.as_deref().ok_or(Error::Unavailable)?,
-                    &self.context.current_library,
-                )?;
-                Some(sql_slot.take().ok_or(Error::Unavailable)?)
-            } else if self.database.is_none() && cl_only {
-                None
-            } else {
-                Some(self.borrow_resource_sql(&owner)?.park()?)
-            };
-            Ok((host, job, owner, sql))
+                    if self
+                        .writer_catalog
+                        .as_ref()
+                        .is_some_and(|installed| !Arc::ptr_eq(installed, &catalog))
+                    {
+                        return Err(Error::Invalid(
+                            "Host must use the existing job catalog lock",
+                        ));
+                    }
+                    guard()?;
+                    let owner = self.resource_owner()?;
+                    let admissions = {
+                        let _read = catalog.try_read().map_err(|_| Error::Busy)?;
+                        let mut admissions = vec![];
+                        let mut cl_only = true;
+                        // Complete catalog/provenance checks before STATUS or factories.
+                        for (reference, object_id, registry) in candidates {
+                            let image = owner.image(&reference)?;
+                            if image.version().object_id() != object_id
+                                || image.bytes() != registry.artifact()?
+                            {
+                                return Err(Error::VersionChanged);
+                            }
+                            let manifest = mixed::Manifest::decode(image.bytes())?;
+                            cl_only &= manifest.language == mixed::Language::Rust
+                                && manifest.requirements.cl
+                                && !manifest.requirements.sql
+                                && manifest.requirements.display.is_none();
+                            admissions.push(Admission::new(
+                                reference,
+                                image.version().object_id().into(),
+                                registry,
+                            )?);
+                        }
+                        (admissions, cl_only)
+                    };
+                    let (admissions, cl_only) = admissions;
+                    let mut host = Host::with_catalog(1, 8, admissions, catalog)?;
+                    host.binder.admission_guard = Some(guard.clone());
+                    for r in host.roots() {
+                        Graph::<mixed::State>::preflight(
+                            &host.binder,
+                            &owner,
+                            &host.catalog,
+                            &r.pin,
+                            &r.descriptor,
+                        )?;
+                    }
+                    let job = host.binder.open(&owner)?;
+                    let sql = if let Some(parked) = sql_slot.as_ref() {
+                        parked.validate(
+                            &owner,
+                            self.database.as_deref().ok_or(Error::Unavailable)?,
+                            &self.context.current_library,
+                        )?;
+                        Some(sql_slot.take().ok_or(Error::Unavailable)?)
+                    } else if self.database.is_none() && cl_only {
+                        None
+                    } else {
+                        Some(self.borrow_resource_sql(&owner)?.park()?)
+                    };
+                    guard()?;
+                    Ok((host, job, owner, sql))
+                })
+            })?
         })();
         let (host, job, owner, sql) = match prepared {
             Ok(p) => p,
@@ -712,6 +780,7 @@ impl crate::service::Session {
             codes,
             mark,
             finished: false,
+            lifetime,
         }))
     }
 }

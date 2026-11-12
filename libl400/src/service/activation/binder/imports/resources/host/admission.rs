@@ -722,6 +722,7 @@ impl Provisioner {
             error,
             teardown: Default::default(),
         };
+        super::lifecycle::verify_original(&session.lifetime, session).map_err(fail)?;
         let owner = self.owner(session).map_err(fail)?;
         let root = self
             .index(reference)
