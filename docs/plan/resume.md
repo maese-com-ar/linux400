@@ -1,3 +1,21 @@
+## 2026-11-12 — real PostgreSQL Original authority and local close
+
+Rust **43244441699bdc1f49c63aa353c7e7cc0b710454**: **526 distinct PASS**
+(28 real PostgreSQL18.6 fixture +498 affected regressions), actual default-library
+Cargo check, strict production Clippy and affected format PASS; independent scoped
+LGTM, no P1/P2 pending. [Contract, coverage and limits](postgres-original-lifetime-20261112.md).
+Original authority reaches real Database/Job/admin operations; errors cannot fall
+through to a legacy homonym. Session receives/caches failed close with native cause.
+Local driver completion, backend exit, transaction state and caller acceptance are
+separate observations. True COMMIT wire ACK loss and forced close timeout remain
+unqualified. RetainOnly/NotRecorded/NotAttested, Ended/retire/wire/cleanup closed.
+Final measured phases172.09s, all measured attempts978.36s accumulated, not a
+continuous window. Own containers/image removed, zero fixture roles/DBs/volumes;
+target/raw logs cleaned only after locally verified recovery, original failures
+archived. No publication; this source and documentary updates remain local.
+Historical4bb1f7e remains uncertain and untouched. Next substantive gate: genuine
+wire acknowledgement loss and stalled-driver close in a new isolated fixture.
+
 ## 2026-11-12 — PostgreSQL Database→Job prepared; real SQL not executed
 
 [Source inventory, blockers and exact acceptance matrix](postgres-original-lifetime-preparation-20261112.md).

@@ -1,3 +1,16 @@
+## 2026-11-12 private PostgreSQL fixture exception
+
+Official image18.6-trixie was selected by immutable digest
+`sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42`
+for the [real Original/close fixture](plan/postgres-original-lifetime-20261112.md).
+[PostgreSQL versioning](https://www.postgresql.org/support/versioning/) lists18.7
+released today; an official18.7-trixie manifest lookup returned no such manifest
+at preparation time. The [Docker Official Images library](https://github.com/docker-library/official-images/blob/master/library/postgres)
+then advertised18.6-trixie; upstream Docker source revision was
+e00e1bd34ec5c8a8e7ad89b273b3d42efaf6d5bc. This is a dated fixture availability
+exception, not a product compatibility upgrade, latest-version claim or18.7 PASS.
+Cargo.lock and unrelated crate pins were not changed in this SQL block.
+
 ## LLVM22: composición lógica cerrada, dependencias intactas — 29/10/2026
 
 [Predicados enteros conocidos *NOT/*AND/*OR](plan/llvm-known-logical-20261029.md):

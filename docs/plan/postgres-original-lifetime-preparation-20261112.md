@@ -1,3 +1,5 @@
+> Historical preparation snapshot. Its runtime/credential prerequisites were subsequently authorized and resolved. See [actual qualification](postgres-original-lifetime-20261112.md); the matrix below is the original plan, not current results.
+
 # PostgreSQL Database→Job original lifetime: prepared, not qualified — 2026-11-12
 
 ## Status and scope
