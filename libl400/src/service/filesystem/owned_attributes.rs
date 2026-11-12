@@ -1,9 +1,19 @@
 //! One real CHGOBJD producer. No replay, authority import or namespace retirement.
+mod inspect;
 use super::*;
+pub(crate) use inspect::inspect_retained_attributes;
+#[cfg(test)]
+pub(crate) use inspect::{
+    Attribute, CatalogIdentity, Decision, Delivery, Inspection, Location, Match, Provenance,
+    Relation, Sample, Snapshot, Status,
+};
 use std::{
-    ffi::{CStr, CString},
+    ffi::{CStr, CString, OsStr, OsString},
     io::Write,
-    os::fd::{AsRawFd, FromRawFd},
+    os::{
+        fd::{AsRawFd, FromRawFd},
+        unix::ffi::OsStringExt,
+    },
 };
 use xattr::FileExt;
 
@@ -41,7 +51,14 @@ fn file_id(file: &File) -> io::Result<String> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Mutation,
+    ReadOnly,
+}
+
 struct Guard {
+    access: Access,
     object: File,
     library: File,
     pending: File,
@@ -57,6 +74,15 @@ struct Guard {
 }
 impl Guard {
     fn capture(root: &Path, path: &Path, expected_id: &str, library: &str) -> io::Result<Self> {
+        Self::capture_as(root, path, expected_id, library, Access::Mutation)
+    }
+    fn capture_as(
+        root: &Path,
+        path: &Path,
+        expected_id: &str,
+        library: &str,
+        access: Access,
+    ) -> io::Result<Self> {
         let lifetime = crate::storage::runtime_lifetime()
             .ok_or_else(|| denied("Original runtime scope required for CHGOBJD"))?;
         lifetime.check_root(root)?;
@@ -88,6 +114,7 @@ impl Guard {
         let pending = lifetime.original_catalog_directory(false)?.try_clone()?;
         let audit = lifetime.original_catalog_directory(true)?.try_clone()?;
         let guard = Self {
+            access,
             object,
             library,
             pending,
@@ -136,9 +163,19 @@ impl Guard {
         {
             return Err(denied("Original attribute catalog binding changed"));
         }
+        let (object_authority, library_authority) = match self.access {
+            Access::Mutation => (
+                crate::auth::L400Authority::All,
+                crate::auth::L400Authority::Change,
+            ),
+            Access::ReadOnly => (
+                crate::auth::L400Authority::Use,
+                crate::auth::L400Authority::Use,
+            ),
+        };
         for (path, required) in [
-            (&self.path, crate::auth::L400Authority::All),
-            (&self.library_path, crate::auth::L400Authority::Change),
+            (&self.path, object_authority),
+            (&self.library_path, library_authority),
         ] {
             if !crate::auth::check_authority_for_identity(path, &self.context.identity, required)
                 .map_err(invalid)?
@@ -150,7 +187,7 @@ impl Guard {
         same_file(&self.library, &self.library_path)?;
         self.lifetime.check_catalog_origins()
     }
-    fn has_pending(&self) -> io::Result<bool> {
+    fn first_pending_name(&self) -> io::Result<Option<OsString>> {
         self.check()?;
         // A fresh open description avoids a shared directory-stream offset.
         let fd = unsafe {
@@ -191,17 +228,20 @@ impl Guard {
                     return Err(error);
                 }
                 self.check()?;
-                return Ok(false);
+                return Ok(None);
             }
             let name = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) }.to_bytes();
             if name != b"." && name != b".." {
                 self.check()?;
-                return Ok(true);
+                return Ok(Some(OsString::from_vec(name.to_vec())));
             }
         }
     }
 
     fn publish(&self, audit: bool, id: &str, payload: &[u8]) -> io::Result<File> {
+        if self.access != Access::Mutation {
+            return Err(denied("Read-only origin cannot publish"));
+        }
         self.check()?;
         let directory = if audit { &self.audit } else { &self.pending };
         let temporary = CString::new(format!(".l400-owned-{id}.tmp")).map_err(invalid)?;
@@ -300,6 +340,9 @@ impl Guard {
         self.check()
     }
     fn remove_own_intent(&self, id: &str, original: &File, payload: &[u8]) -> io::Result<()> {
+        if self.access != Access::Mutation {
+            return Err(denied("Read-only origin cannot remove an intent"));
+        }
         self.verify_record(false, id, original, payload)?;
         let name = CString::new(format!("{id}.json")).map_err(invalid)?;
 
@@ -339,11 +382,16 @@ pub(crate) fn change_text_as_original(
         })?;
     guard.check()?;
 
-    if guard.has_pending()? {
-        return Err(invalid(
-            "Catalog evidence retained; inspect before new mutation",
-        ));
+    if let Some(name) = guard.first_pending_name()? {
+        // Inspection cannot clear the refusal, even when it observes absence.
+        let observation =
+            super::inspect_retained_attributes(root, path, expected_id, library, &name)?;
+        return Err(invalid(format!(
+            "Catalog evidence retained; {}",
+            observation.summary()
+        )));
     }
+
     let mut values: BTreeMap<String, Option<Vec<u8>>> = BTreeMap::from([
         (
             crate::object::L400_TEXT_ATTR.into(),

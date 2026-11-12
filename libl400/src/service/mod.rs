@@ -2630,3 +2630,6 @@ mod pf_metadata_lifetime_tests;
 
 #[cfg(test)]
 mod catalog_attribute_lifetime_tests;
+
+#[cfg(test)]
+mod catalog_intent_inspection_tests;

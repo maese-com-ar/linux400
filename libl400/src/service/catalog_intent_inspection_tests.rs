@@ -1,0 +1,760 @@
+//! Read-only original-scoped inspection. Fixtures are new and owned.
+use super::*;
+use std::sync::atomic::AtomicBool;
+
+struct Fixture {
+    outer: tempfile::TempDir,
+    root: PathBuf,
+    service: Option<Service>,
+    session: Option<Session>,
+}
+impl Fixture {
+    fn new() -> Self {
+        let outer = tempfile::tempdir().unwrap();
+        let root = outer.path().join("root");
+        private_directory(&root).unwrap();
+        let service = Service::bind(&root, &outer.path().join("s")).unwrap();
+        let (channel, _peer) = UnixStream::pair().unwrap();
+        let session = Session::create_with_lifetime(
+            &root,
+            peer_credentials(&channel).unwrap(),
+            None,
+            service.lifetime_owner.lease().unwrap(),
+        )
+        .unwrap();
+        let fixture = Self {
+            outer,
+            root,
+            service: Some(service),
+            session: Some(session),
+        };
+        fixture.scope(|| {
+            for name in ["QSYS", "QGPL"] {
+                if !fixture.root.join(name).exists() {
+                    crate::object::create_library(&fixture.root, name).unwrap();
+                }
+            }
+            let path = fixture.path();
+            fs::write(&path, b"original payload").unwrap();
+            crate::object::catalog_object(&path, "*PGM", Some("NATIVE"), Some("old")).unwrap();
+            xattr::set(&path, crate::object::L400_CHANGED_ATTR, b"1").unwrap();
+        });
+        fixture
+    }
+    fn path(&self) -> PathBuf {
+        self.root.join("QGPL/NOTE")
+    }
+    fn scope<T>(&self, run: impl FnOnce() -> T) -> T {
+        let session = self.session.as_ref().unwrap();
+        crate::storage::with_runtime_lifetime(&session.lifetime, || {
+            crate::context::with_context(&session.context, run)
+        })
+        .unwrap()
+    }
+    fn change(&self) -> io::Result<()> {
+        let session = self.session.as_ref().unwrap();
+        let id = filesystem::object_id(&self.path())?;
+        crate::storage::with_runtime_lifetime(&session.lifetime, || {
+            crate::context::with_context(&session.context, || {
+                filesystem::change_text_as_original(&self.root, &self.path(), &id, "QGPL", "new")
+            })
+        })?
+    }
+    fn observed(
+        &self,
+        stage: &'static str,
+        observer: impl FnOnce() -> io::Result<()> + 'static,
+    ) -> io::Result<()> {
+        filesystem::with_attribute_observer(stage, observer, || self.change())
+    }
+    fn files(&self, audit: bool) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut files = fs::read_dir(self.root.join(if audit {
+            ".catalog-audit"
+        } else {
+            ".catalog-pending"
+        }))
+        .unwrap()
+        .map(|entry| {
+            let path = entry.unwrap().path();
+            let bytes = fs::read(&path).unwrap();
+            (path, bytes)
+        })
+        .collect::<Vec<_>>();
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        files
+    }
+    fn text(&self) -> Vec<u8> {
+        xattr::get(self.path(), crate::object::L400_TEXT_ATTR)
+            .unwrap()
+            .unwrap()
+    }
+}
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        self.session.take();
+        self.service.take();
+        crate::storage::close_sled_under(&self.root).unwrap();
+    }
+}
+
+use filesystem::{
+    Attribute, CatalogIdentity, Decision, Delivery, Inspection, Location, Match, Provenance,
+    Relation, Sample, Snapshot, Status,
+};
+impl Fixture {
+    fn retain(&self, stage: &'static str) {
+        assert!(
+            self.observed(stage, || Err(io::Error::other(
+                "synthetic retained producer boundary"
+            )))
+            .is_err()
+        );
+    }
+    fn name(&self) -> std::ffi::OsString {
+        self.files(false)
+            .into_iter()
+            .chain(self.files(true))
+            .next()
+            .unwrap()
+            .0
+            .file_name()
+            .unwrap()
+            .into()
+    }
+    fn inspect(&self, name: &std::ffi::OsStr) -> io::Result<Inspection> {
+        let session = self.session.as_ref().unwrap();
+        let id = filesystem::object_id(&self.path())?;
+        crate::storage::with_runtime_lifetime(&session.lifetime, || {
+            crate::context::with_context(&session.context, || {
+                filesystem::inspect_retained_attributes(&self.root, &self.path(), &id, "QGPL", name)
+            })
+        })?
+    }
+    fn pending_path(&self) -> PathBuf {
+        self.files(false)
+            .into_iter()
+            .find(|(p, _)| p.extension().is_some_and(|e| e == "json"))
+            .unwrap()
+            .0
+    }
+    fn change_record(&self, update: impl FnOnce(&mut serde_json::Value)) {
+        let path = self.pending_path();
+        let mut value: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        update(&mut value);
+        fs::write(path, serde_json::to_vec(&value).unwrap()).unwrap();
+    }
+    fn policy(result: &Inspection) {
+        assert_eq!(result.decision, Decision::RetainOnly);
+        assert_eq!(result.provenance, Provenance::NotAttested);
+        assert_eq!(result.delivery, Delivery::NotRecorded);
+        assert_eq!(result.catalog_identity, CatalogIdentity::NotRecorded);
+        assert_eq!(result.snapshot, Snapshot::NonAtomic);
+    }
+    fn sample(result: &Inspection, location: Location, expected: Sample) {
+        Self::policy(result);
+        println!("READONLY_INTENT_SAMPLE {result:?}");
+        let entry = result
+            .entries
+            .iter()
+            .find(|entry| entry.location == location)
+            .unwrap();
+        assert!(
+            matches!(&entry.status,Status::Observed{sample,..} if *sample==expected),
+            "{result:?}"
+        );
+    }
+    fn status(result: &Inspection, location: Location, expected: Status) {
+        Self::policy(result);
+        assert_eq!(
+            result
+                .entries
+                .iter()
+                .find(|e| e.location == location)
+                .unwrap()
+                .status,
+            expected
+        );
+    }
+    fn state(&self) -> serde_json::Value {
+        let files = self
+            .files(false)
+            .into_iter()
+            .chain(self.files(true))
+            .map(|(path, bytes)| {
+                let m = fs::symlink_metadata(&path).unwrap();
+                serde_json::json!([
+                    path,
+                    bytes,
+                    m.dev(),
+                    m.ino(),
+                    m.mode(),
+                    m.nlink(),
+                    m.mtime(),
+                    m.mtime_nsec(),
+                    m.ctime(),
+                    m.ctime_nsec()
+                ])
+            })
+            .collect::<Vec<_>>();
+        let mut attrs = xattr::list(self.path())
+            .unwrap()
+            .map(|key| {
+                let value = xattr::get(self.path(), &key).unwrap();
+                (key.to_string_lossy().into_owned(), value)
+            })
+            .collect::<Vec<_>>();
+        attrs.sort();
+        serde_json::json!({"files":files,"attributes":attrs,"payload":fs::read(self.path()).unwrap()})
+    }
+}
+
+#[test]
+fn use_only_inspection_samples_before_without_mutating_files_or_attributes() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    let name = f.name();
+    let profile = f.session.as_ref().unwrap().context.identity.profile.clone();
+    for path in [f.path(), f.root.join("QGPL")] {
+        xattr::set(&path, crate::object::L400_OWNER_ATTR, b"OTHER").unwrap();
+        crate::auth::set_object_authorities(
+            &path,
+            &std::collections::HashMap::from([(profile.clone(), crate::auth::L400Authority::Use)]),
+        )
+        .unwrap();
+    }
+    let before = f.state();
+    let result = f.inspect(&name).unwrap();
+    Fixture::sample(&result, Location::Pending, Sample::BeforeObserved);
+    assert_eq!(before, f.state());
+    assert!(f.change().is_err());
+    assert_eq!(before, f.state());
+}
+
+#[test]
+fn partial_actual_effect_is_mixed_not_a_completion_receipt() {
+    let f = Fixture::new();
+    f.retain("written");
+    let result = f.inspect(&f.name()).unwrap();
+    Fixture::sample(&result, Location::Pending, Sample::MixedObserved);
+    let Status::Observed { attributes, .. } = &result.entries[0].status else {
+        panic!("{result:?}")
+    };
+    assert!(
+        attributes
+            .iter()
+            .any(|a| a.name == Attribute::Changed && a.observation == Match::Planned)
+    );
+    assert!(
+        attributes
+            .iter()
+            .any(|a| a.name == Attribute::Text && a.observation == Match::Before)
+    );
+}
+
+#[test]
+fn planned_values_and_audit_absence_do_not_attest_effects_or_delivery() {
+    let f = Fixture::new();
+    f.retain("effect_synced");
+    let result = f.inspect(&f.name()).unwrap();
+    Fixture::sample(&result, Location::Pending, Sample::PlannedObserved);
+    Fixture::status(&result, Location::Audit, Status::Missing);
+    assert_eq!(result.relation, Relation::SingleRecordedPlan);
+}
+
+#[test]
+fn audit_only_remains_retain_only_and_delivery_not_recorded() {
+    let f = Fixture::new();
+    f.retain("intent_removed");
+    let before = f.state();
+    let result = f.inspect(&f.name()).unwrap();
+    Fixture::status(&result, Location::Pending, Status::Missing);
+    Fixture::sample(&result, Location::Audit, Sample::PlannedObserved);
+    assert_eq!(before, f.state());
+}
+
+#[test]
+fn agreement_of_pending_and_audit_is_only_recorded_plan_agreement() {
+    let f = Fixture::new();
+    f.retain("audit_published");
+    let result = f.inspect(&f.name()).unwrap();
+    assert_eq!(result.relation, Relation::RecordedPlansAgree);
+    Fixture::sample(&result, Location::Pending, Sample::PlannedObserved);
+    Fixture::sample(&result, Location::Audit, Sample::PlannedObserved);
+}
+
+#[test]
+fn conflicting_companion_plans_are_exposed_without_selecting_one() {
+    let f = Fixture::new();
+    f.retain("audit_published");
+    let (path, bytes) = f.files(true).pop().unwrap();
+    let mut record: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    record["actions"][0]["values"][crate::object::L400_TEXT_ATTR] =
+        serde_json::json!(b"other".to_vec());
+    fs::write(path, serde_json::to_vec(&record).unwrap()).unwrap();
+    let before = f.state();
+    let result = f.inspect(&f.name()).unwrap();
+    Fixture::policy(&result);
+    assert_eq!(result.relation, Relation::ConflictingRecordedPlans);
+    assert_eq!(before, f.state());
+}
+
+#[test]
+fn identical_before_and_plan_are_indistinguishable_even_if_current_matches() {
+    let f = Fixture::new();
+    xattr::set(f.path(), filesystem::ID_ATTR, b"existing-id").unwrap();
+    f.retain("intent_published");
+    let mut values = serde_json::Value::Null;
+    f.change_record(|record| {
+        record["actions"][0]["before"] = record["actions"][0]["values"].clone();
+        values = record["actions"][0]["values"].clone();
+    });
+    for (key, value) in values.as_object().unwrap() {
+        let bytes = serde_json::from_value::<Vec<u8>>(value.clone()).unwrap();
+        xattr::set(f.path(), key, &bytes).unwrap();
+    }
+    let result = f.inspect(&f.name()).unwrap();
+    Fixture::sample(&result, Location::Pending, Sample::Indistinguishable);
+}
+
+#[test]
+fn different_current_data_is_not_repaired_or_called_planned() {
+    let f = Fixture::new();
+    f.retain("effect_synced");
+    xattr::set(
+        f.path(),
+        crate::object::L400_TEXT_ATTR,
+        b"external later value",
+    )
+    .unwrap();
+    let before = f.state();
+    let result = f.inspect(&f.name()).unwrap();
+    Fixture::sample(&result, Location::Pending, Sample::DifferentObserved);
+    assert_eq!(before, f.state());
+}
+
+#[test]
+fn pending_and_audit_temporaries_keep_their_distinct_uncommitted_locations() {
+    for (stage, location, sample) in [
+        (
+            "intent_before_rename",
+            Location::PendingTemporary,
+            Sample::BeforeObserved,
+        ),
+        (
+            "audit_before_rename",
+            Location::AuditTemporary,
+            Sample::PlannedObserved,
+        ),
+    ] {
+        let f = Fixture::new();
+        f.retain(stage);
+        let name = f
+            .files(location == Location::AuditTemporary)
+            .into_iter()
+            .find(|(p, _)| p.extension().is_some_and(|e| e == "tmp"))
+            .unwrap()
+            .0
+            .file_name()
+            .unwrap()
+            .to_os_string();
+        let before = f.state();
+        let result = f.inspect(&name).unwrap();
+        Fixture::sample(&result, location, sample);
+        Fixture::status(&result, Location::Audit, Status::Missing);
+        assert_eq!(before, f.state());
+    }
+}
+
+#[test]
+fn missing_records_never_mean_namespace_empty_or_completed() {
+    let f = Fixture::new();
+    let result = f
+        .inspect(std::ffi::OsStr::new(
+            "00000000000000000000000000000000.json",
+        ))
+        .unwrap();
+    Fixture::policy(&result);
+    assert_eq!(result.entries.len(), 4);
+    assert!(result.entries.iter().all(|e| e.status == Status::Missing));
+    assert_eq!(result.relation, Relation::NotComparable);
+}
+
+#[test]
+fn opaque_or_traversal_names_are_not_opened_or_normalized_into_record_ids() {
+    let f = Fixture::new();
+    let before = f.state();
+    for name in [
+        "unknown.bin",
+        "../00000000000000000000000000000000.json",
+        "not-a-journal.tmp",
+    ] {
+        let opened = Arc::new(AtomicBool::new(false));
+        let flag = opened.clone();
+        let result = filesystem::with_attribute_observer(
+            "inspection_opened",
+            move || {
+                flag.store(true, std::sync::atomic::Ordering::Release);
+                Ok(())
+            },
+            || f.inspect(std::ffi::OsStr::new(name)),
+        )
+        .unwrap();
+        Fixture::policy(&result);
+        assert!(result.opaque_name);
+        assert!(result.entries.is_empty());
+        assert!(!opened.load(std::sync::atomic::Ordering::Acquire));
+    }
+    assert_eq!(before, f.state());
+}
+
+#[test]
+fn malformed_json_and_duplicate_root_keys_are_not_repaired() {
+    for duplicate in [false, true] {
+        let f = Fixture::new();
+        f.retain("intent_published");
+        let path = f.pending_path();
+        let bytes = fs::read(&path).unwrap();
+        let changed = if duplicate {
+            String::from_utf8(bytes)
+                .unwrap()
+                .replacen("\"version\":1", "\"version\":1,\"version\":1", 1)
+                .into_bytes()
+        } else {
+            b"{".to_vec()
+        };
+        fs::write(&path, changed).unwrap();
+        let before = f.state();
+        let result = f.inspect(&f.name()).unwrap();
+        Fixture::status(&result, Location::Pending, Status::Malformed);
+        assert_eq!(before, f.state());
+    }
+}
+
+#[test]
+fn duplicate_attribute_keys_are_rejected_instead_of_last_value_wins() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    let path = f.pending_path();
+    let text = String::from_utf8(fs::read(&path).unwrap()).unwrap();
+    let key = format!("\"{}\":[110,101,119]", crate::object::L400_TEXT_ATTR);
+    assert!(text.contains(&key));
+    let changed = text.replacen(&key, &format!("{key},{key}"), 1);
+    fs::write(path, changed).unwrap();
+    let result = f.inspect(&f.name()).unwrap();
+    Fixture::status(&result, Location::Pending, Status::Malformed);
+}
+
+#[test]
+fn unknown_root_identity_and_action_fields_are_rejected_strictly() {
+    for level in 0..3 {
+        let f = Fixture::new();
+        f.retain("intent_published");
+        f.change_record(|record| match level {
+            0 => record["approved"] = true.into(),
+            1 => record["actions"][0]["identity"]["approved"] = true.into(),
+            _ => record["actions"][0]["approved"] = true.into(),
+        });
+        let result = f.inspect(&f.name()).unwrap();
+        Fixture::status(&result, Location::Pending, Status::Malformed);
+    }
+}
+
+#[test]
+fn unsupported_command_phase_id_and_attribute_plans_remain_unusable() {
+    for variant in 0..5 {
+        let f = Fixture::new();
+        f.retain("intent_published");
+        f.change_record(|record| match variant {
+            0 => record["command"] = "GRTOBJAUT".into(),
+            1 => record["next"] = 1.into(),
+            2 => record["id"] = "ffffffffffffffffffffffffffffffff".into(),
+            3 => {
+                record["actions"][0]["values"]["user.l400.auth"] = serde_json::json!([65]);
+                record["actions"][0]["before"]["user.l400.auth"] = serde_json::Value::Null;
+            }
+            _ => {
+                record["actions"][0]["values"][crate::object::L400_TEXT_ATTR] =
+                    serde_json::Value::Null
+            }
+        });
+        let result = f.inspect(&f.name()).unwrap();
+        Fixture::status(&result, Location::Pending, Status::UnsupportedProducer);
+    }
+}
+
+#[test]
+fn recorded_foreign_path_and_identity_do_not_select_or_adopt_another_object() {
+    for identity in [false, true] {
+        let f = Fixture::new();
+        f.retain("intent_published");
+        f.change_record(|record| {
+            if identity {
+                record["actions"][0]["identity"]["inode"] = 0.into();
+            } else {
+                record["actions"][0]["path"] = "../foreign-object".into();
+            }
+        });
+        let result = f.inspect(&f.name()).unwrap();
+        Fixture::status(
+            &result,
+            Location::Pending,
+            if identity {
+                Status::IdentityMismatch
+            } else {
+                Status::ForeignTarget
+            },
+        );
+    }
+}
+
+#[test]
+fn foreign_actor_job_or_profile_does_not_expose_payloads_in_summary() {
+    for actor in 0..3 {
+        let f = Fixture::new();
+        f.retain("intent_published");
+        f.change_record(|record| {
+            match actor {
+                0 => record["actor_uid"] = u32::MAX.into(),
+                1 => record["profile"] = "PRIVATE_OTHER_ACTOR".into(),
+                _ => record["job"] = "ffffffffffffffffffffffffffffffff".into(),
+            };
+            record["actions"][0]["values"][crate::object::L400_TEXT_ATTR] =
+                serde_json::json!(b"PRIVATE_PAYLOAD_SHOULD_NOT_APPEAR".to_vec());
+        });
+        let result = f.inspect(&f.name()).unwrap();
+        Fixture::status(&result, Location::Pending, Status::ForeignActor);
+        assert!(!result.summary().contains("PRIVATE_"));
+    }
+}
+
+#[test]
+fn unsafe_symlink_hardlink_directory_fifo_and_oversized_records_are_not_read() {
+    use std::os::unix::ffi::OsStrExt;
+    for kind in 0..5 {
+        let f = Fixture::new();
+        f.retain("intent_published");
+        let name = f.name();
+        let path = f.pending_path();
+        match kind {
+            0 => {
+                let target = f.outer.path().join("outside-record");
+                fs::write(&target, b"not authorized as a record").unwrap();
+                fs::remove_file(&path).unwrap();
+                std::os::unix::fs::symlink(target, &path).unwrap();
+            }
+            1 => {
+                fs::hard_link(&path, f.outer.path().join("linked-record")).unwrap();
+            }
+            2 => {
+                fs::remove_file(&path).unwrap();
+                fs::create_dir(&path).unwrap();
+            }
+            3 => {
+                fs::remove_file(&path).unwrap();
+                let c = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+                assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+            }
+            _ => {
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(&path)
+                    .unwrap()
+                    .set_len(1_000_001)
+                    .unwrap();
+            }
+        }
+        let result = f.inspect(&name).unwrap();
+        Fixture::status(&result, Location::Pending, Status::UnsafeFile);
+    }
+}
+
+#[test]
+fn revocation_and_cancellation_do_not_return_inspection_data() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    let before = f.state();
+    let name = f.name();
+    crate::cancellation::scope(Arc::new(AtomicBool::new(true)), || {
+        assert!(f.inspect(&name).is_err())
+    });
+    assert_eq!(before, f.state());
+    let path = f.path();
+    let profile = f.session.as_ref().unwrap().context.identity.profile.clone();
+    xattr::set(&path, crate::object::L400_OWNER_ATTR, b"OTHER").unwrap();
+    crate::auth::set_object_authorities(
+        &path,
+        &std::collections::HashMap::from([(profile.clone(), crate::auth::L400Authority::Use)]),
+    )
+    .unwrap();
+    assert!(
+        filesystem::with_attribute_observer(
+            "inspection_opened",
+            move || crate::auth::set_object_authorities(
+                &path,
+                &std::collections::HashMap::from([(profile, crate::auth::L400Authority::Exclude)])
+            )
+            .map_err(io::Error::other),
+            || f.inspect(&name)
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn original_scope_owner_and_expected_object_id_cannot_be_rebuilt_from_record() {
+    let mut f = Fixture::new();
+    let other = Fixture::new();
+    f.retain("intent_published");
+    let name = f.name();
+    let id = filesystem::object_id(&f.path()).unwrap();
+    let context = f.session.as_ref().unwrap().context.clone();
+    assert!(
+        crate::context::with_context(&context, || filesystem::inspect_retained_attributes(
+            &f.root,
+            &f.path(),
+            &id,
+            "QGPL",
+            &name
+        ))
+        .is_err()
+    );
+    assert!(
+        other
+            .scope(|| filesystem::inspect_retained_attributes(
+                &f.root,
+                &f.path(),
+                &id,
+                "QGPL",
+                &name
+            ))
+            .is_err()
+    );
+    assert!(
+        f.scope(|| filesystem::inspect_retained_attributes(
+            &f.root,
+            &f.path(),
+            "record-cannot-mint-this-id",
+            "QGPL",
+            &name
+        ))
+        .is_err()
+    );
+    f.service.take();
+    assert!(f.inspect(&name).is_err());
+}
+
+#[test]
+fn replacement_after_open_is_unstable_and_not_followed_or_repaired() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    let name = f.name();
+    let path = f.pending_path();
+    let held = f.outer.path().join("held-record");
+    let original = path.clone();
+    let result = filesystem::with_attribute_observer(
+        "inspection_opened",
+        move || {
+            fs::rename(&original, &held)?;
+            fs::write(&original, b"replacement")
+        },
+        || f.inspect(&name),
+    )
+    .unwrap();
+    Fixture::status(&result, Location::Pending, Status::Unstable);
+    assert_eq!(fs::read(path).unwrap(), b"replacement");
+}
+
+#[test]
+fn same_inode_change_after_read_invalidates_the_observation() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    let name = f.name();
+    let path = f.pending_path();
+    let result = filesystem::with_attribute_observer(
+        "inspection_read",
+        move || fs::write(&path, b"changed bytes"),
+        || f.inspect(&name),
+    )
+    .unwrap();
+    Fixture::status(&result, Location::Pending, Status::Unstable);
+}
+
+#[test]
+fn growth_after_open_is_bounded_without_truncation_or_repair() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    let name = f.name();
+    let path = f.pending_path();
+    let changed = path.clone();
+    let result = filesystem::with_attribute_observer(
+        "inspection_opened",
+        move || {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&changed)?
+                .set_len(1_000_001)
+        },
+        || f.inspect(&name),
+    )
+    .unwrap();
+    Fixture::status(&result, Location::Pending, Status::UnsafeFile);
+    assert_eq!(fs::metadata(path).unwrap().len(), 1_000_001);
+}
+
+#[test]
+fn directory_origin_loss_is_not_recovered_by_restoring_its_path() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    let name = f.name();
+    let pending = f.root.join(".catalog-pending");
+    let held = f.root.join(".held-pending");
+    let original = pending.clone();
+    let retained = held.clone();
+    assert!(
+        filesystem::with_attribute_observer(
+            "inspection_opened",
+            move || {
+                fs::rename(&original, &retained)?;
+                private_directory(&original)
+            },
+            || f.inspect(&name)
+        )
+        .is_err()
+    );
+    fs::remove_dir(&pending).unwrap();
+    fs::rename(&held, &pending).unwrap();
+    assert!(f.inspect(&name).is_err());
+}
+
+#[test]
+fn refusing_mutator_consumes_only_safe_typed_summary_and_never_resumes() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    f.change_record(|record| {
+        record["actions"][0]["values"][crate::object::L400_TEXT_ATTR] =
+            serde_json::json!(b"PRIVATE_PLAN_VALUE".to_vec())
+    });
+    let before = f.state();
+    let error = f.change().unwrap_err().to_string();
+    assert!(error.contains("RetainOnly"));
+    assert!(error.contains("NotRecorded"));
+    assert!(!error.contains("PRIVATE_PLAN_VALUE"));
+    assert_eq!(before, f.state());
+}
+
+#[test]
+fn disappearing_named_intent_does_not_turn_refusal_into_permission() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    let path = f.pending_path();
+    let held = f.outer.path().join("retained-moved-intent");
+    let result = filesystem::with_attribute_observer(
+        "inspection_opened",
+        move || fs::rename(&path, &held),
+        || f.change(),
+    );
+    assert!(result.is_err());
+    assert_eq!(f.text(), b"old");
+    assert!(f.files(true).is_empty());
+}

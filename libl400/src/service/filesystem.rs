@@ -1,9 +1,9 @@
 //! Durable namespace and xattr changes. Only the daemon accesses this journal.
 pub(super) mod audit_view;
 mod owned_attributes;
-pub(crate) use owned_attributes::change_text_as_original;
 #[cfg(test)]
 pub(crate) use owned_attributes::with_attribute_observer;
+pub(crate) use owned_attributes::{change_text_as_original, inspect_retained_attributes};
 pub(crate) mod prepublication;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -2704,3 +2704,9 @@ mod spool_restore_recovery_tests {
         }
     }
 }
+
+#[cfg(test)]
+pub(crate) use owned_attributes::{
+    Attribute, CatalogIdentity, Decision, Delivery, Inspection, Location, Match, Provenance,
+    Relation, Sample, Snapshot, Status,
+};
